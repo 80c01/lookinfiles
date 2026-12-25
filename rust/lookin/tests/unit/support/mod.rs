@@ -334,6 +334,19 @@ pub unsafe fn owned_strv(v: *mut *mut c_char) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// A named pipe made at path
+pub fn make_pipe(path: impl AsRef<std::path::Path>) {
+    let path = cstr(path.as_ref().to_str().expect("UTF-8"));
+    // SAFETY: a C string
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+}
+
+/// The pipe at path has a reader (a write end opens, closed at once)
+pub fn pipe_opened(path: impl AsRef<std::path::Path>) -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path).is_ok()
+}
+
 /// `g_file_set_contents(path, text)` (a new file put in place, as the C
 /// tests wrote their files), asserted
 pub fn set_contents(path: impl AsRef<std::path::Path>, text: &str) {

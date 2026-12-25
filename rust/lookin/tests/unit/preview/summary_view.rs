@@ -5,16 +5,13 @@
 //! display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{cstr, owned, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::FromGlibPtrNone;
+use crate::support::gui::tags_at;
+use crate::support::{cstr, setenv, Suite};
 use gtk4::prelude::*;
+use gtk4::{TextBuffer, TextTag, TextView};
 use lookin::preview::preview_summary::*;
 use lookin::preview::summary_view::summary_view_render;
 use std::ffi::c_int;
-use std::mem::MaybeUninit;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "summary_view",
@@ -38,45 +35,26 @@ fn add(lines: &mut Vec<PreviewSummaryLine>, kind: c_int, text: &str, detail: Opt
     });
 }
 
-fn buffer_text(buffer: *mut g::GtkTextBuffer) -> String {
-    // SAFETY: a live buffer; the iterators are filled by GTK
-    unsafe {
-        let mut a = MaybeUninit::<g::GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buffer, a.as_mut_ptr(), b.as_mut_ptr());
-        owned(g::gtk_text_buffer_get_slice(buffer, a.as_ptr(), b.as_ptr(), 1)).unwrap()
-    }
+/// The text of buffer, its pictures as U+FFFC
+fn slice(buffer: &TextBuffer) -> String {
+    buffer.slice(&buffer.start_iter(), &buffer.end_iter(), true).into()
 }
 
-fn lookup(buffer: *mut g::GtkTextBuffer, tag: &str) -> *mut g::GtkTextTag {
-    let t = cstr(tag);
-    // SAFETY: a live buffer
-    let p = unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), t.as_ptr()) };
-    assert!(!p.is_null());
-    p
-}
-
-fn tag_obj(buffer: *mut g::GtkTextBuffer, tag: &str) -> gtk4::TextTag {
-    // SAFETY: a tag of the table (a new reference taken)
-    unsafe { gtk4::TextTag::from_glib_none(lookup(buffer, tag)) }
+#[track_caller]
+fn tag(buffer: &TextBuffer, tag: &str) -> TextTag {
+    buffer.tag_table().lookup(tag).expect("a tag")
 }
 
 /// The tags at the offset of the first occurrence of what, by name
-fn has_tag_at(buffer: *mut g::GtkTextBuffer, what: &str, tag: &str) -> bool {
-    let text = buffer_text(buffer);
+fn has_tag_at(buffer: &TextBuffer, what: &str, name: &str) -> bool {
+    tag(buffer, name);
+    let text = slice(buffer);
     let at = text.find(what).expect("text found");
-    let offset = text[..at].chars().count() as i32;
-    let t = lookup(buffer, tag);
-    // SAFETY: a live buffer; the iterator is filled by GTK
-    unsafe {
-        let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_offset(buffer, it.as_mut_ptr(), offset);
-        g::gtk_text_iter_has_tag(it.as_ptr(), t) != 0
-    }
+    tags_at(buffer, text[..at].chars().count() as i32).iter().any(|t| t == name)
 }
 
-fn tab_of(buffer: *mut g::GtkTextBuffer, tag: &str) -> i32 {
-    let tabs: Option<gtk4::pango::TabArray> = tag_obj(buffer, tag).property("tabs");
+fn tab_of(buffer: &TextBuffer, name: &str) -> i32 {
+    let tabs: Option<gtk4::pango::TabArray> = tag(buffer, name).property("tabs");
     let tabs = tabs.expect("tabs");
     assert_eq!(tabs.size(), 1);
     assert!(tabs.is_positions_in_pixels());
@@ -85,36 +63,16 @@ fn tab_of(buffer: *mut g::GtkTextBuffer, tag: &str) -> i32 {
     x
 }
 
-fn width_of(view: *mut g::GtkWidget, text: &str) -> i32 {
-    let t = cstr(text);
-    // SAFETY: a live widget; the layout is released here
-    unsafe {
-        let layout = g::gtk_widget_create_pango_layout(view, t.as_ptr());
-        let mut w = 0;
-        gtk4::pango::ffi::pango_layout_get_pixel_size(layout, &mut w, null_mut());
-        gobject::g_object_unref(layout.cast());
-        w
-    }
-}
-
-fn render_lines(view: *mut g::GtkWidget, lines: Option<&[PreviewSummaryLine]>) {
-    // SAFETY: a live view
-    let view: gtk4::TextView = unsafe { gtk4::TextView::from_glib_none(view.cast::<g::GtkTextView>()) };
-    summary_view_render(&view, lines);
+fn width_of(view: &TextView, text: &str) -> i32 {
+    view.create_pango_layout(Some(text)).pixel_size().0
 }
 
 fn render() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK is started; the view is held by the case
-    let view = unsafe {
-        let v = g::gtk_text_view_new();
-        gobject::g_object_ref_sink(v.cast());
-        v
-    };
-    // SAFETY: a live view
-    let buffer = unsafe { g::gtk_text_view_get_buffer(view.cast()) };
+    let view = &TextView::new();
+    let buffer = &view.buffer();
     let mut lines = Vec::new();
     add(&mut lines, PREVIEW_SUMMARY_TITLE, "My Notes", None, Some("notebook"), None);
     add(&mut lines, PREVIEW_SUMMARY_FIELD, "Kind", Some("Notebook"), None, None);
@@ -127,11 +85,11 @@ fn render() {
     add(&mut lines, PREVIEW_SUMMARY_KEY, "Ctrl+Shift+F", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_NOTE, "(empty)", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_TEXT, "Kept *as is*", None, None, None);
-    render_lines(view, Some(&lines));
+    summary_view_render(view, Some(&lines));
 
     // Icons are one U+FFFC each: the title's, two items'
     assert_eq!(
-        buffer_text(buffer),
+        slice(buffer),
         concat!(
             "\u{fffc} My Notes\n",
             "Kind\tNotebook\n",
@@ -148,12 +106,7 @@ fn render() {
             "Kept *as is*"
         )
     );
-    // SAFETY: a live buffer; the iterator is filled by GTK
-    unsafe {
-        let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_start_iter(buffer, it.as_mut_ptr());
-        assert!(!g::gtk_text_iter_get_paintable(it.as_ptr()).is_null());
-    }
+    assert!(buffer.start_iter().paintable().is_some());
 
     assert!(has_tag_at(buffer, "My Notes", "sum_title"));
     assert!(has_tag_at(buffer, "Kind", "sum_dim"));
@@ -171,13 +124,13 @@ fn render() {
     assert!(!has_tag_at(buffer, "Kept", "sum_dim"));
 
     // The tag looks
-    let title = tag_obj(buffer, "sum_title");
+    let title = tag(buffer, "sum_title");
     assert_eq!(title.property::<i32>("weight"), 600);
     assert!((title.property::<f64>("scale") - 1.2).abs() <= 1e-9);
-    let section = tag_obj(buffer, "sum_section");
+    let section = tag(buffer, "sum_section");
     assert_eq!(section.property::<i32>("pixels-above-lines"), 6);
     assert_eq!(section.property::<i32>("pixels-below-lines"), 6);
-    assert_eq!(tag_obj(buffer, "sum_row").property::<i32>("pixels-above-lines"), 2);
+    assert_eq!(tag(buffer, "sum_row").property::<i32>("pixels-above-lines"), 2);
 
     // Tab stops past the widest entry of each column
     let fields = tab_of(buffer, "sum_tabs_fields");
@@ -194,8 +147,8 @@ fn render() {
     add(&mut lines, PREVIEW_SUMMARY_NOTE, "note", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_HEADING, "Head", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_ITEM, "a name longer than forty characters for the column, surely", None, None, None);
-    render_lines(view, Some(&lines));
-    assert_eq!(buffer_text(buffer), "Only\tfield\n\n  note\n\nHead\n  a name longer than forty characters for the column, surely\n");
+    summary_view_render(view, Some(&lines));
+    assert_eq!(slice(buffer), "Only\tfield\n\n  note\n\nHead\n  a name longer than forty characters for the column, surely\n");
     // Long names: only their first 40 characters place the column
     let items = tab_of(buffer, "sum_tabs_items");
     let forty: String = "a name longer than forty characters for the column, surely".chars().take(40).collect();
@@ -207,13 +160,9 @@ fn render() {
     lines.clear();
     add(&mut lines, PREVIEW_SUMMARY_TITLE, "Trash", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_HEADING, "Items", None, None, None);
-    render_lines(view, Some(&lines));
-    assert_eq!(buffer_text(buffer), "Trash\nItems\n");
+    summary_view_render(view, Some(&lines));
+    assert_eq!(slice(buffer), "Trash\nItems\n");
 
-    render_lines(view, None);
-    // SAFETY: a live buffer; then the case's array and view
-    unsafe {
-        assert_eq!(g::gtk_text_buffer_get_char_count(buffer), 0);
-        gobject::g_object_unref(view.cast());
-    }
+    summary_view_render(view, None);
+    assert_eq!(buffer.char_count(), 0);
 }

@@ -5,22 +5,20 @@
 //! close it; nothing is shown when nothing applies; a page without a tab
 //! label gets none. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_notebook, text_view};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use crate::support::preview_raw::{preview_location_shown, preview_state_set_file, preview_tagbar_wrap};
+use crate::support::gui::{self, children, click, controllers, has_class, is, label_text, press, to, visible};
+use crate::support::{iterate, setenv, Suite};
+use gtk4::gdk::BUTTON_SECONDARY;
+use gtk4::prelude::*;
+use gtk4::{Button, GestureClick, Label, Popover, ScrolledWindow, Separator, TextTag, Widget, Window};
+use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
+use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
-use lookin::preview::preview_tagbar::preview_tagbar_shown;
+use lookin::preview::preview_state;
+use lookin::preview::preview_tagbar::{preview_tagbar_shown, preview_tagbar_wrap};
 use lookin::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_new};
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "preview_menu",
@@ -34,12 +32,10 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-type W = *mut g::GtkWidget;
-
 struct Fixture {
     app: App,
-    win: W,
-    label: W,
+    win: Window,
+    label: Label,
 }
 
 fn spin() {
@@ -48,203 +44,104 @@ fn spin() {
     }
 }
 
-fn is_a(w: *mut std::ffi::c_void, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
 /// The app is kept (leaked), as the C test did
 fn setup(minimap: bool) -> Fixture {
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    let f = unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        (*app).window.set_ptr(win.cast());
-        g::gtk_window_set_default_size(win.cast(), 600, 400);
-        crate::support::app::with_notebook(app);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
-        let page = preview_tagbar_wrap(app, sw, (*app).text_view.ptr());
-        let label = g::gtk_label_new(c"Preview".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
-        g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
-        if minimap {
-            crate::support::raw_slots::to_c(minimap_viewer_new(app));
-        }
-        g::gtk_window_present(win.cast());
-        Fixture { app, win, label }
-    };
+    let app = app_new();
+    let win = Window::new();
+    app.window.set(Some(&win));
+    win.set_default_size(600, 400);
+    let nb = new_notebook(app);
+    let view = text_view(app);
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    let label = Label::new(Some("Preview"));
+    nb.append_page(&preview_tagbar_wrap(app, sw.upcast_ref(), &view), Some(&label));
+    win.set_child(Some(&nb));
+    if minimap {
+        crate::support::app::keep(minimap_viewer_new(app));
+    }
+    win.present();
     spin();
-    preview_menu_attach(f.app);
-    f
+    preview_menu_attach(app);
+    Fixture { app, win, label }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's window
-    unsafe { g::gtk_window_destroy(f.win.cast()) };
+    f.win.destroy();
     spin();
 }
 
-fn gesture_of(label: W) -> *mut g::GtkGesture {
-    let mut found: *mut g::GtkGesture = null_mut();
-    // SAFETY: a live widget; the list and items released here, the gesture kept by the widget
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(label);
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i);
-            if is_a(c.cast(), g::gtk_gesture_click_get_type()) {
-                found = c.cast();
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    found
-}
-
-fn popover_of(f: &Fixture) -> W {
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(f.label);
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_popover_get_type()) {
-                return c;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn popover_of(f: &Fixture) -> Option<Popover> {
+    children(&f.label).into_iter().find_map(|c| c.downcast().ok())
 }
 
 /// Right click on the label: TRUE when a menu shows
 fn right_click(f: &Fixture) -> bool {
-    let gesture = gesture_of(f.label);
-    assert!(!gesture.is_null());
-    // SAFETY: the label's gesture and popover
-    unsafe {
-        assert_eq!(g::gtk_gesture_single_get_button(gesture.cast()), gdk::GDK_BUTTON_SECONDARY as c_uint);
-        let before = popover_of(f);
-        if !before.is_null() {
-            g::gtk_popover_popdown(before.cast());
-        }
-        spin();
-        gobject::g_signal_emit_by_name(gesture.cast(), c"pressed".as_ptr(), 1 as c_int, 5.0f64, 5.0f64);
-        spin();
-        let pop = popover_of(f);
-        !pop.is_null() && g::gtk_widget_get_visible(pop) != 0
+    let gesture = controllers::<GestureClick>(&f.label).pop().expect("a gesture");
+    assert_eq!(gesture.button(), BUTTON_SECONDARY);
+    if let Some(before) = popover_of(f) {
+        before.popdown();
     }
+    spin();
+    press(&gesture, 1, 5.0, 5.0);
+    spin();
+    popover_of(f).is_some_and(visible)
 }
 
-fn collect(w: W, buttons: &mut Vec<W>, rows: &mut String) {
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_separator_get_type()) {
-                rows.push_str("|---");
-            } else if is_a(c.cast(), g::gtk_button_get_type()) {
-                buttons.push(c);
-                rows.push('|');
-                let row = g::gtk_button_get_child(c.cast());
-                let mut r = g::gtk_widget_get_first_child(row);
-                while !r.is_null() {
-                    if is_a(r.cast(), g::gtk_label_get_type()) {
-                        let badge = g::gtk_widget_has_css_class(r, c"shortcut-badge".as_ptr()) != 0;
-                        rows.push_str(if badge { " key " } else { "" });
-                        rows.push_str(borrowed(g::gtk_label_get_text(r.cast())).unwrap());
-                    } else {
-                        rows.push_str(if g::gtk_widget_get_opacity(r) > 0.5 { "[x] " } else { "[ ] " });
-                    }
-                    r = g::gtk_widget_get_next_sibling(r);
+/// The rows of the menu under w: "|---", or "|" and the row's parts
+fn collect(w: &Widget, rows: &mut String) {
+    for c in children(w) {
+        if is::<Separator>(&c) {
+            rows.push_str("|---");
+        } else if is::<Button>(&c) {
+            rows.push('|');
+            for part in children(to::<Button>(&c).child().unwrap()) {
+                if is::<Label>(&part) {
+                    rows.push_str(if has_class(&part, "shortcut-badge") { " key " } else { "" });
+                    rows.push_str(&label_text(&part));
+                } else {
+                    rows.push_str(if part.opacity() > 0.5 { "[x] " } else { "[ ] " });
                 }
-            } else {
-                collect(c, buttons, rows);
             }
-            c = g::gtk_widget_get_next_sibling(c);
+        } else {
+            collect(&c, rows);
         }
     }
 }
 
 /// The menu's rows ("|Copy Name|---|[x] Tagbar key o"...)
-fn rows_of(f: &Fixture, buttons: &mut Vec<W>) -> String {
-    let pop = popover_of(f);
-    if pop.is_null() {
-        return "(none)".to_owned();
-    }
+fn rows_of(f: &Fixture) -> String {
+    let Some(pop) = popover_of(f) else { return "(none)".to_owned() };
     let mut rows = String::new();
-    collect(pop, buttons, &mut rows);
+    collect(pop.upcast_ref(), &mut rows);
     rows
 }
 
-fn button_named(buttons: &[W], name: &str) -> W {
-    for &b in buttons {
-        // SAFETY: live buttons and their children
-        unsafe {
-            let row = g::gtk_button_get_child(b.cast());
-            let mut r = g::gtk_widget_get_first_child(row);
-            while !r.is_null() {
-                if is_a(r.cast(), g::gtk_label_get_type()) && borrowed(g::gtk_label_get_text(r.cast())) == Some(name) {
-                    return b;
-                }
-                r = g::gtk_widget_get_next_sibling(r);
-            }
-        }
-    }
-    unreachable!("no row {name}");
-}
-
 fn clipboard_text(f: &Fixture) -> String {
-    // SAFETY: the window's clipboard; a GValue initialized and unset here
-    unsafe {
-        let p = gdk::gdk_clipboard_get_content(g::gtk_widget_get_clipboard(f.win));
-        if p.is_null() {
-            return "(none)".to_owned();
-        }
-        let mut v: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut v, gobject::G_TYPE_STRING);
-        let out = if gdk::gdk_content_provider_get_value(p, &mut v, null_mut()) != 0 {
-            borrowed(gobject::g_value_get_string(&v)).unwrap_or("").to_owned()
-        } else {
-            "(?)".to_owned()
-        };
-        gobject::g_value_unset(&mut v);
-        out
-    }
+    gui::clipboard_text(&f.win).unwrap_or("(none)".into())
 }
 
+#[track_caller]
 fn click_row(f: &Fixture, name: &str) {
-    let mut buttons = Vec::new();
-    rows_of(f, &mut buttons);
-    let pop = popover_of(f);
-    // SAFETY: a live button and popover
-    unsafe {
-        gobject::g_signal_emit_by_name(button_named(&buttons, name).cast(), c"clicked".as_ptr());
-        // The menu closed
-        assert_eq!(g::gtk_widget_get_visible(pop), 0);
-    }
+    let pop = popover_of(f).expect("a menu");
+    let label = gui::find_label(&pop, name).expect("a row");
+    click(gui::ancestor::<Button>(label).expect("a button"));
+    // The menu closed
+    assert!(!visible(&pop));
+    drop(pop);
     spin();
 }
 
 fn set_headings(f: &Fixture) {
-    // SAFETY: the app's buffer
-    unsafe {
-        let b = (*f.app).buffer.ptr();
-        g::gtk_text_buffer_create_tag(b, c"md_h1".as_ptr(), null::<c_char>());
-        let mut end: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_end_iter(b, &mut end);
-        g::gtk_text_buffer_insert_with_tags_by_name(b, &mut end, c"Heading\n".as_ptr(), -1, c"md_h1".as_ptr(),
-                                                    null::<c_char>());
-        g::gtk_text_buffer_get_end_iter(b, &mut end);
-        g::gtk_text_buffer_insert(b, &mut end, c"{ \"a\": 1 }\n".as_ptr(), -1);
-    }
+    let b = f.app.buffer.get().unwrap();
+    let heading = TextTag::new(Some("md_h1"));
+    b.tag_table().add(&heading);
+    b.insert_with_tags(&mut b.end_iter(), "Heading\n", &[&heading]);
+    b.insert(&mut b.end_iter(), "{ \"a\": 1 }\n");
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    preview_state::set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn items() {
@@ -256,25 +153,18 @@ fn items() {
     let repo_file = cwd.join("src").join("main.c").to_str().unwrap().to_owned();
     set_file(f.app, &repo_file, "main.c");
     set_headings(&f);
-    let repo_c = cstr(&repo_file);
-    // SAFETY: a new doc, freed here; the app and its buffer
-    unsafe {
-        let mut doc = PreviewDoc::new();
-        doc.add_path(0, b"$.a");
-        preview_location_shown(f.app, Some(&doc), repo_c.as_ptr());
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_start_iter((*f.app).buffer.ptr(), &mut it);
-        g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
-    }
+    let mut doc = PreviewDoc::new();
+    doc.add_path(0, b"$.a");
+    preview_location_shown(f.app, Some(&doc), Some(repo_file.as_bytes()));
+    let buffer = f.app.buffer.get().unwrap();
+    buffer.place_cursor(&buffer.start_iter());
     assert!(right_click(&f));
-    let mut buttons = Vec::new();
-    let rows = rows_of(&f, &mut buttons);
-    let minimap_on = { minimap_viewer_enabled(f.app) } != 0;
+    let rows = rows_of(&f);
+    let minimap_on = minimap_viewer_enabled(f.app) != 0;
     let want = format!("|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
                        if minimap_on { "[x]" } else { "[ ]" });
     assert_eq!(rows, want);
-    // SAFETY: a live popover
-    assert!(unsafe { g::gtk_widget_get_visible(popover_of(&f)) } != 0);
+    assert!(visible(popover_of(&f).unwrap()));
     // Each row does its action, the menu closed
     click_row(&f, "Copy Path");
     assert_eq!(clipboard_text(&f), repo_file);
@@ -295,8 +185,7 @@ fn items() {
     assert_eq!(minimap_viewer_enabled(f.app) != 0, !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
-    let mut buttons = Vec::new();
-    let rows = rows_of(&f, &mut buttons);
+    let rows = rows_of(&f);
     assert!(rows.contains("|[x] Tagbar key o"));
     assert!(rows.contains(if minimap_on { "|[ ] Minimap" } else { "|[x] Minimap" }));
     teardown(f);
@@ -310,15 +199,13 @@ fn some_items() {
     let f = setup(false);
     set_file(f.app, "/tmp/plain.txt", "plain.txt");
     assert!(right_click(&f));
-    let mut buttons = Vec::new();
-    assert_eq!(rows_of(&f, &mut buttons), "|Copy Name|Copy Path");
+    assert_eq!(rows_of(&f), "|Copy Name|Copy Path");
     teardown(f);
 
     // No file: the toggles only, without a line before them
     let f = setup(true);
     assert!(right_click(&f));
-    let mut buttons = Vec::new();
-    let rows = rows_of(&f, &mut buttons);
+    let rows = rows_of(&f);
     assert!(rows.starts_with("|[") && rows.ends_with(" Minimap"));
     teardown(f);
 
@@ -326,15 +213,14 @@ fn some_items() {
     let f = setup(true);
     set_file(f.app, "/tmp/plain.txt", "plain.txt");
     assert!(right_click(&f));
-    let mut buttons = Vec::new();
-    let rows = rows_of(&f, &mut buttons);
+    let rows = rows_of(&f);
     assert!(rows.starts_with("|Copy Name|Copy Path|---|[") && rows.ends_with(" Minimap"));
     teardown(f);
 
     // Nothing applies: no menu
     let f = setup(false);
     assert!(!right_click(&f));
-    assert!(popover_of(&f).is_null());
+    assert!(popover_of(&f).is_none());
     teardown(f);
 }
 
@@ -342,18 +228,13 @@ fn no_label() {
     if no_display() {
         return;
     }
-    // SAFETY: a zeroed AppData is what g_new0() gave (kept, as the C test did); GTK is started
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        crate::support::app::with_notebook(app);
-        gobject::g_object_ref_sink((*app).notebook.ptr().cast());
-        // A page added without a tab label (none until the notebook is
-        // shown): nothing attached, nothing broken
-        let page = g::gtk_label_new(c"page".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, null_mut());
-        assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
-        preview_menu_attach(app);
-        assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
-        gobject::g_object_unref((*app).notebook.ptr().cast()); // balances the reference above
-    }
+    let app = app_new();
+    let nb = new_notebook(app);
+    // A page added without a tab label (none until the notebook is
+    // shown): nothing attached, nothing broken
+    let page = Label::new(Some("page"));
+    nb.append_page(&page, None::<&Widget>);
+    assert!(nb.tab_label(&page).is_none());
+    preview_menu_attach(app);
+    assert!(nb.tab_label(&page).is_none());
 }

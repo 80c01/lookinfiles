@@ -7,20 +7,17 @@
 //! case, expect_slow from the start costs. Waits poll, up to a few seconds.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use crate::support::preview_raw::{preview_busy_attach, preview_busy_show_then, preview_busy_start,
-                                  preview_busy_wrap};
+use crate::support::gui::{first, last, next, same, to, visible};
+use crate::support::{poll, setenv, Suite};
+use gtk4::gio::Cancellable;
+use gtk4::prelude::*;
+use gtk4::{Align, Label, Overlay, Spinner, Widget, Window};
+use lookin::core::app_types::App;
 use lookin::preview::preview_busy::*;
 use std::cell::Cell;
 use std::ffi::c_int;
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "preview_busy",
@@ -40,121 +37,43 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// Run the main loop until cond() or 5 s; its result
-fn wait_for(mut cond: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(5);
-    while !cond() && Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-    cond()
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn now_us() -> i64 {
-    // SAFETY: no arguments
-    gtk4::glib::monotonic_time()
-}
-
 struct Fixture {
-    win: *mut g::GtkWidget,
-    content: *mut g::GtkWidget,
-    wrap: *mut g::GtkWidget,
-    notice: *mut g::GtkWidget,
-    label: *mut g::GtkWidget,
-    spinner: *mut g::GtkWidget,
+    win: Window,
+    content: Label,
+    wrap: Overlay,
+    notice: Widget,
+    label: Label,
+    spinner: Spinner,
     app: App,
 }
 
-fn is_a(w: *mut g::GtkWidget, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
 fn setup(shown: bool) -> Fixture {
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 400, 300);
-        let content = g::gtk_label_new(c"previous".as_ptr());
-        let wrap = preview_busy_wrap(content);
-        assert!(is_a(wrap, g::gtk_overlay_get_type()));
-        assert!(g::gtk_overlay_get_child(wrap.cast()) == content);
-        let notice = g::gtk_widget_get_next_sibling(content);
-        assert!(!notice.is_null());
-        let spinner = g::gtk_widget_get_first_child(notice);
-        let label = g::gtk_widget_get_last_child(notice);
-        assert!(is_a(spinner, g::gtk_spinner_get_type()));
-        assert!(is_a(label, g::gtk_label_get_type()));
-        g::gtk_window_set_child(win.cast(), wrap);
-        preview_busy_attach(app, wrap);
-        assert!(preview_busy_attached(app) != 0);
-        if shown {
-            g::gtk_window_present(win.cast());
-            assert!(wait_for(|| g::gtk_widget_get_mapped(content) != 0));
-        }
-        Fixture { win, content, wrap, notice, label, spinner, app }
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(400, 300);
+    let content = Label::new(Some("previous"));
+    let wrap = preview_busy_wrap(content.upcast_ref());
+    assert!(same(&wrap.child().unwrap(), &content));
+    let notice = next(&content);
+    let (spinner, label) = (to(first(&notice)), to(last(&notice)));
+    win.set_child(Some(&wrap));
+    preview_busy_attach(app, &wrap);
+    assert!(preview_busy_attached(app) != 0);
+    if shown {
+        win.present();
+        assert!(poll(|| content.is_mapped()));
     }
+    Fixture { win, content, wrap, notice, label, spinner, app }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's objects
-    unsafe {
-        preview_busy_stop(f.app);
-        g::gtk_window_destroy(f.win.cast());
-    }
+    preview_busy_stop(f.app);
+    f.win.destroy();
     spin(20);
 }
 
-fn visible(w: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn label(f: &Fixture) -> &'static str {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(f.label.cast())).unwrap() }
-}
-
-fn opacity(w: *mut g::GtkWidget) -> f64 {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_opacity(w) }
-}
-
-fn spinning(f: &Fixture) -> bool {
-    // SAFETY: a live spinner
-    unsafe { g::gtk_spinner_get_spinning(f.spinner.cast()) != 0 }
-}
-
-fn start(app: App, name: Option<&str>, c: *mut gio::GCancellable) {
-    let n = name.map(cstr);
-    // SAFETY: the app; NULL or a C string; NULL or a cancellable
-    unsafe { preview_busy_start(app, n.as_ref().map_or(null(), |n| n.as_ptr()), c) };
-}
-
-fn new_cancellable() -> *mut gio::GCancellable {
-    // SAFETY: no arguments
-    unsafe { gio::g_cancellable_new() }
-}
-
-fn cancel(c: *mut gio::GCancellable) {
-    // SAFETY: a live cancellable
-    unsafe { gio::g_cancellable_cancel(c) };
-}
-
-fn unref<T>(p: *mut T) {
-    // SAFETY: a reference of the test's
-    unsafe { gobject::g_object_unref(p.cast()) };
+fn start(app: App, name: Option<&str>, c: Option<&Cancellable>) {
+    preview_busy_start(app, name.map(str::as_bytes), c);
 }
 
 fn built() {
@@ -162,24 +81,20 @@ fn built() {
         return;
     }
     let f = setup(false);
-    // SAFETY: the fixture's widgets
-    unsafe {
-        assert!(!visible(f.notice));
-        assert!(g::gtk_widget_has_css_class(f.notice, c"preview-busy".as_ptr()) != 0);
-        assert_eq!(g::gtk_widget_get_can_target(f.notice), 0);
-        assert_eq!(g::gtk_widget_get_halign(f.notice), g::GTK_ALIGN_CENTER);
-        assert_eq!(g::gtk_widget_get_valign(f.notice), g::GTK_ALIGN_START);
-        assert_eq!(g::gtk_widget_get_margin_top(f.notice), 24);
-        assert_eq!(g::gtk_label_get_ellipsize(f.label.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
-        assert!(g::gtk_widget_get_hexpand(f.wrap) != 0 && g::gtk_widget_get_vexpand(f.wrap) != 0);
-        // Without a notice: nothing happens
-        let none: App = crate::support::app::app_new();
-        let c = new_cancellable();
-        start(none, Some("x"), c);
-        preview_busy_stop(none);
-        preview_busy_learn(none, PREVIEW_DISPLAY_TEXT, 100000, 0);
-        unref(c);
-    }
+    assert!(!visible(&f.notice));
+    assert!(f.notice.has_css_class("preview-busy"));
+    assert!(!f.notice.can_target());
+    assert_eq!(f.notice.halign(), Align::Center);
+    assert_eq!(f.notice.valign(), Align::Start);
+    assert_eq!(f.notice.margin_top(), 24);
+    assert_eq!(f.label.ellipsize(), gtk4::pango::EllipsizeMode::Middle);
+    assert!(f.wrap.hexpands() && f.wrap.vexpands());
+    // Without a notice: nothing happens
+    let none = app_new();
+    let c = Cancellable::new();
+    start(none, Some("x"), Some(&c));
+    preview_busy_stop(none);
+    preview_busy_learn(none, PREVIEW_DISPLAY_TEXT, 100000, 0);
     teardown(f);
 }
 
@@ -188,61 +103,58 @@ fn delay() {
         return;
     }
     let f = setup(true);
-    let c = new_cancellable();
+    let c = Cancellable::new();
     // NULL or cancelled: no notice
-    start(f.app, Some("a.txt"), null_mut());
-    let done = new_cancellable();
-    cancel(done);
-    start(f.app, Some("a.txt"), done);
+    start(f.app, Some("a.txt"), None);
+    let done = Cancellable::new();
+    done.cancel();
+    start(f.app, Some("a.txt"), Some(&done));
     spin(250);
-    assert!(!visible(f.notice));
+    assert!(!visible(&f.notice));
 
-    start(f.app, Some("a.txt"), c);
+    start(f.app, Some("a.txt"), Some(&c));
     spin(40); // before the delay
-    assert!(!visible(f.notice));
-    assert!(wait_for(|| visible(f.notice)));
-    assert_eq!(label(&f), "Rendering a.txt…");
-    assert!((opacity(f.content) - 0.45).abs() < 0.01);
-    assert!(spinning(&f));
+    assert!(!visible(&f.notice));
+    assert!(poll(|| visible(&f.notice)));
+    assert_eq!(f.label.text(), "Rendering a.txt…");
+    assert!((f.content.opacity() - 0.45).abs() < 0.01);
+    assert!(f.spinner.is_spinning());
 
     // Shown: the next rendering takes it at once
-    let c2 = new_cancellable();
-    start(f.app, Some("b.md"), c2);
-    assert!(visible(f.notice));
-    assert_eq!(label(&f), "Rendering b.md…");
+    let c2 = Cancellable::new();
+    start(f.app, Some("b.md"), Some(&c2));
+    assert!(visible(&f.notice));
+    assert_eq!(f.label.text(), "Rendering b.md…");
     // The previous cancellable is no longer followed
-    cancel(c);
+    c.cancel();
     spin(50);
-    assert!(visible(f.notice));
+    assert!(visible(&f.notice));
 
     preview_busy_stop(f.app);
-    assert!(!visible(f.notice));
-    assert!((opacity(f.content) - 1.0).abs() < 0.01);
-    assert!(!spinning(&f));
+    assert!(!visible(&f.notice));
+    assert!((f.content.opacity() - 1.0).abs() < 0.01);
+    assert!(!f.spinner.is_spinning());
     // Stopped before the delay: never shown
-    let c3 = new_cancellable();
-    start(f.app, Some("c"), c3);
+    let c3 = Cancellable::new();
+    start(f.app, Some("c"), Some(&c3));
     preview_busy_stop(f.app);
     spin(250);
-    assert!(!visible(f.notice));
+    assert!(!visible(&f.notice));
     // A NULL name
-    start(f.app, None, c3);
-    assert!(wait_for(|| visible(f.notice)));
-    assert_eq!(label(&f), "Rendering …");
+    start(f.app, None, Some(&c3));
+    assert!(poll(|| visible(&f.notice)));
+    assert_eq!(f.label.text(), "Rendering …");
     // Cancelled: hidden once idle
-    cancel(c3);
-    assert!(visible(f.notice));
-    assert!(wait_for(|| !visible(f.notice)));
-    assert!((opacity(f.content) - 1.0).abs() < 0.01);
+    c3.cancel();
+    assert!(visible(&f.notice));
+    assert!(poll(|| !visible(&f.notice)));
+    assert!((f.content.opacity() - 1.0).abs() < 0.01);
     // Cancelled before the delay: never shown
-    let c4 = new_cancellable();
-    start(f.app, Some("d"), c4);
-    cancel(c4);
+    let c4 = Cancellable::new();
+    start(f.app, Some("d"), Some(&c4));
+    c4.cancel();
     spin(250);
-    assert!(!visible(f.notice));
-    for x in [c, c2, c3, c4, done] {
-        unref(x);
-    }
+    assert!(!visible(&f.notice));
     teardown(f);
 }
 
@@ -260,15 +172,13 @@ impl Drop for Guard {
     }
 }
 
-fn show(app: App, name: &str, c: *mut gio::GCancellable, data: usize) {
-    let n = cstr(name);
+fn show(app: App, name: &str, c: Option<&Cancellable>, data: usize) {
     let guard = (data == 7).then(|| Guard);
     let then = Box::new(move || {
         let _held = &guard;
         THEN_CALLS.set(THEN_CALLS.get() + 1);
     });
-    // SAFETY: the app, a C string, NULL or a cancellable
-    unsafe { preview_busy_show_then(app, n.as_ptr(), c, then) };
+    preview_busy_show_then(app, name.as_bytes(), c, then);
 }
 
 fn calls() -> (i32, i32) {
@@ -287,53 +197,50 @@ fn show_then() {
     let hidden = setup(false);
     // Not on screen: at once
     reset_calls();
-    let c = new_cancellable();
-    show(hidden.app, "a", c, 7);
+    let c = Cancellable::new();
+    show(hidden.app, "a", Some(&c), 7);
     assert_eq!(calls(), (1, 1));
-    assert!(!visible(hidden.notice));
-    show(hidden.app, "a", null_mut(), 7);
+    assert!(!visible(&hidden.notice));
+    show(hidden.app, "a", None, 7);
     assert_eq!(THEN_CALLS.get(), 2);
     // Cancelled: never run, destroyed
-    let gone = new_cancellable();
-    cancel(gone);
-    show(hidden.app, "a", gone, 7);
+    let gone = Cancellable::new();
+    gone.cancel();
+    show(hidden.app, "a", Some(&gone), 7);
     assert_eq!(calls(), (2, 3));
     teardown(hidden);
 
     let f = setup(true);
     reset_calls();
-    show(f.app, "slow.md", gone, 7);
+    show(f.app, "slow.md", Some(&gone), 7);
     assert_eq!(calls(), (0, 1));
     // On screen: the notice at once, the function after its frame
-    show(f.app, "slow.md", c, 7);
-    assert!(visible(f.notice));
-    assert_eq!(label(&f), "Rendering slow.md…");
+    show(f.app, "slow.md", Some(&c), 7);
+    assert!(visible(&f.notice));
+    assert_eq!(f.label.text(), "Rendering slow.md…");
     assert_eq!(THEN_CALLS.get(), 0);
-    assert!(wait_for(|| THEN_CALLS.get() >= 1));
+    assert!(poll(|| THEN_CALLS.get() >= 1));
     assert_eq!(calls(), (1, 2));
     // A second one for the same rendering replaces the first; stop drops it
-    show(f.app, "slow.md", c, 7);
-    show(f.app, "slow.md", c, 7);
+    show(f.app, "slow.md", Some(&c), 7);
+    show(f.app, "slow.md", Some(&c), 7);
     assert_eq!(DESTROY_CALLS.get(), 3);
     preview_busy_stop(f.app);
     assert_eq!(DESTROY_CALLS.get(), 4);
     spin(200);
     assert_eq!(THEN_CALLS.get(), 1);
     // A cancellation drops it too
-    let c2 = new_cancellable();
-    show(f.app, "x", c2, 7);
-    cancel(c2);
+    let c2 = Cancellable::new();
+    show(f.app, "x", Some(&c2), 7);
+    c2.cancel();
     assert_eq!(DESTROY_CALLS.get(), 5);
     spin(200);
     assert_eq!(THEN_CALLS.get(), 1);
     // NULL data: not destroyed
-    let c3 = new_cancellable();
-    show(f.app, "y", c3, 0);
-    assert!(wait_for(|| THEN_CALLS.get() >= 2));
+    let c3 = Cancellable::new();
+    show(f.app, "y", Some(&c3), 0);
+    assert!(poll(|| THEN_CALLS.get() >= 2));
     assert_eq!(calls(), (2, 5));
-    for x in [c, c2, c3, gone] {
-        unref(x);
-    }
     teardown(f);
 }
 
@@ -359,27 +266,21 @@ fn learn() {
     // Hidden (realized, unmapped): no frame comes, the wait (2 s at most)
     // says nothing
     let hidden = setup(true);
-    // SAFETY: the fixture's widgets and app
-    unsafe {
-        g::gtk_widget_set_visible(hidden.win, 0);
-        assert_eq!(g::gtk_widget_get_mapped(hidden.content), 0);
-        preview_busy_learn(hidden.app, PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
-    }
+    hidden.win.set_visible(false);
+    assert!(!hidden.content.is_mapped());
+    preview_busy_learn(hidden.app, PREVIEW_DISPLAY_RENDERED, 4096, glib::monotonic_time() - 10_000_000);
     spin(2300);
     assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
     teardown(hidden);
     let f = setup(true);
     // Too small to say anything: nothing learnt
-    preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4095, now_us() - 10_000_000);
+    preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4095, glib::monotonic_time() - 10_000_000);
     spin(100);
     assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
     // A display of 4 KB that took 10 s: the cost becomes (2000 + 2.5 s) / 2 per KB
-    // SAFETY: the fixture's widget and app
-    unsafe {
-        g::gtk_widget_queue_draw(f.content);
-        preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
-    }
-    wait_for(|| slow(PREVIEW_DISPLAY_RENDERED, 1024));
+    f.content.queue_draw();
+    preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4096, glib::monotonic_time() - 10_000_000);
+    poll(|| slow(PREVIEW_DISPLAY_RENDERED, 1024));
     assert!(slow(PREVIEW_DISPLAY_RENDERED, 1024));
     assert!(!slow(PREVIEW_DISPLAY_RENDERED, 0));
     // Half the measure (about 1.25 s per KB, not 2.5 s): 60 bytes are not slow

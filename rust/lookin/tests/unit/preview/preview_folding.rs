@@ -6,24 +6,21 @@
 //! preview shows another file or no fold points. Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, text_view};
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::app_events_subscribe;
-use crate::support::preview_raw::{preview_folding_restoring, preview_folding_shown, preview_folding_state,
-                                  preview_state_set_file};
-use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
-use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_made,
-                                       preview_folding_key};
+use crate::support::gui::{tags_at, to};
+use crate::support::{iterate, Suite};
+use gtk4::gdk::{ffi as gd, Rectangle, RGBA};
+use gtk4::prelude::*;
+use gtk4::{Label, ScrolledWindow, TextBuffer, TextTag, TextView, TextWindowType, Window};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_types::App;
+use lookin::preview::preview_doc::{PreviewDoc, PreviewFold, PREVIEW_FOLD_AUTO};
+use lookin::preview::preview_folding::*;
+use lookin::preview::preview_state;
 use lookin::theme::palette::{palette_color, ROLES};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "preview_folding",
@@ -39,11 +36,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (preview/preview_doc.rs)
 const MARK_OPEN: &str = "\u{25BE}";
-use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {
@@ -60,7 +55,7 @@ fn on_stale(_app: App) {
 
 struct Fixture {
     app: App,
-    win: *mut g::GtkWidget,
+    win: Window,
 }
 
 fn spin() {
@@ -75,44 +70,36 @@ fn spin_n(n: usize) {
     }
 }
 
-/// The app is kept (leaked), as the C test did
-fn setup() -> Fixture {
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    let f = unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 500, 300);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
-        g::gtk_window_set_child(win.cast(), sw);
-        g::gtk_window_present(win.cast());
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        Fixture { app, win }
-    };
-    STALE.set(0);
-    spin();
-    f
+fn view(f: &Fixture) -> TextView {
+    to(f.app.text_view.get().expect("the view"))
 }
 
-fn handlers_of(buffer: *mut g::GtkTextBuffer, app: App) -> c_uint {
-    // SAFETY: a live buffer
-    unsafe {
-        gobject::g_signal_handler_find(buffer.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
-                                       std::ptr::from_ref(app).cast_mut().cast()) as c_uint
-    }
+fn buffer(f: &Fixture) -> TextBuffer {
+    f.app.buffer.get().expect("the buffer")
+}
+
+/// The app is kept (leaked), as the C test did
+fn setup() -> Fixture {
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(500, 300);
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&text_view(app)));
+    win.set_child(Some(&sw));
+    win.present();
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    STALE.set(0);
+    spin();
+    Fixture { app, win }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's app and window
-    unsafe {
-        preview_folding_free(f.app);
-        assert!(!preview_folding_made(f.app));
-        // The buffer's cursor no longer followed
-        assert_eq!(handlers_of((*f.app).buffer.ptr(), f.app), 0);
-        g::gtk_window_destroy(f.win.cast());
-    }
+    preview_folding_free(f.app);
+    assert!(!preview_folding_made(f.app));
+    // The buffer's cursor no longer followed: no call into the freed state
+    cursor_to(&f, 0);
+    assert!(!preview_folding_made(f.app));
+    f.win.destroy();
     spin();
 }
 
@@ -123,9 +110,7 @@ fn text() -> String {
 }
 
 fn set_text(f: &Fixture, t: &str) {
-    let c = cstr(t);
-    // SAFETY: a live buffer; valid UTF-8
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), c.as_ptr(), -1) };
+    buffer(f).set_text(t);
 }
 
 fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
@@ -133,15 +118,12 @@ fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
 }
 
 fn shown(f: &Fixture, doc: Option<&PreviewDoc>, path: Option<&str>) {
-    let p = path.map(cstr);
-    // SAFETY: the app; path NULL or a string
-    unsafe { preview_folding_shown(f.app, doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    preview_folding_shown(f.app, doc, path.map(str::as_bytes));
 }
 
 fn new_doc() -> PreviewDoc {
     PreviewDoc::new()
 }
-
 
 fn show(f: &Fixture, path: Option<&str>) {
     set_text(f, &text());
@@ -153,68 +135,35 @@ fn show(f: &Fixture, path: Option<&str>) {
 }
 
 fn set_file(f: &Fixture, path: &str, name: &str) {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: the app; two strings
-    unsafe { preview_state_set_file(f.app, p.as_ptr(), n.as_ptr()) };
-}
-
-fn iter() -> g::GtkTextIter {
-    // SAFETY: a plain structure, filled by GTK before use
-    unsafe { std::mem::zeroed() }
+    preview_state::set_file(f.app, Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
 fn cursor_to(f: &Fixture, offset: c_int) {
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
-        g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
-    }
+    let b = buffer(f);
+    b.place_cursor(&b.iter_at_offset(offset));
 }
 
 fn cursor(f: &Fixture) -> c_int {
-    let mut it = iter();
-    // SAFETY: a live buffer
-    unsafe {
-        let b = (*f.app).buffer.ptr();
-        g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
-        g::gtk_text_iter_get_offset(&it)
-    }
+    let b = buffer(f);
+    b.iter_at_mark(&b.get_insert()).offset()
 }
 
-fn lookup(f: &Fixture, tag: &str) -> *mut g::GtkTextTag {
-    let n = cstr(tag);
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table((*f.app).buffer.ptr()), n.as_ptr()) }
+fn lookup(f: &Fixture, tag: &str) -> Option<TextTag> {
+    buffer(f).tag_table().lookup(tag)
 }
 
 fn tagged(f: &Fixture, tag: &str, offset: c_int) -> bool {
-    let mut it = iter();
-    let t = lookup(f, tag);
-    // SAFETY: a live buffer and tag
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
-        !t.is_null() && g::gtk_text_iter_has_tag(&it, t) != 0
-    }
+    lookup(f, tag).is_some_and(|t| buffer(f).iter_at_offset(offset).has_tag(&t))
 }
 
 /// The paragraph background of a tag, "#rrggbb"
 fn tag_background(f: &Fixture, tag: &str) -> String {
-    let t = lookup(f, tag);
-    let mut rgba: *mut gdk::GdkRGBA = null_mut();
-    // SAFETY: a live tag; a boxed property read into a pointer (a copy,
-    // freed here), NULL-terminated
-    unsafe {
-        gobject::g_object_get(t.cast(), c"paragraph-background-rgba".as_ptr(), &mut rgba as *mut *mut gdk::GdkRGBA,
-                              null::<c_char>());
-        let c = |v: f32| (v as f64 * 255.0 + 0.5) as c_uint;
-        let s = format!("#{:02x}{:02x}{:02x}", c((*rgba).red), c((*rgba).green), c((*rgba).blue));
-        gdk::gdk_rgba_free(rgba);
-        s
-    }
+    let rgba: RGBA = lookup(f, tag).unwrap().paragraph_background_rgba().expect("a colour");
+    let c = |v: f32| (v as f64 * 255.0 + 0.5) as c_uint;
+    format!("#{:02x}{:02x}{:02x}", c(rgba.red()), c(rgba.green()), c(rgba.blue()))
 }
 
-fn key(f: &Fixture, keyval: c_int, state: gdk::GdkModifierType) -> bool {
+fn key(f: &Fixture, keyval: c_int, state: gd::GdkModifierType) -> bool {
     preview_folding_key(f.app, keyval as c_uint, state) != 0
 }
 
@@ -234,20 +183,15 @@ impl Fold {
 }
 
 fn state_of(app: App, path: Option<&str>) -> Option<Fold> {
-    let p = path.map(cstr);
-    // SAFETY: app NULL or live; path NULL or a string
-    unsafe { preview_folding_state(app, p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
+    preview_folding_state(app, path?.as_bytes()).map(Fold)
 }
 
 fn restoring(f: &Fixture, path: &str) -> bool {
-    let p = cstr(path);
-    // SAFETY: the app; a string
-    unsafe { preview_folding_restoring(f.app, p.as_ptr()) != 0 }
+    preview_folding_restoring(f.app, Some(path.as_bytes()))
 }
 
 fn char_count(f: &Fixture) -> c_int {
-    // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer.ptr()) }
+    buffer(f).char_count()
 }
 
 fn marks() {
@@ -258,7 +202,7 @@ fn marks() {
     // Nothing with fold points shown yet: no tags made
     set_text(&f, &text());
     shown(&f, None, Some("/a.json"));
-    assert!(lookup(&f, "fold_scope").is_null());
+    assert!(lookup(&f, "fold_scope").is_none());
     set_file(&f, "/a.json", "a.json");
     // Marked as shown, the cursor not moved since
     set_text(&f, &text());
@@ -273,11 +217,8 @@ fn marks() {
     cursor_to(&f, 28); // in "b": block i
     show(&f, Some("/a.json"));
     // A tag of the preview made after the marks'
-    // SAFETY: a live buffer; an int property, NULL-terminated
-    unsafe {
-        g::gtk_text_buffer_create_tag((*f.app).buffer.ptr(), c"later".as_ptr(), c"weight".as_ptr(), PANGO_WEIGHT_BOLD,
-                                      null::<c_char>());
-    }
+    let later = TextTag::builder().name("later").weight(700).build();
+    buffer(&f).tag_table().add(&later);
     cursor_to(&f, 28);
     assert!(tagged(&f, "fold_scope", 19));
     assert!(tagged(&f, "fold_scope", 35));
@@ -291,12 +232,8 @@ fn marks() {
     assert_eq!(tag_background(&f, "fold_scope"), palette_color(pal("bg_block")).as_str());
     assert_eq!(tag_background(&f, "fold_cursor_line"), palette_color(pal("bg_hover")).as_str());
     // The cursor line tag above all others
-    let line = lookup(&f, "fold_cursor_line");
-    // SAFETY: a live tag and buffer
-    unsafe {
-        assert_eq!(g::gtk_text_tag_get_priority(line),
-                   g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*f.app).buffer.ptr())) - 1);
-    }
+    let line = lookup(&f, "fold_cursor_line").unwrap();
+    assert_eq!(line.priority(), buffer(&f).tag_table().size() - 1);
     // On a line of block o: o marked, i not
     cursor_to(&f, 12);
     assert!(tagged(&f, "fold_scope", 11));
@@ -320,7 +257,7 @@ fn marks() {
     assert!(!tagged(&f, "fold_cursor_line", 11));
     cursor_to(&f, 28);
     assert!(!tagged(&f, "fold_cursor_line", 27));
-    assert!(!key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(!key(&f, gd::GDK_KEY_Tab, 0));
     show(&f, None);
     assert!(!tagged(&f, "fold_cursor_line", 27));
     cursor_to(&f, 12);
@@ -338,7 +275,7 @@ fn keys() {
     assert!(state_of(f.app, Some("/a.json")).is_none());
     // Tab in block i: i toggled, stale, its focus kept
     cursor_to(&f, 30);
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     assert_eq!(STALE.get(), 1);
     let fold = state_of(f.app, Some("/a.json")).expect("a fold state");
     assert_eq!(fold.level(), PREVIEW_FOLD_AUTO);
@@ -352,12 +289,12 @@ fn keys() {
     show(&f, Some("/b.json"));
     // (where setting the text left it: at the end)
     assert_eq!(cursor(&f), char_count(&f));
-    assert!(!key(&f, gdk::GDK_KEY_KP_Tab, 0));
+    assert!(!key(&f, gd::GDK_KEY_KP_Tab, 0));
     set_file(&f, "/a.json", "a.json");
     show(&f, Some("/a.json"));
     cursor_to(&f, 30);
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     let fold = state_of(f.app, Some("/a.json")).unwrap();
     assert!(fold.has("i"));
     drop(fold);
@@ -368,13 +305,13 @@ fn keys() {
     assert_eq!(cursor(&f), 19);
     assert!(!restoring(&f, "/a.json"));
     // KP_Tab toggles it back
-    assert!(key(&f, gdk::GDK_KEY_KP_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_KP_Tab, 0));
     let fold = state_of(f.app, Some("/a.json")).unwrap();
     assert_eq!(fold.toggled(), 0);
     drop(fold);
     // A block gone after the rebuild: the enclosing one gets the cursor
     cursor_to(&f, 28);
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     set_text(&f, &text());
     let mut doc = new_doc();
     add_fold(&mut doc, 5, 38, "o");
@@ -385,17 +322,17 @@ fn keys() {
     // Shift+Tab cycles the level, the hand toggles dropped
     STALE.set(0);
     cursor_to(&f, 12);
-    assert!(key(&f, gdk::GDK_KEY_Tab, gdk::GDK_SHIFT_MASK));
+    assert!(key(&f, gd::GDK_KEY_Tab, gd::GDK_SHIFT_MASK));
     let fold = state_of(f.app, Some("/a.json")).unwrap();
     assert_eq!(fold.level(), 1);
     assert_eq!(fold.toggled(), 0);
     drop(fold);
-    assert!(key(&f, gdk::GDK_KEY_ISO_Left_Tab, 0));
-    assert!(key(&f, gdk::GDK_KEY_KP_Tab, gdk::GDK_SHIFT_MASK));
+    assert!(key(&f, gd::GDK_KEY_ISO_Left_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_KP_Tab, gd::GDK_SHIFT_MASK));
     let fold = state_of(f.app, Some("/a.json")).unwrap();
     assert_eq!(fold.level(), PREVIEW_FOLD_OPEN);
     drop(fold);
-    assert!(key(&f, gdk::GDK_KEY_ISO_Left_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_ISO_Left_Tab, 0));
     let fold = state_of(f.app, Some("/a.json")).unwrap();
     assert_eq!(fold.level(), 1);
     drop(fold);
@@ -403,17 +340,17 @@ fn keys() {
     // Header line: Tab taken, nothing done; Shift+Tab still cycles
     STALE.set(0);
     cursor_to(&f, 1);
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     assert_eq!(STALE.get(), 0);
     // Not ours: other keys, Ctrl or Alt
-    assert!(!key(&f, gdk::GDK_KEY_a, 0));
+    assert!(!key(&f, gd::GDK_KEY_a, 0));
     cursor_to(&f, 12);
-    assert!(!key(&f, gdk::GDK_KEY_Tab, gdk::GDK_CONTROL_MASK));
-    assert!(!key(&f, gdk::GDK_KEY_Tab, gdk::GDK_ALT_MASK));
+    assert!(!key(&f, gd::GDK_KEY_Tab, gd::GDK_CONTROL_MASK));
+    assert!(!key(&f, gd::GDK_KEY_Tab, gd::GDK_ALT_MASK));
     assert_eq!(STALE.get(), 0);
     // Another file shown: nothing
     set_file(&f, "/b.json", "b.json");
-    assert!(!key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(!key(&f, gd::GDK_KEY_Tab, 0));
     assert!(state_of(f.app, Some("/b.json")).is_none());
     assert!(state_of(f.app, None).is_none());
     teardown(f);
@@ -421,18 +358,11 @@ fn keys() {
 
 /// Widget coordinates of the middle of the character at offset
 fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
-    let mut it = iter();
-    // SAFETY: a live buffer and view
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
-        let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        let view = (*f.app).text_view.ptr().cast();
-        g::gtk_text_view_get_iter_location(view, &it, &mut r);
-        let (mut wx, mut wy) = (0, 0);
-        g::gtk_text_view_buffer_to_window_coords(view, g::GTK_TEXT_WINDOW_WIDGET, r.x + (r.width / 2).max(1),
-                                                 r.y + r.height / 2, &mut wx, &mut wy);
-        (wx as f64, wy as f64)
-    }
+    let view = view(f);
+    let r = view.iter_location(&buffer(f).iter_at_offset(offset));
+    let (x, y) = (r.x() + (r.width() / 2).max(1), r.y() + r.height() / 2);
+    let (wx, wy) = view.buffer_to_window_coords(TextWindowType::Widget, x, y);
+    (wx as f64, wy as f64)
 }
 
 fn click_at(f: &Fixture, offset: c_int) -> bool {
@@ -448,15 +378,12 @@ fn click() {
     set_file(&f, "/a.json", "a.json");
     // A gutter (the viewer's line numbers) and margins: widget and text
     // coordinates differ
-    // SAFETY: a live view
-    unsafe {
-        let gutter = g::gtk_label_new(c"gutter".as_ptr());
-        g::gtk_widget_set_size_request(gutter, 60, -1);
-        let view = (*f.app).text_view.ptr().cast();
-        g::gtk_text_view_set_gutter(view, g::GTK_TEXT_WINDOW_LEFT, gutter);
-        g::gtk_text_view_set_left_margin(view, 40);
-        g::gtk_text_view_set_top_margin(view, 30);
-    }
+    let gutter = Label::new(Some("gutter"));
+    gutter.set_size_request(60, -1);
+    let v = view(&f);
+    v.set_gutter(TextWindowType::Left, Some(&gutter));
+    v.set_left_margin(40);
+    v.set_top_margin(30);
     show(&f, Some("/a.json"));
     spin_n(100);
     // The twisty of block i (offset 21)
@@ -501,7 +428,7 @@ fn nested_gone() {
     shown(&f, Some(&doc), Some("/n.json"));
     drop(doc);
     cursor_to(&f, 18); // in x: block c
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     // Rebuilt without c: the cursor goes to b, the nearest one around it
     set_text(&f, t);
     let mut doc = new_doc();
@@ -521,59 +448,34 @@ fn buffer_replaced() {
     set_file(&f, "/a.json", "a.json");
     show(&f, Some("/a.json"));
     // A new buffer: its cursor followed, the old one's no more
-    // SAFETY: live view and buffers; the old one kept by its reference
-    let old = unsafe {
-        let old = gobject::g_object_ref((*f.app).buffer.ptr().cast()) as *mut g::GtkTextBuffer;
-        let b = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_view_set_buffer((*f.app).text_view.ptr().cast(), b);
-        gobject::g_object_unref(b.cast());
-        (*f.app).buffer.set_ptr(b);
-        old
-    };
+    let old = buffer(&f);
+    let new = TextBuffer::new(None);
+    view(&f).set_buffer(Some(&new));
+    f.app.buffer.set(Some(&new));
     show(&f, Some("/a.json"));
     cursor_to(&f, 12);
     assert!(tagged(&f, "fold_cursor_line", 11));
-    let mut it = iter();
-    // SAFETY: the old buffer, still referenced
-    unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(old, &mut it, 28);
-        g::gtk_text_buffer_place_cursor(old, &it);
-    }
+    old.place_cursor(&old.iter_at_offset(28));
     assert!(tagged(&f, "fold_cursor_line", 11));
-    assert_eq!(handlers_of(old, f.app), 0);
-    // SAFETY: our reference
-    unsafe { gobject::g_object_unref(old.cast()) };
+    assert!(!tags_at(&old, 28).contains(&"fold_cursor_line".to_string()));
     teardown(f);
 }
 
-/// The cursor's line in the view: true when shown
-fn cursor_lines(f: &Fixture) -> (gdk::GdkRectangle, gdk::GdkRectangle) {
-    let mut it = iter();
-    // SAFETY: a live buffer and view
-    unsafe {
-        let b = (*f.app).buffer.ptr();
-        g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
-        let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-        let mut line: gdk::GdkRectangle = std::mem::zeroed();
-        let view = (*f.app).text_view.ptr().cast();
-        g::gtk_text_view_get_visible_rect(view, &mut visible);
-        g::gtk_text_view_get_iter_location(view, &it, &mut line);
-        (visible, line)
-    }
+/// What the view shows, the cursor's line (buffer coordinates)
+fn cursor_lines(f: &Fixture) -> (Rectangle, Rectangle) {
+    let b = buffer(f);
+    (view(f).visible_rect(), view(f).iter_location(&b.iter_at_mark(&b.get_insert())))
 }
 
 fn cursor_visible(f: &Fixture) -> bool {
     let (visible, line) = cursor_lines(f);
-    line.y >= visible.y && line.y + line.height <= visible.y + visible.height
+    line.y() >= visible.y() && line.y() + line.height() <= visible.y() + visible.height()
 }
 
 fn wait_visible(f: &Fixture) {
-    // SAFETY: plain GLib calls
     let cap = gtk4::glib::monotonic_time() + 5 * 1_000_000;
-    // SAFETY: as above
     while !cursor_visible(f) && gtk4::glib::monotonic_time() < cap {
         iterate(false);
-        // SAFETY: as above
         gtk4::glib::usleep(1000);
     }
 }
@@ -598,30 +500,23 @@ fn scroll_back() {
     set_text(&f, &t);
     shown(&f, Some(&doc), Some("/long.json"));
     cursor_to(&f, start + 10);
-    // SAFETY: a live view and buffer
-    unsafe {
-        g::gtk_text_view_scroll_to_mark((*f.app).text_view.ptr().cast(), g::gtk_text_buffer_get_insert((*f.app).buffer.ptr()),
-                                        0.0, 1, 0.0, 0.5);
-    }
+    view(&f).scroll_to_mark(&buffer(&f).get_insert(), 0.0, true, 0.0, 0.5);
     wait_visible(&f);
     assert!(cursor_visible(&f));
-    assert!(key(&f, gdk::GDK_KEY_Tab, 0));
+    assert!(key(&f, gd::GDK_KEY_Tab, 0));
     // The rebuild starts at the top: the cursor and the view come back
     set_text(&f, &t);
-    // SAFETY: a live view
-    let v = unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.ptr().cast()) };
-    // SAFETY: a live adjustment
-    unsafe { g::gtk_adjustment_set_value(v, 0.0) };
+    let v = view(&f).vadjustment().unwrap();
+    v.set_value(0.0);
     spin();
-    // SAFETY: a live adjustment
-    assert_eq!(unsafe { g::gtk_adjustment_get_value(v) }, 0.0);
+    assert_eq!(v.value(), 0.0);
     shown(&f, Some(&doc), Some("/long.json"));
     assert_eq!(cursor(&f), start);
     wait_visible(&f);
     assert!(cursor_visible(&f));
     // At the height it had (the middle), not at the top
     let (visible, line) = cursor_lines(&f);
-    assert!(line.y - visible.y > visible.height / 4, "{} > {}", line.y - visible.y, visible.height / 4);
+    assert!(line.y() - visible.y() > visible.height() / 4, "{} > {}", line.y() - visible.y(), visible.height() / 4);
     drop(doc);
     teardown(f);
 }

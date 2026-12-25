@@ -9,24 +9,22 @@
 //! hold), the neighbours decoded ahead on the named pipes they open. Waits
 //! poll. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_tree, text_view};
 use crate::support::display::no_display;
+use crate::support::gui::{buffer_text, label_text, named, pixbuf, to};
 use crate::support::media_test_files::media_test_init;
-use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::gdk_pixbuf::ffi as px;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::gobject_ffi as gobject;
-use crate::support::preview_raw::preview_media_show;
+use crate::support::{iterate, make_pipe, pipe_opened, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{MediaControls, MediaFile, Stack, Video, Window};
+use lookin::core::app_types::App;
+use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_VIDEO};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
 use lookin::media::video::{video_preview_free, video_preview_init};
-use lookin::preview::preview_media::preview_media_leave_players;
+use lookin::preview::preview_media::{preview_media_leave_players, preview_media_show};
 use lookin::preview::preview_state::preview_state_free;
 use std::collections::HashSet;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -36,64 +34,22 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_VIDEO};
-
-type W = *mut g::GtkWidget;
-
 fn page(app: App) -> String {
-    // SAFETY: the app and its stack
-    unsafe {
-        if !(*app).preview_stack.is_set() {
-            "-".to_owned()
-        } else {
-            borrowed(g::gtk_stack_get_visible_child_name((*app).preview_stack.ptr().cast())).unwrap_or("(null)").to_owned()
-        }
-    }
+    app.preview_stack.get().map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
 }
 
 struct Fixture {
     app: App,
-    win: W,
-}
-
-fn find_named(root: W, name: &str) -> W {
-    if root.is_null() {
-        return null_mut();
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        if borrowed(g::gtk_widget_get_name(root)) == Some(name) {
-            return root;
-        }
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_named(c, name);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    win: Window,
 }
 
 /// The file a player's stream holds ("-": none)
 fn playing_file(f: &Fixture, video: bool) -> String {
-    // SAFETY: the app's stack and its players
-    unsafe {
-        let w = find_named((*f.app).preview_stack.ptr(), if video { "video-player" } else { "audio-controls" });
-        let st = if video {
-            g::gtk_video_get_media_stream(w.cast())
-        } else {
-            g::gtk_media_controls_get_media_stream(w.cast())
-        };
-        let file = if st.is_null() { null_mut() } else { g::gtk_media_file_get_file(st.cast()) };
-        if file.is_null() {
-            "-".to_owned()
-        } else {
-            owned(gio::g_file_get_basename(file)).unwrap()
-        }
-    }
+    let stack = f.app.preview_stack.get().unwrap();
+    let w = named(stack, if video { "video-player" } else { "audio-controls" }).expect("the player");
+    let stream = if video { to::<Video>(w).media_stream() } else { to::<MediaControls>(w).media_stream() };
+    let file = stream.and_downcast::<MediaFile>().and_then(|m| m.file());
+    file.map_or("-".into(), |f| f.basename().unwrap().to_str().unwrap().to_owned())
 }
 
 fn assert_files(f: &Fixture, audio: &str, video: &str) {
@@ -102,56 +58,38 @@ fn assert_files(f: &Fixture, audio: &str, video: &str) {
 }
 
 fn setup() -> Fixture {
-    media_test_init(); // a silent GStreamer, when there is one (after g_test_init(), as in C: once)
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 400, 300);
-        let view = g::gtk_text_view_new();
-        (*app).text_view.set_ptr(view);
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        let stack = g::gtk_stack_new();
-        g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());
-        g::gtk_window_set_child(win.cast(), stack);
-        (*app).preview_stack.set_ptr(stack);
-        (*app).window.set_ptr(win.cast());
-        audio_preview_init(app);
-        video_preview_init(app);
-        g::gtk_window_present(win.cast());
-        Fixture { app, win }
-    }
+    media_test_init(); // a silent GStreamer, when there is one
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(400, 300);
+    let stack = Stack::new();
+    stack.add_named(&text_view(app), Some("text"));
+    win.set_child(Some(&stack));
+    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.window.set(Some(&win));
+    audio_preview_init(app);
+    video_preview_init(app);
+    win.present();
+    Fixture { app, win }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's app and window
-    unsafe {
-        let app = f.app;
-        audio_preview_free(app);
-        video_preview_free(app);
-        preview_state_free(app);
-        if (*app).preview_cancellable.is_set() {
-            gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
-            (*app).preview_cancellable.clear();
-            (*app).preview_cancellable.clear();
-        }
-        g::gtk_window_destroy(f.win.cast());
+    let app = f.app;
+    audio_preview_free(app);
+    video_preview_free(app);
+    preview_state_free(app);
+    if let Some(job) = app.preview_cancellable.take() {
+        job.cancel();
     }
+    f.win.destroy();
 }
 
-fn label_text(f: &Fixture, name: &str) -> String {
-    // SAFETY: the app's stack; a label
-    unsafe { borrowed(g::gtk_label_get_text(find_named((*f.app).preview_stack.ptr(), name).cast())).unwrap().to_owned() }
+fn label(f: &Fixture, name: &str) -> String {
+    label_text(named(f.app.preview_stack.get().unwrap(), name).expect("a label"))
 }
 
-fn buffer_text(app: App) -> String {
-    // SAFETY: the app's buffer
-    unsafe {
-        let mut a: g::GtkTextIter = std::mem::zeroed();
-        let mut b: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds((*app).buffer.ptr(), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*app).buffer.ptr(), &a, &b, 0)).unwrap()
-    }
+fn text_of(app: App) -> String {
+    buffer_text(&app.buffer.get().unwrap(), false)
 }
 
 /// The PDF preview's message about name: cannot open it (a missing file),
@@ -165,7 +103,7 @@ fn pdf_message(app: App, name: &str) -> bool {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let text = buffer_text(app);
+        let text = text_of(app);
         found = text.starts_with(&open) || text.starts_with(&disabled);
     }
     found
@@ -178,14 +116,12 @@ fn no_pdf_message(app: App, name: &str) {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(!buffer_text(app).contains(name));
+        assert!(!text_of(app).contains(name));
     }
 }
 
 fn show(f: &Fixture, kind: c_int, name: &str, full: &str) {
-    let (n, p) = (cstr(name), cstr(full));
-    // SAFETY: the app; C strings
-    unsafe { preview_media_show(f.app, kind, n.as_ptr(), p.as_ptr()) };
+    preview_media_show(f.app, kind, name.as_bytes(), full.as_bytes());
 }
 
 fn leave(f: &Fixture) {
@@ -209,20 +145,19 @@ fn players() {
     assert_files(&f, "a.ogg", "-");
     assert_eq!(page(f.app), "audio");
     // The name shown, the file played
-    assert_eq!(label_text(&f, "audio-title"), "Song.ogg");
+    assert_eq!(label(&f, "audio-title"), "Song.ogg");
     // Video: the audio stopped
     show(&f, FILE_KIND_VIDEO, "Movie.mkv", &v);
     assert_files(&f, "-", "v.mkv");
     assert_eq!(page(f.app), "video");
-    assert_eq!(label_text(&f, "video-title"), "Movie.mkv");
+    assert_eq!(label(&f, "video-title"), "Movie.mkv");
     // PDF: the text page shown, both stopped, then the PDF
     show(&f, FILE_KIND_AUDIO, "a.ogg", &a);
     show(&f, FILE_KIND_PDF, "Doc.pdf", "/x/d.pdf");
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     assert!(pdf_message(f.app, "Doc.pdf"));
-    // SAFETY: the app's buffer
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), c"".as_ptr(), -1) };
+    f.app.buffer.get().unwrap().set_text("");
     // Leaving: the text page, both stopped
     show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
     leave(&f);
@@ -235,34 +170,16 @@ fn players() {
     no_pdf_message(f.app, "Doc.pdf"); // the PDF not previewed again
     // Without a stack: the players stop all the same
     show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
-    // SAFETY: the app
-    unsafe {
-        let stack = (*f.app).preview_stack.ptr();
-        (*f.app).preview_stack.clear();
-        preview_media_leave_players(f.app);
-        (*f.app).preview_stack.set_ptr(stack);
-    }
+    let stack = f.app.preview_stack.get();
+    f.app.preview_stack.clear();
+    preview_media_leave_players(f.app);
+    f.app.preview_stack.set(stack.as_ref());
     assert_files(&f, "-", "-");
     assert_eq!(page(f.app), "video");
     let _ = std::fs::remove_file(&a);
     let _ = std::fs::remove_file(&v);
     let _ = std::fs::remove_dir(&dir);
     teardown(f);
-}
-
-/// The pipe at path opened by a reader (a write end opens)
-fn pipe_opened(path: &str) -> bool {
-    let p = cstr(path);
-    // SAFETY: a C string; the descriptor closed here
-    unsafe {
-        let fd = libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK);
-        if fd >= 0 {
-            libc::close(fd);
-            true
-        } else {
-            false
-        }
-    }
 }
 
 fn image() {
@@ -272,27 +189,18 @@ fn image() {
     let f = setup();
     let dir = tmp_dir("preview_media-XXXXXX").to_str().unwrap().to_owned();
     let png = format!("{dir}/pic.png");
-    let pc = cstr(&png);
-    // SAFETY: a new pixbuf, released here
-    unsafe {
-        let pb = px::gdk_pixbuf_new(px::GDK_COLORSPACE_RGB, 0, 8, 30, 20);
-        px::gdk_pixbuf_fill(pb, 0x336699ff);
-        assert!(px::gdk_pixbuf_save(pb, pc.as_ptr(), c"png".as_ptr(), null_mut(), std::ptr::null::<std::ffi::c_char>()) != 0);
-        gobject::g_object_unref(pb.cast());
-    }
+    pixbuf(30, 20, false, 0x336699ff).savev(&png, "png", &[]).unwrap();
     // The explorer: the image selected between two images, then a text
     // file; the neighbours are pipes (their opening is a decoding ahead)
     let names = ["up.png", "pic.png", "down.png", "down2.png"];
     let paths: Vec<String> = names.iter().enumerate()
         .map(|(i, n)| if i == 1 { png.clone() } else { format!("{dir}/{n}") }).collect();
-    let tree = crate::support::app::new_tree(f.app);
+    let tree = new_tree(f.app);
     let root = tree.root();
     let mut rows: Vec<RowObj> = Vec::new();
     for (i, n) in names.iter().enumerate() {
         if i != 1 {
-            let p = cstr(&paths[i]);
-            // SAFETY: a C string
-            assert_eq!(unsafe { libc::mkfifo(p.as_ptr(), 0o600) }, 0);
+            make_pipe(&paths[i]);
         }
         rows.push(root.append("file", n, n, &paths[i]).expect("a container"));
     }
@@ -333,7 +241,7 @@ fn image() {
                 opened.insert(names[i]);
             }
         }
-        text = buffer_text(f.app);
+        text = text_of(f.app);
         if opened.len() == 3 && text.contains("Shown Picture.png") {
             break;
         }
@@ -346,11 +254,7 @@ fn image() {
     for p in &paths {
         let _ = std::fs::remove_file(p);
     }
-    // SAFETY: the tree, released here
-    unsafe {
-        gobject::g_object_unref((*f.app).tree.ptr().cast());
-        (*f.app).tree.clear();
-    }
+    f.app.tree.clear();
     teardown(f);
     let _ = std::fs::remove_dir(&dir);
 }

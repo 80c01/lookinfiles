@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	2358	3380	327	0	0	13
+# total	2147	3286	326	0	0	13
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -120,22 +120,9 @@ rust/lookin/tests/unit/preview/browser.rs	43	9	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	62	15	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	24	12	0	0	0	0
 rust/lookin/tests/unit/preview/dir_preview.rs	30	9	0	0	0	0
-rust/lookin/tests/unit/preview/image_prefetch.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/preview/pdf.rs	36	23	0	0	0	0
-rust/lookin/tests/unit/preview/preview_busy.rs	15	14	0	0	0	0
-rust/lookin/tests/unit/preview/preview_doc_view.rs	36	32	0	0	0	0
-rust/lookin/tests/unit/preview/preview_folding.rs	27	7	0	0	0	0
-rust/lookin/tests/unit/preview/preview_full.rs	15	12	1	0	0	0
-rust/lookin/tests/unit/preview/preview_location.rs	11	3	0	0	0	0
-rust/lookin/tests/unit/preview/preview_media.rs	14	1	0	0	0	0
-rust/lookin/tests/unit/preview/preview_menu.rs	15	4	0	0	0	0
-rust/lookin/tests/unit/preview/preview_show.rs	18	4	0	0	0	0
-rust/lookin/tests/unit/preview/preview_source.rs	4	0	0	0	0	0
-rust/lookin/tests/unit/preview/preview_symbols.rs	11	5	0	0	0	0
+rust/lookin/tests/unit/preview/preview_source.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_sync.rs	27	3	0	0	0	0
-rust/lookin/tests/unit/preview/preview_tagbar.rs	15	2	0	0	0	0
-rust/lookin/tests/unit/preview/summary_view.rs	10	8	0	0	0	0
-rust/lookin/tests/unit/preview/text_chunks.rs	17	2	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	25	4	0	0	0	0
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/support/app.rs	4	2	0	0	0	0
@@ -149,7 +136,7 @@ rust/lookin/tests/unit/support/game_tab.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
 rust/lookin/tests/unit/support/gui.rs	3	0	0	0	0	0
 rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
-rust/lookin/tests/unit/support/mod.rs	24	11	0	0	0	0
+rust/lookin/tests/unit/support/mod.rs	25	11	0	0	0	0
 rust/lookin/tests/unit/support/mode_state.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/support/preview_raw.rs	52	44	0	0	0	0
 rust/lookin/tests/unit/support/raw.rs	31	49	4	0	0	0

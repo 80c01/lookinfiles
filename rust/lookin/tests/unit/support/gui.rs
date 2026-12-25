@@ -252,6 +252,12 @@ pub fn blocked(o: &impl IsA<gtk4::glib::Object>, signal: &str, detail: &str, f: 
     unsafe { g_signal_handlers_unblock_matched(o, mask, id, detail, null_mut(), null_mut(), null_mut()) };
 }
 
+/// The text w's clipboard holds, put there by this program
+pub fn clipboard_text(w: &impl IsA<Widget>) -> Option<String> {
+    let content = w.as_ref().clipboard().content()?;
+    content.value(gtk4::glib::Type::STRING).ok()?.get().ok()
+}
+
 /// A list of files, as a drop gives it
 pub fn file_list(paths: &[&std::path::Path]) -> gtk4::glib::Value {
     let files: Vec<_> = paths.iter().map(gtk4::gio::File::for_path).collect();
