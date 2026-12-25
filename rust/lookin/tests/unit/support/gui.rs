@@ -198,10 +198,10 @@ pub fn key(w: impl AsRef<Widget>, keyval: i32, mods: u32) -> bool {
 }
 
 /// key-pressed sent to the key controllers of w that run before its own
-/// keys (the capture phase): what the last one answered
+/// keys (the capture phase), as GTK does: until one takes it
 pub fn capture_key(w: impl AsRef<Widget>, keyval: i32, mods: u32) -> bool {
-    let keys = controllers::<EventControllerKey>(w).into_iter().filter(|k| k.propagation_phase() == gtk4::PropagationPhase::Capture);
-    keys.fold(false, |_, k| key_to(&k, keyval, mods))
+    let keys = controllers::<EventControllerKey>(w);
+    keys.iter().filter(|k| k.propagation_phase() == gtk4::PropagationPhase::Capture).any(|k| key_to(k, keyval, mods))
 }
 
 /// The widget of win with the focus

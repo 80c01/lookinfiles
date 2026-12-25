@@ -1,11 +1,10 @@
 //! deep_search: a deep search below a folder.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::search::deep_query::DeepQuery;
 use lookin::search::deep_search::*;
 use std::ffi::{c_int, CString};
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search",
@@ -32,16 +31,8 @@ fn write_file(root: &str, rel: &str, text: &[u8]) {
 }
 
 fn set_mtime(root: &str, rel: &str, when: i64) {
-    let p = cstr(Path::new(root).join(rel).to_str().unwrap());
-    // SAFETY: a GFile and a GFileInfo, unreferenced at the end
-    unsafe {
-        let f = gio::ffi::g_file_new_for_path(p.as_ptr());
-        let info = gio::ffi::g_file_info_new();
-        gio::ffi::g_file_info_set_attribute_uint64(info, c"time::modified".as_ptr(), when as u64);
-        assert!(gio::ffi::g_file_set_attributes_from_info(f, info, gio::ffi::G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, null_mut(), null_mut()) != 0);
-        glib::gobject_ffi::g_object_unref(info.cast());
-        glib::gobject_ffi::g_object_unref(f.cast());
-    }
+    let file = std::fs::File::options().write(true).open(Path::new(root).join(rel)).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(when as u64)).unwrap();
 }
 
 //  root/

@@ -10,24 +10,18 @@
 //! removed drops it.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::gui::{all_of, capture_key, find, has_class, nth, sensitive, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::app::{app_new, notebook, spin, viewer_box};
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::display::no_display;
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{EditorTab, SearchArea};
+use lookin::core::app_types::SearchArea;
 use lookin::search::project_search::*;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
-use std::ffi::{c_int, c_uint};
 use std::path::Path;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "project_search",
@@ -37,26 +31,15 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 
 fn init() {
     setenv("LANGUAGE", "C");
 }
 
-type W = *mut g::GtkWidget;
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 struct World {
     app: App,
-    win: W,
+    win: gtk4::Window,
     dir: String,
 }
 
@@ -71,187 +54,69 @@ fn world_new() -> World {
     put(&dir, "a.c", "int alpha = 1;\nbeta\n");
     put(&dir, "src/b.txt", "Alpha and alphabet\n");
     put(&dir, "docs/c.md", "nothing here\n");
-    let d = cstr(&dir);
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    let w = unsafe {
-        let app: App = crate::support::app::app_new();
-        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
-        (*app).num_workspaces.set(2);
-        (*app).current_ws.set(0);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_set_show_tabs((*app).notebook.ptr().cast(), 0); // its tabs' gizmo warns, unthemed
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let win = window(app_dialog_window_overlay_new((*app).viewer_box.ptr()));
-        g::gtk_window_set_default_size(win.cast(), 900, 600);
-        (*app).window.set_ptr(win.cast());
-        World { app, win, dir }
-    };
+    let app = app_new();
+    app.base_dir.set(Some(dir.as_bytes()));
+    app.num_workspaces.set(2);
+    app.current_ws.set(0);
+    let bx = viewer_box(app);
+    notebook(app).set_show_tabs(false); // its tabs' gizmo warns, unthemed
+    let win = window(window_overlay_new(Some(bx.upcast_ref())));
+    win.set_default_size(900, 600);
+    app.window.set(Some(&win));
     spin(30);
-    w
+    World { app, win, dir }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's window and app
-    unsafe {
-        app_dialog_dismiss_top(w.win.cast());
-        for k in 0..(*w.app).num_workspaces.get() as usize {
-            project_search_workspace_removed(w.app, &w.app.workspaces[k]);
-        }
+    dismiss_top(&w.win);
+    for k in 0..w.app.num_workspaces.get() as usize {
+        project_search_workspace_removed(w.app, &w.app.workspaces[k]);
     }
     spin(30);
-    // SAFETY: as above
-    unsafe { g::gtk_window_destroy(w.win.cast()) };
+    w.win.destroy();
     spin(50);
     app_events_free(w.app);
-    (*w.app).base_dir.clear();
+    w.app.base_dir.clear();
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
-fn is_a(w: *mut std::ffi::c_void, t: glib::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn dialog_of(w: &World) -> Option<AppDialog> {
+    find(&w.win)
 }
 
-fn find_type(root: W, t: glib::GType) -> W {
-    if root.is_null() {
-        return null_mut();
-    }
-    if is_a(root.cast(), t) {
-        return root;
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let found = find_type(c, t);
-            if !found.is_null() {
-                return found;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn collect(w: W, t: glib::GType, out: &mut Vec<W>) {
-    if is_a(w.cast(), t) {
-        out.push(w);
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            collect(c, t, out);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-}
-
-fn dialog_of(w: &World) -> W {
-    // SAFETY: the world's window
-    find_type(unsafe { g::gtk_window_get_child(w.win.cast()) }, app_dialog_get_type())
+/// The prompt shown
+fn show(w: &World) -> AppDialog {
+    project_search_show(w.app);
+    dialog_of(w).expect("a dialog")
 }
 
 /// The texts of the visible labels under root, between "|"
-fn texts(root: W) -> String {
-    let mut labels = Vec::new();
-    // SAFETY: a GType getter
-    collect(root, unsafe { g::gtk_label_get_type() }, &mut labels);
-    let mut s = String::new();
-    for l in labels {
-        // SAFETY: a live label
-        unsafe {
-            if g::gtk_widget_is_visible(l) != 0 {
-                s.push_str(borrowed(g::gtk_label_get_text(l.cast())).unwrap());
-                s.push('|');
-            }
-        }
-    }
-    s
-}
-
-fn alt_key(d: W, keyval: c_int, mods: c_uint) -> bool {
-    let mut handled: glib::gboolean = 0;
-    // SAFETY: a live widget; the list and items released here
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(d);
-        let mut i = 0;
-        while i < gio::g_list_model_get_n_items(list) && handled == 0 {
-            let c = gio::g_list_model_get_item(list, i);
-            if is_a(c, g::gtk_event_controller_key_get_type())
-                && g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE
-            {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods,
-                                               &mut handled);
-            }
-            gobject::g_object_unref(c.cast());
-            i += 1;
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    handled != 0
+fn texts(root: &impl AsRef<Widget>) -> String {
+    let labels = all_of::<gtk4::Label>(root);
+    labels.iter().filter(|l| l.is_visible()).map(|l| format!("{}|", l.text())).collect()
 }
 
 /// The option toggles: case, word, regex, letters in order
-fn option(d: W, k: usize) -> W {
-    let mut t = Vec::new();
-    // SAFETY: a GType getter
-    collect(d, unsafe { g::gtk_toggle_button_get_type() }, &mut t);
+fn option(d: &AppDialog, k: usize) -> gtk4::ToggleButton {
+    let t = all_of::<gtk4::ToggleButton>(d);
     assert_eq!(t.len(), 4);
-    t[k]
+    t[k].clone()
 }
 
-fn active(b: W) -> bool {
-    // SAFETY: a live toggle button
-    unsafe { g::gtk_toggle_button_get_active(b.cast()) != 0 }
+fn entry_n(d: &AppDialog, k: usize) -> gtk4::Entry {
+    nth(d, k)
 }
 
-fn sensitive(b: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_sensitive(b) != 0 }
-}
-
-fn entry_n(d: W, k: usize) -> W {
-    let mut e = Vec::new();
-    // SAFETY: a GType getter
-    collect(d, unsafe { g::gtk_entry_get_type() }, &mut e);
-    e.get(k).copied().unwrap_or(null_mut())
-}
-
-fn text_of(e: W) -> String {
-    // SAFETY: a live editable
-    unsafe { borrowed(g::gtk_editable_get_text(e.cast())).unwrap().to_owned() }
-}
-
-fn set_text(e: W, text: &str) {
-    let t = cstr(text);
-    // SAFETY: a live editable
-    unsafe { g::gtk_editable_set_text(e.cast(), t.as_ptr()) };
-}
-
-fn error_class(e: W) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_has_css_class(e, c"error".as_ptr()) != 0 }
-}
-
-fn respond(d: W, r: c_int) {
-    // SAFETY: a live dialog
-    unsafe { app_dialog_response(d.cast(), r) };
-}
-
-fn search_page(w: &World) -> W {
-    (*w.app).search_page.ptr()
+fn search_page(w: &World) -> Option<Widget> {
+    w.app.search_page.get()
 }
 
 /// The header of the Search tab once the search ended (at most 10 s)
 fn searched(w: &World) -> String {
     for _ in 0..1000 {
         spin(10);
-        if search_page(w).is_null() {
-            continue;
-        }
-        let t = texts(search_page(w));
+        let Some(page) = search_page(w) else { continue };
+        let t = texts(&page);
         if !t.contains("Searching") {
             return t;
         }
@@ -259,52 +124,47 @@ fn searched(w: &World) -> String {
     unreachable!("the search did not end");
 }
 
-fn show(app: App) {
-    project_search_show(app);
-}
-
 fn prompt() {
     if no_display() {
         return;
     }
     let w = world_new();
-    show(w.app);
-    let d = dialog_of(&w);
-    assert!(!d.is_null());
+    let d = &show(&w);
     let t = texts(d);
     assert!(t.contains("Search in Files|"));
     assert!(t.contains("Files to include|"));
     assert!(t.contains("In the files of "));
     // A second prompt: not while one is open
-    show(w.app);
-    let entry = entry_n(d, 0);
-    assert_eq!(text_of(entry), "");
+    project_search_show(w.app);
+    assert_eq!(all_of::<AppDialog>(&w.win).len(), 1);
+    let entry = &entry_n(d, 0);
+    assert_eq!(entry.text(), "");
     // Alt+R then Alt+L: exclusive; letters in order make whole word insensitive
-    assert!(alt_key(d, gdk::GDK_KEY_r, gdk::GDK_ALT_MASK));
-    assert!(active(option(d, 2)));
-    assert!(alt_key(d, gdk::GDK_KEY_L, gdk::GDK_ALT_MASK));
-    assert!(!active(option(d, 2)));
-    assert!(active(option(d, 3)));
+    assert!(capture_key(d, gdk::GDK_KEY_r, gdk::GDK_ALT_MASK));
+    assert!(option(d, 2).is_active());
+    assert!(capture_key(d, gdk::GDK_KEY_L, gdk::GDK_ALT_MASK));
+    assert!(!option(d, 2).is_active());
+    assert!(option(d, 3).is_active());
     assert!(!sensitive(option(d, 1)));
-    assert!(alt_key(d, gdk::GDK_KEY_w, gdk::GDK_ALT_MASK)); // taken, nothing done
-    assert!(!active(option(d, 1)));
-    assert!(!alt_key(d, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK | gdk::GDK_CONTROL_MASK));
-    assert!(!alt_key(d, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
-    assert!(!active(option(d, 0)));
+    assert!(capture_key(d, gdk::GDK_KEY_w, gdk::GDK_ALT_MASK)); // taken, nothing done
+    assert!(!option(d, 1).is_active());
+    assert!(!capture_key(d, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK | gdk::GDK_CONTROL_MASK));
+    assert!(!capture_key(d, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
+    assert!(!option(d, 0).is_active());
     // An invalid regular expression: shown, Search insensitive and refused
-    assert!(alt_key(d, gdk::GDK_KEY_r, gdk::GDK_ALT_MASK));
+    assert!(capture_key(d, gdk::GDK_KEY_r, gdk::GDK_ALT_MASK));
     assert!(sensitive(option(d, 1)));
-    set_text(entry, "(");
-    assert!(error_class(entry));
-    respond(d, 1);
-    assert!(dialog_of(&w) == d);
-    assert!(search_page(&w).is_null());
-    set_text(entry, "x");
-    assert!(!error_class(entry));
-    respond(d, APP_RESPONSE_CANCEL);
+    entry.set_text("(");
+    assert!(has_class(entry, "error"));
+    d.response(1);
+    assert!(dialog_of(&w).as_ref() == Some(d));
+    assert!(search_page(&w).is_none());
+    entry.set_text("x");
+    assert!(!has_class(entry, "error"));
+    d.response(APP_RESPONSE_CANCEL);
     spin(30);
-    assert!(dialog_of(&w).is_null());
-    assert!(search_page(&w).is_null()); // cancelled: no search
+    assert!(dialog_of(&w).is_none());
+    assert!(search_page(&w).is_none()); // cancelled: no search
     world_free(w);
 }
 
@@ -313,80 +173,58 @@ fn search() {
         return;
     }
     let w = world_new();
-    show(w.app);
-    let d = dialog_of(&w);
-    set_text(entry_n(d, 0), "alpha");
-    set_text(entry_n(d, 2), "docs/");
-    respond(d, 1);
+    let d = &show(&w);
+    entry_n(d, 0).set_text("alpha");
+    entry_n(d, 2).set_text("docs/");
+    d.response(1);
     spin(30);
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     let t = searched(&w);
     // Any case: both files, "docs/" excluded
     assert!(t.contains("a.c"));
     assert!(t.contains("b.txt"));
     assert!(t.contains("not in docs/"));
     // The next prompt: the same text, options and filters
-    show(w.app);
-    let d = dialog_of(&w);
-    assert_eq!(text_of(entry_n(d, 0)), "alpha");
-    assert_eq!(text_of(entry_n(d, 1)), "");
-    assert_eq!(text_of(entry_n(d, 2)), "docs/");
+    let d = &show(&w);
+    assert_eq!(entry_n(d, 0).text(), "alpha");
+    assert_eq!(entry_n(d, 1).text(), "");
+    assert_eq!(entry_n(d, 2).text(), "docs/");
     // Match case, only the .txt files
-    assert!(alt_key(d, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK));
-    set_text(entry_n(d, 1), "*.txt");
-    respond(d, 1);
+    assert!(capture_key(d, gdk::GDK_KEY_m, gdk::GDK_ALT_MASK));
+    entry_n(d, 1).set_text("*.txt");
+    d.response(1);
     let t = searched(&w);
     assert!(!t.contains("a.c"));
     assert!(t.contains("b.txt"));
     assert!(t.contains("in *.txt"));
-    show(w.app);
-    let d = dialog_of(&w);
-    assert!(active(option(d, 0)));
+    let d = &show(&w);
+    assert!(option(d, 0).is_active());
     // An empty text: no search
-    set_text(entry_n(d, 0), "");
-    respond(d, 1);
+    entry_n(d, 0).set_text("");
+    d.response(1);
     spin(30);
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     // The editor's selection on one line comes first
-    // It outlives its use by the app (unset below)
-    let tab = EditorTab::new_tab();
-    // SAFETY: a new buffer, released below; the app
-    unsafe {
-        tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        g::gtk_text_buffer_set_text(tab.buffer.ptr(), c"int beta;\nnext".as_ptr(), -1);
-    }
-    let select = |tab: &EditorTab, from: c_int, to: c_int| {
-        // SAFETY: the tab's buffer
-        unsafe {
-            let mut a: g::GtkTextIter = std::mem::zeroed();
-            let mut b: g::GtkTextIter = std::mem::zeroed();
-            g::gtk_text_buffer_get_iter_at_offset(tab.buffer.ptr(), &mut a, from);
-            g::gtk_text_buffer_get_iter_at_offset(tab.buffer.ptr(), &mut b, to);
-            g::gtk_text_buffer_select_range(tab.buffer.ptr(), &a, &b);
-        }
-    };
-    select(&tab, 4, 8);
-    crate::support::editor::list_set(&(*w.app).editors, &[tab.clone()]);
-    (*w.app).set_last_focused(Some(&tab));
-    show(w.app);
-    let d = dialog_of(&w);
-    assert_eq!(text_of(entry_n(d, 0)), "beta");
-    respond(d, APP_RESPONSE_CANCEL);
+    let buffer = gtk4::TextBuffer::new(None);
+    buffer.set_text("int beta;\nnext");
+    let tab = crate::support::editor::tab_new(None, None);
+    tab.buffer.set(Some(&buffer));
+    let select = |from, to| buffer.select_range(&buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
+    select(4, 8);
+    crate::support::editor::list_set(&w.app.editors, &[tab.clone()]);
+    w.app.set_last_focused(Some(&tab));
+    let d = &show(&w);
+    assert_eq!(entry_n(d, 0).text(), "beta");
+    d.response(APP_RESPONSE_CANCEL);
     spin(30);
     // On two lines: the last search
-    select(&tab, 4, 12);
-    show(w.app);
-    let d = dialog_of(&w);
-    assert_eq!(text_of(entry_n(d, 0)), "alpha");
-    respond(d, APP_RESPONSE_CANCEL);
+    select(4, 12);
+    let d = &show(&w);
+    assert_eq!(entry_n(d, 0).text(), "alpha");
+    d.response(APP_RESPONSE_CANCEL);
     spin(30);
-    // SAFETY: the app; the tab's buffer
-    unsafe {
-        (*w.app).set_last_focused(None);
-        (*w.app).editors.borrow_mut().clear();
-        (*w.app).editors.borrow_mut().clear();
-        gobject::g_object_unref(tab.buffer.ptr().cast());
-    }
+    w.app.set_last_focused(None);
+    w.app.editors.borrow_mut().clear();
     world_free(w);
 }
 
@@ -398,46 +236,37 @@ fn notes_and_workspaces() {
     let w = world_new();
     let dir = cstr(&w.dir);
     project_search_show_notes(w.app, None, area.clone());
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     project_search_show_notes(w.app, Some(dir.to_bytes()), area);
-    let d = dialog_of(&w);
-    assert!(!d.is_null());
+    let d = &dialog_of(&w).expect("a dialog");
     let t = texts(d);
     assert!(t.contains("Search in Notes|"));
     assert!(t.contains("In the notes ("));
     assert!(!t.contains("Files to include"));
-    set_text(entry_n(d, 0), "here");
-    respond(d, 1);
+    entry_n(d, 0).set_text("here");
+    d.response(1);
     let t = searched(&w);
     assert!(!t.contains("c.md")); // excluded by the area
     // The workspace left takes its Search tab; shown, it comes back
-    let page = search_page(&w);
-    assert!(!page.is_null());
-    // SAFETY: the app and its workspaces
-    unsafe {
-        let app = w.app;
-        let ws = move |k: usize| &app.workspaces[k];
-        project_search_workspace_hidden(app, ws(0));
-        assert_eq!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page), -1);
-        (*app).current_ws.set(1);
-        project_search_workspace_shown(app, ws(1)); // none
-        (*app).current_ws.set(0);
-        project_search_workspace_shown(app, ws(0));
-        assert!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page) >= 0);
-    }
+    let page = search_page(&w).unwrap();
+    let app = w.app;
+    let ws = move |k: usize| &app.workspaces[k];
+    project_search_workspace_hidden(app, ws(0));
+    assert_eq!(notebook(app).page_num(&page), None);
+    app.current_ws.set(1);
+    project_search_workspace_shown(app, ws(1)); // none
+    app.current_ws.set(0);
+    project_search_workspace_shown(app, ws(0));
+    assert!(notebook(app).page_num(&page).is_some());
     // The notes' search does not change the project's filters
-    show(w.app);
-    let d = dialog_of(&w);
-    assert_eq!(text_of(entry_n(d, 0)), "here");
-    assert_eq!(text_of(entry_n(d, 2)), "");
-    respond(d, APP_RESPONSE_CANCEL);
+    let d = &show(&w);
+    assert_eq!(entry_n(d, 0).text(), "here");
+    assert_eq!(entry_n(d, 2).text(), "");
+    d.response(APP_RESPONSE_CANCEL);
     spin(30);
     // Removed: its tab goes, its state too
-    // SAFETY: the app and its workspaces
-    unsafe {
-        project_search_workspace_removed(w.app, &w.app.workspaces[0]);
-        assert!(!project_search_workspace_has_state(&(&(*w.app).workspaces)[0]));
-        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 0);
-    }
+    project_search_workspace_removed(w.app, &w.app.workspaces[0]);
+    assert!(!project_search_workspace_has_state(&w.app.workspaces[0]));
+    assert_eq!(notebook(w.app).n_pages(), 0);
     world_free(w);
 }

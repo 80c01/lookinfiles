@@ -156,6 +156,11 @@ pub fn wait_for(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
     true
 }
 
+/// Noon of a day, local time, in seconds since 1970
+pub fn local_noon(y: i32, m: i32, d: i32) -> i64 {
+    gtk4::glib::DateTime::from_local(y, m, d, 12, 0, 0.0).expect("a date").to_unix()
+}
+
 /// A new directory under the temporary one (`g_dir_make_tmp`), its path
 pub fn tmp_dir(template: &str) -> std::path::PathBuf {
     let t = cstr(template);

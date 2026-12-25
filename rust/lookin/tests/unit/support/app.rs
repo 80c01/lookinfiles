@@ -11,6 +11,7 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::object::{Cast, ObjectType};
+use gtk4::prelude::{BoxExt, WidgetExt};
 use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::workspace::workspace::workspaces_init;
@@ -44,6 +45,24 @@ pub fn new_notebook(app: App) -> gtk4::Notebook {
 #[track_caller]
 pub fn notebook(app: App) -> gtk4::Notebook {
     crate::support::gui::to(app.notebook.get().expect("app.notebook"))
+}
+
+/// The preview panel (app.viewer_box, app.notebook), held by the case: the
+/// notebook in its box
+pub fn viewer_box(app: App) -> gtk4::Box {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    app.viewer_box.set(Some(bx.upcast_ref()));
+    let nb = new_notebook(app);
+    nb.set_vexpand(true);
+    bx.append(&nb);
+    bx
+}
+
+/// A page of nb showing a label, its tab named title
+pub fn label_page(nb: &gtk4::Notebook, text: &str, title: &str) -> gtk4::Label {
+    let page = gtk4::Label::new(Some(text));
+    nb.append_page(&page, Some(&gtk4::Label::new(Some(title))));
+    page
 }
 
 /// A new window as app.window, not shown
