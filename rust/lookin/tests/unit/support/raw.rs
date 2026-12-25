@@ -6,7 +6,6 @@ use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use lookin::core::app_events::{notice, notice_get};
 use lookin::core::app_types::App;
-use lookin::core::path_copy;
 use lookin::glib::{cstr, Gboolean};
 use lookin::gtk_glue::adopt;
 use crate::support::raw_slots::{borrow_c, to_c};
@@ -65,14 +64,6 @@ pub unsafe fn app_notice_get(app: App, undo: *mut Gboolean, serial: *mut c_uint)
         l.push((s, CString::new(text).expect("a message without NUL")));
         l[l.len() - 1].1.as_ptr()
     })
-}
-
-pub unsafe fn path_copy_has_relative(path: *const c_char) -> Gboolean {
-    path_copy::has_relative(cstr(path).unwrap_or_default()) as Gboolean
-}
-
-pub unsafe fn path_copy(app: App, path: *const c_char, kind: c_int) {
-    path_copy::copy_path(app, cstr(path).unwrap_or_default(), kind)
 }
 
 // --- Text style ---

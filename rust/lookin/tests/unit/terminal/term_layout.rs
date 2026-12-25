@@ -38,48 +38,49 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte {
-    use crate::support::raw_slots::SetPtr;
-    use crate::support::terminal_raw::{term_current_box, term_layout_apply, term_layout_apply_spare,
-                                        term_layout_capture, term_layout_capture_box, term_new_pane,
-                                        term_notebook_of, term_snapshot_free, term_snapshot_restore,
-                                        term_snapshot_same_panes, term_snapshot_take, terminal_attach_tab,
-                                        terminal_detach_tab, terminal_init, terminal_last_focused, terminal_move_tab,
-                                        terminal_workspace_box};
+    use crate::support::app::{app_new, spin};
+    use crate::support::display::no_display;
+    use crate::support::gui::{first, to, window};
+    use crate::support::{setenv, tmp_dir, wait_for};
+    use gtk4::prelude::*;
+    use gtk4::{Label, Notebook, Orientation, Paned, ScrolledWindow, Widget, Window};
     use lookin::core::app_types::App;
-    use crate::support::display::{no_display, window};
-    use crate::support::{cstr, owned, setenv, tmp_dir};
-    use glib::ffi::{g_free, g_log_set_always_fatal, g_malloc0, g_ptr_array_add, g_ptr_array_new, g_ptr_array_new_with_free_func, g_ptr_array_unref, GPtrArray, G_LOG_FATAL_MASK, G_LOG_LEVEL_CRITICAL};
-    use glib::gobject_ffi::{g_object_get_data, g_object_ref_sink, g_object_set_data_full, g_object_unref, GObject};
-    use gtk4::ffi as g;
-    
-    use lookin::terminal::term_layout::term_pane_count;
-    use lookin::terminal::terminal::{term_all_panes, term_spawn_pane, terminal_free, terminal_workspace_init};
-    use std::cell::Cell;
+    use lookin::glib::ascii_formatd;
+    use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
+    use lookin::terminal::term_layout::{term_layout_apply, term_layout_capture, term_layout_capture_box, term_pane_count,
+                                        term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take,
+                                        terminal_attach_tab, terminal_detach_tab};
+    use lookin::terminal::terminal::{notebook_of, term_all_panes, term_current_box, term_new_pane, term_spawn_pane,
+                                     terminal_free, terminal_init, terminal_last_focused, terminal_move_tab,
+                                     terminal_workspace_init, workspace_box};
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
-    use std::ptr::null_mut;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     thread_local! {
         static APP: Cell<Option<App>> = const { Cell::new(None) };
-        static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
-        static OTHER_NB: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
-        static DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+        static WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
+        static OTHER_NB: RefCell<Option<Notebook>> = const { RefCell::new(None) };
+        static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     }
 
     fn app() -> App {
         APP.get().expect("the application")
     }
 
-    fn other_nb() -> *mut g::GtkNotebook {
-        OTHER_NB.get().cast()
+    fn win() -> Window {
+        WIN.with_borrow(Clone::clone).expect("the window")
+    }
+
+    fn other_nb() -> Notebook {
+        OTHER_NB.with_borrow(Clone::clone).expect("the other notebook")
     }
 
     /// An empty notebook shown makes GTK warn about its tab bar under Xvfb
     /// (GtkGizmo min height -3): warnings not fatal, criticals still (the
     /// C main() set it after g_test_init(); set again at each case)
     fn not_fatal_warnings() {
-        // SAFETY: plain GLib call
-        unsafe { g_log_set_always_fatal(G_LOG_FATAL_MASK as u32 | G_LOG_LEVEL_CRITICAL) };
+        glib::log_set_always_fatal(glib::LogLevels::LEVEL_ERROR | glib::LogLevels::LEVEL_CRITICAL);
     }
 
     fn setup() {
@@ -91,49 +92,35 @@ mod vte {
             std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         setenv("SHELL", shell.to_str().unwrap());
-        // SAFETY: a zeroed AppData (g_new0), GTK initialized; the panel's
-        // widgets parented in the window of the test
-        unsafe {
-            let app = crate::support::app::app_new();
-            (*app).base_dir.set(lookin::glib::cstr(cstr(dir.to_str().unwrap()).as_ptr()));
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
-            g::gtk_widget_set_hexpand((*app).term_scroll.ptr(), 1);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
-            let other = g::gtk_notebook_new();
-            g::gtk_box_append(bx.cast(), other);
-            terminal_init(app, (*app).term_scroll.ptr());
-            (*app).num_workspaces.set(2);
-            terminal_workspace_init(app, &app.workspaces[0]);
-            terminal_workspace_init(app, &app.workspaces[1]);
-            let win = window(bx);
-            (*app).window.set_ptr(win.cast());
-            APP.set(Some(app));
-            WIN.set(win);
-            OTHER_NB.set(other);
-        }
-        DIR.with_borrow_mut(|d| *d = Some(dir));
-    }
-
-    fn spin(ms: u64) {
-        let end = Instant::now() + Duration::from_millis(ms);
-        while Instant::now() < end {
-            if !crate::support::iterate(false) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
+        let app = app_new();
+        app.base_dir.set(Some(dir.to_str().unwrap().as_bytes()));
+        let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+        let panel = ScrolledWindow::new();
+        app.term_scroll.set(Some(panel.upcast_ref()));
+        panel.set_hexpand(true);
+        bx.append(&panel);
+        let other = Notebook::new();
+        bx.append(&other);
+        terminal_init(app, Some(&panel));
+        app.num_workspaces.set(2);
+        terminal_workspace_init(app, &app.workspaces[0]);
+        terminal_workspace_init(app, &app.workspaces[1]);
+        let win = window(&bx);
+        app.window.set(Some(&win));
+        APP.set(Some(app));
+        WIN.set(Some(win));
+        OTHER_NB.set(Some(other));
+        DIR.set(Some(dir));
     }
 
     fn teardown() {
         let app = app();
-        // SAFETY: the window and AppData of setup()
-        unsafe {
-            g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll.clear(); // the panel's "close when empty" idle comes after
-            spin(20);
-            terminal_free(app);
-            (*app).base_dir.clear();
-        }
+        OTHER_NB.set(None);
+        WIN.take().expect("the window").destroy();
+        app.term_scroll.clear(); // the panel's "close when empty" idle comes after
+        spin(20);
+        terminal_free(app);
+        app.base_dir.clear();
         APP.set(None);
         if let Some(dir) = DIR.take() {
             std::fs::remove_dir_all(dir).unwrap();
@@ -141,29 +128,24 @@ mod vte {
     }
 
     fn capture() -> String {
-        // SAFETY: the case's AppData; the text handed over
-        unsafe { owned(term_layout_capture(app())) }.unwrap()
+        String::from_utf8(term_layout_capture(app())).unwrap()
     }
 
+    #[track_caller]
     fn check_capture(want: &str) {
         assert_eq!(capture(), want);
     }
 
-    fn capture_box(b: *mut g::GtkWidget) -> String {
-        // SAFETY: NULL or a box of panes; the text handed over
-        unsafe { owned(term_layout_capture_box(b)) }.unwrap()
+    fn capture_box(b: Option<&gtk4::Box>) -> String {
+        String::from_utf8(term_layout_capture_box(b)).unwrap()
     }
 
     fn apply(text: &str) {
-        let t = cstr(text);
-        // SAFETY: the case's AppData; a C string
-        unsafe { term_layout_apply(app(), t.as_ptr()) };
+        term_layout_apply(app(), text.as_bytes(), None);
     }
 
-    fn apply_spare_text(text: &str, spare: *mut GPtrArray) {
-        let t = cstr(text);
-        // SAFETY: the case's AppData; a C string; a live array of terminals
-        unsafe { term_layout_apply_spare(app(), t.as_ptr(), spare) };
+    fn apply_spare_text(text: &str, spare: &mut Vec<Widget>) {
+        term_layout_apply(app(), text.as_bytes(), Some(spare));
     }
 
     fn pane_count() -> u32 {
@@ -174,82 +156,24 @@ mod vte {
         term_spawn_pane(app(), new_row as i32);
     }
 
-    fn len(a: *mut GPtrArray) -> usize {
-        // SAFETY: a live array
-        unsafe { (*a).len as usize }
-    }
-
-    fn item(a: *mut GPtrArray, i: usize) -> *mut g::GtkWidget {
-        assert!(i < len(a));
-        // SAFETY: a live array of widgets
-        unsafe { *(*a).pdata.add(i) as *mut g::GtkWidget }
-    }
-
-    fn unref(a: *mut GPtrArray) {
-        // SAFETY: our reference
-        unsafe { g_ptr_array_unref(a) };
-    }
-
-    fn panes_now() -> *mut GPtrArray {
-        // SAFETY: the case's AppData; a new array of the panes (no references:
-        // the panel holds them)
-        unsafe {
-            let a = g_ptr_array_new();
-            for p in term_all_panes(app()) {
-                g_ptr_array_add(a, gtk4::prelude::ObjectType::as_ptr(&p).cast());
-            }
-            a
-        }
+    fn panes_now() -> Vec<Widget> {
+        term_all_panes(app())
     }
 
     /// The terminals of the panel in order, as their index in known (0 if absent)
-    fn order(known: *mut GPtrArray) -> String {
-        let panes = panes_now();
-        let mut s = String::new();
-        for i in 0..len(panes) {
-            let w = item(panes, i);
-            let at = (0..len(known)).find(|&k| item(known, k) == w);
-            if i > 0 {
-                s.push(' ');
-            }
-            s.push_str(&at.map_or(0, |a| a + 1).to_string());
-        }
-        unref(panes);
-        s
+    fn order(known: &[Widget]) -> String {
+        let at = |w: &Widget| known.iter().position(|k| k == w).map_or(0, |a| a + 1).to_string();
+        panes_now().iter().map(at).collect::<Vec<_>>().join(" ")
     }
 
-    fn check_order(known: *mut GPtrArray, want: &str) {
+    #[track_caller]
+    fn check_order(known: &[Widget], want: &str) {
         assert_eq!(order(known), want);
     }
 
-    fn notebook_of(w: *mut g::GtkWidget) -> *mut g::GtkNotebook {
-        // SAFETY: a live terminal
-        unsafe { term_notebook_of(w) }
-    }
-
-    fn current_page(nb: *mut g::GtkNotebook) -> i32 {
-        // SAFETY: a live notebook
-        unsafe { g::gtk_notebook_get_current_page(nb) }
-    }
-
-    fn n_pages(nb: *mut g::GtkNotebook) -> i32 {
-        // SAFETY: a live notebook
-        unsafe { g::gtk_notebook_get_n_pages(nb) }
-    }
-
-    fn new_spare() -> *mut GPtrArray {
-        // SAFETY: an array owning a reference to each terminal
-        unsafe { g_ptr_array_new_with_free_func(Some(g_object_unref_ptr)) }
-    }
-
-    unsafe extern "C" fn g_object_unref_ptr(p: glib::ffi::gpointer) {
-        // SAFETY: a reference the array owns
-        unsafe { g_object_unref(p.cast()) };
-    }
-
-    fn add(a: *mut GPtrArray, w: *mut g::GtkWidget) {
-        // SAFETY: a live array
-        unsafe { g_ptr_array_add(a, w.cast()) };
+    #[track_caller]
+    fn nb_of(w: &Widget) -> Notebook {
+        notebook_of(w).expect("a notebook")
     }
 
     pub fn capture_apply() {
@@ -259,7 +183,7 @@ mod vte {
         not_fatal_warnings();
         setup();
         check_capture("");
-        assert_eq!(capture_box(null_mut()), "");
+        assert_eq!(capture_box(None), "");
         assert_eq!(pane_count(), 0);
         spawn(false);
         spawn(false);
@@ -268,33 +192,30 @@ mod vte {
         // A split: the two running terminals in the first pane, a new shell in each other
         apply("H:0.300(T2,V:0.990(T,T))");
         assert_eq!(pane_count(), 4);
-        check_order(first, "1 2 0 0");
+        check_order(&first, "1 2 0 0");
         // Each pane's first tab in front
-        assert_eq!(current_page(notebook_of(item(first, 0))), 0);
+        assert_eq!(nb_of(&first[0]).current_page(), Some(0));
         // Not laid out yet: the fractions saved, clamped
         check_capture("H:0.300(T2,V:0.950(T,T))");
-        let ws_box = terminal_workspace_box(&(*app()).workspaces[0]);
-        assert_eq!(capture_box(ws_box), "H:0.300(T2,V:0.950(T,T))");
+        let ws_box = workspace_box(&app().workspaces[0]);
+        assert_eq!(capture_box(ws_box.as_ref()), "H:0.300(T2,V:0.950(T,T))");
         // Laid out: from the positions
-        // SAFETY: the window of setup()
-        unsafe { g::gtk_window_set_default_size(WIN.get().cast(), 800, 600) };
+        win().set_default_size(800, 600);
         spin(300);
         assert!(capture().starts_with("H:"));
         // Fewer panes: the extra terminals stacked in the last one, nothing closes
         let four = panes_now();
         apply("T");
-        check_order(four, "1 2 3 4");
+        check_order(&four, "1 2 3 4");
         check_capture("T4");
         // Invalid: left as it is
         apply("H:(T");
         check_capture("T4");
         // No box (no workspace shown): nothing
-        (*app()).current_ws.set(-1);
+        app().current_ws.set(-1);
         apply("T2");
-        (*app()).current_ws.set(0);
+        app().current_ws.set(0);
         check_capture("T4");
-        unref(first);
-        unref(four);
         teardown();
     }
 
@@ -306,30 +227,21 @@ mod vte {
         setup();
         spawn(false);
         let running = panes_now();
-        let spare = new_spare();
+        let mut spare = Vec::new();
         for _ in 0..3 {
-            // SAFETY: the case's AppData; the floating terminal sunk into the array's reference
-            add(spare, unsafe { g_object_ref_sink(term_new_pane(app(), std::ptr::null()).cast()) }.cast());
+            spare.push(term_new_pane(app(), None).upcast());
         }
-        // SAFETY: a new array without free function
-        let known = unsafe { g_ptr_array_new() };
-        add(known, item(running, 0));
-        for i in 0..len(spare) {
-            add(known, item(spare, i));
-        }
+        let known = [&running[..1], &spare[..]].concat();
         // Running first, then the spare ones; the spare left goes back
-        apply_spare_text("V:0.500(T,T2)", spare);
-        check_order(known, "1 2 3");
-        assert_eq!(len(spare), 1);
-        assert!(item(spare, 0) == item(known, 3));
+        apply_spare_text("V:0.500(T,T2)", &mut spare);
+        check_order(&known, "1 2 3");
+        assert_eq!(spare.len(), 1);
+        assert!(spare[0] == known[3]);
         check_capture("V:0.500(T,T2)");
         // Fewer panes with spare: the running ones beyond the tree stacked
-        apply_spare_text("T", spare);
-        check_order(known, "1 2 3");
-        assert_eq!(len(spare), 1);
-        unref(known);
-        unref(spare);
-        unref(running);
+        apply_spare_text("T", &mut spare);
+        check_order(&known, "1 2 3");
+        assert_eq!(spare.len(), 1);
         teardown();
     }
 
@@ -340,126 +252,92 @@ mod vte {
         not_fatal_warnings();
         setup();
         let app = app();
-        // SAFETY: the case's AppData and its widgets; snapshots of ours, freed at the end
-        unsafe {
-            assert!(term_snapshot_take(app).is_null());
-            spawn(false);
-            spawn(false);
-            spawn(true);
-            let known = panes_now();
-            check_capture("V:0.500(T2,T)");
-            let top = notebook_of(item(known, 0));
-            g::gtk_notebook_set_current_page(top, 1);
-            let snap = term_snapshot_take(app);
-            let same = term_snapshot_take(app);
-            assert!(!snap.is_null());
-            assert!(term_snapshot_same_panes(snap, same) != 0);
-            assert!(term_snapshot_same_panes(snap, snap) != 0);
-            assert!(term_snapshot_same_panes(snap, null_mut()) == 0);
-            assert!(term_snapshot_same_panes(null_mut(), null_mut()) != 0);
+        assert!(term_snapshot_take(app).is_none());
+        spawn(false);
+        spawn(false);
+        spawn(true);
+        let mut known = panes_now();
+        check_capture("V:0.500(T2,T)");
+        let top = nb_of(&known[0]);
+        top.set_current_page(Some(1));
+        let snap = term_snapshot_take(app);
+        let same = term_snapshot_take(app);
+        assert!(snap.is_some());
+        assert!(term_snapshot_same_panes(snap.as_deref(), same.as_deref()));
+        assert!(term_snapshot_same_panes(snap.as_deref(), snap.as_deref()));
+        assert!(!term_snapshot_same_panes(snap.as_deref(), None));
+        assert!(term_snapshot_same_panes(None, None));
 
-            // Rearranged: one pane, a terminal moved to another notebook, a new one
-            apply("T");
-            check_order(known, "1 2 3");
-            let flat = term_snapshot_take(app);
-            assert!(term_snapshot_same_panes(snap, flat) == 0);
-            terminal_move_tab(item(known, 1), other_nb());
-            spawn(false);
-            let now = panes_now();
-            let added = item(now, len(now) - 1);
-            unref(now);
-            add(known, added);
-            // Put back: splits, tabs (the moved one brought back), the current tab, the new one stacked last
-            term_snapshot_restore(app, snap, null_mut());
-            check_capture("V:0.500(T2,T2)");
-            check_order(known, "1 2 3 4");
-            assert_eq!(n_pages(other_nb()), 0);
-            assert_eq!(current_page(notebook_of(item(known, 0))), 1);
-            assert_eq!(current_page(notebook_of(item(known, 2))), 0);
+        // Rearranged: one pane, a terminal moved to another notebook, a new one
+        apply("T");
+        check_order(&known, "1 2 3");
+        let flat = term_snapshot_take(app);
+        assert!(!term_snapshot_same_panes(snap.as_deref(), flat.as_deref()));
+        terminal_move_tab(&known[1], &other_nb());
+        spawn(false);
+        let added = panes_now().pop().unwrap();
+        known.push(added.clone());
+        // Put back: splits, tabs (the moved one brought back), the current tab, the new one stacked last
+        term_snapshot_restore(app, snap.as_deref(), None);
+        check_capture("V:0.500(T2,T2)");
+        check_order(&known, "1 2 3 4");
+        assert_eq!(other_nb().n_pages(), 0);
+        assert_eq!(nb_of(&known[0]).current_page(), Some(1));
+        assert_eq!(nb_of(&known[2]).current_page(), Some(0));
 
-            // With spare: the terminals not in the snapshot set aside
-            let spare = new_spare();
-            term_snapshot_restore(app, snap, spare);
-            assert_eq!(len(spare), 1);
-            assert!(item(spare, 0) == added);
-            check_order(known, "1 2 3");
-            // A terminal closed meanwhile is skipped; a pane left empty goes
-            let nb3 = notebook_of(item(known, 2));
-            g::gtk_notebook_remove_page(nb3, g::gtk_notebook_page_num(nb3, item(known, 2)));
-            spin(20);
-            term_snapshot_restore(app, snap, null_mut());
-            check_capture("T2");
-            // detach / attach
-            let mut vte = terminal_detach_tab(item(known, 0));
-            assert!(vte == item(known, 0));
-            check_capture("T");
-            assert!(terminal_detach_tab(vte).is_null());
-            assert!(terminal_detach_tab(null_mut()).is_null());
-            terminal_attach_tab(vte, other_nb());
-            g_object_unref(vte.cast());
-            assert_eq!(n_pages(other_nb()), 1);
-            assert!(g::gtk_notebook_get_tab_detachable(other_nb(), vte) != 0);
-            // Not detachable: removed as a page
-            g::gtk_notebook_set_tab_detachable(other_nb(), vte, 0);
-            vte = terminal_detach_tab(vte);
-            assert!(!vte.is_null());
-            assert_eq!(n_pages(other_nb()), 0);
-            g_object_unref(vte.cast());
-            term_snapshot_free(snap);
-            term_snapshot_free(same);
-            term_snapshot_free(flat);
-            term_snapshot_free(null_mut());
-            unref(spare);
-            unref(known);
-        }
+        // With spare: the terminals not in the snapshot set aside
+        let mut spare = Vec::new();
+        term_snapshot_restore(app, snap.as_deref(), Some(&mut spare));
+        assert_eq!(spare.len(), 1);
+        assert!(spare[0] == added);
+        check_order(&known, "1 2 3");
+        // A terminal closed meanwhile is skipped; a pane left empty goes
+        let nb3 = nb_of(&known[2]);
+        nb3.remove_page(nb3.page_num(&known[2]));
+        spin(20);
+        term_snapshot_restore(app, snap.as_deref(), None);
+        check_capture("T2");
+        // detach / attach
+        let vte = terminal_detach_tab(&known[0]).expect("detached");
+        assert!(vte == known[0]);
+        check_capture("T");
+        assert!(terminal_detach_tab(&vte).is_none());
+        terminal_attach_tab(&vte, &other_nb());
+        assert_eq!(other_nb().n_pages(), 1);
+        assert!(other_nb().tab_is_detachable(&vte));
+        // Not detachable: removed as a page
+        other_nb().set_tab_detachable(&vte, false);
+        assert!(terminal_detach_tab(&vte).is_some());
+        assert_eq!(other_nb().n_pages(), 0);
         teardown();
     }
 
-    unsafe extern "C" fn free_double(p: glib::ffi::gpointer) {
-        // SAFETY: the g_malloc'd double of made_split()
-        unsafe { g_free(p) };
-    }
-
-    const FRAC_KEY: &std::ffi::CStr = c"term-paned-frac";
-
     /// A pane tree made by the test: a split of fraction frac (< 0: none
     /// saved) of a pane of n tabs (0: no start child) and one of three
-    fn made_split(frac: f64, n: i32) -> *mut g::GtkWidget {
-        // SAFETY: new widgets, GTK initialized
-        unsafe {
-            let paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-            if frac >= 0.0 {
-                let saved = g_malloc0(std::mem::size_of::<f64>()) as *mut f64;
-                *saved = frac;
-                g_object_set_data_full(paned.cast(), FRAC_KEY.as_ptr(), saved.cast(), Some(free_double));
-            }
-            for k in 0..2 {
-                let tabs = if k == 0 { n } else { 3 };
-                if tabs == 0 {
-                    continue;
-                }
-                let nb = g::gtk_notebook_new();
-                for _ in 0..tabs {
-                    g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"x".as_ptr()), null_mut());
-                }
-                if k == 0 {
-                    g::gtk_paned_set_start_child(paned.cast(), nb);
-                } else {
-                    g::gtk_paned_set_end_child(paned.cast(), nb);
-                }
-            }
-            paned
+    fn made_split(frac: f64, n: i32) -> Paned {
+        let paned = Paned::new(Orientation::Horizontal);
+        if frac >= 0.0 {
+            set_paned_frac_data(&paned, frac);
         }
+        let tabs = |n: i32| {
+            let nb = Notebook::new();
+            for _ in 0..n {
+                nb.append_page(&Label::new(Some("x")), None::<&Widget>);
+            }
+            nb
+        };
+        if n > 0 {
+            paned.set_start_child(Some(&tabs(n)));
+        }
+        paned.set_end_child(Some(&tabs(3)));
+        paned
     }
 
+    #[track_caller]
     fn check_made(frac: f64, n: i32, want: &str) {
-        // SAFETY: a box of ours, its reference dropped at the end
-        unsafe {
-            let bx: *mut g::GtkWidget = g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
-            g::gtk_box_append(bx.cast(), made_split(frac, n));
-            assert_eq!(capture_box(bx), want);
-            g_object_unref(bx.cast());
-        }
+        let bx = gtk4::Box::new(Orientation::Vertical, 0);
+        bx.append(&made_split(frac, n));
+        assert_eq!(capture_box(Some(&bx)), want);
     }
 
     pub fn capture_made() {
@@ -475,37 +353,20 @@ mod vte {
         // A split missing a child: the other one
         check_made(0.3, 0, "T3");
         // Laid out: from its position
-        // SAFETY: widgets of ours in a window of the test, destroyed at the end
-        unsafe {
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            let paned = made_split(0.9, 1);
-            g::gtk_widget_set_vexpand(paned, 1);
-            g::gtk_box_append(bx.cast(), paned);
-            let w = window(bx);
-            g::gtk_window_set_default_size(w.cast(), 400, 300);
-            let end = Instant::now() + Duration::from_secs(2);
-            while g::gtk_widget_get_width(paned) <= 40 && Instant::now() < end {
-                crate::support::iterate(false);
-            }
-            g::gtk_paned_set_position(paned.cast(), g::gtk_widget_get_width(paned) / 4);
-            let end = Instant::now() + Duration::from_secs(1);
-            while Instant::now() < end {
-                crate::support::iterate(false);
-            }
-            let mut buf = [0 as std::ffi::c_char; glib::ffi::G_ASCII_DTOSTR_BUF_SIZE as usize];
-            let value = g::gtk_paned_get_position(paned.cast()) as f64 / g::gtk_widget_get_width(paned) as f64;
-            glib::ffi::g_ascii_formatd(buf.as_mut_ptr(), buf.len() as i32, c"%.3f".as_ptr(), value);
-            let num = std::ffi::CStr::from_ptr(buf.as_ptr()).to_str().unwrap().to_string();
-            let want = format!("H:{num}(T,T3)");
-            assert_eq!(capture_box(bx), want);
-            assert_ne!(num, "0.900");
-            g::gtk_window_destroy(w.cast());
-        }
-    }
-
-    fn frac_of(w: *mut g::GtkWidget) -> *mut f64 {
-        // SAFETY: a live widget; its data NULL or a double
-        unsafe { g_object_get_data(w.cast::<GObject>(), FRAC_KEY.as_ptr()) as *mut f64 }
+        let bx = gtk4::Box::new(Orientation::Vertical, 0);
+        let paned = made_split(0.9, 1);
+        paned.set_vexpand(true);
+        bx.append(&paned);
+        let w = window(&bx);
+        w.set_default_size(400, 300);
+        wait_for(Duration::from_secs(2), || paned.width() > 40);
+        paned.set_position(paned.width() / 4);
+        spin(1000);
+        let value = paned.position() as f64 / paned.width() as f64;
+        let num = ascii_formatd(c"%.3f", value);
+        assert_eq!(capture_box(Some(&bx)), format!("H:{num}(T,T3)"));
+        assert_ne!(num, "0.900");
+        w.destroy();
     }
 
     pub fn snapshot_more() {
@@ -515,73 +376,54 @@ mod vte {
         not_fatal_warnings();
         setup();
         let app = app();
-        // SAFETY: the case's AppData and its widgets; snapshots of ours, freed at the end
-        unsafe {
-            // Only an empty pane: no snapshot
-            spawn(false);
-            let one = panes_now();
-            let a = item(one, 0);
-            unref(one);
-            let end = Instant::now() + Duration::from_secs(2);
-            while g::gtk_widget_get_realized(a) == 0 && Instant::now() < end {
-                crate::support::iterate(false);
-            }
-            spawn(false);
-            let one = panes_now();
-            let b = item(one, 1);
-            unref(one);
-            spin(100);
-            assert!(terminal_last_focused(app) == b);
-            let spare = new_spare();
-            add(spare, terminal_detach_tab(a));
-            add(spare, terminal_detach_tab(b));
-            assert!(term_snapshot_take(app).is_null());
-            // The last focused terminal set aside (it was in spare): forgotten (the
-            // panel hidden: a, put back, does not take the focus)
-            assert!(terminal_last_focused(app) == b);
-            g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
-            apply_spare_text("T", spare);
-            assert_eq!(len(spare), 1);
-            assert!(item(spare, 0) == b);
-            spin(50);
-            assert!(terminal_last_focused(app).is_null());
-            g::gtk_widget_set_visible((*app).term_scroll.ptr(), 1);
-            // A split's fraction kept by its snapshot (not laid out yet: the saved one)
-            apply_spare_text("V:0.300(T2,T)", spare);
-            let snap = term_snapshot_take(app);
-            let mut root = g::gtk_widget_get_first_child(term_current_box(app));
-            let mut frac = frac_of(root);
-            assert!(!frac.is_null());
-            let mut taken = *frac;
-            if g::gtk_widget_get_height(root) > 40 {
-                taken = g::gtk_paned_get_position(root.cast()) as f64 / g::gtk_widget_get_height(root) as f64;
-            }
-            let known = panes_now();
-            // A terminal added in a pane: the others in the same panes still
-            spawn(false);
-            let more = term_snapshot_take(app);
-            assert!(term_snapshot_same_panes(more, snap) != 0);
-            assert!(term_snapshot_same_panes(snap, more) != 0);
-            // Every terminal out of the panel, in spare: put back from there
-            let all = panes_now();
-            for i in 0..len(all) {
-                add(spare, terminal_detach_tab(item(all, i)));
-            }
-            unref(all);
-            assert_eq!(pane_count(), 0);
-            term_snapshot_restore(app, snap, spare);
-            check_order(known, "1 2 3");
-            assert_eq!(len(spare), 1); // the one added
-            root = g::gtk_widget_get_first_child(term_current_box(app));
-            frac = frac_of(root);
-            assert!(!frac.is_null());
-            assert!((*frac - taken).abs() < 1e-9);
-            assert!((*frac - 0.5).abs() > 0.01);
-            term_snapshot_free(snap);
-            term_snapshot_free(more);
-            unref(known);
-            unref(spare);
+        // Only an empty pane: no snapshot
+        spawn(false);
+        let a = panes_now().remove(0);
+        wait_for(Duration::from_secs(2), || a.is_realized());
+        spawn(false);
+        let b = panes_now().remove(1);
+        spin(100);
+        assert!(terminal_last_focused(app).as_ref() == Some(&b));
+        let mut spare = Vec::new();
+        spare.push(terminal_detach_tab(&a).unwrap());
+        spare.push(terminal_detach_tab(&b).unwrap());
+        assert!(term_snapshot_take(app).is_none());
+        let panel = app.term_scroll.get().unwrap();
+        // The last focused terminal set aside (it was in spare): forgotten (the
+        // panel hidden: a, put back, does not take the focus)
+        assert!(terminal_last_focused(app).as_ref() == Some(&b));
+        panel.set_visible(false);
+        apply_spare_text("T", &mut spare);
+        assert_eq!(spare.len(), 1);
+        assert!(spare[0] == b);
+        spin(50);
+        assert!(terminal_last_focused(app).is_none());
+        panel.set_visible(true);
+        // A split's fraction kept by its snapshot (not laid out yet: the saved one)
+        apply_spare_text("V:0.300(T2,T)", &mut spare);
+        let snap = term_snapshot_take(app);
+        let root = || to::<Paned>(first(term_current_box(app).unwrap()));
+        let mut taken = paned_frac_data(&root()).expect("a fraction");
+        if root().height() > 40 {
+            taken = root().position() as f64 / root().height() as f64;
         }
+        let known = panes_now();
+        // A terminal added in a pane: the others in the same panes still
+        spawn(false);
+        let more = term_snapshot_take(app);
+        assert!(term_snapshot_same_panes(more.as_deref(), snap.as_deref()));
+        assert!(term_snapshot_same_panes(snap.as_deref(), more.as_deref()));
+        // Every terminal out of the panel, in spare: put back from there
+        for t in panes_now() {
+            spare.push(terminal_detach_tab(&t).unwrap());
+        }
+        assert_eq!(pane_count(), 0);
+        term_snapshot_restore(app, snap.as_deref(), Some(&mut spare));
+        check_order(&known, "1 2 3");
+        assert_eq!(spare.len(), 1); // the one added
+        let frac = paned_frac_data(&root()).expect("a fraction");
+        assert!((frac - taken).abs() < 1e-9);
+        assert!((frac - 0.5).abs() > 0.01);
         teardown();
     }
 }

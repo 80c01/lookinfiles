@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	2739	3698	338	0	0	15
+# total	2620	3594	334	0	0	15
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -76,14 +76,9 @@ rust/lookin/src/widgets/dialog.rs	1	1	2	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	1	0	0	0	0	0
 rust/lookin/src/widgets/tab_drop.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/app/main_app.rs	3	2	0	0	0	0
-rust/lookin/tests/unit/core/app_events.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/app_slots.rs	4	1	0	0	0	0
-rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_scan.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/path_copy.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/remote_path.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	2	3	0	0	0	0
 rust/lookin/tests/unit/core/ssh_channel.rs	38	94	8	0	0	1
 rust/lookin/tests/unit/core/ssh_link.rs	34	59	5	0	0	1
@@ -92,7 +87,6 @@ rust/lookin/tests/unit/core/ssh_trace.rs	5	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/vfs.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/editor.rs	38	27	1	0	0	0
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	56	61	2	0	0	0
@@ -170,20 +164,16 @@ rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	24	11	0	0	0	0
 rust/lookin/tests/unit/support/mode_state.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/support/preview_raw.rs	52	44	0	0	0	0
-rust/lookin/tests/unit/support/raw.rs	37	57	4	0	0	0
+rust/lookin/tests/unit/support/raw.rs	35	55	4	0	0	0
 rust/lookin/tests/unit/support/raw_slots.rs	9	17	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/sftp_test_server.rs	7	2	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
-rust/lookin/tests/unit/support/terminal_raw.rs	22	33	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/vte_terminal.rs	4	3	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
 rust/lookin/tests/unit/support/zip_builder.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
-rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/terminal/terminal.rs	34	26	0	0	0	0
-rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
+rust/lookin/tests/unit/terminal/terminal.rs	1	2	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
 rust/lookinfiles/src/main.rs	1	2	0	0	0	0

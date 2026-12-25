@@ -1,15 +1,15 @@
 //! app_events: the event bus: subscriptions in order, emits, the handlers'
 //! limit, notices, the layout hold, and the events numbered without a gap.
 
-use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
-use crate::support::{borrowed, Suite};
+use crate::support::{assert_expected_messages, expect_message, Suite};
 use lookin::core::app_events::{
+    self, notice_get,
     app_emit, app_events_exist, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
     app_layout_release, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
     APP_EVENT_COUNT, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "app_events",
@@ -67,16 +67,8 @@ fn new_app() -> App {
     crate::support::app::app_new()
 }
 
-fn expect_critical(pattern: &std::ffi::CStr) {
-    // SAFETY: inside a GLib test; a static pattern
-    unsafe { glib::ffi::g_test_expect_message(std::ptr::null(), glib::ffi::G_LOG_LEVEL_CRITICAL, pattern.as_ptr()) };
-}
-
-fn assert_expected_messages() {
-    // SAFETY: inside a GLib test; static strings
-    unsafe {
-        glib::ffi::g_test_assert_expected_messages_internal(c"lookin".as_ptr(), c"app_events.rs".as_ptr(), line!() as c_int, c"".as_ptr())
-    };
+fn expect_critical(pattern: &str) {
+    expect_message(None, glib::ffi::G_LOG_LEVEL_CRITICAL, pattern);
 }
 
 fn emit() {
@@ -96,16 +88,16 @@ fn emit() {
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(second));
     }
     app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_status));
-    expect_critical(c"*APP_EVENT_MAX_HANDLERS*");
+    expect_critical("*APP_EVENT_MAX_HANDLERS*");
     app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first));
     assert_expected_messages();
     clear();
     app_emit(app, APP_EVENT_FILES_CHANGED);
     assert_eq!(calls(), "222S");
-    expect_critical(c"*event >= 0*");
+    expect_critical("*event >= 0*");
     app_events_subscribe(app, n, Some(first));
     assert_expected_messages();
-    expect_critical(c"*handler != NULL*");
+    expect_critical("*handler != NULL*");
     app_events_subscribe(app, APP_EVENT_QUIT, None);
     assert_expected_messages();
     // The last event of the enum is known to the Rust
@@ -128,42 +120,17 @@ fn subscribe_in_emit() {
     app_events_free(app);
 }
 
-fn notice_get(app: App, undo: Option<&mut i32>, serial: Option<&mut u32>) -> Option<String> {
-    // SAFETY: the case's AppData; outputs NULL or valid; the notice read at once
-    unsafe {
-        borrowed(app_notice_get(
-            app,
-            undo.map_or(std::ptr::null_mut(), |u| u as *mut i32),
-            serial.map_or(std::ptr::null_mut(), |s| s as *mut u32),
-        ))
-        .map(str::to_string)
-    }
-}
-
-fn notice_set(app: App, text: Option<&std::ffi::CStr>, undo: bool) {
-    // SAFETY: NULL or the case's AppData; NULL or a C string
-    unsafe { app_notice(app, text.map_or(std::ptr::null::<c_char>(), |t| t.as_ptr()), undo.into()) };
-}
-
 fn notice() {
     clear();
     let app = new_app();
-    let mut undo = 1;
-    let mut serial = 9u32;
-    assert!(notice_get(app, Some(&mut undo), Some(&mut serial)).is_none());
-    assert!(undo == 0);
-    assert_eq!(serial, 0);
+    assert_eq!(notice_get(app), (None, false, 0));
     app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    notice_set(app, Some(c"Moved 2 files"), true);
-    assert_eq!(notice_get(app, Some(&mut undo), Some(&mut serial)).as_deref(), Some("Moved 2 files"));
-    assert!(undo != 0);
-    assert_eq!(serial, 1);
-    notice_set(app, None, true); // cleared: no Undo
-    assert!(notice_get(app, Some(&mut undo), None).is_none());
-    assert!(undo == 0);
-    notice_set(app, Some(c"Saved"), false);
-    assert_eq!(notice_get(app, None, Some(&mut serial)).as_deref(), Some("Saved"));
-    assert_eq!(serial, 3);
+    app_events::notice(app, Some(b"Moved 2 files"), true);
+    assert_eq!(notice_get(app), (Some(b"Moved 2 files".to_vec()), true, 1));
+    app_events::notice(app, None, true); // cleared: no Undo
+    assert_eq!(notice_get(app), (None, false, 2));
+    app_events::notice(app, Some(b"Saved"), false);
+    assert_eq!(notice_get(app), (Some(b"Saved".to_vec()), false, 3));
     assert_eq!(calls(), "SSS");
     app_events_free(app);
 }

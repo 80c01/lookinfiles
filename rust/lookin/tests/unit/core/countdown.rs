@@ -1,12 +1,7 @@
 //! countdown: the repeating countdown
 
 use crate::support::Suite;
-use glib::translate::from_glib_full;
 use glib::TimeZone;
-extern "C" {
-    // glib/gtimezone.h (GLib 2.68; glib-sys exposes it behind a feature)
-    fn g_time_zone_new_identifier(identifier: *const std::ffi::c_char) -> *mut glib::ffi::GTimeZone;
-}
 use lookin::core::countdown::{
     self as cd, Countdown, OVERTIME as COUNTDOWN_OVERTIME, RESTART as COUNTDOWN_RESTART, SECOND, STOP as COUNTDOWN_STOP,
 };
@@ -225,14 +220,13 @@ fn until() {
     // Exactly at the time: the next day
     assert_eq!(until_in(utc, 23, 0, midnight + 23 * 3600 * S), midnight + 47 * 3600 * S);
     // Another offset: 22:13 UTC is 00:13 at +02:00
-    // SAFETY: a new zone, taken over
-    let plus2: &TimeZone = &unsafe { from_glib_full(glib::ffi::g_time_zone_new_offset(2 * 3600)) };
+    let plus2: &TimeZone = &TimeZone::from_offset(2 * 3600);
     assert_eq!(until_in(plus2, 1, 0, T0), T0 + (46 * 60 + 40) * S);
     // Daylight saving: 2024-03-31 in Paris skips 02:00-03:00
-    // SAFETY: a C string; NULL or a new zone, taken over
-    let paris: Option<TimeZone> = unsafe { from_glib_full(g_time_zone_new_identifier(c"Europe/Paris".as_ptr())) };
-    if let Some(paris) = paris {
-        let before = 1711843200 * S; // 2024-03-31 00:00 UTC, 01:00 in Paris
+    let paris = TimeZone::new(Some("Europe/Paris"));
+    let before = 1711843200 * S; // 2024-03-31 00:00 UTC, 01:00 in Paris
+    // (UTC without the zones of the system)
+    if paris.abbreviation(paris.find_interval(glib::TimeType::Universal, before / S)) == "CET" {
         let at = until_in(&paris, 4, 0, before); // 02:00 UTC after the change
         assert_eq!(at, before + 2 * 3600 * S);
         let skipped = until_in(&paris, 2, 30, before);
