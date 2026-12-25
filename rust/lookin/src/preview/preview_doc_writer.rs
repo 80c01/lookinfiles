@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::preview::preview_doc::DocFormat;
 use crate::preview::preview_doc::PreviewStyle;
 
 /// A document being written, borrowed for 'a
@@ -187,9 +188,9 @@ impl OwnedDoc {
         OwnedDoc(PreviewDoc::new())
     }
 
-    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// A document of a format given by its source (DocFormat::Html...),
     /// up to a NUL byte
-    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+    pub fn new_source(format: DocFormat, source: &[u8]) -> Self {
         OwnedDoc(PreviewDoc::new_source(format, source))
     }
 

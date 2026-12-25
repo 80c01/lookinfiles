@@ -10,9 +10,13 @@ use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::ffi::{c_int, c_uint};
 
-/// PreviewDocFormat
-pub const PREVIEW_DOC_HTML: c_int = 1;
-pub const PREVIEW_DOC_MARKDOWN: c_int = 2;
+/// How the text of a document is shown
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocFormat {
+    Text,
+    Html,
+    Markdown,
+}
 
 /// Largest image_zoom (memory: the textures of the zoomed slides)
 pub const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
@@ -155,8 +159,6 @@ impl PreviewStyle {
     }
 }
 
-/// PreviewDocFormat
-const DOC_TEXT: c_int = 0;
 /// PREVIEW_DOC_LABEL_WIDTH
 const LABEL_WIDTH: c_int = 14;
 /// PREVIEW_DOC_IMAGE_CHAR
@@ -287,8 +289,8 @@ pub struct TableView {
 /// A styled document
 #[derive(Clone, Debug)]
 pub struct PreviewDoc {
-    /// DOC_TEXT, PREVIEW_DOC_HTML (text is its source), PREVIEW_DOC_MARKDOWN
-    pub format: c_int,
+    /// DocFormat::Text, DocFormat::Html (text is its source), DocFormat::Markdown
+    pub format: DocFormat,
     /// Valid UTF-8
     pub text: String,
     /// Characters in text (offsets of spans, images, folds, paths)
@@ -333,7 +335,7 @@ impl Default for PreviewDoc {
 impl PreviewDoc {
     pub fn new() -> Self {
         PreviewDoc {
-            format: DOC_TEXT,
+            format: DocFormat::Text,
             text: String::new(),
             n_chars: 0,
             spans: Vec::new(),
@@ -357,9 +359,9 @@ impl PreviewDoc {
         }
     }
 
-    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// A document of a format given by its source (DocFormat::Html...),
     /// up to a NUL byte
-    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+    pub fn new_source(format: DocFormat, source: &[u8]) -> Self {
         let mut doc = PreviewDoc::new();
         doc.format = format;
         doc.text = String::from_utf8_lossy(glib::until_nul(source)).into_owned();
@@ -499,8 +501,8 @@ impl PreviewDoc {
         self.monospace
     }
 
-    /// Its format (PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML...)
-    pub fn format(&self) -> c_int {
+    /// Its format (DocFormat::Text, DocFormat::Html...)
+    pub fn format(&self) -> DocFormat {
         self.format
     }
 

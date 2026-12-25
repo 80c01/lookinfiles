@@ -4,6 +4,7 @@
 
 use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 use crate::glib::{self, cstring};
+use crate::latex::latex_root::LatexEngine;
 use crate::latex::latex_root::{
     latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic,
 };
@@ -17,8 +18,6 @@ const ROOT_MAX_BYTES: u64 = 1024 * 1024;
 const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 // LatexEngine
-const ENGINE_XELATEX: c_int = 1;
-const ENGINE_LUALATEX: c_int = 2;
 
 /// The text of path up to its first NUL (vfs: a remote machine's over SFTP)
 fn read_text(path: &[u8]) -> Option<Vec<u8>> {
@@ -178,8 +177,8 @@ fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
         let dot_rc = glib::build_filename(dir.to_bytes(), b".latexmkrc");
         if !vfs_file_test(&rc, FILE_TEST_EXISTS) && !vfs_file_test(&dot_rc, FILE_TEST_EXISTS) {
             argv.push(match engine {
-                ENGINE_XELATEX => c"-pdfxe",
-                ENGINE_LUALATEX => c"-pdflua",
+                LatexEngine::XeLatex => c"-pdfxe",
+                LatexEngine::LuaLatex => c"-pdflua",
                 _ => c"-pdf",
             });
         }

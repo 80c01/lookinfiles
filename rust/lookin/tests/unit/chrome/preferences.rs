@@ -24,7 +24,7 @@ use lookin::core::settings_store::PanelRule;
 use lookin::core::settings_store::PlaceRule;
 use lookin::core::settings_store::SshChoice;
 use lookin::core::settings_store::*;
-use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
+use lookin::core::ssh_session::{ssh_session_transport, Transport};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::search::search::search_init;
@@ -165,7 +165,7 @@ fn modes() {
     preferences_apply_startup(a, &s);
     assert_eq!(a.settings.get().width, 1234);
     preferences_apply_ssh(SshChoice::Openssh);
-    assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
+    assert_ne!(ssh_session_transport(), Transport::Libssh);
     preferences_apply_ssh(SshChoice::Auto);
 }
 

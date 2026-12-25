@@ -2,8 +2,9 @@
 
 use crate::support::{cstr, Suite};
 use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::*;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_store",
@@ -17,9 +18,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepKind (search/deep_query.rs)
-const DEEP_KIND_ANY: c_int = 0;
-use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
 
 fn new_search() -> SavedDeepSearch {
@@ -59,7 +57,7 @@ fn round_trip_full() {
     s.content_opts.match_case = true;
     s.content_opts.whole_word = true;
     s.content_opts.regex = true;
-    s.kind = DEEP_KIND_FILES;
+    s.kind = EntryFilter::Files;
     s.min_size = dup("10k");
     s.max_size = dup("5M");
     s.after = dup("7d");
@@ -82,7 +80,7 @@ fn round_trip_full() {
     assert!(loaded.content_opts.whole_word);
     assert!(loaded.content_opts.regex);
     assert!(!loaded.content_opts.fuzzy);
-    assert_eq!(loaded.kind, DEEP_KIND_FILES);
+    assert_eq!(loaded.kind, EntryFilter::Files);
     assert_eq!(st(&loaded.min_size), Some("10k"));
     assert_eq!(st(&loaded.max_size), Some("5M"));
     assert_eq!(st(&loaded.after), Some("7d"));
@@ -108,7 +106,7 @@ fn current_folder_and_category() {
     s.family = Some(FileFamily::Images);
     s.content = dup("edvim");
     s.content_opts.fuzzy = true;
-    s.kind = DEEP_KIND_FOLDERS;
+    s.kind = EntryFilter::Folders;
 
     assert!(deep_search_store_save(&s, path.as_bytes()).is_ok());
 
@@ -119,7 +117,7 @@ fn current_folder_and_category() {
     assert_eq!(st(&loaded.extensions), None);
     assert!(loaded.content_opts.fuzzy);
     assert!(!loaded.content_opts.regex);
-    assert_eq!(loaded.kind, DEEP_KIND_FOLDERS);
+    assert_eq!(loaded.kind, EntryFilter::Folders);
     assert!(!loaded.hidden);
     assert!(loaded.one_filesystem);
 
@@ -130,7 +128,7 @@ fn current_folder_and_category() {
     assert!(!loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);
     assert_eq!(loaded.family, None);
-    assert_eq!(loaded.kind, DEEP_KIND_ANY);
+    assert_eq!(loaded.kind, EntryFilter::Any);
     assert!(loaded.one_filesystem);
 
     // Mutual exclusions and bad files handled safely

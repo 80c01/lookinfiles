@@ -2,6 +2,7 @@
 //! groups) and the entry at a line.
 
 use crate::support::Suite;
+use lookin::code::code_outline_tree::OutlineSort;
 use lookin::code::code_outline_tree::*;
 use lookin::code::code_symbol::SymbolKind;
 use std::ffi::c_int;
@@ -23,8 +24,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // CodeOutlineSort (code/code_outline_tree.rs)
-const CODE_OUTLINE_BY_KIND: c_int = 0;
-const CODE_OUTLINE_BY_LINE: c_int = 1;
 
 fn markdown(text: &str) -> Vec<CodeOutlineEntry> {
     code_outline_markdown(text.as_bytes())
@@ -83,7 +82,7 @@ fn print_nodes(s: &mut String, nodes: &[CodeOutlineNode], entries: &[CodeOutline
     }
 }
 
-fn tree_text(entries: &[CodeOutlineEntry], sort: c_int) -> String {
+fn tree_text(entries: &[CodeOutlineEntry], sort: OutlineSort) -> String {
     let roots = code_outline_tree(entries, sort);
     let mut s = String::new();
     print_nodes(&mut s, &roots, entries);
@@ -121,17 +120,17 @@ fn sample_symbols() -> Vec<CodeOutlineEntry> {
 
 fn tree_symbols() {
     let e = sample_symbols();
-    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_LINE), "MAX Point(x y) helper orphan main");
+    assert_eq!(tree_text(&e, OutlineSort::Line), "MAX Point(x y) helper orphan main");
     assert_eq!(
-        tree_text(&e, CODE_OUTLINE_BY_KIND),
+        tree_text(&e, OutlineSort::Kind),
         "[Types](Point(x y)) [Functions](helper main) [Macros](MAX) [Fields](orphan)"
     );
 }
 
 fn tree_headings() {
     let e = markdown("# A\n### A1\n## A2\n# B\n## B1\n");
-    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_KIND), "A(A1 A2) B(B1)");
-    assert_eq!(tree_text(&[], CODE_OUTLINE_BY_KIND), "");
+    assert_eq!(tree_text(&e, OutlineSort::Kind), "A(A1 A2) B(B1)");
+    assert_eq!(tree_text(&[], OutlineSort::Kind), "");
 }
 
 fn at_line(e: &[CodeOutlineEntry], line: c_int) -> c_int {

@@ -1,6 +1,7 @@
 //! code_scan_tex: LaTeX and BibTeX symbols and outlines.
 
 use crate::support::Suite;
+use lookin::code::code_outline_tree::OutlineSort;
 use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineNode};
 use lookin::code::code_scan::{code_scan_doc_comment, code_scan_preferred, code_scan_supported, code_scan_text};
 use lookin::code::code_scan_tex::{code_outline_tex, code_scan_tex};
@@ -25,7 +26,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // CodeOutlineSort (code/code_outline_tree.rs)
-const CODE_OUTLINE_BY_KIND: i32 = 0;
 
 /// Symbols as "kind:name@line:column" (1-based line), separated by spaces
 fn symbols(text: &[u8], only: Option<&str>) -> String {
@@ -139,7 +139,7 @@ fn outline_case() {
 fn tree() {
     let text = "\\newcommand{\\R}{}\n\\section{A}\n\\label{a}\n\\subsection{B}\n\\label{b}\n\\section{C}\n";
     let entries = code_outline_tex(text.as_bytes());
-    let r: Vec<CodeOutlineNode> = code_outline_tree(&entries, CODE_OUTLINE_BY_KIND);
+    let r: Vec<CodeOutlineNode> = code_outline_tree(&entries, OutlineSort::Kind);
     // Sections A and C, then the Macros group
     assert_eq!(r.len(), 3);
     let a = &r[0];

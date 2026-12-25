@@ -21,9 +21,9 @@ use lookin::mail::mail_store::mail_store_preview;
 use lookin::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use lookin::mail::mail_view::{mail_view_message, MailMessage, MailPart};
 use lookin::office::ole_reader::OleReader;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -54,8 +54,6 @@ pub const SUITE: Suite = Suite {
 
 // Constants of core/file_types.rs, preview/preview_doc.rs,
 // mail/mail_box.rs, mail/mail_dir.rs, mail/mail_store.rs
-const PREVIEW_DOC_TEXT: c_int = 0;
-use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 const MAIL_BOX_FULL_SCAN: usize = 16 * 1024 * 1024;
 use lookin::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 
@@ -295,7 +293,7 @@ fn fixture(name: &str) -> Doc {
 fn fixtures() {
     let doc = fixture("alternative.eml");
     let t = doc.text();
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     assert!(t.starts_with("Réunion de lundi — agenda\n"));
     assert!(t.contains("Ann Müller <ann@example.org>"));
     assert!(t.contains("Bonjour à tous,"));
@@ -314,7 +312,7 @@ fn fixtures() {
 
     let doc = fixture("html-inline.eml");
     let t = doc.text();
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(t.contains("<title>Weekly news</title>"));
     assert!(t.contains("<img src=\"data:image/png;base64,iVBORw0KGgo"));
     assert!(t.contains("https://tracker.example.com/pixel.gif")); // listed, never fetched
@@ -569,7 +567,7 @@ fn msg() {
     // No plain body: the RTF one, as HTML
     let b = msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}"));
     let doc = msg_doc(&b);
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(doc.text().contains("Hello from"));
     drop(doc);
 
@@ -671,7 +669,7 @@ fn tnef() {
     assert_eq!(p1.size, 300);
     drop(att);
     let doc = view(&m, "TNEF");
-    assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
+    assert_eq!(doc.get().format, DocFormat::Html);
     assert!(doc.text().contains("soupe à l'oignon"));
     assert!(doc.text().contains("menu de la semaine.txt"));
     drop(doc);

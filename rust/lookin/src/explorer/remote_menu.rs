@@ -177,37 +177,39 @@ pub fn remote_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     true
 }
 
-/// The actions of the menu items
-const ACT_CONNECT: c_int = 1;
-const ACT_DISCONNECT: c_int = 2;
-const ACT_TERMINAL: c_int = 3;
-const ACT_EDIT: c_int = 4;
-const ACT_DELETE: c_int = 5;
-const ACT_ADD: c_int = 6;
-const ACT_RESCAN: c_int = 7;
-const ACT_NEW_FOLDER: c_int = 8;
-const ACT_ACTIVATE: c_int = 9;
-const ACT_COLLAPSE: c_int = 10;
-const ACT_TOGGLE_CONNECT: c_int = 11;
-const ACT_WSL_STOP: c_int = 12;
-const ACT_CONTAINER_RESTART: c_int = 13;
+/// What a command of the menu of a machine does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum MachineAction {
+    Connect = 1,
+    Disconnect,
+    Terminal,
+    Edit,
+    Delete,
+    Add,
+    Rescan,
+    NewFolder,
+    Activate,
+    Collapse,
+    ToggleConnect,
+    WslStop,
+    ContainerRestart,
+}
 
-fn run_ctx_action(app: App, action: c_int) {
+fn run_ctx_action(app: App, action: MachineAction) {
     match action {
-        ACT_CONNECT => remote_connect_selected(app),
-        ACT_DISCONNECT => remote_disconnect_selected(app),
-        ACT_TERMINAL => remote_open_terminal_selected(app),
-        ACT_EDIT => remote_edit_dialog(app),
-        ACT_DELETE => remote_delete_selected(app),
-        ACT_ADD => remote_add_dialog(app),
-        ACT_RESCAN => remote_rescan(app),
-        ACT_NEW_FOLDER => remote_new_folder_dialog(app),
-        ACT_ACTIVATE => remote_activate_selected(app),
-        ACT_COLLAPSE => remote_toggle_collapse_expand(app),
-        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
-        ACT_WSL_STOP => machine_wsl_stop_selected(app),
-        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, ContainerAction::Restart),
-        _ => {}
+        MachineAction::Connect => remote_connect_selected(app),
+        MachineAction::Disconnect => remote_disconnect_selected(app),
+        MachineAction::Terminal => remote_open_terminal_selected(app),
+        MachineAction::Edit => remote_edit_dialog(app),
+        MachineAction::Delete => remote_delete_selected(app),
+        MachineAction::Add => remote_add_dialog(app),
+        MachineAction::Rescan => remote_rescan(app),
+        MachineAction::NewFolder => remote_new_folder_dialog(app),
+        MachineAction::Activate => remote_activate_selected(app),
+        MachineAction::Collapse => remote_toggle_collapse_expand(app),
+        MachineAction::ToggleConnect => remote_toggle_connect_selected(app),
+        MachineAction::WslStop => machine_wsl_stop_selected(app),
+        MachineAction::ContainerRestart => machine_containers_action_selected(app, ContainerAction::Restart),
     }
 }
 
@@ -217,7 +219,7 @@ fn add_menu_item(
     app: App,
     label: &str,
     shortcut: Option<&str>,
-    action: c_int,
+    action: MachineAction,
 ) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
@@ -246,7 +248,7 @@ fn add_menu_item(
 
 /// An entry of the menu: an item (label, shortcut, action) or a separator
 enum Entry {
-    Item(String, Option<&'static str>, c_int),
+    Item(String, Option<&'static str>, MachineAction),
     Separator,
 }
 
@@ -275,55 +277,59 @@ fn menu_entries(app: App) -> Vec<Entry> {
     }
     if let Some(connected) = rm {
         if !connected {
-            it!(tr_text("Connect (Browse Files)"), enter, ACT_CONNECT);
-            it!(tr_text("Connect"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Connect (Browse Files)"), enter, MachineAction::Connect);
+            it!(tr_text("Connect"), c, MachineAction::ToggleConnect);
         } else {
-            it!(tr_text("Open in Explorer"), enter, ACT_CONNECT);
-            it!(tr_text("Disconnect"), c, ACT_DISCONNECT);
+            it!(tr_text("Open in Explorer"), enter, MachineAction::Connect);
+            it!(tr_text("Disconnect"), c, MachineAction::Disconnect);
         }
-        it!(tr_text("Open SSH Terminal"), t, ACT_TERMINAL);
-        it!(tr_text("Edit Machine…"), Some("F2"), ACT_EDIT);
-        it!(tr_text("Delete Machine"), Some("Delete"), ACT_DELETE);
+        it!(tr_text("Open SSH Terminal"), t, MachineAction::Terminal);
+        it!(tr_text("Edit Machine…"), Some("F2"), MachineAction::Edit);
+        it!(tr_text("Delete Machine"), Some("Delete"), MachineAction::Delete);
         sep!();
     }
     if local {
-        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
-        it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
+        it!(tr_text("Open in Explorer"), enter, MachineAction::Activate);
+        it!(tr_text("Open Terminal"), t, MachineAction::Terminal);
         sep!();
     }
     if let Some(disk) = &disk {
         let mounted = disk.path.is_some();
-        it!(if mounted { tr_text("Open in Explorer") } else { tr_text("Mount and Open") }, enter, ACT_ACTIVATE);
+        it!(
+            if mounted { tr_text("Open in Explorer") } else { tr_text("Mount and Open") },
+            enter,
+            MachineAction::Activate
+        );
         if mounted && disk.can_eject {
-            it!(tr_text("Eject"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Eject"), c, MachineAction::ToggleConnect);
         } else if mounted && disk.can_unmount {
-            it!(tr_text("Unmount"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Unmount"), c, MachineAction::ToggleConnect);
         } else if !mounted {
-            it!(tr_text("Mount"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Mount"), c, MachineAction::ToggleConnect);
         }
         if mounted {
-            it!(tr_text("Open Terminal Here"), t, ACT_TERMINAL);
+            it!(tr_text("Open Terminal Here"), t, MachineAction::Terminal);
         }
         sep!();
     }
     if selected_is(app, MACHINE_DISK_ROW) {
-        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
-        it!(tr_text("Open SSH Terminal Here"), t, ACT_TERMINAL);
+        it!(tr_text("Open in Explorer"), enter, MachineAction::Activate);
+        it!(tr_text("Open SSH Terminal Here"), t, MachineAction::Terminal);
         sep!();
     }
     if let Some((ctr, _, _)) = machine_containers_selected(app) {
-        it!(tr_text("Open Terminal"), Some("Enter / t"), ACT_TERMINAL);
-        it!(if ctr.running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
+        it!(tr_text("Open Terminal"), Some("Enter / t"), MachineAction::Terminal);
+        it!(if ctr.running { tr_text("Stop") } else { tr_text("Start") }, c, MachineAction::ToggleConnect);
         if ctr.running {
-            it!(tr_text("Restart"), None, ACT_CONTAINER_RESTART);
+            it!(tr_text("Restart"), None, MachineAction::ContainerRestart);
         }
         sep!();
     }
     if let Some(distro) = machine_wsl_selected(app) {
-        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
-        it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
+        it!(tr_text("Open in Explorer"), enter, MachineAction::Activate);
+        it!(tr_text("Open Terminal"), t, MachineAction::Terminal);
         if distro.running {
-            it!(tr_text("Stop"), None, ACT_WSL_STOP);
+            it!(tr_text("Stop"), None, MachineAction::WslStop);
         }
         sep!();
     }
@@ -332,23 +338,23 @@ fn menu_entries(app: App) -> Vec<Entry> {
         || selected_is(app, MACHINE_WSL_ROW)
         || selected_is(app, CONTAINERS_ROW)
     {
-        it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
+        it!(tr_text("Expand / Collapse"), enter, MachineAction::Activate);
         sep!();
     }
     if folder.is_some() {
-        it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
-        it!(tr_text("Edit Folder…"), Some("F2"), ACT_EDIT);
-        it!(tr_text("Delete Folder"), Some("Delete"), ACT_DELETE);
+        it!(tr_text("Expand / Collapse"), enter, MachineAction::Activate);
+        it!(tr_text("Edit Folder…"), Some("F2"), MachineAction::Edit);
+        it!(tr_text("Delete Folder"), Some("Delete"), MachineAction::Delete);
         sep!();
     }
     it!(
         if folder.is_none() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") },
         Some("a"),
-        ACT_ADD
+        MachineAction::Add
     );
-    it!(tr_text("New Folder…"), Some("Shift+A"), ACT_NEW_FOLDER);
-    it!(tr_text("Re-scan ~/.ssh/config"), Some("F5"), ACT_RESCAN);
-    it!(tr_text("Collapse / Expand All"), None, ACT_COLLAPSE);
+    it!(tr_text("New Folder…"), Some("Shift+A"), MachineAction::NewFolder);
+    it!(tr_text("Re-scan ~/.ssh/config"), Some("F5"), MachineAction::Rescan);
+    it!(tr_text("Collapse / Expand All"), None, MachineAction::Collapse);
     out
 }
 

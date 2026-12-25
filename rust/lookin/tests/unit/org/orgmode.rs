@@ -18,6 +18,7 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::gtk_glue::{rust_data, set_rust_data};
+use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::OrgLineInfo;
 
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
@@ -177,7 +178,7 @@ fn render_to(
     path: Option<&str>,
     name: Option<&str>,
     folded: Option<&std::collections::HashSet<c_int>>,
-    global: c_int,
+    global: OrgVisibility,
 ) {
     render_orgmode_to_buffer(
         buf,
@@ -197,7 +198,7 @@ fn render() {
         return;
     }
     let buf = gtk4::TextBuffer::new(None);
-    render_to(&buf, "* TODO a\n- [ ] x", None, None, None, 0);
+    render_to(&buf, "* TODO a\n- [ ] x", None, None, None, OrgVisibility::ShowAll);
     assert_eq!(buffer_text(&buf), "▼  TODO  a\n  ☐ x\n");
     let maps = line_maps(&buf).expect("line maps");
     assert_eq!(maps.len(), 2);
@@ -216,7 +217,7 @@ fn cursor_at(app: App, line: c_int) {
     buf.place_cursor(&it);
 }
 
-fn fold_state(app: App) -> (Option<std::collections::HashSet<c_int>>, c_int) {
+fn fold_state(app: App) -> (Option<std::collections::HashSet<c_int>>, OrgVisibility) {
     org_fold_state(app)
 }
 
@@ -270,18 +271,18 @@ fn keys() {
     let folded;
     (folded, global) = fold_state(app);
     assert!(folded.expect("a fold state").contains(&0));
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     assert!(key(app, GDK_KEY_Tab, GDK_SHIFT_MASK));
     global = fold_state(app).1;
-    assert_eq!(global, 1);
+    assert_eq!(global, OrgVisibility::Overview);
     assert!(key(app, GDK_KEY_ISO_Left_Tab, 0));
     global = fold_state(app).1;
-    assert_eq!(global, 2);
+    assert_eq!(global, OrgVisibility::Contents);
     app_buffer(app).set_text("plain");
     set_rust_data(&app_buffer(app), LINE_MAPS_KEY, std::rc::Rc::new(Vec::<OrgLineInfo>::new())); // no line known
     assert!(key(app, GDK_KEY_Tab, 0));
     global = fold_state(app).1;
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     assert!(!key(app, GDK_KEY_a, 0));
 
     // A raw preview, another file: not handled

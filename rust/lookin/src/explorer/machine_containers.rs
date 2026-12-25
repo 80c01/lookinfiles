@@ -10,7 +10,7 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::containers::ContainerAction;
-use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
+use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container, Engine};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
 use crate::core::view_modes::SidebarView;
@@ -33,9 +33,6 @@ const GROUP: &str = "containers";
 const CONTAINER: &str = "container";
 const HINT: &str = "container_hint";
 const LOCAL_MACHINE: &str = "local_machine";
-/// CONTAINER_ENGINE_COUNT, ContainerAction,
-/// CONTAINERS_MISSING (containers.rs)
-const ENGINE_COUNT: c_int = 2;
 use crate::core::containers::CONTAINERS_MISSING;
 use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 
@@ -64,7 +61,7 @@ thread_local! {
     static COLLAPSED: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
 }
 
-fn state_key(machine: &[u8], engine: c_int) -> Vec<u8> {
+fn state_key(machine: &[u8], engine: Engine) -> Vec<u8> {
     let mut k = machine.to_vec();
     k.push(b'/');
     k.extend_from_slice(engine_program(engine).to_bytes());
@@ -73,7 +70,7 @@ fn state_key(machine: &[u8], engine: c_int) -> Vec<u8> {
 
 /// f on the state of engine on machine (created empty); f calls nothing
 /// out of this module
-fn with_state<R>(machine: &[u8], engine: c_int, f: impl FnOnce(&mut EngineState) -> R) -> R {
+fn with_state<R>(machine: &[u8], engine: Engine, f: impl FnOnce(&mut EngineState) -> R) -> R {
     let key = state_key(machine, engine);
     STATES.with_borrow_mut(|states| f(states.entry(key).or_default()))
 }
@@ -178,7 +175,7 @@ fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     machine_copy(APP.get()?, machine).filter(|m| m.is_connected)
 }
 
-fn on_listed(machine: Vec<u8>, engine: c_int, a: Answer) {
+fn on_listed(machine: Vec<u8>, engine: Engine, a: Answer) {
     if !machine.is_empty() && job_machine(&machine).is_none() {
         with_state(&machine, engine, |s| s.loading = false);
         return; // disconnected meanwhile
@@ -218,7 +215,7 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
     if rm.is_some_and(|m| !m.is_connected || m.mount_point_bytes().is_none()) {
         return;
     }
-    for e in 0..ENGINE_COUNT {
+    for e in Engine::ALL {
         let start = with_state(machine, e, |s| {
             let start = !s.listed && !s.loading;
             s.loading |= start;
@@ -268,7 +265,7 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
     if expanded {
         maybe_list(&machine, rm);
     }
-    for engine in 0..ENGINE_COUNT {
+    for engine in Engine::ALL {
         let (list, error) = with_state(&machine, engine, |s| (s.list.clone(), s.error.clone()));
         if list.is_none() && error.is_none() {
             continue; // not listed yet, or not installed
@@ -417,7 +414,7 @@ pub fn machine_containers_selected_machine_row(app: App) -> Option<RowObj> {
 /// id (None for the local one)
 struct Selected {
     c: Container,
-    engine: c_int,
+    engine: Engine,
     machine: Vec<u8>,
 }
 
@@ -428,10 +425,7 @@ fn selected_full(app: App) -> Option<Selected> {
     if !row.is(CONTAINER) {
         return None;
     }
-    let e = engine_from_program(&group.path_bytes());
-    if e < 0 {
-        return None;
-    }
+    let e = engine_from_program(&group.path_bytes())?;
     let key = machine_key(&mrow);
     let list = with_state(&key, e, |s| s.list.clone())?;
     let c = containers::find(&list, &row.path_bytes())?.clone();
@@ -472,7 +466,7 @@ fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
     ssh_session_argv(&rm.target(), flags)
 }
 
-fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: ContainerAction, a: Answer) {
+fn on_action_done(machine: Vec<u8>, engine: Engine, name: Vec<u8>, action: ContainerAction, a: Answer) {
     if let Some(app) = APP.get() {
         if !a.ran || a.status != 0 {
             let why = if a.ran { containers::error_text(&a.output) } else { a.error.unwrap_or_default() };

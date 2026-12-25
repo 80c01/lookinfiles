@@ -8,6 +8,7 @@
 use super::mail_message::{mail_message_attachments, mail_message_body, mail_message_find_cid, mail_part_text};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::DocFormat;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 use std::ffi::c_int;
@@ -16,7 +17,6 @@ use std::ffi::c_int;
 pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
 const MAX_FORWARD_DEPTH: c_int = 3;
 const MAX_BODY_CHARS: usize = 256 * 1024;
-const DOC_HTML: c_int = 1;
 
 /// A part of a message (mail/mail_message.rs; built by mail_msg and
 /// mail_tnef too)
@@ -269,7 +269,7 @@ fn html_message(msg: &MailMessage, html: &MailPart, subtitle: Option<&[u8]>) -> 
         out.extend_from_slice(b"</ul>\n");
     }
     out.extend_from_slice(b"</body></html>");
-    OwnedDoc::new_source(DOC_HTML, &out)
+    OwnedDoc::new_source(DocFormat::Html, &out)
 }
 
 /// The preview of a message, under its subject, subtitle below

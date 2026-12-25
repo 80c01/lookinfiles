@@ -1,6 +1,7 @@
 //! latex_root: the main document of a LaTeX file.
 
 use crate::support::Suite;
+use lookin::latex::latex_root::LatexEngine;
 use lookin::latex::latex_root::*;
 use std::ffi::c_int;
 
@@ -11,9 +12,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const LATEX_ENGINE_PDFLATEX: c_int = PDFLATEX;
-const LATEX_ENGINE_XELATEX: c_int = XELATEX;
-const LATEX_ENGINE_LUALATEX: c_int = LUALATEX;
+const LATEX_ENGINE_PDFLATEX: LatexEngine = LatexEngine::PdfLatex;
+const LATEX_ENGINE_XELATEX: LatexEngine = LatexEngine::XeLatex;
+const LATEX_ENGINE_LUALATEX: LatexEngine = LatexEngine::LuaLatex;
 
 fn root_magic(text: &str) -> Option<String> {
     latex_root_magic(text.as_bytes()).map(|m| String::from_utf8(m).unwrap())
@@ -23,7 +24,7 @@ fn main_doc(text: &str) -> bool {
     latex_root_is_main(text.as_bytes())
 }
 
-fn engine_of(text: &str) -> c_int {
+fn engine_of(text: &str) -> LatexEngine {
     latex_root_engine(text.as_bytes())
 }
 

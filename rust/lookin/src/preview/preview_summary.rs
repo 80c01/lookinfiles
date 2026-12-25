@@ -20,7 +20,7 @@ use crate::gettext::{ctr_static_cstr, ntr, tr};
 use crate::glib::{self, cstring};
 use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
-use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
+use crate::search::deep_query::EntryFilter;
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions,
 };
@@ -449,9 +449,9 @@ pub fn preview_summary_search_lines(
             add_field(&mut lines, &tr("Options"), &opts);
         }
     }
-    if saved.kind == DEEP_KIND_FILES {
+    if saved.kind == EntryFilter::Files {
         add_field(&mut lines, &tr("Type"), tr("Files").to_bytes());
-    } else if saved.kind == DEEP_KIND_FOLDERS {
+    } else if saved.kind == EntryFilter::Folders {
         add_field(&mut lines, &tr("Type"), tr("Folders").to_bytes());
     }
     if let Some(size) = format_range(p(&saved.min_size), p(&saved.max_size)) {

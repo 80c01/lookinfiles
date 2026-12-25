@@ -16,6 +16,7 @@ use gtk4::prelude::*;
 use gtk4::{Justification, ScrolledWindow, TextBuffer, TextTag, TextView, Window, WrapMode};
 use lookin::gtk_glue::get_data_ptr;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
 use lookin::preview::preview_doc_view::*;
@@ -31,7 +32,6 @@ pub const SUITE: Suite = Suite {
 
 // PreviewStyle, PreviewDocFormat, PreviewAlign (preview/preview_doc.rs)
 use gtk4::pango::ffi::PANGO_SCALE;
-use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {
@@ -427,7 +427,7 @@ fn kept_top() {
     teardown(f);
 }
 
-fn source_doc(format: c_int, src: &str) -> PreviewDoc {
+fn source_doc(format: DocFormat, src: &str) -> PreviewDoc {
     PreviewDoc::new_source(format, src.as_bytes())
 }
 
@@ -437,7 +437,7 @@ fn sources() {
     }
     let f = setup(400);
     f.view.set_monospace(true);
-    let doc = source_doc(PREVIEW_DOC_HTML, "<h1>Big</h1><p>text</p>");
+    let doc = source_doc(DocFormat::Html, "<h1>Big</h1><p>text</p>");
     show(&f, &doc, None, Some("x.html"), 10);
     let t = text(&f);
     assert!(t.contains("Big"));
@@ -446,7 +446,7 @@ fn sources() {
     assert_eq!(f.view.wrap_mode(), WrapMode::WordChar);
     assert!(lookup(&f, "html_h1").is_some());
     drop(doc);
-    let doc = source_doc(PREVIEW_DOC_MARKDOWN, "# Head\n\n*em*\n");
+    let doc = source_doc(DocFormat::Markdown, "# Head\n\n*em*\n");
     show(&f, &doc, None, Some("x.md"), 10);
     let t = text(&f);
     assert!(t.contains("Head"));

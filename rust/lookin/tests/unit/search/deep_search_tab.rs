@@ -25,6 +25,7 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
@@ -45,9 +46,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-/// FileFamily::Code of file_types.rs
-use lookin::search::deep_query::DEEP_KIND_FILES;
 
 struct World {
     app: App,
@@ -384,7 +382,7 @@ fn saved() {
     s.extensions = Some(cstr("txt")); // a category wins
     s.content_opts.regex = true;
     s.content_opts.fuzzy = true; // not with a regex
-    s.kind = DEEP_KIND_FILES;
+    s.kind = EntryFilter::Files;
     s.depth = Some(cstr("4"));
     s.exclude = Some(cstr("sub"));
     s.one_filesystem = false;
@@ -405,7 +403,7 @@ fn saved() {
     assert!(back.extensions.is_none());
     assert!(back.content_opts.regex);
     assert!(!back.content_opts.fuzzy);
-    assert_eq!(back.kind, DEEP_KIND_FILES);
+    assert_eq!(back.kind, EntryFilter::Files);
     assert_eq!(st(&back.depth), Some("4"));
     assert_eq!(st(&back.exclude), Some("sub"));
     assert!(back.content.is_none());

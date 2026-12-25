@@ -26,12 +26,16 @@ use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // DsColumn
-const COL_NAME: i32 = 0;
-const COL_FOLDER: i32 = 1;
-const COL_SIZE: i32 = 2;
-const COL_DATE: i32 = 3;
-const COL_MATCHES: i32 = 4;
-const COL_LINE: i32 = 5;
+/// A column of the list
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Column {
+    Name,
+    Folder,
+    Size,
+    Date,
+    Matches,
+    Line,
+}
 
 /// One row: a hit and its name (offsets in hit.path)
 pub(crate) struct RowData {
@@ -139,23 +143,23 @@ fn date_text(mtime: i64) -> String {
     dt.and_then(|dt| dt.format("%Y-%m-%d %H:%M").ok()).map(String::from).unwrap_or_default()
 }
 
-fn cell_text(r: &RowData, col: i32) -> String {
+fn cell_text(r: &RowData, col: Column) -> String {
     let h = &r.hit;
     match col {
-        COL_FOLDER => {
+        Column::Folder => {
             if r.folder_len > 0 {
                 lossy(&h.path.to_bytes()[r.folder..r.folder + r.folder_len])
             } else {
                 ".".into()
             }
         }
-        COL_SIZE if h.is_dir => String::new(),
-        COL_SIZE => glib::format_size(h.size).into(),
-        COL_DATE => date_text(h.mtime),
-        COL_MATCHES if h.matches == 0 => String::new(),
-        COL_MATCHES if h.more => format!("{}+", h.matches),
-        COL_MATCHES => h.matches.to_string(),
-        COL_LINE => match &h.text {
+        Column::Size if h.is_dir => String::new(),
+        Column::Size => glib::format_size(h.size).into(),
+        Column::Date => date_text(h.mtime),
+        Column::Matches if h.matches == 0 => String::new(),
+        Column::Matches if h.more => format!("{}+", h.matches),
+        Column::Matches => h.matches.to_string(),
+        Column::Line => match &h.text {
             None => String::new(),
             Some(text) => {
                 let t = text.to_bytes();
@@ -167,25 +171,24 @@ fn cell_text(r: &RowData, col: i32) -> String {
     }
 }
 
-fn cell_chars(col: i32) -> i32 {
+fn cell_chars(col: Column) -> i32 {
     match col {
-        COL_NAME => 22,
-        COL_FOLDER => 18,
-        COL_SIZE => 9,
-        COL_DATE => 16,
-        COL_MATCHES => 5,
-        COL_LINE => 30,
-        _ => 8,
+        Column::Name => 22,
+        Column::Folder => 18,
+        Column::Size => 9,
+        Column::Date => 16,
+        Column::Matches => 5,
+        Column::Line => 30,
     }
 }
 
-fn compare(a: &DsRow, b: &DsRow, col: i32) -> std::cmp::Ordering {
+fn compare(a: &DsRow, b: &DsRow, col: Column) -> std::cmp::Ordering {
     use std::cmp::Ordering::Equal;
     let (da, db) = (a.data(), b.data());
     let (ha, hb) = (&da.hit, &db.hit);
     let c = match col {
-        COL_NAME => crate::glib::utf8_collate(&a.path()[da.name..], &b.path()[db.name..]).cmp(&0),
-        COL_FOLDER => {
+        Column::Name => crate::glib::utf8_collate(&a.path()[da.name..], &b.path()[db.name..]).cmp(&0),
+        Column::Folder => {
             let n = da.folder_len.min(db.folder_len);
             let pa = &a.path()[da.folder..];
             let pb = &b.path()[db.folder..];
@@ -195,11 +198,10 @@ fn compare(a: &DsRow, b: &DsRow, col: i32) -> std::cmp::Ordering {
                 c => c,
             }
         }
-        COL_SIZE => ha.size.cmp(&hb.size),
-        COL_DATE => ha.mtime.cmp(&hb.mtime),
-        COL_MATCHES => ha.matches.cmp(&hb.matches),
-        COL_LINE => ha.text.as_deref().map(CStr::to_bytes).cmp(&hb.text.as_deref().map(CStr::to_bytes)),
-        _ => Equal,
+        Column::Size => ha.size.cmp(&hb.size),
+        Column::Date => ha.mtime.cmp(&hb.mtime),
+        Column::Matches => ha.matches.cmp(&hb.matches),
+        Column::Line => ha.text.as_deref().map(CStr::to_bytes).cmp(&hb.text.as_deref().map(CStr::to_bytes)),
     };
     c.then_with(|| a.path().cmp(b.path())) // a stable order
 }
@@ -354,10 +356,10 @@ fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakR
     popover.popup();
 }
 
-fn setup_cell(item: &gtk4::ListItem, col: i32, dl: Weak<Inner>) {
+fn setup_cell(item: &gtk4::ListItem, col: Column, dl: Weak<Inner>) {
     let label = gtk4::Label::new(None);
     label.set_width_chars(cell_chars(col));
-    let child: gtk4::Widget = if col == COL_NAME {
+    let child: gtk4::Widget = if col == Column::Name {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         bx.append(&file_type_image());
         label.set_xalign(0.0);
@@ -366,20 +368,20 @@ fn setup_cell(item: &gtk4::ListItem, col: i32, dl: Weak<Inner>) {
         bx.append(&label);
         bx.upcast()
     } else {
-        let right = col == COL_SIZE || col == COL_MATCHES;
+        let right = col == Column::Size || col == Column::Matches;
         label.set_xalign(if right { 1.0 } else { 0.0 });
-        label.set_ellipsize(if col == COL_LINE {
+        label.set_ellipsize(if col == Column::Line {
             gtk4::pango::EllipsizeMode::End
         } else {
             gtk4::pango::EllipsizeMode::Middle
         });
-        if right || col == COL_DATE {
+        if right || col == Column::Date {
             label.add_css_class("ds-num");
         }
-        if col == COL_FOLDER {
+        if col == Column::Folder {
             label.add_css_class("cell-muted");
         }
-        if col == COL_LINE {
+        if col == Column::Line {
             label.add_css_class("ds-code");
         }
         label.upcast()
@@ -392,10 +394,10 @@ fn setup_cell(item: &gtk4::ListItem, col: i32, dl: Weak<Inner>) {
     item.set_child(Some(&child));
 }
 
-fn bind_cell(item: &gtk4::ListItem, col: i32) {
+fn bind_cell(item: &gtk4::ListItem, col: Column) {
     let (Some(obj), Some(child)) = (item.item(), item.child()) else { return };
     let d = row_of(&obj).data();
-    if col == COL_NAME {
+    if col == Column::Name {
         let image = child.first_child().and_downcast::<gtk4::Image>().expect("the name's image");
         let label = image.next_sibling().and_downcast::<gtk4::Label>().expect("the name's label");
         let name = CStr::from_bytes_with_nul(&d.hit.path.to_bytes_with_nul()[d.name..]).unwrap_or_default();
@@ -405,14 +407,14 @@ fn bind_cell(item: &gtk4::ListItem, col: i32) {
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
         let text = cell_text(d, col);
         label.set_text(&text);
-        label.set_tooltip_text(if col == COL_LINE || col == COL_FOLDER { Some(text.as_str()) } else { None });
+        label.set_tooltip_text(if col == Column::Line || col == Column::Folder { Some(text.as_str()) } else { None });
     }
 }
 
 fn add_column(
     view: &gtk4::ColumnView,
     title: &str,
-    col: i32,
+    col: Column,
     expand: bool,
     dl: &Weak<Inner>,
 ) -> gtk4::ColumnViewColumn {
@@ -445,13 +447,14 @@ pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
         view.set_widget_name("deep-search-list");
         view.add_css_class("data-table");
         view.set_show_column_separators(false);
-        let col = |title: &str, c: i32, expand: bool| add_column(&view, &tr(title).to_string_lossy(), c, expand, weak);
-        col("Name", COL_NAME, true);
-        col("Folder", COL_FOLDER, true);
-        col("Size", COL_SIZE, false);
-        col("Last Change", COL_DATE, false);
-        let matches = col("Matches", COL_MATCHES, false);
-        let line = col("First Match", COL_LINE, true);
+        let col =
+            |title: &str, c: Column, expand: bool| add_column(&view, &tr(title).to_string_lossy(), c, expand, weak);
+        col("Name", Column::Name, true);
+        col("Folder", Column::Folder, true);
+        col("Size", Column::Size, false);
+        col("Last Change", Column::Date, false);
+        let matches = col("Matches", Column::Matches, false);
+        let line = col("First Match", Column::Line, true);
         matches.set_visible(false);
         line.set_visible(false);
 

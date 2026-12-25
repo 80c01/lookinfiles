@@ -12,22 +12,38 @@ use crate::org::org_time::{
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::c_int;
 
-/// OrgFoldKind
-pub const ORG_FOLD_NONE: c_int = 0;
-pub const ORG_FOLD_HEADING: c_int = 1;
-pub const ORG_FOLD_DRAWER: c_int = 2;
+/// What an Org document shows of its headings
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OrgVisibility {
+    #[default]
+    ShowAll,
+    Overview,
+    Contents,
+}
+
+impl OrgVisibility {
+    /// The next one of the cycle
+    pub fn next(self) -> OrgVisibility {
+        match self {
+            OrgVisibility::ShowAll => OrgVisibility::Overview,
+            OrgVisibility::Overview => OrgVisibility::Contents,
+            OrgVisibility::Contents => OrgVisibility::ShowAll,
+        }
+    }
+}
+
+/// What folds at a line
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OrgFold {
+    None,
+    Heading,
+    Drawer,
+    Block,
+}
 
 const TAGS_COLUMN: c_int = 77;
 const PLANNING_KW: [&[u8]; 3] = [b"CLOSED:", b"DEADLINE:", b"SCHEDULED:"];
 // OrgFoldKind
-const FOLD_NONE: c_int = 0;
-const FOLD_HEADING: c_int = 1;
-const FOLD_DRAWER: c_int = 2;
-const FOLD_BLOCK: c_int = 3;
-// OrgStartupVisibility
-const STARTUP_SHOW_ALL: c_int = 0;
-const STARTUP_OVERVIEW: c_int = 1;
-const STARTUP_CONTENTS: c_int = 2;
 
 use crate::org::org_list::{org_item_parse, org_update_statistics};
 
@@ -233,9 +249,9 @@ fn split_set<'a>(s: &'a [u8], delims: &'a [u8]) -> impl Iterator<Item = &'a [u8]
     s.split(move |c| delims.contains(c))
 }
 
-/// The #+STARTUP visibility (OrgStartupVisibility)
-pub fn org_startup_visibility(lines: &[Vec<u8>]) -> c_int {
-    let mut vis = STARTUP_OVERVIEW;
+/// The visibility #+STARTUP asks for
+pub fn org_startup_visibility(lines: &[Vec<u8>]) -> OrgVisibility {
+    let mut vis = OrgVisibility::Overview;
     for i in 0..n_lines(lines) {
         let l = ln(lines, i);
         if l.first() != Some(&b'#') || !has_prefix_ci(l, b"#+STARTUP:") {
@@ -244,9 +260,9 @@ pub fn org_startup_visibility(lines: &[Vec<u8>]) -> c_int {
         for w in split_set(&l[10..], b" \t") {
             let w = w.to_ascii_lowercase();
             match &w[..] {
-                b"overview" | b"fold" => vis = STARTUP_OVERVIEW,
-                b"content" => vis = STARTUP_CONTENTS,
-                b"showall" | b"nofold" | b"showeverything" => vis = STARTUP_SHOW_ALL,
+                b"overview" | b"fold" => vis = OrgVisibility::Overview,
+                b"content" => vis = OrgVisibility::Contents,
+                b"showall" | b"nofold" | b"showeverything" => vis = OrgVisibility::ShowAll,
                 _ => {}
             }
         }
@@ -677,13 +693,13 @@ fn is_drawer_end(line: &[u8]) -> bool {
 }
 
 /// What a fold at line hides (OrgFoldKind); *last: its last line
-pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int {
+pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> OrgFold {
     let l = ln(lines, line);
     let limit = limit(lines);
     let mut set_last = |v: c_int| *last = v;
     if heading_level(l) > 0 {
         set_last(subtree_end(lines, line) - 1);
-        return FOLD_HEADING;
+        return OrgFold::Heading;
     }
     if is_drawer_start(l) {
         for i in line + 1..limit {
@@ -693,17 +709,17 @@ pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int 
             }
             if is_drawer_end(t) {
                 set_last(i);
-                return FOLD_DRAWER;
+                return OrgFold::Drawer;
             }
         }
-        return FOLD_NONE;
+        return OrgFold::None;
     }
     let p = &l[indent_bytes(l)..];
     if has_prefix_ci(p, b"#+begin_") {
         let name = &p[8..];
         let nlen = name.iter().position(|&c| c == b' ' || c == b'\t').unwrap_or(name.len());
         if nlen == 0 {
-            return FOLD_NONE;
+            return OrgFold::None;
         }
         let end_kw = [&b"#+end_"[..], &name[..nlen]].concat();
         for i in line + 1..limit {
@@ -713,11 +729,11 @@ pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int 
             }
             if has_prefix_ci(&t[indent_bytes(t)..], &end_kw) {
                 set_last(i);
-                return FOLD_BLOCK;
+                return OrgFold::Block;
             }
         }
     }
-    FOLD_NONE
+    OrgFold::None
 }
 
 // --- Structure editing ---

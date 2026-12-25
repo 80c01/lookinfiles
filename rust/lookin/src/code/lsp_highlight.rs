@@ -4,10 +4,13 @@
 
 use crate::formats::json_view::{self as jv, JsonValue};
 
-/// LspHighlightKind
-pub const LSP_HIGHLIGHT_TEXT: i32 = 1;
-pub const LSP_HIGHLIGHT_READ: i32 = 2;
-pub const LSP_HIGHLIGHT_WRITE: i32 = 3;
+/// How a symbol is used where it is highlighted
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HighlightKind {
+    Text = 1,
+    Read,
+    Write,
+}
 
 /// One place of the symbol (server columns)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +19,7 @@ pub struct LspHighlight {
     pub column: i32,
     pub end_line: i32,
     pub end_column: i32,
-    pub kind: i32,
+    pub kind: HighlightKind,
 }
 
 /// A whole number >= 0 member of v, or -1
@@ -44,7 +47,7 @@ pub fn lsp_highlight_parse(result: Option<&JsonValue>) -> Option<Vec<LspHighligh
             column: whole(start, b"character"),
             end_line: whole(end, b"line"),
             end_column: whole(end, b"character"),
-            kind: LSP_HIGHLIGHT_TEXT,
+            kind: HighlightKind::Text,
         };
         if h.line < 0 || h.column < 0 || h.end_line < 0 || h.end_column < 0 {
             continue;
@@ -52,9 +55,10 @@ pub fn lsp_highlight_parse(result: Option<&JsonValue>) -> Option<Vec<LspHighligh
         if h.end_line < h.line || (h.end_line == h.line && h.end_column <= h.column) {
             continue;
         }
-        let kind = whole(item, b"kind");
-        if kind == LSP_HIGHLIGHT_READ || kind == LSP_HIGHLIGHT_WRITE {
-            h.kind = kind;
+        match whole(item, b"kind") {
+            2 => h.kind = HighlightKind::Read,
+            3 => h.kind = HighlightKind::Write,
+            _ => {}
         }
         out.push(h);
     }

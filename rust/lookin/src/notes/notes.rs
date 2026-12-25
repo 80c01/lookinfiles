@@ -36,22 +36,26 @@ use std::ffi::{c_double, c_int, c_uint, CStr, CString};
 
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
-const NOTE_ACTION_OPEN: c_int = 1;
-const NOTE_ACTION_NEW_NOTE: c_int = 2;
-const NOTE_ACTION_NEW_NOTEBOOK: c_int = 3;
-const NOTE_ACTION_RENAME: c_int = 4;
-const NOTE_ACTION_MOVE: c_int = 5;
-const NOTE_ACTION_DELETE: c_int = 6;
-const NOTE_ACTION_RESTORE: c_int = 7;
-const NOTE_ACTION_EMPTY_TRASH: c_int = 8;
-const NOTE_ACTION_MOVE_UP: c_int = 9;
-const NOTE_ACTION_MOVE_DOWN: c_int = 10;
-const NOTE_ACTION_SORT: c_int = 11;
-const NOTE_ACTION_COLLAPSE: c_int = 12;
-const NOTE_ACTION_CONVERT_TEXT: c_int = 13;
-const NOTE_ACTION_CONVERT_MARKDOWN: c_int = 14;
-const NOTE_ACTION_CONVERT_ORG: c_int = 15;
-const NOTE_ACTION_EXPORT_MARKDOWN: c_int = 16;
+/// What a command of the menu of a note does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum NoteAction {
+    Open = 1,
+    NewNote,
+    NewNotebook,
+    Rename,
+    Move,
+    Delete,
+    Restore,
+    EmptyTrash,
+    MoveUp,
+    MoveDown,
+    Sort,
+    Collapse,
+    ConvertText,
+    ConvertMarkdown,
+    ConvertOrg,
+    ExportMarkdown,
+}
 
 /// dir/name, as g_build_filename()
 fn build2(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -475,30 +479,36 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
 /* ------------------------------------------------------------------------- */
 
 /// Run a menu action on the application
-fn notes_run_menu_action(app: App, action: c_int) {
+fn notes_run_menu_action(app: App, action: NoteAction) {
     match action {
-        NOTE_ACTION_OPEN => notes_activate_selected(app),
-        NOTE_ACTION_NEW_NOTE => notes_new_note(app),
-        NOTE_ACTION_NEW_NOTEBOOK => notes_new_notebook(app),
-        NOTE_ACTION_RENAME => notes_edit_selected(app),
-        NOTE_ACTION_MOVE => notes_move_selected(app),
-        NOTE_ACTION_DELETE => notes_delete_selected(app),
-        NOTE_ACTION_RESTORE => notes_restore_selected(app),
-        NOTE_ACTION_EMPTY_TRASH => notes_empty_trash(app),
-        NOTE_ACTION_MOVE_UP => notes_move_reorder(app, -1),
-        NOTE_ACTION_MOVE_DOWN => notes_move_reorder(app, 1),
-        NOTE_ACTION_SORT => notes_toggle_sort(app),
-        NOTE_ACTION_COLLAPSE => notes_toggle_collapse_expand(app),
-        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app, NoteType::Text),
-        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app, NoteType::Markdown),
-        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app, NoteType::Org),
-        NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app),
-        _ => {}
+        NoteAction::Open => notes_activate_selected(app),
+        NoteAction::NewNote => notes_new_note(app),
+        NoteAction::NewNotebook => notes_new_notebook(app),
+        NoteAction::Rename => notes_edit_selected(app),
+        NoteAction::Move => notes_move_selected(app),
+        NoteAction::Delete => notes_delete_selected(app),
+        NoteAction::Restore => notes_restore_selected(app),
+        NoteAction::EmptyTrash => notes_empty_trash(app),
+        NoteAction::MoveUp => notes_move_reorder(app, -1),
+        NoteAction::MoveDown => notes_move_reorder(app, 1),
+        NoteAction::Sort => notes_toggle_sort(app),
+        NoteAction::Collapse => notes_toggle_collapse_expand(app),
+        NoteAction::ConvertText => notes_convert_selected_type(app, NoteType::Text),
+        NoteAction::ConvertMarkdown => notes_convert_selected_type(app, NoteType::Markdown),
+        NoteAction::ConvertOrg => notes_convert_selected_type(app, NoteType::Org),
+        NoteAction::ExportMarkdown => notes_export_selected_markdown(app),
     }
 }
 
 /// A menu item: the popover goes down, the action runs once idle
-fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr, hint: Option<&str>, action: c_int) {
+fn note_menu_item(
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    app: App,
+    text: &CStr,
+    hint: Option<&str>,
+    action: NoteAction,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -562,59 +572,60 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let item = |text: &CStr, hint: Option<&str>, action: c_int| note_menu_item(&bx, &popover, app, text, hint, action);
+    let item =
+        |text: &CStr, hint: Option<&str>, action: NoteAction| note_menu_item(&bx, &popover, app, text, hint, action);
 
     if matches!(sel, Selected::Note { .. }) {
-        item(tr_static_cstr("Open Note"), Some("Enter"), NOTE_ACTION_OPEN);
-        item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
-        item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
+        item(tr_static_cstr("Open Note"), Some("Enter"), NoteAction::Open);
+        item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NoteAction::Rename);
+        item(tr_static_cstr("Move to Notebook…"), Some("m"), NoteAction::Move);
         note_menu_separator(&bx);
         let convertible = note_type.is_some_and(|ty| ty != NoteType::Canvas);
         if convertible && note_type != Some(NoteType::Text) {
-            item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
+            item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NoteAction::ConvertText);
         }
         if convertible && note_type != Some(NoteType::Markdown) {
-            item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
+            item(tr_static_cstr("Convert to Markdown (.md)"), None, NoteAction::ConvertMarkdown);
         }
         if note_type == Some(NoteType::Canvas) {
-            item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
+            item(tr_static_cstr("Export to Markdown (.md)"), None, NoteAction::ExportMarkdown);
         }
         if convertible && note_type != Some(NoteType::Org) {
-            item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
+            item(tr_static_cstr("Convert to Org-mode (.org)"), None, NoteAction::ConvertOrg);
         }
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NoteAction::MoveUp);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NoteAction::MoveDown);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static_cstr("Move to Trash"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static_cstr("New Note Here"), Some("a"), NoteAction::NewNote);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     } else if matches!(sel, Selected::Notebook(_)) {
-        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("Edit Notebook…"), Some("F2"), NOTE_ACTION_RENAME);
+        item(tr_static_cstr("New Note Here"), Some("a"), NoteAction::NewNote);
+        item(tr_static_cstr("Edit Notebook…"), Some("F2"), NoteAction::Rename);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NoteAction::MoveUp);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NoteAction::MoveDown);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     } else if matches!(sel, Selected::TrashNote(_)) {
-        item(tr_static_cstr("Restore Note"), Some("Shift+R"), NOTE_ACTION_RESTORE);
-        item(tr_static_cstr("Delete Permanently"), Some("Delete"), NOTE_ACTION_DELETE);
+        item(tr_static_cstr("Restore Note"), Some("Shift+R"), NoteAction::Restore);
+        item(tr_static_cstr("Delete Permanently"), Some("Delete"), NoteAction::Delete);
         note_menu_separator(&bx);
-        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static_cstr("Empty Trash…"), None, NoteAction::EmptyTrash);
     } else if matches!(sel, Selected::Trash) {
-        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static_cstr("Empty Trash…"), None, NoteAction::EmptyTrash);
     } else {
-        item(tr_static_cstr("New Note"), Some("a"), NOTE_ACTION_NEW_NOTE);
-        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static_cstr("New Note"), Some("a"), NoteAction::NewNote);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NoteAction::NewNotebook);
     }
 
     note_menu_separator(&bx);
-    item(tr_static_cstr("Sort / Order Mode"), Some("o"), NOTE_ACTION_SORT);
-    item(tr_static_cstr("Collapse / Expand All"), None, NOTE_ACTION_COLLAPSE);
+    item(tr_static_cstr("Sort / Order Mode"), Some("o"), NoteAction::Sort);
+    item(tr_static_cstr("Collapse / Expand All"), None, NoteAction::Collapse);
 
     popover.set_child(Some(&bx));
     popover.connect_closed(|p| {

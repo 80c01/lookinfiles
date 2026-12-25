@@ -12,6 +12,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_doc::{
     heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos,
     OrgTodoConfig,
@@ -132,7 +133,7 @@ pub fn render_orgmode_to_buffer(
     file_name: Option<&[u8]>,
     total_size: i64,
     folded_lines: Option<&std::collections::HashSet<c_int>>,
-    global_fold: c_int,
+    global_fold: OrgVisibility,
 ) {
     let (out, line_maps) =
         org_render_parse(org_text, doc_path, is_preview, file_name, total_size, folded_lines, global_fold);

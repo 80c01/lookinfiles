@@ -19,6 +19,7 @@ use lookin::office::ppt_reader::ppt_reader_read;
 use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::TableView;
@@ -57,7 +58,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle, PreviewAlign and PreviewDocFormat of preview/preview_doc.rs
-const PREVIEW_DOC_TEXT: c_int = 0;
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
 const OFFICE97_MAX_DRAWN: c_uint = 20;
@@ -363,7 +363,7 @@ fn word97_synthetic() {
     ob.add("1Table", &table);
     let file = build(ob);
     let doc = preview_of(&file, "menu.doc");
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     let t = doc.text();
     assert!(t.starts_with("menu.doc\nWord 97-2003 document · "));
     assert!(t.contains("\n\nCafé “menu”\nFields link and été 😀\n<b>\n"));
@@ -544,7 +544,7 @@ fn word97_encrypted() {
     ob.add("1Table", &table);
     let file = build(ob);
     let doc = preview_of(&file, "secret.doc");
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     assert!(doc.text().contains("Encrypted"));
     assert!(!doc.text().contains("secret\n"));
 }
@@ -585,7 +585,7 @@ fn word_fixture_pages() {
 
 fn word_fixture() {
     let doc = fixture("report.doc").unwrap();
-    assert_eq!(doc.get().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.get().format, DocFormat::Text);
     let t = doc.text();
     assert!(t.starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
     assert!(t.contains("Text can be bold, italic, underlined or struck, with E = mc2."));

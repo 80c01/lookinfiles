@@ -11,7 +11,13 @@ use std::ffi::{c_int, c_uint};
 
 /// The lines printed at most
 pub const MAX_LINES: usize = 10000;
-const KEYS: c_int = 0;
+
+/// What the outline lists
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineRows {
+    Keys,
+    Items,
+}
 
 /// A block that folds: lines first..=last
 #[derive(Debug)]
@@ -21,7 +27,7 @@ pub struct TextOutlineBlock {
     /// Its fold id (up to a NUL)
     pub id: Option<Vec<u8>>,
     pub depth: c_int,
-    pub kind: c_int,
+    pub kind: OutlineRows,
     pub count: c_uint,
     pub ellipsis: bool,
 }
@@ -121,7 +127,7 @@ impl TextOutline {
         last: c_uint,
         id: Option<&[u8]>,
         depth: c_int,
-        kind: c_int,
+        kind: OutlineRows,
         count: c_uint,
         ellipsis: bool,
     ) -> c_uint {
@@ -186,7 +192,11 @@ fn apply_ranges(
 
 fn print_folded(doc: &mut DocWriter, block: &TextOutlineBlock) {
     let n = block.count as u64;
-    let format = if block.kind == KEYS { ntr("  %u key", "  %u keys", n) } else { ntr("  %u item", "  %u items", n) };
+    let format = if block.kind == OutlineRows::Keys {
+        ntr("  %u key", "  %u keys", n)
+    } else {
+        ntr("  %u item", "  %u items", n)
+    };
     let count = glib::printf_u(&format, &[block.count]);
     let start = doc.offset();
     doc.append(if block.ellipsis { "…".as_bytes() } else { b"" });

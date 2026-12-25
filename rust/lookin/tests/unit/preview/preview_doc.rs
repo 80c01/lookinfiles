@@ -2,6 +2,7 @@
 
 use crate::support::Suite;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{
     self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage, PreviewParagraph,
@@ -35,7 +36,6 @@ pub const SUITE: Suite = Suite {
 
 // PreviewStyle (preview/preview_doc.rs)
 // PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (preview/preview_doc.rs)
-use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_DOC_IMAGE_CHAR (preview/preview_doc.rs)
@@ -272,8 +272,8 @@ fn table_row_numbers_and_cut() {
 }
 
 fn source_doc() {
-    let mut doc = Doc(OwnedDoc::new_source(PREVIEW_DOC_HTML, "<p>é</p>".as_bytes()));
-    assert_eq!(doc.d().format, PREVIEW_DOC_HTML);
+    let mut doc = Doc(OwnedDoc::new_source(DocFormat::Html, "<p>é</p>".as_bytes()));
+    assert_eq!(doc.d().format, DocFormat::Html);
     assert_eq!(doc.text(), "<p>é</p>");
     assert_eq!(doc.d().n_chars, 8);
 }

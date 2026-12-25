@@ -7,17 +7,14 @@ use crate::core::file_types::file_family_name;
 use crate::core::file_types::FileFamily;
 use crate::gettext::tr;
 use crate::glib::{self, cstring, path_bytes, path_from_bytes, KeyFile};
-use std::ffi::{c_int, CStr, CString};
+use crate::search::deep_query::EntryFilter;
+use std::ffi::{CStr, CString};
 
 const GROUP: &CStr = c"DeepSearch";
 const SEARCH_ID_MAX: usize = 32;
 const TARGET_PREFIX: &[u8] = b"lookinfiles-search://";
 /// Stable config names of FileFamily (FileFamily::Documents .. FileFamily::Programs)
 const FAMILY_KEYS: [&CStr; 7] = [c"documents", c"images", c"videos", c"audio", c"archives", c"code", c"programs"];
-// DeepKind
-const KIND_ANY: c_int = 0;
-const KIND_FILES: c_int = 1;
-const KIND_FOLDERS: c_int = 2;
 
 pub use crate::search::deep_query::TextSearchOptions;
 
@@ -31,7 +28,7 @@ pub struct SavedDeepSearch {
     pub family: Option<FileFamily>,
     pub content: Option<CString>,
     pub content_opts: TextSearchOptions,
-    pub kind: c_int,
+    pub kind: EntryFilter,
     pub min_size: Option<CString>,
     pub max_size: Option<CString>,
     pub after: Option<CString>,
@@ -53,7 +50,7 @@ impl Default for SavedDeepSearch {
             family: None,
             content: None,
             content_opts: TextSearchOptions::default(),
-            kind: KIND_ANY,
+            kind: EntryFilter::Any,
             min_size: None,
             max_size: None,
             after: None,
@@ -132,9 +129,9 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
     s.content_opts.regex = get_bool(c"regex", false);
     s.content_opts.fuzzy = !s.content_opts.regex && get_bool(c"fuzzy", false);
     s.kind = match get_nonempty(&kf, c"type").as_ref().map(|t| t.to_bytes()) {
-        Some(b"files") => KIND_FILES,
-        Some(b"folders") => KIND_FOLDERS,
-        _ => KIND_ANY,
+        Some(b"files") => EntryFilter::Files,
+        Some(b"folders") => EntryFilter::Folders,
+        _ => EntryFilter::Any,
     };
     s.min_size = get_nonempty(&kf, c"min_size");
     s.max_size = get_nonempty(&kf, c"max_size");
@@ -180,8 +177,8 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
         kf.set_boolean(GROUP, c"fuzzy", true);
     }
     match s.kind {
-        KIND_FILES => kf.set_string(GROUP, c"type", c"files"),
-        KIND_FOLDERS => kf.set_string(GROUP, c"type", c"folders"),
+        EntryFilter::Files => kf.set_string(GROUP, c"type", c"files"),
+        EntryFilter::Folders => kf.set_string(GROUP, c"type", c"folders"),
         _ => {}
     }
     for (key, val) in [

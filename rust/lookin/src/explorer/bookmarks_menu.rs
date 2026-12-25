@@ -39,16 +39,20 @@ const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
 const KEY_DELETE: c_uint = 0xffff;
 const KEY_KP_DELETE: c_uint = 0xff9f;
 
-const BM_ACTION_OPEN: c_int = 1;
-const BM_ACTION_ADD: c_int = 2;
-const BM_ACTION_ADD_FOLDER: c_int = 3;
-const BM_ACTION_EDIT: c_int = 4;
-const BM_ACTION_DELETE: c_int = 5;
-const BM_ACTION_MOVE_UP: c_int = 6;
-const BM_ACTION_MOVE_DOWN: c_int = 7;
-const BM_ACTION_SORT: c_int = 8;
-const BM_ACTION_COLLAPSE: c_int = 9;
-const BM_ACTION_SAVE_WORKSPACE: c_int = 10;
+/// What a command of the menu of a bookmark does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum BookmarkAction {
+    Open = 1,
+    Add,
+    AddFolder,
+    Edit,
+    Delete,
+    MoveUp,
+    MoveDown,
+    Sort,
+    Collapse,
+    SaveWorkspace,
+}
 
 /// Open the selected bookmark: a folder toggled, a saved workspace or
 /// search opened, a web page in a browser tab, a URI with the default
@@ -179,22 +183,21 @@ pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
 
 /// Run a menu action (after the popover is gone: actions may open modal
 /// dialogs)
-fn run_menu_action(app: App, action: c_int) {
+fn run_menu_action(app: App, action: BookmarkAction) {
     match action {
-        BM_ACTION_OPEN => bookmarks_activate_selected(app),
-        BM_ACTION_ADD => bookmarks_add(app),
-        BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app),
-        BM_ACTION_EDIT => bookmarks_edit_selected(app),
-        BM_ACTION_DELETE => bookmarks_delete_selected(app),
-        BM_ACTION_MOVE_UP => bookmarks_move_selected(app, -1),
-        BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app, 1),
-        BM_ACTION_SORT => bookmarks_toggle_sort(app),
-        BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
-        BM_ACTION_SAVE_WORKSPACE => {
+        BookmarkAction::Open => bookmarks_activate_selected(app),
+        BookmarkAction::Add => bookmarks_add(app),
+        BookmarkAction::AddFolder => bookmarks_new_folder(app),
+        BookmarkAction::Edit => bookmarks_edit_selected(app),
+        BookmarkAction::Delete => bookmarks_delete_selected(app),
+        BookmarkAction::MoveUp => bookmarks_move_selected(app, -1),
+        BookmarkAction::MoveDown => bookmarks_move_selected(app, 1),
+        BookmarkAction::Sort => bookmarks_toggle_sort(app),
+        BookmarkAction::Collapse => bookmarks_toggle_collapse_expand(app),
+        BookmarkAction::SaveWorkspace => {
             app.session_save_ws.set(app.current_ws.get());
             emit(app, AppEvent::SaveWorkspaceBookmark);
         }
-        _ => {}
     }
 }
 
@@ -217,7 +220,7 @@ fn bm_menu_item(
     app: App,
     text: &str,
     hint: Option<&str>,
-    action: c_int,
+    action: BookmarkAction,
     sensitive: bool,
 ) {
     let btn = gtk4::Button::new();
@@ -272,7 +275,7 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     popover.set_halign(gtk4::Align::Start);
 
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let item = |text: &str, hint: Option<&str>, action: c_int, sensitive: bool| {
+    let item = |text: &str, hint: Option<&str>, action: BookmarkAction, sensitive: bool| {
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
     let delete = tr_text("Delete");
@@ -288,32 +291,32 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     };
     if let Some((folder, has_prev, has_next)) = state {
         if folder {
-            item(&tr_text("Add Bookmark Here…"), Some("a"), BM_ACTION_ADD, true);
-            item(&tr_text("New Subfolder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+            item(&tr_text("Add Bookmark Here…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr_text("New Subfolder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
             bm_menu_separator(&vbox);
-            item(&tr_text("Rename / Move…"), Some("F2"), BM_ACTION_EDIT, true);
-            item(&tr_text("Delete Folder"), Some(&delete), BM_ACTION_DELETE, true);
+            item(&tr_text("Rename / Move…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&tr_text("Delete Folder"), Some(&delete), BookmarkAction::Delete, true);
         } else {
-            item(&tr_text("Open"), Some("Enter"), BM_ACTION_OPEN, true);
-            item(&tr_text("Edit…"), Some("F2"), BM_ACTION_EDIT, true);
-            item(&delete, Some(&delete), BM_ACTION_DELETE, true);
+            item(&tr_text("Open"), Some("Enter"), BookmarkAction::Open, true);
+            item(&tr_text("Edit…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&delete, Some(&delete), BookmarkAction::Delete, true);
         }
         bm_menu_separator(&vbox);
-        item(&tr_text("Move Up"), Some("Shift+K"), BM_ACTION_MOVE_UP, has_prev);
-        item(&tr_text("Move Down"), Some("Shift+J"), BM_ACTION_MOVE_DOWN, has_next);
+        item(&tr_text("Move Up"), Some("Shift+K"), BookmarkAction::MoveUp, has_prev);
+        item(&tr_text("Move Down"), Some("Shift+J"), BookmarkAction::MoveDown, has_next);
         if !folder {
             bm_menu_separator(&vbox);
-            item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
-            item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+            item(&tr_text("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr_text("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
         }
     } else {
-        item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
-        item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+        item(&tr_text("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+        item(&tr_text("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
     }
     bm_menu_separator(&vbox);
-    item(&tr_text("Save Workspace as Bookmark…"), None, BM_ACTION_SAVE_WORKSPACE, true);
-    item(&tr_text("Sort A–Z / Z–A"), Some("o"), BM_ACTION_SORT, any);
-    item(&tr_text("Collapse / Expand All"), None, BM_ACTION_COLLAPSE, any);
+    item(&tr_text("Save Workspace as Bookmark…"), None, BookmarkAction::SaveWorkspace, true);
+    item(&tr_text("Sort A–Z / Z–A"), Some("o"), BookmarkAction::Sort, any);
+    item(&tr_text("Collapse / Expand All"), None, BookmarkAction::Collapse, any);
 
     popover.set_child(Some(&vbox));
     popover.connect_closed(|popover| {

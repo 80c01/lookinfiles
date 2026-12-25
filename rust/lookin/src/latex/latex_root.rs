@@ -5,10 +5,13 @@
 use crate::glib;
 use std::ffi::{c_int, CStr};
 
-/// LatexEngine
-pub const PDFLATEX: c_int = 0;
-pub const XELATEX: c_int = 1;
-pub const LUALATEX: c_int = 2;
+/// The program that builds a LaTeX document
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LatexEngine {
+    PdfLatex,
+    XeLatex,
+    LuaLatex,
+}
 
 /// Magic comments are read in the first lines only
 const MAGIC_LINES: usize = 20;
@@ -119,29 +122,29 @@ fn uses_package(t: &[u8], package: &[u8]) -> bool {
     false
 }
 
-pub fn engine(text: Option<&[u8]>) -> c_int {
+pub fn engine(text: Option<&[u8]>) -> LatexEngine {
     let program = text.and_then(|t| magic_value(t, b"program").or_else(|| magic_value(t, b"TS-program")));
     if let Some(p) = program {
         let p = p.to_ascii_lowercase();
         let has = |s: &[u8]| p.windows(s.len()).any(|w| w == s);
         return if has(b"xe") {
-            XELATEX
+            LatexEngine::XeLatex
         } else if has(b"lua") {
-            LUALATEX
+            LatexEngine::LuaLatex
         } else {
-            PDFLATEX
+            LatexEngine::PdfLatex
         };
     }
-    let Some(text) = text else { return PDFLATEX };
+    let Some(text) = text else { return LatexEngine::PdfLatex };
     let t = uncommented(text);
     if ["luacode", "luatexbase", "luaotfload"].iter().any(|p| uses_package(&t, p.as_bytes()))
         || uses_command(&t, b"\\directlua")
     {
-        LUALATEX
+        LatexEngine::LuaLatex
     } else if ["fontspec", "unicode-math", "polyglossia", "xeCJK"].iter().any(|p| uses_package(&t, p.as_bytes())) {
-        XELATEX
+        LatexEngine::XeLatex
     } else {
-        PDFLATEX
+        LatexEngine::PdfLatex
     }
 }
 
@@ -195,15 +198,15 @@ pub fn latex_root_is_main(text: &[u8]) -> bool {
 }
 
 /// The engine (PDFLATEX...) text asks for
-pub fn latex_root_engine(text: &[u8]) -> c_int {
+pub fn latex_root_engine(text: &[u8]) -> LatexEngine {
     engine(Some(text))
 }
 
 /// The program of an engine
-pub fn latex_root_engine_name(engine: c_int) -> &'static CStr {
+pub fn latex_root_engine_name(engine: LatexEngine) -> &'static CStr {
     match engine {
-        XELATEX => c"xelatex",
-        LUALATEX => c"lualatex",
+        LatexEngine::XeLatex => c"xelatex",
+        LatexEngine::LuaLatex => c"lualatex",
         _ => c"pdflatex",
     }
 }

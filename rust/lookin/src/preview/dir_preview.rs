@@ -24,7 +24,7 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
@@ -131,7 +131,7 @@ fn read_readme(job: &mut DirPreviewJob) {
                 Some(readme.to_bytes()),
                 job.readme_size,
                 None,
-                ORG_GLOBAL_SHOW_ALL,
+                OrgVisibility::ShowAll,
             );
             job.readme_md = Some(md);
             job.readme_lines = lines;

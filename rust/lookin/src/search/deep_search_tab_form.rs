@@ -12,6 +12,7 @@ use crate::core::file_types::FileFamily;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
 use crate::glib::printf_s;
+use crate::search::deep_query::EntryFilter;
 use crate::search::deep_query::{deep_query_check, deep_query_parse_date, deep_query_parse_size, DeepQuery};
 use crate::search::deep_search_date::deep_search_calendar_button;
 use crate::search::deep_search_store::SavedDeepSearch;
@@ -42,7 +43,7 @@ pub(crate) struct Form {
     pub(crate) family: gtk4::DropDown, // any, then the FileFamily values
     pub(crate) content: gtk4::Entry,
     pub(crate) options: [gtk4::ToggleButton; OPT_COUNT],
-    pub(crate) kind: gtk4::DropDown, // DeepKind
+    pub(crate) kind: gtk4::DropDown,
     pub(crate) min_size: gtk4::Entry,
     pub(crate) max_size: gtk4::Entry,
     pub(crate) after: gtk4::Entry,
@@ -153,7 +154,7 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
     q.content_opts.whole_word = f.option_on(OPT_WORD);
     q.content_opts.regex = f.option_on(OPT_REGEX);
     q.content_opts.fuzzy = f.option_on(OPT_FUZZY);
-    q.kind = f.kind.selected() as c_int;
+    q.kind = EntryFilter::from_index(f.kind.selected());
     q.hidden = f.hidden.is_active();
     q.one_filesystem = f.one_fs.is_active();
     if !read_size(f, &f.min_size, &mut q.min_size) || !read_size(f, &f.max_size, &mut q.max_size) {

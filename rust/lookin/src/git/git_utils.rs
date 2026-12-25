@@ -592,16 +592,28 @@ fn printf_d(format: &CStr, v: c_int) -> CString {
     glib::cstring(&glib::printf(format, &[glib::Arg::D(v)]))
 }
 
+/// The unit an age is told in
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum AgeUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
 /// "3 days ago"
-fn units_ago(n: i64, unit: usize) -> CString {
+fn units_ago(n: i64, unit: AgeUnit) -> CString {
     let k = n as std::ffi::c_ulong as u64;
     let format = match unit {
-        0 => ntr("%d second ago", "%d seconds ago", k),
-        1 => ntr("%d minute ago", "%d minutes ago", k),
-        2 => ntr("%d hour ago", "%d hours ago", k),
-        3 => ntr("%d day ago", "%d days ago", k),
-        4 => ntr("%d week ago", "%d weeks ago", k),
-        5 => ntr("%d month ago", "%d months ago", k),
+        AgeUnit::Second => ntr("%d second ago", "%d seconds ago", k),
+        AgeUnit::Minute => ntr("%d minute ago", "%d minutes ago", k),
+        AgeUnit::Hour => ntr("%d hour ago", "%d hours ago", k),
+        AgeUnit::Day => ntr("%d day ago", "%d days ago", k),
+        AgeUnit::Week => ntr("%d week ago", "%d weeks ago", k),
+        AgeUnit::Month => ntr("%d month ago", "%d months ago", k),
         _ => ntr("%d year ago", "%d years ago", k),
     };
     printf_d(&format, n as c_int)
@@ -610,43 +622,36 @@ fn units_ago(n: i64, unit: usize) -> CString {
 /// "2 days ago" for seconds ago, with the same steps and rounding as git
 /// (show_date_relative() in date.c)
 pub fn git_relative_date(seconds: i64) -> CString {
-    const SECOND: usize = 0;
-    const MINUTE: usize = 1;
-    const HOUR: usize = 2;
-    const DAY: usize = 3;
-    const WEEK: usize = 4;
-    const MONTH: usize = 5;
-    const YEAR: usize = 6;
     if seconds < 0 {
         return tr("in the future");
     }
     let mut diff = seconds;
     if diff < 90 {
-        return units_ago(diff, SECOND);
+        return units_ago(diff, AgeUnit::Second);
     }
     diff = (diff + 30) / 60; // minutes
     if diff < 90 {
-        return units_ago(diff, MINUTE);
+        return units_ago(diff, AgeUnit::Minute);
     }
     diff = (diff + 30) / 60; // hours
     if diff < 36 {
-        return units_ago(diff, HOUR);
+        return units_ago(diff, AgeUnit::Hour);
     }
     diff = (diff + 12) / 24; // days
     if diff < 14 {
-        return units_ago(diff, DAY);
+        return units_ago(diff, AgeUnit::Day);
     }
     if diff < 70 {
-        return units_ago((diff + 3) / 7, WEEK);
+        return units_ago((diff + 3) / 7, AgeUnit::Week);
     }
     if diff < 365 {
-        return units_ago((diff + 15) / 30, MONTH);
+        return units_ago((diff + 15) / 30, AgeUnit::Month);
     }
     if diff < 1825 {
         let total_months = (diff * 12 * 2 + 365) / (365 * 2);
         let (years, months) = (total_months / 12, total_months % 12);
         if months == 0 {
-            return units_ago(years, YEAR);
+            return units_ago(years, AgeUnit::Year);
         }
         let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int);
         let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int);
@@ -656,7 +661,7 @@ pub fn git_relative_date(seconds: i64) -> CString {
             &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())],
         ));
     }
-    units_ago((diff + 183) / 365, YEAR)
+    units_ago((diff + 183) / 365, AgeUnit::Year)
 }
 
 /// Call func on each file of the work tree of root, '/'-separated relative

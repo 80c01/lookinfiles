@@ -11,6 +11,7 @@ use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::DeepSearchRequest;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
@@ -27,8 +28,6 @@ pub const SUITE: Suite = Suite {
 fn init() {
     setenv("LANGUAGE", "C");
 }
-
-use lookin::search::deep_query::DEEP_KIND_FILES;
 
 struct World {
     app: App,
@@ -103,7 +102,7 @@ fn run() {
     assert!(sv.content.is_none());
     assert!(sv.depth.is_none());
     assert_eq!(sv.family, None);
-    assert_eq!(sv.kind, DEEP_KIND_FILES);
+    assert_eq!(sv.kind, EntryFilter::Files);
     assert!(sv.hidden);
     assert!(sv.one_filesystem);
     // Only a folder: the other criteria empty
@@ -119,7 +118,7 @@ fn run() {
     assert!(sv.after.is_none());
     assert!(sv.before.is_none());
     assert!(sv.exclude.is_none());
-    assert_eq!(sv.kind, DEEP_KIND_FILES);
+    assert_eq!(sv.kind, EntryFilter::Files);
     assert!(sv.hidden);
     // The request is left as it was
     assert_eq!(*app.deep_search_request.borrow(), Some(bare));

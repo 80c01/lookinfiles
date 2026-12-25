@@ -2,6 +2,7 @@
 
 use crate::support::Suite;
 use lookin::search::deep_query::DeepQuery;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search::SearchEnd;
 use lookin::search::deep_search::*;
 use std::ffi::CString;
@@ -21,7 +22,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // DeepSearchState (search/deep_search.rs)
-use lookin::search::deep_query::DEEP_KIND_FOLDERS;
 
 fn write_file(root: &str, rel: &str, text: &[u8]) {
     let path = Path::new(root).join(rel);
@@ -127,7 +127,7 @@ fn criteria() {
     q.max_depth = 0;
     // Folders only
     clear(&mut q);
-    q.kind = DEEP_KIND_FOLDERS;
+    q.kind = EntryFilter::Folders;
     assert_eq!(run(&root, &q, None), "node_modules/ src/ src/deep/");
     clear(&mut q);
     // Dates

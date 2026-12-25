@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::{ntr, tr};
-use crate::jupyter::ipynb_doc::*;
+use crate::jupyter::ipynb_doc::CellFlag;
 use crate::jupyter::ipynb_menu::ipynb_menu_attach;
 use crate::jupyter::ipynb_outline::{ipynb_outline_cell_level, ipynb_outline_hidden, ipynb_outline_section_end};
 use crate::jupyter::ipynb_tab_private::*;
@@ -94,7 +94,7 @@ fn heading_level(t: &IpynbTab, index: c_uint) -> c_uint {
     ipynb_outline_cell_level(Some(&t.doc.borrow()), index)
 }
 
-fn flag(t: &IpynbTab, index: c_uint, which: c_int) -> bool {
+fn flag(t: &IpynbTab, index: c_uint, which: CellFlag) -> bool {
     t.doc.borrow().cell_flag(index, which)
 }
 
@@ -134,7 +134,7 @@ fn section_state(t: &IpynbTab) -> (Vec<c_uint>, Vec<bool>) {
     let doc = t.doc.borrow();
     let n = doc.n_cells();
     let levels: Vec<c_uint> = (0..n as c_uint).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
-    let collapsed: Vec<bool> = (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED)).collect();
+    let collapsed: Vec<bool> = (0..n as c_uint).map(|i| doc.cell_flag(i, CellFlag::HeadingCollapsed)).collect();
     let mut hidden = vec![false; n];
     ipynb_outline_hidden(&levels, &collapsed, &mut hidden);
     (levels, hidden)
@@ -155,7 +155,7 @@ pub fn ipynb_fold_apply(t: &IpynbTab) {
         }
         let Some(parts) = t.views.fold(i).and_then(|f| f.heading.borrow().clone()) else { continue };
         let level = levels[i as usize];
-        let folded = level > 0 && flag(t, i, IPYNB_FLAG_HEADING_COLLAPSED);
+        let folded = level > 0 && flag(t, i, CellFlag::HeadingCollapsed);
         parts.arrow.set_visible(level > 0);
         point_button(&parts.arrow, folded);
         parts.arrow.set_tooltip_text(Some(&s(if folded {
@@ -176,7 +176,7 @@ fn cell_hidden(t: &IpynbTab, index: c_uint) -> bool {
 }
 
 fn set_collapsed(t: &IpynbTab, index: c_uint, on: bool) {
-    let changed = t.doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_HEADING_COLLAPSED, on);
+    let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::HeadingCollapsed, on);
     if changed {
         ipynb_tab_mark_changed(t);
     }
@@ -191,7 +191,7 @@ pub fn ipynb_fold_toggle_section(t: &IpynbTab, index: c_uint) {
     if heading_level(t, index) == 0 {
         return;
     }
-    let collapsed = flag(t, index, IPYNB_FLAG_HEADING_COLLAPSED);
+    let collapsed = flag(t, index, CellFlag::HeadingCollapsed);
     set_collapsed(t, index, !collapsed);
     ipynb_fold_apply(t);
     // The current cell folded away: the heading takes the focus
@@ -207,7 +207,7 @@ pub fn ipynb_fold_cycle_all(t: &IpynbTab) {
     if headings.is_empty() {
         return;
     }
-    let all = headings.iter().all(|&i| flag(t, i, IPYNB_FLAG_HEADING_COLLAPSED));
+    let all = headings.iter().all(|&i| flag(t, i, CellFlag::HeadingCollapsed));
     for i in headings {
         set_collapsed(t, i, !all);
     }
@@ -306,7 +306,7 @@ fn first_line(source: &[u8]) -> Option<(String, c_uint)> {
 pub fn ipynb_fold_refresh_source(t: &IpynbTab, index: c_uint) {
     let Some(view) = t.views.at(index as usize) else { return };
     let Some(parts) = t.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
-    let folded = flag(t, index, IPYNB_FLAG_SOURCE_HIDDEN);
+    let folded = flag(t, index, CellFlag::SourceHidden);
     point_button(&parts.arrow, folded);
     parts.arrow.set_tooltip_text(Some(&s(if folded { tr("Show Code") } else { tr("Hide Code") })));
     let had_focus = view.has_focus();
@@ -349,8 +349,8 @@ fn on_source_click(t: &IpynbTab, button: &gtk4::Button, index: c_uint) {
         let Some(t) = weak.upgrade() else { return };
         let Some(view) = t.views.at(index as usize) else { return };
         let Some(parts) = t.views.fold(index).and_then(|f| f.source.borrow().clone()) else { return };
-        let folded = flag(&t, index, IPYNB_FLAG_SOURCE_HIDDEN);
-        let changed = t.doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN, !folded);
+        let folded = flag(&t, index, CellFlag::SourceHidden);
+        let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::SourceHidden, !folded);
         if !changed {
             return;
         }
@@ -404,7 +404,7 @@ pub fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: &gtk4::Widget, h
 pub fn ipynb_fold_refresh_outputs(t: &IpynbTab, index: c_uint, n_outputs: c_uint) {
     let Some(fold) = t.views.fold(index) else { return };
     let Some(parts) = fold.outputs.borrow().clone() else { return };
-    let folded = flag(t, index, IPYNB_FLAG_OUTPUTS_HIDDEN);
+    let folded = flag(t, index, CellFlag::OutputsHidden);
     parts.area.set_visible(n_outputs > 0);
     parts.outputs.set_visible(!folded);
     parts.note.set_visible(folded);
@@ -446,8 +446,8 @@ pub fn ipynb_fold_outputs_wrap(t: &IpynbTab, index: c_uint, outputs: &gtk4::Widg
     let weak = t.weak();
     head.connect_clicked(move |_| {
         let Some(t) = weak.upgrade() else { return };
-        let folded = flag(&t, index, IPYNB_FLAG_OUTPUTS_HIDDEN);
-        let changed = t.doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_OUTPUTS_HIDDEN, !folded);
+        let folded = flag(&t, index, CellFlag::OutputsHidden);
+        let changed = t.doc.borrow_mut().set_cell_flag(index, CellFlag::OutputsHidden, !folded);
         if !changed {
             return;
         }

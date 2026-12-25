@@ -4,6 +4,7 @@
 
 use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
+use crate::formats::text_outline::OutlineRows;
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -14,8 +15,6 @@ use std::ffi::{c_int, c_uint, CStr};
 
 const NO_BLOCK: c_uint = c_uint::MAX;
 const MAX_DEPTH: usize = 128;
-const OUTLINE_KEYS: c_int = 0;
-const OUTLINE_ITEMS: c_int = 1;
 
 /// What yaml_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -347,7 +346,7 @@ impl<'a> Parser<'a> {
                 first,
                 Some(path),
                 depth,
-                if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                if kind == NodeKind::Map { OutlineRows::Keys } else { OutlineRows::Items },
                 0,
                 false,
             )
@@ -561,7 +560,7 @@ impl<'a> Parser<'a> {
                     last,
                     Some(path),
                     depth,
-                    if c == b'{' { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                    if c == b'{' { OutlineRows::Keys } else { OutlineRows::Items },
                     items,
                     true,
                 );

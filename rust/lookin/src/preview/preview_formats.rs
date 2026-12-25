@@ -14,6 +14,7 @@ use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, t
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
+use crate::preview::preview_doc::DocFormat;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
@@ -23,10 +24,6 @@ use std::ffi::{c_int, c_uint, CStr};
 #[path = "preview_formats_docs.rs"]
 mod docs;
 
-/// PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN
-const DOC_TEXT: c_int = 0;
-const DOC_HTML: c_int = 1;
-const DOC_MARKDOWN: c_int = 2;
 /// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.rs)
 const HEX_OFFSET_WIDTH: c_int = 8;
 const HEX_ASCII_COLUMN: c_int = 60;
@@ -415,7 +412,7 @@ fn append_inner_content(
             whole: false,
         };
         if let Ok(inner) = build_input(&inner_input, None) {
-            if inner.format() == DOC_TEXT {
+            if inner.format() == DocFormat::Text {
                 append_doc(doc, &inner);
                 return;
             }
@@ -838,5 +835,5 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
 }
 
 /// The kinds of the PreviewDoc formats the builders return
-pub(crate) const SOURCE_HTML: c_int = DOC_HTML;
-pub(crate) const SOURCE_MARKDOWN: c_int = DOC_MARKDOWN;
+pub(crate) const SOURCE_HTML: DocFormat = DocFormat::Html;
+pub(crate) const SOURCE_MARKDOWN: DocFormat = DocFormat::Markdown;

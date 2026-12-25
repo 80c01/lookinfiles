@@ -4,6 +4,7 @@
 
 use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
+use crate::formats::text_outline::OutlineRows;
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -13,8 +14,6 @@ use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr};
 
 const MAX_DEPTH: c_int = 128;
-const OUTLINE_KEYS: c_int = 0;
-const OUTLINE_ITEMS: c_int = 1;
 
 /// What toml_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -400,7 +399,7 @@ impl Parser<'_> {
                 last,
                 Some(path),
                 depth,
-                if table { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                if table { OutlineRows::Keys } else { OutlineRows::Items },
                 count,
                 true,
             );
@@ -515,7 +514,7 @@ impl Parser<'_> {
         let depth = self.open.len() as c_int + 1;
         self.note_path(start, &path);
         self.outline.add_heading(name_start, name_end, depth.min(6));
-        let block = self.outline.add_block(line, line, Some(&path), depth, OUTLINE_KEYS, 0, false);
+        let block = self.outline.add_block(line, line, Some(&path), depth, OutlineRows::Keys, 0, false);
         self.open.push(Section { parts, path, block, row });
         self.n_tables += 1;
         true

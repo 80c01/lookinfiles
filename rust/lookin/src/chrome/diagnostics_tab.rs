@@ -18,6 +18,7 @@ use crate::core::diagnostics::{
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_local_family, diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
+use crate::core::ssh_session::Transport;
 use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, machine_copy, remote_machines, RemoteMachine};
@@ -37,7 +38,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-diagnostics-tab";
@@ -46,11 +47,6 @@ const LANG_SCAN_MAX: u32 = 2000; // entries of the folder read to find its langu
 
 // DiagSection
 // DiagFamily
-// SshTransport
-const TRANSPORT_OPENSSH: c_int = 0;
-const TRANSPORT_OPENSSH_MUX: c_int = 1;
-const TRANSPORT_LIBSSH: c_int = 2;
-
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum RowKind {
     #[default]
@@ -692,7 +688,7 @@ fn show_results(
 fn on_checked(tab: &DiagTab, mut r: LocalChecks) {
     // With libssh the ssh program is not used: not missing
     let ssh = diagnostics_find_mut(&mut r.items, b"ssh");
-    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == TRANSPORT_LIBSSH) {
+    if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == Transport::Libssh) {
         ssh.found = Some(tr("Not needed: remote machines use the built-in libssh"));
     }
     show_results(tab, r.items, Some(r.relevant), r.family, r.os_name.as_deref());
@@ -700,24 +696,23 @@ fn on_checked(tab: &DiagTab, mut r: LocalChecks) {
 
 // --- Checks of a remote machine: one command over its shared connection ---
 
-fn transport_short(transport: c_int) -> Vec<u8> {
+fn transport_short(transport: Transport) -> Vec<u8> {
     match transport {
-        TRANSPORT_LIBSSH => b"libssh".to_vec(),
-        TRANSPORT_OPENSSH_MUX => tr("OpenSSH (shared)").into_bytes(),
-        TRANSPORT_OPENSSH => b"OpenSSH".to_vec(),
-        _ => b"OpenSSH".to_vec(),
+        Transport::Libssh => b"libssh".to_vec(),
+        Transport::OpensshMux => tr("OpenSSH (shared)").into_bytes(),
+        Transport::Openssh => b"OpenSSH".to_vec(),
     }
 }
 
-fn transport_detail(transport: c_int) -> Vec<u8> {
+fn transport_detail(transport: Transport) -> Vec<u8> {
     match transport {
-        TRANSPORT_LIBSSH => tr("libssh (shared connection)").into_bytes(),
-        TRANSPORT_OPENSSH_MUX => tr("OpenSSH (shared master connection)").into_bytes(),
+        Transport::Libssh => tr("libssh (shared connection)").into_bytes(),
+        Transport::OpensshMux => tr("OpenSSH (shared master connection)").into_bytes(),
         _ => tr("OpenSSH (separate connections)").into_bytes(),
     }
 }
 
-fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
+fn add_transport_item(items: &mut Vec<DiagItem>, transport: Transport) {
     diagnostics_add_info(
         items,
         DiagSection::Connection,
@@ -732,7 +727,7 @@ struct RemoteJob {
     generation: u32,
     items: Vec<DiagItem>,
     name: Vec<u8>, // the machine's name
-    transport: c_int,
+    transport: Transport,
 }
 
 /// The reply of the checks' command

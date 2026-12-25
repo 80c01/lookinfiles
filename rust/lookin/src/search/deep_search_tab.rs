@@ -20,6 +20,7 @@ use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ctr_static_cstr, ntr, tr};
 use crate::glib::{printf_f, printf_s, printf_strs, printf_u};
 use crate::search::deep_query::DeepQuery;
+use crate::search::deep_query::EntryFilter;
 use crate::search::deep_search::SearchEnd;
 use crate::search::deep_search::DEEP_SEARCH_MAX_HITS;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
@@ -812,7 +813,7 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     o.content_opts.whole_word = f.option_on(OPT_WORD);
     o.content_opts.regex = f.option_on(OPT_REGEX);
     o.content_opts.fuzzy = !o.content_opts.regex && f.option_on(OPT_FUZZY);
-    o.kind = f.kind.selected() as c_int;
+    o.kind = EntryFilter::from_index(f.kind.selected());
     o.min_size = dup_nonempty(&field_text(&f.min_size), true);
     o.max_size = dup_nonempty(&field_text(&f.max_size), true);
     o.after = dup_nonempty(&field_text(&f.after), true);

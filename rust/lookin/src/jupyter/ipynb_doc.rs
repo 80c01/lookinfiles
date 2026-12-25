@@ -21,11 +21,6 @@ pub enum OutputKind {
     Markdown,
 }
 
-/// IpynbCellFlag
-pub const IPYNB_FLAG_HEADING_COLLAPSED: std::ffi::c_int = 0;
-pub const IPYNB_FLAG_OUTPUTS_HIDDEN: std::ffi::c_int = 1;
-pub const IPYNB_FLAG_SOURCE_HIDDEN: std::ffi::c_int = 2;
-
 // JsonValueType
 const JSON_OBJECT: c_int = 0;
 const JSON_ARRAY: c_int = 1;
@@ -40,9 +35,14 @@ pub enum CellKind {
 }
 
 // IpynbCellFlag
-const FLAG_HEADING_COLLAPSED: c_int = 0;
-const FLAG_OUTPUTS_HIDDEN: c_int = 1;
-const FLAG_SOURCE_HIDDEN: c_int = 2;
+/// A flag of a cell
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CellFlag {
+    HeadingCollapsed,
+    OutputsHidden,
+    SourceHidden,
+}
+
 const HEADING_COLLAPSED: &[u8] = b"jp-MarkdownHeadingCollapsed";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -475,17 +475,17 @@ fn cell_metadata(cell: &Node) -> Option<&Node> {
 }
 
 impl IpynbDoc {
-    /// Whether flag (IPYNB_FLAG_...) is set on the cell at index
-    pub fn cell_flag(&self, index: c_uint, flag: c_int) -> bool {
+    /// Whether flag is set on the cell at index
+    pub fn cell_flag(&self, index: c_uint, flag: CellFlag) -> bool {
         let Some(meta) = self.cell(index).and_then(cell_metadata) else {
             return false;
         };
         let is_true = |n: Option<&Node>| n.is_some_and(Node::is_true);
-        let on = if flag == FLAG_HEADING_COLLAPSED {
+        let on = if flag == CellFlag::HeadingCollapsed {
             self.cell_type(index) == CellKind::Markdown && is_true(meta.get(HEADING_COLLAPSED))
         } else if self.cell_type(index) != CellKind::Code {
             false
-        } else if flag == FLAG_SOURCE_HIDDEN {
+        } else if flag == CellFlag::SourceHidden {
             is_true(get(meta.get(b"jupyter"), b"source_hidden"))
         } else {
             is_true(get(meta.get(b"jupyter"), b"outputs_hidden")) || is_true(meta.get(b"collapsed"))
@@ -495,8 +495,8 @@ impl IpynbDoc {
 
     /// Set flag on the cell at index on or off: false when it was already so
     /// (or the cell cannot have it)
-    pub fn set_cell_flag(&mut self, index: c_uint, flag: c_int, on: bool) -> bool {
-        let want = if flag == FLAG_HEADING_COLLAPSED { CellKind::Markdown } else { CellKind::Code };
+    pub fn set_cell_flag(&mut self, index: c_uint, flag: CellFlag, on: bool) -> bool {
+        let want = if flag == CellFlag::HeadingCollapsed { CellKind::Markdown } else { CellKind::Code };
         if self.cell(index).is_none() || self.cell_type(index) != want {
             return false;
         }
@@ -509,7 +509,7 @@ impl IpynbDoc {
             cell.set(b"metadata", node_new(NodeType::Object, None));
         }
         let meta = cell.get_mut(b"metadata").expect("a flag is in the metadata");
-        if flag == FLAG_HEADING_COLLAPSED {
+        if flag == CellFlag::HeadingCollapsed {
             if on {
                 meta.set(HEADING_COLLAPSED, node_new(NodeType::Raw, Some(b"true")));
             } else {
@@ -517,18 +517,18 @@ impl IpynbDoc {
             }
             return true;
         }
-        let member: &[u8] = if flag == FLAG_SOURCE_HIDDEN { b"source_hidden" } else { b"outputs_hidden" };
+        let member: &[u8] = if flag == CellFlag::SourceHidden { b"source_hidden" } else { b"outputs_hidden" };
         if on {
             if meta.get(b"jupyter").is_none_or(|j| !j.is_object()) {
                 meta.set(b"jupyter", node_new(NodeType::Object, None));
             }
             meta.get_mut(b"jupyter").expect("just set").set(member, node_new(NodeType::Raw, Some(b"true")));
-            if flag == FLAG_OUTPUTS_HIDDEN {
+            if flag == CellFlag::OutputsHidden {
                 meta.set(b"collapsed", node_new(NodeType::Raw, Some(b"true")));
             }
             return true;
         }
-        if flag == FLAG_OUTPUTS_HIDDEN {
+        if flag == CellFlag::OutputsHidden {
             meta.remove(b"collapsed");
         }
         if let Some(jupyter) = meta.get_mut(b"jupyter").filter(|j| j.is_object()) {

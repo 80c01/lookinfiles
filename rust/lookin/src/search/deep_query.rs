@@ -9,13 +9,22 @@ use crate::search::text_search::text_search_check;
 use gtk4::glib::DateTime;
 use std::ffi::{c_char, c_int};
 
-/// DeepKind of deep_query.rs
-pub const DEEP_KIND_FILES: c_int = 1;
-pub const DEEP_KIND_FOLDERS: c_int = 2;
+/// The entries a search keeps
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntryFilter {
+    Any,
+    Files,
+    Folders,
+}
 
-// DeepKind
-const KIND_FILES: c_int = 1;
-const KIND_FOLDERS: c_int = 2;
+impl EntryFilter {
+    pub const ALL: [EntryFilter; 3] = [EntryFilter::Any, EntryFilter::Files, EntryFilter::Folders];
+
+    /// The filter at index of the drop-down (Any past the last)
+    pub fn from_index(index: u32) -> EntryFilter {
+        Self::ALL.get(index as usize).copied().unwrap_or(EntryFilter::Any)
+    }
+}
 
 extern "C" {
     fn g_pattern_spec_new(pattern: *const c_char) -> *mut PatternSpecRaw;
@@ -43,8 +52,8 @@ pub struct DeepQuery {
     pub exclude: Option<Vec<u8>>,
     pub content: Option<Vec<u8>>,
     pub content_opts: TextSearchOptions,
-    /// 0, DEEP_KIND_FILES or DEEP_KIND_FOLDERS
-    pub kind: c_int,
+    /// 0, EntryFilter::Files or EntryFilter::Folders
+    pub kind: EntryFilter,
     /// Bytes, -1 for no limit
     pub min_size: i64,
     pub max_size: i64,
@@ -66,7 +75,7 @@ impl Default for DeepQuery {
             exclude: None,
             content: None,
             content_opts: TextSearchOptions::default(),
-            kind: 0,
+            kind: EntryFilter::Any,
             min_size: -1,
             max_size: -1,
             after: 0,
@@ -383,9 +392,13 @@ impl DeepFilter {
         let q = &self.q;
         // Criteria of files only: folders never pass them
         let family = q.family.is_some();
-        let files_only =
-            q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
-        if if is_dir { files_only } else { q.kind == KIND_FOLDERS } {
+        let files_only = q.kind == EntryFilter::Files
+            || self.exts.is_some()
+            || family
+            || self.content
+            || q.min_size >= 0
+            || q.max_size >= 0;
+        if if is_dir { files_only } else { q.kind == EntryFilter::Folders } {
             return false;
         }
         if !is_dir {

@@ -8,6 +8,7 @@ use crate::support::Suite;
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::org::org_doc::OrgVisibility;
 
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::set_file;
@@ -47,7 +48,7 @@ fn new_app(path: Option<&str>) -> App {
 type Lines = Option<HashSet<c_int>>;
 
 /// The lines folded by hand (None: no state) and the global state
-fn state(app: App) -> (Lines, c_int) {
+fn state(app: App) -> (Lines, OrgVisibility) {
     org_fold_state(app)
 }
 
@@ -55,7 +56,7 @@ fn lines(app: App) -> Lines {
     state(app).0
 }
 
-fn global(app: App) -> c_int {
+fn global(app: App) -> OrgVisibility {
     state(app).1
 }
 
@@ -78,7 +79,7 @@ fn folded(app: App, line: c_int) -> bool {
 fn toggle() {
     let app = new_app(Some("/tmp/notes.org"));
     assert!(lines(app).is_none());
-    assert_eq!(global(app), 0);
+    assert_eq!(global(app), OrgVisibility::ShowAll);
     assert!(toggle_fold(app, 3));
     assert_eq!(stale(), 1);
     assert!(folded(app, 3));
@@ -116,11 +117,11 @@ fn cycle() {
     cycle_global(app);
     assert_eq!(stale(), 2);
     assert!(!folded(app, 5));
-    assert_eq!(global(app), 1);
+    assert_eq!(global(app), OrgVisibility::Overview);
     cycle_global(app);
-    assert_eq!(global(app), 2);
+    assert_eq!(global(app), OrgVisibility::Contents);
     cycle_global(app);
-    assert_eq!(global(app), 0);
+    assert_eq!(global(app), OrgVisibility::ShowAll);
     fold_free(app);
 }
 
@@ -128,11 +129,11 @@ fn copy() {
     let app = new_app(Some("/tmp/notes.org"));
     let (none, global) = state(app);
     assert!(none.is_none());
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     cycle_global(app);
     let (empty, global) = state(app);
     assert_eq!(empty.expect("a state").len(), 0);
-    assert_eq!(global, 1);
+    assert_eq!(global, OrgVisibility::Overview);
     toggle_fold(app, 4);
     toggle_fold(app, -9);
     let copy = lines(app).expect("a state");
@@ -145,6 +146,6 @@ fn copy() {
     fold_free(app);
     let (none, global) = state(app);
     assert!(none.is_none());
-    assert_eq!(global, 0);
+    assert_eq!(global, OrgVisibility::ShowAll);
     fold_free(app);
 }

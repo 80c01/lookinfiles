@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use super::outline_keys::{on_list_focus_enter, on_list_key, on_search_changed, on_search_key, search_close};
+use crate::code::code_outline_tree::OutlineSort;
 use crate::code::code_outline_tree::{
     code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
 };
@@ -38,10 +39,6 @@ use std::rc::{Rc, Weak};
 
 const DEFAULT_WIDTH: c_int = 180;
 const MIN_WIDTH: c_int = 120;
-
-/// CodeOutlineSort
-const BY_KIND: c_int = 0;
-const BY_LINE: c_int = 1;
 
 // --- One row: a group of symbols or an entry -------------------------------
 
@@ -164,7 +161,7 @@ pub(super) struct Inner {
     tree: RefCell<Option<gtk::TreeListModel>>,
     pub(super) entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the entries of the rows, None before the first outline
     jumped: Cell<c_int>,                                            // entry last gone to
-    sort: Cell<c_int>,
+    sort: Cell<OutlineSort>,
     collapsed: RefCell<HashSet<String>>,   // keys of the rows the user collapsed
     placing: Cell<bool>,                   // the paned position is being set by the code
     pub(super) prefix: Cell<NavPrefix>,    // Vim g / z / Ctrl+W, Emacs C-x typed in the list
@@ -518,7 +515,8 @@ fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
 /// The detail of a symbol: its kind in file order, then "declaration" or
 /// its detail
 fn symbol_detail(p: &Inner, d: &ItemData) -> Option<String> {
-    let kind = (p.sort.get() == BY_LINE).then(|| code_symbol_kind_name(d.kind).to_string_lossy().into_owned());
+    let kind =
+        (p.sort.get() == OutlineSort::Line).then(|| code_symbol_kind_name(d.kind).to_string_lossy().into_owned());
     let extra = if d.declaration { Some(tr("declaration").to_string_lossy().into_owned()) } else { d.detail.clone() };
     match (kind, extra) {
         (Some(k), Some(e)) => Some(format!("{k} · {e}")),
@@ -573,14 +571,14 @@ fn on_unbind(item: &gtk::ListItem) {
 // --- Header and keys -------------------------------------------------------
 
 fn update_sort_button(p: &Inner) {
-    let by_kind = p.sort.get() == BY_KIND;
+    let by_kind = p.sort.get() == OutlineSort::Kind;
     icon_button_content(&p.sort_button, if by_kind { c"view-list-ordered" } else { c"view-list-bullet" }, None);
     let tip = if by_kind { tr("Sort By Line (s)") } else { tr("Group By Kind (s)") };
     p.sort_button.set_tooltip_text(Some(&tip.to_string_lossy()));
 }
 
 pub(super) fn toggle_sort(p: &Inner) {
-    p.sort.set(if p.sort.get() == BY_KIND { BY_LINE } else { BY_KIND });
+    p.sort.set(if p.sort.get() == OutlineSort::Kind { OutlineSort::Line } else { OutlineSort::Kind });
     update_sort_button(p);
     let focused = p.list.focus_child().is_some() || p.list.has_focus();
     rebuild(p);
@@ -750,7 +748,7 @@ impl OutlinePane {
             tree: RefCell::new(None),
             entries: RefCell::new(None),
             jumped: Cell::new(-1),
-            sort: Cell::new(BY_KIND),
+            sort: Cell::new(OutlineSort::Kind),
             collapsed: RefCell::new(HashSet::new()),
             placing: Cell::new(false),
             prefix: Cell::new(NavPrefix::None),
@@ -957,7 +955,7 @@ impl OutlinePane {
     /// True when the symbols are grouped by kind, false in file order (and
     /// for headings)
     pub fn grouped(&self) -> bool {
-        self.0.sort.get() == BY_KIND && self.0.sort_button.get_visible()
+        self.0.sort.get() == OutlineSort::Kind && self.0.sort_button.get_visible()
     }
 
     /// Put footer at the bottom of the tagbar, under the list (a status line)

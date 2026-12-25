@@ -3,6 +3,7 @@
 use crate::support::Suite;
 use glib::DateTime;
 use lookin::core::file_types::FileFamily;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_query::*;
 use std::ffi::c_int;
 
@@ -22,9 +23,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DeepKind (search/deep_query.rs)
-const DEEP_KIND_ANY: c_int = 0;
-use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
 
 fn size(text: &str, v: &mut i64) -> bool {
@@ -234,13 +232,13 @@ fn family() {
 
 fn kind_size_date() {
     let mut q = new_query();
-    q.kind = DEEP_KIND_FOLDERS;
+    q.kind = EntryFilter::Folders;
     assert!(m(&q, "src", true, 0, 0));
     assert!(!m(&q, "a.c", false, 0, 0));
-    q.kind = DEEP_KIND_FILES;
+    q.kind = EntryFilter::Files;
     assert!(!m(&q, "src", true, 0, 0));
     assert!(m(&q, "a.c", false, 0, 0));
-    q.kind = DEEP_KIND_ANY;
+    q.kind = EntryFilter::Any;
     // Sizes: inclusive, files only
     q.min_size = 100;
     q.max_size = 200;

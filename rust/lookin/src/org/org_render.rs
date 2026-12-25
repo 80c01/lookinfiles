@@ -15,13 +15,8 @@ use crate::glib::{self as g, c_isspace, strip};
 use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
+use crate::org::org_doc::OrgVisibility;
 use std::ffi::{c_int, CStr};
-
-pub const ORG_GLOBAL_SHOW_ALL: c_int = 0;
-
-/// ORG_GLOBAL_OVERVIEW, ORG_GLOBAL_CONTENTS of org_render.rs
-const ORG_GLOBAL_OVERVIEW: c_int = 1;
-const ORG_GLOBAL_CONTENTS: c_int = 2;
 
 /// A line of the rendered preview: the Org line it shows and what a click
 /// or a key does on it
@@ -440,7 +435,7 @@ fn is_image_path(path: &[u8]) -> bool {
 /// Parse org_text (doc_path: the file, for relative pictures; is_preview:
 /// cut before the end, a banner says so with file_name and total_size).
 /// folded_lines: file lines of the headings folded by hand, if any;
-/// global_fold: ORG_GLOBAL_*. Returns the parsed document and the line
+/// global_fold. Returns the parsed document and the line
 /// maps (the Org line of each heading, item and text line). The texts end
 /// at a NUL, if any.
 pub fn org_render_parse(
@@ -450,7 +445,7 @@ pub fn org_render_parse(
     file_name: Option<&[u8]>,
     total_size: i64,
     folded_lines: Option<&std::collections::HashSet<c_int>>,
-    global_fold: c_int,
+    global_fold: OrgVisibility,
 ) -> (Box<MdOut>, Vec<OrgLineInfo>) {
     let mut line_maps = Vec::new();
     let text = g::until_nul(org_text);
@@ -486,8 +481,8 @@ pub fn org_render_parse(
                     continue;
                 }
             }
-            let is_folded = global_fold == ORG_GLOBAL_OVERVIEW
-                || global_fold == ORG_GLOBAL_CONTENTS
+            let is_folded = global_fold == OrgVisibility::Overview
+                || global_fold == OrgVisibility::Contents
                 || folded_lines.is_some_and(|f| f.contains(&(i as c_int)));
             md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
             let mut info = r.line_info_new(i);

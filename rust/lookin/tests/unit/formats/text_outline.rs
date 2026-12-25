@@ -3,6 +3,7 @@
 use crate::support::preview_doc::DocRead;
 use crate::support::utf8::utf8;
 use crate::support::Suite;
+use lookin::formats::text_outline::OutlineRows;
 use lookin::formats::text_outline::TextOutline;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN};
@@ -16,8 +17,6 @@ pub const SUITE: Suite = Suite {
 
 // formats/text_outline.rs, preview/preview_doc.rs (PreviewStyle::Number)
 const TEXT_OUTLINE_MAX_LINES: u32 = lookin::formats::text_outline::MAX_LINES as u32;
-const TEXT_OUTLINE_KEYS: i32 = 0;
-const TEXT_OUTLINE_ITEMS: i32 = 1;
 
 const TEXT: &str = "a:\n  b: 1\n  c: [\n    2 ]\nd: é\n";
 
@@ -32,7 +31,16 @@ impl Outline {
         self.0.set_path(pos, path.as_bytes());
     }
     #[allow(clippy::too_many_arguments)]
-    fn add_block(&mut self, first: u32, last: u32, id: &str, depth: i32, kind: i32, count: u32, ellipsis: bool) -> u32 {
+    fn add_block(
+        &mut self,
+        first: u32,
+        last: u32,
+        id: &str,
+        depth: i32,
+        kind: OutlineRows,
+        count: u32,
+        ellipsis: bool,
+    ) -> u32 {
         self.0.add_block(first, last, Some(id.as_bytes()), depth, kind, count, ellipsis)
     }
     fn level(&self, fold: Option<&PreviewFold>) -> i32 {
@@ -54,9 +62,9 @@ fn outline_new() -> Outline {
     o.set_path(5, "not kept");
     o.set_path(14, "a.c");
     o.set_path(28, "d");
-    let a = o.add_block(0, 0, "a", 1, TEXT_OUTLINE_KEYS, 2, false);
+    let a = o.add_block(0, 0, "a", 1, OutlineRows::Keys, 2, false);
     o.0.block(a).last = 3;
-    o.add_block(2, 3, "a.c", 2, TEXT_OUTLINE_ITEMS, 1, true);
+    o.add_block(2, 3, "a.c", 2, OutlineRows::Items, 1, true);
     o
 }
 
@@ -112,7 +120,7 @@ fn folded() {
 fn long() {
     let text = "x\n".repeat((TEXT_OUTLINE_MAX_LINES + 5) as usize);
     let mut o = Outline::new(&text);
-    o.add_block(1, 6, "b", 1, TEXT_OUTLINE_KEYS, 5, false);
+    o.add_block(1, 6, "b", 1, OutlineRows::Keys, 5, false);
     assert_eq!(o.level(None), 1);
     let open = OwnedFold::new(FOLD_OPEN);
     assert_eq!(o.level(Some(open.get())), FOLD_OPEN);

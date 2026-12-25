@@ -28,9 +28,13 @@ pub const C_COUNT: usize = 12;
 // LevelStyle.set
 use crate::office::pptx_theme::{LS_BULLET_COLOR, LS_BULLET_SCALE, LS_SIZE};
 
-pub const KIND_TITLE: c_int = 0;
-pub const KIND_BODY: c_int = 1;
-pub const KIND_OTHER: c_int = 2;
+/// What a placeholder holds
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PlaceKind {
+    Title,
+    Body,
+    Other,
+}
 
 // SlideAlign, SlideAnchor
 
@@ -180,14 +184,14 @@ type Chain<'a> = Option<&'a [LevelStyle; MAX_LEVELS]>;
 
 // --- Slides from the trees ---
 
-fn kind_of(s: &PShape) -> c_int {
+fn kind_of(s: &PShape) -> PlaceKind {
     if !s.is_ph {
-        return KIND_OTHER;
+        return PlaceKind::Other;
     }
     match s.ph_type.as_deref() {
-        Some(b"title" | b"ctrTitle") => KIND_TITLE,
-        None | Some(b"body" | b"subTitle" | b"obj") => KIND_BODY,
-        _ => KIND_OTHER,
+        Some(b"title" | b"ctrTitle") => PlaceKind::Title,
+        None | Some(b"body" | b"subTitle" | b"obj") => PlaceKind::Body,
+        _ => PlaceKind::Other,
     }
 }
 
@@ -220,7 +224,7 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
 
 /// Built-in look of a level: the Office master
 fn default_style(
-    kind: c_int,
+    kind: PlaceKind,
     ph_type: Option<&[u8]>,
     lvl: c_int,
     theme: &PptxTheme,
@@ -228,13 +232,13 @@ fn default_style(
 ) -> LevelStyle {
     let mut out = LevelStyle {
         color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
-        font: Some(if kind == KIND_TITLE { theme.major.clone() } else { theme.minor.clone() }),
+        font: Some(if kind == PlaceKind::Title { theme.major.clone() } else { theme.minor.clone() }),
         ..Default::default()
     };
-    if kind == KIND_TITLE {
+    if kind == PlaceKind::Title {
         out.size = 44.0;
         out.line = 0.9;
-    } else if kind == KIND_BODY {
+    } else if kind == PlaceKind::Body {
         const SIZES: [f64; 5] = [28.0, 24.0, 20.0, 18.0, 18.0];
         let l = lvl.min(4) as usize;
         out.size = SIZES[l];
@@ -252,7 +256,7 @@ fn default_style(
         out.bullet = None;
         out.marl = 0.0;
         out.indent = 0.0;
-        if kind == KIND_TITLE {
+        if kind == PlaceKind::Title {
             out.size = 54.0;
         }
     }
@@ -295,7 +299,7 @@ fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
 fn build_paragraphs(
     raw: &[RawPara],
     out: &mut Vec<SlideParagraph>,
-    kind: c_int,
+    kind: PlaceKind,
     ph_type: Option<&[u8]>,
     chains: &[Chain],
     theme: &PptxTheme,
@@ -402,7 +406,7 @@ fn build_table(
     let styled = s.table_styled || s.first_row;
     let accent = theme.colors[C_ACCENT1];
     t.border = if styled { theme.colors[C_LT1] } else { theme.colors[C_DK1] };
-    let chain: [Chain; 1] = [master.map(|m| &m.styles[KIND_OTHER as usize])];
+    let chain: [Chain; 1] = [master.map(|m| &m.styles[PlaceKind::Other as usize])];
     for (r, row) in rows_a.iter().enumerate() {
         t.row_heights[r] = s.heights.get(r).copied().unwrap_or(0.0);
         let header = styled && s.first_row && r == 0;
@@ -425,7 +429,7 @@ fn build_table(
             build_paragraphs(
                 &rc.paras,
                 &mut cell.paragraphs,
-                KIND_OTHER,
+                PlaceKind::Other,
                 None,
                 &chain,
                 theme,
@@ -494,7 +498,7 @@ fn build_shape(
     let kind = kind_of(s);
     let mut body = BodyProps {
         set: 0,
-        anchor: if kind == KIND_TITLE { Anchor::Middle } else { Anchor::Top },
+        anchor: if kind == PlaceKind::Title { Anchor::Middle } else { Anchor::Top },
         left: 7.2,
         top: 3.6,
         right: 7.2,
@@ -604,7 +608,7 @@ pub fn pptx_build_slide(
         let out = build_shape(s, lp, mp, master_r, theme, width, height);
         let positioned = s.has_xfrm || lp.is_some_and(|p| p.has_xfrm) || mp.is_some_and(|p| p.has_xfrm);
         let kind = kind_of(s);
-        if slide.title.is_none() && kind == KIND_TITLE {
+        if slide.title.is_none() && kind == PlaceKind::Title {
             let text = out.text();
             if !text.is_empty() {
                 slide.title = Some(text);
@@ -613,7 +617,7 @@ pub fn pptx_build_slide(
         if !s.is_ph && !positioned {
             loose.push(out);
         } else {
-            if s.is_ph && !positioned && kind == KIND_BODY {
+            if s.is_ph && !positioned && kind == PlaceKind::Body {
                 body_box = Some(slide.shapes.len());
             }
             slide.shapes.push(out);

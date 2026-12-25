@@ -12,11 +12,11 @@ use crate::markup::html_tags::{
 };
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
+use crate::preview::preview_doc::DocFormat;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{
     color_contrast, color_format, color_parse, color_readable, paragraph_parse, PreviewDoc, PreviewImage,
 };
-use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 use crate::theme::fonts::{FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_TITLE};
 use crate::theme::palette::palette_color;
 use crate::theme::text_style::{view_monospace, view_text_padding};
@@ -434,10 +434,10 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     let kept_top = take_kept_top(&buffer, doc, path);
     set_data_ptr(&buffer, c"minimap_paged", if doc.paged { 1 as *mut c_void } else { std::ptr::null_mut() });
     view_text_padding(view);
-    if doc.format == PREVIEW_DOC_HTML || doc.format == PREVIEW_DOC_MARKDOWN {
+    if doc.format == DocFormat::Html || doc.format == DocFormat::Markdown {
         view_monospace(view, false);
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
-        if doc.format == PREVIEW_DOC_HTML {
+        if doc.format == DocFormat::Html {
             ensure_html_tags(&buffer);
             render_html_to_buffer(&buffer, Some(view), doc.text.as_bytes(), path, false, name, size);
         } else {

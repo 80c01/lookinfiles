@@ -34,11 +34,15 @@ use std::rc::{Rc, Weak};
 const LIST_KEY: &str = "lookin-disk-usage-list";
 
 // DuColumn
-const COL_NAME: c_int = 0;
-const COL_SHARE: c_int = 1;
-const COL_SIZE: c_int = 2;
-const COL_FILES: c_int = 3;
-const COL_DATE: c_int = 4;
+/// A column of the list
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Column {
+    Name,
+    Share,
+    Size,
+    Files,
+    Date,
+}
 
 // NavPrefix, NavAction
 
@@ -126,14 +130,13 @@ struct DuList {
     shown_files: Cell<bool>,
 }
 
-fn cell_chars(col: c_int) -> c_int {
+fn cell_chars(col: Column) -> c_int {
     match col {
-        COL_NAME => 24,
-        COL_SHARE => 7,
-        COL_SIZE => 10,
-        COL_FILES => 8,
-        COL_DATE => 10,
-        _ => 8,
+        Column::Name => 24,
+        Column::Share => 7,
+        Column::Size => 10,
+        Column::Files => 8,
+        Column::Date => 10,
     }
 }
 
@@ -148,14 +151,14 @@ fn date_text(mtime: i64) -> String {
 }
 
 /// Text of a cell (not the name or the share)
-fn cell_text(r: &RowData, col: c_int) -> String {
+fn cell_text(r: &RowData, col: Column) -> String {
     match col {
-        COL_SIZE if r.unreadable => "?".to_string(),
-        COL_SIZE => glib::format_size(r.size).to_string(),
-        COL_FILES if r.kind == RowKind::File => String::new(),
-        COL_FILES if r.unreadable => "?".to_string(),
-        COL_FILES => r.files.to_string(),
-        COL_DATE => date_text(r.mtime),
+        Column::Size if r.unreadable => "?".to_string(),
+        Column::Size => glib::format_size(r.size).to_string(),
+        Column::Files if r.kind == RowKind::File => String::new(),
+        Column::Files if r.unreadable => "?".to_string(),
+        Column::Files => r.files.to_string(),
+        Column::Date => date_text(r.mtime),
         _ => String::new(),
     }
 }
@@ -169,8 +172,8 @@ fn lossy(s: &CStr) -> String {
     s.to_string_lossy().into_owned()
 }
 
-fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: c_int) {
-    let child: gtk4::Widget = if col == COL_NAME {
+fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: Column) {
+    let child: gtk4::Widget = if col == Column::Name {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         bx.append(&file_type_image());
         let label = gtk4::Label::new(None);
@@ -180,7 +183,7 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: c_int) {
         label.set_hexpand(true);
         bx.append(&label);
         bx.upcast()
-    } else if col == COL_SHARE {
+    } else if col == Column::Share {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         let bar = gtk4::LevelBar::for_interval(0.0, 1.0);
         bar.remove_offset_value(Some("low"));
@@ -198,7 +201,7 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: c_int) {
         bx.upcast()
     } else {
         let label = gtk4::Label::new(None);
-        label.set_xalign(if col == COL_DATE { 0.0 } else { 1.0 });
+        label.set_xalign(if col == Column::Date { 0.0 } else { 1.0 });
         label.set_width_chars(cell_chars(col));
         label.add_css_class("du-num");
         label.upcast()
@@ -216,10 +219,10 @@ fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: c_int) {
     item.set_child(Some(&child));
 }
 
-fn bind(item: &gtk4::ListItem, col: c_int) {
+fn bind(item: &gtk4::ListItem, col: Column) {
     let (Some(row), Some(child)) = (item.item().and_downcast::<DuRow>(), item.child()) else { return };
     let r = row.data();
-    if col == COL_NAME {
+    if col == Column::Name {
         let (Some(image), Some(label)) =
             (child.first_child().and_downcast::<gtk4::Image>(), child.last_child().and_downcast::<gtk4::Label>())
         else {
@@ -238,7 +241,7 @@ fn bind(item: &gtk4::ListItem, col: c_int) {
         } else {
             label.remove_css_class("cell-muted");
         }
-    } else if col == COL_SHARE {
+    } else if col == Column::Share {
         let (Some(bar), Some(label)) =
             (child.first_child().and_downcast::<gtk4::LevelBar>(), child.last_child().and_downcast::<gtk4::Label>())
         else {
@@ -256,18 +259,17 @@ fn collate(a: &CStr, b: &CStr) -> Ordering {
     glib::GString::from(a.to_string_lossy().as_ref()).as_gstr().collate(b.to_string_lossy().as_ref())
 }
 
-fn compare_column(a: &RowData, b: &RowData, col: c_int) -> Ordering {
+fn compare_column(a: &RowData, b: &RowData, col: Column) -> Ordering {
     match col {
-        COL_NAME => collate(&a.name, &b.name),
-        COL_SHARE | COL_SIZE => a.size.cmp(&b.size),
-        COL_FILES => a.files.cmp(&b.files),
-        COL_DATE => a.mtime.cmp(&b.mtime),
-        _ => Ordering::Equal,
+        Column::Name => collate(&a.name, &b.name),
+        Column::Share | Column::Size => a.size.cmp(&b.size),
+        Column::Files => a.files.cmp(&b.files),
+        Column::Date => a.mtime.cmp(&b.mtime),
     }
 }
 
 /// Ties by name: a stable order
-fn compare(a: &glib::Object, b: &glib::Object, col: c_int) -> Ordering {
+fn compare(a: &glib::Object, b: &glib::Object, col: Column) -> Ordering {
     let (Some(a), Some(b)) = (a.downcast_ref::<DuRow>(), b.downcast_ref::<DuRow>()) else { return Ordering::Equal };
     let (a, b) = (a.data(), b.data());
     compare_column(&a, &b, col).then_with(|| collate(&a.name, &b.name))
@@ -277,7 +279,7 @@ fn add_column(
     dl: &Weak<DuList>,
     view: &gtk4::ColumnView,
     title: &str,
-    col: c_int,
+    col: Column,
     expand: bool,
 ) -> gtk4::ColumnViewColumn {
     let factory = gtk4::SignalListItemFactory::new();
@@ -493,11 +495,11 @@ pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget
         shown_files: Cell::new(false),
     });
     let weak = Rc::downgrade(&dl);
-    add_column(&weak, &view, &tr_text("Name"), COL_NAME, true);
-    add_column(&weak, &view, &tr_text("Share"), COL_SHARE, true);
-    let size = add_column(&weak, &view, &tr_text("Size"), COL_SIZE, false);
-    add_column(&weak, &view, &tr_text("Files"), COL_FILES, false);
-    add_column(&weak, &view, &tr_text("Last Change"), COL_DATE, false);
+    add_column(&weak, &view, &tr_text("Name"), Column::Name, true);
+    add_column(&weak, &view, &tr_text("Share"), Column::Share, true);
+    let size = add_column(&weak, &view, &tr_text("Size"), Column::Size, false);
+    add_column(&weak, &view, &tr_text("Files"), Column::Files, false);
+    add_column(&weak, &view, &tr_text("Last Change"), Column::Date, false);
 
     selection.set_autoselect(true);
     view.set_model(Some(&selection));

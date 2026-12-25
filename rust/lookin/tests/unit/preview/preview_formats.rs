@@ -3,9 +3,10 @@
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::{cstr, Suite};
 use lookin::core::file_types::FileKind;
+use lookin::preview::preview_doc::DocFormat;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_formats::*;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -39,8 +40,7 @@ pub const SUITE: Suite = Suite {
 
 // FileKind (core/file_types.rs)
 // PreviewDocFormat (preview/preview_doc.rs)
-const PREVIEW_DOC_TEXT: c_int = 0;
-use lookin::preview::preview_doc::{TableSort, TableView, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
+use lookin::preview::preview_doc::{TableSort, TableView};
 
 /// A built document, or none
 struct Doc(Option<PreviewDoc>);
@@ -172,7 +172,7 @@ fn word_document() {
     let doc = build_file(path, "report.docx", 0, true, Some(&mut kind), Some(&mut error));
     no_error(&error);
     assert_eq!(kind, FileKind::Document);
-    assert_eq!(doc.d().format, PREVIEW_DOC_TEXT);
+    assert_eq!(doc.d().format, DocFormat::Text);
     assert!(!doc.d().paged);
     assert!(doc.text().starts_with("Quarterly Report\nWord document · Lookin UI test · "));
     assert!(doc.text().contains("│ Q1      │ 1 204 │ 3.2 GB │"));
@@ -192,7 +192,7 @@ fn word_document() {
     assert!(odt.d().paged);
     let odt_text = build_file("tests/fixtures/preview/report.odt", "report.odt", 0, true, None, Some(&mut error));
     no_error(&error);
-    assert_eq!(odt_text.d().format, PREVIEW_DOC_HTML);
+    assert_eq!(odt_text.d().format, DocFormat::Html);
     assert!(odt_text.text().contains("<h1>Quarterly report</h1>"));
 }
 
@@ -386,7 +386,7 @@ fn manpage() {
 
 fn notebook() {
     let doc = build_fixture("analysis.ipynb", FileKind::Notebook);
-    assert_eq!(doc.d().format, PREVIEW_DOC_MARKDOWN);
+    assert_eq!(doc.d().format, DocFormat::Markdown);
     assert!(doc.text().starts_with("*Jupyter notebook · 5 cells (4 code) · Python 3*"));
 }
 

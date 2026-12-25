@@ -23,6 +23,7 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
@@ -105,7 +106,7 @@ struct TextPreviewTaskData {
     org_lines: OrgLines,
     /// Org fold state at the selection (copy)
     org_folded: OrgFolded,
-    org_global_fold: c_int,
+    org_global_fold: OrgVisibility,
     /// fold state of the file at the selection (copy)
     fold: Fold,
     /// order and filter of its table at the selection (copy)

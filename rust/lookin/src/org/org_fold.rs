@@ -8,6 +8,7 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
+use crate::org::org_doc::OrgVisibility;
 use crate::preview::preview_state;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -17,7 +18,7 @@ use std::ffi::c_int;
 #[derive(Default)]
 struct OrgFold {
     lines: HashSet<c_int>, // file lines of the headings folded by hand
-    global: c_int,         // 0 = all expanded, 1 = overview, 2 = contents
+    global: OrgVisibility,
 }
 
 /// f on the state of app, made on first use
@@ -46,17 +47,17 @@ pub fn orgmode_toggle_heading_fold(app: App, file_line: c_int) -> bool {
 /// Cycle global folding state (Show All -> Overview -> Contents -> Show All)
 pub fn orgmode_cycle_global_fold(app: App) {
     fold_with(app, |f| {
-        f.global = (f.global + 1) % 3;
+        f.global = f.global.next();
         f.lines.clear();
     });
     refresh_org_preview(app);
 }
 
 /// A copy of the lines folded by hand (None if no state yet), for a worker
-/// thread, and the global state: 0 all expanded, 1 overview, 2 contents
-pub fn org_fold_state(app: App) -> (Option<HashSet<c_int>>, c_int) {
+/// thread, and the global state
+pub fn org_fold_state(app: App) -> (Option<HashSet<c_int>>, OrgVisibility) {
     let f = app.ext.get::<RefCell<OrgFold>>();
-    f.map_or((None, 0), |f| {
+    f.map_or((None, OrgVisibility::ShowAll), |f| {
         let f = f.borrow();
         (Some(f.lines.clone()), f.global)
     })

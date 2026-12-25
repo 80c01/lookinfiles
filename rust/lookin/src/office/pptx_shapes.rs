@@ -8,9 +8,9 @@
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{zip_xml_read, zip_xml_rels};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
+use crate::office::pptx_build::PlaceKind;
 use crate::office::pptx_build::{
-    LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY, KIND_OTHER,
-    KIND_TITLE, MAX_LEVELS,
+    LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, MAX_LEVELS,
 };
 use crate::office::pptx_theme::{
     add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of, Attrs, B_ANCHOR,
@@ -972,9 +972,9 @@ impl MarkupHandler for Parse<'_> {
         {
             let lvl = (local[3] - b'1') as usize;
             self.ls = match self.up(1) {
-                b"titleStyle" => Some(LsAt::Style(KIND_TITLE as usize, lvl)),
-                b"bodyStyle" => Some(LsAt::Style(KIND_BODY as usize, lvl)),
-                b"otherStyle" => Some(LsAt::Style(KIND_OTHER as usize, lvl)),
+                b"titleStyle" => Some(LsAt::Style(PlaceKind::Title as usize, lvl)),
+                b"bodyStyle" => Some(LsAt::Style(PlaceKind::Body as usize, lvl)),
+                b"otherStyle" => Some(LsAt::Style(PlaceKind::Other as usize, lvl)),
                 b"lstStyle" if self.cur.is_some() && self.cell.is_none() => Some(LsAt::Lst(lvl)),
                 _ => None,
             };

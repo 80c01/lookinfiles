@@ -10,18 +10,22 @@ use gtk4::glib::{GStr, GString, MatchInfo, Regex, RegexCompileFlags, RegexMatchF
 use gtk4::prelude::*;
 use std::ffi::c_int;
 
-const MAGIC_VERY_NO: u8 = 0;
-const MAGIC_NO: u8 = 1;
-const MAGIC_ON: u8 = 2;
-const MAGIC_VERY: u8 = 3;
+/// Which characters are special in a pattern
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Magic {
+    VeryNo,
+    No,
+    On,
+    Very,
+}
 
 /// Is c (escaped or not) an operator at this magic level?
-fn is_special(c: u32, escaped: bool, level: u8) -> bool {
+fn is_special(c: u32, escaped: bool, level: Magic) -> bool {
     if c < 128 && b"()|{}+?=@<>".contains(&(c as u8)) {
-        return if level == MAGIC_VERY { !escaped } else { escaped };
+        return if level == Magic::Very { !escaped } else { escaped };
     }
     if c < 128 && b".*[~".contains(&(c as u8)) {
-        return if level >= MAGIC_ON { !escaped } else { escaped };
+        return if level >= Magic::On { !escaped } else { escaped };
     }
     false
 }
@@ -156,7 +160,7 @@ fn class_of(c: u8) -> Option<&'static [u8]> {
 /// Translate a Vim pattern to PCRE syntax; caseless: set by \c / \C
 pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut level = MAGIC_ON;
+    let mut level = Magic::On;
     let mut open_lookahead = 0;
     let mut i = 0;
     while byte(p, i) != 0 {
@@ -168,22 +172,22 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
             // Atoms that are always written with a backslash
             match e {
                 b'v' => {
-                    level = MAGIC_VERY;
+                    level = Magic::Very;
                     i += 1;
                     continue;
                 }
                 b'm' => {
-                    level = MAGIC_ON;
+                    level = Magic::On;
                     i += 1;
                     continue;
                 }
                 b'M' => {
-                    level = MAGIC_NO;
+                    level = Magic::No;
                     i += 1;
                     continue;
                 }
                 b'V' => {
-                    level = MAGIC_VERY_NO;
+                    level = Magic::VeryNo;
                     i += 1;
                     continue;
                 }
@@ -260,7 +264,7 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
         i = next(p, i);
         if !escaped && (c == b'^' as u32 || c == b'$' as u32) {
             let special =
-                level != MAGIC_VERY_NO || (c == b'^' as u32 && at == 0) || (c == b'$' as u32 && byte(p, i) == 0);
+                level != Magic::VeryNo || (c == b'^' as u32 && at == 0) || (c == b'$' as u32 && byte(p, i) == 0);
             if special {
                 out.push(c as u8);
             } else {

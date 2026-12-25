@@ -5,6 +5,7 @@
 use crate::support::{setenv, tmp_dir, unsetenv, Suite};
 use gtk4::prelude::*;
 use lookin::core::ssh_process::{Process, SshProcess};
+use lookin::core::ssh_session::Transport;
 use lookin::core::ssh_session::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
@@ -30,7 +31,6 @@ pub const SUITE: Suite = Suite {
 
 // SshArgvFlags and SshTransport of core/ssh_session.rs
 const SSH_ARGV_MASTER: c_int = 1 << 1;
-const SSH_TRANSPORT_OPENSSH_MUX: c_int = 1;
 
 static TMP_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -302,27 +302,27 @@ fn master() {
 fn transport() {
     let saved = std::env::var("LOOKINFILES_SSH_LIBSSH").ok();
     unsetenv("LOOKINFILES_SSH_LIBSSH");
-    assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
+    assert_eq!(ssh_session_transport(), Transport::OpensshMux);
     #[cfg(have_libssh)]
     {
         setenv("LOOKINFILES_SSH_LIBSSH", "1");
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
+        assert_eq!(ssh_session_transport(), Transport::Libssh);
         setenv("LOOKINFILES_SSH_LIBSSH", "0");
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), Transport::OpensshMux);
         // The Preferences choice: used when the variable is not set
         ssh_session_choose_libssh(1);
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX); // the variable wins
+        assert_eq!(ssh_session_transport(), Transport::OpensshMux); // the variable wins
         unsetenv("LOOKINFILES_SSH_LIBSSH");
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
+        assert_eq!(ssh_session_transport(), Transport::Libssh);
         ssh_session_choose_libssh(0);
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), Transport::OpensshMux);
         ssh_session_choose_libssh(-1); // the default: the ssh program here
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), Transport::OpensshMux);
     }
     #[cfg(not(have_libssh))]
     {
         ssh_session_choose_libssh(1); // no libssh: no effect
-        assert_eq!(ssh_session_transport(), SSH_TRANSPORT_OPENSSH_MUX);
+        assert_eq!(ssh_session_transport(), Transport::OpensshMux);
         ssh_session_choose_libssh(-1);
     }
     match saved {

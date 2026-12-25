@@ -21,9 +21,7 @@ pub const IPYNB_RUN_ERROR: IpynbRunState = 4;
 
 pub use crate::jupyter::ipynb_doc::CellKind;
 
-pub use crate::jupyter::ipynb_doc::{
-    IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
-};
+pub use crate::jupyter::ipynb_doc::{CellFlag::HeadingCollapsed, CellFlag::OutputsHidden, CellFlag::SourceHidden};
 
 /// Of the name in the tab label
 pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;

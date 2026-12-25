@@ -13,6 +13,7 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_summary::SummaryLine;
 use lookin::preview::preview_summary::*;
+use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use std::ffi::c_long;
 use std::path::Path;
@@ -37,8 +38,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // DiskVolumeKind (core/disk_volumes.rs)
-/// FileFamily::Code (core/file_types.rs)
-use lookin::search::deep_query::DEEP_KIND_FILES;
 
 /// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
 const CANVAS_PAGE_FILE: &str = "page.xml";
@@ -354,7 +353,7 @@ fn saved_search() {
     s.content = dup("TODO");
     s.content_opts.match_case = true;
     s.content_opts.regex = true;
-    s.kind = DEEP_KIND_FILES;
+    s.kind = EntryFilter::Files;
     s.min_size = dup("10k");
     s.after = dup("7d");
     s.before = dup("today");

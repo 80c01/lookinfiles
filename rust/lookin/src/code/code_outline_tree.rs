@@ -7,8 +7,14 @@ use crate::gettext::tr;
 use crate::glib;
 use std::ffi::{c_int, CString};
 
+/// The order of the symbols of the outline
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineSort {
+    Kind,
+    Line,
+}
+
 // CodeOutlineSort
-const BY_LINE: c_int = 1;
 
 /// One line of an outline: a symbol (level 0) or a heading (level 1-8)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -340,7 +346,7 @@ fn parent_of(entries: &[CodeOutlineEntry], i: usize) -> Option<usize> {
 
 /// The tree of entries: headings nested by level, symbols under their
 /// container; with sort BY_KIND, the top symbols grouped by kind
-pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutlineNode> {
+pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: OutlineSort) -> Vec<CodeOutlineNode> {
     // A parent comes before its children: built from the end, each node
     // takes its children's nodes
     let parents: Vec<Option<usize>> = (0..list.len()).map(|i| parent_of(list, i)).collect();
@@ -359,7 +365,7 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutl
     }
     let mut take = |i: usize| built[i].take().unwrap_or_default();
     let mut roots = Vec::new();
-    if sort == BY_LINE {
+    if sort == OutlineSort::Line {
         roots.extend(top.iter().map(|&i| take(i)));
         return roots;
     }

@@ -24,6 +24,8 @@ use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::gdk::{keyval_name, to_lower};
 use crate::glib::{build_filename, dirname, file_test, path_bytes, path_from_bytes, path_is_absolute, until_nul};
 use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::org::org_doc::OrgFold;
+use crate::org::org_doc::OrgVisibility;
 use crate::org::org_doc::{self, OrgPos, OrgSwap, OrgTodoConfig};
 use crate::org::org_list;
 use crate::org::org_table;
@@ -39,7 +41,6 @@ use std::rc::Rc;
 const FOLD_TAG: &CStr = c"org_folded";
 const GLOBAL_STATE_KEY: &str = "org_editor_global_fold";
 
-use crate::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
 use crate::org::org_time::StampField;
 
 fn key(k: c_int) -> c_uint {
@@ -271,7 +272,7 @@ pub fn orgmode_editor_reset_visibility(tab: &Tab) {
 fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
     let mut last = line;
     let kind = org_doc::org_fold_kind(lines, line, &mut last);
-    if kind == ORG_FOLD_NONE {
+    if kind == OrgFold::None {
         return false;
     }
     if last <= line {
@@ -279,7 +280,7 @@ fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
         return true;
     }
     let end = last + 1;
-    if kind != ORG_FOLD_HEADING {
+    if kind != OrgFold::Heading {
         let folded = line_hidden(tab, line + 1);
         set_lines_hidden(tab, line + 1, end, !folded);
         org_echo_str(tab, if folded { "Shown" } else { "Folded" });
@@ -288,7 +289,7 @@ fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
         let mut children = false;
         for j in line + 1..end {
             let mut dl: c_int = 0;
-            if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == ORG_FOLD_DRAWER {
+            if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == OrgFold::Drawer {
                 set_lines_hidden(tab, j + 1, dl + 1, true);
             }
             if org_doc::heading_level(org_doc::org_line(lines, j)) == 0 || org_doc::org_heading_parent(lines, j) != line
@@ -313,19 +314,19 @@ fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
     true
 }
 
-/// Global visibility: 0 SHOW ALL, 1 OVERVIEW, 2 CONTENTS (OrgStartupVisibility)
-fn set_global_visibility(tab: &Tab, lines: &[Vec<u8>], state: c_int) {
+/// The visibility of the whole document
+fn set_global_visibility(tab: &Tab, lines: &[Vec<u8>], state: OrgVisibility) {
     set_global_state(tab, state);
     show_all(tab);
     let n = lines.len() as c_int;
     let mut i = 0;
-    while state != 0 && i < n {
+    while state != OrgVisibility::ShowAll && i < n {
         let level = org_doc::heading_level(org_doc::org_line(lines, i));
         if level != 0 {
-            if state == 1 && level == 1 {
+            if state == OrgVisibility::Overview && level == 1 {
                 set_lines_hidden(tab, i + 1, org_doc::org_subtree_end(lines, i), true);
             }
-            if state == 2 {
+            if state == OrgVisibility::Contents {
                 set_lines_hidden(tab, i + 1, org_doc::org_entry_end(lines, i), true);
             }
         }
@@ -333,13 +334,13 @@ fn set_global_visibility(tab: &Tab, lines: &[Vec<u8>], state: c_int) {
     }
 }
 
-fn global_state(tab: &Tab) -> c_int {
-    rust_data::<_, Cell<c_int>>(&buf(tab), GLOBAL_STATE_KEY).map_or(0, |s| s.get())
+fn global_state(tab: &Tab) -> OrgVisibility {
+    rust_data::<_, Cell<OrgVisibility>>(&buf(tab), GLOBAL_STATE_KEY).map_or(OrgVisibility::ShowAll, |s| s.get())
 }
 
-fn set_global_state(tab: &Tab, state: c_int) {
+fn set_global_state(tab: &Tab, state: OrgVisibility) {
     let b = buf(tab);
-    match rust_data::<_, Cell<c_int>>(&b, GLOBAL_STATE_KEY) {
+    match rust_data::<_, Cell<OrgVisibility>>(&b, GLOBAL_STATE_KEY) {
         Some(s) => s.set(state),
         None => set_rust_data(&b, GLOBAL_STATE_KEY, Rc::new(Cell::new(state))),
     }
@@ -347,11 +348,17 @@ fn set_global_state(tab: &Tab, state: c_int) {
 
 /// Shift+TAB: OVERVIEW -> CONTENTS -> SHOW ALL
 fn global_cycle(tab: &Tab) {
-    let state = (global_state(tab) + 1) % 3;
+    let state = global_state(tab).next();
     let lines = buffer_lines(tab);
     set_global_visibility(tab, &lines, state);
-    const NAMES: [&str; 3] = ["SHOW ALL", "OVERVIEW", "CONTENTS"];
-    org_echo_str(tab, NAMES[state as usize]);
+    org_echo_str(
+        tab,
+        match state {
+            OrgVisibility::ShowAll => "SHOW ALL",
+            OrgVisibility::Overview => "OVERVIEW",
+            OrgVisibility::Contents => "CONTENTS",
+        },
+    );
     fix_cursor(tab);
 }
 
@@ -1134,7 +1141,7 @@ fn do_action(tab: &Tab, act: Act) -> bool {
         }
         Act::ShowAll => {
             show_all(tab);
-            set_global_state(tab, 0);
+            set_global_state(tab, OrgVisibility::ShowAll);
             org_echo_str(tab, "SHOW ALL");
             true
         }

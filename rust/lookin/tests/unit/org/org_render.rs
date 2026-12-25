@@ -8,6 +8,7 @@
 use crate::support::Suite;
 use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::MdOut;
+use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
 use std::ffi::c_int;
 
@@ -26,9 +27,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // OrgGlobalFold of org/org_render.rs
-use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
-const ORG_GLOBAL_OVERVIEW: c_int = 1;
-const ORG_GLOBAL_CONTENTS: c_int = 2;
 // MdObjectKind of markup/md_out.rs
 
 /// org_render_parse() with its options; *maps gets the line maps
@@ -39,7 +37,7 @@ fn parse(
     file_name: Option<&str>,
     total: i64,
     folded: Option<&std::collections::HashSet<c_int>>,
-    global: c_int,
+    global: OrgVisibility,
     maps: &mut Vec<OrgLineInfo>,
 ) -> Box<MdOut> {
     let (out, m) = org_render_parse(
@@ -58,7 +56,7 @@ fn parse(
 fn render(
     org: &str,
     folded: Option<&std::collections::HashSet<c_int>>,
-    global: c_int,
+    global: OrgVisibility,
     maps: &mut Vec<OrgLineInfo>,
 ) -> Box<MdOut> {
     parse(org, Some("/nonexistent/doc.org"), false, None, 0, folded, global, maps)
@@ -105,7 +103,7 @@ fn heading() {
     let out = render(
         "* TODO [#A] Fix *it* :work:\n** DONE Old =code=\t:x:y:\n*** CANCELLED   [#B] Gone :not tags\n",
         None,
-        ORG_GLOBAL_SHOW_ALL,
+        OrgVisibility::ShowAll,
         &mut maps,
     );
     assert_eq!(
@@ -137,7 +135,7 @@ fn fold() {
     let doc = "* A\nbody\n** B\ntext\n* C\n- item";
     let mut folded = std::collections::HashSet::from([0]);
     let mut maps = Vec::new();
-    let mut out = render(doc, Some(&folded), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    let mut out = render(doc, Some(&folded), OrgVisibility::ShowAll, &mut maps);
     assert_eq!(text(&out), "▶ A ...\n▼ C\n  • item\n");
     check_span(&out, "org_fold_cookie", 0, " ...");
     assert_eq!(maps.len(), 3);
@@ -147,12 +145,12 @@ fn fold() {
 
     folded.clear();
     folded.insert(2);
-    out = render(doc, Some(&folded), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render(doc, Some(&folded), OrgVisibility::ShowAll, &mut maps);
     assert_eq!(text(&out), "▼ A\n  body\n▶ B ...\n▼ C\n  • item\n");
 
-    out = render(doc, None, ORG_GLOBAL_OVERVIEW, &mut maps);
+    out = render(doc, None, OrgVisibility::Overview, &mut maps);
     assert_eq!(text(&out), "▶ A ...\n▶ C ...\n");
-    out = render(doc, None, ORG_GLOBAL_CONTENTS, &mut maps);
+    out = render(doc, None, OrgVisibility::Contents, &mut maps);
     assert_eq!(text(&out), "▶ A ...\n▶ C ...\n");
 }
 
@@ -161,7 +159,7 @@ fn lists() {
     let out = render(
         "- [X] done /it/\n  2) [-] part\n\t+ [x] low\n- [[http://x.org][X]] [[file:y.org]]\n3. [ ]plain",
         None,
-        ORG_GLOBAL_SHOW_ALL,
+        OrgVisibility::ShowAll,
         &mut maps,
     );
     assert_eq!(text(&out), "  ☑ done it\n    ⊟ part\n   ☑ low\n  • X file:y.org\n  ☐ plain\n");
@@ -190,7 +188,7 @@ fn planning() {
     let out = render(
         "  SCHEDULED: <2026-10-28 Wed> DEADLINE:[2026-11-01]  \nCLOSED: <open é",
         None,
-        ORG_GLOBAL_SHOW_ALL,
+        OrgVisibility::ShowAll,
         &mut maps,
     );
     assert_eq!(text(&out), "    SCHEDULED: <2026-10-28 Wed>  DEADLINE: [2026-11-01]\n    CLOSED: <open é\n");
@@ -209,7 +207,7 @@ fn blocks() {
         "#+TITLE: The  Title \n#+author: Me\n#+DATE: today\n:PROPERTIES:\n:ID: 1\n:END:\n\
          #+begin_src c\nx *y* z\n#+END_SRC\n| a | b |\n|---+---|\n|=|\nSee <2026-01-02 Fri> and [[a][]]",
         None,
-        ORG_GLOBAL_SHOW_ALL,
+        OrgVisibility::ShowAll,
         &mut maps,
     );
     assert_eq!(
@@ -231,11 +229,11 @@ fn blocks() {
     assert_eq!(maps[0].link_target.as_deref(), Some("a"));
 
     // an author alone, a date alone, no title
-    out = render("#+AUTHOR: A\n#+TITLE: T", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+AUTHOR: A\n#+TITLE: T", None, OrgVisibility::ShowAll, &mut maps);
     assert!(text(&out).starts_with("T\nBy A\n\n#+AUTHOR"));
-    out = render("#+TITLE: T\n#+date: D", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+TITLE: T\n#+date: D", None, OrgVisibility::ShowAll, &mut maps);
     assert!(text(&out).starts_with("T\nBy D\n\n#+TITLE"));
-    out = render("#+TITLE:  \n#+AUTHOR: A", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+TITLE:  \n#+AUTHOR: A", None, OrgVisibility::ShowAll, &mut maps);
     assert!(text(&out).starts_with("#+TITLE:\n"));
 }
 
@@ -248,7 +246,7 @@ fn picture_banner() {
         Some("doc.org"),
         1234,
         None,
-        ORG_GLOBAL_SHOW_ALL,
+        OrgVisibility::ShowAll,
         &mut maps,
     );
     assert!(text(&out).starts_with("  [ PREVIEW ] doc.org (1234 bytes total)  •  Org-mode\n\n  "));
@@ -258,10 +256,10 @@ fn picture_banner() {
     assert_eq!(objects[0].kind, MdObjectKind::Glyph);
     assert!(maps[0].link_target.is_none());
 
-    out = parse("", None, true, None, 5, None, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = parse("", None, true, None, 5, None, OrgVisibility::ShowAll, &mut maps);
     assert_eq!(text(&out), "");
     assert_eq!(maps.len(), 0);
-    out = parse("", None, false, None, 0, None, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = parse("", None, false, None, 0, None, OrgVisibility::ShowAll, &mut maps);
     assert_eq!(text(&out), "");
     assert!(maps.is_empty());
 }

@@ -38,7 +38,7 @@ use std::ffi::{c_int, c_uint, CStr};
 use crate::core::settings_store::{
     SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES, SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH,
 };
-use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
+use crate::core::ssh_session::Transport;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
@@ -373,7 +373,7 @@ fn remote_page(st: &Settings) -> (gtk::Box, gtk::DropDown) {
     } else if env.is_some_and(|e| !e.is_empty()) {
         b.append(&hint_label(s(tr_static_cstr("LOOKINFILES_SSH_LIBSSH is set: it wins over this choice."))));
     }
-    let libssh = ssh_session_transport() == SSH_TRANSPORT_LIBSSH;
+    let libssh = ssh_session_transport() == Transport::Libssh;
     let transport = if libssh { s(tr_static_cstr("built-in libssh")) } else { s(tr_static_cstr("the ssh program")) };
     let now = tr("In use now: %s").to_string_lossy().replacen("%s", transport, 1);
     b.append(&hint_label(&now));
