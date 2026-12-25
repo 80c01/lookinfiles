@@ -189,6 +189,42 @@ pub fn skip(msg: &str) {
     unsafe { glib::ffi::g_test_skip(m.as_ptr()) };
 }
 
+/// The case fails, once it has gone on to its end
+pub fn fail() {
+    // SAFETY: inside a GLib test
+    unsafe { glib::ffi::g_test_fail() };
+}
+
+/// The number format of the first locale of names installed, until the value
+/// goes: None when there is none (a suite's cases run on one thread)
+pub fn numeric_locale(names: &[&str]) -> Option<NumericLocale> {
+    // SAFETY: setlocale on the suite's only thread; the saved name copied
+    // before another call
+    unsafe {
+        let old = CStr::from_ptr(libc::setlocale(libc::LC_NUMERIC, std::ptr::null())).to_owned();
+        let set = names.iter().any(|n| !libc::setlocale(libc::LC_NUMERIC, cstr(n).as_ptr()).is_null());
+        set.then_some(NumericLocale(old))
+    }
+}
+
+/// See `numeric_locale()`: the locale before it, set again when dropped
+pub struct NumericLocale(CString);
+
+impl Drop for NumericLocale {
+    fn drop(&mut self) {
+        // SAFETY: as in numeric_locale()
+        unsafe { libc::setlocale(libc::LC_NUMERIC, self.0.as_ptr()) };
+    }
+}
+
+/// A text buffer for a suite without a display: GTK need not be started
+pub fn plain_buffer(text: &str) -> gtk4::TextBuffer {
+    use gtk4::prelude::TextBufferExt;
+    let buffer = glib::Object::new::<gtk4::TextBuffer>();
+    buffer.set_text(text);
+    buffer
+}
+
 /// The strings of a NULL-terminated array handed over (freed with
 /// g_strfreev; NULL: empty)
 ///

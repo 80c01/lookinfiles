@@ -5,9 +5,9 @@
 //! tag), a table as a grid with a view and nothing without, code coloured
 //! like the editor (md_hl_* tags). Needs a display: skipped without one.
 
-use crate::support::display::{no_display, window};
+use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::{setenv, Suite};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use lookin::markup::markdown::ensure_markdown_tags;
 use lookin::markup::markdown_link::{markdown_link_add, markdown_link_attach, markdown_link_count, markdown_link_get};
@@ -140,9 +140,7 @@ fn table_view() {
     let sw = gtk4::ScrolledWindow::new();
     let view = gtk4::TextView::new();
     sw.set_child(Some(&view));
-    let sw_ptr: *mut gtk4::ffi::GtkWidget = sw.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    // SAFETY: a new widget without a parent
-    let win: gtk4::Window = unsafe { from_glib_none(window(sw_ptr).cast::<gtk4::ffi::GtkWindow>()) };
+    let win = window(&sw);
     let buffer = view.buffer();
     ensure(&buffer);
     let mut md = md_out_new();

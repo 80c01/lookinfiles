@@ -2,12 +2,11 @@
 //! links and objects.
 
 use crate::support::md_out::{text_of, Out};
-use crate::support::{cstr, owned, Suite};
-use gtk4::gdk_pixbuf::ffi as pixbuf;
+use crate::support::Suite;
+use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use lookin::markup::markdown_parse::markdown_parse;
 use lookin::markup::md_out::*;
 use std::ffi::c_int;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "md_out",
@@ -173,29 +172,17 @@ fn count_images(markdown: &str, doc_path: &str) -> usize {
     out.objects().iter().filter(|o| o.kind == MD_OBJECT_IMAGE).count()
 }
 
-fn save_png(pix: *mut pixbuf::GdkPixbuf, path: &std::path::Path) -> bool {
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a live pixbuf, C strings, NULL option lists (gdk_pixbuf_save()
-    // without options)
-    unsafe { pixbuf::gdk_pixbuf_savev(pix, p.as_ptr(), c"png".as_ptr(), null_mut(), null_mut(), null_mut()) != 0 }
-}
-
 fn image_forms() {
     let dir = crate::support::tmp_dir("md_out_XXXXXX");
-    // SAFETY: a new 4x4 RGB pixbuf, unreferenced at the end
-    let pix = unsafe { pixbuf::gdk_pixbuf_new(pixbuf::GDK_COLORSPACE_RGB, 0, 8, 4, 4) };
-    assert!(!pix.is_null());
-    // SAFETY: as above
-    unsafe { pixbuf::gdk_pixbuf_fill(pix, 0) };
+    let pix = Pixbuf::new(Colorspace::Rgb, false, 8, 4, 4).expect("a pixbuf");
+    pix.fill(0);
     let png = dir.join("a.png");
     let spaced = dir.join("my pic.png");
-    assert!(save_png(pix, &png));
-    assert!(save_png(pix, &spaced));
+    pix.savev(&png, "png", &[]).unwrap();
+    pix.savev(&spaced, "png", &[]).unwrap();
     let doc = dir.join("README.md");
     let doc = doc.to_str().unwrap();
-    let p = cstr(png.to_str().unwrap());
-    // SAFETY: a C string; the URI is g_malloc'd
-    let uri = unsafe { owned(glib::ffi::g_filename_to_uri(p.as_ptr(), null(), null_mut())) }.unwrap();
+    let uri = glib::filename_to_uri(&png, None).unwrap();
     let by_uri = format!("![x]({uri})");
     let shown = [
         "![x](a.png)", "![x](./a.png \"title\")", "![x](<my pic.png>)", "![x](my%20pic.png)",
@@ -213,8 +200,6 @@ fn image_forms() {
     assert_eq!(std::str::from_utf8(&badge.links()[0].url).ok(), Some("https://example.com/ci"));
     assert!(badge.text().contains(" after"));
     drop(badge);
-    // SAFETY: the pixbuf made above
-    unsafe { glib::gobject_ffi::g_object_unref(pix.cast()) };
     let _ = std::fs::remove_file(&png);
     let _ = std::fs::remove_file(&spaced);
     let _ = std::fs::remove_dir(&dir);

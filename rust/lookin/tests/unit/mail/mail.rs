@@ -7,7 +7,6 @@ use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
 use crate::support::utf8::utf8;
 use crate::support::{cstr, Suite};
-use glib::ffi::GBytes;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
@@ -528,12 +527,6 @@ fn mail_dirs() {
 
 // --- Outlook .msg ---
 
-/// Bytes of a builder (their reference taken)
-fn take_bytes(b: *mut GBytes) -> glib::Bytes {
-    // SAFETY: a new reference of the builder, handed over
-    unsafe { glib::translate::from_glib_full(b) }
-}
-
 fn ole_of(b: &glib::Bytes) -> Option<OleReader> {
     OleReader::from_bytes(b).ok()
 }
@@ -553,7 +546,7 @@ fn msg_doc(bytes: &glib::Bytes) -> Doc {
 }
 
 fn msg() {
-    let b = take_bytes(msg_build(true, None));
+    let b = msg_build(true, None);
     let mut ole = ole_of(&b).unwrap();
     let mm = msg_read(&mut ole).unwrap();
     assert_eq!(s(&mm.subject), Some("Quarterly figures – Q3"));
@@ -573,7 +566,7 @@ fn msg() {
     drop(doc);
 
     // No plain body: the RTF one, as HTML
-    let b = take_bytes(msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}")));
+    let b = msg_build(false, Some("{\\rtf1\\ansi\\pard Hello from {\\b RTF}\\par}"));
     let doc = msg_doc(&b);
     assert_eq!(doc.get().format, PREVIEW_DOC_HTML);
     assert!(doc.text().contains("Hello from"));
@@ -582,7 +575,7 @@ fn msg() {
     // Not a message: no properties
     let mut ob = OleBuilder::new();
     ob.add("Other", b"x");
-    let b = take_bytes(ob.finish());
+    let b = ob.finish();
     let mut ole = ole_of(&b).unwrap();
     assert!(msg_read(&mut ole).is_err());
     drop(ole);
@@ -591,7 +584,7 @@ fn msg() {
     let mut ob = OleBuilder::new();
     msg_add_string(&mut ob, "", 0x001A, "IPM.Note.SMIME");
     msg_add_string(&mut ob, "", 0x0037, "Secret");
-    let b = take_bytes(ob.finish());
+    let b = ob.finish();
     let mut ole = ole_of(&b).unwrap();
     let m = msg_read(&mut ole).unwrap();
     assert!(m.encrypted);
@@ -629,7 +622,7 @@ fn read_any(data: &[u8]) {
 }
 
 fn msg_damaged() {
-    let b = take_bytes(msg_build(true, None));
+    let b = msg_build(true, None);
     let d = b.to_vec();
     let n = d.len();
     // Truncations and flipped bytes: no crash

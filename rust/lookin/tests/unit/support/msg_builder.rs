@@ -2,7 +2,6 @@
 //! streams) with support/ole_builder.rs (was tests/msg_builder.h).
 
 use super::ole_builder::{ob_put32, OleBuilder};
-use glib::ffi::GBytes;
 
 /// A Unicode string property stream "<prefix>__substg1.0_<id>001F"
 pub fn msg_add_string(ob: &mut OleBuilder, prefix: &str, id: u32, utf8: &str) {
@@ -38,7 +37,7 @@ pub fn msg_stored_rtf(rtf: &str) -> Vec<u8> {
 
 /// A message: subject, sender, recipients, date, plain body (or none), one
 /// attachment
-pub fn msg_build(plain_body: bool, rtf_body: Option<&str>) -> *mut GBytes {
+pub fn msg_build(plain_body: bool, rtf_body: Option<&str>) -> glib::Bytes {
     let mut ob = OleBuilder::new();
     msg_add_string(&mut ob, "", 0x001A, "IPM.Note");
     msg_add_string(&mut ob, "", 0x0037, "Quarterly figures – Q3");

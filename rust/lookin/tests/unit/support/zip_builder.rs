@@ -2,7 +2,6 @@
 //! optionally in ZIP64 form): tests/zip_builder.h.
 
 use gio::ffi::{g_converter_convert, g_zlib_compressor_new, GConverter, G_CONVERTER_ERROR, G_CONVERTER_FINISHED, G_CONVERTER_INPUT_AT_END, G_ZLIB_COMPRESSOR_FORMAT_RAW};
-use glib::ffi::{g_bytes_new, GBytes};
 use std::ptr::null_mut;
 
 pub struct ZipBuilder {
@@ -157,12 +156,5 @@ impl ZipBuilder {
         u32_(d, if zip64 { 0xFFFFFFFF } else { cd_offset });
         u16_(d, 0);
         self.data
-    }
-
-    /// Finish the archive as GBytes (the caller unrefs them)
-    pub fn finish(self) -> *mut GBytes {
-        let v = self.finish_vec();
-        // SAFETY: the bytes are copied
-        unsafe { g_bytes_new(v.as_ptr().cast(), v.len()) }
     }
 }

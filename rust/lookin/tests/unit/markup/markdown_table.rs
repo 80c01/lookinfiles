@@ -7,10 +7,10 @@
 //! links are on), its frame fitted to the view's width. Needs a display:
 //! skipped without one.
 
-use crate::support::display::{no_display, window};
+use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::md_out::{span_tag, Out};
 use crate::support::{iterate, setenv, Suite};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use lookin::markup::markdown_link::markdown_link_attach;
 use lookin::markup::markdown_table::*;
@@ -116,9 +116,7 @@ fn grid() {
     sw.set_size_request(400, 300);
     let view = gtk4::TextView::new();
     sw.set_child(Some(&view));
-    let sw_ptr: *mut gtk4::ffi::GtkWidget = sw.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    // SAFETY: a new widget without a parent
-    let win: gtk4::Window = unsafe { from_glib_none(window(sw_ptr).cast::<gtk4::ffi::GtkWindow>()) };
+    let win = window(&sw);
     markdown_link_attach(&view, on_link);
     let buf = view.buffer();
     buf.set_text("before\nafter\n");

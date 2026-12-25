@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	3864	4447	373	0	0	19
+# total	3815	4430	373	0	0	19
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -133,7 +133,7 @@ rust/lookin/tests/unit/core/app_slots.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_scan.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	2	0	0	0	0
-rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
+rust/lookin/tests/unit/core/profile.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	2	3	0	0	0	0
 rust/lookin/tests/unit/core/ssh_channel.rs	38	94	8	0	0	1
@@ -203,11 +203,6 @@ rust/lookin/tests/unit/jupyter/ipynb_tab.rs	34	29	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	8	2	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	17	5	0	0	0	0
-rust/lookin/tests/unit/mail/mail.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/markup/markdown_table.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/markup/md_out.rs	5	1	0	0	0	0
-rust/lookin/tests/unit/markup/md_show.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/media/animation.rs	8	10	4	0	0	1
 rust/lookin/tests/unit/media/audio.rs	17	3	0	0	0	0
 rust/lookin/tests/unit/media/gif_decoder.rs	4	0	0	0	0	0
@@ -220,11 +215,6 @@ rust/lookin/tests/unit/media/media_player.rs	17	5	0	0	0	0
 rust/lookin/tests/unit/media/track_menu.rs	22	2	0	0	0	0
 rust/lookin/tests/unit/media/video.rs	19	3	0	0	0	0
 rust/lookin/tests/unit/media/video_tab.rs	63	17	1	0	0	0
-rust/lookin/tests/unit/office/doc_pages.rs	2	4	0	0	0	0
-rust/lookin/tests/unit/office/odp_reader.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/org/org_fold.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/org/orgmode.rs	8	0	0	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	44	10	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	62	15	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	24	12	0	0	0	0
@@ -260,10 +250,8 @@ rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
 rust/lookin/tests/unit/support/gui.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	27	6	0	0	2
 rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
-rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
+rust/lookin/tests/unit/support/mod.rs	24	11	0	0	0	0
 rust/lookin/tests/unit/support/mode_state.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
-rust/lookin/tests/unit/support/ole_builder.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/preview_raw.rs	52	44	0	0	0	0
 rust/lookin/tests/unit/support/raw.rs	37	57	4	0	0	0
 rust/lookin/tests/unit/support/raw_slots.rs	9	17	0	0	0	0
@@ -275,19 +263,15 @@ rust/lookin/tests/unit/support/terminal_spy.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/vte_terminal.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
-rust/lookin/tests/unit/support/zip_builder.rs	2	2	0	0	0	0
+rust/lookin/tests/unit/support/zip_builder.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/terminal/terminal.rs	34	26	0	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
-rust/lookin/tests/unit/vim/vim_engine.rs	22	4	0	0	0	0
-rust/lookin/tests/unit/vim/vim_motion.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/workspace/editor_layout.rs	16	20	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_history.rs	6	4	0	0	0	0
-rust/lookin/tests/unit/workspace/layout_store.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_switcher.rs	22	10	1	0	0	0
 rust/lookin/tests/unit/workspace/layouts.rs	15	15	1	0	0	0
 rust/lookin/tests/unit/workspace/session.rs	11	5	1	0	0	0

@@ -2,13 +2,11 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
-use glib::ffi::g_bytes_new_take;
-use gtk4::gdk_pixbuf::ffi as px;
+use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
 use lookin::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocRun};
 use lookin::preview::preview_doc::PreviewImage;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "doc_pages",
@@ -114,20 +112,17 @@ fn pictures(doc: &Doc) -> usize {
 }
 
 /// Row y of a page picture, as 32-bit pixels
-fn row(img: &PreviewImage, y: c_int) -> &[u32] {
-    // SAFETY: the picture's bytes hold height rows of stride bytes, of
-    // width 32-bit pixels each, aligned as cairo keeps them
-    unsafe {
-        let data = img.data[..].as_ptr();
-        std::slice::from_raw_parts(data.add(y as usize * img.stride as usize) as *const u32, img.width as usize)
-    }
+fn row(img: &PreviewImage, y: c_int) -> Vec<u32> {
+    let start = y as usize * img.stride as usize;
+    let line = &img.data[start..start + 4 * img.width as usize];
+    line.chunks_exact(4).map(|p| u32::from_ne_bytes([p[0], p[1], p[2], p[3]])).collect()
 }
 
 /// Pixels of a page picture that are not white
 fn inked(img: &PreviewImage, y0: c_int, y1: c_int) -> u32 {
     let mut n = 0;
     for y in y0.max(0)..y1.min(img.height) {
-        for &p in row(img, y) {
+        for p in row(img, y) {
             n += ((p & 0xFFFFFF) != 0xFFFFFF) as u32;
         }
     }
@@ -248,20 +243,9 @@ fn tables() {
 
 /// A PNG of a w x h picture filled with rgba
 fn png(w: c_int, h: c_int, rgba: u32) -> glib::Bytes {
-    // SAFETY: a new pixbuf, saved then unreffed; the buffer handed to the
-    // GBytes
-    unsafe {
-        let pix = px::gdk_pixbuf_new(px::GDK_COLORSPACE_RGB, 0, 8, w, h);
-        px::gdk_pixbuf_fill(pix, rgba);
-        let mut data: *mut u8 = null_mut();
-        let mut len = 0usize;
-        assert!(
-            px::gdk_pixbuf_save_to_buffer(pix, (&mut data as *mut *mut u8).cast(), &mut len, c"png".as_ptr(), null_mut(), null::<c_char>())
-                != 0
-        );
-        glib::gobject_ffi::g_object_unref(pix.cast());
-        glib::translate::from_glib_full(g_bytes_new_take(data.cast(), len))
-    }
+    let pix = Pixbuf::new(Colorspace::Rgb, false, 8, w, h).expect("a pixbuf");
+    pix.fill(rgba);
+    glib::Bytes::from_owned(pix.save_to_bufferv("png", &[]).unwrap())
 }
 
 fn picture() {

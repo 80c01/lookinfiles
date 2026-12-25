@@ -2,10 +2,8 @@
 //! the same C test, are the case /vim_motion/textobjects of the vim_motion
 //! suite: the C path kept).
 
-use crate::support::Suite;
-use glib::translate::from_glib_full;
+use crate::support::{plain_buffer, Suite};
 use glib::{Regex, RegexMatchFlags};
-use gtk4::prelude::*;
 use lookin::vim::vim_regex::{compile as vim_compile, count, expand as vim_expand, search, translate as vim_translate};
 use lookin::vim::vim_text::{iter_at_offset, It};
 
@@ -91,9 +89,7 @@ fn expand_case() {
 }
 
 fn search_buffer() {
-    // SAFETY: a new buffer, owned by the value
-    let buf: gtk4::TextBuffer = unsafe { from_glib_full(gtk4::ffi::gtk_text_buffer_new(std::ptr::null_mut())) };
-    buf.set_text("é foo\nbar foo");
+    let buf = plain_buffer("é foo\nbar foo");
     let re = compile("foo", false, false);
     let from = iter_at_offset(&buf, 0);
     let mut wrapped = true;

@@ -7,7 +7,8 @@ use crate::support::slide::{
     SLIDE_GEOM_PATH, SLIDE_NO_COLOR, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{owned, Suite};
+use crate::support::Suite;
+use gtk4::prelude::FileExt;
 use lookin::office::odp_geometry::{
     odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep as GeoStep,
 };
@@ -19,8 +20,7 @@ use lookin::office::odp_styles::{
     OdpListLevel, OdpNode, OdpStyles,
 };
 use lookin::office::slide_render::slide_render_png;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "odp",
@@ -218,17 +218,10 @@ fn write_odp(content: &str, styles: Option<&str>) -> TmpOdp {
     }
     zb.add_full("Pictures/dot.png", &PNG, false, 0);
     let bytes = zb.finish_vec();
-    let mut path: *mut c_char = null_mut();
-    // SAFETY: a template C string; the path handed over; the descriptor
-    // closed
-    let fd = unsafe { glib::ffi::g_file_open_tmp(c"odp-XXXXXX.odp".as_ptr(), &mut path, null_mut()) };
-    assert!(fd >= 0);
-    // SAFETY: as above
-    unsafe { libc::close(fd) };
-    // SAFETY: the path of g_file_open_tmp(), handed over
-    let path = unsafe { owned(path) }.unwrap();
+    let (path, _) = gio::File::new_tmp(Some("odp-XXXXXX.odp")).unwrap();
+    let path = path.path().unwrap();
     std::fs::write(&path, bytes).unwrap();
-    TmpOdp(path.into())
+    TmpOdp(path)
 }
 
 /// Text of an optional string of the model
