@@ -1,9 +1,11 @@
 //! Image preview: fitted / 1:1 / zoomed, EXIF orientation and photo details
 //! (see image_preview.rs); decoded by image_decode.
 
+#![forbid(unsafe_code)]
+
 use crate::preview::preview_busy::preview_busy_stop;
 use crate::preview::preview_doc_view::preview_doc_keep_top;
-use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_raw, preview_state_set_zoom,
+use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw, preview_state_set_zoom,
                                  preview_state_slides, preview_state_zoom};
 use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, notice};
@@ -14,15 +16,14 @@ use crate::media::animation::lookin_animation_new;
 use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
                                  ImageDecoded};
 use crate::media::audio::new_preview_cancellable;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use crate::theme::icons::text_insert_file_icon_at;
-use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
+use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
@@ -45,16 +46,14 @@ struct ImageRequest {
     size: ImageDecodeSize,
 }
 
-/// The preview's text view (borrowed: it may be floating in a test)
-fn text_view(app: App) -> Borrowed<gtk4::TextView> {
-    // SAFETY: app is the AppData with its text view (every caller's contract)
-    unsafe { from_glib_borrow(app.text_view.ptr().cast::<gtk::GtkTextView>()) }
+/// The preview's text view
+fn text_view(app: App) -> gtk4::TextView {
+    app.text_view.get().and_downcast().expect("the preview's text view")
 }
 
 /// The preview's buffer
-fn buffer_of(app: App) -> Borrowed<gtk4::TextBuffer> {
-    // SAFETY: as text_view()
-    unsafe { from_glib_borrow(app.buffer.ptr()) }
+fn buffer_of(app: App) -> gtk4::TextBuffer {
+    app.buffer.get().expect("the preview's buffer")
 }
 
 /// Whether c is the preview's current cancellable
@@ -71,11 +70,8 @@ struct State {
 }
 
 fn state(app: App) -> State {
-    // SAFETY: as text_view(); the path a C string of the state or NULL
-    unsafe {
-        State { path: crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec), kind: preview_state_kind(app),
-                zoom: preview_state_zoom(app), slides: preview_state_slides(app) != FALSE }
-    }
+    State { path: preview_state::path(app), kind: preview_state_kind(app), zoom: preview_state_zoom(app),
+            slides: preview_state_slides(app) != FALSE }
 }
 
 fn state_zoom(app: App) -> f64 {
@@ -151,15 +147,12 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     if !is_current(app, &rq.cancellable) {
         return;
     }
-    // SAFETY: the request's AppData
-    unsafe {
-        preview_busy_stop(app); // the picture is ready
-        apply_viewer_language(app, null(), null());
-    }
+    preview_busy_stop(app); // the picture is ready
+    viewer_language(app.buffer.get().as_ref(), None, None);
     let view = text_view(app);
-    view_monospace(&*view, false);
+    view_monospace(&view, false);
     view.set_wrap_mode(gtk4::WrapMode::None);
-    view_text_padding(&*view);
+    view_text_padding(&view);
     if let Some(hadj) = view.hadjustment() {
         hadj.set_value(hadj.lower());
     }

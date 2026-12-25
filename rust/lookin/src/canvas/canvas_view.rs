@@ -6,6 +6,8 @@
 //! The page (canvas_page_private.rs) is held by its root; the handlers
 //! hold it weakly.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;
 use crate::canvas::canvas_drag::canvas_drag_attach;
@@ -31,22 +33,19 @@ use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
-use crate::editor::editor_defs::{app_window, widget_of};
+use crate::editor::editor_defs::app_window;
 use crate::gtk_glue::{adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 const TAB_MAX_CHARS: c_int = 24;
 
@@ -323,14 +322,6 @@ fn on_toolbar_export(p: &CanvasPage, svg: bool) {
 
 // --- Page setup and API ----------------------------------------------------
 
-/// A widget of C, borrowed (NULL: None)
-///
-/// # Safety
-/// `w` NULL or a live widget.
-unsafe fn borrowed(w: *mut Widget) -> Option<Borrowed<gtk::Widget>> {
-    (!w.is_null()).then(|| from_glib_borrow(w))
-}
-
 /// The notebook holding page, or None
 fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     let nb = page.parent()?.ancestor(gtk::Notebook::static_type()).and_downcast::<gtk::Notebook>()?;
@@ -339,7 +330,7 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of::<gtk::Widget>(app.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app.notebook.get().and_downcast()
 }
 
 /// In the window: a tab of the workspace shown
@@ -407,8 +398,8 @@ fn close_page(p: &CanvasPage) {
 }
 
 /// The tab menu closes a page
-unsafe fn on_menu_close(child: *mut Widget) {
-    if let Some(p) = borrowed(child).and_then(|c| canvas_page_of(&*c)).filter(|p| !p.closed.get()) {
+fn on_menu_close(page: &gtk::Widget) {
+    if let Some(p) = canvas_page_of(page).filter(|p| !p.closed.get()) {
         close_page(&p);
     }
 }
@@ -419,9 +410,7 @@ fn on_label_right_click(p: &CanvasPage) {
         return;
     };
     let ui = p.ui();
-    let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
-    // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(p.app, r, t, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
+    editor_page_show_context_menu(p.app, &root, ui.tab_label.upcast_ref(), Some(Rc::new(on_menu_close)));
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
@@ -626,25 +615,6 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
     Some(root)
 }
 
-/// Open the note in dir in a tab (or show its tab); its page root, or NULL
-///
-/// # Safety
-/// `dir`, `title` NULL or text.
-pub unsafe fn canvas_view_open(app: App, dir: *const c_char, title: *const c_char)
-                                          -> *mut Widget {
-    let Some(dir) = crate::glib::cstr(dir) else {
-        return null_mut();
-    };
-    let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
-    match canvas_view_open_dir(app, &crate::glib::path_from_bytes(dir), title.as_deref()) {
-        // In no notebook: handed over floating, as gtk_*_new() returns it
-        Some(root) if root.parent().is_none() => crate::gtk_glue::to_c(root),
-        // Held by its notebook
-        Some(root) => root.to_glib_none().0,
-        None => null_mut(),
-    }
-}
-
 /// The note folder of a Canvas tab, or None for another page
 pub fn canvas_view_page_dir_of(page: &gtk::Widget) -> Option<PathBuf> {
     canvas_page_of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
@@ -666,12 +636,9 @@ fn dir_within(dir: Option<&Path>, path: &[u8]) -> bool {
     d.starts_with(path) && (d.len() == path.len() || d[path.len()] == b'/')
 }
 
-/// # Safety
-/// `path` NULL or text.
-pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean {
-    let Some(path) = crate::glib::cstr(path) else {
-        return 0;
-    };
+/// Save and close the notes in path, a note or a folder of them; whether
+/// one was open
+pub fn canvas_view_close_path(app: App, path: &[u8]) -> bool {
     let mut closed = false;
     for p in open_pages(app).into_iter().rev() {
         if !p.closed.get() && dir_within(p.dir().as_deref(), path) {
@@ -679,30 +646,25 @@ pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean 
             closed = true;
         }
     }
-    closed as Gboolean
+    closed
 }
 
-/// # Safety
-/// the paths and title NULL or text.
-pub unsafe fn canvas_view_path_moved(app: App, old_path: *const c_char, new_path: *const c_char,
-                                                title: *const c_char) {
-    let (Some(old_b), Some(new_b)) = (crate::glib::cstr(old_path), crate::glib::cstr(new_path)) else {
-        return;
-    };
-    let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
+/// The open notes in old_path (a note or a folder of them) follow it to
+/// new_path; title: the note's new one (None: kept)
+pub fn canvas_view_path_moved(app: App, old_path: &[u8], new_path: &[u8], title: Option<&str>) {
     for p in open_pages(app) {
-        let Some(old) = p.dir().filter(|d| dir_within(Some(d), old_b)) else {
+        let Some(old) = p.dir().filter(|d| dir_within(Some(d), old_path)) else {
             continue;
         };
         let old = crate::glib::path_bytes(&old).into_owned();
-        let rest = &old[old_b.len()..];
-        let dir = crate::glib::path_from_bytes(&[new_b, rest].concat());
+        let rest = &old[old_path.len()..];
+        let dir = crate::glib::path_from_bytes(&[new_path, rest].concat());
         *p.dir.borrow_mut() = Some(dir.clone());
         for it in canvas_items(p.surface().upcast_ref()) {
             canvas_item_set_dir(&it, Some(&dir));
         }
         if rest.is_empty() {
-            set_title(&p, title.as_deref());
+            set_title(&p, title);
         }
     }
 }

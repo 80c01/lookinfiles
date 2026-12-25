@@ -10,9 +10,10 @@
 //! Alt, another view), the context menu's items. Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -30,7 +31,7 @@ use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -291,9 +292,7 @@ fn dialog_labels() -> String {
 // --- Cases ---
 
 fn find_or_create(app: App, spec: Option<&str>) -> Option<String> {
-    let c = spec.map(cstr);
-    // SAFETY: NULL or the world's AppData, NULL or a C string; the path owned
-    unsafe { owned(notes_find_or_create(app, c.as_ref().map_or(null(), |c| c.as_ptr()))) }
+    notes_find_or_create(app, spec?.as_bytes()).map(|p| String::from_utf8(p).unwrap())
 }
 
 fn rows() {
@@ -302,9 +301,6 @@ fn rows() {
     }
     let w = world_new();
     assert!(exists("General"));
-    // SAFETY: the path owned
-    let r = unsafe { owned(notes_get_root_dir()) };
-    assert_eq!(r.as_deref(), Some(root().to_str().unwrap()));
     let top = top(&w);
     assert_eq!(n_children(&top), 2);
     let trash = child(&top, 1);

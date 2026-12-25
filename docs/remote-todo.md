@@ -10,6 +10,25 @@ remote machine (see the user guide, `docs/user-guide/remote.md`), and so do the 
 test tasks, LaTeX documents included. This page
 lists what does not, or not fully, to come back to later.
 
+## To test on Windows, then merge
+
+The branch `ssh-safe` rewrites the libssh link, its channels and the relay
+in safe Rust (December 2026). Its unit tests pass on Linux; it was neither
+compiled nor run on Windows, nor tried against a real OpenSSH server. It is
+merged into `main` once this works on Windows, run with
+`LOOKINFILES_SSH_LOG=ssh.log` (`LOOKINFILES_SSH_LIBSSH=1` tries the same
+code on Linux):
+
+1. Connect with a password, with a key that has a passphrase, and to an
+   unknown machine (accept its key, then refuse it).
+2. Browse; open and save a large file.
+3. A terminal: accents, resizing, Ctrl+C, a full-screen program.
+4. A command that prints without end in the terminal while browsing:
+   nothing else freezes.
+5. A remote notebook and a remote language server.
+6. Cut the network (the loss is reported within about a minute),
+   reconnect, quit while connecting.
+
 ## Not available yet
 
 - **Open With Default App.** Refused with a status bar message

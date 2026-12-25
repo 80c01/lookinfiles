@@ -4,6 +4,8 @@
 //! saved (session_store); a launch without arguments restores them. A
 //! workspace on its own, in a file of the same format (a workspace bookmark).
 
+#![forbid(unsafe_code)]
+
 use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
@@ -19,7 +21,7 @@ use crate::glib::{self as g, path_from_bytes, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_layout_apply, term_layout_capture_box};
 #[cfg(have_vte)]
-use crate::terminal::terminal::terminal_workspace_box;
+use crate::terminal::terminal::workspace_box;
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
 use crate::workspace::layout_store::SavedLayout;
@@ -27,7 +29,7 @@ use crate::workspace::session_store::{session_default_path, session_load, sessio
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_int, CStr};
 
 // SidebarView (app_types.rs)
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
@@ -42,15 +44,6 @@ fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
     let mut keys: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
     keys.sort();
     keys
-}
-
-/// A NULL-terminated vector of the strings (alive while they are)
-fn ptrs(items: &[CString]) -> Vec<*const c_char> {
-    items.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect()
-}
-
-fn opt_ptr(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
 }
 
 /// The application's number of workspaces and current one
@@ -114,8 +107,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         // New shells in the saved panes (the switch opened one)
         let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
-            // SAFETY: the application, a C string
-            unsafe { term_layout_apply(app, l.terminals.as_ptr()) };
+            term_layout_apply(app, l.terminals.to_bytes(), None);
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
@@ -126,23 +118,14 @@ fn restore_panels(app: App, l: &SavedLayout) {
 fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
     let ws: &VirtualLayout = &app.workspaces[i as usize];
     let Some(base_dir) = ws.base_dir.get() else { return false };
-    // SAFETY: the application, workspace i of it; an array of strings and
-    // two string locations filled by editor_session_capture(), taken here
-    let (selected_path, remote_id, tab_list, preview_tabs, editor_tabs, terms) = unsafe {
-        let tabs = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        let mut preview_tabs: *mut c_char = std::ptr::null_mut();
-        let mut editor_tabs: *mut c_char = std::ptr::null_mut();
-        editor_session_capture(app, i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
-        let list: Vec<Vec<u8>> =
-            g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
-        glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
-        #[cfg(have_vte)]
-        let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
-        #[cfg(not(have_vte))]
-        let terms = None;
-        (ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
-    };
+    let mut tab_list = Vec::new();
+    let (preview_tabs, editor_tabs) = editor_session_capture(app, i, &mut tab_list);
+    let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
+    #[cfg(have_vte)]
+    let terms = Some(term_layout_capture_box(workspace_box(ws).as_ref()));
+    #[cfg(not(have_vte))]
+    let terms = None;
+    let selected_path = ws.selected_path.get();
     let expanded = set_keys(&ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
     let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
@@ -164,12 +147,8 @@ fn is_dir(path: &CStr) -> bool {
 /// Give the current workspace what sw describes; false when its folder is
 /// gone, or a remote machine no longer mounted (nothing is changed)
 fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
-    let selected = match &sw.selected {
-        Some(s) if path_from_bytes(s.to_bytes()).exists() => s.as_ptr(),
-        _ => std::ptr::null(),
-    };
-    let expanded = ptrs(&sw.expanded);
-    let tabs = ptrs(&sw.tabs);
+    let selected = sw.selected.as_deref().map(CStr::to_bytes).filter(|s| path_from_bytes(s).exists());
+    let expanded: Vec<&[u8]> = sw.expanded.iter().map(|e| e.to_bytes()).collect();
     if let Some(id) = &sw.remote_id {
         // The machine's folder is empty while it is not connected: connect first
         if !remote_connect_machine(app, id.to_bytes()) {
@@ -180,17 +159,13 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         return false;
     }
     let current = app.current_ws.get();
-    // SAFETY: the application; C strings and NULL-terminated vectors of
-    // them; the machine NULL or its own
-    unsafe {
-        workspace_restore_state(app, current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
-                                sw.sort_mode, sw.view);
-    }
+    workspace_restore_state(app, current, sw.dir.to_bytes(), &expanded, selected, sw.show_hidden != FALSE, sw.sort_mode,
+                            sw.view);
     if let Some(id) = &sw.remote_id {
         app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
     }
-    // SAFETY: as above
-    unsafe { editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs)) };
+    let tabs: Vec<&[u8]> = sw.tabs.iter().map(|t| t.to_bytes()).collect();
+    editor_session_restore(app, &tabs, sw.preview_tabs.as_deref().map(CStr::to_bytes), sw.editor_tabs.as_deref().map(CStr::to_bytes));
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }

@@ -39,6 +39,8 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::raw_slots::SetPtr;
+    use crate::support::terminal_raw::{terminal_init, terminal_workspace_box};
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -52,11 +54,11 @@ mod vte {
                                    APP_EVENT_LAYOUT_CHANGED};
     use lookin::core::app_types::VirtualLayout;
     use lookin::core::settings_store::settings_store_path;
-    use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
+    use crate::support::editor_raw::editor_open_untitled;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::explorer::tree_nav::tree_nav_tree;
-    use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_box, terminal_workspace_init,
-                                     terminal_workspace_shown};
+    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
     use lookin::widgets::dialog::app_dialog_get_type;
     use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};

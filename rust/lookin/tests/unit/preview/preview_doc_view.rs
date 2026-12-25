@@ -8,14 +8,14 @@
 //! to their renderers. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, Suite};
+use crate::support::{cstr, iterate, owned, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
-use lookin::preview::preview_doc_view::{preview_doc_insert, preview_doc_keep_top, preview_doc_show};
+use lookin::preview::preview_doc_view::{preview_doc_insert, preview_doc_keep_top, preview_doc_kept_top, preview_doc_set_kept_top, preview_doc_show};
 use lookin::theme::palette::{palette_color, ROLES};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -306,12 +306,6 @@ fn data(f: &Fixture, key: &str) -> *mut c_void {
     unsafe { gobject::g_object_get_data(f.buffer.cast(), k.as_ptr()) }
 }
 
-fn set_data(f: &Fixture, key: &str, v: *mut c_void) {
-    let k = cstr(key);
-    // SAFETY: a live buffer
-    unsafe { gobject::g_object_set_data(f.buffer.cast(), k.as_ptr(), v) };
-}
-
 fn wrap_mode(f: &Fixture) -> c_int {
     // SAFETY: a live view
     unsafe { g::gtk_text_view_get_wrap_mode(view(f)) }
@@ -548,6 +542,14 @@ fn keep_top(f: &Fixture, path: &str) {
     preview_doc_keep_top(&view, Some(path.as_bytes()));
 }
 
+/// keep_top(), with the offset kept as after a scroll to it
+fn keep_top_at(f: &Fixture, path: &str, offset: c_int) {
+    keep_top(f, path);
+    // SAFETY: a live view
+    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
+    preview_doc_set_kept_top(&gtk4::prelude::TextViewExt::buffer(&view), path.as_bytes(), offset);
+}
+
 fn kept_top() {
     if no_display() {
         return;
@@ -584,22 +586,20 @@ fn kept_top() {
     };
     assert!(kept > 0);
     keep_top(&f, "/s.pptx");
-    // SAFETY: the string data of the buffer
-    assert_eq!(unsafe { borrowed(data(&f, "kept_top_path").cast()) }, Some("/s.pptx"));
-    assert_eq!(data(&f, "kept_top") as isize as c_int, kept);
+    // SAFETY: a live view
+    let buffer: gtk4::TextBuffer = unsafe { gtk4::glib::translate::from_glib_none(g::gtk_text_view_get_buffer(view(&f))) };
+    assert_eq!(preview_doc_kept_top(&buffer), Some((b"/s.pptx".to_vec(), kept)));
     // Another path: forgotten, the cursor at the top
     show(&f, &doc, Some("/other.pptx"), None, 0);
-    assert!(data(&f, "kept_top_path").is_null());
+    assert_eq!(preview_doc_kept_top(&buffer), None);
     assert_eq!(cursor(&f), 0);
     // The same path: the cursor at the kept line
-    keep_top(&f, "/s.pptx");
-    set_data(&f, "kept_top", kept as isize as *mut c_void);
+    keep_top_at(&f, "/s.pptx", kept);
     show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), kept);
-    assert!(data(&f, "kept_top_path").is_null());
+    assert_eq!(preview_doc_kept_top(&buffer), None);
     // Not paged: forgotten
-    keep_top(&f, "/s.pptx");
-    set_data(&f, "kept_top", kept as isize as *mut c_void);
+    keep_top_at(&f, "/s.pptx", kept);
     doc.paged = false;
     show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), 0);

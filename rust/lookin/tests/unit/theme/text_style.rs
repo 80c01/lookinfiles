@@ -6,7 +6,9 @@
 //! with an Org-mode language of its own (the program writes the real one,
 //! orgmode_install_gtksourceview_spec(), not part of this test).
 
+use crate::support::raw_slots::SetPtr;
 #[cfg(have_gsv)]
+use crate::support::raw::{is_code_file, apply_viewer_language, apply_buffer_language, apply_vscode_scheme};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -78,19 +80,18 @@ fn view() {
         let v = g::gtk_text_view_new();
         gobject::g_object_ref_sink(v.cast());
         let tv = v.cast::<g::GtkTextView>();
-        set_view_monospace(v, 1);
+        let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(v);
+        view_monospace(&*w, true);
         assert!(g::gtk_widget_has_css_class(v, c"code-font".as_ptr()) != 0);
         assert!(g::gtk_text_view_get_monospace(tv) != 0);
-        set_view_monospace(v, 0);
+        view_monospace(&*w, false);
         assert_eq!(g::gtk_widget_has_css_class(v, c"code-font".as_ptr()), 0);
         assert_eq!(g::gtk_text_view_get_monospace(tv), 0);
-        set_view_monospace(std::ptr::null_mut(), 1);
-        set_view_text_padding(v);
+        view_text_padding(&*w);
         assert_eq!(g::gtk_text_view_get_left_margin(tv), PREVIEW_TEXT_PADDING_X);
         assert_eq!(g::gtk_text_view_get_right_margin(tv), PREVIEW_TEXT_PADDING_X + TEXT_SCROLLBAR_CLEARANCE);
         assert_eq!(g::gtk_text_view_get_top_margin(tv), PREVIEW_TEXT_PADDING_Y);
         assert_eq!(g::gtk_text_view_get_bottom_margin(tv), PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE);
-        let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(v);
         viewer_background(&*w);
         assert_eq!(borrowed(g::gtk_widget_get_name(v)), Some("viewer"));
         unref(v);

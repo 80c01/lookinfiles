@@ -7,6 +7,7 @@
 //! (not asked); the right-click menu; a reset empties the list.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};

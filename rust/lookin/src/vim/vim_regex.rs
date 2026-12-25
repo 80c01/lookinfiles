@@ -2,8 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::glib::{unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_text::{byte, get_char, index_to_offset, iter_at_offset, next, offset_to_index, push_char};
-use super::vim_text::{gstring, unichar_isupper, unichar_tolower, unichar_toupper, It};
+use super::vim_text::{gstring, It};
 use crate::glib::until_nul;
 use gtk4::glib::{GStr, GString, MatchInfo, Regex, RegexCompileFlags, RegexMatchFlags};
 use gtk4::prelude::*;

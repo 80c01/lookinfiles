@@ -3,6 +3,7 @@
 //! sized to its blocks with a margin), shown again in place of the old
 //! page; no page for an empty, broken or missing note or without a stack.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::canvas_page_test::page_test_run;

@@ -1,7 +1,9 @@
 //! File type detection, by name and by content (magic numbers) (see
 //! core/file_types.rs). The only I/O is file_kind_of_path().
 
-use crate::gettext::{nc, tr_static};
+#![forbid(unsafe_code)]
+
+use crate::gettext::{nc, tr_static_cstr};
 use crate::glib::{self, is_space};
 use std::ffi::{c_int, CStr};
 use crate::core::text_encoding;
@@ -487,16 +489,14 @@ pub fn file_family_from_name(name: &[u8]) -> c_int {
 
 /// The translated name of a family, kept for the program
 pub fn file_family_name(family: c_int) -> &'static CStr {
-    let name = match family {
-        FAMILY_DOCUMENTS => tr_static("Documents"),
-        FAMILY_IMAGES => tr_static("Images"),
-        FAMILY_VIDEOS => tr_static("Videos"),
-        FAMILY_AUDIO => tr_static("Audio"),
-        FAMILY_ARCHIVES => tr_static("Archives"),
-        FAMILY_CODE => tr_static("Text and code"),
-        FAMILY_PROGRAMS => tr_static("Programs"),
-        _ => tr_static("Other"),
-    };
-    // SAFETY: tr_static() gives a C string kept for the program
-    unsafe { CStr::from_ptr(name) }
+    match family {
+        FAMILY_DOCUMENTS => tr_static_cstr("Documents"),
+        FAMILY_IMAGES => tr_static_cstr("Images"),
+        FAMILY_VIDEOS => tr_static_cstr("Videos"),
+        FAMILY_AUDIO => tr_static_cstr("Audio"),
+        FAMILY_ARCHIVES => tr_static_cstr("Archives"),
+        FAMILY_CODE => tr_static_cstr("Text and code"),
+        FAMILY_PROGRAMS => tr_static_cstr("Programs"),
+        _ => tr_static_cstr("Other"),
+    }
 }

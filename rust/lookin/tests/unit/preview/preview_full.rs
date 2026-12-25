@@ -7,6 +7,7 @@
 //! reset forgetting another file's request, no bar: nothing. Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, setenv, Suite};
@@ -71,7 +72,7 @@ fn setup() -> Fixture {
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         let win = g::gtk_window_new();
         let content = g::gtk_label_new(c"preview".as_ptr());
-        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(content)));
+        let wrap = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(content)));
         assert!(is_a(wrap, g::gtk_box_get_type()));
         let bar = g::gtk_widget_get_first_child(wrap);
         assert!(g::gtk_widget_get_next_sibling(bar) == content);

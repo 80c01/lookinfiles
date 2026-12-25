@@ -3,6 +3,8 @@
 //! one buffer (one cursor: the others keep theirs in view_insert /
 //! view_bound).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
@@ -13,25 +15,18 @@ use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::EditorTab;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::gtk_glue::{clear_rust_data, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, tab_release_handlers};
+use crate::gtk_glue::{clear_rust_data, disconnect_handlers_of, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::editor::editor_modes_private::{tab_keep_handler, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
-use crate::gettext::tr_static;
-use crate::glib::{FALSE, TRUE};
+use crate::gettext::tr;
 #[cfg(have_gsv)]
-use crate::theme::text_style::apply_vscode_scheme;
-use crate::theme::text_style::set_view_monospace;
-use crate::widgets::color_column::{color_column_set, color_column_wrap};
-use crate::widgets::diff_gutter::{diff_gutter_add_companion, diff_gutter_attach, diff_gutter_set_file,
-                                  diff_gutter_set_line_numbers};
-use crate::widgets::filler_lines::filler_lines_wrap;
-use crate::widgets::minimap::minimap_new_for_view;
+use crate::theme::text_style::vscode_scheme;
+use crate::theme::text_style::view_monospace;
+use crate::widgets::{color_column, diff_gutter, filler_lines, minimap};
 use crate::widgets::panels::update_active_panel_highlight;
-use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::gobject_ffi as gobject;
 use crate::core::app_types::Tab;
 use std::rc::Weak;
 use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
@@ -53,98 +48,59 @@ const SCROLL_WATCH_DATA: &str = "editor-scroll-watch";
 const SCROLL_WATCH_FRAMES: c_uint = 60;
 const BUTTONS_MASK: c_uint = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
 
-unsafe fn data(o: *mut c_void, key: &CStr) -> *mut c_void {
-    gobject::g_object_get_data(o.cast(), key.as_ptr())
-}
-
-unsafe fn set_data(o: *mut c_void, key: &CStr, value: *mut c_void) {
-    gobject::g_object_set_data(o.cast(), key.as_ptr(), value);
-}
-
 /// The tab whose view has the cursor of buffer
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer.
-pub unsafe fn active_of(buffer: *mut gtk::GtkTextBuffer) -> Option<Tab> {
-    let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
-    rust_data::<_, Weak<EditorTab>>(&*buffer, ACTIVE_VIEW_KEY)?.upgrade()
+pub fn active_of(buffer: &gtk4::TextBuffer) -> Option<Tab> {
+    rust_data::<_, Weak<EditorTab>>(buffer, ACTIVE_VIEW_KEY)?.upgrade()
 }
 
 /// tab's view gets the buffer's cursor (None: no view has it)
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer.
-pub unsafe fn set_active(buffer: *mut gtk::GtkTextBuffer, tab: Option<&Tab>) {
-    let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
-    set_rust_data(&*buffer, ACTIVE_VIEW_KEY, Rc::new(tab.map_or_else(Weak::new, Rc::downgrade)));
-}
-
-unsafe fn iter() -> gtk::GtkTextIter {
-    std::mem::zeroed()
+pub fn set_active(buffer: &gtk4::TextBuffer, tab: Option<&Tab>) {
+    set_rust_data(buffer, ACTIVE_VIEW_KEY, Rc::new(tab.map_or_else(Weak::new, Rc::downgrade)));
 }
 
 /// The tab whose view has the cursor of tab's buffer (tab itself when it
 /// is the only view)
 pub fn editor_view_active(tab: &Tab) -> Tab {
-    let buffer = tab.buffer.ptr();
-    if buffer.is_null() {
-        return tab.clone();
-    }
-    // SAFETY: the live buffer of the tab
-    unsafe { active_of(buffer) }.unwrap_or_else(|| tab.clone())
+    tab.buffer.get().and_then(|b| active_of(&b)).unwrap_or_else(|| tab.clone())
 }
 
 fn save_cursor(tab: &Tab) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let buf = tab.buffer.ptr();
-        let (mut ins, mut bound) = (iter(), iter());
-        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, gtk::gtk_text_buffer_get_insert(buf));
-        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buf));
-        gtk::gtk_text_buffer_move_mark(buf, tab.view_insert.ptr(), &ins);
-        gtk::gtk_text_buffer_move_mark(buf, tab.view_bound.ptr(), &bound);
-    }
+    let (Some(buf), Some(insert), Some(bound)) = (tab.buffer.get(), tab.view_insert.get(), tab.view_bound.get()) else {
+        return;
+    };
+    buf.move_mark(&insert, &buf.iter_at_mark(&buf.get_insert()));
+    buf.move_mark(&bound, &buf.iter_at_mark(&buf.selection_bound()));
 }
 
 fn restore_cursor(tab: &Tab) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let buf = tab.buffer.ptr();
-        let (mut ins, mut bound) = (iter(), iter());
-        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, tab.view_insert.ptr());
-        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, tab.view_bound.ptr());
-        gtk::gtk_text_buffer_select_range(buf, &ins, &bound);
-    }
+    let (Some(buf), Some(insert), Some(bound)) = (tab.buffer.get(), tab.view_insert.get(), tab.view_bound.get()) else {
+        return;
+    };
+    buf.select_range(&buf.iter_at_mark(&insert), &buf.iter_at_mark(&bound));
 }
 
 /// Give the buffer's cursor to tab's view (the one focused or clicked):
 /// the view that had it keeps its own
 pub fn editor_view_activate(tab: &Tab) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !tab.buffer.is_set() || !tab.view_insert.is_set() {
-            return;
-        }
-        let active = active_of(tab.buffer.ptr());
-        if active.as_ref().is_some_and(|a| Rc::ptr_eq(a, tab)) {
-            return;
-        }
-        if let Some(active) = &active {
-            save_cursor(active);
-            active.view_passive.set(true);
-        }
-        tab.view_passive.set(false);
-        set_active(tab.buffer.ptr(), Some(tab));
-        if active.is_some() {
-            restore_cursor(tab);
-        }
+    let Some(buffer) = tab.buffer.get().filter(|_| tab.view_insert.is_set()) else { return };
+    let active = active_of(&buffer);
+    if active.as_ref().is_some_and(|a| Rc::ptr_eq(a, tab)) {
+        return;
+    }
+    if let Some(active) = &active {
+        save_cursor(active);
+        active.view_passive.set(true);
+    }
+    tab.view_passive.set(false);
+    set_active(&buffer, Some(tab));
+    if active.is_some() {
+        restore_cursor(tab);
     }
 }
 
 /// Another view of the buffer moved the cursor: this view stays where it is
 fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
-    rust_data::<_, Weak<EditorTab>>(buffer, ACTIVE_VIEW_KEY).and_then(|a| a.upgrade())
-        .is_some_and(|a| a.view.ptr() != view.as_ptr())
+    active_of(buffer).is_some_and(|a| a.view.get().as_ref() != Some(view))
 }
 
 fn on_editor_focus_enter(tab: &Tab) {
@@ -283,22 +239,18 @@ fn revalidate_idle(view: &gtk4::Widget) {
     }
 }
 
-/// Have view validate and redraw what is onscreen once idle
-///
-/// # Safety
-/// `view` is a GtkTextView.
-pub unsafe extern "C" fn editor_view_queue_revalidate(view: *mut gtk::GtkWidget) {
-    if !data(view.cast(), REVALIDATE_KEY).is_null() {
+/// Have view (a text view) validate and redraw what is onscreen once idle
+pub fn editor_view_queue_revalidate(view: &impl IsA<gtk4::Widget>) {
+    let view = view.upcast_ref::<gtk4::Widget>().clone();
+    if !get_data_ptr(&view, REVALIDATE_KEY).is_null() {
         return;
     }
-    set_data(view.cast(), REVALIDATE_KEY, 1 as *mut c_void);
+    set_data_ptr(&view, REVALIDATE_KEY, 1 as *mut c_void);
     // Low priority: after GTK's own validation and the highlighting
-    if let Some(view) = obj_ref::<gtk4::Widget>(view.cast()) {
-        gtk4::glib::idle_add_local_full(gtk4::glib::Priority::LOW, move || {
-            revalidate_idle(&view);
-            gtk4::glib::ControlFlow::Break
-        });
-    }
+    gtk4::glib::idle_add_local_full(gtk4::glib::Priority::LOW, move || {
+        revalidate_idle(&view);
+        gtk4::glib::ControlFlow::Break
+    });
 }
 
 /// keep_cursor_clear() of view once the main loop is idle (low priority)
@@ -314,8 +266,7 @@ fn queue_keep_cursor_clear(view: &gtk4::Widget) {
 
 /// Typing moves the cursor without "mark-set"
 fn on_editor_text_changed(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) {
-    // SAFETY: a live text view (the handler goes with the tab)
-    unsafe { editor_view_queue_revalidate(view.as_ptr()) };
+    editor_view_queue_revalidate(view);
     if view_is_passive(buffer, view) {
         return;
     }
@@ -405,213 +356,207 @@ pub fn editor_view_watch_scroll(tab: &Tab, follow_cursor: bool) {
     w.follow_cursor.set(w.follow_cursor.get() || follow_cursor);
 }
 
-/// Build tab's view on buffer, its scrolled window, gutter, minimap,
-/// tagbar, status bar and container, and set its mode
-///
-/// # Safety
-/// `app` is the application, `tab` a new editor tab, `buffer` its buffer
-/// (a GtkSourceBuffer with GtkSourceView).
-pub unsafe fn editor_view_build(app: App, tab: &Tab, buffer: *mut gtk::GtkTextBuffer) {
-    crate::gtk_glue::adopt();
-    let gbuffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
+/// A new text view on buffer (a GtkSourceBuffer with GtkSourceView)
+fn new_view(buffer: &gtk4::TextBuffer) -> gtk4::TextView {
     #[cfg(have_gsv)]
-    let view = crate::gtk_glue::to_c(match gtk4::prelude::Cast::downcast_ref::<sourceview5::Buffer>(&*gbuffer) {
+    let view = match buffer.downcast_ref::<sourceview5::Buffer>() {
         Some(source) => sourceview5::View::with_buffer(source),
         None => {
-            use gtk4::prelude::*;
             let view = sourceview5::View::new();
-            view.set_buffer(Some(&*gbuffer)); // GtkSourceView complains, as the C did
+            view.set_buffer(Some(buffer)); // GtkSourceView complains, as the C did
             view
         }
-    });
+    }
+    .upcast();
     #[cfg(not(have_gsv))]
-    let view = crate::gtk_glue::to_c(gtk4::TextView::with_buffer(&*gbuffer));
-    let tv = view as *mut gtk::GtkTextView;
-    gtk::gtk_text_view_set_editable(tv, TRUE);
-    gtk::gtk_text_view_set_cursor_visible(tv, TRUE);
-    gtk::gtk_text_view_set_left_margin(tv, PADDING_X);
-    gtk::gtk_text_view_set_right_margin(tv, PADDING_X + SCROLLBAR_CLEARANCE);
-    gtk::gtk_text_view_set_top_margin(tv, PADDING_Y);
-    gtk::gtk_text_view_set_bottom_margin(tv, PADDING_Y + SCROLLBAR_CLEARANCE);
+    let view = gtk4::TextView::with_buffer(buffer);
+    view
+}
+
+/// The controllers of tab's view (they hold the tab weakly: nothing to do
+/// once it is gone)
+fn add_controllers(tab: &Tab, view: &gtk4::TextView) {
+    let focus_ctrl = gtk4::EventControllerFocus::new();
+    let weak = Rc::downgrade(tab);
+    focus_ctrl.connect_enter(move |_| {
+        if let Some(tab) = weak.upgrade() {
+            on_editor_focus_enter(&tab);
+        }
+    });
+    view.add_controller(focus_ctrl);
+
+    remember_drag_gestures(view.upcast_ref());
+    let key_ctrl = gtk4::EventControllerKey::new();
+    key_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = Rc::downgrade(tab);
+    key_ctrl.connect_key_pressed(move |c, keyval, keycode, state| match weak.upgrade() {
+        Some(tab) => on_editor_view_key_press(c.widget().as_ref(), &tab, keyval.into_glib(), keycode, state.bits()),
+        None => gtk4::glib::Propagation::Proceed,
+    });
+    view.add_controller(key_ctrl);
+
+    let pointer_ctrl = gtk4::EventControllerLegacy::new();
+    pointer_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = Rc::downgrade(tab);
+    pointer_ctrl.connect_event(move |c, event| match (c.widget(), weak.upgrade()) {
+        (Some(w), Some(tab)) => on_editor_pointer_event(&w, event, &tab),
+        _ => gtk4::glib::Propagation::Proceed,
+    });
+    view.add_controller(pointer_ctrl);
+}
+
+/// Keep tab's view following the edits and the cursor of buffer:
+/// disconnected when the tab is released (tab_release_handlers()); the
+/// view held weakly
+fn follow_buffer(tab: &Tab, buffer: &gtk4::TextBuffer, view: &gtk4::Widget) {
+    let weak = view.downgrade();
+    let id = buffer.connect_mark_set(move |b, _, mark| {
+        if let Some(v) = weak.upgrade() {
+            on_editor_cursor_moved(b, mark, &v);
+        }
+    });
+    tab_keep_handler(tab, buffer, id);
+    let weak = view.downgrade();
+    let id = buffer.connect_local("changed", true, move |args| {
+        let b = args.first().and_then(|a| a.get::<gtk4::TextBuffer>().ok());
+        if let (Some(b), Some(v)) = (b, weak.upgrade()) {
+            on_editor_text_changed(&b, &v);
+        }
+        None
+    });
+    tab_keep_handler(tab, buffer, id);
+}
+
+/// A box taking the room left
+fn expanding_box(orientation: gtk4::Orientation) -> gtk4::Box {
+    let b = gtk4::Box::new(orientation, 0);
+    b.set_hexpand(true);
+    b.set_vexpand(true);
+    b
+}
+
+/// Build tab's view on buffer (a GtkSourceBuffer with GtkSourceView), its
+/// scrolled window, gutter, minimap, tagbar, status bar and container, and
+/// set its mode. The container returned holds them all: the tab points at
+/// them weakly.
+pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4::Widget {
+    crate::gtk_glue::adopt();
+    let view = new_view(buffer);
+    view.set_editable(true);
+    view.set_cursor_visible(true);
+    view.set_left_margin(PADDING_X);
+    view.set_right_margin(PADDING_X + SCROLLBAR_CLEARANCE);
+    view.set_top_margin(PADDING_Y);
+    view.set_bottom_margin(PADDING_Y + SCROLLBAR_CLEARANCE);
     // File contents in the code font, in every editor mode (as in the preview)
-    set_view_monospace(view, TRUE);
+    view_monospace(&view, true);
     #[cfg(have_gsv)]
-    apply_vscode_scheme(buffer, view);
+    vscode_scheme(buffer, &view);
 
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), view);
-    gtk::gtk_widget_set_hexpand(scroll, TRUE);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+    scroll.set_child(Some(&view));
+    scroll.set_hexpand(true);
+    scroll.set_vexpand(true);
 
-    tab.buffer.set_ptr(buffer);
-    tab.scroll.set_ptr(scroll);
-    tab.view.set_ptr(view);
-    let (mut ins, mut bound) = (iter(), iter());
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut ins, gtk::gtk_text_buffer_get_insert(buffer));
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buffer));
-    tab.view_insert.set_ptr(gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &ins, FALSE));
-    tab.view_bound.set_ptr(gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &bound, FALSE));
+    tab.buffer.set(Some(buffer));
+    tab.scroll.set(Some(scroll.upcast_ref()));
+    tab.view.set(Some(view.upcast_ref()));
+    let mark_at = |mark: &gtk4::TextMark| buffer.create_mark(None, &buffer.iter_at_mark(mark), false);
+    tab.view_insert.set(Some(&mark_at(&buffer.get_insert())));
+    tab.view_bound.set(Some(&mark_at(&buffer.selection_bound())));
     if active_of(buffer).is_none() {
         set_active(buffer, Some(tab));
     } else {
         tab.view_passive.set(true); // a split view: until it is focused
     }
+    add_controllers(tab, &view);
 
-    if let Some(v) = obj_ref::<gtk4::Widget>(view.cast()) {
-        // (the controllers hold the tab weakly: nothing to do once it is gone)
-        let focus_ctrl = gtk4::EventControllerFocus::new();
-        let weak = Rc::downgrade(tab);
-        focus_ctrl.connect_enter(move |_| {
-            if let Some(tab) = weak.upgrade() {
-                on_editor_focus_enter(&tab);
-            }
-        });
-        v.add_controller(focus_ctrl);
-
-        remember_drag_gestures(&v);
-        let key_ctrl = gtk4::EventControllerKey::new();
-        key_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
-        let weak = Rc::downgrade(tab);
-        key_ctrl.connect_key_pressed(move |c, keyval, keycode, state| match weak.upgrade() {
-            Some(tab) => on_editor_view_key_press(c.widget().as_ref(), &tab, keyval.into_glib(), keycode, state.bits()),
-            None => gtk4::glib::Propagation::Proceed,
-        });
-        v.add_controller(key_ctrl);
-
-        let pointer_ctrl = gtk4::EventControllerLegacy::new();
-        pointer_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
-        let weak = Rc::downgrade(tab);
-        pointer_ctrl.connect_event(move |c, event| match (c.widget(), weak.upgrade()) {
-            (Some(w), Some(tab)) => on_editor_pointer_event(&w, event, &tab),
-            _ => gtk4::glib::Propagation::Proceed,
-        });
-        v.add_controller(pointer_ctrl);
-    }
-
-    diff_gutter_attach(view, TRUE);
-    diff_gutter_set_file(view, tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+    let settings = app.settings.get();
+    diff_gutter::attach(&view, true);
+    diff_gutter::set_file(&view, tab.path.get().as_deref());
     // Preferences of new tabs
-    if app.settings.get().line_numbers != 0 {
-        diff_gutter_set_line_numbers(view, 0);
+    if settings.line_numbers != 0 {
+        diff_gutter::set_line_numbers(&view, 0);
     }
-    if app.settings.get().wrap != 0 {
-        gtk::gtk_text_view_set_wrap_mode(tv, gtk::GTK_WRAP_WORD_CHAR);
+    if settings.wrap != 0 {
+        view.set_wrap_mode(gtk4::WrapMode::WordChar);
     }
 
-    tab.minimap.set_ptr(minimap_new_for_view(view, c"editor".as_ptr()));
-    diff_gutter_add_companion(view, tab.minimap.ptr());
+    let map = minimap::new_for_view(&view, "editor");
+    tab.minimap.set(Some(map.upcast_ref()));
+    diff_gutter::add_companion(&view, Some(map.upcast_ref()));
 
-    let container = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_hexpand(container, TRUE);
-    gtk::gtk_widget_set_vexpand(container, TRUE);
-
-    let hbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_set_hexpand(hbox, TRUE);
-    gtk::gtk_widget_set_vexpand(hbox, TRUE);
-    gtk::gtk_box_append(hbox.cast(), filler_lines_wrap(color_column_wrap(scroll, view), view));
-    color_column_set(view, app.settings.get().color_column);
-    if tab.minimap.is_set() {
-        gtk::gtk_box_append(hbox.cast(), tab.minimap.ptr());
-    }
+    let container = expanding_box(gtk4::Orientation::Vertical);
+    let hbox = expanding_box(gtk4::Orientation::Horizontal);
+    hbox.append(&filler_lines::wrap(&color_column::wrap(&scroll, &view), &view));
+    color_column::set(&view, settings.color_column);
+    hbox.append(&map);
     // Vim mode puts the window's status line under it (editor_vim)
-    tab.window.set_ptr(gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0));
-    gtk::gtk_widget_set_hexpand(tab.window.ptr(), TRUE);
-    gtk::gtk_widget_set_vexpand(tab.window.ptr(), TRUE);
-    gtk::gtk_box_append(tab.window.ptr().cast(), hbox);
-    gtk::gtk_box_append(container.cast(), editor_tagbar_wrap(app, tab, tab.window.ptr()));
+    let window = expanding_box(gtk4::Orientation::Vertical);
+    tab.window.set(Some(window.upcast_ref()));
+    window.append(&hbox);
+    container.append(&editor_tagbar_wrap(app, tab, &window));
 
     // Status line for this editor
-    tab.status_bar.set_ptr(gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8));
-    gtk::gtk_widget_add_css_class(tab.status_bar.ptr(), c"editor-statusbar".as_ptr());
-    let stat_lbl = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_xalign(stat_lbl.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(stat_lbl, TRUE);
-    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || tab.mode.get() == EDITOR_MODE_ORGMODE {
-        tr_static("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
-    } else if tab.mode.get() == EDITOR_MODE_VIM {
-        c"VIM -- NORMAL --".as_ptr()
-    } else if tab.mode.get() == EDITOR_MODE_EMACS {
-        tr_static("Emacs mode")
+    let status_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    tab.status_bar.set(Some(status_bar.upcast_ref()));
+    status_bar.add_css_class("editor-statusbar");
+    let mode = tab.mode.get();
+    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EDITOR_MODE_ORGMODE {
+        tr("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
+    } else if mode == EDITOR_MODE_VIM {
+        c"VIM -- NORMAL --".to_owned()
+    } else if mode == EDITOR_MODE_EMACS {
+        tr("Emacs mode")
     } else {
-        tr_static("Notepad mode")
+        tr("Notepad mode")
     };
-    gtk::gtk_label_set_text(stat_lbl.cast(), text);
-    set_data(tab.status_bar.ptr().cast(), c"label", stat_lbl.cast());
-    gtk::gtk_box_append(tab.status_bar.ptr().cast(), stat_lbl);
-    gtk::gtk_box_append(container.cast(), tab.status_bar.ptr());
-    tab.container.set_ptr(container);
+    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    set_data_ptr(&status_bar, c"label", label.as_ptr().cast());
+    status_bar.append(&label);
+    container.append(&status_bar);
+    tab.container.set(Some(container.upcast_ref()));
     editor_modes_init_tab(app, tab);
     editor_fold_attach(app, tab);
-
-    // Disconnected when the tab is released (tab_release_handlers()); the
-    // view held weakly
-    if let (Some(b), Some(v)) = (obj_ref::<gtk4::TextBuffer>(buffer.cast()), obj_ref::<gtk4::Widget>(view.cast())) {
-        let weak = v.downgrade();
-        let id = b.connect_mark_set(move |b, _, mark| {
-            if let Some(v) = weak.upgrade() {
-                on_editor_cursor_moved(b, mark, &v);
-            }
-        });
-        tab_keep_handler(tab, &b, id);
-        let weak = v.downgrade();
-        let id = b.connect_local("changed", true, move |args| {
-            let b = args.first().and_then(|a| a.get::<gtk4::TextBuffer>().ok());
-            if let (Some(b), Some(v)) = (b, weak.upgrade()) {
-                on_editor_text_changed(&b, &v);
-            }
-            None
-        });
-        tab_keep_handler(tab, &b, id);
-    }
+    follow_buffer(tab, buffer, view.upcast_ref());
     editor_view_watch_scroll(tab, false);
-}
-
-unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {
-    gobject::g_signal_handlers_disconnect_matched(instance.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                  null_mut(), data);
+    container.upcast()
 }
 
 /// The tab is closing: no handler of it or its view may run afterwards
 /// (the buffer stays alive while another view shows it)
 pub fn editor_view_release(tab: &Tab) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !tab.buffer.is_set() {
-            return;
+    let Some(buffer) = tab.buffer.get() else { return };
+    code_help_detach(tab);
+    code_complete_detach(tab);
+    editor_tagbar_release(tab);
+    editor_fold_release(tab);
+    tab_release_handlers(tab);
+    if let Some(view) = tab.view.get() {
+        disconnect_handlers_of(&buffer, &view); // GTK's own
+    }
+    if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
+        // The view left takes its own cursor back
+        let twin = tab.app.get().and_then(|app| editor_view_twin(app, tab));
+        set_active(&buffer, twin.as_ref());
+        if let Some(twin) = twin {
+            twin.view_passive.set(false);
+            restore_cursor(&twin);
         }
-        code_help_detach(tab);
-        code_complete_detach(tab);
-        editor_tagbar_release(tab);
-        editor_fold_release(tab);
-        disconnect_by_data(tab.buffer.ptr().cast(), Rc::as_ptr(tab).cast_mut().cast());
-        tab_release_handlers(tab);
-        if tab.view.is_set() {
-            disconnect_by_data(tab.buffer.ptr().cast(), tab.view.ptr().cast());
+    }
+    for mark in [&tab.view_insert, &tab.view_bound] {
+        if let Some(m) = mark.get() {
+            buffer.delete_mark(&m);
         }
-        if active_of(tab.buffer.ptr()).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
-            // The view left takes its own cursor back
-            let twin = tab.app.get().and_then(|app| editor_view_twin(app, tab));
-            set_active(tab.buffer.ptr(), twin.as_ref());
-            if let Some(twin) = twin {
-                twin.view_passive.set(false);
-                restore_cursor(&twin);
-            }
-        }
-        if tab.view_insert.is_set() {
-            gtk::gtk_text_buffer_delete_mark(tab.buffer.ptr(), tab.view_insert.ptr());
-            gtk::gtk_text_buffer_delete_mark(tab.buffer.ptr(), tab.view_bound.ptr());
-            tab.view_insert.clear();
-            tab.view_bound.clear();
-        }
+        mark.clear();
     }
 }
 
-/// Another view of tab's buffer (a split file), or NULL
+/// Another view of tab's buffer (a split file), or None
 pub fn editor_view_twin(app: App, tab: &Tab) -> Option<Tab> {
-    let buffer = tab.buffer.ptr();
-    if buffer.is_null() {
-        return None;
-    }
-    app.editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.ptr() == buffer).cloned()
+    let buffer = tab.buffer.get()?;
+    app.editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.get().as_ref() == Some(&buffer)).cloned()
 }

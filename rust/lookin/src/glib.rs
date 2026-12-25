@@ -45,12 +45,12 @@ pub struct GDateTime {
 }
 
 extern "C" {
-    pub fn g_date_time_new_from_unix_local(t: i64) -> *mut GDateTime;
-    pub fn g_date_time_new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> *mut GDateTime;
-    pub fn g_date_time_add_days(dt: *mut GDateTime, days: i32) -> *mut GDateTime;
-    pub fn g_date_time_get_ymd(dt: *mut GDateTime, y: *mut i32, m: *mut i32, d: *mut i32);
-    pub fn g_date_time_to_unix(dt: *mut GDateTime) -> i64;
-    pub fn g_date_time_unref(dt: *mut GDateTime);
+    fn g_date_time_new_from_unix_local(t: i64) -> *mut GDateTime;
+    fn g_date_time_new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> *mut GDateTime;
+    fn g_date_time_add_days(dt: *mut GDateTime, days: i32) -> *mut GDateTime;
+    fn g_date_time_get_ymd(dt: *mut GDateTime, y: *mut i32, m: *mut i32, d: *mut i32);
+    fn g_date_time_to_unix(dt: *mut GDateTime) -> i64;
+    fn g_date_time_unref(dt: *mut GDateTime);
 }
 
 /// A GDateTime owned by Rust: unreferenced when dropped
@@ -146,10 +146,7 @@ pub fn path_bytes(p: &std::path::Path) -> std::borrow::Cow<'_, [u8]> {
 }
 
 extern "C" {
-    pub fn g_get_user_config_dir() -> *const c_char;
-    pub fn g_get_user_cache_dir() -> *const c_char;
     pub fn g_get_user_runtime_dir() -> *const c_char;
-    pub fn g_get_tmp_dir() -> *const c_char;
     pub fn g_utf8_casefold(s: *const c_char, len: isize) -> *mut c_char;
 }
 
@@ -189,16 +186,10 @@ pub fn utf8_collate_key(s: &[u8]) -> Vec<u8> {
     unsafe { take(g_utf8_collate_key(s.as_ptr(), -1)).unwrap_or_default() }
 }
 
-/// A static GLib string (g_get_user_config_dir()...) as bytes
-pub fn static_str(p: *const c_char) -> Vec<u8> {
-    // SAFETY: GLib returns a string it keeps for the life of the process
-    unsafe { cstr(p).unwrap_or_default().to_vec() }
-}
-
 extern "C" {
     pub fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
     pub fn g_ascii_strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
-    pub fn g_ascii_formatd(buf: *mut c_char, len: i32, format: *const c_char, d: f64) -> *mut c_char;
+    fn g_ascii_formatd(buf: *mut c_char, len: i32, format: *const c_char, d: f64) -> *mut c_char;
 }
 
 /// g_canonicalize_filename() of bytes (cut at a NUL byte): filename made
@@ -264,46 +255,9 @@ pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
     (v as i64, i)
 }
 
-/// GArray (the public part of its structure)
-#[repr(C)]
-pub struct GArray {
-    pub data: *mut c_char,
-    pub len: u32,
-}
-
-extern "C" {
-    pub fn g_array_new(zero_terminated: Gboolean, clear: Gboolean, element_size: u32) -> *mut GArray;
-    pub fn g_array_append_vals(array: *mut GArray, data: *const c_void, len: u32) -> *mut GArray;
-}
-
-/// A new GArray holding a copy of items
-pub fn array_from<T: Copy>(items: &[T]) -> *mut GArray {
-    // SAFETY: the element size matches T and items holds items.len() of them
-    unsafe {
-        let a = g_array_new(FALSE, FALSE, std::mem::size_of::<T>() as u32);
-        if !items.is_empty() {
-            g_array_append_vals(a, items.as_ptr().cast(), items.len() as u32);
-        }
-        a
-    }
-}
-
-/// The items of a GArray of T
-///
-/// # Safety
-/// `a` is NULL or a GArray of T that outlives the result.
-pub unsafe fn array_items<'a, T>(a: *const GArray) -> &'a [T] {
-    match a.as_ref() {
-        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.data as *const T, a.len as usize),
-        _ => &[],
-    }
-}
-
 extern "C" {
     pub fn g_get_home_dir() -> *const c_char;
-    pub fn g_filename_to_uri(filename: *const c_char, hostname: *const c_char, error: *mut *mut c_void) -> *mut c_char;
     pub fn g_uri_escape_string(s: *const c_char, reserved: *const c_char, allow_utf8: Gboolean) -> *mut c_char;
-    pub fn g_uri_peek_scheme(uri: *const c_char) -> *const c_char;
 }
 
 /// A C string of bytes (cut at a NUL byte, which C strings cannot hold)
@@ -337,7 +291,7 @@ extern "C" {
         written: *mut usize,
         error: *mut *mut c_void,
     ) -> *mut c_char;
-    pub fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
+    fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
     pub fn g_object_unref(object: *mut c_void);
     pub fn g_error_free(error: *mut c_void);
 }
@@ -371,39 +325,9 @@ pub struct GPtrArray {
 
 pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
 
-/// A Rust value boxed for a C container (a GPtrArray item...), freed by
-/// box_free::<T>()
-pub fn box_into_ptr<T>(v: T) -> *mut c_void {
-    Box::into_raw(Box::new(v)).cast()
-}
-
-/// The GDestroyNotify of box_into_ptr::<T>()
-///
-/// # Safety
-/// `p` is NULL or from box_into_ptr::<T>(), not used afterwards.
-pub unsafe extern "C" fn box_free<T>(p: *mut c_void) {
-    if !p.is_null() {
-        drop(Box::from_raw(p.cast::<T>()));
-    }
-}
-
 extern "C" {
-    pub fn g_ptr_array_new_with_free_func(free: Option<GDestroyNotify>) -> *mut GPtrArray;
-    pub fn g_ptr_array_add(array: *mut GPtrArray, data: *mut c_void);
     pub fn g_shell_quote(s: *const c_char) -> *mut c_char;
     pub fn g_utf16_to_utf8(s: *const u16, len: std::ffi::c_long, read: *mut std::ffi::c_long, written: *mut std::ffi::c_long, error: *mut *mut c_void) -> *mut c_char;
-}
-
-/// A new GPtrArray of items, freed with free
-pub fn ptr_array_from<T>(items: &[*mut T], free: GDestroyNotify) -> *mut GPtrArray {
-    // SAFETY: GLib takes the pointers
-    unsafe {
-        let a = g_ptr_array_new_with_free_func(Some(free));
-        for &i in items {
-            g_ptr_array_add(a, i.cast());
-        }
-        a
-    }
 }
 
 /// The items of a GPtrArray of T
@@ -504,7 +428,7 @@ pub type GHashTable = c_void;
 
 /// GHashTableIter (its storage: six pointers' worth, as in ghash.h)
 #[repr(C)]
-pub struct GHashTableIter {
+struct GHashTableIter {
     _private: [*mut c_void; 6],
 }
 
@@ -516,30 +440,27 @@ impl GHashTableIter {
 }
 
 extern "C" {
-    pub fn g_hash_table_destroy(table: *mut GHashTable);
-    pub fn g_hash_table_new_full(
+    fn g_hash_table_destroy(table: *mut GHashTable);
+    fn g_hash_table_new_full(
         hash: unsafe extern "C" fn(*const c_void) -> u32,
         equal: unsafe extern "C" fn(*const c_void, *const c_void) -> Gboolean,
         key_destroy: Option<GDestroyNotify>,
         value_destroy: Option<GDestroyNotify>,
     ) -> *mut GHashTable;
-    pub fn g_hash_table_insert(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
     pub fn g_hash_table_replace(table: *mut GHashTable, key: *mut c_void, value: *mut c_void) -> Gboolean;
-    pub fn g_str_hash(v: *const c_void) -> u32;
-    pub fn g_str_equal(a: *const c_void, b: *const c_void) -> Gboolean;
-    pub fn g_ptr_array_unref(array: *mut GPtrArray);
-    pub fn g_array_unref(array: *mut GArray);
-    pub fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
-    pub fn g_hash_table_size(table: *mut GHashTable) -> u32;
-    pub fn g_hash_table_iter_init(iter: *mut GHashTableIter, table: *mut GHashTable);
-    pub fn g_hash_table_iter_next(iter: *mut GHashTableIter, key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
+    fn g_str_hash(v: *const c_void) -> u32;
+    fn g_str_equal(a: *const c_void, b: *const c_void) -> Gboolean;
+    fn g_hash_table_lookup(table: *mut GHashTable, key: *const c_void) -> *mut c_void;
+    fn g_hash_table_size(table: *mut GHashTable) -> u32;
+    fn g_hash_table_iter_init(iter: *mut GHashTableIter, table: *mut GHashTable);
+    fn g_hash_table_iter_next(iter: *mut GHashTableIter, key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
 }
 
 /// The (key, value) pairs of a GHashTable (NULL: none)
 ///
 /// # Safety
 /// `table` is NULL or a GHashTable not changed while the result is in use.
-pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut c_void)> {
+unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut c_void)> {
     let mut out = Vec::new();
     if table.is_null() {
         return out;
@@ -554,7 +475,7 @@ pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut
 }
 
 extern "C" {
-    pub fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
+    fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
 }
 
 /// The critical warning of g_return_val_if_fail()
@@ -641,12 +562,6 @@ pub struct GString {
 }
 
 extern "C" {
-    pub fn g_string_new(init: *const c_char) -> *mut GString;
-    pub fn g_string_free(string: *mut GString, free_segment: Gboolean) -> *mut c_char;
-    pub fn g_string_append_len(string: *mut GString, val: *const c_char, len: isize) -> *mut GString;
-}
-
-extern "C" {
     pub fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
 }
 
@@ -666,20 +581,11 @@ extern "C" {
     pub fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
 }
 
-/// g_strdup_printf() of a format taking one to three unsigned ints (a
-/// translated format may reorder them: "%2$u ... %1$u")
+/// printf() of a format taking unsigned ints (a translated format may
+/// reorder them)
 pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
-    // SAFETY: the format takes args.len() unsigned ints; the result is
-    // copied then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
-            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|&a| Arg::U(a)).collect();
+    printf(format, &args)
 }
 
 /// strtol() base 10 of the C library: the value (saturated to the range of
@@ -765,7 +671,7 @@ impl KeyFile {
     ///
     /// # Safety
     /// `list` holds n C strings.
-    pub unsafe fn set_string_list(&self, group: &CStr, key: &CStr, list: *const *const c_char, n: usize) {
+    unsafe fn set_string_list(&self, group: &CStr, key: &CStr, list: *const *const c_char, n: usize) {
         g_key_file_set_string_list(self.0, group.as_ptr(), key.as_ptr(), list, n)
     }
 
@@ -948,7 +854,7 @@ impl Drop for KeyFile {
 ///
 /// # Safety
 /// `v` is NULL or a NULL-terminated vector of C strings.
-pub unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
+unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut p = v;
     while !p.is_null() && !(*p).is_null() {
@@ -960,7 +866,7 @@ pub unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
 
 /// GMarkupParser: the callbacks of a GMarkup parse
 #[repr(C)]
-pub struct GMarkupParser {
+struct GMarkupParser {
     pub start_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut *const c_char, *mut *const c_char, *mut c_void, *mut *mut c_void)>,
     pub end_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, *mut *mut c_void)>,
     pub text: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
@@ -974,10 +880,10 @@ impl GMarkupParser {
 }
 
 extern "C" {
-    pub fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: std::ffi::c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
-    pub fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
-    pub fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    pub fn g_markup_parse_context_free(ctx: *mut c_void);
+    fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: std::ffi::c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
+    fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
+    fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    fn g_markup_parse_context_free(ctx: *mut c_void);
 }
 
 /// The head of a GError (domain, code, message)
@@ -1148,39 +1054,17 @@ pub fn c_int_of(d: f64) -> std::ffi::c_int {
     }
 }
 
-/// g_strdup_printf() of a format taking one string then zero to two
-/// unsigned ints (a translated format may reorder them: "%2$u ... %1$s")
+/// printf() of a format taking one string then unsigned ints
 pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
-    let s = cstring(s);
-    // SAFETY: the format takes a string and args.len() unsigned ints; the
-    // result is copied then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a, b),
-            _ => g_strdup_printf(format.as_ptr(), s.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = std::iter::once(Arg::S(s)).chain(args.iter().map(|&a| Arg::U(a))).collect();
+    printf(format, &args)
 }
 
-/// g_strdup_printf() of a format taking one to five strings (a
-/// translated format may reorder them: "%2$s ... %1$s")
+/// printf() of a format taking strings (a translated format may reorder
+/// them: "%2$s ... %1$s")
 pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
-    let c: Vec<_> = args.iter().map(|a| cstring(a)).collect();
-    // SAFETY: the format takes c.len() strings; the result is copied then
-    // freed
-    unsafe {
-        let p = match c.as_slice() {
-            [a] => g_strdup_printf(format.as_ptr(), a.as_ptr()),
-            [a, b] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
-            [a, b, d] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr()),
-            [a, b, d, e] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr()),
-            [a, b, d, e, g] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr(), g.as_ptr()),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|a| Arg::S(a)).collect();
+    printf(format, &args)
 }
 
 /// g_format_size(): "1.2 MB"
@@ -1210,20 +1094,10 @@ pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> 
     }
 }
 
-/// g_strdup_printf() of a format taking one to three doubles (the
-/// locale's decimal separator)
+/// printf() of a format taking doubles (the locale's decimal separator)
 pub fn printf_f(format: &std::ffi::CStr, args: &[f64]) -> Vec<u8> {
-    // SAFETY: the format takes args.len() doubles; the result is copied
-    // then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
-            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|&a| Arg::F(a)).collect();
+    printf(format, &args)
 }
 
 /// An argument of printf()
@@ -1241,67 +1115,106 @@ pub enum Arg<'a> {
     F(f64),
 }
 
-/// An argument as passed to C
-enum CArg {
-    S(std::ffi::CString),
-    U(std::ffi::c_uint),
-    D(std::ffi::c_int),
-    L(std::ffi::c_long),
-    F(f64),
+/// A conversion of a format: "%2$-5.1f"
+struct Conversion {
+    /// Which argument, from 0 (None: the next one)
+    position: Option<usize>,
+    /// Flags, width and precision
+    options: Vec<u8>,
+    /// 'l' was written
+    long: bool,
+    conv: u8,
+    /// Bytes of the format it takes
+    len: usize,
 }
 
-/// g_strdup_printf() of `f` and up to four arguments of any of the types
-/// of CArg, the call written for each combination of types
-macro_rules! printf_call {
-    ($f:expr; [$($pre:expr),*]; []) => {
-        g_strdup_printf($f $(, $pre)*)
-    };
-    ($f:expr; [$($pre:expr),*]; [$x:expr $(, $rest:expr)*]) => {
-        match $x {
-            CArg::S(v) => printf_call!($f; [$($pre,)* v.as_ptr()]; [$($rest),*]),
-            CArg::U(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::D(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::L(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::F(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-        }
-    };
+/// The conversion at the start of f ('%' first), None when it is not one
+/// printf() does (a '*', an unknown length...)
+fn parse_conversion(f: &[u8]) -> Option<Conversion> {
+    let digits = |at: usize| f[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut i = 1;
+    let mut position = None;
+    let n = digits(i);
+    if n > 0 && f.get(i + n) == Some(&b'$') {
+        position = Some(std::str::from_utf8(&f[i..i + n]).ok()?.parse::<usize>().ok()?.checked_sub(1)?);
+        i += n + 1;
+    }
+    let start = i;
+    i += f[i..].iter().take_while(|c| b"-+ #0'".contains(c)).count();
+    i += digits(i);
+    if f.get(i) == Some(&b'.') {
+        i += 1;
+        i += digits(i);
+    }
+    let options = f[start..i].to_vec();
+    let long = f.get(i) == Some(&b'l');
+    i += long as usize;
+    let conv = *f.get(i)?;
+    Some(Conversion { position, options, long, conv, len: i + 1 })
 }
 
-/// g_strdup_printf() of a format and up to four arguments (a translated
-/// format may reorder them: "%2$s ... %1$u"); the arguments must be those
-/// the format takes, in type and number
-pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
-    let c: Vec<CArg> = args
-        .iter()
-        .map(|a| match *a {
-            Arg::S(s) => CArg::S(cstring(s)),
-            Arg::U(v) => CArg::U(v),
-            Arg::D(v) => CArg::D(v),
-            Arg::L(v) => CArg::L(v),
-            Arg::F(v) => CArg::F(v),
-        })
-        .collect();
+/// arg written as c says, None when c is not for an argument of its type
+fn printf_one(c: &Conversion, arg: &Arg) -> Option<Vec<u8>> {
+    let long: &[u8] = if c.long { b"l" } else { b"" };
+    let format = cstring(&[b"%", &c.options[..], long, &[c.conv]].concat());
     let f = format.as_ptr();
-    // SAFETY: the format takes these arguments (the caller's word); the
-    // result is copied then freed
+    let integer = b"diuxXo".contains(&c.conv);
+    // SAFETY: f has one conversion, checked to take the type of the
+    // argument given; the result is copied then freed
     unsafe {
-        let p = match c.as_slice() {
-            [] => printf_call!(f; []; []),
-            [a] => printf_call!(f; []; [a]),
-            [a, b] => printf_call!(f; []; [a, b]),
-            [a, b, d] => printf_call!(f; []; [a, b, d]),
-            [a, b, d, e] => printf_call!(f; []; [a, b, d, e]),
-            _ => return Vec::new(),
+        let p = match *arg {
+            Arg::S(s) if c.conv == b's' && !c.long => g_strdup_printf(f, cstring(s).as_ptr()),
+            Arg::U(v) if integer && !c.long => g_strdup_printf(f, v),
+            Arg::D(v) if integer && !c.long => g_strdup_printf(f, v),
+            Arg::L(v) if integer && c.long => g_strdup_printf(f, v),
+            Arg::F(v) if b"fFeEgG".contains(&c.conv) && !c.long => g_strdup_printf(f, v),
+            _ => return None,
         };
-        take(p).unwrap_or_default()
+        take(p)
     }
 }
 
-/// g_strdup_printf() of a format taking one string
+/// g_strdup_printf() of a format and its arguments (a translated format may
+/// reorder them: "%2$s ... %1$u"). A conversion that has no argument of its
+/// type (a wrong translation) is left as written.
+pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
+    let mut rest = format.to_bytes();
+    let mut out = Vec::with_capacity(rest.len());
+    let mut next = 0;
+    while let Some(at) = rest.iter().position(|&c| c == b'%') {
+        out.extend_from_slice(&rest[..at]);
+        rest = &rest[at..];
+        if rest.get(1) == Some(&b'%') {
+            out.push(b'%');
+            rest = &rest[2..];
+            continue;
+        }
+        let conversion = parse_conversion(rest);
+        let position = conversion.as_ref().map(|c| c.position.unwrap_or(next));
+        if conversion.as_ref().is_some_and(|c| c.position.is_none()) {
+            next += 1;
+        }
+        let text = conversion.as_ref().zip(position.and_then(|p| args.get(p))).and_then(|(c, arg)| printf_one(c, arg));
+        let len = match (conversion, text) {
+            (Some(c), Some(text)) => {
+                out.extend_from_slice(&text);
+                c.len
+            }
+            // Left as written: no argument it can read
+            _ => {
+                out.push(b'%');
+                1
+            }
+        };
+        rest = &rest[len..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
+/// printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
-    let s = cstring(s);
-    // SAFETY: a format taking one string; the result is copied then freed
-    unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
+    printf(format, &[Arg::S(s)])
 }
 
 // --- Text helpers of the office parsers ---
@@ -1355,19 +1268,6 @@ pub fn io_error(code: ::gio::IOErrorEnum, message: &[u8]) -> ::glib::Error {
     ::glib::Error::new(code, &String::from_utf8_lossy(message))
 }
 
-/// Stores an error in a GError location (NULL: dropped; set already: kept,
-/// as g_set_error() keeps it)
-///
-/// # Safety
-/// `location` is NULL or points to a GError* (NULL or an error).
-pub unsafe fn set_gerror(location: *mut *mut c_void, error: ::glib::Error) {
-    use ::glib::translate::IntoGlibPtr;
-    if !location.is_null() && (*location).is_null() {
-        let e: *mut ::glib::ffi::GError = error.into_glib_ptr();
-        *location = e.cast();
-    }
-}
-
 /// A file mapped in memory, read-only (g_mapped_file_new()), as bytes
 pub fn map_file(path: &CStr) -> Result<::glib::Bytes, ::glib::Error> {
     use ::glib::translate::from_glib_full;
@@ -1386,22 +1286,6 @@ pub fn map_file(path: &CStr) -> Result<::glib::Bytes, ::glib::Error> {
         let bytes = g_mapped_file_get_bytes(map);
         g_mapped_file_unref(map);
         Ok(from_glib_full(bytes))
-    }
-}
-
-/// A new GBytes of data with a NUL after it, not counted (as C strings
-/// read it)
-pub fn bytes_new_nul(data: &[u8]) -> *mut c_void {
-    extern "C" {
-        fn g_bytes_new_from_bytes(bytes: *mut c_void, offset: usize, length: usize) -> *mut c_void;
-        fn g_bytes_unref(bytes: *mut c_void);
-    }
-    let whole = bytes_new(&[data, b"\0"].concat());
-    // SAFETY: whole holds data.len() + 1 bytes
-    unsafe {
-        let bytes = g_bytes_new_from_bytes(whole, 0, data.len());
-        g_bytes_unref(whole);
-        bytes
     }
 }
 
@@ -1665,6 +1549,17 @@ mod tests {
         assert_eq!(printf(c"%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
         assert_eq!(printf(c"%s", &[Arg::S(b"cut\0here")]), b"cut");
         assert_eq!(printf(c"plain", &[]), b"plain");
+        // A conversion of another type, without its argument or unknown is
+        // left as written
+        assert_eq!(printf(c"%s %d", &[Arg::D(1), Arg::S(b"a")]), b"%s %d");
+        assert_eq!(printf(c"%u %u", &[Arg::U(1)]), b"1 %u");
+        assert_eq!(printf(c"%3$u %n %*d %", &[Arg::U(1), Arg::D(2)]), b"%3$u %n %*d %");
+        assert_eq!(printf(c"%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)]).len(),
+                   19);
+        assert_eq!(printf(c"%1$s %2$s %1$s", &[Arg::S(b"a"), Arg::S(b"b")]), b"a b a");
+        // More arguments than GLib's own binding would take
+        let many: Vec<Arg> = (0..8).map(Arg::U).collect();
+        assert_eq!(printf(c"%u%u%u%u%u%u%u%u", &many), b"01234567");
     }
 
     #[test]
@@ -1760,6 +1655,26 @@ pub fn utf8_strup(text: &[u8]) -> Vec<u8> {
     unsafe { take(g_utf8_strup(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
 }
 
+/// g_unichar_ispunct(): punctuation or a symbol
+pub fn unichar_ispunct(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_ispunct(c) != 0 }
+}
+
+/// g_path_skip_root(): where the root of an absolute path ends (None: a
+/// relative path)
+pub fn path_root_end(path: &[u8]) -> Option<usize> {
+    extern "C" {
+        fn g_path_skip_root(path: *const c_char) -> *const c_char;
+    }
+    let c = cstring(path);
+    // SAFETY: a C string; GLib returns NULL or a pointer into it
+    unsafe {
+        let p = g_path_skip_root(c.as_ptr());
+        (!p.is_null()).then(|| p.offset_from(c.as_ptr()) as usize)
+    }
+}
+
 /// g_unichar_iswide(): a character two columns wide
 pub fn unichar_iswide(c: u32) -> bool {
     // SAFETY: a plain call
@@ -1788,6 +1703,30 @@ pub fn unichar_isspace(c: u32) -> bool {
 pub fn unichar_tolower(c: u32) -> u32 {
     // SAFETY: a plain call
     unsafe { ::glib::ffi::g_unichar_tolower(c) }
+}
+
+/// g_unichar_toupper()
+pub fn unichar_toupper(c: u32) -> u32 {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_toupper(c) }
+}
+
+/// g_unichar_islower()
+pub fn unichar_islower(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_islower(c) != 0 }
+}
+
+/// g_unichar_isupper()
+pub fn unichar_isupper(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isupper(c) != 0 }
+}
+
+/// g_unichar_isalpha(): a letter
+pub fn unichar_isalpha(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isalpha(c) != 0 }
 }
 
 /// g_utf8_get_char_validated() of the start of s (its length the maximum):

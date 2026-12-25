@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::glib::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine::*;
 use super::vim_engine_goto::match_range;
-use super::vim_text::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, Motion};
 use super::vim_engine_visual::{open_filter, block_line_span};
@@ -94,8 +94,7 @@ pub fn join_lines(e: &VimEngine, l1: c_int, mut l2: c_int, spaces: bool) {
     if l2 > last {
         l2 = last;
     }
-    let mut cursor_it = It::zero();
-    let mut moved = false;
+    let mut moved: Option<It> = None;
     for _ in l1..l2 {
         let mut end = iter_line(e, l1);
         line_end(&mut end);
@@ -122,13 +121,13 @@ pub fn join_lines(e: &VimEngine, l1: c_int, mut l2: c_int, spaces: bool) {
         if add_space {
             insert_text(e, &mut end, b" ");
         }
-        cursor_it = iter_at(e, pos);
+        let mut cursor_it = iter_at(e, pos);
         if !add_space && cursor_it.ends_line() && !cursor_it.starts_line() {
             cursor_it.back();
         }
-        moved = true;
+        moved = Some(cursor_it);
     }
-    if moved {
+    if let Some(mut cursor_it) = moved {
         clamp_normal(&mut cursor_it);
         set_cursor(e, &cursor_it);
         remember_column(e);

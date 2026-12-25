@@ -12,6 +12,9 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{color_column_wrap, color_column_get, diff_gutter_attach, diff_gutter_set_line_numbers,
+    diff_gutter_get_line_numbers};
 use gtk4::prelude::*;
 use lookin::editor::editor_defs::tab_buffer;
 use lookin::core::app_types::Tab;
@@ -30,7 +33,8 @@ use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
                                APP_EVENT_FOCUS_PREV_PANEL};
 use lookin::core::app_types::EditorTab;
-use lookin::editor::editor::{editor_add_view, editor_close_tab, editor_set_open_hook};
+use lookin::editor::editor::editor_close_tab;
+use crate::support::editor_raw::{editor_add_view, editor_set_open_hook};
 use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_vim::*;
@@ -38,8 +42,6 @@ use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, edito
 use lookin::vim::vim_engine::{reset as engine_reset, VimEngine};
 use lookin::vim::vim_engine_ex::cmdline_cancel;
 use std::rc::Rc;
-use lookin::widgets::color_column::{color_column_get, color_column_wrap};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -170,6 +172,13 @@ fn tab_id(tab: Option<&Tab>) -> &'static str {
     }
 }
 
+/// The cursor of the tab's engine put in it
+fn vim_cursor_get(t: &Tab, it: &mut g::GtkTextIter) {
+    let cursor = vim_cursor(t).expect("the tab has its engine");
+    // SAFETY: iterators are copied as plain structs
+    *it = unsafe { *gtk4::glib::translate::ToGlibPtr::to_glib_none(&cursor).0 };
+}
+
 fn iter() -> g::GtkTextIter {
     // SAFETY: a plain struct, filled by GTK before use
     unsafe { std::mem::zeroed() }
@@ -205,7 +214,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
-        vim_build_ui(&t, st);
+        vim_build_ui(&t, &mut *st);
         g::gtk_box_append((*w).bx.cast(), (*w).holder[i]);
         g::gtk_box_append((*w).bx.cast(), (*st).vim_box.p());
         crate::support::editor::list_push(&(*(*w).app).editors, &t);
@@ -870,11 +879,9 @@ fn getters() {
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset((*w).buffer, &mut it, 7);
         g::gtk_text_buffer_place_cursor((*w).buffer, &it);
-        vim_cursor_get(&t, &mut it);
-        assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
+        assert!(vim_cursor(&t).is_none());
         mode_state_take(&*t);
-        vim_cursor_get(&t, &mut it);
-        assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
+        assert!(vim_cursor(&t).is_none());
         (&(*w).st)[0].plant(&*t);
         // the engine's: Normal mode stays on the last character
         vim_activate(&t);

@@ -18,6 +18,7 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
@@ -28,9 +29,10 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file, render_pdf_preview};
 use lookin::latex::latex_sync::*;
-use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file, preview_state_set_raw};
+use lookin::preview::pdf::pdf_preview_point_align;
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_double, c_int};
 use std::path::PathBuf;
@@ -71,8 +73,8 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-unsafe fn event_state(_c: *mut g::GtkEventController) -> gdk::GdkModifierType {
-    MODS.get()
+fn event_state() -> gtk4::gdk::ModifierType {
+    gtk4::gdk::ModifierType::from_bits_retain(MODS.get())
 }
 
 const FAKE: &str = "#!/bin/sh\n\

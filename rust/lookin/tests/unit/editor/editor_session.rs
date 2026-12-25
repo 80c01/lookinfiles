@@ -19,19 +19,19 @@
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
+use crate::support::raw_slots::{MovePtr, SetPtr};
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::ffi::{GtkNotebook, GtkWidget};
+use gtk4::ffi::GtkWidget;
 use lookin::editor::editor_view::editor_view_scroll_watch;
 use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
-use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
-use lookin::editor::editor_notebooks::{editor_get_all_notebooks, editor_page_file, editor_page_set_file};
+use crate::support::editor_raw::{editor_find_tab, editor_get_all_notebooks, editor_page_file, editor_page_set_file, editor_set_open_hook, nbk, raw_of, wid};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
 use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
@@ -87,8 +87,7 @@ fn init() {
     setenv("SHELL", "/bin/cat"); // the terminals restored: a quiet program, not a login shell
     #[cfg(have_webkit)]
     setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
-    // SAFETY: the open hook of the suite
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
     let tmp = tmp_dir("editor_session-XXXXXX");
     let root = tmp.join("files");
     std::fs::create_dir_all(&root).expect("the files folder");
@@ -269,7 +268,7 @@ fn web_page(app: App, uri: &str) -> *mut GtkWidget {
     // SAFETY: GTK started, an app
     unsafe {
         let nb = glib::gobject_ffi::g_object_ref_sink(g::gtk_notebook_new().cast()) as *mut GtkWidget;
-        let page = browser_open_in(app, u.as_ptr(), nb.cast());
+        let page = raw_of(browser_open_in(app, u.to_bytes(), &nbk(nb.cast()).unwrap()));
         if !page.is_null() {
             glib::gobject_ffi::g_object_ref(page.cast());
             g::gtk_notebook_remove_page(nb.cast(), 0);
@@ -280,15 +279,16 @@ fn web_page(app: App, uri: &str) -> *mut GtkWidget {
 }
 
 /// Takes .mp4 files
-unsafe fn video_hook(_app: App, path: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget {
-    let p = borrowed(path).unwrap_or("").to_string();
+fn video_hook(_app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widget> {
+    let p = String::from_utf8(path.to_vec()).unwrap();
     log_path("hook", Some(&p));
     if !p.ends_with(".mp4") {
-        return null_mut();
+        return None;
     }
-    let page = page_new(Some("file"), &p);
-    g::gtk_notebook_append_page(nb, page, g::gtk_label_new(c"tab".as_ptr()));
-    page
+    // SAFETY: a new page
+    let page = unsafe { wid(page_new(Some("file"), &p)) }?;
+    nb.append_page(&page, Some(&gtk4::Label::new(Some("tab"))));
+    Some(page)
 }
 
 // ---------------------------------------------------------------------------
@@ -378,12 +378,12 @@ fn pages(app: App, nb: *mut GtkWidget) -> String {
             }
             if is_terminal(p) {
                 s.push_str("term");
-            } else if let Some(v) = borrowed(browser_page_uri(p)) {
+            } else if let Some(v) = browser_page_uri(&widget(p)).map(|u| String::from_utf8(u).unwrap()) {
                 s.push_str(&format!("web:{v}"));
             } else if let Some(v) = canvas_view_page_dir_of(&widget(p)) {
                 s.push_str(&format!("canvas:{}", rel(v.to_str())));
-            } else if let Some(v) = borrowed(editor_page_file(p)) {
-                s.push_str(&format!("file:{}", rel(Some(v))));
+            } else if let Some(v) = editor_page_file(p) {
+                s.push_str(&format!("file:{}", rel(Some(&v))));
             } else {
                 let mut found = false;
                 for t in crate::support::editor::list_tabs(&(*app).editors) {
@@ -430,45 +430,23 @@ fn n_notebooks(app: App) -> u32 {
     }
 }
 
-fn files_text(files: *mut glib::ffi::GPtrArray) -> String {
-    let mut s = String::new();
-    // SAFETY: an array of strings
-    unsafe {
-        for i in 0..(*files).len as usize {
-            let f = *(*files).pdata.add(i) as *const c_char;
-            s.push_str(&format!("{}{}", if i > 0 { " " } else { "" }, rel(borrowed(f))));
-        }
-    }
-    s
+fn files_text(files: &[Vec<u8>]) -> String {
+    files.iter().map(|f| rel(std::str::from_utf8(f).ok()).to_string()).collect::<Vec<_>>().join(" ")
 }
 
-fn new_list() -> *mut glib::ffi::GPtrArray {
-    // SAFETY: an array of g_malloc'd strings
-    unsafe { glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free)) }
-}
-
-/// editor_session_capture() into list: the two trees (owned)
-fn capture_into(app: App, ws: c_int, list: *mut glib::ffi::GPtrArray) -> (Option<String>, Option<String>) {
-    let unset = cstr("unset");
-    let mut p = unset.as_ptr() as *mut c_char;
-    let mut e = unset.as_ptr() as *mut c_char;
-    // SAFETY: NULL or an app, an array of strings; the trees given back are
-    // g_malloc'd or NULL
-    unsafe {
-        editor_session_capture(app, ws, list.cast(), &mut p, &mut e);
-        assert!(p != unset.as_ptr() as *mut c_char && e != unset.as_ptr() as *mut c_char);
-        (crate::support::owned(p), crate::support::owned(e))
-    }
+/// editor_session_capture() into list: the two trees
+fn capture_into(app: App, ws: c_int, list: &mut Vec<Vec<u8>>) -> (Option<String>, Option<String>) {
+    let (p, e) = editor_session_capture(app, ws, list);
+    let text = |t: Option<Vec<u8>>| t.map(|t| String::from_utf8(t).unwrap());
+    (text(p), text(e))
 }
 
 fn capture(app: App, ws: c_int, files: &str, preview: Option<&str>, editor: Option<&str>) {
-    let list = new_list();
-    let (p, e) = capture_into(app, ws, list);
-    assert_eq!(files_text(list), files);
+    let mut list = Vec::new();
+    let (p, e) = capture_into(app, ws, &mut list);
+    assert_eq!(files_text(&list), files);
     assert_eq!(p.as_deref(), preview);
     assert_eq!(e.as_deref(), editor);
-    // SAFETY: the array made here
-    unsafe { glib::ffi::g_ptr_array_unref(list) };
 }
 
 fn frac_text(frac: f64) -> String {
@@ -549,17 +527,15 @@ fn capture_shown() {
         // The preview page current: no current tab; files already there kept
         set_current(pnb, 0);
         set_current(nb1, 1);
-        let list = new_list();
-        glib::ffi::g_ptr_array_add(list, gstr(&file_of("b.md")).cast());
-        let (p, e) = capture_into(app, 0, list);
-        assert_eq!(files_text(list), "$D/b.md $D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/c.txt");
+        let mut list = vec![file_of("b.md").to_string().into_bytes()];
+        let (p, e) = capture_into(app, 0, &mut list);
+        assert_eq!(files_text(&list), "$D/b.md $D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/c.txt");
         if cfg!(have_vte) {
             assert_eq!(p.as_deref(), Some("[1,2,3,4,t,0]"));
         } else {
             assert_eq!(p.as_deref(), Some("[1,2,3,4,0]"));
         }
         assert!(e.as_deref().expect("a panel tree").ends_with("([1,5*],[5*!])"));
-        glib::ffi::g_ptr_array_unref(list);
 
         // A small split: its saved share, or one half
         g::gtk_widget_set_size_request((*app).editor_box.ptr(), -1, -1);
@@ -578,10 +554,9 @@ fn capture_shown() {
         *saved = 0.25;
         glib::gobject_ffi::g_object_set_data_full(vpaned.cast(), c"term-paned-frac".as_ptr(), saved.cast(),
                                                   Some(glib::ffi::g_free));
-        let list = new_list();
-        let (_p, e) = capture_into(app, 0, list);
+        let mut list = Vec::new();
+        let (_p, e) = capture_into(app, 0, &mut list);
         assert_eq!(e.as_deref(), Some("V:0.250(H:0.500([0,5*],[5*!]),[4*])"));
-        glib::ffi::g_ptr_array_unref(list);
 
         // No panel box: no panel tree
         let bx = (*app).editor_box.ptr();
@@ -702,44 +677,16 @@ fn capture_hidden() {
 // ---------------------------------------------------------------------------
 // Restore
 
-/// The files of a session (owned C strings), NULL-terminated
-struct Files(Vec<*mut c_char>);
-
-impl Files {
-    fn as_ptr(&self) -> *const *const c_char {
-        self.0.as_ptr() as *const *const c_char
-    }
+fn session_files() -> Vec<Vec<u8>> {
+    let own = |n: &str| file_of(n).to_string().into_bytes();
+    let web = |u: &str| u.as_bytes().to_vec();
+    vec![own("a.c"), own("b.md"), own("c.txt"), own("missing.c"), web("https://example.org/ok"),
+         web("https://example.org/fail"), own("g.canvas"), own("f.mp4"), own("e.ipynb"), own("d.bin")]
 }
 
-impl Drop for Files {
-    fn drop(&mut self) {
-        for &p in &self.0 {
-            // SAFETY: g_malloc'd strings or NULL
-            unsafe { glib::ffi::g_free(p.cast()) };
-        }
-    }
-}
-
-fn session_files() -> Files {
-    let names: [Option<&str>; 10] =
-        [Some("a.c"), Some("b.md"), Some("c.txt"), Some("missing.c"), None, None, Some("g.canvas"), Some("f.mp4"),
-         Some("e.ipynb"), Some("d.bin")];
-    let mut f: Vec<*mut c_char> = names.iter().map(|n| n.map_or(null_mut(), |n| gstr(&file_of(n)))).collect();
-    f[4] = gstr("https://example.org/ok");
-    f[5] = gstr("https://example.org/fail");
-    f.push(null_mut());
-    Files(f)
-}
-
-fn restore(app: App, files: Option<&Files>, preview: Option<&str>, editor: Option<&str>) {
-    let p = preview.map(cstr);
-    let e = editor.map(cstr);
-    // SAFETY: NULL or an app, NULL or a NULL-terminated array of strings
-    unsafe {
-        editor_session_restore(app, files.map_or(std::ptr::null(), |f| f.as_ptr()),
-                               p.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-                               e.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()));
-    }
+fn restore(app: App, files: &[Vec<u8>], preview: Option<&str>, editor: Option<&str>) {
+    let files: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    editor_session_restore(app, &files, preview.map(str::as_bytes), editor.map(str::as_bytes));
 }
 
 fn restore_preview() {
@@ -755,11 +702,11 @@ fn restore_preview() {
         // No panel box: its tree is left
         let bx = (*app).editor_box.ptr();
         (*app).editor_box.clear();
-        restore(app, Some(&files), None, Some("[2]"));
+        restore(app, &files, None, Some("[2]"));
         assert_eq!(calls(), "");
         (*app).editor_box.set_ptr(bx);
         editor_session_set_page_hook(Some(video_hook));
-        restore(app, Some(&files), Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
+        restore(app, &files, Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
         wait_ms(30);
         // a.c and b.md opened in place; the panel stays hidden
         assert_pages(app, (*app).notebook.ptr(),
@@ -787,7 +734,7 @@ fn restore_preview() {
         // Again: the files already open are found, not opened twice (a web
         // page is: a tab more); no current page: the preview in front
         editor_session_set_page_hook(None);
-        restore(app, Some(&files), Some("[1,0,4]"), None);
+        restore(app, &files, Some("[1,0,4]"), None);
         assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
         assert_eq!(calls(), "");
         if cfg!(have_webkit) {
@@ -797,7 +744,7 @@ fn restore_preview() {
         }
 
         // No app or no files: nothing
-        restore(app, None, Some("[0]"), None);
+        restore(app, &[], Some("[0]"), None);
         assert_eq!(calls(), "");
     }
     world_clear(&w);
@@ -813,7 +760,7 @@ fn restore_panel() {
     unsafe {
         let files = session_files();
         editor_session_set_page_hook(Some(video_hook));
-        restore(app, Some(&files), Some("[8,2*]"), Some("H:0.300([0!,2*,6],V:0.700([1,2,8,7*],[4,0]))"));
+        restore(app, &files, Some("[8,2*]"), Some("H:0.300([0!,2*,6],V:0.700([1,2,8,7*],[4,0]))"));
         wait_ms(30);
         // The panel's first notebook made, split twice
         assert_eq!(n_notebooks(app), 3);
@@ -869,10 +816,10 @@ fn restore_panel() {
     // SAFETY: the world's app and widgets
     unsafe {
         let files = session_files();
-        restore(app, Some(&files), None, Some("[1]"));
+        restore(app, &files, None, Some("[1]"));
         assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md!*]");
         calls_clear();
-        restore(app, Some(&files), None, Some("[9,0]"));
+        restore(app, &files, None, Some("[9,0]"));
         assert_eq!(n_notebooks(app), 1);
         assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
         assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md,tab:$D/a.c!*]");
@@ -891,7 +838,7 @@ fn restore_current(preview: &str, expected: &str) {
         let files = session_files();
         append((*app).notebook.ptr(), g::gtk_label_new(c"other".as_ptr()));
         set_current((*app).notebook.ptr(), 1);
-        restore(app, Some(&files), Some(preview), None);
+        restore(app, &files, Some(preview), None);
         assert_pages(app, (*app).notebook.ptr(), expected);
         calls_clear();
     }
@@ -929,7 +876,7 @@ fn restore_old() {
         let files = session_files();
         // No trees (older session files, or text not understood): the
         // editable files opened in order, no panel
-        restore(app, Some(&files), Some("garbage(("), Some(""));
+        restore(app, &files, Some("garbage(("), Some(""));
         assert_eq!(calls(),
                    "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
                     [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");

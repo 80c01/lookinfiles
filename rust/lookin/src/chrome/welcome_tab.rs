@@ -1,5 +1,7 @@
 //! The Welcome tab: first steps for new users (chrome/welcome_tab.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{VirtualLayout, App};
 use crate::gettext::{tr, tr_found, N_};
@@ -10,8 +12,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::add_button;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
@@ -89,19 +90,12 @@ fn ensure_css() {
 
 // --- The application's raw widgets ---
 
-/// A widget of AppData, or None
-fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (maybe floating: borrowed,
-    // then referenced)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 fn notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
+    app.notebook.get().and_downcast::<gtk::Notebook>()
 }
 
 fn welcome_page(app: App) -> Option<gtk::Widget> {
-    widget_of(app.welcome_page.ptr())
+    app.welcome_page.get()
 }
 
 fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
@@ -197,7 +191,7 @@ fn close_page(app: App) {
 /// Put the page in the notebook, right after the Git tab
 fn insert_page(app: App, st: &WelcomeTab) {
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = git_tab_page(app);
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
         None => 0,
@@ -386,7 +380,7 @@ pub fn welcome_tab_show(app: App) {
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -426,17 +420,11 @@ pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 }
 
 pub fn welcome_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.current_ws.get() >= 0
-            && app.current_ws.get() < app.num_workspaces.get()
-            && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
-        {
-            drop(detach_page(app));
-        }
-        if ws.welcome_page.is_set() {
-            let p = ws.welcome_page.take_ptr();
-            glib::gobject_ffi::g_object_unref(p.cast());
-        }
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
+        drop(detach_page(app));
     }
+    ws.welcome_page.clear();
 }

@@ -3,12 +3,12 @@
 //! empty one or a file outside any repository. Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice_get, path_copy_has_relative, path_copy};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
-use lookin::core::app_events::app_notice_get;
-use lookin::core::path_copy::{path_copy, path_copy_has_relative};
 
 pub const SUITE: Suite = Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
 

@@ -1,10 +1,14 @@
 //! A build or test task run on a remote machine (tasks/task_remote.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, Gboolean};
+use crate::glib;
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ffi::{c_int, CStr};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use crate::core::ssh_process::Stopper;
@@ -18,13 +22,27 @@ const READ_BYTES: usize = 65536;
 /// The first line is the process number: never longer than this
 const MAX_FIRST_LINE: usize = 256;
 
-/// TaskRemoteFuncs: called on the main thread, in this order
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct TaskRemoteFuncs {
-    pub ready: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
-    pub output: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
-    pub done: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char)>,
+/// What a task tells its handler, on the main thread, in this order
+pub enum TaskRemoteEvent<'a> {
+    /// The folder of the command on the machine
+    Ready(&'a [u8]),
+    Output(&'a [u8]),
+    /// The exit status and why it did not run, if it did not; the last call
+    Done(c_int, Option<&'a [u8]>),
+}
+
+type Handler = Rc<dyn Fn(TaskRemoteEvent<'_>)>;
+
+thread_local! {
+    /// The handlers of the tasks not done, by the number of the task (main
+    /// thread: the tasks' threads only hold the number)
+    static HANDLERS: RefCell<HashMap<u64, Handler>> = RefCell::new(HashMap::new());
+    static LAST_ID: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Forget the handler of task id: no call comes after
+fn take_handler(id: u64) -> Option<Handler> {
+    HANDLERS.try_with(|h| h.borrow_mut().remove(&id)).ok().flatten()
 }
 
 /// The process and its number on the machine (0: not known yet)
@@ -33,24 +51,20 @@ struct Running {
     pid: c_int,
 }
 
-/// A task run on a machine: shared by the owner, its thread and the events
-/// posted to the main thread
-pub struct TaskRemote {
-    /// task_remote_free() was called
+/// A task run on a machine: killed, and its handler dropped, when this is
+pub struct TaskRemote(Arc<Shared>);
+
+/// What the owner of a task, its thread and its events share
+struct Shared {
+    id: u64,
+    /// The TaskRemote was dropped
     cancelled: AtomicBool,
     def: TaskDef,
-    funcs: TaskRemoteFuncs,
-    data: *mut c_void,
     running: Mutex<Running>,
     /// The folder the machine is seen at and its absolute folder there (set
-    /// before ready)
-    places: Mutex<Option<(CString, CString)>>,
+    /// before Ready)
+    places: Mutex<Option<(Vec<u8>, Vec<u8>)>>,
 }
-
-// SAFETY: def is read only; data and funcs are used on the main thread
-// only
-unsafe impl Send for TaskRemote {}
-unsafe impl Sync for TaskRemote {}
 
 /// A quoted argument for the shell
 fn quote(arg: &CStr) -> Vec<u8> {
@@ -83,7 +97,8 @@ pub fn task_remote_command_line(def: &TaskDef) -> Vec<u8> {
     s
 }
 
-fn parse_pid(line: &[u8]) -> c_int {
+/// The process number of the first line of output, 0 when it is not one
+pub fn task_remote_parse_pid(line: &[u8]) -> c_int {
     let Some(rest) = line.strip_prefix(PID_MARK) else { return 0 };
     let pid = glib::ascii_strtoll(rest).0;
     if pid > 0 && pid < c_int::MAX as i64 {
@@ -93,12 +108,6 @@ fn parse_pid(line: &[u8]) -> c_int {
     }
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn task_remote_parse_pid(line: *const c_char) -> c_int {
-    cstr(line).map_or(0, parse_pid)
-}
-
 /// path with "/" separators (the paths of the machine read through the
 /// parser have the local ones on Windows)
 fn slashes(path: &[u8]) -> Vec<u8> {
@@ -106,108 +115,71 @@ fn slashes(path: &[u8]) -> Vec<u8> {
 }
 
 /// The local path of path of the machine whose folder remote_root is seen
-/// at mount, None when it is not below remote_root; g_malloc'd
-fn map_path(remote_root: &[u8], mount: &[u8], path: &[u8]) -> *mut c_char {
+/// at mount, None when it is not below remote_root
+pub fn task_remote_map_path(remote_root: &[u8], mount: &[u8], path: &[u8]) -> Option<Vec<u8>> {
     let p = slashes(path);
     let mut root = slashes(remote_root);
     while root.len() > 1 && root.last() == Some(&b'/') {
         root.pop();
     }
     let n = root.len();
-    let below = |rest: &[u8]| glib::strdup(&glib::build_filename(mount, glib::until_nul(rest)));
+    let below = |rest: &[u8]| Some(glib::build_filename(mount, glib::until_nul(rest)));
     if root == b"/" && p.first() == Some(&b'/') {
         if p.len() > 1 {
             below(&p[1..])
         } else {
-            glib::strdup(mount)
+            Some(mount.to_vec())
         }
     } else if p.starts_with(&root) && matches!(p.get(n), None | Some(b'/')) {
         if p.get(n) == Some(&b'/') && p.len() > n + 1 {
             below(&p[n + 1..])
         } else {
-            glib::strdup(mount)
+            Some(mount.to_vec())
         }
     } else {
-        null_mut()
-    }
-}
-
-/// # Safety
-/// The arguments are NULL or C strings.
-pub unsafe extern "C" fn task_remote_map_path(remote_root: *const c_char, mount: *const c_char, path: *const c_char) -> *mut c_char {
-    match (cstr(remote_root), cstr(mount), cstr(path)) {
-        (Some(r), Some(m), Some(p)) => map_path(r, m, p),
-        _ => null_mut(),
-    }
-}
-
-/// # Safety
-/// `t` is NULL or a TaskRemote; `path` NULL or a C string.
-pub unsafe extern "C" fn task_remote_local_path(t: *const TaskRemote, path: *const c_char) -> *mut c_char {
-    let Some(t) = t.as_ref() else { return null_mut() };
-    let places = t.places.lock().unwrap_or_else(|e| e.into_inner());
-    match (places.as_ref(), cstr(path)) {
-        (Some((mount, root)), Some(p)) => map_path(root.as_bytes(), mount.as_bytes(), p),
-        _ => null_mut(),
+        None
     }
 }
 
 // --- Events, on the main thread ---
 
-enum EventKind {
-    /// The folder of the command on the machine
-    Ready(CString),
+/// A TaskRemoteEvent on its way to the main thread
+enum Event {
+    Ready(Vec<u8>),
     Output(Vec<u8>),
-    /// The exit status and the error, if any
-    Done(c_int, Option<CString>),
+    Done(c_int, Option<Vec<u8>>),
 }
 
-struct Event {
-    t: Arc<TaskRemote>,
-    kind: EventKind,
-}
-
-/// An event, on the main thread
-fn on_event(ev: Event) {
-    let t = &ev.t;
-    if t.cancelled.load(Ordering::SeqCst) {
-        return;
-    }
-    // SAFETY: funcs are called with data on the main thread, as
-    // task_remote_start() was told; the strings live for the call
-    unsafe {
-        match &ev.kind {
-            EventKind::Ready(dir) => {
-                if let Some(f) = t.funcs.ready {
-                    f(t.data, dir.as_ptr());
-                }
-            }
-            EventKind::Output(bytes) => {
-                if let Some(f) = t.funcs.output.filter(|_| !bytes.is_empty()) {
-                    f(t.data, bytes.as_ptr().cast(), bytes.len());
-                }
-            }
-            EventKind::Done(status, error) => {
-                if let Some(f) = t.funcs.done {
-                    f(t.data, *status, error.as_ref().map_or(std::ptr::null(), |e| e.as_ptr()));
-                }
-            }
-        }
+/// An event of task id, on the main thread
+fn on_event(id: u64, event: &Event) {
+    let handler = match event {
+        Event::Done(..) => take_handler(id),
+        _ => HANDLERS.with(|h| h.borrow().get(&id).cloned()),
+    };
+    let Some(handler) = handler else { return }; // the task was dropped
+    match event {
+        Event::Ready(dir) => handler(TaskRemoteEvent::Ready(dir)),
+        Event::Output(bytes) => handler(TaskRemoteEvent::Output(bytes)),
+        Event::Done(status, error) => handler(TaskRemoteEvent::Done(*status, error.as_deref())),
     }
 }
 
-/// Hand an event to the main thread (in order: the same priority)
-fn post(t: &Arc<TaskRemote>, kind: EventKind) {
-    let ev = Event { t: Arc::clone(t), kind };
-    gtk4::glib::MainContext::default().invoke_with_priority(gtk4::glib::Priority::DEFAULT, move || on_event(ev));
+/// Hand an event to the main thread (in order: the same priority; a source
+/// of its own, as the main context could else run it in this thread)
+fn post(t: &Shared, event: Event) {
+    let id = t.id;
+    gtk4::glib::idle_add_full(gtk4::glib::Priority::DEFAULT, move || {
+        on_event(id, &event);
+        gtk4::glib::ControlFlow::Break
+    });
 }
 
 // --- The thread ---
 
 /// The output read: the first line (the process number) kept back
-fn take_output(t: &Arc<TaskRemote>, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8]) {
+fn take_output(t: &Shared, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8]) {
     if *first_done {
-        post(t, EventKind::Output(buf.to_vec()));
+        post(t, Event::Output(buf.to_vec()));
         return;
     }
     first.extend_from_slice(buf);
@@ -219,44 +191,44 @@ fn take_output(t: &Arc<TaskRemote>, first: &mut Vec<u8>, first_done: &mut bool, 
     let mut skip = 0;
     if let Some(nl) = nl {
         // g_strndup(): up to a NUL
-        let pid = parse_pid(glib::until_nul(&first[..nl]));
+        let pid = task_remote_parse_pid(glib::until_nul(&first[..nl]));
         if pid > 0 {
             t.running.lock().unwrap_or_else(|e| e.into_inner()).pid = pid;
             skip = nl + 1;
         }
     }
     if first.len() > skip {
-        post(t, EventKind::Output(first[skip..].to_vec()));
+        post(t, Event::Output(first[skip..].to_vec()));
     }
     first.clear();
 }
 
 /// The task's folders: where its machine is seen, that folder and the
 /// task's own on the machine; else why not
-fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), CString> {
-    let no_place = || tr("the folder is not on a remote machine");
+fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Vec<u8>> {
+    let no_place = || tr("the folder is not on a remote machine").to_bytes().to_vec();
     let mount = vfs_mount_of(def.dir.to_bytes()).ok_or_else(no_place)?;
-    let root = vfs_remote_dir(&mount).map_err(|e| cstring(e.message().as_bytes()))?;
-    let dir = vfs_remote_dir(def.dir.to_bytes()).map_err(|e| cstring(e.message().as_bytes()))?;
+    let root = vfs_remote_dir(&mount).map_err(|e| e.message().as_bytes().to_vec())?;
+    let dir = vfs_remote_dir(def.dir.to_bytes()).map_err(|e| e.message().as_bytes().to_vec())?;
     Ok((mount, root, dir))
 }
 
-fn remote_thread(t: Arc<TaskRemote>) {
+fn remote_thread(t: &Shared) {
     let def = &t.def;
     let (mount, root, dir) = match places_of(def) {
         Ok(p) => p,
-        Err(why) => return post(&t, EventKind::Done(-1, Some(why))),
+        Err(why) => return post(t, Event::Done(-1, Some(why))),
     };
-    *t.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((cstring(&mount), cstring(&root)));
+    *t.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((mount, root));
     if t.cancelled.load(Ordering::SeqCst) {
-        return post(&t, EventKind::Done(-1, None));
+        return post(t, Event::Done(-1, None));
     }
     let mut process = match vfs_spawn_process(def.dir.to_bytes(), &task_remote_command_line(def)) {
         Ok(p) => p,
-        Err(e) => return post(&t, EventKind::Done(-1, Some(cstring(e.message().as_bytes())))),
+        Err(e) => return post(t, Event::Done(-1, Some(e.message().as_bytes().to_vec()))),
     };
     t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = Some(process.stopper());
-    post(&t, EventKind::Ready(cstring(&dir)));
+    post(t, Event::Ready(dir));
     // No input: a question asked would wait forever
     if let Some(stdin) = process.try_stdin() {
         let _ = stdin.close(gtk4::gio::Cancellable::NONE);
@@ -267,71 +239,78 @@ fn remote_thread(t: Arc<TaskRemote>) {
     let mut first_done = false;
     while let Some(input) = &input {
         match input.read(&mut buf[..], gtk4::gio::Cancellable::NONE) {
-            Ok(n) if n > 0 => take_output(&t, &mut first, &mut first_done, &buf[..n]),
+            Ok(n) if n > 0 => take_output(t, &mut first, &mut first_done, &buf[..n]),
             _ => break,
         }
     }
     if !first.is_empty() {
-        post(&t, EventKind::Output(first));
+        post(t, Event::Output(first));
     }
     let status = process.wait();
     t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = None;
     drop(process);
-    post(&t, EventKind::Done(status, None));
+    post(t, Event::Done(status, None));
 }
 
-/// # Safety
-/// `funcs` points to TaskRemoteFuncs, called with `data` on the main thread.
-pub unsafe fn task_remote_start(def: &TaskDef, funcs: *const TaskRemoteFuncs, data: *mut c_void) -> *const TaskRemote {
-    let t = Arc::new(TaskRemote {
-        cancelled: AtomicBool::new(false),
-        def: def.clone(),
-        funcs: *funcs,
-        data,
-        running: Mutex::new(Running { proc: None, pid: 0 }),
-        places: Mutex::new(None),
-    });
-    let thread_t = Arc::clone(&t);
-    let spawned = std::thread::Builder::new().name("task-remote".into()).spawn(move || {
-        remote_thread(thread_t)
-    });
-    if spawned.is_err() {
-        post(&t, EventKind::Done(-1, None));
-    }
-    Arc::into_raw(t)
-}
-
-/// # Safety
-/// `t` is NULL or a TaskRemote.
-pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboolean) {
-    let Some(t) = t.as_ref() else { return };
-    let (pid, running) = {
-        let r = t.running.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = r.proc.as_ref().filter(|_| kill_now != 0 || r.pid == 0) {
-            p.stop();
+impl TaskRemote {
+    /// Run def on the machine of its folder; handler is called on this
+    /// thread, the main one, until Done or this is dropped
+    pub fn start(def: &TaskDef, handler: impl Fn(TaskRemoteEvent<'_>) + 'static) -> TaskRemote {
+        let id = LAST_ID.with(|n| {
+            n.set(n.get() + 1);
+            n.get()
+        });
+        HANDLERS.with(|h| h.borrow_mut().insert(id, Rc::new(handler)));
+        let shared = Arc::new(Shared {
+            id,
+            cancelled: AtomicBool::new(false),
+            def: def.clone(),
+            running: Mutex::new(Running { proc: None, pid: 0 }),
+            places: Mutex::new(None),
+        });
+        let thread_shared = Arc::clone(&shared);
+        let spawned = std::thread::Builder::new().name("task-remote".into()).spawn(move || remote_thread(&thread_shared));
+        if spawned.is_err() {
+            post(&shared, Event::Done(-1, None));
         }
-        (r.pid, r.proc.is_some())
-    };
-    if !running || pid == 0 {
-        return;
+        TaskRemote(shared)
     }
-    // The children first: once their parent is gone they cannot be found
-    let sig = if kill_now != 0 { "KILL" } else { "TERM" };
-    let dir = t.def.dir.to_bytes().to_vec();
-    let command = format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true");
-    let job = move || {
-        let _ = vfs_exec_bytes(&dir, command.as_bytes(), None, None);
-    };
-    let _ = std::thread::Builder::new().name("task-remote-stop".into()).spawn(job);
+
+    /// The local path of a file of the machine, None when it is not seen here
+    pub fn local_path(&self, path: &[u8]) -> Option<Vec<u8>> {
+        let places = self.0.places.lock().unwrap_or_else(|e| e.into_inner());
+        let (mount, root) = places.as_ref()?;
+        task_remote_map_path(root, mount, path)
+    }
+
+    /// Stop the task and its children, at once (kill_now) or as they like
+    pub fn stop(&self, kill_now: bool) {
+        let t = &self.0;
+        let (pid, running) = {
+            let r = t.running.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(p) = r.proc.as_ref().filter(|_| kill_now || r.pid == 0) {
+                p.stop();
+            }
+            (r.pid, r.proc.is_some())
+        };
+        if !running || pid == 0 {
+            return;
+        }
+        // The children first: once their parent is gone they cannot be found
+        let sig = if kill_now { "KILL" } else { "TERM" };
+        let dir = t.def.dir.to_bytes().to_vec();
+        let command = format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true");
+        let job = move || {
+            let _ = vfs_exec_bytes(&dir, command.as_bytes(), None, None);
+        };
+        let _ = std::thread::Builder::new().name("task-remote-stop".into()).spawn(job);
+    }
 }
 
-/// # Safety
-/// `t` is NULL or a TaskRemote of task_remote_start(), not used after.
-pub unsafe extern "C" fn task_remote_free(t: *const TaskRemote) {
-    if t.is_null() {
-        return;
+impl Drop for TaskRemote {
+    fn drop(&mut self) {
+        drop(take_handler(self.0.id));
+        self.0.cancelled.store(true, Ordering::SeqCst);
+        self.stop(true);
     }
-    (*t).cancelled.store(true, Ordering::SeqCst);
-    task_remote_stop(t, 1);
-    drop(Arc::from_raw(t));
 }

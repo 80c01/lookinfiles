@@ -57,8 +57,8 @@ fn world_init() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
-        let tab = game_chess_create_tab(app);
-        let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
+        let tab = crate::support::raw_slots::to_c(game_chess_create_tab(app));
+        let area = crate::support::game_tab::page_focus_raw(tab);
         let header = g::gtk_widget_get_first_child(tab);
         let status = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
         let mode = g::gtk_widget_get_next_sibling(status);

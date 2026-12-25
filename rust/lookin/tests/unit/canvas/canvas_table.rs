@@ -62,7 +62,7 @@ fn new_table(rows: i32, cols: i32) -> CanvasBlock {
 /// The table widget's block
 fn block(t: *mut GtkWidget) -> CanvasBlock {
     // SAFETY: a live widget
-    canvas_table_block(&*unsafe { lookin::gtk_glue::borrow_c(t) }).unwrap()
+    canvas_table_block(&*unsafe { crate::support::raw_slots::borrow_c(t) }).unwrap()
 }
 
 fn get_cell(t: *mut GtkWidget, r: i32, c: i32) -> Option<String> {
@@ -71,12 +71,12 @@ fn get_cell(t: *mut GtkWidget, r: i32, c: i32) -> Option<String> {
 
 fn can(t: *mut GtkWidget, action: i32) -> bool {
     // SAFETY: a live widget
-    canvas_table_widget_can(&*unsafe { lookin::gtk_glue::borrow_c(t) }, action)
+    canvas_table_widget_can(&*unsafe { crate::support::raw_slots::borrow_c(t) }, action)
 }
 
 fn apply(t: *mut GtkWidget, action: i32) {
     // SAFETY: a live table widget
-    canvas_table_widget_apply(&*unsafe { lookin::gtk_glue::borrow_c(t) }, action);
+    canvas_table_widget_apply(&*unsafe { crate::support::raw_slots::borrow_c(t) }, action);
 }
 
 fn build() {
@@ -86,7 +86,7 @@ fn build() {
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
         let b = new_table(2, 3);
-        let t: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(&b, on_change())));
+        let t: *mut GtkWidget = sink(crate::support::raw_slots::to_c(canvas_table_widget_new(&b, on_change())));
         assert!(has_class(t, "canvas-table-box"));
         let grid = grid_of(t);
         assert!(is_type(grid, g::gtk_grid_get_type()));
@@ -131,7 +131,7 @@ fn actions() {
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
         let b = new_table(2, 2);
-        let t: *mut GtkWidget = lookin::gtk_glue::to_c(canvas_table_widget_new(&b, on_change()));
+        let t: *mut GtkWidget = crate::support::raw_slots::to_c(canvas_table_widget_new(&b, on_change()));
         assert!(can(t, CANVAS_TABLE_ROW_DELETE));
         assert!(can(t, CANVAS_TABLE_COL_DELETE));
         assert!(can(t, CANVAS_TABLE_ROW_ABOVE));

@@ -7,6 +7,7 @@
 //! note), the kind drop-down counts and filters them; a server that fails
 //! leaves the search to the index; Escape closes.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};
@@ -19,7 +20,8 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_workspace_symbols::code_workspace_symbols_show;
-use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
+use lookin::editor::editor::editor_free_tabs;
+use crate::support::editor_raw::editor_find_tab;
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};

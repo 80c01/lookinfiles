@@ -1029,11 +1029,11 @@ Layers, from bottom to top
   `APP_RESPONSE_DELETE_EVENT`; the caller removes it with `destroy()`.
   While one is open, window shortcuts are off (`is_open()`).
 - `app_events` — event bus (`app_emit()`), see "Notifying the chrome" below;
-  `app_notice()` shows a short message in the explorer bar (with Undo when asked).
+  `notice()` shows a short message in the explorer bar (with Undo when asked).
 - `path_copy` — Copy Name / Copy Git Relative Path (from the git root,
   `git_relative_path()`) / Copy Path, the items of `files_menu`,
-  `editor_tab_menu` and `preview_menu`: `path_copy()` puts the text in the
-  clipboard with an `app_notice()`.
+  `editor_tab_menu` and `preview_menu`: `copy_path()` puts the text in the
+  clipboard with a `notice()`.
 - `panels` — fullscreen, focused-panel highlight, workspace width, split-handle
   drag feedback and fractions (`wire_paned_controllers()`). Every new
   `GtkPaned` must go through `wire_paned_controllers()` or at least
@@ -1067,19 +1067,19 @@ Layers, from bottom to top
   its width shared through an `int*`, collapsed rows kept across refreshes;
   the owner gives the entries and its cursor line, and is called back to go
   to an entry, leave the list or hide the tagbar.
-- `focus_route` — where the keyboard focus is (`focus_route_get()`:
+- `focus_route` — where the keyboard focus is (`get()`:
   explorer, preview, list page, editor tab; a focused tab bar counts as its
   current page), so the window key handler routes keys like the panels do.
-  Tab switching for every mode (`focus_route_step_tab()`: skips hidden pages,
-  puts the focus in the new page with `focus_route_focus_page()`); a click on
+  Tab switching for every mode (`step_tab()`: skips hidden pages,
+  puts the focus in the new page with `focus_page()`); a click on
   a tab moves the focus from the notebook into the page
-  (`focus_route_focus_changed()`, which also drops the explorer / viewer
+  (`focus_changed()`, which also drops the explorer / viewer
   prefix key). Widgets taking the global mode keys are marked with
-  `focus_route_mark_nav()`, the one focused in a page without them (a web
-  page) with `focus_route_mark_focus()`; `focus_route_attach_list()` gives a list page
+  `mark_nav()`, the one focused in a page without them (a web
+  page) with `mark_focus()`; `focus_route::attach_list()` gives a list page
   (Git, References) those keys.
 - `text_style` — Dark+ GtkSourceView scheme, monospace, panel background,
-  syntax language (`is_code_file()`, `apply_viewer_language()`).
+  syntax language (`code_file()`, `viewer_language()`).
 - `theme` — global stylesheet (`apply_panel_borders()`); every module's CSS
   goes through `theme_add_css()` (palette colours defined, reloaded by
   `theme_reload()` after a palette or font change).
@@ -1106,7 +1106,7 @@ Layers, from bottom to top
   `remote_path` and `remote_session` use every one.
 - `remote_path` — paths of a connected machine written as the user knows
   them, `<machine>:<remote path>`, instead of the local folder they are seen
-  at: shown by `remote_path_display()`, read back by `remote_path_parse()`
+  at: shown by `remote_path::display()`, read back by `remote_path::parse()`
   (unit-tested); `remote_path_refuse()` says in the status bar that a
   feature working on local files only (Open With Default App) is not
   available on a remote machine yet.
@@ -1115,7 +1115,7 @@ Layers, from bottom to top
   note) as typed lines (title, fields, headings, items, keys), and their
   plain text with columns padded for a monospace font (unit-tested).
 - `preview_state` — what the preview shows, in a private struct: the file
-  (`preview_state_path()`, `_name()`, `_set_file()`), its detected kind,
+  (`preview_state::path()`, `name()`, `set_file()`), its detected kind,
   content type and encoding (`_set_detected()`), raw or rendered view
   (`_raw()`), image / PDF zoom, page of a paged preview. Read anywhere;
   written by the viewer and the few places that change what is shown
@@ -1229,7 +1229,7 @@ Layers, from bottom to top
   `git_tab_show_history()`).
 - `file_moves` — renames and moves to the trash with editor tabs and
   expansion following, remembered for one undo step (`u`, explorer bar Undo
-  after the `app_notice()` message). On a remote machine renames go over
+  after the `notice()` message). On a remote machine renames go over
   SFTP (`vfs_rename()`) and a delete is for good (`file_moves_delete_remote()`,
   `vfs_delete_tree()`: no trash there, not undone); `file_moves_exists()`.
 - `local_machine` — the row of this computer at the top of the Machines view
@@ -1792,9 +1792,12 @@ Layers, from bottom to top
   the selection; the partner of a `\begin` / `\end` name renamed as it is
   typed, from `insert-text` / `delete-range` handlers run after the edit,
   left alone while GTK or the Vim engine undo or redo). `editor_modes_private.rs` (state
-  struct, mode enums) is internal to these files.
-  Mode bar labels whose text can grow (file names, messages) must use
-  `editor_bar_label_shrinkable()`, and filler text `editor_bar_clip()`: a bar
+  struct, mode enums) is internal to these files. The state of a tab is read
+  and changed inside `with_state()`, in a short closure that calls no widget:
+  clone the widgets out of it first (a call that reaches the state while it
+  runs finds none).
+  Mode bar labels whose text can grow (file names, messages) must have an
+  ellipsis (`set_ellipsize()`), and filler text goes in `bar_clip()`: a bar
   wider than the panel pushes the minimap out of the window.
 - `editor_dunnet` — the `*dungeon*` buffer tab opened by `M-x dunnet` in Emacs
   mode (`dunnet` state attached to the `GtkTextBuffer`, prompt protection,
@@ -1803,7 +1806,7 @@ Layers, from bottom to top
   definition / declaration lookups in a worker (`code_nav_goto_definition()`,
   `code_nav_goto_symbol()`), the jump with `editor_open_at()`, back /
   forward (`code_nav_back()`, `code_nav_forward()`); messages through
-  `editor_mode_message()` passed by the caller. Vim reaches it through the
+  `mode_message()` passed by the caller. Vim reaches it through the
   `VimHost` callbacks `goto_definition` and `jump_history`.
 - `code_intel` — language servers for code navigation: one `LspClient` per
   project and command, open tabs synchronized before each request, results
@@ -1828,7 +1831,7 @@ Layers, from bottom to top
   `APP_EVENT_LATEX_SAVED` when `settings.latex_on_save` is on (the task
   compiles it, `task_run_latex_saved()`); `latex_build_show_built()` shows
   a compilation's PDF as a selected file is (`load_file_content()`, then
-  `preview_state_set_file()` and `monitor_file()`, so zoom and reloads are
+  `preview_state::set_file()` and `watch_file()`, so zoom and reloads are
   of the PDF), or `APP_EVENT_PREVIEW_STALE` when it is shown already, then
   `latex_sync_after_build()`; selecting a `.tex` tab shows its document's
   PDF when it was built (found in a worker).
@@ -1854,9 +1857,9 @@ Layers, from bottom to top
   task's folder there (its absolute path from `vfs_remote_dir()`,
   the parser's base), the command line merging standard error and printing
   the shell's process number first (`exec`, so it is the command's), read on
-  a thread of its own and handed to the main thread in order
-  (`g_main_context_invoke_full()`); Stop runs `pkill -P` / `kill` with that
-  number over `vfs_exec_output()`. Paths of the machine are mapped to the mount
+  a thread of its own and handed to the main thread in order (sources of
+  the main loop; dropping the `TaskRemote` kills the task and ends the
+  calls); Stop runs `pkill -P` / `kill` with that number over `vfs_exec_output()`. Paths of the machine are mapped to the mount
   (`task_remote_map_path()`). Unit-tested with the test program as `ssh`.
 - `task_picker` — Shift+F7: the project's tasks in an `AppDialog`, filtered
   by label and command; the one chosen goes back to `task_run` (kept in
@@ -2052,7 +2055,8 @@ Layers, from bottom to top
   `terminal_attach_tab()` keep a terminal running out of any notebook.
   `term_layout.rs` holds the layout half (pane tree of saved layouts,
   `term_layout_apply()` stacking the terminals beyond the tree in the last
-  pane, the snapshots).
+  pane, the snapshots). `vte_title.rs` reads the title the shell sets, when
+  the VTE the program runs with tells it (0.78).
 - `web_engine` — the web view of a browser tab, whatever engine shows it
   (`web_engine_new()` with `WebEngineCallbacks`: changes, new window, close,
   addresses for the default application, notices). With WebKitGTK 6.0
@@ -2075,6 +2079,10 @@ Layers, from bottom to top
   New windows become tabs, downloads go to the default application, DevTools
   are off. COM handlers are written in C (one object type for every handler
   interface).
+- `web_view` — `WebView`, the engine's view behind safe calls, and
+  `WebViewEvents`, what the engine tells its owner (changes, new window,
+  close...); the engine knows the owner by a number, so nothing reaches one
+  that is gone.
 - `diff_tab` — side-by-side and unified **Diff** tabs (`app->diff_pages`,
   `VirtualLayout.diff_pages`, movable like Video / Canvas tabs): reads files
   or Git `HEAD` (`git_read_head_blob()`) and runs `side_diff` in a `GTask`
@@ -2083,7 +2091,7 @@ Layers, from bottom to top
   switch, hunk navigation (`Alt+Down`/`Up`, `]c`/`[c`, `M-n`/`M-p`), Swap,
   Refresh, and `Enter` to open the file at that line (`editor_open_at()`).
 - `browser` — browser tabs, opened in the preview notebook and movable like
-  editor tabs (`editor_page_set_movable()`) (`web_engine`; without one
+  editor tabs (`editor_page_set_movable()`) (`web_view`; without an engine
   `browser_open()` hands the URI to the default browser): back / forward /
   reload, address bar (`web_address`), the web view. Opened by `Ctrl+Shift+B` (`ui`), the Help tab's web links,
   web bookmarks and the files menu (HTML files). Everything stays in the
@@ -2134,7 +2142,7 @@ Layers, from bottom to top
   of `open_app()`.
 - `status_bar` — panel status bars (no window-wide bar: editor tabs have
   their own, `editor_modes`): explorer bar (`create_explorer_bar()`: Git branch of the files
-  view with modification `*` and ahead/behind `↑` / `↓` indicators, `app_notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,
+  view with modification `*` and ahead/behind `↑` / `↓` indicators, `notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,
   `create_topbar_notice()`, while the explorer is hidden), preview bar
   (`create_preview_bar()`, under the preview page only: name, size, modification
   date, type, encoding); `update_status_bar()` refreshes both. Their widgets are private

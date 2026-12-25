@@ -1,6 +1,8 @@
 //! ~/.config/lookinfiles/vimrc: options and mappings of the Vim mode, read
 //! by the first Vim tab and by :source
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{app_base_dir, tab_path};
 use crate::editor::editor_vim_files::ExError;

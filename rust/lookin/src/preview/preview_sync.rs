@@ -6,19 +6,19 @@
 //! Rendered documents map their source lines (MdOut.sources), text
 //! previews are shown line by line, other previews keep their offset.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, EditorTab};
-use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
 use crate::preview::preview_table::preview_table_changing;
-use crate::preview::preview_state::{preview_state_page, preview_state_path};
+use crate::preview::preview_state::{self, preview_state_page};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-type Gboolean = glib::ffi::gboolean;
 
 const SYNC_MARK: &str = "preview-sync";
 /// Frames the view is kept on the line while the new preview is laid out
@@ -354,7 +354,7 @@ fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> 
         let buffer = buffer?;
         let mut found: Option<Rc<EditorTab>> = None;
         for t in editor_tabs(app) {
-            if t.buffer.ptr() == buffer.as_ptr() && t.view.is_set() {
+            if t.buffer.get().as_ref() == Some(buffer) && t.view.is_set() {
                 if !t.view_passive.get() {
                     found = Some(t);
                     break;
@@ -402,24 +402,21 @@ fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) ->
 }
 
 fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(s) = sync_of(app) else { return };
-        let s = &*s;
-        let tab = cursor_tab(app, Some(buffer));
-        // The user moves in the editor while the preview is on screen
-        let Some(tab) = tab else { return };
-        if s.idle.borrow().is_some()
-            || !s.keep.get()
-            || !s.is_path(tab.path.as_deref())
-            || !s.is_path(cstr(preview_state_path(app)))
-            || !tab.view.has_focus()
-            || !text_view_opt(app).is_some_and(|v| v.is_mapped())
-        {
-            return;
-        }
-        scroll_to_cursor(app, s, &tab, false);
+    let Some(s) = sync_of(app) else { return };
+    let s = &*s;
+    let tab = cursor_tab(app, Some(buffer));
+    // The user moves in the editor while the preview is on screen
+    let Some(tab) = tab else { return };
+    if s.idle.borrow().is_some()
+        || !s.keep.get()
+        || !s.is_path(tab.path.as_deref())
+        || !s.is_path(preview_state::path(app).as_deref())
+        || !tab.view.has_focus()
+        || !text_view_opt(app).is_some_and(|v| v.is_mapped())
+    {
+        return;
     }
+    scroll_to_cursor(app, s, &tab, false);
 }
 
 fn untrack(s: &PreviewSync) {
@@ -497,40 +494,32 @@ fn scroll_when_shown(app: App) {
 
 /// The next preview of path (the load that follows) opens on its source
 /// line line (0-based), a third down the view; line -1: none asked for
-///
-/// # Safety
-/// `app` the application's data; path NULL or a string.
-pub unsafe fn preview_sync_goto_line(app: App, path: *const c_char, line: c_int) {
+pub fn preview_sync_goto_line(app: App, path: Option<&[u8]>, line: c_int) {
     let s = sync_get(app);
     let s = &*s;
-    let goto = cstr(path).filter(|_| line >= 0).map(<[u8]>::to_vec);
+    let goto = path.filter(|_| line >= 0).map(<[u8]>::to_vec);
     s.goto_line.set(if goto.is_none() { -1 } else { line });
     s.goto_path.replace(goto);
 }
 
 /// The preview starts building the file at path (its old content is still
 /// on screen): remember where the view is when path is the file shown
-///
-/// # Safety
-/// `app` the application's data with its text view; path NULL or a string.
-pub unsafe fn preview_sync_loading(app: App, path: *const c_char) {
+pub fn preview_sync_loading(app: App, path: &[u8]) {
     let s = sync_get(app);
     let s = &*s;
     s.restore.set(false);
     // The line asked for is for the next load of its file only: a reload
     // (saved, m) keeps its place
     let goto = s.goto_path.take();
-    let p = cstr(path);
-    s.goto_load.set(goto.is_some() && p == goto.as_deref());
+    s.goto_load.set(goto.as_deref() == Some(path));
     if s.goto_load.get() {
         return;
     }
-    if p.is_none()
-        || !s.is_path(p)
-        || p != cstr(preview_state_path(app))
+    if !s.is_path(Some(path))
+        || !preview_state::is_path(app, path)
         || preview_state_page(app) != s.page.get()
-        || preview_folding_restoring(app, path) != 0
-        || preview_table_changing(app, p)
+        || preview_folding_restoring(app, Some(path))
+        || preview_table_changing(app, Some(path))
     {
         return; // another file or page, a fold change keeping its own place, a table in a new order
     }
@@ -550,16 +539,11 @@ pub unsafe fn preview_sync_loading(app: App, path: *const c_char) {
 
 /// The preview of path goes into the buffer: the view starts at the top,
 /// then goes back to the line kept or to the editor's cursor. md: the
-/// rendered document, or NULL; keep FALSE: the preview opens at its own
+/// rendered document, if any; keep false: the preview opens at its own
 /// place
-///
-/// # Safety
-/// `app` the application's data with its text view; path NULL or a
-/// string; md NULL or a rendered document.
-pub unsafe fn preview_sync_showing(app: App, path: *const c_char, md: Option<&MdOut>, keep: Gboolean) {
+pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: bool) {
     let s = sync_get(app);
     let s = &*s;
-    let keep = keep != 0;
     settle_stop(s);
     let view = text_view_opt(app);
     if let Some(hadj) = view.as_ref().and_then(|v| v.hadjustment()) {
@@ -568,11 +552,11 @@ pub unsafe fn preview_sync_showing(app: App, path: *const c_char, md: Option<&Md
     if let Some(vadj) = view.as_ref().and_then(|v| v.vadjustment()) {
         vadj.set_value(vadj.lower());
     }
-    let p = cstr(path);
+    let p = Some(path);
     s.restore.set(s.restore.get() && keep && s.is_path(p));
     s.goto_scroll.set(s.goto_load.get() && keep);
     if !s.is_path(p) {
-        s.path.replace(p.map(<[u8]>::to_vec));
+        s.path.replace(Some(path.to_vec()));
     }
     s.page.set(preview_state_page(app));
     s.sources.replace(md.filter(|md| !md.sources.is_empty()).map(|md| md.sources.clone()));

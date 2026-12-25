@@ -11,6 +11,7 @@
 //! Usage tabs opened on the folder). The worker's end is polled (5 s at
 //! most). Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -18,7 +19,8 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::git::git_state::{git_state_make, git_state_put};
-use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
+use crate::support::preview_raw::dir_preview_show;
+use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_wrap};
 use std::ffi::c_int;
 use std::path::Path;
 use std::ptr::null_mut;

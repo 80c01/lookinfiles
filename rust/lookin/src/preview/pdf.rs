@@ -5,12 +5,14 @@
 //! the tagbar. Search: pdf_find.rs, selection: pdf_select.rs, go to page:
 //! pdf_goto.rs. Without poppler (HAVE_POPPLER), a message says how to get it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::gettext::tr;
 #[cfg(have_poppler)]
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
 /// The preview's buffer, None without one (tests)
 fn buffer_of(app: App) -> Option<gtk4::TextBuffer> {
@@ -18,9 +20,6 @@ fn buffer_of(app: App) -> Option<gtk4::TextBuffer> {
 }
 
 /// Cancel the preview's task, if any, and forget its cancellable
-///
-/// # Safety
-/// `app` the application's data.
 fn cancel_preview(app: App) {
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
@@ -47,14 +46,14 @@ mod with_poppler {
     use crate::preview::pdf_select::{copy_selection, select_attach, selection};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
     use crate::preview::preview_busy::preview_busy_stop;
-    use crate::preview::preview_full::{preview_full_path, preview_full_update_count, preview_full_wanted,
+    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted,
                                        PREVIEW_FULL_PAGES};
     use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
     use crate::preview::preview_tagbar::preview_tagbar_set_outline;
     use crate::search::search::search_forget_viewer_match;
     use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
     use crate::theme::icons::text_insert_file_icon_at;
-    use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
+    use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
     use crate::theme::text_tags::{text_tag_create, TagVal};
     use crate::widgets::minimap::minimap_viewer_is_hidden;
     use crate::widgets::minimap_render::MINIMAP_WIDTH;
@@ -66,7 +65,6 @@ mod with_poppler {
     use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
     use std::cell::RefCell;
     use std::ffi::{c_uint, c_void};
-    use std::path::PathBuf;
     use std::rc::Rc;
     use std::time::Duration;
 
@@ -108,7 +106,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     fn is_current(app: App, c: &gio::Cancellable) -> bool {
-        c.as_ptr() == app.preview_cancellable.ptr().cast()
+        app.preview_cancellable.get().as_ref() == Some(c)
     }
 
     /// The text of bytes known to be UTF-8 (or made so)
@@ -165,8 +163,7 @@ mod with_poppler {
         }
         entries.reverse();
         if !marks.is_empty() {
-            // SAFETY: the preview's cancellable, alive during the call
-            unsafe { preview_tagbar_set_outline(app, cancellable.as_ptr(), Some(Rc::new(entries))) };
+            preview_tagbar_set_outline(app, Some(cancellable), Some(Rc::new(entries)));
         }
     }
 
@@ -242,8 +239,7 @@ mod with_poppler {
         let (Some(buffer), Some(view)) = (buffer_of(app), view_of(app)) else { return };
         let kept = keep(app, task);
 
-        // SAFETY: no name and no type: the language is taken off
-        unsafe { apply_viewer_language(app, std::ptr::null(), std::ptr::null()) };
+        viewer_language(Some(&buffer), None, None); // taken off
         view_monospace(&view, false);
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
         view_text_padding(&view);
@@ -608,10 +604,8 @@ mod with_poppler {
         }
     }
 
-    /// # Safety
-    /// `app` is a valid AppData with its preview view and buffer; name and
-    /// full are C strings
-    pub unsafe fn render_pdf_preview(app: App, name: *const c_char, full: *const c_char) {
+    /// Preview the PDF full (named name)
+    pub fn render_pdf_preview(app: App, name: &[u8], full: &[u8]) {
         cancel_preview(app);
         let cancellable = gio::Cancellable::new();
         app.preview_cancellable.set(Some(cancellable.clone()));
@@ -620,17 +614,16 @@ mod with_poppler {
         let max_w = pdf_fit_width(app);
         with_ui(|ui| ui.last_fit_w = max_w);
 
-        let full_path: Option<PathBuf> = preview_full_path(full);
+        let full_path = crate::glib::path_from_bytes(full);
         // Zoomed pages are at most 4096 px wide (memory)
         let zoom = preview_state_zoom(app);
         // Shown again: the pages it will come back to first
-        let full_bytes = crate::glib::cstr(full).unwrap_or_default();
-        let first_page = pages_of(app).filter(|p| p.path == full_bytes).and_then(|p| p.top_place()).map_or(0, |t| t.0);
+        let first_page = pages_of(app).filter(|p| p.path == full).and_then(|p| p.top_place()).map_or(0, |t| t.0);
         let task = Task {
-            name: crate::glib::cstr(name).unwrap_or_default().to_vec(),
-            full: crate::glib::cstr(full).unwrap_or_default().to_vec(),
+            name: name.to_vec(),
+            full: full.to_vec(),
             render_raw: preview_state_raw(app) != FALSE,
-            whole: preview_full_wanted(app, full_path.as_deref()),
+            whole: preview_full_wanted(app, Some(&full_path)),
             max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096),
             first_page: first_page as c_int,
             page_count: FIRST_RENDER_PAGES,
@@ -677,13 +670,12 @@ mod without_poppler {
         None
     }
 
-    /// # Safety
-    /// `app` is a valid AppData with its preview buffer; name a C string
-    pub unsafe fn render_pdf_preview(app: App, name: *const c_char, _full: *const c_char) {
+    /// Say that there is no PDF preview
+    pub fn render_pdf_preview(app: App, name: &[u8], _full: &[u8]) {
         cancel_preview(app);
         let msg = crate::glib::printf_s(
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),
-            crate::glib::cstr(name).unwrap_or_default());
+            name);
         if let Some(buffer) = buffer_of(app) {
             buffer.set_text(&String::from_utf8_lossy(&msg));
         }

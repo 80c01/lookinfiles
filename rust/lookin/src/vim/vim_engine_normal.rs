@@ -5,7 +5,7 @@
 use super::vim_engine::*;
 use super::vim_engine_goto::{goto_alternate, goto_change, goto_file};
 use gtk4::prelude::*;
-use super::vim_text::{unichar_isspace, unichar_tolower};
+use crate::glib::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
 use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_insert::{clamp_int, insert_newline, open_line, start_insert};

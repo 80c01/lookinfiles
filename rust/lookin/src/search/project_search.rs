@@ -6,6 +6,8 @@
 //! explorer's directory) in a worker thread. The results go to the Search
 //! tab (code_refs.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
 use crate::editor::editor::editor_current;
@@ -16,15 +18,14 @@ use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
 use crate::gettext::{ntr, tr, tr_static_cstr};
-use crate::glib::{cstring, printf_s, printf_u};
+use crate::glib::{printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
                                  TextSearchOptions, TextSearchStats};
 use crate::widgets::dialog::{is_open, AppDialog};
-use gtk4::glib::translate::{from_glib_full, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_int, CStr};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -253,11 +254,6 @@ fn describe(opts: &TextSearchOptions, sc: &Scope) -> Vec<u8> {
     s
 }
 
-/// The C string of an optional text (NULL for None)
-fn c_ptr(c: &Option<CString>) -> *const c_char {
-    c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
-}
-
 /// The search's end: its results to the Search tab of its workspace
 fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
                found: Found) {
@@ -268,20 +264,14 @@ fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, a
         }
         st.page.clone()
     };
-    let how = cstring(&describe(&j.opts, &j.scope));
-    let note = stop_note(&found).map(|n| cstring(&n));
-    let query = cstring(&j.query);
-    let root = j.root.as_deref().map(cstring);
+    let how = describe(&j.opts, &j.scope);
+    let note = stop_note(&found);
+    let (query, root, note) = (&j.query, j.root.as_deref(), note.as_deref());
     if current_ws(app).and_then(ws_search_get).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
-        // SAFETY: the application's data; C strings (root and note NULL or not)
-        unsafe { code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
+        code_refs_show_search(app, query, &found.refs, root, &how, note, area);
     } else if let Some(page) = &page {
         // seen on return
-        // SAFETY: a Search page; C strings as above
-        unsafe {
-            code_refs_set_search(page.to_glib_none().0, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(),
-                                 c_ptr(&note), area)
-        };
+        code_refs_set_search(page, query, &found.refs, root, &how, note, area);
     }
 }
 
@@ -306,9 +296,7 @@ fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearch
         }
         s.running = Some(cancel.clone());
     }
-    let (q, r) = (cstring(&j.query), j.root.as_deref().map(cstring));
-    // SAFETY: the application's data; C strings (root NULL or not)
-    unsafe { code_refs_show_searching(app, q.as_ptr(), c_ptr(&r)) };
+    code_refs_show_searching(app, &j.query, j.root.as_deref());
     let st = Rc::downgrade(&st);
 
     glib::MainContext::default().spawn_local(async move {
@@ -612,20 +600,10 @@ pub fn project_search_show_notes(app: App, notes_root: Option<&[u8]>, area: Sear
     show_prompt(app, Some(root.to_vec()), Some(area));
 }
 
-/// The Search page taken out of the notebook (an owned ref), if open
-fn detach_search(app: App) -> Option<gtk4::Widget> {
-    // SAFETY: app is NULL or the application's data; the result NULL or a
-    // widget whose reference is given
-    unsafe {
-        let page = code_refs_detach_search(app);
-        (!page.is_null()).then(|| from_glib_full(page))
-    }
-}
-
 /// Workspace switch: its Search page kept with its search (app and ws the
 /// application's data and one of its workspaces)
 pub fn project_search_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(page) = detach_search(app) else { return };
+    let Some(page) = code_refs_detach_search(app) else { return };
     ws_search(ws).borrow_mut().page = Some(page);
 }
 
@@ -634,8 +612,7 @@ pub fn project_search_workspace_shown(app: App, ws: &VirtualLayout) {
     let Some(st) = ws_search_get(ws) else { return };
     let page = st.borrow_mut().page.take();
     if let Some(page) = page {
-        // SAFETY: the application's data; a Search page, its ref given
-        unsafe { code_refs_attach_search(app, page.into_glib_ptr()) };
+        code_refs_attach_search(app, &page);
     }
 }
 
@@ -643,7 +620,7 @@ pub fn project_search_workspace_shown(app: App, ws: &VirtualLayout) {
 /// project_search_workspace_hidden())
 pub fn project_search_workspace_removed(app: App, ws: &VirtualLayout) {
     if current_ws(app).is_some_and(|c| std::ptr::eq(c, ws)) {
-        drop(detach_search(app));
+        drop(code_refs_detach_search(app));
     }
     let Some(st) = ws_search_take(ws) else { return };
     let running = st.borrow_mut().running.take();

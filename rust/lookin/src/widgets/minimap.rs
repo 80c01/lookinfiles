@@ -7,22 +7,23 @@
 //! Written on gtk4-rs; the raw minimap_* functions are kept for the callers
 //! still written on the C API.
 
+#![forbid(unsafe_code)]
+
 use super::minimap_render::{cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache,
                             MINIMAP_WIDTH, SETTLE_MS};
 use crate::core::app_types::App;
-use crate::gtk_glue::{rust_data, set_rust_data, to_c};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::diff_gutter::add_companion;
 use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider};
-use gtk4::glib::{self, translate::*, SignalHandlerId, SourceId};
+use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_uint, CStr};
+use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
 
-type Widget = gtk4::ffi::GtkWidget;
 type Gboolean = glib::ffi::gboolean;
 const FALSE: Gboolean = 0;
 
@@ -490,82 +491,33 @@ pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
 
 // --- The raw API (callers on the C API of GTK) -----------------------------
 
-/// The widget C passes in, borrowed then held; None for NULL
-unsafe fn widget(w: *mut Widget) -> Option<gtk4::Widget> {
-    (!w.is_null()).then(|| from_glib_borrow::<_, gtk4::Widget>(w).clone())
-}
-
-/// new_for_view(), returned floating
-///
-/// # Safety
-/// `text_view` is a GtkTextView, `who` a C string.
-pub unsafe fn minimap_new_for_view(text_view: *mut Widget, who: *const c_char) -> *mut Widget {
-    crate::gtk_glue::adopt();
-    let view = from_glib_borrow::<_, gtk4::Widget>(text_view).clone().unsafe_cast::<gtk4::TextView>();
-    to_c(new_for_view(&view, &CStr::from_ptr(who).to_string_lossy()))
-}
-
-/// update_visibility()
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe fn minimap_view_update_visibility(minimap: *mut Widget) {
-    if let Some(m) = widget(minimap) {
-        update_visibility(&m);
-    }
-}
-
 /// set_all_enabled()
 pub fn minimap_set_enabled(enabled: Gboolean) {
     set_all_enabled(enabled != FALSE);
-}
-
-/// set_view_enabled()
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe fn minimap_view_set_enabled(minimap: *mut Widget, enabled: Gboolean) {
-    if let Some(m) = widget(minimap) {
-        set_view_enabled(&m, enabled != FALSE);
-    }
-}
-
-/// view_enabled()
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
-    widget(minimap).is_some_and(|m| view_enabled(&m)) as Gboolean
 }
 
 // --- The preview's minimap (app->viewer_minimap) ---------------------------
 
 /// The preview's minimap, None before it exists
 fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        widget(app.viewer_minimap.ptr())
-    }
+    app.viewer_minimap.get()
 }
 
 /// The preview's minimap: a new_for_view() of app->text_view (already in
 /// its GtkScrolledWindow) shown only on the Preview page (once, when the
 /// window is built); the calls below do nothing before it exists
-pub unsafe fn minimap_viewer_new(app: App) -> *mut Widget {
+pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     crate::gtk_glue::adopt();
-    let text_view = app.text_view.get().expect("the preview's text view");
-    let minimap = new_for_view(text_view.unsafe_cast_ref::<gtk4::TextView>(), "preview");
+    let text_view = app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view");
+    let minimap = new_for_view(&text_view, "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel
     set_shown_if(&minimap, Some(Rc::new(move || {
-        let notebook = app.notebook.ptr();
-        // SAFETY: the application's notebook, alive with it
-        notebook.is_null() || unsafe { gtk4::ffi::gtk_notebook_get_current_page(notebook.cast()) } == 0
+        app.notebook.get().and_downcast::<gtk4::Notebook>().is_none_or(|nb| nb.current_page() == Some(0))
     })));
     add_companion(&text_view, Some(minimap.upcast_ref()));
-    let minimap = to_c(minimap);
-    app.viewer_minimap.set_ptr(minimap);
-    minimap
+    app.viewer_minimap.set(Some(minimap.upcast_ref()));
+    minimap.upcast()
 }
 
 /// TRUE while the preview's minimap exists, is enabled, but is hidden (it

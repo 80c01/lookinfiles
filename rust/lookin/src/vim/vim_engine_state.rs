@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::glib::unichar_tolower;
 use super::vim_engine::*;
 use gtk4::prelude::*;
-use super::vim_text::unichar_tolower;
 use super::vim_engine_visual::update_visual;
 use super::vim_motion::clamp_normal;
 use super::vim_shared::{file_mark_slot, FileMark, Reg};

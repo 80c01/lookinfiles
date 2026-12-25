@@ -71,7 +71,7 @@ impl Fixture {
             f.far = g::gtk_button_new_with_label(c"far".as_ptr());
             g::gtk_fixed_put(f.surface.cast(), f.far, 1800.0, 1400.0);
             let (zooms, last) = (f.zooms.clone(), f.last.clone());
-            let surface = lookin::gtk_glue::borrow_c(f.surface);
+            let surface = crate::support::raw_slots::borrow_c(f.surface);
             let v = CanvasViewport::new(&*surface, Some(Box::new(move |scale| {
                 zooms.set(zooms.get() + 1);
                 last.set(scale);

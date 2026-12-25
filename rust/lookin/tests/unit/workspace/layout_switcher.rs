@@ -37,6 +37,8 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::raw_slots::SetPtr;
+    use crate::support::terminal_raw::terminal_init;
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -49,11 +51,11 @@ mod vte {
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_QUIT};
     use lookin::core::app_types::VirtualLayout;
     use gtk4::prelude::ObjectType as _;
-    use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
+    use crate::support::editor_raw::{editor_notebook_new, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::editor::editor_notebooks::editor_notebook_new;
     use lookin::explorer::tree_nav::tree_nav_tree;
-    use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
+    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
     use lookin::widgets::dialog::app_dialog_is_open;
     use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
     use lookin::workspace::editor_layout::editor_layout_file_count;

@@ -6,6 +6,8 @@
 //! activation, the selection kept by a refresh, the game tabs kept with
 //! their workspace. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
@@ -15,14 +17,14 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::VirtualLayout;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
 use glib::translate::{from_glib_none, FromGlib};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
@@ -124,11 +126,6 @@ fn nb_of(w: &World) -> *mut GtkNotebook {
 fn text(p: *const c_char) -> Option<&'static str> {
     // SAFETY: NULL or a C string living while the case checks it
     unsafe { borrowed(p) }
-}
-
-fn data(o: *mut c_void, key: &std::ffi::CStr) -> *mut c_void {
-    // SAFETY: a live object, a C string
-    unsafe { gobject::g_object_get_data(o.cast(), key.as_ptr()) }
 }
 
 /// The game id of a tab (a page of the world or kept aside)
@@ -364,19 +361,19 @@ fn launch() {
         assert_eq!(tab_title(&w, 2), Some("Chess"));
         assert_eq!(tab_title(&w, 3), Some("Solitaire"));
         let chess = g::gtk_notebook_get_nth_page(nb, 2);
-        assert!(!data(chess.cast(), c"is-game-tab").is_null());
+        assert!(games_tab_id(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(chess)).is_some());
         let page: gtk4::Widget = gtk4::glib::translate::from_glib_none(chess.cast::<g::GtkWidget>());
         let of = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&page, "app-data");
         assert!(of.is_some_and(|a| std::ptr::eq(*a, app)));
         spin(30);
-        let sol_area = data(g::gtk_notebook_get_nth_page(nb, 3).cast(), c"game-focus-widget");
+        let sol_area = crate::support::game_tab::page_focus_raw(g::gtk_notebook_get_nth_page(nb, 3));
         assert!(g::gtk_window_get_focus(w.win.cast()).cast() == sol_area);
         // Again: its tab shown, focused, no new tab
         launch_game(app, Some("game:chess"));
         assert_eq!(n_pages(nb), 4);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
         spin(30);
-        assert!(g::gtk_window_get_focus(w.win.cast()).cast() == data(chess.cast(), c"game-focus-widget"));
+        assert!(g::gtk_window_get_focus(w.win.cast()).cast() == crate::support::game_tab::page_focus_raw(chess));
         // Closing the tab shown: only a game's
         assert!(games_tab_close_shown(app));
         assert_eq!(n_pages(nb), 3);

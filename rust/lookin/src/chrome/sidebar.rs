@@ -1,6 +1,8 @@
 //! Explorer panel header (chrome/sidebar.rs): view switcher buttons
 //! (files, bookmarks, notes, remote, games) and per-view action toolbars.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_slots::Held;
 use crate::core::app_types::App;
@@ -28,9 +30,8 @@ use crate::notes::notes_actions::{
 };
 use crate::theme::icons::{icon_button, icon_button_content};
 use gtk4 as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gio;
-use gtk4::glib::{self, translate::from_glib_borrow, SignalHandlerId, SourceId};
+use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
@@ -65,9 +66,7 @@ struct SidebarHeader {
 type HeaderSlot = Held<Rc<SidebarHeader>>;
 
 fn tree_view(app: App) -> Option<gtk::Widget> {
-    let w = app.tree_view.ptr();
-    // SAFETY: NULL or the explorer's list view, alive for the call
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
+    app.tree_view.get()
 }
 
 fn grab_tree(app: App) {
@@ -416,10 +415,10 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
 }
 
 /// VS Code-style explorer panel header: "EXPLORER" title + mini view icons
-/// + action bars (floating, as gtk_box_new() returns it)
-pub fn create_sidebar_header(app: App) -> *mut GtkWidget {
+/// + action bars
+pub fn create_sidebar_header(app: App) -> gtk::Widget {
     crate::gtk_glue::adopt();
-    crate::gtk_glue::to_c(sidebar_header_new(app))
+    sidebar_header_new(app).upcast()
 }
 
 fn set_active(button: &gtk::Button, active: bool) {

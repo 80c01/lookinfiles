@@ -7,6 +7,7 @@
 //! no tagbar: every call a no-op. Waits poll, up to a few seconds. Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::MovePtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
@@ -18,6 +19,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
+use crate::support::preview_raw::{preview_tagbar_list, preview_tagbar_set_outline, preview_tagbar_wrap};
 use lookin::preview::preview_tagbar::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};

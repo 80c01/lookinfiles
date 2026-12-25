@@ -18,6 +18,8 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
@@ -26,9 +28,10 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED,
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use crate::support::editor_raw::{nbk, raw_of, wid};
 #[cfg(have_webkit)]
 use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, browser_workspace_removed,
                                browser_workspace_shown};
@@ -272,8 +275,9 @@ mod engine {
     }
 
     pub fn page_uri(page: W) -> Option<String> {
-        // SAFETY: NULL or a widget; the address borrowed
-        unsafe { borrowed(browser_page_uri(page)) }.map(str::to_string)
+        // SAFETY: NULL or a widget
+        let page = unsafe { wid(page) }?;
+        browser_page_uri(&page).map(|u| String::from_utf8(u).unwrap())
     }
 
     pub fn load(page: W, uri: &str) {
@@ -407,15 +411,13 @@ mod engine {
     }
 
     pub fn open_uri(app: App, uri: Option<&str>) {
-        let u = uri.map(crate::support::cstr);
-        // SAFETY: the app; NULL or a C string
-        unsafe { browser_open(app, u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+        browser_open(app, uri.map(str::as_bytes));
     }
 
     pub fn open_in(app: App, uri: Option<&str>, nb: W) -> W {
-        let u = uri.map(crate::support::cstr);
-        // SAFETY: NULL or the app; NULL or a C string; NULL or a notebook
-        unsafe { browser_open_in(app, u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), nb.cast()) }
+        // SAFETY: NULL or a notebook
+        let nb = unsafe { nbk(nb.cast()) };
+        raw_of(uri.zip(nb).and_then(|(uri, nb)| browser_open_in(app, uri.as_bytes(), &nb)))
     }
 
     pub fn set_page(nb: W, n: i32) {
@@ -497,10 +499,10 @@ fn open() {
         assert_eq!(page_uri(b), None);
         assert_eq!(address(b), "");
         // In another notebook, shown; NULL: the preview notebook
-        browser_new_tab_in(app, f.nb2.cast());
+        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
         assert_eq!(n_pages(f.nb2), 2);
         assert_eq!(current(f.nb2), 1);
-        browser_new_tab_in(app, null_mut());
+        browser_new_tab_in(app, None);
         assert_eq!(n_pages((*app).notebook.ptr()), 4);
         assert_eq!(current((*app).notebook.ptr()), 3);
         expect("[notice fake view 3][chrome][notice fake view 4][chrome]");
@@ -685,7 +687,7 @@ fn close() {
     open_uri(app, Some("https://example.org/a"));
     open_uri(app, Some("https://example.org/b"));
     // SAFETY: the app, a notebook
-    unsafe { browser_new_tab_in(app, f.nb2.cast()) };
+    unsafe { browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref()) };
     spin();
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: the app and its widgets
@@ -756,7 +758,7 @@ fn workspaces() {
         let nb = (*app).notebook.ptr();
         open_uri(app, Some("https://example.org/a"));
         open_uri(app, Some("https://example.org/b"));
-        browser_new_tab_in(app, f.nb2.cast());
+        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
         let a = nth(nb, 1);
         let ws = &app.workspaces[0];
         let ws1 = &app.workspaces[1];
@@ -801,10 +803,10 @@ fn no_engine_body() {
     // SAFETY: the fixture's app and notebooks
     unsafe {
         assert!(browser_available() == 0);
-        browser_open(app, c"https://example.org/a".as_ptr());
-        browser_open(app, std::ptr::null());
-        browser_new_tab_in(app, f.nb2.cast());
-        assert!(browser_open_in(app, c"https://example.org/a".as_ptr(), f.nb2.cast()).is_null());
+        browser_open(app, Some(b"https://example.org/a"));
+        browser_open(app, None);
+        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
+        assert!(browser_open_in(app, b"https://example.org/a", &nbk(f.nb2.cast()).unwrap()).is_none());
         assert!(browser_close_shown(app) == 0);
     }
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";

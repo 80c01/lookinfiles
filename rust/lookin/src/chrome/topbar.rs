@@ -17,6 +17,7 @@ use crate::core::app_types::App;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
                              SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::remote_path;
+use crate::core::app_slots::Slot;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::wsl_distros;
@@ -35,18 +36,17 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::search::search::search_mode_changed;
 use crate::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 #[cfg(have_vte)]
-use crate::terminal::terminal::{last_focused, term_spawn_pane, visible_panes};
+use crate::terminal::terminal::{term_spawn_pane, terminal_last_focused, visible_panes};
 use crate::theme::icons::{glyph_label, icon_button, icon_button_content};
 use crate::widgets::minimap::minimap_update_visibility;
 use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
 use gtk4 as gtk;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 #[cfg(windows)]
 use std::ffi::CString;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 const HISTORY_MENU_MAX: usize = 15;
@@ -104,13 +104,6 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw fields ---
 
-/// A widget of AppData, or None
-fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (maybe floating:
-    // borrowed, then referenced)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 fn base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
@@ -123,29 +116,29 @@ fn layout_begin(app: App) {
     app_layout_begin(app);
 }
 
-fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {
-    widget_of(w).is_some_and(|w| w.get_visible())
+fn visible(w: &Slot<gtk::Widget>) -> bool {
+    w.get().is_some_and(|w| w.get_visible())
 }
 
-/// Visible, or NULL
-fn visible_or_none(w: *mut gtk::ffi::GtkWidget) -> bool {
-    widget_of(w).is_none_or(|w| w.get_visible())
+/// Visible, or unset
+fn visible_or_none(w: &Slot<gtk::Widget>) -> bool {
+    w.get().is_none_or(|w| w.get_visible())
 }
 
-fn set_visible(w: *mut gtk::ffi::GtkWidget, on: bool) {
-    if let Some(w) = widget_of(w) {
+fn set_visible(w: &Slot<gtk::Widget>, on: bool) {
+    if let Some(w) = w.get() {
         w.set_visible(on);
     }
 }
 
-fn grab(w: *mut gtk::ffi::GtkWidget) {
-    if let Some(w) = widget_of(w) {
+fn grab(w: &Slot<gtk::Widget>) {
+    if let Some(w) = w.get() {
         w.grab_focus();
     }
 }
 
 fn editor_shown(app: App) -> bool {
-    app.editor_dedicated.get() && visible(app.editor_box.ptr())
+    app.editor_dedicated.get() && visible(&app.editor_box)
 }
 
 fn has_dockable_tabs(app: App) -> bool {
@@ -206,14 +199,10 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
     let _ = btn;
     let bookmarks = app.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS;
     if bookmarks || current.as_deref() != Some(target) {
-        let t = crate::glib::cstring(target);
-        // SAFETY: the application, a C string
-        unsafe {
-            if bookmarks {
-                explorer_set_view(app, SIDEBAR_VIEW_FILES);
-            }
-            reload_directory(app, t.as_ptr());
+        if bookmarks {
+            explorer_set_view(app, SIDEBAR_VIEW_FILES);
         }
+        reload_directory(app, target);
     }
 }
 
@@ -223,24 +212,25 @@ pub fn toggle_files_pill(app: App) {
     if !a.left_vbox.is_set() {
         return;
     }
-    let cur = visible(a.left_vbox.ptr());
-    let preview_vis = visible(a.viewer_box.ptr());
-    let term_vis = visible(a.term_scroll.ptr());
+    let cur = visible(&a.left_vbox);
+    let preview_vis = visible(&a.viewer_box);
+    let term_vis = visible(&a.term_scroll);
     let editor_vis = editor_shown(app);
     if cur && !preview_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app.left_vbox.ptr(), !cur);
+    set_visible(&app.left_vbox, !cur);
     update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
-        grab(app.tree_view.ptr().cast());
+        grab(&app.tree_view);
     } else if preview_vis {
-        grab(app.text_view.ptr());
+        grab(&app.text_view);
     } else if editor_vis {
-        let view = editor_current_tab(app).as_ref().map_or(null_mut(), |t| t.view.ptr());
-        grab(view);
+        if let Some(tab) = editor_current_tab(app) {
+            grab(&tab.view);
+        }
     }
 }
 
@@ -249,22 +239,22 @@ pub fn toggle_preview_pill(app: App) {
     if !app.viewer_box.is_set() {
         return;
     }
-    let cur = visible(app.viewer_box.ptr());
-    let files_vis = visible(app.left_vbox.ptr());
+    let cur = visible(&app.viewer_box);
+    let files_vis = visible(&app.left_vbox);
     let editor_vis = editor_shown(app);
-    let term_vis = visible(app.term_scroll.ptr());
+    let term_vis = visible(&app.term_scroll);
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app.viewer_box.ptr(), !cur);
+    set_visible(&app.viewer_box, !cur);
     update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
         minimap_update_visibility(app);
-        grab(app.text_view.ptr());
+        grab(&app.text_view);
     } else if files_vis {
-        grab(app.tree_view.ptr().cast());
+        grab(&app.tree_view);
     }
 }
 
@@ -272,34 +262,34 @@ fn on_term_pill_clicked(app: App) {
     if !app.term_scroll.is_set() {
         return;
     }
-    let cur = visible(app.term_scroll.ptr());
-    let files_vis = visible(app.left_vbox.ptr());
-    let preview_vis = visible(app.viewer_box.ptr());
+    let cur = visible(&app.term_scroll);
+    let files_vis = visible(&app.left_vbox);
+    let preview_vis = visible(&app.viewer_box);
     let editor_vis = editor_shown(app);
     if cur {
         if !files_vis && !preview_vis && !editor_vis {
             return; // keep at least one panel visible
         }
         layout_begin(app);
-        set_visible(app.term_scroll.ptr(), false);
+        set_visible(&app.term_scroll, false);
         update_path_label(app);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
         if files_vis {
-            grab(app.tree_view.ptr().cast());
+            grab(&app.tree_view);
         } else if preview_vis {
-            grab(app.text_view.ptr());
+            grab(&app.text_view);
         }
     } else {
         layout_begin(app);
-        set_visible(app.right_paned.ptr(), true);
-        set_visible(app.term_scroll.ptr(), true);
+        set_visible(&app.right_paned, true);
+        set_visible(&app.term_scroll, true);
         #[cfg(have_vte)]
         {
             let panes = visible_panes(app);
             if panes.is_empty() {
                 term_spawn_pane(app, 0);
             } else {
-                match last_focused(app) {
+                match terminal_last_focused(app) {
                     Some(w) => w.grab_focus(),
                     None => panes[0].grab_focus(),
                 };
@@ -346,15 +336,14 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
     for i in 0..26u8 {
         if drives & (1 << i) != 0 {
             let letter = b'A' + i;
-            let path = CString::new([letter, b':', b'\\']).unwrap_or_default();
+            let path = [letter, b':', b'\\'];
             let label = CString::new([letter, b':']).unwrap_or_default();
             let btn = gtk::Button::new();
             btn.set_child(Some(&glyph_label(Some(b"root"), Some(&label))));
             btn.set_has_frame(false);
             btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
                 popover.popdown();
-                // SAFETY: the application, a C string
-                unsafe { reload_directory(app, path.as_ptr()) };
+                reload_directory(app, &path);
             }));
             b.append(&btn);
         }
@@ -739,13 +728,13 @@ pub fn update_path_label(app: App) {
         }
     }
 
-    let files_vis = visible_or_none(app.left_vbox.ptr());
-    let preview_vis = visible_or_none(app.viewer_box.ptr());
+    let files_vis = visible_or_none(&app.left_vbox);
+    let preview_vis = visible_or_none(&app.viewer_box);
     let editor_vis = editor_shown(app);
-    let term_vis = visible(app.term_scroll.ptr());
+    let term_vis = visible(&app.term_scroll);
 
-    set_visible(app.editor_paned.ptr(), preview_vis || editor_vis);
-    set_visible(app.right_paned.ptr(), preview_vis || editor_vis || term_vis);
+    set_visible(&app.editor_paned, preview_vis || editor_vis);
+    set_visible(&app.right_paned, preview_vis || editor_vis || term_vis);
 
     if let Some(b) = &t.files_btn {
         set_class(b, "pill-active", files_vis);
@@ -797,18 +786,15 @@ pub fn update_path_label(app: App) {
     }
     if let Some(b) = &t.help_btn {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = visible(app.help_window.ptr()) || help_guide_is_open(app);
+        let help_vis = visible(&app.help_window) || help_guide_is_open(app);
         set_class(b, "pill-active", help_vis);
     }
 
     sysmon_indicator_sync(t.sysmon_btn.as_ref(), app);
 
     // Explorer panel header (VS Code style): view title + current folder section
-    // SAFETY: the application; base_dir NULL or a C string of it
-    unsafe {
-        if sidebar_header_update(app) != 0 {
-            git_tab_update(app, app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
-        }
+    if sidebar_header_update(app) != 0 {
+        git_tab_update(app, app.base_dir.get().as_deref());
     }
 
     emit(app, APP_EVENT_STATUS_CHANGED);

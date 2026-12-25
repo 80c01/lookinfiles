@@ -9,6 +9,7 @@
 //! aside, back and removed; calls on NULL. Needs a display: skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
@@ -20,6 +21,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::*;
 use lookin::core::app_types::VirtualLayout;
+use crate::support::preview_raw::disk_usage_tab_show;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use std::cell::{Cell, RefCell};

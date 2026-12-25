@@ -21,7 +21,7 @@ use lookin::core::app_types::DeepSearchRequest;
 use lookin::core::disk_scan::{DiskScan, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use glib::translate::from_glib_none;
-use lookin::gtk_glue::to_c;
+use crate::support::raw_slots::to_c;
 use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;

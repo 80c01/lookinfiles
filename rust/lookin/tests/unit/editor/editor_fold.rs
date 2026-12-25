@@ -15,9 +15,11 @@
 //! just before the wait ends. The language server is a fake one
 //! (support::fake_lsp) asked by the real code_intel; the built-in scan
 //! tells its hook when it starts and ends; the messages are the
-//! texts the real editor_mode_message() puts in the mode's message label
+//! texts the real message_str() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::diff_gutter_attach;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
@@ -27,14 +29,14 @@ use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_defs::widget_of;
+use crate::support::raw_slots::app_widget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use lookin::test_hooks;
-use lookin::widgets::diff_gutter::{diff_gutter_attach, DIFF_GUTTER_WIDTH};
+use lookin::widgets::diff_gutter::DIFF_GUTTER_WIDTH;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
@@ -232,9 +234,9 @@ unsafe fn view_init(w: *mut World, t: &Tab, planted: &Planted, path: &str, mode:
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
         }
         let m = MSG_LABEL.get();
-        (*st).np_status_label = widget_of(m);
-        (*st).emacs_mb_echo = widget_of(m);
-        (*st).vim_cl_echo = widget_of(m);
+        (*st).np_status_label = app_widget(m);
+        (*st).emacs_mb_echo = app_widget(m);
+        (*st).vim_cl_echo = app_widget(m);
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         diff_gutter_attach((*t).view.ptr(), 1);
         crate::support::editor::list_push(&(*(*w).app).editors, t);

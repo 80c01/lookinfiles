@@ -5,6 +5,7 @@
 //! close it; nothing is shown when nothing applies; a page without a tab
 //! label gets none. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
@@ -13,11 +14,10 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::support::preview_raw::{preview_location_shown, preview_state_set_file, preview_tagbar_wrap};
 use lookin::preview::preview_doc::PreviewDoc;
-use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
-use lookin::preview::preview_state::preview_state_set_file;
-use lookin::preview::preview_tagbar::{preview_tagbar_shown, preview_tagbar_wrap};
+use lookin::preview::preview_tagbar::preview_tagbar_shown;
 use lookin::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_new};
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
@@ -71,7 +71,7 @@ fn setup(minimap: bool) -> Fixture {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
-            minimap_viewer_new(app);
+            crate::support::raw_slots::to_c(minimap_viewer_new(app));
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, label }

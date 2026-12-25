@@ -2,6 +2,8 @@
 //! the mode state of a tab, its prefixes, and the functions of the mode
 //! files.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
@@ -9,7 +11,7 @@ use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// EmacsPrefix
@@ -292,17 +294,11 @@ pub fn mode_state_new(tab: &Tab, app: App) -> ModeState {
 #[derive(Default)]
 struct ModeSlot(RefCell<Option<ModeState>>);
 
-fn slot_state(tab: &Tab) -> Option<ModeState> {
+/// The mode state of tab, shared (None: no state). To read or change it,
+/// use with_state()
+pub fn mode_state(tab: &Tab) -> Option<ModeState> {
     let slot = tab.ext.get::<ModeSlot>();
     slot.and_then(|s| s.0.borrow().clone())
-}
-
-/// The mode state of tab, or NULL: valid while the tab holds it
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn mode_state(tab: &Tab) -> *mut EditorModeState {
-    slot_state(tab).map_or(std::ptr::null_mut(), |s| s.as_ptr())
 }
 
 /// Make st the mode state of tab (the one it replaces is dropped)
@@ -316,51 +312,24 @@ pub fn mode_state_take(tab: &EditorTab) -> Option<ModeState> {
     tab.ext.take::<ModeSlot>().and_then(|s| s.0.take())
 }
 
-/// The mode state of tab, to read or change (None for NULL or no state).
-/// Short-lived: not kept across a call that may reach the state again
-pub fn mode_state_mut<'a>(tab: &Tab) -> Option<&'a mut EditorModeState> {
-    // SAFETY: NULL or an editor tab, its mode state NULL or its own (alive
-    // with the tab)
-    unsafe { mode_state(tab).as_mut() }
-}
-
 /// f with the mode state of tab (None for NULL or no state). f calls
 /// nothing that may reach the state again (no widget call, no signal): a
 /// call made while f runs finds no state
 pub fn with_state<T>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
-    let state = slot_state(tab)?;
+    let state = mode_state(tab)?;
     let mut st = state.try_borrow_mut().ok()?;
     Some(f(&mut st))
 }
 
-/// The Vim engine of a tab in Vim mode (tab NULL or an editor tab)
+/// The Vim engine of a tab in Vim mode
 pub fn tab_vim(tab: &Tab) -> Option<std::rc::Rc<VimEngine>> {
-    // SAFETY: NULL or an editor tab, its mode state NULL or its own
-    unsafe {
-        let st = mode_state(tab);
-        if !st.is_null() && tab.mode.get() == crate::editor::editor_defs::EDITOR_MODE_VIM {
-            (*st).vim.clone()
-        } else {
-            None
-        }
+    if tab.mode.get() != crate::editor::editor_defs::EDITOR_MODE_VIM {
+        return None;
     }
+    with_state(tab, |s| s.vim.clone()).flatten()
 }
 
 // ---- Helpers of the Rust editor modules ----
-
-/// The object of a raw pointer of the C-shaped structures (EditorTab,
-/// EditorModeState), None for NULL or another type. A plain reference: a
-/// floating widget stays floating, where from_glib_none() would sink it
-///
-/// # Safety
-/// `p` is NULL or a live GObject.
-pub unsafe fn obj_ref<T: gtk4::glib::object::ObjectType + gtk4::prelude::IsA<gtk4::glib::Object>>(p: *mut c_void) -> Option<T> {
-    if p.is_null() {
-        return None;
-    }
-    let o: gtk4::glib::Object = gtk4::glib::translate::from_glib_full(gtk4::glib::gobject_ffi::g_object_ref(p.cast()));
-    gtk4::prelude::Cast::downcast(o).ok()
-}
 
 thread_local! {
     /// The handlers (closures) of each tab on its buffer and other objects,
@@ -387,26 +356,4 @@ pub fn tab_release_handlers(tab: &Tab) {
             gtk4::prelude::ObjectExt::disconnect(&o, id);
         }
     }
-}
-
-/// g_signal_connect_data() of a handler of any signature (cast to a plain
-/// function pointer, as G_CALLBACK() does); flags: G_CONNECT_AFTER...
-///
-/// # Safety
-/// `object` is a GObject, `handler` a function of the signal's signature.
-pub unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void, flags: c_uint)
-                      -> std::ffi::c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gtk4::glib::gobject_ffi::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, flags)
-}
-
-/// text_tag_create() (ensure FALSE) or text_tag_ensure() with string
-/// properties (role values such as "@bg_view")
-///
-/// # Safety
-/// `buffer` is a text buffer.
-pub unsafe fn tag_strings(buffer: *mut gtk4::ffi::GtkTextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, &CStr)])
-                          -> *mut gtk4::ffi::GtkTextTag {
-    let props: Vec<(&CStr, crate::theme::text_tags::TagVal)> = props.iter().map(|&(n, v)| (n, crate::theme::text_tags::TagVal::S(v))).collect();
-    gtk4::glib::object::ObjectType::as_ptr(&crate::theme::text_tags::text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), ensure, &props))
 }

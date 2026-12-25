@@ -8,6 +8,7 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::{App};
 use crate::support::app::{app_new, gstr};
@@ -19,7 +20,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_goto::code_goto_implementation;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
@@ -57,8 +58,7 @@ fn init() {
     set_contents(p.join("src").join("shape.c"), "\n\n\n\n\n\n\n\n\nint shape_area(struct shape* s) { return 0; }\n");
     set_contents(p.join("a.c"), "\n\n\nstruct shape;\n");
     PROJECT.set(p.to_str().unwrap().to_string());
-    // SAFETY: a hook of the editor's signature
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
 }
 
 fn fini() {

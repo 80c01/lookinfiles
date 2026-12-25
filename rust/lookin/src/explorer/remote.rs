@@ -659,9 +659,7 @@ fn remote_show_message(app: App, title: &str, message: &str) {
 /// Switch to the files view, into the machine's folder
 fn open_files(app: App, mount_point: &[u8]) {
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-    let m = g::cstring(mount_point);
-    // SAFETY: the application, a C string
-    unsafe { reload_directory(app, m.as_ptr()) };
+    reload_directory(app, mount_point);
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -744,9 +742,7 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
         // Fall back to home directory
         let home = glib::home_dir();
         if !home.as_os_str().is_empty() {
-            let h = g::cstring(&g::path_bytes(&home));
-            // SAFETY: the application, a C string
-            unsafe { reload_directory(app, h.as_ptr()) };
+            reload_directory(app, &g::path_bytes(&home));
         }
     }
     refresh(app);

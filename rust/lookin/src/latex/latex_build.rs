@@ -1,20 +1,22 @@
 //! The PDF of LaTeX documents in the preview (latex/latex_build.rs)
 
-use crate::preview::preview_state::{preview_state_path, preview_state_set_file, preview_state_set_from_editor,
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_state::{self, preview_state_set_from_editor,
                                  preview_state_set_raw, preview_state_set_zoom};
 use crate::preview::viewer_text::load_file_content;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
-use crate::explorer::fs_watch::monitor_file;
-use crate::glib::{cstr, cstring};
+use crate::explorer::fs_watch::watch_file;
+use crate::glib::{basename, cstring};
 use crate::latex::latex_sync::latex_sync_after_build;
 use crate::tasks::task_latex::{task_latex_output, task_latex_root};
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_int, CString};
 use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
 /// The state of an application (in its Ext, made on first use)
@@ -36,37 +38,30 @@ fn is_tex(path: &[u8]) -> bool {
 /// The file at path was saved from an editor tab: when it is a .tex file
 /// and compiling on save is on, app->latex_saved_path = path and
 /// APP_EVENT_LATEX_SAVED (task_run compiles it)
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn latex_build_saved(app: App, path: *const c_char) {
-    if !cstr(path).is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
+pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
+    if !path.is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
         return;
     }
-    app.latex_saved_path.set(crate::glib::cstr(path));
+    app.latex_saved_path.set(path);
     app_emit(app, APP_EVENT_LATEX_SAVED);
 }
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
 /// when shown already), at the place of the editor's cursor
-///
-/// # Safety
-/// `pdf` NULL or a C string.
-pub unsafe fn latex_build_show_built(app: App, pdf: *const c_char) {
-    let Some(path) = cstr(pdf) else { return };
-    if cstr(preview_state_path(app)) == Some(path) {
+pub fn latex_build_show_built(app: App, pdf: &[u8]) {
+    if preview_state::is_path(app, pdf) {
         app_emit(app, APP_EVENT_PREVIEW_STALE);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
-        let name = cstring(crate::glib::basename(path));
+        let name = basename(pdf);
         preview_state_set_raw(app, 0);
         preview_state_set_zoom(app, 1.0);
         app.file_dirty.set(false);
-        load_file_content(app, name.as_ptr(), pdf);
-        preview_state_set_file(app, pdf, name.as_ptr());
+        load_file_content(app, name, pdf);
+        preview_state::set_file(app, Some(pdf), Some(name));
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
-        monitor_file(app, pdf);
+        watch_file(app, Some(pdf));
         app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
     latex_sync_after_build(app);
@@ -82,11 +77,11 @@ fn find_pdf(saved: &CString) -> Option<CString> {
 
 /// The tab of the .tex file at path was selected: show the PDF of its main
 /// document in the preview when it was built (found in a worker)
-///
-/// # Safety
-/// ; `path` NULL or a C string.
-pub unsafe fn latex_build_show_pdf(app: App, path: *const c_char) {
-    let Some(saved) = cstr(path).filter(|p| is_tex(p)).map(cstring) else { return };
+pub fn latex_build_show_pdf(app: App, path: &[u8]) {
+    if !is_tex(path) {
+        return;
+    }
+    let saved = cstring(path);
     let ext = &app.ext;
     if let Some(old) = ext.with_mut(|st: &mut LatexBuild| st.finding.take()) {
         old.cancel();
@@ -107,10 +102,10 @@ pub unsafe fn latex_build_show_pdf(app: App, path: *const c_char) {
         if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.as_bytes())) {
             return;
         }
-        if cstr(preview_state_path(app)) == Some(pdf.as_bytes()) {
+        if preview_state::is_path(app, pdf.as_bytes()) {
             return;
         }
-        latex_build_show_built(app, pdf.as_ptr());
+        latex_build_show_built(app, pdf.as_bytes());
     });
 }
 
@@ -123,6 +118,5 @@ pub fn latex_build_free(app: App) {
             finding.cancel();
         }
     }
-    app.latex_saved_path.clear();
     app.latex_saved_path.clear();
 }

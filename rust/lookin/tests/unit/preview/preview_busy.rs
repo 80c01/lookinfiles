@@ -14,6 +14,8 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::support::preview_raw::{preview_busy_attach, preview_busy_show_then, preview_busy_start,
+                                  preview_busy_wrap};
 use lookin::preview::preview_busy::*;
 use std::cell::Cell;
 use std::ffi::c_int;

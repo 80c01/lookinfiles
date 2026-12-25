@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use crate::gtk_glue::set_rust_data;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
@@ -21,7 +21,6 @@ use std::cell::RefCell;
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 const MAX_ITEMS: usize = 20;
 const MAX_HISTORY: usize = 30;
@@ -519,7 +518,7 @@ fn on_entry_key_press(game: &RefCell<ZorkGame>, keyval: gdk::Key) -> glib::Propa
 
 /// The Zork tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
-pub fn game_zork_create_tab(app: App) -> *mut Widget {
+pub fn game_zork_create_tab(app: App) -> gtk::Widget {
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bx.set_vexpand(true);
     bx.set_hexpand(true);
@@ -610,7 +609,7 @@ pub fn game_zork_create_tab(app: App) -> *mut Widget {
     }
 
     set_rust_data(&bx, "zork-data", game);
-    set_data_ptr(&bx, c"game-focus-widget", entry.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&bx, &entry);
 
-    to_c(bx)
+    bx.upcast()
 }

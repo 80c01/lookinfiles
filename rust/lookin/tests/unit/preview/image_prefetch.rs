@@ -6,6 +6,7 @@
 //! (opened for writing while a reader waits, closed at once: an empty
 //! file). Waits poll. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use gtk4::prelude::Cast as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;

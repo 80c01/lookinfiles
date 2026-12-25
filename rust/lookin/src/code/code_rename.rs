@@ -3,6 +3,8 @@
 //! AppDialog asks the new name, the workspace edit is applied to the open
 //! tabs and the files (code_edits.rs), a summary is shown.
 
+#![forbid(unsafe_code)]
+
 use std::rc::Weak;
 use crate::core::app_types::Tab;
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
@@ -56,14 +58,9 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
     let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
     let (old, new, e_str, f_str) = (cstring(&ctx.old_name), cstring(new_name), cstring(&e_str), cstring(&f_str));
     let summary = if failed > 0 {
-        // SAFETY: the format takes these arguments (more than printf()
-        // takes); the result is a new string
-        let s = unsafe {
-            crate::glib::take(gtk4::glib::ffi::g_strdup_printf(
-                tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)").as_ptr(), old.as_ptr(), new.as_ptr(),
-                e_str.as_ptr(), f_str.as_ptr(), failed))
-        };
-        cstring(&s.unwrap_or_default())
+        let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes()),
+                    Arg::U(failed)];
+        cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
     } else {
         let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes())];
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))

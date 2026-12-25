@@ -186,7 +186,7 @@ unsafe extern "C" fn on_poll(data: *mut c_void) -> gffi::gboolean {
             l = (*l).next;
         }
         gffi::g_list_free(tops);
-        let running = |a: &App| gffi::g_main_loop_is_running(a.main_loop.get().cast()) != 0;
+        let running = |a: &App| a.main_loop.get().is_some_and(|l| l.is_running());
         if !FOUND_APP.get().is_some_and(|a| running(&a)) {
             FOUND_APP.set(None);
             return gffi::GTRUE;
@@ -250,7 +250,7 @@ fn check_folder_run(app: App) {
         print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
         print(&format!(
             "wired {} {} {}\n",
-            (a.selection_changed_id.get() != 0) as i32,
+            a.selection_changed_id.borrow().is_some() as i32,
             (a.help_window.is_set()) as i32,
             (a.workspace_hbox.is_set() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
         ));

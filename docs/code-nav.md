@@ -232,7 +232,7 @@ Notes:
   gives (the tab's mode, the global mode for the preview): moving, and a
   search bar at its bottom over every name, collapsed rows included (a
   match opens the rows above it); panel and tab keys go back to the owner
-  (`focus_route_panel_action()`).
+  (`focus_route::panel_action()`).
 
 ## Known limits
 

@@ -2,10 +2,11 @@
 //! the tab's structure, the run states, and the functions of the files still
 //! in C. The Rust files of the tab call each other directly.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::ffi as gl;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
@@ -192,15 +193,6 @@ impl<T: IsA<gtk4::Widget>> W<T> {
     pub fn get(&self) -> *mut GtkWidget {
         self.0.borrow().as_ref().map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().to_glib_none().0)
     }
-
-    /// Set from a raw widget, floating or not (held from now on)
-    ///
-    /// # Safety
-    /// `w` is a widget of type T.
-    pub unsafe fn set(&self, w: *mut GtkWidget) {
-        let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w);
-        self.put(&widget.downcast::<T>().expect("widget of the tab of another type"));
-    }
 }
 
 /// The page of the tab, not held (it holds the tab)
@@ -333,23 +325,6 @@ impl Str {
 
     pub fn put(&self, text: Option<&str>) {
         self.0.replace(text.map(|s| std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()));
-    }
-
-    /// Set to a copy of the C string s (NULL: none)
-    ///
-    /// # Safety
-    /// `s` is NULL or a C string.
-    pub unsafe fn set_c(&self, s: *const c_char) {
-        self.0.replace(if s.is_null() { None } else { Some(std::ffi::CStr::from_ptr(s).to_owned()) });
-    }
-
-    /// Set to the string s of GLib (NULL: none), taken and freed
-    ///
-    /// # Safety
-    /// `s` is NULL or a string of g_malloc().
-    pub unsafe fn set(&self, s: *mut c_char) {
-        self.set_c(s);
-        gl::g_free(s.cast());
     }
 }
 
@@ -524,22 +499,6 @@ impl IpynbPage {
 /// The tab of a notebook page, or None
 pub fn tab_of_widget(page: &gtk4::Widget) -> Option<Rc<IpynbTab>> {
     page.downcast_ref::<IpynbPage>().and_then(IpynbPage::tab)
-}
-
-/// The tab of a notebook page, or NULL (raw callers)
-///
-/// # Safety
-/// `root` is NULL or a GObject.
-pub unsafe fn tab_of_raw(root: *mut GtkWidget) -> *mut IpynbTab {
-    if root.is_null() {
-        return null_mut();
-    }
-    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(root);
-    match tab_of_widget(&w) {
-        // Owned by the page, alive while it is
-        Some(t) => Rc::as_ptr(&t) as *mut IpynbTab,
-        None => null_mut(),
-    }
 }
 
 impl Drop for IpynbTab {

@@ -3,6 +3,8 @@
 //! WSL distributions, containers, notebooks, bookmark folders, the notes
 //! trash, saved searches and Canvas notes, as typed lines and as plain text.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_doc::{CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE, CANVAS_BLOCK_TEXT as BLOCK_TEXT};
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;

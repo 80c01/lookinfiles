@@ -9,6 +9,8 @@
 //! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
@@ -19,13 +21,12 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::app_notice_get;
 use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use glib::object::ObjectType;
 use glib::translate::from_glib_none;
-use lookin::gtk_glue::to_c;
+use crate::support::raw_slots::to_c;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;

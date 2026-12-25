@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 5195 | -15146 |
-| raw_ptr | 38798 | 4849 | -33949 |
-| extern_fn | 6957 | 342 | -6615 |
+| unsafe | 20341 | 4507 | -15834 |
+| raw_ptr | 38798 | 4193 | -34605 |
+| extern_fn | 6957 | 279 | -6678 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 23 | -241 |
+| transmute | 264 | 22 | -242 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -118,9 +118,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 95.2 %
+## Step 4: layer 1 (foundation): 95.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 160 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 411 now). 139 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 160 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 378 now). 144 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -142,9 +142,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 160 modules of lay
 | core/diagnostics.rs | 23 | 1 | 89 | 2 | in progress |
 | core/disk_remote.rs | 7 | 0 | 20 | 0 | safe |
 | core/disk_scan.rs | 32 | 0 | 126 | 0 | safe |
-| core/disk_volumes.rs | 14 | 2 | 89 | 2 | in progress |
+| core/disk_volumes.rs | 14 | 1 | 89 | 2 | in progress |
 | core/event_queue.rs | 0 | 0 | 0 | 0 | safe |
-| core/file_types.rs | 12 | 1 | 18 | 0 | in progress |
+| core/file_types.rs | 12 | 0 | 18 | 0 | safe |
 | core/folder_complete.rs | 5 | 0 | 15 | 0 | safe |
 | core/i18n.rs | 5 | 3 | 41 | 19 | in progress |
 | core/line_diff.rs | 3 | 0 | 8 | 0 | safe |
@@ -173,7 +173,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 160 modules of lay
 | core/vfs.rs | 62 | 0 | 206 | 0 | safe |
 | core/vfs_cache.rs | 6 | 0 | 43 | 0 | safe |
 | core/vfs_watch.rs | 16 | 0 | 47 | 0 | safe |
-| core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
+| core/wsl_distros.rs | 10 | 0 | 25 | 0 | safe |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |
 | editor/editor_stamp.rs | 4 | 0 | 8 | 0 | safe |
 | editor/file_save.rs | 3 | 0 | 23 | 0 | safe |
@@ -244,12 +244,12 @@ Progress = the share of `unsafe` + raw pointers gone from the 160 modules of lay
 | preview/preview_cache.rs | 9 | 0 | 20 | 0 | safe |
 | preview/preview_doc.rs | 48 | 0 | 135 | 0 | safe |
 | preview/preview_formats.rs | 44 | 0 | 133 | 0 | safe |
-| preview/preview_media.rs | 2 | 2 | 4 | 2 | in progress |
+| preview/preview_media.rs | 2 | 0 | 4 | 0 | safe |
 | preview/preview_source.rs | 6 | 0 | 24 | 0 | safe |
 | preview/web_address.rs | 6 | 1 | 4 | 1 | in progress |
 | preview/web_keys.rs | 1 | 0 | 0 | 0 | safe |
 | search/deep_query.rs | 16 | 3 | 50 | 7 | in progress |
-| search/deep_search.rs | 21 | 1 | 69 | 2 | in progress |
+| search/deep_search.rs | 21 | 0 | 69 | 0 | safe |
 | search/deep_search_remote.rs | 5 | 0 | 19 | 0 | safe |
 | search/deep_search_store.rs | 11 | 0 | 40 | 0 | safe |
 | search/fuzzy_match.rs | 2 | 0 | 6 | 0 | safe |
@@ -258,7 +258,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 160 modules of lay
 | tasks/task_choice.rs | 4 | 0 | 60 | 0 | safe |
 | tasks/task_config.rs | 7 | 0 | 30 | 0 | safe |
 | tasks/task_def.rs | 5 | 0 | 32 | 0 | safe |
-| tasks/task_detect.rs | 16 | 1 | 28 | 0 | in progress |
+| tasks/task_detect.rs | 16 | 0 | 28 | 0 | safe |
 | tasks/task_parse.rs | 12 | 0 | 20 | 0 | safe |
 | terminal/vt_pty.rs | 16 | 13 | 72 | 22 | in progress |
 | terminal/vt_screen.rs | 17 | 0 | 25 | 0 | safe |
@@ -285,41 +285,41 @@ Progress = the share of `unsafe` + raw pointers gone from the 160 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 92.6 %
+## Step 5: widgets and features (layers 2 to 5): 97.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 359 modules above layer 1 since the crates of step 5 came in (27475 then, 2028 now). 201 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 361 modules above layer 1 since the crates of step 5 came in (27475 then, 652 now). 316 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
-| app/ | 2 | 0 | 109 | 14 |
-| canvas/ | 26 | 24 | 1874 | 19 |
-| chrome/ | 13 | 0 | 1817 | 77 |
+| app/ | 2 | 0 | 109 | 5 |
+| canvas/ | 26 | 25 | 1874 | 2 |
+| chrome/ | 13 | 12 | 1817 | 1 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 26 | 2978 | 62 |
-| core/ | 23 | 12 | 1814 | 288 |
-| debug/ | 8 | 5 | 1160 | 14 |
-| diskuse/ | 7 | 6 | 761 | 14 |
-| editor/ | 44 | 25 | 2646 | 402 |
-| explorer/ | 24 | 10 | 1914 | 66 |
+| code/ | 32 | 30 | 2978 | 3 |
+| core/ | 23 | 15 | 1814 | 252 |
+| debug/ | 8 | 7 | 1160 | 1 |
+| diskuse/ | 7 | 7 | 761 | 0 |
+| editor/ | 44 | 39 | 2646 | 7 |
+| explorer/ | 24 | 22 | 1914 | 2 |
 | formats/ | 2 | 0 | 42 | 42 |
-| games/ | 14 | 5 | 468 | 19 |
-| git/ | 13 | 12 | 1219 | 5 |
-| jupyter/ | 12 | 6 | 1122 | 43 |
-| latex/ | 2 | 0 | 148 | 10 |
-| media/ | 12 | 7 | 893 | 22 |
-| notes/ | 4 | 0 | 359 | 27 |
+| games/ | 14 | 10 | 468 | 4 |
+| git/ | 13 | 13 | 1219 | 0 |
+| jupyter/ | 12 | 11 | 1122 | 4 |
+| latex/ | 2 | 2 | 148 | 0 |
+| media/ | 12 | 10 | 893 | 4 |
+| notes/ | 4 | 4 | 359 | 0 |
 | office/ | 2 | 2 | 0 | 0 |
-| org/ | 3 | 1 | 110 | 4 |
-| preview/ | 35 | 15 | 2357 | 419 |
-| search/ | 11 | 6 | 1089 | 22 |
-| sysmon/ | 3 | 1 | 310 | 10 |
-| tasks/ | 6 | 1 | 553 | 81 |
-| terminal/ | 6 | 1 | 741 | 148 |
-| theme/ | 5 | 3 | 244 | 40 |
+| org/ | 3 | 3 | 110 | 0 |
+| preview/ | 36 | 29 | 2357 | 226 |
+| search/ | 11 | 10 | 1089 | 2 |
+| sysmon/ | 3 | 3 | 310 | 0 |
+| tasks/ | 6 | 6 | 553 | 0 |
+| terminal/ | 7 | 5 | 741 | 85 |
+| theme/ | 5 | 5 | 244 | 0 |
 | tools/ | 2 | 1 | 14 | 5 |
-| vim/ | 16 | 14 | 405 | 19 |
-| widgets/ | 20 | 11 | 1493 | 105 |
-| workspace/ | 11 | 6 | 636 | 51 |
+| vim/ | 16 | 16 | 405 | 0 |
+| widgets/ | 20 | 17 | 1493 | 7 |
+| workspace/ | 11 | 11 | 636 | 0 |
 
 ## Step 6: AppData and tabs owned by Rust: 100.0 %
 

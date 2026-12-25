@@ -9,6 +9,7 @@
 //! message in Emacs mode; outside a call it is said; Escape hides the card;
 //! a trigger character asks after the delay.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

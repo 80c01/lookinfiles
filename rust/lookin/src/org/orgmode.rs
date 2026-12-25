@@ -3,8 +3,8 @@
 //! text buffer (md_show), and clicks and keys on the preview (TODO cycle,
 //! checkbox, folding, links) written back to the file on disk.
 
-use crate::editor::editor::editor_open_file;
-use crate::preview::preview_state::{preview_state_name, preview_state_path, preview_state_raw};
+use crate::editor::editor::editor_open;
+use crate::preview::preview_state::{self, preview_state_raw};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
@@ -189,11 +189,7 @@ pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_in
 
 /// The preview shows an Org file, rendered (not raw)
 fn org_preview(app: App) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let name = preview_state_name(app);
-        is_org_file(crate::glib::cstr(name).unwrap_or_default()) && preview_state_raw(app) == 0
-    }
+    is_org_file(&preview_state::name(app).unwrap_or_default()) && preview_state_raw(app) == 0
 }
 
 /// The preview's text view and buffer, None if not built
@@ -211,10 +207,7 @@ fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
 
 /// The path of the previewed file
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec)
-    }
+    preview_state::path(app)
 }
 
 /// The line info of the cursor's line
@@ -226,62 +219,58 @@ fn cursor_line_info(buffer: &gtk4::TextBuffer) -> Option<OrgLineInfo> {
 /// Handle a click on an Org document in the preview (cycles TODOs,
 /// folds/unfolds headings, toggles checkboxes, opens links)
 pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some((view, buffer)) = preview_view(app) else { return 0 };
-        if !org_preview(app) {
-            return 0;
-        }
-        // Past the end of a line: its end (GTK fills the iter there too)
-        let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
-            let (mut iter, _) = view.line_at_y(y as c_int);
-            if !iter.ends_line() {
-                iter.forward_to_line_end();
-            }
-            iter
-        });
-        let Some(info) = find_line_info(&buffer, iter.line()) else { return 0 };
-
-        // 1. If clicked on link, open it
-        if let Some(target) = &info.link_target {
-            if target.contains("://") {
-                let launcher = gtk4::UriLauncher::new(target);
-                let window: Option<gtk4::Window> = app.window.get().and_downcast();
-                launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
-                return 1;
-            } else if std::path::Path::new(target).exists() {
-                let t = crate::glib::cstring(target.as_bytes());
-                editor_open_file(app, t.as_ptr(), t.as_ptr());
-                return 1;
-            }
-        }
-
-        // Check if click was on TODO tag
-        let table = buffer.tag_table();
-        let on_todo = ["org_todo", "org_done", "org_next", "org_running", "org_waiting"]
-            .iter()
-            .any(|name| table.lookup(name).is_some_and(|tag| iter.has_tag(&tag)));
-
-        if on_todo {
-            // Cycle TODO state
-            orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
-        }
-        if info.heading_level > 0 {
-            // Toggle heading folding
-            orgmode_toggle_heading_fold(app, info.file_line);
-            return 1;
-        }
-
-        // 2. If line has checkbox, toggle it
-        if info.is_checkbox {
-            orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
-        }
-        0
+    let Some((view, buffer)) = preview_view(app) else { return 0 };
+    if !org_preview(app) {
+        return 0;
     }
+    // Past the end of a line: its end (GTK fills the iter there too)
+    let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
+        let (mut iter, _) = view.line_at_y(y as c_int);
+        if !iter.ends_line() {
+            iter.forward_to_line_end();
+        }
+        iter
+    });
+    let Some(info) = find_line_info(&buffer, iter.line()) else { return 0 };
+
+    // 1. If clicked on link, open it
+    if let Some(target) = &info.link_target {
+        if target.contains("://") {
+            let launcher = gtk4::UriLauncher::new(target);
+            let window: Option<gtk4::Window> = app.window.get().and_downcast();
+            launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
+            return 1;
+        } else if std::path::Path::new(target).exists() {
+            editor_open(app, target.as_bytes(), target.as_bytes());
+            return 1;
+        }
+    }
+
+    // Check if click was on TODO tag
+    let table = buffer.tag_table();
+    let on_todo = ["org_todo", "org_done", "org_next", "org_running", "org_waiting"]
+        .iter()
+        .any(|name| table.lookup(name).is_some_and(|tag| iter.has_tag(&tag)));
+
+    if on_todo {
+        // Cycle TODO state
+        orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        return 1;
+    }
+    if info.heading_level > 0 {
+        // Toggle heading folding
+        orgmode_toggle_heading_fold(app, info.file_line);
+        return 1;
+    }
+
+    // 2. If line has checkbox, toggle it
+    if info.is_checkbox {
+        orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        return 1;
+    }
+    0
 }
 
 /// Org-mode keys in the viewer panel (Tab: fold heading, Shift+Tab: global

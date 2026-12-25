@@ -3,17 +3,18 @@
 //! protected from editing keys, RET running the command line and a command
 //! history (M-p / M-n, Up / Down on the prompt line).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::app_types::EDITOR_MODE_EMACS;
-use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
-use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
+use crate::editor::editor::{open_buffer, editor_set_tab_mode};
+use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::{color_column, diff_gutter};
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::translate::from_glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_uint, CStr};
@@ -75,8 +76,8 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 }
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
-pub unsafe fn editor_dunnet_open(app: App) -> Option<Tab> {
-    let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+pub fn editor_dunnet_open(app: App) -> Option<Tab> {
+    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EDITOR_MODE_EMACS);
     let tab = raw.as_ref()?;
     let buf = buffer_of(tab)?;
 
@@ -105,7 +106,7 @@ pub unsafe fn editor_dunnet_open(app: App) -> Option<Tab> {
     }
 
     editor_modes_update_status(tab);
-    editor_mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
+    mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)");
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
@@ -171,9 +172,7 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
 
     let ctrl = state & gdk::ffi::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::ffi::GDK_ALT_MASK != 0;
-    // SAFETY: any keyval is a gdk::Key
-    let gkey: gdk::Key = unsafe { from_glib(keyval) };
-    let k = key(gkey.to_lower());
+    let k = crate::gdk::to_lower(keyval);
 
     // RET executes the command on the prompt line
     if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].map(key).contains(&keyval) {
@@ -234,7 +233,7 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
     }
 
     // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
-    let ch = gkey.to_unicode().map_or(0, u32::from);
+    let ch = crate::gdk::to_unicode(keyval);
     if ((ctrl && !alt && k == key(gdk::Key::y)) || (!ctrl && !alt && ch >= 0x20 && ch != 0x7f))
         && (ins_off < prompt_off || sel_before)
     {

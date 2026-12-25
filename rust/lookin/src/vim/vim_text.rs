@@ -2,7 +2,7 @@
 //! (g_utf8_get_char(), g_utf8_next_char(): no validation), so that the
 //! ports behave as the C did on any text
 
-use gtk4::glib::ffi as glib;
+#![forbid(unsafe_code)]
 
 /// The byte at i, NUL past the end (the C strings end with one)
 pub fn byte(s: &[u8], i: usize) -> u8 {
@@ -57,10 +57,7 @@ pub fn get_char(s: &[u8], i: usize) -> u32 {
 
 /// g_unichar_to_utf8() appended (g_string_append_unichar())
 pub fn push_char(out: &mut Vec<u8>, c: u32) {
-    let mut buf = [0u8; 8];
-    // SAFETY: 6 bytes at most are written
-    let n = unsafe { glib::g_unichar_to_utf8(c, buf.as_mut_ptr().cast()) } as usize;
-    out.extend_from_slice(&buf[..n]);
+    out.extend_from_slice(&crate::glib::unichar_to_utf8(c));
 }
 
 /// The UTF-8 bytes of c (a gchar buf[8] filled by g_unichar_to_utf8())
@@ -113,16 +110,6 @@ pub fn index_to_offset(s: &[u8], a: usize, b: usize) -> usize {
     n
 }
 
-/// The bytes of a C string (empty for NULL)
-///
-/// # Safety
-/// `p` is NULL or a NUL-terminated string alive for 'a.
-pub unsafe fn bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
-    crate::glib::cstr(p).unwrap_or_default()
-}
-
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::{ToGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
 
 /// A text iterator (a gtk4-rs TextIter, copied as C copies it)
@@ -131,28 +118,6 @@ use gtk4::prelude::*;
 pub struct It(pub gtk4::TextIter);
 
 impl It {
-    pub fn zero() -> It {
-        // SAFETY: plain data, filled by GTK before use (as the C iterators)
-        It(unsafe { std::mem::zeroed() })
-    }
-    pub fn p(&self) -> *const gtk::GtkTextIter {
-        self.0.to_glib_none().0
-    }
-    pub fn m(&mut self) -> *mut gtk::GtkTextIter {
-        self.0.to_glib_none_mut().0
-    }
-    /// The C value of the iterator
-    pub fn raw(&self) -> gtk::GtkTextIter {
-        // SAFETY: a valid iterator, copied by value
-        unsafe { *self.p() }
-    }
-    /// The iterator C passed in
-    ///
-    /// # Safety
-    /// `p` is a valid GtkTextIter.
-    pub unsafe fn of(p: *const gtk::GtkTextIter) -> It {
-        It(*gtk4::TextIter::from_glib_ptr_borrow(p))
-    }
     pub fn fwd(&mut self) -> bool {
         self.0.forward_char()
     }
@@ -202,8 +167,8 @@ impl It {
     pub fn cmp(&self, o: &It) -> i32 {
         Ord::cmp(&self.0, &o.0) as i32
     }
-    pub fn buffer(&self) -> *mut gtk::GtkTextBuffer {
-        self.0.buffer().as_ptr()
+    pub fn buffer(&self) -> gtk4::TextBuffer {
+        self.0.buffer()
     }
     /// gtk_text_iter_get_slice(self, to)
     pub fn slice(&self, to: &It) -> Vec<u8> {
@@ -227,48 +192,6 @@ pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
 /// A GString of text up to its first NUL (the C strings stop there)
 pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
     gtk4::glib::GString::from(String::from_utf8_lossy(crate::glib::until_nul(text)).as_ref())
-}
-
-/// g_unichar_isupper()
-pub fn unichar_isupper(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isupper(c) != 0 }
-}
-
-/// g_unichar_isalpha()
-pub fn unichar_isalpha(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isalpha(c) != 0 }
-}
-
-/// g_unichar_isalnum()
-pub fn unichar_isalnum(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isalnum(c) != 0 }
-}
-
-/// g_unichar_isspace()
-pub fn unichar_isspace(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isspace(c) != 0 }
-}
-
-/// g_unichar_islower()
-pub fn unichar_islower(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_islower(c) != 0 }
-}
-
-/// g_unichar_toupper()
-pub fn unichar_toupper(c: u32) -> u32 {
-    // SAFETY: a plain Unicode conversion
-    unsafe { glib::g_unichar_toupper(c) }
-}
-
-/// g_unichar_tolower()
-pub fn unichar_tolower(c: u32) -> u32 {
-    // SAFETY: a plain Unicode conversion
-    unsafe { glib::g_unichar_tolower(c) }
 }
 
 /// Iterators of a buffer (as their C functions: a line past the end

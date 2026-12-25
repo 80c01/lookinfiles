@@ -2,17 +2,18 @@
 //! layouts). No C code reads these structures (Rust layout). The structures
 //! of other modules that AppData points to are opaque here (`c_void`).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use crate::core::settings_store::Settings;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
-use gtk4::glib::ffi::GMainLoop;
+use gtk4::glib::MainLoop;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 use std::ffi::{c_int, CStr, CString};
-use std::ptr::null_mut;
 
 /// The expanded directories of the explorer (a workspace keeps its own;
 /// switching swaps them)
@@ -149,7 +150,7 @@ pub struct AppData {
     pub tree: Slot<Object>, // the ExplorerTree
     pub tree_view: Slot<Widget>,
     pub text_view: Slot<Widget>,
-    pub selection_changed_id: Cell<std::ffi::c_ulong>,
+    pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
@@ -206,7 +207,7 @@ pub struct AppData {
     pub workspace_hbox: Slot<Widget>,
 
     pub window: Slot<Window>,
-    pub main_loop: Cell<*mut GMainLoop>,
+    pub main_loop: Held<MainLoop>,
 
 
     pub viewer_minimap: Slot<Widget>,
@@ -383,7 +384,7 @@ impl Default for AppData {
             tree: Default::default(),
             tree_view: Default::default(),
             text_view: Default::default(),
-            selection_changed_id: Cell::new(0),
+            selection_changed_id: RefCell::new(None),
             left_vbox: Default::default(),
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),
@@ -433,7 +434,7 @@ impl Default for AppData {
             help_window: Default::default(),
             workspace_hbox: Default::default(),
             window: Default::default(),
-            main_loop: Cell::new(null_mut()),
+            main_loop: Default::default(),
             viewer_minimap: Default::default(),
             viewer_box: Default::default(),
             main_paned: Default::default(),
@@ -464,61 +465,6 @@ impl AppData {
     /// leaked: it lives as long as the program
     pub fn new() -> App {
         Box::leak(Box::default())
-    }
-}
-
-impl<T: gtk4::glib::object::ObjectType> Slot<T> {
-    /// Point at the object of a raw pointer (NULL: unset), for the bodies
-    /// still on the C API; no reference taken, a floating object stays
-    /// floating
-    ///
-    /// # Safety
-    /// p is NULL or a live object of type T
-    pub unsafe fn set_ptr(&self, p: *mut T::GlibType)
-    where
-        T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType>,
-    {
-        if p.is_null() {
-            self.set(None);
-        } else {
-            // SAFETY: a live T (the caller's contract), borrowed: no reference moves
-            let obj = unsafe { <T as gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType>>::from_glib_borrow(p) };
-            self.set(Some(&*obj));
-        }
-    }
-}
-
-impl<T: gtk4::glib::object::ObjectType> Held<T> {
-    /// Hold a new reference to the object of a raw pointer (NULL: unset),
-    /// for the bodies still on the C API
-    ///
-    /// # Safety
-    /// p is NULL or a live object of type T
-    pub unsafe fn set_ptr(&self, p: *mut T::GlibType)
-    where
-        T: gtk4::glib::translate::FromGlibPtrNone<*mut T::GlibType>,
-    {
-        // SAFETY: NULL or a live T (the caller's contract), a new reference
-        self.set((!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(p) }));
-    }
-
-    /// Hold the reference of a raw pointer (NULL: unset): the caller's
-    /// reference moves here
-    ///
-    /// # Safety
-    /// p is NULL or a live object of type T, whose reference the caller owns
-    pub unsafe fn set_ptr_full(&self, p: *mut T::GlibType)
-    where
-        T: gtk4::glib::translate::FromGlibPtrFull<*mut T::GlibType>,
-    {
-        // SAFETY: NULL or a live T, its reference given (the caller's contract)
-        self.set((!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_full(p) }));
-    }
-
-    /// Give up the object held as a raw pointer with its reference (NULL:
-    /// none), to be released by the caller
-    pub fn take_ptr(&self) -> *mut T::GlibType {
-        self.take().map_or(std::ptr::null_mut(), |o| gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(o))
     }
 }
 

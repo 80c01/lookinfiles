@@ -48,7 +48,7 @@ fn open_page(x: i32, y: i32) -> PageTest {
 /// canvas_export_picture(), the error's message when it fails
 fn export(surface: *mut g::GtkWidget, path: &Path, svg: bool) -> Result<(), (u32, i32, String)> {
     // SAFETY: a live surface
-    let surface = unsafe { lookin::gtk_glue::borrow_c(surface) };
+    let surface = unsafe { crate::support::raw_slots::borrow_c(surface) };
     canvas_export_picture(&surface, path, svg).map_err(|e| {
         use glib::translate::IntoGlib;
         (e.domain().into_glib(), e.kind::<gtk4::gio::IOErrorEnum>().map_or(-1, |k| k.into_glib()), e.message().to_string())

@@ -7,6 +7,7 @@
 //! kept on it. The drag is told through the click gesture's signals. Needs
 //! a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};
@@ -279,7 +280,7 @@ fn drag() {
         g::gtk_widget_set_size_request((*app).workspace_hbox.ptr(), 600, 200);
         let overlay = g::gtk_overlay_new();
         g::gtk_overlay_set_child(overlay.cast(), (*app).workspace_hbox.ptr());
-        panels_size_popup_attach(app, overlay.cast());
+        panels_size_popup_attach(app, &*glib::translate::from_glib_borrow::<_, gtk4::Overlay>(overlay.cast::<g::GtkOverlay>()));
         for p in [(*app).main_paned.ptr(), other] {
             let p: gtk4::Paned = glib::translate::from_glib_none(p.cast::<g::GtkPaned>());
             wire_paned_controllers(&p, app);

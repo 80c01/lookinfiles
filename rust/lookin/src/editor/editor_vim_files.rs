@@ -1,6 +1,8 @@
 //! The Vim commands that write files and close tabs (`:w`, `:saveas`, `:q`),
 //! for the host of the Vim engine (editor_vim.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_nav::{code_nav_jump, code_nav_remember};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
@@ -13,7 +15,7 @@ use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
 use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
-use crate::glib::{basename, dirname, path_bytes, path_from_bytes, FALSE};
+use crate::glib::{basename, dirname, path_bytes, path_from_bytes};
 use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::rc::Rc;
@@ -109,9 +111,7 @@ pub fn save_as(tab: &Tab, name: &[u8], force: bool) -> Result<(), ExError> {
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     let path = named_path(app, tab, name)?;
     check_new(tab, &path, force)?;
-    let path = crate::glib::cstring(&path);
-    // SAFETY: the application of a live tab, the tab, a C string
-    if unsafe { editor_save_tab_as(app, tab, path.as_ptr()) } == FALSE {
+    if !editor_save_tab_as(app, tab, &path) {
         return Err(Vec::new()); // it said why
     }
     Ok(())

@@ -4,6 +4,8 @@
 //! its chip, All Branches (the a key), Ctrl+C copying the hash, an empty
 //! repository, a folder that is no repository. Needs a display and git.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, cstr, Suite};
@@ -11,7 +13,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::{app_events_free, app_notice_get};
+use lookin::core::app_events::app_events_free;
 use lookin::git::git_history::*;
 use std::ptr::null_mut;
 

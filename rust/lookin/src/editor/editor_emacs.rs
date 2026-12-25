@@ -1,6 +1,8 @@
 //! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
+#![forbid(unsafe_code)]
+
 use std::rc::Rc;
 use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::core::vfs::vfs_file_test;
@@ -124,9 +126,7 @@ fn emacs_confirm_save_cb(tab: &Tab, text: Option<&str>, _data: Option<&str>) {
 /// Save the tab as path, which it now edits (a failure is said)
 fn save_as(tab: &Tab, path: &str) {
     let Some(app) = tab.app.get() else { return };
-    let path = crate::glib::cstring(path.as_bytes());
-    // SAFETY: a live tab of the application, a C string
-    unsafe { editor_save_tab_as(app, tab, path.as_ptr()) };
+    editor_save_tab_as(app, tab, path.as_bytes());
 }
 
 /// C-x C-w answered: another file that exists is not overwritten unasked
@@ -207,8 +207,7 @@ fn run_mx(tab: &Tab, text: &str) {
     let Some(app) = tab.app.get() else { return };
     if cmd == "dunnet" {
         emacs_close_minibuffer(tab);
-        // SAFETY: the application of a live tab
-        unsafe { editor_dunnet_open(app) };
+        editor_dunnet_open(app);
     } else if cmd == "org-mode" || cmd == "text-mode" {
         // Major modes: Org-mode, or plain Emacs editing even for a .org file
         let org = cmd.starts_with('o');
@@ -258,9 +257,7 @@ fn run_mx(tab: &Tab, text: &str) {
         align(tab, gtk::GTK_JUSTIFY_FILL, "Full justified");
     } else if cmd.starts_with("org-") && orgmode_editor_is_org(tab) != FALSE {
         emacs_close_minibuffer(tab);
-        let name = crate::glib::cstring(cmd.as_bytes());
-        // SAFETY: a live tab, a C string
-        if unsafe { orgmode_editor_command(tab, name.as_ptr()) } == FALSE {
+        if !orgmode_editor_command(tab, cmd) {
             emacs_echo(tab, &format!("[Undefined command: {cmd}]"));
         }
     } else if cmd == "visual-line-mode" || cmd == "toggle-truncate-lines" {

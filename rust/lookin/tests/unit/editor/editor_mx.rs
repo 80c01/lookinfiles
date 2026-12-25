@@ -2,6 +2,7 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr, spin};
@@ -9,9 +10,9 @@ use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::editor::editor_modes_private::mode_state;
+use crate::support::mode_state::mode_state_ptr;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::editor::editor::{editor_find_tab, editor_open_file};
+use crate::support::editor_raw::{editor_find_tab, editor_open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_mx::*;
 use lookin::editor::editor_tagbar::editor_tagbar_shown;
@@ -110,7 +111,7 @@ impl World {
 
 fn status_label(tab: &Tab) -> *mut GtkWidget {
     // SAFETY: a live tab; its mode state is an EditorModeState
-    unsafe { (*mode_state(&tab)).np_status_label.p() }
+    unsafe { (*mode_state_ptr(tab)).np_status_label.p() }
 }
 
 fn status(tab: &Tab) -> String {

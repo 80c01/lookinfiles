@@ -3,6 +3,8 @@
 //! and the game tabs of the notebook (launched, closed, kept with their
 //! workspace while another one is shown).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{VirtualLayout, App};
 use crate::explorer::explorer_row::RowObj;
@@ -18,17 +20,16 @@ use crate::games::game_tarot::game_tarot_create_tab;
 use crate::games::game_tetris::game_tetris_create_tab;
 use crate::games::game_zork::game_zork_create_tab;
 use crate::gettext::{ctr_static_cstr, tr};
-use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data, take_c, to_c};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::glyph_image;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
-use crate::widgets::focus_route::mark_focus;
+use crate::widgets::focus_route::{mark_focus, page_focus};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 
@@ -56,15 +57,9 @@ fn emit(app: App, event: c_int) {
     app_emit(app, event);
 }
 
-/// A widget of the application (NULL: None)
-fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the window (not floating: placed)
-    (!w.is_null()).then(|| unsafe { from_glib_none(w) })
-}
-
 /// The application's preview notebook
 fn notebook_of(app: App) -> Option<gtk::Notebook> {
-    widget_of(app.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app.notebook.get().and_then(|w| w.downcast().ok())
 }
 
 pub fn games_init(app: App) {
@@ -152,7 +147,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
         if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
             app.workspaces[app.current_ws.get() as usize].games_unlocked.set(true);
         }
-        (widget_of(app.help_window.ptr()), widget_of(app.left_vbox.ptr()))
+        (app.help_window.get(), app.left_vbox.get())
     };
 
     // The keyboard shortcuts cheat sheet closed if open
@@ -177,7 +172,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     emit(app, APP_EVENT_CHROME_CHANGED);
     games_refresh(app);
 
-    if let Some(tree_view) = widget_of(app.tree_view.ptr()) {
+    if let Some(tree_view) = app.tree_view.get() {
         tree_view.grab_focus();
     }
 
@@ -516,7 +511,7 @@ pub fn games_close_tab(app: App, page: &gtk::Widget) {
 }
 
 fn is_game_tab(page: &gtk::Widget) -> bool {
-    !get_data_ptr(page, c"is-game-tab").is_null()
+    games_tab_id(page).is_some()
 }
 
 /// The game id of a game tab ("game:chess"...)
@@ -566,11 +561,6 @@ pub fn games_workspace_removed(app: App, ws: &VirtualLayout) {
     ws.game_pages.clear();
 }
 
-/// The widget of a game tab that takes the focus
-fn focus_widget_of(page: &gtk::Widget) -> Option<gtk::Widget> {
-    widget_of(get_data_ptr(page, c"game-focus-widget").cast())
-}
-
 /// A game launched in a tab, or its tab shown when it is open
 pub fn games_launch(app: App, game_id: &[u8]) {
     let Some(nb) = notebook_of(app) else { return };
@@ -581,14 +571,14 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if games_tab_id(&page).as_deref() == Some(id.as_str()) {
             nb.set_current_page(Some(i));
-            if let Some(w) = focus_widget_of(&page) {
+            if let Some(w) = page_focus(&page) {
                 w.grab_focus();
             }
             return;
         }
     }
 
-    let (tab_content, tab_title): (*mut gtk::ffi::GtkWidget, String) = match id.as_str() {
+    let (content, tab_title): (gtk::Widget, String) = match id.as_str() {
         "game:pacman" => (game_pacman_create_tab(app), "Pac-Man".into()),
         "game:tetris" => (game_tetris_create_tab(app), "Tetris".into()),
         "game:space_commander" => (game_space_create_tab(app), "Space Commander".into()),
@@ -597,18 +587,12 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
         "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
         "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
-        "game:cards_tarot" => (to_c(game_tarot_create_tab(app)), tr("French Tarot").to_string_lossy().into_owned()),
-        "game:cards_belote" => (to_c(game_belote_create_tab(app)), tr("Belote").to_string_lossy().into_owned()),
+        "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot").to_string_lossy().into_owned()),
+        "game:cards_belote" => (game_belote_create_tab(app), tr("Belote").to_string_lossy().into_owned()),
         "game:zork" => (game_zork_create_tab(app), "Zork".into()),
         _ => return,
     };
-    if tab_content.is_null() {
-        return;
-    }
-    // SAFETY: a new widget of a game (floating): sunk, held here
-    let content = unsafe { take_c(tab_content) };
 
-    set_data_ptr(&content, c"is-game-tab", 1usize as *mut c_void);
     set_rust_data(&content, "game-id", Rc::new(id));
     set_rust_data(&content, "app-data", Rc::new(app));
 
@@ -633,7 +617,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
     let page_idx = nb.append_page(&content, Some(&tab_header));
     nb.set_current_page(Some(page_idx));
 
-    if let Some(w) = focus_widget_of(&content) {
+    if let Some(w) = page_focus(&content) {
         mark_focus(&w);
         w.grab_focus();
     }

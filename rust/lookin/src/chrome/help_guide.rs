@@ -1,6 +1,8 @@
 //! The Help tab: the user guide in a page of the preview notebook
 //! (chrome/help_guide.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::chrome::user_guide::USER_GUIDE_HOME;
@@ -28,7 +30,7 @@ use crate::widgets::minimap;
 use crate::widgets::panels::app_nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib};
+use gtk4::glib::{self, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
@@ -97,19 +99,12 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw widgets ---
 
-/// A widget of AppData, or None
-fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (maybe floating:
-    // borrowed, then referenced)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 fn notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
+    app.notebook.get().and_downcast::<gtk::Notebook>()
 }
 
 fn help_page(app: App) -> Option<gtk::Widget> {
-    widget_of(app.help_page.ptr())
+    app.help_page.get()
 }
 
 fn set_help_page(app: App, page: Option<&gtk::Widget>) {
@@ -392,9 +387,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
                   if results { highlight.as_deref() } else { None });
         }
         USER_GUIDE_LINK_WEB => {
-            let u = crate::glib::cstring(url);
-            // SAFETY: the application, a C string
-            unsafe { browser_open(hg.app, u.as_ptr()) }; // a browser tab, or the default browser
+            browser_open(hg.app, Some(url)); // a browser tab, or the default browser
         }
         USER_GUIDE_LINK_APP => {
             if page.as_deref() == Some(ACTION_WELCOME) {
@@ -531,7 +524,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         gdk::Key::L => step_history(hg, 1),
         gdk::Key::question => toggle_help_panel(app),
         gdk::Key::Escape => {
-            if widget_of(app.help_window.ptr()).is_some_and(|w| w.get_visible()) {
+            if app.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return Stop;
             }
@@ -561,9 +554,9 @@ fn header_button(bar: &gtk::Box, icon: &CStr, tooltip: &'static CStr, weak: &Wea
 fn insert_page(app: App, hg: &HelpGuide) {
     let (Some(nb), Some(page)) = (notebook(app), hg.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    let (refs, search) = (widget_of(app.refs_page.ptr()), widget_of(app.search_page.ptr()));
+    let (refs, search) = (app.refs_page.get(), app.search_page.get());
     if refs.is_some() {
         after = after.max(num(refs));
     }
@@ -752,7 +745,7 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
@@ -799,17 +792,11 @@ pub fn help_guide_workspace_shown(app: App, ws: &VirtualLayout) {
 }
 
 pub fn help_guide_workspace_removed(app: App, ws: &VirtualLayout) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.current_ws.get() >= 0
-            && app.current_ws.get() < app.num_workspaces.get()
-            && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
-        {
-            drop(detach_page(app));
-        }
-        if ws.help_page.is_set() {
-            let p = ws.help_page.take_ptr();
-            glib::gobject_ffi::g_object_unref(p.cast());
-        }
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
+        drop(detach_page(app));
     }
+    ws.help_page.clear();
 }

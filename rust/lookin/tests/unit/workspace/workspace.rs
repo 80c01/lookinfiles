@@ -11,7 +11,7 @@
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, CStrv, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -147,77 +147,74 @@ fn add_switch_remove() {
     std::fs::create_dir_all(&other).unwrap();
     let app = new_app();
     let m = minimap_of(app);
-    // SAFETY: the live AppData
-    unsafe {
-        (*app).show_hidden.set(true);
-        (*app).sort_mode.set(2);
+    (*app).show_hidden.set(true);
+    (*app).sort_mode.set(2);
+    workspace_add(app);
+    assert_eq!((*app).num_workspaces.get(), 2);
+    assert_eq!((*app).current_ws.get(), 1);
+    assert_eq!(width_of(m), 100);
+    // A new workspace starts from the default view
+    assert!(!(*app).show_hidden.get());
+    assert_eq!((*app).sort_mode.get(), 0);
+    assert_eq!(crate::support::text(&(*app).workspaces[1].base_dir).as_deref(), Some(r()));
+    // The first one kept its state
+    assert!((*app).workspaces[0].show_hidden.get());
+    assert_eq!((*app).workspaces[0].sort_mode.get(), 2);
+
+    workspace_switch(app, 5);
+    workspace_switch(app, -1);
+    assert_eq!((*app).current_ws.get(), 1);
+    workspace_switch(app, 0);
+    assert_eq!((*app).current_ws.get(), 0);
+    assert!((*app).show_hidden.get());
+    assert_eq!((*app).sort_mode.get(), 2);
+
+    // Restore into workspace 1: shown with that state
+    let inside = other.join("a");
+    std::fs::create_dir_all(&inside).unwrap();
+    let outside = root().join("outside"); // outside its folder: dropped
+    std::fs::create_dir_all(&outside).unwrap();
+    let expanded = [inside.to_str().unwrap().as_bytes(), outside.to_str().unwrap().as_bytes()];
+    let o = other.to_str().unwrap().as_bytes();
+    workspace_restore_state(app, 1, o, &expanded, None, true, 9, 4);
+    assert_eq!((*app).current_ws.get(), 1);
+    assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), other.to_str());
+    assert_eq!((*app).workspaces[1].sort_mode.get(), 0); // out of range: by name
+    assert_eq!((*app).workspaces[1].sidebar_view.get(), 0); // the games: the files
+    assert_eq!((*app).workspaces[1].expanded_paths.borrow().len(), 1);
+    assert!((*app).expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
+    workspace_restore_state(app, 1, o, &[], None, false, 3, 2);
+    assert_eq!((*app).workspaces[1].sort_mode.get(), 3);
+    assert_eq!((*app).workspaces[1].sidebar_view.get(), 2); // the notes
+    workspace_restore_state(app, 8, o, &[], None, false, 1, 0); // no such workspace: nothing
+    assert_eq!((*app).workspaces[1].sort_mode.get(), 3);
+
+    // Up to 8: no '+' then
+    while (*app).num_workspaces.get() < 8 {
         workspace_add(app);
-        assert_eq!((*app).num_workspaces.get(), 2);
-        assert_eq!((*app).current_ws.get(), 1);
-        assert_eq!(width_of(m), 100);
-        // A new workspace starts from the default view
-        assert!(!(*app).show_hidden.get());
-        assert_eq!((*app).sort_mode.get(), 0);
-        assert_eq!(crate::support::text(&(*app).workspaces[1].base_dir).as_deref(), Some(r()));
-        // The first one kept its state
-        assert!((*app).workspaces[0].show_hidden.get());
-        assert_eq!((*app).workspaces[0].sort_mode.get(), 2);
-
-        workspace_switch(app, 5);
-        workspace_switch(app, -1);
-        assert_eq!((*app).current_ws.get(), 1);
-        workspace_switch(app, 0);
-        assert_eq!((*app).current_ws.get(), 0);
-        assert!((*app).show_hidden.get());
-        assert_eq!((*app).sort_mode.get(), 2);
-
-        // Restore into workspace 1: shown with that state
-        let inside = other.join("a");
-        std::fs::create_dir_all(&inside).unwrap();
-        let outside = root().join("outside"); // outside its folder: dropped
-        std::fs::create_dir_all(&outside).unwrap();
-        let expanded = CStrv::new(&[inside.to_str().unwrap(), outside.to_str().unwrap()]);
-        let o = cstr(other.to_str().unwrap());
-        workspace_restore_state(app, 1, o.as_ptr(), expanded.as_ptr(), std::ptr::null(), 1, 9, 4);
-        assert_eq!((*app).current_ws.get(), 1);
-        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), other.to_str());
-        assert_eq!((*app).workspaces[1].sort_mode.get(), 0); // out of range: by name
-        assert_eq!((*app).workspaces[1].sidebar_view.get(), 0); // the games: the files
-        assert_eq!((*app).workspaces[1].expanded_paths.borrow().len(), 1);
-        assert!((*app).expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
-        workspace_restore_state(app, 1, o.as_ptr(), std::ptr::null(), std::ptr::null(), 0, 3, 2);
-        assert_eq!((*app).workspaces[1].sort_mode.get(), 3);
-        assert_eq!((*app).workspaces[1].sidebar_view.get(), 2); // the notes
-        workspace_restore_state(app, 1, std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, 1, 0); // no folder: nothing
-        assert_eq!((*app).workspaces[1].sort_mode.get(), 3);
-
-        // Up to 8: no '+' then
-        while (*app).num_workspaces.get() < 8 {
-            workspace_add(app);
-        }
-        workspace_add(app);
-        assert_eq!((*app).num_workspaces.get(), 8);
-        assert_eq!(width_of(m), 2 * 2 + 8 * 32 + 7 * 5);
-
-        // Removing one before the current: the current one follows
-        workspace_switch(app, 5);
-        workspace_remove(app, 2);
-        assert_eq!((*app).num_workspaces.get(), 7);
-        assert_eq!((*app).current_ws.get(), 4);
-        // The current last one: the one before
-        workspace_switch(app, 6);
-        workspace_remove(app, 6);
-        assert_eq!((*app).current_ws.get(), 5);
-        assert!(!(*app).workspaces[6].base_dir.is_set());
-        workspace_remove(app, 9);
-        assert_eq!((*app).num_workspaces.get(), 6);
-        while (*app).num_workspaces.get() > 1 {
-            workspace_remove(app, 0);
-        }
-        workspace_remove(app, 0); // never the last one
-        assert_eq!((*app).num_workspaces.get(), 1);
-        assert_eq!((*app).current_ws.get(), 0);
     }
+    workspace_add(app);
+    assert_eq!((*app).num_workspaces.get(), 8);
+    assert_eq!(width_of(m), 2 * 2 + 8 * 32 + 7 * 5);
+
+    // Removing one before the current: the current one follows
+    workspace_switch(app, 5);
+    workspace_remove(app, 2);
+    assert_eq!((*app).num_workspaces.get(), 7);
+    assert_eq!((*app).current_ws.get(), 4);
+    // The current last one: the one before
+    workspace_switch(app, 6);
+    workspace_remove(app, 6);
+    assert_eq!((*app).current_ws.get(), 5);
+    assert!(!(*app).workspaces[6].base_dir.is_set());
+    workspace_remove(app, 9);
+    assert_eq!((*app).num_workspaces.get(), 6);
+    while (*app).num_workspaces.get() > 1 {
+        workspace_remove(app, 0);
+    }
+    workspace_remove(app, 0); // never the last one
+    assert_eq!((*app).num_workspaces.get(), 1);
+    assert_eq!((*app).current_ws.get(), 0);
     free_app(app, m);
 }
 

@@ -47,6 +47,15 @@ pub fn to_lower(keyval: u32) -> u32 {
     unsafe { gdk_keyval_to_lower(keyval) }
 }
 
+/// gdk_keyval_name(): the name of a key value (None: it has none)
+pub fn keyval_name(keyval: u32) -> Option<String> {
+    // SAFETY: NULL or a C string of GDK's, copied
+    unsafe {
+        let name = gtk4::gdk::ffi::gdk_keyval_name(keyval);
+        crate::glib::cstr(name).map(|n| String::from_utf8_lossy(n).into_owned())
+    }
+}
+
 /// gdk_keyval_to_unicode(): the character of a key value, 0 for none
 pub fn to_unicode(keyval: u32) -> u32 {
     // SAFETY: a pure function of GDK

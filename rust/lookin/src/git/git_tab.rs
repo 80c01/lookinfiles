@@ -7,6 +7,8 @@
 //!
 //! Written with gtk4-rs; its state is in the application's Ext.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
@@ -27,13 +29,10 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::ffi::c_char;
-use std::ptr::null_mut;
 
 /// The views of the Git tab, in the order of their buttons
 const GIT_VIEW_CHANGES: usize = 0;
@@ -215,11 +214,8 @@ pub fn git_tab_reload(app: App) {
 
 /// Show the Git tab for dir's repository; reloads the history only when the
 /// repository changes
-///
-/// # Safety
-/// `dir` NULL or a C string.
-pub unsafe fn git_tab_update(app: App, dir: *const c_char) {
-    update_root(app, crate::glib::cstr(dir), false);
+pub fn git_tab_update(app: App, dir: Option<&[u8]>) {
+    update_root(app, dir, false);
 }
 
 /// v in the tab (not in a text field): the next view, with the focus in it
@@ -248,7 +244,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
 
 /// Initialize the Git tab in the preview panel notebook
 pub fn git_tab_init(app: App) {
-    let Some(notebook) = app_widget::<gtk4::Notebook>(app.notebook.ptr()) else { return };
+    let Some(notebook) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -354,12 +350,8 @@ fn show_history_view(g: &GitTab) {
 
 /// The History view of the Git tab in front, with only the commits that
 /// changed path (a file or a folder of the repository shown)
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
+pub fn git_tab_show_history(app: App, path: &[u8]) {
     let Some(g) = tab_of(app) else { return };
-    let Some(path) = crate::glib::cstr(path) else { return };
     let not_here = tr("Not in the repository of the current folder");
     let full = crate::glib::canonicalize_filename(path, None);
     let (remote_dir, remote_top, current_root) = {
@@ -390,12 +382,9 @@ pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
     }
 }
 
-/// Notebook page of the Git tab, or NULL before git_tab_init()
-pub fn git_tab_page(app: App) -> *mut gtk4::ffi::GtkWidget {
-    match tab_of(app) {
-        Some(g) => g.page.upcast_ref::<gtk4::Widget>().as_ptr(),
-        None => null_mut(),
-    }
+/// Notebook page of the Git tab, None before git_tab_init()
+pub fn git_tab_page(app: App) -> Option<gtk4::Widget> {
+    tab_of(app).map(|g| g.page.clone().upcast())
 }
 
 /// Cancel the pending tasks and free the Git tab state (at exit)

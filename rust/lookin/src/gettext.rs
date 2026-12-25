@@ -37,7 +37,7 @@ pub fn tr_found(msgid: &[u8]) -> Option<CString> {
 /// `_("...")` of C for a function that returns the translation as a
 /// `const gchar*` the caller does not free: msgid is kept once for the
 /// program, so the result (msgid or a string of the catalog) stays valid
-pub fn tr_static(msgid: &'static str) -> *const c_char {
+fn tr_static(msgid: &'static str) -> *const c_char {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static IDS: Mutex<Option<HashMap<&'static str, CString>>> = Mutex::new(None);
@@ -56,7 +56,7 @@ pub fn tr_static_cstr(msgid: &'static str) -> &'static std::ffi::CStr {
 /// `C_("context", "...")` of C for a function that returns the translation
 /// as a `const gchar*`, as tr_static() (`make pot` reads the keyword
 /// ctr_static:1c,2)
-pub fn ctr_static(context: &'static str, msgid: &'static str) -> *const c_char {
+fn ctr_static(context: &'static str, msgid: &'static str) -> *const c_char {
     use std::collections::HashMap;
     use std::sync::Mutex;
     type Ids = HashMap<(&'static str, &'static str), (CString, CString)>;

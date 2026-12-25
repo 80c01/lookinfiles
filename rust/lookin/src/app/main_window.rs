@@ -11,7 +11,7 @@ use crate::workspace::workspace;
 use crate::chrome::topbar;
 use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use crate::chrome::help::create_help_panel;
-use crate::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
+use crate::chrome::new_tab_menu::{self, new_tab_menu_init};
 use crate::chrome::sidebar::create_sidebar_header;
 use crate::chrome::status_bar::{create_explorer_bar, create_preview_bar, status_bar_show_location, update_status_bar};
 use crate::chrome::themes::themes_on_files_changed;
@@ -27,9 +27,7 @@ use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed}
 use crate::editor::editor_modes::{
     editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git,
 };
-use crate::editor::editor_notebooks::{
-    editor_notebook_enable_tab_drop, on_notebook_page_reordered,
-};
+use crate::editor::editor_notebooks::{enable_tab_drop, on_notebook_page_reordered};
 use crate::editor::editor_request::editor_edit_requested;
 use crate::editor::editor_session::editor_session_set_page_hook;
 use crate::editor::editor_watch::editor_watch_check_all;
@@ -80,19 +78,17 @@ use crate::theme::theme::apply_panel_borders;
 use crate::widgets::color_column;
 use crate::widgets::dialog;
 use crate::widgets::diff_gutter;
-use crate::widgets::focus_route::{self, focus_route_attach_notebook};
+use crate::widgets::focus_route;
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
-use crate::gtk_glue::borrow_c;
-use gtk4::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH, APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
 
-type Widget = gtk4::ffi::GtkWidget;
 const FALSE: c_int = 0;
 
 pub(crate) use crate::core::app_paths::APP_NAME;
@@ -106,14 +102,8 @@ use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SOR
 
 
 #[cfg(have_vte)]
-use crate::terminal::terminal::terminal_init_in;
+use crate::terminal::terminal::terminal_init;
 use crate::tasks::task_run::task_run_latex_saved;
-
-/// The raw pointer of a widget, for AppData and the C-shaped modules (no
-/// reference: its parent holds it)
-fn raw<W: IsA<gtk4::Widget>>(w: &W) -> *mut Widget {
-    w.upcast_ref::<gtk4::Widget>().as_ptr()
-}
 
 fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
     app_events_subscribe(app, event, Some(handler));
@@ -146,12 +136,11 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 }
 
 /// A key controller of the capture phase calling handler with app
-fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: unsafe fn(App, c_uint, c_uint) -> c_int) {
+fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_uint, c_uint) -> c_int) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        // SAFETY: the window built, the widgets of the application alive
-        let taken = unsafe { handler(app, keyval.into_glib(), state.into_glib()) };
+        let taken = handler(app, keyval.into_glib(), state.into_glib());
         if taken != FALSE { glib::Propagation::Stop } else { glib::Propagation::Proceed }
     });
     widget.add_controller(keys);
@@ -229,7 +218,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     preview_stack.add_named(&text_page, Some("text"));
 
     let notebook = editor_tabs_notebook();
-    let preview_page = borrow_c(preview_busy_wrap(raw(&preview_stack))).clone();
+    let preview_page = preview_busy_wrap(preview_stack.upcast_ref());
     notebook.append_page(&preview_page,
                          Some(&icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
 
@@ -324,7 +313,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
     subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
     app.window.set(Some(window.upcast_ref()));
-    app.main_loop.set(main_loop.into_glib_ptr()); // unreferenced by lookin_main
+    app.main_loop.set(Some(main_loop));
     app.buffer.set(Some(&text_view.buffer())); // held by the text view
     latex_sync_init(app);
     #[cfg(have_gsv)]
@@ -336,7 +325,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app.term_scroll.set(Some(term_scroll.upcast_ref()));
     #[cfg(have_vte)]
     {
-        terminal_init_in(app, Some(&term_scroll));
+        terminal_init(app, Some(&term_scroll));
         profile::mark("terminal");
     }
     workspace::workspaces_init(app);
@@ -350,7 +339,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Top-bar gear button
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
-    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
+    prefs_btn.connect_clicked(move |_| crate::chrome::preferences::preferences_show(app, None));
     // The tree lives as long as the program: the application only points at it
     std::mem::forget(explorer.clone());
     app.tree.set(Some(explorer.upcast_ref()));
@@ -374,8 +363,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     files_menu_attach(app);
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
-    let c_start = crate::glib::cstring(start_dir);
-    populate_tree(app, c_start.as_ptr(), FALSE, SORT_NAME);
+    populate_tree(app, start_dir, false, SORT_NAME);
     profile::mark("tree");
     app.text_view.set(Some(text_view.upcast_ref()));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
@@ -385,25 +373,25 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
     notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
     // Right end of the tab bars: the + button and its menu of new tabs
-    new_tab_menu_attach(app, notebook.as_ptr());
-    new_tab_menu_attach(app, editor_notebook.as_ptr());
+    new_tab_menu::attach(app, &notebook);
+    new_tab_menu::attach(app, &editor_notebook);
     new_tab_menu_init();
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
 
     app.notebook.set(Some(notebook.upcast_ref()));
-    focus_route_attach_notebook(app, raw(&notebook));
+    focus_route::attach_notebook(app, &notebook);
     app.preview_stack.set(Some(preview_stack.upcast_ref()));
-    preview_busy_attach(app, raw(&preview_page));
+    preview_busy_attach(app, &preview_page);
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
     let text_row = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&text_row);
     let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
-    text_row.append(&*borrow_c(minimap_viewer_new(app)));
-    let full = crate::gtk_glue::to_c(preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref())));
-    text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
+    text_row.append(&minimap_viewer_new(app));
+    let full = preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref()));
+    text_page.append(&preview_tagbar_wrap(app, &full, text_view.upcast_ref()));
     color_column::hide_on_change(&text_view);
     video_preview_init(app);
     audio_preview_init(app);
@@ -419,20 +407,18 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     for nb in [&notebook, &editor_notebook] {
         nb.connect_page_reordered(move |nb, _, _| on_notebook_page_reordered(app, nb));
     }
-    editor_notebook_enable_tab_drop(app, raw(&notebook));
-    editor_notebook_enable_tab_drop(app, raw(&editor_notebook));
+    enable_tab_drop(app, &notebook);
+    enable_tab_drop(app, &editor_notebook);
 
-    create_help_panel(window.as_ptr(), app);
+    let help_panel = create_help_panel(app);
 
     // Ctrl+Q and the other window keys (ui.rs)
     capture_keys(&window, app, ui::on_window_key_press);
 
     monitor_directory(app);
 
-    // SAFETY: the tree of the signal, the window built
-    let id = explorer.connect_selection_changed(move |tree| unsafe { on_selection_changed(app, tree) });
-    // SAFETY: the id of a connected handler, kept to block it
-    app.selection_changed_id.set(unsafe { id.as_raw() });
+    let id = explorer.connect_selection_changed(move |tree| on_selection_changed(app, tree));
+    app.selection_changed_id.replace(Some(id)); // kept to block it
     explorer.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
     explorer.connect_row_activated(move |_, row| on_row_activated(app, row));
 
@@ -453,14 +439,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         #[strong]
         pressed_row,
         move |_, _, _, _| {
-            // SAFETY: the application, alive as long as its widgets
-            unsafe {
-                if app.tree_view.is_set() {
-                    borrow_c(app.tree_view.ptr()).grab_focus();
-                }
-                if app.tree.is_set() {
-                    pressed_row.set(tree_nav_selected_row(app).as_ref());
-                }
+            if let Some(tree_view) = app.tree_view.get() {
+                tree_view.grab_focus();
+            }
+            if app.tree.is_set() {
+                pressed_row.set(tree_nav_selected_row(app).as_ref());
             }
         }
     ));
@@ -494,15 +477,15 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     text_view.add_controller(viewer_click_ctrl);
 
     // Search bars at the bottom of the explorer and of the preview
-    viewer_box.append(&*borrow_c(search_bar_new(app, true)));
+    viewer_box.append(&search_bar_new(app, true));
     viewer_box.append(&create_preview_bar(app));
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");
     expand(&left_vbox);
-    left_vbox.append(&*borrow_c(create_sidebar_header(app)));
+    left_vbox.append(&create_sidebar_header(app));
     left_vbox.append(&left_scroll);
-    left_vbox.append(&*borrow_c(search_bar_new(app, false)));
+    left_vbox.append(&search_bar_new(app, false));
     left_vbox.append(&create_explorer_bar(app));
 
     let main_paned = gtk4::Paned::new(Orientation::Horizontal);
@@ -523,9 +506,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app.editor_paned.set(Some(editor_paned.upcast_ref()));
     app.editor_box.set(Some(editor_box.upcast_ref()));
     app.editor_notebook.set(Some(editor_notebook.upcast_ref()));
-    focus_route_attach_notebook(app, raw(&editor_notebook));
+    focus_route::attach_notebook(app, &editor_notebook);
     app.editor_dedicated.set(false);
-    ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
+    ui::layout_build(app, gtk4::Orientation::Horizontal);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 
     // Overlay badge for pane resize dimensions feedback
@@ -533,12 +516,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&overlay);
     overlay.set_child(Some(&main_paned));
 
-    panels_size_popup_attach(app, overlay.to_glib_none().0);
+    panels_size_popup_attach(app, &overlay);
 
     let workspace_hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&workspace_hbox);
     workspace_hbox.append(&overlay);
-    workspace_hbox.append(&*borrow_c(app.help_window.ptr()));
+    workspace_hbox.append(&help_panel);
     app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
 
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);

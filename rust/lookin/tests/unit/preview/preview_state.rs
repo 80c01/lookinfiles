@@ -2,11 +2,10 @@
 //! preview shows.
 
 use lookin::core::app_types::App;
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::core::app_types::AppData;
-use lookin::preview::preview_state::*;
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use lookin::preview::preview_state::{self, *};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_state",
@@ -29,26 +28,19 @@ fn new_app() -> App {
     AppData::new()
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of the state, alive while compared
-    unsafe { borrowed(p) }
-}
-
-/// A NULL or C string pointer of an Option<CString>
-fn ptr(c: &Option<std::ffi::CString>) -> *const c_char {
-    c.as_ref().map_or(null(), |c| c.as_ptr())
+/// The text of a value of the state
+fn text(value: Option<Vec<u8>>) -> Option<String> {
+    value.map(|v| String::from_utf8(v).expect("UTF-8"))
 }
 
 fn set_file(app: App, path: Option<&str>, name: Option<&str>) {
-    let (p, n) = (path.map(cstr), name.map(cstr));
-    // SAFETY: a live AppData, NULL or C strings
-    unsafe { preview_state_set_file(app, ptr(&p), ptr(&n)) };
+    preview_state::set_file(app, path.map(str::as_bytes), name.map(str::as_bytes));
 }
 
 fn defaults() {
     let app = new_app();
-    assert_eq!(s(preview_state_path(app)), None);
-    assert_eq!(s(preview_state_name(app)), None);
+    assert_eq!(text(preview_state::path(app)), None);
+    assert_eq!(text(preview_state::name(app)), None);
     assert_eq!(preview_state_kind(app), FILE_KIND_TEXT);
     assert!(preview_state_raw(app) == 0);
     assert_eq!(preview_state_zoom(app), 1.0);
@@ -59,18 +51,19 @@ fn defaults() {
 fn file() {
     let app = new_app();
     set_file(app, Some("/tmp/a.txt"), Some("a.txt"));
-    // SAFETY: a live AppData in every call
-    unsafe {
-        assert_eq!(s(preview_state_path(app)), Some("/tmp/a.txt"));
-        assert_eq!(s(preview_state_name(app)), Some("a.txt"));
+    {
+        assert_eq!(text(preview_state::path(app)).as_deref(), Some("/tmp/a.txt"));
+        assert_eq!(text(preview_state::name(app)).as_deref(), Some("a.txt"));
         // The current values given back
-        preview_state_set_file(app, preview_state_path(app), preview_state_name(app));
-        assert_eq!(s(preview_state_path(app)), Some("/tmp/a.txt"));
-        assert_eq!(s(preview_state_name(app)), Some("a.txt"));
+        preview_state::set_file(app, preview_state::path(app).as_deref(), preview_state::name(app).as_deref());
+        assert_eq!(text(preview_state::path(app)).as_deref(), Some("/tmp/a.txt"));
+        assert_eq!(text(preview_state::name(app)).as_deref(), Some("a.txt"));
+        assert!(preview_state::is_path(app, b"/tmp/a.txt") && !preview_state::is_path(app, b"/tmp/a.tx"));
     }
     set_file(app, None, Some("ignored"));
-    assert_eq!(s(preview_state_path(app)), None);
-    assert_eq!(s(preview_state_name(app)), None);
+    assert!(!preview_state::is_path(app, b""));
+    assert_eq!(text(preview_state::path(app)), None);
+    assert_eq!(text(preview_state::name(app)), None);
     assert_eq!(preview_state_zoom(app), 1.0);
     preview_state_free(app);
     assert!(!preview_state_made(app));
@@ -80,10 +73,7 @@ static UTF8: &std::ffi::CStr = c"UTF-8";
 static LATIN1: &std::ffi::CStr = c"ISO-8859-1";
 
 fn set_detected(app: App, kind: c_int, encoding: &'static std::ffi::CStr, content_type: Option<&str>) -> bool {
-    let ct = content_type.map(cstr);
-    // SAFETY: a live AppData; a static encoding (kept as a pointer); NULL or
-    // a C string (copied)
-    unsafe { preview_state_set_detected(app, kind, encoding.as_ptr(), ptr(&ct)) != 0 }
+    preview_state::set_detected(app, kind, Some(encoding), content_type.map(str::as_bytes))
 }
 
 fn detected() {
@@ -91,10 +81,10 @@ fn detected() {
     assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/markdown")));
     assert!(!set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/markdown")));
     assert_eq!(preview_state_kind(app), FILE_KIND_MARKDOWN);
-    assert!(preview_state_encoding(app) == UTF8.as_ptr());
-    assert_eq!(s(preview_state_content_type(app)), Some("text/markdown"));
+    assert!(preview_state::encoding(app) == Some(UTF8));
+    assert_eq!(text(preview_state::content_type(app)).as_deref(), Some("text/markdown"));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, None));
-    assert_eq!(s(preview_state_content_type(app)), None);
+    assert_eq!(text(preview_state::content_type(app)), None);
     preview_state_free(app);
 }
 
@@ -116,8 +106,8 @@ fn flags() {
     let app = new_app();
     assert!(preview_state_from_editor(app) == 0);
     assert!(preview_state_slides(app) == 0);
-    assert_eq!(s(preview_state_encoding(app)), None);
-    assert_eq!(s(preview_state_content_type(app)), None);
+    assert_eq!(preview_state::encoding(app), None);
+    assert_eq!(text(preview_state::content_type(app)), None);
     // Set after the file, cleared by the next file
     set_file(app, Some("/tmp/a.txt"), Some("a.txt"));
     preview_state_set_from_editor(app);
@@ -129,8 +119,8 @@ fn flags() {
     assert!(preview_state_from_editor(app) == 0);
     // A file with no name
     set_file(app, Some("/tmp/c.txt"), None);
-    assert_eq!(s(preview_state_path(app)), Some("/tmp/c.txt"));
-    assert_eq!(s(preview_state_name(app)), None);
+    assert_eq!(text(preview_state::path(app)).as_deref(), Some("/tmp/c.txt"));
+    assert_eq!(text(preview_state::name(app)), None);
     // Any true value is TRUE
     preview_state_set_slides(app, 7);
     assert_eq!(preview_state_slides(app), 1);
@@ -144,12 +134,12 @@ fn flags() {
     assert!(set_detected(app, FILE_KIND_TEXT, UTF8, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
-    assert!(preview_state_encoding(app) == LATIN1.as_ptr());
+    assert!(preview_state::encoding(app) == Some(LATIN1));
     // another copy: compared by text
     assert!(!set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/x-c")));
     assert_eq!(preview_state_kind(app), FILE_KIND_MARKDOWN);
-    assert_eq!(s(preview_state_content_type(app)), Some("text/x-c"));
+    assert_eq!(text(preview_state::content_type(app)).as_deref(), Some("text/x-c"));
     // The page clamped; the zoom kept as given
     preview_state_set_page(app, 9, 4);
     assert_eq!(preview_state_page(app), 4);

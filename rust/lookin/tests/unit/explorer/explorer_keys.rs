@@ -12,6 +12,9 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select, explorer_set_view};
 use lookin::core::app_types::App;
@@ -22,9 +25,9 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::chrome::help::create_help_panel;
-use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_CLOSE_TAB,
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CLOSE_TAB,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
 use lookin::explorer::file_list::on_tree_row_toggled;
@@ -33,14 +36,14 @@ use lookin::explorer::file_moves::file_moves_rename;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
-use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_detected,
-                                     preview_state_set_file, preview_state_set_raw, preview_state_zoom};
+use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_raw,
+                                     preview_state_zoom};
 use lookin::search::search::{hide_search, search_bar_new, search_init};
-use lookin::test_hooks::{WINDOW_FULLSCREEN, WINDOW_IS_FULLSCREEN, WINDOW_UNFULLSCREEN};
+use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -120,31 +123,24 @@ fn init() {
     let mut empty_zip = [0u8; 22];
     empty_zip[..4].copy_from_slice(b"PK\x05\x06");
     let _ = std::fs::write(at("arch.zip"), empty_zip);
-    WINDOW_FULLSCREEN.set(Some(fake_fullscreen));
-    WINDOW_UNFULLSCREEN.set(Some(fake_unfullscreen));
+    WINDOW_SET_FULLSCREEN.set(Some(fake_set_fullscreen));
     WINDOW_IS_FULLSCREEN.set(Some(fake_is_fullscreen));
 }
 
 fn fini() {
-    WINDOW_FULLSCREEN.set(None);
-    WINDOW_UNFULLSCREEN.set(None);
+    WINDOW_SET_FULLSCREEN.set(None);
     WINDOW_IS_FULLSCREEN.set(None);
     let root = ROOT.with_borrow(String::clone);
     let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
 }
 
-unsafe fn fake_fullscreen(_w: *mut c_void) {
-    calls_push("[fullscreen]");
-    FULLSCREEN.set(true);
+fn fake_set_fullscreen(full: bool) {
+    calls_push(if full { "[fullscreen]" } else { "[unfullscreen]" });
+    FULLSCREEN.set(full);
 }
 
-unsafe fn fake_unfullscreen(_w: *mut c_void) {
-    calls_push("[unfullscreen]");
-    FULLSCREEN.set(false);
-}
-
-unsafe fn fake_is_fullscreen(_w: *mut c_void) -> i32 {
-    FULLSCREEN.get() as i32
+fn fake_is_fullscreen() -> bool {
+    FULLSCREEN.get()
 }
 
 fn calls() -> String {
@@ -287,8 +283,7 @@ fn write_file(rel: &str, text: &[u8]) {
 
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
-    // SAFETY: the app; a C string
-    unsafe { reload_directory(app(), dir.as_ptr()) };
+    reload_directory(app(), dir.to_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {
@@ -316,14 +311,14 @@ fn setup() {
             g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
                                         g::gtk_label_new(c"Two".as_ptr()));
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            create_help_panel(null_mut(), app); // the real cheat sheet
+            crate::support::raw_slots::to_c(create_help_panel(app)); // the real cheat sheet
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             g::gtk_widget_set_vexpand(scroll, 1);
             search_init(app);
-            let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
+            let search_bar = crate::support::raw_slots::to_c(search_bar_new(app, false));
             SEARCH_BAR.set(search_bar);
             let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append(left.cast(), scroll);
@@ -470,8 +465,7 @@ fn media_end() {
 }
 
 fn press(keyval: c_uint, state: c_uint) -> bool {
-    // SAFETY: the app
-    unsafe { on_tree_key_press(app(), keyval, state) != 0 }
+    on_tree_key_press(app(), keyval, state) != 0
 }
 
 fn key(keyval: c_uint, state: c_uint) -> bool {

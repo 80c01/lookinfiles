@@ -7,6 +7,7 @@
 //! clock setters, topbar_free(). The explorer and the clock are the real
 //! ones. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -218,8 +219,7 @@ fn data_str(w: *mut GtkWidget, key: &str) -> Option<String> {
 /// subscribes update_path_label() to APP_EVENT_CHROME_CHANGED)
 fn go(dir: &str) {
     let d = cstr(dir);
-    // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app(), d.as_ptr()) };
+    reload_directory(app(), d.to_bytes());
     let end = Instant::now() + Duration::from_secs(10);
     while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized

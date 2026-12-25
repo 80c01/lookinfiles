@@ -18,11 +18,8 @@ use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
-
-type Widget = gtk4::ffi::GtkWidget;
 
 const REFRESH_DELAY_MS: u64 = 600; // pause in the changes before the headings are read again
 const CURSOR_DELAY_MS: u64 = 80; // moves to another cell are followed after this pause
@@ -300,13 +297,10 @@ pub fn ipynb_tagbar_toggle(t: &IpynbTab) {
     }
 }
 
-/// The tagbar's list while shown, else NULL (held by the pane)
-pub fn ipynb_tagbar_list(t: &IpynbTab) -> *mut Widget {
-    match tagbar_of(t).filter(|tb| tb.shown()).and_then(|tb| tb.pane()) {
-        // held by the pane
-        Some(p) => p.list().upcast_ref::<gtk4::Widget>().as_ptr(),
-        None => null_mut(),
-    }
+/// The tagbar's list, when the tagbar is shown
+pub fn ipynb_tagbar_list(t: &IpynbTab) -> Option<gtk4::Widget> {
+    let pane = tagbar_of(t).filter(|tb| tb.shown()).and_then(|tb| tb.pane())?;
+    Some(pane.list().clone().upcast())
 }
 
 /// Whether the focus is in the tagbar (its list or search bar)

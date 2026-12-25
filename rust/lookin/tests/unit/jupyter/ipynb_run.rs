@@ -7,6 +7,7 @@
 //! and buttons, the input row, the kernels listed in the menu, a kernel
 //! that cannot start, run_stop. Needs a display.
 
+use crate::support::raw::SetC as _;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
 use crate::support::{cstr, setenv, tmp_dir, Suite};

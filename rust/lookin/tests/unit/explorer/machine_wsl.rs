@@ -5,12 +5,13 @@
 //! collapsing it, the keys doing nothing on a distribution never listed.
 //! Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{iterate, setenv, Suite};
 use gtk4::ffi as g;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_wsl::*;

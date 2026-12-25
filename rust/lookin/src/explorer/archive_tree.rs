@@ -5,6 +5,8 @@
 //! Selecting an "arc_file" row extracts the entry to the cache in a worker
 //! thread and previews that copy. Read-only.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
@@ -332,9 +334,7 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>
     match result {
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
-            // SAFETY: the application's data: its buffer NULL or live
-            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none(app.buffer.ptr()) };
-            if let Some(buffer) = buffer {
+            if let Some(buffer) = app.buffer.get() {
                 let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),
                                           &[&row.name_bytes(), reason.to_bytes()]);
                 buffer.set_text(&String::from_utf8_lossy(&text));

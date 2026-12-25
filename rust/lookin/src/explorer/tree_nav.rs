@@ -2,12 +2,13 @@
 //! (j/k, gg/G, Ctrl+F/B, zz/zt/zb), lookup by name or path, the selection
 //! handler blocked while the tree is rebuilt.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::glib::Gboolean;
-use gtk4::prelude::Cast;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::{Cast, ObjectExt};
 use std::ffi::c_int;
 
 /// The explorer tree of the application
@@ -177,18 +178,14 @@ pub fn tree_nav_select_by_path(app: App, full_path: &[u8]) -> bool {
 }
 
 /// Block (or unblock) the preview update on selection changes (while the
-/// tree is rebuilt). No-op until main.c has connected the handler.
+/// tree is rebuilt). No-op until main_window.rs has connected the handler.
 pub fn block_selection_handler(app: App, block: bool) {
-    // SAFETY: the tree of the application, NULL or live
-    unsafe {
-        if !app.tree.is_set() || app.selection_changed_id.get() == 0 {
-            return;
-        }
-        if block {
-            gobject::g_signal_handler_block(app.tree.ptr().cast(), app.selection_changed_id.get());
-        } else {
-            gobject::g_signal_handler_unblock(app.tree.ptr().cast(), app.selection_changed_id.get());
-        }
+    let id = app.selection_changed_id.borrow();
+    let (Some(tree), Some(id)) = (app.tree.get(), &*id) else { return };
+    if block {
+        tree.block_signal(id);
+    } else {
+        tree.unblock_signal(id);
     }
 }
 

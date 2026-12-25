@@ -12,6 +12,8 @@
 //! no language server (support::fake_lsp turns them off: folds from the
 //! built-in scan).
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{color_column_get, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};
@@ -24,7 +26,7 @@ use crate::support::{borrowed, fake_lsp, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state;
+use crate::support::mode_state::mode_state_ptr;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::editor::editor_view::{active_of, set_active};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -32,10 +34,7 @@ use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_view::{
     editor_view_activate, editor_view_active, editor_view_build, editor_view_queue_revalidate, editor_view_release,
-    editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, ScrollWatch,
-};
-use lookin::widgets::color_column::color_column_get;
-use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
+    editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, ScrollWatch};
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -87,14 +86,20 @@ fn buffer_new(text: &str) -> *mut GtkTextBuffer {
     b
 }
 
+/// A new reference to a buffer of the test
+fn buf(b: *mut GtkTextBuffer) -> gtk4::TextBuffer {
+    // SAFETY: a live buffer
+    unsafe { glib::translate::from_glib_none(b) }
+}
+
 fn tab_new(app: App, name: &str, mode: c_int, b: *mut GtkTextBuffer) -> Tab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
-        editor_view_build(app, &t, b);
-        glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
+        // The test's own reference, given up by tab_drop()
+        std::mem::forget(editor_view_build(app, &t, &buf(b)));
         crate::support::editor::list_push(&(*app).editors, &t);
         t
     }
@@ -185,8 +190,7 @@ fn controller(view: *mut GtkWidget, ty: glib::ffi::GType, phase: g::GtkPropagati
 }
 
 fn st(t: &Tab) -> *mut EditorModeState {
-    // SAFETY: a tab with its mode state
-    unsafe { mode_state(&t) }
+    mode_state_ptr(t)
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +205,7 @@ fn build() {
     // SAFETY: the tabs, views and widgets made
     unsafe {
         // The modes' state made, their bars in the container
-        assert!(!mode_state(&t).is_null());
+        assert!(!mode_state_ptr(&t).is_null());
         assert!(g::gtk_widget_get_parent((*st(&t)).np_box.p()) == (*t).container.ptr());
         assert_ne!(g::gtk_widget_get_visible((*st(&t)).np_box.p()), 0);
         assert!(lookin::editor::editor_fold::editor_fold_attached(&gtk4::glib::translate::from_glib_none::<_, gtk4::TextBuffer>(b))); // folding attached
@@ -282,9 +286,9 @@ fn split() {
         assert!(crate::support::editor::is_tab(editor_view_twin(app, &a), &c));
         assert!(crate::support::editor::is_tab(editor_view_twin(app, &c), &a));
         // No view with the cursor recorded: the tab itself
-        set_active(b, None);
+        set_active(&buf(b), None);
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&c), &c));
-        set_active(b, Some(&a));
+        set_active(&buf(b), Some(&a));
 
         // c moves its own cursor while a has it; activated, it gets its own
         let mut it = iter();
@@ -358,7 +362,7 @@ fn split() {
 
         // The last view closed: no view left with the cursor
         tab_free(app, a);
-        assert!(active_of(b).is_none());
+        assert!(active_of(&buf(b)).is_none());
         unref(b);
     }
 }
@@ -657,14 +661,14 @@ fn revalidate() {
             v.cast(), c"value-changed".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
             (&mut changed as *mut i32).cast(), None, 0);
         // Queued once however many times asked
-        editor_view_queue_revalidate((*t).view.ptr());
-        editor_view_queue_revalidate((*t).view.ptr());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
         assert!(revalidate_queued(&t));
         wait_ms(100);
         assert_eq!(changed, 1);
         assert!(!revalidate_queued(&t));
         // Asked again later: again
-        editor_view_queue_revalidate((*t).view.ptr());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
         wait_ms(100);
         assert_eq!(changed, 2);
         // An edit queues one

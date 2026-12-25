@@ -4,15 +4,15 @@
 //! The form (its fields, reading and filling them, the keys) is in
 //! deep_search_tab_form.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_SAVE_SEARCH_BOOKMARK};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::gtk_glue::app_widget;
-use crate::core::remote_path::remote_path_display;
+use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
-use crate::editor::editor_notebooks::{editor_move_page_direction, editor_page_set_layout_key, editor_remove_page,
-                                      page_set_movable};
+use crate::editor::editor_notebooks::{move_page_direction, page_set_layout_key, take_out_page, page_set_movable};
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
@@ -37,12 +37,11 @@ use gtk4::gio;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
-type Widget = gtk4::ffi::GtkWidget;
 
 const PAGE_KEY: &str = "lookin-deep-search-tab";
 /// results and counters shown again while the search runs
@@ -114,20 +113,14 @@ impl Drop for DeepSearchTab {
     }
 }
 
-/// A widget of the application's data (NULL: None; a floating widget
-/// stays floating)
-fn wrap(w: *mut Widget) -> Option<gtk4::Widget> {
-    app_widget(w)
-}
-
 /// The page of the application, or None
 fn app_page(app: App) -> Option<gtk4::Widget> {
-    wrap(app.deep_search_page.ptr())
+    app.deep_search_page.get()
 }
 
 /// The preview notebook of the application, or None
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    wrap(app.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app.notebook.get().and_downcast()
 }
 
 /// Whether nb is the preview notebook
@@ -321,7 +314,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
     };
     if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
         // over SFTP for a remote machine's folder
-        let shown = crate::core::remote_path::display(dt.app, &root);
+        let shown = remote_path::display(dt.app, &root);
         // TRANSLATORS: %s is a folder path
         show_error(f, Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
         return;
@@ -390,16 +383,14 @@ fn dt_weak(dt: &DeepSearchTab) -> Weak<DeepSearchTab> {
 // Results
 
 fn on_reveal(app: App, path: &CStr) {
-    // SAFETY: the application's data, alive as long as its pages; a C string
-    unsafe { reveal_path_in_tree(app, path.as_ptr()) };
-    if let Some(tree) = wrap(app.tree_view.ptr()) {
+    reveal_path_in_tree(app, path.to_bytes());
+    if let Some(tree) = app.tree_view.get() {
         tree.grab_focus();
     }
 }
 
 fn on_open(app: App, path: &CStr, line: c_int, column: c_int) {
-    // SAFETY: the application's data, alive as long as its pages; a C string
-    if unsafe { editor_open_at(app, path.as_ptr(), line, column) }.is_none() {
+    if editor_goto(app, path.to_bytes(), line, column).is_none() {
         on_reveal(app, path);
     }
 }
@@ -458,8 +449,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(page));
     } else {
-        // SAFETY: the application's data; a live page
-        unsafe { editor_remove_page(app, page.as_ptr().cast()) };
+        take_out_page(app, page);
     }
 }
 
@@ -502,15 +492,12 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app, &nb)) {
         return;
     }
-    // SAFETY: the application's data, alive as long as its pages; a live page
-    unsafe {
-        let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
-        if editor_move_page_direction(app, page.as_ptr().cast(), away) == FALSE {
-            return;
-        }
-        if editor_swap_active(app) == FALSE {
-            editor_swap_toggle(app);
-        }
+    let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
+    if !move_page_direction(app, &page, away) {
+        return;
+    }
+    if editor_swap_active(app) == FALSE {
+        editor_swap_toggle(app);
     }
     glib::idle_add_local_once(move || focus_after_move(&page));
 }
@@ -527,7 +514,7 @@ fn on_menu_bookmark(app: App) {
 fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
     let Some(nb) = app_notebook(app) else { return };
     let a = app;
-    let after_pages = [a.refs_page.ptr(), a.search_page.ptr(), a.help_page.ptr(), a.sysmon_page.ptr(), a.disk_usage_page.ptr()].map(wrap);
+    let after_pages = [a.refs_page.get(), a.search_page.get(), a.help_page.get(), a.sysmon_page.get(), a.disk_usage_page.get()];
     let after = after_pages.iter().flatten().filter_map(|p| nb.page_num(p)).max();
     nb.insert_page(page, Some(&dt.label), after.map(|a| a + 1));
     nb.set_tab_reorderable(page, true);
@@ -538,7 +525,7 @@ fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
 
 /// The page of the workspace left (or None): taken out of the preview
 /// notebook with its tab; in the editor panel or a terminal pane, it
-/// already left with them (editor_detach_tabs())
+/// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let page = app_page(app)?;
     app_notebook(app)?;
@@ -704,12 +691,9 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
             gesture.set_state(gtk4::EventSequenceState::Claimed);
             let Some(dt) = t.upgrade() else { return };
             let Some(page) = dt.page() else { return };
-            // SAFETY: the application's data; live widgets; C strings
-            unsafe {
-                editor_page_show_context_menu_extra(app, page.as_ptr().cast(), dt.label.as_ptr().cast(),
-                                                    Some(std::rc::Rc::new(move |_| close_page(app))),
-                                                    tr("Save as Bookmark…").as_ptr(), Some(std::rc::Rc::new(move |_| on_menu_bookmark(app))));
-            }
+            editor_page_show_context_menu_extra(app, &page, dt.label.upcast_ref(), Some(Rc::new(move |_| close_page(app))),
+                                                &tr("Save as Bookmark…").to_string_lossy(),
+                                                Rc::new(move |_| on_menu_bookmark(app)));
         });
         label.add_controller(rclick);
 
@@ -747,8 +731,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         }
     });
     page_set_movable(&page_w);
-    // SAFETY: a live page; a C string
-    unsafe { editor_page_set_layout_key(page_w.as_ptr().cast(), c"deep-search".as_ptr()) };
+    page_set_layout_key(&page_w, c"deep-search");
     sync_buttons(&dt);
     insert_page(app, &dt, &page_w);
     Some(dt)
@@ -768,16 +751,10 @@ fn show_page(app: App, dt: &DeepSearchTab) -> bool {
 
 /// Show the tab with path (a folder) as the folder to search, opened when
 /// needed; the focus goes to the name field. Nothing is searched yet.
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn deep_search_tab_show(app: App, path: *const c_char) {
-    if path.is_null() {
-        return;
-    }
+pub fn deep_search_tab_show(app: App, path: &[u8]) {
     let Some(dt) = ensure_page(app) else { return };
     // machine:path, not the local folder it is seen at
-    let shown = crate::glib::take(remote_path_display(app, path)).unwrap_or_default();
+    let shown = remote_path::display(app, path);
     set_entry(&dt.form.folder, &shown);
     if show_page(app, &dt) {
         dt.form.name.grab_focus();
@@ -848,8 +825,7 @@ pub fn deep_search_tab_sync_folder(app: App) {
 /// Close the tab if it is the current page of the preview notebook
 pub fn deep_search_tab_close_shown(app: App) -> bool {
     let (Some(page), Some(nb)) = (app_page(app), app_notebook(app)) else { return false };
-    let window = wrap(app.window.ptr().cast());
-    let focus = window.and_then(|w| w.downcast::<gtk4::Window>().ok()).and_then(|w| GtkWindowExt::focus(&w));
+    let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| f == page || f.is_ancestor(&page));
     if !focused && nb.current_page() != nb.page_num(&page) {
         return false;

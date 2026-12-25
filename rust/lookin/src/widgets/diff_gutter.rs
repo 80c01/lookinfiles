@@ -8,8 +8,9 @@
 //! Rust API: `attach()`, `set_file()`, `set_line_numbers()`,
 //! `line_numbers()`, `marks()`, `add_companion()`, `set_mark_funcs()`,
 //! `set_fold_funcs()`, `refresh_all()`, `queue_draw_all()`. The gutter of a
-//! view is Rust data of the view; the diff_gutter_* functions are thin
-//! wrappers for the callers holding raw pointers.
+//! view is Rust data of the view.
+
+#![forbid(unsafe_code)]
 
 use crate::core::line_diff;
 use crate::git::git_utils::git_read_head_blob;
@@ -17,16 +18,13 @@ use crate::gtk_glue::{self, rust_data, set_rust_data};
 use crate::mainloop;
 use crate::theme::palette::{self, PAL_ERROR, PAL_FG, PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_WARNING};
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::{cairo, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type GtkTextView = gtk4::ffi::GtkTextView;
-type GtkWidget = gtk4::ffi::GtkWidget;
 
 const KEY: &str = "diff-gutter";
 /// Width in pixels of the change bar column
@@ -51,10 +49,6 @@ pub const DIFF_GUTTER_FOLD_OPEN: c_uint = 1;
 pub const DIFF_GUTTER_FOLD_CLOSED: c_uint = 2;
 
 /// The marks or the fold state of a 0-based line of a view
-pub type DiffGutterMarkFunc = Option<unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void) -> c_uint>;
-pub type DiffGutterFoldFunc = DiffGutterMarkFunc;
-/// A click in the mark or fold column on a line
-pub type DiffGutterClickFunc = Option<unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void)>;
 
 /// The marks (or fold state) of a 0-based line of a view
 pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> c_uint>;
@@ -674,98 +668,4 @@ pub fn attach(tv: &gtk4::TextView, live: bool) {
 
     GUTTERS.with(|l| l.borrow_mut().insert(0, Rc::downgrade(&g)));
     set_rust_data(tv, KEY, g);
-}
-
-// --- Wrappers for the callers holding raw pointers
-
-/// The widget, borrowed for the call
-///
-/// # Safety
-/// `ptr` is a live widget, not NULL.
-unsafe fn widget(ptr: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
-    from_glib_borrow(ptr)
-}
-
-/// set_file()
-///
-/// # Safety
-/// `text_view` is a widget, `path` NULL or a C string.
-pub unsafe fn diff_gutter_set_file(text_view: *mut GtkWidget, path: *const c_char) {
-    let path = (!path.is_null()).then(|| CStr::from_ptr(path).to_bytes());
-    set_file(&*widget(text_view), path);
-}
-
-/// set_line_numbers()
-///
-/// # Safety
-/// `text_view` is a widget.
-pub unsafe fn diff_gutter_set_line_numbers(text_view: *mut GtkWidget, first_line: c_int) {
-    set_line_numbers(&*widget(text_view), first_line);
-}
-
-/// line_numbers()
-///
-/// # Safety
-/// `text_view` is a widget.
-pub unsafe fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget) -> glib::ffi::gboolean {
-    line_numbers(&*widget(text_view)).into()
-}
-
-/// add_companion()
-///
-/// # Safety
-/// `text_view` is a widget, `w` NULL or a widget.
-pub unsafe fn diff_gutter_add_companion(text_view: *mut GtkWidget, w: *mut GtkWidget) {
-    let companion = (!w.is_null()).then(|| widget(w));
-    add_companion(&*widget(text_view), companion.as_deref());
-}
-
-/// refresh_all()
-pub fn diff_gutter_refresh_all() {
-    refresh_all();
-}
-
-/// A C function and its data as a line function
-fn line_func(f: unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void) -> c_uint, data: *mut c_void) -> LineFunc {
-    // SAFETY: the caller's function takes the data it gave (set_*_funcs())
-    Rc::new(move |v, line| unsafe { f(v.as_ptr(), line, data) })
-}
-
-/// A C function and its data as a click function
-fn click_func(f: unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void), data: *mut c_void) -> ClickFunc {
-    // SAFETY: as in line_func()
-    Rc::new(move |v, line| unsafe { f(v.as_ptr(), line, data) })
-}
-
-/// set_mark_funcs()
-///
-/// # Safety
-/// The functions take the data given.
-pub unsafe fn diff_gutter_set_mark_funcs(marks: DiffGutterMarkFunc, click: DiffGutterClickFunc, data: *mut c_void) {
-    set_mark_funcs(marks.map(|f| line_func(f, data)), click.map(|f| click_func(f, data)));
-}
-
-/// set_fold_funcs()
-///
-/// # Safety
-/// `text_view` is a widget; the functions take the data given.
-pub unsafe fn diff_gutter_set_fold_funcs(text_view: *mut GtkWidget, fold: DiffGutterFoldFunc,
-                                         click: DiffGutterClickFunc, data: *mut c_void) {
-    set_fold_funcs(&*widget(text_view), fold.map(|f| line_func(f, data)), click.map(|f| click_func(f, data)));
-}
-
-/// queue_draw_all()
-pub fn diff_gutter_queue_draw_all() {
-    queue_draw_all();
-}
-
-/// attach()
-///
-/// # Safety
-/// `text_view` is a GtkTextView.
-pub unsafe fn diff_gutter_attach(text_view: *mut GtkWidget, live: glib::ffi::gboolean) {
-    gtk_glue::adopt();
-    let w = widget(text_view);
-    let tv = w.downcast_ref::<gtk4::TextView>().expect("a GtkTextView");
-    attach(tv, live != 0);
 }

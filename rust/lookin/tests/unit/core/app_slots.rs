@@ -2,6 +2,7 @@
 //! objects, byte strings, page lists, module states made on demand; and
 //! the AppData / EditorTab constructors of app_types.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::Suite;
 use gtk4::glib;
 use gtk4::glib::prelude::*;

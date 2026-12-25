@@ -323,9 +323,7 @@ pub fn machine_disks_activate_selected(app: App) -> bool {
     }
     if let Some(local) = selected_disk_local(app) {
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-        let c = g::cstring(&local);
-        // SAFETY: the application, a C string
-        unsafe { reload_directory(app, c.as_ptr()) };
+        reload_directory(app, &local);
         emit(app, APP_EVENT_CHROME_CHANGED);
     }
     true

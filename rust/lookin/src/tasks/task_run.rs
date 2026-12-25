@@ -8,15 +8,17 @@
 //! the LaTeX tasks of its document come first (task_latex): its messages are
 //! read from its .log, its PDF shown in the preview.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
-use crate::core::app_events::app_notice;
+use crate::core::app_events;
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
-use crate::glib::{basename, canonicalize_filename, cstr, cstring, dirname, make_valid, path_from_bytes,
+use crate::glib::{basename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes,
                   path_is_absolute, printf_s, printf_strs, printf_su};
 use crate::latex::latex_build::latex_build_show_built;
 use crate::latex::latex_log;
@@ -28,15 +30,13 @@ use crate::tasks::task_page::{task_page_add_message, task_page_append_output, ta
                               task_page_present, task_page_set_actions};
 use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::tasks::task_picker::task_picker_show;
-use crate::tasks::task_remote::{task_remote_free, task_remote_local_path, task_remote_start, task_remote_stop,
-                                TaskRemote, TaskRemoteFuncs};
-use crate::widgets::focus_route::{focus_route_get, FOCUS_AREA_EDITOR};
+use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
+use crate::widgets::focus_route::{self, FOCUS_AREA_EDITOR};
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -63,8 +63,8 @@ pub const TASK_RUN_NO_TASK: c_int = 0;
 pub const TASK_RUN_OK: c_int = 1;
 pub const TASK_RUN_FAILED: c_int = 2;
 
-/// TaskRunDoneFunc: how a build asked by task_run_build_then() went
-pub type TaskRunDoneFunc = Option<unsafe fn(app: App, result: c_int, data: *mut c_void)>;
+/// Told how a build asked by task_run_build_then() went (TASK_RUN_*)
+type TaskRunDone = Box<dyn FnOnce(c_int)>;
 
 /// A task run, held by the state while it is the current one and by the
 /// calls under way (reads, the wait for its end, the remote machine's calls)
@@ -74,10 +74,9 @@ struct Run {
     /// here, or None
     proc_: RefCell<Option<gio::Subprocess>>,
     input: RefCell<Option<gio::InputStream>>,
-    /// on a remote machine, or NULL
-    remote: Cell<*const TaskRemote>,
-    /// the run, held for the calls of remote (until done, or remote freed)
-    remote_hold: RefCell<Option<Rc<Run>>>,
+    /// on a remote machine, or None; its handler holds the run until done,
+    /// or until this is dropped
+    remote: RefCell<Option<TaskRemote>>,
     cancellable: gio::Cancellable,
     parser: RefCell<TaskParser>,
     /// the Build page written to, or None
@@ -107,19 +106,13 @@ struct Run {
     /// replaced by another run, or the application quits
     dead: Cell<bool>,
     /// told how it ended (task_run_build_then()), or None
-    then: Cell<TaskRunDoneFunc>,
-    then_data: Cell<*mut c_void>,
+    then: RefCell<Option<TaskRunDone>>,
 }
 
 impl Drop for Run {
     fn drop(&mut self) {
         if let Some(id) = self.kill_id.take() {
             id.remove();
-        }
-        let remote = self.remote.replace(null());
-        if !remote.is_null() {
-            // SAFETY: the remote task of this run, freed once
-            unsafe { task_remote_free(remote) };
         }
     }
 }
@@ -136,8 +129,7 @@ struct TaskRun {
     /// the task running, or None
     current: Option<Rc<Run>>,
     /// task_run_build_then(): for the next run started
-    then: TaskRunDoneFunc,
-    then_data: *mut c_void,
+    then: Option<TaskRunDone>,
     /// the search for the project's tasks, or None
     finding: Option<gio::Cancellable>,
 }
@@ -146,7 +138,7 @@ impl Default for TaskRun {
     fn default() -> Self {
         // the choices of the last sessions
         TaskRun { chosen: task_choice_load(&task_choice_path()), last: None, told_no_tex: false, last_project: None,
-                  current: None, then: None, then_data: null_mut(), finding: None }
+                  current: None, then: None, finding: None }
     }
 }
 
@@ -166,22 +158,15 @@ pub fn task_run_exists(app: App) -> bool {
 }
 
 fn notice(app: App, text: &[u8]) {
-    let text = cstring(text);
-    // SAFETY: the application's data, a C string
-    unsafe { app_notice(app, text.as_ptr(), 0) };
-}
-
-/// Call the one waiting for a build
-fn call_then(app: App, then: TaskRunDoneFunc, data: *mut c_void, result: c_int) {
-    if let Some(then) = then {
-        // SAFETY: the function and data task_run_build_then() was given
-        unsafe { then(app, result, data) };
-    }
+    app_events::notice(app, Some(text), false);
 }
 
 /// Tell the one waiting for r (task_run_build_then()), once
 fn tell_then(r: &Run, result: c_int) {
-    call_then(r.app, r.then.take(), r.then_data.get(), result);
+    let then = r.then.take();
+    if let Some(then) = then {
+        then(result);
+    }
 }
 
 /// Tell the one waiting for a run that did not start
@@ -189,12 +174,10 @@ fn tell_pending(app: App, result: c_int) {
     if !has_state(app) {
         return;
     }
-    let (then, data) = {
-        let rs = run_state(app);
-        let mut st = rs.borrow_mut();
-        (st.then.take(), st.then_data)
-    };
-    call_then(app, then, data, result);
+    let then = run_state(app).borrow_mut().then.take();
+    if let Some(then) = then {
+        then(result);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -241,10 +224,8 @@ fn signal_run(r: &Run, kill_now: bool) {
     if r.exited.get() {
         return;
     }
-    let remote = r.remote.get();
-    if !remote.is_null() {
-        // SAFETY: the remote task of the run
-        unsafe { task_remote_stop(remote, kill_now as Gboolean) };
+    if let Some(remote) = r.remote.borrow().as_ref() {
+        remote.stop(kill_now);
         return;
     }
     let Some(proc_) = r.proc_.borrow().clone() else { return };
@@ -269,20 +250,12 @@ fn signal_run(r: &Run, kill_now: bool) {
     }
 }
 
-/// The local path of a file of the remote machine of remote, None when the
-/// machine is not seen there
-fn remote_local_path(remote: *const TaskRemote, path: &[u8]) -> Option<Vec<u8>> {
-    let path = cstring(path);
-    // SAFETY: a live remote task, a C string; the result taken
-    unsafe { crate::glib::take(task_remote_local_path(remote, path.as_ptr())) }
-}
-
 /// m as seen here: on a remote machine, its file (a folder of the machine)
 /// where the machine is seen, or in the text when it is outside
 fn message_here(r: &Run, m: &Message) -> Message {
-    let remote = r.remote.get();
-    let Some(file) = m.file.as_deref().filter(|_| !remote.is_null()) else { return m.clone() };
-    let mut out = Message { file: remote_local_path(remote, file), ..m.clone() };
+    let remote = r.remote.borrow();
+    let (Some(remote), Some(file)) = (remote.as_ref(), m.file.as_deref()) else { return m.clone() };
+    let mut out = Message { file: remote.local_path(file), ..m.clone() };
     if out.file.is_none() {
         let mut text = cstring(file).into_bytes();
         if m.line > 0 {
@@ -405,9 +378,7 @@ fn finish_run(r: &Rc<Run>) {
     if def.tex_root.is_some() && !stopped {
         let pdf = r.pdf.borrow().clone();
         if let Some(pdf) = pdf {
-            let pdf = cstring(&pdf);
-            // SAFETY: the application's data, a C string
-            unsafe { latex_build_show_built(app, pdf.as_ptr()) };
+            latex_build_show_built(app, &pdf);
         } else {
             page_present(r.page.as_ref());
         }
@@ -456,6 +427,7 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
         return;
     }
     let dir = dirname(root);
+    let remote = r.remote.borrow();
     let mut latex_msgs = Vec::new();
     // Errors first, then warnings and bad boxes, each in log order
     for k in LATEX_MSG_ERROR..=LATEX_MSG_BADBOX {
@@ -469,7 +441,7 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
             let file = match &lm_file {
                 None => None,
                 Some(f) if !path_is_absolute(f) => Some(canonicalize_filename(f, Some(&dir))),
-                Some(f) if !r.remote.get().is_null() => remote_local_path(r.remote.get(), f),
+                Some(f) if remote.is_some() => remote.as_ref().and_then(|remote| remote.local_path(f)),
                 Some(f) => Some(f.clone()),
             };
             if let (None, Some(f)) = (&file, &lm_file) {
@@ -492,6 +464,7 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
             });
         }
     }
+    drop(remote); // finish_run() may start another run, which takes it
     *r.latex_msgs.borrow_mut() = Some(latex_msgs);
     *r.pdf.borrow_mut() = pdf;
     r.log_read.set(true);
@@ -598,17 +571,11 @@ fn editor_tabs(app: App) -> Vec<Tab> {
 
 /// tab edits a file under dir and is not saved
 fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
-    // SAFETY: a tab of the application, its buffer a live one
-    unsafe {
-        if !tab.path.is_set() || !tab.buffer.is_set() || tab.is_buffer.get() {
-            return false;
-        }
-        if gtk4::ffi::gtk_text_buffer_get_modified(tab.buffer.ptr()) == 0 {
-            return false;
-        }
-        let p = tab.path.get().unwrap_or_default();
-        p.len() > dir.len() && p.starts_with(dir) && p[dir.len()] == b'/'
+    if tab.is_buffer.get() || !tab.buffer.get().is_some_and(|b| b.is_modified()) {
+        return false;
     }
+    let path = tab.path.get();
+    path.is_some_and(|p| p.len() > dir.len() && p.starts_with(dir) && p[dir.len()] == b'/')
 }
 
 /// Unsaved editor tabs of files under dir
@@ -628,13 +595,8 @@ fn drop_current(app: App, quiet: bool) {
     tell_then(&r, TASK_RUN_FAILED);
     signal_run(&r, true);
     r.cancellable.cancel();
-    let remote = r.remote.replace(null());
-    if !remote.is_null() {
-        // Its calls stop: the reference they held goes
-        // SAFETY: the remote task of the run, freed once
-        unsafe { task_remote_free(remote) };
-        drop(r.remote_hold.take());
-    }
+    let remote = r.remote.take();
+    drop(remote); // its calls stop: the reference they held goes
     if !quiet {
         page_finish(r.page.as_ref(), false, -1, true, glib::monotonic_time() - r.started, 0, 0);
     }
@@ -662,8 +624,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
         def: def.clone(),
         proc_: RefCell::new(None),
         input: RefCell::new(None),
-        remote: Cell::new(null()),
-        remote_hold: RefCell::new(None),
+        remote: RefCell::new(None),
         cancellable: gio::Cancellable::new(),
         parser: RefCell::new(new_parser(def, Some(def.dir.to_bytes()))),
         page,
@@ -681,8 +642,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
         latex_msgs: RefCell::new(None),
         pdf: RefCell::new(None),
         dead: Cell::new(false),
-        then: Cell::new(None),
-        then_data: Cell::new(null_mut()),
+        then: RefCell::new(None),
     })
 }
 
@@ -736,30 +696,18 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
     Some(r)
 }
 
-/// The run of the remote machine's calls (data: the run, held by remote_hold)
-///
-/// # Safety
-/// `data` is the run given to task_remote_start(), alive while its calls come.
-unsafe fn remote_run<'a>(data: *mut c_void) -> &'a Run {
-    &*(data as *const Run)
+/// What the remote machine says of the run r
+fn on_remote(r: &Rc<Run>, event: TaskRemoteEvent<'_>) {
+    match event {
+        // The tools write the folders of the machine
+        TaskRemoteEvent::Ready(dir) => *r.parser.borrow_mut() = new_parser(&r.def, Some(dir)),
+        TaskRemoteEvent::Output(bytes) => take_chunk(r, bytes),
+        TaskRemoteEvent::Done(status, error) => on_remote_done(r, status, error),
+    }
 }
 
-unsafe extern "C" fn on_remote_ready(data: *mut c_void, remote_dir: *const c_char) {
-    let r = remote_run(data);
-    // The tools write the folders of the machine
-    *r.parser.borrow_mut() = new_parser(&r.def, cstr(remote_dir));
-}
-
-unsafe extern "C" fn on_remote_output(data: *mut c_void, bytes: *const c_char, len: usize) {
-    let chunk: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(bytes.cast(), len) };
-    take_chunk(remote_run(data), chunk);
-}
-
-unsafe extern "C" fn on_remote_done(data: *mut c_void, status: c_int, error: *const c_char) {
-    // Its calls end: the reference they held goes at the end
-    let Some(r) = remote_run(data).remote_hold.take() else { return };
-    end_output(&r);
-    let error = cstr(error);
+fn on_remote_done(r: &Rc<Run>, status: c_int, error: Option<&[u8]>) {
+    end_output(r);
     if let Some(error) = error {
         // Why it did not run, as the failure's message
         *r.last_line.borrow_mut() = Some(error.to_vec());
@@ -770,20 +718,15 @@ unsafe extern "C" fn on_remote_done(data: *mut c_void, status: c_int, error: *co
     if let Some(id) = r.kill_id.take() {
         id.remove();
     }
-    maybe_finish(&r);
+    maybe_finish(r);
 }
-
-static REMOTE_FUNCS: TaskRemoteFuncs =
-    TaskRemoteFuncs { ready: Some(on_remote_ready), output: Some(on_remote_output), done: Some(on_remote_done) };
 
 /// def run on the remote machine its folder is on
 fn start_remote(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     let r = new_run(app, def, page);
-    *r.remote_hold.borrow_mut() = Some(r.clone());
-    // SAFETY: the run lives while remote_hold holds it, until done or
-    // task_remote_free()
-    let remote = unsafe { task_remote_start(def, &REMOTE_FUNCS, Rc::as_ptr(&r) as *mut c_void) };
-    r.remote.set(remote);
+    let told = r.clone();
+    let remote = TaskRemote::start(def, move |event| on_remote(&told, event));
+    *r.remote.borrow_mut() = Some(remote);
     r
 }
 
@@ -813,8 +756,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
         if !quiet {
-            r.then.set(st.then.take());
-            r.then_data.set(st.then_data);
+            *r.then.borrow_mut() = st.then.take();
         }
         st.current = Some(r);
     }

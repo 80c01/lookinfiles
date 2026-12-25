@@ -5,7 +5,7 @@
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use super::*;
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 
 // --- Starting ---
 
@@ -250,8 +250,8 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
         String::from_utf8_lossy(found.first().map_or(&b""[..], |p| p)).into_owned()
     };
     // SAFETY: the session's application; its window NULL or a live window
-    let window = unsafe { window_of((*s.app).window.ptr()) };
-    let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_deref());
+    let window = s.app.window.get();
+    let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_ref());
     dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Debug").to_string_lossy(), APP_RESPONSE_OK);
     dlg.set_width(520);
@@ -405,11 +405,6 @@ pub(super) fn remembered_program(s: &S, root: &[u8]) -> Option<Program> {
 
 // The build before debugging a compiled program: its program is asked when
 // none is remembered for the project (or Ctrl+F5) once it is built
-
-pub(super) unsafe fn on_built(app: App, result: c_int, _data: *mut c_void) {
-    // After the task module's own end of the task: the dialog may run a loop
-    glib::idle_add_local_once(move || built(app, result));
-}
 
 pub(super) fn built(app: App, result: c_int) {
     let Some(s) = session_of(app) else { return }; // gone at exit

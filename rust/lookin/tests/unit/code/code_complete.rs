@@ -8,6 +8,7 @@
 //! once with it; Escape and a newline hide; a stale answer is ignored;
 //! can_auto FALSE does not ask.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

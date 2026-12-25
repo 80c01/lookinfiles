@@ -10,6 +10,7 @@
 //! the current one shown, the explorer focused), NULL calls. Needs a
 //! display: skipped without.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};

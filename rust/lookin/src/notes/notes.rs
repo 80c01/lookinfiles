@@ -4,8 +4,10 @@
 //! configuration (notes_store.rs). The actions are in notes_actions.rs, the
 //! dialogs in notes_dialogs.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_view::canvas_view_path_moved;
-use crate::editor::editor::editor_apply_language;
+use crate::editor::editor::apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::tree_nav::{select_first_row, tree_nav_block_selection_handler, tree_nav_reveal,
                                 tree_nav_reveal_quietly, tree_nav_selected_row, tree_nav_tree,
@@ -23,12 +25,10 @@ use crate::notes::notes_actions::{notes_activate_selected, notes_convert_selecte
 use crate::notes::notes_dialogs::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
-use crate::gtk_glue::borrow_c;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
+use std::ffi::{c_double, c_int, c_uint, CStr, CString};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
@@ -106,11 +106,6 @@ fn notes_snapshot(app: App) -> Option<NotesManager> {
 /// had
 pub fn notes_mgr_replace(app: App, mgr: Option<Box<NotesManager>>) -> Option<Box<NotesManager>> {
     app.ext.get_or_init::<ManagerSlot>().0.replace(mgr)
-}
-
-/// Helper to get root notes directory (caller frees)
-pub unsafe extern "C" fn notes_get_root_dir() -> *mut c_char {
-    crate::glib::strdup(&notes_root_dir())
 }
 
 /// The trash directory of the notes, created if missing
@@ -379,37 +374,28 @@ pub(crate) fn notes_selected(app: App) -> Selected {
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
 pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CStr, new_name: Option<&CStr>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let new_name = new_name.map_or(std::ptr::null(), CStr::as_ptr);
-        let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
-        let old_len = libc::strlen(old_path);
-        for w in 0..app.num_workspaces.get().max(0) as usize {
-            let tabs = app.workspace_tabs(w);
-            for tab in &tabs {
-                if !tab.path.is_set() {
-                    continue;
-                }
-                if gffi::g_strcmp0(tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) == 0 {
-                    tab.path.set(crate::glib::cstr(new_path));
-                    if !new_name.is_null() {
-                        tab.name.set(crate::glib::cstr(new_name));
+    let (old_path, new_path, new_name) = (old_path.to_bytes(), new_path.to_bytes(), new_name.map(CStr::to_bytes));
+    for w in 0..app.num_workspaces.get().max(0) as usize {
+        for tab in &app.workspace_tabs(w) {
+            let Some(path) = tab.path.get() else { continue };
+            match path.strip_prefix(old_path) {
+                Some(b"") => {
+                    tab.path.set(Some(new_path));
+                    if new_name.is_some() {
+                        tab.name.set(new_name);
                     }
                     editor_tab_label_update(tab);
-                    if !new_name.is_null() {
-                        editor_apply_language(tab.buffer.ptr(), new_name);
+                    if let (Some(name), Some(b)) = (new_name, tab.buffer.get()) {
+                        apply_language(&b, Some(name));
                     }
-                } else if gffi::g_str_has_prefix(tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) != 0
-                    && tab.path.with(|p| matches!(p.and_then(|p| p.get(old_len)), Some(b'/') | None))
-                {
-                    let mut sub = crate::glib::cstr(new_path).unwrap_or_default().to_vec();
-                    sub.extend_from_slice(&tab.path.get().unwrap_or_default()[old_len..]);
-                    tab.path.set(Some(&sub));
                 }
+                Some(rest) if rest[0] == b'/' => tab.path.set(Some(&[new_path, rest].concat())),
+                _ => {}
             }
         }
-        canvas_view_path_moved(app, old_path, new_path, new_name);
     }
+    let title = new_name.map(String::from_utf8_lossy);
+    canvas_view_path_moved(app, old_path, new_path, title.as_deref());
 }
 
 /* ------------------------------------------------------------------------- */
@@ -534,110 +520,103 @@ fn note_menu_separator(bx: &gtk4::Box) {
 }
 
 fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-            return;
-        }
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-
-        if let Some(tree) = tree_nav_tree(app) {
-            match tree.row_at(x, y) {
-                Some(row) => {
-                    tree.select(&row);
-                }
-                None => tree.unselect_all(),
-            }
-        }
-
-        let sel = notes_selected(app);
-        let note_type = match &sel {
-            Selected::Note { path, .. } => notes_mgr_with(app, |m| {
-                m.notebooks.iter().flat_map(|nb| nb.notes.iter()).find(|n| n.path == *path).map(|n| n.type_)
-            }).flatten(),
-            _ => None,
-        };
-
-        let popover = gtk4::Popover::new();
-        popover.set_parent(&*borrow_c(app.tree_view.ptr()));
-        popover.set_has_arrow(false);
-        popover.set_position(gtk4::PositionType::Bottom);
-        popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
-        popover.set_halign(gtk4::Align::Start);
-
-        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        let item = |text: &CStr, hint: Option<&str>, action: c_int| note_menu_item(&bx, &popover, app, text, hint, action);
-
-        if matches!(sel, Selected::Note { .. }) {
-            item(tr_static_cstr("Open Note"), Some("Enter"), NOTE_ACTION_OPEN);
-            item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
-            item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
-            note_menu_separator(&bx);
-            let convertible = note_type.is_some_and(|ty| ty != NOTE_TYPE_CANVAS);
-            if convertible && note_type != Some(NOTE_TYPE_TEXT) {
-                item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
-            }
-            if convertible && note_type != Some(NOTE_TYPE_MARKDOWN) {
-                item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
-            }
-            if note_type == Some(NOTE_TYPE_CANVAS) {
-                item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
-            }
-            if convertible && note_type != Some(NOTE_TYPE_ORG) {
-                item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
-            }
-            note_menu_separator(&bx);
-            item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-            item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("Move to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-            item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
-        } else if matches!(sel, Selected::Notebook(_)) {
-            item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
-            item(tr_static_cstr("Edit Notebook…"), Some("F2"), NOTE_ACTION_RENAME);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
-            item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
-        } else if matches!(sel, Selected::TrashNote(_)) {
-            item(tr_static_cstr("Restore Note"), Some("Shift+R"), NOTE_ACTION_RESTORE);
-            item(tr_static_cstr("Delete Permanently"), Some("Delete"), NOTE_ACTION_DELETE);
-            note_menu_separator(&bx);
-            item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
-        } else if matches!(sel, Selected::Trash) {
-            item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
-        } else {
-            item(tr_static_cstr("New Note"), Some("a"), NOTE_ACTION_NEW_NOTE);
-            item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
-        }
-
-        note_menu_separator(&bx);
-        item(tr_static_cstr("Sort / Order Mode"), Some("o"), NOTE_ACTION_SORT);
-        item(tr_static_cstr("Collapse / Expand All"), None, NOTE_ACTION_COLLAPSE);
-
-        popover.set_child(Some(&bx));
-        popover.connect_closed(|p| {
-            let p = p.clone();
-            gtk4::glib::idle_add_local_once(move || p.unparent());
-        });
-        popover.popup();
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return;
     }
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+
+    if let Some(tree) = tree_nav_tree(app) {
+        match tree.row_at(x, y) {
+            Some(row) => {
+                tree.select(&row);
+            }
+            None => tree.unselect_all(),
+        }
+    }
+
+    let sel = notes_selected(app);
+    let Some(tree_view) = app.tree_view.get() else { return };
+    let note_type = match &sel {
+        Selected::Note { path, .. } => notes_mgr_with(app, |m| {
+            m.notebooks.iter().flat_map(|nb| nb.notes.iter()).find(|n| n.path == *path).map(|n| n.type_)
+        }).flatten(),
+        _ => None,
+    };
+
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&tree_view);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
+
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let item = |text: &CStr, hint: Option<&str>, action: c_int| note_menu_item(&bx, &popover, app, text, hint, action);
+
+    if matches!(sel, Selected::Note { .. }) {
+        item(tr_static_cstr("Open Note"), Some("Enter"), NOTE_ACTION_OPEN);
+        item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
+        item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
+        note_menu_separator(&bx);
+        let convertible = note_type.is_some_and(|ty| ty != NOTE_TYPE_CANVAS);
+        if convertible && note_type != Some(NOTE_TYPE_TEXT) {
+            item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
+        }
+        if convertible && note_type != Some(NOTE_TYPE_MARKDOWN) {
+            item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
+        }
+        if note_type == Some(NOTE_TYPE_CANVAS) {
+            item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
+        }
+        if convertible && note_type != Some(NOTE_TYPE_ORG) {
+            item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
+        }
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+    } else if matches!(sel, Selected::Notebook(_)) {
+        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("Edit Notebook…"), Some("F2"), NOTE_ACTION_RENAME);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+    } else if matches!(sel, Selected::TrashNote(_)) {
+        item(tr_static_cstr("Restore Note"), Some("Shift+R"), NOTE_ACTION_RESTORE);
+        item(tr_static_cstr("Delete Permanently"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+    } else if matches!(sel, Selected::Trash) {
+        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
+    } else {
+        item(tr_static_cstr("New Note"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
+    }
+
+    note_menu_separator(&bx);
+    item(tr_static_cstr("Sort / Order Mode"), Some("o"), NOTE_ACTION_SORT);
+    item(tr_static_cstr("Collapse / Expand All"), None, NOTE_ACTION_COLLAPSE);
+
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|p| {
+        let p = p.clone();
+        gtk4::glib::idle_add_local_once(move || p.unparent());
+    });
+    popover.popup();
 }
 
 pub fn notes_attach_context_menu(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.tree_view.is_set() {
-            return;
-        }
-        let click = gtk4::GestureClick::new();
-        click.set_button(gtk4::gdk::BUTTON_SECONDARY);
-        click.connect_pressed(move |gesture, _, x, y| notes_on_right_click(app, gesture, x, y));
-        borrow_c(app.tree_view.ptr()).add_controller(click);
-    }
+    let Some(tree_view) = app.tree_view.get() else { return };
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    click.connect_pressed(move |gesture, _, x, y| notes_on_right_click(app, gesture, x, y));
+    tree_view.add_controller(click);
 }

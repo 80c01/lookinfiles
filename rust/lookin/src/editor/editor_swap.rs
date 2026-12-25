@@ -3,12 +3,13 @@
 //! swapped, left of it. Each workspace keeps its side (VirtualLayout
 //! editor_first); editor_frac stays the preview's share either way.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_events::{emit, layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::VirtualLayout;
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use crate::glib::Gboolean;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 
 /// The current workspace's layout
@@ -19,14 +20,7 @@ fn current_ws(app: App) -> Option<&'static VirtualLayout> {
 
 /// The paned holding the preview and the editor panel, with both
 fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
-    // SAFETY: NULL or the application's data; its widgets NULL or live
-    unsafe {
-        if !app.editor_paned.is_set() || !app.viewer_box.is_set() || !app.editor_box.is_set() {
-            return None;
-        }
-        let paned: gtk4::Widget = from_glib_none(app.editor_paned.ptr());
-        Some((paned.downcast().ok()?, from_glib_none(app.viewer_box.ptr()), from_glib_none(app.editor_box.ptr())))
-    }
+    Some((app.editor_paned.get().and_downcast()?, app.viewer_box.get()?, app.editor_box.get()?))
 }
 
 /// The editor panel is left of the preview in the current workspace
@@ -63,7 +57,7 @@ pub fn editor_swap_flip(app: App) {
     emit(app, APP_EVENT_LAYOUT_REBUILT);
 }
 
-/// editor_swap_flip() for the callers in unsafe code
+/// editor_swap_flip() under its older name
 pub fn editor_swap_toggle(app: App) {
     editor_swap_flip(app);
 }

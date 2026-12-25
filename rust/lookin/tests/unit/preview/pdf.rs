@@ -16,6 +16,7 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -24,12 +25,13 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file, preview_tagbar_list,
+                                  preview_tagbar_wrap, render_pdf_preview};
 use lookin::preview::pdf::{pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit,
-                           pdf_preview_show_point, render_pdf_preview};
+                           pdf_preview_show_point};
 use lookin::preview::preview_full::{preview_full_reset, preview_full_wrap};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file,
-                                     preview_state_set_raw};
-use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
+use lookin::preview::preview_tagbar::preview_tagbar_set_shown;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -226,7 +228,7 @@ fn world_new() -> World {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let paned = preview_tagbar_wrap(app, sw, view);
-        let top = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(paned)));
+        let top = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(paned)));
         g::gtk_window_set_child(win.cast(), top);
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
@@ -743,8 +745,7 @@ mod poppler_cases {
         }
         let w = world_new();
         search_init(w.app);
-        // SAFETY: a new bar, put in the window's box
-        let bar: gtk4::Widget = unsafe { from_glib_none(search_bar_new(w.app, true)) };
+        let bar: gtk4::Widget = search_bar_new(w.app, true).upcast();
         // SAFETY: the box of the window
         let top: gtk4::Box = unsafe { from_glib_none(w.top.cast::<g::GtkBox>()) };
         top.append(&bar);

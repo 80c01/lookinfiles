@@ -10,9 +10,11 @@
 //! Cancel), the splits (closed), the line numbers, the modes switched, the
 //! buffer opened, the notebook stepped, the messages in the echo area.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{diff_gutter_attach, diff_gutter_get_line_numbers};
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use crate::support::mode_state::Planted;
+use crate::support::mode_state::{mode_state_ptr, Planted};
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
@@ -21,7 +23,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::{mode_state, mode_state_take};
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::EditorTab;
@@ -36,7 +38,6 @@ use lookin::editor::editor_notepad::notepad_build_ui;
 use lookin::editor::editor_vim::{vim_build_ui, vim_free};
 use lookin::editor::file_save::Turn;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_is_saving, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers};
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -195,8 +196,8 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         let st: *mut EditorModeState = (*w).st.ptr();
         emacs_build_ui(&t, &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
-        notepad_build_ui(&t, st);
-        vim_build_ui(&t, st);
+        notepad_build_ui(&t, &mut *st);
+        vim_build_ui(&t, &mut *st);
         g::gtk_box_append(bx.cast(), (&(*w).st).emacs_box.p());
         g::gtk_box_append(bx.cast(), (&(*w).st).np_box.p());
         g::gtk_box_append(bx.cast(), (&(*w).st).vim_box.p());
@@ -322,6 +323,19 @@ fn settle(_w: *mut World, ms: i64) {
             glib::ffi::g_usleep(1000);
         }
     }
+}
+
+/// events_are(), waited for: a write slower than the editor's patience (a
+/// loaded machine) ends from the main loop
+#[track_caller]
+fn events_come(w: *mut World, expected: &str) {
+    for _ in 0..500 {
+        if !EVENTS.with(|e| e.borrow().is_empty()) {
+            break;
+        }
+        settle(w, 10);
+    }
+    events_are(expected);
 }
 
 fn st(w: *mut World) -> *mut EditorModeState {
@@ -1040,7 +1054,7 @@ fn mx_case() {
         let target = (*w).dir.as_ref().unwrap().join("new.txt").to_string_lossy().into_owned();
         let text = text_of(w);
         activate(w, &target);
-        events_are("[save t0]"); // (written: the files changed)
+        events_come(w, "[save t0]"); // (written: the files changed)
         // written there, the tab that file now
         let written = std::fs::read_to_string(&target).expect("written");
         assert_eq!(written, text);
@@ -1108,7 +1122,7 @@ fn notify_hook(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
 fn auto_reload_hook(tab: &lookin::core::app_types::Tab) -> bool {
     let tab = tab;
     // SAFETY: the world's tab, its mode state NULL or an EditorModeState
-    unsafe { !mode_state(&tab).is_null() && (*mode_state(&tab)).emacs_auto_revert != 0 }
+    unsafe { !mode_state_ptr(tab).is_null() && (*mode_state_ptr(tab)).emacs_auto_revert != 0 }
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
@@ -1180,7 +1194,7 @@ fn save_revert() {
         // C-x C-s: saved
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
-        events_are("[save t0]");
+        events_come(w, "[save t0]");
         assert!(crate::support::editor::is_tab((*(*w).app).last_focused(), &tabp(w)));
         let wrote = format!("Wrote {path}");
         assert_eq!(echo(w), wrote);
@@ -1198,7 +1212,7 @@ fn save_revert() {
         mx(w, "save-buffer");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         activate(w, " \tYes");
-        events_are("[save t0]");
+        events_come(w, "[save t0]");
         assert!(crate::support::editor::is_tab((*(*w).app).last_focused(), &tabp(w)));
         assert_eq!(echo(w), wrote);
         // removed on disk; the path as name without one

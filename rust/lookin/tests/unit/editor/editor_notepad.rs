@@ -7,6 +7,7 @@
 //! messages in the status label, the alignment tags, the cursor of go to
 //! line, the files written by save and save as.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
@@ -107,7 +108,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (&(*w).tab).tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
-        notepad_build_ui(&(*w).tab, (*w).st.ptr());
+        notepad_build_ui(&(*w).tab, &mut *(*w).st.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (&(*w).tab).view.ptr());
         g::gtk_box_append(bx.cast(), (&(*w).st).np_box.p());
@@ -149,8 +150,7 @@ fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    // SAFETY: a world's tab and state
-    unsafe { notepad_handle_key(&tabp(w), st(w), keyval as c_uint, mods as c_uint) != 0 }
+    notepad_handle_key(&tabp(w), keyval as c_uint, mods as c_uint) != 0
 }
 
 fn events_are(expected: &str) {
@@ -170,7 +170,7 @@ fn status_is(w: *mut World, expected: &str) {
     assert_eq!(label(unsafe { (*st(w)).np_status_label.p() }), expected);
 }
 
-/// A message of editor_mode_message() in the status label, then emptied
+/// A message of message_str() in the status label, then emptied
 fn message_is(w: *mut World, expected: &str) {
     status_is(w, expected);
     // SAFETY: the world's label

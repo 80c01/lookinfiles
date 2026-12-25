@@ -29,7 +29,7 @@ use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
 use crate::widgets::ui_labels::ui_labels;
 use crate::debug::debug_session::debug_free;
-use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open_file, editor_save_all_buffers,
+use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers,
                             editor_set_dedicated};
 use crate::editor::editor_watch::editor_watch_free;
 use crate::editor::file_save::file_save_wait;
@@ -62,7 +62,6 @@ use crate::search::search::search_free;
 use crate::theme::theme::theme_apply_saved;
 use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use gtk4::glib;
 use std::ffi::{c_char, c_int, CStr};
@@ -101,27 +100,21 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 /// File given on the command line: edit it in the dedicated editor panel,
 /// with the explorer and the preview hidden
 fn open_start_file(app: App, path: &[u8]) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let c_path = crate::glib::cstring(path);
-        tree_nav_select_by_path(app, path);
-        let name = crate::glib::cstring(crate::glib::basename(path));
-        editor_open_file(app, name.as_ptr(), c_path.as_ptr());
-        // None: not editable (media, too large...): keep the preview
-        let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
-        if !app.editor_dedicated.get() {
-            editor_set_dedicated(app, TRUE);
-        }
-        let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
-        if visible(app.left_vbox.ptr()) {
-            topbar::toggle_files_pill(app);
-        }
-        if visible(app.viewer_box.ptr()) {
-            topbar::toggle_preview_pill(app);
-        }
-        if tab.view.is_set() {
-            crate::gtk_glue::borrow_c(tab.view.ptr()).grab_focus();
-        }
+    tree_nav_select_by_path(app, path);
+    editor_open(app, crate::glib::basename(path), path);
+    // None: not editable (media, too large...): keep the preview
+    let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
+    if !app.editor_dedicated.get() {
+        editor_set_dedicated(app, TRUE);
+    }
+    if app.left_vbox.get().is_some_and(|w| w.get_visible()) {
+        topbar::toggle_files_pill(app);
+    }
+    if app.viewer_box.get().is_some_and(|w| w.get_visible()) {
+        topbar::toggle_preview_pill(app);
+    }
+    if let Some(view) = tab.view.get() {
+        view.grab_focus();
     }
 }
 
@@ -396,7 +389,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                                   args.first().map(Vec::as_slice));
     let app = built.app;
     let window = built.window;
-    let main_loop = app.main_loop.get();
+    let main_loop = app.main_loop.get().expect("the main loop of main_window_build()");
 
     if start_fullscreen {
         window.fullscreen();
@@ -414,8 +407,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         session::session_restore(app); // the workspaces of the last session, if any
     }
     if let Some(target) = target.filter(|_| target_is_note) {
-        let spec = crate::glib::cstring(target);
-        match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
+        match notes_find_or_create(app, target) {
             Some(note_path) => {
                 if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
                     toggle_notes_view(app);
@@ -448,7 +440,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
 
     profile::mark("main loop");
-    gffi::g_main_loop_run(main_loop);
+    main_loop.run();
     profile::report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
 
     audio_preview_free(app);
@@ -511,8 +503,6 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     #[cfg(have_vte)]
     terminal_free(app);
     app_events_free(app);
-
-    gffi::g_main_loop_unref(main_loop);
 
     0
 }

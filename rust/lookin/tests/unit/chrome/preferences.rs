@@ -7,6 +7,7 @@
 //! (created, opened through the editor's open hook). The Appearance page
 //! and the dialogs are the real ones. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, unsetenv, Suite};
@@ -20,7 +21,7 @@ use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
 use lookin::core::ssh_session::ssh_session_transport;
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
 use lookin::widgets::dialog::*;
@@ -28,7 +29,7 @@ use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preferences",
@@ -247,12 +248,9 @@ fn modes() {
     let mut s = defaults();
     s.width = 1234;
     s.minimap = 0;
-    // SAFETY: a zeroed AppData (as AppData a = {0}), freed here; the settings
-    unsafe {
-        let a = crate::support::app::app_new();
-        preferences_apply_startup(a, &s);
-        assert_eq!((*a).settings.get().width, 1234);
-    }
+    let a = crate::support::app::app_new();
+    preferences_apply_startup(a, &s);
+    assert_eq!(a.settings.get().width, 1234);
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
     assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
     preferences_apply_ssh(SETTINGS_SSH_AUTO);
@@ -328,9 +326,7 @@ fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
     ACT.with(|a| a.set(f));
     ANSWERS.with(|a| *a.borrow_mut() = if then != 0 { vec![response, then] } else { vec![response] });
     NEXT_ANSWER.with(|n| n.set(0));
-    let s = section.map(cstr);
-    // SAFETY: the test's AppData, NULL or a C string
-    unsafe { preferences_show(app(), s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    preferences_show(app(), section);
 }
 
 fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
@@ -407,7 +403,7 @@ fn lsp() {
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         SHOWN_SECTION.with(|s| *s.borrow_mut() = None);
-        preferences_show(app(), c"code".as_ptr());
+        preferences_show(app(), Some("code"));
         app_dialog_destroy(other.cast());
     }
 }

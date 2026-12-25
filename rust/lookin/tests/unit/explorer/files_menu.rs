@@ -6,7 +6,7 @@
 //! a move can be undone; a file's kind as the preview read it; not in
 //! another view. Its entries run (the comparisons open real Diff tabs,
 //! support/diff_tab_spy.rs; the launcher of the default application
-//! replaced, the hooks test_hooks::FILE_LAUNCHER_*; built with WebKit, the
+//! replaced, the hooks test_hooks::LAUNCH_FILE; built with WebKit, the
 //! browser tab's engine is the stand-in module of the web_engine tests,
 //! tests/fake-webkit/ok of the build folder; the terminal real, its shell a
 //! fake, support/terminal_spy.rs; the files opened seen by the editor's open
@@ -14,17 +14,20 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, diff_tab_spy, iterate, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::{editor_set_open_hook, wid};
 use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
@@ -32,8 +35,7 @@ use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
-use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
-use lookin::test_hooks::{FILE_LAUNCHER_LAUNCH, FILE_LAUNCHER_LAUNCH_FINISH, GESTURE_SINGLE_GET_CURRENT_BUTTON};
+use lookin::test_hooks::{LaunchDone, GESTURE_SINGLE_GET_CURRENT_BUTTON, LAUNCH_FILE};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -91,14 +93,12 @@ fn init() {
     write_file("repo/.git/HEAD", b"ref: refs/heads/main\n");
     #[cfg(have_webkit)]
     setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
-    FILE_LAUNCHER_LAUNCH.set(Some(fake_launch));
-    FILE_LAUNCHER_LAUNCH_FINISH.set(Some(fake_launch_finish));
+    LAUNCH_FILE.set(Some(fake_launch));
     GESTURE_SINGLE_GET_CURRENT_BUTTON.set(Some(fake_button));
 }
 
 fn fini() {
-    FILE_LAUNCHER_LAUNCH.set(None);
-    FILE_LAUNCHER_LAUNCH_FINISH.set(None);
+    LAUNCH_FILE.set(None);
     GESTURE_SINGLE_GET_CURRENT_BUTTON.set(None);
     let root = ROOT.with_borrow(String::clone);
     let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
@@ -152,32 +152,21 @@ unsafe fn on_open(_a: App, name: *const c_char, full: *const c_char,
 /// The file selected for compare (the real one, no notice)
 fn select_compare(path: Option<&str>) {
     let p = path.map(cstr);
-    // SAFETY: a throwaway app for the notice, NULL or a C string
-    unsafe { diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    // A throwaway app for the notice
+    diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map(|c| c.to_bytes()));
 }
 
 /// In place of the launcher: the file noted, the answer of LAUNCH_ERROR
-unsafe fn fake_launch(launcher: *mut c_void, _parent: *mut c_void, _cancellable: *mut c_void,
-                      callback: gio::GAsyncReadyCallback, data: *mut c_void) {
-    // SAFETY: a live launcher; a task made and given its answer
-    unsafe {
-        let path = owned(gio::g_file_get_path(g::gtk_file_launcher_get_file(launcher.cast())));
-        note("launch", path.as_deref());
-        let task = gio::g_task_new(launcher.cast(), null_mut(), callback, data);
-        match LAUNCH_ERROR.get() {
-            1 => gio::g_task_return_new_error(task, g::gtk_dialog_error_quark(), g::GTK_DIALOG_ERROR_DISMISSED,
-                                              c"dismissed".as_ptr()),
-            2 => gio::g_task_return_new_error(task, gio::g_io_error_quark(), gio::G_IO_ERROR_NOT_SUPPORTED,
-                                              c"no application".as_ptr()),
-            _ => gio::g_task_return_boolean(task, glib::GTRUE),
-        }
-        gobject::g_object_unref(task.cast());
-    }
-}
-
-unsafe fn fake_launch_finish(_launcher: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> i32 {
-    // SAFETY: the task of fake_launch()
-    unsafe { gio::g_task_propagate_boolean(res.cast(), error.cast()) }
+/// given from the main loop
+fn fake_launch(file: &gtk4::gio::File, done: LaunchDone) {
+    use gtk4::prelude::FileExt;
+    note("launch", file.path().as_deref().and_then(|p| p.to_str()));
+    let answer = match LAUNCH_ERROR.get() {
+        1 => Err(gtk4::glib::Error::new(gtk4::DialogError::Dismissed, "dismissed")),
+        2 => Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::NotSupported, "no application")),
+        _ => Ok(()),
+    };
+    gtk4::glib::idle_add_local_once(move || done(answer));
 }
 
 unsafe fn fake_button(_gesture: *mut c_void) -> u32 {
@@ -258,8 +247,7 @@ fn write_file(rel: &str, text: &[u8]) {
 
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
-    // SAFETY: the app; a C string
-    unsafe { reload_directory(app(), dir.as_ptr()) };
+    reload_directory(app(), dir.to_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {
@@ -650,7 +638,7 @@ fn actions() {
         unsafe {
             let nb = (*app()).notebook.ptr().cast::<g::GtkNotebook>();
             let tab = g::gtk_notebook_get_nth_page(nb, n);
-            let uri = borrowed(browser_page_uri(tab)).unwrap().to_string();
+            let uri = String::from_utf8(browser_page_uri(&wid(tab).unwrap()).unwrap()).unwrap();
             assert!(uri.starts_with("file:///") && uri.ends_with("/page.html"), "{uri}");
             g::gtk_notebook_remove_page(nb, n);
         }
@@ -671,7 +659,7 @@ fn actions() {
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
     // SAFETY: the app; the path borrowed
-    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app())) }, Some(this.as_str()));
+    assert_eq!(diff_tab_selected_for_compare(app()).as_deref(), Some(this.as_bytes()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");

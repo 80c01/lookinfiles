@@ -6,6 +6,7 @@
 //! and closes on Escape or a middle click; workspaces hidden, shown and
 //! removed; close_shown. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -18,7 +19,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::launcher_tab::*;
 use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::editor::editor_notebooks::editor_notebook_new;
+use crate::support::editor_raw::editor_notebook_new;
 use lookin::preview::browser::browser_available;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
@@ -208,8 +209,8 @@ fn id_at(page: *mut GtkWidget, pos: c_uint) -> String {
 }
 
 fn open_in(app: App, nb: *mut GtkNotebook) {
-    // SAFETY: NULL or the world's AppData, NULL or a notebook
-    unsafe { launcher_tab_open(app, nb) };
+    // SAFETY: a notebook of the world, alive
+    launcher_tab_open_in(app, &*unsafe { gtk4::glib::translate::from_glib_borrow::<_, gtk4::Notebook>(nb) });
 }
 
 fn n_pages(nb: *mut GtkNotebook) -> c_int {
@@ -288,7 +289,7 @@ fn open() {
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
         g::gtk_notebook_set_current_page(nb, 0);
-        launcher_tab_open(app, nb);
+        open_in(app, nb);
         settle();
         g::gtk_notebook_reorder_child(nb, launcher_at(app, 2), 1);
         // Enter on Vim: an editor tab in Vim mode takes the tab's place
@@ -305,7 +306,7 @@ fn open() {
         assert_eq!(current(nb), 1);
         // A click on Notepad, and on the web browser (left as it is without
         // a browser)
-        launcher_tab_open(app, nb);
+        open_in(app, nb);
         settle();
         let page = launcher_at(app, 3);
         let list = find_type(page, g::gtk_list_view_get_type());
@@ -323,11 +324,10 @@ fn open() {
         let enb = editor_notebook_new(app);
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
-        launcher_tab_open(app, enb.cast());
+        open_in(app, enb.cast());
         settle();
         assert_eq!(n_pages(enb.cast()), 1);
         assert!(g::gtk_widget_has_css_class(g::gtk_notebook_get_nth_page(enb.cast(), 0), c"launcher".as_ptr()) != 0);
-        launcher_tab_open(app, null_mut());
     }
     world_free(&w);
 }
@@ -353,8 +353,8 @@ fn workspaces() {
     let nb = nb_of(app);
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        launcher_tab_open(app, nb);
-        launcher_tab_open(app, nb);
+        open_in(app, nb);
+        open_in(app, nb);
         settle();
         assert_eq!(n_pages(nb), 4);
         // close_shown: the current one only, when the focus is in it or not
@@ -366,7 +366,7 @@ fn workspaces() {
         settle();
         assert!(close_shown(app));
         assert_eq!(n_pages(nb), 3);
-        launcher_tab_open(app, nb);
+        open_in(app, nb);
         settle();
         // Hidden: both go aside; shown: back at their places
         launcher_tab_workspace_hidden(app, ws(app, 0));
@@ -389,7 +389,7 @@ fn workspaces() {
         settle();
         assert_eq!(n_pages(nb), 2);
         // A middle click on the label closes it
-        launcher_tab_open(app, nb);
+        open_in(app, nb);
         settle();
         let label = g::gtk_notebook_get_tab_label(nb, launcher_at(app, 2));
         let ctls = g::gtk_widget_observe_controllers(label);

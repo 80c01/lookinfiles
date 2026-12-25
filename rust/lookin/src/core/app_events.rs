@@ -3,10 +3,12 @@
 //! Handlers run synchronously, in subscription order, before app_emit()
 //! returns.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::glib::{self, Gboolean};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, c_uint, c_void, CString};
 
 /// The number of events
 pub const APP_EVENT_COUNT: usize = 23;
@@ -171,14 +173,6 @@ pub fn notice(app: App, text: Option<&[u8]>, undo: bool) {
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
-/// notice() of a C string (NULL clears it)
-///
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe fn app_notice(app: App, text: *const c_char, undo: Gboolean) {
-    notice(app, crate::glib::cstr(text), undo != 0)
-}
-
 /// app_emit() for Rust callers
 pub fn emit(app: App, event: c_int) {
     app_emit(app, event)
@@ -211,27 +205,6 @@ pub fn layout_begin(app: App) {
 pub fn notice_get(app: App) -> (Option<Vec<u8>>, bool, c_uint) {
     with_events(app, false, |ev| (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial))
         .unwrap_or((None, false, 0))
-}
-
-/// The current app_notice() message, NULL if none; undo and serial may be
-/// NULL
-///
-/// # Safety
-/// `undo` and `serial` are NULL or writable.
-pub unsafe fn app_notice_get(app: App, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
-    // The message stays in the events until the next notice: its pointer
-    // outlives the borrow
-    let (text, u, s) = with_events(app, false, |ev| {
-        (ev.notice.as_deref().map_or(std::ptr::null(), CStr::as_ptr), ev.notice_undo, ev.notice_serial)
-    })
-    .unwrap_or((std::ptr::null(), false, 0));
-    if !undo.is_null() {
-        *undo = u as Gboolean;
-    }
-    if !serial.is_null() {
-        *serial = s;
-    }
-    text
 }
 
 /// Showing or hiding a panel: snapshot the layout (APP_EVENT_LAYOUT_CHANGED)

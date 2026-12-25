@@ -37,13 +37,13 @@ fn on_activate(bin: u32) {
 
 /// A new chart, floating (as the C histogram_new())
 fn histogram_new() -> *mut GtkWidget {
-    lookin::gtk_glue::to_c(histogram_chart())
+    crate::support::raw_slots::to_c(histogram_chart())
 }
 
 /// The widget w, borrowed (a floating one stays floating)
 fn widget(w: *mut GtkWidget) -> glib::translate::Borrowed<gtk4::Widget> {
     // SAFETY: a live widget of the case
-    unsafe { lookin::gtk_glue::borrow_c(w) }
+    unsafe { crate::support::raw_slots::borrow_c(w) }
 }
 
 fn calls() -> String {
@@ -256,7 +256,7 @@ fn pair() {
     unsafe {
         let a = histogram_new();
         let b = histogram_new();
-        let pair = lookin::gtk_glue::to_c(histogram_pair(&widget(a), &widget(b)));
+        let pair = crate::support::raw_slots::to_c(histogram_pair(&widget(a), &widget(b)));
         assert!(g::gtk_widget_has_css_class(pair, c"histogram-pair".as_ptr()) != 0);
         let changes = std::rc::Rc::new(RefCell::new(String::new()));
         let seen = changes.clone();

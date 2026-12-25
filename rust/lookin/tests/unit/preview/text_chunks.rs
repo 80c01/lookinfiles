@@ -7,16 +7,18 @@
 //! nothing once stopped or for a file that cannot be read. Waits poll.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{color_column_wrap, color_column_set, color_column_get, diff_gutter_attach,
+    diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::support::preview_raw::text_chunks_start;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
-use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
-use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
+use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_stop};
 use std::ffi::{c_int, CStr};
 use std::time::{Duration, Instant};
 
@@ -63,10 +65,10 @@ fn setup() -> Fixture {
         // change of the buffer
         diff_gutter_attach((*app).text_view.ptr(), 0);
         let overlay = color_column_wrap(sw, (*app).text_view.ptr());
-        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
+        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(crate::support::raw_slots::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
         lookin::widgets::color_column::hide_on_change(&view);
         (*app).settings_update(|s| s.color_column = 80);
-        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
+        let wrap = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);
         g::gtk_window_present(win.cast());
         text_chunks_attach(app);

@@ -1,17 +1,19 @@
 //! The + button of the tab bars and its menu of new tabs
 //! (chrome/new_tab_menu.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
-use crate::chrome::launcher_tab::launcher_tab_open;
+use crate::chrome::launcher_tab::launcher_tab_open_in;
 use crate::core::app_types::App;
-use crate::editor::editor::editor_open_untitled;
+use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
 use crate::gettext::tr;
 #[cfg(have_vte)]
-use crate::terminal::terminal::terminal_add_tab_to;
+use crate::terminal::terminal::terminal_add_tab;
 use crate::widgets::add_button;
 use gtk4 as gtk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::Borrowed};
+use gtk4::glib;
 use gtk4::prelude::*;
 
 // NewTabKind
@@ -21,22 +23,18 @@ const NEW_TAB_TERMINAL: usize = 2;
 const NEW_TAB_DIAGNOSTICS: usize = 3;
 
 fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
-    let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
-    // SAFETY: nb_ptr a live notebook held by the caller
-    unsafe {
-        match kind {
-            NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
-            NEW_TAB_EDITOR => {
-                // In the mode of the Preferences; the other modes are in Applications
-                editor_open_untitled(app, nb_ptr, app.default_editor_mode.get());
-            }
-            NEW_TAB_TERMINAL => {
-                #[cfg(have_vte)]
-                terminal_add_tab_to(app, nb).grab_focus();
-            }
-            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
-            _ => {}
+    match kind {
+        NEW_TAB_APPLICATION => launcher_tab_open_in(app, nb),
+        NEW_TAB_EDITOR => {
+            // In the mode of the Preferences; the other modes are in Applications
+            open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
         }
+        NEW_TAB_TERMINAL => {
+            #[cfg(have_vte)]
+            terminal_add_tab(app, nb).grab_focus();
+        }
+        NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
+        _ => {}
     }
 }
 
@@ -105,21 +103,7 @@ pub fn attach(app: App, nb: &gtk::Notebook) {
     nb.set_action_widget(&button, gtk::PackType::End);
 }
 
-/// attach() for a raw notebook (the editor notebook hook)
-///
-/// # Safety
-/// `nb` NULL or a notebook.
-pub unsafe fn new_tab_menu_attach(app: App, nb: *mut gtk::ffi::GtkNotebook) {
-    if nb.is_null() {
-        return;
-    }
-    crate::gtk_glue::adopt();
-    let nb: Borrowed<gtk::Notebook> = from_glib_borrow(nb);
-    attach(app, &nb);
-}
-
 /// Every editor notebook made from now on gets the + button
 pub fn new_tab_menu_init() {
-    // SAFETY: the hook is a function of the right type
-    editor_set_notebook_hook(Some(new_tab_menu_attach));
+    editor_set_notebook_hook(Some(attach));
 }

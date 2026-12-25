@@ -4,6 +4,8 @@
 //!
 //! The workspaces live in AppData; the widgets are handled through gtk4-rs.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_view::{canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown};
 use crate::chrome::help_guide::{help_guide_workspace_hidden, help_guide_workspace_removed, help_guide_workspace_shown};
 use crate::workspace::layout_history::{layout_history_flush, layout_history_reset_current, layout_history_workspace_changed,
@@ -15,11 +17,12 @@ use crate::chrome::welcome_tab::{welcome_tab_workspace_hidden, welcome_tab_works
 use crate::code::code_problems::{code_problems_workspace_hidden, code_problems_workspace_removed, code_problems_workspace_shown};
 use crate::code::code_refs::{code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown};
 use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{VirtualLayout, MAX_VIRTUAL_LAYOUTS, App};
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
 use crate::diskuse::disk_usage_tab::{disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed,
                                      disk_usage_tab_workspace_shown};
-use crate::editor::editor::{editor_attach_tabs, editor_confirm_discard_workspace, editor_current_tab, editor_detach_tabs,
+use crate::editor::editor::{attach_tabs, editor_confirm_discard_workspace, editor_current_tab, detach_tabs,
                             editor_free_tabs};
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
@@ -52,15 +55,12 @@ use crate::workspace::layout_store::{layout_store_default_path, layout_store_loa
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
-use gtk4::{glib, Notebook, Orientation, Paned};
+use gtk4::{glib, Notebook, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
 const FALSE: gffi::gboolean = 0;
 
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
@@ -110,29 +110,22 @@ pub(crate) fn view_of(app: App) -> Option<Rc<WorkspaceView>> {
     app.ext.get::<WorkspaceView>()
 }
 
-/// The widget of a raw pointer of AppData, None for NULL; a plain reference
-/// (a floating widget stays floating)
-fn widget_of(p: *mut Widget) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live widget of the application's data
-    (!p.is_null()).then(|| unsafe { from_glib_full(gobject::g_object_ref(p.cast()) as *mut Widget) })
+fn paned_of(p: &Slot<Widget>) -> Option<Paned> {
+    p.get().and_downcast()
 }
 
-fn paned_of(p: *mut Widget) -> Option<Paned> {
-    widget_of(p).and_then(|w| w.downcast().ok())
+fn notebook_of(p: &Slot<Widget>) -> Option<Notebook> {
+    p.get().and_downcast()
 }
 
-fn notebook_of(p: *mut Widget) -> Option<Notebook> {
-    widget_of(p).and_then(|w| w.downcast().ok())
-}
-
-fn set_visible(p: *mut Widget, visible: gffi::gboolean) {
-    if let Some(w) = widget_of(p) {
-        w.set_visible(visible != FALSE);
+fn set_visible(p: &Slot<Widget>, visible: bool) {
+    if let Some(w) = p.get() {
+        w.set_visible(visible);
     }
 }
 
-fn is_visible(p: *mut Widget) -> gffi::gboolean {
-    widget_of(p).is_some_and(|w| w.get_visible()) as gffi::gboolean
+fn is_visible(p: &Slot<Widget>) -> bool {
+    p.get().is_some_and(|w| w.get_visible())
 }
 
 fn orientation(o: gtk::GtkOrientation) -> Orientation {
@@ -194,9 +187,9 @@ pub fn workspace_save_current(app: App) {
     }
     let v = view_get(app);
     let ws = ws_at(app, app.current_ws.get());
-    ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
-    ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
-    ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
+    ws.files_vis.set(is_visible(&app.left_vbox));
+    ws.preview_vis.set(is_visible(&app.viewer_box));
+    ws.term_vis.set(is_visible(&app.term_scroll));
     ws.show_hidden.set(app.show_hidden.get());
     ws.sidebar_view.set(app.sidebar_view.get());
     ws.games_unlocked.set(app.game_mode_unlocked.get());
@@ -206,9 +199,9 @@ pub fn workspace_save_current(app: App) {
     ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
     ws.editor_dedicated.set(app.editor_dedicated.get());
     let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
-        notebook_of(app.editor_notebook.ptr())
+        notebook_of(&app.editor_notebook)
     } else {
-        notebook_of(app.notebook.ptr())
+        notebook_of(&app.notebook)
     };
     if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
         ws.notebook_page.set(cur_page as c_int);
@@ -224,7 +217,7 @@ pub fn workspace_save_current(app: App) {
         ws.selected_path.set(tree_nav_selected_row(app).map(|r| r.path_bytes()).as_deref());
     }
 
-    if let Some(right) = paned_of(app.right_paned.ptr()) {
+    if let Some(right) = paned_of(&app.right_paned) {
         ws.right_orient.set(if right.orientation() == Orientation::Vertical {
             gtk::GTK_ORIENTATION_VERTICAL
         } else {
@@ -272,7 +265,7 @@ fn paned_handle_size(paned: &Paned) -> c_int {
 
 /// The width the window asks for before it is shown (0: none)
 fn window_default_width(app: App) -> c_int {
-    widget_of(app.window.ptr().cast()).and_downcast::<gtk4::Window>().map_or(0, |w| w.default_width().max(0))
+    app.window.get().map_or(0, |w| w.default_width().max(0))
 }
 
 fn apply_ws_positions_now(app: App) -> bool {
@@ -280,7 +273,7 @@ fn apply_ws_positions_now(app: App) -> bool {
         return true;
     }
     let ws = ws_at(app, app.current_ws.get());
-    let main_paned = paned_of(app.main_paned.ptr());
+    let main_paned = paned_of(&app.main_paned);
     let mut ready = true;
     let (mut mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
     let mut total_w = workspace_width(app);
@@ -329,8 +322,8 @@ fn apply_ws_positions_now(app: App) -> bool {
         }
     }
 
-    let editor_paned = paned_of(app.editor_paned.ptr());
-    let right_paned = paned_of(app.right_paned.ptr());
+    let editor_paned = paned_of(&app.editor_paned);
+    let right_paned = paned_of(&app.right_paned);
     if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
         let mut ew = editor_paned.width();
         if ew <= 40 {
@@ -379,7 +372,7 @@ fn apply_ws_positions_now(app: App) -> bool {
             apply_paned_fractions_recursive(term_box.upcast_ref());
         }
     }
-    if let Some(editor_box) = widget_of(app.editor_box.ptr()).filter(|_| ws.editor_dedicated.get()) {
+    if let Some(editor_box) = app.editor_box.get().filter(|_| ws.editor_dedicated.get()) {
         apply_paned_fractions_recursive(&editor_box);
     }
     ready
@@ -431,7 +424,7 @@ pub fn workspace_apply_positions(app: App) {
     apply_ws_positions_now(app);
     let v = view_get(app);
     if !v.ticking() {
-        if let Some(main) = widget_of(app.main_paned.ptr()) {
+        if let Some(main) = app.main_paned.get() {
             let id = main.add_tick_callback(move |_, _| workspace_apply_positions_tick(app));
             v.tick_id.set(Some(id));
         }
@@ -473,15 +466,15 @@ fn swap_explorer_rows(app: App, idx: c_int) -> bool {
 /// Show the panels of workspace ws as it records them: visibility and the
 /// preview/terminal orientation (a shown terminal panel gets a terminal)
 fn show_ws_panels(app: App, ws: &VirtualLayout) {
-    set_visible(app.left_vbox.ptr(), i32::from(ws.files_vis.get()));
-    set_visible(app.viewer_box.ptr(), i32::from(ws.preview_vis.get()));
-    set_visible(app.editor_box.ptr(), i32::from(ws.editor_dedicated.get()));
+    set_visible(&app.left_vbox, ws.files_vis.get());
+    set_visible(&app.viewer_box, ws.preview_vis.get());
+    set_visible(&app.editor_box, ws.editor_dedicated.get());
     editor_swap_place(app);
-    if let Some(right) = paned_of(app.right_paned.ptr()) {
+    if let Some(right) = paned_of(&app.right_paned) {
         right.set_orientation(orientation(ws.right_orient.get()));
         right.set_visible(ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get());
     }
-    set_visible(app.term_scroll.ptr(), i32::from(ws.term_vis.get()));
+    set_visible(&app.term_scroll, ws.term_vis.get());
 
     #[cfg(have_vte)]
     if ws.term_vis.get() && crate::terminal::terminal::workspace_box(ws).is_some() {
@@ -540,152 +533,148 @@ fn tabs_workspace_shown(app: App, ws: &VirtualLayout) {
 }
 
 pub fn workspace_switch(app: App, idx: c_int) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if idx < 0 || idx >= app.num_workspaces.get() {
-            return;
+    if idx < 0 || idx >= app.num_workspaces.get() {
+        return;
+    }
+    let ws_changed = idx != app.current_ws.get();
+    let mut restored_rows = false;
+    if ws_changed && app.current_ws.get() >= 0 {
+        layout_history_flush(app);
+        workspace_save_current(app);
+    }
+    app.switching_ws.set(true);
+    app_layout_hold(app);
+
+    if ws_changed {
+        audio_preview_stop(app);
+        video_preview_stop(app);
+        let panel = detach_tabs(app);
+        if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+            let cur = ws_at(app, app.current_ws.get());
+            cur.editor_panel.set(panel);
+            tabs_workspace_hidden(app, cur);
         }
-        let ws_changed = idx != app.current_ws.get();
-        let mut restored_rows = false;
-        if ws_changed && app.current_ws.get() >= 0 {
-            layout_history_flush(app);
-            workspace_save_current(app);
-        }
-        app.switching_ws.set(true);
-        app_layout_hold(app);
+        restored_rows = swap_explorer_rows(app, idx);
+    }
 
-        if ws_changed {
-            audio_preview_stop(app);
-            video_preview_stop(app);
-            let panel = editor_detach_tabs(app);
-            if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-                let cur = ws_at(app, app.current_ws.get());
-                cur.editor_panel.set_ptr_full(panel);
-                tabs_workspace_hidden(app, cur);
-            } else if !panel.is_null() {
-                gobject::g_object_unref(panel.cast());
-            }
-            restored_rows = swap_explorer_rows(app, idx);
-        }
+    app.current_ws.set(idx);
 
-        app.current_ws.set(idx);
+    let ws = ws_at(app, idx);
+    let target = ws.selected_path.get();
+    let select_target = || target.as_deref().is_some_and(|t| tree_nav_select_by_path(app, t));
+    app.editor_dedicated.set(ws.editor_dedicated.get());
 
-        let ws = ws_at(app, idx);
-        let target_c = ws.selected_path.cstring();
-        let target_path = target_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
-        let select_target = || target_c.as_deref().is_some_and(|t| tree_nav_select_by_path(app, t.to_bytes()));
-        app.editor_dedicated.set(ws.editor_dedicated.get());
+    if ws_changed {
+        let panel = ws.editor_panel.take();
+        let tabs = std::mem::take(&mut *ws.editors.borrow_mut());
+        attach_tabs(app, tabs, panel);
+        editor_watch_check_all(app);
+        tabs_workspace_shown(app, ws);
+    }
 
-        if ws_changed {
-            let panel = ws.editor_panel.take_ptr();
-            let tabs = std::mem::take(&mut *ws.editors.borrow_mut());
-            editor_attach_tabs(app, tabs, panel);
-            editor_watch_check_all(app);
-            tabs_workspace_shown(app, ws);
-        }
+    show_ws_panels(app, ws);
 
-        show_ws_panels(app, ws);
+    let need_rescan = app.dir_scan_pending.get()
+                      || app.base_dir.get() != ws.base_dir.get()
+                      || app.show_hidden.get() != (ws.show_hidden.get())
+                      || app.sidebar_view.get() != ws.sidebar_view.get()
+                      || app.sort_mode.get() != ws.sort_mode.get()
+                      || *app.expanded_paths.borrow() != *ws.expanded_paths.borrow();
 
-        let need_rescan = app.dir_scan_pending.get()
-                          || app.base_dir.get() != ws.base_dir.get()
-                          || app.show_hidden.get() != (ws.show_hidden.get())
-                          || app.sidebar_view.get() != ws.sidebar_view.get()
-                          || app.sort_mode.get() != ws.sort_mode.get()
-                          || *app.expanded_paths.borrow() != *ws.expanded_paths.borrow();
+    app.show_hidden.set(ws.show_hidden.get());
+    app.sidebar_view.set(ws.sidebar_view.get());
+    app.game_mode_unlocked.set(ws.games_unlocked.get());
+    app.game_mode_just_unlocked.set(false);
+    app.sort_mode.set(ws.sort_mode.get());
+    app.current_remote_id.set(ws.remote_id.get().as_deref());
+    if ws.base_dir.is_set() && app.base_dir.get() != ws.base_dir.get() {
+        app.base_dir.set(ws.base_dir.get().as_deref());
+    }
+    let paths = ws.expanded_paths.borrow().clone();
+    *app.expanded_paths.borrow_mut() = paths;
+    sync_directory_monitors(app);
 
-        app.show_hidden.set(ws.show_hidden.get());
-        app.sidebar_view.set(ws.sidebar_view.get());
-        app.game_mode_unlocked.set(ws.games_unlocked.get());
-        app.game_mode_just_unlocked.set(false);
-        app.sort_mode.set(ws.sort_mode.get());
-        app.current_remote_id.set(ws.remote_id.get().as_deref());
-        if ws.base_dir.is_set() && app.base_dir.get() != ws.base_dir.get() {
-            app.base_dir.set(ws.base_dir.get().as_deref());
-        }
-        let paths = ws.expanded_paths.borrow().clone();
-        *app.expanded_paths.borrow_mut() = paths;
-        sync_directory_monitors(app);
-
-        if preview_state_raw(app) != i32::from(ws.render_raw.get()) {
-            preview_state_set_raw(app, i32::from(ws.render_raw.get()));
-            app.file_dirty.set(true);
-        }
-        preview_tagbar_set_wanted(app, i32::from(ws.preview_tagbar.get()));
-        minimap_viewer_set_enabled(app, i32::from(ws.preview_minimap.get()));
-        if let Some(notebook) = notebook_of(app.notebook.ptr()) {
-            if app.editor_dedicated.get() {
-                // The dedicated panel's notebooks kept their own current tab
-                notebook.set_current_page(Some(0));
-            } else {
-                let n_pages = notebook.n_pages() as c_int;
-                let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages { ws.notebook_page.get() } else { 0 };
-                notebook.set_current_page(Some(target_page as u32));
-            }
-        }
-
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-
-        let files_view = app.sidebar_view.get() == SIDEBAR_VIEW_FILES;
-        // Selecting a row below goes back to the Preview tab: the workspace's
-        // editor tab is put back in front after it
-        let page = match notebook_of(app.notebook.ptr()) {
-            Some(notebook) if !app.editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as c_int),
-            _ => -1,
-        };
-        if restored_rows && files_view {
-            // The rows are this workspace's own, as it was left: preview its
-            // selection now, then check the directory quietly in the background
-            if tree_nav_selected_row(app).is_some() {
-                gobject::g_signal_emit_by_name(app.tree.ptr().cast(), c"selection-changed".as_ptr());
-            } else if !select_target() {
-                select_first_row(app);
-            }
-            check_listing(app);
-        } else if need_rescan || ws_changed {
-            refresh_listing_with_path(app, target_path);
-            if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
-                // Bookmarks, notes and remote views are rebuilt at once, keeping the
-                // row selected before the switch (or none): select this workspace's
-                // row instead, which also refreshes the preview
-                let found = target_c.as_deref().is_some_and(|t| !t.is_empty()) && select_target();
-                if !found && tree_nav_selected_row(app).is_none() {
-                    select_first_row(app);
-                }
-            }
-        } else if !target_path.is_null() {
-            if !select_target() {
-                select_first_row(app);
-            }
+    if preview_state_raw(app) != i32::from(ws.render_raw.get()) {
+        preview_state_set_raw(app, i32::from(ws.render_raw.get()));
+        app.file_dirty.set(true);
+    }
+    preview_tagbar_set_wanted(app, i32::from(ws.preview_tagbar.get()));
+    minimap_viewer_set_enabled(app, i32::from(ws.preview_minimap.get()));
+    if let Some(notebook) = notebook_of(&app.notebook) {
+        if app.editor_dedicated.get() {
+            // The dedicated panel's notebooks kept their own current tab
+            notebook.set_current_page(Some(0));
         } else {
+            let n_pages = notebook.n_pages() as c_int;
+            let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages { ws.notebook_page.get() } else { 0 };
+            notebook.set_current_page(Some(target_page as u32));
+        }
+    }
+
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+
+    let files_view = app.sidebar_view.get() == SIDEBAR_VIEW_FILES;
+    // Selecting a row below goes back to the Preview tab: the workspace's
+    // editor tab is put back in front after it
+    let page = match notebook_of(&app.notebook) {
+        Some(notebook) if !app.editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as c_int),
+        _ => -1,
+    };
+    if restored_rows && files_view {
+        // The rows are this workspace's own, as it was left: preview its
+        // selection now, then check the directory quietly in the background
+        if tree_nav_selected_row(app).is_some() {
+            if let Some(tree) = app.tree.get() {
+                tree.emit_by_name::<()>("selection-changed", &[]);
+            }
+        } else if !select_target() {
             select_first_row(app);
         }
-        if let Some(notebook) = notebook_of(app.notebook.ptr()).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
-            notebook.set_current_page(Some(page as u32));
-        }
-
-        minimap_update_visibility(app);
-        workspace_apply_positions(app);
-        app.switching_ws.set(false);
-        workspace_save_current(app);
-        if ws_changed {
-            layout_history_workspace_changed(app);
-        }
-
-        let text_view = widget_of(app.text_view.ptr()).filter(|_| ws.preview_vis.get());
-        let focus = if ws.files_vis.get() && app.tree_view.is_set() {
-            widget_of(app.tree_view.ptr())
-        } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
-            let cur_tab = editor_current_tab(app);
-            match cur_tab.filter(|t| t.view.is_set()) {
-                Some(t) => widget_of(t.view.ptr()),
-                None => text_view,
+        check_listing(app);
+    } else if need_rescan || ws_changed {
+        refresh_listing_with_path(app, target.as_deref());
+        if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+            // Bookmarks, notes and remote views are rebuilt at once, keeping the
+            // row selected before the switch (or none): select this workspace's
+            // row instead, which also refreshes the preview
+            let found = target.as_deref().is_some_and(|t| !t.is_empty()) && select_target();
+            if !found && tree_nav_selected_row(app).is_none() {
+                select_first_row(app);
             }
-        } else {
-            text_view
-        };
-        if let Some(focus) = focus {
-            focus.grab_focus();
         }
+    } else if target.is_some() {
+        if !select_target() {
+            select_first_row(app);
+        }
+    } else {
+        select_first_row(app);
+    }
+    if let Some(notebook) = notebook_of(&app.notebook).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
+        notebook.set_current_page(Some(page as u32));
+    }
+
+    minimap_update_visibility(app);
+    workspace_apply_positions(app);
+    app.switching_ws.set(false);
+    workspace_save_current(app);
+    if ws_changed {
+        layout_history_workspace_changed(app);
+    }
+
+    let text_view = app.text_view.get().filter(|_| ws.preview_vis.get());
+    let focus = if ws.files_vis.get() && app.tree_view.is_set() {
+        app.tree_view.get()
+    } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
+        let cur_tab = editor_current_tab(app);
+        match cur_tab.filter(|t| t.view.is_set()) {
+            Some(t) => t.view.get(),
+            None => text_view,
+        }
+    } else {
+        text_view
+    };
+    if let Some(focus) = focus {
+        focus.grab_focus();
     }
 }
 
@@ -731,11 +720,8 @@ fn apply_default_terminals(app: App, def: &SavedLayout) {
     {
         let tree = if def.term_vis != FALSE { term_layout_parse(def.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
-            // SAFETY: the application's widgets, on the GTK thread; a C string
-            unsafe {
-                crate::terminal::term_layout::term_layout_apply(app, def.terminals.as_ptr());
-                workspace_apply_positions(app);
-            }
+            crate::terminal::term_layout::term_layout_apply(app, def.terminals.to_bytes(), None);
+            workspace_apply_positions(app);
         }
     }
     #[cfg(not(have_vte))]
@@ -767,30 +753,20 @@ pub fn workspace_add(app: App) {
 
 /// Session restore: give workspace idx this folder, expanded folders,
 /// selection, hidden files, sort and explorer view, and show it
-///
-/// # Safety
-/// `expanded` NULL or a NULL-terminated array.
-pub unsafe fn workspace_restore_state(app: App, idx: c_int, dir: *const c_char,
-                                                 expanded: *const *const c_char, selected: *const c_char,
-                                                 show_hidden: gffi::gboolean, sort_mode: c_int, view: c_int) {
-    if idx < 0 || idx >= app.num_workspaces.get() || dir.is_null() {
+#[allow(clippy::too_many_arguments)]
+pub fn workspace_restore_state(app: App, idx: c_int, dir: &[u8], expanded: &[&[u8]], selected: Option<&[u8]>,
+                               show_hidden: bool, sort_mode: c_int, view: c_int) {
+    if idx < 0 || idx >= app.num_workspaces.get() {
         return;
     }
     if idx == app.current_ws.get() {
         workspace_save_current(app); // keep its panels
     }
     let ws = ws_at(app, idx);
-    ws.base_dir.set(crate::glib::cstr(dir));
-    ws.expanded_paths.borrow_mut().clear();
-    let mut p = expanded;
-    while !p.is_null() && !(*p).is_null() {
-        if gffi::g_str_has_prefix(*p, dir) != FALSE {
-            ws.expanded_paths.borrow_mut().insert(crate::glib::cstr(*p).unwrap_or_default().to_vec());
-        }
-        p = p.add(1);
-    }
-    ws.selected_path.set(crate::glib::cstr(selected));
-    ws.show_hidden.set(show_hidden != 0);
+    ws.base_dir.set(Some(dir));
+    *ws.expanded_paths.borrow_mut() = expanded.iter().filter(|p| p.starts_with(dir)).map(|p| p.to_vec()).collect();
+    ws.selected_path.set(selected);
+    ws.show_hidden.set(show_hidden);
     ws.sort_mode.set(if (0..SORT_COUNT).contains(&sort_mode) { sort_mode } else { SORT_NAME });
     // The games view needs its unlock, never restored
     let known = view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE;
@@ -813,84 +789,78 @@ pub fn workspace_apply_default_layout(app: App) {
 }
 
 pub fn workspace_remove(app: App, idx: c_int) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.num_workspaces.get() <= 1 || idx < 0 || idx >= app.num_workspaces.get() {
-            return;
-        }
-        let rm = ws_at(app, idx);
-        if !editor_confirm_discard_workspace(app, idx as usize) {
-            return;
-        }
-
-        canvas_view_workspace_removed(app, rm); // saved before the panel goes
-        video_tab_workspace_removed(app, rm);
-        ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
-        diff_tab_workspace_removed(app, rm);
-        games_workspace_removed(app, rm);
-        if idx == app.current_ws.get() {
-            let panel = editor_detach_tabs(app);
-            if !panel.is_null() {
-                gobject::g_object_unref(panel.cast());
-            }
-        } else {
-            workspace_save_current(app);
-        }
-
-        // The teardown below emits events whose handlers save the current
-        // workspace (maybe this one, half freed): no saving until the switch
-        app.switching_ws.set(true);
-        let r = rm;
-        r.base_dir.clear();
-        r.base_dir.clear();
-        r.expanded_paths.borrow_mut().clear();
-        r.selected_path.clear();
-        r.selected_path.clear();
-        drop(r.ext.take::<ParkedRows>());
-        drop(git_state_take(&r.ext));
-        r.remote_id.clear();
-        r.remote_id.clear();
-        nav_history_workspace_removed(Some(rm));
-        layout_history_workspace_removed(rm);
-        project_search_workspace_removed(app, rm);
-        help_guide_workspace_removed(app, rm);
-        sysmon_tab_workspace_removed(app, rm);
-        diagnostics_tab_workspace_removed(app, rm);
-        welcome_tab_workspace_removed(app, rm);
-        disk_usage_tab_workspace_removed(app, rm);
-        deep_search_tab_workspace_removed(app, rm);
-        code_problems_workspace_removed(app, rm);
-        code_refs_workspace_removed(app, rm);
-        task_page_workspace_removed(app, rm);
-        debug_tab_workspace_removed(app, rm);
-        browser_workspace_removed(app, rm);
-        launcher_tab_workspace_removed(app, rm);
-        #[cfg(have_vte)]
-        crate::terminal::terminal::terminal_workspace_removed(app, rm);
-
-        let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
-        editor_free_tabs(app, tabs, FALSE);
-        rm.editor_panel.clear();
-
-        let n = app.num_workspaces.get();
-        // The layouts after idx move down one; the last one is reset
-        for i in idx..n - 1 {
-            ws_at(app, i).swap(ws_at(app, i + 1));
-        }
-        ws_at(app, n - 1).reset();
-        app.num_workspaces.set(app.num_workspaces.get() - 1);
-
-        let mut target = app.current_ws.get();
-        if target >= app.num_workspaces.get() {
-            target = app.num_workspaces.get() - 1;
-        } else if idx < app.current_ws.get() {
-            target = app.current_ws.get() - 1;
-        }
-        app.current_ws.set(-1);
-        app.switching_ws.set(false);
-        ws_minimap_update_size(app);
-        workspace_switch(app, target);
+    if app.num_workspaces.get() <= 1 || idx < 0 || idx >= app.num_workspaces.get() {
+        return;
     }
+    let rm = ws_at(app, idx);
+    if !editor_confirm_discard_workspace(app, idx as usize) {
+        return;
+    }
+
+    canvas_view_workspace_removed(app, rm); // saved before the panel goes
+    video_tab_workspace_removed(app, rm);
+    ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
+    diff_tab_workspace_removed(app, rm);
+    games_workspace_removed(app, rm);
+    if idx == app.current_ws.get() {
+        drop(detach_tabs(app));
+    } else {
+        workspace_save_current(app);
+    }
+
+    // The teardown below emits events whose handlers save the current
+    // workspace (maybe this one, half freed): no saving until the switch
+    app.switching_ws.set(true);
+    let r = rm;
+    r.base_dir.clear();
+    r.base_dir.clear();
+    r.expanded_paths.borrow_mut().clear();
+    r.selected_path.clear();
+    r.selected_path.clear();
+    drop(r.ext.take::<ParkedRows>());
+    drop(git_state_take(&r.ext));
+    r.remote_id.clear();
+    r.remote_id.clear();
+    nav_history_workspace_removed(Some(rm));
+    layout_history_workspace_removed(rm);
+    project_search_workspace_removed(app, rm);
+    help_guide_workspace_removed(app, rm);
+    sysmon_tab_workspace_removed(app, rm);
+    diagnostics_tab_workspace_removed(app, rm);
+    welcome_tab_workspace_removed(app, rm);
+    disk_usage_tab_workspace_removed(app, rm);
+    deep_search_tab_workspace_removed(app, rm);
+    code_problems_workspace_removed(app, rm);
+    code_refs_workspace_removed(app, rm);
+    task_page_workspace_removed(app, rm);
+    debug_tab_workspace_removed(app, rm);
+    browser_workspace_removed(app, rm);
+    launcher_tab_workspace_removed(app, rm);
+    #[cfg(have_vte)]
+    crate::terminal::terminal::terminal_workspace_removed(app, rm);
+
+    let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
+    editor_free_tabs(app, tabs, FALSE);
+    rm.editor_panel.clear();
+
+    let n = app.num_workspaces.get();
+    // The layouts after idx move down one; the last one is reset
+    for i in idx..n - 1 {
+        ws_at(app, i).swap(ws_at(app, i + 1));
+    }
+    ws_at(app, n - 1).reset();
+    app.num_workspaces.set(app.num_workspaces.get() - 1);
+
+    let mut target = app.current_ws.get();
+    if target >= app.num_workspaces.get() {
+        target = app.num_workspaces.get() - 1;
+    } else if idx < app.current_ws.get() {
+        target = app.current_ws.get() - 1;
+    }
+    app.current_ws.set(-1);
+    app.switching_ws.set(false);
+    ws_minimap_update_size(app);
+    workspace_switch(app, target);
 }
 
 /// Show or hide the preview's tagbar in every workspace (a preference

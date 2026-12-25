@@ -1,8 +1,10 @@
 //! Vim motions and text objects on GtkTextIter (vim/vim_motion.rs)
 
+#![forbid(unsafe_code)]
+
 use super::vim_text::{at_line, It};
 use gtk4::prelude::*;
-use gtk4::glib::ffi as glib;
+use crate::glib::{unichar_isalnum, unichar_ispunct, unichar_isspace, unichar_iswide};
 use std::ffi::c_int;
 
 /// Character class for word motions: 0 blank, 1 punctuation, 2 keyword
@@ -13,14 +15,8 @@ pub fn char_class(c: u32, big: bool) -> c_int {
     if big {
         return 2;
     }
-    // SAFETY: plain Unicode tests
-    unsafe {
-        if c == b'_' as u32 || glib::g_unichar_isalnum(c) != 0 {
-            return 2;
-        }
-        if c >= 0x100 && glib::g_unichar_ispunct(c) == 0 && glib::g_unichar_isspace(c) == 0 {
-            return 2;
-        }
+    if c == b'_' as u32 || unichar_isalnum(c) || (c >= 0x100 && !unichar_ispunct(c) && !unichar_isspace(c)) {
+        return 2;
     }
     1
 }
@@ -40,8 +36,7 @@ fn on_empty_line(it: &It) -> bool {
 
 /// Two columns wide (CJK...)
 pub fn char_is_wide(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_iswide(c) != 0 }
+    unichar_iswide(c)
 }
 
 fn char_width(c: u32, vcol: c_int, tabstop: c_int) -> c_int {

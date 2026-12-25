@@ -10,24 +10,23 @@
 //!
 //! The Rust API (`icon_image`, `icon_label`, `icon_button`,
 //! `icon_button_content`, `file_type_image`, `glyph_image`...) takes and
-//! returns gtk4-rs objects; the functions of the C names are thin wrappers
-//! kept for the callers that still hold raw pointers.
+//! returns gtk4-rs objects.
 
-use crate::gtk_glue::{adopt, to_c};
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue::adopt;
 use crate::theme::file_type_icons::file_type_icon;
 use crate::theme::palette::{palette_color, palette_lookup};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 
-use gtk4::ffi as gtk;
 
 /// Name used by callers, then the names tried in order (the last one is
 /// built into GTK)
@@ -477,39 +476,6 @@ pub fn glyph_label(glyph: Option<&[u8]>, text: Option<&CStr>) -> gtk4::Box {
     label_box(&glyph_image(glyph), text.map(cs).as_deref(), false)
 }
 
-// --- C-shaped wrappers, for the callers holding raw pointers ---------------
-
-/// The CStr of a C string, None for NULL
-unsafe fn cstr_of<'a>(p: *const c_char) -> Option<&'a CStr> {
-    (!p.is_null()).then(|| CStr::from_ptr(p))
-}
-
-/// The CStr of a C string, "" for NULL
-unsafe fn name_of<'a>(p: *const c_char) -> &'a CStr {
-    cstr_of(p).unwrap_or_default()
-}
-
-/// An image of a caller, borrowed
-unsafe fn borrow_image(w: *mut gtk::GtkWidget) -> Borrowed<gtk4::Image> {
-    from_glib_borrow(w as *mut gtk::GtkImage)
-}
-
-/// file_type_image_update()
-///
-/// # Safety
-/// `image` is a GtkImage; name a C string.
-pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *const c_char, is_dir: c_int) {
-    file_type_image_update(&borrow_image(image), name_of(name), is_dir != 0);
-}
-
-/// file_type_label()
-///
-/// # Safety
-/// C strings.
-pub unsafe extern "C" fn file_type_label_new(name: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(file_type_label(name_of(name), cstr_of(text)))
-}
-
 // GtkIconPaintable drawn with one colour: a text view draws paintables
 // without CSS, so the symbolic glyph gets its colour here
 
@@ -613,19 +579,3 @@ pub fn text_insert_file_icon_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIt
     insert_paintable_at(buffer, it, &file_type_paintable_new(name, is_dir), tag);
 }
 
-/// text_insert_file_icon_at()
-///
-/// # Safety
-/// A text buffer, an iter of it; C strings (tag may be NULL).
-pub unsafe extern "C" fn text_insert_file_icon(
-    buffer: *mut gtk::GtkTextBuffer,
-    it: *mut gtk::GtkTextIter,
-    name: *const c_char,
-    is_dir: c_int,
-    tag: *const c_char,
-) {
-    let b: Borrowed<gtk4::TextBuffer> = from_glib_borrow(buffer);
-    let it = gtk4::TextIter::from_glib_ptr_borrow_mut(it);
-    let tag = cstr_of(tag).map(cs);
-    insert_paintable_at(&b, it, &file_type_paintable_new(name_of(name).to_bytes(), is_dir != 0), tag.as_deref());
-}

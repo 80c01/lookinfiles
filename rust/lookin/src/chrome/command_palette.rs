@@ -3,6 +3,8 @@
 //! the current editor tab with their keys, filtered as you type
 //! (fuzzy_match), the last ones run first; Enter runs the one selected.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::chrome::preferences::preferences_show;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
@@ -14,7 +16,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::{app_emit, app_notice};
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{EditorTab, App};
 use crate::debug::debug_session::{debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint};
 use crate::editor::editor_save::{editor_save_all, editor_save_soon};
@@ -30,7 +32,7 @@ use crate::editor::editor_modes::{
     editor_mode_change_case, editor_mode_indent_selection, editor_mode_toggle_wrap,
 };
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
-use crate::gettext::{tr, tr_found, tr_static, N_};
+use crate::gettext::{tr, tr_found, N_};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::project_search::project_search_show;
 use crate::search::quick_open::{quick_open_show, quick_open_show_recent};
@@ -41,11 +43,10 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
-use std::ptr::null;
 use std::rc::{Rc, Weak};
 use crate::core::app_events::APP_EVENT_QUIT;
 
@@ -244,11 +245,8 @@ fn c_task_choose(a: App) {
     task_run_choose(a);
 }
 fn c_task_stop(a: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if task_run_stop(a) == FALSE {
-            app_notice(a, tr_static("No task is running"), FALSE);
-        }
+    if task_run_stop(a) == FALSE {
+        notice(a, Some(tr("No task is running").to_bytes()), false);
     }
 }
 fn c_terminal(a: App) {
@@ -258,16 +256,10 @@ fn c_terminal_below(a: App) {
     terminal_open(a, true, None);
 }
 fn c_preferences(a: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        preferences_show(a, null());
-    }
+    preferences_show(a, None);
 }
 fn c_themes(a: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        preferences_show(a, c"appearance".as_ptr());
-    }
+    preferences_show(a, Some("appearance"));
 }
 fn c_quit(a: App) {
     app_emit(a, APP_EVENT_QUIT);
@@ -555,11 +547,7 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 
 /// Show the palette over the application's window
 pub fn show(app: App) {
-    if !app.window.is_set() {
-        return;
-    }
-    // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr()) }).clone();
+    let Some(window) = app.window.get() else { return };
     if app_dialog::is_open(&window) {
         return;
     }

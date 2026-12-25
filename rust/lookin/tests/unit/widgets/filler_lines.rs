@@ -2,11 +2,11 @@
 //! below a short text when shown, none when hidden or past a long text,
 //! nothing for a view not wrapped. Needs a display.
 
+use crate::support::raw::{filler_lines_wrap, filler_lines_set};
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::widgets::filler_lines::{filler_lines_set, filler_lines_wrap};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {

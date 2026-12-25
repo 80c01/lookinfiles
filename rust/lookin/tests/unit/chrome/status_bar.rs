@@ -9,6 +9,9 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice;
+use crate::support::preview_raw::{preview_location_shown, preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_select};
 use lookin::core::app_types::EditorTab;
@@ -29,8 +32,6 @@ use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
-use lookin::preview::preview_location::preview_location_shown;
-use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
@@ -118,8 +119,7 @@ fn spin(ms: u64) {
 /// The folder listed again, its scan waited for
 fn reload() {
     let r = cstr(&root());
-    // SAFETY: the AppData, a C string
-    unsafe { reload_directory(app(), r.as_ptr()) };
+    reload_directory(app(), r.to_bytes());
     let end = Instant::now() + Duration::from_secs(10);
     while row_named("big.bin").is_none() && Instant::now() < end {
         // SAFETY: GTK initialized

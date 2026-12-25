@@ -3,9 +3,10 @@
 //! give it (with_notebook(), with_viewer()...), GLib strings put in its
 //! fields, the notice shown, the main loop spun for a while.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
 use super::{borrowed, cstr, iterate};
-use lookin::core::app_events::{app_notice, app_notice_get};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;

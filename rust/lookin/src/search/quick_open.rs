@@ -7,7 +7,7 @@
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
 
 use crate::editor::editor::editor_open;
-use crate::editor::editor_defs::{app_base_dir, app_window, widget_of};
+use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
 use crate::core::remote_path;
@@ -281,7 +281,7 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
 
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
 fn focus_preview_tab(app: App) {
-    if let Some(viewer) = widget_of::<gtk4::Widget>(app.viewer_box.ptr()) {
+    if let Some(viewer) = app.viewer_box.get() {
         if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
@@ -289,7 +289,7 @@ fn focus_preview_tab(app: App) {
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
-    let Some(nb) = widget_of::<gtk4::Notebook>(app.notebook.ptr()) else { return };
+    let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
@@ -315,20 +315,17 @@ fn choose(p: &Picker, edit: bool) {
         notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
-    let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-        // SAFETY: the picker's application; a C string
-        unsafe { reload_directory(app, path_c.as_ptr()) };
-        if let Some(tree) = widget_of::<gtk4::Widget>(app.tree_view.ptr()) {
+        reload_directory(app, &path);
+        if let Some(tree) = app.tree_view.get() {
             tree.grab_focus();
         }
         return;
     }
-    nav_history_file_opened(app, Some(path_c.to_bytes()));
-    // SAFETY: as above
-    unsafe { reveal_path_in_tree(app, path_c.as_ptr()) };
+    nav_history_file_opened(app, Some(&path));
+    reveal_path_in_tree(app, &path);
     if edit {
         editor_open(app, crate::glib::basename(&path), &path);
     } else {

@@ -9,7 +9,6 @@
 use crate::core::app_types::App;
 use crate::editor::editor_modes::editor_modes_load_css;
 use crate::explorer::explorer_row::RowObj;
-use crate::gtk_glue::{app_object, app_widget};
 use crate::explorer::nav_keys::nav_keys_search_lookup;
 use crate::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
@@ -17,13 +16,12 @@ use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::panels::nav_style;
 use gtk4::glib::translate::IntoGlib;
-use gtk4::glib::{self, Propagation};
+use gtk4::glib::Propagation;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-type Widget = gtk4::ffi::GtkWidget;
 
 /// matches counted for the Emacs [n/total]
 const SEARCH_MAX_COUNT: c_int = 1000;
@@ -106,19 +104,13 @@ fn selected_position(app: App) -> c_int {
     tree.position(&row).map_or(-1, |p| p as c_int)
 }
 
-/// A widget of the application's data (NULL: None; referenced without
-/// sinking: a floating one stays floating)
-fn wrap<T: IsA<gtk4::Widget>>(w: *mut Widget) -> Option<T> {
-    app_widget::<gtk4::Widget>(w).and_then(|w| w.downcast().ok())
-}
-
 /// The text of the preview, or None
 fn viewer_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app_object(app.buffer.ptr())
+    app.buffer.get()
 }
 
 fn text_view(app: App) -> Option<gtk4::TextView> {
-    wrap(app.text_view.ptr())
+    app.text_view.get().and_downcast()
 }
 
 /// Search state: created before the bars, freed at exit (`app` the
@@ -683,8 +675,8 @@ pub fn hide_search(app: App) {
         }
     }
     // Return to the panel that opened the bar
-    let back = if s.in_viewer.get() { app.text_view.ptr() } else { app.tree_view.ptr() };
-    if let Some(w) = wrap::<gtk4::Widget>(back) {
+    let back = if s.in_viewer.get() { app.text_view.get() } else { app.tree_view.get() };
+    if let Some(w) = back {
         w.grab_focus();
     }
 }
@@ -798,7 +790,7 @@ fn find_again(app: App, direction: c_int) {
 /// widget, to put at the bottom of the panel (the search state keeps a
 /// reference until search_free(); `app` the application, search_init()
 /// done, outliving the bar's handlers)
-pub fn search_bar_new(app: App, in_viewer: bool) -> *mut Widget {
+pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     editor_modes_load_css();
 
     let bar = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -848,5 +840,5 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> *mut Widget {
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| on_search_key_press(app, keyval, state));
     entry.add_controller(keys);
-    glib::object::ObjectType::as_ptr(&bar).cast()
+    bar
 }

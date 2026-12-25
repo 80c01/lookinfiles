@@ -1,79 +1,43 @@
 //! Browser tabs (preview/browser.rs): web pages in the preview notebook
 //! or the editor area, moved like an editor tab; back / forward / reload
-//! buttons, an address bar and the page (web_engine.h). A page opened in a
+//! buttons, an address bar and the page (web_view.rs). A page opened in a
 //! new window becomes a new tab, addresses the engine does not show go to
 //! the default application. Each workspace keeps its own browser tabs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{
-    app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
+    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
     APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
 };
 use crate::core::app_types::{VirtualLayout, App};
-use crate::editor::editor_notebooks::{editor_page_set_movable, editor_remove_page};
+use crate::editor::editor_notebooks::{page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
+use crate::glib::{cstring, printf_s};
 use crate::preview::web_address::web_address_to_uri;
-#[cfg(have_webview2)]
-use crate::capi::web_engine::{
-    web_engine_available, web_engine_can_go_back, web_engine_can_go_forward, web_engine_go_back,
-    web_engine_go_forward, web_engine_is_loading, web_engine_load, web_engine_new, web_engine_progress,
-    web_engine_reload, web_engine_stop, web_engine_title, web_engine_uri,
-};
-#[cfg(not(have_webview2))]
-use crate::preview::web_engine::{
-    web_engine_available, web_engine_can_go_back, web_engine_can_go_forward, web_engine_go_back,
-    web_engine_go_forward, web_engine_is_loading, web_engine_load, web_engine_new, web_engine_progress,
-    web_engine_reload, web_engine_stop, web_engine_title, web_engine_uri,
-};
+use crate::preview::web_view::{web_view_available, WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS,
+                               WEB_ENGINE_TITLE, WEB_ENGINE_URI};
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use gtk4::ffi as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
-use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use crate::core::app_events::APP_EVENT_ADD_BOOKMARK;
 
 type Gboolean = glib::ffi::gboolean;
 
-/// WebEngineChange (web_engine.h)
-const WEB_ENGINE_TITLE: c_uint = 1 << 0;
-const WEB_ENGINE_URI: c_uint = 1 << 1;
-const WEB_ENGINE_LOADING: c_uint = 1 << 2;
-const WEB_ENGINE_PROGRESS: c_uint = 1 << 3;
-
-/// WebEngineCallbacks (web_engine.h)
-#[repr(C)]
-struct Callbacks {
-    changed: unsafe extern "C" fn(*mut c_void, c_uint),
-    create: unsafe extern "C" fn(*mut c_void, *mut GtkWidget, *const c_char) -> *mut GtkWidget,
-    ready_to_show: unsafe extern "C" fn(*mut c_void),
-    close: unsafe extern "C" fn(*mut c_void),
-    external: unsafe extern "C" fn(*mut c_void, *const c_char, Gboolean),
-    notice: unsafe extern "C" fn(*mut c_void, *const c_char),
-}
-
-static ENGINE_CALLBACKS: Callbacks = Callbacks {
-    changed: on_changed,
-    create: on_create,
-    ready_to_show: on_ready_to_show,
-    close: on_view_close,
-    external: on_external,
-    notice: on_notice,
-};
-
 struct BrowserTab {
     app: App,
     /// The notebook page (it owns the tab: the tab goes with it)
     page: glib::WeakRef<gtk4::Box>,
-    /// web_engine.h
-    view: glib::WeakRef<gtk4::Widget>,
+    /// Held: the page keeps the view, this keeps it usable by the signals
+    /// of the bar until the tab goes with its page
+    view: OnceCell<WebView>,
     // Widgets used by the view's signals: referenced, since the view can
     // still notify while the page is being destroyed
     back_btn: gtk4::Button,
@@ -99,18 +63,16 @@ impl BrowserTab {
         self.page.upgrade()
     }
 
-    /// The engine's view, NULL once it is gone
-    fn view_ptr(&self) -> *mut GtkWidget {
-        self.view.upgrade().map_or(null_mut(), |v| v.to_glib_none().0)
+    /// The engine's view (None while it is being made)
+    fn view(&self) -> Option<&WebView> {
+        self.view.get()
     }
 
-    fn page_ptr(&self) -> *mut GtkWidget {
-        self.page().map_or(null_mut(), |p| p.upcast_ref::<gtk4::Widget>().to_glib_none().0)
-    }
-
-    /// The engine's data pointer of the tab
-    fn data(self: &Rc<Self>) -> *mut c_void {
-        Rc::as_ptr(self) as *mut c_void
+    /// Give the page the focus
+    fn focus_view(&self) {
+        if let Some(view) = self.view() {
+            view.widget().grab_focus();
+        }
     }
 }
 
@@ -119,40 +81,14 @@ fn tab_of(page: &gtk4::Widget) -> Option<Rc<BrowserTab>> {
     TABS.with(|t| t.borrow().iter().find(|bt| bt.page().is_some_and(|p| p.upcast_ref::<gtk4::Widget>() == page)).cloned())
 }
 
-/// The tab of an engine's data pointer, None once it is gone
-fn tab_from_data(data: *mut c_void) -> Option<Rc<BrowserTab>> {
-    TABS.with(|t| t.borrow().iter().find(|bt| Rc::as_ptr(bt) as *mut c_void == data).cloned())
-}
-
-/// The tab of a raw page (NULL: none)
-///
-/// # Safety
-/// `page` NULL or a widget.
-unsafe fn tab_of_raw(page: *mut GtkWidget) -> Option<Rc<BrowserTab>> {
-    if page.is_null() {
-        return None;
-    }
-    let page: Borrowed<gtk4::Widget> = from_glib_borrow(page);
-    tab_of(&page)
-}
-
 /// The default application for uri (the system browser for web pages)
-fn launch_external(app: App, uri: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let launcher = gtk4::UriLauncher::new(uri.to_str().unwrap_or_default());
-        let raw: *mut gtk::GtkUriLauncher = launcher.to_glib_none().0;
-        crate::test_hooks::gtk_uri_launcher_launch(raw.cast(), app.window.ptr().cast(), null_mut(), null_mut(), null_mut());
-    }
+fn launch_external(app: App, uri: &[u8]) {
+    crate::test_hooks::launch_uri(std::str::from_utf8(uri).unwrap_or_default(), app.window.get().as_ref());
 }
 
 /// TRUE when built with a web engine (browser tabs available)
-pub extern "C" fn browser_available() -> Gboolean {
-    // the C engine of Windows builds (capi) is an unsafe extern
-    #[allow(unused_unsafe)]
-    unsafe {
-        web_engine_available()
-    }
+pub fn browser_available() -> Gboolean {
+    web_view_available() as Gboolean
 }
 
 fn ensure_css() {
@@ -167,10 +103,6 @@ fn ensure_css() {
 fn notebook_of(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
     let nb = page.parent()?.ancestor(gtk4::Notebook::static_type())?.downcast::<gtk4::Notebook>().ok()?;
     nb.page_num(page).is_some().then_some(nb)
-}
-
-fn notebook_ptr(nb: &gtk4::Notebook) -> *mut gtk::GtkNotebook {
-    nb.to_glib_none().0
 }
 
 /// The application's preview notebook
@@ -212,15 +144,10 @@ fn focus_within(w: &impl IsA<gtk4::Widget>) -> bool {
 }
 
 fn update_buttons(bt: &BrowserTab) {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return;
-    }
-    // SAFETY: the engine's live view
-    let (back, forward, loading) =
-        unsafe { (web_engine_can_go_back(view) != 0, web_engine_can_go_forward(view) != 0, web_engine_is_loading(view) != 0) };
-    bt.back_btn.set_sensitive(back);
-    bt.forward_btn.set_sensitive(forward);
+    let Some(view) = bt.view() else { return };
+    let loading = view.is_loading();
+    bt.back_btn.set_sensitive(view.can_go_back());
+    bt.forward_btn.set_sensitive(view.can_go_forward());
     if loading != bt.loading.get() {
         bt.loading.set(loading);
         icon_button_content(&bt.reload_btn, if loading { c"process-stop" } else { c"view-refresh" }, None);
@@ -231,24 +158,18 @@ fn update_buttons(bt: &BrowserTab) {
     }
 }
 
+/// The address the engine gives (None: no view or none)
+fn engine_uri(bt: &BrowserTab) -> Option<Vec<u8>> {
+    bt.view()?.uri()
+}
+
 /// The page's address, None for none or about:blank
 fn page_uri(bt: &BrowserTab) -> Option<Vec<u8>> {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return None;
-    }
-    // SAFETY: the engine's live view; its address copied at once
-    let uri = unsafe { crate::glib::cstr(web_engine_uri(view)) }?;
-    (!uri.is_empty() && uri != b"about:blank").then(|| uri.to_vec())
+    engine_uri(bt).filter(|uri| !uri.is_empty() && uri != b"about:blank")
 }
 
 fn page_title(bt: &BrowserTab) -> Option<Vec<u8>> {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return None;
-    }
-    // SAFETY: the engine's live view; its title copied at once
-    unsafe { crate::glib::cstr(web_engine_title(view)) }.map(<[u8]>::to_vec)
+    bt.view()?.title()
 }
 
 fn lossy(s: &[u8]) -> String {
@@ -268,29 +189,8 @@ fn update_title(bt: &BrowserTab) {
 }
 
 fn on_progress(bt: &BrowserTab) {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return;
-    }
-    // SAFETY: the engine's live view
-    let p = unsafe { web_engine_progress(view) };
+    let Some(p) = bt.view().map(WebView::progress) else { return };
     bt.entry.set_progress_fraction(if bt.loading.get() && p < 1.0 { p } else { 0.0 });
-}
-
-unsafe extern "C" fn on_changed(data: *mut c_void, what: c_uint) {
-    let Some(bt) = tab_from_data(data) else { return };
-    if what & WEB_ENGINE_URI != 0 && !focus_within(&bt.entry) {
-        show_address(&bt);
-    }
-    if what & (WEB_ENGINE_URI | WEB_ENGINE_TITLE) != 0 {
-        update_title(&bt);
-    }
-    if what & WEB_ENGINE_LOADING != 0 {
-        update_buttons(&bt);
-    }
-    if what & WEB_ENGINE_PROGRESS != 0 {
-        on_progress(&bt);
-    }
 }
 
 /// The preview panel holds the tabs: show it when hidden
@@ -311,14 +211,12 @@ fn show_tab(bt: &BrowserTab, focus_page: bool) {
     let app = bt.app;
     let Some(page) = bt.page() else { return };
     let Some(nb) = notebook_of(page.upcast_ref()) else { return };
-    if notebook_ptr(&nb).cast() == app.notebook.ptr() {
+    if app.notebook.get().as_ref() == Some(nb.upcast_ref()) {
         show_preview_panel(app);
     }
     nb.set_current_page(nb.page_num(&page));
     if focus_page {
-        if let Some(view) = bt.view.upgrade() {
-            view.grab_focus();
-        }
+        bt.focus_view();
     } else {
         bt.entry.grab_focus();
     }
@@ -362,137 +260,115 @@ fn close_tab(bt: &BrowserTab) {
     let app = bt.app;
     let Some(closed) = bt.page() else { return };
     let closed: gtk4::Widget = closed.upcast();
-    let raw: *mut GtkWidget = closed.to_glib_none().0;
     let nb = notebook_of(&closed);
-    // SAFETY: the application's data; the page referenced while it is closed
-    unsafe {
-        let window = app.window.ptr();
-        if nb.is_some() && !window.is_null() && closed.root().is_some_and(|r| {
-            let r: *mut gtk::GtkRoot = r.to_glib_none().0;
-            r.cast::<c_void>() == window.cast()
-        }) {
-            let focus_back = focus_route::return_target(app, &closed);
-            editor_remove_page(app, raw); // an editor notebook left empty goes
-            focus_route::return_focus(app, focus_back, &closed);
-        } else if let Some(nb) = nb {
-            // In the editor panel of a hidden workspace: a notebook left empty
-            // goes when the workspace shows again
-            nb.remove_page(nb.page_num(&closed));
-        } else {
-            let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as c_int);
-            for i in 0..n as usize {
-                app.workspaces[i].browser_pages.remove(&closed);
+    let shown = app.window.get().is_some_and(|w| closed.root().as_ref() == Some(w.upcast_ref()));
+    if nb.is_some() && shown {
+        let focus_back = focus_route::return_target(app, &closed);
+        take_out_page(app, &closed); // an editor notebook left empty goes
+        focus_route::return_focus(app, focus_back, &closed);
+    } else if let Some(nb) = nb {
+        // In the editor panel of a hidden workspace: a notebook left empty
+        // goes when the workspace shows again
+        nb.remove_page(nb.page_num(&closed));
+    } else {
+        let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as c_int);
+        for i in 0..n as usize {
+            app.workspaces[i].browser_pages.remove(&closed);
+        }
+    }
+}
+
+impl WebViewEvents for BrowserTab {
+    fn changed(&self, what: c_uint) {
+        if what & WEB_ENGINE_URI != 0 && !focus_within(&self.entry) {
+            show_address(self);
+        }
+        if what & (WEB_ENGINE_URI | WEB_ENGINE_TITLE) != 0 {
+            update_title(self);
+        }
+        if what & WEB_ENGINE_LOADING != 0 {
+            update_buttons(self);
+        }
+        if what & WEB_ENGINE_PROGRESS != 0 {
+            on_progress(self);
+        }
+    }
+
+    /// A new tab after this one, shown once the engine is ready
+    fn create(&self, opener: &WebView) -> Option<WebView> {
+        let (nt, _page) = tab_new(self.app, Some(opener));
+        let page = self.page();
+        let nb = page.as_ref().and_then(|p| notebook_of(p.upcast_ref()));
+        let at = nb.as_ref().zip(page).and_then(|(nb, p)| nb.page_num(&p)).map(|i| i + 1);
+        insert_page(self.app, &nt, nb.as_ref(), at);
+        nt.view().cloned()
+    }
+
+    fn ready_to_show(&self) {
+        show_tab(self, true);
+    }
+
+    fn close(&self) {
+        // Closed once the view's signal is over
+        let Some(page) = self.page() else { return };
+        glib::idle_add_local_once(move || {
+            if let Some(bt) = tab_of(page.upcast_ref()) {
+                close_tab(&bt);
             }
+        });
+    }
+
+    /// An address the tab does not show: its application
+    fn external(&self, uri: &[u8], not_shown: bool) {
+        if not_shown {
+            let msg = printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri);
+            notice(self.app, Some(&msg), false);
         }
+        launch_external(self.app, uri);
     }
-}
 
-unsafe extern "C" fn on_view_close(data: *mut c_void) {
-    // window.close() of the page: closed once its signal is over
-    let Some(page) = tab_from_data(data).and_then(|bt| bt.page()) else { return };
-    glib::idle_add_local_once(move || {
-        if let Some(bt) = tab_of(page.upcast_ref()) {
-            close_tab(&bt);
-        }
-    });
-}
-
-/// A link or script opens a new window: a new tab after this one, shown
-/// once the engine is ready
-unsafe extern "C" fn on_create(data: *mut c_void, view: *mut GtkWidget, _uri: *const c_char) -> *mut GtkWidget {
-    let Some(bt) = tab_from_data(data) else { return null_mut() };
-    let app = bt.app;
-    let (nt, _page) = tab_new(app, view);
-    let nb = bt.page().and_then(|p| notebook_of(p.upcast_ref()));
-    let at = match (&nb, bt.page()) {
-        (Some(nb), Some(p)) => nb.page_num(&p).map(|i| i + 1),
-        _ => None,
-    };
-    insert_page(app, &nt, nb.as_ref(), at);
-    nt.view_ptr()
-}
-
-unsafe extern "C" fn on_ready_to_show(data: *mut c_void) {
-    if let Some(bt) = tab_from_data(data) {
-        show_tab(&bt, true);
-    }
-}
-
-/// An address the tab does not show: its application
-unsafe extern "C" fn on_external(data: *mut c_void, uri: *const c_char, not_shown: Gboolean) {
-    let Some(bt) = tab_from_data(data) else { return };
-    let Some(uri) = crate::glib::cstr(uri) else { return };
-    if not_shown != 0 {
-        let msg = crate::glib::cstring(&crate::glib::printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri));
-        app_notice(bt.app, msg.as_ptr(), 0);
-    }
-    launch_external(bt.app, &crate::glib::cstring(uri));
-}
-
-unsafe extern "C" fn on_notice(data: *mut c_void, message: *const c_char) {
-    if let Some(bt) = tab_from_data(data) {
-        app_notice(bt.app, message, 0);
+    fn notice(&self, message: &[u8]) {
+        notice(self.app, Some(message), false);
     }
 }
 
 fn go_to_address(bt: &BrowserTab) {
     let Some(uri) = web_address_to_uri(bt.entry.text().as_bytes()) else { return };
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return;
-    }
-    let uri = crate::glib::cstring(&uri);
-    // SAFETY: the engine's live view, a C string
-    unsafe { web_engine_load(view, uri.as_ptr()) };
-    if let Some(view) = bt.view.upgrade() {
-        view.grab_focus();
-    }
+    let Some(view) = bt.view() else { return };
+    view.load(&cstring(&uri));
+    bt.focus_view();
 }
 
 fn reload_or_stop(bt: &BrowserTab) {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return;
-    }
-    // SAFETY: the engine's live view
-    unsafe {
-        if web_engine_is_loading(view) != 0 {
-            web_engine_stop(view);
-        } else {
-            web_engine_reload(view);
-        }
+    let Some(view) = bt.view() else { return };
+    if view.is_loading() {
+        view.stop();
+    } else {
+        view.reload();
     }
 }
 
-/// web_engine_go_back() or web_engine_go_forward() of the tab
+/// Back or forward in the tab's pages
 fn go(bt: &BrowserTab, back: bool) {
-    let view = bt.view_ptr();
-    if view.is_null() {
-        return;
-    }
-    // SAFETY: the engine's live view
-    unsafe {
-        if back {
-            web_engine_go_back(view);
-        } else {
-            web_engine_go_forward(view);
-        }
+    let Some(view) = bt.view() else { return };
+    if back {
+        view.go_back();
+    } else {
+        view.go_forward();
     }
 }
 
-unsafe fn on_menu_close(child: *mut GtkWidget) {
-    if let Some(bt) = tab_of_raw(child) {
+fn on_menu_close(page: &gtk4::Widget) {
+    if let Some(bt) = tab_of(page) {
         close_tab(&bt);
     }
 }
 
 /// Add Bookmark… of the tab menu: the page's address, named after its title
-unsafe fn on_menu_bookmark(child: *mut GtkWidget) {
-    let Some(bt) = tab_of_raw(child) else { return };
-    let view = bt.view_ptr();
-    let uri = if view.is_null() { None } else { crate::glib::cstr(web_engine_uri(view)).filter(|u| !u.is_empty()) };
-    let Some(uri) = uri.map(<[u8]>::to_vec) else {
-        app_notice(bt.app, tr("This tab has no page to bookmark").as_ptr(), 0);
+fn on_menu_bookmark(page: &gtk4::Widget) {
+    let Some(bt) = tab_of(page) else { return };
+    let Some(uri) = engine_uri(&bt).filter(|u| !u.is_empty()) else {
+        notice(bt.app, Some(tr("This tab has no page to bookmark").to_bytes()), false);
         return;
     };
     let title = page_title(&bt);
@@ -502,7 +378,6 @@ unsafe fn on_menu_bookmark(child: *mut GtkWidget) {
         app.bookmark_add_target.set(Some(&uri));
         app.bookmark_add_name.set(title.as_deref());
         app_emit(app, APP_EVENT_ADD_BOOKMARK);
-        
     });
 }
 
@@ -520,26 +395,19 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
         return glib::Propagation::Stop;
     }
     if mods.is_empty() && keyval == gdk::Key::F5 {
-        let view = bt.view_ptr();
-        if !view.is_null() {
-            // SAFETY: the engine's live view
-            unsafe { web_engine_reload(view) };
+        if let Some(view) = bt.view() {
+            view.reload();
         }
         return glib::Propagation::Stop;
     }
     if mods.is_empty() && keyval == gdk::Key::Escape {
         if focus_within(&bt.entry) {
             show_address(bt);
-            if let Some(view) = bt.view.upgrade() {
-                view.grab_focus();
-            }
+            bt.focus_view();
             return glib::Propagation::Stop;
         }
-        let view = bt.view_ptr();
-        // SAFETY: the engine's live view
-        if !view.is_null() && unsafe { web_engine_is_loading(view) } != 0 {
-            // SAFETY: as above
-            unsafe { web_engine_stop(view) };
+        if let Some(view) = bt.view().filter(|v| v.is_loading()) {
+            view.stop();
             return glib::Propagation::Stop;
         }
         return glib::Propagation::Proceed;
@@ -583,11 +451,8 @@ fn on_tab<W>(bt: &Rc<BrowserTab>, f: fn(&BrowserTab)) -> impl Fn(&W) + 'static {
 }
 
 /// A new tab, not yet in the notebook, and its page (to hold until it is
-/// in one); related: the page that opened it
-///
-/// # Safety
-/// `app` the application's data; `related` NULL or an engine view.
-unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::Box) {
+/// in one); related: the view that opened it
+fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
     ensure_css();
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     page.add_css_class("browser-page");
@@ -612,7 +477,7 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
     let bt = Rc::new(BrowserTab {
         app,
         page: page.downgrade(),
-        view: glib::WeakRef::new(),
+        view: OnceCell::new(),
         back_btn,
         forward_btn,
         reload_btn,
@@ -622,13 +487,13 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
         loading: Cell::new(false),
     });
     TABS.with(|t| t.borrow_mut().push(bt.clone()));
-    let data = bt.data();
+    let weak = Rc::downgrade(&bt);
     // The tab goes with its page (out of the list first: freeing it can
     // unreference widgets)
     page.add_weak_ref_notify_local(move || {
         let gone = TABS.with(|t| {
             let mut t = t.borrow_mut();
-            t.iter().position(|b| b.data() == data).map(|i| t.remove(i))
+            t.iter().position(|b| std::ptr::eq(Rc::as_ptr(b), weak.as_ptr())).map(|i| t.remove(i))
         });
         drop(gone);
     });
@@ -637,9 +502,10 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
     bt.reload_btn.connect_clicked(on_tab(&bt, reload_or_stop));
     bt.entry.connect_activate(on_tab(&bt, go_to_address));
 
-    let view_raw = web_engine_new(related, (&ENGINE_CALLBACKS as *const Callbacks).cast(), data);
-    let view: gtk4::Widget = from_glib_none(view_raw);
-    bt.view.set(Some(&view));
+    let events: Weak<BrowserTab> = Rc::downgrade(&bt);
+    let web_view = WebView::new(related, events);
+    let view = web_view.widget().clone();
+    let _ = bt.view.set(web_view);
     view.set_hexpand(true);
     view.set_vexpand(true);
     focus_route::mark_focus(&view);
@@ -650,9 +516,7 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
     let weak = Rc::downgrade(&bt);
     side.connect_pressed(move |gesture, _, _, _| {
         let Some(bt) = weak.upgrade() else { return };
-        let raw: *mut gtk::GtkGestureClick = gesture.to_glib_none().0;
-        // SAFETY: a live gesture
-        let button = unsafe { crate::test_hooks::gtk_gesture_single_get_current_button(raw.cast()) };
+        let button = crate::test_hooks::click_button(gesture);
         if button != 8 && button != 9 {
             gesture.set_state(gtk4::EventSequenceState::Denied);
             return;
@@ -671,7 +535,7 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
     });
     page.add_controller(keys);
 
-    editor_page_set_movable(page.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+    page_set_movable(page.upcast_ref());
 
     bt.title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     bt.title.set_width_chars(12); // minimum width when tabs are crowded
@@ -693,12 +557,9 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
     rclick.connect_pressed(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         let Some(bt) = weak.upgrade() else { return };
-        let label: *mut GtkWidget = bt.label.to_glib_none().0;
-        // SAFETY: the application's data, the page and its label; C strings
-        unsafe {
-            editor_page_show_context_menu_extra(bt.app, bt.page_ptr(), label, Some(std::rc::Rc::new(|c| on_menu_close(c))),
-                                                tr_static("Add Bookmark…"), Some(std::rc::Rc::new(|c| on_menu_bookmark(c))))
-        };
+        let Some(page) = bt.page() else { return };
+        editor_page_show_context_menu_extra(bt.app, page.upcast_ref(), bt.label.upcast_ref(), Some(Rc::new(on_menu_close)),
+                                            &tr("Add Bookmark…").to_string_lossy(), Rc::new(on_menu_bookmark));
     });
     bt.label.add_controller(rclick);
 
@@ -707,53 +568,37 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
 }
 
 /// No engine: an address goes to the default browser, an empty tab says why
-fn open_without_engine(app: App, uri: Option<&CStr>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if let Some(uri) = uri {
-            launch_external(app, uri);
-            return;
-        }
-        #[cfg(windows)]
-        app_notice(app, tr_static("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program"), 0);
-        #[cfg(not(windows))]
-        app_notice(app, tr_static("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)"), 0);
+fn open_without_engine(app: App, uri: Option<&[u8]>) {
+    if let Some(uri) = uri {
+        launch_external(app, uri);
+        return;
     }
-}
-
-/// The notebook nb (NULL: none)
-///
-/// # Safety
-/// `nb` NULL or a notebook.
-unsafe fn notebook_arg(nb: *mut gtk::GtkNotebook) -> Option<gtk4::Notebook> {
-    (!nb.is_null()).then(|| from_glib_none(nb))
+    #[cfg(windows)]
+    let why = tr("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program");
+    #[cfg(not(windows))]
+    let why = tr("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)");
+    notice(app, Some(why.to_bytes()), false);
 }
 
 /// Load uri in the tab, shown in its address bar
-fn load(bt: &BrowserTab, uri: &CStr) {
-    let view = bt.view_ptr();
-    if !view.is_null() {
-        // SAFETY: the engine's live view, a C string
-        unsafe { web_engine_load(view, uri.as_ptr()) };
+fn load(bt: &BrowserTab, uri: &[u8]) {
+    if let Some(view) = bt.view() {
+        view.load(&cstring(uri));
     }
-    bt.entry.set_text(&uri.to_string_lossy());
+    bt.entry.set_text(&lossy(uri));
 }
 
-/// Open uri in a new browser tab, shown with the focus in the page (NULL:
+/// Open uri in a new browser tab, shown with the focus in the page (None:
 /// an empty tab, the focus in the address bar)
-///
-/// # Safety
-/// uri NULL or a C string.
-pub unsafe fn browser_open(app: App, uri: *const c_char) {
-    let uri = (!uri.is_null()).then(|| CStr::from_ptr(uri));
-    if web_engine_available() == 0 {
+pub fn browser_open(app: App, uri: Option<&[u8]>) {
+    if !web_view_available() {
         open_without_engine(app, uri);
         return;
     }
     if !app.notebook.is_set() {
         return;
     }
-    let (bt, _page) = tab_new(app, null_mut());
+    let (bt, _page) = tab_new(app, None);
     insert_page(app, &bt, None, None);
     if let Some(uri) = uri {
         load(&bt, uri);
@@ -761,49 +606,36 @@ pub unsafe fn browser_open(app: App, uri: *const c_char) {
     show_tab(&bt, uri.is_some());
 }
 
-/// An empty browser tab, last page of nb (NULL: the preview notebook)
-///
-/// # Safety
-/// nb NULL or a notebook.
-pub unsafe fn browser_new_tab_in(app: App, nb: *mut gtk::GtkNotebook) {
-    if web_engine_available() == 0 {
+/// An empty browser tab, last page of nb (None: the preview notebook)
+pub fn browser_new_tab_in(app: App, nb: Option<&gtk4::Notebook>) {
+    if !web_view_available() {
         open_without_engine(app, None);
         return;
     }
     if !app.notebook.is_set() {
         return;
     }
-    let (bt, _page) = tab_new(app, null_mut());
-    insert_page(app, &bt, notebook_arg(nb).as_ref(), None);
+    let (bt, _page) = tab_new(app, None);
+    insert_page(app, &bt, nb, None);
     show_tab(&bt, false);
 }
 
-/// The address of the browser tab page, NULL when page is not a browser
+/// The address of the browser tab page, None when page is not a browser
 /// tab or shows no page yet
-///
-/// # Safety
-/// `page` NULL or a widget.
-pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char {
-    let Some(bt) = tab_of_raw(page) else { return std::ptr::null() };
-    if page_uri(&bt).is_none() {
-        return std::ptr::null();
-    }
-    // the engine's string, alive as long as the page shows it
-    web_engine_uri(bt.view_ptr())
+pub fn browser_page_uri(page: &gtk4::Widget) -> Option<Vec<u8>> {
+    page_uri(&*tab_of(page)?)
 }
 
-/// A new browser tab loading uri, last page of nb, not shown
-///
-/// # Safety
-/// uri NULL or a C string; nb NULL or a notebook.
-pub unsafe fn browser_open_in(app: App, uri: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut GtkWidget {
-    if !app.notebook.is_set() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
-        return null_mut();
+/// A new browser tab loading uri, last page of nb, not shown (None without
+/// a web engine)
+pub fn browser_open_in(app: App, uri: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widget> {
+    if !app.notebook.is_set() || !web_view_available() {
+        return None;
     }
-    let (bt, _page) = tab_new(app, null_mut());
-    insert_page(app, &bt, notebook_arg(nb).as_ref(), None);
-    load(&bt, CStr::from_ptr(uri));
-    bt.page_ptr()
+    let (bt, page) = tab_new(app, None);
+    insert_page(app, &bt, Some(nb), None);
+    load(&bt, uri);
+    Some(page.upcast())
 }
 
 /// Close the browser tab with the focus, else the one shown as the current

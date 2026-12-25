@@ -16,6 +16,8 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -23,18 +25,18 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::core::disk_volumes::disk_volume_glyph;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
+use crate::support::preview_raw::{preview_state_path, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::machine_disks::*;
 use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
-use lookin::preview::preview_state::{preview_state_path, preview_state_set_file};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr};
 use std::io::Write;
@@ -226,6 +228,11 @@ fn findmnt() -> String {
 
 fn answer(host: &str, text: &str) {
     std::fs::write(format!("{}/{host}.out", dirs().fake_dir), text).unwrap();
+}
+
+/// ssh was run since the last take_log()
+fn ssh_ran() -> bool {
+    std::fs::metadata(format!("{}/ssh.log", dirs().fake_dir)).is_ok_and(|m| m.len() > 0)
 }
 
 /// The hosts ssh was run for since the last call
@@ -551,6 +558,7 @@ fn disconnected_meanwhile() {
     rebuild(true);
     toggled(&find_row("remote", Some("rem_b")), true);
     set_connected(&mb(), false); // before the answer
+    wait_until(ssh_ran); // may take longer than the time given below, under load
     spin(400);
     assert_eq!(calls(), "");
     assert!(find(Some("rem_b"), Some("/")).is_none());

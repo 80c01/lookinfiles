@@ -7,12 +7,13 @@
 //! positions clamped, asked at a byte index, a failed answer falling back
 //! to the built-in ranges, a server without selection ranges; the buffer
 //! let go with the view; the keys of Notepad and Emacs and their messages
-//! (the texts the real editor_mode_message() puts in the mode's message
+//! (the texts the real message_str() puts in the mode's message
 //! label, test_hooks::LABEL_SET_TEXT logging them); Vim selecting in Visual
 //! mode, each step back to the cursor (leaving Visual mode), the engine
 //! left alone in another mode (and holding the buffer's selection in Visual
 //! mode).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
@@ -22,7 +23,7 @@ use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_defs::widget_of;
+use crate::support::raw_slots::app_widget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -184,9 +185,9 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(std::ptr::null()).cast()).cast());
         }
         let ml = MSG_LABEL.get();
-        w.st.np_status_label = widget_of(ml);
-        w.st.emacs_mb_echo = widget_of(ml);
-        w.st.vim_cl_echo = widget_of(ml);
+        w.st.np_status_label = app_widget(ml);
+        w.st.emacs_mb_echo = app_widget(ml);
+        w.st.vim_cl_echo = app_widget(ml);
         if mode == EDITOR_MODE_VIM {
             // SAFETY: (from_glib_none) the world's buffer, a GObject
             w.st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none(w.tab.buffer.ptr()), None));

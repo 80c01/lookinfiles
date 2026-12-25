@@ -8,6 +8,7 @@
 //! the real ones; the files opened go through the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -18,7 +19,7 @@ use gtk4::ffi::{GtkListBox, GtkWidget};
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use lookin::chrome::themes::*;
 use lookin::core::app_events::*;
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::theme::fonts::{fonts_family, fonts_size};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};

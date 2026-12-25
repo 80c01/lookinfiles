@@ -12,8 +12,11 @@
 //! A variable is a GObject type of its own (DebugVar), the items of the
 //! variables' tree.
 
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor_notebooks::{editor_page_set_layout_key, page_set_movable, remove_page};
+use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
 use crate::gettext::tr;
@@ -24,14 +27,11 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
-use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 
@@ -177,38 +177,27 @@ enum Slot {
     Session, // the one the session writes to
 }
 
-fn slot(app: App, s: Slot) -> Option<gtk4::Widget> {
-    let page = match s {
-        Slot::Page => app.debug_page.ptr(),
-        Slot::Session => app.debug_session_page.ptr(),
-    };
-    // SAFETY: the page pointers are NULL or live Debug pages (cleared when
-    // they go)
-    (!page.is_null()).then(|| unsafe { from_glib_none(page) })
-}
-
-/// Set a page pointer of AppData (the page owned elsewhere)
-fn set_slot(app: App, s: Slot, page: Option<&gtk4::Widget>) {
-    let page = page.map_or(null_mut(), |p| p.as_ptr());
-    // SAFETY: a live Debug page, or NULL
-    unsafe {
-        match s {
-            Slot::Page => app.debug_page.set_ptr(page),
-            Slot::Session => app.debug_session_page.set_ptr(page),
-        }
+/// The field of AppData of s
+fn slot_of(app: App, s: Slot) -> &'static crate::core::app_slots::Slot<gtk4::Widget> {
+    match s {
+        Slot::Page => &app.debug_page,
+        Slot::Session => &app.debug_session_page,
     }
 }
 
-/// Clear the page pointers of AppData that point to page (going)
+fn slot(app: App, s: Slot) -> Option<gtk4::Widget> {
+    slot_of(app, s).get()
+}
+
+/// Set a page of AppData (the page owned elsewhere)
+fn set_slot(app: App, s: Slot, page: Option<&gtk4::Widget>) {
+    slot_of(app, s).set(page);
+}
+
+/// Clear the pages of AppData that are page (going)
 fn forget_page(app: App, page: &gtk4::Widget) {
     for s in [Slot::Page, Slot::Session] {
-        let is = {
-            match s {
-                Slot::Page => app.debug_page.ptr() == page.as_ptr(),
-                Slot::Session => app.debug_session_page.ptr() == page.as_ptr(),
-            }
-        };
-        if is {
+        if slot(app, s).as_ref() == Some(page) {
             set_slot(app, s, None);
         }
     }
@@ -237,11 +226,7 @@ fn ws_take(ws: &VirtualLayout) -> Option<gtk4::Widget> {
 
 /// The preview notebook
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    // SAFETY: as slot(); the notebook is NULL or a live GtkNotebook
-    unsafe {
-        let nb = app.notebook.ptr();
-        (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk::GtkNotebook>()))
-    }
+    app.notebook.get().and_downcast()
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -258,8 +243,7 @@ fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
 
 /// The state of a Debug page
 fn page_tab(page: Option<&gtk4::Widget>) -> Option<Rc<DebugTab>> {
-    // SAFETY: only this module sets this key, always to an Rc<DebugTab>
-    unsafe { page?.data::<Rc<DebugTab>>(TAB_KEY).map(|t| t.as_ref().clone()) }
+    rust_data::<_, DebugTab>(page?, TAB_KEY)
 }
 
 /// The Debug tab of the current workspace
@@ -299,7 +283,7 @@ fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     bx
 }
 
-/// A raw C string of tr_static() as a CStr
+/// The translation of msgid, kept for the program
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
     tr_static_cstr(msgid)
 }
@@ -545,8 +529,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         evaluate(&text);
         entry.set_text("");
     });
-    // SAFETY: as page_tab(); the page owns its state and drops it with itself
-    unsafe { page.set_data(TAB_KEY, t.clone()) };
+    set_rust_data(&page, TAB_KEY, t.clone());
     // AppData's pointers to the page cleared when it goes
     page.connect_destroy(move |page| forget_page(app, page.upcast_ref()));
 
@@ -560,16 +543,11 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         g.set_state(gtk4::EventSequenceState::Claimed);
         let Some(label) = g.widget() else { return };
         // The tab menu, as for an editor tab: move, close
-        // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe {
-            editor_page_show_context_menu(app, page.upcast_ref::<gtk4::Widget>().as_ptr(), label.as_ptr(),
-                                          Some(std::rc::Rc::new(move |_| debug_tab_close(app))))
-        };
+        editor_page_show_context_menu(app, page.upcast_ref(), &label, Some(std::rc::Rc::new(move |_| debug_tab_close(app))));
     }));
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
-    // SAFETY: a live page; a static string
-    unsafe { editor_page_set_layout_key(page.upcast_ref::<gtk4::Widget>().as_ptr(), c"debug".as_ptr()) };
+    page_set_layout_key(page.upcast_ref(), c"debug");
     insert_page(app, &t);
     tab_set_state(&t, DEBUG_STATE_IDLE, None);
     Some(t)
@@ -754,7 +732,7 @@ pub fn debug_tab_open(app: App) -> Option<gtk4::Widget> {
 
 /// The page of the workspace left, an owned ref (or None): taken out of the
 /// preview notebook with its tab; in the editor panel or a terminal pane, it
-/// already left with them (editor_detach_tabs())
+/// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let w = slot(app, Slot::Page)?;
     page_tab(Some(&w))?;

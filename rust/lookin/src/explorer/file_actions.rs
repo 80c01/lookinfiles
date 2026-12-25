@@ -3,10 +3,12 @@
 //! (d / Delete), with their dialogs. Each runs its dialog and the
 //! filesystem change, then returns the path to select (or None).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
 use crate::explorer::file_moves::{expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename,
                                   file_moves_trash};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row};
@@ -31,11 +33,9 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The main window of the application
+/// The application's window
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application; its window NULL or a live window
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+    app.window.get()
 }
 
 /// The folder files are listed from
@@ -291,13 +291,6 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
     made
 }
 
-/// editor_open_file() of name at full
-fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
-    let (n, f) = (g::cstring(name), g::cstring(full));
-    // SAFETY: the application, C strings
-    unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
-}
-
 /// New file (opened in the editor) in the selected directory
 pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
     let init_dir = get_target_files_dir(app);
@@ -313,7 +306,7 @@ pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
     if base_dir(app).as_deref() != Some(&target_dir[..]) {
         expand_folder(app, &target_dir);
     }
-    open_in_editor(app, &filename, &full_path);
+    editor_open(app, &filename, &full_path);
     Some(full_path)
 }
 

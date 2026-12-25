@@ -9,17 +9,18 @@
 //! others take the application's data (App), read in the few `app_*` helpers
 //! below.
 
+#![forbid(unsafe_code)]
+
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, VirtualLayout, App};
+use crate::core::app_slots::Slot;
+use crate::core::app_types::{VirtualLayout, App};
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{adopt, set_data_full};
+use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::widgets::split_ratio::{
     split_ratio_fit, SHARES_EVEN, SHARES_SIDE, SIDE_DEFAULT_WIDTH, SIDE_END, SIDE_MAX_SHARE, SIDE_START,
 };
-use gtk4::ffi::{GtkOverlay, GtkWidget, GtkWindow};
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -106,17 +107,9 @@ pub fn panels_has_state(app: App) -> bool {
     panels_of(app).is_some()
 }
 
-/// A widget field of AppData (borrowed then cloned: a floating widget
-/// stays floating), None for NULL
-fn app_widget(app: App, get: fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Widget> {
-    let ptr = get(&*app);
-    (!ptr.is_null()).then(|| unsafe { from_glib_borrow::<_, gtk4::Widget>(ptr) }.clone())
-}
-
 /// The paned is the one of that AppData field
-fn is_app_paned(app: App, paned: &gtk4::Paned, get: fn(&AppData) -> *mut GtkWidget) -> bool {
-    let ptr = get(&*app);
-    !ptr.is_null() && paned.upcast_ref::<gtk4::Widget>().as_ptr() == ptr
+fn is_paned_of(slot: &Slot<gtk4::Widget>, paned: &gtk4::Paned) -> bool {
+    slot.get().as_ref() == Some(paned.upcast_ref())
 }
 
 /// A workspace switch or a held layout: the paneds move on their own
@@ -151,28 +144,25 @@ pub fn app_nav_style(app: App) -> c_int {
     nav_style(app)
 }
 
-/// # Safety
-/// `window` is a GtkWindow.
-pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
-    if crate::test_hooks::gtk_window_is_fullscreen(window.cast()) != 0 {
-        crate::test_hooks::gtk_window_unfullscreen(window.cast());
-    } else {
-        crate::test_hooks::gtk_window_fullscreen(window.cast());
-    }
+/// f: the main window in or out of full screen
+pub fn fullscreen_toggle(app: App) {
+    let Some(window) = app.window.get() else { return };
+    let full = crate::test_hooks::window_is_fullscreen(&window);
+    crate::test_hooks::window_set_fullscreen(&window, !full);
 }
 
 /// Usable width of the workspace area: the workspace box, else the window,
 /// else the main paned and the help panel beside it
 pub fn workspace_width(app: App) -> c_int {
     adopt();
-    if let Some(w) = app_widget(app, |a| a.workspace_hbox.ptr()).map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app.workspace_hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(w) = app_widget(app, |a| a.window.ptr().cast()).map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app.window.get().map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(main) = app_widget(app, |a| a.main_paned.ptr()) {
-        let help = app_widget(app, |a| a.help_window.ptr()).filter(|h| h.get_visible());
+    if let Some(main) = app.main_paned.get() {
+        let help = app.help_window.get().filter(|h| h.get_visible());
         let mut help_w = help.as_ref().map_or(0, |h| h.width());
         if help.is_some() && help_w <= 0 {
             help_w = 400;
@@ -238,14 +228,13 @@ fn focused_notebook(app: App, panel: Option<&gtk4::Widget>, focus: Option<gtk4::
 /// focus (and "notebook-focused" to its notebook); TRUE when the panel
 /// changed
 pub fn update_active_panel_highlight(app: App) -> Gboolean {
-    let Some(window) = app_widget(app, |a| a.window.ptr().cast()).and_then(|w| w.downcast::<gtk4::Window>().ok()) else {
+    let Some(window) = app.window.get() else {
         return FALSE;
     };
     adopt();
     let focused = GtkWindowExt::focus(&window);
-    let panels: [fn(&AppData) -> *mut GtkWidget; 5] =
-        [|a| a.left_vbox.ptr(), |a| a.viewer_box.ptr(), |a| a.editor_box.ptr(), |a| a.term_scroll.ptr(), |a| a.help_window.ptr()];
-    let panels: Vec<gtk4::Widget> = panels.iter().filter_map(|get| app_widget(app, *get)).collect();
+    let panels = [&app.left_vbox, &app.viewer_box, &app.editor_box, &app.term_scroll, &app.help_window];
+    let panels: Vec<gtk4::Widget> = panels.iter().filter_map(|p| p.get()).collect();
     let mut target = None;
     let mut w = focused.clone();
     while let Some(cur) = w {
@@ -351,18 +340,6 @@ fn length_and_position(paned: &gtk4::Paned, vertical: bool) -> (c_int, c_int) {
     (if vertical { paned.height() } else { paned.width() }, paned.position())
 }
 
-/// The share of a split of the terminal panel or the editor area, as the
-/// layout code reads it back (a g_malloc'd double under "term-paned-frac")
-fn set_term_paned_frac(paned: &gtk4::Paned, frac: f64) {
-    // SAFETY: a new block of a double, freed by g_free() with the paned
-    let data = unsafe {
-        let p: *mut f64 = glib::ffi::g_malloc(std::mem::size_of::<f64>()).cast();
-        *p = frac;
-        p
-    };
-    set_data_full(paned, c"term-paned-frac", data.cast(), Some(glib::ffi::g_free));
-}
-
 /// Record the share of a layout split in the workspace. A drag keeps each
 /// side at 5 % at least; exact (the split handle menu) records a collapsed
 /// side as it is.
@@ -373,7 +350,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
     }
     let Some(ws) = current_layout(app) else { return };
 
-    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
+    if is_paned_of(&app.main_paned, paned) {
         let (files, preview, dedicated, term) =
             (ws.files_vis.get(), ws.preview_vis.get(), ws.editor_dedicated.get(), ws.term_vis.get());
         if files && (preview || dedicated || term) {
@@ -388,7 +365,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                     ws.main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
                     (ws.right_orient.get() == HORIZONTAL, ws.right_frac.get())
                 };
-                let right = app_widget(app, |a| a.right_paned.ptr()).and_then(|w| w.downcast::<gtk4::Paned>().ok());
+                let right = app.right_paned.get().and_then(|w| w.downcast::<gtk4::Paned>().ok());
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
                     let rw = mw - pos;
                     if rw > 40 {
@@ -400,7 +377,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 }
             }
         }
-    } else if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
+    } else if is_paned_of(&app.editor_paned, paned) {
         if ws.preview_vis.get() && ws.editor_dedicated.get() {
             let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
@@ -409,7 +386,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 ws.editor_frac.set(clamp(if ws.editor_first.get() { 1.0 - start } else { start }, lo, hi));
             }
         }
-    } else if is_app_paned(app, paned, |a| a.right_paned.ptr()) {
+    } else if is_paned_of(&app.right_paned, paned) {
         let (shown, vertical) = ((ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(), ws.right_orient.get() == VERTICAL);
         if shown {
             let (len, pos) = length_and_position(paned, vertical);
@@ -421,7 +398,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
         if exact || (c1.width() > 0 && c2.width() > 0) {
             let (len, pos) = length_and_position(paned, paned.orientation() == gtk4::Orientation::Vertical);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
-                set_term_paned_frac(paned, clamp(pos as f64 / len as f64, lo, hi));
+                set_paned_frac_data(paned, clamp(pos as f64 / len as f64, lo, hi));
             }
         }
     }
@@ -436,14 +413,14 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> c_int {
     if panels_resizing(app) {
         return -1;
     }
-    if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
+    if is_paned_of(&app.editor_paned, paned) {
         let editor_first = current_layout(app).is_some_and(|ws| ws.editor_first.get());
         return if editor_first { SIDE_START } else { SIDE_END };
     }
-    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
+    if is_paned_of(&app.main_paned, paned) {
         return SIDE_END; // the explorer is the start side
     }
-    if is_app_paned(app, paned, |a| a.right_paned.ptr()) {
+    if is_paned_of(&app.right_paned, paned) {
         return SIDE_START; // the terminal panel is the end side
     }
     SIDE_START | SIDE_END
@@ -451,7 +428,7 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> c_int {
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
 fn split_menu_shares(paned: &gtk4::Paned, app: App) -> c_int {
-    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
+    if is_paned_of(&app.main_paned, paned) {
         SHARES_SIDE
     } else {
         SHARES_EVEN
@@ -461,7 +438,7 @@ fn split_menu_shares(paned: &gtk4::Paned, app: App) -> c_int {
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
 fn split_menu_fit(paned: &gtk4::Paned, app: App) -> c_int {
-    if !is_app_paned(app, paned, |a| a.main_paned.ptr()) {
+    if !is_paned_of(&app.main_paned, paned) {
         return -1;
     }
     split_ratio_fit(explorer_natural_width(app), workspace_width(app), SIDE_MAX_SHARE)
@@ -469,7 +446,7 @@ fn split_menu_fit(paned: &gtk4::Paned, app: App) -> c_int {
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
 fn split_menu_default(paned: &gtk4::Paned, app: App) -> c_int {
-    if !is_app_paned(app, paned, |a| a.main_paned.ptr()) {
+    if !is_paned_of(&app.main_paned, paned) {
         return -1;
     }
     explorer_default_width(app)
@@ -483,7 +460,7 @@ fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: App) {
 
 /// Default width of the explorer in pixels (0 without an explorer)
 pub fn explorer_default_width(app: App) -> c_int {
-    if app_widget(app, |a| a.left_vbox.ptr()).is_some() {
+    if app.left_vbox.get().is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
         0
@@ -493,7 +470,7 @@ pub fn explorer_default_width(app: App) -> c_int {
 /// Width the explorer needs for its widest visible row and its bars (0 when
 /// hidden or not laid out yet)
 pub fn explorer_natural_width(app: App) -> c_int {
-    let Some(left) = app_widget(app, |a| a.left_vbox.ptr()) else {
+    let Some(left) = app.left_vbox.get() else {
         return 0;
     };
     adopt();
@@ -624,10 +601,7 @@ pub fn wire_paned_controllers(paned: &gtk4::Paned, app: App) {
 }
 
 /// The size badge over overlay, shown while a split handle is dragged
-///
-/// # Safety
-/// `app` is an AppData, `overlay` a GtkOverlay.
-pub unsafe fn panels_size_popup_attach(app: App, overlay: *mut GtkOverlay) {
+pub fn panels_size_popup_attach(app: App, overlay: &gtk4::Overlay) {
     adopt();
     let popup = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     popup.set_widget_name("dim-window");
@@ -636,13 +610,12 @@ pub unsafe fn panels_size_popup_attach(app: App, overlay: *mut GtkOverlay) {
     popup.set_visible(false);
     let label = gtk4::Label::new(Some(""));
     popup.append(&label);
-    let o: Borrowed<gtk4::Overlay> = from_glib_borrow(overlay);
-    o.add_overlay(&popup);
+    overlay.add_overlay(&popup);
 
     let d = panels_get(app);
     *d.popup.borrow_mut() = Some(popup.upcast());
     *d.label.borrow_mut() = Some(label);
-    d.menu.set_overlay(&o);
+    d.menu.set_overlay(overlay);
 }
 
 /// True while the user is dragging a split handle

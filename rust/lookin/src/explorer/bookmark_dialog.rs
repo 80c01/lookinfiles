@@ -1,6 +1,8 @@
 //! Dialogs of the bookmarks view (explorer/bookmark_dialog.rs) and the
 //! target helpers they share with it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
@@ -13,7 +15,6 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
@@ -139,11 +140,9 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
     basename(target).to_vec()
 }
 
-/// The main window of the application
+/// The application's window
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application; NULL or its window
-    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+    app.window.get()
 }
 
 /// The folder files are listed from

@@ -11,6 +11,8 @@
 //! Written with gtk4-rs: the state of a tab (Tab) is held by its page; the
 //! signal handlers, the timer and the readings hold it weakly.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::remote_path;
@@ -35,7 +37,7 @@ use crate::widgets::panels::use_thin_handle;
 use crate::widgets::sparkline;
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, translate::*};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -43,7 +45,6 @@ use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-type Widget = gtk::ffi::GtkWidget;
 type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
@@ -129,23 +130,19 @@ fn text(b: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(b)
 }
 
-/// The page of app (borrowed), None when it has none
+/// The page of app, None when it has none
 fn sysmon_page(app: App) -> Option<gtk::Widget> {
-    let page = app.sysmon_page.ptr();
-    // SAFETY: a live widget
-    (!page.is_null()).then(|| unsafe { gtk::Widget::from_glib_none(page) })
+    app.sysmon_page.get()
 }
 
 /// The preview notebook of app
 fn notebook(app: App) -> Option<gtk::Notebook> {
-    let nb = app.notebook.ptr();
-    // SAFETY: a live GtkNotebook
-    (!nb.is_null()).then(|| unsafe { gtk::Notebook::from_glib_none(nb.cast::<gtk::ffi::GtkNotebook>()) })
+    app.notebook.get().and_downcast()
 }
 
 /// app->sysmon_page = page (no reference: the notebook holds it)
 fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
-    app.sysmon_page.set(page.as_ref().map(|p| p.upcast_ref()));
+    app.sysmon_page.set(page);
 }
 
 fn emit(app: App, event: c_int) {
@@ -178,23 +175,15 @@ fn format_uptime(seconds: f64) -> Vec<u8> {
     printf(c"%s %u:%02u", &[Arg::S(&d), Arg::U(hours), Arg::U(minutes)])
 }
 
-/// g_strdup_printf() of a translated format of five strings
+/// printf() of a translated format of five strings
 fn printf_5s(format: &CStr, a: [&[u8]; 5]) -> Vec<u8> {
-    let c = a.map(crate::glib::cstring);
-    // SAFETY: a format taking five strings; the result copied then freed
-    unsafe {
-        crate::glib::take(glib::ffi::g_strdup_printf(format.as_ptr(), c[0].as_ptr(), c[1].as_ptr(), c[2].as_ptr(),
-                                                     c[3].as_ptr(), c[4].as_ptr()))
-    }
-    .unwrap_or_default()
+    printf(format, &a.map(Arg::S))
 }
 
-/// g_strdup_printf() of a translated format of three doubles and two
+/// printf() of a translated format of three doubles and two
 /// unsigned numbers
 fn printf_3f2u(format: &CStr, f: [f64; 3], u: [u32; 2]) -> Vec<u8> {
-    // SAFETY: a format taking these; the result copied then freed
-    unsafe { crate::glib::take(glib::ffi::g_strdup_printf(format.as_ptr(), f[0], f[1], f[2], u[0], u[1])) }
-        .unwrap_or_default()
+    printf(format, &[Arg::F(f[0]), Arg::F(f[1]), Arg::F(f[2]), Arg::U(u[0]), Arg::U(u[1])])
 }
 
 /// Colour of a level bar by how full it is
@@ -717,16 +706,10 @@ fn close_page(app: App) {
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &Tab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
-    let num = |p: *mut Widget| -> i32 {
-        // SAFETY: NULL or a live widget
-        (!p.is_null()).then(|| nb.page_num(&*unsafe { gtk::Widget::from_glib_borrow(p) })).flatten().map_or(-1, |n| n as i32)
-    };
-    let (git_page, others) = (git_tab_page(app), [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr()]);
-    let mut after = if git_page.is_null() { 0 } else { num(git_page) };
-    for p in others {
-        if !p.is_null() {
-            after = after.max(num(p));
-        }
+    let num = |p: gtk::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
+    let mut after = git_tab_page(app).map_or(0, num);
+    for p in [&app.refs_page, &app.search_page, &app.help_page].into_iter().filter_map(|p| p.get()) {
+        after = after.max(num(p));
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
     set_sysmon_page(app, Some(page.upcast_ref()));
@@ -944,23 +927,19 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
 
 /// Open the tab when needed and show it; the focus goes into it
 pub fn sysmon_tab_show(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(tab) = ensure_page(app) else { return };
-        // The preview panel holds the tab: show it when hidden
-        let viewer = app.viewer_box.ptr();
-        if !viewer.is_null() && gtk::ffi::gtk_widget_get_visible(viewer) == FALSE {
-            app_layout_begin(app);
-            gtk::ffi::gtk_widget_set_visible(viewer, TRUE);
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        }
-        if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
-            nb.set_current_page(nb.page_num(&page));
-        }
-        if let Some(view) = sysmon_procs_view(&tab.procs) {
-            view.grab_focus();
-        }
+    let Some(tab) = ensure_page(app) else { return };
+    // The preview panel holds the tab: show it when hidden
+    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+        app_layout_begin(app);
+        viewer.set_visible(true);
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    }
+    if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
+        nb.set_current_page(nb.page_num(&page));
+    }
+    if let Some(view) = sysmon_procs_view(&tab.procs) {
+        view.grab_focus();
     }
 }
 

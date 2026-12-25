@@ -11,6 +11,10 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{color_column_wrap, color_column_set, color_column_get};
+use crate::support::preview_raw::{load_file_content, monitor_file, preview_state_encoding, preview_state_name,
+                                  preview_state_path, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::core::app_types::App;
@@ -22,17 +26,12 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::explorer::fs_watch::monitor_file;
-use lookin::preview::preview_state::{preview_state_encoding, preview_state_free, preview_state_kind,
-                                     preview_state_name, preview_state_page, preview_state_pages,
-                                     preview_state_path, preview_state_raw, preview_state_set_file,
-                                     preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
-                                     preview_state_zoom};
+use lookin::preview::preview_state::{preview_state_free, preview_state_kind, preview_state_page,
+                                     preview_state_pages, preview_state_raw, preview_state_set_from_editor,
+                                     preview_state_set_raw, preview_state_set_zoom, preview_state_zoom};
 use lookin::preview::viewer::{on_selection_changed, on_viewer_key_press, viewer_explorer_focused, viewer_goto,
                               viewer_reload_preview, viewer_scroll_lines, viewer_scroll_page,
                               viewer_show_preview_page};
-use lookin::preview::viewer_text::load_file_content;
-use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::path::Path;
@@ -163,7 +162,7 @@ fn world_new() -> World {
         let tree = tree_nav_tree(app).expect("a tree");
         let a = app;
         let id = tree.connect_selection_changed(move |t| on_selection_changed(a, t));
-        (*app).selection_changed_id.set(id.as_raw());
+        app.selection_changed_id.replace(Some(id));
         World { win, view, app, dir }
     };
     spin(50);
@@ -173,7 +172,7 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
-        gobject::g_signal_handler_disconnect((*w.app).tree.ptr().cast(), (*w.app).selection_changed_id.get());
+        gtk4::glib::prelude::ObjectExt::disconnect(&w.app.tree.get().unwrap(), w.app.selection_changed_id.take().unwrap());
         if (*w.app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);
@@ -402,8 +401,7 @@ fn files() {
 }
 
 fn key(w: &World, keyval: c_int, mods: gdk::GdkModifierType) -> bool {
-    // SAFETY: the app; no controller (unused)
-    unsafe { on_viewer_key_press(w.app, keyval as c_uint, mods) != 0 }
+    on_viewer_key_press(w.app, keyval as c_uint, mods) != 0
 }
 
 fn page(w: &World) -> c_uint {
@@ -566,6 +564,33 @@ fn state_name(w: &World) -> Option<String> {
     unsafe { borrowed(preview_state_name(w.app)).map(str::to_string) }
 }
 
+/// Rows without a file, selected one after the other
+fn summaries(w: &World) {
+    // A bookmark whose target was never read: said so, not read here
+    let far = add_row(w, 6, false, "bookmark", "Far", "/lookin-test/far");
+    select_row_now(w, &far);
+    assert_text(w, "Far\n/lookin-test/far\n\n(waiting for the file system…)\n");
+    assert!(monospace(w));
+    // A saved search: its own lines
+    let search = add_row(w, 7, false, "bookmark", "Big files", "lookinfiles-search://00ff00ff00ff00ff");
+    select_row_now(w, &search);
+    assert!(text_of(w).contains("Big files") && text_of(w).contains("(saved search file missing)"));
+    assert!(!monospace(w));
+    // This computer: its name and home folder
+    let local = add_row(w, 8, false, "local_machine", "This computer", "");
+    select_row_now(w, &local);
+    let text = text_of(w);
+    assert!(text.contains(gtk4::glib::host_name().as_str()), "{text}");
+    assert!(text.contains(gtk4::glib::home_dir().to_str().unwrap()), "{text}");
+    // A disk not known any more: the text stays, no file in the state
+    set_text(w, "kept");
+    set_file(w, "/tmp/x", Some("x"));
+    let disk = add_row(w, 9, false, "disk", "Gone", "/lookin-test/gone");
+    select_row_now(w, &disk);
+    assert_text(w, "kept");
+    assert!(state_path(w).is_none());
+}
+
 fn selection() {
     if no_display() {
         return;
@@ -626,6 +651,7 @@ fn selection() {
     assert_text(&w, "No containers\n");
     assert!(monospace(&w));
     assert!(state_path(&w).is_none());
+    summaries(&w);
     // A note: its kind from its file's name
     select_row_now(&w, &rn);
     assert_text(&w, "alpha");

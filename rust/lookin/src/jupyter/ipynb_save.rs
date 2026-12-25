@@ -2,21 +2,22 @@
 //! shortly after each change; a notebook made in memory (no file yet) is
 //! written once a file name is chosen (Ctrl+S, or when it is closed)
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
-use crate::core::remote_path::{remote_path_display, remote_path_parse};
+use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_notebooks::editor_page_set_file;
+use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
 use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -35,16 +36,6 @@ fn printf_s(format: &std::ffi::CStr, s: &str) -> String {
     String::from_utf8_lossy(&crate::glib::printf_s(format, s.as_bytes())).into_owned()
 }
 
-/// A string of GLib (NULL: empty), freed
-///
-/// # Safety
-/// `s` is NULL or a string of g_malloc().
-unsafe fn take_string(s: *mut c_char) -> String {
-    let text = String::from_utf8_lossy(crate::glib::cstr(s).unwrap_or_default()).into_owned();
-    glib::ffi::g_free(s.cast());
-    text
-}
-
 /// The notebook as JSON
 fn doc_json(t: &IpynbTab) -> Vec<u8> {
     t.doc.borrow().to_json()
@@ -52,9 +43,7 @@ fn doc_json(t: &IpynbTab) -> Vec<u8> {
 
 /// A path as shown to the user (a remote one as "<machine>:<path>")
 pub(crate) fn path_display(app: App, path: &str) -> String {
-    let c = crate::glib::cstring(path.as_bytes());
-    // SAFETY: app is the application (or NULL), c a C string; the copy freed
-    unsafe { take_string(remote_path_display(app, c.as_ptr())) }
+    String::from_utf8_lossy(&remote_path::display(app, path.as_bytes())).into_owned()
 }
 
 /// Write the changes now (a notebook without a file: only says so)
@@ -129,9 +118,8 @@ struct Dialog(AppDialog);
 
 impl Dialog {
     fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
-        // SAFETY: the application's window (NULL or alive)
-        let window = unsafe { window_of((*t.app()).window.ptr()) };
-        let dlg = AppDialog::new(Some(title), window.as_deref());
+        let window = t.app().window.get();
+        let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
             dlg.add_button(label, response);
         }
@@ -165,19 +153,8 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
     if name.is_empty() {
         return Ok(None);
     }
-    let c = crate::glib::cstring(name.as_bytes());
-    // SAFETY: the application, a C string, a string location; the string
-    // of GLib taken
-    let remote = unsafe {
-        let mut full: *mut c_char = null_mut();
-        if remote_path_parse(t.app(), c.as_ptr(), &mut full) == 0 {
-            None
-        } else if full.is_null() {
-            Some(None)
-        } else {
-            Some(Some(take_string(full)))
-        }
-    };
+    let remote = remote_path::parse(t.app(), name.as_bytes())
+        .map(|local| local.map(|l| String::from_utf8_lossy(&l).into_owned()));
     let mut full = if let Some(remote) = remote {
         remote.ok_or(())?
     } else if name == "~" || name.starts_with("~/") {
@@ -223,9 +200,9 @@ fn set_path(t: &IpynbTab, path: &str) {
     if let Some(tab_label) = t.tab_label.opt() {
         tab_label.set_tooltip_text(Some(&path_display(t.app(), path)));
     }
-    let c = crate::glib::cstring(path.as_bytes());
-    // SAFETY: the page (live while the tab saves), a C string
-    unsafe { editor_page_set_file(t.root.get(), c.as_ptr()) };
+    if let Some(root) = t.root.widget() {
+        page_set_file(&root, Some(path.as_bytes()));
+    }
 }
 
 /// Ask for a file name and write the notebook there; the tab edits that file

@@ -16,7 +16,7 @@ use crate::games::solitaire_win::{Place, WinShow};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
-use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use crate::gtk_glue::set_rust_data;
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
@@ -29,7 +29,6 @@ use std::cell::RefCell;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Subgame {
@@ -1019,7 +1018,7 @@ fn on_subgame_btn_clicked(tab: &CardsTab) {
 /// The card games tab (a floating widget), on `subgame` ("blackjack",
 /// "solitaire" or "memory"; Blackjack for any other); `app` is the
 /// application's data (or NULL), alive as long as the tab
-pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
+pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> gtk::Widget {
     let kind = match subgame {
         Some("solitaire") => Subgame::Solitaire,
         Some("memory") => Subgame::Memory,
@@ -1132,7 +1131,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
     bx.append(&footer);
 
     set_rust_data(&bx, "cards-data", tab);
-    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&bx, &area);
 
-    to_c(bx)
+    bx.upcast()
 }

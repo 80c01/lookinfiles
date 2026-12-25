@@ -18,6 +18,8 @@ More detail, read when the task touches it:
 - [docs/ui-conventions.md](docs/ui-conventions.md): keys, tooltips, menus,
   dialogs, empty states, icons (and how to add one), colours, fonts.
 - [docs/testing.md](docs/testing.md): UI test scenario, screenshot baselines.
+- [docs/manual-tests.md](docs/manual-tests.md): what is still to be tested by
+  hand (Windows, real servers); add a line when a change ships untested.
 - [docs/performance.md](docs/performance.md): `LOOKIN_PROFILE`, `make bench`,
   the performance budgets.
 - [docs/previews.md](docs/previews.md): preview rules, which tab is in

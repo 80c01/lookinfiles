@@ -3,6 +3,8 @@
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
 use crate::gettext::tr;
@@ -13,14 +15,12 @@ use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, 
 use crate::preview::preview_state::preview_state_raw;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image, file_type_image_update};
-use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
+use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::io::Read;
-use std::ptr::null;
 use std::rc::Rc;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 
@@ -49,17 +49,15 @@ pub fn audio_preview_ready(app: App) -> bool {
     audio_of(app).is_some()
 }
 
-/// The preview pane's stack (borrowed: it may still be floating, a test's)
-pub(crate) fn preview_stack(app: App) -> Option<Borrowed<gtk4::Stack>> {
-    let stack = app.preview_stack.ptr();
-    // SAFETY: the application's stack, NULL or a live GtkStack
-    unsafe { (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>())) }
+/// The preview pane's stack
+pub(crate) fn preview_stack(app: App) -> Option<gtk4::Stack> {
+    app.preview_stack.get().and_downcast()
 }
 
 /// The viewer's text view and buffer
 fn viewer_text(app: App) -> (gtk4::TextView, gtk4::TextBuffer) {
-    // SAFETY: app is an AppData with its preview widgets (callers' contract)
-    unsafe { (from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>()), from_glib_none(app.buffer.ptr())) }
+    let view = app.text_view.get().and_downcast().expect("the preview's text view");
+    (view, app.buffer.get().expect("the preview's buffer"))
 }
 
 fn set_label(label: &gtk4::Label, text: &[u8]) {
@@ -394,8 +392,7 @@ pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, 
         stack.set_visible_child_name("text");
     }
 
-    // SAFETY: app is an AppData with its preview widgets
-    unsafe { apply_viewer_language(app, null(), null()) };
+    viewer_language(app.buffer.get().as_ref(), None, None);
     let (view, _) = viewer_text(app);
     view_monospace(&view, true);
     view.set_wrap_mode(gtk4::WrapMode::None);
@@ -505,11 +502,7 @@ fn on_audio_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellab
 
 /// app->preview_cancellable cancelled and dropped (`app` an AppData)
 pub(crate) fn cancel_preview(app: App) {
-    let d = app;
-    let c = d.preview_cancellable.take_ptr();
-    // SAFETY: NULL or the app's reference, taken back once
-    let c: Option<gtk4::gio::Cancellable> = unsafe { (!c.is_null()).then(|| from_glib_full(c)) };
-    if let Some(c) = c {
+    if let Some(c) = app.preview_cancellable.take() {
         c.cancel();
     }
 }

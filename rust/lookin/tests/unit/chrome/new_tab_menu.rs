@@ -5,15 +5,17 @@
 //! opens them in that notebook; a menu of a notebook gone opens nothing.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, iterate, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
+use lookin::chrome::new_tab_menu::{self, new_tab_menu_init};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
-use lookin::editor::editor_notebooks::{editor_notebook_new, editor_set_notebook_hook};
+use lookin::editor::editor_notebooks::editor_set_notebook_hook;
+use crate::support::editor_raw::{editor_notebook_new, nbk};
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -167,9 +169,8 @@ fn menu() {
     let nb = (*app).notebook.ptr();
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        new_tab_menu_attach(app, null_mut());
         assert!(plus_of(nb).is_null());
-        new_tab_menu_attach(app, nb.cast());
+        new_tab_menu::attach(app, &nbk(nb.cast()).unwrap());
         let plus = plus_of(nb);
         assert!(!plus.is_null());
         assert_eq!(name_of(plus), Some("tab-new-btn"));

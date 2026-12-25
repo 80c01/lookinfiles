@@ -56,8 +56,8 @@ fn bar_widget(bar: &CanvasTableBar) -> *mut GtkWidget {
 fn show_for(bar: &CanvasTableBar, target: *mut GtkWidget, table: *mut GtkWidget) {
     // SAFETY: NULL or live widgets
     let (target, table) = unsafe {
-        ((!target.is_null()).then(|| lookin::gtk_glue::borrow_c(target)),
-         (!table.is_null()).then(|| lookin::gtk_glue::borrow_c(table)))
+        ((!target.is_null()).then(|| crate::support::raw_slots::borrow_c(target)),
+         (!table.is_null()).then(|| crate::support::raw_slots::borrow_c(table)))
     };
     bar.show_for(target.as_deref(), table.as_deref());
 }
@@ -129,9 +129,9 @@ fn show() {
         let block = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_size_request(block, 200, 100);
         g::gtk_fixed_put(page.cast(), block, 100.0, 200.0);
-        let t1: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(one, None)));
-        let t2: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(wide, None)));
-        let t3: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(big, None)));
+        let t1: *mut GtkWidget = sink(crate::support::raw_slots::to_c(canvas_table_widget_new(one, None)));
+        let t2: *mut GtkWidget = sink(crate::support::raw_slots::to_c(canvas_table_widget_new(wide, None)));
+        let t3: *mut GtkWidget = sink(crate::support::raw_slots::to_c(canvas_table_widget_new(big, None)));
         let bar = CanvasTableBar::new(Box::new(|_| {}));
         let w = bar_widget(&bar);
         g::gtk_overlay_add_overlay(overlay.cast(), w);

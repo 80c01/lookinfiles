@@ -1,9 +1,11 @@
 //! The Applications tab: the applications a new tab can hold
 //! (chrome/launcher_tab.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{VirtualLayout, App};
-use crate::editor::editor::{editor_open_untitled, editor_open_untitled_as};
-use crate::editor::editor_notebooks::{editor_move_page_to, editor_remove_page};
+use crate::editor::editor::open_untitled;
+use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::jupyter::ipynb_tab::ipynb_tab_new_untitled;
@@ -13,9 +15,8 @@ use crate::theme::icons::{file_type_image, file_type_image_update, glyph_image, 
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
@@ -113,15 +114,8 @@ fn tab_of(page: &gtk::Widget) -> Option<Rc<LauncherTab>> {
     rust_data::<_, LauncherTab>(page, LAUNCHER_KEY)
 }
 
-/// A widget of AppData, or None
-fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (maybe floating:
-    // borrowed, then referenced)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 fn preview_notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
+    app.notebook.get().and_downcast::<gtk::Notebook>()
 }
 
 fn ensure_css() {
@@ -157,8 +151,7 @@ fn close_page(lt: &LauncherTab, give_back: bool) {
     if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
         root.set_focus(None::<&gtk::Widget>);
     }
-    // SAFETY: the application, a page of one of its notebooks
-    unsafe { editor_remove_page(app, page.as_ptr()) }; // an editor notebook left empty goes
+    take_out_page(app, &page); // an editor notebook left empty goes
     if give_back {
         focus_route::return_focus(app, back, &page);
     }
@@ -172,33 +165,28 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     let Some(page) = lt.page.upgrade() else { return };
     let Some(nb) = notebook_of(&page) else { return };
     let at = nb.page_num(&page);
-    let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
-    // SAFETY: the application and a live notebook of it (held here)
-    unsafe {
-        match a.kind {
-            LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
-            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, nb_ptr),
-            LaunchKind::Canvas => {
-                let canvas = notes_new_canvas(app);
-                if !canvas.is_null() {
-                    editor_move_page_to(app, canvas, nb_ptr, -1);
-                }
+    match a.kind {
+        LaunchKind::Web => browser_new_tab_in(app, Some(&nb)),
+        LaunchKind::Jupyter => ipynb_tab_new_untitled(app, &nb),
+        LaunchKind::Canvas => {
+            if let Some(canvas) = notes_new_canvas(app) {
+                move_page(app, &canvas, &nb, -1);
             }
-            LaunchKind::Org => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
-            }
-            LaunchKind::Markdown => {
-                editor_open_untitled_as(app, nb_ptr, app.default_editor_mode.get(), c".md".as_ptr());
-            }
-            LaunchKind::Vim => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);
-            }
-            LaunchKind::Emacs => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_EMACS);
-            }
-            LaunchKind::Notepad => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_NOTEPAD);
-            }
+        }
+        LaunchKind::Org => {
+            open_untitled(app, Some(&nb), EDITOR_MODE_ORGMODE, None);
+        }
+        LaunchKind::Markdown => {
+            open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
+        }
+        LaunchKind::Vim => {
+            open_untitled(app, Some(&nb), EDITOR_MODE_VIM, None);
+        }
+        LaunchKind::Emacs => {
+            open_untitled(app, Some(&nb), EDITOR_MODE_EMACS, None);
+        }
+        LaunchKind::Notepad => {
+            open_untitled(app, Some(&nb), EDITOR_MODE_NOTEPAD, None);
         }
     }
     // The new tab takes the place of this one
@@ -443,19 +431,8 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     entry.grab_focus();
 }
 
-/// # Safety
-/// `nb` NULL or a notebook.
-pub unsafe fn launcher_tab_open(app: App, nb: *mut gtk::ffi::GtkNotebook) {
-    if nb.is_null() {
-        return;
-    }
-    crate::gtk_glue::adopt();
-    launcher_tab_open_in(app, &from_glib_borrow(nb));
-}
-
 pub fn launcher_tab_close_shown(app: App) -> Gboolean {
-    let window = widget_of(app.window.ptr().cast()).and_downcast::<gtk::Window>();
-    let mut w = window.and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
+    let mut w = app.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {
         lt = tab_of(&cur);

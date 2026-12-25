@@ -21,14 +21,14 @@ use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
 use crate::preview::preview_location::preview_location_current;
 use crate::preview::preview_state::{
-    preview_state_content_type, preview_state_encoding, preview_state_kind, preview_state_name, preview_state_path,
+    self, preview_state_kind,
 };
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -98,12 +98,6 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The bytes of a borrowed C string (None for NULL)
-fn bytes_of(p: *const c_char) -> Option<Vec<u8>> {
-    // SAFETY: the callers pass NULL or a C string alive for the call
-    unsafe { crate::glib::cstr(p) }.map(<[u8]>::to_vec)
-}
-
 fn base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
@@ -128,11 +122,7 @@ fn update_notice(app: App, b: &Bars) {
     let (message, undo, serial) = notice_get(app);
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
-    let left = app.left_vbox.ptr();
-    let in_explorer = left.is_null() || {
-        // SAFETY: a live widget (borrowed)
-        unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.get_visible()
-    };
+    let in_explorer = app.left_vbox.get().is_none_or(|left| left.get_visible());
     let m = message.as_deref();
     set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo);
     set_notice(b.topbar_notice_label.as_ref(), b.topbar_undo_btn.as_ref(), if in_explorer { None } else { m }, undo);
@@ -173,9 +163,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
             if base_dir(app).as_deref() == Some(dir) {
-                let d = crate::glib::cstring(dir);
-                // SAFETY: the application, a C string
-                unsafe { reload_directory(app, d.as_ptr()) };
+                reload_directory(app, dir);
             }
             emit(app, APP_EVENT_GIT_STATUS_CHANGED);
             emit(app, APP_EVENT_STATUS_CHANGED);
@@ -489,8 +477,7 @@ pub fn create_preview_bar(app: App) -> gtk::Widget {
 
 fn show_location(app: App, b: &Bars) {
     let Some(location) = &b.location else { return };
-    // SAFETY: the application; the path is copied at once
-    let path = unsafe { bytes_of(preview_location_current(app)) };
+    let path = preview_location_current(app);
     location.set_text(&path.as_deref().map(lossy).unwrap_or_default());
     location.set_visible(path.is_some());
 }
@@ -670,15 +657,15 @@ pub fn update_status_bar(app: App) {
         tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
-    let shown = bytes_of(preview_state_path(app));
+    let shown = preview_state::path(app);
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
             let open = app.editors.borrow().clone(); // no borrow held in the loop
             for t in open {
-                if bytes_of(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
+                if t.path.get().as_ref() != Some(shown) {
                     continue;
                 }
-                let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).unwrap_or_default();
+                let name = preview_state::name(app).or_else(|| t.name.get()).unwrap_or_default();
                 entry = Some((name, b"file".to_vec(), shown.clone()));
                 break;
             }
@@ -699,7 +686,7 @@ pub fn update_status_bar(app: App) {
         let previewed = shown.as_ref() == Some(&full);
         let (kind, content_type, encoding) = {
             if previewed {
-                (preview_state_kind(app), bytes_of(preview_state_content_type(app)), bytes_of(preview_state_encoding(app)))
+                (preview_state_kind(app), preview_state::content_type(app), preview_state::encoding(app).map(|e| e.to_bytes().to_vec()))
             } else {
                 (file_kind_from_name(&name), None, None)
             }
@@ -749,10 +736,7 @@ pub fn update_status_bar(app: App) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    let nb = app.notebook.ptr();
-    if let (Some(bar), false) = (&b.preview_bar, nb.is_null()) {
-        // SAFETY: as above
-        let nb = unsafe { from_glib_borrow::<_, gtk::Notebook>(nb.cast()) };
+    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get().and_downcast::<gtk::Notebook>()) {
         bar.set_visible(nb.current_page() == Some(0));
     }
 

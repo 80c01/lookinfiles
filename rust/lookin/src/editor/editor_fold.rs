@@ -4,6 +4,8 @@
 //! the folded lines hidden by an invisible tag; the fold column of the
 //! gutter; the commands of each mode.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
@@ -13,11 +15,11 @@ use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_
                                FoldRange};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
-use crate::editor::editor_modes_private::{mode_state_mut, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::diff_gutter::{self, diff_gutter_queue_draw_all, DIFF_GUTTER_FOLD_CLOSED,
+use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED,
                                   DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
@@ -235,7 +237,7 @@ fn refresh(f: &Folds, b: &TextBuffer) {
     if let Some((_, start)) = folded_hiding(f, b, line) {
         place_cursor_line(f, b, start, offset);
     }
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 fn fold_range(f: &Folds, b: &TextBuffer, r: FoldRange) {
@@ -459,7 +461,7 @@ fn schedule(f: &F, delay: u64) {
 fn on_changed(f: &F) {
     f.serial.set(f.serial.get() + 1); // answers for the text before are dropped
     schedule(f, FOLD_DELAY_MS);
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 // --- The gutter ---
@@ -739,8 +741,7 @@ fn run_key(tab: &Tab, action: c_int) {
 }
 
 fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
-    // SAFETY: a pure function of GDK
-    unsafe { gdk::gdk_keyval_to_lower(keyval) == lower }
+    crate::gdk::to_lower(keyval) == lower
 }
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
@@ -790,7 +791,7 @@ fn emacs_command(tab: &Tab, keyval: c_uint, ctrl: bool, alt: bool) {
     }
 }
 
-fn emacs_key(tab: &Tab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let prefix = prefix_of(tab);
@@ -812,8 +813,7 @@ fn emacs_key(tab: &Tab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> 
     if ctrl
         && !alt
         && is_letter(keyval, gdk::GDK_KEY_c as c_uint)
-        && st.emacs_prefix == EMACS_PREFIX_NONE
-        && st.emacs_mini_mode == EMACS_MINI_NONE
+        && with_state(tab, |s| s.emacs_prefix == EMACS_PREFIX_NONE && s.emacs_mini_mode == EMACS_MINI_NONE) == Some(true)
         && !latex_owns_c_c(tab)
     {
         set_prefix(tab, PREFIX_C_C);
@@ -823,16 +823,21 @@ fn emacs_key(tab: &Tab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> 
     false
 }
 
+/// Ctrl+K waits for its second key (Notepad)
+fn chord_waits(tab: &Tab) -> bool {
+    with_state(tab, |s| s.np_chord_k != FALSE) == Some(true)
+}
+
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
 /// Ctrl+0, Ctrl+J
-fn notepad_key(tab: &Tab, st: &mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if !ctrl || alt {
         return false;
     }
-    if st.np_chord_k != 0 {
+    if chord_waits(tab) {
         let action = if is_letter(keyval, gdk::GDK_KEY_l as c_uint) {
             EDITOR_FOLD_TOGGLE
         } else if keyval == gdk::GDK_KEY_bracketleft as c_uint {
@@ -846,7 +851,7 @@ fn notepad_key(tab: &Tab, st: &mut EditorModeState, keyval: c_uint, state: c_uin
         } else {
             return false;
         };
-        st.np_chord_k = FALSE;
+        with_state(tab, |s| s.np_chord_k = FALSE);
         mode_message(tab, c"");
         run_key(tab, action);
         return true;
@@ -865,7 +870,7 @@ fn notepad_key(tab: &Tab, st: &mut EditorModeState, keyval: c_uint, state: c_uin
 /// Whether editor_fold_handle_key() takes this key before the mode
 pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     let mode = tab.mode.get();
-    if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
+    if mode_state(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
@@ -876,7 +881,7 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gbool
         return (prefix_of(tab) != PREFIX_NONE) as Gboolean;
     }
     (mode == EDITOR_MODE_NOTEPAD
-        && mode_state_mut(tab).is_some_and(|st| st.np_chord_k != 0)
+        && chord_waits(tab)
         && ctrl
         && (keyval == gdk::GDK_KEY_0 as c_uint
             || keyval == gdk::GDK_KEY_agrave as c_uint
@@ -889,7 +894,7 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gbool
 /// The fold keys of Notepad and Emacs mode; TRUE when taken
 pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     let mode = tab.mode.get();
-    if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
+    if mode_state(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
     if (keyval >= gdk::GDK_KEY_Shift_L as c_uint && keyval <= gdk::GDK_KEY_Hyper_R as c_uint)
@@ -897,10 +902,9 @@ pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gbool
     {
         return FALSE;
     }
-    let Some(st) = mode_state_mut(tab) else { return FALSE };
     match mode {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state) as Gboolean,
-        EDITOR_MODE_EMACS => emacs_key(tab, st, keyval, state) as Gboolean,
+        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state) as Gboolean,
+        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state) as Gboolean,
         _ => FALSE,
     }
 }

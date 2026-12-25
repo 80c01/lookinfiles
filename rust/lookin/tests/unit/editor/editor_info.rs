@@ -3,6 +3,7 @@
 //! the Dungeon buffer, the backend without a server, the line diagnostic in
 //! each mode's style and its clearing.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};
@@ -288,7 +289,7 @@ fn line_diag() {
         add_class(label, "editor-diag-warning");
         add_class(label, "editor-diag-info");
         g::gtk_widget_set_tooltip_text(label, c"tip".as_ptr());
-        editor_info_clear_diag_classes(&lookin::gtk_glue::borrow_c(label));
+        editor_info_clear_diag_classes(&crate::support::raw_slots::borrow_c(label));
         assert!(!has_class(label, "editor-diag-warning"));
         assert!(!has_class(label, "editor-diag-info"));
         assert_eq!(tooltip(label), None);

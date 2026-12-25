@@ -11,20 +11,22 @@
 //! with the folder shown; the terminals are real, their shell a fake that
 //! logs its folder (support::terminal_spy).
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes::{self as fake, FakeVolume};
 use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::support::preview_raw::{preview_state_path, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::local_machine::*;
 use lookin::explorer::remote_store::{add_machine, RemoteMachine};
-use lookin::preview::preview_state::{preview_state_path, preview_state_set_file};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_char;
 use std::path::PathBuf;

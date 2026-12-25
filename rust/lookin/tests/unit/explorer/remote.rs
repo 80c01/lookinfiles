@@ -16,6 +16,7 @@
 //! one's ssh, this program, its host). Needs a display: skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;

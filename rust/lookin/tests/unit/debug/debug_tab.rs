@@ -6,6 +6,7 @@
 //! it was, another workspace's tab parked and shown again. Needs a display:
 //! skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, setenv, Suite};

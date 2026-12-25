@@ -2,13 +2,14 @@
 //! played in a tab of the editor panel, one tab per file, moving like an
 //! editor tab and belonging to the workspace it was opened in.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::is_video_file;
-use crate::editor::editor_defs::widget_of;
-use crate::editor::editor_notebooks::{add_page, add_page_to, editor_page_set_file, move_page_to, remove_page};
+use crate::editor::editor_notebooks::{add_page, add_page_to, page_set_file, move_page_to, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, path_from_bytes, printf, Arg};
+use crate::glib::{cstring, path_from_bytes, printf, Arg};
 use crate::gtk_glue::{widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO,
                                  MEDIA_TRACK_SUBTITLE};
@@ -16,14 +17,12 @@ use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
-use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const TRUE: glib::ffi::gboolean = 1;
@@ -57,11 +56,6 @@ thread_local! {
     static TABS: RefCell<Vec<Rc<VideoTab>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The widget's pointer, for the editor functions
-fn ptr(w: &impl IsA<gtk4::Widget>) -> *mut gtk::GtkWidget {
-    w.upcast_ref::<gtk4::Widget>().as_ptr()
-}
-
 /// The video pages open (app->video_pages), in order
 fn app_pages(app: App) -> Vec<gtk4::Widget> {
     widget_array(&app.video_pages)
@@ -69,7 +63,7 @@ fn app_pages(app: App) -> Vec<gtk4::Widget> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    widget_of(app.notebook.ptr())
+    app.notebook.get().and_downcast()
 }
 
 fn ensure_css() {
@@ -83,14 +77,6 @@ fn ensure_css() {
 /// The tab whose page is root
 fn tab_of(root: &gtk4::Widget) -> Option<Rc<VideoTab>> {
     TABS.with_borrow(|tabs| tabs.iter().find(|vt| vt.root.upgrade().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == root)).cloned())
-}
-
-/// The tab whose page is root, a pointer (the context menu's)
-fn tab_of_ptr(root: *mut gtk::GtkWidget) -> Option<Rc<VideoTab>> {
-    if root.is_null() {
-        return None;
-    }
-    TABS.with_borrow(|tabs| tabs.iter().find(|vt| vt.root.upgrade().is_some_and(|r| ptr(&r) == root)).cloned())
 }
 
 /// The notebook holding page
@@ -237,8 +223,8 @@ fn focused_tab(app: App) -> Option<Rc<VideoTab>> {
     None
 }
 
-unsafe fn on_menu_close(child: *mut gtk::GtkWidget) {
-    if let Some(vt) = tab_of_ptr(child) {
+fn on_menu_close(page: &gtk4::Widget) {
+    if let Some(vt) = tab_of(page) {
         if !vt.closed.get() {
             vt.close();
         }
@@ -275,10 +261,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) else { return };
         let Some(root) = vt.root() else { return };
-        // SAFETY: the tab's app and widgets
-        unsafe {
-            editor_page_show_context_menu(vt.app, ptr(&root), ptr(&vt.tab_label), Some(std::rc::Rc::new(|c| on_menu_close(c))))
-        };
+        editor_page_show_context_menu(vt.app, root.upcast_ref(), vt.tab_label.upcast_ref(), Some(Rc::new(on_menu_close)));
     }));
     bx.add_controller(rclick);
     bx.upcast()
@@ -365,8 +348,7 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
         });
         drop(gone); // out of the borrow
     }));
-    // SAFETY: a widget; a C string
-    unsafe { editor_page_set_file(ptr(&root), cstring(path).as_ptr()) }; // kept by the session and workspace bookmarks
+    page_set_file(root.upcast_ref(), Some(path)); // kept by the session and workspace bookmarks
     root.connect_destroy(glib::clone!(#[strong] weak, move |widget| {
         let Some(vt) = weak.upgrade() else { return };
         vt.closed.set(true);
@@ -422,30 +404,24 @@ pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
 }
 
 /// The tab of the video at path as a page of nb, paused; a tab of another
-/// workspace moves to this one. NULL when path is not a video.
-///
-/// # Safety
-/// path: NULL or a string; nb: NULL or a notebook.
-pub unsafe fn video_tab_open_in(app: App, path: *const c_char, nb: *mut gtk::GtkNotebook)
-                                           -> *mut gtk::GtkWidget {
-    let Some(path) = cstr(path) else { return null_mut() };
-    if nb.is_null() || !is_video_file(path) {
-        return null_mut();
+/// workspace moves to this one. None when path is not a video.
+pub fn video_tab_open_in(app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<gtk4::Widget> {
+    if !is_video_file(path) {
+        return None;
     }
     crate::gtk_glue::adopt();
-    let Some(nb) = widget_of::<gtk4::Notebook>(nb.cast()) else { return null_mut() };
     if let Some(vt) = find_tab(app, path) {
         if let Some(root) = vt.root().filter(|_| vt.shown()) {
-            if notebook_of(&root).as_ref() != Some(&nb) {
-                move_page_to(app, &root, &nb, -1);
+            if notebook_of(&root).as_ref() != Some(nb) {
+                move_page_to(app, &root, nb, -1);
             }
-            return ptr(&root);
+            return Some(root);
         }
         vt.close(); // open in another workspace: it moves to this one
     }
     let (vt, root) = tab_new(app, crate::glib::basename(path), path);
-    add_page_to(app, &nb, root.upcast_ref(), Some(&vt.tab_label));
-    ptr(&root)
+    add_page_to(app, nb, root.upcast_ref(), Some(&vt.tab_label));
+    Some(root.upcast())
 }
 
 /// Close the Video tab with the focus, else the one shown as the current page

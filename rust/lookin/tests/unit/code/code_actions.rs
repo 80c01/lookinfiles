@@ -7,6 +7,7 @@
 //! dimmed, last), a number key applies one (its edit, then its command), a
 //! disabled one says why, one without edit is resolved first; no actions.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

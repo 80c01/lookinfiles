@@ -12,8 +12,10 @@
 //! toggle a breakpoint on the cursor's line, F10 step over, F11 step into,
 //! Shift+F11 step out.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
-use crate::editor::editor::{editor_current_tab, editor_open_at, editor_save_current};
+use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
 use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
@@ -46,12 +48,11 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::glib::{cstring, printf, printf_strs, Arg};
 use crate::widgets::diff_gutter::{self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT,
                                   DIFF_GUTTER_MARK_UNVERIFIED};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -199,15 +200,9 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
     tr_static_cstr(msgid)
 }
 
-/// The path and the buffer of an editor tab (NULL: none)
+/// The path and the buffer of an editor tab
 fn tab_info(tab: &Tab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) {
-    // SAFETY: tab is one of the application's tabs (every caller's
-    // contract); its buffer NULL or a live GtkTextBuffer
-    unsafe {
-        let path = tab.path.get();
-        let buffer = tab.buffer.ptr();
-        (path, (!buffer.is_null()).then(|| from_glib_none(buffer)))
-    }
+    (tab.path.get(), tab.buffer.get())
 }
 
 /// The current editor tab
@@ -544,10 +539,7 @@ fn show_frame(s: &S, index: c_uint) {
     s.frame.set(index);
     match frame_file(&f).filter(|_| f.line > 0) {
         Some(path) => {
-            let path = cstring(path.as_bytes());
-            // SAFETY: the session's application; a C string
-            let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
-            match tab {
+            match editor_goto(s.app, path.as_bytes(), f.line - 1, 0) {
                 Some(tab) => show_current(s, &tab, f.line),
                 None => clear_current(s), // the file cannot be opened
             }
@@ -732,8 +724,10 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         return;
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
-    // SAFETY: the session's application; no data
-    unsafe { task_run_build_then(app, Some(on_built), null_mut()) };
+    // After the task module's own end of the task: the dialog may run a loop
+    task_run_build_then(app, move |result| {
+        glib::idle_add_local_once(move || built(app, result));
+    });
 }
 
 /// Start debugging the program of tab's file, or continue when paused

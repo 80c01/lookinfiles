@@ -79,7 +79,7 @@ They work in editor tabs (every mode) and in the Debug and Build tabs; the other
 keep their own `F5` (reload, search again...).
 
 In the Debug tab, the call stack and the variables take the navigation keys
-of the global mode (`focus_route_attach_list()`: `j` / `k`, `gt` / `gT`,
+of the global mode (`focus_route::attach_list()`: `j` / `k`, `gt` / `gT`,
 `Ctrl+W w`...); the rest of the page (console, buttons) takes the panel and
 tab keys. Starting a session focuses the tab (the console, the call stack
 once it has frames).

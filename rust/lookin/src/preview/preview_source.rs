@@ -2,6 +2,8 @@
 //! read on a worker thread, from the disk or over SFTP for the file of a
 //! remote machine (vfs.rs). No AppData, no widgets.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};

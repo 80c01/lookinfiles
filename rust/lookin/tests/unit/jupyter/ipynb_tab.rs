@@ -8,6 +8,8 @@
 //! notebooks named as Jupyter does; the workspaces; the tagbars; saving and
 //! closing. Needs a display.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{ipynb_tab_of, ipynb_tab_find};
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
@@ -18,7 +20,7 @@ use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
-use lookin::editor::editor_notebooks::editor_page_is_movable;
+use crate::support::editor_raw::{editor_page_is_movable, nbk};
 use lookin::jupyter::ipynb_tab::*;
 use lookin::jupyter::ipynb_tab_cells::{ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
@@ -142,7 +144,7 @@ fn open_file(name: &str, given: Option<&str>, dedicated: bool, expect: bool) -> 
     let given = given.map(cstr);
     // SAFETY: the case's AppData; C strings
     let t = unsafe {
-        assert_eq!(ipynb_tab_open(app(), given.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), path.as_ptr(), dedicated.into()) != 0, expect);
+        assert_eq!(ipynb_tab_open(app(), given.as_ref().map(|g| g.to_bytes()), path.to_bytes(), dedicated), expect);
         ipynb_tab_find(app(), path.as_ptr())
     };
     spin(50);
@@ -234,7 +236,7 @@ fn open() {
         open_file("notebook.json", None, false, false);
         open_file("bad.ipynb", None, false, false);
         let missing = cstr(&file_in("missing.ipynb"));
-        assert_eq!(ipynb_tab_open(app, std::ptr::null(), missing.as_ptr(), 0), 0);
+        assert!(!ipynb_tab_open(app, None, missing.to_bytes(), false));
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 0);
         // A notebook: its cells, in a page like a file's
@@ -263,7 +265,7 @@ fn open() {
         assert!(!has_class(g::gtk_widget_get_parent(view_of(t, 1)), c"ipynb-current"));
         // Opened again: the same tab
         let p = cstr(&path);
-        assert!(ipynb_tab_open(app, std::ptr::null(), p.as_ptr(), 1) != 0);
+        assert!(ipynb_tab_open(app, None, p.to_bytes(), true));
         spin(20);
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 1);
@@ -420,10 +422,10 @@ fn untitled() {
         setup();
         let app = app();
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
-        ipynb_tab_new_untitled(app, nb);
-        ipynb_tab_new_untitled(app, nb);
+        ipynb_tab_new_untitled(app, &nbk(nb).unwrap());
+        ipynb_tab_new_untitled(app, &nbk(nb).unwrap());
         write_file("Untitled2.ipynb", "");
-        ipynb_tab_new_untitled(app, nb);
+        ipynb_tab_new_untitled(app, &nbk(nb).unwrap());
         spin(30);
         assert_calls("");
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
@@ -454,8 +456,8 @@ fn untitled() {
         // The tagbars
         ipynb_tab_set_tagbar_shown(app, 1);
         assert!(ipynb_tagbar_shown(&*t) != 0);
-        assert!(!ipynb_tab_tagbar_list((*t).root.get()).is_null());
-        assert!(ipynb_tab_tagbar_list((*app).notebook.ptr()).is_null());
+        assert!(ipynb_tab_tagbar_list(&gtk4::glib::translate::from_glib_none((*t).root.get())).is_some());
+        assert!(ipynb_tab_tagbar_list(&app.notebook.get().unwrap()).is_none());
         ipynb_tab_set_tagbar_shown(app, 0);
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
         // Closing the page shown (nothing to save)

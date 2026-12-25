@@ -9,6 +9,7 @@
 //! hold), the neighbours decoded ahead on the named pipes they open. Waits
 //! poll. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;
@@ -17,10 +18,11 @@ use gtk4::ffi as g;
 use gtk4::gdk_pixbuf::ffi as px;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::support::preview_raw::preview_media_show;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
 use lookin::media::video::{video_preview_free, video_preview_init};
-use lookin::preview::preview_media::{preview_media_leave_players, preview_media_show};
+use lookin::preview::preview_media::preview_media_leave_players;
 use lookin::preview::preview_state::preview_state_free;
 use std::collections::HashSet;
 use std::ffi::c_int;

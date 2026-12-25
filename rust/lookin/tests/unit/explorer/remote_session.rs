@@ -13,6 +13,8 @@
 //! it serves SFTP from a folder (support/sftp_test_server.rs). libssh is
 //! off (LOOKINFILES_SSH_LIBSSH=0). Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -21,7 +23,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;

@@ -162,7 +162,7 @@ fn found(app: App, job: &FindJob, f: Found) {
 /// The folder whose project F7 builds: the focused editor tab's file's, else
 /// the explorer's; and the tab's file when it is a .tex file
 fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    let info = focus_route_get(app);
+    let info = focus_route::get(app);
     if let Some(tab) = info.tab.filter(|t| info.area == FOCUS_AREA_EDITOR && !t.is_buffer.get()) {
         if let Some(path) = tab.path.get().as_deref() {
             let tex = path.ends_with(b".tex").then(|| path.to_vec());
@@ -228,16 +228,8 @@ fn ensure_actions() {
 
 /// The focus is in the Build page
 fn in_build_page(app: App) -> bool {
-    let (window, page) = { (app.window.ptr(), app.build_page.ptr()) };
-    if window.is_null() || page.is_null() {
-        return false;
-    }
-    // SAFETY: live widgets of the application (plain references)
-    let (window, page): (Widget, Widget) = unsafe {
-        (glib::translate::from_glib_none(window.cast::<gtk4::ffi::GtkWidget>()), glib::translate::from_glib_none(page))
-    };
-    let focus = window.downcast_ref::<gtk4::Window>().and_then(GtkWindowExt::focus);
-    focus.is_some_and(|f| f.is_ancestor(&page))
+    let (Some(window), Some(page)) = (app.window.get(), app.build_page.get()) else { return false };
+    GtkWindowExt::focus(&window).is_some_and(|f| f.is_ancestor(&page))
 }
 
 /// F7: run the task chosen last in the current project, or its default one
@@ -253,17 +245,13 @@ pub fn task_run_again(app: App) {
 
 /// F7, then done once the task ends; done is always called once, in the
 /// main loop
-///
-/// # Safety
-/// `done` takes data.
-pub unsafe fn task_run_build_then(app: App, done: TaskRunDoneFunc, data: *mut c_void) {
+pub fn task_run_build_then(app: App, done: impl FnOnce(c_int) + 'static) {
     ensure_actions();
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
     let has_last = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
-        st.then = done;
-        st.then_data = data;
+        st.then = Some(Box::new(done));
         st.last.is_some()
     };
     if in_build_page(app) && has_last {

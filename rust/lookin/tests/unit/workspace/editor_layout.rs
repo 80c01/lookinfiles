@@ -38,6 +38,8 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte_cases {
+    use crate::support::raw_slots::SetPtr;
+    use crate::support::terminal_raw::{terminal_add_tab, terminal_detach_tab, terminal_init};
     use lookin::core::app_types::App;
     use crate::support::display::{self, no_display};
     use crate::support::{cstr, setenv, tmp_dir};
@@ -46,11 +48,10 @@ mod vte_cases {
     use gtk4::ffi as g;
     use gtk4::ffi::{GtkNotebook, GtkWidget};
     
-    use lookin::editor::editor::{editor_add_view, editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::editor::editor_notebooks::*;
-    use lookin::terminal::term_layout::terminal_detach_tab;
-    use lookin::terminal::terminal::{terminal_add_tab, terminal_free, terminal_init, terminal_workspace_init};
+    use crate::support::editor_raw::*;
+    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init};
     use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::*;
     use std::cell::{Cell, RefCell};
@@ -162,7 +163,7 @@ mod vte_cases {
         unsafe {
             let p = g::gtk_label_new(key.as_ptr());
             editor_page_set_movable(p);
-            editor_page_set_layout_key(p, key.as_ptr());
+            editor_page_set_layout_key(p, key);
             g::gtk_notebook_append_page(nb, p, g::gtk_label_new(key.as_ptr()));
             p
         }
@@ -205,7 +206,7 @@ mod vte_cases {
     }
 
     fn add_terminal(nb: *mut GtkNotebook) -> *mut GtkWidget {
-        // SAFETY: the suite's AppData, a notebook
+        // SAFETY: a live notebook
         unsafe { terminal_add_tab(app(), nb.cast()) }
     }
 

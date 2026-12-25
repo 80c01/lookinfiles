@@ -8,6 +8,8 @@
 //! folders (not the one shown) then the recent files.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
@@ -16,7 +18,7 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_notice_get};
+use lookin::core::app_events::app_events_free;
 use lookin::explorer::nav_history::{nav_history_file_opened, nav_history_folder_changed};
 use lookin::search::quick_open::{quick_open_show, quick_open_show_recent};
 use lookin::widgets::dialog::app_dialog_get_type;

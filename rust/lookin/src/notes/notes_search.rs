@@ -5,8 +5,10 @@
 //! opens as from the Notes page: a Canvas note in its Canvas view, the others
 //! in an editor tab at the line.
 
-use crate::canvas::canvas_view::canvas_view_open;
-use crate::editor::editor::editor_open_at;
+#![forbid(unsafe_code)]
+
+use crate::canvas::canvas_view::canvas_view_open_dir;
+use crate::editor::editor::editor_goto;
 use crate::core::app_types::App;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
@@ -33,13 +35,10 @@ fn describe_note(app: App, path: &CStr) -> Option<AreaFile> {
 
 fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
     let Some((_, note)) = find(app, path) else { return false };
-    // SAFETY: the application's data; C strings
-    unsafe {
-        if note.type_ == NOTE_TYPE_CANVAS {
-            canvas_view_open(app, note.path.as_ptr(), note.title.as_ptr());
-        } else {
-            editor_open_at(app, path.as_ptr(), line, column);
-        }
+    if note.type_ == NOTE_TYPE_CANVAS {
+        canvas_view_open_dir(app, &crate::glib::path_from_bytes(note.path.to_bytes()), Some(&note.title.to_string_lossy()));
+    } else {
+        editor_goto(app, path.to_bytes(), line, column);
     }
     true
 }

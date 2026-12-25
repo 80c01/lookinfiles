@@ -5,6 +5,7 @@
 //! putting it aside and back, a workspace removed dropping it. Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, Suite};

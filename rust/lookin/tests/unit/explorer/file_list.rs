@@ -12,6 +12,8 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectExt as _;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
@@ -20,9 +22,10 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED,
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
+use crate::support::preview_raw::{preview_state_path, preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
@@ -33,7 +36,6 @@ use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_sc
                                       go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
                                       refresh_listing_with_path, reload_directory, reveal_path_in_tree,
                                       toggle_bookmarks_view, toggle_hidden_files, toggle_remote_view};
-use lookin::preview::preview_state::{preview_state_path, preview_state_set_detected, preview_state_set_file};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};
@@ -400,7 +402,7 @@ fn setup(dir: &str) {
         (*app).sort_mode.set(0);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
-        populate_tree(app, d.as_ptr(), 0, 0);
+        populate_tree(app, d.to_bytes(), false, 0);
     }
     settle();
     // SAFETY: the app
@@ -418,16 +420,14 @@ fn reset_calls() {
     calls_clear();
 }
 
-fn with_path(path: &str, f: unsafe fn(App, *const c_char)) {
-    let p = cstr(&at(path));
-    // SAFETY: the app, a C string
-    unsafe { f(app(), p.as_ptr()) };
+fn with_path(path: &str, f: fn(App, &[u8])) {
+    f(app(), at(path).as_bytes());
 }
 
 fn refresh_with(path: &str) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
-    unsafe { refresh_listing_with_path(app(), p.as_ptr()) };
+    refresh_listing_with_path(app(), Some(p.to_bytes()));
 }
 
 fn base_dir() -> String {
@@ -619,8 +619,7 @@ fn navigation() {
     // The folder shown, given as app->base_dir (which the reload frees):
     // read again
     write_file("d/a/y.txt", "y\n");
-    // SAFETY: the app; its own base_dir, as in the C
-    unsafe { reload_directory(app(), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
+    reload_directory(app(), &app().base_dir.get().unwrap_or_default());
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");

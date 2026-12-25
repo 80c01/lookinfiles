@@ -5,6 +5,8 @@
 //! again, read to the end (after a confirmation above 64 MB or 100 pages or
 //! slides). The request holds for that file until another one is selected.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_types::App;
@@ -12,7 +14,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::set_rust_data;
 use crate::preview::preview_doc::PreviewDoc;
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -90,9 +92,8 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_bottom(14);
     label.set_margin_start(16);
     label.set_margin_end(16);
-    // SAFETY: the application's window, alive while the program runs
-    let window = unsafe { window_of(pf.app.window.ptr()) };
-    let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_deref());
+    let window = pf.app.window.get();
+    let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_ref());
     let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Load").to_string_lossy(), APP_RESPONSE_OK);
     dlg.content_area().append(&label);
@@ -234,12 +235,4 @@ pub fn preview_full_reset(app: App, path: Option<&Path>) {
     if other {
         preview_full_update(app, None, -1, 0);
     }
-}
-
-/// A C path as preview_full takes it
-///
-/// # Safety
-/// `p` NULL or a C string.
-pub unsafe fn preview_full_path(p: *const std::ffi::c_char) -> Option<PathBuf> {
-    crate::glib::cstr(p).map(crate::glib::path_from_bytes)
 }

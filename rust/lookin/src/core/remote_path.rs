@@ -2,13 +2,13 @@
 //! (core/remote_path.rs): the map functions are pure, the others look
 //! at the connected machines of app.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, remote_machines, MachineRef, RemoteMachine};
-use crate::glib::{self as g, cstr, Gboolean, FALSE, TRUE};
-use std::ffi::c_char;
-use std::ptr::null_mut;
+use crate::glib::{self as g};
 
 /// The remote folder mounted, without a trailing '/' ("~" for the home
 /// directory, "/" for the root)
@@ -144,14 +144,6 @@ pub fn display(app: App, path: &[u8]) -> Vec<u8> {
     path.to_vec()
 }
 
-/// display() of a C string, NULL for NULL. Caller frees.
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn remote_path_display(app: App, path: *const c_char) -> *mut c_char {
-    cstr(path).map_or(null_mut(), |p| g::strdup(&display(app, p)))
-}
-
 /// The connected machine path is on, at one of its mounts or below: the
 /// machine, whether path is the mount, the mount's index
 fn machine_of(app: App, path: &[u8]) -> Option<(MachineRef, bool, usize)> {
@@ -186,14 +178,6 @@ pub fn display_name(app: App, path: &[u8]) -> Option<Vec<u8>> {
         }
         _ => Some(g::basename(path).to_vec()),
     }
-}
-
-/// display_name() of a C string. Caller frees.
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn remote_path_display_name(app: App, path: *const c_char) -> *mut c_char {
-    cstr(path).and_then(|p| display_name(app, p)).map_or(null_mut(), |n| g::strdup(&n))
 }
 
 /// Where path is, as display() writes it, "" for the folder of a machine
@@ -292,22 +276,6 @@ pub fn parse(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
         }
     }
     None
-}
-
-/// parse() with a C output
-///
-/// # Safety
-/// `text` NULL or a C string, `out_local` NULL or writable.
-pub unsafe fn remote_path_parse(app: App, text: *const c_char, out_local: *mut *mut c_char)
-                                           -> Gboolean {
-    if !out_local.is_null() {
-        *out_local = null_mut();
-    }
-    let Some(found) = cstr(text).and_then(|t| parse(app, t)) else { return FALSE };
-    if let (Some(found), false) = (found, out_local.is_null()) {
-        *out_local = g::strdup(&found);
-    }
-    TRUE
 }
 
 /// true (with message in the status bar) when path is on a remote machine

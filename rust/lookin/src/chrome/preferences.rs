@@ -3,6 +3,8 @@
 //! Remote machines), Apply keeps every change, Cancel restores them all.
 //! The values are kept in settings.ini (settings_store).
 
+#![forbid(unsafe_code)]
+
 use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
@@ -10,7 +12,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{AppData, App};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
-use crate::editor::editor::{editor_open_file, editor_set_all_preview_paused};
+use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
 use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
@@ -19,10 +21,10 @@ use crate::widgets::{color_column, diff_gutter};
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::minimap::minimap_set_enabled;
 use gtk4 as gtk;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 
 type Gboolean = glib::ffi::gboolean;
 const FALSE: Gboolean = 0;
@@ -102,9 +104,7 @@ fn s(text: &'static CStr) -> &'static str {
     text.to_str().unwrap_or_default()
 }
 
-/// # Safety
-/// None.
-pub extern "C" fn preferences_editor_mode(editor: c_int) -> c_int {
+pub fn preferences_editor_mode(editor: c_int) -> c_int {
     match editor {
         SETTINGS_EDITOR_VIM => EDITOR_MODE_VIM,
         SETTINGS_EDITOR_EMACS => EDITOR_MODE_EMACS,
@@ -136,7 +136,7 @@ fn choice_selected(drop: &gtk::DropDown, choices: &[c_int; 3], fallback: c_int) 
     choices.get(drop.selected() as usize).copied().unwrap_or(fallback)
 }
 
-pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
+pub fn preferences_apply_ssh(ssh: c_int) {
     ssh_session_choose_libssh(match ssh {
         SETTINGS_SSH_LIBSSH => 1,
         SETTINGS_SSH_OPENSSH => 0,
@@ -144,11 +144,10 @@ pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
     });
 }
 
-/// # Safety
-/// `app` is an AppData, `settings` Settings.
-pub unsafe fn preferences_apply_startup(app: App, settings: *const Settings) {
+/// The settings read at startup, applied to the application
+pub fn preferences_apply_startup(app: App, settings: &Settings) {
     app.settings.set(*settings);
-    minimap_set_enabled((*settings).minimap);
+    minimap_set_enabled(settings.minimap);
 }
 
 // ---------------------------------------------------------------------------
@@ -264,30 +263,24 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 /// The column line of the code preview and of every editor tab, in every
 /// workspace (the preview shows line numbers for code only)
 fn apply_color_column(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let column = app.settings.get().color_column;
-        if app.text_view.is_set() {
-            let view = crate::gtk_glue::borrow_c(app.text_view.ptr());
-            if diff_gutter::line_numbers(&*view) {
-                color_column::set(&*view, column);
+    let column = app.settings.get().color_column;
+    if let Some(view) = app.text_view.get().filter(diff_gutter::line_numbers) {
+        color_column::set(&view, column);
+    }
+    let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
+        let open = l.borrow().clone(); // no borrow held in the loop
+        for tab in open {
+            if let Some(view) = tab.view.get() {
+                color_column::set(&view, column);
             }
         }
-        let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
-            let open = l.borrow().clone(); // no borrow held in the loop
-            for tab in open {
-                if tab.view.is_set() {
-                    color_column::set(&*crate::gtk_glue::borrow_c(tab.view.ptr()), column);
-                }
-            }
-        };
-        set_all(&app.editors);
-        for i in 0..app.num_workspaces.get() {
-            if i == app.current_ws.get() {
-                continue;
-            }
-            set_all(&app.workspaces[i as usize].editors);
+    };
+    set_all(&app.editors);
+    for i in 0..app.num_workspaces.get() {
+        if i == app.current_ws.get() {
+            continue;
         }
+        set_all(&app.workspaces[i as usize].editors);
     }
 }
 
@@ -608,11 +601,7 @@ fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
 /// Show the dialog (section: the page shown, None: the last one) and wait
 /// for its answer
 pub fn show(app: App, section: Option<&str>) {
-    if !app.window.is_set() {
-        return;
-    }
-    // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr().cast()) }).clone();
+    let Some(window) = app.window.get() else { return };
     if app_dialog::is_open(&window) {
         return;
     }
@@ -691,16 +680,12 @@ pub fn show(app: App, section: Option<&str>) {
     p.dialog.destroy();
     p.themes.free();
     if let Some(path) = lsp_to_edit {
-        let full = crate::glib::cstring(crate::glib::path_bytes(&path).as_ref());
-        // SAFETY: the application; C strings
-        unsafe { editor_open_file(app, c"lsp.ini".as_ptr(), full.as_ptr()) };
+        editor_open(app, b"lsp.ini", &crate::glib::path_bytes(&path));
     }
 }
 
-/// # Safety
-/// `app` has a window; `section` NULL or a string.
-pub unsafe fn preferences_show(app: App, section: *const c_char) {
+/// Open the Preferences on section, else on the last one shown
+pub fn preferences_show(app: App, section: Option<&str>) {
     crate::gtk_glue::adopt();
-    let section = (!section.is_null()).then(|| CStr::from_ptr(section).to_string_lossy().into_owned());
-    show(app, section.as_deref());
+    show(app, section);
 }

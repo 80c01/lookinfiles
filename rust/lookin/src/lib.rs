@@ -425,6 +425,7 @@ pub mod preview {
     pub mod viewer_text;
     pub mod web_address;
     pub mod web_keys;
+    pub mod web_view;
 }
 
 pub mod search {
@@ -599,6 +600,8 @@ pub mod terminal {
     pub mod terminal;
     pub mod vt_pty;
     pub mod vt_screen;
+    #[cfg(all(have_vte, not(have_builtin_term)))]
+    pub mod vte_title;
 }
 
 pub mod theme {

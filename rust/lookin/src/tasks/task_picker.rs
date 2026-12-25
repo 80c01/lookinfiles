@@ -3,6 +3,8 @@
 //! Down from the field, Enter runs the selected one, Escape closes. Its
 //! items are a GObject type of glib-rs (TaskChoice).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -131,8 +133,7 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Option<&TaskDef>,
                         run: impl Fn(App, &TaskDef, &CStr) + 'static) {
-    // SAFETY: the application; its window NULL or live
-    let Some(window) = (unsafe { dialog::window_of(app.window.ptr()) }).map(|w| (*w).clone()) else { return };
+    let Some(window) = app.window.get() else { return };
     if dialog::is_open(&window) {
         return;
     }

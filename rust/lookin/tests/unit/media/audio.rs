@@ -6,6 +6,7 @@
 //! paused, toggled, the playback error of the MP3 without audio. Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};

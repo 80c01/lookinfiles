@@ -4,6 +4,7 @@
 //! notebook of the test, no editor panel: the page goes into the notebook
 //! here), shown in a window. (The old tests/canvas_page_test.h)
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use super::app::app_new;
 use super::{borrowed, cstr, iterate, tmp_dir};
@@ -15,7 +16,7 @@ use gtk4::prelude::*;
 use lookin::canvas::canvas_item::{canvas_items, canvas_items_doc};
 use lookin::canvas::canvas_page::canvas_page_of;
 use lookin::canvas::canvas_page_private::{CanvasItemRef, CanvasPage};
-use lookin::canvas::canvas_view::canvas_view_open;
+use lookin::canvas::canvas_view::canvas_view_open_dir;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -80,7 +81,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
         // (dialogs on the window's overlay, as in main.c)
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
         g::gtk_window_present(win.cast());
-        let root = canvas_view_open(app, d.as_ptr(), c"Note".as_ptr());
+        let root = open_raw(app, d.to_str().unwrap(), Some("Note"));
         assert!(!root.is_null());
         let page = canvas_page_of(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root)).expect("a page");
         if g::gtk_notebook_page_num((*app).notebook.ptr().cast(), root.cast()) < 0 {
@@ -167,4 +168,15 @@ pub fn page_test_button(w: *mut GtkWidget, label: &str) -> *mut GtkWidget {
 /// The page's blocks as a document
 pub fn page_test_doc(t: &PageTest) -> CanvasDoc {
     canvas_items_doc(t.page.surface().upcast_ref())
+}
+
+/// canvas_view_open_dir(), its page as C has it: floating when it is in no
+/// notebook, else held by it (NULL: none)
+pub fn open_raw(app: App, dir: &str, title: Option<&str>) -> *mut GtkWidget {
+    use gtk4::prelude::{ObjectType, WidgetExt};
+    match canvas_view_open_dir(app, dir.as_ref(), title) {
+        Some(root) if root.parent().is_none() => crate::support::raw_slots::to_c(root),
+        Some(root) => root.as_ptr(),
+        None => null_mut(),
+    }
 }

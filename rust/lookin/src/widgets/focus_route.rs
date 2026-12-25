@@ -8,15 +8,15 @@
 //! `step_tab()`, `return_target()` / `return_focus()`, `hold_history()`,
 //! `preview_from()` / `preview_back()`, `focus_changed()`,
 //! `panel_action()`, `attach_notebook()`, `attach_list()`,
-//! `list_search()`. The focus_route_* functions are thin wrappers for the
-//! callers holding raw pointers. The application's state is read in the few
-//! `app_*` helpers below.
+//! `list_search()`. The application's state is read in the few `app_*`
+//! helpers below.
+
+#![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
                               APP_EVENT_FOCUS_PREV_PANEL};
-use crate::core::app_types::AppData;
 use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
@@ -27,9 +27,6 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
-
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
 
 const NAV_MARK: &str = "lookin-nav-keys";
 const FOCUS_MARK: &str = "lookin-focus-target";
@@ -67,49 +64,27 @@ impl Default for Focus {
     }
 }
 
-/// FocusInfo: Focus for the callers holding raw pointers (borrowed)
-#[repr(C)]
-pub struct FocusInfo {
-    pub area: c_int,
-    pub focus: *mut gtk::ffi::GtkWidget,
-    pub notebook: *mut gtk::ffi::GtkNotebook,
-    pub page: *mut gtk::ffi::GtkWidget,
-    pub tab: Option<Tab>,
-    pub nav_keys: Gboolean,
-}
-
 // --- The application state 
 
-fn widget_field(app: App, get: fn(&AppData) -> *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: app is the application's state (callers' contract); the
-    // field is NULL or one of its widgets, alive while the window is
-    // (borrowed then cloned: a floating widget stays floating)
-    let ptr = get(app);
-    (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_borrow::<_, gtk::Widget>(ptr) }.clone())
-}
-
 fn app_window(app: App) -> Option<gtk::Window> {
-    let ptr = app.window.ptr();
-    (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_none(ptr) })
+    app.window.get()
 }
 
 fn app_tree_view(app: App) -> Option<gtk::Widget> {
-    widget_field(app, |a| a.tree_view.ptr())
+    app.tree_view.get()
 }
 
 fn app_text_view(app: App) -> Option<gtk::Widget> {
-    widget_field(app, |a| a.text_view.ptr())
+    app.text_view.get()
 }
 
 fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    widget_field(app, |a| a.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app.notebook.get().and_downcast()
 }
 
 /// The editor view of an editor tab
 fn tab_view(tab: &Tab) -> Option<gtk::Widget> {
-    // SAFETY: a tab of AppData's list (page_tab()), alive; as in widget_field()
-    let ptr = tab.view.ptr();
-    (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_borrow::<_, gtk::Widget>(ptr) }.clone())
+    tab.view.get()
 }
 
 fn set_nav_prefix(app: App, prefix: c_int) {
@@ -939,95 +914,15 @@ pub fn list_search(app: App, list: &impl IsA<gtk::Widget>, entry: Option<&gtk::W
     });
 }
 
-// --- Wrappers for the callers holding raw pointers
+const PAGE_FOCUS_KEY: &str = "page-focus-widget";
 
-type RawWidget = gtk::ffi::GtkWidget;
-
-/// The widget, borrowed: no reference taken (a floating one stays floating)
-///
-/// # Safety
-/// `ptr` is NULL or a widget alive for the call.
-unsafe fn widget(ptr: *mut RawWidget) -> Option<glib::translate::Borrowed<gtk::Widget>> {
-    (!ptr.is_null()).then(|| glib::translate::from_glib_borrow(ptr))
+/// Say which widget of page takes the focus when its tab is shown
+pub fn set_page_focus(page: &impl IsA<gtk4::Widget>, widget: &impl IsA<gtk4::Widget>) {
+    let weak = widget.upcast_ref::<gtk4::Widget>().downgrade();
+    crate::gtk_glue::set_rust_data(page.upcast_ref::<gtk4::Widget>(), PAGE_FOCUS_KEY, std::rc::Rc::new(weak));
 }
 
-/// get(), with borrowed pointers
-pub fn focus_route_get(app: App) -> FocusInfo {
-    use glib::translate::ToGlibPtr;
-    let f = get(app);
-    FocusInfo {
-        area: f.area,
-        focus: f.focus.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
-        notebook: f.notebook.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
-        page: f.page.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
-        tab: f.tab,
-        nav_keys: f.nav_keys.into(),
-    }
+/// The widget of set_page_focus() (None: none, or gone)
+pub fn page_focus(page: &gtk4::Widget) -> Option<gtk4::Widget> {
+    crate::gtk_glue::rust_data::<_, gtk4::glib::WeakRef<gtk4::Widget>>(page, PAGE_FOCUS_KEY)?.upgrade()
 }
-
-/// focus_page()
-///
-/// # Safety
-/// `page` NULL or a widget.
-pub unsafe fn focus_route_focus_page(app: App, page: *mut RawWidget) {
-    if let Some(p) = widget(page) {
-        focus_page(app, &p);
-    }
-}
-
-/// step_tab()
-///
-/// # Safety
-/// `nb` NULL or a notebook.
-pub unsafe fn focus_route_step_tab(app: App, nb: *mut gtk::ffi::GtkNotebook, step: c_int,
-                                   focus: Gboolean) -> Gboolean {
-    match widget(nb.cast()).as_deref().and_then(|w| w.downcast_ref::<gtk::Notebook>()) {
-        Some(nb) => step_tab(app, nb, step, focus != 0).into(),
-        None => FALSE,
-    }
-}
-
-/// return_target(), as a new reference (or NULL)
-///
-/// # Safety
-/// `page` NULL or a widget.
-pub unsafe fn focus_route_return_target(app: App, page: *mut RawWidget) -> *mut RawWidget {
-    use glib::translate::IntoGlibPtr;
-    match widget(page).and_then(|p| return_target(app, &p)) {
-        Some(t) => t.into_glib_ptr(),
-        None => std::ptr::null_mut(),
-    }
-}
-
-/// return_focus(): target is released here; closed may be gone already
-///
-/// # Safety
-/// `target` is NULL or a reference handed over.
-pub unsafe fn focus_route_return(app: App, target: *mut RawWidget, closed: *mut RawWidget) {
-    if target.is_null() {
-        return;
-    }
-    let target: gtk::Widget = glib::translate::from_glib_full(target);
-    return_to(app, Some(target), closed as usize);
-}
-
-/// hold_history()
-pub fn focus_route_hold_history(app: App, hold: Gboolean) {
-    hold_history(app, hold != 0);
-}
-
-/// preview_back()
-pub fn focus_route_preview_back(app: App) -> Gboolean {
-    preview_back(app).into()
-}
-
-/// attach_notebook()
-///
-/// # Safety
-/// `notebook` NULL or a widget.
-pub unsafe fn focus_route_attach_notebook(app: App, notebook: *mut RawWidget) {
-    if let Some(nb) = widget(notebook) {
-        attach_notebook(app, &*nb);
-    }
-}
-

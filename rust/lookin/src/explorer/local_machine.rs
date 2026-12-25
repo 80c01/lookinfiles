@@ -4,6 +4,8 @@
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::App;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
@@ -71,9 +73,7 @@ fn ensure_monitor(app: App) -> gio::VolumeMonitor {
     if let Some(m) = MONITOR.with_borrow(Clone::clone) {
         return m;
     }
-    // SAFETY: the volume monitor of GIO (or the test's), a new reference
-    let monitor: gio::VolumeMonitor =
-        unsafe { glib::translate::from_glib_full(crate::test_hooks::g_volume_monitor_get().cast::<gio::ffi::GVolumeMonitor>()) };
+    let monitor = crate::test_hooks::volume_monitor();
     monitor.connect_mount_added(|_, _| on_monitor_changed());
     monitor.connect_mount_removed(|_, _| on_monitor_changed());
     monitor.connect_mount_changed(|_, _| on_monitor_changed());
@@ -227,9 +227,7 @@ fn local_folder(app: App) -> Vec<u8> {
 pub fn local_machine_open_dir(app: App, dir: &[u8]) {
     local_machine_make_current(app);
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-    let c = g::cstring(dir);
-    // SAFETY: the application, a C string
-    unsafe { reload_directory(app, c.as_ptr()) };
+    reload_directory(app, dir);
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -295,9 +293,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
     let base = app.base_dir.get();
     let base = base.as_deref();
     if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
-        let home = g::cstring(&g::path_bytes(&glib::home_dir()));
-        // SAFETY: the application, a C string
-        unsafe { reload_directory(app, home.as_ptr()) };
+        reload_directory(app, &g::path_bytes(&glib::home_dir()));
     }
     let op = gio::MountOperation::new();
     let name = v.name.to_bytes().to_vec();

@@ -3,6 +3,8 @@
 //!
 //! The rows of the list are a GObject subclass of the C type name (DiagRow).
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_name};
 use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
@@ -29,7 +31,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, subclass::prelude::*, translate::from_glib_borrow};
+use gtk4::glib::{self, subclass::prelude::*};
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -191,18 +193,12 @@ fn ensure_css() {
 
 // --- The application's data ---
 
-fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (maybe floating:
-    // borrowed, then referenced)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 fn notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
+    app.notebook.get().and_downcast::<gtk::Notebook>()
 }
 
 fn diag_page(app: App) -> Option<gtk::Widget> {
-    widget_of(app.diagnostics_page.ptr())
+    app.diagnostics_page.get()
 }
 
 fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
@@ -895,10 +891,10 @@ fn close_page(app: App) {
 fn insert_page(app: App, tab: &DiagTab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    let pages = [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()];
-    for p in pages.into_iter().filter_map(widget_of) {
+    let pages = [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page];
+    for p in pages.into_iter().filter_map(|p| p.get()) {
         after = after.max(num(Some(p)));
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
@@ -1039,7 +1035,7 @@ pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
@@ -1086,17 +1082,11 @@ pub fn diagnostics_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 }
 
 pub fn diagnostics_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.current_ws.get() >= 0
-            && app.current_ws.get() < app.num_workspaces.get()
-            && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
-        {
-            drop(detach_page(app));
-        }
-        if ws.diagnostics_page.is_set() {
-            let p = ws.diagnostics_page.take_ptr();
-            glib::gobject_ffi::g_object_unref(p.cast());
-        }
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
+        drop(detach_page(app));
     }
+    ws.diagnostics_page.clear();
 }

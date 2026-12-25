@@ -18,6 +18,7 @@
 // Without GtkSourceView, the helpers of its cases are left unused
 #![cfg_attr(not(have_gsv), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
@@ -34,6 +35,7 @@ use lookin::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE
                                   EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use lookin::editor::editor_modes::*;
+use crate::support::raw_slots::{borrow_c, to_c};
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_GOTO_LINE, EMACS_MINI_NONE,
                                            EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE};
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};
@@ -196,8 +198,7 @@ fn world_free(w: World) {
 }
 
 fn st_of(w: &World) -> *mut EditorModeState {
-    // SAFETY: the world's tab
-    unsafe { mode_state(&w.tab) }
+    crate::support::mode_state::mode_state_ptr(&w.tab)
 }
 
 fn buf(w: &World) -> *mut g::GtkTextBuffer {
@@ -322,31 +323,20 @@ fn visible(w: *mut GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_visible(w) != 0 }
 }
 
-fn find(w: &World, q: Option<&str>, forward: bool, wrap: bool) -> bool {
-    let c = q.map(cstr);
-    // SAFETY: the world's tab, a string or NULL
-    unsafe {
-        editor_mode_find_next(&w.tab, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), forward as c_int,
-                              wrap as c_int) != 0
-    }
+fn find(w: &World, q: &str, forward: bool, wrap: bool) -> bool {
+    mode_find_next(&w.tab, q, forward, wrap)
 }
 
-fn replace(w: &World, q: &str, r: Option<&str>, all: bool) -> c_int {
-    let cq = cstr(q);
-    let cr = r.map(cstr);
-    // SAFETY: the world's tab, strings or NULL
-    unsafe { editor_mode_replace(&w.tab, cq.as_ptr(), cr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), all as c_int) }
+fn replace(w: &World, q: &str, r: &str, all: bool) -> c_int {
+    editor_mode_replace(&w.tab, q, r, all)
 }
 
-fn save_as(app: App, t: &Tab, path: Option<&str>) -> bool {
-    let c = path.map(cstr);
-    // SAFETY: NULL or the app and tab, a path or NULL
-    unsafe { editor_save_tab_as(app, &t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
+fn save_as(app: App, t: &Tab, path: &str) -> bool {
+    editor_save_tab_as(app, t, path.as_bytes())
 }
 
-fn file_text_of(t: &Tab) -> Option<String> {
-    // SAFETY: a tab; a new string
-    unsafe { owned(editor_tab_file_text(&t)) }
+fn file_text_of(t: &Tab) -> String {
+    String::from_utf8(editor_tab_file_text(t)).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -422,7 +412,7 @@ fn init_apply_free() {
         // NULL tab, NULL state: nothing
         // Freed: the state gone, twice is nothing
         editor_modes_free_tab(&t);
-        assert!(mode_state(&t).is_null());
+        assert!(mode_state(&t).is_none());
         editor_modes_free_tab(&t);
         editor_modes_apply_mode(w.app, &t, EDITOR_MODE_VIM);
         assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
@@ -546,29 +536,29 @@ fn find_replace() {
     let w = world_new("a.txt", EDITOR_MODE_NOTEPAD, "foo bar foo\nFoo baz foo");
     // Forward from the cursor, the match selected; again from its end
     cursor_at(&w, 1);
-    assert!(find(&w, Some("foo"), true, false));
+    assert!(find(&w, "foo", true, false));
     assert_selection(&w, "8-11");
-    assert!(find(&w, Some("foo"), true, false));
+    assert!(find(&w, "foo", true, false));
     assert_selection(&w, "20-23"); // case matters
-    assert!(!find(&w, Some("foo"), true, false));
+    assert!(!find(&w, "foo", true, false));
     assert_selection(&w, "20-23");
-    assert!(find(&w, Some("foo"), true, true)); // wrapped
+    assert!(find(&w, "foo", true, true)); // wrapped
     assert_selection(&w, "0-3");
     // Backward from the selection's start
-    assert!(!find(&w, Some("foo"), false, false));
-    assert!(find(&w, Some("foo"), false, true));
+    assert!(!find(&w, "foo", false, false));
+    assert!(find(&w, "foo", false, true));
     assert_selection(&w, "20-23");
-    assert!(find(&w, Some("foo"), false, false));
+    assert!(find(&w, "foo", false, false));
     assert_selection(&w, "8-11");
     cursor_at(&w, 9);
-    assert!(find(&w, Some("o"), false, false));
+    assert!(find(&w, "o", false, false));
     assert_selection(&w, "2-3");
     // Wrapping stops at the cursor: a match across it is not found
     set_text(&w, "xx foo");
     cursor_at(&w, 4);
-    assert!(!find(&w, Some("foo"), true, true));
+    assert!(!find(&w, "foo", true, true));
     cursor_at(&w, 4);
-    assert!(!find(&w, Some("foo"), false, true));
+    assert!(!find(&w, "foo", false, true));
     set_text(&w, "foo bar foo\nFoo baz foo");
     // The match scrolled to
     let mut lines = String::new();
@@ -583,30 +573,29 @@ fn find_replace() {
     let v = unsafe { g::gtk_scrollable_get_vadjustment((*w.tab).view.ptr().cast()) };
     // SAFETY: an adjustment
     assert_eq!(unsafe { g::gtk_adjustment_get_value(v) }, 0.0);
-    assert!(find(&w, Some("target"), true, false));
+    assert!(find(&w, "target", true, false));
     wait_ms(100);
     // SAFETY: an adjustment
     assert!(unsafe { g::gtk_adjustment_get_value(v) } > 0.0);
     set_text(&w, "foo bar foo\nFoo baz foo");
     // Not found, empty, NULL
-    assert!(!find(&w, Some("zzz"), true, true));
-    assert!(!find(&w, Some(""), true, true));
-    assert!(!find(&w, None, true, true));
+    assert!(!find(&w, "zzz", true, true));
+    assert!(!find(&w, "", true, true));
     // Replace one: the selected match, then the next one selected
     select_range(&w, 8, 11);
-    assert_eq!(replace(&w, "foo", Some("X"), false), 1);
+    assert_eq!(replace(&w, "foo", "X", false), 1);
     assert_text(&w, "foo bar X\nFoo baz foo");
     assert_selection(&w, "18-21");
     // A selection that is not the query: the next match
     select_range(&w, 0, 2);
-    assert_eq!(replace(&w, "foo", Some("Y"), false), 1);
+    assert_eq!(replace(&w, "foo", "Y", false), 1);
     assert_text(&w, "foo bar X\nFoo baz Y");
     assert_selection(&w, "0-3"); // the next (wrapped)
-    assert_eq!(replace(&w, "nope", Some("Y"), false), 0);
+    assert_eq!(replace(&w, "nope", "Y", false), 0);
     // All, NULL replacement as empty; the replacement holding the query
-    assert_eq!(replace(&w, "o", Some("oo"), true), 4);
+    assert_eq!(replace(&w, "o", "oo", true), 4);
     assert_text(&w, "foooo bar X\nFoooo baz Y");
-    assert_eq!(replace(&w, "oo", None, true), 4);
+    assert_eq!(replace(&w, "oo", "", true), 4);
     assert_text(&w, "f bar X\nF baz Y");
     // One undo step
     // SAFETY: the world's buffer
@@ -614,9 +603,9 @@ fn find_replace() {
     assert_text(&w, "foooo bar X\nFoooo baz Y");
     // The text ending with the query
     set_text(&w, "ab");
-    assert_eq!(replace(&w, "b", Some(""), true), 1);
+    assert_eq!(replace(&w, "b", "", true), 1);
     assert_text(&w, "a");
-    assert_eq!(replace(&w, "", Some("x"), true), 0);
+    assert_eq!(replace(&w, "", "x", true), 0);
     world_free(w);
 }
 
@@ -680,7 +669,7 @@ fn save_as_case() {
         // Relative without a path: as the C did, by the base folder taken as a
         // file (in its parent folder)
         (*w.app).base_dir.set(lookin::glib::take(gstr(&d(&["base"]))).as_deref());
-        assert!(save_as(w.app, &t, Some("a.txt")));
+        assert!(save_as(w.app, &t, "a.txt"));
         let a = d(&["a.txt"]);
         assert_eq!(file_text(&a).as_deref(), Some("body"));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
@@ -694,9 +683,9 @@ fn save_as_case() {
         let sub = d(&["sub"]);
         std::fs::create_dir(&sub).expect("made");
         let abs = d(&["sub", "b.txt"]);
-        assert!(save_as(w.app, &t, Some(&abs))); // absolute
+        assert!(save_as(w.app, &t, &abs)); // absolute
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(abs.as_str()));
-        assert!(save_as(w.app, &t, Some("c.txt"))); // relative
+        assert!(save_as(w.app, &t, "c.txt")); // relative
         let c = d(&["sub", "c.txt"]);
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_eq!(file_text(&c).as_deref(), Some("body"));
@@ -704,22 +693,21 @@ fn save_as_case() {
         events_clear();
         let missing = d(&["no", "x.txt"]);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
-        assert!(!save_as(w.app, &t, Some(&missing)));
+        assert!(!save_as(w.app, &t, &missing));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer.ptr()), 0);
         assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
         // Vim: its message, written as Vim says
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
-        assert!(!save_as(w.app, &t, Some(&missing)));
+        assert!(!save_as(w.app, &t, &missing));
         assert!(label((*st).vim_cl_echo.p()).starts_with("Cannot save to "));
         let dd = d(&["sub", "d.txt"]);
-        assert!(save_as(w.app, &t, Some(&dd)));
+        assert!(save_as(w.app, &t, &dd));
         assert_eq!(label((*st).vim_cl_echo.p()), "\"d.txt\" 1L, 4B written"); // (the buffer's count)
         assert_eq!(file_text(&dd).as_deref(), Some("body\n")); // fixeol
         // Empty, NULL: FALSE
-        assert!(!save_as(w.app, &t, Some("")));
-        assert!(!save_as(w.app, &t, None));
+        assert!(!save_as(w.app, &t, ""));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(dd.as_str()));
     }
     world_free(w);
@@ -734,9 +722,9 @@ fn file_text_case() {
     // SAFETY: the world's app, tab and buffer; tabs on the stack listed
     // and removed before they go
     unsafe {
-        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny"));
+        assert_eq!(file_text_of(&t), "x\ny");
         (*t).final_break.set(Some(c"\r\n"));
-        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny\r\n"));
+        assert_eq!(file_text_of(&t), "x\ny\r\n");
         // Vim's fixeol: a break of the line ending, for every view
         let other = EditorTab::new_tab();
         other.buffer.set_ptr((*t).buffer.ptr());
@@ -749,14 +737,14 @@ fn file_text_case() {
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         (*t).final_break.set(Some(c""));
         (*t).line_ending.set(Some(c"Windows (CRLF)"));
-        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny\r\n"));
+        assert_eq!(file_text_of(&t), "x\ny\r\n");
         assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
         assert_eq!((*po).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
         assert!((*ps).final_break.get().is_none());
         // An empty text: no break added
         (*t).final_break.set(None);
         set_text(&w, "");
-        assert_eq!(file_text_of(&t).as_deref(), Some(""));
+        assert_eq!(file_text_of(&t), "");
         assert!((*t).final_break.get().is_none());
         crate::support::editor::list_remove(&(*w.app).editors, &po);
         crate::support::editor::list_remove(&(*w.app).editors, &ps);
@@ -1125,10 +1113,8 @@ fn claims_cancel() {
     world_free(w);
 }
 
-fn message(t: &Tab, msg: Option<&str>) {
-    let c = msg.map(cstr);
-    // SAFETY: NULL or a tab, a string or NULL
-    unsafe { editor_mode_message(&t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+fn message(t: &Tab, msg: &str) {
+    message_str(t, msg);
 }
 
 fn message_label() {
@@ -1140,25 +1126,31 @@ fn message_label() {
     let st = st_of(&w);
     // SAFETY: the world's tab, state and widgets
     unsafe {
+        // The labels of the Notepad bar shrink with an ellipsis
+        for (l, at) in [((*st).np_file_label.p(), gtk4::pango::ffi::PANGO_ELLIPSIZE_START),
+                        ((*st).np_status_label.p(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END),
+                        ((*st).np_info_label.p(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END)] {
+            assert_eq!(g::gtk_label_get_ellipsize(l.cast()), at);
+        }
         // Each mode its own place, the diagnostic flag cleared
         (*st).diag_shown = 1;
         g::gtk_widget_add_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr());
-        message(&t, Some("np"));
+        message(&t, "np");
         assert_eq!(label((*st).np_status_label.p()), "np");
         assert_eq!((*st).diag_shown, 0);
         assert_eq!(g::gtk_widget_has_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr()), 0);
-        message(&t, None);
+        message(&t, "");
         assert_eq!(label((*st).np_status_label.p()), "");
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
-        message(&t, Some("em"));
+        message(&t, "em");
         assert_eq!(label((*st).emacs_mb_echo.p()), "em");
         assert_eq!(label((*st).np_status_label.p()), "");
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_ORGMODE);
-        message(&t, Some("org"));
+        message(&t, "org");
         assert_eq!(label((*st).emacs_mb_echo.p()), "org");
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
-        message(&t, Some("vi"));
+        message(&t, "vi");
         assert_eq!(label((*st).vim_cl_echo.p()), "vi");
         assert_eq!((*st).diag_shown, 0);
         // The tab label: the name, a dot when modified (not for a buffer), the
@@ -1188,11 +1180,9 @@ fn bars() {
     // SAFETY: GTK started; widgets owned here
     unsafe {
         let l = g::gtk_label_new(c"text".as_ptr());
-        editor_bar_label_shrinkable(l, gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
-        assert_eq!(g::gtk_label_get_ellipsize(l.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
         // The clip takes the child's hexpand, never the pointer
         g::gtk_widget_set_hexpand(l, 1);
-        let clip: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(editor_bar_clip(l).cast()).cast();
+        let clip: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(to_c(bar_clip(&borrow_c(l))).cast()).cast();
         assert_eq!(g::gtk_widget_get_can_target(clip), 0);
         assert!(glib::gobject_ffi::g_type_check_instance_is_a(clip.cast(), g::gtk_scrolled_window_get_type()) != 0);
         assert!(g::gtk_widget_get_parent(l) == g::gtk_scrolled_window_get_child(clip.cast())); // (in a viewport)
@@ -1204,7 +1194,7 @@ fn bars() {
         assert_ne!(g::gtk_scrolled_window_get_propagate_natural_height(clip.cast()), 0);
         glib::gobject_ffi::g_object_unref(clip.cast());
         let l2 = g::gtk_label_new(c"x".as_ptr());
-        let clip: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(editor_bar_clip(l2).cast()).cast();
+        let clip: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(to_c(bar_clip(&borrow_c(l2))).cast()).cast();
         assert_eq!(g::gtk_widget_get_hexpand(clip), 0);
         glib::gobject_ffi::g_object_unref(clip.cast());
         // The CSS loaded once (twice is nothing)

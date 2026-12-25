@@ -4,16 +4,19 @@
 //! copied by y (not with a modifier) with a notice, the view's buffer
 //! switched, freed. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use crate::support::preview_raw::{preview_location_current, preview_location_shown, preview_state_set_file};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
+use lookin::preview::preview_state::preview_state_free;
 use std::cell::Cell;
 use std::ffi::c_uint;
 use std::mem::MaybeUninit;
