@@ -7,21 +7,17 @@
 //! on the next one when made passive), the handlers connected once, free
 //! stopping the frames and detaching the view.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::EditorTab;
+use crate::support::app::spin;
+use crate::support::display::no_display;
+use crate::support::editor::tag_ranges;
+use crate::support::gui::{has_class, visible, window};
 use crate::support::mode_state::Planted;
-use crate::support::display::{no_display, window};
-use crate::support::text::{iter, set_text};
-use crate::support::widget_tree::{has_class, unref};
 use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
-use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{Tab};
+use gtk4::prelude::*;
+use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Widget, Window};
+use lookin::core::app_types::{EditorTab, Tab};
 use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "editor_block_cursor",
@@ -35,107 +31,59 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: the default main context
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-#[repr(C)]
 struct World {
     tab: Tab,
     st: Planted,
-    win: *mut GtkWidget,
+    win: Window,
+    view: TextView,
+    buffer: TextBuffer,
 }
 
-fn world_init(text: &str) -> Box<World> {
-    // SAFETY: the tab zeroed as the C test made it (memset): NULL
-    // pointers, zero numbers; GTK started
-    unsafe {
-        let mut w = Box::new(World { tab: EditorTab::new_tab(), st: Planted::new(), win: null_mut() });
-        w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text(w.tab.buffer.ptr(), text);
-        w.st.plant(&w.tab);
-        w.st.tab = std::rc::Rc::downgrade(&w.tab);
-        w.tab.mode.set(EDITOR_MODE_EMACS);
-        w.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(w.tab.buffer.ptr()));
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), w.tab.view.ptr());
-        g::gtk_widget_set_size_request(scroll, 300, 200);
-        w.win = window(scroll);
-        spin(50);
-        w
-    }
+fn world_init(text: &str) -> World {
+    let (tab, st) = (EditorTab::new_tab(), Planted::new());
+    let buffer = TextBuffer::new(None);
+    buffer.set_text(text);
+    tab.buffer.set(Some(&buffer));
+    st.reset(&tab);
+    st.plant(&tab);
+    tab.mode.set(EDITOR_MODE_EMACS);
+    let view = TextView::with_buffer(&buffer);
+    tab.view.set(Some(view.upcast_ref()));
+    let scroll = ScrolledWindow::new();
+    scroll.set_child(Some(&view));
+    scroll.set_size_request(300, 200);
+    let win = window(&scroll);
+    spin(50);
+    World { tab, st, win, view, buffer }
 }
 
-fn world_clear(w: Box<World>) {
-    // SAFETY: the world's tab, buffer and window
-    unsafe {
-        emacs_block_cursor_free(&w.tab);
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched(
-            w.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
-            std::rc::Rc::as_ptr(&w.tab).cast_mut().cast());
-        g::gtk_window_destroy(w.win.cast());
-        spin(20);
-        unref(w.tab.buffer.ptr());
-    }
+fn world_clear(w: World) {
+    emacs_block_cursor_free(&w.tab);
+    w.win.destroy();
+    spin(20);
 }
 
-fn place(b: *mut GtkTextBuffer, offset: i32) {
-    // SAFETY: a buffer
-    unsafe {
-        let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_offset(b, &mut it, offset);
-        g::gtk_text_buffer_place_cursor(b, &it);
-    }
+fn place(b: &TextBuffer, offset: i32) {
+    b.place_cursor(&b.iter_at_offset(offset));
 }
 
-fn block_tag(b: *mut GtkTextBuffer) -> *mut g::GtkTextTag {
-    // SAFETY: a buffer
-    unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(b), c"emacs_block_cursor".as_ptr()) }
+fn block_tag(b: &TextBuffer) -> TextTag {
+    b.tag_table().lookup("emacs_block_cursor").expect("the block's tag")
 }
 
-/// The offsets the block tag covers, as "s-e" (empty: none)
-fn tagged(b: *mut GtkTextBuffer) -> String {
-    let mut s = String::new();
-    let tag = block_tag(b);
-    if !tag.is_null() {
-        // SAFETY: a buffer and its tag
-        unsafe {
-            let mut it = iter();
-            g::gtk_text_buffer_get_start_iter(b, &mut it);
-            loop {
-                if g::gtk_text_iter_starts_tag(&it, tag) != 0 {
-                    let mut e = it;
-                    g::gtk_text_iter_forward_to_tag_toggle(&mut e, tag);
-                    s.push_str(&format!("{}-{}", g::gtk_text_iter_get_offset(&it), g::gtk_text_iter_get_offset(&e)));
-                }
-                if g::gtk_text_iter_forward_char(&mut it) == 0 {
-                    break;
-                }
-            }
-        }
-    }
-    s
+/// The box shown at a line end
+fn eol(w: &World) -> Widget {
+    w.st.emacs_block_eol.clone().expect("the box")
 }
 
+/// The offsets the block tag covers are want, "[s e]" (empty: none)
 #[track_caller]
-fn check_tagged(b: *mut GtkTextBuffer, want: &str) {
-    assert_eq!(tagged(b), want);
+fn check_tagged(b: &TextBuffer, want: &str) {
+    assert_eq!(tag_ranges(b, "emacs_block_cursor"), want);
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn top_priority(b: *mut GtkTextBuffer) -> i32 {
-    // SAFETY: a buffer
-    unsafe { g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table(b)) - 1 }
+fn top_priority(b: &TextBuffer) -> i32 {
+    b.tag_table().size() - 1
 }
 
 fn block() {
@@ -143,106 +91,92 @@ fn block() {
         return;
     }
     let w = world_init("abc\ndef");
-    let b = w.tab.buffer.ptr();
-    // SAFETY: the world's tab, buffer, view and widgets
-    unsafe {
-        g::gtk_text_buffer_create_tag(b, c"other".as_ptr(), c"weight".as_ptr(), 700i32, null::<i8>());
-        place(b, 1);
-        emacs_block_cursor_set(&w.tab, 1);
-        assert_ne!(w.st.emacs_block_on, 0);
-        assert!(has_class(w.tab.view.ptr(), "emacs-block-cursor"));
-        assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).p() == w.tab.view.ptr());
-        check_tagged(b, "1-2");
-        let tag = block_tag(b);
-        assert_eq!(g::gtk_text_tag_get_priority(tag), top_priority(b));
-        // The cursor moves: the tag follows
-        place(b, 5);
-        check_tagged(b, "5-6");
-        // At a line end: the box instead
-        place(b, 3);
-        assert_ne!(w.st.emacs_block_tick, 0); // placed again over the next frames
-        spin(50);
-        check_tagged(b, "");
-        let eol = w.st.emacs_block_eol.p();
-        assert!(!eol.is_null());
-        assert!(visible(eol));
-        assert!(has_class(eol, "emacs-block-cursor-eol"));
-        assert_eq!(g::gtk_widget_get_can_target(eol), 0);
-        let (mut bw, mut bh) = (0, 0);
-        g::gtk_widget_get_size_request(eol, &mut bw, &mut bh);
-        let m = g::gtk_widget_create_pango_layout(w.tab.view.ptr(), c"M".as_ptr());
-        let (mut mw, mut mh) = (0, 0);
-        gtk4::pango::ffi::pango_layout_get_pixel_size(m, &mut mw, &mut mh);
-        glib::gobject_ffi::g_object_unref(m.cast());
-        assert_eq!(bw, mw.max(2)); // one character wide
-        assert!(bh >= mh);
-        // Settled after 12 frames
-        spin(600);
-        assert_eq!(w.st.emacs_block_tick, 0);
-        assert_eq!(w.st.emacs_block_frames, 12);
-        // Made passive while placing: hidden on the next frame
-        place(b, 7);
-        w.tab.view_passive.set(true);
-        spin(100);
-        assert!(!visible(w.st.emacs_block_eol.p()));
-        w.tab.view_passive.set(false);
-        // At the end too
-        place(b, 7);
-        assert!(visible(w.st.emacs_block_eol.p()));
-        // Mid-line again: box hidden, the tag back
-        place(b, 0);
-        assert!(!visible(w.st.emacs_block_eol.p()));
-        check_tagged(b, "0-1");
-        // Another tag: the block tag raised above it when placed again
-        g::gtk_text_buffer_create_tag(b, c"later".as_ptr(), c"style".as_ptr(), gtk4::pango::ffi::PANGO_STYLE_ITALIC,
-                                      null::<i8>());
-        place(b, 1);
-        place(b, 0);
-        assert_eq!(g::gtk_text_tag_get_priority(tag), top_priority(b));
-        // The character under the cursor deleted (the cursor does not
-        // move): the next one tagged
-        let (mut it, mut e) = (iter(), iter());
-        g::gtk_text_buffer_get_iter_at_offset(b, &mut it, 0);
-        g::gtk_text_buffer_get_iter_at_offset(b, &mut e, 1);
-        g::gtk_text_buffer_delete(b, &mut it, &mut e);
-        check_tagged(b, "0-1");
-        g::gtk_text_buffer_get_start_iter(b, &mut it);
-        g::gtk_text_buffer_insert(b, &mut it, c"a".as_ptr(), -1);
-        place(b, 0);
-        // An edit: placed again
-        g::gtk_text_buffer_get_start_iter(b, &mut it);
-        g::gtk_text_buffer_insert(b, &mut it, c"zz".as_ptr(), -1);
-        check_tagged(b, "2-3");
-        // A passive view leaves the buffer's tag alone (the active view's)
-        // and hides its box
-        w.tab.view_passive.set(true);
-        place(b, 3);
-        check_tagged(b, "2-3");
-        assert!(!visible(w.st.emacs_block_eol.p()));
-        w.tab.view_passive.set(false);
-        place(b, 4);
-        check_tagged(b, "4-5");
-        // Off: no tag, no class, no box
-        emacs_block_cursor_set(&w.tab, 0);
-        check_tagged(b, "");
-        assert!(!has_class(w.tab.view.ptr(), "emacs-block-cursor"));
-        place(b, 5);
-        check_tagged(b, "");
-        assert!(!visible(w.st.emacs_block_eol.p()));
-        // Set again: the buffer's handlers connected once
-        emacs_block_cursor_set(&w.tab, 1);
-        emacs_block_cursor_set(&w.tab, 1);
-        assert_eq!(emacs_block_cursor_handlers(&w.tab), 2);
-        // Free while placing: the frames stop
-        spin(300);
-        assert_eq!(w.st.emacs_block_tick, 0);
-        place(b, g::gtk_text_buffer_get_char_count(b));
-        assert_ne!(w.st.emacs_block_tick, 0);
-        emacs_block_cursor_free(&w.tab);
-        assert_eq!(w.st.emacs_block_tick, 0);
-        assert!(w.st.emacs_block_view.is_none());
-        assert_eq!(emacs_block_cursor_handlers(&w.tab), 0); // the view forgot the tab
-        emacs_block_cursor_free(&w.tab);
-    }
+    let b = &w.buffer;
+    b.create_tag(Some("other"), &[("weight", &700i32)]);
+    place(b, 1);
+    emacs_block_cursor_set(&w.tab, 1);
+    assert_ne!(w.st.emacs_block_on, 0);
+    assert!(has_class(&w.view, "emacs-block-cursor"));
+    assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).as_ref() == Some(w.view.upcast_ref()));
+    check_tagged(b, "[1 2]");
+    let tag = block_tag(b);
+    assert_eq!(tag.priority(), top_priority(b));
+    // The cursor moves: the tag follows
+    place(b, 5);
+    check_tagged(b, "[5 6]");
+    // At a line end: the box instead
+    place(b, 3);
+    assert_ne!(w.st.emacs_block_tick, 0); // placed again over the next frames
+    spin(50);
+    check_tagged(b, "");
+    let eol = eol(&w);
+    assert!(visible(&eol));
+    assert!(has_class(&eol, "emacs-block-cursor-eol"));
+    assert!(!eol.can_target());
+    let (bw, bh) = eol.size_request();
+    let (mw, mh) = w.view.create_pango_layout(Some("M")).pixel_size();
+    assert_eq!(bw, mw.max(2)); // one character wide
+    assert!(bh >= mh);
+    // Settled after 12 frames
+    spin(600);
+    assert_eq!(w.st.emacs_block_tick, 0);
+    assert_eq!(w.st.emacs_block_frames, 12);
+    // Made passive while placing: hidden on the next frame
+    place(b, 7);
+    w.tab.view_passive.set(true);
+    spin(100);
+    assert!(!visible(self::eol(&w)));
+    w.tab.view_passive.set(false);
+    // At the end too
+    place(b, 7);
+    assert!(visible(self::eol(&w)));
+    // Mid-line again: box hidden, the tag back
+    place(b, 0);
+    assert!(!visible(self::eol(&w)));
+    check_tagged(b, "[0 1]");
+    // Another tag: the block tag raised above it when placed again
+    b.create_tag(Some("later"), &[("style", &gtk4::pango::Style::Italic)]);
+    place(b, 1);
+    place(b, 0);
+    assert_eq!(tag.priority(), top_priority(b));
+    // The character under the cursor deleted (the cursor does not
+    // move): the next one tagged
+    b.delete(&mut b.start_iter(), &mut b.iter_at_offset(1));
+    check_tagged(b, "[0 1]");
+    b.insert(&mut b.start_iter(), "a");
+    place(b, 0);
+    // An edit: placed again
+    b.insert(&mut b.start_iter(), "zz");
+    check_tagged(b, "[2 3]");
+    // A passive view leaves the buffer's tag alone (the active view's)
+    // and hides its box
+    w.tab.view_passive.set(true);
+    place(b, 3);
+    check_tagged(b, "[2 3]");
+    assert!(!visible(self::eol(&w)));
+    w.tab.view_passive.set(false);
+    place(b, 4);
+    check_tagged(b, "[4 5]");
+    // Off: no tag, no class, no box
+    emacs_block_cursor_set(&w.tab, 0);
+    check_tagged(b, "");
+    assert!(!has_class(&w.view, "emacs-block-cursor"));
+    place(b, 5);
+    check_tagged(b, "");
+    assert!(!visible(self::eol(&w)));
+    // Set again: the buffer's handlers connected once
+    emacs_block_cursor_set(&w.tab, 1);
+    emacs_block_cursor_set(&w.tab, 1);
+    assert_eq!(emacs_block_cursor_handlers(&w.tab), 2);
+    // Free while placing: the frames stop
+    spin(300);
+    assert_eq!(w.st.emacs_block_tick, 0);
+    place(b, b.char_count());
+    assert_ne!(w.st.emacs_block_tick, 0);
+    emacs_block_cursor_free(&w.tab);
+    assert_eq!(w.st.emacs_block_tick, 0);
+    assert!(w.st.emacs_block_view.is_none());
+    assert_eq!(emacs_block_cursor_handlers(&w.tab), 0); // the view forgot the tab
+    emacs_block_cursor_free(&w.tab);
     world_clear(w);
 }

@@ -91,21 +91,13 @@ fn events_clear() {
 
 /// The modes' message labels (Notepad's status, Emacs' echo, Vim's command
 /// line) are marked: each text put there is logged
-unsafe fn label_set_text(label: *mut c_void, text: *const c_char) {
-    // SAFETY: as gtk_label_set_text()
-    unsafe {
-        g::gtk_label_set_text(label.cast(), text);
-        // (not Notepad's chord: its "Ctrl+K" shown, then cleared)
-        if glib::gobject_ffi::g_object_get_data(label.cast(), c"test-message".as_ptr()).is_null() {
-            return;
-        }
-        let t = borrowed(text).unwrap_or("");
-        if !glib::gobject_ffi::g_object_get_data(label.cast(), c"test-chord".as_ptr()).is_null()
-            && (t.is_empty() || t.starts_with("Ctrl+K"))
-        {
-            return;
-        }
-        events_push(&format!("[{t}]"));
+fn label_set_text(label: &gtk4::Label, text: &str) {
+    use lookin::gtk_glue::get_data_ptr;
+    label.set_text(text);
+    // (not Notepad's chord: its "Ctrl+K" shown, then cleared)
+    let chord = !get_data_ptr(label, c"test-chord").is_null() && (text.is_empty() || text.starts_with("Ctrl+K"));
+    if !get_data_ptr(label, c"test-message").is_null() && !chord {
+        events_push(&format!("[{text}]"));
     }
 }
 

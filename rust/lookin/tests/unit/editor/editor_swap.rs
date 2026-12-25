@@ -2,15 +2,13 @@
 //! paned's children put in that order, a toggle flipping the side, holding
 //! the layout and emitting its events, the direction towards the preview.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
-use crate::support::widget_tree::{sink, unref};
 use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use gtk4::prelude::*;
+use gtk4::{Orientation, Paned, Widget};
 use lookin::core::app_events::*;
+use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use lookin::editor::editor_swap::*;
 use std::cell::RefCell;
@@ -53,45 +51,33 @@ fn on_rebuilt(_app: App) {
 
 struct Fixture {
     app: App,
-    paned: *mut GtkWidget,
-    viewer: *mut GtkWidget,
-    editor: *mut GtkWidget,
+    paned: Paned,
+    viewer: Option<Widget>,
+    editor: Option<Widget>,
 }
 
 impl Fixture {
     fn new() -> Fixture {
         let app = app_new();
-        // SAFETY: a zeroed AppData, GTK started
-        unsafe {
-            (*app).num_workspaces.set(2);
-            (*app).current_ws.set(0);
-            let paned = sink(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
-            let viewer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            let editor = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_paned_set_start_child(paned.cast(), viewer);
-            g::gtk_paned_set_end_child(paned.cast(), editor);
-            (*app).editor_paned.set_ptr(paned);
-            (*app).viewer_box.set_ptr(viewer);
-            (*app).editor_box.set_ptr(editor);
-            Fixture { app, paned, viewer, editor }
-        }
+        app.num_workspaces.set(2);
+        app.current_ws.set(0);
+        let paned = Paned::new(Orientation::Horizontal);
+        let side = || Some(gtk4::Box::new(Orientation::Vertical, 0).upcast::<Widget>());
+        let (viewer, editor) = (side(), side());
+        paned.set_start_child(viewer.as_ref());
+        paned.set_end_child(editor.as_ref());
+        app.editor_paned.set(Some(paned.upcast_ref()));
+        app.viewer_box.set(viewer.as_ref());
+        app.editor_box.set(editor.as_ref());
+        Fixture { app, paned, viewer, editor }
     }
 
-    fn start(&self) -> *mut GtkWidget {
-        // SAFETY: the fixture's paned
-        unsafe { g::gtk_paned_get_start_child(self.paned.cast()) }
+    fn start(&self) -> Option<Widget> {
+        self.paned.start_child()
     }
 
-    fn end(&self) -> *mut GtkWidget {
-        // SAFETY: the fixture's paned
-        unsafe { g::gtk_paned_get_end_child(self.paned.cast()) }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        unref(self.paned);
-        app_events_free(self.app);
+    fn end(&self) -> Option<Widget> {
+        self.paned.end_child()
     }
 }
 
@@ -124,14 +110,14 @@ fn active() {
     assert!(!is_active(app));
     app.workspaces[1].editor_first.set(true);
     assert!(!is_active(app));
-    (*app).current_ws.set(1);
+    app.current_ws.set(1);
     assert!(is_active(app));
     assert_eq!(side(app), EDITOR_MOVE_RIGHT);
     app.workspaces[2].editor_first.set(true); // past the last one
-    (*app).current_ws.set(2); // out of range
+    app.current_ws.set(2); // out of range
     assert!(!is_active(app));
     assert_eq!(side(app), EDITOR_MOVE_LEFT);
-    (*app).current_ws.set(-1);
+    app.current_ws.set(-1);
     assert!(!is_active(app));
 }
 
@@ -154,7 +140,7 @@ fn place() {
     assert_eq!(f.end(), f.editor);
     // Without the editor box: nothing moves
     app.workspaces[0].editor_first.set(true);
-    (*app).editor_box.clear();
+    app.editor_box.clear();
     place_(app);
     assert_eq!(f.start(), f.viewer);
 }
@@ -184,7 +170,7 @@ fn toggle() {
     // No current workspace: nothing
     events_clear();
     app_layout_release(app);
-    (*app).current_ws.set(5);
+    app.current_ws.set(5);
     toggle_(app);
     assert_eq!(events(), "");
     assert!(!held(app));

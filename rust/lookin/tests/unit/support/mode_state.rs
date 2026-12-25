@@ -6,6 +6,15 @@ use lookin::editor::editor_modes_private::{mode_state, mode_state_put, EditorMod
 use std::cell::RefCell;
 use std::rc::Rc;
 
+thread_local! {
+    static MESSAGES: gtk4::Label = gtk4::Label::new(None);
+}
+
+/// The message label the suites share (Planted::show_messages())
+pub fn message_label() -> gtk4::Label {
+    MESSAGES.with(Clone::clone)
+}
+
 /// The address of the mode state of tab (NULL: none), for the suites that
 /// read and write it between two calls of the module under test
 pub fn mode_state_ptr(tab: &Tab) -> *mut EditorModeState {
@@ -25,6 +34,24 @@ impl Planted {
     /// Make it the mode state of tab
     pub fn plant(&self, tab: &EditorTab) {
         mode_state_put(tab, self.0.clone());
+    }
+
+    /// Change it
+    pub fn edit(&self, f: impl FnOnce(&mut EditorModeState)) {
+        f(&mut self.0.borrow_mut());
+    }
+
+    /// An empty state of tab again, its messages (Notepad's status, Emacs'
+    /// echo, Vim's command line) in message_label()
+    pub fn reset(&self, tab: &Tab) {
+        let label = Some(message_label());
+        self.0.replace(EditorModeState {
+            tab: Rc::downgrade(tab),
+            np_status_label: label.clone(),
+            emacs_mb_echo: label.clone(),
+            vim_cl_echo: label,
+            ..Default::default()
+        });
     }
 
     /// Its address, the one mode_state_ptr() gives for a tab it is planted in

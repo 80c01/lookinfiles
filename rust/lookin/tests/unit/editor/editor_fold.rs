@@ -18,29 +18,26 @@
 //! texts the real message_str() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::diff_gutter_attach;
-use lookin::core::app_types::App;
-use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::Tab;
-use crate::support::mode_state::Planted;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
-use gtk4::gdk::ffi as gdk;
-use crate::support::raw_slots::app_widget;
+use crate::support::app::app_new;
+use crate::support::display::no_display;
+use crate::support::editor::{list_push, list_remove, tab_new};
+use crate::support::gui::{click_of, draw, find, press, window};
+use crate::support::mode_state::{message_label, Planted};
+use crate::support::{fake_lsp, iterate, setenv, tmp_dir, Suite};
+use gtk4::gdk::ffi as gd;
+use gtk4::prelude::*;
+use gtk4::{DrawingArea, ScrolledWindow, TextBuffer, TextIter, TextView, TextWindowType, Window};
 use lookin::code::code_intel::code_intel_shutdown;
+use lookin::core::app_types::{App, EditorTab, Tab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;
-use lookin::editor::editor_modes_private::mode_state_take;
-use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use lookin::editor::editor_modes_private::{mode_state_take, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use lookin::gtk_glue::get_data_ptr;
 use lookin::test_hooks;
-use lookin::widgets::diff_gutter::DIFF_GUTTER_WIDTH;
+use lookin::widgets::diff_gutter::{self, DIFF_GUTTER_WIDTH};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -73,7 +70,6 @@ thread_local! {
     static SCAN_STARTED: Cell<bool> = const { Cell::new(false) }; // a built-in scan started
     static SCANS_STARTED: Cell<i32> = const { Cell::new(0) }; // threads started (the built-in scans)
     static SCANS_DONE: Cell<i32> = const { Cell::new(0) }; // their results handed over
-    static MSG_LABEL: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
 }
 
 fn init() {
@@ -113,16 +109,10 @@ fn readings() -> i32 {
     SCANS_STARTED.get() + fake_lsp::count(FOLDING) as i32
 }
 
-/// The message label of the tabs' modes (Notepad's status, Emacs' echo,
-/// Vim's command line): each text put there logged
-unsafe fn label_set_text(label: *mut c_void, text: *const c_char) {
-    // SAFETY: as gtk_label_set_text()
-    unsafe {
-        g::gtk_label_set_text(label.cast(), text);
-        let m = MSG_LABEL.get();
-        if !m.is_null() && label as *mut GtkWidget == m {
-            events_push(&format!("[{}]", borrowed(text).unwrap_or("(null)")));
-        }
+fn label_set_text(label: &gtk4::Label, text: &str) {
+    label.set_text(text);
+    if *label == message_label() {
+        events_push(&format!("[{text}]"));
     }
 }
 
@@ -156,13 +146,13 @@ const CODE: &str = concat!(
     "}\n",             // 9
 );
 
-#[repr(C)]
 struct World {
     app: App,
-    buffer: *mut GtkTextBuffer,
-    tab: lookin::core::app_types::Tab,
+    buffer: TextBuffer,
+    tab: Tab,
     st: Planted,
-    win: *mut GtkWidget,
+    view: TextView,
+    win: Window,
 }
 
 fn wait_ms(ms: u64) {
@@ -214,165 +204,112 @@ fn wait_scans() {
     wait_until(scanned_since, SCANS_STARTED.get() - 1);
 }
 
-/// t (a new tab of the app) set up and st reset, a view of the world's buffer on path
-unsafe fn view_init(w: *mut World, t: &Tab, planted: &Planted, path: &str, mode: c_int) {
-    // SAFETY: the caller's new tab and state (a state written over it, which
-    // owns nothing yet), the world
-    unsafe {
-        let st = planted.ptr();
-        std::ptr::write(st, EditorModeState::default());
-        (*t).path.set(Some(match path.strip_prefix("/p/") {
-            Some(rest) => PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy().into_owned(),
-            None => path.to_owned(),
-        }.as_bytes()));
-        (*t).name.set(lookin::glib::take(glib::ffi::g_path_get_basename(cstr(path).as_ptr())).as_deref());
-        (*t).buffer.set_ptr((*w).buffer);
-        (*t).mode.set(mode);
-        planted.plant(&*t);
-        (*st).tab = std::rc::Rc::downgrade(&t);
-        if MSG_LABEL.get().is_null() {
-            MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
-        }
-        let m = MSG_LABEL.get();
-        (*st).np_status_label = app_widget(m);
-        (*st).emacs_mb_echo = app_widget(m);
-        (*st).vim_cl_echo = app_widget(m);
-        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
-        diff_gutter_attach((*t).view.ptr(), 1);
-        crate::support::editor::list_push(&(*(*w).app).editors, t);
-    }
+fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: c_int) -> (Tab, Planted, TextView) {
+    let (t, st) = (tab_new(app, None), Planted::new());
+    let name = path.rsplit('/').next().unwrap();
+    let path = match path.strip_prefix("/p/") {
+        Some(rest) => PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy().into_owned(),
+        None => path.to_owned(),
+    };
+    t.path.set(Some(path.as_bytes()));
+    t.name.set(Some(name.as_bytes()));
+    t.buffer.set(Some(buffer));
+    t.mode.set(mode);
+    st.reset(&t);
+    st.plant(&t);
+    let view = TextView::with_buffer(buffer);
+    t.view.set(Some(view.upcast_ref()));
+    diff_gutter::attach(&view, true);
+    list_push(&app.editors, &t);
+    (t, st, view)
 }
 
 const CAPS_FOLDING: &str = "{\"positionEncoding\":\"utf-8\",\"foldingRangeProvider\":true}";
 
 /// The tab on path ("/p/": the project), its folds attached and read; the
 /// fake server serves C, ready, when server (with caps), else none
-fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut World {
+fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> World {
     fake_lsp::reset();
     fake_lsp::serve(if caps.is_some() { Some("c") } else { None });
     if let Some(c) = caps {
         fake_lsp::caps(c);
     }
-    // SAFETY: a zeroed World (valid zeroed), GTK started
-    unsafe {
-        let w = Box::into_raw(Box::new(World { app: crate::support::app::app_new(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
-        (*w).tab = crate::support::editor::tab_new((*w).app, None);
-        (*w).buffer = g::gtk_text_buffer_new(null_mut());
-        let c = cstr(text);
-        g::gtk_text_buffer_set_text((*w).buffer, c.as_ptr(), -1);
-        let mut start = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_start_iter((*w).buffer, &mut start);
-        g::gtk_text_buffer_place_cursor((*w).buffer, &start);
-        view_init(w, &(*w).tab.clone(), &(*w).st, path, mode);
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (&(*w).tab).view.ptr());
-        g::gtk_widget_set_size_request(sw, 360, 400);
-        (*w).win = window(sw);
-        if caps.is_some() {
-            fake_lsp::ready((*w).app, &(*w).tab.clone());
-        }
-        events_clear();
-        editor_fold_attach((*w).app, &(*w).tab);
-        wait_reading(); // the first reading, the scan or the server's
-        w
+    let app = app_new();
+    let buffer = TextBuffer::new(None);
+    buffer.set_text(text);
+    buffer.place_cursor(&buffer.start_iter());
+    let (tab, st, view) = view_init(app, &buffer, path, mode);
+    let sw = ScrolledWindow::new();
+    sw.set_child(Some(&view));
+    sw.set_size_request(360, 400);
+    let win = window(&sw);
+    if caps.is_some() {
+        fake_lsp::ready(app, &tab);
     }
+    events_clear();
+    editor_fold_attach(app, &tab);
+    wait_reading(); // the first reading, the scan or the server's
+    World { app, buffer, tab, st, view, win }
 }
 
-fn world_new(text: &str, path: &str, mode: c_int) -> *mut World {
+fn world_new(text: &str, path: &str, mode: c_int) -> World {
     world_server(text, path, mode, None)
 }
 
-fn world_free(w: *mut World) {
-    // SAFETY: a world of world_server(), freed once
-    unsafe {
-        code_intel_shutdown((*w).app);
-        editor_fold_release(&(*w).tab);
-        g::gtk_window_destroy((*w).win.cast());
-        (*(*w).app).editors.borrow_mut().clear();
-        (&(*w).tab).path.clear();
-        (&(*w).tab).name.clear();
-        glib::gobject_ffi::g_object_unref((*w).buffer.cast());
-        drop(Box::from_raw(w));
-    }
+fn world_free(w: &World) {
+    code_intel_shutdown(w.app);
+    editor_fold_release(&w.tab);
+    w.win.destroy();
+    w.app.editors.borrow_mut().clear();
+    w.tab.path.clear();
+    w.tab.name.clear();
     wait_ms(20);
 }
 
-/// The hidden lines, as "a-b" spans of line numbers
-fn hidden(b: *mut GtkTextBuffer) -> String {
-    let mut s = String::new();
-    // SAFETY: a buffer, its tags
-    unsafe {
-        let n = g::gtk_text_buffer_get_line_count(b);
-        let mut from = -1;
-        for line in 0..=n {
-            let mut inv = false;
-            if line < n {
-                let mut it = std::mem::zeroed::<g::GtkTextIter>();
-                g::gtk_text_buffer_get_iter_at_line(b, &mut it, line);
-                let tags = g::gtk_text_iter_get_tags(&it);
-                let mut l = tags;
-                while !l.is_null() {
-                    let mut v: c_int = 0;
-                    glib::gobject_ffi::g_object_get((*l).data.cast(), c"invisible".as_ptr(), &mut v as *mut c_int,
-                                                    std::ptr::null::<c_char>());
-                    inv = inv || v != 0;
-                    l = (*l).next;
-                }
-                glib::ffi::g_slist_free(tags);
-            }
-            if inv && from < 0 {
-                from = line;
-            }
-            if !inv && from >= 0 {
-                s.push_str(&format!("{}{}-{}", if s.is_empty() { "" } else { " " }, from, line - 1));
+fn hidden(b: &TextBuffer) -> String {
+    let n = b.line_count();
+    let invisible = |line: i32| line < n && b.iter_at_line(line).unwrap().tags().iter().any(|t| t.is_invisible());
+    let mut spans = Vec::new();
+    let mut from = -1;
+    for line in 0..=n {
+        match (invisible(line), from < 0) {
+            (true, true) => from = line,
+            (false, false) => {
+                spans.push(format!("{}-{}", from, line - 1));
                 from = -1;
             }
+            _ => {}
         }
     }
-    s
+    spans.join(" ")
 }
 
-fn assert_hidden(w: *mut World, expected: &str) {
-    // SAFETY: a world
-    assert_eq!(hidden(unsafe { (*w).buffer }), expected);
+#[track_caller]
+fn assert_hidden(w: &World, expected: &str) {
+    assert_eq!(hidden(&w.buffer), expected);
 }
 
-fn insert_iter(w: *mut World) -> g::GtkTextIter {
-    // SAFETY: a world's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_mark((*w).buffer, &mut it, g::gtk_text_buffer_get_insert((*w).buffer));
-        it
-    }
+fn insert_iter(w: &World) -> TextIter {
+    w.buffer.iter_at_mark(&w.buffer.get_insert())
 }
 
-fn cursor_line(w: *mut World) -> i32 {
-    let it = insert_iter(w);
-    // SAFETY: an iterator
-    unsafe { g::gtk_text_iter_get_line(&it) }
+fn cursor_line(w: &World) -> i32 {
+    insert_iter(w).line()
 }
 
-fn cursor_offset(w: *mut World) -> i32 {
-    let it = insert_iter(w);
-    // SAFETY: an iterator
-    unsafe { g::gtk_text_iter_get_line_offset(&it) }
+fn cursor_offset(w: &World) -> i32 {
+    insert_iter(w).line_offset()
 }
 
-fn put(w: *mut World, line: i32, offset: i32) {
-    // SAFETY: a world's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line_offset((*w).buffer, &mut it, line, offset);
-        g::gtk_text_buffer_place_cursor((*w).buffer, &it);
-    }
+fn put(w: &World, line: i32, offset: i32) {
+    w.buffer.place_cursor(&iter_at(w, line, offset));
 }
 
-fn run(w: *mut World, a: c_int) -> bool {
-    // SAFETY: a world's tab
-    unsafe { editor_fold_run(&(*w).tab, a) != 0 }
+fn run(w: &World, a: c_int) -> bool {
+    editor_fold_run(&w.tab, a) != 0
 }
 
-fn run_at(w: *mut World, line: i32, a: c_int) -> bool {
+fn run_at(w: &World, line: i32, a: c_int) -> bool {
     put(w, line, 0);
     run(w, a)
 }
@@ -384,18 +321,13 @@ fn assert_events(expected: &str) {
     });
 }
 
-fn tabp(w: *mut World) -> Tab {
-    // SAFETY: a world
-    unsafe { (*w).tab.clone() }
-}
-
 // ---------------------------------------------------------------------------
 
 fn commands() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     // No server: the built-in scan after the first delay
     assert_events("");
     assert_hidden(w, "");
@@ -470,17 +402,14 @@ fn commands() {
     assert!(run(w, EDITOR_FOLD_PREVIOUS)); // an end hidden: its fold's line
     assert_eq!(cursor_line(w), 0);
     // NULL tab, Org-mode tab: nothing
-    // SAFETY: NULL, the world's tab
-    unsafe {
-        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
-        assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
-        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
-    }
+    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
+    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
     assert_events("");
     world_free(w);
 
     // No range at all
-    let w = world_new("plain\ntext\n", "/p/notes.txt", EDITOR_MODE_NOTEPAD);
+    let w = &world_new("plain\ntext\n", "/p/notes.txt", EDITOR_MODE_NOTEPAD);
     assert!(!run(w, EDITOR_FOLD_CLOSE_EVERYTHING));
     assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
     assert!(!run(w, EDITOR_FOLD_NEXT));
@@ -492,7 +421,7 @@ fn cursor() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     assert_hidden(w, "1-4");
     // Down from the fold's line: over it; up from below it: back to it
@@ -518,7 +447,7 @@ fn cursor() {
     assert_hidden(w, "");
     world_free(w);
     // A fold to the end: down from its line stays there
-    let w = world_new("def g():\n    return 1\n    pass", "/p/tool.py", EDITOR_MODE_NOTEPAD);
+    let w = &world_new("def g():\n    return 1\n    pass", "/p/tool.py", EDITOR_MODE_NOTEPAD);
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     assert_hidden(w, "1-2");
     put(w, 0, 2);
@@ -529,43 +458,31 @@ fn cursor() {
     world_free(w);
 }
 
-fn iter_at(w: *mut World, line: i32, offset: i32) -> g::GtkTextIter {
-    // SAFETY: a world's buffer
-    unsafe {
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line_offset((*w).buffer, &mut it, line, offset);
-        it
-    }
+fn iter_at(w: &World, line: i32, offset: i32) -> TextIter {
+    w.buffer.iter_at_line_offset(line, offset).expect("a place")
 }
 
-fn insert(w: *mut World, it: &mut g::GtkTextIter, text: &str) {
-    let c = cstr(text);
-    // SAFETY: a world's buffer and one of its iterators
-    unsafe { g::gtk_text_buffer_insert((*w).buffer, it, c.as_ptr(), -1) };
+fn insert(w: &World, it: &mut TextIter, text: &str) {
+    w.buffer.insert(it, text);
 }
 
-fn delete(w: *mut World, a: &mut g::GtkTextIter, b: &mut g::GtkTextIter) {
-    // SAFETY: a world's buffer and two of its iterators
-    unsafe { g::gtk_text_buffer_delete((*w).buffer, a, b) };
+fn delete(w: &World, a: &mut TextIter, b: &mut TextIter) {
+    w.buffer.delete(a, b);
 }
 
-fn set_text(w: *mut World, text: &str) {
-    let c = cstr(text);
-    // SAFETY: a world's buffer
-    unsafe { g::gtk_text_buffer_set_text((*w).buffer, c.as_ptr(), -1) };
+fn set_text(w: &World, text: &str) {
+    w.buffer.set_text(text);
 }
 
-fn insert_at_cursor(w: *mut World, text: &str) {
-    let c = cstr(text);
-    // SAFETY: a world's buffer
-    unsafe { g::gtk_text_buffer_insert_at_cursor((*w).buffer, c.as_ptr(), -1) };
+fn insert_at_cursor(w: &World, text: &str) {
+    w.buffer.insert_at_cursor(text);
 }
 
 fn edits() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     // Text typed in the hidden lines opens the fold
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     let mut it = iter_at(w, 4, 2);
@@ -579,8 +496,7 @@ fn edits() {
     // Deleting its line break opens it
     let mut b = iter_at(w, 1, 0);
     let mut a = b;
-    // SAFETY: an iterator
-    unsafe { g::gtk_text_iter_backward_char(&mut a) };
+    a.backward_char();
     delete(w, &mut a, &mut b);
     assert_hidden(w, "");
     insert(w, &mut a, "\n");
@@ -624,58 +540,27 @@ fn edits() {
     world_free(w);
 }
 
-fn gutter_of(t: &Tab) -> *mut GtkWidget {
-    // SAFETY: a tab's view and its gutter
-    unsafe {
-        let child = g::gtk_text_view_get_gutter((*t).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT);
-        let mut c = if child.is_null() { null_mut() } else { g::gtk_widget_get_first_child(child) };
-        while !c.is_null() {
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_drawing_area_get_type()) != 0 {
-                return c;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+fn gutter_of(w: &World) -> DrawingArea {
+    w.view.gutter(TextWindowType::Left).and_then(find).expect("the gutter")
 }
 
-/// A press in the fold column at line
-fn click_fold(w: *mut World, line: i32) {
-    let gw = gutter_of(&tabp(w));
-    assert!(!gw.is_null());
-    // SAFETY: the gutter, its controllers; "pressed" takes (gint, gdouble,
-    // gdouble)
-    unsafe {
-        let mut click: *mut c_void = null_mut();
-        let ctl = g::gtk_widget_observe_controllers(gw);
-        let mut i = 0;
-        while i < gtk4::gio::ffi::g_list_model_get_n_items(ctl) && click.is_null() {
-            let c = gtk4::gio::ffi::g_list_model_get_item(ctl, i);
-            if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                click = c.cast();
-            }
-            glib::gobject_ffi::g_object_unref(c.cast());
-            i += 1;
-        }
-        glib::gobject_ffi::g_object_unref(ctl.cast());
-        assert!(!click.is_null());
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
-        let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((&(*w).tab).view.ptr().cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((&(*w).tab).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y + h / 2,
-                                                 null_mut(), &mut wy);
-        glib::gobject_ffi::g_signal_emit_by_name(click.cast(), c"pressed".as_ptr(), 1 as c_int,
-                                                 (g::gtk_widget_get_width(gw) - DIFF_GUTTER_WIDTH - 2) as f64,
-                                                 wy as f64);
-    }
+/// The top and the height of a line, in the gutter
+fn line_span(w: &World, line: i32) -> (i32, i32) {
+    let (y, h) = w.view.line_yrange(&iter_at(w, line, 0));
+    (w.view.buffer_to_window_coords(TextWindowType::Left, 0, y).1, h)
+}
+
+fn click_fold(w: &World, line: i32) {
+    let gutter = gutter_of(w);
+    let (y, h) = line_span(w, line);
+    press(&click_of(&gutter, 0), 1, (gutter.width() - DIFF_GUTTER_WIDTH - 2) as f64, (y + h / 2) as f64);
 }
 
 fn gutter() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     put(w, 9, 0);
     click_fold(w, 0); // a range start: folded
     assert_hidden(w, "1-4");
@@ -690,16 +575,13 @@ fn gutter() {
     assert_hidden(w, "");
     assert_eq!(cursor_line(w), 4);
     // Released: no fold column any more
-    editor_fold_release(&tabp(w));
+    editor_fold_release(&w.tab);
     put(w, 9, 0);
     click_fold(w, 0);
     assert_hidden(w, "");
     assert_eq!(cursor_line(w), 0);
-    // SAFETY: the world's app and tab, NULL
-    unsafe {
-        // Attached again: the folds kept
-        editor_fold_attach((*w).app, &tabp(w));
-    }
+    // Attached again: the folds kept
+    editor_fold_attach(w.app, &w.tab);
     click_fold(w, 7);
     assert_hidden(w, "8-8");
     world_free(w);
@@ -710,7 +592,7 @@ fn server() {
         return;
     }
     let s0 = SCANS_STARTED.get();
-    let w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
     let (_, params) = fake_lsp::find(FOLDING, 0).expect("a request");
     let uri = format!("\"uri\":\"file://{}/main.c\"", PROJECT.with(|p| p.borrow().to_string_lossy().into_owned()));
     assert!(params.contains(&uri));
@@ -758,203 +640,196 @@ fn server() {
     world_free(w);
 
     // A server without folding ranges: the scan at once
-    let w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some("{\"hoverProvider\":true}"));
+    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some("{\"hoverProvider\":true}"));
     assert_eq!(fake_lsp::count(FOLDING), 0);
     assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
     world_free(w);
 }
 
-fn key(w: *mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_fold_handle_key(&tabp(w), keyval as c_uint, state as c_uint) != 0
+fn key(w: &World, keyval: i32, state: u32) -> bool {
+    editor_fold_handle_key(&w.tab, keyval as u32, state) != 0
 }
 
-fn claims(t: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_fold_claims_key(&t, keyval as c_uint, state as c_uint) != 0
+fn claims(t: &Tab, keyval: i32, state: u32) -> bool {
+    editor_fold_claims_key(t, keyval as u32, state) != 0
 }
 
 fn notepad_keys() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     events_clear();
-    let cs = gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK;
+    let cs = gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK;
     put(w, 2, 0);
-    assert!(key(w, gdk::GDK_KEY_braceleft as u32, cs));
+    assert!(key(w, gd::GDK_KEY_braceleft, cs));
     assert_hidden(w, "2-2");
-    assert!(key(w, gdk::GDK_KEY_bracketleft as u32, cs));
+    assert!(key(w, gd::GDK_KEY_bracketleft, cs));
     assert_hidden(w, "1-4");
-    assert!(key(w, gdk::GDK_KEY_braceright as u32, cs));
+    assert!(key(w, gd::GDK_KEY_braceright, cs));
     assert_hidden(w, "2-2");
     assert_events("");
-    assert!(key(w, gdk::GDK_KEY_bracketright as u32, cs)); // nothing to open on line 0
+    assert!(key(w, gd::GDK_KEY_bracketright, cs)); // nothing to open on line 0
     assert_events("[No fold here]");
     put(w, 1, 0);
-    assert!(key(w, gdk::GDK_KEY_bracketright as u32, cs));
+    assert!(key(w, gd::GDK_KEY_bracketright, cs));
     assert_hidden(w, "");
     assert_events("");
     // Not without Ctrl, nor with Alt
-    assert!(!key(w, gdk::GDK_KEY_braceleft as u32, gdk::GDK_SHIFT_MASK));
-    assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs | gdk::GDK_ALT_MASK));
-    assert!(!key(w, gdk::GDK_KEY_bracketleft as u32, gdk::GDK_CONTROL_MASK));
+    assert!(!key(w, gd::GDK_KEY_braceleft, gd::GDK_SHIFT_MASK));
+    assert!(!key(w, gd::GDK_KEY_braceleft, cs | gd::GDK_ALT_MASK));
+    assert!(!key(w, gd::GDK_KEY_bracketleft, gd::GDK_CONTROL_MASK));
     // The Ctrl+K chords
     let chords: [(i32, &str); 8] = [
-        (gdk::GDK_KEY_l, "1-4"),
-        (gdk::GDK_KEY_L, ""),
-        (gdk::GDK_KEY_bracketleft, "1-4"),
-        (gdk::GDK_KEY_bracketright, ""),
-        (gdk::GDK_KEY_0, "1-4 8-8"),
-        (gdk::GDK_KEY_j, ""),
-        (gdk::GDK_KEY_agrave, "1-4 8-8"),
-        (gdk::GDK_KEY_J, ""),
+        (gd::GDK_KEY_l, "1-4"),
+        (gd::GDK_KEY_L, ""),
+        (gd::GDK_KEY_bracketleft, "1-4"),
+        (gd::GDK_KEY_bracketright, ""),
+        (gd::GDK_KEY_0, "1-4 8-8"),
+        (gd::GDK_KEY_j, ""),
+        (gd::GDK_KEY_agrave, "1-4 8-8"),
+        (gd::GDK_KEY_J, ""),
     ];
-    // SAFETY: the world's tab and state
-    unsafe {
-        for (keyval, hid) in chords {
-            put(w, 0, 0);
-            (&mut (*w).st).np_chord_k = 1;
-            assert!(claims(&tabp(w), keyval as u32, gdk::GDK_CONTROL_MASK));
-            assert!(key(w, keyval as u32, gdk::GDK_CONTROL_MASK));
-            assert_eq!((&(*w).st).np_chord_k, 0);
-            assert_hidden(w, hid);
-            assert_events("[]");
-        }
-        // Another key ends nothing here; Ctrl+Q is never claimed
-        (&mut (*w).st).np_chord_k = 1;
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_x as u32, gdk::GDK_CONTROL_MASK));
-        assert!(!key(w, gdk::GDK_KEY_x as u32, gdk::GDK_CONTROL_MASK));
-        assert_ne!((&(*w).st).np_chord_k, 0);
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, 0));
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_q as u32, gdk::GDK_CONTROL_MASK));
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_Q as u32, gdk::GDK_CONTROL_MASK));
-        // A chord with nothing to do
-        put(w, 6, 0);
-        assert!(key(w, gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        assert_events("[][No fold here]");
-        (&mut (*w).st).np_chord_k = 0;
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        // Modifiers alone, other modes, no state, Org-mode
-        assert!(!key(w, gdk::GDK_KEY_Control_L as u32, gdk::GDK_CONTROL_MASK));
-        assert!(!key(w, gdk::GDK_KEY_ISO_Level3_Shift as u32, 0));
-        (&(*w).tab).mode.set(EDITOR_MODE_VIM);
-        assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
-        (&mut (*w).st).np_chord_k = 1;
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (&mut (*w).st).np_chord_k = 0;
-        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
-        assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
-        (&mut (*w).st).np_chord_k = 1;
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
-        mode_state_take(&(*w).tab);
-        assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (*w).st.plant(&(*w).tab);
+    for (keyval, hid) in chords {
+        put(w, 0, 0);
+        w.st.edit(|s| s.np_chord_k = 1);
+        assert!(claims(&w.tab, keyval, gd::GDK_CONTROL_MASK));
+        assert!(key(w, keyval, gd::GDK_CONTROL_MASK));
+        assert_eq!(w.st.np_chord_k, 0);
+        assert_hidden(w, hid);
+        assert_events("[]");
     }
+    // Another key ends nothing here; Ctrl+Q is never claimed
+    w.st.edit(|s| s.np_chord_k = 1);
+    assert!(!claims(&w.tab, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
+    assert!(!key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
+    assert_ne!(w.st.np_chord_k, 0);
+    assert!(!claims(&w.tab, gd::GDK_KEY_l, 0));
+    assert!(!claims(&w.tab, gd::GDK_KEY_q, gd::GDK_CONTROL_MASK));
+    assert!(!claims(&w.tab, gd::GDK_KEY_Q, gd::GDK_CONTROL_MASK));
+    // A chord with nothing to do
+    put(w, 6, 0);
+    assert!(key(w, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
+    assert_events("[][No fold here]");
+    w.st.edit(|s| s.np_chord_k = 0);
+    assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
+    // Modifiers alone, other modes, no state, Org-mode
+    assert!(!key(w, gd::GDK_KEY_Control_L, gd::GDK_CONTROL_MASK));
+    assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
+    w.tab.mode.set(EDITOR_MODE_VIM);
+    assert!(!key(w, gd::GDK_KEY_braceleft, cs));
+    w.st.edit(|s| s.np_chord_k = 1);
+    assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
+    w.st.edit(|s| s.np_chord_k = 0);
+    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    assert!(!key(w, gd::GDK_KEY_braceleft, cs));
+    w.st.edit(|s| s.np_chord_k = 1);
+    assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
+    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    mode_state_take(&w.tab);
+    assert!(!key(w, gd::GDK_KEY_braceleft, cs));
+    assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
+    w.st.plant(&w.tab);
     assert_hidden(w, "");
     world_free(w);
 }
 
-fn prefix(w: *mut World) -> isize {
-    // SAFETY: a world's view
-    unsafe { glib::gobject_ffi::g_object_get_data((&(*w).tab).view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
+fn prefix(w: &World) -> isize {
+    get_data_ptr(&w.view, c"editor-fold-prefix") as isize
 }
 
 fn emacs_keys() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_EMACS);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_EMACS);
     events_clear();
-    let c = gdk::GDK_CONTROL_MASK;
-    let cm = gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK;
+    let c = gd::GDK_CONTROL_MASK;
+    let cm = gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK;
     // C-c @ C-c: toggle
     put(w, 0, 0);
-    assert!(!claims(&tabp(w), gdk::GDK_KEY_c as u32, c));
-    assert!(key(w, gdk::GDK_KEY_c as u32, c));
-    assert!(claims(&tabp(w), gdk::GDK_KEY_at as u32, 0));
-    assert!(key(w, gdk::GDK_KEY_at as u32, 0));
-    assert!(key(w, gdk::GDK_KEY_c as u32, c));
+    assert!(!claims(&w.tab, gd::GDK_KEY_c, c));
+    assert!(key(w, gd::GDK_KEY_c, c));
+    assert!(claims(&w.tab, gd::GDK_KEY_at, 0));
+    assert!(key(w, gd::GDK_KEY_at, 0));
+    assert!(key(w, gd::GDK_KEY_c, c));
     assert_events("[C-c-][C-c @-][]");
     assert_hidden(w, "1-4");
     assert_eq!(prefix(w), 0);
-    assert!(!claims(&tabp(w), gdk::GDK_KEY_c as u32, c));
+    assert!(!claims(&w.tab, gd::GDK_KEY_c, c));
     // Each command after C-c @
-    let cmds: [(i32, gdk::GdkModifierType, &str, &str); 13] = [
-        (gdk::GDK_KEY_e, gdk::GDK_CONTROL_MASK, "", "[]"),
-        (gdk::GDK_KEY_h, gdk::GDK_CONTROL_MASK, "1-4", "[]"),
-        (gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK, "", "[]"),
-        (gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK, "1-4", "[]"),
-        (gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK, "", "[]"),
-        (gdk::GDK_KEY_t, gdk::GDK_CONTROL_MASK, "1-4 8-8", "[]"),
-        (gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK, "", "[]"),
-        (gdk::GDK_KEY_H, gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK, "1-4 8-8", "[]"),
-        (gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK, "", "[]"),
-        (gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK, "", "[][Quit]"),
-        (gdk::GDK_KEY_x, 0, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
-        (gdk::GDK_KEY_h, 0, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
-        (gdk::GDK_KEY_h, gdk::GDK_ALT_MASK, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
+    let cmds: [(i32, gd::GdkModifierType, &str, &str); 13] = [
+        (gd::GDK_KEY_e, gd::GDK_CONTROL_MASK, "", "[]"),
+        (gd::GDK_KEY_h, gd::GDK_CONTROL_MASK, "1-4", "[]"),
+        (gd::GDK_KEY_s, gd::GDK_CONTROL_MASK, "", "[]"),
+        (gd::GDK_KEY_d, gd::GDK_CONTROL_MASK, "1-4", "[]"),
+        (gd::GDK_KEY_a, gd::GDK_CONTROL_MASK, "", "[]"),
+        (gd::GDK_KEY_t, gd::GDK_CONTROL_MASK, "1-4 8-8", "[]"),
+        (gd::GDK_KEY_S, gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK, "", "[]"),
+        (gd::GDK_KEY_H, gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK, "1-4 8-8", "[]"),
+        (gd::GDK_KEY_s, gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK, "", "[]"),
+        (gd::GDK_KEY_g, gd::GDK_CONTROL_MASK, "", "[][Quit]"),
+        (gd::GDK_KEY_x, 0, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
+        (gd::GDK_KEY_h, 0, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
+        (gd::GDK_KEY_h, gd::GDK_ALT_MASK, "", "[][C-c @: C-c, C-h, C-s, C-M-h or C-M-s]"),
     ];
-    // SAFETY: the world's tab and state, NULL
-    unsafe {
-        for (keyval, state, hid, ev) in cmds {
-            put(w, 0, 0);
-            editor_fold_emacs_prefix(&tabp(w));
-            assert_events("[C-c @-]");
-            assert!(key(w, keyval as u32, state));
-            assert_hidden(w, hid);
-            assert_events(ev);
-        }
-        // Nothing to do there
-        put(w, 6, 0);
-        editor_fold_emacs_prefix(&tabp(w));
-        assert!(key(w, gdk::GDK_KEY_h as u32, c));
-        assert_events("[C-c @-][][No fold here]");
-        // C-c then something else, or C-g
-        assert!(key(w, gdk::GDK_KEY_c as u32, c));
-        assert!(key(w, gdk::GDK_KEY_x as u32, 0));
-        assert!(key(w, gdk::GDK_KEY_c as u32, c));
-        assert!(key(w, gdk::GDK_KEY_g as u32, c));
-        assert!(key(w, gdk::GDK_KEY_c as u32, c));
-        assert!(key(w, gdk::GDK_KEY_at as u32, c));
-        assert_events("[C-c-][C-c: C-c @ for folds][C-c-][Quit][C-c-][C-c: C-c @ for folds]");
-        assert_eq!(prefix(w), 0);
-        // Not while another prefix or the minibuffer is active, nor with Alt
-        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE + 1;
-        assert!(!key(w, gdk::GDK_KEY_c as u32, c));
-        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE;
-        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_NONE + 1;
-        assert!(!key(w, gdk::GDK_KEY_c as u32, c));
-        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_NONE;
-        assert!(!key(w, gdk::GDK_KEY_c as u32, cm));
-        assert!(!key(w, gdk::GDK_KEY_c as u32, 0));
-        // Modifiers alone keep the prefix
-        assert!(key(w, gdk::GDK_KEY_c as u32, c));
-        assert!(!key(w, gdk::GDK_KEY_Shift_L as u32, 0));
-        assert!(!key(w, gdk::GDK_KEY_Hyper_R as u32, 0));
-        assert!(!key(w, gdk::GDK_KEY_ISO_Level3_Shift as u32, 0));
-        assert_ne!(prefix(w), 0);
-        assert!(!claims(&tabp(w), gdk::GDK_KEY_q as u32, c));
-        assert!(key(w, gdk::GDK_KEY_g as u32, c));
-        assert_events("[C-c-][Quit]");
+    for (keyval, state, hid, ev) in cmds {
+        put(w, 0, 0);
+        editor_fold_emacs_prefix(&w.tab);
+        assert_events("[C-c @-]");
+        assert!(key(w, keyval, state));
+        assert_hidden(w, hid);
+        assert_events(ev);
     }
+    // Nothing to do there
+    put(w, 6, 0);
+    editor_fold_emacs_prefix(&w.tab);
+    assert!(key(w, gd::GDK_KEY_h, c));
+    assert_events("[C-c @-][][No fold here]");
+    // C-c then something else, or C-g
+    assert!(key(w, gd::GDK_KEY_c, c));
+    assert!(key(w, gd::GDK_KEY_x, 0));
+    assert!(key(w, gd::GDK_KEY_c, c));
+    assert!(key(w, gd::GDK_KEY_g, c));
+    assert!(key(w, gd::GDK_KEY_c, c));
+    assert!(key(w, gd::GDK_KEY_at, c));
+    assert_events("[C-c-][C-c: C-c @ for folds][C-c-][Quit][C-c-][C-c: C-c @ for folds]");
+    assert_eq!(prefix(w), 0);
+    // Not while another prefix or the minibuffer is active, nor with Alt
+    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE + 1);
+    assert!(!key(w, gd::GDK_KEY_c, c));
+    w.st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE + 1);
+    assert!(!key(w, gd::GDK_KEY_c, c));
+    w.st.edit(|s| s.emacs_mini_mode = EMACS_MINI_NONE);
+    assert!(!key(w, gd::GDK_KEY_c, cm));
+    assert!(!key(w, gd::GDK_KEY_c, 0));
+    // Modifiers alone keep the prefix
+    assert!(key(w, gd::GDK_KEY_c, c));
+    assert!(!key(w, gd::GDK_KEY_Shift_L, 0));
+    assert!(!key(w, gd::GDK_KEY_Hyper_R, 0));
+    assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
+    assert_ne!(prefix(w), 0);
+    assert!(!claims(&w.tab, gd::GDK_KEY_q, c));
+    assert!(key(w, gd::GDK_KEY_g, c));
+    assert_events("[C-c-][Quit]");
     world_free(w);
 
     // LaTeX keeps C-c (its own prefix hands C-c @ over); a .bib file not
-    let w = world_new("\\begin{x}\n a\n\\end{x}\n", "/p/doc.tex", EDITOR_MODE_EMACS);
-    assert!(!key(w, gdk::GDK_KEY_c as u32, c));
+    let w = &world_new("\\begin{x}\n a\n\\end{x}\n", "/p/doc.tex", EDITOR_MODE_EMACS);
+    assert!(!key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = world_new("x", "/p/doc.TEX", EDITOR_MODE_EMACS);
-    assert!(!key(w, gdk::GDK_KEY_c as u32, c));
+    let w = &world_new("x", "/p/doc.TEX", EDITOR_MODE_EMACS);
+    assert!(!key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = world_new("@book{a,\n t = 1\n}\n", "/p/refs.bib", EDITOR_MODE_EMACS);
-    assert!(key(w, gdk::GDK_KEY_c as u32, c));
+    let w = &world_new("@book{a,\n t = 1\n}\n", "/p/refs.bib", EDITOR_MODE_EMACS);
+    assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = world_new("x", "/p/REFS.BIB", EDITOR_MODE_EMACS);
-    assert!(key(w, gdk::GDK_KEY_c as u32, c));
+    let w = &world_new("x", "/p/REFS.BIB", EDITOR_MODE_EMACS);
+    assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
-    let w = world_new("x", "/p/noext", EDITOR_MODE_EMACS);
-    assert!(key(w, gdk::GDK_KEY_c as u32, c));
+    let w = &world_new("x", "/p/noext", EDITOR_MODE_EMACS);
+    assert!(key(w, gd::GDK_KEY_c, c));
     world_free(w);
 }
 
@@ -962,54 +837,39 @@ fn split() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    // SAFETY: the world, a second tab and state (reset by view_init), freed
-    // here
-    unsafe {
-        let t2 = crate::support::editor::tab_new((*w).app, None);
-        let st2 = Planted::new();
-        view_init(w, &t2.clone(), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
-        glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, &t2);
-        // The folds are the buffer's: one per buffer, shared
-        let tags = g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer));
-        run_at(w, 0, EDITOR_FOLD_CLOSE);
-        assert_hidden(w, "1-4");
-        assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_OPEN), 0);
-        assert_hidden(w, "");
-        assert_eq!(g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer)), tags);
-        // The first view gone: the other keeps reading the ranges
-        editor_fold_release(&tabp(w));
-        crate::support::editor::list_remove(&(*(*w).app).editors, &tabp(w));
-        set_text(w, "int h(void) {\n    q();\n}\n");
-        wait_reading();
-        put(w, 0, 0);
-        assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_CLOSE), 0);
-        assert_hidden(w, "1-1");
-        // No tab left: the readings stop
-        crate::support::editor::list_remove(&(*(*w).app).editors, &t2.clone());
-        set_text(w, CODE);
-        wait_ms(900);
-        assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
-        editor_fold_release(&t2);
-        glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());
-        t2.path.clear();
-        t2.name.clear();
-        // No app, no buffer, no view: nothing attached
-        let none = EditorTab::new_tab();
-        editor_fold_attach((*w).app, &none);
-        editor_fold_release(&none);
-    }
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    editor_fold_attach(w.app, &t2);
+    // The folds are the buffer's: one per buffer, shared
+    let tags = w.buffer.tag_table().size();
+    run_at(w, 0, EDITOR_FOLD_CLOSE);
+    assert_hidden(w, "1-4");
+    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_OPEN), 0);
+    assert_hidden(w, "");
+    assert_eq!(w.buffer.tag_table().size(), tags);
+    // The first view gone: the other keeps reading the ranges
+    editor_fold_release(&w.tab);
+    list_remove(&w.app.editors, &w.tab);
+    set_text(w, "int h(void) {\n    q();\n}\n");
+    wait_reading();
+    put(w, 0, 0);
+    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_CLOSE), 0);
+    assert_hidden(w, "1-1");
+    // No tab left: the readings stop
+    list_remove(&w.app.editors, &t2);
+    set_text(w, CODE);
+    wait_ms(900);
+    assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
+    editor_fold_release(&t2);
+    // No app, no buffer, no view: nothing attached
+    let none = EditorTab::new_tab();
+    editor_fold_attach(w.app, &none);
+    editor_fold_release(&none);
     world_free(w);
 }
 
-fn insert_end(w: *mut World, text: &str) {
-    // SAFETY: a world's buffer
-    unsafe {
-        let mut end = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_end_iter((*w).buffer, &mut end);
-        insert(w, &mut end, text);
-    }
+fn insert_end(w: &World, text: &str) {
+    insert(w, &mut w.buffer.end_iter(), text);
 }
 
 /// A reading pending when a view goes: kept while another view shows the
@@ -1019,33 +879,23 @@ fn last_view() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    // SAFETY: the world, a second tab and state (reset by view_init), freed
-    // here
-    unsafe {
-        let t2 = crate::support::editor::tab_new((*w).app, None);
-        let st2 = Planted::new();
-        view_init(w, &t2.clone(), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
-        glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, &t2);
-        insert_end(w, " ");
-        let r0 = readings();
-        editor_fold_release(&t2);
-        crate::support::editor::list_remove(&(*(*w).app).editors, &t2.clone());
-        wait_reading();
-        assert!(readings() > r0);
-        insert_end(w, " ");
-        let r0 = readings();
-        editor_fold_release(&tabp(w));
-        wait_ms(900);
-        assert_eq!(readings(), r0);
-        editor_fold_attach((*w).app, &tabp(w));
-        wait_reading();
-        assert!(readings() > r0);
-        glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());
-        t2.path.clear();
-        t2.name.clear();
-    }
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let (t2, _st2, _view2) = view_init(w.app, &w.buffer, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    editor_fold_attach(w.app, &t2);
+    insert_end(w, " ");
+    let r0 = readings();
+    editor_fold_release(&t2);
+    list_remove(&w.app.editors, &t2);
+    wait_reading();
+    assert!(readings() > r0);
+    insert_end(w, " ");
+    let r0 = readings();
+    editor_fold_release(&w.tab);
+    wait_ms(900);
+    assert_eq!(readings(), r0);
+    editor_fold_attach(w.app, &w.tab);
+    wait_reading();
+    assert!(readings() > r0);
     world_free(w);
 }
 
@@ -1058,18 +908,18 @@ fn loop_until(cond: Option<&Cell<bool>>, until: Instant) {
     }
 }
 
-fn reset(w: *mut World) {
+fn reset(w: &World) {
     run(w, EDITOR_FOLD_OPEN_EVERYTHING);
     set_text(w, CODE);
     wait_reading();
 }
 
-fn insert_at(w: *mut World, line: i32, offset: i32, text: &str) {
+fn insert_at(w: &World, line: i32, offset: i32, text: &str) {
     let mut it = iter_at(w, line, offset);
     insert(w, &mut it, text);
 }
 
-fn delete_lines(w: *mut World, from: i32, from_offset: i32, to: i32, to_offset: i32) {
+fn delete_lines(w: &World, from: i32, from_offset: i32, to: i32, to_offset: i32) {
     let mut a = iter_at(w, from, from_offset);
     let mut b = iter_at(w, to, to_offset);
     delete(w, &mut a, &mut b);
@@ -1079,7 +929,7 @@ fn ranges_moved() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     // A line break typed inside a range's first line: its start stays
     insert_at(w, 7, 4, "\n");
     assert!(run_at(w, 7, EDITOR_FOLD_CLOSE));
@@ -1114,7 +964,7 @@ fn ranges_moved() {
     world_free(w);
 
     // A line joined into a range's first line: the range is gone
-    let w = world_new("x = 1\ndef g():\n    a\n    b\n    c\n", "/p/tool.py", EDITOR_MODE_NOTEPAD);
+    let w = &world_new("x = 1\ndef g():\n    a\n    b\n    c\n", "/p/tool.py", EDITOR_MODE_NOTEPAD);
     delete_lines(w, 0, 4, 1, 3);
     assert!(!run_at(w, 0, EDITOR_FOLD_CLOSE));
     world_free(w);
@@ -1124,7 +974,7 @@ fn folds_more() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     // Over a fold and back up from below it
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     put(w, 0, 0);
@@ -1159,54 +1009,21 @@ fn folds_more() {
     world_free(w);
 }
 
-/// The fold column of the gutter at line, drawn: its pixels (RGBA)
-fn fold_cell(w: *mut World, line: i32) -> Vec<u8> {
-    let gw = gutter_of(&tabp(w));
-    // SAFETY: the gutter, drawn by its renderer; the texture's pixels read
-    // into a buffer of their size
-    unsafe {
-        let p = g::gtk_widget_paintable_new(gw);
-        let snap = g::gtk_snapshot_new();
-        let width = g::gtk_widget_get_width(gw);
-        let height = g::gtk_widget_get_height(gw);
-        gdk::gdk_paintable_snapshot(p.cast(), snap.cast(), width as f64, height as f64);
-        let node = g::gtk_snapshot_free_to_node(snap);
-        assert!(!node.is_null());
-        let r = g::gtk_native_get_renderer(g::gtk_widget_get_native(gw));
-        let rect = gtk4::graphene::ffi::graphene_rect_t {
-            origin: gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 },
-            size: gtk4::graphene::ffi::graphene_size_t { width: width as f32, height: height as f32 },
-        };
-        let tex = gtk4::gsk::ffi::gsk_renderer_render_texture(r, node, &rect);
-        let tw = gdk::gdk_texture_get_width(tex);
-        let th = gdk::gdk_texture_get_height(tex);
-        let mut px = vec![0u8; tw as usize * th as usize * 4];
-        gdk::gdk_texture_download(tex, px.as_mut_ptr(), tw as usize * 4);
-        let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
-        let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((&(*w).tab).view.ptr().cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((&(*w).tab).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(),
-                                                 &mut wy);
-        let mut out = Vec::new();
-        let x0 = 0.max(tw - DIFF_GUTTER_WIDTH - 10);
-        let x1 = 0.max(tw - DIFF_GUTTER_WIDTH);
-        for row in 0.max(wy)..th.min(wy + h) {
-            let start = (row as usize * tw as usize + x0 as usize) * 4;
-            out.extend_from_slice(&px[start..start + (x1 - x0) as usize * 4]);
-        }
-        glib::gobject_ffi::g_object_unref(tex.cast());
-        gtk4::gsk::ffi::gsk_render_node_unref(node);
-        glib::gobject_ffi::g_object_unref(p.cast());
-        out
-    }
+fn fold_cell(w: &World, line: i32) -> Vec<u8> {
+    let mut drawn = draw(gutter_of(w));
+    let (width, height, stride) = (drawn.width(), drawn.height(), drawn.stride() as usize);
+    let (y, h) = line_span(w, line);
+    let (x0, x1) = (0.max(width - DIFF_GUTTER_WIDTH - 10) as usize, 0.max(width - DIFF_GUTTER_WIDTH) as usize);
+    let px = drawn.data().expect("the pixels");
+    let rows = 0.max(y) as usize..height.min(y + h) as usize;
+    rows.flat_map(|row| px[row * stride + x0 * 4..row * stride + x1 * 4].iter().copied()).collect()
 }
 
 fn reading_more() {
     if no_display() {
         return;
     }
-    let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
+    let w = &world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
     // A closed fold drawn otherwise than an open one
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     put(w, 9, 0);
@@ -1225,20 +1042,15 @@ fn reading_more() {
     wait_reading();
     assert_events("");
     // The reading is the buffer's tab's (a C file), not the first tab's
-    // SAFETY: GTK started, the world's app; the decoy stays alive while in
-    // the app's tabs
-    unsafe {
-        let other = g::gtk_text_buffer_new(null_mut());
-        let decoy = EditorTab::new_tab();
-        decoy.path.set(Some(b"/p/notes.md"));
-        decoy.buffer.set_ptr(other);
-        (*(*w).app).editors.borrow_mut().insert(0, decoy.clone());
-        insert_at_cursor(w, " ");
-        wait_reading();
-        assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
-        crate::support::editor::list_remove(&(*(*w).app).editors, &decoy.clone());
-        glib::gobject_ffi::g_object_unref(other.cast());
-    }
+    let other = TextBuffer::new(None);
+    let decoy = EditorTab::new_tab();
+    decoy.path.set(Some(b"/p/notes.md"));
+    decoy.buffer.set(Some(&other));
+    w.app.editors.borrow_mut().insert(0, decoy.clone());
+    insert_at_cursor(w, " ");
+    wait_reading();
+    assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
+    list_remove(&w.app.editors, &decoy);
     world_free(w);
 }
 
@@ -1248,7 +1060,7 @@ fn server_late() {
     }
     // The built-in scan started past the wait, the answer before its
     // result: the answer kept
-    let w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
     wait_request(0);
     SCAN_STARTED.set(false);
     let pending_at = PENDING_AT.get().expect("a request seen");
@@ -1261,7 +1073,7 @@ fn server_late() {
     world_free(w);
     // Answered before the wait ends, then an edit: no scan at the end of
     // the wait
-    let w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
     wait_request(0);
     SCAN_STARTED.set(false);
     let pending_at = PENDING_AT.get().expect("a request seen");
@@ -1280,7 +1092,7 @@ fn server_late() {
     world_free(w);
     // Overlapping ranges: a hidden cursor goes to its fold's line, even
     // one another fold hides
-    let w = world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
+    let w = &world_server(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD, Some(CAPS_FOLDING));
     answer("[{\"startLine\":0,\"endLine\":2},{\"startLine\":1,\"endLine\":5}]");
     put(w, 4, 0);
     assert!(run(w, EDITOR_FOLD_CLOSE_EVERYTHING));

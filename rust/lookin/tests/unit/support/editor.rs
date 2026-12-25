@@ -136,3 +136,18 @@ pub fn tag_ranges(b: &TextBuffer, name: &str) -> String {
         }
     }
 }
+
+/// A GtkSourceBuffer (an editor's buffer: a second view can share it), a
+/// text buffer where GtkSourceView is left out
+pub fn source_buffer() -> TextBuffer {
+    #[cfg(have_gsv)]
+    {
+        extern "C" {
+            fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut gtk4::ffi::GtkTextBuffer;
+        }
+        // SAFETY: GTK started; the new buffer is handed over
+        unsafe { gtk4::glib::translate::from_glib_full(gtk_source_buffer_new(std::ptr::null_mut())) }
+    }
+    #[cfg(not(have_gsv))]
+    TextBuffer::new(None)
+}

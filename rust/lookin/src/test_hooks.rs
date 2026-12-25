@@ -81,29 +81,16 @@ pub fn launch_default_for_uri(uri: &str) -> Result<(), gtk4::glib::Error> {
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_label_set_text"]
-    fn real_gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char);
-}
-
 /// The text of a message label of the editor modes (message_str(),
 /// emacs_echo(), vim's echo): the tests log the messages
-pub static LABEL_SET_TEXT: Hook<unsafe fn(*mut c_void, *const std::ffi::c_char)> = Hook::new();
+pub static LABEL_SET_TEXT: Hook<fn(&gtk4::Label, &str)> = Hook::new();
 
-/// # Safety
-/// As gtk_label_set_text()
-pub unsafe fn gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char) {
-    match LABEL_SET_TEXT.get() {
-        Some(f) => unsafe { f(label, text) },
-        None => unsafe { real_gtk_label_set_text(label, text) },
-    }
-}
-
-/// gtk_label_set_text() through the LABEL_SET_TEXT hook, of a label
+/// gtk_label_set_text() through the LABEL_SET_TEXT hook
 pub fn label_set_text(label: &gtk4::Label, text: &str) {
-    let text = crate::glib::cstring(text.as_bytes());
-    // SAFETY: a live label, a C string
-    unsafe { gtk_label_set_text(gtk4::glib::object::ObjectType::as_ptr(label).cast(), text.as_ptr()) }
+    match LABEL_SET_TEXT.get() {
+        Some(f) => f(label, text),
+        None => label.set_text(text),
+    }
 }
 
 /// editor_fold's built-in scan in a worker thread: started (false), its
