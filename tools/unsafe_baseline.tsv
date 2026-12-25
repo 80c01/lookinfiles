@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	3279	4061	353	0	0	16
+# total	3043	3997	345	0	0	16
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -69,7 +69,7 @@ rust/lookin/src/search/quick_open.rs	1	1	0	0	0	0
 rust/lookin/src/terminal/vt_pty.rs	13	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/terminal/vte_title.rs	4	4	1	0	0	1
-rust/lookin/src/test_hooks.rs	27	34	0	0	0	0
+rust/lookin/src/test_hooks.rs	22	31	0	0	0	0
 rust/lookin/src/theme/theme.rs	0	0	3	0	0	0
 rust/lookin/src/tools/bench_tool.rs	5	0	0	0	0	0
 rust/lookin/src/widgets/dialog.rs	1	1	2	0	0	0
@@ -154,27 +154,7 @@ rust/lookin/tests/unit/editor/editor_view.rs	33	35	4	0	0	1
 rust/lookin/tests/unit/editor/editor_vim.rs	52	53	1	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	28	24	5	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/explorer/archive_tree.rs	4	2	0	0	0	0
-rust/lookin/tests/unit/explorer/bookmark_dialog.rs	15	2	2	0	0	0
-rust/lookin/tests/unit/explorer/bookmark_icons.rs	2	0	0	0	0	0
-rust/lookin/tests/unit/explorer/bookmarks.rs	11	2	1	0	0	0
-rust/lookin/tests/unit/explorer/explorer_keys.rs	33	7	1	0	0	0
-rust/lookin/tests/unit/explorer/explorer_tree.rs	7	9	0	0	0	0
-rust/lookin/tests/unit/explorer/file_actions.rs	14	5	1	0	0	0
-rust/lookin/tests/unit/explorer/file_list.rs	19	4	0	0	0	0
-rust/lookin/tests/unit/explorer/file_moves.rs	12	1	0	0	0	0
-rust/lookin/tests/unit/explorer/files_menu.rs	27	7	1	0	0	0
-rust/lookin/tests/unit/explorer/folder_suggest.rs	4	3	0	0	0	0
-rust/lookin/tests/unit/explorer/fs_watch.rs	8	1	0	0	0	0
-rust/lookin/tests/unit/explorer/local_machine.rs	7	2	0	0	0	0
-rust/lookin/tests/unit/explorer/machine_containers.rs	5	1	0	0	0	0
-rust/lookin/tests/unit/explorer/machine_disks.rs	7	2	0	0	0	0
-rust/lookin/tests/unit/explorer/machine_wsl.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/explorer/nav_history.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/explorer/remote.rs	23	4	1	0	0	0
-rust/lookin/tests/unit/explorer/remote_session.rs	16	4	1	0	0	0
-rust/lookin/tests/unit/explorer/trash_restore.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/explorer/tree_nav.rs	4	1	0	0	0	0
+rust/lookin/tests/unit/explorer/local_machine.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_bar.rs	11	10	0	0	0	0
@@ -190,7 +170,7 @@ rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	8	2	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	17	5	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	7	10	3	0	0	0
-rust/lookin/tests/unit/preview/browser.rs	44	10	0	0	0	0
+rust/lookin/tests/unit/preview/browser.rs	43	9	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	62	15	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	24	12	0	0	0	0
 rust/lookin/tests/unit/preview/dir_preview.rs	30	9	0	0	0	0
@@ -215,7 +195,7 @@ rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/support/app.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
-rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
+rust/lookin/tests/unit/support/diff_tab_spy_raw.rs	8	13	0	0	0	0
 rust/lookin/tests/unit/support/display.rs	8	7	1	0	0	0
 rust/lookin/tests/unit/support/editor_raw.rs	66	49	0	0	0	0
 rust/lookin/tests/unit/support/fake_lsp.rs	1	0	0	0	0	0
@@ -234,7 +214,6 @@ rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/sftp_test_server.rs	7	2	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
 rust/lookin/tests/unit/support/terminal_raw.rs	22	33	0	0	0	0
-rust/lookin/tests/unit/support/terminal_spy.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/vte_terminal.rs	4	3	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0

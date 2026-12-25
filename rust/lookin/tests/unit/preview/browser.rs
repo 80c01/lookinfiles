@@ -12,7 +12,7 @@
 //! workspaces. Without an engine (no module, in a subprocess; or built
 //! without WebKit): the default application, a notice for an empty tab. The
 //! default application (test_hooks::URI_LAUNCHER_LAUNCH) and the gesture's
-//! button (test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON) are replaced.
+//! button (test_hooks::CLICK_BUTTON) are replaced.
 //! Needs a display: skipped without one.
 
 // Without WebKitGTK, the helpers of its cases are left unused
@@ -41,7 +41,7 @@ use lookin::preview::browser::{browser_available, browser_close_shown, browser_n
 use lookin::capi::web_engine::web_engine_load;
 #[cfg(all(have_webkit, not(have_webview2)))]
 use lookin::preview::web_engine::web_engine_load;
-use lookin::test_hooks::{GESTURE_SINGLE_GET_CURRENT_BUTTON, URI_LAUNCHER_LAUNCH};
+use lookin::test_hooks::{CLICK_BUTTON, URI_LAUNCHER_LAUNCH};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_uint, c_void};
 use std::ptr::null_mut;
@@ -64,12 +64,12 @@ thread_local! {
 
 fn init() {
     URI_LAUNCHER_LAUNCH.set(Some(fake_launch));
-    GESTURE_SINGLE_GET_CURRENT_BUTTON.set(Some(fake_button));
+    CLICK_BUTTON.set(Some(fake_button));
 }
 
 fn fini() {
     URI_LAUNCHER_LAUNCH.set(None);
-    GESTURE_SINGLE_GET_CURRENT_BUTTON.set(None);
+    CLICK_BUTTON.set(None);
 }
 
 fn push(s: &str) {
@@ -83,7 +83,7 @@ unsafe fn fake_launch(launcher: *mut c_void, _parent: *mut c_void, _cancellable:
     push(&format!("[launch {uri}]"));
 }
 
-unsafe fn fake_button(_gesture: *mut c_void) -> u32 {
+fn fake_button(_gesture: &gtk4::GestureClick) -> u32 {
     BUTTON.get()
 }
 

@@ -13,6 +13,7 @@ pub mod editor_raw;
 pub mod fake_volumes;
 pub mod code_types;
 pub mod diff_tab_spy;
+pub mod diff_tab_spy_raw;
 pub mod fake_lsp;
 pub mod text;
 #[cfg(have_vte)]

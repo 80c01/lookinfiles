@@ -13,7 +13,7 @@ use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, diff_tab_spy_raw as diff_tab_spy, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use lookin::core::app_events::app_events_free;

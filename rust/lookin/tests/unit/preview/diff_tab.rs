@@ -15,7 +15,7 @@ use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use crate::support::diff_tab_spy::{find as diff_tab_spy_find, label as label_text, side as diff_tab_spy_side,
+use crate::support::diff_tab_spy_raw::{find as diff_tab_spy_find, label as label_text, side as diff_tab_spy_side,
                                    stats as diff_tab_spy_stats, text as diff_tab_spy_text, wait as diff_tab_spy_wait};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, skip, tmp_dir, Suite};

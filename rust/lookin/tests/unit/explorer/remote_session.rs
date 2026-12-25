@@ -13,33 +13,30 @@
 //! it serves SFTP from a folder (support/sftp_test_server.rs). libssh is
 //! off (LOOKINFILES_SSH_LIBSSH=0). Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_window, notice as shown_notice, notice_clear, spin, while_ticking};
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, children, find};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, wait_for, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
+use gtk4::prelude::*;
+use gtk4::{Button, Label, PasswordEntry, Widget, Window};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::App;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
 use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK,
+                              APP_RESPONSE_YES};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, OsStr};
+use std::ffi::{c_int, OsStr};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
-use std::ptr::{null, null_mut};
+use std::os::unix::process::{parent_id, CommandExt};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "remote_session",
@@ -59,10 +56,6 @@ pub const SUITE: Suite = Suite {
 };
 
 const PREFIX: &str = "rstest-";
-// APP_RESPONSE_* (widgets/dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
-
-type W = *mut GtkWidget;
 
 struct Dirs {
     /// This program again, for this suite (a script adding the -p)
@@ -77,7 +70,7 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 
 thread_local! {
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
+    static WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     /// How the next dialog is answered: 0 OK / Yes, 1 Cancel / No, 2 dismissed
     static ANSWER: Cell<i32> = const { Cell::new(0) };
     /// Typed in a password dialog
@@ -87,14 +80,10 @@ thread_local! {
     /// 1: connect again while waiting, 2: the machine deleted
     static AGAIN: Cell<i32> = const { Cell::new(0) };
     static WAITING: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
-    static AGAIN_RESULT: Cell<bool> = const { Cell::new(false) };
-    static AGAIN_ERROR: Cell<*mut c_char> = const { Cell::new(null_mut()) };
+    static AGAIN_RESULT: RefCell<Option<Result<(), Option<Vec<u8>>>>> = const { RefCell::new(None) };
     /// Every app_notice() since setup()
     static NOTICES: RefCell<String> = const { RefCell::new(String::new()) };
 }
-
-/// A sentinel error text (the C test's "unset")
-const UNSET: &std::ffi::CStr = c"unset";
 
 fn dirs() -> &'static Dirs {
     DIRS.get().unwrap()
@@ -102,11 +91,6 @@ fn dirs() -> &'static Dirs {
 
 fn app() -> App {
     APP.get().expect("the application")
-}
-
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a live C string
-    unsafe { borrowed(p) }
 }
 
 // ---- the fake ssh ----------------------------------------------------------
@@ -185,9 +169,8 @@ fn fake_ssh(args: &[String]) -> ! {
         let _ = std::fs::write(c, "");
     }
     // As ssh -N: up until stopped (SIGTERM), or until the test is gone
-    // SAFETY: plain libc calls
-    let parent = unsafe { libc::getppid() };
-    while unsafe { libc::getppid() } == parent {
+    let parent = parent_id();
+    while parent_id() == parent {
         std::thread::sleep(Duration::from_millis(50));
     }
     if let Some(c) = &control {
@@ -223,8 +206,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /remote_session \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(&program);
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.as_bytes()));
     let rdir = lookin::core::app_paths::app_runtime_path().unwrap().to_str().unwrap().to_string();
     let _ = DIRS.set(Dirs { program, runtime, home, blocker: format!("{rdir}/ssh") });
 }
@@ -255,10 +237,8 @@ fn set_mux(mux: bool) {
     }
 }
 
-fn on_status(a: App) {
-    // SAFETY: the app of the event
-    let n = s(unsafe { app_notice_get(a, null_mut(), null_mut()) });
-    NOTICES.with_borrow_mut(|t| t.push_str(&format!("[{}]", n.unwrap_or("-"))));
+fn on_status(app: App) {
+    NOTICES.with_borrow_mut(|t| t.push_str(&format!("[{}]", shown_notice(app).as_deref().unwrap_or("-"))));
 }
 
 fn notices() -> String {
@@ -280,66 +260,21 @@ fn wait_log() -> String {
     take_log()
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn is_a(w: W, t: gffi::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn find_in(w: W) -> W {
-    if w.is_null() {
-        return null_mut();
-    }
-    let mut found = if is_a(w, app_dialog_get_type()) { w } else { null_mut() };
-    for c in crate::support::widget_tree::children(w) {
-        let f = find_in(c);
-        if !f.is_null() {
-            found = f;
-        }
-    }
-    found
-}
-
-fn find_dialog() -> W {
-    // SAFETY: the test window
-    find_in(unsafe { g::gtk_window_get_child(WIN.get().cast()) })
-}
-
-fn find_type(w: W, t: gffi::GType) -> W {
-    if is_a(w, t) {
-        return w;
-    }
-    for c in crate::support::widget_tree::children(w) {
-        let f = find_type(c, t);
-        if !f.is_null() {
-            return f;
-        }
-    }
-    null_mut()
+fn win() -> Window {
+    WIN.with_borrow(Clone::clone).expect("the window")
 }
 
 /// The labels of the buttons and texts below w, in order
-fn texts(w: W, out: &mut String) {
-    // SAFETY: live widgets
-    unsafe {
-        if is_a(w, g::gtk_button_get_type()) && !g::gtk_button_get_label(w.cast()).is_null() {
-            out.push_str(&format!("[{}]", s(g::gtk_button_get_label(w.cast())).unwrap()));
-            return;
-        }
-        if is_a(w, g::gtk_label_get_type()) {
-            out.push_str(&format!("'{}'", s(g::gtk_label_get_text(w.cast())).unwrap_or("")));
-        }
+fn texts(w: &Widget, out: &mut String) {
+    if let Some(label) = w.downcast_ref::<Button>().and_then(Button::label) {
+        out.push_str(&format!("[{label}]"));
+        return;
     }
-    for c in crate::support::widget_tree::children(w) {
-        texts(c, out);
+    if let Some(label) = w.downcast_ref::<Label>() {
+        out.push_str(&format!("'{}'", label.text()));
+    }
+    for c in children(w) {
+        texts(&c, out);
     }
 }
 
@@ -348,47 +283,36 @@ fn mount_of(rm: &MachineRef) -> Vec<u8> {
 }
 
 /// Answers the dialogs; the connect asked again or the machine deleted
-unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
+fn drive() {
     let waiting = WAITING.with_borrow(|w| w.clone());
     if let (true, Some(waiting)) = (AGAIN.get() != 0, waiting) {
         if AGAIN.get() == 1 {
             let m = waiting.borrow().clone();
-            let r = remote_session_connect(app(), &m, b"/virtual/again");
-            AGAIN_RESULT.set(r.is_ok());
-            AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
+            AGAIN_RESULT.set(Some(remote_session_connect(app(), &m, b"/virtual/again")));
         } else {
             delete_machine(app(), &waiting);
         }
         AGAIN.set(0);
         WAITING.set(None);
     }
-    let dialog = find_dialog();
-    if dialog.is_null() {
-        return gffi::GTRUE;
-    }
+    let Some(dialog) = all_of::<AppDialog>(win()).pop() else { return };
     let mut out = String::new();
-    texts(dialog, &mut out);
-    // SAFETY: the dialog and its entry, the test window
-    unsafe {
-        let entry = find_type(dialog, g::gtk_password_entry_get_type());
-        if !entry.is_null() {
-            gobject::g_object_ref(entry.cast()); // read after the dialog is gone
-            let pw = cstr(PASSWORD.get());
-            g::gtk_editable_set_text(entry.cast(), pw.as_ptr());
-        }
-        match ANSWER.get() {
-            0 => app_dialog_response(dialog.cast(), if entry.is_null() { APP_RESPONSE_YES } else { APP_RESPONSE_OK }),
-            1 => app_dialog_response(dialog.cast(), if entry.is_null() { APP_RESPONSE_NO } else { APP_RESPONSE_CANCEL }),
-            _ => app_dialog_dismiss_top(WIN.get().cast()),
-        }
-        if !entry.is_null() {
-            out.push_str(&format!(" entry '{}'", s(g::gtk_editable_get_text(entry.cast())).unwrap_or("")));
-            gobject::g_object_unref(entry.cast());
-        }
+    texts(dialog.upcast_ref(), &mut out);
+    // read after the dialog is gone
+    let entry = find::<PasswordEntry>(&dialog);
+    if let Some(entry) = &entry {
+        entry.set_text(PASSWORD.get());
+    }
+    match ANSWER.get() {
+        0 => dialog.response(if entry.is_none() { APP_RESPONSE_YES } else { APP_RESPONSE_OK }),
+        1 => dialog.response(if entry.is_none() { APP_RESPONSE_NO } else { APP_RESPONSE_CANCEL }),
+        _ => dismiss_top(&win()),
+    }
+    if let Some(entry) = entry {
+        out.push_str(&format!(" entry '{}'", entry.text()));
     }
     out.push('\n');
     SEEN.with_borrow_mut(|t| t.push_str(&out));
-    gffi::GTRUE
 }
 
 fn seen() -> String {
@@ -413,26 +337,21 @@ fn machine(id: &str, what: &str, name: &str) -> MachineRef {
 
 fn setup(mux: bool) {
     if APP.get().is_none() {
-        let app = crate::support::app::app_new();
+        let app = app_new();
         APP.set(Some(app));
-        // SAFETY: GTK started; the suite's app; a handler of the event's
-        // signature
-        unsafe {
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            let win = g::gtk_window_new();
-            g::gtk_window_set_default_size(win.cast(), 600, 500);
-            g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
-            g::gtk_window_present(win.cast());
-            WIN.set(win);
-            (*app).window.set_ptr(win.cast());
-            let p = cstr(&dirs().program);
-            remote_session_init(app, Some(p.to_bytes()));
-            assert!(ssh_askpass_address().is_some());
-            // The askpass helper: this program through the script (the C
-            // test's program answered as the helper without arguments of
-            // its own)
-            ssh_session_set_env(b"SSH_ASKPASS", Some(p.to_bytes()));
-        }
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        let win = new_window(app);
+        win.set_default_size(600, 500);
+        win.set_child(Some(&window_overlay_new(Some(Label::new(Some("x")).upcast_ref()))));
+        win.present();
+        WIN.set(Some(win));
+        let program = dirs().program.as_bytes();
+        remote_session_init(app, Some(program));
+        assert!(ssh_askpass_address().is_some());
+        // The askpass helper: this program through the script (the C
+        // test's program answered as the helper without arguments of
+        // its own)
+        ssh_session_set_env(b"SSH_ASKPASS", Some(program));
     }
     let app = app();
     for rm in remote_machines(app) {
@@ -441,11 +360,8 @@ fn setup(mux: bool) {
         delete_machine(app, &rm);
     }
     set_mux(mux);
-    // SAFETY: the suite's app
-    unsafe {
-        (*app).window.set_ptr(WIN.get().cast());
-        app_notice(app, null(), 0);
-    }
+    app.window.set(Some(&win()));
+    notice_clear(app);
     ANSWER.set(0);
     PASSWORD.set("secret");
     seen_clear();
@@ -460,26 +376,16 @@ fn connect_rm(rm: Option<&MachineRef>) -> (bool, Option<String>) {
     let Some(rm) = rm else { return (false, None) };
     let mount = mount_of(rm);
     let m = rm.borrow().clone();
-    // SAFETY: a callback of a timeout's signature
-    let t = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let r = remote_session_connect(app(), &m, &mount);
-    // SAFETY: our timeout
-    unsafe { gffi::g_source_remove(t) };
+    let r = while_ticking(10, drive, || remote_session_connect(app(), &m, &mount));
     (r.is_ok(), r.err().flatten().map(|e| String::from_utf8(e).unwrap()))
 }
 
 fn wait_driven(ms: u64) {
-    // SAFETY: a callback of a timeout's signature
-    unsafe {
-        let t = gffi::g_timeout_add(10, Some(drive), null_mut());
-        spin(ms);
-        gffi::g_source_remove(t);
-    }
+    while_ticking(10, drive, || spin(ms));
 }
 
-fn notice_now() -> Option<&'static str> {
-    // SAFETY: the suite's app
-    s(unsafe { app_notice_get(app(), null_mut(), null_mut()) })
+fn notice_now() -> Option<String> {
+    shown_notice(app())
 }
 
 fn remote(p: &[u8]) -> bool {
@@ -636,12 +542,11 @@ fn password() {
     }
     // No window: refused without a dialog
     seen_clear();
-    (*app()).window.clear();
+    app().window.clear();
     ANSWER.set(0);
     assert!(!connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "");
-    // SAFETY: the suite's app
-    unsafe { (*app()).window.set_ptr(WIN.get().cast()) };
+    app().window.set(Some(&win()));
     close(Some(&rm));
 }
 
@@ -676,7 +581,7 @@ fn notice() {
     // In the background: ssh's notice shown, trimmed and made valid UTF-8
     open_master(Some(&rm));
     wait_driven(400);
-    assert_eq!(notice_now(), Some("Warning: Permanently added the host key \u{fffd} to the list of known hosts."));
+    assert_eq!(notice_now().as_deref(), Some("Warning: Permanently added the host key \u{fffd} to the list of known hosts."));
     assert_eq!(seen(), "");
     close(Some(&rm));
 }
@@ -690,10 +595,8 @@ fn again_and_deleted() {
     // Asked again while it waits: refused at once, without an error
     AGAIN.set(1);
     WAITING.set(Some(rm.clone()));
-    AGAIN_ERROR.set(UNSET.as_ptr().cast_mut());
     assert!(connect_rm(Some(&rm)).0);
-    assert!(!AGAIN_RESULT.get());
-    assert!(AGAIN_ERROR.get().is_null());
+    assert_eq!(AGAIN_RESULT.take(), Some(Err(None)));
     close(Some(&rm));
     // Deleted while it waits: not connected
     AGAIN.set(2);

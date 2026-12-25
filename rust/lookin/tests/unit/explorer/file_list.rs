@@ -12,23 +12,19 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
-use gtk4::prelude::ObjectExt as _;
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, new_window, notebook, notice, notice_clear, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED,
-                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use crate::support::editor_raw::editor_set_open_hook;
-use crate::support::preview_raw::{preview_state_path, preview_state_set_detected, preview_state_set_file};
+use crate::support::gui::{child as nth_child, markup_text, to, tooltip, visible};
+use crate::support::{setenv, text, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Label, Notebook, Orientation};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
+                               APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
+use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::file_list::{cancel_git_status_scan, files_any_expanded, on_tree_row_toggled, populate_tree,
                                   refresh_git_status_in_place, toggle_collapse_expand_files};
 use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_scans, check_listing, cycle_sort_mode,
@@ -36,9 +32,11 @@ use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_sc
                                       go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
                                       refresh_listing_with_path, reload_directory, reveal_path_in_tree,
                                       toggle_bookmarks_view, toggle_hidden_files, toggle_remote_view};
+use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
+use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
+use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "file_list",
@@ -58,10 +56,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// FileKind of file_types.rs
-use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
 
 
 thread_local! {
@@ -114,50 +108,36 @@ fn tree() -> ExplorerTreeObj {
     tree_nav_tree(app()).expect("a tree")
 }
 
-fn rel(path: *const c_char) -> String {
-    // SAFETY: NULL or a C string
-    match unsafe { borrowed(path) } {
-        None => "(null)".to_string(),
-        Some(p) => {
-            let root = ROOT.with_borrow(String::clone);
-            p.strip_prefix(root.as_str()).unwrap_or(p).to_string()
-        }
-    }
+fn rel(path: &str) -> String {
+    ROOT.with_borrow(|root| path.strip_prefix(root.as_str()).unwrap_or(path).to_string())
 }
 
 /// reload_directory() forgets the file shown (the real preview_state): a
 /// marker file is put in the preview, and the next event (or the calls
 /// cleared) logs its loss with the folder shown then
-const MARK: &std::ffi::CStr = c"/fltest-mark";
+const MARK: &[u8] = b"/fltest-mark";
 
-unsafe fn note_reload(app: App) {
-    // SAFETY: the app
-    unsafe {
-        if preview_state_path(app).is_null() {
-            calls_push(&format!("[reload {}]", rel((*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
-        }
+fn note_reload(app: App) {
+    if preview_state::path(app).is_none() {
+        calls_push(&format!("[reload {}]", base_dir()));
+        preview_state::set_file(app, Some(MARK), Some(b"mark"));
     }
 }
 
 /// The editor's open hook (a file without a tab): the file opened
-unsafe fn on_open(_app: App, name: *const c_char, path: *const c_char,
-                             _dedicated: glib::gboolean) -> glib::gboolean {
-    // SAFETY: C strings
-    calls_push(&format!("[editor {} {}]", unsafe { borrowed(name) }.unwrap_or("(null)"), rel(path)));
-    glib::GTRUE
+fn on_open(_app: App, name: Option<&[u8]>, path: &[u8], _dedicated: bool) -> bool {
+    let name = name.map_or("(null)".into(), String::from_utf8_lossy);
+    calls_push(&format!("[editor {name} {}]", rel(&String::from_utf8_lossy(path))));
+    true
 }
 
 fn on_chrome(app: App) {
-    // SAFETY: the app
-    unsafe { note_reload(app) };
+    note_reload(app);
     calls_push("[chrome]");
 }
 
 fn on_status(app: App) {
-    // SAFETY: the app; the notice kept by app_events
-    let n = unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) };
-    calls_push(&format!("[status {}]", n.unwrap_or("-")));
+    calls_push(&format!("[status {}]", notice(app).as_deref().unwrap_or("-")));
 }
 
 fn on_layout(_app: App) {
@@ -173,26 +153,11 @@ fn on_selection(t: &ExplorerTreeObj) {
     calls_push(&format!("[selection {label}]"));
 }
 
-fn now() -> i64 {
-    // SAFETY: a plain GLib call
-    gtk4::glib::monotonic_time()
-}
-
-fn spin(ms: i64) {
-    let end = now() + ms * 1000;
-    while now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain GLib call
-            gtk4::glib::usleep(1000);
-        }
-    }
-}
-
 /// The scans done (a directory listing, a level, git)
 fn settle() {
     spin(300);
     let mut i = 0;
-    while i < 100 && { (*app()).dir_scan_pending.get() } {
+    while i < 100 && app().dir_scan_pending.get() {
         spin(50);
         i += 1;
     }
@@ -246,15 +211,10 @@ fn root_row() -> RowObj {
 fn rows_text(s: &mut String, parent: &RowObj) {
     for i in 0..n_children(parent) {
         let c = child(&parent, i);
-        // SAFETY: a live row and its strings
-        unsafe {
-            let dir = c.is("dir");
-            s.push_str(&format!(" {}{}", c.label(), if dir { "/" } else { "" }));
-            if !c.badge().is_empty() {
-                let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                s.push_str(&format!("[{}]", owned(plain).unwrap_or_default()));
-            }
+        let dir = c.is("dir");
+        s.push_str(&format!(" {}{}", c.label(), if dir { "/" } else { "" }));
+        if !c.badge().is_empty() {
+                        s.push_str(&format!("[{}]", markup_text(&c.badge())));
         }
         if is_expanded(&c) {
             s.push_str("+{");
@@ -274,8 +234,8 @@ fn rows() -> String {
 /// they may land after settle(), so poll up to 5 s before comparing
 fn assert_rows(expected: &str) {
     let mut text = rows();
-    let end = now() + 5_000_000;
-    while text != expected && now() < end {
+    let end = Instant::now() + Duration::from_secs(5);
+    while text != expected && Instant::now() < end {
         spin(50);
         text = rows();
     }
@@ -292,12 +252,11 @@ fn find(r: &str) -> RowObj {
 }
 
 fn selected() -> String {
-    tree_nav_selected_row(app()).map_or("-".to_string(), |row| rel(cstr(&row.path()).as_ptr()))
+    tree_nav_selected_row(app()).map_or("-".to_string(), |row| rel(&row.path()))
 }
 
 fn expanded_text() -> String {
-    let set = (*app()).expanded_paths.borrow().clone();
-    let mut keys: Vec<String> = set.iter().map(|k| rel(cstr(&String::from_utf8_lossy(k)).as_ptr())).collect();
+    let mut keys: Vec<String> = app().expanded_paths.borrow().iter().map(|k| rel(&String::from_utf8_lossy(k))).collect();
     keys.sort();
     keys.iter().map(|k| format!(" {k}")).collect()
 }
@@ -333,90 +292,61 @@ fn make_tree() {
 /// editor_notebooks): its name and path, read from its label (icon, name;
 /// the path as tooltip)
 fn video_tab_shown() -> String {
-    // SAFETY: the app's widgets
-    unsafe {
-        let nb = g::gtk_widget_get_first_child((*app()).editor_box.ptr());
-        if nb.is_null() || gobject::g_type_check_instance_is_a(nb.cast(), g::gtk_notebook_get_type()) == 0 {
-            return "none".to_string();
-        }
-        let page = g::gtk_notebook_get_nth_page(nb.cast(), g::gtk_notebook_get_current_page(nb.cast()));
-        let label = g::gtk_notebook_get_tab_label(nb.cast(), page);
-        let name = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(label));
-        format!(
-            "[video {} {}] of {}",
-            borrowed(g::gtk_label_get_label(name.cast())).unwrap(),
-            rel(g::gtk_widget_get_tooltip_text(label)),
-            g::gtk_notebook_get_n_pages(nb.cast())
-        )
-    }
+    let nb = app().editor_box.get().unwrap().first_child().and_downcast::<Notebook>();
+    let Some(nb) = nb else { return "none".to_string() };
+    let label = nb.tab_label(&nb.nth_page(nb.current_page()).unwrap()).unwrap();
+    format!("[video {} {}] of {}", to::<Label>(nth_child(&label, 1)).label(), rel(&tooltip(&label).unwrap()), nb.n_pages())
 }
 
 fn setup(dir: &str) {
     if APP.get().is_none() {
         calls_clear();
-        // SAFETY: GTK started; a zeroed AppData given its widgets (kept, as in the C)
-        unsafe {
-            editor_set_open_hook(Some(on_open));
-            let app = crate::support::app::app_new();
-            APP.set(Some(app));
-            (*app).num_workspaces.set(1);
-            let t = crate::support::app::new_tree(app);
-            (*app).tree_view.set_ptr(t.widget().as_ptr());
-            let tree = t.clone();
-            let a = app;
-            tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-            tree.connect_row_activated(move |_, row| on_row_activated(a, row));
-            crate::support::app::with_viewer(app);
-            (*app).preview_stack.set_ptr(g::gtk_stack_new());
-            g::gtk_stack_add_named((*app).preview_stack.ptr().cast(), (*app).text_view.ptr(), c"text".as_ptr());
-            crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).preview_stack.ptr(), null_mut());
-            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"x".as_ptr()), null_mut());
-            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-            let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), scroll);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0)); // video tabs
-            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
-            let win = g::gtk_window_new();
-            g::gtk_window_set_default_size(win.cast(), 600, 900);
-            g::gtk_window_set_child(win.cast(), bx);
-            g::gtk_window_present(win.cast());
-            (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        }
+        editor_set_open_hook(Some(on_open));
+        let app = app_new();
+        APP.set(Some(app));
+        app.num_workspaces.set(1);
+        with_tree(app);
+        tree().connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        tree().connect_row_activated(move |_, row| on_row_activated(app, row));
+        let viewer = viewer_box(app);
+        let stack = gtk4::Stack::new();
+        stack.add_named(&text_view(app), Some("text"));
+        app.preview_stack.set(Some(stack.upcast_ref()));
+        notebook(app).append_page(&stack, None::<&Label>);
+        notebook(app).append_page(&Label::new(Some("x")), None::<&Label>);
+        let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+        bx.append(&gtk4::ScrolledWindow::builder().child(&tree().widget()).build());
+        bx.append(&viewer);
+        let editor_box = gtk4::Box::new(Orientation::Vertical, 0); // video tabs
+        app.editor_box.set(Some(editor_box.upcast_ref()));
+        bx.append(&editor_box);
+        let win = new_window(app);
+        win.set_default_size(600, 900);
+        win.set_child(Some(&bx));
+        win.present();
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
     }
     let app = app();
     cancel_listing_scans(app);
     settle();
-    // SAFETY: the app
-    unsafe {
-        (*app).expanded_paths.borrow_mut().clear();
-        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app).show_hidden.set(false);
-        (*app).sort_mode.set(0);
-        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
-        let d = cstr(&at(dir));
-        populate_tree(app, d.to_bytes(), false, 0);
-    }
+    app.expanded_paths.borrow_mut().clear();
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.show_hidden.set(false);
+    app.sort_mode.set(0);
+    app.base_dir.set(Some(at(dir).as_bytes())); // first: the git scan that follows reads it
+    populate_tree(app, at(dir).as_bytes(), false, 0);
     settle();
-    // SAFETY: the app
-    unsafe {
-        app_notice(app, null(), 0);
-        note_reload(app);
-    }
+    notice_clear(app);
+    note_reload(app);
     calls_clear();
 }
 
 /// note_reload() then the calls cleared
 fn reset_calls() {
-    // SAFETY: the app
-    unsafe { note_reload(app()) };
+    note_reload(app());
     calls_clear();
 }
 
@@ -425,13 +355,11 @@ fn with_path(path: &str, f: fn(App, &[u8])) {
 }
 
 fn refresh_with(path: &str) {
-    let p = cstr(&at(path));
-    // SAFETY: the app, a C string
-    refresh_listing_with_path(app(), Some(p.to_bytes()));
+    refresh_listing_with_path(app(), Some(at(path).as_bytes()));
 }
 
 fn base_dir() -> String {
-    rel((*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
+    text(&app().base_dir).map_or("(null)".to_string(), |dir| rel(&dir))
 }
 
 fn call(f: fn(App)) {
@@ -480,7 +408,7 @@ fn listing() {
     // every folder forgotten, one not shown too (no row collapsed then)
     set_expanded(&find("d/b"), false);
     set_expanded(&find("d/locked"), false);
-    (*app()).expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
+    app().expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
     settle();
@@ -511,7 +439,7 @@ fn hidden_and_sort() {
     setup("d");
     call(toggle_hidden_files);
     settle();
-    assert!((*app()).show_hidden.get());
+    assert!(app().show_hidden.get());
     assert_rows(" ./ a/ b/ locked/ .hid.txt f.txt movie.mp4 pic.png z.zip"); // the folder itself too
     assert!(!child(&root_row(), 0).is_container()); // not expandable
     assert!(calls().contains("[chrome]"));
@@ -519,10 +447,10 @@ fn hidden_and_sort() {
     settle();
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
     reset_calls();
-    let before = (*app()).sort_mode.get();
+    let before = app().sort_mode.get();
     call(cycle_sort_mode);
     settle();
-    assert_ne!((*app()).sort_mode.get(), before);
+    assert_ne!(app().sort_mode.get(), before);
     assert!(calls().contains("[status"));
 }
 
@@ -573,9 +501,9 @@ fn merge() {
     write_file("d/n.txt", "");
     let id = tree().connect_selection_changed(on_selection);
     reset_calls();
-    (*app()).switching_ws.set(true);
+    app().switching_ws.set(true);
     refresh_with("d/a/x.txt");
-    (*app()).switching_ws.set(false);
+    app().switching_ws.set(false);
     settle();
     unlink("d/n.txt");
     tree().disconnect(id);
@@ -598,11 +526,6 @@ fn merge() {
     for i in 0..70 {
         unlink(&format!("d/m{i:02}"));
     }
-}
-
-fn notice() -> Option<String> {
-    // SAFETY: the app; the notice kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
 }
 
 fn navigation() {
@@ -645,10 +568,9 @@ fn navigation() {
     call(go_forward_directory);
     settle();
     assert_eq!(base_dir(), "/d/a/sub");
-    // SAFETY: the app
-    unsafe { app_notice(app(), null(), 0) };
+    notice_clear(app());
     call(go_forward_directory);
-    assert_eq!(notice().as_deref(), Some("No later folder"));
+    assert_eq!(notice(app()).as_deref(), Some("No later folder"));
     go_history_directory(app(), 1, 2);
     settle();
     assert_eq!(base_dir(), "/d/a");
@@ -728,32 +650,21 @@ fn activate() {
     assert_eq!(video_tab_shown(), "[video movie.mp4 /d/movie.mp4] of 1");
     // as the preview knows it (the file's kind not read again)
     reset_calls();
-    let f = cstr(&at("d/f.txt"));
-    // SAFETY: the app, C strings
-    unsafe {
-        preview_state_set_file(app(), f.as_ptr(), c"f.txt".as_ptr());
-        preview_state_set_detected(app(), FILE_KIND_VIDEO, null(), null());
-    }
+    preview_state::set_file(app(), Some(at("d/f.txt").as_bytes()), Some(b"f.txt"));
+    preview_state::set_detected(app(), FILE_KIND_VIDEO, None, None);
     select(&find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
-    // SAFETY: the app
-    unsafe { preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null()) };
+    preview_state::set_detected(app(), FILE_KIND_TEXT, None, None);
     // An image: the viewer shown, the preview in front
     reset_calls();
-    // SAFETY: the app's widgets
-    unsafe {
-        g::gtk_widget_set_visible((*app()).viewer_box.ptr(), 0);
-        g::gtk_notebook_set_current_page((*app()).notebook.ptr().cast(), 1);
-    }
+    app().viewer_box.get().unwrap().set_visible(false);
+    notebook(app()).set_current_page(Some(1));
     select(&find("d/pic.png"));
     call(activate_selected_entry);
-    // SAFETY: the app's widgets
-    unsafe {
-        assert!(g::gtk_widget_get_visible((*app()).viewer_box.ptr()) != 0);
-        assert_eq!(g::gtk_notebook_get_current_page((*app()).notebook.ptr().cast()), 0);
-    }
+    assert!(visible(app().viewer_box.get().unwrap()));
+    assert_eq!(notebook(app()).current_page(), Some(0));
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     // A text: the editor (a double click as Enter)
     reset_calls();
@@ -768,7 +679,7 @@ fn activate() {
 }
 
 fn sidebar_view() -> c_int {
-    (*app()).sidebar_view.get()
+    app().sidebar_view.get()
 }
 
 fn views() {

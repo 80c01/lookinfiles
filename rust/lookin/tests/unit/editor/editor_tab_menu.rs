@@ -19,7 +19,7 @@ use lookin::core::app_types::Tab;
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, diff_tab_spy_raw as diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::vfs::{vfs_mount, SshTarget};

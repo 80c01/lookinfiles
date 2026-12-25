@@ -235,27 +235,12 @@ pub fn launch_file(file: &gtk4::gio::File, window: Option<&gtk4::Window>,
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_gesture_single_get_current_button"]
-    fn real_gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32;
-}
-
 /// The button of a click gesture: the back / forward buttons of files_menu
 /// and of browser tabs; the tests give the button pressed (a press emitted by hand has none)
-pub static GESTURE_SINGLE_GET_CURRENT_BUTTON: Hook<unsafe fn(*mut c_void) -> u32> = Hook::new();
+pub static CLICK_BUTTON: Hook<fn(&gtk4::GestureClick) -> u32> = Hook::new();
 
-/// # Safety
-/// As gtk_gesture_single_get_current_button()
-pub unsafe fn gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32 {
-    match GESTURE_SINGLE_GET_CURRENT_BUTTON.get() {
-        Some(f) => unsafe { f(gesture) },
-        None => unsafe { real_gtk_gesture_single_get_current_button(gesture) },
-    }
-}
-
-/// The button of a click gesture, through its hook
+/// The button of a click gesture
 pub fn click_button(gesture: &gtk4::GestureClick) -> u32 {
-    use gtk4::glib::object::ObjectType;
-    // SAFETY: a live gesture
-    unsafe { gtk_gesture_single_get_current_button(gesture.as_ptr().cast()) }
+    use gtk4::prelude::GestureSingleExt;
+    CLICK_BUTTON.get().map_or_else(|| gesture.current_button(), |f| f(gesture))
 }

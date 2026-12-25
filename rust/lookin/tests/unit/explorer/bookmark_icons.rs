@@ -5,16 +5,16 @@
 //! selected link again, only when the kind changed and the bookmarks view
 //! is shown. Needs a display: skipped without one.
 
-use gtk4::prelude::ObjectType as _;
 use gtk4::prelude::Cast;
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
+use crate::support::app::{app_new, new_tree};
+use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::{cstr, iterate, tmp_dir, Suite};
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
 use std::cell::{Cell, RefCell};
@@ -159,16 +159,10 @@ fn check() {
     let target_path = root().join("dir");
     let target = c_path(target_path.clone());
     let other = c_path(root().join("notes.md"));
-    // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started; the
-    // tree's widget goes into the test's window
-    let (app, win) = unsafe {
-        let app: App = crate::support::app::app_new();
-        crate::support::app::new_tree(app);
-        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        let win = window(tree_nav_tree(app).expect("a tree").widget().as_ptr());
-        (app, win)
-    };
-    let tree = tree_nav_tree(app).expect("a tree");
+    let app = app_new();
+    let tree = new_tree(app);
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    let win = window(tree.widget());
     let top = tree.root();
     let group = top.append_container("folder", "g", "g", "").expect("a container");
     let link = append(&group, "bookmark", "link", "old", &target);
@@ -215,13 +209,13 @@ fn check() {
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
-    (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
     assert_eq!(link.label(), "again");
     // Another link selected: relabelled, not selected again
-    (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     tree.select(&to_other);
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();
@@ -246,16 +240,11 @@ fn check() {
     set_label(&link, "kept");
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
-    (*app).tree.clear();
+    app.tree.clear();
     icon_check(app, &target);
     wait_kind(&target);
-    // SAFETY: a live row
     assert_eq!(link.label(), "kept");
-    // SAFETY: the case's app, window and tree
-    unsafe {
-        app.tree.set(Some(tree.upcast_ref()));
-        std::fs::create_dir(&target_path).unwrap();
-        gtk4::ffi::gtk_window_destroy(win.cast());
-        gobject::g_object_unref((*app).tree.ptr().cast());
-    }
+    app.tree.set(Some(tree.upcast_ref()));
+    std::fs::create_dir(&target_path).unwrap();
+    win.destroy();
 }

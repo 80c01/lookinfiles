@@ -6,11 +6,9 @@
 //! skipped without one.
 
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, iterate, setenv, tmp_dir, wait_for, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::ToGlibPtr;
+use crate::support::display::no_display;
+use crate::support::gui::{children, find, strings, window};
+use crate::support::{iterate, setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use lookin::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use lookin::explorer::nav_history::nav_history_folder_changed;
@@ -59,45 +57,15 @@ fn run_loop() {
     }
 }
 
-fn is_a(w: *mut g::GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: NULL or a GObject
-    !w.is_null() && unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) } != 0
-}
-
 /// The suggestions shown, space separated, "<r>" for the tree's folder when
 /// not after '~'
 fn shown(entry: &gtk4::Entry) -> String {
+    let popovers = children(entry).into_iter().filter_map(|c| c.downcast::<gtk4::Popover>().ok());
+    let lists = popovers.filter(|p| p.is_visible()).filter_map(|p| find::<gtk4::ListView>(&p));
+    let paths = lists.flat_map(|l| strings(&l.model().unwrap()));
     let root = root();
-    let entry = entry.upcast_ref::<gtk4::Widget>();
-    let mut out = String::new();
-    // SAFETY: entry is a live widget; its popover holds a scrolled list view
-    // of GtkStringObject
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(entry.to_glib_none().0);
-        while !c.is_null() {
-            if is_a(c, g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                let list = g::gtk_scrolled_window_get_child(g::gtk_popover_get_child(c.cast()).cast());
-                let model = g::gtk_list_view_get_model(list.cast()) as *mut gtk4::gio::ffi::GListModel;
-                for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(model) {
-                    let o = gtk4::gio::ffi::g_list_model_get_item(model, i) as *mut g::GtkStringObject;
-                    let t = borrowed(g::gtk_string_object_get_string(o)).unwrap().to_string();
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    match t.strip_prefix(&root) {
-                        Some(rest) => {
-                            out.push_str("<r>");
-                            out.push_str(rest);
-                        }
-                        None => out.push_str(&t),
-                    }
-                    gobject::g_object_unref(o.cast());
-                }
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
+    let short = |p: String| p.strip_prefix(&root).map_or(p.clone(), |rest| format!("<r>{rest}"));
+    paths.map(short).collect::<Vec<_>>().join(" ")
 }
 
 fn type_text(entry: &gtk4::Entry, text: &str) {
@@ -145,7 +113,7 @@ fn recent_case() {
         return;
     }
     let app: App = crate::support::app::app_new();
-    (*app).num_workspaces.set(1);
+    app.num_workspaces.set(1);
     // Most recent last
     recent(app, "other");
     recent(app, "/srv/proj");
@@ -158,8 +126,7 @@ fn recent_case() {
     bx.append(entry);
     bx.append(&gtk4::Button::with_label("other"));
     folder_suggest_attach(entry.upcast_ref(), app);
-    // SAFETY: GTK is started; the box goes into the test's window
-    let win = unsafe { window(bx.upcast_ref::<gtk4::Widget>().to_glib_none().0) };
+    let win = window(&bx);
     entry.grab_focus();
     run_loop();
     assert!(!is_open(entry));
@@ -185,6 +152,5 @@ fn recent_case() {
     assert_typed(entry, "tie", "~/tie/b ~/tie/c");
     assert_typed(entry, "qqq", "");
     assert!(!is_open(entry));
-    // SAFETY: the test's window
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
 }

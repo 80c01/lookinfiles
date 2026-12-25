@@ -5,19 +5,18 @@
 //! collapsing it, the keys doing nothing on a distribution never listed.
 //! Needs a display: skipped without one.
 
-use crate::support::raw::app_notice_get;
-use gtk4::prelude::ObjectType as _;
+use crate::support::app::{app_new, new_tree, notice};
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
+use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::{iterate, setenv, Suite};
-use gtk4::ffi as g;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_wsl::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "machine_wsl",
@@ -53,7 +52,7 @@ fn calls() -> String {
 struct Fixture {
     app: App,
     tree: ExplorerTreeObj,
-    win: *mut g::GtkWidget,
+    win: gtk4::Window,
     local: RowObj,
     other: RowObj,
     wsl: RowObj,
@@ -85,40 +84,31 @@ fn select(tree: &ExplorerTreeObj, row: &RowObj) {
 
 fn fixture_new() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
-        let tree = crate::support::app::new_tree(app);
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr());
-        let win = window(scroll);
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        let root = tree.root();
-        let local = append(&root, LOCAL_MACHINE_ROW, "host", "", true);
-        let wsl = append(&local, MACHINE_WSL_ROW, "WSL", "", true);
-        let distro = append(&wsl, WSL_DISTRO_ROW, "Ubuntu", "Ubuntu", false);
-        // A local machine collapsed: its WSL row is not expanded
-        let other = append(&root, LOCAL_MACHINE_ROW, "host2", "", true);
-        let wsl2 = append(&other, MACHINE_WSL_ROW, "WSL", "", true);
-        append(&wsl2, WSL_DISTRO_ROW, "Debian", "Debian", false);
-        let remote = append(&root, c"remote", "r", "rem_1", true);
-        let wsl3 = append(&remote, MACHINE_WSL_ROW, "WSL", "", true);
-        append(&wsl3, WSL_DISTRO_ROW, "Alpine", "Alpine", false);
-        set_expanded(&tree, &local, true);
-        set_expanded(&tree, &remote, true);
-        Fixture { app, tree, win, local, other, wsl, wsl2, distro, wsl3 }
-    }
+    let app = app_new();
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
+    let tree = new_tree(app);
+    let win = window(gtk4::ScrolledWindow::builder().child(&tree.widget()).build());
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    let root = tree.root();
+    let local = append(&root, LOCAL_MACHINE_ROW, "host", "", true);
+    let wsl = append(&local, MACHINE_WSL_ROW, "WSL", "", true);
+    let distro = append(&wsl, WSL_DISTRO_ROW, "Ubuntu", "Ubuntu", false);
+    // A local machine collapsed: its WSL row is not expanded
+    let other = append(&root, LOCAL_MACHINE_ROW, "host2", "", true);
+    let wsl2 = append(&other, MACHINE_WSL_ROW, "WSL", "", true);
+    append(&wsl2, WSL_DISTRO_ROW, "Debian", "Debian", false);
+    let remote = append(&root, c"remote", "r", "rem_1", true);
+    let wsl3 = append(&remote, MACHINE_WSL_ROW, "WSL", "", true);
+    append(&wsl3, WSL_DISTRO_ROW, "Alpine", "Alpine", false);
+    set_expanded(&tree, &local, true);
+    set_expanded(&tree, &remote, true);
+    Fixture { app, tree, win, local, other, wsl, wsl2, distro, wsl3 }
 }
 
 fn fixture_free(f: Fixture) {
-    // SAFETY: the fixture's window, tree and app
-    unsafe {
-        g::gtk_window_destroy(f.win.cast());
-        glib::gobject_ffi::g_object_unref((*f.app).tree.ptr().cast());
-        app_events_free(f.app);
-    }
+    f.win.destroy();
+    app_events_free(f.app);
     while iterate(false) {}
 }
 
@@ -187,26 +177,23 @@ fn selection() {
     let f = fixture_new();
     set_expanded(&f.tree, &f.wsl, true);
     select(&f.tree, &f.wsl);
-    // SAFETY: NULL or the fixture's app throughout
-    unsafe {
-        assert!(machine_wsl_owns_selected(f.app));
-        assert!(machine_wsl_selected(f.app).is_none());
-        // Enter on the WSL row: collapsed, then expanded
-        machine_wsl_activate_selected(f.app);
-        assert!(!is_expanded(&f.tree, &f.wsl));
-        machine_wsl_activate_selected(f.app);
-        assert!(is_expanded(&f.tree, &f.wsl));
-        // A distribution never listed: nothing
-        select(&f.tree, &f.distro);
-        assert!(machine_wsl_owns_selected(f.app));
-        assert!(machine_wsl_selected(f.app).is_none());
-        machine_wsl_activate_selected(f.app);
-        machine_wsl_terminal_selected(f.app);
-        machine_wsl_stop_selected(f.app);
-        assert_eq!(calls(), "");
-        assert!(app_notice_get(f.app, null_mut(), null_mut()).is_null());
-        select(&f.tree, &f.local);
-        assert!(!machine_wsl_owns_selected(f.app));
-    }
+    assert!(machine_wsl_owns_selected(f.app));
+    assert!(machine_wsl_selected(f.app).is_none());
+    // Enter on the WSL row: collapsed, then expanded
+    machine_wsl_activate_selected(f.app);
+    assert!(!is_expanded(&f.tree, &f.wsl));
+    machine_wsl_activate_selected(f.app);
+    assert!(is_expanded(&f.tree, &f.wsl));
+    // A distribution never listed: nothing
+    select(&f.tree, &f.distro);
+    assert!(machine_wsl_owns_selected(f.app));
+    assert!(machine_wsl_selected(f.app).is_none());
+    machine_wsl_activate_selected(f.app);
+    machine_wsl_terminal_selected(f.app);
+    machine_wsl_stop_selected(f.app);
+    assert_eq!(calls(), "");
+    assert_eq!(notice(f.app), None);
+    select(&f.tree, &f.local);
+    assert!(!machine_wsl_owns_selected(f.app));
     fixture_free(f);
 }

@@ -11,26 +11,25 @@
 //! with the folder shown; the terminals are real, their shell a fake that
 //! logs its folder (support::terminal_spy).
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{keep, new_tree, notice, notice_clear, spin, text_view};
 use crate::support::display::no_display;
 use crate::support::fake_volumes::{self as fake, FakeVolume};
-use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::gui::markup_text;
+use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
+use gtk4::glib;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::support::preview_raw::{preview_state_path, preview_state_set_file};
+use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::local_machine::*;
 use lookin::explorer::remote_store::{add_machine, RemoteMachine};
+use lookin::explorer::tree_nav::tree_nav_tree;
+use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_char;
+use std::ffi::CStr;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -51,11 +50,11 @@ pub const SUITE: Suite = Suite {
 
 // explorer/local_machine.rs, core/app_types.rs
 use lookin::explorer::local_machine::{LOCAL_DISKS_ROW, LOCAL_MACHINE_ROW};
-const LOCAL_DISK_ROW: &std::ffi::CStr = c"disk";
+const LOCAL_DISK_ROW: &CStr = c"disk";
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The file put in the preview: its loss tells a reload
-const MARK: &std::ffi::CStr = c"/lmtest-mark";
+const MARK: &[u8] = b"/lmtest-mark";
 
 thread_local! {
     static HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -98,8 +97,7 @@ fn push(s: &str) {
 }
 
 fn home_dir() -> String {
-    // SAFETY: GLib's home folder, a static string
-    unsafe { borrowed(glib::ffi::g_get_home_dir()) }.unwrap().to_string()
+    glib::home_dir().to_str().unwrap().to_string()
 }
 
 /// path without the home folder in front
@@ -113,13 +111,10 @@ fn rel(path: &str) -> String {
 /// preview, and the next event (or the calls cleared) logs its loss with
 /// the folder shown then
 fn note_reload(app: App) {
-    // SAFETY: the suite's AppData
-    unsafe {
-        if preview_state_path(app).is_null() {
-            let base = crate::support::text(&(*app).base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
-            push(&format!("[reload {base}]"));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
-        }
+    if preview_state::path(app).is_none() {
+        let base = text(&app.base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
+        push(&format!("[reload {base}]"));
+        preview_state::set_file(app, Some(MARK), Some(b"mark"));
     }
 }
 
@@ -148,15 +143,6 @@ fn disk_path(name: &str) -> String {
     format!("{}/media/{name}", home_dir())
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 /// Spin until cond holds, up to 10 s: the fake disk operations and the
 /// redraw timer run late on a loaded machine
 fn wait_for(mut cond: impl FnMut() -> bool) {
@@ -166,77 +152,50 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
     }
 }
 
-fn notice() -> Option<String> {
-    // SAFETY: the suite's AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
-}
-
-fn notice_clear() {
-    // SAFETY: the suite's AppData
-    unsafe { app_notice(app(), null(), 0) };
-}
-
 fn setup() {
-    // SAFETY: the suite's objects, made once, on the main thread
-    unsafe {
-        if APP.get().is_none() {
-            let app = crate::support::app::app_new();
-            APP.set(Some(app));
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-            let mut rm = RemoteMachine::new();
-            rm.set_id(Some(b"rem_1"));
-            rm.set_name(Some(b"m1"));
-            rm.set_host(Some(b"h1"));
-            rm.set_remote_path(Some(b"/home/u"));
-            rm.set_mount_point(Some(b"/virtual/m1"));
-            rm.is_connected = true;
-            add_machine(app, rm);
-            let tree = crate::support::app::new_tree(app);
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr().cast());
-            let win = g::gtk_window_new();
-            g::gtk_window_set_child(win.cast(), scroll);
-            g::gtk_window_present(win.cast());
-            (*app).text_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
-            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast());
-            (*app).num_workspaces.set(1);
-            terminal_spy::setup(app);
-        }
-        let app = app();
-        fake::disk_clear();
-        tree().root().remove_children();
-        (*app).base_dir.set(None.map(str::as_bytes));
-        (*app).current_remote_id.set(None.map(str::as_bytes));
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        (*app).num_workspaces.set(1);
-        (*app).current_ws.set(0);
-        (*app).workspaces[0].remote_id.set(None.map(str::as_bytes));
-        notice_clear();
-        local_machine_set_expanded(true);
-        clear_calls();
+    if APP.get().is_none() {
+        let app = crate::support::app::app_new();
+        APP.set(Some(app));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        let mut rm = RemoteMachine::new();
+        rm.set_id(Some(b"rem_1"));
+        rm.set_name(Some(b"m1"));
+        rm.set_host(Some(b"h1"));
+        rm.set_remote_path(Some(b"/home/u"));
+        rm.set_mount_point(Some(b"/virtual/m1"));
+        rm.is_connected = true;
+        add_machine(app, rm);
+        let scroll = gtk4::ScrolledWindow::builder().child(&new_tree(app).widget()).build();
+        keep(gtk4::Window::builder().child(&scroll).build()).present();
+        keep(text_view(app));
+        app.num_workspaces.set(1);
+        terminal_spy::setup(app);
     }
+    let app = app();
+    fake::disk_clear();
+    tree().root().remove_children();
+    app.base_dir.set(None);
+    app.current_remote_id.set(None);
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.num_workspaces.set(1);
+    app.current_ws.set(0);
+    app.workspaces[0].remote_id.set(None);
+    notice_clear(app);
+    local_machine_set_expanded(true);
+    clear_calls();
 }
 
 /// The rows below row: "type name [badge] {" children "}"
 fn rows_text(s: &mut String, row: &RowObj) {
-    // SAFETY: GLib strings that stay
-    let (host, user) = unsafe {
-        (borrowed(glib::ffi::g_get_host_name()).unwrap(), borrowed(glib::ffi::g_get_user_name()).unwrap())
-    };
+    let (host, user) = (glib::host_name(), glib::user_name());
+    let user = user.to_str().unwrap();
     for c in row.children() {
         let name = c.name();
-        let shown = if name == host { "<host>".to_string() } else { rel(&name) };
+        let shown = if host == name { "<host>".to_string() } else { rel(&name) };
         s.push_str(&format!(" {} {}", c.type_name(), shown));
-        if let Some(badge) = Some(c.badge()).filter(|b| !b.is_empty()) {
-            let mut plain: *mut c_char = null_mut();
-            let b = cstr(&badge);
-            // SAFETY: a C string; the plain text handed to us
-            let plain = unsafe {
-                gtk4::pango::ffi::pango_parse_markup(b.as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                crate::support::owned(plain).unwrap()
-            };
-            s.push_str(&format!(" [{}]", rel(&plain.replace(user, "<user>"))));
+        if !c.badge().is_empty() {
+            s.push_str(&format!(" [{}]", rel(&markup_text(&c.badge()).replace(user, "<user>"))));
         }
         if c.n_children() > 0 {
             s.push_str(if tree().is_expanded(&c) { " +{" } else { " -{" });
@@ -256,7 +215,7 @@ fn rebuild() -> String {
     s
 }
 
-fn find(kind: &std::ffi::CStr, name: Option<&str>) -> RowObj {
+fn find(kind: &CStr, name: Option<&str>) -> RowObj {
     let mut stack = vec![tree().root()];
     while let Some(r) = stack.pop() {
         for c in r.children() {
@@ -269,7 +228,7 @@ fn find(kind: &std::ffi::CStr, name: Option<&str>) -> RowObj {
     panic!("no row {kind:?} {name:?}");
 }
 
-fn select_row_of(kind: &std::ffi::CStr, name: Option<&str>) {
+fn select_row_of(kind: &CStr, name: Option<&str>) {
     assert!(tree().select(&find(kind, name)));
 }
 
@@ -293,7 +252,7 @@ fn rows() {
         " local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [3] +{ disk File System [/] disk Data [/media/data] disk KEY [not mounted] } }"
     );
     // A remote workspace: the badge without the dot
-    (*app()).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+    app().current_remote_id.set(Some(b"rem_1"));
     assert!(!local_machine_is_current(app()));
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
     // The disks found by id
@@ -303,7 +262,7 @@ fn rows() {
     assert_eq!(disk(None), None);
 }
 
-fn toggled(kind: &std::ffi::CStr, expanded: bool) -> bool {
+fn toggled(kind: &CStr, expanded: bool) -> bool {
     local_machine_row_toggled(&find(kind, None), expanded)
 }
 
@@ -315,11 +274,11 @@ fn expanded() {
     assert!(rebuild().contains("local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [1] +{"));
     assert!(local_machine_any_expanded());
     // Disks collapsed: kept at the next redraw
-    assert!(toggled(LOCAL_DISKS_ROW as &std::ffi::CStr, false));
+    assert!(toggled(LOCAL_DISKS_ROW, false));
     assert!(rebuild().contains("+{ machine_disks Disks [1] -{"));
     assert!(local_machine_any_expanded());
     // The machine collapsed
-    assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, false));
+    assert!(toggled(LOCAL_MACHINE_ROW, false));
     assert!(!local_machine_any_expanded());
     assert!(rebuild().contains("(<user>)] -{"));
     // Another row: not the module's
@@ -329,7 +288,7 @@ fn expanded() {
     local_machine_set_expanded(false);
     assert!(rebuild().contains("(<user>)] -{ machine_disks Disks [1] -{"));
     // Then the machine expanded alone: its Disks row stays collapsed
-    assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, true));
+    assert!(toggled(LOCAL_MACHINE_ROW, true));
     assert!(rebuild().contains("(<user>)] +{ machine_disks Disks [1] -{"));
 }
 
@@ -341,11 +300,11 @@ fn selection() {
     let data = disk_path("data");
     fake::disk_add_mount("Data", Some(&data), "drive-harddisk", true, false, None);
     rebuild();
-    select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
+    select_row_of(LOCAL_MACHINE_ROW, None);
     assert!(local_machine_selected(app()));
     assert!(local_machine_owns_selected(app()));
     assert!(local_machine_selected_disk(app()).is_none());
-    select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    select_row_of(LOCAL_DISKS_ROW, None);
     assert!(!local_machine_selected(app()));
     assert!(local_machine_owns_selected(app()));
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
@@ -362,44 +321,44 @@ fn open() {
     setup();
     let app = app();
     // A remote folder shown: the home folder opened, the workspace made local
-    (*app).base_dir.set(Some("/virtual/m1/src").map(str::as_bytes));
-    (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
-    (*app).workspaces[0].remote_id.set(Some("rem_1").map(str::as_bytes));
-    (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.base_dir.set(Some(b"/virtual/m1/src"));
+    app.current_remote_id.set(Some(b"rem_1"));
+    app.workspaces[0].remote_id.set(Some(b"rem_1"));
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
     local_machine_open(app);
     cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
-    assert!(!(*app).current_remote_id.is_set());
-    assert!(!(*app).workspaces[0].remote_id.is_set());
-    assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert!(!app.current_remote_id.is_set());
+    assert!(!app.workspaces[0].remote_id.is_set());
+    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
     // A local folder shown: kept
     clear_calls();
-    (*app).base_dir.set(Some(&format!("{}/work", home_dir()).as_bytes()));
+    app.base_dir.set(Some(format!("{}/work", home_dir()).as_bytes()));
     local_machine_open_terminal(app);
     took_terminal();
     assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
     clear_calls();
     assert_eq!(calls(), "");
     // A workspace index out of range is left alone
-    (*app).current_ws.set(3);
-    (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+    app.current_ws.set(3);
+    app.current_remote_id.set(Some(b"rem_1"));
     local_machine_make_current(app);
-    assert!(!(*app).current_remote_id.is_set());
+    assert!(!app.current_remote_id.is_set());
     // The keys on the machine row: its files, its terminal
     rebuild();
-    select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
+    select_row_of(LOCAL_MACHINE_ROW, None);
     local_machine_activate_selected(app);
-    (*app).current_ws.set(0); // (a terminal goes to the workspace shown)
+    app.current_ws.set(0); // (a terminal goes to the workspace shown)
     local_machine_terminal_selected(app);
-    (*app).current_ws.set(3);
+    app.current_ws.set(3);
     local_machine_toggle_selected(app); // not a disk: as Enter
     cancel_listing_scans(app);
     took_terminal();
     assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
     // Enter on Disks expands or collapses it
-    let disks = find(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    let disks = find(LOCAL_DISKS_ROW, None);
     assert!(tree().is_expanded(&disks));
-    select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    select_row_of(LOCAL_DISKS_ROW, None);
     local_machine_activate_selected(app);
     assert!(!tree().is_expanded(&disks));
 }
@@ -424,14 +383,14 @@ fn disks() {
     assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
     // Unmounted: the explorer leaves it first
     clear_calls();
-    (*app).base_dir.set(Some(&format!("{data}/sub").as_bytes()));
-    (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
+    app.base_dir.set(Some(format!("{data}/sub").as_bytes()));
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
     local_machine_toggle_selected(app);
     cancel_listing_scans(app);
     wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
     assert_eq!(calls(), "[chrome][reload ][files]");
     assert_eq!(fake::log_text(), "[unmount Data op 1]");
-    assert_eq!(notice(), None);
+    assert_eq!(notice(app), None);
     // A volume mounts, then opens; no terminal while not mounted
     rebuild();
     clear_calls();
@@ -449,31 +408,31 @@ fn disks() {
     clear_calls();
     fake::log_clear();
     select_row_of(LOCAL_DISK_ROW, Some("CD"));
-    (*app).base_dir.set(Some(&format!("{cd}x").as_bytes())); // a sibling: not left
+    app.base_dir.set(Some(format!("{cd}x").as_bytes())); // a sibling: not left
     local_machine_toggle_selected(app);
-    wait_for(|| notice().as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
+    wait_for(|| notice(app).as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
     assert_eq!(fake::log_text(), "[eject CD op 1]");
     assert!(!calls().contains("[reload"));
-    assert_eq!(notice().as_deref(), Some("CD can be removed safely"));
+    assert_eq!(notice(app).as_deref(), Some("CD can be removed safely"));
     // Errors as notices, a handled one not
     rebuild();
-    notice_clear();
+    notice_clear(app);
     fake::set_fail(1);
     select_row_of(LOCAL_DISK_ROW, Some("KEY"));
     local_machine_toggle_selected(app); // mounted now: eject
-    wait_for(|| notice().as_deref() == Some("Could not eject KEY: eject: target is busy"));
-    assert_eq!(notice().as_deref(), Some("Could not eject KEY: eject: target is busy"));
-    notice_clear();
+    wait_for(|| notice(app).as_deref() == Some("Could not eject KEY: eject: target is busy"));
+    assert_eq!(notice(app).as_deref(), Some("Could not eject KEY: eject: target is busy"));
+    notice_clear(app);
     fake::set_fail(2);
     local_machine_toggle_selected(app);
     spin(300);
-    assert_eq!(notice(), None);
+    assert_eq!(notice(app), None);
     // A disk that cannot be unmounted: its notice; the file system too
     fake::set_fail(0);
     rebuild();
     select_row_of(LOCAL_DISK_ROW, Some("File System"));
     local_machine_toggle_selected(app);
-    assert_eq!(notice().as_deref(), Some("File System cannot be unmounted"));
+    assert_eq!(notice(app).as_deref(), Some("File System cannot be unmounted"));
 }
 
 fn mount_errors() {
@@ -490,12 +449,12 @@ fn mount_errors() {
     fake::set_fail(1);
     select_row_of(LOCAL_DISK_ROW, Some("KEY"));
     local_machine_toggle_selected(app);
-    wait_for(|| notice().as_deref() == Some("Could not mount KEY: mount: target is busy"));
-    assert_eq!(notice().as_deref(), Some("Could not mount KEY: mount: target is busy"));
+    wait_for(|| notice(app).as_deref() == Some("Could not mount KEY: mount: target is busy"));
+    assert_eq!(notice(app).as_deref(), Some("Could not mount KEY: mount: target is busy"));
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
     local_machine_toggle_selected(app);
-    wait_for(|| notice().as_deref() == Some("Could not unmount Data: unmount: target is busy"));
-    assert_eq!(notice().as_deref(), Some("Could not unmount Data: unmount: target is busy"));
+    wait_for(|| notice(app).as_deref() == Some("Could not unmount Data: unmount: target is busy"));
+    assert_eq!(notice(app).as_deref(), Some("Could not unmount Data: unmount: target is busy"));
 }
 
 fn monitor() {
@@ -516,7 +475,7 @@ fn monitor() {
     assert_eq!(calls(), "[files]");
     // Not shown: no redraw
     clear_calls();
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
     fake::emit(c"volume-removed", v.cast());
     spin(400);
     assert_eq!(calls(), "");

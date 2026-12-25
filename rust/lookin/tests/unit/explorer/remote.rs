@@ -16,32 +16,30 @@
 //! one's ssh, this program, its host). Needs a display: skipped without
 //! one.
 
-use crate::support::raw_slots::SetPtr;
-use gtk4::prelude::ObjectType as _;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, keep, new_window, spin, text_view, with_tree};
 use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
+use crate::support::gui::{all_of, children, click, click_of, markup_text, nth, press, visible};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{iterate, setenv, terminal_spy, text, tmp_dir, Suite};
+use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::{glib, Button, DropDown, Entry, Label, Popover, Window};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_types::{App, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 use lookin::core::ssh_session::ssh_session_set_program;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
 use lookin::explorer::remote_session::{remote_session_close, remote_session_shutdown};
 use lookin::explorer::remote_store::{find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
-use std::ptr::null_mut;
+use std::os::unix::process::parent_id;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -60,24 +58,6 @@ pub const SUITE: Suite = Suite {
 };
 
 const PREFIX: &str = "rtest-";
-// APP_RESPONSE_* (widgets/dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-// SidebarView (core/app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// gdk/gdkkeysyms.h, gdk/gdkenums.h
-const GDK_KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_A as c_uint;
-const GDK_KEY_A_LOWER: c_uint = 0x061;
-const GDK_KEY_C: c_uint = gtk4::gdk::ffi::GDK_KEY_c as c_uint;
-const GDK_KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
-const GDK_KEY_T: c_uint = gtk4::gdk::ffi::GDK_KEY_t as c_uint;
-const GDK_KEY_X: c_uint = gtk4::gdk::ffi::GDK_KEY_x as c_uint;
-const GDK_KEY_RETURN: c_uint = 0xff0d;
-const GDK_KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
-const GDK_KEY_DELETE: c_uint = 0xffff;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
-
-type W = *mut GtkWidget;
 
 struct Dirs {
     /// The folder of the test
@@ -89,7 +69,6 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// The next dialogs' answers: "o" OK, "a" Save & Connect, "c" Cancel;
     /// text typed first in the entry n with "e<n>=<text>;", a folder chosen
     /// with "f<index>;". Each dialog's title is noted in calls, a message's
@@ -125,14 +104,8 @@ fn set_script(s: &str) {
     SCRIPT.set(s.to_string());
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a live C string
-    unsafe { borrowed(p) }
-}
-
-fn host_name() -> &'static str {
-    // SAFETY: a plain GLib call
-    s(unsafe { gffi::g_get_host_name() }).unwrap()
+fn host_name() -> String {
+    glib::host_name().to_string()
 }
 
 // ---- the fake ssh ----------------------------------------------------------
@@ -169,9 +142,8 @@ fn fake_ssh(args: &[String]) -> ! {
     if let Some(c) = &control {
         let _ = std::fs::write(c, "");
     }
-    // SAFETY: plain libc calls
-    let parent = unsafe { libc::getppid() };
-    while unsafe { libc::getppid() } == parent {
+    let parent = parent_id();
+    while parent_id() == parent {
         std::thread::sleep(Duration::from_millis(50));
     }
     if let Some(c) = &control {
@@ -206,8 +178,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /remote \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(&program);
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.as_bytes()));
     fake::install(); // no disk
     let _ = DIRS.set(Dirs { root });
 }
@@ -223,15 +194,6 @@ fn fini() {
 
 fn on_chrome(_app: App) {
     calls_push("[chrome]");
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 /// The terminal opened last, recorded: "[terminal <folder>]" for a local
@@ -255,8 +217,7 @@ fn took_terminal(remote: bool) {
     }
     let _ = std::fs::remove_file(&log);
     // its ssh ended (no command here): the terminal closed with the panel
-    // SAFETY: the suite's app and its panel
-    while unsafe { g::gtk_widget_get_visible((*app()).term_scroll.ptr()) } != 0 && Instant::now() < end {
+    while visible(app().term_scroll.get().unwrap()) && Instant::now() < end {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -265,90 +226,38 @@ fn took_terminal(remote: bool) {
     calls_push(&format!("[ssh terminal {}]", text.as_deref().unwrap_or("-")));
 }
 
-fn is_a(w: W, t: gffi::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn children(w: W) -> Vec<W> {
-    crate::support::widget_tree::children(w)
-}
-
-fn find_dialog(w: W) -> W {
-    if w.is_null() {
-        return null_mut();
-    }
-    // SAFETY: a live widget
-    if is_a(w, app_dialog_get_type()) && unsafe { g::gtk_widget_get_visible(w) } != 0 {
-        return w;
-    }
-    for c in children(w) {
-        let f = find_dialog(c);
-        if !f.is_null() {
-            return f;
-        }
-    }
-    null_mut()
-}
-
-fn find_all(w: W, t: gffi::GType, out: &mut Vec<W>) {
-    if is_a(w, t) {
-        out.push(w);
-    }
-    for c in children(w) {
-        find_all(c, t, out);
-    }
-}
-
-fn nth(w: W, t: gffi::GType, n: usize) -> W {
-    let mut all = Vec::new();
-    find_all(w, t, &mut all);
-    all.get(n).copied().unwrap_or(null_mut())
-}
-
-fn label_text(w: W) -> &'static str {
-    // SAFETY: a live label
-    s(unsafe { g::gtk_label_get_text(w.cast()) }).unwrap_or("")
-}
-
-unsafe extern "C" fn answer(_data: *mut c_void) -> gffi::gboolean {
-    // SAFETY: the test window
-    let dialog = find_dialog(unsafe { g::gtk_window_get_child(WIN.get().cast()) });
+/// The dialog shown answered as SCRIPT tells
+fn answer(win: &Window) {
     let script = SCRIPT.with_borrow(String::clone);
-    if dialog.is_null() || script.is_empty() {
-        return gffi::GTRUE;
+    let Some(dialog) = all_of::<AppDialog>(win).into_iter().find(|d| visible(d)) else { return };
+    if script.is_empty() {
+        return;
     }
-    // SAFETY: the dialog's widgets
-    unsafe {
-        let title = nth(dialog, g::gtk_label_get_type(), 0);
-        calls_push(&format!("[dialog {}", label_text(title)));
-        let message = nth(dialog, g::gtk_label_get_type(), 1);
-        if g::gtk_label_get_wrap(message.cast()) != 0 {
-            calls_push(&format!(": {}", label_text(message)));
-        }
-        calls_push("]");
-        let mut rest = script.as_str();
-        while rest.starts_with('e') || rest.starts_with('f') {
-            let end = rest.find(';').unwrap();
-            let arg = &rest[1..end];
-            if rest.starts_with('e') {
-                let (n, text) = arg.split_once('=').unwrap();
-                let t = cstr(text);
-                g::gtk_editable_set_text(nth(dialog, g::gtk_entry_get_type(), n.parse().unwrap()).cast(), t.as_ptr());
-            } else {
-                g::gtk_drop_down_set_selected(nth(dialog, g::gtk_drop_down_get_type(), 0).cast(), arg.parse().unwrap());
-            }
-            rest = &rest[end + 1..];
-        }
-        let resp = match rest.as_bytes()[0] {
-            b'o' => APP_RESPONSE_OK,
-            b'a' => APP_RESPONSE_APPLY,
-            _ => APP_RESPONSE_CANCEL,
-        };
-        SCRIPT.set(rest[1..].to_string());
-        app_dialog_response(dialog.cast(), resp);
+    calls_push(&format!("[dialog {}", nth::<Label>(&dialog, 0).text()));
+    let message = nth::<Label>(&dialog, 1);
+    if message.wraps() {
+        calls_push(&format!(": {}", message.text()));
     }
-    gffi::GTRUE
+    calls_push("]");
+    let mut rest = script.as_str();
+    while rest.starts_with(['e', 'f']) {
+        let (typed, after) = rest.split_once(';').unwrap();
+        let arg = &typed[1..];
+        if typed.starts_with('e') {
+            let (n, text) = arg.split_once('=').unwrap();
+            nth::<Entry>(&dialog, n.parse().unwrap()).set_text(text);
+        } else {
+            nth::<DropDown>(&dialog, 0).set_selected(arg.parse().unwrap());
+        }
+        rest = after;
+    }
+    let resp = match rest.as_bytes()[0] {
+        b'o' => APP_RESPONSE_OK,
+        b'a' => APP_RESPONSE_APPLY,
+        _ => APP_RESPONSE_CANCEL,
+    };
+    SCRIPT.set(rest[1..].to_string());
+    dialog.response(resp);
 }
 
 fn config_file(name: &str) -> String {
@@ -361,38 +270,33 @@ fn read_config(name: &str) -> String {
     std::fs::read_to_string(config_file(name)).unwrap_or_else(|_| "(none)".to_string())
 }
 
-fn row_is(r: &RowObj, ty: &std::ffi::CStr) -> bool {
-    r.is(ty.to_str().unwrap())
+fn row_is(r: &RowObj, ty: &str) -> bool {
+    r.is(ty)
 }
 
 /// The rows: " label" (the local machine "L", a folder "label/", a badge in
 /// "<...>" as plain text, expanded "+{...}"; the machines' subtrees left out)
 fn rows_text(out: &mut String, parent: &RowObj) {
-    // SAFETY: live rows of the suite's tree
-    unsafe {
-        for i in 0..parent.n_children() {
-            let c = parent.child(i).expect("a child");
-            if row_is(&c, c"local_machine") {
-                out.push_str(" L");
-                continue;
-            }
-            if !row_is(&c, c"remote") && !row_is(&c, c"remote_folder") && !row_is(&c, c"-") {
-                continue;
-            }
-            out.push_str(&format!(" {}{}", c.label(), if row_is(&c, c"remote_folder") { "/" } else { "" }));
-            if !c.badge().is_empty() {
-                let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                out.push_str(&format!("<{}>", owned(plain).unwrap_or_default()));
-            }
-            if row_is(&c, c"remote") && c.glyph() == "remote-connected" {
-                out.push('*');
-            }
-            if row_is(&c, c"remote_folder") && tree().is_expanded(&c) {
-                out.push_str("+{");
-                rows_text(out, &c);
-                out.push_str(" }");
-            }
+    for i in 0..parent.n_children() {
+        let c = parent.child(i).expect("a child");
+        if row_is(&c, "local_machine") {
+            out.push_str(" L");
+            continue;
+        }
+        if !row_is(&c, "remote") && !row_is(&c, "remote_folder") && !row_is(&c, "-") {
+            continue;
+        }
+        out.push_str(&format!(" {}{}", c.label(), if row_is(&c, "remote_folder") { "/" } else { "" }));
+        if !c.badge().is_empty() {
+                        out.push_str(&format!("<{}>", markup_text(&c.badge())));
+        }
+        if row_is(&c, "remote") && c.glyph() == "remote-connected" {
+            out.push('*');
+        }
+        if row_is(&c, "remote_folder") && tree().is_expanded(&c) {
+            out.push_str("+{");
+            rows_text(out, &c);
+            out.push_str(" }");
         }
     }
 }
@@ -447,34 +351,27 @@ fn xml() -> String {
 /// The view on remotes.xml (none when !sample), no ~/.ssh/config
 fn setup(sample: bool) {
     if APP.get().is_none() {
-        let app = crate::support::app::app_new();
+        let app = app_new();
         APP.set(Some(app));
-        // SAFETY: GTK started; the suite's app; handlers of the signals'
-        // and events' signatures
-        unsafe {
-            (*app).num_workspaces.set(2);
-            (*app).current_ws.set(1);
-            let tree = crate::support::app::new_tree(app);
-            (*app).tree_view.set_ptr(tree.widget().as_ptr().cast());
-            tree.clone()
-                .connect_row_toggled(move |_, row, open| {
-                    remote_handle_row_toggled(app, row, open);
-                });
-            (*app).text_view.set_ptr(g::gtk_text_view_new());
-            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-            let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-            let win = g::gtk_window_new();
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 600, 900);
-            g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
-            g::gtk_window_present(win.cast());
-            (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            remote_attach_context_menu(app);
-            gffi::g_timeout_add(20, Some(answer), null_mut());
-            terminal_spy::setup(app);
-        }
+        app.num_workspaces.set(2);
+        app.current_ws.set(1);
+        with_tree(app);
+        tree().connect_row_toggled(move |_, row, open| {
+            remote_handle_row_toggled(app, row, open);
+        });
+        keep(text_view(app));
+        let scroll = gtk4::ScrolledWindow::builder().child(&tree().widget()).build();
+        let win = new_window(app);
+        win.set_default_size(600, 900);
+        win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
+        win.present();
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        remote_attach_context_menu(app);
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            answer(&win);
+            glib::ControlFlow::Continue
+        });
+        terminal_spy::setup(app);
     }
     let app = app();
     for rm in remote_machines(app) {
@@ -492,13 +389,10 @@ fn setup(sample: bool) {
         let _ = std::fs::remove_file(&p);
     }
     let _ = std::fs::remove_file(format!("{}/.ssh/config", root()));
-    // SAFETY: the suite's app
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        remote_init(app);
-        remote_refresh(app);
-    }
+    app.base_dir.set(Some(root().as_bytes()));
+    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    remote_init(app);
+    remote_refresh(app);
     spin(50);
     calls_clear();
 }
@@ -520,11 +414,11 @@ fn refresh() {
 }
 
 fn set_view(view: c_int) {
-    (*app()).sidebar_view.set(view);
+    app().sidebar_view.set(view);
 }
 
 fn view() -> c_int {
-    (*app()).sidebar_view.get()
+    app().sidebar_view.get()
 }
 
 fn sel_machine() -> MachineRef {
@@ -608,7 +502,6 @@ fn call(f: fn(App)) {
     f(app());
 }
 
-
 fn dialogs() {
     if no_display() {
         return;
@@ -683,8 +576,8 @@ fn dialogs() {
     set_script("");
 }
 
-fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    remote_handle_key(app, keyval, state)
+fn key(app: App, keyval: c_int, state: u32) -> bool {
+    remote_handle_key(app, keyval as u32, state)
 }
 
 fn connect() {
@@ -695,31 +588,28 @@ fn connect() {
     let app = app();
     // c: connected, staying in the view
     select_label("Alpha");
-    assert!(key(app, GDK_KEY_C, 0));
+    assert!(key(app, gdk::GDK_KEY_c, 0));
     spin(300);
     assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
     assert!(sel_machine().borrow().is_connected);
     assert!(row_of("Alpha").badge().contains("Connected"));
     assert_eq!(glyph(&row_of("Alpha")), "remote-connected");
-    assert!(!(*app).current_remote_id.is_set());
+    assert!(!app.current_remote_id.is_set());
     // Enter: its files opened, the workspace on it
     let rm = sel_machine();
     call(remote_activate_selected);
     spin(300);
-    // SAFETY: the suite's app, its machines
-    unsafe {
-        assert_eq!(view(), SIDEBAR_VIEW_FILES);
-        assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
-        assert_eq!(crate::support::text(&(*app).workspaces[1].remote_id).as_deref(), Some("rem_a"));
-        assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
-        // Disconnected: back home
-        assert!(remote_disconnect_machine(app, b"rem_a"));
-        assert!(!rm.borrow().is_connected);
-        assert!(!(*app).current_remote_id.is_set());
-        assert!(!(*app).workspaces[1].remote_id.is_set());
-        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), s(gffi::g_get_home_dir()));
-        assert!(!remote_disconnect_machine(app, b"rem_none"));
-    }
+    assert_eq!(view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(text(&app.current_remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.workspaces[1].remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+    // Disconnected: back home
+    assert!(remote_disconnect_machine(app, b"rem_a"));
+    assert!(!rm.borrow().is_connected);
+    assert!(!app.current_remote_id.is_set());
+    assert!(!app.workspaces[1].remote_id.is_set());
+    assert_eq!(text(&app.base_dir).as_deref(), glib::home_dir().to_str());
+    assert!(!remote_disconnect_machine(app, b"rem_none"));
     // Refused: its message
     set_view(SIDEBAR_VIEW_REMOTE);
     refresh();
@@ -737,81 +627,48 @@ fn connect() {
     call(remote_add_dialog);
     spin(300);
     assert_eq!(view(), SIDEBAR_VIEW_FILES);
-    // SAFETY: the suite's app, its machines
-    unsafe {
-        let id = crate::support::text(&(*app).current_remote_id).as_deref().unwrap().to_owned();
-        let rm = find_machine(app, id.as_bytes()).unwrap();
-        assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
-        assert!(rm.borrow().is_connected);
-        // Already connected: opened again
-        set_view(SIDEBAR_VIEW_REMOTE);
-        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
-        assert!(remote_connect_machine(app, id.as_bytes()));
-        assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
-        assert!(!remote_connect_machine(app, b"rem_none"));
-        // c on a connected machine: disconnected
-        set_view(SIDEBAR_VIEW_REMOTE);
-        refresh();
-        select_label("Delta");
-        call(remote_toggle_connect_selected);
-        assert!(!rm.borrow().is_connected);
-    }
+    let id = text(&app.current_remote_id).as_deref().unwrap().to_owned();
+    let rm = find_machine(app, id.as_bytes()).unwrap();
+    assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
+    assert!(rm.borrow().is_connected);
+    // Already connected: opened again
+    set_view(SIDEBAR_VIEW_REMOTE);
+    app.base_dir.set(Some(root().as_bytes()));
+    assert!(remote_connect_machine(app, id.as_bytes()));
+    assert_eq!(text(&app.base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+    assert!(!remote_connect_machine(app, b"rem_none"));
+    // c on a connected machine: disconnected
+    set_view(SIDEBAR_VIEW_REMOTE);
+    refresh();
+    select_label("Delta");
+    call(remote_toggle_connect_selected);
+    assert!(!rm.borrow().is_connected);
     set_script("");
 }
 
-fn find_popover() -> W {
-    let mut found = null_mut();
-    // SAFETY: the suite's app and its view
-    unsafe {
-        for c in children((*app()).tree_view.ptr()) {
-            if is_a(c, g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                found = c;
-            }
-        }
-    }
-    found
+fn popovers() -> Vec<Popover> {
+    children(app().tree_view.get().unwrap()).into_iter().filter_map(|c| c.downcast().ok()).collect()
+}
+
+fn find_popover() -> Popover {
+    popovers().into_iter().rfind(|p| p.is_visible()).expect("the menu")
 }
 
 /// The menu (a click below the rows) and its entries "label (key)", the
 /// menu left open
 fn menu_text() -> String {
-    // SAFETY: the suite's app, its view and controllers
-    unsafe {
-        let list = g::gtk_widget_observe_controllers((*app()).tree_view.ptr());
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(list) {
-            let c = gtk4::gio::ffi::g_list_model_get_item(list, i);
-            if is_a(c.cast(), g::gtk_gesture_click_get_type()) && g::gtk_gesture_single_get_button(c.cast()) == GDK_BUTTON_SECONDARY {
-                gobject::g_signal_emit_by_name(c.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 880.0f64); // below the rows
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-    }
+    press(&click_of(app().tree_view.get().unwrap(), gdk::GDK_BUTTON_SECONDARY), 1, 10.0, 880.0); // below the rows
     spin(30);
-    let pop = find_popover();
-    assert!(!pop.is_null());
-    let mut buttons = Vec::new();
-    // SAFETY: a type function
-    find_all(pop, unsafe { g::gtk_button_get_type() }, &mut buttons);
-    let mut out = String::new();
-    for (i, &b) in buttons.iter().enumerate() {
-        // SAFETY: a type function
-        let lt = unsafe { g::gtk_label_get_type() };
-        let k = nth(b, lt, 1);
-        out.push_str(&format!("{}{}", if i > 0 { "|" } else { "" }, label_text(nth(b, lt, 0))));
-        if !k.is_null() {
-            out.push_str(&format!(" ({})", label_text(k)));
-        }
-    }
-    out
+    let entries = all_of::<Button>(find_popover()).into_iter().map(|b| {
+        let labels = all_of::<Label>(b);
+        let key = labels.get(1).map_or(String::new(), |k| format!(" ({})", k.text()));
+        format!("{}{key}", labels[0].text())
+    });
+    entries.collect::<Vec<_>>().join("|")
 }
 
 fn click_menu(n: usize) {
-    let mut buttons = Vec::new();
-    // SAFETY: a type function
-    find_all(find_popover(), unsafe { g::gtk_button_get_type() }, &mut buttons);
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(buttons[n].cast(), c"clicked".as_ptr()) };
+    click(nth::<Button>(find_popover(), n));
     spin(30);
 }
 
@@ -823,12 +680,12 @@ fn keys_and_menu() {
     let app = app();
     select_label("Beta");
     // Ctrl: not the view's; another view: nothing
-    assert!(!key(app, GDK_KEY_A_LOWER, GDK_CONTROL_MASK));
-    assert!(!key(app, GDK_KEY_X, 0));
+    assert!(!key(app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
+    assert!(!key(app, gdk::GDK_KEY_x, 0));
     set_view(SIDEBAR_VIEW_FILES);
-    assert!(!key(app, GDK_KEY_T, 0));
+    assert!(!key(app, gdk::GDK_KEY_t, 0));
     set_view(SIDEBAR_VIEW_REMOTE);
-    assert!(key(app, GDK_KEY_T, 0));
+    assert!(key(app, gdk::GDK_KEY_t, 0));
     #[cfg(have_vte)]
     {
         calls_clear();
@@ -838,10 +695,10 @@ fn keys_and_menu() {
     // r, d, a, A with their dialogs (Cancel)
     calls_clear();
     set_script("cccc");
-    assert!(key(app, GDK_KEY_R, 0));
-    assert!(key(app, GDK_KEY_DELETE, 0));
-    assert!(key(app, GDK_KEY_A_LOWER, 0));
-    assert!(key(app, GDK_KEY_A, 0));
+    assert!(key(app, gdk::GDK_KEY_r, 0));
+    assert!(key(app, gdk::GDK_KEY_Delete, 0));
+    assert!(key(app, gdk::GDK_KEY_a, 0));
+    assert!(key(app, gdk::GDK_KEY_A, 0));
     assert_eq!(
         calls(),
         format!(
@@ -854,13 +711,13 @@ fn keys_and_menu() {
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = format!("{dir}/config");
     std::fs::write(&cfg, format!("Host cfghost\n  HostName {PREFIX}cfg\n  User v\n")).unwrap(); // a host not known yet
-    assert!(key(app, GDK_KEY_F5, GDK_CONTROL_MASK));
+    assert!(key(app, gdk::GDK_KEY_F5, gdk::GDK_CONTROL_MASK));
     assert!(find_in(&top(), "cfghost").is_some());
     assert_eq!(selected(), "Beta");
     let _ = std::fs::remove_file(&cfg);
     // Enter on a folder: expanded or collapsed
     select_label("Spare");
-    assert!(key(app, GDK_KEY_RETURN, 0));
+    assert!(key(app, gdk::GDK_KEY_Return, 0));
     assert!(is_expanded(&row_of("Spare")));
     // Enter on nothing: the add dialog
     tree().unselect_all();
@@ -892,7 +749,7 @@ fn keys_and_menu() {
     );
     click_menu(0);
     assert!(!is_expanded(&row_of("Spare")));
-    select_label(host_name());
+    select_label(&host_name());
     assert_eq!(
         menu_text(),
         "Open in Explorer (Enter)|Open Terminal (t)|Add Remote Machine… (a)|New Folder… (Shift+A)|\
@@ -912,9 +769,6 @@ fn keys_and_menu() {
     assert!(!any_expanded(app));
     // The menus closed go away (one popover left per right-click before)
     spin(50);
-    // SAFETY: the suite's app and its view; a type function
-    let (view, pt) = unsafe { ((*app).tree_view.ptr(), g::gtk_popover_get_type()) };
-    let left = children(view).into_iter().filter(|&c| is_a(c, pt)).count();
-    assert_eq!(left, 0);
+    assert_eq!(popovers().len(), 0);
     set_script("");
 }

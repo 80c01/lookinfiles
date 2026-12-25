@@ -11,26 +11,24 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr};
+use crate::support::app::{app_new, keep, notice, notice_clear};
 use crate::support::display::no_display;
+use crate::support::editor::{list_push, list_tabs, tab_new};
+use crate::support::gui::{label_text, last};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::support::{setenv, text, tmp_dir, Suite};
+use gtk4::gio::IOErrorEnum;
+use gtk4::glib;
+use gtk4::prelude::*;
+use lookin::core::app_events::notice_get;
+use lookin::core::app_types::{App, Tab};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor_watch::{editor_watch_disk_changed, editor_watch_record};
 use lookin::explorer::file_moves::*;
-use std::ffi::c_char;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
 pub const SUITE: Suite = Suite {
@@ -40,11 +38,6 @@ pub const SUITE: Suite = Suite {
     init: Some(init),
     fini: Some(fini),
 };
-
-// GIOErrorEnum (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_EXISTS;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
 
 const HOST: &str = "file-moves-test-host";
 const REMOTE: &str = "/virtual/fm";
@@ -82,8 +75,7 @@ fn init() {
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /file_moves \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let p = cstr(program.to_str().unwrap());
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(program.to_str().unwrap().as_bytes()));
     ROOT.set(root).unwrap();
 }
 
@@ -107,45 +99,34 @@ fn there(rel: &str) -> bool {
 }
 
 fn tab_on(app: App, path: &str) -> Tab {
-    // SAFETY: a zeroed EditorTab as g_new0(); GTK is started
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, Some(path));
-        let p = cstr(path);
-        (*tab).name.set(lookin::glib::take(gffi::g_path_get_basename(p.as_ptr())).as_deref());
-        (*tab).is_buffer.set(true);
-        (*tab).tab_label.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
-        gobject::g_object_ref_sink((*tab).tab_label.ptr().cast());
-        g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_image_new());
-        g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_label_new((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
-        crate::support::editor::list_push(&(*app).editors, &tab);
-        tab
-    }
+    let tab = tab_new(None, Some(path));
+    let name = path.rsplit('/').next().unwrap();
+    tab.name.set(Some(name.as_bytes()));
+    tab.is_buffer.set(true);
+    let label = keep(gtk4::Box::new(gtk4::Orientation::Horizontal, 0));
+    label.append(&gtk4::Image::new());
+    label.append(&gtk4::Label::new(Some(name)));
+    tab.tab_label.set(Some(label.upcast_ref()));
+    list_push(&app.editors, &tab);
+    tab
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a live C string
-    unsafe { borrowed(p) }
-}
-
-fn label_of(tab: &Tab) -> Option<&'static str> {
-    // SAFETY: a tab of tab_on()
-    s(unsafe { g::gtk_label_get_text(g::gtk_widget_get_last_child((*tab).tab_label.ptr()).cast()) })
+fn label_of(tab: &Tab) -> String {
+    label_text(last(tab.tab_label.get().unwrap()))
 }
 
 fn path(tab: &Tab) -> Option<String> {
-    crate::support::text(&(*tab).path)
+    text(&tab.path)
 }
 
-fn assert_notice(app: App, text: Option<&str>, undo: bool) {
-    let mut u = (!undo) as i32;
-    // SAFETY: a live AppData
-    let got = s(unsafe { app_notice_get(app, &mut u, null_mut()) });
-    assert_eq!(got, text);
-    assert_eq!(u, undo as i32);
+fn assert_notice(app: App, text: &str, undo: bool) {
+    let (got, u, _) = notice_get(app);
+    assert_eq!(got.as_deref(), Some(text.as_bytes()));
+    assert_eq!(u, undo);
 }
 
 /// The error of a call (domain, code, message); None when unset
-struct Err(Option<gtk4::glib::Error>);
+struct Err(Option<glib::Error>);
 
 impl Err {
     fn new() -> Err {
@@ -153,7 +134,7 @@ impl Err {
     }
     /// Keep the error of result (as a GError location, the first one
     /// stays); true when it is Ok
-    fn keep(&mut self, result: Result<(), gtk4::glib::Error>) -> bool {
+    fn keep(&mut self, result: Result<(), glib::Error>) -> bool {
         let Some(e) = result.err() else { return true };
         self.0.get_or_insert(e);
         false
@@ -161,11 +142,9 @@ impl Err {
     fn is_set(&self) -> bool {
         self.0.is_some()
     }
-    fn assert_io(&self, code: i32) {
-        let e = self.0.as_ref().expect("an error");
-        use gtk4::glib::translate::IntoGlib;
+    fn assert_io(&self, kind: IOErrorEnum) {
         // kind() is None for another domain
-        assert_eq!(e.kind::<gtk4::gio::IOErrorEnum>().map(|k| k.into_glib()), Some(code));
+        assert_eq!(self.0.as_ref().expect("an error").kind::<IOErrorEnum>(), Some(kind));
     }
     fn message(&self) -> &str {
         self.0.as_ref().map_or("", |e| e.message())
@@ -192,29 +171,21 @@ fn can_undo(app: App) -> bool {
 }
 
 fn expanded_has(app: App, p: &str) -> bool {
-    (*app).expanded_paths.borrow().contains(p.as_bytes())
+    app.expanded_paths.borrow().contains(p.as_bytes())
 }
 
 fn expanded_size(app: App) -> u32 {
-    (*app).expanded_paths.borrow().len() as u32
+    app.expanded_paths.borrow().len() as u32
 }
 
 fn free_app(app: App) {
-    // SAFETY: an AppData of this suite, its tabs of tab_on()
-    unsafe {
-        for tab in crate::support::editor::list_tabs(&(*app).editors) {
-            (*tab).path.clear();
-            (*tab).name.clear();
-            gobject::g_object_unref((*tab).tab_label.ptr().cast());
-            if (*tab).buffer.is_set() {
-                gobject::g_object_unref((*tab).buffer.ptr().cast());
-            }
-            drop(tab);
-        }
-        (*app).editors.borrow_mut().clear();
-        (*app).expanded_paths.borrow_mut().clear();
-        (*app).base_dir.clear();
+    for tab in list_tabs(&app.editors) {
+        tab.path.clear();
+        tab.name.clear();
     }
+    app.editors.borrow_mut().clear();
+    app.expanded_paths.borrow_mut().clear();
+    app.base_dir.clear();
 }
 
 fn rename() {
@@ -222,10 +193,7 @@ fn rename() {
         return;
     }
     let app = app_new();
-    // SAFETY: a fresh AppData
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref());
-    }
+    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     let dir = at("dir");
     let moved = at("moved");
     let inner = at("dir/sub/f.c");
@@ -234,13 +202,13 @@ fn rename() {
     std::fs::create_dir(&dir).unwrap();
     let sub = at("dir/sub");
     std::fs::create_dir(&sub).unwrap();
-    (*app).expanded_paths.borrow_mut().insert(dir.clone().into_bytes());
+    app.expanded_paths.borrow_mut().insert(dir.clone().into_bytes());
     let on_dir = tab_on(app, &dir);
     let below = tab_on(app, &inner);
     let other = tab_on(app, &longer);
     let bs = tab_on(app, &back);
     let nopath = tab_on(app, "x");
-    (*nopath).path.clear();
+    nopath.path.clear();
     assert!(!can_undo(app));
 
     let mut err = Err::new();
@@ -249,32 +217,32 @@ fn rename() {
     assert!(!there("dir"));
     assert!(there("moved/sub"));
     assert_eq!(path(&on_dir).as_deref(), Some(moved.as_str()));
-    assert_eq!(crate::support::text(&(*on_dir).name).as_deref(), Some("moved"));
-    assert_eq!(label_of(&on_dir), Some("moved"));
+    assert_eq!(text(&on_dir.name).as_deref(), Some("moved"));
+    assert_eq!(label_of(&on_dir), "moved");
     let inner_moved = at("moved/sub/f.c");
     assert_eq!(path(&below).as_deref(), Some(inner_moved.as_str()));
-    assert_eq!(crate::support::text(&(*below).name).as_deref(), Some("f.c"));
-    assert_eq!(label_of(&below), Some("f.c"));
+    assert_eq!(text(&below.name).as_deref(), Some("f.c"));
+    assert_eq!(label_of(&below), "f.c");
     assert_eq!(path(&other).as_deref(), Some(longer.as_str()));
-    assert_eq!(label_of(&other), Some("dirx"));
+    assert_eq!(label_of(&other), "dirx");
     let back_moved = format!("{moved}\\w.c");
     assert_eq!(path(&bs).as_deref(), Some(back_moved.as_str()));
     assert_eq!(path(&nopath), None);
     assert!(expanded_has(app, &moved));
-    assert_notice(app, Some("Renamed “dir” to “moved”"), true);
+    assert_notice(app, "Renamed “dir” to “moved”", true);
     assert!(can_undo(app));
 
     // A name taken, a missing source: nothing moved, nothing remembered
     touch("taken");
     let taken = at("taken");
     assert!(!rename_p(app, &moved, &taken, &mut err));
-    err.assert_io(G_IO_ERROR_EXISTS);
+    err.assert_io(IOErrorEnum::Exists);
     assert_eq!(err.message(), "“taken” already exists");
     err.clear();
     let nothing = at("nothing");
     let nothing2 = at("nothing2");
     assert!(!rename_p(app, &nothing, &nothing2, &mut err));
-    err.assert_io(G_IO_ERROR_NOT_FOUND);
+    err.assert_io(IOErrorEnum::NotFound);
     err.clear();
     assert!(!rename_p(app, &nothing, &nothing2, &mut Err::new()));
     assert!(exists(&moved));
@@ -284,16 +252,16 @@ fn rename() {
     assert!(exists(&link)); // a broken link exists
 
     // Undo: back, the tabs too, the top folder not added to the expanded
-    (*app).expanded_paths.borrow_mut().clear();
+    app.expanded_paths.borrow_mut().clear();
     assert_eq!(undo(app).as_deref(), Some(dir.as_str()));
     assert!(there("dir/sub"));
     assert_eq!(path(&on_dir).as_deref(), Some(dir.as_str()));
     assert_eq!(path(&below).as_deref(), Some(inner.as_str()));
-    assert_notice(app, Some("Renamed back to “dir”"), false);
+    assert_notice(app, "Renamed back to “dir”", false);
     assert_eq!(expanded_size(app), 0);
     assert!(!can_undo(app));
     assert_eq!(undo(app), None);
-    assert_notice(app, Some("Nothing to undo"), false);
+    assert_notice(app, "Nothing to undo", false);
 
     // Undo below the top: its folder expanded
     let f1 = at("dir/sub/one");
@@ -308,7 +276,7 @@ fn rename() {
     assert!(rename_p(app, &f1, &f2, &mut Err::new()));
     std::fs::write(&f1, "again").unwrap();
     assert_eq!(undo(app), None);
-    assert_notice(app, Some("Cannot undo: “one” already exists"), false);
+    assert_notice(app, "Cannot undo: “one” already exists", false);
     assert!(!can_undo(app));
 
     free_app(app);
@@ -326,18 +294,15 @@ fn watch() {
         return;
     }
     let app = app_new();
-    // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref())};
+    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     touch("w1.txt");
     let w1 = at("w1.txt");
     let w2 = at("w2.txt");
     let tab = tab_on(app, &w1);
-    // SAFETY: a tab of tab_on(), GTK started
-    unsafe {
-        (*tab).app.set(Some(app));
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        editor_watch_record(&tab);
-    }
+    tab.app.set(Some(app));
+    let buffer = gtk4::TextBuffer::new(None);
+    tab.buffer.set(Some(&buffer));
+    editor_watch_record(&tab);
     std::fs::write(&w1, "longer text").unwrap();
     assert!(editor_watch_disk_changed(&tab, None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
@@ -360,8 +325,7 @@ fn remote() {
     touch("rmt/b");
     vfs_mount(REMOTE.as_bytes(), &target, Some(real.as_bytes()));
     let app = app_new();
-    // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(REMOTE)).as_deref())};
+    app.base_dir.set(Some(REMOTE.as_bytes()));
     let r = |n: &str| format!("{REMOTE}/{n}");
     assert!(exists(&r("a")));
     assert!(!exists(&r("none")));
@@ -377,7 +341,7 @@ fn remote() {
     touch("here.txt");
     let here = at("here.txt");
     assert!(!rename_p(app, &here, &r("fresh"), &mut err));
-    err.assert_io(G_IO_ERROR_NOT_SUPPORTED);
+    err.assert_io(IOErrorEnum::NotSupported);
     err.clear();
     assert!(there("here.txt"));
     assert!(!there("rmt/fresh"));
@@ -385,7 +349,7 @@ fn remote() {
     assert!(err.keep(file_moves_delete_remote(app, r("b").as_bytes())));
     assert!(!err.is_set());
     assert!(!there("rmt/b"));
-    assert_notice(app, Some("Deleted “b”"), false);
+    assert_notice(app, "Deleted “b”", false);
     assert!(!can_undo(app));
     vfs_unmount(REMOTE.as_bytes());
     let _ = std::fs::remove_file(&sock);
@@ -397,37 +361,30 @@ fn trash() {
         return;
     }
     let app = app_new();
-    // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref())};
+    app.base_dir.set(Some(root().to_str().unwrap().as_bytes()));
     touch("bin.txt");
     let p = at("bin.txt");
     let mut err = Err::new();
     assert!(err.keep(file_moves_trash(app, p.as_bytes())));
     assert!(!err.is_set());
     assert!(!there("bin.txt"));
-    assert_notice(app, Some("Moved “bin.txt” to the trash"), true);
+    assert_notice(app, "Moved “bin.txt” to the trash", true);
     assert!(can_undo(app));
     assert_eq!(undo(app).as_deref(), Some(p.as_str()));
     assert!(there("bin.txt"));
-    assert_notice(app, Some("Restored “bin.txt” from the trash"), false);
+    assert_notice(app, "Restored “bin.txt” from the trash", false);
     // A missing file: not trashed, the undo kept as it was (none)
     assert!(!err.keep(file_moves_trash(app, at("missing").as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert!(!can_undo(app));
     // A remote delete of a local path fails, with no notice
-    // SAFETY: a live AppData, NULL text
-    unsafe { app_notice(app, null(), 0) };
+    notice_clear(app);
     assert!(!err.keep(file_moves_delete_remote(app, p.as_bytes())));
     assert!(err.is_set());
     err.clear();
-    assert_notice_none(app);
+    assert_eq!(notice(app), None);
     let _ = std::fs::remove_file(&p);
     free_app(app);
-}
-
-fn assert_notice_none(app: App) {
-    // SAFETY: a live AppData
-    assert!(unsafe { app_notice_get(app, null_mut(), null_mut()) }.is_null());
 }
 

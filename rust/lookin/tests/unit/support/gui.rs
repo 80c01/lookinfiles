@@ -325,3 +325,8 @@ pub fn pixbuf(w: i32, h: i32, alpha: bool, rgba: u32) -> gtk4::gdk_pixbuf::Pixbu
     pix.fill(rgba);
     pix
 }
+
+/// The text of a Pango markup, its tags taken off
+pub fn markup_text(markup: &str) -> String {
+    gtk4::pango::parse_markup(markup, '\0').expect("valid markup").1.to_string()
+}
