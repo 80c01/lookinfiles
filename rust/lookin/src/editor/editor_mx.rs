@@ -7,7 +7,6 @@
 //! :Implementation, :TypeDefinition).
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_nav::CodeNavMessageFunc;
@@ -16,6 +15,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_app;
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 

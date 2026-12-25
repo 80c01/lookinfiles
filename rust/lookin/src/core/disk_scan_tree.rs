@@ -2,7 +2,8 @@
 //! the entries of a folder (see core/disk_scan.rs)
 
 use super::{
-    disk_age_of, disk_size_of, is_sep, tally_add, trimmed_path, DiskFile, DiskScan, DiskTally, AGE_COUNT, SEP, SIZE_COUNT,
+    disk_age_of, disk_size_of, is_sep, tally_add, trimmed_path, DiskFile, DiskScan, DiskTally, AGE_COUNT, SEP,
+    SIZE_COUNT,
 };
 use crate::glib;
 use std::cell::RefCell;
@@ -150,9 +151,10 @@ impl DiskTree {
 
     /// The folder at parts below the root
     fn walk(&self, parts: &[&[u8]]) -> Option<NodeId> {
-        parts.iter().filter(|p| !p.is_empty()).try_fold(Self::ROOT, |id, part| {
-            self.children(id).find(|(_, c)| c.name == *part).map(|(c, _)| c)
-        })
+        parts
+            .iter()
+            .filter(|p| !p.is_empty())
+            .try_fold(Self::ROOT, |id, part| self.children(id).find(|(_, c)| c.name == *part).map(|(c, _)| c))
     }
 
     /// The entries of a folder, largest first: its folders, its listed files
@@ -160,8 +162,10 @@ impl DiskTree {
     pub fn entries(&self, id: NodeId, max: usize) -> Vec<DiskEntry> {
         let node = self.node(id);
         let folders = self.children(id).map(|(c, n)| DiskEntry { size: n.size, dir: Some(c), ..DiskEntry::default() });
-        let files = node.files.iter().map(|f| DiskEntry { size: f.size, file: Some(f.name.clone()), ..DiskEntry::default() });
-        let other = DiskEntry { size: node.other_files_size(), count: node.other_files_count(), ..DiskEntry::default() };
+        let files =
+            node.files.iter().map(|f| DiskEntry { size: f.size, file: Some(f.name.clone()), ..DiskEntry::default() });
+        let other =
+            DiskEntry { size: node.other_files_size(), count: node.other_files_count(), ..DiskEntry::default() };
         let mut entries: Vec<DiskEntry> = folders.chain(files).chain([other]).filter(|e| e.size > 0).collect();
         entries.sort_by_key(|a| std::cmp::Reverse(a.size));
         if max > 0 && entries.len() > max {

@@ -80,7 +80,8 @@ pub fn disk_size_name(size: c_int) -> &'static CStr {
 
 /// Short label of a size group (the units of the criteria: not translated)
 pub fn disk_size_label(size: c_int) -> &'static CStr {
-    const LABELS: [&CStr; SIZE_COUNT as usize] = [c"0", c"<1k", c"1k", c"10k", c"100k", c"1M", c"10M", c"100M", c"1G", c"10G+"];
+    const LABELS: [&CStr; SIZE_COUNT as usize] =
+        [c"0", c"<1k", c"1k", c"10k", c"100k", c"1M", c"10M", c"100M", c"1G", c"10G+"];
     let i = if (size as u32) < SIZE_COUNT as u32 { size } else { SIZE_HUGE };
     LABELS[i as usize]
 }
@@ -153,7 +154,12 @@ pub fn disk_group_tip(name: &CStr, t: &DiskTally, all_count: u64, all_size: u64)
     let size = glib::format_size(t.size);
     let size_pct = disk_format_percent(t.size, all_size);
     let mut tip = name.to_bytes().to_vec();
-    for (sep, s) in [(&b"\n"[..], files.as_bytes()), (b" (", files_pct.as_bytes()), (b")\n", &size[..]), (b" (", size_pct.as_bytes())] {
+    for (sep, s) in [
+        (&b"\n"[..], files.as_bytes()),
+        (b" (", files_pct.as_bytes()),
+        (b")\n", &size[..]),
+        (b" (", size_pct.as_bytes()),
+    ] {
         tip.extend_from_slice(sep);
         tip.extend_from_slice(s);
     }

@@ -62,7 +62,12 @@ fn text_or(p: *const c_char, empty: &'static [u8]) -> Vec<u8> {
     }
 }
 
-unsafe extern "C" fn on_libssh_log(priority: c_int, function: *const c_char, buffer: *const c_char, _data: *mut c_void) {
+unsafe extern "C" fn on_libssh_log(
+    priority: c_int,
+    function: *const c_char,
+    buffer: *const c_char,
+    _data: *mut c_void,
+) {
     let mut line = format!("libssh({}) ", priority).into_bytes();
     line.extend_from_slice(&text_or(function, b""));
     line.extend_from_slice(b": ");

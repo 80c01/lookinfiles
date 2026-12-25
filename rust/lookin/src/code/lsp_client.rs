@@ -7,12 +7,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::formats::json_view::JsonValue;
 use crate::code::lsp_protocol::{
-    lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification,
-    lsp_params_cancel, lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize,
-    lsp_parse_capabilities, lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
+    lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification, lsp_params_cancel,
+    lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize, lsp_parse_capabilities,
+    lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
 };
+use crate::formats::json_view::JsonValue;
 use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
@@ -295,14 +295,19 @@ impl LspClient {
     /// As new(), for a server on a remote machine when map gives the
     /// machine's folder here and there: the paths of the messages mapped
     /// between them, the command not run in root (not here)
-    pub fn new_mapped(argv: &[&[u8]], root: Option<&[u8]>, map: Option<(&[u8], &[u8])>, on_state: Option<LspStateFunc>)
-                      -> Result<LspClient, gl::Error> {
+    pub fn new_mapped(
+        argv: &[&[u8]],
+        root: Option<&[u8]>,
+        map: Option<(&[u8], &[u8])>,
+        on_state: Option<LspStateFunc>,
+    ) -> Result<LspClient, gl::Error> {
         let Some(program) = argv.first() else {
             return Err(gl::Error::new(gio::IOErrorEnum::InvalidArgument, "No server command"));
         };
         let args: Vec<std::path::PathBuf> = argv.iter().map(|a| glib::path_from_bytes(a)).collect();
-        let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE
-                                                    | gio::SubprocessFlags::STDERR_SILENCE);
+        let launcher = gio::SubprocessLauncher::new(
+            gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
+        );
         // A remote machine's folder is not here (the command goes there itself)
         if let (Some(root), None) = (root, map) {
             launcher.set_cwd(glib::path_from_bytes(root));
@@ -365,7 +370,11 @@ impl LspClient {
 
     /// The server's capabilities, once it is ready
     pub fn capabilities(&self) -> Option<&LspCapabilities> {
-        if self.0.state.get() == READY { self.0.caps.get() } else { None }
+        if self.0.state.get() == READY {
+            self.0.caps.get()
+        } else {
+            None
+        }
     }
 
     /// The project root, as seen here

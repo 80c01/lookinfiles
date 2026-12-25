@@ -7,8 +7,8 @@
 //!   (`set_rust_data()`), plain pointers used as flags (`set_data_ptr()`);
 //! - signals and calls gtk4-rs does not wrap.
 
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, ToGlibPtr};
 use crate::core::app_slots::PageList;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, ToGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_void, CStr};
 
@@ -48,7 +48,9 @@ pub unsafe fn set_data_full<O: IsA<gtk4::glib::Object>>(
     destroy: Option<unsafe extern "C" fn(*mut c_void)>,
 ) {
     // SAFETY: a live object, a C string key; destroy takes data
-    unsafe { gtk4::glib::gobject_ffi::g_object_set_data_full(object.as_ref().to_glib_none().0, key.as_ptr(), data, destroy) }
+    unsafe {
+        gtk4::glib::gobject_ffi::g_object_set_data_full(object.as_ref().to_glib_none().0, key.as_ptr(), data, destroy)
+    }
 }
 
 /// Disconnect the handlers of object whose data is data: those GTK connects
@@ -58,8 +60,15 @@ pub fn disconnect_handlers_of(object: &impl IsA<gtk4::glib::Object>, data: &impl
     let data: *mut gobject::GObject = data.as_ref().to_glib_none().0;
     // SAFETY: a live object; data is only compared with the handlers' own
     unsafe {
-        gobject::g_signal_handlers_disconnect_matched(object.as_ref().to_glib_none().0, gobject::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                      std::ptr::null_mut(), std::ptr::null_mut(), data.cast())
+        gobject::g_signal_handlers_disconnect_matched(
+            object.as_ref().to_glib_none().0,
+            gobject::G_SIGNAL_MATCH_DATA,
+            0,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            data.cast(),
+        )
     }
 }
 
@@ -119,7 +128,9 @@ pub fn pango_cairo_context() -> gtk4::pango::Context {
         fn pango_cairo_font_map_get_default() -> *mut c_void;
     }
     // SAFETY: the default font map, owned by Pango; the context is new
-    unsafe { from_glib_full(gtk4::pango::ffi::pango_font_map_create_context(pango_cairo_font_map_get_default().cast())) }
+    unsafe {
+        from_glib_full(gtk4::pango::ffi::pango_font_map_create_context(pango_cairo_font_map_get_default().cast()))
+    }
 }
 
 /// The key of Rust data of type T: never read back as another type
@@ -191,19 +202,32 @@ type EditedFn = std::rc::Rc<dyn Fn(&gtk4::TextBuffer, &mut gtk4::TextIter)>;
 /// Run f after each insertion in buffer and each deletion, until owner goes
 /// away. f gets the place of the edit, the iterator of whoever edits: when f
 /// edits the buffer itself, it sets it to a valid iterator of buffer
-pub fn connect_edited_after(buffer: &gtk4::TextBuffer, owner: &impl IsA<gtk4::glib::Object>,
-                            f: impl Fn(&gtk4::TextBuffer, &mut gtk4::TextIter) + 'static) {
+pub fn connect_edited_after(
+    buffer: &gtk4::TextBuffer,
+    owner: &impl IsA<gtk4::glib::Object>,
+    f: impl Fn(&gtk4::TextBuffer, &mut gtk4::TextIter) + 'static,
+) {
     use gtk4::ffi::{GtkTextBuffer, GtkTextIter};
     use gtk4::glib::gobject_ffi::{g_signal_connect_data, GClosure, G_CONNECT_AFTER};
     use gtk4::glib::translate::from_glib;
     use std::ffi::{c_char, c_int};
 
-    unsafe extern "C" fn inserted(b: *mut GtkTextBuffer, at: *mut GtkTextIter, _text: *const c_char, _len: c_int,
-                                  f: *mut EditedFn) {
+    unsafe extern "C" fn inserted(
+        b: *mut GtkTextBuffer,
+        at: *mut GtkTextIter,
+        _text: *const c_char,
+        _len: c_int,
+        f: *mut EditedFn,
+    ) {
         // SAFETY: the signal's arguments, alive during its emission
         unsafe { (*f)(&from_glib_borrow(b), gtk4::TextIter::from_glib_ptr_borrow_mut(at)) }
     }
-    unsafe extern "C" fn deleted(b: *mut GtkTextBuffer, start: *mut GtkTextIter, end: *mut GtkTextIter, f: *mut EditedFn) {
+    unsafe extern "C" fn deleted(
+        b: *mut GtkTextBuffer,
+        start: *mut GtkTextIter,
+        end: *mut GtkTextIter,
+        f: *mut EditedFn,
+    ) {
         // SAFETY: as in inserted(); both ends of a range deleted are one place
         unsafe {
             (*f)(&from_glib_borrow(b), gtk4::TextIter::from_glib_ptr_borrow_mut(start));
@@ -223,8 +247,13 @@ pub fn connect_edited_after(buffer: &gtk4::TextBuffer, owner: &impl IsA<gtk4::gl
         unsafe {
             let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
             from_glib::<_, gtk4::glib::SignalHandlerId>(g_signal_connect_data(
-                gtk4::glib::object::ObjectType::as_ptr(buffer).cast(), signal.as_ptr(), Some(handler), data.cast(), Some(free),
-                G_CONNECT_AFTER))
+                gtk4::glib::object::ObjectType::as_ptr(buffer).cast(),
+                signal.as_ptr(),
+                Some(handler),
+                data.cast(),
+                Some(free),
+                G_CONNECT_AFTER,
+            ))
         }
     });
     let buffer = buffer.downgrade();

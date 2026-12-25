@@ -2,10 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib;
-use std::ffi::c_int;
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_symbol::CodeSymbol;
+use crate::glib;
+use std::ffi::c_int;
 
 /// The longest argument read ({title}, {key}): an unclosed brace stops there
 const GROUP_MAX: usize = 4096;
@@ -325,7 +325,11 @@ impl Scan<'_> {
         }
         let kind = &self.t[type_..q];
         self.move_to(q);
-        if kind.is_empty() || kind.eq_ignore_ascii_case(b"string") || kind.eq_ignore_ascii_case(b"comment") || kind.eq_ignore_ascii_case(b"preamble") {
+        if kind.is_empty()
+            || kind.eq_ignore_ascii_case(b"string")
+            || kind.eq_ignore_ascii_case(b"comment")
+            || kind.eq_ignore_ascii_case(b"preamble")
+        {
             return;
         }
         self.skip_spaces(true);
@@ -413,14 +417,34 @@ const MACRO_DEFS: [&[u8]; 15] = [
     b"xdef",
     b"let",
 ];
-const ENV_DEFS: [&[u8]; 5] = [b"newenvironment", b"renewenvironment", b"NewDocumentEnvironment", b"RenewDocumentEnvironment", b"newtheorem"];
-const VERBATIM: [&[u8]; 10] = [b"verbatim", b"verbatim*", b"Verbatim", b"Verbatim*", b"BVerbatim", b"lstlisting", b"minted", b"comment", b"filecontents", b"filecontents*"];
+const ENV_DEFS: [&[u8]; 5] =
+    [b"newenvironment", b"renewenvironment", b"NewDocumentEnvironment", b"RenewDocumentEnvironment", b"newtheorem"];
+const VERBATIM: [&[u8]; 10] = [
+    b"verbatim",
+    b"verbatim*",
+    b"Verbatim",
+    b"Verbatim*",
+    b"BVerbatim",
+    b"lstlisting",
+    b"minted",
+    b"comment",
+    b"filecontents",
+    b"filecontents*",
+];
 
 /// The labels, citations, commands and environments defined in a LaTeX or
 /// BibTeX text: all of them, or those named only_name
 pub fn code_scan_tex(t: &[u8], only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
-    let mut s = Scan { t, p: 0, line: 0, line_start: 0, only: only_name.map(glib::until_nul), symbols: Some(Vec::new()),
-                       outline: None, frame_untitled: false };
+    let mut s = Scan {
+        t,
+        p: 0,
+        line: 0,
+        line_start: 0,
+        only: only_name.map(glib::until_nul),
+        symbols: Some(Vec::new()),
+        outline: None,
+        frame_untitled: false,
+    };
     s.scan();
     s.symbols.unwrap_or_default()
 }
@@ -428,7 +452,16 @@ pub fn code_scan_tex(t: &[u8], only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
 /// The outline of a LaTeX or BibTeX text: its headings (sections, frames)
 /// and the labels and entries under them
 pub fn code_outline_tex(t: &[u8]) -> Vec<CodeOutlineEntry> {
-    let mut s = Scan { t, p: 0, line: 0, line_start: 0, only: None, symbols: None, outline: Some(Vec::new()), frame_untitled: false };
+    let mut s = Scan {
+        t,
+        p: 0,
+        line: 0,
+        line_start: 0,
+        only: None,
+        symbols: None,
+        outline: Some(Vec::new()),
+        frame_untitled: false,
+    };
     s.scan();
     s.outline.unwrap_or_default()
 }

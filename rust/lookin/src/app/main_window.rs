@@ -6,27 +6,32 @@
 //! The widgets made here are gtk4-rs objects; their handlers are closures
 //! capturing the App.
 
-use crate::chrome::ui;
-use crate::workspace::workspace;
-use crate::chrome::topbar;
-use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use crate::chrome::help::create_help_panel;
 use crate::chrome::new_tab_menu::{self, new_tab_menu_init};
 use crate::chrome::sidebar::create_sidebar_header;
 use crate::chrome::status_bar::{create_explorer_bar, create_preview_bar, status_bar_show_location, update_status_bar};
 use crate::chrome::themes::themes_on_files_changed;
+use crate::chrome::topbar;
+use crate::chrome::ui;
 use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
-use crate::core::app_types::{AppData, App};
+use crate::core::app_events::{
+    APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED,
+    APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
+    APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+    APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION,
+    APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH,
+    APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME,
+    APP_EVENT_STATUS_CHANGED,
+};
+use crate::core::app_types::{App, AppData};
 use crate::core::profile;
 use crate::core::settings_store::Settings;
 use crate::debug::debug_session::debug_init;
 use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed};
-use crate::editor::editor_modes::{
-    editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git,
-};
+use crate::editor::editor_modes::{editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git};
 use crate::editor::editor_notebooks::{enable_tab_drop, on_notebook_page_reordered};
 use crate::editor::editor_request::editor_edit_requested;
 use crate::editor::editor_session::editor_session_set_page_hook;
@@ -40,12 +45,12 @@ use crate::explorer::file_list::{on_tree_row_toggled, populate_tree, refresh_git
 use crate::explorer::file_list_nav::on_row_activated;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::files_menu::files_menu_attach;
-use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::explorer::fs_watch::{fs_watch_git_changed, monitor_directory};
 use crate::explorer::remote_menu::remote_attach_context_menu;
 use crate::explorer::remote_mounts::remote_mounts_cleanup_stale;
 use crate::explorer::remote_session::remote_session_init;
 use crate::explorer::remote_store::remote_init;
+use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_init;
 use crate::git::git_tab::git_tab_init;
 use crate::jupyter::ipynb_tab::ipynb_tab_open;
@@ -82,28 +87,27 @@ use crate::widgets::focus_route;
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
+use crate::workspace::workspace;
+use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
-use crate::core::app_events::{APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH, APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
 
 const FALSE: c_int = 0;
 
-pub(crate) use crate::core::app_paths::APP_NAME;
 use crate::core::app_paths::APP_ID;
+pub(crate) use crate::core::app_paths::APP_NAME;
 /// APP_VERSION: the release version the Makefile passes (tools/version.sh),
 /// else the one of core/app_paths.h (rust/lookin/build.rs)
 pub(crate) const APP_VERSION: &str = env!("LOOKIN_APP_VERSION");
 
-use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SORT_NAME,
-                             TEXT_SCROLLBAR_CLEARANCE};
+use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SORT_NAME, TEXT_SCROLLBAR_CLEARANCE};
 
-
+use crate::tasks::task_run::task_run_latex_saved;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_init;
-use crate::tasks::task_run::task_run_latex_saved;
 
 fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
     app_events_subscribe(app, event, Some(handler));
@@ -141,7 +145,11 @@ fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_ui
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
         let taken = handler(app, keyval.into_glib(), state.into_glib());
-        if taken != FALSE { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+        if taken != FALSE {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
     });
     widget.add_controller(keys);
 }
@@ -158,8 +166,14 @@ pub(crate) struct MainWindow {
 ///
 /// # Safety
 /// GTK is initialized; called once, on the main thread.
-pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, start_dir: &[u8], default_editor_mode: c_int,
-                                       prefs: &Settings, argv0: Option<&[u8]>) -> MainWindow {
+pub(crate) unsafe fn main_window_build(
+    win_width: c_int,
+    win_height: c_int,
+    start_dir: &[u8],
+    default_editor_mode: c_int,
+    prefs: &Settings,
+    argv0: Option<&[u8]>,
+) -> MainWindow {
     let main_loop = glib::MainLoop::new(None, false);
 
     let window = gtk4::Window::new();
@@ -219,8 +233,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     let notebook = editor_tabs_notebook();
     let preview_page = preview_busy_wrap(preview_stack.upcast_ref());
-    notebook.append_page(&preview_page,
-                         Some(&icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
+    notebook
+        .append_page(&preview_page, Some(&icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
 
     // Preview panel: notebook, its search bar below it
     let viewer_row = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -265,7 +279,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     #[cfg(not(have_vte))]
     {
         let term_stub = gtk4::Label::new(Some(
-            &crate::gettext::tr("Terminal panel disabled:\ninstall libvte-2.91-gtk4-dev then rebuild (make).").to_string_lossy()));
+            &crate::gettext::tr("Terminal panel disabled:\ninstall libvte-2.91-gtk4-dev then rebuild (make).")
+                .to_string_lossy(),
+        ));
         term_stub.set_halign(gtk4::Align::Center);
         term_stub.set_valign(gtk4::Align::Center);
         term_scroll.set_child(Some(&term_stub));
@@ -369,7 +385,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
     code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
-    let top_row = topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
+    let top_row =
+        topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
     notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
     // Right end of the tab bars: the + button and its menu of new tabs

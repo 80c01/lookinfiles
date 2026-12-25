@@ -11,10 +11,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path};
 use crate::glib::{canonicalize_filename, cstring};
@@ -22,9 +22,9 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::{c_int, c_uint, CString};
+use std::rc::Rc;
 
 /// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING
 const SEVERITY_ERROR: c_int = 1;
@@ -74,21 +74,44 @@ const DIAG_ERROR_LINE_TAG: &str = "lsp-error-line";
 fn ensure_diag_tags(buf: &TextBuffer) {
     let table = buf.tag_table();
     let line_tag = table.lookup(DIAG_ERROR_LINE_TAG).unwrap_or_else(|| {
-        text_tag_create(buf, Some(c"lsp-error-line"), false, &[(c"paragraph-background", TagVal::S(c"@diff_removed_bg"))])
+        text_tag_create(
+            buf,
+            Some(c"lsp-error-line"),
+            false,
+            &[(c"paragraph-background", TagVal::S(c"@diff_removed_bg"))],
+        )
     });
     if table.lookup("lsp-error").is_none() {
         // An int: PangoUnderline, an enum property set from its type
         use gtk4::pango::ffi::{PANGO_UNDERLINE_DOUBLE, PANGO_UNDERLINE_SINGLE};
-        text_tag_create(buf, Some(c"lsp-error"), false,
-                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagVal::S(c"@error"))]);
-        text_tag_create(buf, Some(c"lsp-warning"), false,
-                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
-                          (c"underline-rgba", TagVal::S(c"@warning")),
-                          (c"background", TagVal::S(c"@bg_code_inline"))]);
-        text_tag_create(buf, Some(c"lsp-info"), false,
-                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))]);
-        text_tag_create(buf, Some(c"lsp-hint"), false,
-                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))]);
+        text_tag_create(
+            buf,
+            Some(c"lsp-error"),
+            false,
+            &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagVal::S(c"@error"))],
+        );
+        text_tag_create(
+            buf,
+            Some(c"lsp-warning"),
+            false,
+            &[
+                (c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
+                (c"underline-rgba", TagVal::S(c"@warning")),
+                (c"background", TagVal::S(c"@bg_code_inline")),
+            ],
+        );
+        text_tag_create(
+            buf,
+            Some(c"lsp-info"),
+            false,
+            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+        );
+        text_tag_create(
+            buf,
+            Some(c"lsp-hint"),
+            false,
+            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+        );
     }
     // Keep diagnostic tags above GtkSourceBuffer syntax tags
     let top = table.size() - 1;
@@ -250,8 +273,13 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
 /// byte index and a copy; None when tab has no diagnostics
-pub fn code_diag_step(app: App, tab: &Tab, line: c_int, index: c_int, forward: bool)
-                      -> Option<(c_int, c_int, LspDiagnostic)> {
+pub fn code_diag_step(
+    app: App,
+    tab: &Tab,
+    line: c_int,
+    index: c_int,
+    forward: bool,
+) -> Option<(c_int, c_int, LspDiagnostic)> {
     let mut list = tab_diags(app, tab);
     if list.is_empty() {
         return None;
@@ -278,7 +306,8 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
         let after_start = line > d.line || (line == d.line && index >= d.column);
-        let before_end = line < d.end_line || (line == d.end_line && index <= d.end_column.max(d.column.wrapping_add(1)));
+        let before_end =
+            line < d.end_line || (line == d.end_line && index <= d.end_column.max(d.column.wrapping_add(1)));
         if !after_start || !before_end {
             continue;
         }

@@ -36,7 +36,9 @@ pub fn ipynb_outline_headings(doc: Option<&IpynbDoc>) -> Vec<CodeOutlineEntry> {
 /// Whether two outlines show the same headings
 pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> Gboolean {
     (a.len() == b.len()
-        && a.iter().zip(b).all(|(x, y)| x.level == y.level && x.line == y.line && x.column == y.column && x.name == y.name))
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.level == y.level && x.line == y.line && x.column == y.column && x.name == y.name))
         as Gboolean
 }
 

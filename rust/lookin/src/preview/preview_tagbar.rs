@@ -189,7 +189,9 @@ impl PreviewTagbar {
         if let Some(outline) = outline.filter(|_| live) {
             for e in outline.iter() {
                 if e.level > 0 {
-                    let Some(mut copy) = CodeOutlineEntry::heading(e.name.as_bytes(), e.level, e.line) else { continue };
+                    let Some(mut copy) = CodeOutlineEntry::heading(e.name.as_bytes(), e.level, e.line) else {
+                        continue;
+                    };
                     copy.column = e.column;
                     entries.push(copy);
                 } else {
@@ -314,7 +316,6 @@ impl PreviewTagbar {
             save_setting(self.app);
         }
         app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
-        
     }
 
     fn panel_action(&self, action: c_int) {
@@ -408,9 +409,13 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
     });
     let weak = Rc::downgrade(&pt);
     app.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
-    let (pane, paned) = OutlinePane::new(content, move || app.editor_tagbar_width.get(),
-                                         move |w| app.editor_tagbar_width.set(w),
-                                         &tr("Reading the headings…").to_string_lossy(), callbacks(&pt.me, app));
+    let (pane, paned) = OutlinePane::new(
+        content,
+        move || app.editor_tagbar_width.get(),
+        move |w| app.editor_tagbar_width.set(w),
+        &tr("Reading the headings…").to_string_lossy(),
+        callbacks(&pt.me, app),
+    );
     let _ = pt.pane.set(pane);
     let buffer = view.buffer();
     let me = pt.me.clone();
@@ -463,8 +468,11 @@ pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gbool
 
 /// Headings that are not tagged in the buffer, or symbols (level 0): listed
 /// with the tagged ones while owner (referenced) is not cancelled
-pub fn preview_tagbar_set_outline(app: App, owner: Option<&gio::Cancellable>,
-                                  entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
+pub fn preview_tagbar_set_outline(
+    app: App,
+    owner: Option<&gio::Cancellable>,
+    entries: Option<Rc<Vec<CodeOutlineEntry>>>,
+) {
     let Some(pt) = state(app) else { return };
     let entries = entries.filter(|_| owner.is_some());
     pt.outline_owner.replace(owner.filter(|_| entries.is_some()).cloned());

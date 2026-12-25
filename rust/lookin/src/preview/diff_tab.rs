@@ -9,22 +9,25 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::notice;
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::explorer::nav_keys::{nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT,
-                                TAB_PREV};
+use crate::explorer::nav_keys::{
+    nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT, TAB_PREV,
+};
 use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
 use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{basename, printf_s};
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
-use crate::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified};
+use crate::preview::diff_tab_render::{
+    diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
+};
 use crate::theme::icons::{icon_button, icon_image};
 use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_FG, PAL_FG_SUBTLE};
 #[cfg(have_gsv)]
@@ -439,7 +442,11 @@ fn load_bytes(path: &[u8]) -> Result<Vec<u8>, bool> {
 fn read_text_file(path: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     let raw = load_bytes(path).map_err(|too_large| {
         let base = base_name(path);
-        if too_large { printf_s(&tr("%s is too large to compare"), &base) } else { printf_s(&tr("Cannot read %s"), &base) }
+        if too_large {
+            printf_s(&tr("%s is too large to compare"), &base)
+        } else {
+            printf_s(&tr("Cannot read %s"), &base)
+        }
     })?;
     if crate::glib::utf8_valid(&raw) {
         return Ok(raw);
@@ -697,22 +704,30 @@ fn tab_label_new(title: &str) -> gtk::Widget {
 fn tab_label_connect(label: &gtk::Widget, dt: &Weak<DiffTab>) {
     let rclick = gtk::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
-    rclick.connect_pressed(glib::clone!(#[strong] dt, move |g, _, _, _| {
-        g.set_state(gtk::EventSequenceState::Claimed);
-        if let Some(dt) = dt.upgrade() {
-            on_tab_right_click(&dt);
+    rclick.connect_pressed(glib::clone!(
+        #[strong]
+        dt,
+        move |g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(dt) = dt.upgrade() {
+                on_tab_right_click(&dt);
+            }
         }
-    }));
+    ));
     label.add_controller(rclick);
 
     let mclick = gtk::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
-    mclick.connect_released(glib::clone!(#[strong] dt, move |g, _, _, _| {
-        g.set_state(gtk::EventSequenceState::Claimed);
-        if let Some(dt) = dt.upgrade() {
-            close_tab(&dt);
+    mclick.connect_released(glib::clone!(
+        #[strong]
+        dt,
+        move |g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(dt) = dt.upgrade() {
+                close_tab(&dt);
+            }
         }
-    }));
+    ));
     label.add_controller(mclick);
 }
 
@@ -893,13 +908,21 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     bar_connect(&dt.prev_btn, &weak, |dt| step_hunk(dt, -1));
     bar_connect(&dt.next_btn, &weak, |dt| step_hunk(dt, 1));
     for (btn, unified) in [(&split_btn, false), (&unified_btn, true)] {
-        btn.connect_toggled(glib::clone!(#[strong] weak, move |btn| {
-            let Some(dt) = weak.upgrade().filter(|_| btn.is_active()) else { return };
-            dt.stack.set_visible_child_name(if unified { "unified" } else { "split" });
-            dt.current_hunk.set(-1);
-            update_hunk_ui(&dt);
-            if unified { dt.unified_view.grab_focus() } else { dt.right_view.grab_focus() };
-        }));
+        btn.connect_toggled(glib::clone!(
+            #[strong]
+            weak,
+            move |btn| {
+                let Some(dt) = weak.upgrade().filter(|_| btn.is_active()) else { return };
+                dt.stack.set_visible_child_name(if unified { "unified" } else { "split" });
+                dt.current_hunk.set(-1);
+                update_hunk_ui(&dt);
+                if unified {
+                    dt.unified_view.grab_focus()
+                } else {
+                    dt.right_view.grab_focus()
+                };
+            }
+        ));
     }
     bar_connect(&swap_btn, &weak, |dt| {
         dt.swapped.set(!dt.swapped.get());
@@ -917,17 +940,25 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        match weak.upgrade() {
-            Some(dt) => on_key_pressed(&dt, keyval, state),
-            None => glib::Propagation::Proceed,
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            match weak.upgrade() {
+                Some(dt) => on_key_pressed(&dt, keyval, state),
+                None => glib::Propagation::Proceed,
+            }
         }
-    }));
+    ));
     root.add_controller(keys);
 
     tab_label_connect(&dt.tab_label, &weak);
     set_rust_data(&root_w, DIFF_TAB_KEY, dt.clone());
-    root_w.connect_destroy(glib::clone!(#[strong] weak, move |root| on_root_destroy(root, app, &weak)));
+    root_w.connect_destroy(glib::clone!(
+        #[strong]
+        weak,
+        move |root| on_root_destroy(root, app, &weak)
+    ));
 
     app.diff_pages.push_weak(&root_w);
     add_page_like_file(app, &root_w, Some(&dt.tab_label));
@@ -999,8 +1030,16 @@ pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
 }
 
 /// A Diff tab of two texts of the file path
-pub fn diff_tab_open_two_texts(app: App, title: &str, left_label: &str, left_text: &[u8],
-                               right_label: &str, right_text: &[u8], path: Option<&[u8]>, lang_hint: Option<&[u8]>) {
+pub fn diff_tab_open_two_texts(
+    app: App,
+    title: &str,
+    left_label: &str,
+    left_text: &[u8],
+    right_label: &str,
+    right_text: &[u8],
+    path: Option<&[u8]>,
+    lang_hint: Option<&[u8]>,
+) {
     if !has_notebook(app) {
         return;
     }
@@ -1077,7 +1116,9 @@ pub fn diff_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 pub fn diff_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < app.workspaces.len()
+    if cur >= 0
+        && cur < app.num_workspaces.get()
+        && (cur as usize) < app.workspaces.len()
         && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
     {
         diff_tab_workspace_hidden(app, ws);

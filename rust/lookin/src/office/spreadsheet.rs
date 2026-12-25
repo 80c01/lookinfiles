@@ -4,7 +4,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::formats::table_order::{first_row_is_header, is_blank, matches_text, shown_rows, RowOrder, SortKey, SHOWN_ROWS};
+use crate::formats::table_order::{
+    first_row_is_header, is_blank, matches_text, shown_rows, RowOrder, SortKey, SHOWN_ROWS,
+};
 use crate::formats::zip_reader::{ZipError, ZipReader};
 use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read, zip_xml_rels};
 use crate::gettext::tr;
@@ -45,7 +47,9 @@ impl SheetRequest {
         SheetRequest {
             sheet: view.and_then(|v| v.sheet),
             max_rows: if filtered { ALL_ROWS } else { SHOWN_ROWS as u32 },
-            value_columns: view.map(|v| v.sorts.iter().map(|(&sheet, s)| (sheet, s.column)).collect()).unwrap_or_default(),
+            value_columns: view
+                .map(|v| v.sorts.iter().map(|(&sheet, s)| (sheet, s.column)).collect())
+                .unwrap_or_default(),
             cancel: cancel.cloned(),
         }
     }
@@ -64,7 +68,11 @@ impl SheetRequest {
 
     /// Rows read of a sheet
     pub fn rows(&self, sheet: u32) -> u32 {
-        if self.value_columns.contains_key(&sheet) { ALL_ROWS } else { self.max_rows }
+        if self.value_columns.contains_key(&sheet) {
+            ALL_ROWS
+        } else {
+            self.max_rows
+        }
     }
 }
 
@@ -188,7 +196,9 @@ fn find(s: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn code_is_date(clean: &[u8]) -> bool {
-    clean.iter().any(|&c| b"dDyYhHsS".contains(&c) || ((c == b'm' || c == b'M') && !clean.contains(&b'0') && !clean.contains(&b'#')))
+    clean.iter().any(|&c| {
+        b"dDyYhHsS".contains(&c) || ((c == b'm' || c == b'M') && !clean.contains(&b'0') && !clean.contains(&b'#'))
+    })
 }
 
 /// The cells keep the separators of their format code, whatever the locale:
@@ -205,7 +215,10 @@ fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec
         days += 1.0;
         secs -= 86400;
     }
-    let Some(dt) = ::glib::DateTime::from_utc(1899, 12, 30, 0, 0, 0.0).ok().and_then(|epoch| epoch.add_days(glib::c_int_of(days)).ok()) else {
+    let Some(dt) = ::glib::DateTime::from_utc(1899, 12, 30, 0, 0, 0.0)
+        .ok()
+        .and_then(|epoch| epoch.add_days(glib::c_int_of(days)).ok())
+    else {
         return ascii_number(c"%g", value);
     };
     let fmt = match (has_date, has_time, seconds) {
@@ -284,7 +297,10 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
     }
     let percent = code.contains(&b'%');
     let thousands = find(&code, b"#,").is_some() || find(&code, b"0,0").is_some();
-    let decimals = code.iter().position(|&c| c == b'.').map_or(0, |dot| code[dot + 1..].iter().take_while(|&&c| c == b'0' || c == b'#').count()) as i32;
+    let decimals =
+        code.iter()
+            .position(|&c| c == b'.')
+            .map_or(0, |dot| code[dot + 1..].iter().take_while(|&&c| c == b'0' || c == b'#').count()) as i32;
     let mut out = if !code.contains(&b'0') && !code.contains(&b'#') {
         format_general(value)
     } else {
@@ -295,7 +311,8 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
         num
     };
     // Currency symbols written in the code ("$#,##0.00", "#,##0 €")
-    let currency: Option<&[u8]> = [&b"$"[..], "€".as_bytes(), "£".as_bytes()].into_iter().find(|c| find(fc, c).is_some());
+    let currency: Option<&[u8]> =
+        [&b"$"[..], "€".as_bytes(), "£".as_bytes()].into_iter().find(|c| find(fc, c).is_some());
     if let Some(cur) = currency {
         let digit = fc.iter().position(|c| b"0#".contains(c));
         if digit.is_some_and(|d| find(fc, cur).is_some_and(|at| at < d)) {
@@ -462,7 +479,9 @@ impl MarkupHandler for Styles {
                 }
             }
             b"cellXfs" => self.in_cell_xfs = true,
-            b"xf" if self.in_cell_xfs => self.xf_formats.push(xml_attr(attrs, b"numFmtId").map_or(0, |id| glib::atoi(id) as u32)),
+            b"xf" if self.in_cell_xfs => {
+                self.xf_formats.push(xml_attr(attrs, b"numFmtId").map_or(0, |id| glib::atoi(id) as u32))
+            }
             _ => {}
         }
         MarkupFlow::Go
@@ -584,7 +603,13 @@ impl MarkupHandler for WorkbookParse {
 }
 
 /// zip_xml_read(): whether the part was read (or stopped on purpose)
-fn parse(zip: &ZipReader, part: &[u8], max: usize, optional: bool, handler: &mut dyn MarkupHandler) -> Result<bool, ZipError> {
+fn parse(
+    zip: &ZipReader,
+    part: &[u8],
+    max: usize,
+    optional: bool,
+    handler: &mut dyn MarkupHandler,
+) -> Result<bool, ZipError> {
     zip_xml_read(zip, part, max, optional, handler)
 }
 
@@ -606,7 +631,18 @@ fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErr
         }
         let fallback = format!("xl/worksheets/sheet{}.xml", i + 1).into_bytes();
         let part = w.rids[i].as_ref().and_then(|r| rels.get(r)).unwrap_or(&fallback);
-        let mut p = SheetParse { b: RowBuilder::new(request, i as u32, cells), sheet, strings: &ss.strings, styles: &styles, col: 0, kind: None, style: -1, value: Vec::new(), in_value: false, next_col: 0 };
+        let mut p = SheetParse {
+            b: RowBuilder::new(request, i as u32, cells),
+            sheet,
+            strings: &ss.strings,
+            styles: &styles,
+            col: 0,
+            kind: None,
+            style: -1,
+            value: Vec::new(),
+            in_value: false,
+            next_col: 0,
+        };
         if matches!(parse(zip, part, MAX_PART, true, &mut p), Ok(true)) {
             p.b.finish(p.sheet);
         }
@@ -649,7 +685,9 @@ fn numbers_of(s: &[u8]) -> Vec<f64> {
 fn ods_value(attrs: &[(&[u8], &[u8])]) -> Option<f64> {
     let time = |n: &[f64]| n.iter().take(3).zip([3600.0, 60.0, 1.0]).map(|(v, unit)| v * unit).sum::<f64>() / 86400.0;
     match xml_attr(attrs, b"value-type")? {
-        b"float" | b"percentage" | b"currency" => std::str::from_utf8(xml_attr(attrs, b"value")?).ok()?.trim().parse().ok(),
+        b"float" | b"percentage" | b"currency" => {
+            std::str::from_utf8(xml_attr(attrs, b"value")?).ok()?.trim().parse().ok()
+        }
         b"date" => {
             let n = numbers_of(xml_attr(attrs, b"date-value")?);
             // (not a count of days, but in their order)
@@ -771,7 +809,20 @@ impl MarkupHandler for OdsParse {
 
 fn read_ods(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let book = Workbook::new(tr("OpenDocument spreadsheet"));
-    let mut p = OdsParse { book, request: request.clone(), b: RowBuilder::default(), in_table: false, table_depth: 0, in_cell: false, cell_repeat: 1, col: 0, text: Vec::new(), value: None, paragraphs: 0, row_repeat: 1 };
+    let mut p = OdsParse {
+        book,
+        request: request.clone(),
+        b: RowBuilder::default(),
+        in_table: false,
+        table_depth: 0,
+        in_cell: false,
+        cell_repeat: 1,
+        col: 0,
+        text: Vec::new(),
+        value: None,
+        paragraphs: 0,
+        row_repeat: 1,
+    };
     parse(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
     Ok(p.book)
 }
@@ -861,7 +912,14 @@ impl SheetRows {
 
 /// A sheet as a table: letters above, the row that names the columns first,
 /// limit rows at most
-fn append_sheet(doc: &mut DocWriter, sheet: &Sheet, rows: &SheetRows, index: u32, view: Option<&TableView>, limit: usize) {
+fn append_sheet(
+    doc: &mut DocWriter,
+    sheet: &Sheet,
+    rows: &SheetRows,
+    index: u32,
+    view: Option<&TableView>,
+    limit: usize,
+) {
     if sheet.rows.is_empty() || sheet.n_cols == 0 {
         doc.note(tr("(empty)").as_bytes());
         return;

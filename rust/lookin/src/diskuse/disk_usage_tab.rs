@@ -8,14 +8,16 @@
 #![forbid(unsafe_code)]
 
 use super::disk_usage_charts::DiskUsageSearchFn;
-use super::disk_usage_list::{disk_usage_list_clear, disk_usage_list_new, disk_usage_list_select,
-                             disk_usage_list_selected_name, disk_usage_list_show_folder, disk_usage_list_show_progress,
-                             disk_usage_list_view, DiskUsageListFns};
+use super::disk_usage_list::{
+    disk_usage_list_clear, disk_usage_list_new, disk_usage_list_select, disk_usage_list_selected_name,
+    disk_usage_list_show_folder, disk_usage_list_show_progress, disk_usage_list_view, DiskUsageListFns,
+};
 use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
-use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
-                              disk_usage_views_show};
+use super::disk_usage_views::{
+    disk_usage_views_new, disk_usage_views_next, disk_usage_views_select, disk_usage_views_show,
+};
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
-use crate::core::app_events::{app_emit, emit, app_layout_begin, notice};
+use crate::core::app_events::{app_emit, app_layout_begin, emit, notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
@@ -264,9 +266,11 @@ fn show_progress(dt: &DiskUsageTab) {
     if snap.fs_used > 0 {
         // The root of a filesystem: its used space is where the reading ends
         bar.set_fraction((snap.disk as f64 / snap.fs_used as f64).clamp(0.0, 1.0));
-        // TRANSLATORS: bytes read so far, of the bytes used on the filesystem
-        let text = fill(&tr("%1$s of %2$s used on this filesystem"),
-                        &[&glib::format_size(snap.disk), &glib::format_size(snap.fs_used)]);
+        let text = fill(
+            // TRANSLATORS: bytes read so far, of the bytes used on the filesystem
+            &tr("%1$s of %2$s used on this filesystem"),
+            &[&glib::format_size(snap.disk), &glib::format_size(snap.fs_used)],
+        );
         bar.set_text(Some(&text));
     } else if snap.top_total > 0 {
         bar.set_fraction(snap.top_done as f64 / snap.top_total as f64);
@@ -292,10 +296,15 @@ fn show_summary(dt: &DiskUsageTab) {
     let Some(scan) = dt.tree() else { return };
     let scan = scan.borrow();
     let st = scan.stats();
-    // TRANSLATORS: counts and size, the room taken on disk, the time of the reading
-    let mut text = fill(&tr("%1$s (%2$s on disk) · read in %3$s"),
-                        &[&counters_text(st.n_files, st.n_dirs, st.size), &glib::format_size(st.disk),
-                          &format_duration(dt.elapsed.get())]);
+    let mut text = fill(
+        // TRANSLATORS: counts and size, the room taken on disk, the time of the reading
+        &tr("%1$s (%2$s on disk) · read in %3$s"),
+        &[
+            &counters_text(st.n_files, st.n_dirs, st.size),
+            &glib::format_size(st.disk),
+            &format_duration(dt.elapsed.get()),
+        ],
+    );
     if st.n_errors > 0 {
         // TRANSLATORS: %s is a number of entries that could not be read
         let part = fill(&ntr("%s unreadable", "%s unreadable", st.n_errors), &[&st.n_errors.to_string()]);
@@ -698,8 +707,12 @@ fn small_label(css: &str) -> gtk4::Label {
 }
 
 /// A paned of start and end, end keeping its size when resize_end is false
-fn paned(orientation: gtk4::Orientation, start: &impl IsA<gtk4::Widget>, end: &impl IsA<gtk4::Widget>,
-         resize_end: bool) -> gtk4::Paned {
+fn paned(
+    orientation: gtk4::Orientation,
+    start: &impl IsA<gtk4::Widget>,
+    end: &impl IsA<gtk4::Widget>,
+    resize_end: bool,
+) -> gtk4::Paned {
     let p = gtk4::Paned::new(orientation);
     paned_use_thin_handle(&p);
     p.set_start_child(Some(start));
@@ -782,29 +795,38 @@ fn ensure_page(app: App) -> Option<Tab> {
             let current = small_label("du-current");
             page.append(&current);
 
-            let list = disk_usage_list_new(app, DiskUsageListFns {
-                activate: Some(Box::new(weak_fn!(me, |dt, folder: Option<&DiskFolder>, path: Option<&CStr>| {
-                    on_row_activate(dt, folder, path)
-                }))),
-                up: Some(Box::new(weak_fn!(me, |dt| go_up(dt)))),
-                reveal: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| {
-                    if let Some(path) = path {
-                        reveal(dt, path);
-                    }
-                }))),
-                exclude: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| on_row_exclude(dt, path)))),
-                selected: Some(Box::new(weak_fn!(me, |dt, name: Option<&CStr>| {
-                    disk_usage_views_select(&dt.w.views, if dt.shown.borrow().is_none() { None } else { name })
-                }))),
-            });
+            let list = disk_usage_list_new(
+                app,
+                DiskUsageListFns {
+                    activate: Some(Box::new(weak_fn!(me, |dt, folder: Option<&DiskFolder>, path: Option<&CStr>| {
+                        on_row_activate(dt, folder, path)
+                    }))),
+                    up: Some(Box::new(weak_fn!(me, |dt| go_up(dt)))),
+                    reveal: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| {
+                        if let Some(path) = path {
+                            reveal(dt, path);
+                        }
+                    }))),
+                    exclude: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| on_row_exclude(dt, path)))),
+                    selected: Some(Box::new(weak_fn!(me, |dt, name: Option<&CStr>| {
+                        disk_usage_views_select(&dt.w.views, if dt.shown.borrow().is_none() { None } else { name })
+                    }))),
+                },
+            );
             let search: DiskUsageSearchFn = Rc::new(weak_fn!(me, |dt, r: DeepSearchRequest| on_group_search(dt, r)));
             let reveal_fn: Rc<dyn Fn(&CStr)> = Rc::new(weak_fn!(me, |dt, path: &CStr| reveal(dt, path)));
-            let views = disk_usage_views_new(DiskUsageWheelHandlers {
-                selected: Some(Rc::new(weak_fn!(me, |dt, name: &CStr| disk_usage_list_select(&dt.w.list, Some(name))))),
-                open: Some(Rc::new(weak_fn!(me, |dt, folder: &DiskFolder| show_folder(dt, folder, None)))),
-                reveal: Some(reveal_fn.clone()),
-                up: Some(Rc::new(weak_fn!(me, |dt| go_up(dt)))),
-            }, Some(search.clone()));
+            let views = disk_usage_views_new(
+                DiskUsageWheelHandlers {
+                    selected: Some(Rc::new(weak_fn!(me, |dt, name: &CStr| disk_usage_list_select(
+                        &dt.w.list,
+                        Some(name)
+                    )))),
+                    open: Some(Rc::new(weak_fn!(me, |dt, folder: &DiskFolder| show_folder(dt, folder, None)))),
+                    reveal: Some(reveal_fn.clone()),
+                    up: Some(Rc::new(weak_fn!(me, |dt| go_up(dt)))),
+                },
+                Some(search.clone()),
+            );
             // The list over the views, both resizable
             let split = paned(gtk4::Orientation::Vertical, &list, &views, true);
             let w = me.clone();
@@ -818,9 +840,11 @@ fn ensure_page(app: App) -> Option<Tab> {
                 split.set_position(max / 2);
             });
             split.set_size_request(BREAKDOWN_MIN_WIDTH, -1);
-            let stats = disk_usage_stats_new(Some(reveal_fn),
-                                                  Some(Rc::new(weak_fn!(me, |dt, mode: c_int| on_stats_filter(dt, mode)))),
-                                                  Some(search));
+            let stats = disk_usage_stats_new(
+                Some(reveal_fn),
+                Some(Rc::new(weak_fn!(me, |dt, mode: c_int| on_stats_filter(dt, mode)))),
+                Some(search),
+            );
             stats.set_size_request(STATS_MIN_WIDTH, -1);
             // The breakdown takes the room, the statistics keep their width
             let body = paned(gtk4::Orientation::Horizontal, &split, &stats, false);
@@ -858,8 +882,21 @@ fn ensure_page(app: App) -> Option<Tab> {
 
             DiskUsageTab {
                 app,
-                w: Widgets { page: page.downgrade(), label, title, up, refresh, stop, include, progress, status, current,
-                             list, stats, views },
+                w: Widgets {
+                    page: page.downgrade(),
+                    label,
+                    title,
+                    up,
+                    refresh,
+                    stop,
+                    include,
+                    progress,
+                    status,
+                    current,
+                    list,
+                    stats,
+                    views,
+                },
                 split_set: Cell::new(false),
                 stats_set: Cell::new(false),
                 root: RefCell::new(CString::default()),
@@ -942,8 +979,10 @@ pub fn disk_usage_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its tab goes
 pub fn disk_usage_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get()
-       && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
         if let Some(page) = detach_page(app) {
             if let Some(dt) = page_state(&page) {
                 stop_scan(&dt);

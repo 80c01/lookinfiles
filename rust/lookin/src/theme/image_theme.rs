@@ -134,7 +134,8 @@ fn lch_to_hex(mut c: Lch) -> [u8; 8] {
         lch_to_linear(c, &mut rgb);
     }
     let mut out = [0u8; 8];
-    let v: Vec<u32> = rgb.iter().map(|&x| (clamp(from_linear(clamp(x, 0.0, 1.0)), 0.0, 1.0) * 255.0).round() as i64 as u32).collect();
+    let v: Vec<u32> =
+        rgb.iter().map(|&x| (clamp(from_linear(clamp(x, 0.0, 1.0)), 0.0, 1.0) * 255.0).round() as i64 as u32).collect();
     let s = format!("#{:02x}{:02x}{:02x}", v[0], v[1], v[2]);
     out[..7].copy_from_slice(&s.as_bytes()[..7]);
     out
@@ -147,7 +148,9 @@ fn hue_diff(a: f64, b: f64) -> f64 {
 fn luminance_hex(hex: &[u8]) -> f64 {
     let Some(norm) = palette::palette_parse_color(hex) else { return -1.0 };
     let v = u32::from_str_radix(std::str::from_utf8(&norm[1..7]).unwrap_or("0"), 16).unwrap_or(0);
-    0.2126 * to_linear(((v >> 16) & 0xff) as f64 / 255.0) + 0.7152 * to_linear(((v >> 8) & 0xff) as f64 / 255.0) + 0.0722 * to_linear((v & 0xff) as f64 / 255.0)
+    0.2126 * to_linear(((v >> 16) & 0xff) as f64 / 255.0)
+        + 0.7152 * to_linear(((v >> 8) & 0xff) as f64 / 255.0)
+        + 0.0722 * to_linear((v & 0xff) as f64 / 255.0)
 }
 
 /// The bytes of a color up to its NUL
@@ -207,7 +210,9 @@ fn find_clusters(pixels: &[u8], width: usize, height: usize, rowstride: usize, c
                 continue;
             }
             let (r8, g8, b8) = (p[0], p[1], p[2]);
-            let bin = (((r8 >> (8 - BIN_BITS)) as usize) << (2 * BIN_BITS)) | (((g8 >> (8 - BIN_BITS)) as usize) << BIN_BITS) | (b8 >> (8 - BIN_BITS)) as usize;
+            let bin = (((r8 >> (8 - BIN_BITS)) as usize) << (2 * BIN_BITS))
+                | (((g8 >> (8 - BIN_BITS)) as usize) << BIN_BITS)
+                | (b8 >> (8 - BIN_BITS)) as usize;
             let lab = lab_from_rgb8(r8, g8, b8);
             sum[bin].l += lab.l;
             sum[bin].a += lab.a;
@@ -283,7 +288,14 @@ fn find_clusters(pixels: &[u8], width: usize, height: usize, rowstride: usize, c
         if cw[c] <= 0.0 {
             continue;
         }
-        let mut cl = Cluster { weight: cw[c], lch: Lch { l: center[c].l, c: center[c].a.hypot(center[c].b), h: center[c].b.atan2(center[c].a) * 180.0 / PI } };
+        let mut cl = Cluster {
+            weight: cw[c],
+            lch: Lch {
+                l: center[c].l,
+                c: center[c].a.hypot(center[c].b),
+                h: center[c].b.atan2(center[c].a) * 180.0 / PI,
+            },
+        };
         if cl.lch.h < 0.0 {
             cl.lch.h += 360.0;
         }
@@ -459,7 +471,17 @@ impl Ctx<'_> {
     /// Syntax: the distinct hues of the image (accent first), then hues
     /// turned from the last one for the roles left
     fn syntax(&mut self) {
-        const ROLES9: [&[u8]; 9] = [b"syn_keyword", b"syn_string", b"syn_function", b"syn_type", b"syn_control", b"syn_variable", b"syn_number", b"syn_escape", b"syn_constant"];
+        const ROLES9: [&[u8]; 9] = [
+            b"syn_keyword",
+            b"syn_string",
+            b"syn_function",
+            b"syn_type",
+            b"syn_control",
+            b"syn_variable",
+            b"syn_number",
+            b"syn_escape",
+            b"syn_constant",
+        ];
         const L_DARK: [f64; 9] = [0.70, 0.76, 0.86, 0.78, 0.72, 0.84, 0.82, 0.80, 0.74];
         let mut hues = [0.0f64; 9];
         let mut n = 0;

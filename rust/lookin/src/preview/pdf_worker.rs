@@ -84,9 +84,12 @@ struct PopplerActionGotoDest {
 }
 
 extern "C" {
-    fn poppler_document_new_from_gfile(file: *mut gio::ffi::GFile, password: *const c_char,
-                                       cancellable: *mut gio::ffi::GCancellable,
-                                       error: *mut *mut glib::ffi::GError) -> *mut PopplerDocument;
+    fn poppler_document_new_from_gfile(
+        file: *mut gio::ffi::GFile,
+        password: *const c_char,
+        cancellable: *mut gio::ffi::GCancellable,
+        error: *mut *mut glib::ffi::GError,
+    ) -> *mut PopplerDocument;
     fn poppler_document_get_n_pages(doc: *mut PopplerDocument) -> c_int;
     fn poppler_document_get_page(doc: *mut PopplerDocument, index: c_int) -> *mut PopplerPage;
     fn poppler_document_get_title(doc: *mut PopplerDocument) -> *mut c_char;
@@ -97,8 +100,11 @@ extern "C" {
     fn poppler_page_get_size(page: *mut PopplerPage, width: &mut f64, height: &mut f64);
     fn poppler_page_render(page: *mut PopplerPage, cr: *mut cairo::ffi::cairo_t);
     fn poppler_page_get_text(page: *mut PopplerPage) -> *mut c_char;
-    fn poppler_page_get_text_layout(page: *mut PopplerPage, rectangles: &mut *mut PopplerRectangle,
-                                    n_rectangles: &mut u32) -> glib::ffi::gboolean;
+    fn poppler_page_get_text_layout(
+        page: *mut PopplerPage,
+        rectangles: &mut *mut PopplerRectangle,
+        n_rectangles: &mut u32,
+    ) -> glib::ffi::gboolean;
     fn poppler_index_iter_new(doc: *mut PopplerDocument) -> *mut PopplerIndexIter;
     fn poppler_index_iter_get_child(iter: *mut PopplerIndexIter) -> *mut PopplerIndexIter;
     fn poppler_index_iter_next(iter: *mut PopplerIndexIter) -> glib::ffi::gboolean;
@@ -171,8 +177,10 @@ impl Page {
             if poppler_page_get_text_layout(self.0.as_ptr(), &mut list, &mut n) == FALSE || list.is_null() {
                 return Vec::new();
             }
-            let rects = std::slice::from_raw_parts(list, n as usize).iter()
-                .map(|r| [r.x1 as f32, r.y1 as f32, r.x2 as f32, r.y2 as f32]).collect();
+            let rects = std::slice::from_raw_parts(list, n as usize)
+                .iter()
+                .map(|r| [r.x1 as f32, r.y1 as f32, r.x2 as f32, r.y2 as f32])
+                .collect();
             glib::ffi::g_free(list.cast());
             rects
         }
@@ -301,10 +309,10 @@ pub(crate) struct Task {
     pub(crate) max_w: c_int,
     pub(crate) page_count: c_int, // pages rendered by this task, from the first_page
     pub(crate) first_page: c_int,
-    pub(crate) converted: bool,   // PostScript or DVI shown through a PDF conversion
+    pub(crate) converted: bool, // PostScript or DVI shown through a PDF conversion
     pub(crate) is_dvi: bool,
     pub(crate) session: Option<Session>, // the open document, for the jobs that follow
-    pub(crate) whole: bool,       // Load Whole File: all the text (text mode)
+    pub(crate) whole: bool,              // Load Whole File: all the text (text mode)
 
     // Results of the worker thread
     pub(crate) error_msg: Option<Vec<u8>>,
@@ -316,8 +324,8 @@ pub(crate) struct Task {
     pub(crate) page_sizes: Vec<(f64, f64)>, // of every page, in PDF points (rendered pages)
     pub(crate) rendered: Vec<(c_int, Rendered)>, // the pages of page_count
     pub(crate) page_texts: Option<Vec<Vec<u8>>>, // valid UTF-8 each
-    pub(crate) text_cut: bool,                    // page_texts stops before the end (PREVIEW_BYTES)
-    pub(crate) marks: Option<Vec<Mark>>,          // text mode only (else Job::Marks)
+    pub(crate) text_cut: bool,              // page_texts stops before the end (PREVIEW_BYTES)
+    pub(crate) marks: Option<Vec<Mark>>,    // text mode only (else Job::Marks)
 }
 
 impl Task {
@@ -496,7 +504,11 @@ impl Job {
 
 /// The message of an error, or `otherwise` when it has none
 fn error_text(e: &glib::Error, otherwise: &std::ffi::CStr) -> Vec<u8> {
-    if e.message().is_empty() { otherwise.to_bytes().to_vec() } else { e.message().as_bytes().to_vec() }
+    if e.message().is_empty() {
+        otherwise.to_bytes().to_vec()
+    } else {
+        e.message().as_bytes().to_vec()
+    }
 }
 
 /// CLAMP() of C (NaN goes through, no panic when low > high)

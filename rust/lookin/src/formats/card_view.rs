@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, DocWriter};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, DocWriter};
 use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
 use std::ffi::{c_int, CStr};
 
@@ -67,7 +67,11 @@ pub fn vformat_parse(text: &[u8]) -> Vec<VLine> {
             Some(d) => &name[d + 1..],
             None => name,
         };
-        lines.push(Line { name: name.to_ascii_uppercase(), params: params.to_vec(), value: line[colon + 1..].to_vec() });
+        lines.push(Line {
+            name: name.to_ascii_uppercase(),
+            params: params.to_vec(),
+            value: line[colon + 1..].to_vec(),
+        });
     }
     lines
 }
@@ -537,7 +541,10 @@ pub fn card_view_append_contacts(doc: &mut DocWriter, text: &[u8]) -> bool {
     }
     let more = total - shown as u32;
     if more > 0 {
-        doc.note(&glib::printf_u(&ntr("\n%u more contact not shown.", "\n%u more contacts not shown.", more as u64), &[more]));
+        doc.note(&glib::printf_u(
+            &ntr("\n%u more contact not shown.", "\n%u more contacts not shown.", more as u64),
+            &[more],
+        ));
     }
     true
 }

@@ -1,8 +1,8 @@
 //! task_run: finding the project's tasks (on a worker thread), then F7,
 //! Shift+F7, Ctrl+F7, Run Again and the other entry points of tasks/task_run.rs
 
-use crate::core::app_types::App;
 use super::*;
+use crate::core::app_types::App;
 
 /// What a search for the project's tasks found
 #[derive(Default)]
@@ -32,16 +32,23 @@ struct FindJob {
 
 /// g_ascii_strtoll() in base 10 of text, 0 when it holds no number
 fn leading_number(text: &[u8]) -> i64 {
-    let start = text.iter().position(|c| !matches!(*c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).unwrap_or(text.len());
+    let start =
+        text.iter().position(|c| !matches!(*c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).unwrap_or(text.len());
     let text = &text[start..];
     let (negative, digits) = match text.first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
-    let n = digits.iter().take_while(|c| c.is_ascii_digit())
+    let n = digits
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
         .fold(0i64, |n, &c| n.saturating_mul(10).saturating_add((c - b'0') as i64));
-    if negative { -n } else { n }
+    if negative {
+        -n
+    } else {
+        n
+    }
 }
 
 /// The processors of the remote machine of dir, 0 for this computer's (or
@@ -53,7 +60,11 @@ fn remote_processors(dir: &[u8]) -> c_uint {
     match vfs_exec_bytes(dir, b"nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null", None, None) {
         Ok((out, 0)) => {
             let v = leading_number(&out);
-            if v > 0 && v < 4096 { v as c_uint } else { 0 }
+            if v > 0 && v < 4096 {
+                v as c_uint
+            } else {
+                0
+            }
         }
         _ => 0,
     }
@@ -88,8 +99,13 @@ fn found(app: App, job: &FindJob, f: Found) {
     let tasks: &[TaskDef] = &f.tasks;
     if let Some(start_file) = job.start_file.as_deref().filter(|_| f.n_latex == 0 && (job.quiet || tasks.is_empty())) {
         if f.tex_root.is_none() {
-            notice(app, &printf_s(&tr("%s: no main document found (add a “%% !TEX root = main.tex” line)"),
-                                  basename(start_file)));
+            notice(
+                app,
+                &printf_s(
+                    &tr("%s: no main document found (add a “%% !TEX root = main.tex” line)"),
+                    basename(start_file),
+                ),
+            );
         } else {
             let tell = {
                 let rs = run_state(app);
@@ -108,7 +124,11 @@ fn found(app: App, job: &FindJob, f: Found) {
     if job.quiet {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
-        let running = run_state(app).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none())
+        let running = run_state(app)
+            .borrow()
+            .current
+            .as_ref()
+            .filter(|c| c.def.tex_root.is_none())
             .map(|c| c.def.label.to_bytes().to_vec());
         if let Some(label) = running {
             notice(app, &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
@@ -134,8 +154,10 @@ fn found(app: App, job: &FindJob, f: Found) {
         }
     }
     if f.project.is_none() || tasks.is_empty() {
-        notice(app, &printf_s(&tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)"),
-                              &job.start));
+        notice(
+            app,
+            &printf_s(&tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)"), &job.start),
+        );
         return;
     }
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();

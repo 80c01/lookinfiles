@@ -42,4 +42,3 @@ pub const fn kind_bit(kind: c_int) -> c_uint {
 }
 
 pub use lookin::code::code_symbol::CodeSymbol;
-

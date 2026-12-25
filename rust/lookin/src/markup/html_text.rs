@@ -109,7 +109,11 @@ pub fn entity(s: &[u8]) -> (Vec<u8>, usize) {
     let Some(semi) = s.iter().position(|&c| c == b';').filter(|&n| n <= 12) else { return (b"&".to_vec(), 1) };
     let name = &s[1..semi];
     if name.first() == Some(&b'#') {
-        let (v, _) = if matches!(name.get(1), Some(b'x' | b'X')) { glib::ascii_strtoull(&s[3..], 16) } else { glib::ascii_strtoull(&s[2..], 10) };
+        let (v, _) = if matches!(name.get(1), Some(b'x' | b'X')) {
+            glib::ascii_strtoull(&s[3..], 16)
+        } else {
+            glib::ascii_strtoull(&s[2..], 10)
+        };
         // (gunichar) cast, then g_unichar_validate()
         if let Some(c) = char::from_u32(v as u32).filter(|&c| c != '\0') {
             return (c.to_string().into_bytes(), semi + 1);

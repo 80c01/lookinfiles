@@ -79,9 +79,26 @@ fn convert(d: &[u8], from: &CStr, fallback: bool) -> Option<GString> {
     // SAFETY: d holds d.len() bytes; C strings
     let out = unsafe {
         if fallback {
-            glib::g_convert_with_fallback(d.as_ptr().cast(), d.len() as isize, UTF8.as_ptr(), from.as_ptr(), c"?".as_ptr(), null_mut(), null_mut(), null_mut())
+            glib::g_convert_with_fallback(
+                d.as_ptr().cast(),
+                d.len() as isize,
+                UTF8.as_ptr(),
+                from.as_ptr(),
+                c"?".as_ptr(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
         } else {
-            glib::g_convert(d.as_ptr().cast(), d.len() as isize, UTF8.as_ptr(), from.as_ptr(), null_mut(), null_mut(), null_mut())
+            glib::g_convert(
+                d.as_ptr().cast(),
+                d.len() as isize,
+                UTF8.as_ptr(),
+                from.as_ptr(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
         }
     };
     (!out.is_null()).then(|| utf8_of(out))
@@ -93,7 +110,9 @@ pub fn to_utf8(d: &[u8]) -> (GString, &'static CStr) {
     let enc = detect(d);
     let (skip, from, unit): (usize, Option<&CStr>, usize) = match enc.to_bytes() {
         b"UTF-32LE" | b"UTF-32BE" => (4, Some(enc), 4),
-        b"UTF-16LE" | b"UTF-16BE" => ((d.starts_with(b"\xFF\xFE") || d.starts_with(b"\xFE\xFF")) as usize * 2, Some(enc), 2),
+        b"UTF-16LE" | b"UTF-16BE" => {
+            ((d.starts_with(b"\xFF\xFE") || d.starts_with(b"\xFE\xFF")) as usize * 2, Some(enc), 2)
+        }
         b"UTF-8 BOM" => (3, None, 1),
         b"Windows-1252" => (0, Some(c"WINDOWS-1252"), 1),
         _ => (0, None, 1),

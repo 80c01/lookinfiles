@@ -86,7 +86,14 @@ impl DocWriter<'_> {
 
     /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
     /// max_width pixels wide; nothing when the bytes are too few
-    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
+    pub fn add_pixels(
+        &mut self,
+        data: &gtk4::glib::Bytes,
+        width: c_int,
+        height: c_int,
+        stride: c_int,
+        max_width: c_int,
+    ) {
         self.doc.add_pixels(data, width, height, stride, max_width)
     }
 

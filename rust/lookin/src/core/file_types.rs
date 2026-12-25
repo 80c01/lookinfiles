@@ -3,10 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::text_encoding;
 use crate::gettext::{nc, tr_static_cstr};
 use crate::glib::{self, is_space};
 use std::ffi::{c_int, CStr};
-use crate::core::text_encoding;
 
 /// FileKind
 pub const FILE_KIND_TEXT: c_int = 0;
@@ -108,14 +108,22 @@ fn ext_in(name: Option<&[u8]>, exts: &[&str]) -> bool {
 const MARKDOWN_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn"];
 const HTML_EXTS: &[&str] = &["html", "htm", "xhtml", "shtml"];
 const ORG_EXTS: &[&str] = &["org", "org_archive"];
-const RAW_EXTS: &[&str] = &["cr2", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "srw", "raf", "3fr", "erf", "kdc", "mos", "iiq"];
+const RAW_EXTS: &[&str] = &[
+    "cr2", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "srw", "raf", "3fr", "erf", "kdc", "mos",
+    "iiq",
+];
 const IMAGE_EXTS: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "svg", "svgz", "bmp", "ico", "webp", "tiff", "tif", "pnm", "pbm", "pgm", "ppm", "xpm", "xbm", "tga", "icns", "cur", "heic", "heif", "avif", "jxl",
+    "png", "jpg", "jpeg", "gif", "svg", "svgz", "bmp", "ico", "webp", "tiff", "tif", "pnm", "pbm", "pgm", "ppm", "xpm",
+    "xbm", "tga", "icns", "cur", "heic", "heif", "avif", "jxl",
 ];
 const POSTSCRIPT_EXTS: &[&str] = &["ps", "eps", "epsf", "epsi"];
 const WORD_EXTS: &[&str] = &["docx", "docm", "dotx", "dotm"];
-const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "qt", "avi", "flv", "wmv", "asf", "ogv", "ts", "mts", "m2ts", "3gp", "vob", "mpg", "mpeg"];
-const AUDIO_EXTS: &[&str] = &["mp3", "wav", "wave", "ogg", "oga", "opus", "flac", "aac", "m4a", "wma", "aiff", "aif", "alac", "mid", "midi"];
+const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mkv", "webm", "mov", "qt", "avi", "flv", "wmv", "asf", "ogv", "ts", "mts", "m2ts", "3gp", "vob",
+    "mpg", "mpeg",
+];
+const AUDIO_EXTS: &[&str] =
+    &["mp3", "wav", "wave", "ogg", "oga", "opus", "flac", "aac", "m4a", "wma", "aiff", "aif", "alac", "mid", "midi"];
 
 fn is_markdown(n: Option<&[u8]>) -> bool {
     ext_in(n, MARKDOWN_EXTS)
@@ -176,49 +184,186 @@ name_test! {
 
 pub fn is_renderable_file(name: &[u8]) -> bool {
     let n = Some(name);
-    is_markdown(n) || is_html(n) || is_org(n) || is_image(n) || is_pdf(n) || is_postscript(n) || is_dvi(n) || is_video(n) || is_audio(n) || is_word(n)
+    is_markdown(n)
+        || is_html(n)
+        || is_org(n)
+        || is_image(n)
+        || is_pdf(n)
+        || is_postscript(n)
+        || is_dvi(n)
+        || is_video(n)
+        || is_audio(n)
+        || is_word(n)
 }
 
 /// Extensions of the kinds that have no is_*_file() helper
 const KIND_EXTENSIONS: &[(&str, c_int)] = &[
-    ("odt", DOCUMENT), ("ott", DOCUMENT),
-    ("xlsx", SPREADSHEET), ("xlsm", SPREADSHEET), ("xltx", SPREADSHEET), ("xltm", SPREADSHEET), ("ods", SPREADSHEET), ("ots", SPREADSHEET),
-    ("pptx", PRESENTATION), ("pptm", PRESENTATION), ("ppsx", PRESENTATION), ("potx", PRESENTATION), ("odp", PRESENTATION), ("otp", PRESENTATION),
+    ("odt", DOCUMENT),
+    ("ott", DOCUMENT),
+    ("xlsx", SPREADSHEET),
+    ("xlsm", SPREADSHEET),
+    ("xltx", SPREADSHEET),
+    ("xltm", SPREADSHEET),
+    ("ods", SPREADSHEET),
+    ("ots", SPREADSHEET),
+    ("pptx", PRESENTATION),
+    ("pptm", PRESENTATION),
+    ("ppsx", PRESENTATION),
+    ("potx", PRESENTATION),
+    ("odp", PRESENTATION),
+    ("otp", PRESENTATION),
     ("epub", EBOOK),
-    ("zip", ARCHIVE), ("jar", ARCHIVE), ("war", ARCHIVE), ("ear", ARCHIVE), ("apk", ARCHIVE), ("aar", ARCHIVE), ("whl", ARCHIVE), ("nupkg", ARCHIVE),
-    ("vsix", ARCHIVE), ("xpi", ARCHIVE), ("cbz", ARCHIVE), ("tar", ARCHIVE), ("tgz", ARCHIVE), ("gz", ARCHIVE), ("tbz", ARCHIVE), ("tbz2", ARCHIVE),
-    ("bz2", ARCHIVE), ("xz", ARCHIVE), ("txz", ARCHIVE), ("lz", ARCHIVE), ("lzma", ARCHIVE), ("zst", ARCHIVE), ("tzst", ARCHIVE), ("7z", ARCHIVE),
-    ("rar", ARCHIVE), ("cbr", ARCHIVE), ("deb", ARCHIVE), ("a", ARCHIVE), ("iso", ARCHIVE), ("cpio", ARCHIVE), ("rpm", ARCHIVE), ("cab", ARCHIVE),
-    ("lzh", ARCHIVE), ("lha", ARCHIVE), ("xar", ARCHIVE), ("lz4", ARCHIVE), ("Z", ARCHIVE),
-    ("ttf", FONT), ("otf", FONT), ("ttc", FONT), ("otc", FONT), ("woff", FONT), ("woff2", FONT),
-    ("sqlite", DATABASE), ("sqlite3", DATABASE), ("db", DATABASE), ("db3", DATABASE), ("gpkg", DATABASE), ("mbtiles", DATABASE),
-    ("pem", CERTIFICATE), ("crt", CERTIFICATE), ("cer", CERTIFICATE), ("der", CERTIFICATE), ("csr", CERTIFICATE), ("key", CERTIFICATE),
-    ("csv", CSV), ("tsv", CSV), ("tab", CSV), ("psv", CSV),
-    ("json", JSON), ("jsonl", JSON), ("ndjson", JSON), ("geojson", JSON), ("jsonc", JSON), ("json5", JSON), ("webmanifest", JSON), ("har", JSON),
-    ("xml", XML), ("xsd", XML), ("xsl", XML), ("xslt", XML), ("wsdl", XML), ("xaml", XML), ("csproj", XML), ("vbproj", XML), ("fsproj", XML),
-    ("vcxproj", XML), ("props", XML), ("targets", XML), ("nuspec", XML), ("resx", XML), ("plist", XML), ("gpx", XML), ("kml", XML), ("rss", XML),
-    ("atom", XML), ("opml", XML), ("xlf", XML), ("xliff", XML), ("glade", XML), ("xib", XML), ("storyboard", XML), ("rdf", XML), ("xspf", XML),
-    ("xul", XML), ("musicxml", XML), ("fodt", XML), ("fods", XML), ("fodp", XML),
+    ("zip", ARCHIVE),
+    ("jar", ARCHIVE),
+    ("war", ARCHIVE),
+    ("ear", ARCHIVE),
+    ("apk", ARCHIVE),
+    ("aar", ARCHIVE),
+    ("whl", ARCHIVE),
+    ("nupkg", ARCHIVE),
+    ("vsix", ARCHIVE),
+    ("xpi", ARCHIVE),
+    ("cbz", ARCHIVE),
+    ("tar", ARCHIVE),
+    ("tgz", ARCHIVE),
+    ("gz", ARCHIVE),
+    ("tbz", ARCHIVE),
+    ("tbz2", ARCHIVE),
+    ("bz2", ARCHIVE),
+    ("xz", ARCHIVE),
+    ("txz", ARCHIVE),
+    ("lz", ARCHIVE),
+    ("lzma", ARCHIVE),
+    ("zst", ARCHIVE),
+    ("tzst", ARCHIVE),
+    ("7z", ARCHIVE),
+    ("rar", ARCHIVE),
+    ("cbr", ARCHIVE),
+    ("deb", ARCHIVE),
+    ("a", ARCHIVE),
+    ("iso", ARCHIVE),
+    ("cpio", ARCHIVE),
+    ("rpm", ARCHIVE),
+    ("cab", ARCHIVE),
+    ("lzh", ARCHIVE),
+    ("lha", ARCHIVE),
+    ("xar", ARCHIVE),
+    ("lz4", ARCHIVE),
+    ("Z", ARCHIVE),
+    ("ttf", FONT),
+    ("otf", FONT),
+    ("ttc", FONT),
+    ("otc", FONT),
+    ("woff", FONT),
+    ("woff2", FONT),
+    ("sqlite", DATABASE),
+    ("sqlite3", DATABASE),
+    ("db", DATABASE),
+    ("db3", DATABASE),
+    ("gpkg", DATABASE),
+    ("mbtiles", DATABASE),
+    ("pem", CERTIFICATE),
+    ("crt", CERTIFICATE),
+    ("cer", CERTIFICATE),
+    ("der", CERTIFICATE),
+    ("csr", CERTIFICATE),
+    ("key", CERTIFICATE),
+    ("csv", CSV),
+    ("tsv", CSV),
+    ("tab", CSV),
+    ("psv", CSV),
+    ("json", JSON),
+    ("jsonl", JSON),
+    ("ndjson", JSON),
+    ("geojson", JSON),
+    ("jsonc", JSON),
+    ("json5", JSON),
+    ("webmanifest", JSON),
+    ("har", JSON),
+    ("xml", XML),
+    ("xsd", XML),
+    ("xsl", XML),
+    ("xslt", XML),
+    ("wsdl", XML),
+    ("xaml", XML),
+    ("csproj", XML),
+    ("vbproj", XML),
+    ("fsproj", XML),
+    ("vcxproj", XML),
+    ("props", XML),
+    ("targets", XML),
+    ("nuspec", XML),
+    ("resx", XML),
+    ("plist", XML),
+    ("gpx", XML),
+    ("kml", XML),
+    ("rss", XML),
+    ("atom", XML),
+    ("opml", XML),
+    ("xlf", XML),
+    ("xliff", XML),
+    ("glade", XML),
+    ("xib", XML),
+    ("storyboard", XML),
+    ("rdf", XML),
+    ("xspf", XML),
+    ("xul", XML),
+    ("musicxml", XML),
+    ("fodt", XML),
+    ("fods", XML),
+    ("fodp", XML),
     ("toml", TOML),
-    ("yaml", YAML), ("yml", YAML), ("cff", YAML),
+    ("yaml", YAML),
+    ("yml", YAML),
+    ("cff", YAML),
     ("ipynb", NOTEBOOK),
-    ("diff", DIFF), ("patch", DIFF), ("rej", DIFF),
+    ("diff", DIFF),
+    ("patch", DIFF),
+    ("rej", DIFF),
     ("log", LOG),
-    ("ics", CALENDAR), ("ical", CALENDAR), ("ifb", CALENDAR), ("vcs", CALENDAR),
-    ("vcf", CONTACT), ("vcard", CONTACT),
+    ("ics", CALENDAR),
+    ("ical", CALENDAR),
+    ("ifb", CALENDAR),
+    ("vcs", CALENDAR),
+    ("vcf", CONTACT),
+    ("vcard", CONTACT),
     ("desktop", DESKTOP),
     ("rtf", RTF),
-    ("eml", MAIL), ("emlx", MAIL), ("mbox", MAIL), ("mbx", MAIL), ("msf", MAIL), ("msg", OLE), ("pst", MAIL), ("ost", MAIL), ("dbx", MAIL),
+    ("eml", MAIL),
+    ("emlx", MAIL),
+    ("mbox", MAIL),
+    ("mbx", MAIL),
+    ("msf", MAIL),
+    ("msg", OLE),
+    ("pst", MAIL),
+    ("ost", MAIL),
+    ("dbx", MAIL),
     // .pot is a gettext template by name; its content decides
-    ("doc", OLE), ("dot", OLE), ("xls", OLE), ("xlt", OLE), ("ppt", OLE), ("pps", OLE),
-    ("po", TRANSLATION), ("pot", TRANSLATION), ("mo", TRANSLATION), ("gmo", TRANSLATION),
+    ("doc", OLE),
+    ("dot", OLE),
+    ("xls", OLE),
+    ("xlt", OLE),
+    ("ppt", OLE),
+    ("pps", OLE),
+    ("po", TRANSLATION),
+    ("pot", TRANSLATION),
+    ("mo", TRANSLATION),
+    ("gmo", TRANSLATION),
     ("class", CLASS),
     ("wasm", WASM),
     ("torrent", TORRENT),
-    ("pyc", PYC), ("pyo", PYC),
-    ("tfm", TFM), ("vf", TFM), ("ofm", TFM), ("pfb", TFM),
-    ("pcap", PCAP), ("pcapng", PCAP), ("cap", PCAP),
-    ("parquet", PARQUET), ("parq", PARQUET), ("pqt", PARQUET),
+    ("pyc", PYC),
+    ("pyo", PYC),
+    ("tfm", TFM),
+    ("vf", TFM),
+    ("ofm", TFM),
+    ("pfb", TFM),
+    ("pcap", PCAP),
+    ("pcapng", PCAP),
+    ("cap", PCAP),
+    ("parquet", PARQUET),
+    ("parq", PARQUET),
+    ("pqt", PARQUET),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -330,7 +475,27 @@ pub fn file_kind_is_renderable(kind: c_int) -> bool {
 fn is_text_kind(kind: c_int) -> bool {
     // MAIL: messages and mailboxes, m shows their source; TRANSLATION: .po
     // text, .mo files are binary
-    matches!(kind, TEXT | MARKDOWN | HTML | ORG | CSV | JSON | XML | TOML | YAML | NOTEBOOK | DIFF | LOG | CALENDAR | CONTACT | DESKTOP | MANPAGE | RTF | MAIL | TRANSLATION)
+    matches!(
+        kind,
+        TEXT | MARKDOWN
+            | HTML
+            | ORG
+            | CSV
+            | JSON
+            | XML
+            | TOML
+            | YAML
+            | NOTEBOOK
+            | DIFF
+            | LOG
+            | CALENDAR
+            | CONTACT
+            | DESKTOP
+            | MANPAGE
+            | RTF
+            | MAIL
+            | TRANSLATION
+    )
 }
 
 pub fn file_kind_is_text(kind: c_int) -> bool {
@@ -418,7 +583,8 @@ fn looks_like_text(head: &[u8]) -> bool {
     if valid == head.len() || valid + 4 > head.len() {
         return true;
     }
-    let controls = head.iter().filter(|&&c| c < 0x20 && !matches!(c, b'\t' | b'\n' | b'\r' | 0x0c | 0x08 | 0x1b)).count();
+    let controls =
+        head.iter().filter(|&&c| c < 0x20 && !matches!(c, b'\t' | b'\n' | b'\r' | 0x0c | 0x08 | 0x1b)).count();
     controls * 32 <= head.len()
 }
 
@@ -468,13 +634,16 @@ pub fn file_kind_of_path(path: &[u8], name: &[u8]) -> c_int {
 
 pub fn file_family_of_kind(kind: c_int) -> c_int {
     match kind {
-        MARKDOWN | HTML | ORG | PDF | DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK | NOTEBOOK | RTF | OLE | MAIL => FAMILY_DOCUMENTS,
+        MARKDOWN | HTML | ORG | PDF | DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK | NOTEBOOK | RTF | OLE | MAIL => {
+            FAMILY_DOCUMENTS
+        }
         IMAGE => FAMILY_IMAGES,
         VIDEO => FAMILY_VIDEOS,
         AUDIO => FAMILY_AUDIO,
         ARCHIVE => FAMILY_ARCHIVES,
         EXECUTABLE | CLASS | WASM | PYC => FAMILY_PROGRAMS,
-        TEXT | CSV | JSON | XML | TOML | YAML | DIFF | LOG | DESKTOP | MANPAGE | TRANSLATION | CALENDAR | CONTACT | CERTIFICATE => FAMILY_CODE,
+        TEXT | CSV | JSON | XML | TOML | YAML | DIFF | LOG | DESKTOP | MANPAGE | TRANSLATION | CALENDAR | CONTACT
+        | CERTIFICATE => FAMILY_CODE,
         _ => FAMILY_OTHER,
     }
 }

@@ -6,9 +6,9 @@
 //! each) are reordered and dragged between notebooks with the mouse (see
 //! tab_drop.rs); a drop near a page edge splits that notebook.
 
-use crate::core::app_types::VirtualLayout;
-use crate::core::app_types::App;
 use super::*;
+use crate::core::app_types::App;
+use crate::core::app_types::VirtualLayout;
 
 fn collect_notebooks(widget: &Widget, out: &mut Vec<Notebook>) {
     if let Some(nb) = widget.downcast_ref::<Notebook>() {
@@ -290,7 +290,9 @@ fn term_focus_page_idle(nb: &Notebook) {
 }
 
 fn on_term_switch_page(app: App, nb: &Notebook, page: &Widget) {
-    if term_root_box(app, nb.upcast_ref()).as_ref() == term_current_box(app).as_ref().map(|b| b.upcast_ref::<Widget>()) && is_term(page) {
+    if term_root_box(app, nb.upcast_ref()).as_ref() == term_current_box(app).as_ref().map(|b| b.upcast_ref::<Widget>())
+        && is_term(page)
+    {
         set_focus(app, page);
     }
     let nb = nb.clone();
@@ -311,7 +313,8 @@ fn is_term_notebook(nb: &Notebook) -> bool {
 pub(crate) fn notebook_new(app: App) -> Notebook {
     adopt();
     let nb = Notebook::new();
-    let plus: gtk4::Widget = crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
+    let plus: gtk4::Widget =
+        crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
     plus.set_widget_name("tab-new-btn");
     plus.set_focusable(false);
     if let Some(button) = plus.downcast_ref::<gtk4::Button>() {
@@ -339,9 +342,12 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
         None
     });
     nb.connect_page_removed(move |nb, _, _| on_term_page_removed(app, nb));
-    tab_drop::attach(&nb, true,
-                     Rc::new(move |target, child, zone, index| on_term_tab_dropped(app, target, child, zone, index)),
-                     Some(Rc::new(move |source| on_term_tab_drag_done(app, source))));
+    tab_drop::attach(
+        &nb,
+        true,
+        Rc::new(move |target, child, zone, index| on_term_tab_dropped(app, target, child, zone, index)),
+        Some(Rc::new(move |source| on_term_tab_drag_done(app, source))),
+    );
     tab_drop::set_accept(&nb, Some(Rc::new(term_accepts_tab)));
     nb
 }

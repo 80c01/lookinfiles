@@ -26,7 +26,8 @@ pub fn app_notes_path() -> PathBuf {
 /// Whether path is a file of the notes: the only files the editor saves by
 /// itself
 pub fn app_is_note(path: &[u8]) -> bool {
-    path.strip_prefix(&*path_bytes(&app_notes_path())).is_some_and(|rest| rest.starts_with(b"/") || rest.starts_with(b"\\"))
+    path.strip_prefix(&*path_bytes(&app_notes_path()))
+        .is_some_and(|rest| rest.starts_with(b"/") || rest.starts_with(b"\\"))
 }
 
 /// ~/.cache/lookinfiles ($XDG_CACHE_HOME honoured), not created

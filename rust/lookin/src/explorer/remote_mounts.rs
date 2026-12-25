@@ -160,7 +160,11 @@ pub fn remote_mounts_unmount(path: &[u8]) -> bool {
 #[cfg(unix)]
 fn process_alive(pid: c_int) -> bool {
     // no signal: only checks that the process exists
-    pid > 0 && matches!(nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None), Ok(()) | Err(nix::errno::Errno::EPERM))
+    pid > 0
+        && matches!(
+            nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None),
+            Ok(()) | Err(nix::errno::Errno::EPERM)
+        )
 }
 
 /// Unmount the mounts under root; with owners, keep those of a running instance

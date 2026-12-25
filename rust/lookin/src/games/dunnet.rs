@@ -6,10 +6,10 @@
 
 use std::ffi::{c_int, CStr};
 
-#[path = "dunnet_world.rs"]
-mod world;
 #[path = "dunnet_consoles.rs"]
 mod consoles;
+#[path = "dunnet_world.rs"]
+mod world;
 
 use consoles::*;
 use world::*;
@@ -140,7 +140,11 @@ fn append_room_description(d: &mut DunnetState, out: &mut Vec<u8>, full: bool) {
         out.push(b'\n');
         out.extend_from_slice(r.desc.as_bytes());
         if d.room == COMPUTER_ROOM {
-            out.extend_from_slice(if d.vax_running { b"\nThe lights on the VAX are flashing." } else { b"\nThe lights on the VAX are off." });
+            out.extend_from_slice(if d.vax_running {
+                b"\nThe lights on the VAX are flashing."
+            } else {
+                b"\nThe lights on the VAX are off."
+            });
         } else if d.room == CAVE_WALL && d.wall_blasted {
             out.extend_from_slice(b"\nA blasted opening in the north wall leads into a museum lobby.");
         }
@@ -175,7 +179,10 @@ fn find_object_by_word(word: &[u8]) -> Option<usize> {
         return None;
     }
     let is = |w: Option<&str>| w.is_some_and(|w| w.as_bytes() == word);
-    OBJECTS.iter().position(|o| is(Some(o.id_word)) || is(o.alt_word) || is(o.extra_word)).or_else(|| (word == b"chip").then_some(OBJ_CPU))
+    OBJECTS
+        .iter()
+        .position(|o| is(Some(o.id_word)) || is(o.alt_word) || is(o.extra_word))
+        .or_else(|| (word == b"chip").then_some(OBJ_CPU))
 }
 
 fn find_object_in_text(text: &[u8]) -> Option<usize> {
@@ -252,7 +259,11 @@ fn handle_move(d: &mut DunnetState, dir: usize) -> Vec<u8> {
             return text("The train doors are locked. A sign says:\n'Power offline - reset from Computer Exhibit PC.'");
         }
         d.room = ENDGAME_HALL;
-        return describe(d, b"You board the train. The doors close and it whisks you away to the\nEndgame Hall!\n\n", false);
+        return describe(
+            d,
+            b"You board the train. The doors close and it whisks you away to the\nEndgame Hall!\n\n",
+            false,
+        );
     }
     if d.room == ENDGAME_HALL && (dir == DIR_N || dir == DIR_IN) && d.endgame_step < 3 {
         return text("An invisible force field blocks the way! You must answer the voice's\nquestions first (use 'answer <word>').");
@@ -267,7 +278,11 @@ fn handle_move(d: &mut DunnetState, dir: usize) -> Vec<u8> {
     if was_dark && !room_is_lit(d, next) {
         return die_with(d, GRUE);
     }
-    let chute: &[u8] = if d.room == NS_EW_TUNNEL && (dir == DIR_D || dir == DIR_IN) { b"You slide down the chute and land in a pile of mud!\n\n" } else { b"" };
+    let chute: &[u8] = if d.room == NS_EW_TUNNEL && (dir == DIR_D || dir == DIR_IN) {
+        b"You slide down the chute and land in a pile of mud!\n\n"
+    } else {
+        b""
+    };
     d.room = next;
     describe(d, chute, false)
 }
@@ -278,7 +293,6 @@ fn score_treasure(d: &mut DunnetState, obj: usize) {
         d.score += 10;
     }
 }
-
 
 // ---- Dungeon mode parser ----
 
@@ -338,7 +352,9 @@ fn handle_examine(d: &mut DunnetState, target: &[u8]) -> Vec<u8> {
         return text("They are tall royal palm trees with heavy coconuts high in the branches.");
     }
     if has(target, "chute") && room == NS_EW_TUNNEL {
-        return text("It is a steep metal chute leading down into darkness. You can put items\nin the chute or slide down it.");
+        return text(
+            "It is a steep metal chute leading down into darkness. You can put items\nin the chute or slide down it.",
+        );
     }
     if has(target, "urinal") && room == RESTROOM {
         return text("It is a porcelain urinal with a wide drain. Putting treasures in it and\ntyping 'flush' sends them to the score vault!");
@@ -439,7 +455,11 @@ fn handle_put(d: &mut DunnetState, args: &[u8]) -> Vec<u8> {
                 d.obj_loc[obj] = LOC_NOWHERE;
                 if OBJECTS[obj].treasure {
                     score_treasure(d, obj);
-                    return format!("You place {} in the trophy bin. Your score is now {}!", OBJECTS[obj].inv_desc, d.score).into_bytes();
+                    return format!(
+                        "You place {} in the trophy bin. Your score is now {}!",
+                        OBJECTS[obj].inv_desc, d.score
+                    )
+                    .into_bytes();
                 }
                 return text("You place it in the bin.");
             }
@@ -514,7 +534,9 @@ fn turn_dial(d: &mut DunnetState) -> Vec<u8> {
             if d.carried(OBJ_WAX) || d.loc(OBJ_WAX) == SAUNA {
                 d.obj_loc[OBJ_DIAMOND] = d.obj_loc[OBJ_WAX];
                 d.obj_loc[OBJ_WAX] = LOC_NOWHERE;
-                return text("It is refreshingly hot in here.\nThe wax statuette melts away, leaving a sparkling diamond!");
+                return text(
+                    "It is refreshingly hot in here.\nThe wax statuette melts away, leaving a sparkling diamond!",
+                );
             }
             text("It is refreshingly hot in here.")
         }
@@ -560,7 +582,11 @@ fn flush(d: &mut DunnetState) -> Vec<u8> {
         }
     }
     if scored_any {
-        return format!("Whoooosh! You hear treasures swoosh down the drain!\nYour score is now {} out of {MAX_SCORE}!", d.score).into_bytes();
+        return format!(
+            "Whoooosh! You hear treasures swoosh down the drain!\nYour score is now {} out of {MAX_SCORE}!",
+            d.score
+        )
+        .into_bytes();
     }
     text("Whoooosh!")
 }
@@ -650,10 +676,17 @@ fn dungeon_command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
             *d = DunnetState::new();
             return describe(d, b"", true);
         }
-        b"score" => return format!("You have scored {} out of a possible {MAX_SCORE} points in {} moves.", d.score, d.moves).into_bytes(),
+        b"score" => {
+            return format!("You have scored {} out of a possible {MAX_SCORE} points in {} moves.", d.score, d.moves)
+                .into_bytes()
+        }
         b"quit" | b"q" => {
             d.quit = true;
-            return format!("You have scored {} out of a possible {MAX_SCORE} points.\nType 'restart' to play again.", d.score).into_bytes();
+            return format!(
+                "You have scored {} out of a possible {MAX_SCORE} points.\nType 'restart' to play again.",
+                d.score
+            )
+            .into_bytes();
         }
         _ => {}
     }
@@ -721,7 +754,9 @@ fn dungeon_command(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
         };
     }
     match l {
-        b"turn on lamp" | b"turn on lantern" | b"light lamp" | b"light lantern" | b"turn lamp on" => return set_lamp(d, true),
+        b"turn on lamp" | b"turn on lantern" | b"light lamp" | b"light lantern" | b"turn lamp on" => {
+            return set_lamp(d, true)
+        }
         b"turn off lamp" | b"turn off lantern" | b"extinguish lamp" | b"turn lamp off" => return set_lamp(d, false),
         b"type" | b"use computer" | b"use vax" | b"use pc" => return use_console(d),
         b"swim" => {

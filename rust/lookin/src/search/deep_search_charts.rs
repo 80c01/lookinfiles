@@ -11,16 +11,20 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::date_bins::{date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name,
-                             date_bins_next, date_bins_span, date_bins_unit};
+use crate::core::date_bins::{
+    date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name, date_bins_next, date_bins_span,
+    date_bins_unit,
+};
 use crate::core::disk_scan::{disk_size_bounds, disk_size_of, DiskTally, DISK_SIZE_COUNT};
 use crate::core::disk_stats::{disk_group_tip, disk_size_texts};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s};
 use crate::search::deep_search::DeepHit;
 use crate::theme::icons::{icon_button, icon_button_content};
-use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogram_pair, histogram_pair_on_changed,
-                                histogram_select, histogram_show, HistogramGroup};
+use crate::widgets::histogram::{
+    histogram_chart, histogram_on_activate, histogram_pair, histogram_pair_on_changed, histogram_select,
+    histogram_show, HistogramGroup,
+};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -108,8 +112,12 @@ impl State {
             .map(|g| {
                 let (label, name) = disk_size_texts(g as c_int);
                 let tip = disk_group_tip(name, &self.sizes[g], self.n_files, self.size);
-                HistogramGroup { label: Some(label.to_owned()), tip: Some(cstring(&tip)), count: self.sizes[g].count,
-                                 size: self.sizes[g].size }
+                HistogramGroup {
+                    label: Some(label.to_owned()),
+                    tip: Some(cstring(&tip)),
+                    count: self.sizes[g].count,
+                    size: self.sizes[g].size,
+                }
             })
             .collect()
     }
@@ -162,8 +170,12 @@ impl State {
                 name = printf_s(&tr("%s and before"), &name);
             }
             let tip = disk_group_tip(&cstring(&name), &g.tally, self.n_files, self.size);
-            bins.push(HistogramGroup { label: Some(cstring(&label)), tip: Some(cstring(&tip)), count: g.tally.count,
-                                       size: g.tally.size });
+            bins.push(HistogramGroup {
+                label: Some(cstring(&label)),
+                tip: Some(cstring(&tip)),
+                count: g.tally.count,
+                size: g.tally.size,
+            });
             if self.date_chosen && self.date_unit == self.unit && g.key == self.date_key {
                 chosen = i as i32;
             }
@@ -310,16 +322,27 @@ pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'stat
         }),
     });
     let weak: Weak<Inner> = Rc::downgrade(&inner);
-    inner.show_all.connect_clicked(gtk4::glib::clone!(#[strong] weak, move |_| {
-        if let Some(c) = weak.upgrade() {
-            c.on_show_all();
+    inner.show_all.connect_clicked(gtk4::glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(c) = weak.upgrade() {
+                c.on_show_all();
+            }
         }
-    }));
-    histogram_on_activate(&inner.sizes_chart, gtk4::glib::clone!(#[strong] weak, move |bin| {
-        if let Some(c) = weak.upgrade() {
-            c.on_size_bar(bin);
-        }
-    }));
+    ));
+    histogram_on_activate(
+        &inner.sizes_chart,
+        gtk4::glib::clone!(
+            #[strong]
+            weak,
+            move |bin| {
+                if let Some(c) = weak.upgrade() {
+                    c.on_size_bar(bin);
+                }
+            }
+        ),
+    );
     histogram_on_activate(&inner.dates_chart, move |bin| {
         if let Some(c) = weak.upgrade() {
             c.on_date_bar(bin);

@@ -6,13 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
-use std::cell::RefCell;
-use std::collections::HashSet;
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -22,13 +19,16 @@ use crate::glib::{self as g, path_from_bytes, FALSE};
 use crate::terminal::term_layout::{term_layout_apply, term_layout_capture_box};
 #[cfg(have_vte)]
 use crate::terminal::terminal::workspace_box;
+use crate::workspace::layout_store::SavedLayout;
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
-use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::session_store::{session_default_path, session_load, session_save, Session, SessionWorkspace};
+use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::{c_int, CStr};
 
 // SidebarView (app_types.rs)
@@ -92,7 +92,11 @@ fn restore_panels(app: App, l: &SavedLayout) {
         ws.files_vis.set(l.files_vis != 0);
         ws.preview_vis.set(l.preview_vis != 0);
         ws.term_vis.set(l.term_vis != 0);
-        ws.right_orient.set(if l.stacked != FALSE { gtk4::ffi::GTK_ORIENTATION_VERTICAL } else { gtk4::ffi::GTK_ORIENTATION_HORIZONTAL });
+        ws.right_orient.set(if l.stacked != FALSE {
+            gtk4::ffi::GTK_ORIENTATION_VERTICAL
+        } else {
+            gtk4::ffi::GTK_ORIENTATION_HORIZONTAL
+        });
         ws.main_frac.set(l.main_frac);
         ws.right_frac.set(l.right_frac);
         ws.editor_frac.set(l.editor_frac);
@@ -130,8 +134,14 @@ fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
     // The bookmarks, notes and remote views keep no file selection
     let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
     let tab_list: Vec<&[u8]> = tab_list.iter().map(Vec::as_slice).collect();
-    let sw = s.add_workspace(&base_dir, &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected.as_deref(), i32::from(ws.show_hidden.get()),
-                             ws.sort_mode.get(), &tab_list);
+    let sw = s.add_workspace(
+        &base_dir,
+        &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+        selected.as_deref(),
+        i32::from(ws.show_hidden.get()),
+        ws.sort_mode.get(),
+        &tab_list,
+    );
     sw.remote_id = remote_id.map(|id| g::cstring(&id));
     sw.view = ws.sidebar_view.get();
     sw.preview_tabs = preview_tabs.map(|v| g::cstring(&v));
@@ -159,13 +169,26 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         return false;
     }
     let current = app.current_ws.get();
-    workspace_restore_state(app, current, sw.dir.to_bytes(), &expanded, selected, sw.show_hidden != FALSE, sw.sort_mode,
-                            sw.view);
+    workspace_restore_state(
+        app,
+        current,
+        sw.dir.to_bytes(),
+        &expanded,
+        selected,
+        sw.show_hidden != FALSE,
+        sw.sort_mode,
+        sw.view,
+    );
     if let Some(id) = &sw.remote_id {
         app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
     }
     let tabs: Vec<&[u8]> = sw.tabs.iter().map(|t| t.to_bytes()).collect();
-    editor_session_restore(app, &tabs, sw.preview_tabs.as_deref().map(CStr::to_bytes), sw.editor_tabs.as_deref().map(CStr::to_bytes));
+    editor_session_restore(
+        app,
+        &tabs,
+        sw.preview_tabs.as_deref().map(CStr::to_bytes),
+        sw.editor_tabs.as_deref().map(CStr::to_bytes),
+    );
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }
@@ -228,7 +251,11 @@ pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::
         return Err(Some(glib::Error::new(gio::IOErrorEnum::Failed, &String::from_utf8_lossy(&msg))));
     }
     add_or_switch(app, None);
-    if apply_workspace(app, sw) { Ok(()) } else { Err(None) }
+    if apply_workspace(app, sw) {
+        Ok(())
+    } else {
+        Err(None)
+    }
 }
 
 /// Restore the saved workspaces; false when there is nothing to restore

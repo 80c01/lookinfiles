@@ -7,8 +7,8 @@
 
 use crate::core::app_types::App;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use std::ffi::{c_int, c_uint, CStr};
 use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 use crate::core::file_types::FILE_KIND_TEXT;
@@ -70,7 +70,11 @@ pub fn preview_state_made(app: App) -> bool {
 }
 
 fn gbool(b: bool) -> Gboolean {
-    if b { TRUE } else { FALSE }
+    if b {
+        TRUE
+    } else {
+        FALSE
+    }
 }
 
 /// The file shown in the preview, None for a folder, a summary or nothing

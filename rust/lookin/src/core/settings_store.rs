@@ -88,7 +88,7 @@ pub struct Settings {
     pub height: c_int,
     pub welcome: Gboolean,
     pub solitaire_deal: c_int, // the deals of Solitaire: random, easy, medium, hard
-    pub tarot_players: c_int, // 3 to 5
+    pub tarot_players: c_int,  // 3 to 5
 }
 
 impl Settings {
@@ -342,14 +342,22 @@ pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::
     if s.auto_terminal_place == PLACE_KEEP {
         kf.remove_key(LAYOUTS, c"auto-terminal-place");
     } else {
-        kf.set_string(LAYOUTS, c"auto-terminal-place", if s.auto_terminal_place == PLACE_BELOW { c"below" } else { c"beside" });
+        kf.set_string(
+            LAYOUTS,
+            c"auto-terminal-place",
+            if s.auto_terminal_place == PLACE_BELOW { c"below" } else { c"beside" },
+        );
     }
     kf.set_boolean(c"Clock", c"clock", on(s.clock_shown));
     kf.set_string(c"Clock", c"clock-format", if on(s.clock_12h) { c"12h" } else { c"24h" });
     kf.set_boolean(c"Clock", c"clock-seconds", on(s.clock_seconds));
     kf.set_boolean(c"Clock", c"timers", on(s.timers_shown));
     kf.set_integer(c"Clock", c"timer-minutes", s.timer_minutes);
-    kf.set_string(c"Clock", c"timer-expiry", EXPIRY_NAMES.get(s.timer_expiry as u32 as usize).unwrap_or(&EXPIRY_NAMES[0]));
+    kf.set_string(
+        c"Clock",
+        c"timer-expiry",
+        EXPIRY_NAMES.get(s.timer_expiry as u32 as usize).unwrap_or(&EXPIRY_NAMES[0]),
+    );
     kf.set_string(c"Remote", c"ssh", SSH_NAMES.get(s.ssh as u32 as usize).unwrap_or(&SSH_NAMES[0]));
     kf.set_integer(c"Window", c"width", s.width);
     kf.set_integer(c"Window", c"height", s.height);

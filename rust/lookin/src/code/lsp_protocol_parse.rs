@@ -396,14 +396,14 @@ pub fn lsp_parse_signature_help(result: J) -> Option<LspSignature> {
 /// The CodeSymbolKind of an LSP SymbolKind
 pub fn lsp_symbol_kind(kind: c_int) -> c_int {
     match kind {
-        2..=4 => SYM_MODULE,               // module, namespace, package
-        5 | 11 => SYM_CLASS,               // class, interface
-        6 | 9 => SYM_METHOD,               // method, constructor
-        7 | 8 => SYM_FIELD,                // property, field
-        10 | 23 | 26 => SYM_TYPE,          // enum, struct, type parameter
-        12 => SYM_FUNCTION,                // function
-        14 | 22 => SYM_CONSTANT,           // constant, enum member
-        _ => SYM_VARIABLE,                 // variable and the rest
+        2..=4 => SYM_MODULE,      // module, namespace, package
+        5 | 11 => SYM_CLASS,      // class, interface
+        6 | 9 => SYM_METHOD,      // method, constructor
+        7 | 8 => SYM_FIELD,       // property, field
+        10 | 23 | 26 => SYM_TYPE, // enum, struct, type parameter
+        12 => SYM_FUNCTION,       // function
+        14 | 22 => SYM_CONSTANT,  // constant, enum member
+        _ => SYM_VARIABLE,        // variable and the rest
     }
 }
 
@@ -508,12 +508,7 @@ fn read_range(range: J) -> Option<[c_int; 4]> {
     if start.is_null() || end.is_null() {
         return None;
     }
-    let v = [
-        member(start, c"line"),
-        member(start, c"character"),
-        member(end, c"line"),
-        member(end, c"character"),
-    ];
+    let v = [member(start, c"line"), member(start, c"character"), member(end, c"line"), member(end, c"character")];
     if v.iter().any(|p| p.is_null()) {
         return None;
     }
@@ -523,15 +518,15 @@ fn read_range(range: J) -> Option<[c_int; 4]> {
 /// CodeSymbolKind of an LSP CompletionItemKind
 fn completion_kind(k: c_int) -> c_int {
     match k {
-        2 | 4 => SYM_METHOD,                // Method, Constructor
-        3 => SYM_FUNCTION,                  // Function
-        5 | 10 => SYM_FIELD,                // Field, Property
-        6 => SYM_VARIABLE,                  // Variable
-        7 => SYM_CLASS,                     // Class
-        8 | 13 | 22 | 25 => SYM_TYPE,       // Interface, Enum, Struct, TypeParameter
-        9 => SYM_MODULE,                    // Module
-        20 | 21 => SYM_CONSTANT,            // EnumMember, Constant
-        14 | 15 => SYM_MACRO,               // Keyword, Snippet
+        2 | 4 => SYM_METHOD,          // Method, Constructor
+        3 => SYM_FUNCTION,            // Function
+        5 | 10 => SYM_FIELD,          // Field, Property
+        6 => SYM_VARIABLE,            // Variable
+        7 => SYM_CLASS,               // Class
+        8 | 13 | 22 | 25 => SYM_TYPE, // Interface, Enum, Struct, TypeParameter
+        9 => SYM_MODULE,              // Module
+        20 | 21 => SYM_CONSTANT,      // EnumMember, Constant
+        14 | 15 => SYM_MACRO,         // Keyword, Snippet
         _ => SYM_VARIABLE,
     }
 }

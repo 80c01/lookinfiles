@@ -4,7 +4,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::theme::palette::{self, PAL_ACCENT, PAL_BG_BAR, PAL_BG_SELECTED, PAL_BG_WINDOW, PAL_BORDER_STRONG, PAL_FG_BRIGHT, PAL_FG_MUTED};
+use crate::theme::palette::{
+    self, PAL_ACCENT, PAL_BG_BAR, PAL_BG_SELECTED, PAL_BG_WINDOW, PAL_BORDER_STRONG, PAL_FG_BRIGHT, PAL_FG_MUTED,
+};
 use gtk4::cairo;
 use gtk4::prelude::*;
 use std::f64::consts::PI;
@@ -76,4 +78,3 @@ pub fn new(tooltip: Option<&str>) -> gtk4::Button {
     button.connect_state_flags_changed(move |_, _| area.queue_draw());
     button
 }
-

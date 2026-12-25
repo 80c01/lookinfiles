@@ -14,9 +14,10 @@ use crate::canvas::canvas_drag::canvas_drag_attach;
 use crate::canvas::canvas_export::canvas_export_picture;
 use crate::canvas::canvas_format_bar::CanvasFormatBar;
 use crate::canvas::canvas_geometry::canvas_align_grouped;
-use crate::canvas::canvas_item::{canvas_item_box, canvas_item_centered, canvas_item_clear_text_selection,
-                                 canvas_item_find, canvas_item_place, canvas_item_select, canvas_item_set_centered,
-                                 canvas_item_set_dir, canvas_items};
+use crate::canvas::canvas_item::{
+    canvas_item_box, canvas_item_centered, canvas_item_clear_text_selection, canvas_item_find, canvas_item_place,
+    canvas_item_select, canvas_item_set_centered, canvas_item_set_dir, canvas_items,
+};
 use crate::canvas::canvas_keys::{canvas_keys_attach, canvas_keys_zoom_step};
 use crate::canvas::canvas_menu::canvas_menu_attach;
 use crate::canvas::canvas_page::*;
@@ -24,17 +25,21 @@ use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::canvas_rotate_new;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
 use crate::canvas::canvas_table_bar::CanvasTableBar;
-use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, canvas_text_insert_list,
-                                 canvas_text_toggle_checkbox, canvas_text_toggle_style};
+use crate::canvas::canvas_text::{
+    canvas_text_apply_preset, canvas_text_indent, canvas_text_insert_list, canvas_text_toggle_checkbox,
+    canvas_text_toggle_style,
+};
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_types::{App, VirtualLayout};
+use crate::editor::editor_defs::app_window;
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
-use crate::editor::editor_defs::app_window;
-use crate::gtk_glue::{adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
+use crate::gtk_glue::{
+    adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
+};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
@@ -45,7 +50,6 @@ use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-
 
 const TAB_MAX_CHARS: c_int = 24;
 
@@ -335,7 +339,9 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 
 /// In the window: a tab of the workspace shown
 fn page_shown(p: &CanvasPage) -> bool {
-    app_window(p.app).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
+    app_window(p.app).is_some_and(|w| {
+        p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>())
+    })
 }
 
 /// The page roots of the application
@@ -454,22 +460,28 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     let props = CanvasProps::new(CanvasPropsCallbacks {
         on_shape_style: Box::new(move |style| with(&a, |p| on_props_shape_style(p, style))),
         on_align: Box::new(move |op| with(&b, |p| on_props_align(p, op))),
-        on_order: Box::new(move |where_| with(&c, |p| {
-            canvas_page_reorder_selected(p, where_);
-            canvas_page_restore_focus(p);
-        })),
-        on_lock: Box::new(move || with(&d, |p| {
-            canvas_page_toggle_lock(p);
-            canvas_page_restore_focus(p);
-        })),
-        on_group: Box::new(move |group| with(&e, |p| {
-            if group {
-                canvas_page_group_selected(p);
-            } else {
-                canvas_page_ungroup_selected(p);
-            }
-            canvas_page_restore_focus(p);
-        })),
+        on_order: Box::new(move |where_| {
+            with(&c, |p| {
+                canvas_page_reorder_selected(p, where_);
+                canvas_page_restore_focus(p);
+            })
+        }),
+        on_lock: Box::new(move || {
+            with(&d, |p| {
+                canvas_page_toggle_lock(p);
+                canvas_page_restore_focus(p);
+            })
+        }),
+        on_group: Box::new(move |group| {
+            with(&e, |p| {
+                if group {
+                    canvas_page_group_selected(p);
+                } else {
+                    canvas_page_ungroup_selected(p);
+                }
+                canvas_page_restore_focus(p);
+            })
+        }),
         on_crop: Box::new(move || with(&f, |p| canvas_page_open_crop(p, canvas_page_current_item(p).as_ref()))),
     });
     let ws: Vec<Weak<CanvasPage>> = (0..6).map(|_| w.clone()).collect();
@@ -479,9 +491,13 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
         on_preset: Box::new(move |preset| with(&b, |p| on_format(p, |buf| canvas_text_apply_preset(buf, preset)))),
         on_list: Box::new(move |prefix| with(&c, |p| on_format(p, |buf| canvas_text_insert_list(buf, prefix)))),
         on_indent: Box::new(move |step| with(&d, |p| on_format(p, |buf| canvas_text_indent(buf, step)))),
-        on_checkbox: Box::new(move || with(&e, |p| on_format(p, |buf| {
-            canvas_text_toggle_checkbox(buf);
-        }))),
+        on_checkbox: Box::new(move || {
+            with(&e, |p| {
+                on_format(p, |buf| {
+                    canvas_text_toggle_checkbox(buf);
+                })
+            })
+        }),
         on_center: Box::new(move || with(&f, on_format_center)),
     });
     let a = w.clone();
@@ -496,9 +512,16 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
 
     // Status bar (bottom): canvas name and zoom
     let zoom = gtk::Button::with_label("100%");
-    let viewport = CanvasViewport::new(&surface, Some(Box::new(glib::clone!(#[weak] zoom, move |scale| {
-        zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as c_int));
-    }))));
+    let viewport = CanvasViewport::new(
+        &surface,
+        Some(Box::new(glib::clone!(
+            #[weak]
+            zoom,
+            move |scale| {
+                zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as c_int));
+            }
+        ))),
+    );
     // The top of the page starts below the floating tool bar
     viewport.set_top_inset(56);
     let overlay = gtk::Overlay::new();
@@ -527,10 +550,12 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     zoom.add_css_class("flat");
     zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)").to_string_lossy()));
     let a = w.clone();
-    zoom.connect_clicked(move |_| with(&a, |p| {
-        p.ui().viewport.zoom_step(0);
-        p.surface().grab_focus();
-    }));
+    zoom.connect_clicked(move |_| {
+        with(&a, |p| {
+            p.ui().viewport.zoom_step(0);
+            p.surface().grab_focus();
+        })
+    });
     bar.append(&zoom);
     root.append(&bar);
 
@@ -558,8 +583,20 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     tab_label.add_controller(rclick);
 
     let root_widget: gtk::Widget = root.clone().upcast();
-    let ui = CanvasPageUi { root: root_widget.downgrade(), title, tab_label, tab_text, toolbar, props, format_bar,
-                            table_bar, rotate, viewport, zoom_button: zoom, surface };
+    let ui = CanvasPageUi {
+        root: root_widget.downgrade(),
+        title,
+        tab_label,
+        tab_text,
+        toolbar,
+        props,
+        format_bar,
+        table_bar,
+        rotate,
+        viewport,
+        zoom_button: zoom,
+        surface,
+    };
     if p.ui.set(ui).is_err() {
         unreachable!("the widgets of a new page");
     }

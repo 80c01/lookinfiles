@@ -7,7 +7,9 @@
 use crate::core::vfs::{vfs_exec_bytes, vfs_is_remote, vfs_spawn_process};
 use crate::glib;
 use crate::search::deep_query::{DeepFilter, DeepQuery};
-use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
+use crate::search::deep_search_remote::{
+    deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry,
+};
 use crate::search::remote_search::remote_search_grep_input_command;
 use crate::search::text_search::TextMatcher;
 use gtk4::gio::prelude::*;
@@ -112,7 +114,8 @@ impl DeepSearch {
         let r = glib::until_nul(root);
         let mut path = if r.is_empty() { b".".to_vec() } else { r.to_vec() };
         // No trailing separator, but a filesystem root keeps its own
-        while path.len() > 1 && is_dir_separator(path[path.len() - 1]) && glib::path_root_end(&path) != Some(path.len()) {
+        while path.len() > 1 && is_dir_separator(path[path.len() - 1]) && glib::path_root_end(&path) != Some(path.len())
+        {
             path.pop();
         }
         Some(DeepSearch { root: glib::cstring(&path), query: q.clone(), shared: Mutex::new(Shared::default()) })
@@ -142,7 +145,10 @@ impl DeepSearch {
                 Ok(st) if st.is_dir => {
                     r.root_dev = st.dev;
                     if r.filter.has_content() {
-                        r.matcher = TextMatcher::new(self.query.content.as_deref().unwrap_or_default(), &self.query.content_opts);
+                        r.matcher = TextMatcher::new(
+                            self.query.content.as_deref().unwrap_or_default(),
+                            &self.query.content_opts,
+                        );
                     }
                     let mut end = DONE;
                     let mut todo = VecDeque::new();
@@ -261,7 +267,12 @@ struct DirTodo {
 /// The names in a folder, None when it cannot be read
 fn dir_names(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
     let entries = std::fs::read_dir(glib::path_from_bytes(dir)).ok()?;
-    Some(entries.map_while(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+    Some(
+        entries
+            .map_while(Result::ok)
+            .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+            .collect(),
+    )
 }
 
 /// Read one folder: test its entries, add its subfolders to todo (in name
@@ -296,7 +307,13 @@ fn read_dir(r: &mut Run, dir: &DirTodo, todo: &mut VecDeque<DirTodo>) -> bool {
         }
         tested += 1;
         if r.filter.match_entry(name, st.is_dir, st.size, st.mtime) {
-            let mut hit = DeepHit { is_dir: st.is_dir, is_link: st.is_link, size: st.size, mtime: st.mtime, ..DeepHit::default() };
+            let mut hit = DeepHit {
+                is_dir: st.is_dir,
+                is_link: st.is_link,
+                size: st.size,
+                mtime: st.mtime,
+                ..DeepHit::default()
+            };
             let keep = r.matcher.is_none() || (st.is_reg && search_content(r, &path, &mut hit));
             if keep && !r.cancelled() {
                 hit.path = glib::cstring(&path);
@@ -359,7 +376,8 @@ fn grep_batch(r: &Run, batch: &mut Vec<Pending>) -> bool {
     let cmd = remote_search_grep_input_command(content, &s.query.content_opts, MAX_COUNT);
     let out = exec_with_input(&s.root, &cmd, &names, r.cancel);
     let ran = out.is_some();
-    let found = out.map_or_else(HashMap::new, |data| deep_remote_parse_matches(&data, content, &s.query.content_opts, MAX_COUNT));
+    let found = out
+        .map_or_else(HashMap::new, |data| deep_remote_parse_matches(&data, content, &s.query.content_opts, MAX_COUNT));
     {
         let mut shared = r.lock();
         if ran {
@@ -466,7 +484,7 @@ fn run_remote(r: &Run) -> c_int {
     let mut entered = false; // the folder could be read
     while go_on && !r.cancelled() {
         let Ok(rec) = input.read_upto(b"\0", r.cancel) else { break }; // up to the NUL
-        // the NUL (none: the end of the output, when nothing was read)
+                                                                       // the NUL (none: the end of the output, when nothing was read)
         if DataInputStreamExt::read_byte(&input, None::<&Cancellable>).is_err() && rec.is_empty() {
             break;
         }

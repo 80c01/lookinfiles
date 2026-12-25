@@ -138,7 +138,8 @@ pub fn canonicalize_filename(filename: &[u8], relative_to: Option<&[u8]>) -> Vec
     let f = cstring(filename);
     let r = relative_to.map(cstring);
     // SAFETY: C strings; GLib returns a new string
-    unsafe { take(g_canonicalize_filename(f.as_ptr(), r.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()))) }.unwrap_or_default()
+    unsafe { take(g_canonicalize_filename(f.as_ptr(), r.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()))) }
+        .unwrap_or_default()
 }
 
 /// g_ascii_strtod() of the start of s: the value and the bytes read
@@ -153,7 +154,7 @@ pub fn ascii_strtod(s: &[u8]) -> (f64, usize) {
 /// g_ascii_formatd() with a printf format of one double ("%.2f")
 pub fn ascii_formatd(format: &std::ffi::CStr, d: f64) -> String {
     let mut buf = [0 as c_char; 39]; // G_ASCII_DTOSTR_BUF_SIZE
-    // SAFETY: buf has the size given
+                                     // SAFETY: buf has the size given
     unsafe {
         g_ascii_formatd(buf.as_mut_ptr(), buf.len() as i32, format.as_ptr(), d);
         String::from_utf8_lossy(cstr(buf.as_ptr()).unwrap_or_default()).into_owned()
@@ -217,7 +218,15 @@ pub fn basename(path: &[u8]) -> &[u8] {
 
 extern "C" {
     pub fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
-    pub fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
+    pub fn g_convert(
+        s: *const c_char,
+        len: isize,
+        to: *const c_char,
+        from: *const c_char,
+        read: *mut usize,
+        written: *mut usize,
+        error: *mut *mut c_void,
+    ) -> *mut c_char;
     pub fn g_convert_with_fallback(
         s: *const c_char,
         len: isize,
@@ -428,7 +437,11 @@ pub fn ascii_strtoull(s: &[u8], base: u32) -> (u64, usize) {
     if matches!(s.get(i), Some(b'+' | b'-')) {
         i += 1;
     }
-    if base == 16 && s.get(i) == Some(&b'0') && matches!(s.get(i + 1), Some(b'x' | b'X')) && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
+    if base == 16
+        && s.get(i) == Some(&b'0')
+        && matches!(s.get(i + 1), Some(b'x' | b'X'))
+        && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit())
+    {
         i += 2;
     }
     let start = i;
@@ -551,7 +564,15 @@ impl KeyFile {
     pub fn set_strings(&self, group: &CStr, key: &CStr, items: &[std::ffi::CString]) {
         let ptrs: Vec<*const c_char> = items.iter().map(|i| i.as_ptr()).collect();
         // SAFETY: ptrs holds items.len() C strings, alive meanwhile
-        unsafe { ::glib::ffi::g_key_file_set_string_list(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), ptrs.as_ptr(), ptrs.len()) }
+        unsafe {
+            ::glib::ffi::g_key_file_set_string_list(
+                self.0.to_glib_none().0,
+                group.as_ptr(),
+                key.as_ptr(),
+                ptrs.as_ptr(),
+                ptrs.len(),
+            )
+        }
     }
 
     pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
@@ -579,7 +600,9 @@ impl KeyFile {
     /// g_key_file_set_string() of bytes that may not be UTF-8 (a file name)
     pub fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
         // SAFETY: C strings
-        unsafe { ::glib::ffi::g_key_file_set_string(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+        unsafe {
+            ::glib::ffi::g_key_file_set_string(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr())
+        }
     }
 
     pub fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
@@ -627,7 +650,9 @@ impl KeyFile {
     /// g_key_file_set_value(): the value as it is, not escaped
     pub fn set_value(&self, group: &CStr, key: &CStr, value: &CStr) {
         // SAFETY: C strings
-        unsafe { ::glib::ffi::g_key_file_set_value(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+        unsafe {
+            ::glib::ffi::g_key_file_set_value(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr())
+        }
     }
 
     /// g_key_file_get_groups(): the names of the groups, in order
@@ -644,7 +669,16 @@ impl KeyFile {
 /// GMarkupParser: the callbacks of a GMarkup parse
 #[repr(C)]
 struct GMarkupParser {
-    pub start_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut *const c_char, *mut *const c_char, *mut c_void, *mut *mut c_void)>,
+    pub start_element: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *mut *const c_char,
+            *mut *const c_char,
+            *mut c_void,
+            *mut *mut c_void,
+        ),
+    >,
     pub end_element: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, *mut *mut c_void)>,
     pub text: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
     pub passthrough: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut c_void, *mut *mut c_void)>,
@@ -653,12 +687,23 @@ struct GMarkupParser {
 
 impl GMarkupParser {
     /// No callback
-    pub const NONE: GMarkupParser = GMarkupParser { start_element: None, end_element: None, text: None, passthrough: None, error: None };
+    pub const NONE: GMarkupParser =
+        GMarkupParser { start_element: None, end_element: None, text: None, passthrough: None, error: None };
 }
 
 extern "C" {
-    fn g_markup_parse_context_new(parser: *const GMarkupParser, flags: std::ffi::c_int, data: *mut c_void, destroy: *mut c_void) -> *mut c_void;
-    fn g_markup_parse_context_parse(ctx: *mut c_void, text: *const c_char, len: isize, error: *mut *mut c_void) -> Gboolean;
+    fn g_markup_parse_context_new(
+        parser: *const GMarkupParser,
+        flags: std::ffi::c_int,
+        data: *mut c_void,
+        destroy: *mut c_void,
+    ) -> *mut c_void;
+    fn g_markup_parse_context_parse(
+        ctx: *mut c_void,
+        text: *const c_char,
+        len: isize,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_markup_parse_context_end_parse(ctx: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_markup_parse_context_free(ctx: *mut c_void);
 }
@@ -682,19 +727,40 @@ pub fn c_i64_of(d: f64) -> i64 {
 }
 
 extern "C" {
-    fn g_regex_new(pattern: *const c_char, compile: std::ffi::c_int, matching: std::ffi::c_int, error: *mut *mut c_void) -> *mut c_void;
+    fn g_regex_new(
+        pattern: *const c_char,
+        compile: std::ffi::c_int,
+        matching: std::ffi::c_int,
+        error: *mut *mut c_void,
+    ) -> *mut c_void;
     fn g_regex_unref(regex: *mut c_void);
-    fn g_regex_match(regex: *const c_void, string: *const c_char, match_options: std::ffi::c_int, match_info: *mut *mut c_void) -> Gboolean;
+    fn g_regex_match(
+        regex: *const c_void,
+        string: *const c_char,
+        match_options: std::ffi::c_int,
+        match_info: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_regex_get_string_number(regex: *const c_void, name: *const c_char) -> std::ffi::c_int;
     fn g_match_info_fetch(match_info: *const c_void, match_num: std::ffi::c_int) -> *mut c_char;
     fn g_match_info_fetch_named(match_info: *const c_void, name: *const c_char) -> *mut c_char;
     fn g_match_info_free(match_info: *mut c_void);
     fn g_regex_escape_string(string: *const c_char, length: std::ffi::c_int) -> *mut c_char;
-    fn g_regex_match_full(regex: *const c_void, string: *const c_char, len: isize, start: std::ffi::c_int,
-                          options: std::ffi::c_int, info: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    fn g_regex_match_full(
+        regex: *const c_void,
+        string: *const c_char,
+        len: isize,
+        start: std::ffi::c_int,
+        options: std::ffi::c_int,
+        info: *mut *mut c_void,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_match_info_matches(info: *const c_void) -> Gboolean;
-    fn g_match_info_fetch_pos(info: *const c_void, n: std::ffi::c_int, start: *mut std::ffi::c_int,
-                              end: *mut std::ffi::c_int) -> Gboolean;
+    fn g_match_info_fetch_pos(
+        info: *const c_void,
+        n: std::ffi::c_int,
+        start: *mut std::ffi::c_int,
+        end: *mut std::ffi::c_int,
+    ) -> Gboolean;
     fn g_match_info_next(info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
 }
 
@@ -1047,7 +1113,17 @@ pub fn unichar_to_utf8(c: u32) -> Vec<u8> {
 pub fn convert(text: &[u8], to: &CStr, from: &CStr) -> Option<Vec<u8>> {
     // SAFETY: text holds text.len() bytes, C strings for the charsets; the
     // result is a new string
-    unsafe { take(g_convert(text.as_ptr().cast(), text.len() as isize, to.as_ptr(), from.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) }
+    unsafe {
+        take(g_convert(
+            text.as_ptr().cast(),
+            text.len() as isize,
+            to.as_ptr(),
+            from.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ))
+    }
 }
 
 /// g_utf16_to_utf8() of UTF-16 units, as C reads the result (up to a
@@ -1134,7 +1210,14 @@ unsafe fn markup_stop(flow: MarkupFlow, error: *mut *mut c_void) {
     }
 }
 
-unsafe extern "C" fn markup_start(_: *mut c_void, name: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, error: *mut *mut c_void) {
+unsafe extern "C" fn markup_start(
+    _: *mut c_void,
+    name: *const c_char,
+    names: *mut *const c_char,
+    values: *mut *const c_char,
+    data: *mut c_void,
+    error: *mut *mut c_void,
+) {
     // SAFETY: GMarkup gives a C string, NULL-ended arrays of as many C
     // strings, and the MarkupData of markup_parse()
     let mut attrs = Vec::new();
@@ -1153,7 +1236,13 @@ unsafe extern "C" fn markup_end(_: *mut c_void, name: *const c_char, data: *mut 
     markup_stop(d.handler.end(CStr::from_ptr(name).to_bytes()), error);
 }
 
-unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, error: *mut *mut c_void) {
+unsafe extern "C" fn markup_text(
+    ctx: *mut c_void,
+    text: *const c_char,
+    len: usize,
+    data: *mut c_void,
+    error: *mut *mut c_void,
+) {
     extern "C" {
         fn g_markup_parse_context_get_element(ctx: *mut c_void) -> *const c_char;
     }
@@ -1165,19 +1254,34 @@ unsafe extern "C" fn markup_text(ctx: *mut c_void, text: *const c_char, len: usi
     markup_stop(d.handler.text(text, element), error);
 }
 
-static MARKUP_PARSER: GMarkupParser = GMarkupParser { start_element: Some(markup_start), end_element: Some(markup_end), text: Some(markup_text), ..GMarkupParser::NONE };
+static MARKUP_PARSER: GMarkupParser = GMarkupParser {
+    start_element: Some(markup_start),
+    end_element: Some(markup_end),
+    text: Some(markup_text),
+    ..GMarkupParser::NONE
+};
 
 /// Parses markup (GMarkupParseFlags in flags) through a handler: Ok(true)
 /// when it went to the end, Ok(false) when the handler stopped it
-pub fn markup_parse(xml: &[u8], flags: std::ffi::c_int, handler: &mut dyn MarkupHandler) -> Result<bool, ::glib::Error> {
+pub fn markup_parse(
+    xml: &[u8],
+    flags: std::ffi::c_int,
+    handler: &mut dyn MarkupHandler,
+) -> Result<bool, ::glib::Error> {
     use ::glib::translate::from_glib_full;
     let mut data = MarkupData { handler };
     let mut err: *mut c_void = std::ptr::null_mut();
     // SAFETY: the parser's callbacks take the MarkupData given, alive for
     // the parse; xml holds xml.len() bytes; the error is ours
     unsafe {
-        let ctx = g_markup_parse_context_new(&MARKUP_PARSER, flags, (&mut data as *mut MarkupData).cast(), std::ptr::null_mut());
-        let ok = g_markup_parse_context_parse(ctx, xml.as_ptr().cast(), xml.len() as isize, &mut err) != 0 && g_markup_parse_context_end_parse(ctx, &mut err) != 0;
+        let ctx = g_markup_parse_context_new(
+            &MARKUP_PARSER,
+            flags,
+            (&mut data as *mut MarkupData).cast(),
+            std::ptr::null_mut(),
+        );
+        let ok = g_markup_parse_context_parse(ctx, xml.as_ptr().cast(), xml.len() as isize, &mut err) != 0
+            && g_markup_parse_context_end_parse(ctx, &mut err) != 0;
         g_markup_parse_context_free(ctx);
         if ok {
             return Ok(true);
@@ -1205,7 +1309,12 @@ pub fn filename_from_uri(uri: &[u8]) -> Option<Vec<u8>> {
 /// g_path_is_absolute() of path (cut at a NUL)
 pub fn path_is_absolute(path: &[u8]) -> bool {
     let sep = |c: Option<&u8>| matches!(c, Some(b'/')) || (cfg!(windows) && matches!(c, Some(b'\\')));
-    let drive = || cfg!(windows) && path.first().is_some_and(u8::is_ascii_alphabetic) && path.get(1) == Some(&b':') && sep(path.get(2));
+    let drive = || {
+        cfg!(windows)
+            && path.first().is_some_and(u8::is_ascii_alphabetic)
+            && path.get(1) == Some(&b':')
+            && sep(path.get(2))
+    };
     sep(path.first()) || drive()
 }
 
@@ -1273,8 +1382,11 @@ mod tests {
         assert_eq!(printf(c"%s %d", &[Arg::D(1), Arg::S(b"a")]), b"%s %d");
         assert_eq!(printf(c"%u %u", &[Arg::U(1)]), b"1 %u");
         assert_eq!(printf(c"%3$u %n %*d %", &[Arg::U(1), Arg::D(2)]), b"%3$u %n %*d %");
-        assert_eq!(printf(c"%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)]).len(),
-                   19);
+        assert_eq!(
+            printf(c"%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)])
+                .len(),
+            19
+        );
         assert_eq!(printf(c"%1$s %2$s %1$s", &[Arg::S(b"a"), Arg::S(b"b")]), b"a b a");
         // More arguments than GLib's own binding would take
         let many: Vec<Arg> = (0..8).map(Arg::U).collect();
@@ -1286,7 +1398,10 @@ mod tests {
     fn text_as_glib_writes_it() {
         assert_eq!(make_valid(b"a\xe2\x82b\0"), "a\u{FFFD}\u{FFFD}b\u{FFFD}".as_bytes());
         assert!(utf8_valid("\u{e9}".as_bytes()) && !utf8_valid(b"a\0") && !utf8_valid(b"\xed\xa0\x80"));
-        assert_eq!(markup_escape(b"<a b='\"'>&\x01\t\x7f\xc2\x80\xc2\x85"), b"&lt;a b=&apos;&quot;&apos;&gt;&amp;&#x1;\t&#x7f;&#x80;\xc2\x85");
+        assert_eq!(
+            markup_escape(b"<a b='\"'>&\x01\t\x7f\xc2\x80\xc2\x85"),
+            b"&lt;a b=&apos;&quot;&apos;&gt;&amp;&#x1;\t&#x7f;&#x80;\xc2\x85"
+        );
         assert_eq!(shell_quote(b"it's\0x"), b"'it'\\''s'");
         assert_eq!(uri_unescape(b"a%20%c3%A9+"), Some("a \u{e9}+".into()));
         assert!(uri_unescape(b"%0").is_none() && uri_unescape(b"%00").is_none() && uri_unescape(b"%zz").is_none());
@@ -1302,7 +1417,10 @@ mod tests {
     fn key_file_values() {
         let kf = KeyFile::new();
         assert!(kf.load_data(b"[A]\nn=3\nx=1.5\non=true\nl=a;b;\ns= t\n[B]\n\0junk", 0));
-        assert_eq!((kf.integer(c"A", c"n"), kf.double(c"A", c"x"), kf.boolean(c"A", c"on")), (Some(3), Some(1.5), Some(true)));
+        assert_eq!(
+            (kf.integer(c"A", c"n"), kf.double(c"A", c"x"), kf.boolean(c"A", c"on")),
+            (Some(3), Some(1.5), Some(true))
+        );
         assert_eq!((kf.integer(c"A", c"on"), kf.boolean(c"A", c"none"), kf.string(c"C", c"s")), (None, None, None));
         assert_eq!(kf.string_list(c"A", c"l"), Some(vec![b"a".to_vec(), b"b".to_vec()]));
         assert_eq!(kf.groups(), [b"A", b"B"]);
@@ -1322,7 +1440,9 @@ pub fn utf8_substring(text: &[u8], start: usize, end: usize) -> Vec<u8> {
     }
     let text = cstring(text);
     // SAFETY: a C string; GLib returns a new string
-    unsafe { take(g_utf8_substring(text.as_ptr(), start as std::ffi::c_long, end as std::ffi::c_long)).unwrap_or_default() }
+    unsafe {
+        take(g_utf8_substring(text.as_ptr(), start as std::ffi::c_long, end as std::ffi::c_long)).unwrap_or_default()
+    }
 }
 
 /// sscanf() of a format made of "%<width>d" conversions only (as
@@ -1527,7 +1647,12 @@ impl StrHashOrder {
     /// The keys and their numbers in the table's order
     pub fn entries(&self) -> Vec<(Vec<u8>, usize)> {
         // SAFETY: a table of ours: its keys are C strings
-        unsafe { hash_table_pairs(self.0).into_iter().map(|(k, v)| (cstr(k.cast()).unwrap_or_default().to_vec(), v as usize - 1)).collect() }
+        unsafe {
+            hash_table_pairs(self.0)
+                .into_iter()
+                .map(|(k, v)| (cstr(k.cast()).unwrap_or_default().to_vec(), v as usize - 1))
+                .collect()
+        }
     }
 
     /// The number of keys

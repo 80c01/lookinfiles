@@ -29,11 +29,26 @@ mod gsv {
             return None;
         }
         const ALIASES: [(&[u8], &[u8]); 20] = [
-            (b"javascript", b"js"), (b"node", b"js"), (b"ts", b"typescript"), (b"py", b"python3"),
-            (b"python", b"python3"), (b"bash", b"sh"), (b"shell", b"sh"), (b"zsh", b"sh"),
-            (b"console", b"sh"), (b"yml", b"yaml"), (b"md", b"markdown"), (b"c++", b"cpp"),
-            (b"cs", b"c-sharp"), (b"csharp", b"c-sharp"), (b"rs", b"rust"), (b"golang", b"go"),
-            (b"rb", b"ruby"), (b"kt", b"kotlin"), (b"htm", b"html"), (b"patch", b"diff"),
+            (b"javascript", b"js"),
+            (b"node", b"js"),
+            (b"ts", b"typescript"),
+            (b"py", b"python3"),
+            (b"python", b"python3"),
+            (b"bash", b"sh"),
+            (b"shell", b"sh"),
+            (b"zsh", b"sh"),
+            (b"console", b"sh"),
+            (b"yml", b"yaml"),
+            (b"md", b"markdown"),
+            (b"c++", b"cpp"),
+            (b"cs", b"c-sharp"),
+            (b"csharp", b"c-sharp"),
+            (b"rs", b"rust"),
+            (b"golang", b"go"),
+            (b"rb", b"ruby"),
+            (b"kt", b"kotlin"),
+            (b"htm", b"html"),
+            (b"patch", b"diff"),
         ];
         let word = &info[..info.iter().position(|&c| c == b' ' || c == b'\t' || c == b'{').unwrap_or(info.len())];
         let mut id = word.to_ascii_lowercase();
@@ -75,14 +90,24 @@ mod gsv {
                 }
             }
             if let Some(fg) = fg {
-                let name = format!("md_hl_{:02x}{:02x}{:02x}{}{}", (fg.red() as f64 * 255.0 + 0.5) as u32,
-                                   (fg.green() as f64 * 255.0 + 0.5) as u32, (fg.blue() as f64 * 255.0 + 0.5) as u32,
-                                   if bold { "b" } else { "" }, if italic { "i" } else { "" });
+                let name = format!(
+                    "md_hl_{:02x}{:02x}{:02x}{}{}",
+                    (fg.red() as f64 * 255.0 + 0.5) as u32,
+                    (fg.green() as f64 * 255.0 + 0.5) as u32,
+                    (fg.blue() as f64 * 255.0 + 0.5) as u32,
+                    if bold { "b" } else { "" },
+                    if italic { "i" } else { "" }
+                );
                 if table.lookup(&name).is_none() {
                     let style = if italic { gtk4::pango::Style::Italic } else { gtk4::pango::Style::Normal };
-                    buffer.create_tag(Some(&name),
-                                      &[("foreground-rgba", &fg), ("weight", &(if bold { 700 } else { 400 } as c_int)),
-                                        ("style", &style)]);
+                    buffer.create_tag(
+                        Some(&name),
+                        &[
+                            ("foreground-rgba", &fg),
+                            ("weight", &(if bold { 700 } else { 400 } as c_int)),
+                            ("style", &style),
+                        ],
+                    );
                 }
                 let a = buffer.iter_at_offset(start + it.offset());
                 let b = buffer.iter_at_offset(start + next.offset());
@@ -104,7 +129,10 @@ fn insert_math(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, at: &mu
         return;
     }
     let name = format!("md_math_rise_{descent}");
-    let tag = buffer.tag_table().lookup(&name).or_else(|| buffer.create_tag(Some(&name), &[("rise", &(-descent * PANGO_SCALE))]));
+    let tag = buffer
+        .tag_table()
+        .lookup(&name)
+        .or_else(|| buffer.create_tag(Some(&name), &[("rise", &(-descent * PANGO_SCALE))]));
     if let Some(tag) = tag {
         let start = buffer.iter_at_offset(offset);
         buffer.apply_tag(&tag, &start, at);

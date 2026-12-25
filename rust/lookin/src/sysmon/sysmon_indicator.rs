@@ -53,7 +53,9 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }");
+    theme_add_css_str(
+        c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }",
+    );
 }
 
 /// The tooltip: a translated format of doubles, a guint and strings
@@ -64,7 +66,9 @@ fn tooltip_text(percent: f64, ncpu: c_uint, load: Option<[c_double; 3]>, used: &
             let format = tr("CPU %.0f%% (%u CPUs) · Load %.2f %.2f %.2f · Memory %s of %s\nClick: System Monitor");
             printf(&format, &[percent, ncpu, Arg::F(a), Arg::F(b), Arg::F(c), used, total])
         }
-        None => printf(&tr("CPU %.0f%% (%u CPUs) · Memory %s of %s\nClick: System Monitor"), &[percent, ncpu, used, total]),
+        None => {
+            printf(&tr("CPU %.0f%% (%u CPUs) · Memory %s of %s\nClick: System Monitor"), &[percent, ncpu, used, total])
+        }
     }
 }
 
@@ -111,13 +115,16 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
     btn.set_focusable(false);
     btn.add_css_class("status-pill");
     btn.add_css_class("sysmon-indicator");
-    btn.set_tooltip_text(Some(&String::from_utf8_lossy(tr("System Monitor: CPU, memory, disks, network and processes").to_bytes())));
+    btn.set_tooltip_text(Some(&String::from_utf8_lossy(
+        tr("System Monitor: CPU, memory, disks, network and processes").to_bytes(),
+    )));
     btn.connect_clicked(move |_| {
         if sysmon_tab_close_shown(app) == 0 {
             sysmon_tab_show(app);
         }
     });
-    let ind = Rc::new(Indicator { chart, value, button: btn.downgrade(), prev: Cell::new(None), timer: RefCell::new(None) });
+    let ind =
+        Rc::new(Indicator { chart, value, button: btn.downgrade(), prev: Cell::new(None), timer: RefCell::new(None) });
     set_rust_data(&btn, INDICATOR_KEY, ind.clone());
 
     btn.set_visible(sysstat_host_available());

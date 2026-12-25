@@ -19,10 +19,12 @@ fn make_media_dir(full: &Path) {
     }
 }
 
-fn add_single_file(file: &gio::File, dir: &Path, x: i32, y: i32, on_new_picture: Option<CanvasNewPictureFunc>)
-                   -> bool {
-    let info = file.query_info(gio::FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, gio::FileQueryInfoFlags::NONE,
-                               gio::Cancellable::NONE);
+fn add_single_file(file: &gio::File, dir: &Path, x: i32, y: i32, on_new_picture: Option<CanvasNewPictureFunc>) -> bool {
+    let info = file.query_info(
+        gio::FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
+        gio::FileQueryInfoFlags::NONE,
+        gio::Cancellable::NONE,
+    );
     let Some(type_) = info.ok().and_then(|i| i.content_type()) else {
         return false;
     };
@@ -75,8 +77,14 @@ pub fn canvas_media_save_texture(texture: Option<&gdk::Texture>, dir: Option<&Pa
 /// Process dropped image files (a GdkFileList in value), save them to
 /// media/ and call on_new_picture for each, offset_step further each
 /// time; false when none was added
-pub fn canvas_media_drop_files(value: &glib::Value, dir: Option<&Path>, start_x: i32, start_y: i32,
-                               offset_step: i32, on_new_picture: Option<CanvasNewPictureFunc>) -> bool {
+pub fn canvas_media_drop_files(
+    value: &glib::Value,
+    dir: Option<&Path>,
+    start_x: i32,
+    start_y: i32,
+    offset_step: i32,
+    on_new_picture: Option<CanvasNewPictureFunc>,
+) -> bool {
     let Some(dir) = dir else {
         return false;
     };

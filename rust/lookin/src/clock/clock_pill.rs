@@ -73,7 +73,7 @@ struct ClockPill {
     clock: gtk::Button, // opens the popover too, when no timer shows
     clock_label: gtk::Label,
     clock_icon: gtk::Widget, // instead of the time when it is hidden
-    frozen: bool,           // LOOKIN_CLOCK_FROZEN: nothing moves
+    frozen: bool,            // LOOKIN_CLOCK_FROZEN: nothing moves
     st: RefCell<PillState>,
     timers: [Timer; TIMER_COUNT],
     popover: RefCell<Option<gtk::Popover>>, // open
@@ -305,7 +305,11 @@ fn schedule(p: &Rc<ClockPill>) {
     let now = now_us();
     let unit = {
         let st = p.st.borrow();
-        if st.shown && st.seconds { SECOND } else { MINUTE }
+        if st.shown && st.seconds {
+            SECOND
+        } else {
+            MINUTE
+        }
     };
     let mut delay = unit - now % unit;
     let blink = animations_on(&p.clock);
@@ -500,9 +504,15 @@ fn clock_popover_button(label: &str, p: &Weak<ClockPill>, i: usize, f: fn(&Rc<Cl
 }
 
 /// A toggle of the expiry action (in the group of first, unless None)
-fn expiry_choice(p: &Rc<ClockPill>, i: usize, bx: &gtk::Box, first: Option<&gtk::ToggleButton>, label: &str,
-                 tooltip: &str, expiry: c_int)
-                 -> gtk::ToggleButton {
+fn expiry_choice(
+    p: &Rc<ClockPill>,
+    i: usize,
+    bx: &gtk::Box,
+    first: Option<&gtk::ToggleButton>,
+    label: &str,
+    tooltip: &str,
+    expiry: c_int,
+) -> gtk::ToggleButton {
     let choice = gtk::ToggleButton::with_label(label);
     choice.set_tooltip_text(Some(tooltip));
     if let Some(first) = first {
@@ -592,7 +602,8 @@ fn timer_page(p: &Rc<ClockPill>, i: usize) -> gtk::Box {
         // parsed in any language
         until_entry.set_text(&format!("{:02}:{:02}", until / 60, until % 60));
     }
-    until_entry.set_tooltip_text(Some(&cstr_text(&tr("A time of day: 14:30, 14h30, 2:30 pm (Enter starts the timer)"))));
+    until_entry
+        .set_tooltip_text(Some(&cstr_text(&tr("A time of day: 14:30, 14h30, 2:30 pm (Enter starts the timer)"))));
     let w = weak.clone();
     until_entry.connect_activate(move |_| {
         if let Some(p) = w.upgrade() {
@@ -616,14 +627,33 @@ fn timer_page(p: &Rc<ClockPill>, i: usize) -> gtk::Box {
     let expiry = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let choices = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     choices.add_css_class("linked");
-    let first = expiry_choice(p, i, &choices, None, &cstr_text(&tr("Restart")),
-                              &cstr_text(&tr("Start again at once with the same duration (or for the same time tomorrow)")),
-                              RESTART);
-    expiry_choice(p, i, &choices, Some(&first), &cstr_text(&tr("Stop")),
-                  &cstr_text(&tr("Stay at 0:00 in reverse colours until Reset or Start")), STOP);
-    expiry_choice(p, i, &choices, Some(&first), &cstr_text(&tr("Count On")),
-                  &cstr_text(&tr("Count on below 0:00 (-0:01, -0:02…) in reverse colours until Reset or Start")),
-                  OVERTIME);
+    let first = expiry_choice(
+        p,
+        i,
+        &choices,
+        None,
+        &cstr_text(&tr("Restart")),
+        &cstr_text(&tr("Start again at once with the same duration (or for the same time tomorrow)")),
+        RESTART,
+    );
+    expiry_choice(
+        p,
+        i,
+        &choices,
+        Some(&first),
+        &cstr_text(&tr("Stop")),
+        &cstr_text(&tr("Stay at 0:00 in reverse colours until Reset or Start")),
+        STOP,
+    );
+    expiry_choice(
+        p,
+        i,
+        &choices,
+        Some(&first),
+        &cstr_text(&tr("Count On")),
+        &cstr_text(&tr("Count on below 0:00 (-0:01, -0:02…) in reverse colours until Reset or Start")),
+        OVERTIME,
+    );
     expiry.append(&expanding_label(&cstr_text(&tr("When it expires"))));
     expiry.append(&choices);
     bx.append(&expiry);
@@ -777,9 +807,20 @@ fn timer_new(number: u32) -> Timer {
     button.set_visible(false);
     let mut countdown = Countdown::default();
     countdown.start(DEFAULT_MINUTES as i64 * MINUTE, now_us());
-    Timer { number, button, label, page: RefCell::new(None),
-            st: RefCell::new(TimerState { countdown, enabled: false, minutes: DEFAULT_MINUTES, until: -1, expiry: RESTART,
-                                          tooltip_minute: -1 }) }
+    Timer {
+        number,
+        button,
+        label,
+        page: RefCell::new(None),
+        st: RefCell::new(TimerState {
+            countdown,
+            enabled: false,
+            minutes: DEFAULT_MINUTES,
+            until: -1,
+            expiry: RESTART,
+            tooltip_minute: -1,
+        }),
+    }
 }
 
 /// The row of the clock and the timers, with the [Clock] values of settings
@@ -800,8 +841,13 @@ pub fn clock_pill_new(s: &Settings) -> gtk::Widget {
         clock_label,
         clock_icon,
         frozen: std::env::var_os("LOOKIN_CLOCK_FROZEN").is_some(),
-        st: RefCell::new(PillState { shown: s.clock_shown != 0, twelve_hour: s.clock_12h != 0,
-                                     seconds: s.clock_seconds != 0, timers_on: s.timers_shown != 0, clock_text: None }),
+        st: RefCell::new(PillState {
+            shown: s.clock_shown != 0,
+            twelve_hour: s.clock_12h != 0,
+            seconds: s.clock_seconds != 0,
+            timers_on: s.timers_shown != 0,
+            clock_text: None,
+        }),
         timers: [timer_new(1), timer_new(2), timer_new(3)],
         popover: RefCell::new(None),
         source: RefCell::new(None),

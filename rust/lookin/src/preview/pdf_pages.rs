@@ -140,14 +140,17 @@ impl Pages {
     fn connect(&self, view: &gtk4::TextView, buffer: &gtk4::TextBuffer) {
         let mut handlers = Vec::new();
         let weak = self.me.clone();
-        handlers.push((buffer.upcast_ref::<glib::Object>().downgrade(), buffer.connect_changed(move |_| {
-            // Another preview took the buffer
-            if let Some(p) = weak.upgrade().filter(|p| !p.in_buffer()) {
-                if pages_of(p.app).is_some_and(|now| Rc::ptr_eq(&now, &p)) {
-                    set_pages(p.app, None);
+        handlers.push((
+            buffer.upcast_ref::<glib::Object>().downgrade(),
+            buffer.connect_changed(move |_| {
+                // Another preview took the buffer
+                if let Some(p) = weak.upgrade().filter(|p| !p.in_buffer()) {
+                    if pages_of(p.app).is_some_and(|now| Rc::ptr_eq(&now, &p)) {
+                        set_pages(p.app, None);
+                    }
                 }
-            }
-        })));
+            }),
+        ));
         if let Some(vadj) = view.vadjustment() {
             let weak = self.me.clone();
             let moved = move || {
@@ -156,10 +159,13 @@ impl Pages {
                 }
             };
             let object = vadj.upcast_ref::<glib::Object>().downgrade();
-            handlers.push((object.clone(), vadj.connect_value_changed({
-                let moved = moved.clone();
-                move |_| moved()
-            })));
+            handlers.push((
+                object.clone(),
+                vadj.connect_value_changed({
+                    let moved = moved.clone();
+                    move |_| moved()
+                }),
+            ));
             handlers.push((object, vadj.connect_changed(move |_| moved())));
         }
         self.handlers.replace(handlers);
@@ -167,9 +173,10 @@ impl Pages {
 
     /// The first page is still where it was put
     fn in_buffer(&self) -> bool {
-        self.pages.first().zip(self.picture_iter(0)).is_some_and(|(page, it)| {
-            it.paintable().is_some_and(|p| p == *page.upcast_ref::<gtk4::gdk::Paintable>())
-        })
+        self.pages
+            .first()
+            .zip(self.picture_iter(0))
+            .is_some_and(|(page, it)| it.paintable().is_some_and(|p| p == *page.upcast_ref::<gtk4::gdk::Paintable>()))
     }
 
     pub(crate) fn follow(&self, f: Rc<dyn Follower>) {
@@ -245,8 +252,8 @@ impl Pages {
         let (left, top) = self.origin(page)?;
         let picture = self.pages.get(page)?;
         let (dx, dy) = (x as f64 - left, y as f64 - top);
-        let inside = dx >= 0.0 && dy >= 0.0 && dx <= picture.intrinsic_width() as f64
-            && dy <= picture.intrinsic_height() as f64;
+        let inside =
+            dx >= 0.0 && dy >= 0.0 && dx <= picture.intrinsic_width() as f64 && dy <= picture.intrinsic_height() as f64;
         inside.then(|| (page, dx / picture.scale(), dy / picture.scale()))
     }
 

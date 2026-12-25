@@ -26,8 +26,8 @@ const SYM_FIELD: c_int = 7;
 const SYM_MODULE: c_int = 8;
 const SYM_TARGET: c_int = 9;
 
-pub use super::code_symbol::CodeSymbol;
 use super::code_symbol::code_symbol_kind_in;
+pub use super::code_symbol::CodeSymbol;
 
 /// A symbol found by the index, with its file
 #[derive(Clone, Debug)]
@@ -40,7 +40,11 @@ pub struct CodeTagsHit {
 
 /// The output of program arg, None when it fails
 fn run_capture(program: &[u8], arg: &str) -> Option<Vec<u8>> {
-    let out = std::process::Command::new(glib::path_from_bytes(program)).arg(arg).stderr(std::process::Stdio::null()).output().ok()?;
+    let out = std::process::Command::new(glib::path_from_bytes(program))
+        .arg(arg)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
     out.status.success().then_some(out.stdout)
 }
 
@@ -54,7 +58,8 @@ pub fn code_tags_program() -> Option<&'static CStr> {
             };
             let path = glib::path_bytes(&path).into_owned();
             let has = |out: &[u8], what: &[u8]| out.windows(what.len()).any(|w| w == what);
-            let universal = run_capture(&path, "--version").is_some_and(|v| has(glib::until_nul(&v), b"Universal Ctags"));
+            let universal =
+                run_capture(&path, "--version").is_some_and(|v| has(glib::until_nul(&v), b"Universal Ctags"));
             if universal && run_capture(&path, "--list-features").is_some_and(|f| has(glib::until_nul(&f), b"json")) {
                 return Some(glib::cstring(&path));
             }
@@ -70,9 +75,28 @@ pub fn code_tags_program() -> Option<&'static CStr> {
 /// kinds that are not symbols
 fn map_kind(kind: Option<&[u8]>) -> Option<(c_int, bool)> {
     const SKIP: [&[u8]; 22] = [
-        b"header", b"label", b"parameter", b"local", b"file", b"filename", b"import", b"include", b"using", b"chapter",
-        b"section", b"subsection", b"subsubsection", b"heading1", b"heading2", b"heading3", b"anchor", b"unknown",
-        b"argument", b"macroparam", b"condition", b"key",
+        b"header",
+        b"label",
+        b"parameter",
+        b"local",
+        b"file",
+        b"filename",
+        b"import",
+        b"include",
+        b"using",
+        b"chapter",
+        b"section",
+        b"subsection",
+        b"subsubsection",
+        b"heading1",
+        b"heading2",
+        b"heading3",
+        b"anchor",
+        b"unknown",
+        b"argument",
+        b"macroparam",
+        b"condition",
+        b"key",
     ];
     const MAP: [(&[u8], c_int, bool); 41] = [
         (b"function", SYM_FUNCTION, false),
@@ -412,7 +436,9 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
         out.extend_from_slice(&cache_field(&key));
         out.push(b'\n');
         for s in &f.symbols {
-            out.extend_from_slice(format!("S\t{}\t{}\t{}\t{}\t", s.kind, s.declaration as u8, s.line, s.column).as_bytes());
+            out.extend_from_slice(
+                format!("S\t{}\t{}\t{}\t{}\t", s.kind, s.declaration as u8, s.line, s.column).as_bytes(),
+            );
             // %s: a field stops at a NUL
             for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
                 if k > 0 {
@@ -564,10 +590,28 @@ impl CodeTagsIndex {
 }
 
 /// Run ctags on paths; the tags by file (path -> TagFile), None on failure
-fn run_ctags(program: &CStr, paths: &[Vec<u8>], stats: &Ordered<(i64, i64)>, cancellable: Option<&gio::Cancellable>) -> Option<Ordered<TagFile>> {
-    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE);
+fn run_ctags(
+    program: &CStr,
+    paths: &[Vec<u8>],
+    stats: &Ordered<(i64, i64)>,
+    cancellable: Option<&gio::Cancellable>,
+) -> Option<Ordered<TagFile>> {
+    let launcher = gio::SubprocessLauncher::new(
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
+    );
     let program = glib::path_from_bytes(program.to_bytes());
-    let args = ["--output-format=json", "--fields=+nKSset", "--pattern-length-limit=0", "--kinds-C=+px", "--kinds-C++=+px", "--sort=no", "-f", "-", "-L", "-"];
+    let args = [
+        "--output-format=json",
+        "--fields=+nKSset",
+        "--pattern-length-limit=0",
+        "--kinds-C=+px",
+        "--kinds-C++=+px",
+        "--sort=no",
+        "-f",
+        "-",
+        "-L",
+        "-",
+    ];
     let mut argv: Vec<&OsStr> = vec![program.as_os_str()];
     argv.extend(args.iter().map(OsStr::new));
     let proc = launcher.spawn(&argv).ok()?;
@@ -661,7 +705,10 @@ mod tests {
 
     #[test]
     fn signatures() {
-        assert_eq!(tag_signature(b"f", Some(b"(int a)".to_vec()), Some(b"typename:int *".to_vec())).unwrap(), b"int * f(int a)");
+        assert_eq!(
+            tag_signature(b"f", Some(b"(int a)".to_vec()), Some(b"typename:int *".to_vec())).unwrap(),
+            b"int * f(int a)"
+        );
         assert_eq!(tag_signature(b"v", None, Some(b"struct:__anon3".to_vec())).unwrap(), b"struct v");
         assert_eq!(tag_signature(b"v", None, Some(b"struct:S".to_vec())).unwrap(), b"struct S v");
     }

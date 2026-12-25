@@ -54,9 +54,7 @@ pub fn mail_to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
     if out.is_none() && valid() {
         out = Some(data.to_vec());
     }
-    let out = out
-        .or_else(|| glib::convert(data, c"UTF-8", c"WINDOWS-1252"))
-        .unwrap_or_else(|| glib::make_valid(data));
+    let out = out.or_else(|| glib::convert(data, c"UTF-8", c"WINDOWS-1252")).unwrap_or_else(|| glib::make_valid(data));
     glib::until_nul(&out).to_vec()
 }
 
@@ -152,7 +150,11 @@ fn decode_header(raw: &[u8]) -> Vec<u8> {
                         if let Some(star) = charset.iter().position(|&c| c == b'*') {
                             charset = &charset[..star]; // RFC 2231 language
                         }
-                        let bytes = if matches!(kind, b'B' | b'b') { decode_b64(&raw[text..end]) } else { decode_qp(&raw[text..end], true) };
+                        let bytes = if matches!(kind, b'B' | b'b') {
+                            decode_b64(&raw[text..end])
+                        } else {
+                            decode_qp(&raw[text..end], true)
+                        };
                         let utf8 = to_utf8(&bytes, Some(charset));
                         // White space between encoded words is dropped
                         if !last_encoded {
@@ -193,7 +195,8 @@ pub fn mail_decode_header(raw: &[u8]) -> Vec<u8> {
     decode_header(raw)
 }
 
-const MONTHS: [&[u8]; 12] = [b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"];
+const MONTHS: [&[u8]; 12] =
+    [b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"];
 
 /// %d of sscanf(): white space, a sign, digits (as glibc: strtol() cast to
 /// int); the value and the rest, None without a digit
@@ -445,12 +448,14 @@ fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: c_int, c
     let mut part = MailPart::default();
     *count += 1;
     let ctype = header_in(headers, b"Content-Type");
-    let content_type = main_value(ctype).filter(|t| !t.is_empty() && t.contains(&b'/')).unwrap_or_else(|| b"text/plain".to_vec());
+    let content_type =
+        main_value(ctype).filter(|t| !t.is_empty() && t.contains(&b'/')).unwrap_or_else(|| b"text/plain".to_vec());
     part.content_type = glib::until_nul(&content_type).to_vec();
     part.charset = header_param(ctype, b"charset").map(|c| glib::until_nul(&c).to_ascii_lowercase());
     let disp = header_in(headers, b"Content-Disposition");
     part.attachment = main_value(disp).as_deref() == Some(b"attachment");
-    part.filename = header_param(disp, b"filename").or_else(|| header_param(ctype, b"name")).map(|f| glib::until_nul(&f).to_vec());
+    part.filename =
+        header_param(disp, b"filename").or_else(|| header_param(ctype, b"name")).map(|f| glib::until_nul(&f).to_vec());
     if let Some(cid) = header_in(headers, b"Content-ID") {
         let mut c = glib::strip(cid);
         if c.len() >= 2 && c[0] == b'<' && c[c.len() - 1] == b'>' {
@@ -590,8 +595,13 @@ pub fn mail_message_body(msg: &MailMessage, html: bool) -> Option<&MailPart> {
     find_body(&msg.root, if html { b"text/html" } else { b"text/plain" }, 0)
 }
 
-fn collect_attachments<'a>(p: &'a MailPart, plain: Option<&MailPart>, html: Option<&MailPart>, out: &mut Vec<&'a MailPart>,
-                           depth: c_int) {
+fn collect_attachments<'a>(
+    p: &'a MailPart,
+    plain: Option<&MailPart>,
+    html: Option<&MailPart>,
+    out: &mut Vec<&'a MailPart>,
+    depth: c_int,
+) {
     if depth > MAX_DEPTH {
         return;
     }

@@ -6,24 +6,35 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_view::{canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown};
-use crate::chrome::help_guide::{help_guide_workspace_hidden, help_guide_workspace_removed, help_guide_workspace_shown};
-use crate::workspace::layout_history::{layout_history_flush, layout_history_reset_current, layout_history_workspace_changed,
-                                  layout_history_workspace_removed};
-use crate::chrome::diagnostics_tab::{diagnostics_tab_workspace_hidden, diagnostics_tab_workspace_removed,
-                                     diagnostics_tab_workspace_shown};
-use crate::chrome::launcher_tab::{launcher_tab_workspace_hidden, launcher_tab_workspace_removed, launcher_tab_workspace_shown};
-use crate::chrome::welcome_tab::{welcome_tab_workspace_hidden, welcome_tab_workspace_removed, welcome_tab_workspace_shown};
-use crate::code::code_problems::{code_problems_workspace_hidden, code_problems_workspace_removed, code_problems_workspace_shown};
+use crate::canvas::canvas_view::{
+    canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown,
+};
+use crate::chrome::diagnostics_tab::{
+    diagnostics_tab_workspace_hidden, diagnostics_tab_workspace_removed, diagnostics_tab_workspace_shown,
+};
+use crate::chrome::help_guide::{
+    help_guide_workspace_hidden, help_guide_workspace_removed, help_guide_workspace_shown,
+};
+use crate::chrome::launcher_tab::{
+    launcher_tab_workspace_hidden, launcher_tab_workspace_removed, launcher_tab_workspace_shown,
+};
+use crate::chrome::welcome_tab::{
+    welcome_tab_workspace_hidden, welcome_tab_workspace_removed, welcome_tab_workspace_shown,
+};
+use crate::code::code_problems::{
+    code_problems_workspace_hidden, code_problems_workspace_removed, code_problems_workspace_shown,
+};
 use crate::code::code_refs::{code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown};
 use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{VirtualLayout, MAX_VIRTUAL_LAYOUTS, App};
+use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
-use crate::diskuse::disk_usage_tab::{disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed,
-                                     disk_usage_tab_workspace_shown};
-use crate::editor::editor::{attach_tabs, editor_confirm_discard_workspace, editor_current_tab, detach_tabs,
-                            editor_free_tabs};
+use crate::diskuse::disk_usage_tab::{
+    disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed, disk_usage_tab_workspace_shown,
+};
+use crate::editor::editor::{
+    attach_tabs, detach_tabs, editor_confirm_discard_workspace, editor_current_tab, editor_free_tabs,
+};
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
 use crate::explorer::explorer_tree::ExplorerTreeState;
@@ -42,16 +53,25 @@ use crate::preview::diff_tab::{diff_tab_workspace_hidden, diff_tab_workspace_rem
 use crate::preview::pdf::pdf_preview_refit;
 use crate::preview::preview_state::{preview_state_raw, preview_state_set_raw};
 use crate::preview::preview_tagbar::{preview_tagbar_set_wanted, preview_tagbar_wanted};
-use crate::search::deep_search_tab::{deep_search_tab_workspace_hidden, deep_search_tab_workspace_removed,
-                                     deep_search_tab_workspace_shown};
-use crate::search::project_search::{project_search_workspace_hidden, project_search_workspace_removed,
-                                    project_search_workspace_shown};
-use crate::sysmon::sysmon_tab::{sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed, sysmon_tab_workspace_shown};
+use crate::search::deep_search_tab::{
+    deep_search_tab_workspace_hidden, deep_search_tab_workspace_removed, deep_search_tab_workspace_shown,
+};
+use crate::search::project_search::{
+    project_search_workspace_hidden, project_search_workspace_removed, project_search_workspace_shown,
+};
+use crate::sysmon::sysmon_tab::{
+    sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed, sysmon_tab_workspace_shown,
+};
 use crate::tasks::task_page::{task_page_workspace_hidden, task_page_workspace_removed, task_page_workspace_shown};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_viewer_enabled, minimap_viewer_set_enabled};
 use crate::widgets::panels::{explorer_default_width, workspace_width};
-use crate::workspace::layout_store::{layout_store_default_path, layout_store_load_default, term_layout_count,
-                                     term_layout_parse, SavedLayout};
+use crate::workspace::layout_history::{
+    layout_history_flush, layout_history_reset_current, layout_history_workspace_changed,
+    layout_history_workspace_removed,
+};
+use crate::workspace::layout_store::{
+    layout_store_default_path, layout_store_load_default, term_layout_count, term_layout_parse, SavedLayout,
+};
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
@@ -63,8 +83,9 @@ use std::rc::Rc;
 
 const FALSE: gffi::gboolean = 0;
 
-use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES,
-                             SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME};
+use crate::core::app_types::{
+    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME,
+};
 /// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 
@@ -72,10 +93,10 @@ pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 /// layout being applied after a switch (in the application's Ext)
 pub(crate) struct WorkspaceView {
     pub(crate) minimap: glib::WeakRef<gtk4::Widget>, // top-bar minimap (create_workspace_minimap()), or none
-    pub(crate) hover: Cell<c_int>,   // workspace under the pointer in the minimap, -1: none
-    tick_id: Cell<Option<gtk4::TickCallbackId>>, // tick callback applying split positions
-    apply_frames: Cell<c_int>,       // frames since the positions started to be applied
-    retry_count: Cell<c_int>,        // waits for the widgets to be allocated
+    pub(crate) hover: Cell<c_int>,                   // workspace under the pointer in the minimap, -1: none
+    tick_id: Cell<Option<gtk4::TickCallbackId>>,     // tick callback applying split positions
+    apply_frames: Cell<c_int>,                       // frames since the positions started to be applied
+    retry_count: Cell<c_int>,                        // waits for the widgets to be allocated
 }
 
 impl Default for WorkspaceView {
@@ -129,7 +150,11 @@ fn is_visible(p: &Slot<Widget>) -> bool {
 }
 
 fn orientation(o: gtk::GtkOrientation) -> Orientation {
-    if o == gtk::GTK_ORIENTATION_VERTICAL { Orientation::Vertical } else { Orientation::Horizontal }
+    if o == gtk::GTK_ORIENTATION_VERTICAL {
+        Orientation::Vertical
+    } else {
+        Orientation::Horizontal
+    }
 }
 
 fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
@@ -181,8 +206,13 @@ pub fn workspaces_init(app: App) {
 }
 
 pub fn workspace_save_current(app: App) {
-    if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || !app.left_vbox.is_set()
-       || !app.viewer_box.is_set() || !app.term_scroll.is_set() {
+    if app.switching_ws.get()
+        || app.current_ws.get() < 0
+        || app.current_ws.get() >= app.num_workspaces.get()
+        || !app.left_vbox.is_set()
+        || !app.viewer_box.is_set()
+        || !app.term_scroll.is_set()
+    {
         return;
     }
     let v = view_get(app);
@@ -327,7 +357,10 @@ fn apply_ws_positions_now(app: App) -> bool {
     if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
         let mut ew = editor_paned.width();
         if ew <= 40 {
-            if let Some(right) = right_paned.as_ref().filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL) {
+            if let Some(right) = right_paned
+                .as_ref()
+                .filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL)
+            {
                 let r_pos = right.position();
                 if r_pos > 40 {
                     ew = r_pos;
@@ -350,7 +383,11 @@ fn apply_ws_positions_now(app: App) -> bool {
         right_paned.set_resize_start_child(false);
         right_paned.set_resize_end_child(true);
 
-        let mut len = if ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL { right_paned.height() } else { right_paned.width() };
+        let mut len = if ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL {
+            right_paned.height()
+        } else {
+            right_paned.width()
+        };
         if ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL {
             if view_get(app).apply_frames.get() <= 1 || len <= 40 {
                 len = right_w;
@@ -575,11 +612,11 @@ pub fn workspace_switch(app: App, idx: c_int) {
     show_ws_panels(app, ws);
 
     let need_rescan = app.dir_scan_pending.get()
-                      || app.base_dir.get() != ws.base_dir.get()
-                      || app.show_hidden.get() != (ws.show_hidden.get())
-                      || app.sidebar_view.get() != ws.sidebar_view.get()
-                      || app.sort_mode.get() != ws.sort_mode.get()
-                      || *app.expanded_paths.borrow() != *ws.expanded_paths.borrow();
+        || app.base_dir.get() != ws.base_dir.get()
+        || app.show_hidden.get() != (ws.show_hidden.get())
+        || app.sidebar_view.get() != ws.sidebar_view.get()
+        || app.sort_mode.get() != ws.sort_mode.get()
+        || *app.expanded_paths.borrow() != *ws.expanded_paths.borrow();
 
     app.show_hidden.set(ws.show_hidden.get());
     app.sidebar_view.set(ws.sidebar_view.get());
@@ -606,7 +643,11 @@ pub fn workspace_switch(app: App, idx: c_int) {
             notebook.set_current_page(Some(0));
         } else {
             let n_pages = notebook.n_pages() as c_int;
-            let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages { ws.notebook_page.get() } else { 0 };
+            let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages {
+                ws.notebook_page.get()
+            } else {
+                0
+            };
             notebook.set_current_page(Some(target_page as u32));
         }
     }
@@ -704,7 +745,11 @@ fn set_default_panels(ws: &VirtualLayout, def: &SavedLayout) {
     ws.files_vis.set(def.files_vis != 0);
     ws.preview_vis.set(def.preview_vis != 0);
     ws.term_vis.set(def.term_vis != 0);
-    ws.right_orient.set(if def.stacked != FALSE { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
+    ws.right_orient.set(if def.stacked != FALSE {
+        gtk::GTK_ORIENTATION_VERTICAL
+    } else {
+        gtk::GTK_ORIENTATION_HORIZONTAL
+    });
     ws.main_frac.set(def.main_frac);
     ws.right_frac.set(def.right_frac);
     ws.editor_frac.set(def.editor_frac); // no editor yet: the dedicated panel opens with them
@@ -754,8 +799,16 @@ pub fn workspace_add(app: App) {
 /// Session restore: give workspace idx this folder, expanded folders,
 /// selection, hidden files, sort and explorer view, and show it
 #[allow(clippy::too_many_arguments)]
-pub fn workspace_restore_state(app: App, idx: c_int, dir: &[u8], expanded: &[&[u8]], selected: Option<&[u8]>,
-                               show_hidden: bool, sort_mode: c_int, view: c_int) {
+pub fn workspace_restore_state(
+    app: App,
+    idx: c_int,
+    dir: &[u8],
+    expanded: &[&[u8]],
+    selected: Option<&[u8]>,
+    show_hidden: bool,
+    sort_mode: c_int,
+    view: c_int,
+) {
     if idx < 0 || idx >= app.num_workspaces.get() {
         return;
     }

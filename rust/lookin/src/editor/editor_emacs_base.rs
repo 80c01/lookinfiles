@@ -6,9 +6,10 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_path_or_name, tab_view};
 use crate::editor::editor_emacs_history::history_start;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
-                                          EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY,
-                                          EMACS_PREFIX_NONE, EMACS_PREFIX_READ};
+use crate::editor::editor_modes_private::{
+    with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK, EMACS_MINI_ISEARCH_BWD,
+    EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY, EMACS_PREFIX_NONE, EMACS_PREFIX_READ,
+};
 pub use crate::gdk::to_lower as lower;
 use crate::gdk::to_unicode;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -26,7 +27,7 @@ pub fn key(k: c_int) -> c_uint {
 
 pub fn is_modifier(keyval: c_uint) -> bool {
     (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
-    || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
+        || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
 }
 
 /// A value of the mode state of tab (the default without one)
@@ -89,7 +90,7 @@ struct Argument {
     times: u32, // C-u pressed
     digits: Option<c_int>,
     minus: bool,
-    keys: usize, // pressed for it
+    keys: usize,   // pressed for it
     goes_on: bool, // the last key was one of it
 }
 
@@ -104,7 +105,7 @@ struct Past {
     marks: Vec<gtk4::TextMark>, // the older marks, for C-u C-SPC; the last one last
     arg: Argument,
     rectangle: Option<(Rectangle, gtk4::glib::SignalHandlerId)>, // C-x SPC
-    moving: bool, // a key of the mode runs
+    moving: bool,                                                // a key of the mode runs
     reading: Option<(c_int, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
 }
 
@@ -401,8 +402,12 @@ pub fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
 
 /// bg: a palette role ("@editor_match")
 pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
-    let t = crate::theme::text_tags::text_tag_create(b, Some(name), true,
-                                                      &[(c"background", crate::theme::text_tags::TagVal::S(bg))]);
+    let t = crate::theme::text_tags::text_tag_create(
+        b,
+        Some(name),
+        true,
+        &[(c"background", crate::theme::text_tags::TagVal::S(bg))],
+    );
     // Above the syntax highlighting and the selection-like tags
     t.set_priority(b.tag_table().size() - 1);
     t

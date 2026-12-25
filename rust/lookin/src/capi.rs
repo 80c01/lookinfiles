@@ -8,8 +8,12 @@ pub mod jpeg_decode {
     use std::ffi::{c_char, c_int};
 
     extern "C" {
-        pub fn jpeg_decode_file(path: *const c_char, width: c_int, height: c_int, cancellable: *mut GCancellable)
-                                -> *mut GdkPixbuf;
+        pub fn jpeg_decode_file(
+            path: *const c_char,
+            width: c_int,
+            height: c_int,
+            cancellable: *mut GCancellable,
+        ) -> *mut GdkPixbuf;
     }
 }
 
@@ -36,4 +40,3 @@ pub mod web_engine {
         pub fn web_engine_title(view: *mut GtkWidget) -> *const c_char;
     }
 }
-

@@ -94,7 +94,11 @@ impl MarkupHandler for Opf {
         if n == b"item" {
             if let (Some(id), Some(href)) = (attr(b"id"), attr(b"href")) {
                 let resolved = xml_resolve(part_name(&o.dir), href);
-                o.items.push(Item { href: resolved, media_type: attr(b"media-type").map(<[u8]>::to_vec), properties: attr(b"properties").map(<[u8]>::to_vec) });
+                o.items.push(Item {
+                    href: resolved,
+                    media_type: attr(b"media-type").map(<[u8]>::to_vec),
+                    properties: attr(b"properties").map(<[u8]>::to_vec),
+                });
                 o.ids.insert(id, o.items.len() - 1);
             }
         } else if n == b"itemref" {
@@ -405,7 +409,10 @@ pub fn epub_file_to_html(path: &[u8], max_text: usize) -> Result<(Vec<u8>, EpubI
     let mut container = Container { opf: None };
     zip_xml_read(&zip, b"META-INF/container.xml", 1024 * 1024, false, &mut container)?;
     let Some(opf_part) = container.opf else {
-        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an EPUB (no package document)").as_bytes()));
+        return Err(glib::io_error(
+            ::gio::IOErrorEnum::InvalidData,
+            tr("not an EPUB (no package document)").as_bytes(),
+        ));
     };
     let opf_part = part_name(&opf_part);
     let mut o = Opf {

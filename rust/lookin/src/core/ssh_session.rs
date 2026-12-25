@@ -25,7 +25,10 @@ const TRANSPORT_OPENSSH_MUX: c_int = 1;
 pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
 
 #[cfg(have_libssh)]
-use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
+use super::ssh_link::{
+    ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel, ssh_link_open_channel_sync, ssh_link_set_enabled,
+    ssh_link_unref, SshLink,
+};
 #[cfg(have_libssh)]
 use super::ssh_link_exec::ssh_link_exec;
 #[cfg(have_libssh)]
@@ -45,7 +48,7 @@ const CHANNEL_KIND_SUBSYSTEM: c_int = 1;
 pub type MasterMissingFunc = fn(&SshTarget);
 
 struct Settings {
-    program: Option<CString>,       // None: SSH_DEFAULT_PROGRAM
+    program: Option<CString>,      // None: SSH_DEFAULT_PROGRAM
     envs: Vec<(Vec<u8>, CString)>, // set in every program started
     missing_func: Option<MasterMissingFunc>,
 }
@@ -144,7 +147,7 @@ pub fn ssh_session_control_path(t: &SshTarget) -> Option<PathBuf> {
     key.extend_from_slice(format!(":{}", t.real_port()).as_bytes());
     let sum = glib::compute_checksum_for_data(glib::ChecksumType::Sha1, &key)?;
     let sum = &sum[..16]; // short: a socket path has ~100 bytes at most
-    // One per process: an instance never uses (nor removes) another's
+                          // One per process: an instance never uses (nor removes) another's
     #[cfg(unix)]
     let name = format!("{}-{sum}", std::process::id());
     #[cfg(not(unix))]
@@ -167,7 +170,9 @@ pub fn ssh_session_cleanup_stale() -> c_uint {
             if pid <= 0 || name.get(used) != Some(&b'-') || pid == me {
                 continue;
             }
-            if nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as libc::pid_t), None) != Err(nix::errno::Errno::ESRCH) {
+            if nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as libc::pid_t), None)
+                != Err(nix::errno::Errno::ESRCH)
+            {
                 continue; // still running
             }
             if std::fs::remove_file(e.path()).is_ok() {
@@ -199,7 +204,9 @@ fn options(t: &SshTarget, flags: c_int) -> Vec<Vec<u8>> {
     if let Some(id) = t.identity_file() {
         opts.push(option("IdentityFile", id.to_bytes()));
     }
-    for o in ["ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=20", "StrictHostKeyChecking=accept-new"] {
+    for o in
+        ["ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=20", "StrictHostKeyChecking=accept-new"]
+    {
         opts.push(o.as_bytes().to_vec());
     }
     let sock = if flags & SSH_ARGV_NO_MUX != 0 { None } else { ssh_session_control_path(t) };
@@ -349,12 +356,19 @@ fn failure_text(err: &[u8], status: c_int) -> String {
 }
 
 fn exit_status(p: &gio::Subprocess) -> c_int {
-    if p.has_exited() { p.exit_status() } else { -1 }
+    if p.has_exited() {
+        p.exit_status()
+    } else {
+        -1
+    }
 }
 
 /// The error of a machine without an open connection
 pub(crate) fn not_connected() -> glib::Error {
-    glib::Error::new(gio::IOErrorEnum::NotConnected, &tr("the SSH connection to the machine is not open").to_string_lossy())
+    glib::Error::new(
+        gio::IOErrorEnum::NotConnected,
+        &tr("the SSH connection to the machine is not open").to_string_lossy(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +394,11 @@ fn master_report(m: &RefCell<Master>, ok: bool, text: &[u8]) {
     let ready = {
         let mut m = m.borrow_mut();
         m.up = ok;
-        if m.stopped { None } else { m.ready.take() }
+        if m.stopped {
+            None
+        } else {
+            m.ready.take()
+        }
     };
     if let Some(f) = ready {
         f(ok, text);
@@ -441,7 +459,8 @@ impl SshMaster {
             stopped: false,
             ready: Some(Box::new(ready)),
         }));
-        let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_PIPE;
+        let flags =
+            gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_PIPE;
         let m2 = Rc::clone(&m);
         match ssh_session_run(&argv, flags) {
             Err(e) => {
@@ -451,12 +470,16 @@ impl SshMaster {
             Ok(p) => {
                 // stdin closed at once (ssh -N reads none)
                 let none = glib::Bytes::from_static(b"");
-                p.communicate_async(Some(&none), Some(&cancel), move |res| on_master_exit(&m2, res.map(|(_, err)| err)));
+                p.communicate_async(Some(&none), Some(&cancel), move |res| {
+                    on_master_exit(&m2, res.map(|(_, err)| err))
+                });
                 let mut st = m.borrow_mut();
                 st.process = Some(p);
                 if polled {
                     let m2 = Rc::clone(&m);
-                    st.poll = Some(glib::timeout_add_local(std::time::Duration::from_millis(100), move || on_master_poll(&m2)));
+                    st.poll = Some(glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+                        on_master_poll(&m2)
+                    }));
                 }
             }
         }
@@ -524,7 +547,12 @@ impl Link {
 
     /// Run command, input on its standard input: its exit status, output
     /// and error output
-    fn exec(&self, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+    fn exec(
+        &self,
+        command: &[u8],
+        input: &[u8],
+        cancel: Option<&gio::Cancellable>,
+    ) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
         // SAFETY: a live link
         unsafe { ssh_link_exec(self.0, &g::cstring(command), input, cancel) }
     }
@@ -537,8 +565,15 @@ impl Link {
         // SAFETY: a live link, a C string, a location; the channel (a
         // GIOStream) and the error are ours
         unsafe {
-            let ch = ssh_link_open_channel_sync(self.0, CHANNEL_KIND_EXEC, command.as_ptr(), 0, 0, std::ptr::null_mut(),
-                                                (&mut error as *mut *mut glib::ffi::GError).cast());
+            let ch = ssh_link_open_channel_sync(
+                self.0,
+                CHANNEL_KIND_EXEC,
+                command.as_ptr(),
+                0,
+                0,
+                std::ptr::null_mut(),
+                (&mut error as *mut *mut glib::ffi::GError).cast(),
+            );
             if ch.is_null() {
                 let e: Option<glib::Error> = from_glib_full(error);
                 return Err(e.unwrap_or_else(|| glib::Error::new(gio::IOErrorEnum::Failed, "")));
@@ -554,8 +589,14 @@ impl Link {
         let mut error: *mut glib::ffi::GError = std::ptr::null_mut();
         // SAFETY: as spawn()
         unsafe {
-            let ch = ssh_link_open_channel(self.0, CHANNEL_KIND_SUBSYSTEM, c"sftp".as_ptr(), 0, 0,
-                                           (&mut error as *mut *mut glib::ffi::GError).cast());
+            let ch = ssh_link_open_channel(
+                self.0,
+                CHANNEL_KIND_SUBSYSTEM,
+                c"sftp".as_ptr(),
+                0,
+                0,
+                (&mut error as *mut *mut glib::ffi::GError).cast(),
+            );
             if ch.is_null() {
                 let e: Option<glib::Error> = from_glib_full(error);
                 return Err(e.unwrap_or_else(not_connected));
@@ -597,7 +638,8 @@ pub fn ssh_spawn(t: &SshTarget, command: &[u8]) -> Result<Process, glib::Error> 
         }
         return Link::for_command(t)?.spawn(command);
     }
-    let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    let flags =
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     Ok(SshProcess::of_subprocess(spawn_command(t, command, flags)?).into())
 }
 
@@ -623,8 +665,12 @@ fn all_pipes() -> gio::SubprocessFlags {
 
 /// Run command on t and wait for it, input on its standard input (closed
 /// at once without any): its output and exit status, or why ssh failed
-pub fn ssh_exec_sync(t: &SshTarget, command: &[u8], input: Option<&glib::Bytes>, cancel: Option<&gio::Cancellable>)
-                     -> Result<(glib::Bytes, c_int), glib::Error> {
+pub fn ssh_exec_sync(
+    t: &SshTarget,
+    command: &[u8],
+    input: Option<&glib::Bytes>,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(glib::Bytes, c_int), glib::Error> {
     #[cfg(have_libssh)]
     if ssh_link_enabled() != 0 {
         let (status, out, _) = Link::for_command(t)?.exec(command, input.map_or(&[], |b| &b[..]), cancel)?;
@@ -675,7 +721,13 @@ impl SshReply {
 
 /// ssh_exec_async() on the link's exec channel, run by a worker thread
 #[cfg(have_libssh)]
-fn link_exec_async(link: Link, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>, done: impl FnOnce(SshReply) + 'static) {
+fn link_exec_async(
+    link: Link,
+    command: &[u8],
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+    done: impl FnOnce(SshReply) + 'static,
+) {
     let (command, input, cancel) = (command.to_vec(), input.to_vec(), cancel.cloned());
     let cancel2 = cancel.clone();
     let worker = gio::spawn_blocking(move || link.exec(&command, &input, cancel2.as_ref()));
@@ -693,7 +745,13 @@ fn link_exec_async(link: Link, command: &[u8], input: &[u8], cancel: Option<&gio
 
 /// Run command on t, input on its standard input; done gets the reply from
 /// the main loop, never before this returns
-pub fn ssh_exec_async(t: &SshTarget, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>, done: impl FnOnce(SshReply) + 'static) {
+pub fn ssh_exec_async(
+    t: &SshTarget,
+    command: &[u8],
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+    done: impl FnOnce(SshReply) + 'static,
+) {
     let fail = |e: glib::Error, done: Box<dyn FnOnce(SshReply)>| {
         glib::idle_add_local_once(move || done(SshReply::new(Err(e))));
     };
@@ -706,8 +764,8 @@ pub fn ssh_exec_async(t: &SshTarget, command: &[u8], input: &[u8], cancel: Optio
         return;
     }
     let argv = argv_with_command(t, command); // asks for the master when it is not open
-    // Not a connection of its own: one failed login a second (a command
-    // read every second) would get the address banned (fail2ban)
+                                              // Not a connection of its own: one failed login a second (a command
+                                              // read every second) would get the address banned (fail2ban)
     let started = if master_missing(t) { Err(not_connected()) } else { ssh_session_run(&argv, all_pipes()) };
     match started {
         Err(e) => fail(e, Box::new(done)),
@@ -715,7 +773,9 @@ pub fn ssh_exec_async(t: &SshTarget, command: &[u8], input: &[u8], cancel: Optio
             let p2 = p.clone();
             p.communicate_async(Some(&glib::Bytes::from(input)), cancel, move |res| {
                 done(SshReply::new(match &res {
-                    Ok((out, err)) => Ok((exit_status(&p2), out.as_deref().unwrap_or_default(), err.as_deref().unwrap_or_default())),
+                    Ok((out, err)) => {
+                        Ok((exit_status(&p2), out.as_deref().unwrap_or_default(), err.as_deref().unwrap_or_default()))
+                    }
                     Err(e) => Err(e.clone()),
                 }));
             });

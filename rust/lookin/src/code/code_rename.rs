@@ -5,15 +5,16 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Weak;
-use crate::core::app_types::Tab;
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
-use crate::code::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
-                              code_intel_utf8_positions, PrepareRenameAnswer};
+use crate::code::code_intel::{
+    code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename, code_intel_utf8_positions,
+    PrepareRenameAnswer,
+};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
 use crate::core::app_events::{emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
@@ -24,6 +25,7 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
+use std::rc::Weak;
 
 const RESPONSE_RENAME: c_int = 1;
 
@@ -58,8 +60,13 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
     let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
     let (old, new, e_str, f_str) = (cstring(&ctx.old_name), cstring(new_name), cstring(&e_str), cstring(&f_str));
     let summary = if failed > 0 {
-        let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes()),
-                    Arg::U(failed)];
+        let args = [
+            Arg::S(old.to_bytes()),
+            Arg::S(new.to_bytes()),
+            Arg::S(e_str.to_bytes()),
+            Arg::S(f_str.to_bytes()),
+            Arg::U(failed),
+        ];
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), &args))
     } else {
         let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes())];
@@ -104,9 +111,14 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
             on_rename_edits(app, ctx, next, edit);
         }
     });
-    if !code_intel_rename(app, &tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
-                         name.as_bytes(), answer)
-    {
+    if !code_intel_rename(
+        app,
+        &tab,
+        ctx.borrow().as_ref().map_or(0, |c| c.line),
+        ctx.borrow().as_ref().map_or(0, |c| c.col),
+        name.as_bytes(),
+        answer,
+    ) {
         if let Some(ctx) = ctx.take() {
             report_msg(&ctx, &tr("Could not send rename request to language server"));
         }
@@ -142,18 +154,28 @@ fn show_rename_dialog(ctx: RenameCtx) {
     entry.set_text(&String::from_utf8_lossy(&ctx.old_name));
     entry.select_region(0, -1);
     let slot = Rc::new(RefCell::new(Some(ctx)));
-    entry.connect_activate(glib::clone!(#[strong] slot, #[weak] dialog, move |entry| {
-        submit_rename(&dialog, entry, &slot);
-    }));
+    entry.connect_activate(glib::clone!(
+        #[strong]
+        slot,
+        #[weak]
+        dialog,
+        move |entry| {
+            submit_rename(&dialog, entry, &slot);
+        }
+    ));
     area.append(&entry);
 
-    dialog.connect_response(glib::clone!(#[weak] entry, move |dialog, response| {
-        if response == RESPONSE_RENAME {
-            submit_rename(dialog, &entry, &slot);
-        } else {
-            dialog.destroy();
+    dialog.connect_response(glib::clone!(
+        #[weak]
+        entry,
+        move |dialog, response| {
+            if response == RESPONSE_RENAME {
+                submit_rename(dialog, &entry, &slot);
+            } else {
+                dialog.destroy();
+            }
         }
-    }));
+    ));
     dialog.present();
     entry.grab_focus();
 }
@@ -203,13 +225,22 @@ pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
 
     let line_str = code_edits_line(&buffer, line);
     let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
-    let word = code_word_at(line_str.as_bytes(), col, lang).map(|(ws, we)| line_str.as_bytes()[ws as usize..we as usize].to_vec());
+    let word = code_word_at(line_str.as_bytes(), col, lang)
+        .map(|(ws, we)| line_str.as_bytes()[ws as usize..we as usize].to_vec());
     let Some(word) = word.filter(|w| !w.is_empty()) else {
         tell(&tr("No symbol at the cursor"));
         return;
     };
 
-    let ctx = RenameCtx { app, tab: Rc::downgrade(tab), message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
+    let ctx = RenameCtx {
+        app,
+        tab: Rc::downgrade(tab),
+        message,
+        line,
+        col,
+        old_name: word,
+        utf8: code_intel_utf8_positions(app, tab),
+    };
     // The context comes back if the request cannot be sent
     let slot = Rc::new(RefCell::new(Some(ctx)));
     let answered = slot.clone();

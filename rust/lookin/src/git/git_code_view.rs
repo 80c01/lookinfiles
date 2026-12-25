@@ -12,9 +12,10 @@ use crate::cmacros::{max, min};
 use crate::gettext::{ntr, tr};
 use crate::git::git_code_stats::{git_code_stats_read, GitCodeRead, GitCodeStats, GitLangStats};
 use crate::glib::{printf, Arg};
-use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY_LIGHT,
-                            PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW,
-                            PAL_SYN_STRING, PAL_SYN_TYPE, PAL_SYN_VARIABLE};
+use crate::theme::palette::{
+    palette_rgb, PAL_BG_BLOCK, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY_LIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK,
+    PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_SYN_STRING, PAL_SYN_TYPE, PAL_SYN_VARIABLE,
+};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
 use gtk4::{cairo, gio, glib, pango};
@@ -28,8 +29,18 @@ const BAR_H: f64 = 12.0;
 const SWATCH: c_int = 10;
 
 /// Colours of the languages, in their order (the others: the last one)
-const COLORS: [usize; 10] = [PAL_ICON_BLUE, PAL_ICON_ORANGE, PAL_ICON_GREEN, PAL_ICON_PURPLE, PAL_ICON_YELLOW,
-                             PAL_ICON_RED, PAL_ICON_PINK, PAL_SYN_TYPE, PAL_SYN_STRING, PAL_SYN_VARIABLE];
+const COLORS: [usize; 10] = [
+    PAL_ICON_BLUE,
+    PAL_ICON_ORANGE,
+    PAL_ICON_GREEN,
+    PAL_ICON_PURPLE,
+    PAL_ICON_YELLOW,
+    PAL_ICON_RED,
+    PAL_ICON_PINK,
+    PAL_SYN_TYPE,
+    PAL_SYN_STRING,
+    PAL_SYN_VARIABLE,
+];
 const OTHER_COLOR: usize = PAL_ICON_GREY_LIGHT;
 
 /// A row of the table and a part of the bar
@@ -128,9 +139,14 @@ fn fill_parts(st: &mut State) {
         };
         if parts.len() < LANGS_SHOWN {
             let k = parts.len();
-            parts.push(Part { name: name.to_string_lossy().into_owned(), files: l.files, lines: l.lines,
-                              nonblank: l.nonblank, bytes: l.bytes,
-                              color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR } });
+            parts.push(Part {
+                name: name.to_string_lossy().into_owned(),
+                files: l.files,
+                lines: l.lines,
+                nonblank: l.nonblank,
+                bytes: l.bytes,
+                color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR },
+            });
         } else {
             rest_langs += 1;
             rest.files = rest.files.wrapping_add(l.files);
@@ -145,8 +161,14 @@ fn fill_parts(st: &mut State) {
         parts.push(rest);
     }
     if let Some(u) = unknown {
-        parts.push(Part { name: tr("Other files").to_string_lossy().into_owned(), files: u.files, lines: u.lines,
-                          nonblank: u.nonblank, bytes: u.bytes, color: OTHER_COLOR });
+        parts.push(Part {
+            name: tr("Other files").to_string_lossy().into_owned(),
+            files: u.files,
+            lines: u.lines,
+            nonblank: u.nonblank,
+            bytes: u.bytes,
+            color: OTHER_COLOR,
+        });
     }
     st.parts = parts;
     st.lines = st.parts.iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
@@ -198,7 +220,10 @@ fn bar_tip(s: &State, width: f64, x: c_int) -> Option<String> {
         let lines = p.lines.to_string();
         // TRANSLATORS: tooltip of a part of the languages bar: "C: 1200 lines (85.2 %)"
         let format = tr("%s: %s lines (%.1f %%)");
-        Some(text(printf(&format, &[Arg::S(p.name.as_bytes()), Arg::S(lines.as_bytes()), Arg::F(share_of(s, p.lines))])))
+        Some(text(printf(
+            &format,
+            &[Arg::S(p.name.as_bytes()), Arg::S(lines.as_bytes()), Arg::F(share_of(s, p.lines))],
+        )))
     })
 }
 
@@ -270,8 +295,11 @@ fn summary_text(s: &GitCodeStats) -> String {
     let left = s.binary.wrapping_add(s.generated).wrapping_add(s.large);
     if left > 0 {
         out.push('\n');
-        let format = ntr("%u file left out (binary, generated, vendored or too large)",
-                         "%u files left out (binary, generated, vendored or too large)", left as u64);
+        let format = ntr(
+            "%u file left out (binary, generated, vendored or too large)",
+            "%u files left out (binary, generated, vendored or too large)",
+            left as u64,
+        );
         out.push_str(&text(printf(&format, &[Arg::U(left)])));
     }
     out
@@ -300,9 +328,11 @@ fn start_read(v: &Rc<Inner>) {
         let mut s = v.state.borrow_mut();
         s.stale = false;
         s.cancellable = Some(cancel.clone());
-        (s.root.clone().unwrap_or_default(),
-         s.stats.as_ref().and_then(|st| st.tree.as_ref()).map(|t| t.as_bytes().to_vec()),
-         s.stats.is_none())
+        (
+            s.root.clone().unwrap_or_default(),
+            s.stats.as_ref().and_then(|st| st.tree.as_ref()).map(|t| t.as_bytes().to_vec()),
+            s.stats.is_none(),
+        )
     };
     if empty {
         v.summary.set_text(&tr("Counting the files…").to_string_lossy());

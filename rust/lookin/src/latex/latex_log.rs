@@ -47,7 +47,8 @@ fn unwrapped_lines(log: &[u8]) -> Vec<Vec<u8>> {
         cur.get_or_insert_with(Vec::new).extend_from_slice(l);
         // A full line (bytes for pdfTeX, characters for XeTeX / LuaTeX)
         // continues on the next one
-        let wrapped = nl.is_some() && (l.len() == LOG_WRAP || (glib::utf8_valid(l) && glib::utf8_strlen(l) == LOG_WRAP));
+        let wrapped =
+            nl.is_some() && (l.len() == LOG_WRAP || (glib::utf8_valid(l) && glib::utf8_strlen(l) == LOG_WRAP));
         if !wrapped {
             lines.push(cur.take().unwrap_or_default());
         }
@@ -62,8 +63,35 @@ fn unwrapped_lines(log: &[u8]) -> Vec<Vec<u8>> {
 /// Whether s, written after "(" in the log, names a file
 fn looks_like_file(s: &[u8]) -> bool {
     const EXTS: [&str; 29] = [
-        ".tex", ".sty", ".cls", ".clo", ".cfg", ".def", ".fd", ".aux", ".toc", ".lof", ".lot", ".bbl", ".out", ".ltx", ".dtx", ".ldf", ".bib", ".nav",
-        ".snm", ".lua", ".mkii", ".ind", ".gls", ".idx", ".dict", ".tikz", ".pgf", ".pdf_tex", ".code.tex",
+        ".tex",
+        ".sty",
+        ".cls",
+        ".clo",
+        ".cfg",
+        ".def",
+        ".fd",
+        ".aux",
+        ".toc",
+        ".lof",
+        ".lot",
+        ".bbl",
+        ".out",
+        ".ltx",
+        ".dtx",
+        ".ldf",
+        ".bib",
+        ".nav",
+        ".snm",
+        ".lua",
+        ".mkii",
+        ".ind",
+        ".gls",
+        ".idx",
+        ".dict",
+        ".tikz",
+        ".pgf",
+        ".pdf_tex",
+        ".code.tex",
     ];
     if s.is_empty() {
         return false;
@@ -108,7 +136,13 @@ fn current_file(stack: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
 }
 
 /// The message, None when it was found already
-fn add_message<'a>(msgs: &'a mut Vec<Message>, kind: c_int, file: Option<Vec<u8>>, line: i32, text: &[u8]) -> Option<&'a mut Message> {
+fn add_message<'a>(
+    msgs: &'a mut Vec<Message>,
+    kind: c_int,
+    file: Option<Vec<u8>>,
+    line: i32,
+    text: &[u8],
+) -> Option<&'a mut Message> {
     let text = glib::strip(text).to_vec();
     if msgs.iter().any(|m| m.kind == kind && m.line == line && m.file == file && m.text == text) {
         return None;
@@ -180,8 +214,12 @@ fn error_context(lines: &[Vec<u8>], i: usize) -> (usize, i32, Option<Vec<u8>>) {
 /// "Package hyperref Warning: text": the name whose continuation lines
 /// start with "(name)", and the offset of the text
 fn warning_start(line: &[u8]) -> Option<(Vec<u8>, usize)> {
-    const PLAIN: [(&str, &str); 4] =
-        [("LaTeX Warning: ", "LaTeX"), ("LaTeX Font Warning: ", "Font"), ("LaTeX3 Warning: ", "LaTeX3"), ("pdfTeX warning: ", "pdfTeX")];
+    const PLAIN: [(&str, &str); 4] = [
+        ("LaTeX Warning: ", "LaTeX"),
+        ("LaTeX Font Warning: ", "Font"),
+        ("LaTeX3 Warning: ", "LaTeX3"),
+        ("pdfTeX warning: ", "pdfTeX"),
+    ];
     for (prefix, name) in PLAIN {
         if line.starts_with(prefix.as_bytes()) {
             return Some((name.as_bytes().to_vec(), prefix.len()));
@@ -216,7 +254,8 @@ fn input_line(text: &mut Vec<u8>) -> i32 {
 /// "Overfull \hbox (12.0pt too wide) in paragraph at lines 3--5": the
 /// message without its place, and its first line
 fn badbox_text(line: &[u8]) -> (Vec<u8>, i32) {
-    const PLACES: [&str; 5] = [" in paragraph at lines ", " in alignment at lines ", " detected at line ", " at lines ", " at line "];
+    const PLACES: [&str; 5] =
+        [" in paragraph at lines ", " in alignment at lines ", " detected at line ", " at lines ", " at line "];
     let find = |pat: &[u8]| line.windows(pat.len()).position(|w| w == pat);
     let mut cut: Option<usize> = None;
     let mut lineno = 0;

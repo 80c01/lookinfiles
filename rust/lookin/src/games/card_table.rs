@@ -67,7 +67,8 @@ impl Layout {
 
     /// The card of the hand under a point: the one in front
     pub fn card_at(&self, n: usize, x: f64, y: f64) -> Option<usize> {
-        let inside = |&(cx, cy): &(f64, f64)| x >= cx && x < cx + self.card_w && y >= cy - RAISE / 2.0 && y < cy + self.card_h;
+        let inside =
+            |&(cx, cy): &(f64, f64)| x >= cx && x < cx + self.card_w && y >= cy - RAISE / 2.0 && y < cy + self.card_h;
         self.hand(n).iter().rposition(inside)
     }
 
@@ -243,7 +244,14 @@ pub fn draw_panel(cr: &cairo::Context, l: &Layout, lines: &[String]) {
     for (i, line) in lines.iter().enumerate() {
         let title = i == 0;
         set_colour(cr, if title { (1.0, 0.9, 0.3) } else { (1.0, 1.0, 1.0) });
-        draw_text(cr, line, if title { 20.0 } else { 15.0 }, Anchor::Middle, cx, mid - h / 2.0 + 32.0 + 24.0 * i as f64);
+        draw_text(
+            cr,
+            line,
+            if title { 20.0 } else { 15.0 },
+            Anchor::Middle,
+            cx,
+            mid - h / 2.0 + 32.0 + 24.0 * i as f64,
+        );
     }
 }
 
@@ -433,7 +441,11 @@ impl<G: TableGame> CardTab<G> {
 }
 
 /// A button of the tab, the focus back to the table once clicked
-fn table_button<G: TableGame>(label: &str, tab: &Weak<CardTab<G>>, f: impl Fn(&Rc<CardTab<G>>) + 'static) -> gtk::Button {
+fn table_button<G: TableGame>(
+    label: &str,
+    tab: &Weak<CardTab<G>>,
+    f: impl Fn(&Rc<CardTab<G>>) + 'static,
+) -> gtk::Button {
     let button = gtk::Button::with_label(label);
     button.set_focusable(false);
     let tab = tab.clone();
@@ -449,7 +461,13 @@ fn table_button<G: TableGame>(label: &str, tab: &Weak<CardTab<G>>, f: impl Fn(&R
 /// The tab of a game: its page, and what the page keeps alive. `choice` is a
 /// widget of the header, `buttons` the most the bar shows; `app` is the
 /// application's data, alive as long as the tab
-pub fn card_table_new<G: TableGame>(app: App, title: &str, choice: Option<&gtk::Widget>, buttons: u32, game: G) -> (gtk::Widget, Rc<CardTab<G>>) {
+pub fn card_table_new<G: TableGame>(
+    app: App,
+    title: &str,
+    choice: Option<&gtk::Widget>,
+    buttons: u32,
+    game: G,
+) -> (gtk::Widget, Rc<CardTab<G>>) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_vexpand(true);
     page.set_hexpand(true);

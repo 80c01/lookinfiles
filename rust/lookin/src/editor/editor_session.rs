@@ -8,18 +8,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Rc;
-use std::rc::Weak;
-use crate::core::app_types::Tab;
-use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 use crate::canvas::canvas_view::{canvas_view_open_dir, canvas_view_page_dir_of};
+use crate::core::app_types::Tab;
+use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
-use crate::editor::editor_notebooks::{editor_remove_empty_notebooks, move_page, move_tab, new_notebook, notebook_in, page_file, panel_notebooks, split};
+use crate::editor::editor_notebooks::{
+    editor_remove_empty_notebooks, move_page, move_tab, new_notebook, notebook_in, page_file, panel_notebooks, split,
+};
 use crate::editor::editor_view::editor_view_watch_scroll;
+use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
+use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
-use crate::core::app_types::{App, EditorTab};
-use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use crate::workspace::tab_tree::{
     tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode,
@@ -29,6 +29,8 @@ use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
+use std::rc::Weak;
 
 use crate::workspace::tab_tree::TAB_TREE_TERMINAL;
 
@@ -180,10 +182,7 @@ pub fn editor_session_capture(app: App, ws: c_int, files: &mut Vec<Vec<u8>>) -> 
         path: t.path.get(),
         focused: focused.as_ref().is_some_and(|f| Rc::ptr_eq(t, f)),
     };
-    let c = Capture {
-        files: RefCell::new(std::mem::take(files)),
-        tabs: editors.iter().map(info).collect(),
-    };
+    let c = Capture { files: RefCell::new(std::mem::take(files)), tabs: editors.iter().map(info).collect() };
 
     // The preview notebook: its pages when shown; otherwise its editor
     // tabs, taken out in order, are those of the workspace's list
@@ -273,8 +272,8 @@ fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
 struct Restore {
     app: App,
     files: Vec<Vec<u8>>,
-    usable: Vec<bool>,         // per file: a regular file or a Canvas note now
-    currents: Vec<Widget>,     // the current page of each notebook
+    usable: Vec<bool>,     // per file: a regular file or a Canvas note now
+    currents: Vec<Widget>, // the current page of each notebook
     focused: Weak<EditorTab>,
 }
 
@@ -292,9 +291,8 @@ fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
         editor_view_watch_scroll(&tab, true); // the layout settles under it
         return Some(tab);
     };
-    if let Some(t) = tabs_of(&app.editors)
-        .into_iter()
-        .find(|t| in_nb(t) && t.path.get().as_deref() == open.path.get().as_deref())
+    if let Some(t) =
+        tabs_of(&app.editors).into_iter().find(|t| in_nb(t) && t.path.get().as_deref() == open.path.get().as_deref())
     {
         return Some(t); // one view of a file per notebook
     }
@@ -483,9 +481,7 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {
-            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
-                dump_views(app)
-            });
+            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || dump_views(app));
         }
     }
 }

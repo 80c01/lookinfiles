@@ -5,9 +5,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
-use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR};
-use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
+use crate::formats::archive_listing::{
+    archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR,
+};
 use crate::formats::table_order::matches_text;
+use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
@@ -413,7 +415,13 @@ fn format_percent_saved(packed: u64, size: u64) -> Option<Vec<u8>> {
 
 /// Decompressed content of a single compressed file: its own structured
 /// preview (CSV, JSON, log...), its text, or a hex dump
-fn append_inner_content(doc: &mut DocWriter, content: &[u8], inner_name: Option<&[u8]>, outer_name: &[u8], inner_size: i64) {
+fn append_inner_content(
+    doc: &mut DocWriter,
+    content: &[u8],
+    inner_name: Option<&[u8]>,
+    outer_name: &[u8],
+    inner_size: i64,
+) {
     let len = content.len();
     doc.section(tr("Content").as_bytes());
     // "notes.csv.gz" names "notes.csv" when the header has no name
@@ -504,7 +512,8 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
         if l.inner_size >= 0 {
             let inner = format_size(l.inner_size as u64);
             doc.field(tr("Original size").as_bytes(), &inner);
-            let saved = if input.size >= 0 { format_percent_saved(input.size as u64, l.inner_size as u64) } else { None };
+            let saved =
+                if input.size >= 0 { format_percent_saved(input.size as u64, l.inner_size as u64) } else { None };
             doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
         }
         append_inner_content(doc, &l.inner_head, inner_name, input.name, l.inner_size);
@@ -514,8 +523,11 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
     let files = count(l.n_files as u64);
     let files_text = glib::printf_s(&ntr("%s file", "%s files", l.n_files as u64), &files);
     let dirs_text = glib::printf_u(&ntr("%u folder", "%u folders", l.n_dirs as u64), &[l.n_dirs]);
-    // TRANSLATORS: "12 files, 3 folders"
-    let contents = glib::printf_strs(&if l.incomplete { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") }, &[&files_text, &dirs_text]);
+    let contents = glib::printf_strs(
+        // TRANSLATORS: "12 files, 3 folders"
+        &if l.incomplete { tr("at least %1$s, %2$s") } else { tr("%1$s, %2$s") },
+        &[&files_text, &dirs_text],
+    );
     doc.field(tr("Contents").as_bytes(), &contents);
     let unpacked = format_size(l.total_size);
     doc.field(tr("Unpacked").as_bytes(), &unpacked);
@@ -525,7 +537,8 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
         doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
     }
     if let Some(manifest) = l.manifest.as_deref().map(glib::until_nul) {
-        const KEYS: [&[u8]; 5] = [b"Main-Class", b"Implementation-", b"Bundle-Name", b"Bundle-Version", b"Automatic-Module-Name"];
+        const KEYS: [&[u8]; 5] =
+            [b"Main-Class", b"Implementation-", b"Bundle-Name", b"Bundle-Version", b"Automatic-Module-Name"];
         for line in manifest.split(|&c| c == b'\n') {
             let Some(colon) = line.windows(2).position(|w| w == b": ") else { continue };
             if KEYS.iter().any(|k| line.starts_with(k)) {
@@ -574,7 +587,11 @@ fn archive_table(doc: &mut DocWriter, l: &ArchiveListing, zip: bool) {
     doc.add_table(&table);
     if l.n_entries as usize > entries.len() || l.incomplete {
         let shown = count(entries.len() as u64);
-        let format = if l.incomplete { tr("\nShowing the first %s entries (the archive was not read to the end).") } else { tr("\nShowing the first %s entries.") };
+        let format = if l.incomplete {
+            tr("\nShowing the first %s entries (the archive was not read to the end).")
+        } else {
+            tr("\nShowing the first %s entries.")
+        };
         doc.note(&glib::printf_s(&format, &shown));
     }
 }
@@ -650,11 +667,17 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     doc.add_span(start, end, pd::STYLE_DIM);
     if stats.errors > 0 {
         doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
-        doc.append_styled(pd::STYLE_ERROR, &glib::printf_u(&ntr("%u error", "%u errors", stats.errors as u64), &[stats.errors]));
+        doc.append_styled(
+            pd::STYLE_ERROR,
+            &glib::printf_u(&ntr("%u error", "%u errors", stats.errors as u64), &[stats.errors]),
+        );
     }
     if stats.warnings > 0 {
         doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
-        doc.append_styled(pd::STYLE_WARNING, &glib::printf_u(&ntr("%u warning", "%u warnings", stats.warnings as u64), &[stats.warnings]));
+        doc.append_styled(
+            pd::STYLE_WARNING,
+            &glib::printf_u(&ntr("%u warning", "%u warnings", stats.warnings as u64), &[stats.warnings]),
+        );
     }
     doc.append(b"\n");
     if let Some(tail) = &tail {
@@ -735,16 +758,24 @@ fn build_input(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
 
 /// The structured preview of input, else its error (None: the builder gave
 /// none, the content is not of the format)
-pub fn preview_format_build(input: &PreviewInput, cancellable: Option<&gio::Cancellable>) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
+pub fn preview_format_build(
+    input: &PreviewInput,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
     build_input(&input.input(), cancellable)
 }
 
 /// The structured preview of the file at path (named name), reading up to
 /// text_limit bytes of text; kind set to the kind found once the file is
 /// read
-pub fn preview_format_build_file(path: &[u8], name: &[u8], text_limit: usize, raw: bool,
-                                 cancellable: Option<&gio::Cancellable>, kind: Option<&mut c_int>)
-                                 -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
+pub fn preview_format_build_file(
+    path: &[u8],
+    name: &[u8],
+    text_limit: usize,
+    raw: bool,
+    cancellable: Option<&gio::Cancellable>,
+    kind: Option<&mut c_int>,
+) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
     let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable).map_err(Some)?;
     let size = std::fs::metadata(glib::path_from_bytes(path)).map_or(-1, |m| m.len() as i64);
     let cap = text_limit.max(SNIFF_BYTES);
@@ -810,7 +841,8 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
     header.extend_from_slice(&size_str);
     header.extend_from_slice(b")\n");
     if let Some(reason) = reason {
-        let format = if kind == kind::BINARY { tr("Cannot show the file: %s.\n") } else { tr("Cannot show the content: %s.\n") };
+        let format =
+            if kind == kind::BINARY { tr("Cannot show the file: %s.\n") } else { tr("Cannot show the content: %s.\n") };
         header.extend_from_slice(&glib::printf_s(&format, reason));
     }
     if size >= 0 && (len as i64) < size {

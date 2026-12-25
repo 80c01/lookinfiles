@@ -13,21 +13,26 @@ use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
 use crate::editor::editor::editor_set_dedicated;
-use crate::editor::editor_tagbar::{editor_tagbar_set_shown, editor_tagbar_set_width,
-                                   editor_tagbar_states_restore, editor_tagbar_states_take, EditorTagbarStates};
+use crate::editor::editor_tagbar::{
+    editor_tagbar_set_shown, editor_tagbar_set_width, editor_tagbar_states_restore, editor_tagbar_states_take,
+    EditorTagbarStates,
+};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
 use crate::preview::preview_tagbar::{preview_tagbar_place, preview_tagbar_set_shown, preview_tagbar_wanted};
 use crate::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_open};
 use crate::tasks::task_page::{task_page_close, task_page_open};
 #[cfg(have_vte)]
-use crate::terminal::term_layout::{term_layout_apply, term_layout_capture, term_snapshot_restore, term_snapshot_take, TermSnapshot};
-use crate::workspace::editor_layout::{editor_layout_apply_spare, editor_layout_capture, editor_layout_capture_tools,
-                                      editor_layout_place_tools, editor_layout_restore, editor_layout_snapshot,
-                                      EditorSnapshot};
+use crate::terminal::term_layout::{
+    term_layout_apply, term_layout_capture, term_snapshot_restore, term_snapshot_take, TermSnapshot,
+};
+use crate::workspace::editor_layout::{
+    editor_layout_apply_spare, editor_layout_capture, editor_layout_capture_tools, editor_layout_place_tools,
+    editor_layout_restore, editor_layout_snapshot, EditorSnapshot,
+};
+use crate::workspace::layout_store::{layout_store_tool_tab_place, SavedLayout};
 #[cfg(have_vte)]
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
-use crate::workspace::layout_store::{layout_store_tool_tab_place, SavedLayout};
 use crate::workspace::workspace::{workspace_show_panels, workspace_switch};
 use gtk4::ffi as gtk;
 use std::cell::Cell;
@@ -78,7 +83,11 @@ fn set_panels(app: App, l: &SavedLayout) {
     ws.files_vis.set(l.files_vis != 0);
     ws.preview_vis.set(l.preview_vis != 0);
     ws.term_vis.set(l.term_vis != 0);
-    ws.right_orient.set(if l.stacked != FALSE { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
+    ws.right_orient.set(if l.stacked != FALSE {
+        gtk::GTK_ORIENTATION_VERTICAL
+    } else {
+        gtk::GTK_ORIENTATION_HORIZONTAL
+    });
     ws.main_frac.set(l.main_frac);
     ws.right_frac.set(l.right_frac);
     ws.editor_frac.set(l.editor_frac);
@@ -165,8 +174,9 @@ fn tool_close(app: App, i: usize) {
 /// focus; arrange() moves them); opened gets them
 fn open_tools(app: App, l: &SavedLayout, mut opened: Option<&mut Vec<usize>>) {
     for (i, key) in TOOL_TABS.iter().enumerate() {
-        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some() && !tool_is_open(app, i)
-           && tool_open(app, i)
+        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some()
+            && !tool_is_open(app, i)
+            && tool_open(app, i)
         {
             if let Some(o) = opened.as_deref_mut() {
                 o.push(i);
@@ -188,8 +198,13 @@ fn close_tools(app: App, opened: &mut Vec<usize>) {
 /// Arrange the editor tabs, terminals and panels of l (shown by the caller).
 /// Nothing closes: running terminals l has no room for are stacked as tabs;
 /// with spares, missing ones come from there first.
-fn arrange(app: App, l: &SavedLayout, term_spare: Option<&mut Vec<gtk4::Widget>>, editor_spare: Option<&mut Vec<gtk4::Widget>>,
-           opened: Option<&mut Vec<usize>>) {
+fn arrange(
+    app: App,
+    l: &SavedLayout,
+    term_spare: Option<&mut Vec<gtk4::Widget>>,
+    editor_spare: Option<&mut Vec<gtk4::Widget>>,
+    opened: Option<&mut Vec<usize>>,
+) {
     open_tools(app, l, opened);
     // The editor panel's shape, when the layout saved one
     let splits = l.editor_dedicated != FALSE && !l.editor_splits.is_empty();
@@ -246,14 +261,14 @@ pub fn layouts_preview_active() -> bool {
 /// applied (layouts_preview_end())
 pub struct LayoutsPreview {
     app: App,
-    panels: SavedLayout,                  // the panels at the start
-    editor: EditorSnapshot,               // the editor tabs at the start
-    tagbars: EditorTagbarStates,          // their tagbars at the start
+    panels: SavedLayout,         // the panels at the start
+    editor: EditorSnapshot,      // the editor tabs at the start
+    tagbars: EditorTagbarStates, // their tagbars at the start
     #[cfg(have_vte)]
-    terms: Option<Box<TermSnapshot>>,     // the terminal panel at the start
-    term_spare: Vec<gtk4::Widget>,        // terminals out of the panels meanwhile
-    opened: Vec<usize>,                   // the TOOL_TABS the layout shown opened (closed at the next)
-    editor_spare: Vec<gtk4::Widget>,      // editor panel terminals out of the panels meanwhile
+    terms: Option<Box<TermSnapshot>>, // the terminal panel at the start
+    term_spare: Vec<gtk4::Widget>, // terminals out of the panels meanwhile
+    opened: Vec<usize>,          // the TOOL_TABS the layout shown opened (closed at the next)
+    editor_spare: Vec<gtk4::Widget>, // editor panel terminals out of the panels meanwhile
 }
 
 /// Take the current workspace's arrangement as the start (`app` the
@@ -265,12 +280,17 @@ pub fn layouts_preview_begin(app: App) -> Box<LayoutsPreview> {
     let tagbars = editor_tagbar_states_take(app);
     #[cfg(have_vte)]
     let terms = term_snapshot_take(app);
-    Box::new(LayoutsPreview { app, panels, editor, tagbars,
-                              #[cfg(have_vte)]
-                              terms,
-                              term_spare: Vec::new(),
-                              opened: Vec::new(),
-                              editor_spare: Vec::new() })
+    Box::new(LayoutsPreview {
+        app,
+        panels,
+        editor,
+        tagbars,
+        #[cfg(have_vte)]
+        terms,
+        term_spare: Vec::new(),
+        opened: Vec::new(),
+        editor_spare: Vec::new(),
+    })
 }
 
 /// Everything back as at the start: terminals started meanwhile go to the spares

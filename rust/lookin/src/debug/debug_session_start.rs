@@ -2,9 +2,9 @@
 //! the adapter launched and configured, its events, the configurations,
 //! the program asked, the build first, Python.
 
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
 use super::*;
+use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::widgets::dialog::AppDialog;
 
 // --- Starting ---
@@ -43,8 +43,13 @@ pub(super) fn send_breakpoints(s: &S, path: &[u8]) {
         bp.verified = false;
     }
     let p = String::from_utf8_lossy(path).into_owned();
-    request(s, "setBreakpoints", Some(dap_args_set_breakpoints(&p, &lines, &[])), on_breakpoints_set,
-            ReqData::Text(path.to_vec()));
+    request(
+        s,
+        "setBreakpoints",
+        Some(dap_args_set_breakpoints(&p, &lines, &[])),
+        on_breakpoints_set,
+        ReqData::Text(path.to_vec()),
+    );
 }
 
 pub(super) fn on_configured(msg: Option<&DapMessage>, r: &Req) {
@@ -174,22 +179,25 @@ pub(super) fn launch(s: &S) {
     let cwd_p = cwd_v.as_deref().map(crate::glib::path_from_bytes);
     let cwd = cwd_p.as_deref();
     let (w1, w2, w3) = (Rc::downgrade(s), Rc::downgrade(s), Rc::downgrade(s));
-    let started = dap_client_new(&argv, cwd,
-                                 Some(Box::new(move |c: &DapClient, msg: &DapMessage| {
-                                     if let Some(s) = w1.upgrade() {
-                                         on_event(&s, c, msg);
-                                     }
-                                 })),
-                                 Some(Box::new(move |c: &DapClient, text: &str| {
-                                     if let Some(s) = w2.upgrade() {
-                                         on_error_text(&s, c, text);
-                                     }
-                                 })),
-                                 Some(Box::new(move |c: &DapClient| {
-                                     if let Some(s) = w3.upgrade() {
-                                         on_gone(&s, c);
-                                     }
-                                 })));
+    let started = dap_client_new(
+        &argv,
+        cwd,
+        Some(Box::new(move |c: &DapClient, msg: &DapMessage| {
+            if let Some(s) = w1.upgrade() {
+                on_event(&s, c, msg);
+            }
+        })),
+        Some(Box::new(move |c: &DapClient, text: &str| {
+            if let Some(s) = w2.upgrade() {
+                on_error_text(&s, c, text);
+            }
+        })),
+        Some(Box::new(move |c: &DapClient| {
+            if let Some(s) = w3.upgrade() {
+                on_gone(&s, c);
+            }
+        })),
+    );
     match started {
         Ok(c) => {
             s.client.replace(Some(c));
@@ -323,8 +331,10 @@ pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Opti
     let mut pairs = match debug_config_split_env(&cfg.env) {
         Ok(p) => p,
         Err(err) => {
-            let text = printf_strs(&tr("The environment of the debug configuration is wrong: %s"),
-                                   &[err.message().as_bytes()]);
+            let text = printf_strs(
+                &tr("The environment of the debug configuration is wrong: %s"),
+                &[err.message().as_bytes()],
+            );
             notice(s.app, Some(&text), false);
             return None;
         }
@@ -358,9 +368,16 @@ pub(super) struct Adapter {
 /// The adapter's command and the program to launch, then the session
 /// (python: the Python that runs a Python program)
 #[allow(clippy::too_many_arguments)]
-pub(super) fn launch_program(s: &S, adapter: Adapter, root: Option<Vec<u8>>, program: Option<&[u8]>,
-                                    args: &[Vec<u8>], cfg: &DebugConfig, python: Option<&[u8]>,
-                                    debuggee: Option<&[u8]>) {
+pub(super) fn launch_program(
+    s: &S,
+    adapter: Adapter,
+    root: Option<Vec<u8>>,
+    program: Option<&[u8]>,
+    args: &[Vec<u8>],
+    cfg: &DebugConfig,
+    python: Option<&[u8]>,
+    debuggee: Option<&[u8]>,
+) {
     let cwd = debug_config_path(root.as_deref(), &cfg.cwd);
     let env = match &cwd {
         Some(cwd) if !file_test(cwd, TEST_IS_DIR) => {
@@ -431,8 +448,13 @@ pub(super) fn start_python(s: &S, tab: &Tab, path: &[u8], root: Option<Vec<u8>>)
     let path = path.to_vec();
     let dir = crate::glib::dirname(&path);
     let choices = crate::glib::path_bytes(&config_file("jupyter.ini")).into_owned();
-    let python = debug_launch_python(Some(cfg.python.as_bytes()), root.as_deref(), Some(&dir), Some(&choices),
-                                     &debug_find_in_path);
+    let python = debug_launch_python(
+        Some(cfg.python.as_bytes()),
+        root.as_deref(),
+        Some(&dir),
+        Some(&choices),
+        &debug_find_in_path,
+    );
     let found = debug_launch_python_adapter(python.as_deref(), &debug_find_in_path);
     let debuggee = found.debuggee.clone();
     let mut program = if !cfg.module.is_empty() { None } else { debug_config_path(root.as_deref(), &cfg.program) };

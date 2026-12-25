@@ -1,11 +1,11 @@
 //! Text edits of LSP and the identifiers of a buffer (code/lsp_edit.rs)
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::code_is_word_char;
+use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 use crate::glib;
 use std::collections::HashSet;
 use std::ffi::{c_int, c_uint};
-use crate::code::code_symbol::code_is_word_char;
-use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 
 /// The byte offset of an LSP position
 fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, utf8: bool) -> usize {
@@ -35,7 +35,8 @@ pub fn lsp_edit_apply(text: &[u8], edits: &[LspTextEdit], utf8_positions: bool) 
     if edits.is_empty() {
         return Ok(t.to_vec());
     }
-    let starts: Vec<usize> = std::iter::once(0).chain(t.iter().enumerate().filter(|&(_, &c)| c == b'\n').map(|(i, _)| i + 1)).collect();
+    let starts: Vec<usize> =
+        std::iter::once(0).chain(t.iter().enumerate().filter(|&(_, &c)| c == b'\n').map(|(i, _)| i + 1)).collect();
     // (start, end, order, new text)
     let mut resolved: Vec<(usize, usize, usize, &[u8])> = Vec::with_capacity(edits.len());
     for (i, te) in edits.iter().enumerate() {

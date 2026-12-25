@@ -9,7 +9,9 @@
 
 use crate::gettext::tr;
 use crate::gtk_glue::{self, adopt};
-use crate::theme::palette::{self, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BORDER, PAL_FG_MUTED, PAL_FG_STRONG, PAL_FOCUS_RING};
+use crate::theme::palette::{
+    self, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BORDER, PAL_FG_MUTED, PAL_FG_STRONG, PAL_FOCUS_RING,
+};
 use crate::theme::palette::{PAL_ICON_BLUE, PAL_ICON_ORANGE};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -17,7 +19,6 @@ use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CString};
 use std::rc::Rc;
-
 
 const HISTOGRAM_KEY: &str = "lookin-histogram";
 /// Strip of the legend, at the top
@@ -251,7 +252,12 @@ mod imp {
             gtk4::SizeRequestMode::ConstantSize
         }
 
-        fn measure(&self, _widget: &gtk4::Widget, orientation: gtk4::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+        fn measure(
+            &self,
+            _widget: &gtk4::Widget,
+            orientation: gtk4::Orientation,
+            _for_size: i32,
+        ) -> (i32, i32, i32, i32) {
             let vertical = orientation == gtk4::Orientation::Vertical;
             (if vertical { MIN_HEIGHT } else { 0 }, if vertical { NATURAL_HEIGHT } else { 0 }, -1, -1)
         }
@@ -277,7 +283,12 @@ mod imp {
             gtk4::SizeRequestMode::HeightForWidth
         }
 
-        fn measure(&self, widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+        fn measure(
+            &self,
+            widget: &gtk4::Widget,
+            orientation: gtk4::Orientation,
+            for_size: i32,
+        ) -> (i32, i32, i32, i32) {
             pair_measure(widget, orientation, for_size)
         }
 
@@ -461,9 +472,8 @@ pub fn histogram_show(chart: &gtk4::Widget, groups: Vec<HistogramGroup>) {
     {
         let mut hg = s.borrow_mut();
         let n = groups.len() as i32;
-        hg.bins = groups.into_iter()
-            .map(|g| Bin { label: g.label, tip: g.tip, count: g.count, size: g.size })
-            .collect();
+        hg.bins =
+            groups.into_iter().map(|g| Bin { label: g.label, tip: g.tip, count: g.count, size: g.size }).collect();
         hg.hover = -1;
         if hg.selected >= n {
             hg.selected = -1;
@@ -513,7 +523,11 @@ pub fn histogram_pair(first: &gtk4::Widget, second: &gtk4::Widget) -> gtk4::Widg
     pair.set_hexpand(true);
     pair.append(first);
     pair.append(second);
-    gtk_glue::set_rust_data(&pair, PAIR_KEY, Rc::new(Pair { side: Cell::new(-1), idle: RefCell::new(None), changed: RefCell::new(None) }));
+    gtk_glue::set_rust_data(
+        &pair,
+        PAIR_KEY,
+        Rc::new(Pair { side: Cell::new(-1), idle: RefCell::new(None), changed: RefCell::new(None) }),
+    );
     pair.upcast()
 }
 

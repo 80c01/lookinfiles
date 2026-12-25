@@ -25,10 +25,11 @@ const TERM_SCROLLBACK: c_int = 10000;
 const WHEEL_LINES: f64 = 3.0;
 
 // vt_screen.rs
-use crate::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC,
-                                 VT_ATTR_STRIKE, VT_ATTR_UNDERLINE, VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL,
-                                 VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
-                                 VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
+use crate::terminal::vt_screen::{
+    VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_ATTR_INVERSE, VT_ATTR_ITALIC, VT_ATTR_STRIKE, VT_ATTR_UNDERLINE,
+    VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL, VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
+    VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS,
+};
 
 /// VTE_PROPERTY_ID_XTERM_TITLE
 pub const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
@@ -113,7 +114,11 @@ impl Default for State {
                 let g = if i == 7 { 0.8 } else { 0.5 };
                 rgba(g, g, g)
             } else {
-                rgba(if i & 1 != 0 { v } else { 0.0 }, if i & 2 != 0 { v } else { 0.0 }, if i & 4 != 0 { v } else { 0.0 })
+                rgba(
+                    if i & 1 != 0 { v } else { 0.0 },
+                    if i & 2 != 0 { v } else { 0.0 },
+                    if i & 4 != 0 { v } else { 0.0 },
+                )
             }
         });
         let zero = Rgba { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 };
@@ -178,7 +183,11 @@ mod imp {
             SIGNALS.get_or_init(|| {
                 vec![
                     Signal::builder("child-exited").param_types([i32::static_type()]).run_last().build(),
-                    Signal::builder("termprop-changed").param_types([String::static_type()]).run_last().detailed().build(),
+                    Signal::builder("termprop-changed")
+                        .param_types([String::static_type()])
+                        .run_last()
+                        .detailed()
+                        .build(),
                 ]
             })
         }
@@ -421,7 +430,8 @@ fn on_output(t: &Terminal, bytes: &[u8]) {
         let reply = st.screen.take_reply();
         // A view scrolled back stays on the same lines
         if st.scroll > 0 {
-            st.scroll = (st.scroll as i64 + (st.screen.scrolled() - before)).min(st.screen.scrollback() as i64) as c_int;
+            st.scroll =
+                (st.scroll as i64 + (st.screen.scrolled() - before)).min(st.screen.scrollback() as i64) as c_int;
         }
         (changes, reply)
     };
@@ -429,8 +439,11 @@ fn on_output(t: &Terminal, bytes: &[u8]) {
         pty_write(t, &reply);
     }
     if changes & VT_CHANGE_TITLE != 0 {
-        t.emit_by_name_with_details::<()>("termprop-changed", glib::Quark::from_str(VTE_TERMPROP_XTERM_TITLE),
-                                          &[&VTE_TERMPROP_XTERM_TITLE]);
+        t.emit_by_name_with_details::<()>(
+            "termprop-changed",
+            glib::Quark::from_str(VTE_TERMPROP_XTERM_TITLE),
+            &[&VTE_TERMPROP_XTERM_TITLE],
+        );
     }
     if changes & VT_CHANGE_BELL != 0 {
         t.error_bell();
@@ -583,8 +596,12 @@ fn scroll_view(t: &Terminal, lines: c_int) {
     }
 }
 
-fn on_key_pressed(t: &Terminal, ctrl: &gtk4::EventControllerKey, keyval: gdk::Key, state: gdk::ModifierType)
-                  -> glib::Propagation {
+fn on_key_pressed(
+    t: &Terminal,
+    ctrl: &gtk4::EventControllerKey,
+    keyval: gdk::Key,
+    state: gdk::ModifierType,
+) -> glib::Propagation {
     use gdk::ModifierType as M;
     let mods = state & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK);
     if mods == M::SHIFT_MASK && (keyval == gdk::Key::Page_Up || keyval == gdk::Key::Page_Down) {
@@ -741,19 +758,28 @@ fn on_drag_update(t: &Terminal, dx: f64, dy: f64) {
 /// A character of a word for a double click (as the C, which looked c up
 /// with strchr(): only its low byte counts, a low byte of 0 matches)
 fn word_char(c: u32) -> bool {
-    c != 0 && (is_alnum(c) || {
-        let low = (c & 0xff) as u8;
-        low == 0 || b"-_./~:@%+#=?&".contains(&low)
-    })
+    c != 0
+        && (is_alnum(c) || {
+            let low = (c & 0xff) as u8;
+            low == 0 || b"-_./~:@%+#=?&".contains(&low)
+        })
 }
 
 /// g_unichar_isalnum(): a letter or a number of Unicode
 fn is_alnum(c: u32) -> bool {
     use glib::UnicodeType as U;
     char::from_u32(c).is_some_and(|ch| {
-        matches!(glib::Unichar::unicode_type(ch),
-                 U::LowercaseLetter | U::UppercaseLetter | U::TitlecaseLetter | U::ModifierLetter | U::OtherLetter
-                 | U::DecimalNumber | U::LetterNumber | U::OtherNumber)
+        matches!(
+            glib::Unichar::unicode_type(ch),
+            U::LowercaseLetter
+                | U::UppercaseLetter
+                | U::TitlecaseLetter
+                | U::ModifierLetter
+                | U::OtherLetter
+                | U::DecimalNumber
+                | U::LetterNumber
+                | U::OtherNumber
+        )
     })
 }
 
@@ -825,7 +851,11 @@ fn on_scroll(t: &Terminal, ctrl: &gtk4::EventControllerScroll, dy: f64) -> glib:
         // Full-screen programs (less, vim): the wheel moves their cursor
         let app = m & VT_MODE_APP_CURSOR != 0;
         let key: &[u8] = if lines < 0 {
-            if app { b"\x1bOA" } else { b"\x1b[A" }
+            if app {
+                b"\x1bOA"
+            } else {
+                b"\x1b[A"
+            }
         } else if app {
             b"\x1bOB"
         } else {
@@ -884,8 +914,12 @@ fn draw_backgrounds(st: &State, snapshot: &gtk4::Snapshot, cells: &[Cell], row: 
             colored = bg != st.bg;
         }
         if start >= 0 && (!colored || bg != run_bg) {
-            let r = graphene::Rect::new((start as f64 * st.cell_w) as f32, y as f32,
-                                        ((c - start) as f64 * st.cell_w) as f32, st.cell_h as f32);
+            let r = graphene::Rect::new(
+                (start as f64 * st.cell_w) as f32,
+                y as f32,
+                ((c - start) as f64 * st.cell_w) as f32,
+                st.cell_h as f32,
+            );
             snapshot.append_color(&run_bg.gdk(), &r);
             start = -1;
         }
@@ -913,7 +947,8 @@ fn draw_line_text(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout,
             Some(cell) if cell.ch != 0 => cell.ch,
             _ => b' ' as u32,
         };
-        let style = cell.map_or(0, |cell| cell.attrs & (VT_ATTR_BOLD | VT_ATTR_ITALIC | VT_ATTR_UNDERLINE | VT_ATTR_STRIKE));
+        let style =
+            cell.map_or(0, |cell| cell.attrs & (VT_ATTR_BOLD | VT_ATTR_ITALIC | VT_ATTR_UNDERLINE | VT_ATTR_STRIKE));
         let mut fg = st.fg;
         if let Some(cell) = cell {
             fg = cell_colors(st, cell, is_selected(st, row, c)).0;
@@ -921,7 +956,8 @@ fn draw_line_text(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout,
         let blank = match cell {
             None => true,
             Some(cell) => {
-                cell.attrs & VT_ATTR_HIDDEN != 0 || (ch == b' ' as u32 && style & (VT_ATTR_UNDERLINE | VT_ATTR_STRIKE) == 0)
+                cell.attrs & VT_ATTR_HIDDEN != 0
+                    || (ch == b' ' as u32 && style & (VT_ATTR_UNDERLINE | VT_ATTR_STRIKE) == 0)
             }
         };
         let ascii = ch < 0x80;
@@ -963,8 +999,12 @@ fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) ->
         return None;
     }
     let width = if cx + 1 < len && cells[cx as usize + 1].attrs & VT_ATTR_WIDE_TAIL != 0 { 2 } else { 1 };
-    let r = graphene::Rect::new((cx as f64 * st.cell_w) as f32, (view_row * st.cell_h) as f32,
-                                (width as f64 * st.cell_w) as f32, st.cell_h as f32);
+    let r = graphene::Rect::new(
+        (cx as f64 * st.cell_w) as f32,
+        (view_row * st.cell_h) as f32,
+        (width as f64 * st.cell_w) as f32,
+        st.cell_h as f32,
+    );
     let color = if st.has_cursor_color { st.cursor } else { st.fg };
     let area = gdk::Rectangle::new(r.x() as c_int, r.y() as c_int, r.width() as c_int, r.height() as c_int);
     if !st.focused {
@@ -976,8 +1016,15 @@ fn draw_cursor(st: &State, snapshot: &gtk4::Snapshot, layout: &pango::Layout) ->
     let ch = cells[cx as usize].ch;
     if ch != 0 && ch != b' ' as u32 {
         let mut buf = [0u8; 4];
-        draw_text(snapshot, layout, char_text(ch, &mut buf), cells[cx as usize].attrs, st.bg, r.x() as f64,
-                  r.y() as f64);
+        draw_text(
+            snapshot,
+            layout,
+            char_text(ch, &mut buf),
+            cells[cx as usize].attrs,
+            st.bg,
+            r.x() as f64,
+            r.y() as f64,
+        );
     }
     Some(area)
 }
@@ -1012,8 +1059,13 @@ fn watch_child(t: &Terminal, pid: glib::Pid) {
 
 /// Runs args now in t (env None: this process's environment): the
 /// process, or the error (also shown on the screen)
-fn spawn_now(t: &Terminal, cwd: Option<&CStr>, args: &[&CStr], env: Option<&[&CStr]>, search_path: bool)
-             -> (GPid, Option<glib::Error>) {
+fn spawn_now(
+    t: &Terminal,
+    cwd: Option<&CStr>,
+    args: &[&CStr],
+    env: Option<&[&CStr]>,
+    search_path: bool,
+) -> (GPid, Option<glib::Error>) {
     let mut error: Option<glib::Error> = None;
     let mut pid: GPid = no_pid();
     let mut spawned = false;
@@ -1272,9 +1324,17 @@ impl Terminal {
     /// cancellable are not supported (ignored)
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_async<P: FnOnce(Result<glib::Pid, glib::Error>) + 'static, Q: Fn() + 'static>(
-        &self, _pty_flags: PtyFlags, working_directory: Option<&str>, argv: &[&str], envv: &[&str],
-        spawn_flags: glib::SpawnFlags, _child_setup: Q, _timeout: i32,
-        _cancellable: Option<&impl IsA<gtk4::gio::Cancellable>>, callback: P) {
+        &self,
+        _pty_flags: PtyFlags,
+        working_directory: Option<&str>,
+        argv: &[&str],
+        envv: &[&str],
+        spawn_flags: glib::SpawnFlags,
+        _child_setup: Q,
+        _timeout: i32,
+        _cancellable: Option<&impl IsA<gtk4::gio::Cancellable>>,
+        callback: P,
+    ) {
         let cs = |s: &str| std::ffi::CString::new(s).unwrap_or_default();
         let cwd = working_directory.map(cs);
         let args: Vec<std::ffi::CString> = argv.iter().map(|a| cs(a)).collect();

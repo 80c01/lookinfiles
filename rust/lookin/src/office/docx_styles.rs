@@ -68,7 +68,20 @@ pub struct DocxRunProps {
 impl Default for DocxRunProps {
     /// Cleared properties (docx_run_props_clear())
     fn default() -> DocxRunProps {
-        DocxRunProps { set: 0, bold: false, italic: false, underline: false, strike: false, caps: false, hidden: false, vert: 0, size: 0.0, color: COLOR_NONE, highlight: COLOR_NONE, font: None }
+        DocxRunProps {
+            set: 0,
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            caps: false,
+            hidden: false,
+            vert: 0,
+            size: 0.0,
+            color: COLOR_NONE,
+            highlight: COLOR_NONE,
+            font: None,
+        }
     }
 }
 
@@ -457,10 +470,14 @@ impl MarkupHandler for StylesParse<'_> {
         } else if name == b"w:style" {
             sp.cur = None;
             if let Some(id) = attr(attrs, b"w:styleId") {
-                let st = Style { based_on: None, heading: 0, rpr: DocxRunProps::default(), ppr: DocxParaProps::default() };
+                let st =
+                    Style { based_on: None, heading: 0, rpr: DocxRunProps::default(), ppr: DocxParaProps::default() };
                 sp.styles.styles.insert(id.to_vec(), st);
                 sp.cur = Some(id.to_vec());
-                if attr(attrs, b"w:type") == Some(b"paragraph") && attr(attrs, b"w:default") == Some(b"1") && sp.styles.default_para.is_none() {
+                if attr(attrs, b"w:type") == Some(b"paragraph")
+                    && attr(attrs, b"w:default") == Some(b"1")
+                    && sp.styles.default_para.is_none()
+                {
                     sp.styles.default_para = Some(id.to_vec());
                 }
             }
@@ -568,13 +585,28 @@ impl MarkupHandler for ThemeParse<'_> {
 
 /// The styles and theme fonts of a document (parts None or missing: none)
 pub fn docx_styles_read(zip: &ZipReader, styles_part: Option<&[u8]>, theme_part: Option<&[u8]>) -> DocxStyles {
-    let mut s = DocxStyles { styles: HashMap::new(), default_para: None, rpr: DocxRunProps::default(), ppr: DocxParaProps::default(), major_font: None, minor_font: None };
+    let mut s = DocxStyles {
+        styles: HashMap::new(),
+        default_para: None,
+        rpr: DocxRunProps::default(),
+        ppr: DocxParaProps::default(),
+        major_font: None,
+        minor_font: None,
+    };
     if let Some(part) = theme_part {
         let mut tp = ThemeParse { styles: &mut s, in_major: 0 };
         let _ = zip_xml_read(zip, part, MAX_PART, true, &mut tp);
     }
     if let Some(part) = styles_part {
-        let mut sp = StylesParse { styles: &mut s, cur: None, in_rpr_default: false, in_ppr_default: false, in_ppr: false, in_rpr: false, skip: 0 };
+        let mut sp = StylesParse {
+            styles: &mut s,
+            cur: None,
+            in_rpr_default: false,
+            in_ppr_default: false,
+            in_ppr: false,
+            in_rpr: false,
+            skip: 0,
+        };
         let _ = zip_xml_read(zip, part, MAX_PART, true, &mut sp);
     }
     if s.rpr.set & RP_FONT == 0 {
@@ -706,7 +738,13 @@ impl MarkupHandler for NumParse<'_> {
             np.lvl = -1;
             if let Some(n) = number(b"w:abstractNumId") {
                 let key = glib::c_int_of(n).wrapping_add(1);
-                let levels = std::array::from_fn(|_| Level { start: 1, format: None, text: None, ppr: DocxParaProps::default(), rpr: DocxRunProps::default() });
+                let levels = std::array::from_fn(|_| Level {
+                    start: 1,
+                    format: None,
+                    text: None,
+                    ppr: DocxParaProps::default(),
+                    rpr: DocxRunProps::default(),
+                });
                 np.num.abstracts.insert(key, AbstractNum { levels });
                 np.abs = Some(key);
             }
@@ -714,7 +752,8 @@ impl MarkupHandler for NumParse<'_> {
             np.lvl = level_attr(attrs, b"w:ilvl");
         } else if let (Some(key), true) = (np.abs, np.lvl >= 0) {
             let fonts = fonts_of(np.styles);
-            let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels[np.lvl as usize];
+            let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels
+                [np.lvl as usize];
             if name == b"w:pPr" {
                 np.in_ppr = true;
             } else if name == b"w:rPr" {
@@ -767,7 +806,16 @@ impl MarkupHandler for NumParse<'_> {
 pub fn docx_numbering_read(zip: &ZipReader, part: Option<&[u8]>, styles: Option<&DocxStyles>) -> DocxNumbering {
     let mut num = DocxNumbering { abstracts: HashMap::new(), nums: HashMap::new() };
     if let Some(part) = part {
-        let mut np = NumParse { num: &mut num, styles, abs: None, lvl: -1, cur_num: None, override_lvl: -1, in_ppr: false, in_rpr: false };
+        let mut np = NumParse {
+            num: &mut num,
+            styles,
+            abs: None,
+            lvl: -1,
+            cur_num: None,
+            override_lvl: -1,
+            in_ppr: false,
+            in_rpr: false,
+        };
         let _ = zip_xml_read(zip, part, MAX_PART, true, &mut np);
     }
     num
@@ -783,7 +831,21 @@ fn append_letters(out: &mut Vec<u8>, n: c_int, base: u8) {
 }
 
 fn append_roman(out: &mut Vec<u8>, n: c_int, upper: bool) {
-    const ROMAN: [(c_int, &[u8]); 13] = [(1000, b"m"), (900, b"cm"), (500, b"d"), (400, b"cd"), (100, b"c"), (90, b"xc"), (50, b"l"), (40, b"xl"), (10, b"x"), (9, b"ix"), (5, b"v"), (4, b"iv"), (1, b"i")];
+    const ROMAN: [(c_int, &[u8]); 13] = [
+        (1000, b"m"),
+        (900, b"cm"),
+        (500, b"d"),
+        (400, b"cd"),
+        (100, b"c"),
+        (90, b"xc"),
+        (50, b"l"),
+        (40, b"xl"),
+        (10, b"x"),
+        (9, b"ix"),
+        (5, b"v"),
+        (4, b"iv"),
+        (1, b"i"),
+    ];
     let mut n = n.clamp(1, 3999);
     for (value, digits) in ROMAN {
         while n >= value {
@@ -807,7 +869,13 @@ fn append_number(out: &mut Vec<u8>, n: c_int, format: Option<&[u8]>) {
 
 /// The label of the next item of a list (None: no list or no label); its
 /// level's properties go into para and label_run
-pub fn docx_numbering_label(num: &mut DocxNumbering, num_id: c_int, ilvl: c_int, para: &mut DocxParaProps, label_run: &mut DocxRunProps) -> Option<Vec<u8>> {
+pub fn docx_numbering_label(
+    num: &mut DocxNumbering,
+    num_id: c_int,
+    ilvl: c_int,
+    para: &mut DocxParaProps,
+    label_run: &mut DocxRunProps,
+) -> Option<Vec<u8>> {
     let n = num.nums.get_mut(&num_id)?;
     let a = num.abstracts.get(&n.abstract_id.wrapping_add(1))?;
     let ilvl = ilvl.clamp(0, MAX_LEVELS as c_int - 1) as usize;
@@ -829,7 +897,11 @@ pub fn docx_numbering_label(num: &mut DocxNumbering, num_id: c_int, ilvl: c_int,
         if text[i] == b'%' && matches!(text.get(i + 1), Some(b'1'..=b'9')) {
             let l = (text[i + 1] - b'1') as usize;
             let start = if n.start_override[l] >= 0 { n.start_override[l] } else { a.levels[l].start };
-            append_number(&mut out, start.wrapping_add(n.counts[l].max(1)).wrapping_sub(1), a.levels[l].format.as_deref());
+            append_number(
+                &mut out,
+                start.wrapping_add(n.counts[l].max(1)).wrapping_sub(1),
+                a.levels[l].format.as_deref(),
+            );
             i += 2;
         } else {
             out.push(text[i]);

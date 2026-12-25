@@ -56,7 +56,11 @@ pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
             continue;
         }
         let (first, last) = (words[0], words[words.len() - 1]);
-        if last.len() == 1 && last[0].is_ascii_digit() && !first.starts_with(b"docker-desktop") && !out.iter().any(|d| d.name == first) {
+        if last.len() == 1
+            && last[0].is_ascii_digit()
+            && !first.starts_with(b"docker-desktop")
+            && !out.iter().any(|d| d.name == first)
+        {
             out.push(Distro { name: first.to_vec(), version: (last[0] - b'0') as c_int, is_default, running: false });
         }
     }
@@ -92,7 +96,9 @@ pub fn unc_root(path: &[u8]) -> Option<(usize, &[u8], &[u8])> {
 /// \\\\wsl$\\name), None for another path
 pub fn distro_of_path(path: &[u8]) -> Option<&[u8]> {
     match unc_root(path) {
-        Some((_, host, share)) if host.eq_ignore_ascii_case(b"wsl.localhost") || host.eq_ignore_ascii_case(b"wsl$") => Some(share),
+        Some((_, host, share)) if host.eq_ignore_ascii_case(b"wsl.localhost") || host.eq_ignore_ascii_case(b"wsl$") => {
+            Some(share)
+        }
         _ => None,
     }
 }

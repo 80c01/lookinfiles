@@ -12,8 +12,7 @@ use std::ffi::c_int;
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 
-pub use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
-                                 EDITOR_MODE_VIM};
+pub use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 /// EditorMoveDirection
 pub type EditorMoveDirection = c_int;
@@ -69,7 +68,11 @@ pub fn tab_path(tab: &EditorTab) -> Option<Vec<u8>> {
 
 /// The path of a tab's file, else its name (a buffer's)
 pub fn tab_path_or_name(tab: &EditorTab) -> Option<Vec<u8>> {
-    if tab.path.is_set() { tab.path.get() } else { tab.name.get() }
+    if tab.path.is_set() {
+        tab.path.get()
+    } else {
+        tab.name.get()
+    }
 }
 
 /// The text buffer of a tab
@@ -111,7 +114,8 @@ pub fn tab_alive(app: App, tab: &EditorTab) -> bool {
 /// Whether tab is open in the current workspace or another one
 pub fn tab_open_anywhere(app: App, tab: &EditorTab) -> bool {
     let a: &AppData = app;
-    let listed = |l: &std::cell::RefCell<Vec<Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
+    let listed =
+        |l: &std::cell::RefCell<Vec<Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
     listed(&a.editors)
         || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(&a.workspaces[i as usize].editors))
 }

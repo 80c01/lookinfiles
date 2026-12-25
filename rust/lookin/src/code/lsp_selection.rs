@@ -24,7 +24,11 @@ pub fn lsp_selection_params(path: &[u8], line: c_int, column: c_int) -> Vec<u8> 
     if text.last() != Some(&b'}') {
         return text;
     }
-    [&text[..text.len() - 1], format!(",\"positions\":[{{\"line\":{},\"character\":{}}}]}}", line.max(0), column.max(0)).as_bytes()].concat()
+    [
+        &text[..text.len() - 1],
+        format!(",\"positions\":[{{\"line\":{},\"character\":{}}}]}}", line.max(0), column.max(0)).as_bytes(),
+    ]
+    .concat()
 }
 
 /// A whole number >= 0 member of v, or -1

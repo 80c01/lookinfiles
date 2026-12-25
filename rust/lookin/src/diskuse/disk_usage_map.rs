@@ -12,9 +12,11 @@ use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::theme::palette::{rgb, PAL_ACCENT, PAL_BADGE_FG, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER, PAL_FG_SUBTLE,
-                            PAL_FG_TEXT, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY, PAL_ICON_GREY_LIGHT,
-                            PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW};
+use crate::theme::palette::{
+    rgb, PAL_ACCENT, PAL_BADGE_FG, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER, PAL_FG_SUBTLE, PAL_FG_TEXT, PAL_ICON_BLUE,
+    PAL_ICON_GREEN, PAL_ICON_GREY, PAL_ICON_GREY_LIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED,
+    PAL_ICON_YELLOW,
+};
 use gtk4::cairo;
 use gtk4::pango;
 use gtk4::prelude::*;
@@ -120,7 +122,14 @@ fn kind_of_name(bytes: &[u8]) -> c_int {
     disk_kind_of_extension(crate::glib::until_nul(&ext))
 }
 
-fn lay_out(tiles: &mut Vec<Tile>, tree: &DiskTree, parent: NodeId, area: TreemapRect, depth: u32, top: Option<&Rc<CStr>>) {
+fn lay_out(
+    tiles: &mut Vec<Tile>,
+    tree: &DiskTree,
+    parent: NodeId,
+    area: TreemapRect,
+    depth: u32,
+    top: Option<&Rc<CStr>>,
+) {
     let entries = tree.entries(parent, MAX_ENTRIES);
     if entries.is_empty() {
         return;
@@ -197,7 +206,8 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 
 /// "12 other files", or "34 more" for the smallest entries summed up
 fn other_text(t: &Tile) -> String {
-    let format = if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
+    let format =
+        if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
     format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
 }
 
@@ -215,7 +225,11 @@ fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize
     if t.r.w < MIN_LABEL_W || t.r.h < MIN_LABEL_H {
         return;
     }
-    let name = if t.kind == TileKind::Other { other_text(t) } else { t.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned()) };
+    let name = if t.kind == TileKind::Other {
+        other_text(t)
+    } else {
+        t.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    };
     let text = if t.r.w >= 120.0 { format!("{} · {}", name, gtk4::glib::format_size(t.size)) } else { name };
     draw_text(cr, layout, &text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
 }

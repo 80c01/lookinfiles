@@ -247,7 +247,11 @@ fn ctx_close(lines: &mut Lines, pos: &mut OrgPos, ctx: Ctx, row: c_int, col: c_i
 
 /// Open the table under pos, change it with f (which gives the cell for the
 /// cursor, or None to leave the lines as they were), write it back
-fn edit(lines: &mut Lines, pos: &mut OrgPos, f: impl FnOnce(&mut Table, CellPos) -> Option<(c_int, c_int, c_int)>) -> bool {
+fn edit(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    f: impl FnOnce(&mut Table, CellPos) -> Option<(c_int, c_int, c_int)>,
+) -> bool {
     let Some(mut ctx) = ctx_open(lines, pos) else { return false };
     let Some((row, col, offset)) = f(&mut ctx.t, ctx.cp) else { return false };
     ctx_close(lines, pos, ctx, row, col, offset);

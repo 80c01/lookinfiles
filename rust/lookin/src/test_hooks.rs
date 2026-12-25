@@ -166,8 +166,11 @@ pub type LaunchDone = Box<dyn FnOnce(Result<(), gtk4::glib::Error>)>;
 pub static LAUNCH_FILE: Hook<fn(&gtk4::gio::File, LaunchDone)> = Hook::new();
 
 /// Open file with its default application, then done with the answer
-pub fn launch_file(file: &gtk4::gio::File, window: Option<&gtk4::Window>,
-                   done: impl FnOnce(Result<(), gtk4::glib::Error>) + 'static) {
+pub fn launch_file(
+    file: &gtk4::gio::File,
+    window: Option<&gtk4::Window>,
+    done: impl FnOnce(Result<(), gtk4::glib::Error>) + 'static,
+) {
     match LAUNCH_FILE.get() {
         Some(f) => f(file, Box::new(done)),
         None => gtk4::FileLauncher::new(Some(file)).launch(window, gtk4::gio::Cancellable::NONE, done),

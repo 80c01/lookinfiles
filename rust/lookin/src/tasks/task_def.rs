@@ -28,7 +28,12 @@ pub struct TaskDef {
 impl TaskDef {
     /// A task running argv in dir (the strings cut at a NUL)
     pub fn new<A: AsRef<[u8]>>(label: &[u8], argv: &[A], dir: &[u8]) -> TaskDef {
-        TaskDef { label: cstring(label), argv: argv.iter().map(|a| cstring(a.as_ref())).collect(), dir: cstring(dir), ..TaskDef::default() }
+        TaskDef {
+            label: cstring(label),
+            argv: argv.iter().map(|a| cstring(a.as_ref())).collect(),
+            dir: cstring(dir),
+            ..TaskDef::default()
+        }
     }
 
     /// The same command: folder, argv and environment (not the label)

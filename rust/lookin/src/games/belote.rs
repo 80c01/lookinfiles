@@ -82,7 +82,11 @@ pub fn bit(c: Card) -> u32 {
 }
 
 pub fn suit_set(suit: u8) -> u32 {
-    if suit == NO_TRUMP { 0 } else { 0xff << (suit * 8) }
+    if suit == NO_TRUMP {
+        0
+    } else {
+        0xff << (suit * 8)
+    }
 }
 
 pub fn set_of(cards: &[Card]) -> u32 {
@@ -104,12 +108,20 @@ pub fn cards_of(mut set: u32) -> impl Iterator<Item = Card> {
 pub fn followers(hand: u32, led: Card, best: Card, partner_holds: bool, trump: u8) -> u32 {
     let over_if_any = |set: u32| {
         let over = cards_of(set).filter(|&c| beats(c, best, trump)).fold(0, |s, c| s | bit(c));
-        if over != 0 { over } else { set }
+        if over != 0 {
+            over
+        } else {
+            set
+        }
     };
     let same = hand & suit_set(suit(led));
     let trumps = hand & suit_set(trump);
     if same != 0 {
-        if suit(led) == trump { over_if_any(same) } else { same }
+        if suit(led) == trump {
+            over_if_any(same)
+        } else {
+            same
+        }
     } else if trumps == 0 || partner_holds {
         hand
     } else {
@@ -349,7 +361,9 @@ impl Belote {
     pub fn legal(&self) -> u32 {
         let hand = set_of(&self.hands[self.turn]);
         match (self.trick.cards.first(), self.trick.best(self.trump)) {
-            (Some(&led), Some((holder, best))) => followers(hand, led, best, side(holder) == side(self.turn), self.trump),
+            (Some(&led), Some((holder, best))) => {
+                followers(hand, led, best, side(holder) == side(self.turn), self.trump)
+            }
             _ => hand,
         }
     }

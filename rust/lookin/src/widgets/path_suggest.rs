@@ -133,13 +133,19 @@ fn start_listing(s: &Rc<Suggest>, dir: &[u8]) {
     let file = gio::File::for_path(path_from_bytes(dir));
     // Links followed: a venv's bin/python is a link to the real program
     let attributes = "standard::name,standard::type,access::can-execute";
-    file.enumerate_children_async(attributes, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT, Some(&cancel), move |res| {
-        match res {
-            Ok(en) if !l.cancel.is_cancelled() => next_files(en, l),
-            // Unreadable: no entry
-            _ => listing_finish(l),
-        }
-    });
+    file.enumerate_children_async(
+        attributes,
+        gio::FileQueryInfoFlags::NONE,
+        glib::Priority::DEFAULT,
+        Some(&cancel),
+        move |res| {
+            match res {
+                Ok(en) if !l.cancel.is_cancelled() => next_files(en, l),
+                // Unreadable: no entry
+                _ => listing_finish(l),
+            }
+        },
+    );
 }
 
 // The suggestions
@@ -365,7 +371,8 @@ fn on_setup(kind: c_int, item: &gtk4::ListItem) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.set_margin_start(4);
     row.set_margin_end(4);
-    let image: gtk4::Widget = if kind == FOLDERS { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
+    let image: gtk4::Widget =
+        if kind == FOLDERS { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
     row.append(&image);
     let label = gtk4::Label::new(None);
     label.set_xalign(0.0);
@@ -408,7 +415,12 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
         Some(i) if i + 1 < path.len() => {
             let parent: &[u8] = if i == 0 { b"/" } else { &path[..i] };
             let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int);
-            format!("{}  <span foreground=\"{}\">{}</span>", escape(&path[i + 1..]), escape(colour.to_bytes()), escape(parent))
+            format!(
+                "{}  <span foreground=\"{}\">{}</span>",
+                escape(&path[i + 1..]),
+                escape(colour.to_bytes()),
+                escape(parent)
+            )
         }
         _ => escape(&path).to_string(),
     };

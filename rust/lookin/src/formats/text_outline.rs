@@ -3,9 +3,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT, STYLE_OUTLINE1};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{
+    fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT, STYLE_OUTLINE1,
+};
 use std::ffi::{c_int, c_uint};
 
 /// The lines printed at most
@@ -114,7 +116,16 @@ impl TextOutline {
 
     /// A block of lines that folds; its index
     #[allow(clippy::too_many_arguments)]
-    pub fn add_block(&mut self, first: c_uint, last: c_uint, id: Option<&[u8]>, depth: c_int, kind: c_int, count: c_uint, ellipsis: bool) -> c_uint {
+    pub fn add_block(
+        &mut self,
+        first: c_uint,
+        last: c_uint,
+        id: Option<&[u8]>,
+        depth: c_int,
+        kind: c_int,
+        count: c_uint,
+        ellipsis: bool,
+    ) -> c_uint {
         let id = id.map(|i| glib::until_nul(i).to_vec());
         self.blocks.push(TextOutlineBlock { first, last, id, depth, kind, count, ellipsis });
         (self.blocks.len() - 1) as c_uint
@@ -138,7 +149,8 @@ impl TextOutline {
         let max_depth = self.blocks.iter().map(|b| b.depth).fold(0, c_int::max);
         for level in (2..=max_depth).rev() {
             // the blocks at this depth fold, and those inside them
-            let hidden: u64 = self.blocks.iter().filter(|b| b.depth == level).map(|b| b.last.wrapping_sub(b.first) as u64).sum();
+            let hidden: u64 =
+                self.blocks.iter().filter(|b| b.depth == level).map(|b| b.last.wrapping_sub(b.first) as u64).sum();
             if n_lines.wrapping_sub(hidden) < MAX_LINES as u64 {
                 return level;
             }
@@ -148,7 +160,15 @@ impl TextOutline {
 }
 
 /// Spans of the ranges (from *next on) that reach [start, end)
-fn apply_ranges(doc: &mut DocWriter, text: &[u8], ranges: &[Token], next: &mut usize, start: usize, end: usize, base: c_int) {
+fn apply_ranges(
+    doc: &mut DocWriter,
+    text: &[u8],
+    ranges: &[Token],
+    next: &mut usize,
+    start: usize,
+    end: usize,
+    base: c_int,
+) {
     while *next < ranges.len() && ranges[*next].end <= start {
         *next += 1;
     }

@@ -137,7 +137,10 @@ fn with_compiled<R>(f: impl FnOnce(&[Option<Regex>]) -> R) -> R {
     COMPILED.with(|c| {
         let mut c = c.borrow_mut();
         let rules = c.get_or_insert_with(|| {
-            RULES.iter().map(|r| Regex::new(r.pattern, RegexCompileFlags::OPTIMIZE, RegexMatchFlags::empty()).ok().flatten()).collect()
+            RULES
+                .iter()
+                .map(|r| Regex::new(r.pattern, RegexCompileFlags::OPTIMIZE, RegexMatchFlags::empty()).ok().flatten())
+                .collect()
         });
         f(rules)
     })
@@ -196,8 +199,23 @@ struct Sink<'a> {
 /// Control keywords that look like a call followed by a block: if (x) {
 fn is_control_word(s: &[u8]) -> bool {
     const WORDS: [&[u8]; 17] = [
-        b"if", b"elif", b"else", b"for", b"foreach", b"while", b"until", b"do", b"switch", b"case", b"catch", b"return",
-        b"function", b"with", b"typeof", b"await", b"yield",
+        b"if",
+        b"elif",
+        b"else",
+        b"for",
+        b"foreach",
+        b"while",
+        b"until",
+        b"do",
+        b"switch",
+        b"case",
+        b"catch",
+        b"return",
+        b"function",
+        b"with",
+        b"typeof",
+        b"await",
+        b"yield",
     ];
     WORDS.contains(&s)
 }
@@ -452,13 +470,22 @@ fn find_in_line(line: &[u8], lang: c_int, name: &[u8], from: usize) -> Option<us
 }
 
 /// First occurrence of name in lines [first, last] other than the cursor
-fn first_occurrence(lines: &[&[u8]], first: i64, last: i64, lang: c_int, name: &[u8], cursor_line: i64, cursor_column: i64) -> Option<(c_int, c_int)> {
+fn first_occurrence(
+    lines: &[&[u8]],
+    first: i64,
+    last: i64,
+    lang: c_int,
+    name: &[u8],
+    cursor_line: i64,
+    cursor_column: i64,
+) -> Option<(c_int, c_int)> {
     let mut l = first;
     while l <= last && l < lines.len() as i64 {
         let s = lines[l as usize];
         let mut from = 0;
         while let Some(col) = find_in_line(s, lang, name, from) {
-            let at_cursor = l == cursor_line && cursor_column >= col as i64 && cursor_column <= (col + name.len()) as i64;
+            let at_cursor =
+                l == cursor_line && cursor_column >= col as i64 && cursor_column <= (col + name.len()) as i64;
             if !at_cursor {
                 return Some((l as c_int, col as c_int));
             }
@@ -471,8 +498,13 @@ fn first_occurrence(lines: &[&[u8]], first: i64, last: i64, lang: c_int, name: &
 
 /// The first occurrence of name in the scope around the cursor, else in
 /// the file: (line, column)
-pub fn code_scan_local_definition(text: &[u8], lang: c_int, name: &[u8], cursor_line: c_int, cursor_column: c_int)
-                                  -> Option<(c_int, c_int)> {
+pub fn code_scan_local_definition(
+    text: &[u8],
+    lang: c_int,
+    name: &[u8],
+    cursor_line: c_int,
+    cursor_column: c_int,
+) -> Option<(c_int, c_int)> {
     let name = glib::until_nul(name);
     if name.is_empty() {
         return None;
@@ -506,7 +538,10 @@ fn trimmed(s: &[u8]) -> Vec<u8> {
 
 /// '#' starts a comment in lang
 fn hash_comments(lang: c_int) -> bool {
-    matches!(lang, LANG_PYTHON | LANG_SHELL | LANG_RUBY | LANG_MAKE | LANG_PERL | LANG_R | LANG_TCL | LANG_ELIXIR | LANG_JULIA)
+    matches!(
+        lang,
+        LANG_PYTHON | LANG_SHELL | LANG_RUBY | LANG_MAKE | LANG_PERL | LANG_R | LANG_TCL | LANG_ELIXIR | LANG_JULIA
+    )
 }
 
 /// Remove comment markers of one line of a comment block
@@ -546,7 +581,12 @@ fn is_comment_line(t: &[u8], lang: c_int) -> bool {
     if t.starts_with(b"//") || t.starts_with(b"/*") || t.starts_with(b"*") || t.ends_with(b"*/") {
         return !matches!(lang, LANG_PYTHON | LANG_SHELL | LANG_MAKE);
     }
-    if t.starts_with(b"#") && !t.starts_with(b"#include") && !t.starts_with(b"#define") && !t.starts_with(b"#if") && !t.starts_with(b"#!") {
+    if t.starts_with(b"#")
+        && !t.starts_with(b"#include")
+        && !t.starts_with(b"#define")
+        && !t.starts_with(b"#if")
+        && !t.starts_with(b"#!")
+    {
         return hash_comments(lang);
     }
     if t.starts_with(b"--") {

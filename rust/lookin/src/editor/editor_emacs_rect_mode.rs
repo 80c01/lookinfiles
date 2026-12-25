@@ -38,7 +38,11 @@ pub fn rectangle_toggle(tab: &Tab) {
             }
         }
     });
-    rectangle_start(tab, Rectangle { column: p.line_offset(), mark_column: b.iter_at_mark(&mark).line_offset(), ..Rectangle::default() }, watch);
+    rectangle_start(
+        tab,
+        Rectangle { column: p.line_offset(), mark_column: b.iter_at_mark(&mark).line_offset(), ..Rectangle::default() },
+        watch,
+    );
     emacs_echo(tab, "Mark set (rectangle mode)");
 }
 
@@ -107,7 +111,8 @@ pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: c_uint, 
         r.mark_column = b.iter_at_offset(mark).line_offset();
     }
     if point != before.0 {
-        let page = matches!(name, "C-v" | "M-v") || [gdk::GDK_KEY_Page_Up, gdk::GDK_KEY_Page_Down].iter().any(|&k| key(k) == keyval);
+        let page = matches!(name, "C-v" | "M-v")
+            || [gdk::GDK_KEY_Page_Up, gdk::GDK_KEY_Page_Down].iter().any(|&k| key(k) == keyval);
         if page {
             place(tab, p.line(), r);
         } else {

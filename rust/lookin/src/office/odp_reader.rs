@@ -7,9 +7,13 @@
 use crate::formats::zip_reader::ZipReader;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::office::odp_geometry::{odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced};
+use crate::office::odp_geometry::{
+    odp_geometry_enhanced, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced,
+};
 use crate::office::odp_styles::{
-    odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_node_parse, odp_node_text, odp_percent, odp_styles_font, odp_styles_page_size, odp_styles_style_list, OdpCascade, OdpNode, OdpStyles,
+    odp_cascade_add, odp_cascade_add_default, odp_cascade_get, odp_cascade_get_explicit, odp_color, odp_first_family,
+    odp_length, odp_node_parse, odp_node_text, odp_percent, odp_styles_font, odp_styles_page_size,
+    odp_styles_style_list, OdpCascade, OdpNode, OdpStyles,
 };
 use crate::office::odp_text::{odp_text_paragraphs, odp_text_table, OdpTextContext};
 use crate::office::slide_render::{slide_deck_preview, Slide, SlideDeck, SlidePathStep, SlideShape};
@@ -27,7 +31,7 @@ const CM: f64 = 72.0 / 2.54;
 const DEFAULT_FILL: u32 = 0x729FCF; // LibreOffice's default shape colours
 const DEFAULT_LINE: u32 = 0x3465A4;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
-// SlideAnchor
+                                   // SlideAnchor
 const ANCHOR_TOP: c_int = 0;
 const ANCHOR_MIDDLE: c_int = 1;
 const ANCHOR_BOTTOM: c_int = 2;
@@ -172,11 +176,7 @@ fn transform_args(t: &[u8], p: &mut usize, v: &mut [f64; 6]) -> usize {
         while at(end).is_ascii_alphabetic() {
             end += 1;
         }
-        v[n] = if unit != end {
-            odp_length(Some(&t[s..end]), x)
-        } else {
-            x
-        };
+        v[n] = if unit != end { odp_length(Some(&t[s..end]), x) } else { x };
         n += 1;
         s = end;
         while at(s) == b' ' || at(s) == b',' {
@@ -298,7 +298,11 @@ fn set_path(s: &mut SlideShape, steps: Option<Vec<SlidePathStep>>, w: f64, h: f6
 /// Path of a polygon, polyline or path element in its viewBox
 fn viewbox_path(n: &OdpNode, s: &mut SlideShape) {
     let b = odp_geometry_viewbox(n.attr(b"svg:viewBox")).unwrap_or([0.0, 0.0, s.w, s.h]);
-    let steps = if n.is(b"draw:path") { odp_geometry_svg_path(n.attr(b"svg:d"), b[0], b[1]) } else { odp_geometry_points(n.attr(b"draw:points"), b[0], b[1], n.is(b"draw:polygon")) };
+    let steps = if n.is(b"draw:path") {
+        odp_geometry_svg_path(n.attr(b"svg:d"), b[0], b[1])
+    } else {
+        odp_geometry_points(n.attr(b"draw:points"), b[0], b[1], n.is(b"draw:polygon"))
+    };
     set_path(s, steps, b[2], b[3]);
 }
 
@@ -495,7 +499,8 @@ fn apply_graphic(r: &mut Reader, c: &OdpCascade, s: &mut SlideShape, frame: bool
         s.no_wrap = odp_cascade_get_explicit(c, b"fo:wrap-option") == Some(b"no-wrap");
     }
     let fit = get(b"draw:fit-to-size");
-    s.shrink_to_fit = get(b"style:shrink-to-fit") == Some(b"true") || fit == Some(b"shrink-to-fit") || fit == Some(b"autofit");
+    s.shrink_to_fit =
+        get(b"style:shrink-to-fit") == Some(b"true") || fit == Some(b"shrink-to-fit") || fit == Some(b"autofit");
 }
 
 // ---- Shapes ----
@@ -650,7 +655,10 @@ fn drawing_shape(r: &mut Reader, n: &OdpNode) -> Option<SlideShape> {
     }
     if n.is(b"draw:ellipse") || n.is(b"draw:circle") {
         s.geometry = GEOM_ELLIPSE;
-    } else if n.is(b"draw:rect") && n.attr(b"draw:corner-radius").is_some() && odp_length(n.attr(b"draw:corner-radius"), 0.0) > 0.0 {
+    } else if n.is(b"draw:rect")
+        && n.attr(b"draw:corner-radius").is_some()
+        && odp_length(n.attr(b"draw:corner-radius"), 0.0) > 0.0
+    {
         s.geometry = GEOM_ROUND_RECT;
     } else if n.is(b"draw:polygon") || n.is(b"draw:polyline") || n.is(b"draw:path") {
         viewbox_path(n, s);
@@ -677,7 +685,18 @@ fn field_hidden(r: &Reader, cls: Option<&[u8]>) -> bool {
     }
 }
 
-const DRAWINGS: [&[u8]; 10] = [b"draw:rect", b"draw:ellipse", b"draw:circle", b"draw:line", b"draw:connector", b"draw:polygon", b"draw:polyline", b"draw:path", b"draw:custom-shape", b"draw:caption"];
+const DRAWINGS: [&[u8]; 10] = [
+    b"draw:rect",
+    b"draw:ellipse",
+    b"draw:circle",
+    b"draw:line",
+    b"draw:connector",
+    b"draw:polygon",
+    b"draw:polyline",
+    b"draw:path",
+    b"draw:custom-shape",
+    b"draw:caption",
+];
 
 fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
     if r.slide.shapes.len() >= MAX_SHAPES as usize || n.name.is_none() {
@@ -721,7 +740,9 @@ fn page_background(r: &mut Reader, page: &OdpNode) {
     let mut c = OdpCascade::new();
     odp_cascade_add(&mut c, r.styles, b"drawing-page", page.attr(b"draw:style-name"));
     let kind = odp_cascade_get(&c, b"draw:fill");
-    if (kind.is_none() || kind == Some(b"none")) && odp_cascade_get(&c, b"presentation:background-visible") != Some(b"false") {
+    if (kind.is_none() || kind == Some(b"none"))
+        && odp_cascade_get(&c, b"presentation:background-visible") != Some(b"false")
+    {
         c.n = 0;
         odp_cascade_add(&mut c, r.styles, b"drawing-page", r.master.and_then(|m| m.attr(b"draw:style-name")));
     }
@@ -765,7 +786,11 @@ fn read_decls(r: &mut Reader, presentation: &OdpNode) {
         let Some(name) = n.attr(b"presentation:name") else {
             continue;
         };
-        let text = if kind == b"date-time" && n.attr(b"presentation:source") != Some(b"fixed") { today() } else { odp_node_text(Some(n)) };
+        let text = if kind == b"date-time" && n.attr(b"presentation:source") != Some(b"fixed") {
+            today()
+        } else {
+            odp_node_text(Some(n))
+        };
         r.decls.insert([kind, b"/", glib::until_nul(name)].concat(), glib::until_nul(&text).to_vec());
     }
 }
@@ -877,7 +902,9 @@ fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Er
 
     // Page size of the first page's master
     let master = presentation.child(b"draw:page").and_then(|first| first.attr(b"draw:master-page-name"));
-    let (width, height) = odp_styles_page_size(&styles, master).or_else(|| odp_styles_page_size(&styles, styles.first_master.as_deref())).unwrap_or((28.0 * CM, 15.75 * CM));
+    let (width, height) = odp_styles_page_size(&styles, master)
+        .or_else(|| odp_styles_page_size(&styles, styles.first_master.as_deref()))
+        .unwrap_or((28.0 * CM, 15.75 * CM));
     r.deck = SlideDeck::new(width, height);
     let mut defaults = OdpCascade::new();
     odp_cascade_add_default(&mut defaults, &styles, b"graphic");
@@ -908,7 +935,13 @@ pub fn odp_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
 /// The preview of a presentation file (size_text: the file's size, in the
 /// subtitle; max_drawn: the slides drawn, the only ones whose pictures are
 /// read), and its number of slides
-pub fn odp_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, zoom: f64, max_drawn: c_uint) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+pub fn odp_file_preview(
+    path: &[u8],
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    zoom: f64,
+    max_drawn: c_uint,
+) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
     let deck = read_deck(path, max_drawn)?;
     let n = deck.slides.len() as c_uint;
     let mut subtitle = tr("OpenDocument presentation").into_bytes();

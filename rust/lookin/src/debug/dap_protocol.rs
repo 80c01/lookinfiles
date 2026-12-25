@@ -154,7 +154,11 @@ pub fn dap_path_basename(path: &str) -> &str {
 
 /// The breakpoints of a file: their lines and conditions (None or "": none)
 pub fn dap_args_set_breakpoints(path: &str, lines: &[i32], conditions: &[Option<&str>]) -> String {
-    let mut s = format!("{{\"source\":{{\"path\":{},\"name\":{}}},\"breakpoints\":[", quoted(path), quoted(dap_path_basename(path)));
+    let mut s = format!(
+        "{{\"source\":{{\"path\":{},\"name\":{}}},\"breakpoints\":[",
+        quoted(path),
+        quoted(dap_path_basename(path))
+    );
     for (i, line) in lines.iter().enumerate() {
         if i > 0 {
             s.push(',');

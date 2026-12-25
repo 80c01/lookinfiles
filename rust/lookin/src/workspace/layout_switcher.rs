@@ -11,12 +11,14 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
-use crate::workspace::layout_store::{layout_store_auto, layout_store_default_path, layout_store_find,
-                                     layout_store_load, layout_store_load_default, layout_store_presets, AutoRules,
-                                     SavedLayout};
-use crate::workspace::layouts::{layouts_capture, layouts_default_title, layouts_list_separate_at,
-                                layouts_preset_title, layouts_preview_begin, layouts_preview_end,
-                                layouts_preview_show, layouts_row_new, layouts_show_dialog, LayoutsPreview};
+use crate::workspace::layout_store::{
+    layout_store_auto, layout_store_default_path, layout_store_find, layout_store_load, layout_store_load_default,
+    layout_store_presets, AutoRules, SavedLayout,
+};
+use crate::workspace::layouts::{
+    layouts_capture, layouts_default_title, layouts_list_separate_at, layouts_preset_title, layouts_preview_begin,
+    layouts_preview_end, layouts_preview_show, layouts_row_new, layouts_show_dialog, LayoutsPreview,
+};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -30,8 +32,9 @@ use std::time::Duration;
 const PREVIEW_DELAY: Duration = Duration::from_millis(120);
 
 // SettingsPanel and SettingsPlace (settings_store.rs)
-use crate::core::settings_store::{SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW,
-                                  SETTINGS_PLACE_BESIDE};
+use crate::core::settings_store::{
+    SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE,
+};
 
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
@@ -46,9 +49,9 @@ struct Switcher {
     preview: RefCell<Option<Box<LayoutsPreview>>>, // the arrangement at the start, put back unless one is applied
     focus: Option<gtk4::Widget>, // the window's focus at the start
     preview_id: RefCell<Option<glib::SourceId>>, // pending preview timeout
-    previewed: Cell<c_int>,      // row shown (0 = the arrangement at the start)
-    chosen: Cell<c_int>,         // row applied with Enter or a click, -1 = none
-    edit: Cell<bool>,            // open the Edit Layouts dialog once closed
+    previewed: Cell<c_int>,    // row shown (0 = the arrangement at the start)
+    chosen: Cell<c_int>,       // row applied with Enter or a click, -1 = none
+    edit: Cell<bool>,          // open the Edit Layouts dialog once closed
     handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>, // disconnected once closed
 }
 
@@ -166,7 +169,11 @@ fn on_closed(s: &Rc<Switcher>) {
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
     let (total, natural) = (workspace_width(app), explorer_natural_width(app));
-    if natural > 0 && total > 0 { (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0 } else { 0.0 }
+    if natural > 0 && total > 0 {
+        (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0
+    } else {
+        0.0
+    }
 }
 
 /// A Preferences rule for a panel of the Auto layout, as layout_store_auto() takes it
@@ -278,42 +285,82 @@ pub fn layout_switcher_open(app: App) {
     let first = list.row_at_index(0);
     list.select_row(first.as_ref());
     let motion = gtk4::EventControllerMotion::new();
-    let s = Rc::new(Switcher { app, popover: popover.clone(), list: list.clone(), layouts,
-                               preview: RefCell::new(Some(preview)), focus, preview_id: RefCell::new(None),
-                               previewed: Cell::new(0), chosen: Cell::new(-1), edit: Cell::new(false),
-                               handlers: RefCell::new(Vec::new()) });
+    let s = Rc::new(Switcher {
+        app,
+        popover: popover.clone(),
+        list: list.clone(),
+        layouts,
+        preview: RefCell::new(Some(preview)),
+        focus,
+        preview_id: RefCell::new(None),
+        previewed: Cell::new(0),
+        chosen: Cell::new(-1),
+        edit: Cell::new(false),
+        handlers: RefCell::new(Vec::new()),
+    });
     let weak = Rc::downgrade(&s);
     let with = move |f: &dyn Fn(&Rc<Switcher>)| {
         if let Some(s) = Weak::upgrade(&weak) {
             f(&s);
         }
     };
-    let selected = list.connect_row_selected(glib::clone!(#[strong] with, move |_, _| with(&on_row_selected)));
-    list.connect_row_activated(glib::clone!(#[strong] with, move |_, row| {
-        let index = row.index();
-        with(&|s: &Rc<Switcher>| {
-            s.chosen.set(index);
-            s.popover.popdown();
-        });
-    }));
-    let moved = motion.connect_motion(glib::clone!(#[strong] with, move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))));
-    let entered = motion.connect_enter(glib::clone!(#[strong] with, move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))));
+    let selected = list.connect_row_selected(glib::clone!(
+        #[strong]
+        with,
+        move |_, _| with(&on_row_selected)
+    ));
+    list.connect_row_activated(glib::clone!(
+        #[strong]
+        with,
+        move |_, row| {
+            let index = row.index();
+            with(&|s: &Rc<Switcher>| {
+                s.chosen.set(index);
+                s.popover.popdown();
+            });
+        }
+    ));
+    let moved = motion.connect_motion(glib::clone!(
+        #[strong]
+        with,
+        move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))
+    ));
+    let entered = motion.connect_enter(glib::clone!(
+        #[strong]
+        with,
+        move |_, _x, y| with(&|s: &Rc<Switcher>| on_motion(s, y))
+    ));
     list.add_controller(motion.clone());
-    edit.connect_clicked(glib::clone!(#[strong] with, move |_| with(&|s: &Rc<Switcher>| {
-        s.edit.set(true);
-        s.popover.popdown();
-    })));
-    popover.connect_closed(glib::clone!(#[strong] with, move |_| with(&on_closed)));
+    edit.connect_clicked(glib::clone!(
+        #[strong]
+        with,
+        move |_| with(&|s: &Rc<Switcher>| {
+            s.edit.set(true);
+            s.popover.popdown();
+        })
+    ));
+    popover.connect_closed(glib::clone!(
+        #[strong]
+        with,
+        move |_| with(&on_closed)
+    ));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] with, move |_, keyval, _code, state| {
-        let result = Cell::new(glib::Propagation::Proceed);
-        with(&|s: &Rc<Switcher>| result.set(on_key_pressed(s, keyval, state)));
-        result.get()
-    }));
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        with,
+        move |_, keyval, _code, state| {
+            let result = Cell::new(glib::Propagation::Proceed);
+            with(&|s: &Rc<Switcher>| result.set(on_key_pressed(s, keyval, state)));
+            result.get()
+        }
+    ));
     popover.add_controller(keys);
-    s.handlers.replace(vec![(list.clone().upcast(), selected), (motion.clone().upcast(), moved),
-                            (motion.upcast(), entered)]);
+    s.handlers.replace(vec![
+        (list.clone().upcast(), selected),
+        (motion.clone().upcast(), moved),
+        (motion.upcast(), entered),
+    ]);
     OPEN_SWITCHER.with_borrow_mut(|o| *o = Some(s));
     popover.popup();
     if let Some(first) = first {

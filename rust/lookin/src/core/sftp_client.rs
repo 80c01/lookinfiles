@@ -108,7 +108,9 @@ fn refusal(reply: Reply<'_>) -> Refusal {
 /// A reply that is a file handle
 fn handle(reply: Reply<'_>) -> Result<Vec<u8>, Refusal> {
     match reply {
-        Ok(mut a) if a.kind == SFTP_HANDLE => sftp_get_data(&mut a.fields).map(<[u8]>::to_vec).ok_or_else(|| bad_reply().into()),
+        Ok(mut a) if a.kind == SFTP_HANDLE => {
+            sftp_get_data(&mut a.fields).map(<[u8]>::to_vec).ok_or_else(|| bad_reply().into())
+        }
         other => Err(refusal(other)),
     }
 }
@@ -118,7 +120,11 @@ fn attrs(reply: Reply<'_>) -> Result<SftpAttrs, Error> {
     match reply {
         Ok(mut a) if a.kind == SFTP_ATTRS => {
             let mut attrs = SftpAttrs::default();
-            if sftp_get_attrs(&mut a.fields, &mut attrs) { Ok(attrs) } else { Err(bad_reply()) }
+            if sftp_get_attrs(&mut a.fields, &mut attrs) {
+                Ok(attrs)
+            } else {
+                Err(bad_reply())
+            }
         }
         other => Err(refusal(other).error),
     }
@@ -252,7 +258,11 @@ impl Core {
 
     /// Fill buffer from the server, then run func (unless the connection is
     /// lost meanwhile)
-    fn read_full<B: AsMut<[u8]> + Send + 'static>(self: &Rc<Self>, mut buffer: B, func: impl FnOnce(&Rc<Core>, B) + 'static) {
+    fn read_full<B: AsMut<[u8]> + Send + 'static>(
+        self: &Rc<Self>,
+        mut buffer: B,
+        func: impl FnOnce(&Rc<Core>, B) + 'static,
+    ) {
         let want = buffer.as_mut().len();
         let me = Rc::clone(self);
         self.input.read_all_async(buffer, Priority::DEFAULT, Some(&self.io), move |read| match read {

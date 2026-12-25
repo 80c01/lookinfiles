@@ -3,30 +3,31 @@
 //! text buffer (md_show), and clicks and keys on the preview (TODO cycle,
 //! checkbox, folding, links) written back to the file on disk.
 
-use crate::editor::editor::editor_open;
-use crate::preview::preview_state::{self, preview_state_raw};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
+use crate::editor::editor::editor_open;
 use crate::glib::Gboolean;
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::{
-    heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos, OrgTodoConfig,
+    heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos,
+    OrgTodoConfig,
 };
-use crate::org::org_time::Now;
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
+use crate::org::org_time::Now;
+use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use TagVal::{D, I, S};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use TagVal::{D, I, S};
 
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
@@ -83,7 +84,10 @@ pub fn ensure_orgmode_tags(buffer: &gtk4::TextBuffer) {
     create(c"org_timestamp", &[fg(c"@syn_escape"), (c"underline", I(UNDERLINE_SINGLE))]);
     create(c"org_inactive_ts", &[fg(c"@fg_faint")]);
     create(c"org_drawer", &[code, small, fg(c"@fg_faint"), bg(c"@bg_block")]);
-    create(c"org_src_block", &[code, bg(c"@bg_block"), fg(c"@fg_text"), (c"left-margin", I(24)), (c"right-margin", I(24))]);
+    create(
+        c"org_src_block",
+        &[code, bg(c"@bg_block"), fg(c"@fg_text"), (c"left-margin", I(24)), (c"right-margin", I(24))],
+    );
     create(c"org_src_header", &[code, small, fg(c"@fg_subtle"), bg(c"@bg_block"), (c"left-margin", I(24))]);
     create(c"org_quote", &[(c"style", I(STYLE_ITALIC)), fg(c"@fg_muted"), (c"left-margin", I(24))]);
     create(c"org_table", &[code, fg(c"@fg_text")]);
@@ -283,7 +287,9 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
-    if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0) {
+    if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint
+        || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0)
+    {
         orgmode_cycle_global_fold(app);
         return 1;
     }

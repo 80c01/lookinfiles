@@ -5,8 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_events::{emit, layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use crate::glib::Gboolean;

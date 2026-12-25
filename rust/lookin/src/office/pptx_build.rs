@@ -8,9 +8,9 @@
 
 use crate::glib;
 use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_merge, pptx_tint};
+use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 use crate::preview::preview_doc::symbol_text;
 use std::ffi::{c_int, c_uint};
-use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 
 const MAX_TABLE_CELLS: u32 = 4096;
 pub const MAX_LEVELS: usize = 9;
@@ -31,8 +31,7 @@ pub const KIND_BODY: c_int = 1;
 pub const KIND_OTHER: c_int = 2;
 
 // SlideAlign, SlideAnchor
-use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
-                                  SLIDE_ANCHOR_TOP};
+use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_ANCHOR_TOP};
 
 /// The colour scheme and fonts of a theme
 #[derive(Clone, Debug)]
@@ -219,7 +218,13 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
 }
 
 /// Built-in look of a level: the Office master
-fn default_style(kind: c_int, ph_type: Option<&[u8]>, lvl: c_int, theme: &PptxTheme, master: Option<&PptxTree>) -> LevelStyle {
+fn default_style(
+    kind: c_int,
+    ph_type: Option<&[u8]>,
+    lvl: c_int,
+    theme: &PptxTheme,
+    master: Option<&PptxTree>,
+) -> LevelStyle {
     let mut out = LevelStyle {
         color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
         font: Some(if kind == KIND_TITLE { theme.major.clone() } else { theme.minor.clone() }),
@@ -259,7 +264,10 @@ fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
     let mut s = if alpha {
         vec![(if upper { b'A' } else { b'a' }).wrapping_add(((n - 1) % 26) as u8)]
     } else if roman {
-        const R: [&str; 20] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx"];
+        const R: [&str; 20] = [
+            "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi",
+            "xvii", "xviii", "xix", "xx",
+        ];
         let r = if (1..=20).contains(&n) { R[n as usize - 1] } else { "x" };
         if upper {
             r.to_ascii_uppercase().into_bytes()
@@ -283,7 +291,17 @@ fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
 /// Paragraphs with their inherited styles: chain = master text style, then
 /// the master and layout placeholders' list styles, then the shape's
 #[allow(clippy::too_many_arguments)]
-fn build_paragraphs(raw: &[RawPara], out: &mut Vec<SlideParagraph>, kind: c_int, ph_type: Option<&[u8]>, chains: &[Chain], theme: &PptxTheme, master: Option<&PptxTree>, font_color: u32, bold: bool) {
+fn build_paragraphs(
+    raw: &[RawPara],
+    out: &mut Vec<SlideParagraph>,
+    kind: c_int,
+    ph_type: Option<&[u8]>,
+    chains: &[Chain],
+    theme: &PptxTheme,
+    master: Option<&PptxTree>,
+    font_color: u32,
+    bold: bool,
+) {
     let mut counters = [0 as c_int; MAX_LEVELS];
     for rp in raw {
         let lvl = rp.lvl as usize;
@@ -359,7 +377,12 @@ fn default_box(s: &PShape, w: f64, h: f64, out: &mut SlideShape) {
     out.h = b[3] * h;
 }
 
-fn build_table(s: &PShape, rows_a: &[Vec<RawCell>], theme: &PptxTheme, master: Option<&PptxTree>) -> Option<Box<SlideTable>> {
+fn build_table(
+    s: &PShape,
+    rows_a: &[Vec<RawCell>],
+    theme: &PptxTheme,
+    master: Option<&PptxTree>,
+) -> Option<Box<SlideTable>> {
     let grid_len = s.grid.len() as c_uint;
     let rows = rows_a.len() as c_uint;
     let mut cols = grid_len;
@@ -392,16 +415,35 @@ fn build_table(s: &PShape, rows_a: &[Vec<RawCell>], theme: &PptxTheme, master: O
             if cell.fill == SLIDE_NO_COLOR && styled {
                 // Medium Style 2: a header row, then banded rows
                 let band = r as c_int - if s.first_row { 1 } else { 0 };
-                cell.fill = if header { accent } else { pptx_tint(accent, if s.band_rows && band % 2 == 0 { 0.4 } else { 0.2 }) };
+                cell.fill = if header {
+                    accent
+                } else {
+                    pptx_tint(accent, if s.band_rows && band % 2 == 0 { 0.4 } else { 0.2 })
+                };
             }
-            build_paragraphs(&rc.paras, &mut cell.paragraphs, KIND_OTHER, None, &chain, theme, master, if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR }, header);
+            build_paragraphs(
+                &rc.paras,
+                &mut cell.paragraphs,
+                KIND_OTHER,
+                None,
+                &chain,
+                theme,
+                master,
+                if header { theme.colors[C_LT1] } else { SLIDE_NO_COLOR },
+                header,
+            );
         }
     }
     Some(t)
 }
 
 /// The first of the shape and its layout and master placeholders with `has`
-fn first<'a>(s: &'a PShape, lp: Option<&'a PShape>, mp: Option<&'a PShape>, has: impl Fn(&PShape) -> bool) -> Option<&'a PShape> {
+fn first<'a>(
+    s: &'a PShape,
+    lp: Option<&'a PShape>,
+    mp: Option<&'a PShape>,
+    has: impl Fn(&PShape) -> bool,
+) -> Option<&'a PShape> {
     if has(s) {
         Some(s)
     } else {
@@ -410,7 +452,15 @@ fn first<'a>(s: &'a PShape, lp: Option<&'a PShape>, mp: Option<&'a PShape>, has:
 }
 
 /// A slide shape from the shape and its layout and master placeholders
-fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, master: Option<&PptxTree>, theme: &PptxTheme, width: f64, height: f64) -> SlideShape {
+fn build_shape(
+    s: &PShape,
+    lp: Option<&PShape>,
+    mp: Option<&PShape>,
+    master: Option<&PptxTree>,
+    theme: &PptxTheme,
+    width: f64,
+    height: f64,
+) -> SlideShape {
     let mut out = SlideShape::new();
     let src = &s.shape;
     out.rotation = src.rotation;
@@ -469,8 +519,19 @@ fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, master: Opt
     out.no_wrap = body.no_wrap;
     out.font_scale = if body.font_scale > 0.0 { body.font_scale } else { 1.0 };
 
-    let chain: [Chain; 4] = [master.map(|m| &m.styles[kind as usize]), mp.map(|p| &p.lst), lp.map(|p| &p.lst), Some(&s.lst)];
-    build_paragraphs(&s.paras, &mut out.paragraphs, kind, s.ph_type.as_deref(), &chain, theme, master, s.ref_font, false);
+    let chain: [Chain; 4] =
+        [master.map(|m| &m.styles[kind as usize]), mp.map(|p| &p.lst), lp.map(|p| &p.lst), Some(&s.lst)];
+    build_paragraphs(
+        &s.paras,
+        &mut out.paragraphs,
+        kind,
+        s.ph_type.as_deref(),
+        &chain,
+        theme,
+        master,
+        s.ref_font,
+        false,
+    );
     if let Some(rows) = &s.rows {
         out.table = build_table(s, rows, theme, master);
     }
@@ -488,7 +549,14 @@ fn build_shape(s: &PShape, lp: Option<&PShape>, mp: Option<&PShape>, master: Opt
 }
 
 /// Shapes of a master or layout: their placeholders are prompts, not content
-fn add_tree_shapes(slide: &mut Slide, tree: &PptxTree, master: Option<&PptxTree>, theme: &PptxTheme, width: f64, height: f64) {
+fn add_tree_shapes(
+    slide: &mut Slide,
+    tree: &PptxTree,
+    master: Option<&PptxTree>,
+    theme: &PptxTheme,
+    width: f64,
+    height: f64,
+) {
     for s in &tree.shapes {
         if !s.is_ph && s.has_xfrm {
             slide.shapes.push(build_shape(s, None, None, master, theme, width, height));
@@ -497,7 +565,14 @@ fn add_tree_shapes(slide: &mut Slide, tree: &PptxTree, master: Option<&PptxTree>
 }
 
 /// The slide of a tree over its layout and master
-pub fn pptx_build_slide(tree: &PptxTree, layout: Option<&PptxTree>, master: Option<&PptxTree>, theme: &PptxTheme, width: f64, height: f64) -> Slide {
+pub fn pptx_build_slide(
+    tree: &PptxTree,
+    layout: Option<&PptxTree>,
+    master: Option<&PptxTree>,
+    theme: &PptxTheme,
+    width: f64,
+    height: f64,
+) -> Slide {
     let (layout_r, master_r) = (layout, master);
     let mut slide = Slide::new();
     let bg = if tree.has_bg { Some(tree) } else { layout_r.filter(|l| l.has_bg).or(master_r.filter(|m| m.has_bg)) };

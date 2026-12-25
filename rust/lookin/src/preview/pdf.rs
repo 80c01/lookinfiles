@@ -46,8 +46,7 @@ mod with_poppler {
     use crate::preview::pdf_select::{copy_selection, select_attach, selection};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
     use crate::preview::preview_busy::preview_busy_stop;
-    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted,
-                                       PREVIEW_FULL_PAGES};
+    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted, PREVIEW_FULL_PAGES};
     use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
     use crate::preview::preview_tagbar::preview_tagbar_set_outline;
     use crate::search::search::search_forget_viewer_match;
@@ -122,23 +121,50 @@ mod with_poppler {
             let _ = buffer.create_tag(Some("pdf_center"), &[("justification", &gtk4::Justification::Center)]);
         }
         if missing("pdf_header") {
-            text_tag_create(buffer, Some(c"pdf_header"), false,
-                            &[(c"justification", center), (c"weight", TagVal::I(WEIGHT_BOLD)),
-                              (c"scale", TagVal::D(FONT_SCALE_TITLE)), (c"foreground", TagVal::S(c"@fg_strong"))]);
+            text_tag_create(
+                buffer,
+                Some(c"pdf_header"),
+                false,
+                &[
+                    (c"justification", center),
+                    (c"weight", TagVal::I(WEIGHT_BOLD)),
+                    (c"scale", TagVal::D(FONT_SCALE_TITLE)),
+                    (c"foreground", TagVal::S(c"@fg_strong")),
+                ],
+            );
         }
         if missing("pdf_meta") {
-            text_tag_create(buffer, Some(c"pdf_meta"), false,
-                            &[(c"justification", center), (c"foreground", TagVal::S(c"@fg_subtle")),
-                              (c"scale", TagVal::D(FONT_SCALE_SMALL))]);
+            text_tag_create(
+                buffer,
+                Some(c"pdf_meta"),
+                false,
+                &[
+                    (c"justification", center),
+                    (c"foreground", TagVal::S(c"@fg_subtle")),
+                    (c"scale", TagVal::D(FONT_SCALE_SMALL)),
+                ],
+            );
         }
         if missing("pdf_page_badge") {
-            text_tag_create(buffer, Some(c"pdf_page_badge"), false,
-                            &[(c"justification", center), (c"weight", TagVal::I(WEIGHT_BOLD)),
-                              (c"foreground", TagVal::S(c"@fg_muted")), (c"scale", TagVal::D(FONT_SCALE_SMALL))]);
+            text_tag_create(
+                buffer,
+                Some(c"pdf_page_badge"),
+                false,
+                &[
+                    (c"justification", center),
+                    (c"weight", TagVal::I(WEIGHT_BOLD)),
+                    (c"foreground", TagVal::S(c"@fg_muted")),
+                    (c"scale", TagVal::D(FONT_SCALE_SMALL)),
+                ],
+            );
         }
         if missing("pdf_text_header") {
-            text_tag_create(buffer, Some(c"pdf_text_header"), false,
-                            &[(c"weight", TagVal::I(WEIGHT_BOLD)), (c"foreground", TagVal::S(c"@fg_strong"))]);
+            text_tag_create(
+                buffer,
+                Some(c"pdf_text_header"),
+                false,
+                &[(c"weight", TagVal::I(WEIGHT_BOLD)), (c"foreground", TagVal::S(c"@fg_strong"))],
+            );
         }
     }
 
@@ -185,8 +211,12 @@ mod with_poppler {
     /// Put the place of every page in the buffer: its badge, then its picture
     /// (centered, but for a page wider than room: its left would be out of
     /// reach of the scroll)
-    fn insert_pages(buffer: &gtk4::TextBuffer, iter: &mut gtk4::TextIter, task: &Task, room: c_int)
-                    -> (Vec<PdfPage>, Vec<c_int>) {
+    fn insert_pages(
+        buffer: &gtk4::TextBuffer,
+        iter: &mut gtk4::TextIter,
+        task: &Task,
+        room: c_int,
+    ) -> (Vec<PdfPage>, Vec<c_int>) {
         let (mut pages, mut lines) = (Vec::new(), Vec::new());
         let (mut badges, mut centered) = (Vec::new(), Vec::new());
         for (i, &(w, h)) in task.page_sizes.iter().enumerate() {
@@ -265,8 +295,13 @@ mod with_poppler {
                 Some(texts) if task.text_cut => texts.len() as i64,
                 _ => task.total_pages as i64,
             };
-            preview_full_update_count(app, Some(crate::glib::path_from_bytes(&task.full).as_path()), shown,
-                                      task.total_pages as i64, PREVIEW_FULL_PAGES);
+            preview_full_update_count(
+                app,
+                Some(crate::glib::path_from_bytes(&task.full).as_path()),
+                shown,
+                task.total_pages as i64,
+                PREVIEW_FULL_PAGES,
+            );
         }
 
         let mut iter = buffer.end_iter();
@@ -278,8 +313,8 @@ mod with_poppler {
             return;
         }
         set_data_ptr(&buffer, c"minimap_paged", 1 as *mut c_void);
-        let (pages, lines) = insert_pages(&buffer, &mut iter, task,
-                                          view.width() - view.left_margin() - view.right_margin());
+        let (pages, lines) =
+            insert_pages(&buffer, &mut iter, task, view.width() - view.left_margin() - view.right_margin());
         let (owner, mark_lines) = (cancellable.clone(), lines.clone());
         let opened = Opened {
             path: task.full.clone(),
@@ -320,7 +355,11 @@ mod with_poppler {
             tr("  [rendered pages, press m for text]")
         };
         let type_text: Vec<u8> = if task.converted {
-            if task.is_dvi { b"DVI".to_vec() } else { b"PostScript".to_vec() }
+            if task.is_dvi {
+                b"DVI".to_vec()
+            } else {
+                b"PostScript".to_vec()
+            }
         } else {
             // poppler's version string already starts with "PDF-"
             let ver = task.doc_ver.as_deref().unwrap_or(b"1.x");
@@ -333,21 +372,29 @@ mod with_poppler {
             printf(&ntr("%d page", "%d pages", task.total_pages as u64), &[Arg::D(task.total_pages)])
         };
         let meta_text = match task.doc_author.as_deref().filter(|a| !a.is_empty()) {
-            Some(author) => printf_strs(&tr("By %1$s  •  %2$s  •  %3$s  •  %4$s%5$s\n\n"),
-                                        &[author, &type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
-            None => printf_strs(c"%s  •  %s  •  %s%s\n\n",
-                                &[&type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
+            Some(author) => printf_strs(
+                &tr("By %1$s  •  %2$s  •  %3$s  •  %4$s%5$s\n\n"),
+                &[author, &type_text, &pages_text, &task.size_str, mode_hint.to_bytes()],
+            ),
+            None => {
+                printf_strs(c"%s  •  %s  •  %s%s\n\n", &[&type_text, &pages_text, &task.size_str, mode_hint.to_bytes()])
+            }
         };
         insert_tagged(buffer, iter, &meta_text, "pdf_meta");
     }
 
     /// The text of each page under its header; the buffer line of each
-    fn insert_texts(buffer: &gtk4::TextBuffer, iter: &mut gtk4::TextIter, task: &Task, texts: &[Vec<u8>]) -> Vec<c_int> {
+    fn insert_texts(
+        buffer: &gtk4::TextBuffer,
+        iter: &mut gtk4::TextIter,
+        task: &Task,
+        texts: &[Vec<u8>],
+    ) -> Vec<c_int> {
         let mut lines = Vec::new();
         for (i, page_text) in texts.iter().enumerate() {
             lines.push(iter.line());
-            let page_hdr = printf(&tr("--- Page %1$u of %2$d ---\n\n"),
-                                  &[Arg::U((i + 1) as u32), Arg::D(task.total_pages)]);
+            let page_hdr =
+                printf(&tr("--- Page %1$u of %2$d ---\n\n"), &[Arg::U((i + 1) as u32), Arg::D(task.total_pages)]);
             insert_tagged(buffer, iter, &page_hdr, "pdf_text_header");
             if !page_text.is_empty() {
                 buffer.insert(iter, &text(page_text));
@@ -357,9 +404,10 @@ mod with_poppler {
             buffer.insert(iter, "\n\n");
         }
         if task.text_cut {
-            let notice = printf(&tr("[ Text shown up to page %1$u of %2$d (first %3$d KB) ]\n\n"),
-                                &[Arg::U(texts.len() as u32), Arg::D(task.total_pages),
-                                  Arg::D((PREVIEW_BYTES / 1024) as c_int)]);
+            let notice = printf(
+                &tr("[ Text shown up to page %1$u of %2$d (first %3$d KB) ]\n\n"),
+                &[Arg::U(texts.len() as u32), Arg::D(task.total_pages), Arg::D((PREVIEW_BYTES / 1024) as c_int)],
+            );
             insert_tagged(buffer, iter, &notice, "pdf_meta");
         }
         lines
@@ -547,7 +595,11 @@ mod with_poppler {
             if minimap_viewer_is_hidden(app) != FALSE {
                 alloc_w -= MINIMAP_WIDTH;
             }
-            if alloc_w > 120 { alloc_w - 60 } else { 700 }
+            if alloc_w > 120 {
+                alloc_w - 60
+            } else {
+                700
+            }
         }
     }
 
@@ -631,7 +683,6 @@ mod with_poppler {
         };
         start_task(app, task, cancellable);
     }
-
 }
 
 #[cfg(not(have_poppler))]
@@ -675,7 +726,8 @@ mod without_poppler {
         cancel_preview(app);
         let msg = crate::glib::printf_s(
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),
-            name);
+            name,
+        );
         if let Some(buffer) = buffer_of(app) {
             buffer.set_text(&String::from_utf8_lossy(&msg));
         }

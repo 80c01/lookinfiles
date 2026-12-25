@@ -12,18 +12,23 @@
 use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
-use crate::git::git_changes::{git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written,
-                              git_changes_widget, GitChanges};
-use crate::git::git_history::{git_history_cancel, git_history_new, git_history_set_path, git_history_set_root,
-                              git_history_widget, GitHistory};
+use crate::git::git_changes::{
+    git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written, git_changes_widget, GitChanges,
+};
+use crate::git::git_history::{
+    git_history_cancel, git_history_new, git_history_set_path, git_history_set_root, git_history_widget, GitHistory,
+};
 use crate::git::git_mirror::{git_mirror_root, git_mirror_sync};
 use crate::git::git_remote::git_remote_top;
-use crate::git::git_repo_view::{git_repo_view_cancel, git_repo_view_new, git_repo_view_set_root,
-                                git_repo_view_widget, GitRepoView};
-use crate::git::git_stash_view::{git_stash_view_cancel, git_stash_view_new, git_stash_view_set_root,
-                                 git_stash_view_widget, GitStashView};
-use crate::git::git_stats_view::{git_stats_view_cancel, git_stats_view_new, git_stats_view_set_root,
-                                 git_stats_view_widget, GitStatsView};
+use crate::git::git_repo_view::{
+    git_repo_view_cancel, git_repo_view_new, git_repo_view_set_root, git_repo_view_widget, GitRepoView,
+};
+use crate::git::git_stash_view::{
+    git_stash_view_cancel, git_stash_view_new, git_stash_view_set_root, git_stash_view_widget, GitStashView,
+};
+use crate::git::git_stats_view::{
+    git_stats_view_cancel, git_stats_view_new, git_stats_view_set_root, git_stats_view_widget, GitStatsView,
+};
 use crate::git::git_utils::{find_git_root, git_relative_path};
 use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
@@ -219,8 +224,7 @@ pub fn git_tab_update(app: App, dir: Option<&[u8]>) {
 }
 
 /// v in the tab (not in a text field): the next view, with the focus in it
-fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType)
-               -> glib::Propagation {
+fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use gdk::ModifierType as M;
     if state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK) || keyval != gdk::Key::v {
         return glib::Propagation::Proceed;
@@ -269,11 +273,15 @@ pub fn git_tab_init(app: App) {
         if view > 0 {
             b.set_group(Some(&toggles[0]));
         }
-        b.connect_toggled(glib::clone!(#[weak] stack, move |b| {
-            if b.is_active() {
-                stack.set_visible_child_name(VIEW_NAMES[view]);
+        b.connect_toggled(glib::clone!(
+            #[weak]
+            stack,
+            move |b| {
+                if b.is_active() {
+                    stack.set_visible_child_name(VIEW_NAMES[view]);
+                }
             }
-        }));
+        ));
         switcher.append(&b);
         toggles.push(b);
     }
@@ -297,8 +305,13 @@ pub fn git_tab_init(app: App) {
     let repo = git_repo_view_new(app);
     let stash_tags = git_stash_view_new(app);
 
-    let views = [git_changes_widget(&changes), git_history_widget(&history), git_stats_view_widget(&stats),
-                 git_repo_view_widget(&repo), git_stash_view_widget(&stash_tags)];
+    let views = [
+        git_changes_widget(&changes),
+        git_history_widget(&history),
+        git_stats_view_widget(&stats),
+        git_repo_view_widget(&repo),
+        git_stash_view_widget(&stash_tags),
+    ];
     for (i, w) in views.iter().enumerate() {
         stack.add_named(w, Some(VIEW_NAMES[i]));
     }
@@ -317,7 +330,15 @@ pub fn git_tab_init(app: App) {
     tab_box.append(&stack);
 
     let g = Rc::new(GitTab {
-        app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
+        app,
+        page: tab_box.clone(),
+        stack,
+        buttons: toggles,
+        changes,
+        history,
+        stats,
+        repo,
+        stash_tags,
         state: RefCell::new(State::default()),
     });
     let old = app.ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));

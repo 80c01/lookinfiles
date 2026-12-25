@@ -6,7 +6,9 @@
 use super::vim_engine::*;
 use super::vim_engine_ex::cmdline_open;
 use super::vim_engine_ops::{line_lead, shift_lines, wrap_line};
-use super::vim_keys::{ctrl, is_ctrl, is_special, KEY_BS, KEY_CR, KEY_DEL, KEY_DOWN, KEY_END, KEY_ESC, KEY_HOME, KEY_INSERT};
+use super::vim_keys::{
+    ctrl, is_ctrl, is_special, KEY_BS, KEY_CR, KEY_DEL, KEY_DOWN, KEY_END, KEY_ESC, KEY_HOME, KEY_INSERT,
+};
 use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY_TAB, KEY_UP};
 use super::vim_motion::{char_class, first_nonblank, line_end, set_vcol, vcol};
 use super::vim_text::{find_prev_char, get_char, offset_to_index, strlen, It};
@@ -72,7 +74,13 @@ fn complete_word(e: &VimEngine, next: bool) {
         let mut before: Vec<Vec<u8>> = Vec::new();
         let mut after: Vec<Vec<u8>> = Vec::new();
         let cur_byte = offset_to_index(text, e.compl_start.get() as usize);
-        let re = gtk4::glib::Regex::new("[\\w]+", gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT).ok().flatten();
+        let re = gtk4::glib::Regex::new(
+            "[\\w]+",
+            gtk4::glib::RegexCompileFlags::DEFAULT,
+            gtk4::glib::RegexMatchFlags::DEFAULT,
+        )
+        .ok()
+        .flatten();
         let mi = re.as_ref().and_then(|re| re.match_(subject.as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).ok());
         while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
             let (bs, be) = mi.fetch_pos(0).unwrap_or((0, 0));

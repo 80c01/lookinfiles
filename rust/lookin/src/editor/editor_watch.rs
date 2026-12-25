@@ -8,13 +8,16 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::Tab;
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{
+    app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_unsaved,
+    tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES,
+};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
 use crate::gettext::tr;
@@ -50,17 +53,17 @@ struct EditorWatch {
 
 /// Per-buffer watch state (attached to the GtkTextBuffer)
 struct BufferWatch {
-    app: Option<App>, // None once detached
+    app: Option<App>,                // None once detached
     stamp: EditorStamp,              // last synced disk metadata
     notified_stamp: EditorStamp,     // last disk metadata already reported to Vim/Emacs
     monitored_path: Option<Vec<u8>>, // path currently monitored by monitor
     monitor: Option<gtk4::gio::FileMonitor>,
-    remote: Option<VfsWatch>, // a remote machine's file: polled over SFTP instead
-    conflict: bool,           // disk differs from stamp
-    removed: bool,            // file missing on disk
-    reloading: bool,          // true during programmatic reload
-    prompt_open: bool,        // re-entrancy guard for save confirmation dialog
-    saving: bool,             // a worker writes the file: its changes are ours
+    remote: Option<VfsWatch>,              // a remote machine's file: polled over SFTP instead
+    conflict: bool,                        // disk differs from stamp
+    removed: bool,                         // file missing on disk
+    reloading: bool,                       // true during programmatic reload
+    prompt_open: bool,                     // re-entrancy guard for save confirmation dialog
+    saving: bool,                          // a worker writes the file: its changes are ours
     save_again: Option<Box<dyn FnOnce()>>, // saved again meanwhile
 }
 
@@ -154,9 +157,8 @@ fn schedule_check(app: App) {
         let mut m = m.borrow_mut();
         let ew = m.entry(key).or_default();
         if ew.check_source.is_none() {
-            ew.check_source = Some(glib::timeout_add_local_once(
-                std::time::Duration::from_millis(WATCH_DEBOUNCE_MS),
-                move || {
+            ew.check_source =
+                Some(glib::timeout_add_local_once(std::time::Duration::from_millis(WATCH_DEBOUNCE_MS), move || {
                     // this source has run: forget it before the check
                     APP_WATCH.with(|m| {
                         if let Some(ew) = m.borrow_mut().get_mut(&key) {
@@ -164,8 +166,7 @@ fn schedule_check(app: App) {
                         }
                     });
                     editor_watch_check_all(app);
-                },
-            ));
+                }));
         }
     });
 }
@@ -194,8 +195,17 @@ fn rearm_monitor(bw: &Bw, path: Option<&[u8]>) {
     if let Ok(mon) = file.monitor_file(gtk4::gio::FileMonitorFlags::NONE, None::<&gtk4::gio::Cancellable>) {
         use gtk4::gio::FileMonitorEvent as E;
         mon.connect_changed(move |_, _, _, event| {
-            if matches!(event, E::Changed | E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::MovedOut
-                               | E::Renamed | E::Moved) {
+            if matches!(
+                event,
+                E::Changed
+                    | E::ChangesDoneHint
+                    | E::Created
+                    | E::Deleted
+                    | E::MovedIn
+                    | E::MovedOut
+                    | E::Renamed
+                    | E::Moved
+            ) {
                 watch_event(&weak);
             }
         });
@@ -245,8 +255,7 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> glib::GString {
 }
 
 fn on_banner_compare_clicked(tab: &Tab) {
-    let (Some(path), Some(buffer)) = (tab_path(tab),
-        tab_buffer(tab)) else { return };
+    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
     let Some(app) = tab.app.get() else { return };
     let Ok(mut disk) = editor_remote_get_contents(&path) else { return };
     if std::str::from_utf8(&disk).is_err() {
@@ -274,8 +283,7 @@ fn trs(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
-fn banner_button(bar: &gtk4::Box, tab: &Tab, label: &str, tip: &str, handler: fn(&Tab))
-                 -> gtk4::Button {
+fn banner_button(bar: &gtk4::Box, tab: &Tab, label: &str, tip: &str, handler: fn(&Tab)) -> gtk4::Button {
     let b = gtk4::Button::with_label(label);
     b.set_focusable(false);
     b.set_tooltip_text(Some(tip));
@@ -302,11 +310,16 @@ fn ensure_banner(tab: &Tab) -> Option<Rc<WatchBanner>> {
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     label.set_hexpand(true);
     bar.append(&label);
-    let compare_btn = banner_button(&bar, tab, &trs("Compare"), &trs("Compare File on Disk with Current Buffer"),
-                                    on_banner_compare_clicked);
+    let compare_btn = banner_button(
+        &bar,
+        tab,
+        &trs("Compare"),
+        &trs("Compare File on Disk with Current Buffer"),
+        on_banner_compare_clicked,
+    );
     let reload_btn = banner_button(&bar, tab, &trs("Reload"), &trs("Reload File from Disk"), on_banner_reload_clicked);
-    let keep_btn = banner_button(&bar, tab, &trs("Keep Mine"), &trs("Keep Current Buffer and Dismiss"),
-                                 dismiss_conflict);
+    let keep_btn =
+        banner_button(&bar, tab, &trs("Keep Mine"), &trs("Keep Current Buffer and Dismiss"), dismiss_conflict);
     bar.set_visible(false);
     container.downcast_ref::<gtk4::Box>()?.prepend(&bar);
     let wb = Rc::new(WatchBanner { bar, label, compare_btn, reload_btn, keep_btn });
@@ -316,8 +329,7 @@ fn ensure_banner(tab: &Tab) -> Option<Rc<WatchBanner>> {
 
 /// Show or hide the conflict banner of tab (Notepad mode only)
 pub fn editor_watch_sync_view(tab: &Tab) {
-    let (Some(container), Some(buffer)) = (tab_container(tab),
-        tab_buffer(tab)) else { return };
+    let (Some(container), Some(buffer)) = (tab_container(tab), tab_buffer(tab)) else { return };
     let state = buffer_watch_get(&buffer).map(|bw| {
         let b = bw.borrow();
         (b.conflict, b.removed)
@@ -330,7 +342,11 @@ pub fn editor_watch_sync_view(tab: &Tab) {
         return;
     };
     let Some(wb) = ensure_banner(tab) else { return };
-    wb.label.set_text(&if removed { trs("This file was removed from disk.") } else { trs("This file changed on disk.") });
+    wb.label.set_text(&if removed {
+        trs("This file was removed from disk.")
+    } else {
+        trs("This file changed on disk.")
+    });
     wb.compare_btn.set_visible(!removed);
     wb.reload_btn.set_visible(!removed);
     wb.keep_btn.set_label(&if removed { trs("Keep") } else { trs("Keep Mine") });
@@ -370,8 +386,7 @@ fn set_path(tab: &Tab) -> Option<Vec<u8>> {
 /// TRUE when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
 fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
-    let (Some(path), Some(buffer)) = (tab_path(tab),
-        tab_buffer(tab)) else { return false };
+    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
     if !cur.exists || cur.file.size > EDIT_MAX_BYTES {
         return false;
     }
@@ -583,7 +598,13 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
             let adj = s.vadjustment();
             let lower = adj.lower();
             let max_v = lower.max(adj.upper() - adj.page_size());
-            let value = if v > max_v { max_v } else if v < lower { lower } else { v };
+            let value = if v > max_v {
+                max_v
+            } else if v < lower {
+                lower
+            } else {
+                v
+            };
             adj.set_value(value);
         }
         if let (Some(view), Some(p)) = (tab_view(t), tab_path(t)) {

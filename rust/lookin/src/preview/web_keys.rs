@@ -2,8 +2,8 @@
 
 use crate::glib::Gboolean;
 
-use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 
 mod key {
     pub const A: u32 = 0x061;
@@ -36,7 +36,23 @@ fn page_ctrl_key(lower: u32) -> bool {
     use key::*;
     matches!(
         lower,
-        A | C | V | X | Y | Z | F | BACKSPACE | DELETE | INSERT | LEFT | RIGHT | UP | DOWN | HOME | END | RETURN | KP_ENTER
+        A | C
+            | V
+            | X
+            | Y
+            | Z
+            | F
+            | BACKSPACE
+            | DELETE
+            | INSERT
+            | LEFT
+            | RIGHT
+            | UP
+            | DOWN
+            | HOME
+            | END
+            | RETURN
+            | KP_ENTER
     )
 }
 

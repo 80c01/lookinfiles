@@ -11,14 +11,13 @@
 use crate::core::app_types::{App, EditorTab};
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
-use crate::preview::preview_table::preview_table_changing;
 use crate::preview::preview_state::{self, preview_state_page};
+use crate::preview::preview_table::preview_table_changing;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
-
 
 const SYNC_MARK: &str = "preview-sync";
 /// Frames the view is kept on the line while the new preview is laid out
@@ -209,7 +208,13 @@ fn place_view(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: c
     let current = vadj.value();
     // CLAMP: max first, then min, as the macro does
     let mut value = current + (top - f64::from(visible.y()));
-    value = if value > max { max } else if value < lower { lower } else { value };
+    value = if value > max {
+        max
+    } else if value < lower {
+        lower
+    } else {
+        value
+    };
     if (value - current).abs() >= 1.0 {
         vadj.set_value(value);
     }
@@ -306,9 +311,7 @@ fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c
     s.settle_frames.set(SETTLE_FRAMES);
     let view = text_view(app);
     if s.settle_tick.borrow().is_none() {
-        let id = view.add_tick_callback(move |view, _| {
-            settle_tick(app, view.downcast_ref().expect("a text view"))
-        });
+        let id = view.add_tick_callback(move |view, _| settle_tick(app, view.downcast_ref().expect("a text view")));
         s.settle_tick.replace(Some(id));
     }
     if s.settle_clock.borrow().is_none() {
@@ -529,7 +532,8 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
     s.restore_offset.set(top.offset());
     s.restore_line.set(offset_line(app, s, s.restore_offset.get()));
     // The place within the line kept (a paragraph, a PDF page)
-    let anchor = if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { s.restore_offset.get() };
+    let anchor =
+        if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { s.restore_offset.get() };
     let iter = iter_at_offset(&buffer(app), if anchor >= 0 { anchor } else { s.restore_offset.get() });
     let (y, _) = view.line_yrange(&iter);
     s.restore_delta.set((visible.y() - y).max(0));

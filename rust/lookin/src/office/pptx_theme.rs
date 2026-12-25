@@ -46,10 +46,26 @@ pub(crate) const B_SCALE: c_uint = 64;
 
 // ---- Theme and colours ----
 
-pub(crate) const SCHEME_NAMES: [&[u8]; C_COUNT] = [b"dk1", b"lt1", b"dk2", b"lt2", b"accent1", b"accent2", b"accent3", b"accent4", b"accent5", b"accent6", b"hlink", b"folHlink"];
+pub(crate) const SCHEME_NAMES: [&[u8]; C_COUNT] = [
+    b"dk1",
+    b"lt1",
+    b"dk2",
+    b"lt2",
+    b"accent1",
+    b"accent2",
+    b"accent3",
+    b"accent4",
+    b"accent5",
+    b"accent6",
+    b"hlink",
+    b"folHlink",
+];
 
 /// The Office theme
-const OFFICE_COLORS: [u32; C_COUNT] = [0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72];
+const OFFICE_COLORS: [u32; C_COUNT] = [
+    0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1,
+    0x954F72,
+];
 
 /// The attributes of an element
 #[derive(Clone, Copy)]
@@ -110,7 +126,9 @@ impl MarkupHandler for ThemeParse {
         }
         if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"srgbClr" { parse_color(a.get(b"val")) } else { None }) {
             tp.colors[i] = rgb;
-        } else if let (Some(i), Some(rgb)) = (tp.scheme, if local == b"sysClr" && tp.scheme.is_some() { parse_color(a.get(b"lastClr")) } else { None }) {
+        } else if let (Some(i), Some(rgb)) =
+            (tp.scheme, if local == b"sysClr" && tp.scheme.is_some() { parse_color(a.get(b"lastClr")) } else { None })
+        {
             tp.colors[i] = rgb;
         } else if local == b"majorFont" {
             tp.font = 1;
@@ -143,7 +161,11 @@ pub fn pptx_theme_read(zip: &ZipReader, part: Option<&[u8]>) -> PptxTheme {
     if let Some(part) = part {
         let _ = zip_xml_read(zip, glib::until_nul(part), MAX_PART, true, &mut tp);
     }
-    PptxTheme { colors: tp.colors, major: tp.major.unwrap_or_else(|| b"Calibri Light".to_vec()), minor: tp.minor.unwrap_or_else(|| b"Calibri".to_vec()) }
+    PptxTheme {
+        colors: tp.colors,
+        major: tp.major.unwrap_or_else(|| b"Calibri Light".to_vec()),
+        minor: tp.minor.unwrap_or_else(|| b"Calibri".to_vec()),
+    }
 }
 
 /// The font of a theme's body text
@@ -208,7 +230,8 @@ pub(crate) fn sub_c(a: f64, b: f64) -> f64 {
 
 /// HSL luminance changes of lumMod / lumOff
 pub(crate) fn change_luminance(rgb: u32, mod_: f64, off: f64) -> u32 {
-    let (r, g, b) = (((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0);
+    let (r, g, b) =
+        (((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0);
     let hi = r.max(g.max(b));
     let lo = r.min(g.min(b));
     let mut l = (hi + lo) / 2.0;

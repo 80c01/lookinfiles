@@ -62,7 +62,19 @@ pub struct DocRun {
 impl DocRun {
     /// No format: default font and size, no colour
     pub fn plain() -> DocRun {
-        DocRun { font: None, size: 0.0, bold: false, italic: false, underline: false, strike: false, caps: false, link: false, vert: 0, color: COLOR_NONE, highlight: COLOR_NONE }
+        DocRun {
+            font: None,
+            size: 0.0,
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            caps: false,
+            link: false,
+            vert: 0,
+            color: COLOR_NONE,
+            highlight: COLOR_NONE,
+        }
     }
 }
 
@@ -160,7 +172,16 @@ pub struct DocPageSetup {
 impl Default for DocPageSetup {
     /// A4 with 2.5 cm margins
     fn default() -> Self {
-        DocPageSetup { width: 595.3, height: 841.9, top: 70.9, bottom: 70.9, left: 70.9, right: 70.9, header: 35.4, footer: 35.4 }
+        DocPageSetup {
+            width: 595.3,
+            height: 841.9,
+            top: 70.9,
+            bottom: 70.9,
+            left: 70.9,
+            right: 70.9,
+            header: 35.4,
+            footer: 35.4,
+        }
     }
 }
 
@@ -229,7 +250,9 @@ pub fn doc_page_setup_fix(s: &mut DocPageSetup) {
         s.width = 595.3;
         s.height = 841.9;
     }
-    for (i, m) in [&mut s.top, &mut s.bottom, &mut s.left, &mut s.right, &mut s.header, &mut s.footer].into_iter().enumerate() {
+    for (i, m) in
+        [&mut s.top, &mut s.bottom, &mut s.left, &mut s.right, &mut s.header, &mut s.footer].into_iter().enumerate()
+    {
         if !(*m >= 0.0 && *m <= 1000.0) {
             *m = if i < 4 { 72.0 } else { 36.0 };
         }
@@ -265,7 +288,11 @@ impl DocBuilder {
     /// A builder for a document in default_font (None: the view's) at
     /// default_size points (11 when not positive)
     pub fn new(default_font: Option<&[u8]>, default_size: f64) -> DocBuilder {
-        let model = DocModel { blocks: Vec::new(), default_font: default_font.map(|f| glib::until_nul(f).to_vec()), default_size: if default_size > 0.0 { default_size } else { 11.0 } };
+        let model = DocModel {
+            blocks: Vec::new(),
+            default_font: default_font.map(|f| glib::until_nul(f).to_vec()),
+            default_size: if default_size > 0.0 { default_size } else { 11.0 },
+        };
         DocBuilder { model, cur: DocParagraph::new(), length: 0, table_depth: 0, table: None, row: None, cell: None }
     }
 
@@ -293,7 +320,13 @@ impl DocBuilder {
     /// own width)
     pub fn image(&mut self, data: Option<&::glib::Bytes>, width_pt: f64, name: Option<&[u8]>) {
         let name = name.map_or(&b"picture"[..], glib::until_nul);
-        let seg = DocSeg { text: None, run: DocRun::plain(), image: data.cloned(), image_width: if width_pt > 0.0 { width_pt } else { 0.0 }, image_name: name.to_vec() };
+        let seg = DocSeg {
+            text: None,
+            run: DocRun::plain(),
+            image: data.cloned(),
+            image_width: if width_pt > 0.0 { width_pt } else { 0.0 },
+            image_name: name.to_vec(),
+        };
         self.cur.segs.push(seg);
         self.length += 1;
     }
@@ -541,7 +574,13 @@ fn emit_paragraph(e: &mut Emit, p: &DocParagraph) {
         above: px(pp.before, 0, MAX_SPACE_PX),
         below: px(pp.after, 0, MAX_SPACE_PX),
     };
-    if layout.align != ALIGN_LEFT || layout.left != 0 || layout.right != 0 || layout.indent != 0 || layout.above != 0 || layout.below != 0 {
+    if layout.align != ALIGN_LEFT
+        || layout.left != 0
+        || layout.right != 0
+        || layout.indent != 0
+        || layout.above != 0
+        || layout.below != 0
+    {
         let end = e.doc.offset();
         e.doc.add_paragraph_span(start, end, &layout);
     }
@@ -688,7 +727,8 @@ fn column_widths(t: &DocTable, ncols: c_uint) -> Vec<c_int> {
                 let span = cell.span.min(ncols - col);
                 if (pass == 0) == (span == 1) {
                     let need = cell_natural_width(cell).min(MAX_CELL_WIDTH * span as c_int);
-                    let have: c_int = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
+                    let have: c_int =
+                        -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
                     if need > have {
                         widths[(col + span - 1) as usize] += need - have;
                     }
@@ -808,7 +848,12 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
         let lines: Vec<(Vec<CellLine>, c_int)> = cells
             .iter()
             .map(|(paras, width)| {
-                let ls = paras.iter().flat_map(|(p, f, lines)| lines.iter().map(move |&(start, end)| CellLine { para: p, flat: f, start, end })).collect();
+                let ls = paras
+                    .iter()
+                    .flat_map(|(p, f, lines)| {
+                        lines.iter().map(move |&(start, end)| CellLine { para: p, flat: f, start, end })
+                    })
+                    .collect();
                 (ls, *width)
             })
             .collect();
@@ -864,7 +909,14 @@ fn has_text(doc: Option<&OwnedDoc>) -> bool {
 
 /// A document of title (and subtitle), header, body, footer and a note,
 /// a rule between them
-pub fn doc_writer_page(title: &[u8], subtitle: Option<&[u8]>, header: Option<&OwnedDoc>, body: Option<&OwnedDoc>, footer: Option<&OwnedDoc>, note: Option<&[u8]>) -> OwnedDoc {
+pub fn doc_writer_page(
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    header: Option<&OwnedDoc>,
+    body: Option<&OwnedDoc>,
+    footer: Option<&OwnedDoc>,
+    note: Option<&[u8]>,
+) -> OwnedDoc {
     let mut out = OwnedDoc::new();
     let mut doc = out.writer();
     doc.title(title, subtitle);

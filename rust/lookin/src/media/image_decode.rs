@@ -94,8 +94,9 @@ static CACHE: Mutex<Option<PreviewCache<ImageDecoded>>> = Mutex::new(None);
 
 fn cache_key(path: &[u8], size: &ImageDecodeSize) -> Vec<u8> {
     let mut key = path.to_vec();
-    key.extend_from_slice(format!("\n{}\n{:.4}\n{}\n{}", size.render_raw as c_int, size.zoom, size.box_w,
-                                  size.box_h).as_bytes());
+    key.extend_from_slice(
+        format!("\n{}\n{:.4}\n{}\n{}", size.render_raw as c_int, size.zoom, size.box_w, size.box_h).as_bytes(),
+    );
     key
 }
 
@@ -136,7 +137,8 @@ fn stat_of(path: &[u8]) -> Option<Stat> {
     #[cfg(unix)]
     let mtime = std::os::unix::fs::MetadataExt::mtime(&m);
     #[cfg(not(unix))]
-    let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    let mtime =
+        m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
     Some(Stat { mtime, size: m.len() as i64 })
 }
 
@@ -151,8 +153,13 @@ struct Pixels {
 
 impl Pixels {
     fn of(pix: &Pixbuf) -> Pixels {
-        Pixels { bytes: pix.read_pixel_bytes(), has_alpha: pix.has_alpha(), width: pix.width(), height: pix.height(),
-                 rowstride: pix.rowstride() }
+        Pixels {
+            bytes: pix.read_pixel_bytes(),
+            has_alpha: pix.has_alpha(),
+            width: pix.width(),
+            height: pix.height(),
+            rowstride: pix.rowstride(),
+        }
     }
 
     /// A pixbuf on the same bytes (no copy)
@@ -178,8 +185,11 @@ fn kept_scaled(path: &[u8], st: &Stat, w: c_int, h: c_int) -> Option<Pixbuf> {
     let src = {
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         let px = kept.pixels.as_ref()?;
-        if kept.path.as_deref() != Some(path) || kept.mtime != st.mtime || kept.size != st.size || px.width < w ||
-           px.height < h
+        if kept.path.as_deref() != Some(path)
+            || kept.mtime != st.mtime
+            || kept.size != st.size
+            || px.width < w
+            || px.height < h
         {
             return None;
         }
@@ -260,8 +270,10 @@ fn missing_loader_message(name: &[u8], path: &[u8]) -> String {
         None
     };
     text(match found {
-        Some((format, package)) => printf(&tr("[ %1$s: no image loader for %2$s is installed (package %3$s) ]"),
-                                          &[Arg::S(name), Arg::S(format), Arg::S(package)]),
+        Some((format, package)) => printf(
+            &tr("[ %1$s: no image loader for %2$s is installed (package %3$s) ]"),
+            &[Arg::S(name), Arg::S(format), Arg::S(package)],
+        ),
         None => printf(&tr("[ Cannot decode image: %s ]"), &[Arg::S(name)]),
     })
 }
@@ -272,17 +284,20 @@ fn jpeg_decode(path: &[u8], w: c_int, h: c_int, cancellable: &gio::Cancellable) 
     let path = crate::glib::cstring(path);
     // SAFETY: a C string and a live cancellable; a new pixbuf or NULL
     unsafe {
-        from_glib_full(crate::capi::jpeg_decode::jpeg_decode_file(path.as_ptr(), w, h,
-                                                                   cancellable.to_glib_none().0))
+        from_glib_full(crate::capi::jpeg_decode::jpeg_decode_file(path.as_ptr(), w, h, cancellable.to_glib_none().0))
     }
 }
 
 /// Decode path for size; None when cancelled. With stamp (the file's
 /// version), the image cached at the size shown is taken, or the image
 /// decoded is cached.
-fn decode(path: &[u8], name: &[u8], size: &ImageDecodeSize, stamp: Option<&FileStamp>,
-          cancellable: &gio::Cancellable)
-          -> Option<ImageDecoded> {
+fn decode(
+    path: &[u8],
+    name: &[u8],
+    size: &ImageDecodeSize,
+    stamp: Option<&FileStamp>,
+    cancellable: &gio::Cancellable,
+) -> Option<ImageDecoded> {
     let mut d = ImageDecoded::default();
 
     // Camera RAW: the JPEG preview the camera embedded (no RAW decoding)
@@ -527,9 +542,14 @@ fn profile_done(start: i64, label: impl FnOnce() -> String) {
 
 /// Worker: the decoded image (from the cache or decoded); None when
 /// cancelled
-fn decode_job(key: &[u8], path: &[u8], name: &[u8], size: &ImageDecodeSize, prefetch: bool,
-              cancellable: &gio::Cancellable)
-              -> Option<ImageDecoded> {
+fn decode_job(
+    key: &[u8],
+    path: &[u8],
+    name: &[u8],
+    size: &ImageDecodeSize,
+    prefetch: bool,
+    cancellable: &gio::Cancellable,
+) -> Option<ImageDecoded> {
     let found = if size.zoom == 1.0 { stamp_of(path) } else { None };
     if let Some(d) = found.as_ref().and_then(|stamp| cache_lookup(key, stamp)) {
         return Some(d);
@@ -584,8 +604,7 @@ fn job_start(job: Rc<Job>) {
     with(|r| r.running += 1);
     let (key, path, name, size) = (job.key.clone(), job.path.clone(), job.name.clone(), job.size);
     let (prefetch, cancellable) = (job.prefetch.get(), job.cancellable.clone());
-    let work =
-        gio::spawn_blocking(move || decode_job(&key, &path, &name, &size, prefetch, &cancellable));
+    let work = gio::spawn_blocking(move || decode_job(&key, &path, &name, &size, prefetch, &cancellable));
     glib::MainContext::default().spawn_local(async move {
         let d = work.await.ok().flatten();
         on_decoded(job, d);
@@ -663,11 +682,20 @@ fn job_get(path: &[u8], name: &[u8], size: &ImageDecodeSize) -> Rc<Job> {
 /// on the main thread with the decoded image, never when cancellable was
 /// cancelled. ready is dropped once the request is done or cancelled.
 /// Main thread.
-pub fn image_decode_async(path: &[u8], name: &[u8], size: &ImageDecodeSize, cancellable: Option<&gio::Cancellable>,
-                          ready: impl FnOnce(ImageDecoded) + 'static) {
+pub fn image_decode_async(
+    path: &[u8],
+    name: &[u8],
+    size: &ImageDecodeSize,
+    cancellable: Option<&gio::Cancellable>,
+    ready: impl FnOnce(ImageDecoded) + 'static,
+) {
     let job = job_get(path, name, size);
-    let w = Rc::new(Waiter { ready: RefCell::new(Some(Box::new(ready))), cancellable: cancellable.cloned(),
-                             cancelled_id: Cell::new(None), dead: Cell::new(false) });
+    let w = Rc::new(Waiter {
+        ready: RefCell::new(Some(Box::new(ready))),
+        cancellable: cancellable.cloned(),
+        cancelled_id: Cell::new(None),
+        dead: Cell::new(false),
+    });
     job.waiters.borrow_mut().push(w.clone());
     if let Some(c) = cancellable {
         // Runs at once when already cancelled
@@ -717,8 +745,12 @@ pub fn image_decode_whole(path: &[u8]) -> Option<gdk::Texture> {
             let pixels = w as f64 * h as f64;
             pix = if pixels > MAX_DECODED_PIXELS {
                 let scale = (MAX_DECODED_PIXELS / pixels).sqrt();
-                Pixbuf::from_file_at_scale(&file, 1.max((w as f64 * scale) as c_int),
-                                           1.max((h as f64 * scale) as c_int), true)
+                Pixbuf::from_file_at_scale(
+                    &file,
+                    1.max((w as f64 * scale) as c_int),
+                    1.max((h as f64 * scale) as c_int),
+                    true,
+                )
                 .ok()
             } else {
                 Pixbuf::from_file(&file).ok()

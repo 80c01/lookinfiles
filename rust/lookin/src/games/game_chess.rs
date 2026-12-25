@@ -10,10 +10,12 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
-use crate::theme::fonts::fonts_family;
-use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN,
-                            PAL_BG_RAISED, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING};
 use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
+use crate::theme::fonts::fonts_family;
+use crate::theme::palette::{
+    palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN, PAL_BG_RAISED,
+    PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -24,7 +26,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-
 
 use crate::theme::fonts::FONT_UI;
 
@@ -46,7 +47,6 @@ struct ChessMove {
 }
 
 struct ChessGame {
-
     // Board: positive = White, negative = Black
     board: Board,
     turn: i32, // +1 White, -1 Black
@@ -90,7 +90,9 @@ fn at(b: &Board, r: i32, c: i32) -> i32 {
 fn slide_step(piece: i32, dr: i32, dc: i32) -> Option<(i32, i32)> {
     let is_diag = dr.abs() == dc.abs() && dr != 0;
     let is_orth = (dr == 0 || dc == 0) && (dr != 0 || dc != 0);
-    if (piece == PIECE_BISHOP && !is_diag) || (piece == PIECE_ROOK && !is_orth) || (piece == PIECE_QUEEN && !is_diag && !is_orth)
+    if (piece == PIECE_BISHOP && !is_diag)
+        || (piece == PIECE_ROOK && !is_orth)
+        || (piece == PIECE_QUEEN && !is_diag && !is_orth)
     {
         return None;
     }
@@ -247,7 +249,12 @@ impl ChessGame {
                 // Castling
                 if dr == 0 && dc.abs() == 2 && !self.in_check {
                     if self.turn > 0 && fr == 7 && fc == 4 {
-                        if dc == 2 && self.w_castle_k && b[7][5] == 0 && b[7][6] == 0 && !is_square_attacked(b, 7, 5, -1) {
+                        if dc == 2
+                            && self.w_castle_k
+                            && b[7][5] == 0
+                            && b[7][6] == 0
+                            && !is_square_attacked(b, 7, 5, -1)
+                        {
                             return true;
                         }
                         if dc == -2
@@ -260,7 +267,8 @@ impl ChessGame {
                             return true;
                         }
                     } else if self.turn < 0 && fr == 0 && fc == 4 {
-                        if dc == 2 && self.b_castle_k && b[0][5] == 0 && b[0][6] == 0 && !is_square_attacked(b, 0, 5, 1) {
+                        if dc == 2 && self.b_castle_k && b[0][5] == 0 && b[0][6] == 0 && !is_square_attacked(b, 0, 5, 1)
+                        {
                             return true;
                         }
                         if dc == -2
@@ -291,7 +299,11 @@ impl ChessGame {
         temp[fr as usize][fc as usize] = 0;
 
         // En passant capture removal
-        if at(&self.board, fr, fc).abs() == PIECE_PAWN && tc == self.ep_c && (tr - fr).abs() == 1 && (tc - fc).abs() == 1 {
+        if at(&self.board, fr, fc).abs() == PIECE_PAWN
+            && tc == self.ep_c
+            && (tr - fr).abs() == 1
+            && (tc - fc).abs() == 1
+        {
             temp[fr as usize][tc as usize] = 0;
         }
 
@@ -520,7 +532,6 @@ fn pixel_size(layout: &pango::Layout, text: &str) -> (c_int, c_int) {
 }
 
 fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_int) {
-
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -786,9 +797,23 @@ fn on_chess_mode_clicked(tab: &ChessTab, btn: &gtk::Button) {
 /// The Chess tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
 pub fn game_chess_create_tab(app: App) -> gtk::Widget {
-    let mut game = ChessGame { board: [[0; 8]; 8], turn: 0, vs_ai: true, game_over: false, w_castle_k: false,
-                               w_castle_q: false, b_castle_k: false, b_castle_q: false, ep_c: 0, sel_r: 0, sel_c: 0,
-                               cur_r: 0, cur_c: 0, in_check: false, message: c"" };
+    let mut game = ChessGame {
+        board: [[0; 8]; 8],
+        turn: 0,
+        vs_ai: true,
+        game_over: false,
+        w_castle_k: false,
+        w_castle_q: false,
+        b_castle_k: false,
+        b_castle_q: false,
+        ep_c: 0,
+        sel_r: 0,
+        sel_c: 0,
+        cur_r: 0,
+        cur_c: 0,
+        in_check: false,
+        message: c"",
+    };
     game.init_board();
 
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -850,7 +875,9 @@ pub fn game_chess_create_tab(app: App) -> gtk::Widget {
     bx.append(&area);
 
     // Footer
-    let footer = gtk::Label::new(Some("Click or Arrows to select piece and target square  |  Space/Enter: Select/Move  |  R: New Game"));
+    let footer = gtk::Label::new(Some(
+        "Click or Arrows to select piece and target square  |  Space/Enter: Select/Move  |  R: New Game",
+    ));
     footer.set_margin_bottom(6);
     bx.append(&footer);
 

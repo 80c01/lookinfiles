@@ -69,9 +69,11 @@ mod imp {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
                 let row = RowObj::static_type();
-                vec![Signal::builder("selection-changed").run_last().build(),
-                     Signal::builder("row-toggled").param_types([row, bool::static_type()]).run_last().build(),
-                     Signal::builder("row-activated").param_types([row]).run_last().build()]
+                vec![
+                    Signal::builder("selection-changed").run_last().build(),
+                    Signal::builder("row-toggled").param_types([row, bool::static_type()]).run_last().build(),
+                    Signal::builder("row-activated").param_types([row]).run_last().build(),
+                ]
             })
         }
 
@@ -123,7 +125,8 @@ fn git_status_class(badge: &[u8]) -> Option<&'static str> {
 }
 
 /// Rows whose badge (a target, an address) follows the name in its label
-const INLINE_BADGE_TYPES: [&str; 7] = ["bookmark", "remote", "local_machine", "disk", "remote_disk", "wsl_distro", "container"];
+const INLINE_BADGE_TYPES: [&str; 7] =
+    ["bookmark", "remote", "local_machine", "disk", "remote_disk", "wsl_distro", "container"];
 
 /// Name (coloured by git status) and badge. Bookmarks and remote machines show
 /// their target / address right after the name in the same label, so the name
@@ -231,33 +234,52 @@ impl ExplorerTreeObj {
         let handler = self.connect_selection(&selection);
 
         let factory = gtk4::SignalListItemFactory::new();
-        factory.connect_setup(glib::clone!(#[weak(rename_to = tree)] self, move |_, item| {
-            if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
-                tree.item_setup(item);
+        factory.connect_setup(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_, item| {
+                if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
+                    tree.item_setup(item);
+                }
             }
-        }));
-        factory.connect_bind(glib::clone!(#[weak(rename_to = tree)] self, move |_, item| {
-            if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
-                tree.item_bind(item);
+        ));
+        factory.connect_bind(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_, item| {
+                if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
+                    tree.item_bind(item);
+                }
             }
-        }));
-        factory.connect_unbind(glib::clone!(#[weak(rename_to = tree)] self, move |_, item| {
-            if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
-                tree.item_unbind(item);
+        ));
+        factory.connect_unbind(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_, item| {
+                if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
+                    tree.item_unbind(item);
+                }
             }
-        }));
-        factory.connect_teardown(glib::clone!(#[weak(rename_to = tree)] self, move |_, item| {
-            let expander = item.downcast_ref::<gtk4::ListItem>().and_then(|i| i.child()).and_downcast::<gtk4::TreeExpander>();
-            if let Some(expander) = expander {
-                let gone = tree.data_mut().items.remove(&expander);
-                drop(gone);
+        ));
+        factory.connect_teardown(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_, item| {
+                let expander =
+                    item.downcast_ref::<gtk4::ListItem>().and_then(|i| i.child()).and_downcast::<gtk4::TreeExpander>();
+                if let Some(expander) = expander {
+                    let gone = tree.data_mut().items.remove(&expander);
+                    drop(gone);
+                }
             }
-        }));
+        ));
 
         let view = gtk4::ListView::new(Some(selection.clone()), Some(factory));
-        view.connect_activate(glib::clone!(#[weak(rename_to = tree)] self, move |_, position| {
-            tree.on_activate(position)
-        }));
+        view.connect_activate(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_, position| tree.on_activate(position)
+        ));
         let mut d = self.data_mut();
         d.root = Some(root);
         d.model = Some(model);
@@ -276,9 +298,11 @@ impl ExplorerTreeObj {
     }
 
     fn connect_selection(&self, selection: &gtk4::SingleSelection) -> glib::SignalHandlerId {
-        selection.connect_selected_item_notify(glib::clone!(#[weak(rename_to = tree)] self, move |_| {
-            tree.on_selected_item_changed()
-        }))
+        selection.connect_selected_item_notify(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |_| tree.on_selected_item_changed()
+        ))
     }
 
     fn item_setup(&self, item: &gtk4::ListItem) {
@@ -315,14 +339,22 @@ impl ExplorerTreeObj {
         let Some((icon, name, badge)) = widgets else { return };
         let row = row.map(|row| {
             render_row(&icon, &name, &badge, &row);
-            let handler = row.connect_changed(glib::clone!(#[weak] icon, #[weak] name, #[weak] badge, move |row| {
-                render_row(&icon, &name, &badge, row)
-            }));
+            let handler = row.connect_changed(glib::clone!(
+                #[weak]
+                icon,
+                #[weak]
+                name,
+                #[weak]
+                badge,
+                move |row| render_row(&icon, &name, &badge, row)
+            ));
             (row, handler)
         });
-        let handler = list_row.connect_expanded_notify(glib::clone!(#[weak(rename_to = tree)] self, move |list_row| {
-            tree.on_list_row_expanded(list_row)
-        }));
+        let handler = list_row.connect_expanded_notify(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            move |list_row| tree.on_list_row_expanded(list_row)
+        ));
         if let Some(it) = self.data_mut().items.get_mut(&expander) {
             it.row = row;
             it.list_row = Some((list_row, handler));
@@ -377,7 +409,11 @@ impl ExplorerTreeObj {
         if let Some(row) = self.selected() {
             let old = {
                 let mut d = self.data_mut();
-                if d.last_selected.as_ref() != Some(&row) { d.last_selected.replace(row) } else { None }
+                if d.last_selected.as_ref() != Some(&row) {
+                    d.last_selected.replace(row)
+                } else {
+                    None
+                }
             };
             drop(old);
         }
@@ -459,7 +495,9 @@ impl ExplorerTreeObj {
     /// Call f on "row-toggled": the row and whether it is now open
     pub fn connect_row_toggled<F: Fn(&Self, &RowObj, bool) + 'static>(&self, f: F) -> glib::SignalHandlerId {
         self.connect_local("row-toggled", false, move |v| {
-            if let (Ok(tree), Ok(row), Ok(open)) = (v[0].get::<ExplorerTreeObj>(), v[1].get::<RowObj>(), v[2].get::<bool>()) {
+            if let (Ok(tree), Ok(row), Ok(open)) =
+                (v[0].get::<ExplorerTreeObj>(), v[1].get::<RowObj>(), v[2].get::<bool>())
+            {
                 f(&tree, &row, open);
             }
             None
@@ -599,7 +637,13 @@ impl ExplorerTreeObj {
         let page = vadj.page_size();
         let value = pos as f64 * h - align * (page - h);
         let max = (vadj.upper() - page).max(0.0);
-        vadj.set_value(if value > max { max } else if value < 0.0 { 0.0 } else { value });
+        vadj.set_value(if value > max {
+            max
+        } else if value < 0.0 {
+            0.0
+        } else {
+            value
+        });
     }
     /// Number of rows fitting in the visible page (at least 1)
     pub fn page_rows(&self) -> c_int {
@@ -632,9 +676,13 @@ impl ExplorerTreeObj {
         let vadj = self.vadjustment();
         let (out, handler) = {
             let mut d = self.data_mut();
-            let out = ExplorerTreeState { root: d.root.take(), model: d.model.take(), selection: d.selection.take(),
-                                          last_selected: d.last_selected.take(),
-                                          scroll: vadj.as_ref().map_or(0.0, |v| v.value()) };
+            let out = ExplorerTreeState {
+                root: d.root.take(),
+                model: d.model.take(),
+                selection: d.selection.take(),
+                last_selected: d.last_selected.take(),
+                scroll: vadj.as_ref().map_or(0.0, |v| v.value()),
+            };
             (out, d.selection_handler.take())
         };
         if let (Some(selection), Some(handler)) = (&out.selection, handler) {
@@ -669,9 +717,11 @@ impl ExplorerTreeObj {
             Some(clock) => {
                 // Connected after the window's own layout handler: runs once
                 // the rows are allocated
-                let handler = clock.connect_layout(glib::clone!(#[weak(rename_to = tree)] self, move |_| {
-                    tree.on_layout_restore_scroll()
-                }));
+                let handler = clock.connect_layout(glib::clone!(
+                    #[weak(rename_to = tree)]
+                    self,
+                    move |_| tree.on_layout_restore_scroll()
+                ));
                 self.data_mut().scroll_clock = Some((clock, handler));
             }
             None => {

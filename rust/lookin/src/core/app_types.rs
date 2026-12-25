@@ -6,14 +6,14 @@
 
 use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use crate::core::settings_store::Settings;
-use gtk4::glib::Object;
-use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
 use gtk4::glib::MainLoop;
+use gtk4::glib::Object;
+use gtk4::{TextBuffer, TextMark, Widget, Window};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::rc::{Rc, Weak};
 use std::ffi::{c_int, CStr, CString};
+use std::rc::{Rc, Weak};
 
 /// The expanded directories of the explorer (a workspace keeps its own;
 /// switching swaps them)
@@ -209,7 +209,6 @@ pub struct AppData {
     pub window: Slot<Window>,
     pub main_loop: Held<MainLoop>,
 
-
     pub viewer_minimap: Slot<Widget>,
 
     pub viewer_box: Slot<Widget>,
@@ -268,12 +267,47 @@ impl VirtualLayout {
     pub fn swap(&self, other: &VirtualLayout) {
         // Destructured whole: a new field cannot be forgotten
         let VirtualLayout {
-            files_vis, preview_vis, term_vis, editor_dedicated, editor_first, right_orient, main_frac,
-            right_frac, editor_frac, base_dir, expanded_paths, selected_path, show_hidden, sidebar_view,
-            sort_mode, notebook_page, editors, editor_panel, render_raw, preview_tagbar, preview_minimap,
-            remote_id, help_page, sysmon_page, diagnostics_page, welcome_page, disk_usage_page, refs_page,
-            build_page, problems_page, deep_search_page, debug_page, browser_pages, launcher_pages,
-            canvas_pages, video_pages, ipynb_pages, diff_pages, game_pages, games_unlocked, ext,
+            files_vis,
+            preview_vis,
+            term_vis,
+            editor_dedicated,
+            editor_first,
+            right_orient,
+            main_frac,
+            right_frac,
+            editor_frac,
+            base_dir,
+            expanded_paths,
+            selected_path,
+            show_hidden,
+            sidebar_view,
+            sort_mode,
+            notebook_page,
+            editors,
+            editor_panel,
+            render_raw,
+            preview_tagbar,
+            preview_minimap,
+            remote_id,
+            help_page,
+            sysmon_page,
+            diagnostics_page,
+            welcome_page,
+            disk_usage_page,
+            refs_page,
+            build_page,
+            problems_page,
+            deep_search_page,
+            debug_page,
+            browser_pages,
+            launcher_pages,
+            canvas_pages,
+            video_pages,
+            ipynb_pages,
+            diff_pages,
+            game_pages,
+            games_unlocked,
+            ext,
         } = self;
         files_vis.swap(&other.files_vis);
         preview_vis.swap(&other.preview_vis);

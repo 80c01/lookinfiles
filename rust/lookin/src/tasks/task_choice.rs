@@ -23,7 +23,10 @@ pub fn task_choice_load(path: &Path) -> HashMap<Vec<u8>, TaskDef> {
     }
     for group in kf.groups().iter() {
         let g = group.as_str();
-        let (Ok(label), Ok(dir), Ok(argv)) = (kf.string(g, "label"), kf.string(g, "dir"), kf.string_list(g, "argv")) else { continue };
+        let (Ok(label), Ok(dir), Ok(argv)) = (kf.string(g, "label"), kf.string(g, "dir"), kf.string_list(g, "argv"))
+        else {
+            continue;
+        };
         if !glib::path_is_absolute(dir.as_bytes()) || argv.is_empty() {
             continue;
         }

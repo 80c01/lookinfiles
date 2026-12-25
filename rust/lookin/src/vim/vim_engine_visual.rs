@@ -3,9 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
-use super::vim_engine_goto::match_near;
-use gtk4::prelude::*;
 use super::vim_engine_ex::cmdline_open;
+use super::vim_engine_goto::match_near;
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, move_cursor};
 use super::vim_engine_normal::{increment_at, open_cmdline_for, put_over_selection, scroll_page};
@@ -15,6 +14,7 @@ use super::vim_motion::{clamp_normal, line_end, set_vcol, vcol, vcol_end};
 use super::vim_motion_textobj::{paragraph_lines, textobj};
 use super::vim_parse::VimCmd;
 use super::vim_text::{at_mark, end_of, push_char, It};
+use gtk4::prelude::*;
 use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------

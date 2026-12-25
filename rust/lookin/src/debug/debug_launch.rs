@@ -18,8 +18,8 @@ pub const DEBUG_ADAPTER_GDB: i32 = 2;
 pub const DEBUG_ADAPTER_DEBUGPY: i32 = 3;
 
 const NATIVE_EXTS: [&[u8]; 24] = [
-    b"c", b"h", b"cc", b"cpp", b"cxx", b"c++", b"hpp", b"hh", b"hxx", b"m", b"mm", b"rs", b"zig", b"go", b"f", b"f90", b"f95",
-    b"f03", b"d", b"nim", b"odin", b"swift", b"s", b"asm",
+    b"c", b"h", b"cc", b"cpp", b"cxx", b"c++", b"hpp", b"hh", b"hxx", b"m", b"mm", b"rs", b"zig", b"go", b"f", b"f90",
+    b"f95", b"f03", b"d", b"nim", b"odin", b"swift", b"s", b"asm",
 ];
 
 /// DebugFindFunc: a program's path in PATH, or None
@@ -200,7 +200,9 @@ pub fn debug_launch_arguments(adapter: i32, l: &DebugLaunch) -> Vec<u8> {
     let mut s = b"{".to_vec();
     match adapter {
         DEBUG_ADAPTER_LLDB => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
-        DEBUG_ADAPTER_DEBUGPY => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\","),
+        DEBUG_ADAPTER_DEBUGPY => {
+            s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\",")
+        }
         _ => {}
     }
     match l.module {
@@ -267,9 +269,13 @@ fn configured_python(chosen: &[u8], root: Option<&[u8]>, find: DebugFindFunc) ->
 /// The Python that runs a Python program: the one chosen, else the one of
 /// the notebooks of dir (choices: jupyter.ini), else dir's virtual
 /// environment
-pub fn debug_launch_python(chosen: Option<&[u8]>, root: Option<&[u8]>, dir: Option<&[u8]>, choices: Option<&[u8]>,
-                           find: DebugFindFunc)
-                           -> Option<Vec<u8>> {
+pub fn debug_launch_python(
+    chosen: Option<&[u8]>,
+    root: Option<&[u8]>,
+    dir: Option<&[u8]>,
+    choices: Option<&[u8]>,
+    find: DebugFindFunc,
+) -> Option<Vec<u8>> {
     if let Some(chosen) = chosen.filter(|c| !c.is_empty()) {
         if let Some(python) = configured_python(chosen, root, find) {
             return Some(python);
@@ -291,10 +297,12 @@ pub fn debug_launch_python_adapter(python: Option<&[u8]>, find: DebugFindFunc) -
     let venv = python.and_then(ipynb_python::venv_of);
     let own = python.is_some() && venv.as_deref().is_none_or(debug_launch_venv_has_debugpy);
     match python.filter(|_| own) {
-        Some(python) => {
-            DebugAdapterFound { adapter: DEBUG_ADAPTER_DEBUGPY, argv: debug_launch_debugpy_argv(python),
-                                name: "debugpy".into(), debuggee: None }
-        }
+        Some(python) => DebugAdapterFound {
+            adapter: DEBUG_ADAPTER_DEBUGPY,
+            argv: debug_launch_debugpy_argv(python),
+            name: "debugpy".into(),
+            debuggee: None,
+        },
         None => {
             let mut a = debug_launch_adapter(DEBUG_KIND_PYTHON, find);
             if a.adapter != DEBUG_ADAPTER_NONE {
@@ -350,7 +358,8 @@ fn executable_mtime(path: &std::path::Path) -> Option<i64> {
 pub fn debug_launch_programs(root: Option<&[u8]>, max: u32) -> Vec<Vec<u8>> {
     let mut found: Vec<(Vec<u8>, i64)> = Vec::new();
     if let Some(root) = root {
-        const DIRS: [&[u8]; 8] = [b"", b"build", b"target/debug", b"bin", b"out", b"zig-out/bin", b"Debug", b"cmake-build-debug"];
+        const DIRS: [&[u8]; 8] =
+            [b"", b"build", b"target/debug", b"bin", b"out", b"zig-out/bin", b"Debug", b"cmake-build-debug"];
         for d in DIRS {
             let dir = if d.is_empty() { root.to_vec() } else { build(&[root, d]) };
             for name in dir_names(&dir) {

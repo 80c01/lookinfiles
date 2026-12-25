@@ -1,8 +1,8 @@
 //! Folding ranges without a language server (code/fold_ranges.rs)
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
 use crate::code::code_symbol::code_lang_from_name;
+use std::ffi::c_int;
 
 /// At most this many ranges are kept (the outermost first)
 const MAX: usize = 5000;
@@ -54,7 +54,10 @@ pub fn fold_style_for_name(name: Option<&[u8]>) -> c_int {
     if let Some(dot) = base.iter().rposition(|&c| c == b'.') {
         let ext = base[dot + 1..].to_ascii_lowercase();
         const MARKDOWN: [&[u8]; 4] = [b"md", b"markdown", b"mdown", b"mkd"];
-        const BRACES: [&[u8]; 12] = [b"json", b"jsonc", b"json5", b"css", b"scss", b"less", b"glsl", b"hlsl", b"proto", b"zig", b"groovy", b"gradle"];
+        const BRACES: [&[u8]; 12] = [
+            b"json", b"jsonc", b"json5", b"css", b"scss", b"less", b"glsl", b"hlsl", b"proto", b"zig", b"groovy",
+            b"gradle",
+        ];
         if MARKDOWN.contains(&ext.as_slice()) {
             return STYLE_MARKDOWN;
         }
@@ -63,7 +66,8 @@ pub fn fold_style_for_name(name: Option<&[u8]>) -> c_int {
         }
     }
     match code_lang_from_name(n) {
-        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_JS | LANG_GO | LANG_RUST | LANG_OBJC | LANG_PHP | LANG_KOTLIN | LANG_SWIFT | LANG_SCALA | LANG_DART => STYLE_BRACES,
+        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_JS | LANG_GO | LANG_RUST | LANG_OBJC | LANG_PHP
+        | LANG_KOTLIN | LANG_SWIFT | LANG_SCALA | LANG_DART => STYLE_BRACES,
         LANG_PERL | LANG_R | LANG_TCL => STYLE_BRACES_HASH,
         LANG_LATEX => STYLE_LATEX,
         _ => STYLE_INDENT,
@@ -192,7 +196,9 @@ fn region_marker(mut p: &[u8]) -> c_int {
 }
 
 fn is_import(p: &[u8]) -> bool {
-    [&b"#include"[..], b"#import", b"import ", b"use ", b"using ", b"require ", b"require_once "].iter().any(|w| p.starts_with(w))
+    [&b"#include"[..], b"#import", b"import ", b"use ", b"using ", b"require ", b"require_once "]
+        .iter()
+        .any(|w| p.starts_with(w))
 }
 
 /// Runs of at least two lines that all match: comments, imports
@@ -394,7 +400,8 @@ fn markdown_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
 // --- LaTeX ---
 
 fn latex_level(p: &[u8]) -> c_int {
-    const NAMES: [&[u8]; 7] = [b"\\part", b"\\chapter", b"\\section", b"\\subsection", b"\\subsubsection", b"\\paragraph", b"\\subparagraph"];
+    const NAMES: [&[u8]; 7] =
+        [b"\\part", b"\\chapter", b"\\section", b"\\subsection", b"\\subsubsection", b"\\paragraph", b"\\subparagraph"];
     for k in (0..NAMES.len()).rev() {
         let w = NAMES[k].len();
         if p.len() > w && p.starts_with(NAMES[k]) && matches!(p[w], b'{' | b'*' | b'[') {

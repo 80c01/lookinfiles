@@ -7,7 +7,7 @@
 //! ssh_relay_helper_windows.rs.
 
 use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup};
-use crate::glib::{self, Gboolean, GErrorHead};
+use crate::glib::{self, GErrorHead, Gboolean};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,22 +23,58 @@ extern "C" {
     fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_uint) -> i64;
     fn g_strescape(source: *const c_char, exceptions: *const c_char) -> *mut c_char;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
+    fn g_file_get_contents(
+        filename: *const c_char,
+        contents: *mut *mut c_char,
+        length: *mut usize,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_remove(filename: *const c_char) -> c_int;
     fn g_clear_error(error: *mut *mut c_void);
     fn g_socket_client_new() -> *mut c_void;
     fn g_socket_client_set_enable_proxy(client: *mut c_void, enable: Gboolean);
-    fn g_socket_client_connect_to_host(client: *mut c_void, host: *const c_char, default_port: u16, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
+    fn g_socket_client_connect_to_host(
+        client: *mut c_void,
+        host: *const c_char,
+        default_port: u16,
+        cancellable: *mut c_void,
+        error: *mut *mut c_void,
+    ) -> *mut c_void;
     fn g_socket_connection_get_socket(conn: *mut c_void) -> *mut c_void;
-    fn g_socket_set_option(socket: *mut c_void, level: c_int, optname: c_int, value: c_int, error: *mut *mut c_void) -> Gboolean;
+    fn g_socket_set_option(
+        socket: *mut c_void,
+        level: c_int,
+        optname: c_int,
+        value: c_int,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_io_stream_get_input_stream(stream: *mut c_void) -> *mut c_void;
     fn g_io_stream_get_output_stream(stream: *mut c_void) -> *mut c_void;
     fn g_io_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_input_stream_read_all(stream: *mut c_void, buffer: *mut c_void, count: usize, read: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    fn g_output_stream_write_all(
+        stream: *mut c_void,
+        buffer: *const c_void,
+        count: usize,
+        written: *mut usize,
+        cancellable: *mut c_void,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
+    fn g_input_stream_read_all(
+        stream: *mut c_void,
+        buffer: *mut c_void,
+        count: usize,
+        read: *mut usize,
+        cancellable: *mut c_void,
+        error: *mut *mut c_void,
+    ) -> Gboolean;
     fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
     fn g_data_input_stream_set_newline_type(stream: *mut c_void, kind: c_int);
-    fn g_data_input_stream_read_line(stream: *mut c_void, length: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_char;
+    fn g_data_input_stream_read_line(
+        stream: *mut c_void,
+        length: *mut usize,
+        cancellable: *mut c_void,
+        error: *mut *mut c_void,
+    ) -> *mut c_char;
 }
 
 #[cfg(windows)]
@@ -113,7 +149,8 @@ fn read_and_delete_ticket(id: &CStr) -> Option<Vec<u8>> {
     }
     // SAFETY: GLib calls on C strings; data is g_malloc'd by GLib
     unsafe {
-        let runtime = crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
+        let runtime = crate::core::app_paths::app_runtime_path()
+            .map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
         if runtime.is_null() {
             return None;
         }
@@ -202,9 +239,23 @@ impl HelperIo {
         let _guard = self.write_mu.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: the stream outlives the threads; buffers of their length
         unsafe {
-            let mut ok = g_output_stream_write_all(self.sock_out, hdr.as_ptr().cast(), hdr.len(), null_mut(), null_mut(), null_mut()) != 0;
+            let mut ok = g_output_stream_write_all(
+                self.sock_out,
+                hdr.as_ptr().cast(),
+                hdr.len(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            ) != 0;
             if ok && !data.is_empty() {
-                ok = g_output_stream_write_all(self.sock_out, data.as_ptr().cast(), data.len(), null_mut(), null_mut(), null_mut()) != 0;
+                ok = g_output_stream_write_all(
+                    self.sock_out,
+                    data.as_ptr().cast(),
+                    data.len(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                ) != 0;
             }
             ok
         }
@@ -235,7 +286,9 @@ unsafe fn pump_frames(input: *mut c_void) -> Outcome {
     let mut buf = vec![0u8; RELAY_MAX_FRAME];
     loop {
         let mut got = 0usize;
-        if g_input_stream_read_all(input, hdr.as_mut_ptr().cast(), hdr.len(), &mut got, null_mut(), null_mut()) == 0 || got < hdr.len() {
+        if g_input_stream_read_all(input, hdr.as_mut_ptr().cast(), hdr.len(), &mut got, null_mut(), null_mut()) == 0
+            || got < hdr.len()
+        {
             break;
         }
         let kind = hdr[0];
@@ -245,7 +298,9 @@ unsafe fn pump_frames(input: *mut c_void) -> Outcome {
         }
         if len > 0 {
             let mut body_got = 0usize;
-            if g_input_stream_read_all(input, buf.as_mut_ptr().cast(), len, &mut body_got, null_mut(), null_mut()) == 0 || body_got < len {
+            if g_input_stream_read_all(input, buf.as_mut_ptr().cast(), len, &mut body_got, null_mut(), null_mut()) == 0
+                || body_got < len
+            {
                 break;
             }
         }
@@ -307,7 +362,11 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     let conn = g_socket_client_connect_to_host(client, c"127.0.0.1".as_ptr(), port as u16, null_mut(), &mut err);
     glib::g_object_unref(client);
     if conn.is_null() {
-        let msg = if err.is_null() { b"connection failed".to_vec() } else { CStr::from_ptr((*err.cast::<GErrorHead>()).message).to_bytes().to_vec() };
+        let msg = if err.is_null() {
+            b"connection failed".to_vec()
+        } else {
+            CStr::from_ptr((*err.cast::<GErrorHead>()).message).to_bytes().to_vec()
+        };
         trace(&[b"relay helper: connect failed id=", id, format!(" port={port}: ").as_bytes(), &msg].concat());
         print_err(&msg);
         g_clear_error(&mut err);
@@ -327,7 +386,8 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     wipe(ticket);
 
     let sock_out = g_io_stream_get_output_stream(conn);
-    let sent = g_output_stream_write_all(sock_out, hs.as_ptr().cast(), hs.len(), null_mut(), null_mut(), null_mut()) != 0;
+    let sent =
+        g_output_stream_write_all(sock_out, hs.as_ptr().cast(), hs.len(), null_mut(), null_mut(), null_mut()) != 0;
     wipe(hs);
     let close = |input: *mut c_void| {
         if !input.is_null() {
@@ -363,7 +423,10 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
             return 255;
         }
     };
-    trace(&[b"relay helper: connected id=", id, format!(" tty={} size={cols}x{rows}", use_tty as c_int).as_bytes()].concat());
+    trace(
+        &[b"relay helper: connected id=", id, format!(" tty={} size={cols}x{rows}", use_tty as c_int).as_bytes()]
+            .concat(),
+    );
 
     let io = HelperIo {
         sock_out,
@@ -569,7 +632,10 @@ mod host {
         io.stop_pipe = pipe().ok();
         let o = std::thread::scope(|scope| {
             let io = &io;
-            let stdin_th = std::thread::Builder::new().name("relay-stdin".into()).spawn_scoped(scope, move || stdin_thread(io)).ok();
+            let stdin_th = std::thread::Builder::new()
+                .name("relay-stdin".into())
+                .spawn_scoped(scope, move || stdin_thread(io))
+                .ok();
             let o = pump();
             // Stop stdin thread cleanly
             io.stop.store(true, Ordering::SeqCst);

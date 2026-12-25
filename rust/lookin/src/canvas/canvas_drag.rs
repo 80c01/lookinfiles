@@ -5,17 +5,22 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow,
-                                 canvas_bind_release};
-use crate::canvas::canvas_draw::{canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points,
-                                 canvas_draw_is_line, canvas_draw_set_points, canvas_draw_update};
-use crate::canvas::canvas_geometry::{canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box,
-                                     CanvasRect, CANVAS_DEFAULT_GRID};
-use crate::canvas::canvas_item::{canvas_item_box, canvas_item_edit, canvas_item_find, canvas_item_handle_side,
-                                 canvas_item_in_label, canvas_item_is_grip, canvas_item_place, canvas_item_select,
-                                 canvas_items};
-use crate::canvas::canvas_line::{canvas_line_handle_at, canvas_line_insert_point, canvas_line_pick,
-                                 canvas_line_remove_point, canvas_line_update_cursor};
+use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow, canvas_bind_release};
+use crate::canvas::canvas_draw::{
+    canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
+    canvas_draw_update,
+};
+use crate::canvas::canvas_geometry::{
+    canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box, CanvasRect, CANVAS_DEFAULT_GRID,
+};
+use crate::canvas::canvas_item::{
+    canvas_item_box, canvas_item_edit, canvas_item_find, canvas_item_handle_side, canvas_item_in_label,
+    canvas_item_is_grip, canvas_item_place, canvas_item_select, canvas_items,
+};
+use crate::canvas::canvas_line::{
+    canvas_line_handle_at, canvas_line_insert_point, canvas_line_pick, canvas_line_remove_point,
+    canvas_line_update_cursor,
+};
 use crate::canvas::canvas_media::canvas_media_drop_files;
 use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
@@ -82,8 +87,8 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
 fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
     let tool = p.tool.get();
     if canvas_tool_draws(tool) != 0 {
-        let it = canvas_page_new_shape(p, x as c_int, y as c_int, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE,
-                                       canvas_tool_shape(tool));
+        let it =
+            canvas_page_new_shape(p, x as c_int, y as c_int, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, canvas_tool_shape(tool));
         {
             let mut d = p.drag.borrow_mut();
             d.draw_item = it.clone();
@@ -198,8 +203,7 @@ fn group_clear(p: &CanvasPage) {
 
 /// A move of a selected block takes the other selected blocks along
 fn group_begin(p: &CanvasPage, it: &CanvasItemRef) {
-    let mut group =
-        if canvas_page_is_selected(p, Some(it)) { canvas_page_selected_movable(p) } else { Vec::new() };
+    let mut group = if canvas_page_is_selected(p, Some(it)) { canvas_page_selected_movable(p) } else { Vec::new() };
     // A block of a group holding a locked block does not move
     if group.is_empty() && it.borrow().group <= 0 {
         group.push(it.clone());
@@ -531,8 +535,15 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
     let gesture: &Gesture = gesture.upcast_ref();
     let (drawing, band_pending, band, it, points, rotate, resize) = {
         let d = p.drag.borrow();
-        (d.draw_item.is_some() || d.erasing, d.band_pending, d.band.is_some(), d.item.clone(), d.points.is_some(),
-         d.rotate, d.resize)
+        (
+            d.draw_item.is_some() || d.erasing,
+            d.band_pending,
+            d.band.is_some(),
+            d.item.clone(),
+            d.points.is_some(),
+            d.rotate,
+            d.resize,
+        )
     };
     if drawing {
         tool_update(p, gesture, x0 + dx, y0 + dy);

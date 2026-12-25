@@ -46,7 +46,6 @@ const STATUS_CONFLICTED: u32 = 0x8000;
 
 /// The title of a group of changes, translated
 pub fn git_change_group_title(group: c_int) -> &'static CStr {
-    
     (match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
         GIT_CHANGE_STAGED => tr_static_cstr("Staged"),
@@ -141,8 +140,14 @@ fn change_of(diff: &git2::Diff, d: &git2::DiffDelta, i: usize, group: c_int) -> 
 /// Add the deltas of diff that belong to group (untracked: only the
 /// untracked files, else all but those) to out, up to max. false when
 /// cancelled.
-fn collect(out: &mut Vec<GitChange>, diff: Option<&git2::Diff>, group: c_int, max: c_uint, more: &mut bool,
-           cancellable: Option<&gio::Cancellable>) -> bool {
+fn collect(
+    out: &mut Vec<GitChange>,
+    diff: Option<&git2::Diff>,
+    group: c_int,
+    max: c_uint,
+    more: &mut bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> bool {
     let Some(diff) = diff else { return true };
     for (i, d) in diff.deltas().enumerate() {
         if d.status() == Delta::Unmodified || d.status() == Delta::Ignored {
@@ -168,8 +173,11 @@ fn collect(out: &mut Vec<GitChange>, diff: Option<&git2::Diff>, group: c_int, ma
 /// others, then the untracked files; at most max (0: all), the second
 /// value true when some were left out. None when root is not a work tree
 /// or when cancelled.
-pub fn git_read_changes(root: &[u8], max: c_uint, cancellable: Option<&gio::Cancellable>)
-                        -> Option<(Vec<GitChange>, bool)> {
+pub fn git_read_changes(
+    root: &[u8],
+    max: c_uint,
+    cancellable: Option<&gio::Cancellable>,
+) -> Option<(Vec<GitChange>, bool)> {
     let repo = git_lib_repo(root)?;
     let mut left_out = false;
     let mut out = Vec::new();
@@ -246,6 +254,7 @@ pub fn git_change_patch(root: &[u8], path: &[u8], group: c_int) -> Option<Vec<u8
     let index = repo.index().ok()?;
     // Staged: the whole index, for the renames (a path filter would keep
     // only the new name, an added file); the work tree: that file only
-    let diff = if group == GIT_CHANGE_STAGED { staged_diff(&repo, &index) } else { workdir_diff(&repo, &index, Some(path)) };
+    let diff =
+        if group == GIT_CHANGE_STAGED { staged_diff(&repo, &index) } else { workdir_diff(&repo, &index, Some(path)) };
     diff.map(|diff| patch_of(&diff, path))
 }

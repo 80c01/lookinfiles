@@ -5,13 +5,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
 use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
+use crate::core::app_types::App;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;

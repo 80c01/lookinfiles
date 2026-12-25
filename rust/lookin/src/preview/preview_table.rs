@@ -88,7 +88,11 @@ impl PreviewTables {
 
     /// The table alone on screen
     fn single(&self) -> Option<u32> {
-        if self.sheets.borrow().len() > 1 { self.sheet.get() } else { Some(0) }
+        if self.sheets.borrow().len() > 1 {
+            self.sheet.get()
+        } else {
+            Some(0)
+        }
     }
 
     fn bar(&self) -> Option<Rc<Bar>> {
@@ -117,7 +121,10 @@ impl PreviewTables {
         b.sheets.set_selected(self.sheet.get().map_or(0, |s| s + 1));
         b.order.set_selected(sort.map_or(0, |s| s.column + 1));
         // (the text being typed may be ahead of the one built)
-        if !b.filter.has_focus() && !b.filter.focus_child().is_some_and(|c| c.has_focus()) && b.filter.text() != view.filter {
+        if !b.filter.has_focus()
+            && !b.filter.focus_child().is_some_and(|c| c.has_focus())
+            && b.filter.text() != view.filter
+        {
             b.filter.set_text(&view.filter);
         }
         b.direction.set_sensitive(sort.is_some());
@@ -209,7 +216,9 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.append(&sheets);
     let filter = gtk4::SearchEntry::new();
     filter.set_placeholder_text(Some(&tr_text("Filter the rows")));
-    filter.set_tooltip_text(Some(&tr_text("Only the rows with a cell that holds this text (Tab from the table, Esc back to it)")));
+    filter.set_tooltip_text(Some(&tr_text(
+        "Only the rows with a cell that holds this text (Tab from the table, Esc back to it)",
+    )));
     filter.set_search_delay(FILTER_DELAY_MS);
     filter.set_hexpand(true);
     filter.set_width_chars(8);

@@ -6,7 +6,6 @@
 //! resize, and (when started with sftp) the sftp subsystem bridged to
 //! support/sftp_test_server.rs.
 
-
 use super::sftp_test_server::{server_main, Server};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -73,7 +72,8 @@ struct ServerCallbacks {
 struct ChannelCallbacks {
     size: usize,
     userdata: *mut c_void,
-    channel_data_function: Option<unsafe extern "C" fn(Session, Channel, *mut c_void, u32, c_int, *mut c_void) -> c_int>,
+    channel_data_function:
+        Option<unsafe extern "C" fn(Session, Channel, *mut c_void, u32, c_int, *mut c_void) -> c_int>,
     channel_eof_function: Option<unsafe extern "C" fn(Session, Channel, *mut c_void)>,
     channel_close_function: Option<unsafe extern "C" fn(Session, Channel, *mut c_void)>,
     channel_signal_function: *const c_void,
@@ -84,10 +84,12 @@ struct ChannelCallbacks {
     channel_shell_request_function: Option<unsafe extern "C" fn(Session, Channel, *mut c_void) -> c_int>,
     channel_auth_agent_req_function: *const c_void,
     channel_x11_req_function: *const c_void,
-    channel_pty_window_change_function: Option<unsafe extern "C" fn(Session, Channel, c_int, c_int, c_int, c_int, *mut c_void) -> c_int>,
+    channel_pty_window_change_function:
+        Option<unsafe extern "C" fn(Session, Channel, c_int, c_int, c_int, c_int, *mut c_void) -> c_int>,
     channel_exec_request_function: Option<unsafe extern "C" fn(Session, Channel, *const c_char, *mut c_void) -> c_int>,
     channel_env_request_function: *const c_void,
-    channel_subsystem_request_function: Option<unsafe extern "C" fn(Session, Channel, *const c_char, *mut c_void) -> c_int>,
+    channel_subsystem_request_function:
+        Option<unsafe extern "C" fn(Session, Channel, *const c_char, *mut c_void) -> c_int>,
     channel_write_wontblock_function: *const c_void,
     channel_open_response_function: *const c_void,
     channel_request_response_function: *const c_void,
@@ -108,7 +110,11 @@ extern "C" {
     fn ssh_set_server_callbacks(s: Session, cb: *mut ServerCallbacks) -> c_int;
     fn ssh_set_channel_callbacks(ch: Channel, cb: *mut ChannelCallbacks) -> c_int;
     fn ssh_remove_channel_callbacks(ch: Channel, cb: *mut ChannelCallbacks) -> c_int;
-    fn ssh_set_message_callback(s: Session, f: unsafe extern "C" fn(Session, Message, *mut c_void) -> c_int, data: *mut c_void);
+    fn ssh_set_message_callback(
+        s: Session,
+        f: unsafe extern "C" fn(Session, Message, *mut c_void) -> c_int,
+        data: *mut c_void,
+    );
     fn ssh_set_auth_methods(s: Session, methods: c_int);
     fn ssh_handle_key_exchange(s: Session) -> c_int;
     fn ssh_set_blocking(s: Session, blocking: c_int);
@@ -132,8 +138,14 @@ extern "C" {
     fn ssh_message_subtype(m: Message) -> c_int;
     fn ssh_message_reply_default(m: Message) -> c_int;
     fn ssh_message_auth_kbdint_is_response(m: Message) -> c_int;
-    fn ssh_message_auth_interactive_request(m: Message, name: *const c_char, instruction: *const c_char, num_prompts: u32,
-                                            prompts: *const *const c_char, echo: *const c_char) -> c_int;
+    fn ssh_message_auth_interactive_request(
+        m: Message,
+        name: *const c_char,
+        instruction: *const c_char,
+        num_prompts: u32,
+        prompts: *const *const c_char,
+        echo: *const c_char,
+    ) -> c_int;
     fn ssh_message_auth_reply_success(m: Message, partial: c_int) -> c_int;
     fn ssh_userauth_kbdint_getnanswers(s: Session) -> c_int;
     fn ssh_userauth_kbdint_getanswer(s: Session, i: u32) -> *const c_char;
@@ -234,7 +246,14 @@ unsafe fn chan<'a>(ud: *mut c_void) -> &'a mut SrvChan {
     unsafe { &mut *(ud as *mut SrvChan) }
 }
 
-unsafe extern "C" fn on_srv_ch_data(_s: Session, _ch: Channel, data: *mut c_void, len: u32, _is_stderr: c_int, ud: *mut c_void) -> c_int {
+unsafe extern "C" fn on_srv_ch_data(
+    _s: Session,
+    _ch: Channel,
+    data: *mut c_void,
+    len: u32,
+    _is_stderr: c_int,
+    ud: *mut c_void,
+) -> c_int {
     unsafe {
         let c = chan(ud);
         let bytes = std::slice::from_raw_parts(data as *const u8, len as usize);
@@ -284,8 +303,16 @@ unsafe extern "C" fn on_srv_ch_close(_s: Session, _ch: Channel, ud: *mut c_void)
     unsafe { chan(ud).closing = true };
 }
 
-unsafe extern "C" fn on_srv_pty_req(_s: Session, _ch: Channel, _term: *const c_char, w: c_int, h: c_int, _pw: c_int, _ph: c_int,
-                                    ud: *mut c_void) -> c_int {
+unsafe extern "C" fn on_srv_pty_req(
+    _s: Session,
+    _ch: Channel,
+    _term: *const c_char,
+    w: c_int,
+    h: c_int,
+    _pw: c_int,
+    _ph: c_int,
+    ud: *mut c_void,
+) -> c_int {
     unsafe {
         let c = chan(ud);
         c.pty_cols = w;
@@ -294,7 +321,15 @@ unsafe extern "C" fn on_srv_pty_req(_s: Session, _ch: Channel, _term: *const c_c
     0
 }
 
-unsafe extern "C" fn on_srv_pty_resize(_s: Session, _ch: Channel, w: c_int, h: c_int, _pw: c_int, _ph: c_int, ud: *mut c_void) -> c_int {
+unsafe extern "C" fn on_srv_pty_resize(
+    _s: Session,
+    _ch: Channel,
+    w: c_int,
+    h: c_int,
+    _pw: c_int,
+    _ph: c_int,
+    ud: *mut c_void,
+) -> c_int {
     unsafe {
         let c = chan(ud);
         c.pty_cols = w;
@@ -393,7 +428,8 @@ unsafe extern "C" fn on_srv_subsys_req(_s: Session, _ch: Channel, subsys: *const
             c.kind = Kind::Sftp;
             c.sftp_fd = fds[0];
             let server = Server { fd: fds[1], out_fd: fds[1], posix_rename: true, ..Server::default() };
-            c.sftp_thread = Some(std::thread::Builder::new().name("test-sftp".into()).spawn(move || server_main(server)).unwrap());
+            c.sftp_thread =
+                Some(std::thread::Builder::new().name("test-sftp".into()).spawn(move || server_main(server)).unwrap());
             return 0;
         }
         1
@@ -423,7 +459,9 @@ unsafe fn pump_srv_chan(c: &mut SrvChan) {
         let ch = c.ch;
         if c.kind == Kind::Echo || c.kind == Kind::Shell {
             send_queue(c);
-            if ((c.kind == Kind::Echo && c.eof_in) || (c.kind == Kind::Shell && c.shell_exit)) && c.out_q.borrow().is_empty() {
+            if ((c.kind == Kind::Echo && c.eof_in) || (c.kind == Kind::Shell && c.shell_exit))
+                && c.out_q.borrow().is_empty()
+            {
                 finish(c, ch, 0);
             }
         } else if c.kind == Kind::Flood {
@@ -485,13 +523,21 @@ fn eq(a: *const c_char, b: &Option<CString>) -> bool {
     }
 }
 
-unsafe extern "C" fn on_srv_auth_password(_s: Session, user: *const c_char, password: *const c_char, ud: *mut c_void) -> c_int {
+unsafe extern "C" fn on_srv_auth_password(
+    _s: Session,
+    user: *const c_char,
+    password: *const c_char,
+    ud: *mut c_void,
+) -> c_int {
     unsafe {
         let conn = conn(ud);
         let srv = &*conn.srv;
         let ok = {
             let mut st = srv.mu.lock().unwrap();
-            let ok = !st.require_kbdint && st.expected_password.is_some() && eq(user, &st.expected_user) && eq(password, &st.expected_password);
+            let ok = !st.require_kbdint
+                && st.expected_password.is_some()
+                && eq(user, &st.expected_user)
+                && eq(password, &st.expected_password);
             if ok {
                 st.auth_success_count += 1;
             }
@@ -500,11 +546,21 @@ unsafe extern "C" fn on_srv_auth_password(_s: Session, user: *const c_char, pass
         if ok {
             conn.authed = true;
         }
-        if ok { SSH_AUTH_SUCCESS } else { SSH_AUTH_DENIED }
+        if ok {
+            SSH_AUTH_SUCCESS
+        } else {
+            SSH_AUTH_DENIED
+        }
     }
 }
 
-unsafe extern "C" fn on_srv_auth_pubkey(_s: Session, user: *const c_char, pubkey: Key, sig_state: c_char, ud: *mut c_void) -> c_int {
+unsafe extern "C" fn on_srv_auth_pubkey(
+    _s: Session,
+    user: *const c_char,
+    pubkey: Key,
+    sig_state: c_char,
+    ud: *mut c_void,
+) -> c_int {
     unsafe {
         let conn = conn(ud);
         let srv = &*conn.srv;
@@ -603,7 +659,14 @@ unsafe extern "C" fn on_srv_message(s: Session, msg: Message, ud: *mut c_void) -
             if ssh_message_auth_kbdint_is_response(msg) == 0 {
                 let prompts = [c"Code 1:".as_ptr(), c"Code 2:".as_ptr()];
                 let echo: [c_char; 2] = [0, 0];
-                ssh_message_auth_interactive_request(msg, c"2FA".as_ptr(), c"Enter both codes".as_ptr(), 2, prompts.as_ptr(), echo.as_ptr());
+                ssh_message_auth_interactive_request(
+                    msg,
+                    c"2FA".as_ptr(),
+                    c"Enter both codes".as_ptr(),
+                    2,
+                    prompts.as_ptr(),
+                    echo.as_ptr(),
+                );
             } else {
                 let n = ssh_userauth_kbdint_getnanswers(s);
                 let r1 = if n >= 1 { ssh_userauth_kbdint_getanswer(s, 0) } else { null() };
@@ -786,7 +849,13 @@ fn start(user: &str, password: Option<&str>, with_sftp: bool) -> Srv {
         let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
         assert!(fd >= 0);
         let yes: c_int = 1;
-        libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, (&yes as *const c_int).cast(), size_of::<c_int>() as u32);
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&yes as *const c_int).cast(),
+            size_of::<c_int>() as u32,
+        );
         let mut addr: libc::sockaddr_in = std::mem::zeroed();
         addr.sin_family = libc::AF_INET as libc::sa_family_t;
         addr.sin_addr.s_addr = u32::to_be(libc::INADDR_LOOPBACK);

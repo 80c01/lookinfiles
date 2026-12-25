@@ -41,7 +41,7 @@ pub struct WinShow {
     flying: Vec<Flying>,
     launched: usize,
     wait: u32,
-    last: Option<i64>, // time of the last step (us)
+    last: Option<i64>,                                // time of the last step (us)
     trail: Option<(cairo::ImageSurface, Place, i32)>, // with its table and scale
 }
 
@@ -105,7 +105,10 @@ impl WinShow {
         self.last = Some(if steps == 6 { now } else { last + steps * step });
         if !self.trail.as_ref().is_some_and(|(_, p, s)| p == place && *s == scale) {
             let size = |v: f64| (v.ceil() as i32 * scale).max(1);
-            let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, size(place.width), size(place.height)) else { return };
+            let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, size(place.width), size(place.height))
+            else {
+                return;
+            };
             surface.set_device_scale(f64::from(scale), f64::from(scale));
             self.trail = Some((surface, *place, scale));
         }

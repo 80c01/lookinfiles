@@ -6,17 +6,17 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Weak;
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
-use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
-                              code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
-                              CODE_INTEL_FORMAT_RANGE};
+use crate::code::code_intel::{
+    code_intel_code_actions, code_intel_execute_command, code_intel_format, code_intel_resolve_action,
+    code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT, CODE_INTEL_FORMAT_RANGE,
+};
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
 use crate::code::lsp_protocol::LspTextEdit;
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, Arg};
@@ -28,6 +28,7 @@ use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
+use std::rc::Weak;
 
 const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
 
@@ -137,8 +138,9 @@ pub fn code_actions_format(app: App, tab: &Tab, whole: bool, message: CodeNavMes
         on_formatted(j, answered, edits, utf8)
     });
     let sent = match bounds.filter(|_| range) {
-        Some((s, e)) => code_intel_format(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), size,
-                                          spaces, answer),
+        Some((s, e)) => {
+            code_intel_format(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), size, spaces, answer)
+        }
         None => code_intel_format(app, tab, -1, 0, 0, 0, size, spaces, answer),
     };
     if !sent {
@@ -176,7 +178,8 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     }
     if let Some(command) = &action.command {
         let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.to_bytes(), arguments)) {
+        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.to_bytes(), arguments))
+        {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
@@ -273,39 +276,51 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
                 btn.set_tooltip_text(Some(&disabled.to_string_lossy()));
             }
         }
-        btn.connect_clicked(glib::clone!(#[strong] m, move |_| choose(&m, i as c_uint)));
+        btn.connect_clicked(glib::clone!(
+            #[strong]
+            m,
+            move |_| choose(&m, i as c_uint)
+        ));
         bx.append(&btn);
     }
     popover.set_child(Some(&bx));
     let keys = gtk4::EventControllerKey::new();
     // 1-9 apply the action of that number
-    keys.connect_key_pressed(glib::clone!(#[strong] m, move |_, keyval, _, state| {
-        if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
-            return glib::Propagation::Proceed;
-        }
-        let keyval = keyval.into_glib();
-        let (k1, k9) = (gdk::Key::_1.into_glib(), gdk::Key::_9.into_glib());
-        let (p1, p9) = (gdk::Key::KP_1.into_glib(), gdk::Key::KP_9.into_glib());
-        let n = if (k1..=k9).contains(&keyval) {
-            keyval - k1
-        } else if (p1..=p9).contains(&keyval) {
-            keyval - p1
-        } else {
-            return glib::Propagation::Proceed;
-        };
-        choose(&m, n);
-        glib::Propagation::Stop
-    }));
-    popover.add_controller(keys);
-    popover.connect_closed(glib::clone!(#[strong] m, move |popover| {
-        if m.job.alive() {
-            if let Some((_, Some(view), _)) = m.job.widgets() {
-                view.grab_focus();
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        m,
+        move |_, keyval, _, state| {
+            if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
+                return glib::Propagation::Proceed;
             }
+            let keyval = keyval.into_glib();
+            let (k1, k9) = (gdk::Key::_1.into_glib(), gdk::Key::_9.into_glib());
+            let (p1, p9) = (gdk::Key::KP_1.into_glib(), gdk::Key::KP_9.into_glib());
+            let n = if (k1..=k9).contains(&keyval) {
+                keyval - k1
+            } else if (p1..=p9).contains(&keyval) {
+                keyval - p1
+            } else {
+                return glib::Propagation::Proceed;
+            };
+            choose(&m, n);
+            glib::Propagation::Stop
         }
-        let popover = popover.clone();
-        glib::idle_add_local_once(move || popover.unparent());
-    }));
+    ));
+    popover.add_controller(keys);
+    popover.connect_closed(glib::clone!(
+        #[strong]
+        m,
+        move |popover| {
+            if m.job.alive() {
+                if let Some((_, Some(view), _)) = m.job.widgets() {
+                    view.grab_focus();
+                }
+            }
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        }
+    ));
     popover.popup();
     if let Some(first) = bx.first_child() {
         first.grab_focus();

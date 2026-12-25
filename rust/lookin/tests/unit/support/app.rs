@@ -2,11 +2,11 @@
 //! field empty, 0 or false), the widgets the cases give it (new_notebook(),
 //! text_view()...), the notice shown, the main loop spun for a while.
 
-use lookin::core::app_events;
-use lookin::core::app_types::App;
 use super::iterate;
 use gtk4::glib::object::{Cast, ObjectType};
 use gtk4::prelude::{BoxExt, TextViewExt, WidgetExt};
+use lookin::core::app_events;
+use lookin::core::app_types::App;
 use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::workspace::workspace::workspaces_init;

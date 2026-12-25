@@ -49,7 +49,11 @@ impl SshTarget {
 
     /// The port ssh connects to
     pub fn real_port(&self) -> c_int {
-        if self.port > 0 { self.port } else { 22 }
+        if self.port > 0 {
+            self.port
+        } else {
+            22
+        }
     }
 
     /// "user@host", or "host"

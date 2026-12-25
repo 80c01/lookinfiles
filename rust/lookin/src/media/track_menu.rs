@@ -5,9 +5,10 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::media::media_player::{media_player_connect_tracks_changed, media_player_get_track,
-                                media_player_set_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
-                                MEDIA_TRACK_SUBTITLE};
+use crate::media::media_player::{
+    media_player_connect_tracks_changed, media_player_get_track, media_player_set_track, media_player_track_labels,
+    MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
+};
 use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::rc::Rc;

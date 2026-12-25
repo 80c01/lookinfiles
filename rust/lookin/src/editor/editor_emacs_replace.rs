@@ -7,8 +7,10 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{places, rectangle_rows};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_search::{capital, Search};
+use crate::editor::editor_modes_private::{
+    EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
+};
 use crate::editor::emacs_regex::{expand, Match};
-use crate::editor::editor_modes_private::{EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
@@ -46,7 +48,7 @@ struct Query {
     found: Found, // the match shown
     from: TextMark,
     to: TextMark,
-    end: TextMark, // where the region ends
+    end: TextMark,                           // where the region ends
     rows: Option<Vec<(TextMark, TextMark)>>, // of the rectangle: a match is in one of them
     steps: Vec<Step>,
     all: usize, // replaced by !
@@ -75,7 +77,7 @@ impl Query {
 
 #[derive(Default)]
 struct State {
-    regexp: bool, // C-M-% asked
+    regexp: bool,                   // C-M-% asked
     last: Option<(String, String)>, // the pair an empty answer takes, of M-% and C-M-%
     running: Option<Query>,
 }
@@ -86,7 +88,11 @@ fn state<R>(tab: &Tab, f: impl FnOnce(&mut State) -> R) -> R {
 
 /// The name of the command in its prompts
 fn title(regexp: bool) -> &'static str {
-    if regexp { "Query replace regexp" } else { "Query replace" }
+    if regexp {
+        "Query replace regexp"
+    } else {
+        "Query replace"
+    }
 }
 
 /// M-%, C-M-%: ask what to replace
@@ -175,7 +181,11 @@ fn start(tab: &Tab, find: &str, rep: &str) {
     emacs_deactivate_mark(tab);
     let query = Query {
         search,
-        rep: Replacement { text: rep.to_string(), regexp, follow_case: !capital(find, regexp) && !capital(rep, regexp) },
+        rep: Replacement {
+            text: rep.to_string(),
+            regexp,
+            follow_case: !capital(find, regexp) && !capital(rep, regexp),
+        },
         found: Found::default(),
         from: b.create_mark(None, &from, true),
         to: b.create_mark(None, &from, true),
@@ -236,7 +246,8 @@ fn show(tab: &Tab, b: &TextBuffer, marks: (&TextMark, &TextMark), s: &TextIter, 
 /// The match shown: its bounds, itself. None: the text changed under it
 /// (reloaded, edited meanwhile)
 fn current(tab: &Tab, b: &TextBuffer) -> Option<(TextIter, TextIter, Found)> {
-    let (from, to, found) = state(tab, |s| s.running.as_ref().map(|q| (q.from.clone(), q.to.clone(), q.found.clone())))?;
+    let (from, to, found) =
+        state(tab, |s| s.running.as_ref().map(|q| (q.from.clone(), q.to.clone(), q.found.clone())))?;
     let (s, e) = (b.iter_at_mark(&from), b.iter_at_mark(&to));
     (b.text(&s, &e, true) == found.text).then_some((s, e, found))
 }
@@ -274,10 +285,11 @@ fn answer_all(tab: &Tab) {
         let mut last: Option<(c_int, bool)> = None;
         all.retain(|m| {
             let empty = m.start == m.end;
-            let good = q.inside(&b, m) && last.is_none_or(|(p, was_empty)| match m.start == p {
-                true => p < end && !(q.rep.regexp && (empty || was_empty)),
-                false => p + (q.rep.regexp as c_int) < end,
-            });
+            let good = q.inside(&b, m)
+                && last.is_none_or(|(p, was_empty)| match m.start == p {
+                    true => p < end && !(q.rep.regexp && (empty || was_empty)),
+                    false => p + (q.rep.regexp as c_int) < end,
+                });
             if good {
                 last = Some((m.end, empty));
             }
@@ -382,7 +394,10 @@ pub fn replace_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         finish(tab);
     } else if is(gdk::GDK_KEY_asciicircum) || is(gdk::GDK_KEY_u) {
         back(tab, is(gdk::GDK_KEY_u));
-    } else if [gdk::GDK_KEY_q, gdk::GDK_KEY_Q, gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter, gdk::GDK_KEY_Escape].into_iter().any(is) {
+    } else if [gdk::GDK_KEY_q, gdk::GDK_KEY_Q, gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter, gdk::GDK_KEY_Escape]
+        .into_iter()
+        .any(is)
+    {
         finish(tab);
     } else {
         emacs_minibuffer_hint(tab, HELP);

@@ -91,7 +91,8 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
     if h(0, b"d") && (by_name == TORRENT || ci(b"8:announce") || ci(b"4:info")) {
         return TORRENT; // BitTorrent metainfo
     }
-    if h(0, b"\xA1\xB2\xC3\xD4") || h(0, b"\xD4\xC3\xB2\xA1") || h(0, b"\xA1\xB2\x3C\x4D") || h(0, b"\x4D\x3C\xB2\xA1") {
+    if h(0, b"\xA1\xB2\xC3\xD4") || h(0, b"\xD4\xC3\xB2\xA1") || h(0, b"\xA1\xB2\x3C\x4D") || h(0, b"\x4D\x3C\xB2\xA1")
+    {
         return PCAP; // libpcap capture
     }
     if h(0, b"\x0A\x0D\x0D\x0A") && (by_name == PCAP || len >= 12) {
@@ -119,7 +120,12 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
             return TFM; // TeX font metric (.tfm)
         }
     }
-    if h(0, b"OTTO") || h(0, b"ttcf") || h(0, b"wOFF") || h(0, b"wOF2") || ((h(0, b"\0\x01\0\0") || h(0, b"true")) && by_name == FONT) {
+    if h(0, b"OTTO")
+        || h(0, b"ttcf")
+        || h(0, b"wOFF")
+        || h(0, b"wOF2")
+        || ((h(0, b"\0\x01\0\0") || h(0, b"true")) && by_name == FONT)
+    {
         return FONT;
     }
     if h(0, b"\x1F\x8B") {
@@ -237,7 +243,10 @@ fn is_text_image(head: &[u8], start: usize, by_name: c_int) -> bool {
     }
     has(head, start, b"/* XPM */")
         || has(head, start, b"#define")
-        || (head.len() >= start + 3 && head[start] == b'P' && (b'1'..=b'3').contains(&head[start + 1]) && is_space(head[start + 2]))
+        || (head.len() >= start + 3
+            && head[start] == b'P'
+            && (b'1'..=b'3').contains(&head[start + 1])
+            && is_space(head[start + 2]))
 }
 
 /// A line of head starts with prefix
@@ -256,8 +265,19 @@ fn next_non_blank(head: &[u8], mut i: usize) -> u8 {
 /// A mail message: header lines up to a blank line, with at least two
 /// headers mail clients write (an emlx file starts with a byte count line)
 fn looks_like_message(head: &[u8], start: usize) -> bool {
-    const KNOWN: &[&[u8]] =
-        &[b"from:", b"to:", b"subject:", b"date:", b"received:", b"return-path:", b"mime-version:", b"message-id:", b"delivered-to:", b"x-mailer:", b"reply-to:"];
+    const KNOWN: &[&[u8]] = &[
+        b"from:",
+        b"to:",
+        b"subject:",
+        b"date:",
+        b"received:",
+        b"return-path:",
+        b"mime-version:",
+        b"message-id:",
+        b"delivered-to:",
+        b"x-mailer:",
+        b"reply-to:",
+    ];
     let len = head.len();
     let mut p = start;
     let digits = head[p..].iter().take_while(|c| c.is_ascii_digit()).count();
@@ -352,7 +372,9 @@ fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: c
     // JSON without a JSON name: only for names without an extension
     if by_name == TEXT && ext_of(name.unwrap_or_default()).is_empty() {
         let next = next_non_blank(head, start + 1);
-        if (h(start, b"{") && (next == b'"' || next == b'}')) || (h(start, b"[") && matches!(next, b'{' | b'[' | b'"' | b']')) {
+        if (h(start, b"{") && (next == b'"' || next == b'}'))
+            || (h(start, b"[") && matches!(next, b'{' | b'[' | b'"' | b']'))
+        {
             return JSON;
         }
     }
@@ -384,7 +406,11 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> c_int {
     }
     let rest = &head[start..];
     let ci_prefix = |needle: &[u8]| rest.len() >= needle.len() && rest[..needle.len()].eq_ignore_ascii_case(needle);
-    if has(head, start, b"<") && (ci_prefix(b"<!doctype html") || ci_prefix(b"<html") || (has(head, start, b"<?xml") && find_ci(head, b"<html").is_some())) {
+    if has(head, start, b"<")
+        && (ci_prefix(b"<!doctype html")
+            || ci_prefix(b"<html")
+            || (has(head, start, b"<?xml") && find_ci(head, b"<html").is_some()))
+    {
         return HTML;
     }
     let text_kind = detect_text_format(name, head, start, by_name);

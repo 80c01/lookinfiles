@@ -4,18 +4,19 @@
 
 use gtk4::glib::Bytes;
 use lookin::core::sftp_proto::{
-    sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin, sftp_packet_finish,
-    sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_reader_init, SftpAttrs, SftpReader,
+    sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin,
+    sftp_packet_finish, sftp_put_attrs, sftp_put_data, sftp_put_str, sftp_put_u32, sftp_reader_init, SftpAttrs,
+    SftpReader,
 };
 use std::ffi::{c_char, c_int, CStr, CString};
 
 // core/sftp_proto.rs
-pub use lookin::core::sftp_proto::{SFTP_ATTRS, SFTP_CLOSE, SFTP_DATA, SFTP_EOF, SFTP_EXTENDED, SFTP_FAILURE,
-                                   SFTP_FSETSTAT, SFTP_FSTAT, SFTP_HANDLE, SFTP_INIT, SFTP_LSTAT, SFTP_MKDIR,
-                                   SFTP_NAME, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OPEN, SFTP_OPENDIR,
-                                   SFTP_PERMISSION_DENIED, SFTP_READ, SFTP_READDIR, SFTP_REALPATH,
-                                   SFTP_REMOVE, SFTP_RENAME, SFTP_RMDIR, SFTP_STAT, SFTP_STATUS, SFTP_VERSION,
-                                   SFTP_WRITE};
+pub use lookin::core::sftp_proto::{
+    SFTP_ATTRS, SFTP_CLOSE, SFTP_DATA, SFTP_EOF, SFTP_EXTENDED, SFTP_FAILURE, SFTP_FSETSTAT, SFTP_FSTAT, SFTP_HANDLE,
+    SFTP_INIT, SFTP_LSTAT, SFTP_MKDIR, SFTP_NAME, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OPEN, SFTP_OPENDIR,
+    SFTP_PERMISSION_DENIED, SFTP_READ, SFTP_READDIR, SFTP_REALPATH, SFTP_REMOVE, SFTP_RENAME, SFTP_RMDIR, SFTP_STAT,
+    SFTP_STATUS, SFTP_VERSION, SFTP_WRITE,
+};
 pub const SFTP_OP_UNSUPPORTED: u32 = 8;
 pub use lookin::core::sftp_proto::{SFTP_OPEN_READ, SFTP_OPEN_WRITE};
 pub const SFTP_OPEN_APPEND: u32 = 0x04;
@@ -277,7 +278,8 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
                     Some(fd) if fd >= 0 => fd,
                     _ => return status(id, SFTP_FAILURE),
                 };
-                let rc = if a.flags & SFTP_ATTR_PERMISSIONS != 0 { libc::fchmod(fd, a.permissions & 0o7777) } else { 0 };
+                let rc =
+                    if a.flags & SFTP_ATTR_PERMISSIONS != 0 { libc::fchmod(fd, a.permissions & 0o7777) } else { 0 };
                 status(id, if rc == 0 { SFTP_OK } else { errno_status(errno()) })
             }
             SFTP_READDIR => {
@@ -306,7 +308,7 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
                     names.push((CStr::from_ptr(name).to_owned(), a));
                     count += 1;
                 }
-                
+
                 if count == 0 {
                     status(id, SFTP_EOF)
                 } else {
@@ -323,7 +325,11 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
             }
             SFTP_LSTAT | SFTP_STAT => {
                 let path = get_str(r);
-                let rc = if kind == SFTP_STAT { libc::stat(path_ptr(&path), &mut st) } else { libc::lstat(path_ptr(&path), &mut st) };
+                let rc = if kind == SFTP_STAT {
+                    libc::stat(path_ptr(&path), &mut st)
+                } else {
+                    libc::lstat(path_ptr(&path), &mut st)
+                };
                 attrs_reply(id, rc, &st)
             }
             SFTP_REMOVE => {
@@ -339,7 +345,14 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
                 let mut a = zero_attrs();
                 sftp_get_attrs(r, &mut a);
                 let mode = if a.flags & SFTP_ATTR_PERMISSIONS != 0 { a.permissions & 0o7777 } else { 0o777 };
-                status(id, if libc::mkdir(path_ptr(&path), mode as libc::mode_t) == 0 { SFTP_OK } else { errno_status(errno()) })
+                status(
+                    id,
+                    if libc::mkdir(path_ptr(&path), mode as libc::mode_t) == 0 {
+                        SFTP_OK
+                    } else {
+                        errno_status(errno())
+                    },
+                )
             }
             SFTP_REALPATH => {
                 let path = get_str(r);

@@ -11,8 +11,9 @@ use crate::canvas::canvas_geometry::{canvas_rotated_bounds, CanvasRect};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_line_handles, canvas_rough_draw_shape, RoughShape};
 use crate::canvas::canvas_table::{canvas_table_block, canvas_table_widget_new};
-use crate::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags,
-                                 canvas_text_styles_at};
+use crate::canvas::canvas_text::{
+    canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags, canvas_text_styles_at,
+};
 use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
@@ -24,8 +25,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE,
-                                             MIN_TEXT_WIDTH};
+pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE, MIN_TEXT_WIDTH};
 
 /// The key of the item on its frame (see canvas_item_attach())
 const ITEM_DATA: &str = "canvas-item";
@@ -112,7 +112,10 @@ pub fn canvas_item_clear_text_selection(it: &CanvasItemRef) {
 
 fn rotatable(i: &CanvasItem) -> bool {
     i.kind == CANVAS_BLOCK_SHAPE
-        && matches!(i.shape_type, CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND)
+        && matches!(
+            i.shape_type,
+            CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND
+        )
 }
 
 /// A rectangle, an ellipse or a diamond: it can be turned
@@ -294,8 +297,13 @@ fn add_resize_handle(overlay: &gtk::Overlay, sx: c_int, sy: c_int) {
 
 /// The frame of a new item on surface, around content; the item, owned by
 /// the frame
-fn item_base_new(page: Weak<CanvasPage>, surface: &gtk::Fixed, kind: c_int, content: Option<&gtk::Widget>,
-                 on_change: CanvasItemNotify) -> CanvasItemRef {
+fn item_base_new(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    kind: c_int,
+    content: Option<&gtk::Widget>,
+    on_change: CanvasItemNotify,
+) -> CanvasItemRef {
     let mut it = CanvasItem::new(page, kind);
     it.content = content.cloned();
     it.on_change = on_change;
@@ -418,8 +426,12 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
     }
 }
 
-fn add_text(page: Weak<CanvasPage>, surface: &gtk::Fixed, b: &CanvasBlock, on_change: CanvasItemNotify)
-            -> CanvasItemRef {
+fn add_text(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    b: &CanvasBlock,
+    on_change: CanvasItemNotify,
+) -> CanvasItemRef {
     let view = gtk::TextView::new();
     view.add_css_class("canvas-text");
     view.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -480,8 +492,13 @@ fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &
     });
 }
 
-fn add_image(page: Weak<CanvasPage>, surface: &gtk::Fixed, dir: Option<&std::path::Path>, b: &CanvasBlock,
-             on_change: CanvasItemNotify) -> CanvasItemRef {
+fn add_image(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    dir: Option<&std::path::Path>,
+    b: &CanvasBlock,
+    on_change: CanvasItemNotify,
+) -> CanvasItemRef {
     let area = gtk::DrawingArea::new();
     area.set_cursor_from_name(Some("move"));
     let it = item_base_new(page, surface, CANVAS_BLOCK_IMAGE, Some(area.upcast_ref()), on_change);
@@ -552,17 +569,32 @@ fn make_line(it: &CanvasItemRef) {
         }
     }
     let focus = gtk::EventControllerFocus::new();
-    focus.connect_enter(glib::clone!(#[weak] content, move |_| content.queue_draw()));
+    focus.connect_enter(glib::clone!(
+        #[weak]
+        content,
+        move |_| content.queue_draw()
+    ));
     let weak = Rc::downgrade(it);
-    focus.connect_leave(glib::clone!(#[weak] content, move |_| {
-        // The line lost the focus: no point picked any more
-        if let Some(mut i) = weak.upgrade().as_ref().and_then(|it| it.try_borrow_mut().ok()) {
-            i.active_point = -1;
+    focus.connect_leave(glib::clone!(
+        #[weak]
+        content,
+        move |_| {
+            // The line lost the focus: no point picked any more
+            if let Some(mut i) = weak.upgrade().as_ref().and_then(|it| it.try_borrow_mut().ok()) {
+                i.active_point = -1;
+            }
+            content.queue_draw();
         }
-        content.queue_draw();
-    }));
+    ));
     frame.add_controller(focus);
-    frame.connect_notify_local(Some("css-classes"), glib::clone!(#[weak] content, move |_, _| content.queue_draw()));
+    frame.connect_notify_local(
+        Some("css-classes"),
+        glib::clone!(
+            #[weak]
+            content,
+            move |_, _| content.queue_draw()
+        ),
+    );
 }
 
 /// hit (a widget picked on the page) is in the label being typed in
@@ -591,7 +623,11 @@ fn fit_label_on_map(view: &gtk::TextView) {
             frames.set(frames.get() + 1);
             let width = view.width();
             if width <= 0 {
-                return if frames.get() < LABEL_FIT_FRAMES { glib::ControlFlow::Continue } else { glib::ControlFlow::Break };
+                return if frames.get() < LABEL_FIT_FRAMES {
+                    glib::ControlFlow::Continue
+                } else {
+                    glib::ControlFlow::Break
+                };
             }
             let (_, nat, _, _) = view.measure(gtk::Orientation::Vertical, width);
             if nat == view.height() || frames.get() >= LABEL_FIT_FRAMES {
@@ -643,8 +679,12 @@ fn add_label(it: &CanvasItemRef, text: &str) {
     i.label = Some(view);
 }
 
-fn add_shape(page: Weak<CanvasPage>, surface: &gtk::Fixed, b: &CanvasBlock, on_change: CanvasItemNotify)
-             -> CanvasItemRef {
+fn add_shape(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    b: &CanvasBlock,
+    on_change: CanvasItemNotify,
+) -> CanvasItemRef {
     let area = gtk::DrawingArea::new();
     area.set_cursor_from_name(Some("move"));
     let it = item_base_new(page, surface, CANVAS_BLOCK_SHAPE, Some(area.upcast_ref()), on_change);
@@ -676,12 +716,22 @@ fn add_shape(page: Weak<CanvasPage>, surface: &gtk::Fixed, b: &CanvasBlock, on_c
     it
 }
 
-fn add_table(page: Weak<CanvasPage>, surface: &gtk::Fixed, b: &CanvasBlock, on_change: CanvasItemNotify)
-             -> CanvasItemRef {
+fn add_table(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    b: &CanvasBlock,
+    on_change: CanvasItemNotify,
+) -> CanvasItemRef {
     let it = item_base_new(page, surface, CANVAS_BLOCK_TABLE, None, on_change);
     // The table's own copy of its cells, edited by its widget
-    let tb = CanvasBlock { kind: CANVAS_BLOCK_TABLE, table_rows: b.table_rows, table_cols: b.table_cols,
-                           cells: b.cells.clone(), col_widths: b.col_widths.clone(), ..CanvasBlock::default() };
+    let tb = CanvasBlock {
+        kind: CANVAS_BLOCK_TABLE,
+        table_rows: b.table_rows,
+        table_cols: b.table_cols,
+        cells: b.cells.clone(),
+        col_widths: b.col_widths.clone(),
+        ..CanvasBlock::default()
+    };
     let weak = Rc::downgrade(&it);
     let on_change: Rc<dyn Fn()> = Rc::new(move || {
         if let Some(it) = weak.upgrade() {
@@ -709,8 +759,13 @@ fn add_table(page: Weak<CanvasPage>, surface: &gtk::Fixed, b: &CanvasBlock, on_c
 
 /// A block of the page on surface (pictures read from dir); None when
 /// its kind has no widget
-pub fn canvas_item_new(page: Weak<CanvasPage>, surface: &gtk::Fixed, dir: Option<&std::path::Path>, b: &CanvasBlock,
-                       on_change: CanvasItemNotify) -> Option<CanvasItemRef> {
+pub fn canvas_item_new(
+    page: Weak<CanvasPage>,
+    surface: &gtk::Fixed,
+    dir: Option<&std::path::Path>,
+    b: &CanvasBlock,
+    on_change: CanvasItemNotify,
+) -> Option<CanvasItemRef> {
     adopt();
     let it = match b.kind {
         CANVAS_BLOCK_TEXT => add_text(page, surface, b, on_change),

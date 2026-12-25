@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as doc, DocWriter};
 use crate::glib;
+use crate::preview::preview_doc::{self as doc, DocWriter};
 use std::ffi::c_int;
 
 // LogLevel
@@ -68,7 +68,8 @@ fn zone_length(p: &[u8]) -> usize {
     }
 }
 
-const MONTHS: [&[u8; 3]; 12] = [b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec"];
+const MONTHS: [&[u8; 3]; 12] =
+    [b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec"];
 
 pub fn timestamp_length(line: &[u8]) -> usize {
     let bracket = at(line, 0) == b'[';
@@ -77,7 +78,13 @@ pub fn timestamp_length(line: &[u8]) -> usize {
     let rest = p.len();
     let mut n = 0;
     // 2026-10-29[T ]10:00:00[.123][Z]
-    if digits(p, 4) && rest > 10 && matches!(p[4], b'-' | b'/') && digits(&p[5..], 2) && p[7] == p[4] && digits(&p[8..], 2) {
+    if digits(p, 4)
+        && rest > 10
+        && matches!(p[4], b'-' | b'/')
+        && digits(&p[5..], 2)
+        && p[7] == p[4]
+        && digits(&p[8..], 2)
+    {
         n = 10;
         if matches!(at(p, n), b'T' | b' ') {
             let c = clock_length(&p[n + 1..]);
@@ -88,7 +95,12 @@ pub fn timestamp_length(line: &[u8]) -> usize {
         }
     } else if rest >= 15 {
         // syslog: "Oct 29 10:00:00"
-        if MONTHS.iter().any(|m| p.starts_with(*m)) && p[3] == b' ' && (p[4] == b' ' || p[4].is_ascii_digit()) && p[5].is_ascii_digit() && p[6] == b' ' {
+        if MONTHS.iter().any(|m| p.starts_with(*m))
+            && p[3] == b' '
+            && (p[4] == b' ' || p[4].is_ascii_digit())
+            && p[5].is_ascii_digit()
+            && p[6] == b' '
+        {
             let c = clock_length(&p[7..]);
             n = if c > 0 { 7 + c } else { 0 };
         }
@@ -156,7 +168,8 @@ pub fn line_level(line: &[u8]) -> (c_int, usize, usize) {
         // Upper case words, or Title / lower case inside brackets / before ':'
         let word = &line[i..j];
         let upper = word.iter().all(u8::is_ascii_uppercase);
-        let marked = (i > 0 && matches!(line[i - 1], b'[' | b'<')) || (j < len && matches!(line[j], b']' | b':' | b'>'));
+        let marked =
+            (i > 0 && matches!(line[i - 1], b'[' | b'<')) || (j < len && matches!(line[j], b']' | b':' | b'>'));
         if upper || marked {
             if let Some(&(_, level)) = LEVELS.iter().find(|(w, _)| word.eq_ignore_ascii_case(w.as_bytes())) {
                 return (level, i, j - i);

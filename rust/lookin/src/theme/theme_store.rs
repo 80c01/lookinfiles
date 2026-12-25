@@ -6,13 +6,15 @@
 
 use crate::core::app_paths::app_config_path;
 use crate::glib::{self, cstring};
+use crate::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size, fonts_valid_family};
+use crate::theme::palette::{
+    palette_color, palette_description, palette_lookup, palette_name, palette_parse_color, palette_reset, palette_set,
+};
 use gtk4::gio;
 use gtk4::glib::{Error, KeyFile, KeyFileFlags};
 use std::collections::HashMap;
-use std::sync::Mutex;
-use crate::theme::fonts::{fonts_reset, fonts_set, fonts_valid_family, fonts_family, fonts_size};
-use crate::theme::palette::{palette_color, palette_description, palette_lookup, palette_name, palette_parse_color, palette_reset, palette_set};
 use std::ffi::{c_int, CStr, CString};
+use std::sync::Mutex;
 
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 
@@ -30,11 +32,7 @@ const FONT_KEYS: [(&CStr, &CStr); FONT_COUNT] = [(c"ui", c"ui_size"), (c"code", 
 // Built-in themes, in list order. Dark Modern is the palette and font
 // defaults.
 const BUILTIN_THEMES: [&str; 3] = [
-    concat!(
-        "[Theme]\n",
-        "name=Dark Modern\n",
-        "dark=true\n",
-    ),
+    concat!("[Theme]\n", "name=Dark Modern\n", "dark=true\n",),
     // VS Code Light Modern / Light+
     concat!(
         "[Theme]\n",
@@ -288,7 +286,10 @@ fn parse_theme_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
             }
             b"icons" => {
                 if !icon_set_valid(&v) {
-                    return Err(fail(&[&b"[Theme] icons: "[..], &quoted(&v), b" is not an icon set name (letters, digits, - and _)"].concat()));
+                    return Err(fail(
+                        &[&b"[Theme] icons: "[..], &quoted(&v), b" is not an icon set name (letters, digits, - and _)"]
+                            .concat(),
+                    ));
                 }
                 t.icon_set = Some(cstring(&v));
             }
@@ -308,7 +309,9 @@ fn parse_colors_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
             return Err(fail(&[&b"[Colors] "[..], &key, b": unknown colour role"].concat()));
         }
         let Some(color) = palette_parse_color(&v) else {
-            return Err(fail(&[&b"[Colors] "[..], &key, b": ", &quoted(&v), b" is not a colour (#rgb or #rrggbb)"].concat()));
+            return Err(fail(
+                &[&b"[Colors] "[..], &key, b": ", &quoted(&v), b" is not a colour (#rgb or #rrggbb)"].concat(),
+            ));
         };
         t.colors.insert(key, color[..7].to_vec());
     }
@@ -323,13 +326,18 @@ fn parse_fonts_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
             if key == family_key.to_bytes() {
                 known = true;
                 if !fonts_valid_family(&v) {
-                    return Err(fail(&[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat()));
+                    return Err(fail(
+                        &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat(),
+                    ));
                 }
                 t.font_family[r] = Some(cstring(&v));
             } else if key == size_key.to_bytes() {
                 known = true;
                 let (size, read) = glib::ascii_strtoll(&v);
-                if v.is_empty() || read != v.len() || !((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&size) {
+                if v.is_empty()
+                    || read != v.len()
+                    || !((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&size)
+                {
                     let range = format!(" is not a size in pixels ({FONTS_MIN_SIZE} to {FONTS_MAX_SIZE})");
                     return Err(fail(&[&b"[Fonts] "[..], &key, b": ", &quoted(&v), range.as_bytes()].concat()));
                 }
@@ -392,7 +400,9 @@ fn add_bundled_themes(themes: &mut Vec<Theme>) {
     let mut names: Vec<String> = children.iter().map(|c| c.to_string()).filter(|c| c.ends_with(".ini")).collect();
     names.sort();
     for name in names {
-        let Ok(bytes) = gio::resources_lookup_data(&format!("{dir}{name}"), gio::ResourceLookupFlags::NONE) else { continue };
+        let Ok(bytes) = gio::resources_lookup_data(&format!("{dir}{name}"), gio::ResourceLookupFlags::NONE) else {
+            continue;
+        };
         let t = theme_parse(&bytes, None);
         let Ok(t) = t else { panic!("bundled theme {name} does not parse") };
         put_theme(themes, t);
@@ -413,10 +423,11 @@ pub fn theme_store_list(dir: Option<&[u8]>, mut errors: Option<&mut Vec<Vec<u8>>
     let Some(dir) = dir.map(glib::until_nul) else { return themes };
     let Ok(entries) = std::fs::read_dir(glib::path_from_bytes(dir)) else { return themes };
     // Sorted file names: the same order on every run
-    let mut names: Vec<Vec<u8>> = entries.filter_map(|e| e.ok())
-                                         .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
-                                         .filter(|n| n.ends_with(b".ini"))
-                                         .collect();
+    let mut names: Vec<Vec<u8>> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+        .filter(|n| n.ends_with(b".ini"))
+        .collect();
     names.sort();
     for name in names {
         let path = glib::build_filename(dir, &name);
@@ -458,7 +469,9 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
         let Some(t) = theme_store_find(themes, n) else {
             let message = match chain.last() {
                 None => [&b"no theme named "[..], &quoted(n)].concat(),
-                Some(last) => [last.name.to_bytes(), b" inherits from ", &quoted(n), b", which does not exist"].concat(),
+                Some(last) => {
+                    [last.name.to_bytes(), b" inherits from ", &quoted(n), b", which does not exist"].concat()
+                }
             };
             return Err(fail(&message));
         };

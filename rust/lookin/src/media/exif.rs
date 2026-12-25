@@ -374,7 +374,8 @@ fn find_previews(t: &Tiff, mut off: usize, depth: u32, best: &mut (usize, usize)
             jpeg_len = strip_len;
         }
         // Where C's sums wrap it reads out of bounds: no preview here
-        let inside = jpeg_off.checked_add(jpeg_len).is_some_and(|e| e <= t.len()) && jpeg_off.checked_add(2).is_some_and(|e| e <= t.len());
+        let inside = jpeg_off.checked_add(jpeg_len).is_some_and(|e| e <= t.len())
+            && jpeg_off.checked_add(2).is_some_and(|e| e <= t.len());
         if jpeg_len > best.1 && inside && t.data[jpeg_off] == 0xFF && t.data[jpeg_off + 1] == 0xD8 {
             *best = (jpeg_off, jpeg_len);
         }
@@ -500,7 +501,11 @@ fn printf_ints(format: &[u8], args: &[c_int]) -> Vec<u8> {
         let v = args.get(index).copied().unwrap_or(0);
         next = index + 1;
         let text = if zero {
-            if v < 0 { format!("-{:0w$}", -(v as i64), w = width.saturating_sub(1)) } else { format!("{v:0width$}") }
+            if v < 0 {
+                format!("-{:0w$}", -(v as i64), w = width.saturating_sub(1))
+            } else {
+                format!("{v:0width$}")
+            }
         } else {
             format!("{v:width$}")
         };
@@ -634,8 +639,10 @@ mod tests {
         assert_eq!(scan_date(b"2026:10:29 10:00:05"), Some([2026, 10, 29, 10, 0]));
         assert_eq!(scan_date(b" 2026:1:2  3:4"), Some([2026, 1, 2, 3, 4]));
         assert_eq!(scan_date(b"2026-10-29"), None);
-        assert_eq!(printf_ints(b"Taken %1$04d-%2$02d-%3$02d %4$02d:%5$02d", &[2026, 1, 2, 3, 4]),
-                   b"Taken 2026-01-02 03:04");
+        assert_eq!(
+            printf_ints(b"Taken %1$04d-%2$02d-%3$02d %4$02d:%5$02d", &[2026, 1, 2, 3, 4]),
+            b"Taken 2026-01-02 03:04"
+        );
         assert_eq!(printf_ints(b"%3$d/%2$d/%1$d %4$02d:%5$02d", &[2026, 1, 2, 3, 4]), b"2/1/2026 03:04");
         assert_eq!(printf_ints(b"%d%% %5d", &[7, 42]), b"7%    42");
     }

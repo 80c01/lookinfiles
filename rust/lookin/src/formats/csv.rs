@@ -2,10 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::TableView;
 use crate::formats::table_order::{first_row_is_header, RowOrder, SortKey};
 use crate::gettext::nc;
 use crate::glib;
+use crate::preview::preview_doc::TableView;
 use std::ffi::CStr;
 
 const CANDIDATES: [u8; 4] = *b",;\t|";
@@ -89,7 +89,11 @@ fn csv_parse_cells(text: &[u8], separator: u8, max_rows: u32) -> CsvData {
     out.n_rows = each_row(text, separator, first, |cells, _, _| {
         out.n_cols = out.n_cols.max(cells.len() as u32);
         out.rows.push(std::mem::take(cells));
-        if (out.rows.len() as u32) < max_rows { Next::Read } else { Next::Count }
+        if (out.rows.len() as u32) < max_rows {
+            Next::Read
+        } else {
+            Next::Count
+        }
     });
     out
 }
@@ -107,7 +111,12 @@ enum Next {
 /// Calls row with the cells of each row read and its place in text
 /// (start, end: its line break not included); the number of rows met.
 /// Blank lines are no rows.
-fn each_row(text: &[u8], separator: u8, first: Next, mut row: impl FnMut(&mut Vec<Vec<u8>>, usize, usize) -> Next) -> u32 {
+fn each_row(
+    text: &[u8],
+    separator: u8,
+    first: Next,
+    mut row: impl FnMut(&mut Vec<Vec<u8>>, usize, usize) -> Next,
+) -> u32 {
     let mut n_rows = 0;
     let mut cells: Vec<Vec<u8>> = Vec::new();
     let mut cell: Vec<u8> = Vec::new();
@@ -190,8 +199,14 @@ pub struct CsvSelection {
 /// The rows of a CSV text (after its header row) whose cells hold the
 /// filter of view, in its order, the first max_rows; None when cancelled.
 /// The whole text is read, only the sort keys are kept.
-pub fn csv_select(text: &[u8], separator: u8, header: bool, view: &TableView, max_rows: u32,
-                  cancelled: &dyn Fn() -> bool) -> Option<CsvSelection> {
+pub fn csv_select(
+    text: &[u8],
+    separator: u8,
+    header: bool,
+    view: &TableView,
+    max_rows: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<CsvSelection> {
     const CHECK_ROWS: u32 = 1024;
     let order = RowOrder::new(view, 0, separator);
     let mut found: Vec<(SortKey, (u32, usize, usize))> = Vec::new();
@@ -219,7 +234,9 @@ pub fn csv_select(text: &[u8], separator: u8, header: bool, view: &TableView, ma
     let rows = found
         .iter()
         .take(max_rows as usize)
-        .map(|&(_, (number, start, end))| (number, csv_parse(&text[start..end], separator, 1).rows.pop().unwrap_or_default()))
+        .map(|&(_, (number, start, end))| {
+            (number, csv_parse(&text[start..end], separator, 1).rows.pop().unwrap_or_default())
+        })
         .collect();
     Some(CsvSelection { rows, matched })
 }

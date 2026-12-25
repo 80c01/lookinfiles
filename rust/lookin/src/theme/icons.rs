@@ -27,7 +27,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_int, CStr};
 
-
 /// Name used by callers, then the names tried in order (the last one is
 /// built into GTK)
 struct IconFallback {
@@ -185,7 +184,8 @@ fn eprint_glib(text: &str) {
 /// earlier plain one the theme lacks.
 fn bundled_themed_icon(name: &[u8]) -> gio::Icon {
     let name = text(name);
-    let names = [format!("lookin-set-{name}-symbolic"), format!("lookin-set-{name}"), format!("lookin-{name}-symbolic")];
+    let names =
+        [format!("lookin-set-{name}-symbolic"), format!("lookin-set-{name}"), format!("lookin-{name}-symbolic")];
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     gio::ThemedIcon::from_names(&refs).upcast()
 }
@@ -233,7 +233,11 @@ fn themed_icon_with_fallbacks(icon_name: &[u8]) -> gio::Icon {
     if let Some(d) = &display {
         // Report an icon that no name of the chain can provide (caught by make ui-test)
         if !theme_of(d).has_gicon(&icon) {
-            glib::g_warning!(None::<&str>, "icons: no icon available for \"{}\" in the current icon theme", text(icon_name));
+            glib::g_warning!(
+                None::<&str>,
+                "icons: no icon available for \"{}\" in the current icon theme",
+                text(icon_name)
+            );
         }
         if debug {
             debug_print_icon(d, icon_name, &icon);
@@ -530,8 +534,13 @@ fn coloured_paintable(gicon: &gio::Icon, color: &[u8]) -> gdk::Paintable {
     let p: FileTypePaintable = glib::Object::new();
     if let Some(display) = gdk::Display::default() {
         // Scale 2: sharp on HiDPI screens, scaled down elsewhere
-        let icon = theme_of(&display).lookup_by_gicon(gicon, FILE_TYPE_PAINTABLE_SIZE, 2, gtk4::TextDirection::None,
-                                                      gtk4::IconLookupFlags::empty());
+        let icon = theme_of(&display).lookup_by_gicon(
+            gicon,
+            FILE_TYPE_PAINTABLE_SIZE,
+            2,
+            gtk4::TextDirection::None,
+            gtk4::IconLookupFlags::empty(),
+        );
         *p.imp().icon.borrow_mut() = Some(icon);
     }
     let role_name = [b"icon_".as_slice(), color].concat();
@@ -558,7 +567,12 @@ pub fn glyph_paintable_new(glyph: Option<&[u8]>) -> gdk::Paintable {
 
 /// paintable at it, then a space, all with tag: a tag that sets paragraph
 /// properties must cover the paragraph's first character
-fn insert_paintable_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, paintable: &gdk::Paintable, tag: Option<&str>) {
+fn insert_paintable_at(
+    buffer: &gtk4::TextBuffer,
+    it: &mut gtk4::TextIter,
+    paintable: &gdk::Paintable,
+    tag: Option<&str>,
+) {
     let start = buffer.create_mark(None, it, true);
     buffer.insert_paintable(it, paintable);
     buffer.insert(it, " ");
@@ -574,8 +588,12 @@ pub fn text_insert_glyph_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, 
 }
 
 /// The file-type icon of name at it, then a space, all with tag
-pub fn text_insert_file_icon_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &[u8], is_dir: bool,
-                                tag: Option<&str>) {
+pub fn text_insert_file_icon_at(
+    buffer: &gtk4::TextBuffer,
+    it: &mut gtk4::TextIter,
+    name: &[u8],
+    is_dir: bool,
+    tag: Option<&str>,
+) {
     insert_paintable_at(buffer, it, &file_type_paintable_new(name, is_dir), tag);
 }
-

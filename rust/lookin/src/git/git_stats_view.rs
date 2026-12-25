@@ -8,11 +8,13 @@
 
 use crate::cmacros::{max, min};
 use crate::gettext::{ntr, tr};
-use crate::git::git_code_view::{git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget,
-                                GitCodeView};
+use crate::git::git_code_view::{
+    git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget, GitCodeView,
+};
 use crate::git::git_stats::{git_stats_read, GitStats};
-use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart, GIT_CHART_CALENDAR,
-                                   GIT_CHART_MONTHS, GIT_CHART_PUNCH};
+use crate::git::git_stats_charts::{
+    git_stats_chart_new, git_stats_chart_set, GitStatsChart, GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH,
+};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;

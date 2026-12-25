@@ -43,12 +43,20 @@ fn program(engine: c_int) -> &'static [u8] {
 
 /// The program of engine: "docker" or "podman"
 pub fn engine_program(engine: c_int) -> &'static CStr {
-    if engine == PODMAN { c"podman" } else { c"docker" }
+    if engine == PODMAN {
+        c"podman"
+    } else {
+        c"docker"
+    }
 }
 
 /// The name of engine: "Docker" or "Podman"
 pub fn engine_name(engine: c_int) -> &'static CStr {
-    if engine == PODMAN { c"Podman" } else { c"Docker" }
+    if engine == PODMAN {
+        c"Podman"
+    } else {
+        c"Docker"
+    }
 }
 
 /// The engine whose program is name, -1 for none
@@ -89,7 +97,9 @@ pub fn parse(output: &[u8]) -> Vec<Container> {
         let [id, name, image, state, status, created, ports] = fields.map(|f| glib::cstring(&f));
         out.push(Container { id, name, image, state, status, created, ports, running });
     }
-    out.sort_by(|a, b| b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.to_bytes(), b.name.to_bytes())));
+    out.sort_by(|a, b| {
+        b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.to_bytes(), b.name.to_bytes()))
+    });
     out
 }
 

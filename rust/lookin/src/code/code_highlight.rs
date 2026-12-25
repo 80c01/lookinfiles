@@ -6,18 +6,20 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with,
-                              code_intel_server_column, CODE_INTEL_READY};
+use crate::code::code_intel::{
+    code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with, code_intel_server_column,
+    CODE_INTEL_READY,
+};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
+use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::formats::json_view::JsonValue;
-use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::editor::editor_defs::{tab_buffer, tab_path, tab_view};
+use crate::formats::json_view::JsonValue;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
 use std::cell::RefCell;
@@ -36,13 +38,13 @@ struct Highlight {
     tab: Weak<EditorTab>,
     buffer: TextBuffer,
     timer: Option<glib::SourceId>,
-    serial: c_uint,  // of the latest lookup: older answers are dropped
-    request: i64,    // the server request running, or 0
-    shown: bool,     // the tag is applied
-    line: c_int,     // the word last looked up (byte indexes), line -1: none
+    serial: c_uint, // of the latest lookup: older answers are dropped
+    request: i64,   // the server request running, or 0
+    shown: bool,    // the tag is applied
+    line: c_int,    // the word last looked up (byte indexes), line -1: none
     start: c_int,
     end: c_int,
-    handlers: Vec<glib::SignalHandlerId>, // on the buffer
+    handlers: Vec<glib::SignalHandlerId>,           // on the buffer
     destroy_handler: Option<glib::SignalHandlerId>, // on the view
 }
 
@@ -123,8 +125,15 @@ fn lang_of(tab: &Tab) -> c_int {
     code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 
-fn on_server_highlights(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool,
-                        weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
+fn on_server_highlights(
+    app: App,
+    tab: &Tab,
+    result: Option<&JsonValue>,
+    utf8: bool,
+    weak: &Weak<RefCell<Highlight>>,
+    serial: c_uint,
+    word: &str,
+) {
     let Some(h) = weak.upgrade() else { return };
     let buf = {
         let mut hm = h.borrow_mut();
@@ -144,8 +153,8 @@ fn on_server_highlights(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: b
     for p in &places {
         let path = tab_path(tab).unwrap_or_default();
         let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
-        let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
-                                  iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
+        let (Some(s), Some(e)) =
+            (iter_at(&buf, p.line, byte(p.line, p.column)), iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
         else {
             continue;
         };
@@ -213,8 +222,15 @@ fn on_timer(h: &H) {
         let func = Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| {
             on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
         });
-        request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
-                                          c"textDocument/documentHighlight", params, func);
+        request = code_intel_request_with(
+            app,
+            tab,
+            CODE_INTEL_READY,
+            Some(PROVIDER),
+            c"textDocument/documentHighlight",
+            params,
+            func,
+        );
         h.borrow_mut().request = request;
     }
     if request == 0 {
@@ -282,9 +298,20 @@ pub fn code_highlight_attach(app: App, tab: &Tab) {
     if highlight_of(&view).is_some() {
         return;
     }
-    let h: H = Rc::new(RefCell::new(Highlight { app, tab: Rc::downgrade(tab), buffer: buffer.clone(), timer: None, serial: 0, request: 0,
-                                                shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
-                                                destroy_handler: None }));
+    let h: H = Rc::new(RefCell::new(Highlight {
+        app,
+        tab: Rc::downgrade(tab),
+        buffer: buffer.clone(),
+        timer: None,
+        serial: 0,
+        request: 0,
+        shown: false,
+        line: -1,
+        start: 0,
+        end: 0,
+        handlers: Vec::new(),
+        destroy_handler: None,
+    }));
     set_rust_data(&view, HIGHLIGHT_KEY, h.clone());
     let destroy = view.connect_destroy(on_view_destroy);
     let edited = |h: &H| {

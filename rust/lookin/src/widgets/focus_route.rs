@@ -13,10 +13,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
+use crate::core::app_events::{
+    app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
+};
 use crate::core::app_types::App;
-use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
-                              APP_EVENT_FOCUS_PREV_PANEL};
+use crate::core::app_types::Tab;
 use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
@@ -59,12 +60,11 @@ pub struct Focus {
 
 impl Default for Focus {
     fn default() -> Self {
-        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: None,
-                nav_keys: false }
+        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: None, nav_keys: false }
     }
 }
 
-// --- The application state 
+// --- The application state
 
 fn app_window(app: App) -> Option<gtk::Window> {
     app.window.get()
@@ -653,8 +653,11 @@ fn stop(handled: bool) -> Propagation {
 // --- Panel and tab keys of the global mode in every page of a notebook
 
 /// A key controller on widget (in the capture phase or not)
-fn add_keys(widget: &gtk::Widget, capture: bool,
-            handler: impl Fn(&gtk::EventControllerKey, gdk::Key, gdk::ModifierType) -> bool + 'static) {
+fn add_keys(
+    widget: &gtk::Widget,
+    capture: bool,
+    handler: impl Fn(&gtk::EventControllerKey, gdk::Key, gdk::ModifierType) -> bool + 'static,
+) {
     let keys = gtk::EventControllerKey::new();
     if capture {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -727,7 +730,13 @@ fn list_scroll(list: &gtk::Widget, pos: u32, n: u32, align: f64) {
     let page = adj.page_size();
     let value = pos as f64 * h - align * (page - h);
     let hi = (upper - page).max(0.0);
-    adj.set_value(if value > hi { hi } else if value < 0.0 { 0.0 } else { value });
+    adj.set_value(if value > hi {
+        hi
+    } else if value < 0.0 {
+        0.0
+    } else {
+        value
+    });
 }
 
 fn is_modifier_key(keyval: gdk::Key) -> bool {
@@ -737,8 +746,13 @@ fn is_modifier_key(keyval: gdk::Key) -> bool {
         || keyval == gdk::Key::ISO_Level5_Shift
 }
 
-fn list_key(app: App, selection: &gtk::SingleSelection, list: &gtk::Widget, keyval: gdk::Key,
-            state: gdk::ModifierType) -> bool {
+fn list_key(
+    app: App,
+    selection: &gtk::SingleSelection,
+    list: &gtk::Widget,
+    keyval: gdk::Key,
+    state: gdk::ModifierType,
+) -> bool {
     let mut next = nav_keys::PREFIX_NONE;
     let action = nav_keys_lookup(nav_style(app), nav_prefix(app), keyval.into_glib(), state.bits(), Some(&mut next));
     set_nav_prefix(app, next);
@@ -777,7 +791,11 @@ fn list_key(app: App, selection: &gtk::SingleSelection, list: &gtk::Widget, keyv
         }
         nav_keys::PAGE_DOWN => {
             if n > 0 {
-                list_select(list, selection, if none { 0 } else { cur.wrapping_add(list_page_rows(list, n)).min(n - 1) });
+                list_select(
+                    list,
+                    selection,
+                    if none { 0 } else { cur.wrapping_add(list_page_rows(list, n)).min(n - 1) },
+                );
             }
             true
         }
@@ -855,11 +873,17 @@ fn text_empty(entry: &gtk::Widget) -> bool {
     entry.dynamic_cast_ref::<gtk::Editable>().is_none_or(|e| e.text().is_empty())
 }
 
-fn list_filter_key(app: App, list: &gtk::Widget, entry: &gtk::Widget, keyval: gdk::Key,
-                   state: gdk::ModifierType) -> bool {
+fn list_filter_key(
+    app: App,
+    list: &gtk::Widget,
+    entry: &gtk::Widget,
+    keyval: gdk::Key,
+    state: gdk::ModifierType,
+) -> bool {
     let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
     let cancel = (mods.is_empty() && keyval == gdk::Key::Escape)
-        || (mods == gdk::ModifierType::CONTROL_MASK && keyval.to_lower() == gdk::Key::g
+        || (mods == gdk::ModifierType::CONTROL_MASK
+            && keyval.to_lower() == gdk::Key::g
             && nav_style(app) == NAV_STYLE_EMACS);
     if cancel {
         if !text_empty(entry) {

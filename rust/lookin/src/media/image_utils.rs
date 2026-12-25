@@ -25,8 +25,13 @@ pub const FIT_IMAGE_MAX_WIDTH: c_int = 2560;
 pub fn texture_new_for_pixbuf(pixbuf: &Pixbuf) -> gdk::Texture {
     // GdkPixbuf stores 8-bit RGB or RGBA (not premultiplied) rows
     let format = if pixbuf.has_alpha() { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
-    gdk::MemoryTexture::new(pixbuf.width(), pixbuf.height(), format, &pixbuf.read_pixel_bytes(),
-                            pixbuf.rowstride() as usize)
+    gdk::MemoryTexture::new(
+        pixbuf.width(),
+        pixbuf.height(),
+        format,
+        &pixbuf.read_pixel_bytes(),
+        pixbuf.rowstride() as usize,
+    )
     .upcast()
 }
 

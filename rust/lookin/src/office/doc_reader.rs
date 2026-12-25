@@ -5,13 +5,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::OwnedDoc;
 use crate::gettext::tr;
 use crate::glib;
+use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
+use crate::preview::preview_doc::OwnedDoc;
 use std::ffi::{c_int, CString};
-use crate::office::doc_pages::doc_pages_or_text;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
 const TABLE_MAX_STREAM: usize = 32 * 1024 * 1024;
@@ -39,7 +39,9 @@ fn u32_at(b: &[u8], i: usize) -> u32 {
 
 /// Windows-1252 bytes 0x80-0x9F (the others are Latin-1)
 const CP1252: [u32; 32] = [
-    0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
+    0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD,
+    0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A,
+    0x0153, 0xFFFD, 0x017E, 0x0178,
 ];
 
 fn from_cp1252(b: u8) -> u32 {
@@ -51,7 +53,10 @@ fn from_cp1252(b: u8) -> u32 {
 }
 
 /// Colours of the ico index (sprmCIco, sprmCHighlight); 0 is automatic
-const ICO: [u32; 17] = [COLOR_NONE, 0x000000, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0xFFFF00, 0xFFFFFF, 0x000080, 0x008080, 0x008000, 0x800080, 0x800000, 0x808000, 0x808080, 0xC0C0C0];
+const ICO: [u32; 17] = [
+    COLOR_NONE, 0x000000, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0xFFFF00, 0xFFFFFF, 0x000080, 0x008080,
+    0x008000, 0x800080, 0x800000, 0x808000, 0x808080, 0xC0C0C0,
+];
 
 #[derive(Clone, Copy)]
 struct DocChar {
@@ -85,7 +90,20 @@ struct CharProps {
 
 impl CharProps {
     fn unset() -> CharProps {
-        CharProps { bold: UNSET, italic: UNSET, underline: UNSET, strike: UNSET, caps: UNSET, hidden: UNSET, vert: UNSET, size: UNSET, font: UNSET, color: -1, highlight: -1, istd: UNSET }
+        CharProps {
+            bold: UNSET,
+            italic: UNSET,
+            underline: UNSET,
+            strike: UNSET,
+            caps: UNSET,
+            hidden: UNSET,
+            vert: UNSET,
+            size: UNSET,
+            font: UNSET,
+            color: -1,
+            highlight: -1,
+            istd: UNSET,
+        }
     }
 
     /// Everything but the style
@@ -116,7 +134,21 @@ struct ParaProps {
 
 impl ParaProps {
     fn unset() -> ParaProps {
-        ParaProps { in_table: false, ttp: false, ilfo: 0, ilvl: 0, outline: UNSET, heading: 0, jc: UNSET, left: UNSET, right: UNSET, first: UNSET, before: UNSET, after: UNSET, page_break: UNSET }
+        ParaProps {
+            in_table: false,
+            ttp: false,
+            ilfo: 0,
+            ilvl: 0,
+            outline: UNSET,
+            heading: 0,
+            jc: UNSET,
+            left: UNSET,
+            right: UNSET,
+            first: UNSET,
+            before: UNSET,
+            after: UNSET,
+            page_break: UNSET,
+        }
     }
 }
 
@@ -220,7 +252,11 @@ fn char_sprm(r: &mut CharProps, sprm: u16, op: &[u8]) {
         0x2A42 => r.color = ico(op[0]),
         0x2A0C => r.highlight = ico(op[0]),
         0x6870 if size >= 4 => {
-            r.color = if op[3] == 0xFF { COLOR_NONE as i64 } else { ((op[0] as i64) << 16) | ((op[1] as i64) << 8) | op[2] as i64 };
+            r.color = if op[3] == 0xFF {
+                COLOR_NONE as i64
+            } else {
+                ((op[0] as i64) << 16) | ((op[1] as i64) << 8) | op[2] as i64
+            };
         }
         _ => {}
     }
@@ -255,7 +291,11 @@ fn read_fkps(word: &[u8], plc: &[u8], paras: Option<&mut Vec<ParaRun>>, mut runs
                 let mut r = ParaRun { fc_start: fcs, fc_end: fce, istd: 0, p: ParaProps::unset() };
                 if b != 0 && b * 2 + 2 < FKP_SIZE {
                     let px = b * 2;
-                    let (len, d) = if page[px] != 0 { (2 * page[px] as usize - 1, px + 1) } else { (2 * page[px + 1] as usize, px + 2) };
+                    let (len, d) = if page[px] != 0 {
+                        (2 * page[px] as usize - 1, px + 1)
+                    } else {
+                        (2 * page[px + 1] as usize, px + 2)
+                    };
                     if len >= 2 && d + len <= FKP_SIZE {
                         r.istd = u16_at(page, d);
                         each_sprm(&page[d + 2..d + len], |s, op| para_sprm(&mut r.p, s, op));
@@ -454,7 +494,16 @@ fn merge_char(dst: &mut CharProps, src: &CharProps) {
 }
 
 fn merge_para(dst: &mut ParaProps, src: &ParaProps) {
-    for (d, s) in [(&mut dst.jc, src.jc), (&mut dst.left, src.left), (&mut dst.right, src.right), (&mut dst.first, src.first), (&mut dst.before, src.before), (&mut dst.after, src.after), (&mut dst.page_break, src.page_break), (&mut dst.outline, src.outline)] {
+    for (d, s) in [
+        (&mut dst.jc, src.jc),
+        (&mut dst.left, src.left),
+        (&mut dst.right, src.right),
+        (&mut dst.first, src.first),
+        (&mut dst.before, src.before),
+        (&mut dst.after, src.after),
+        (&mut dst.page_break, src.page_break),
+        (&mut dst.outline, src.outline),
+    ] {
         if s != UNSET {
             *d = s;
         }
@@ -463,7 +512,20 @@ fn merge_para(dst: &mut ParaProps, src: &ParaProps) {
 
 /// Character properties of a run in a paragraph of style istd
 fn resolve_char(sheet: &Sheet, istd: u32, direct: Option<&CharProps>) -> CharProps {
-    let mut out = CharProps { bold: 0, italic: 0, underline: 0, strike: 0, caps: 0, hidden: 0, vert: 0, size: 20, font: sheet.default_font, color: COLOR_NONE as i64, highlight: COLOR_NONE as i64, istd: UNSET };
+    let mut out = CharProps {
+        bold: 0,
+        italic: 0,
+        underline: 0,
+        strike: 0,
+        caps: 0,
+        hidden: 0,
+        vert: 0,
+        size: 20,
+        font: sheet.default_font,
+        color: COLOR_NONE as i64,
+        highlight: COLOR_NONE as i64,
+        istd: UNSET,
+    };
     let mut styled = false;
     let mut sti = 0x0FFE;
     for st in style_chain(sheet, istd) {
@@ -541,7 +603,22 @@ struct Out<'a> {
 impl<'a> Out<'a> {
     fn new(doc: &'a Doc, font: Option<&[u8]>, size: f64, max_chars: usize) -> Out<'a> {
         let w = DocBuilder::new(font, size);
-        Out { w, sheet: &doc.sheet, paras: &doc.paras, runs: &doc.runs, max_chars, truncated: false, table_open: false, row_open: false, cell_open: false, link: false, pending: Vec::new(), pending_props: CharProps::unset(), has_pending: false, last: None }
+        Out {
+            w,
+            sheet: &doc.sheet,
+            paras: &doc.paras,
+            runs: &doc.runs,
+            max_chars,
+            truncated: false,
+            table_open: false,
+            row_open: false,
+            cell_open: false,
+            link: false,
+            pending: Vec::new(),
+            pending_props: CharProps::unset(),
+            has_pending: false,
+            last: None,
+        }
     }
 
     fn run_from_props(&self, p: &CharProps) -> DocRun {
@@ -942,14 +1019,29 @@ fn invalid(message: CString) -> ::glib::Error {
 /// The preview of the Word document of a compound file: the text view or
 /// the pages (pages), title and subtitle on top, max_text characters at
 /// most
-pub fn doc_reader_preview(ole: &mut OleReader, title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, DocReadError> {
+pub fn doc_reader_preview(
+    ole: &mut OleReader,
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> Result<OwnedDoc, DocReadError> {
     let failed = |error| DocReadError { error, encrypted: false };
     let word = ole.read(b"WordDocument", WORD_MAX_STREAM).map_err(failed)?;
     preview_word(ole, &word, title, subtitle, max_text, pages, zoom)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn preview_word(ole: &mut OleReader, word: &[u8], title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, DocReadError> {
+fn preview_word(
+    ole: &mut OleReader,
+    word: &[u8],
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> Result<OwnedDoc, DocReadError> {
     let failed = |error| DocReadError { error, encrypted: false };
     if word.len() < 0x20 {
         return Err(failed(invalid(tr("the document header is truncated"))));
@@ -964,7 +1056,14 @@ fn preview_word(ole: &mut OleReader, word: &[u8], title: &[u8], subtitle: Option
     }
     let limit = max_text.wrapping_mul(2).wrapping_add(1024); // characters read (field codes are skipped)
     let mut chars: Vec<DocChar> = Vec::new();
-    let mut doc = Doc { word, table: &[], clx: &[], sheet: Sheet { styles: Vec::new(), default_font: UNSET, fonts: Vec::new() }, paras: Vec::new(), runs: Vec::new() };
+    let mut doc = Doc {
+        word,
+        table: &[],
+        clx: &[],
+        sheet: Sheet { styles: Vec::new(), default_font: UNSET, fonts: Vec::new() },
+        paras: Vec::new(),
+        runs: Vec::new(),
+    };
     let mut error: Option<::glib::Error> = None;
     let mut tb: Option<Vec<u8>> = None;
     let mut ok = false;
@@ -1042,7 +1141,17 @@ fn preview_word(ole: &mut OleReader, word: &[u8], title: &[u8], subtitle: Option
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPageSetup, title: &[u8], subtitle: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> OwnedDoc {
+fn render_document(
+    doc: &Doc,
+    chars: &[DocChar],
+    fib: &Fib,
+    page: &DocPageSetup,
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> OwnedDoc {
     // Normal text at the preview's size
     let normal = resolve_char(&doc.sheet, 0, None);
     let size = if normal.size > 0 { normal.size as f64 / 2.0 } else { 10.0 };
@@ -1059,7 +1168,12 @@ fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPageSetup,
     if !doc.clx.is_empty() && fib.ccp_hdd > 0 && n_hdd >= 11 {
         if let Some(plc) = table_slice(doc.table, fib.fc_hdd, fib.lcb_hdd) {
             let base = fib.ccp_text.wrapping_add(fib.ccp_ftn);
-            let story = |i: usize| (base.wrapping_add(u32_at(plc, 4 * i).min(fib.ccp_hdd)), base.wrapping_add(u32_at(plc, 4 * (i + 1)).min(fib.ccp_hdd)));
+            let story = |i: usize| {
+                (
+                    base.wrapping_add(u32_at(plc, 4 * i).min(fib.ccp_hdd)),
+                    base.wrapping_add(u32_at(plc, 4 * (i + 1)).min(fib.ccp_hdd)),
+                )
+            };
             let (a, b) = story(7);
             header = render_story(doc, a, b, font, size);
             if header.is_none() && n_hdd >= 12 {
@@ -1071,6 +1185,15 @@ fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPageSetup,
         }
     }
     let note = truncated.then(|| tr("The document continues; the preview stops here."));
-    doc_pages_or_text(pages, title, subtitle, page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom)
+    doc_pages_or_text(
+        pages,
+        title,
+        subtitle,
+        page,
+        header.as_ref(),
+        &body,
+        footer.as_ref(),
+        note.as_ref().map(|n| n.to_bytes()),
+        zoom,
+    )
 }
-

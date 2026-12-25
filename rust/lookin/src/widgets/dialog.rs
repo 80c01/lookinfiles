@@ -30,12 +30,12 @@ pub const APP_RESPONSE_YES: c_int = -8;
 pub const APP_RESPONSE_NO: c_int = -9;
 pub const APP_RESPONSE_APPLY: c_int = -10;
 
+use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
+use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
+use gtk4::ffi::GTK_RESPONSE_NO as RESPONSE_NO;
 /// APP_RESPONSE_* of dialog.h
 use gtk4::ffi::GTK_RESPONSE_NONE as RESPONSE_NONE;
 use gtk4::ffi::GTK_RESPONSE_REJECT as RESPONSE_REJECT;
-use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
-use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
-use gtk4::ffi::GTK_RESPONSE_NO as RESPONSE_NO;
 
 mod imp {
     use super::*;
@@ -72,7 +72,8 @@ mod imp {
     impl ObjectImpl for AppDialog {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
-            SIGNALS.get_or_init(|| vec![Signal::builder("response").param_types([i32::static_type()]).run_last().build()])
+            SIGNALS
+                .get_or_init(|| vec![Signal::builder("response").param_types([i32::static_type()]).run_last().build()])
         }
 
         fn constructed(&self) {
@@ -273,7 +274,10 @@ impl AppDialog {
         let b = self.widget_for_response(response);
         imp.default_button.set(b.as_ref());
         if let Some(w) = &b {
-            if !is_dismiss_response(response) && !w.has_css_class("destructive-action") && !w.has_css_class("suggested-action") {
+            if !is_dismiss_response(response)
+                && !w.has_css_class("destructive-action")
+                && !w.has_css_class("suggested-action")
+            {
                 w.add_css_class("suggested-action");
                 imp.default_auto_suggested.set(true);
             }

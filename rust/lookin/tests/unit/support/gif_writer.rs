@@ -89,7 +89,17 @@ pub fn gif_begin(width: u32, height: u32, loops: i32) -> Vec<u8> {
 
 /// One frame: Graphic Control Extension + image of w x h indices at x, y
 #[allow(clippy::too_many_arguments)]
-pub fn gif_frame(a: &mut Vec<u8>, x: u32, y: u32, w: u32, h: u32, idx: &[u8], dispose: u32, transparent: i32, delay_cs: u32) {
+pub fn gif_frame(
+    a: &mut Vec<u8>,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    idx: &[u8],
+    dispose: u32,
+    transparent: i32,
+    delay_cs: u32,
+) {
     put_byte(a, 0x21);
     put_byte(a, 0xF9);
     put_byte(a, 4);

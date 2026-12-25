@@ -7,10 +7,10 @@ fn valid_char(v: u64) -> bool {
     v < 0xD800 || (0xE000..0x110000).contains(&v)
 }
 
-
 /// The character of the entity at s[0] ('&') and its length; None when not one
 fn entity_at(s: &[u8]) -> Option<(char, usize)> {
-    const NAMED: [(&[u8], char); 5] = [(b"&lt;", '<'), (b"&gt;", '>'), (b"&amp;", '&'), (b"&quot;", '"'), (b"&apos;", '\'')];
+    const NAMED: [(&[u8], char); 5] =
+        [(b"&lt;", '<'), (b"&gt;", '>'), (b"&amp;", '&'), (b"&quot;", '"'), (b"&apos;", '\'')];
     for (name, c) in NAMED {
         if s.starts_with(name) {
             return Some((c, name.len()));

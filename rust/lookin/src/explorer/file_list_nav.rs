@@ -5,38 +5,41 @@
 
 #![forbid(unsafe_code)]
 
-use crate::explorer::bookmarks::bookmarks_refresh;
-use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
-use crate::editor::editor::editor_open;
-use crate::media::video::video_preview_stop;
-use crate::media::video_tab::video_tab_open;
-use crate::media::audio::audio_preview_stop;
-use crate::preview::preview_state::{self, preview_state_kind};
-use crate::explorer::remote::remote_refresh;
-use crate::explorer::remote_menu::remote_activate_selected;
-use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
+use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
+use crate::editor::editor::editor_open;
 use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
+use crate::explorer::bookmarks::bookmarks_refresh;
+use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
-                                    file_action_trash_selected};
-use crate::explorer::tree_nav::cancel_dir_scan;
-use crate::explorer::file_list::{cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view,
-                                 SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
-                                 SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use crate::explorer::file_actions::{
+    file_action_new_file, file_action_new_folder, file_action_rename_selected, file_action_trash_selected,
+};
+use crate::explorer::file_list::{
+    cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES,
+    SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
+};
 use crate::explorer::file_moves::file_moves_undo;
-use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, watch_file};
-use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go,
-                                   nav_history_selection};
+use crate::explorer::nav_history::{
+    nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go, nav_history_selection,
+};
+use crate::explorer::remote::remote_refresh;
+use crate::explorer::remote_menu::remote_activate_selected;
+use crate::explorer::tree_nav::cancel_dir_scan;
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
 use crate::glib::{self as g, Gboolean, FALSE};
+use crate::media::audio::audio_preview_stop;
+use crate::media::video::video_preview_stop;
+use crate::media::video_tab::video_tab_open;
 use crate::notes::notes::notes_refresh;
 use crate::notes::notes_actions::notes_activate_selected;
+use crate::preview::preview_state::{self, preview_state_kind};
+use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
@@ -136,7 +139,15 @@ pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
         SIDEBAR_VIEW_REMOTE => remote_refresh(app),
         SIDEBAR_VIEW_GAMES => games_refresh(app),
         _ => {
-            start_async_dir_scan(app, app.base_dir.get().as_deref().unwrap_or_default(), select_path, None, false, false, false);
+            start_async_dir_scan(
+                app,
+                app.base_dir.get().as_deref().unwrap_or_default(),
+                select_path,
+                None,
+                false,
+                false,
+                false,
+            );
             app_emit(app, APP_EVENT_CHROME_CHANGED);
         }
     }

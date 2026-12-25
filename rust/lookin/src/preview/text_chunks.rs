@@ -14,9 +14,9 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::ffi::c_int;
 use std::io::{Read, Seek, SeekFrom};
+use std::rc::Rc;
 
 /// text_chunks.rs
 const TEXT_CHUNKS_MAX_BYTES: i64 = 8 * 1024 * 1024;
@@ -114,8 +114,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     let (text, bytes, at_end) = {
         let mut c = cell.borrow_mut();
         c.loading = None;
-        let Some((text, bytes)) = chunk.filter(|(_, b)| c.active && c.path.as_deref() == Some(path) && *b > 0)
-        else {
+        let Some((text, bytes)) = chunk.filter(|(_, b)| c.active && c.path.as_deref() == Some(path) && *b > 0) else {
             c.active = false;
             return;
         };

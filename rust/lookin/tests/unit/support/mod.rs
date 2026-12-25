@@ -3,40 +3,40 @@
 
 #![allow(dead_code)] // each suite uses a part, a build without a library less
 
-pub mod disk_tree;
 pub mod app;
 pub mod canvas_page_test;
-pub mod display;
-pub mod editor;
-pub mod fake_volumes;
 pub mod code_types;
 pub mod diff_tab_spy;
+pub mod disk_tree;
+pub mod display;
+pub mod editor;
 pub mod fake_lsp;
-#[cfg(have_vte)]
-pub mod vte_terminal;
+pub mod fake_volumes;
+pub mod game_tab;
 pub mod gif_writer;
-pub mod gui;
-#[cfg(have_vte)]
-pub mod panels_app;
-pub mod preview_doc;
-pub mod md_out;
-pub mod mode_state;
-pub mod media_test_files;
-pub mod terminal_spy;
-pub mod runner;
 pub mod git_repo_fixture;
 pub mod git_view;
-pub mod game_tab;
+pub mod gui;
 pub mod ipynb_test_tab;
+pub mod md_out;
+pub mod media_test_files;
+pub mod mode_state;
 pub mod msg_builder;
 pub mod ole_builder;
 pub mod org_test_util;
+#[cfg(have_vte)]
+pub mod panels_app;
+pub mod preview_doc;
+pub mod runner;
 pub mod sftp_test_server;
 pub mod slide;
 pub mod ssh_test_server;
+pub mod terminal_spy;
 pub mod tnef_builder;
 pub mod utf8;
 pub mod vim_typing;
+#[cfg(have_vte)]
+pub mod vte_terminal;
 pub mod zip_builder;
 
 use std::ffi::{c_char, CStr, CString};
@@ -215,7 +215,9 @@ pub fn subprocess() -> bool {
 /// for the trap_assert() after it; seconds at most, 0 for no limit
 pub fn trap_subprocess(seconds: u64) {
     // SAFETY: NULL for the current case
-    unsafe { glib::ffi::g_test_trap_subprocess(std::ptr::null(), seconds * 1_000_000, glib::ffi::G_TEST_SUBPROCESS_DEFAULT) };
+    unsafe {
+        glib::ffi::g_test_trap_subprocess(std::ptr::null(), seconds * 1_000_000, glib::ffi::G_TEST_SUBPROCESS_DEFAULT)
+    };
 }
 
 // What trap_assert() checks (gtestutils.h: the g_test_trap_assert_*() macros)
@@ -232,7 +234,16 @@ pub fn trap_assert(what: u64, pattern: Option<&str>) {
     let (file, pattern) = (cstr(at.file()), pattern.map(cstr));
     let pattern = pattern.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
     // SAFETY: C strings, NULL for no pattern
-    unsafe { glib::ffi::g_test_trap_assertions(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr(), what, pattern) };
+    unsafe {
+        glib::ffi::g_test_trap_assertions(
+            std::ptr::null(),
+            file.as_ptr(),
+            at.line() as i32,
+            c"".as_ptr(),
+            what,
+            pattern,
+        )
+    };
 }
 
 /// `g_test_expect_message(domain, level, pattern)`: the next message logged
@@ -251,7 +262,12 @@ pub fn assert_expected_messages() {
     let file = cstr(at.file());
     // SAFETY: valid strings, inside a GLib test
     unsafe {
-        glib::ffi::g_test_assert_expected_messages_internal(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr())
+        glib::ffi::g_test_assert_expected_messages_internal(
+            std::ptr::null(),
+            file.as_ptr(),
+            at.line() as i32,
+            c"".as_ptr(),
+        )
     };
 }
 

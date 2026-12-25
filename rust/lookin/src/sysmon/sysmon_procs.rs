@@ -333,8 +333,16 @@ pub fn sysmon_procs_new(app: App) -> gtk::Widget {
         let selection = gtk::SingleSelection::new(Some(sorted));
         selection.set_autoselect(false);
         selection.set_can_unselect(true);
-        Procs { store: store.clone(), by_pid: RefCell::default(), selection, filter, query: RefCell::new(None),
-                view: view.clone(), page_size: Cell::new(sysstat_page_size()), generation: Cell::new(0) }
+        Procs {
+            store: store.clone(),
+            by_pid: RefCell::default(),
+            selection,
+            filter,
+            query: RefCell::new(None),
+            view: view.clone(),
+            page_size: Cell::new(sysstat_page_size()),
+            generation: Cell::new(0),
+        }
     });
     view.set_model(Some(&ps.selection));
     view.sort_by_column(Some(&cpu), gtk::SortType::Descending);

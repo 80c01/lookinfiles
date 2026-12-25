@@ -6,10 +6,12 @@
 //! the lifecycle; ssh_link_auth.rs: connecting, the host key check and the
 //! authentication; ssh_link_open.rs: opening channels.
 
-use super::ssh_channel::{check, owned_handle, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
-pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
+use super::ssh_channel::{
+    check, owned_handle, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core,
+};
 use super::ssh_target::SshTarget;
 use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup, ssh_trace_thread};
+pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
 use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
@@ -32,14 +34,14 @@ const SSH_CLOSED_ERROR: c_int = 0x04;
 const SSH_WRITE_PENDING: c_int = 0x08;
 
 // GIOCondition
-use gtk4::glib::ffi::G_IO_IN as IO_IN;
-use gtk4::glib::ffi::G_IO_OUT as IO_OUT;
 use gtk4::glib::ffi::G_IO_ERR as IO_ERR;
 use gtk4::glib::ffi::G_IO_HUP as IO_HUP;
+use gtk4::glib::ffi::G_IO_IN as IO_IN;
+use gtk4::glib::ffi::G_IO_OUT as IO_OUT;
 
 // GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
 use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
 use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
 
 use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
@@ -79,13 +81,24 @@ extern "C" {
     fn g_main_context_push_thread_default(context: *mut c_void);
     fn g_main_context_pop_thread_default(context: *mut c_void);
     fn g_main_context_invoke(context: *mut c_void, function: SourceFunc, data: *mut c_void);
-    fn g_main_context_invoke_full(context: *mut c_void, priority: c_int, function: SourceFunc, data: *mut c_void, notify: Notify);
+    fn g_main_context_invoke_full(
+        context: *mut c_void,
+        priority: c_int,
+        function: SourceFunc,
+        data: *mut c_void,
+        notify: Notify,
+    );
     fn g_timeout_source_new(interval: c_uint) -> *mut c_void;
     fn g_source_set_callback(source: *mut c_void, func: SourceFunc, data: *mut c_void, notify: Notify);
     fn g_source_attach(source: *mut c_void, context: *mut c_void) -> c_uint;
     fn g_source_destroy(source: *mut c_void);
     fn g_source_unref(source: *mut c_void);
-    fn g_task_new(source: *mut c_void, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void) -> *mut c_void;
+    fn g_task_new(
+        source: *mut c_void,
+        cancellable: *mut c_void,
+        callback: AsyncReady,
+        data: *mut c_void,
+    ) -> *mut c_void;
     fn g_task_set_source_tag(task: *mut c_void, tag: *const c_void);
     fn g_task_return_error(task: *mut c_void, error: *mut GError);
     fn g_task_propagate_pointer(task: *mut c_void, error: *mut *mut GError) -> *mut c_void;
@@ -316,7 +329,13 @@ struct Options {
     keepalive_ms: u32,
 }
 
-static OPTIONS: Mutex<Options> = Mutex::new(Options { config_file: None, known_hosts: None, try_agent: true, try_default_keys: true, keepalive_ms: KEEPALIVE_DEFAULT_MS });
+static OPTIONS: Mutex<Options> = Mutex::new(Options {
+    config_file: None,
+    known_hosts: None,
+    try_agent: true,
+    try_default_keys: true,
+    keepalive_ms: KEEPALIVE_DEFAULT_MS,
+});
 
 fn ensure_libssh_init() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -365,7 +384,9 @@ pub fn ssh_link_lookup(target: &SshTarget) -> *mut SshLink {
     let found = reg.as_ref().and_then(|m| m.get(&key)).map(|&p| p as *mut SshLink);
     match found {
         // SAFETY: a link leaves the registry, locked here, before it is freed
-        Some(l) if unsafe { (*l).up.load(Ordering::SeqCst) && !(*l).closing.load(Ordering::SeqCst) } => unsafe { ssh_link_ref(l) },
+        Some(l) if unsafe { (*l).up.load(Ordering::SeqCst) && !(*l).closing.load(Ordering::SeqCst) } => unsafe {
+            ssh_link_ref(l)
+        },
         _ => null_mut(),
     }
 }
@@ -410,7 +431,12 @@ unsafe fn opt_cstring(p: *const c_char) -> Option<CString> {
 /// # Safety
 /// `config_file`, `known_hosts` NULL or C strings.
 #[no_mangle]
-pub unsafe extern "C" fn ssh_link_set_test_options(config_file: *const c_char, known_hosts: *const c_char, try_agent: Gboolean, try_default_keys: Gboolean) {
+pub unsafe extern "C" fn ssh_link_set_test_options(
+    config_file: *const c_char,
+    known_hosts: *const c_char,
+    try_agent: Gboolean,
+    try_default_keys: Gboolean,
+) {
     let mut o = options();
     o.config_file = opt_cstring(config_file);
     o.known_hosts = opt_cstring(known_hosts);
@@ -558,7 +584,11 @@ pub(crate) unsafe fn report_ready(l: *mut SshLink, ok: bool, error_text: Option<
     if (*l).closing.load(Ordering::SeqCst) || (*l).ready_func.is_none() {
         return;
     }
-    let rep = Box::new(ReadyReport { link: ssh_link_ref(l), ok, error_text: if ok { None } else { Some(error_text.map_or_else(CString::default, CStr::to_owned)) } });
+    let rep = Box::new(ReadyReport {
+        link: ssh_link_ref(l),
+        ok,
+        error_text: if ok { None } else { Some(error_text.map_or_else(CString::default, CStr::to_owned)) },
+    });
     g_main_context_invoke(null_mut(), on_ready_main, Box::into_raw(rep).cast());
 }
 
@@ -603,7 +633,12 @@ pub(crate) unsafe fn send_notice(l: *mut SshLink, text: *const c_char) {
     if (*l).ask_func.is_none() || none_or_empty(glib::cstr(text)) {
         return;
     }
-    let d = Box::new(AskDispatch { ask: null_mut(), link: ssh_link_ref(l), kind: ASK_NOTICE, prompt: glib::g_utf8_make_valid(text, -1) });
+    let d = Box::new(AskDispatch {
+        ask: null_mut(),
+        link: ssh_link_ref(l),
+        kind: ASK_NOTICE,
+        prompt: glib::g_utf8_make_valid(text, -1),
+    });
     g_main_context_invoke(null_mut(), on_ask_main, Box::into_raw(d).cast());
 }
 
@@ -616,7 +651,8 @@ pub(crate) unsafe fn send_ask(l: *mut SshLink, kind: c_int, stage: AskStage, pro
     (*l).ask_stage = stage;
     (*l).ask_seq += 1;
 
-    let ask = Box::into_raw(Box::new(SshLinkAsk { link: ssh_link_ref(l), seq: (*l).ask_seq, answer: None, replied: false }));
+    let ask =
+        Box::into_raw(Box::new(SshLinkAsk { link: ssh_link_ref(l), seq: (*l).ask_seq, answer: None, replied: false }));
     let text = if prompt.is_null() { c"".as_ptr() } else { prompt };
     let d = Box::new(AskDispatch { ask, link: ssh_link_ref(l), kind, prompt: glib::g_utf8_make_valid(text, -1) });
     g_main_context_invoke(null_mut(), on_ask_main, Box::into_raw(d).cast());
@@ -639,7 +675,13 @@ pub unsafe extern "C" fn ssh_link_reply(ask: *mut SshLinkAsk, answer: *const c_c
         ask_free(ask.cast());
         return;
     }
-    g_main_context_invoke_full((*l).ctx.as_ptr().cast(), PRIORITY_DEFAULT, auth::on_ask_replied_on_link, ask.cast(), Some(ask_free));
+    g_main_context_invoke_full(
+        (*l).ctx.as_ptr().cast(),
+        PRIORITY_DEFAULT,
+        auth::on_ask_replied_on_link,
+        ask.cast(),
+        Some(ask_free),
+    );
 }
 
 /// The ask's link and sequence number (ssh_link_auth.rs)
@@ -669,7 +711,11 @@ unsafe fn link_cleanup_on_thread(l: *mut SshLink, channel_err: *const GError) {
 
     if let Some(channels) = (*l).channels.as_mut() {
         let err = if channel_err.is_null() {
-            g_error_new_literal(g_io_error_quark(), IO_ERROR_CONNECTION_CLOSED, tr("the SSH connection to the remote machine was closed").as_ptr())
+            g_error_new_literal(
+                g_io_error_quark(),
+                IO_ERROR_CONNECTION_CLOSED,
+                tr("the SSH connection to the remote machine was closed").as_ptr(),
+            )
         } else {
             g_error_copy(channel_err)
         };
@@ -898,7 +944,13 @@ unsafe fn link_thread_main(l: *mut SshLink) {
 
 /// # Safety
 /// `ask`, `ready` NULL or functions taking their data.
-pub unsafe fn ssh_link_connect(target: &SshTarget, ask: AskFunc, ask_data: *mut c_void, ready: ReadyFunc, ready_data: *mut c_void) -> *mut SshLink {
+pub unsafe fn ssh_link_connect(
+    target: &SshTarget,
+    ask: AskFunc,
+    ask_data: *mut c_void,
+    ready: ReadyFunc,
+    ready_data: *mut c_void,
+) -> *mut SshLink {
     if !check(!target.host().is_empty(), c"ssh_link_connect", c"target->host[0] != '\\0'") {
         return null_mut();
     }

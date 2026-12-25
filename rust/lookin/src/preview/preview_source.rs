@@ -128,8 +128,11 @@ pub fn preview_source_use_for_images() {
 
 /// A local copy of a remote machine's file (up to 64 MB, 512 MB for a
 /// player); None when path is not remote, an error when it cannot be copied
-pub fn preview_source_local(path: &[u8], player: bool, cancel: Option<&gio::Cancellable>)
-                            -> Result<Option<Vec<u8>>, glib::Error> {
+pub fn preview_source_local(
+    path: &[u8],
+    player: bool,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<Option<Vec<u8>>, glib::Error> {
     let c = cstring(path);
     if !is_remote(&c) {
         return Ok(None);

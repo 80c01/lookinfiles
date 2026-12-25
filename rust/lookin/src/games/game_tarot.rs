@@ -74,10 +74,14 @@ impl Table {
         match g.phase {
             Phase::Bidding if mine => {
                 let mut v = vec![("Pass".to_string(), Action::Bid(None), true)];
-                v.extend(Contract::ALL.map(|c| (c.name().to_string(), Action::Bid(Some(c)), Some(c) > g.highest_bid())));
+                v.extend(
+                    Contract::ALL.map(|c| (c.name().to_string(), Action::Bid(Some(c)), Some(c) > g.highest_bid())),
+                );
                 v
             }
-            Phase::Calling if mine => g.callable().into_iter().map(|c| (format!("Call {}", card_name(c)), Action::Call(c), true)).collect(),
+            Phase::Calling if mine => {
+                g.callable().into_iter().map(|c| (format!("Call {}", card_name(c)), Action::Call(c), true)).collect()
+            }
             Phase::Discarding if mine => {
                 let (n, size) = (self.chosen.len(), g.dog_size());
                 vec![(format!("Set Aside ({n}/{size})"), Action::Discard, n == size)]
@@ -114,7 +118,11 @@ impl Table {
     fn usable(&self, c: Card) -> bool {
         match self.game.phase {
             Phase::Playing => self.game.legal().contains(&c),
-            _ => self.chosen.contains(&c) || self.chosen.len() == self.game.dog_size() || self.game.can_discard(&self.chosen, c),
+            _ => {
+                self.chosen.contains(&c)
+                    || self.chosen.len() == self.game.dog_size()
+                    || self.game.can_discard(&self.chosen, c)
+            }
         }
     }
 
@@ -160,12 +168,14 @@ impl Table {
                 s += &g.partner.map_or(" (alone)".into(), |p| format!(" ({})", NAMES[p]));
             }
         }
-        let shown: Vec<Card> = g.aside.iter().copied().filter(|&c| g.contract.shows_dog() && suit(c) == TRUMP).collect();
+        let shown: Vec<Card> =
+            g.aside.iter().copied().filter(|&c| g.contract.shows_dog() && suit(c) == TRUMP).collect();
         if !shown.is_empty() {
             s += &format!(", trumps set aside: {}", card_names(&shown));
         }
         for h in &g.handfuls {
-            s += &format!("  |  {}: {} handful {}", NAMES[h.seat], LEVELS[h.level].to_lowercase(), card_names(&h.cards));
+            s +=
+                &format!("  |  {}: {} handful {}", NAMES[h.seat], LEVELS[h.level].to_lowercase(), card_names(&h.cards));
         }
         s
     }
@@ -242,7 +252,13 @@ fn outcome_lines(g: &Tarot) -> Vec<String> {
     let Some(o) = &g.outcome else { return vec!["Everybody passed".into(), "A new deal, by the next player".into()] };
     let mut lines = vec![
         format!("{} {} the {}", NAMES[g.taker], if o.won() { "made" } else { "failed" }, g.contract.name()),
-        format!("{} points for {} needed ({} oudler{})", half(o.made), half(o.needed), o.oudlers, if o.oudlers == 1 { "" } else { "s" }),
+        format!(
+            "{} points for {} needed ({} oudler{})",
+            half(o.made),
+            half(o.needed),
+            o.oudlers,
+            if o.oudlers == 1 { "" } else { "s" }
+        ),
     ];
     let side = |taker: bool| if taker { "the taker" } else { "the defenders" };
     let mut more = Vec::new();

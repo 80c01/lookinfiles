@@ -213,7 +213,14 @@ fn draw_calendar(c: &Chart, cr: &cairo::Context, width: c_int, layout: &pango::L
     }
     for row in (0..7).step_by(2) {
         // Monday, Wednesday, Friday, Sunday
-        draw_text(cr, layout, &weekday_name(row, false), 0.0, TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0, false);
+        draw_text(
+            cr,
+            layout,
+            &weekday_name(row, false),
+            0.0,
+            TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0,
+            false,
+        );
     }
 }
 
@@ -257,8 +264,14 @@ fn draw_punch(c: &Chart, cr: &cairo::Context, width: c_int, layout: &pango::Layo
     }
     let radius_max = min(col, PUNCH_ROW) / 2.0 - 1.0;
     for w in 0..7usize {
-        draw_text(cr, layout, &weekday_name(w as c_int, false), 0.0, TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0,
-                  false);
+        draw_text(
+            cr,
+            layout,
+            &weekday_name(w as c_int, false),
+            0.0,
+            TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0,
+            false,
+        );
         for h in 0..24usize {
             let n = c.stats.as_ref().map_or(0, |s| s.punch[w][h]);
             let cx = left + h as f64 * col + col / 2.0;

@@ -43,8 +43,23 @@ use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
 /// Tag names in bit order
 pub const CANVAS_TEXT_STYLE_TAGS: [&CStr; 17] = [
-    c"b", c"i", c"u", c"s", c"code", c"h", c"h2", c"mark", c"serif", c"mono", c"sm", c"lg", c"c-muted", c"c-accent",
-    c"c-danger", c"c-success", c"c-warning",
+    c"b",
+    c"i",
+    c"u",
+    c"s",
+    c"code",
+    c"h",
+    c"h2",
+    c"mark",
+    c"serif",
+    c"mono",
+    c"sm",
+    c"lg",
+    c"c-muted",
+    c"c-accent",
+    c"c-danger",
+    c"c-success",
+    c"c-warning",
 ];
 
 /// The tag of the table named name
@@ -87,8 +102,11 @@ pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: c_uint) -> Option<T
         1 => ensure(&[(c"style", I(STYLE_ITALIC_P))]),
         2 => ensure(&[(c"underline", I(UNDERLINE_SINGLE))]),
         3 => ensure(&[(c"strikethrough", I(1))]),
-        4 => ensure(&[(c"family", S(c"@font_code")), (c"background", S(c"@bg_code_inline")),
-                      (c"scale", D(FONT_SCALE_CODE))]),
+        4 => ensure(&[
+            (c"family", S(c"@font_code")),
+            (c"background", S(c"@bg_code_inline")),
+            (c"scale", D(FONT_SCALE_CODE)),
+        ]),
         5 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H1))]),
         6 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H2))]),
         7 => ensure(&[(c"background", S(c"@highlight")), (c"foreground", S(c"@highlight_fg"))]),
@@ -435,8 +453,12 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut c_uint>, keyval: c_
         return true;
     }
     if ctrl && alt {
-        let presets = [(GDK_KEY_1, GDK_KEY_KP_1, PRESET_H1), (GDK_KEY_2, GDK_KEY_KP_2, PRESET_H2),
-                       (GDK_KEY_0, GDK_KEY_KP_0, PRESET_BODY), (GDK_KEY_q, GDK_KEY_Q, PRESET_QUOTE)];
+        let presets = [
+            (GDK_KEY_1, GDK_KEY_KP_1, PRESET_H1),
+            (GDK_KEY_2, GDK_KEY_KP_2, PRESET_H2),
+            (GDK_KEY_0, GDK_KEY_KP_0, PRESET_BODY),
+            (GDK_KEY_q, GDK_KEY_Q, PRESET_QUOTE),
+        ];
         for (key, kp_key, preset) in presets {
             if k == key || k == kp_key {
                 canvas_text_apply_preset(&buffer, preset);
@@ -449,15 +471,35 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut c_uint>, keyval: c_
     }
     let either = |a: i32, b: i32| k == a || k == b;
     let style = if either(GDK_KEY_b, GDK_KEY_B) {
-        if shift || alt { 0 } else { STYLE_BOLD }
+        if shift || alt {
+            0
+        } else {
+            STYLE_BOLD
+        }
     } else if either(GDK_KEY_i, GDK_KEY_I) {
-        if shift || alt { 0 } else { STYLE_ITALIC }
+        if shift || alt {
+            0
+        } else {
+            STYLE_ITALIC
+        }
     } else if either(GDK_KEY_u, GDK_KEY_U) {
-        if shift || alt { 0 } else { STYLE_UNDERLINE }
+        if shift || alt {
+            0
+        } else {
+            STYLE_UNDERLINE
+        }
     } else if either(GDK_KEY_s, GDK_KEY_S) {
-        if shift && !alt { STYLE_STRIKE } else { 0 }
+        if shift && !alt {
+            STYLE_STRIKE
+        } else {
+            0
+        }
     } else if either(GDK_KEY_e, GDK_KEY_E) {
-        if shift || alt { 0 } else { STYLE_CODE }
+        if shift || alt {
+            0
+        } else {
+            STYLE_CODE
+        }
     } else if either(GDK_KEY_h, GDK_KEY_H) {
         STYLE_HIGHLIGHT
     } else {

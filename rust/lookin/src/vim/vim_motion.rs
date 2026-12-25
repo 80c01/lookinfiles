@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::vim_text::{at_line, It};
-use gtk4::prelude::*;
 use crate::glib::{unichar_isalnum, unichar_ispunct, unichar_isspace, unichar_iswide};
+use gtk4::prelude::*;
 use std::ffi::c_int;
 
 /// Character class for word motions: 0 blank, 1 punctuation, 2 keyword
@@ -576,4 +576,3 @@ pub fn sentence(iter: &mut It, mut count: c_int, forward: bool) -> bool {
     }
     moved
 }
-

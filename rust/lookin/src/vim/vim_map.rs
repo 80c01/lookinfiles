@@ -31,7 +31,12 @@ pub fn map_command(name: &[u8], bang: bool) -> Option<(u8, MapKind)> {
     let name = std::str::from_utf8(name).ok()?;
     let all = if bang { MAP_INSERT } else { MAP_NORMAL | MAP_VISUAL | MAP_PENDING };
     let (modes, rest, short) = match name.as_bytes().first()? {
-        _ if matches!(name, "map" | "unm" | "unma" | "unmap") || name.starts_with("mapc") || (name.len() > 1 && "noremap".starts_with(name)) => (all, name, 2),
+        _ if matches!(name, "map" | "unm" | "unma" | "unmap")
+            || name.starts_with("mapc")
+            || (name.len() > 1 && "noremap".starts_with(name)) =>
+        {
+            (all, name, 2)
+        }
         b'n' => (MAP_NORMAL, &name[1..], 1),
         b'v' | b'x' => (MAP_VISUAL, &name[1..], 1),
         b'o' => (MAP_PENDING, &name[1..], 2),
@@ -163,7 +168,11 @@ impl Maps {
             let to = if m.to.is_empty() { "<Nop>".to_string() } else { text(&m.to) };
             rows.push(format!("{names:3} {:12} {}{to}", text(&m.from), if m.remap { "  " } else { "* " }));
         }
-        if rows.is_empty() { b"No mapping found".to_vec() } else { rows.join("\n").into_bytes() }
+        if rows.is_empty() {
+            b"No mapping found".to_vec()
+        } else {
+            rows.join("\n").into_bytes()
+        }
     }
 
     /// The mapping the keys start with in mode

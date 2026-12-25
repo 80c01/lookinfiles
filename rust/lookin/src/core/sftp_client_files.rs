@@ -58,7 +58,11 @@ impl ListRun {
                 self.entries.push((name, SftpStat::of(&a)));
             }
         }
-        if fields.ok() { Ok(()) } else { Err(bad_reply()) }
+        if fields.ok() {
+            Ok(())
+        } else {
+            Err(bad_reply())
+        }
     }
 
     fn close(self, c: &Rc<Core>, result: Result<(), Error>) {
@@ -392,7 +396,14 @@ impl Sftp {
 
     /// At most max bytes of path from offset on, and the file's size;
     /// cancelled, the file is closed there all the same
-    pub fn read(&self, path: &CStr, offset: u64, max: u64, cancel: Option<&Cancellable>, done: impl FnOnce(Result<(Bytes, u64), Error>) + 'static) {
+    pub fn read(
+        &self,
+        path: &CStr,
+        offset: u64,
+        max: u64,
+        cancel: Option<&Cancellable>,
+        done: impl FnOnce(Result<(Bytes, u64), Error>) + 'static,
+    ) {
         let mut r = self.0.on_path(SFTP_OPEN, path);
         sftp_put_u32(&mut r.packet, SFTP_OPEN_READ);
         sftp_put_attrs(&mut r.packet, None);
@@ -411,7 +422,13 @@ impl Sftp {
                 buf: Vec::new(),
                 err: None,
             };
-            let run = Rc::new(ReadRun { handle, start: offset, cancel, state: RefCell::new(state), done: Cell::new(Some(Box::new(done))) });
+            let run = Rc::new(ReadRun {
+                handle,
+                start: offset,
+                cancel,
+                state: RefCell::new(state),
+                done: Cell::new(Some(Box::new(done))),
+            });
             c.send(c.on_handle(SFTP_FSTAT, &run.handle), move |c, reply| run.sized(c, reply));
         });
     }

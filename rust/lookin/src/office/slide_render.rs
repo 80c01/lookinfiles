@@ -229,14 +229,28 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 impl SlideDeck {
     /// An empty deck (720 x 540 points when a size is not positive)
     pub fn new(width: f64, height: f64) -> SlideDeck {
-        SlideDeck { width: if width > 0.0 { width } else { 720.0 }, height: if height > 0.0 { height } else { 540.0 }, font: None, slides: Vec::new() }
+        SlideDeck {
+            width: if width > 0.0 { width } else { 720.0 },
+            height: if height > 0.0 { height } else { 540.0 },
+            font: None,
+            slides: Vec::new(),
+        }
     }
 }
 
 impl Slide {
     /// A white slide
     pub fn new() -> Slide {
-        Slide { title: None, background: 0xFFFFFF, background_end: NO_COLOR, background_picture: None, background_tile_w: 0.0, background_tile_h: 0.0, shapes: Vec::new(), notes: None }
+        Slide {
+            title: None,
+            background: 0xFFFFFF,
+            background_end: NO_COLOR,
+            background_picture: None,
+            background_tile_w: 0.0,
+            background_tile_h: 0.0,
+            shapes: Vec::new(),
+            notes: None,
+        }
     }
 }
 
@@ -311,7 +325,20 @@ impl Default for SlideShape {
 impl SlideParagraph {
     /// An empty paragraph, 18 points
     pub fn new() -> SlideParagraph {
-        SlideParagraph { runs: Vec::new(), align: SLIDE_ALIGN_LEFT, left: 0.0, indent: 0.0, space_before: 0.0, space_after: 0.0, line_spacing: 0.0, bullet: None, bullet_color: NO_COLOR, bullet_scale: 0.0, bullet_font: None, size: 18.0 }
+        SlideParagraph {
+            runs: Vec::new(),
+            align: SLIDE_ALIGN_LEFT,
+            left: 0.0,
+            indent: 0.0,
+            space_before: 0.0,
+            space_after: 0.0,
+            line_spacing: 0.0,
+            bullet: None,
+            bullet_color: NO_COLOR,
+            bullet_scale: 0.0,
+            bullet_font: None,
+            size: 18.0,
+        }
     }
 
     /// A new run of text (made valid UTF-8) at the paragraph's size
@@ -331,9 +358,23 @@ impl Default for SlideParagraph {
 impl SlideTable {
     /// A table of empty cells
     pub fn new(rows: c_uint, cols: c_uint) -> SlideTable {
-        let cell = SlideCell { paragraphs: Vec::new(), fill: NO_COLOR, col_span: 1, row_span: 1, merged: false, anchor: SLIDE_ANCHOR_TOP };
+        let cell = SlideCell {
+            paragraphs: Vec::new(),
+            fill: NO_COLOR,
+            col_span: 1,
+            row_span: 1,
+            merged: false,
+            anchor: SLIDE_ANCHOR_TOP,
+        };
         let n = rows as usize * cols as usize;
-        SlideTable { rows, cols, col_widths: vec![0.0; cols as usize], row_heights: vec![0.0; rows as usize], cells: vec![cell; n], border: 0x000000 }
+        SlideTable {
+            rows,
+            cols,
+            col_widths: vec![0.0; cols as usize],
+            row_heights: vec![0.0; rows as usize],
+            cells: vec![cell; n],
+            border: 0x000000,
+        }
     }
 
     /// The cell at row, col (None out of the table)
@@ -469,13 +510,25 @@ fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> c_int {
 /// A picture stretched over the box, or repeated at tile_w x tile_h pixels
 /// when they are positive, with an opacity
 #[allow(clippy::too_many_arguments)]
-fn draw_picture(cr: &cairo::Context, data: &gtk4::glib::Bytes, x: f64, y: f64, w: f64, h: f64, tile_w: f64, tile_h: f64, alpha: f64) {
+fn draw_picture(
+    cr: &cairo::Context,
+    data: &gtk4::glib::Bytes,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    tile_w: f64,
+    tile_h: f64,
+    alpha: f64,
+) {
     let tiled = tile_w > 0.0 && tile_h > 0.0;
     let (box_w, box_h) = if tiled { (tile_w, tile_h) } else { (w, h) };
     if !(w > 0.0) || !(h > 0.0) {
         return;
     }
-    let Some(surface) = picture_surface(data, device_length(cr, box_w, 0.0), device_length(cr, 0.0, box_h)) else { return };
+    let Some(surface) = picture_surface(data, device_length(cr, box_w, 0.0), device_length(cr, 0.0, box_h)) else {
+        return;
+    };
     let pw = surface.width() as f64;
     let ph = surface.height() as f64;
     let _ = cr.save();
@@ -536,11 +589,22 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
         GEOM_RIGHT_TRIANGLE => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
         GEOM_DIAMOND => polygon(cr, &[(w / 2.0, 0.0), (w, h / 2.0), (w / 2.0, h), (0.0, h / 2.0)]),
         GEOM_PARALLELOGRAM => polygon(cr, &[(m * 0.25, 0.0), (w, 0.0), (w - m * 0.25, h), (0.0, h)]),
-        GEOM_HEXAGON => polygon(cr, &[(m * 0.25, 0.0), (w - m * 0.25, 0.0), (w, h / 2.0), (w - m * 0.25, h), (m * 0.25, h), (0.0, h / 2.0)]),
+        GEOM_HEXAGON => polygon(
+            cr,
+            &[(m * 0.25, 0.0), (w - m * 0.25, 0.0), (w, h / 2.0), (w - m * 0.25, h), (m * 0.25, h), (0.0, h / 2.0)],
+        ),
         GEOM_RIGHT_ARROW | GEOM_LEFT_ARROW => {
             let (head, t) = (cmin(m * 0.5, w), h * 0.25);
             let right = s.geometry == GEOM_RIGHT_ARROW;
-            let pts = [(0.0, t), (w - head, t), (w - head, 0.0), (w, h / 2.0), (w - head, h), (w - head, h - t), (0.0, h - t)];
+            let pts = [
+                (0.0, t),
+                (w - head, t),
+                (w - head, 0.0),
+                (w, h / 2.0),
+                (w - head, h),
+                (w - head, h - t),
+                (0.0, h - t),
+            ];
             let pts: Vec<_> = pts.iter().map(|&(x, y)| (if right { x } else { w - x }, y)).collect();
             polygon(cr, &pts);
         }
@@ -566,7 +630,14 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
                     match st.op {
                         PATH_MOVE => cr.move_to(st.x[0] * sx, st.y[0] * sy),
                         PATH_LINE => cr.line_to(st.x[0] * sx, st.y[0] * sy),
-                        PATH_CURVE => cr.curve_to(st.x[0] * sx, st.y[0] * sy, st.x[1] * sx, st.y[1] * sy, st.x[2] * sx, st.y[2] * sy),
+                        PATH_CURVE => cr.curve_to(
+                            st.x[0] * sx,
+                            st.y[0] * sy,
+                            st.x[1] * sx,
+                            st.y[1] * sy,
+                            st.x[2] * sx,
+                            st.y[2] * sy,
+                        ),
                         PATH_CLOSE => cr.close_path(),
                         _ => {}
                     }
@@ -610,7 +681,15 @@ fn font_desc(family: &[u8], size: f64) -> pango::FontDescription {
 /// Layout of a paragraph width wide (pixels); scale: pixels per point;
 /// with the x offset of its text
 #[allow(clippy::too_many_arguments)]
-fn paragraph_layout(cr: &cairo::Context, deck: &SlideDeck, p: &SlideParagraph, width: f64, scale: f64, font_scale: f64, wrap: bool) -> (pango::Layout, f64) {
+fn paragraph_layout(
+    cr: &cairo::Context,
+    deck: &SlideDeck,
+    p: &SlideParagraph,
+    width: f64,
+    scale: f64,
+    font_scale: f64,
+    wrap: bool,
+) -> (pango::Layout, f64) {
     let layout = pangocairo::functions::create_layout(cr);
     let mut text: Vec<u8> = Vec::new();
     let attrs = pango::AttrList::new();
@@ -706,7 +785,15 @@ fn spacing(p: &SlideParagraph, i: usize, n: usize, scale: f64) -> (f64, f64) {
 }
 
 /// Height of paragraphs width wide (pixels)
-fn paragraphs_height(cr: &cairo::Context, deck: &SlideDeck, paras: &[SlideParagraph], w: f64, scale: f64, font_scale: f64, wrap: bool) -> f64 {
+fn paragraphs_height(
+    cr: &cairo::Context,
+    deck: &SlideDeck,
+    paras: &[SlideParagraph],
+    w: f64,
+    scale: f64,
+    font_scale: f64,
+    wrap: bool,
+) -> f64 {
     let mut total = 0.0;
     for (i, p) in paras.iter().enumerate() {
         let (layout, _) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
@@ -718,7 +805,19 @@ fn paragraphs_height(cr: &cairo::Context, deck: &SlideDeck, paras: &[SlideParagr
 
 /// Draw paragraphs in the box (pixels), anchored
 #[allow(clippy::too_many_arguments)]
-fn draw_paragraphs(cr: &cairo::Context, deck: &SlideDeck, paras: &[SlideParagraph], x: f64, y: f64, w: f64, h: f64, anchor: c_int, scale: f64, font_scale: f64, wrap: bool) {
+fn draw_paragraphs(
+    cr: &cairo::Context,
+    deck: &SlideDeck,
+    paras: &[SlideParagraph],
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    anchor: c_int,
+    scale: f64,
+    font_scale: f64,
+    wrap: bool,
+) {
     if paras.is_empty() {
         return;
     }
@@ -766,7 +865,8 @@ fn draw_table(cr: &cairo::Context, deck: &SlideDeck, t: &SlideTable, x: f64, y: 
         xs[c + 1] = xs[c] + t.col_widths[c] * scale;
     }
     let cell = |r: usize, c: usize| &t.cells[r * cols + c];
-    let span_end = |at: usize, span: c_uint, n: usize| (at as c_uint).wrapping_add(span.max(1)).min(n as c_uint) as usize;
+    let span_end =
+        |at: usize, span: c_uint, n: usize| (at as c_uint).wrapping_add(span.max(1)).min(n as c_uint) as usize;
     ys[0] = y;
     for r in 0..rows {
         // A row grows to fit its text like in PowerPoint
@@ -806,7 +906,19 @@ fn draw_table(cr: &cairo::Context, deck: &SlideDeck, t: &SlideTable, x: f64, y: 
                 cr.rectangle(cx, cy, cw, ch);
                 let _ = cr.stroke();
             }
-            draw_paragraphs(cr, deck, &cl.paragraphs, cx + 7.2 * scale, cy + 3.6 * scale, cw - 14.4 * scale, ch - 7.2 * scale, cl.anchor, scale, 1.0, true);
+            draw_paragraphs(
+                cr,
+                deck,
+                &cl.paragraphs,
+                cx + 7.2 * scale,
+                cy + 3.6 * scale,
+                cw - 14.4 * scale,
+                ch - 7.2 * scale,
+                cl.anchor,
+                scale,
+                1.0,
+                true,
+            );
         }
     }
 }
@@ -830,7 +942,10 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
     let has_fill = s.fill != NO_COLOR || s.picture.is_some();
     if s.shadow != NO_COLOR && (has_fill || s.line != NO_COLOR) {
         let _ = cr.save();
-        cr.translate(s.shadow_dx * scale * (if flip_h { -1.0 } else { 1.0 }), s.shadow_dy * scale * (if flip_v { -1.0 } else { 1.0 }));
+        cr.translate(
+            s.shadow_dx * scale * (if flip_h { -1.0 } else { 1.0 }),
+            s.shadow_dy * scale * (if flip_v { -1.0 } else { 1.0 }),
+        );
         let (r, g, b) = rgb_parts(s.shadow);
         cr.set_source_rgba(r, g, b, clamp(s.shadow_opacity, 0.0, 1.0));
         geometry_path(cr, s, w, h);
@@ -890,7 +1005,9 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
         let (iw, ih) = (w - il - s.inset_right * scale, h - it - s.inset_bottom * scale);
         let mut font_scale = s.font_scale;
         if s.shrink_to_fit {
-            while font_scale > 0.3 && paragraphs_height(cr, deck, &s.paragraphs, cmax(iw, 1.0), scale, font_scale, !s.no_wrap) > ih {
+            while font_scale > 0.3
+                && paragraphs_height(cr, deck, &s.paragraphs, cmax(iw, 1.0), scale, font_scale, !s.no_wrap) > ih
+            {
                 font_scale *= 0.94;
             }
         }
@@ -915,7 +1032,17 @@ fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::Im
         }
         let _ = cr.paint();
         if let Some(picture) = &slide.background_picture {
-            draw_picture(&cr, picture, 0.0, 0.0, width as f64, height as f64, slide.background_tile_w * scale, slide.background_tile_h * scale, 1.0);
+            draw_picture(
+                &cr,
+                picture,
+                0.0,
+                0.0,
+                width as f64,
+                height as f64,
+                slide.background_tile_w * scale,
+                slide.background_tile_h * scale,
+                1.0,
+            );
         }
         for s in &slide.shapes {
             draw_shape(&cr, deck, s, scale);
@@ -958,7 +1085,13 @@ pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Opt
 
 /// The preview of a deck: title and subtitle, then the first max_drawn
 /// slides drawn (at zoom, 0: 1), the others listed
-pub fn slide_deck_preview(deck: &SlideDeck, title: &[u8], subtitle: Option<&[u8]>, max_drawn: c_uint, zoom: f64) -> OwnedDoc {
+pub fn slide_deck_preview(
+    deck: &SlideDeck,
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    max_drawn: c_uint,
+    zoom: f64,
+) -> OwnedDoc {
     let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
     let mut out = OwnedDoc::new();
     {
@@ -984,7 +1117,10 @@ pub fn slide_deck_preview(deck: &SlideDeck, title: &[u8], subtitle: Option<&[u8]
             }
             let i = i as c_uint;
             if i == max_drawn {
-                doc.note(&glib::printf_u(&tr("The first %1$u of %2$u slides are drawn; the others are listed."), &[max_drawn, n]));
+                doc.note(&glib::printf_u(
+                    &tr("The first %1$u of %2$u slides are drawn; the others are listed."),
+                    &[max_drawn, n],
+                ));
                 doc.append(b"\n");
             }
             doc.append_styled(if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, &label);

@@ -5,9 +5,11 @@
 
 use super::{at_char, char_len, clamp, CanvasBlock, CanvasDoc, CANVAS_EXT};
 use super::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE, CANVAS_BLOCK_TEXT};
-use super::{CANVAS_STYLE_BOLD as STYLE_BOLD, CANVAS_STYLE_CODE as STYLE_CODE, CANVAS_STYLE_HEADING as STYLE_HEADING,
-            CANVAS_STYLE_HIGHLIGHT as STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC as STYLE_ITALIC,
-            CANVAS_STYLE_STRIKE as STYLE_STRIKE, CANVAS_STYLE_SUBHEADING as STYLE_SUBHEADING};
+use super::{
+    CANVAS_STYLE_BOLD as STYLE_BOLD, CANVAS_STYLE_CODE as STYLE_CODE, CANVAS_STYLE_HEADING as STYLE_HEADING,
+    CANVAS_STYLE_HIGHLIGHT as STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC as STYLE_ITALIC,
+    CANVAS_STYLE_STRIKE as STYLE_STRIKE, CANVAS_STYLE_SUBHEADING as STYLE_SUBHEADING,
+};
 use gtk4::glib::Error;
 use std::path::{Path, PathBuf};
 
@@ -26,7 +28,9 @@ fn append_md_line(out: &mut Vec<u8>, line: &[u8], styles: u32, line_start: bool)
     let code = styles & STYLE_CODE != 0;
     let mut marks = Vec::new();
     if !code {
-        for (bit, mark) in [(STYLE_BOLD, &b"**"[..]), (STYLE_ITALIC, b"*"), (STYLE_STRIKE, b"~~"), (STYLE_HIGHLIGHT, b"==")] {
+        for (bit, mark) in
+            [(STYLE_BOLD, &b"**"[..]), (STYLE_ITALIC, b"*"), (STYLE_STRIKE, b"~~"), (STYLE_HIGHLIGHT, b"==")]
+        {
             if styles & bit != 0 {
                 marks.extend_from_slice(mark);
             }

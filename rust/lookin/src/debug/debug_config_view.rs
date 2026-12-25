@@ -7,13 +7,13 @@
 //! shortly after.
 #![forbid(unsafe_code)]
 
-use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
+use crate::editor::editor::editor_current_tab;
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
@@ -29,8 +29,8 @@ use std::time::Duration;
 
 const SAVE_DELAY_MS: u64 = 600;
 const MAX_FOUND: u32 = 30;
-use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
+use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {
     static STORE: RefCell<Option<DebugConfigShared>> = const { RefCell::new(None) };
@@ -451,13 +451,23 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
     grid.set_column_spacing(10);
     let fields = [
         field_widgets(&tr("Program"), None, &tr("Relative to the project folder or absolute")),
-        field_widgets(&tr("Module"), Some(&tr("None: the script runs")), &tr("Run as python -m module, in place of the script")),
+        field_widgets(
+            &tr("Module"),
+            Some(&tr("None: the script runs")),
+            &tr("Run as python -m module, in place of the script"),
+        ),
         field_widgets(&tr("Arguments"), Some(&tr("None")), &tr("Split as a shell would split them")),
         field_widgets(&tr("Folder"), Some(&tr("The project folder")), &tr("The folder the program runs in")),
-        field_widgets(&tr("Environment"), Some(c"NAME=value NAME2=\"a b\""),
-                      &tr("Variables set for the program, NAME=value pairs split as a shell would split them")),
-        field_widgets(&tr("Python"), None,
-                      &tr("The Python that runs the program: a path, a virtual environment's folder or a name in the PATH")),
+        field_widgets(
+            &tr("Environment"),
+            Some(c"NAME=value NAME2=\"a b\""),
+            &tr("Variables set for the program, NAME=value pairs split as a shell would split them"),
+        ),
+        field_widgets(
+            &tr("Python"),
+            None,
+            &tr("The Python that runs the program: a path, a virtual environment's folder or a name in the PATH"),
+        ),
     ];
     for (row, (l, e)) in fields.iter().enumerate() {
         grid.attach(l, 0, row as c_int, 1, 1);
@@ -479,34 +489,44 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
     bx.append(&grid);
     expander.set_child(Some(&bx));
 
-    let v = Rc::new(View { app,
-                           title,
-                           empty,
-                           grid,
-                           labels: fields.clone().map(|(l, _)| l),
-                           entries: fields.map(|(_, e)| e),
-                           stop_on_entry,
-                           build_first,
-                           just_my_code,
-                           root: RefCell::new(None),
-                           kind: Cell::new(DEBUG_KIND_NONE),
-                           programs: RefCell::new(None),
-                           pythons: RefCell::new(None),
-                           loading: Cell::new(false) });
+    let v = Rc::new(View {
+        app,
+        title,
+        empty,
+        grid,
+        labels: fields.clone().map(|(l, _)| l),
+        entries: fields.map(|(_, e)| e),
+        stop_on_entry,
+        build_first,
+        just_my_code,
+        root: RefCell::new(None),
+        kind: Cell::new(DEBUG_KIND_NONE),
+        programs: RefCell::new(None),
+        pythons: RefCell::new(None),
+        loading: Cell::new(false),
+    });
     let weak = Rc::downgrade(&v);
     for f in FIELDS {
-        v.entries[f as usize].connect_changed(glib::clone!(#[strong] weak, move |e| {
-            if let Some(v) = weak.upgrade() {
-                on_entry_changed(&v, f, e);
+        v.entries[f as usize].connect_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |e| {
+                if let Some(v) = weak.upgrade() {
+                    on_entry_changed(&v, f, e);
+                }
             }
-        }));
+        ));
     }
     for c in [&v.stop_on_entry, &v.build_first, &v.just_my_code] {
-        c.connect_toggled(glib::clone!(#[strong] weak, move |c| {
-            if let Some(v) = weak.upgrade() {
-                on_check_toggled(&v, c);
+        c.connect_toggled(glib::clone!(
+            #[strong]
+            weak,
+            move |c| {
+                if let Some(v) = weak.upgrade() {
+                    on_check_toggled(&v, c);
+                }
             }
-        }));
+        ));
     }
     let entry = |f: Field| &v.entries[f as usize];
     // The View holds the entries: the extras hold it weakly
@@ -528,11 +548,15 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
             refresh(&v);
         }
     });
-    expander.connect_map(glib::clone!(#[strong] weak, move |_| {
-        if let Some(v) = weak.upgrade() {
-            refresh(&v);
+    expander.connect_map(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(v) = weak.upgrade() {
+                refresh(&v);
+            }
         }
-    }));
+    ));
     if let Some(v) = weak.upgrade() {
         show_empty(&v, c"");
     }

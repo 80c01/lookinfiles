@@ -47,8 +47,7 @@ fn failed(message: &str) -> gtk4::glib::Error {
 }
 
 /// Draws the page on target (scaled, moved to the blocks' box)
-fn draw(target: &cairo::Surface, node: &gtk4::gsk::RenderNode, scale: f64, x: i32, y: i32)
-        -> Result<(), cairo::Error> {
+fn draw(target: &cairo::Surface, node: &gtk4::gsk::RenderNode, scale: f64, x: i32, y: i32) -> Result<(), cairo::Error> {
     let cr = cairo::Context::new(target)?;
     cr.scale(scale, scale);
     let (r, g, b) = palette_rgb(PAL_BG_VIEW as i32);

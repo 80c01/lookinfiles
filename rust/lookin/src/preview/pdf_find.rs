@@ -68,11 +68,8 @@ pub(crate) fn find_state(app: App) -> Option<State> {
 
 /// Search in the pages just shown, with a search kept from the same document
 pub(crate) fn find_attach(pages: &Rc<Pages>, kept: Option<State>) {
-    let find = Rc::new(Find {
-        app: pages.app,
-        pages: Rc::downgrade(pages),
-        state: RefCell::new(kept.unwrap_or_default()),
-    });
+    let find =
+        Rc::new(Find { app: pages.app, pages: Rc::downgrade(pages), state: RefCell::new(kept.unwrap_or_default()) });
     pages.app.ext.get_or_init::<Slot>().0.replace(Rc::downgrade(&find));
     pages.follow(find.clone());
     for page in pages.loaded() {
@@ -92,8 +89,10 @@ impl Find {
             let n = s.needle.len();
             let current = s.at.filter(|at| s.marked && at.0 == page).map(|at| at.1);
             let found = if s.marked { find_all(&text.folded, &s.needle) } else { Vec::new() };
-            (found.into_iter().filter(|&o| Some(o) != current).flat_map(|o| text.areas(o, o + n)).collect(),
-             current.map_or_else(Vec::new, |o| text.areas(o, o + n)))
+            (
+                found.into_iter().filter(|&o| Some(o) != current).flat_map(|o| text.areas(o, o + n)).collect(),
+                current.map_or_else(Vec::new, |o| text.areas(o, o + n)),
+            )
         };
         picture.set_marks(marks);
     }

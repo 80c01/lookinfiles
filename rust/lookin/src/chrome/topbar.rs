@@ -13,11 +13,12 @@ use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pil
 use crate::core::app_events::{
     app_emit, app_layout_begin, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
 };
-use crate::core::app_types::App;
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
-                             SIDEBAR_VIEW_FILES, SORT_COUNT};
-use crate::core::remote_path;
 use crate::core::app_slots::Slot;
+use crate::core::app_types::App;
+use crate::core::app_types::{
+    EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SORT_COUNT,
+};
+use crate::core::remote_path;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::wsl_distros;
@@ -44,9 +45,9 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
 #[cfg(windows)]
 use std::ffi::CString;
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 const HISTORY_MENU_MAX: usize = 15;
@@ -58,14 +59,14 @@ pub const TOPBAR_TARGET_PATH: &str = "target-path";
 /// The top bar's widgets (None until topbar_new())
 #[derive(Clone, Default)]
 struct Bar {
-    path_label: Option<gtk::Label>,       // hidden text of the state (directory, sort, hidden, view)
-    breadcrumb_box: Option<gtk::Box>,     // folders of base_dir
+    path_label: Option<gtk::Label>, // hidden text of the state (directory, sort, hidden, view)
+    breadcrumb_box: Option<gtk::Box>, // folders of base_dir
     history_back_btn: Option<gtk::Button>, // folder history arrows
     history_fwd_btn: Option<gtk::Button>,
     layout_back_btn: Option<gtk::Button>, // layout history arrows around the layouts button
     layout_fwd_btn: Option<gtk::Button>,
-    mode_btn: Option<gtk::Button>, // global mode pill
-    mode_state: c_int,             // the mode its content shows, + 1
+    mode_btn: Option<gtk::Button>,  // global mode pill
+    mode_state: c_int,              // the mode its content shows, + 1
     files_btn: Option<gtk::Button>, // panel pills
     preview_btn: Option<gtk::Button>,
     term_btn: Option<gtk::Button>,
@@ -341,10 +342,14 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
             let btn = gtk::Button::new();
             btn.set_child(Some(&glyph_label(Some(b"root"), Some(&label))));
             btn.set_has_frame(false);
-            btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-                popover.popdown();
-                reload_directory(app, &path);
-            }));
+            btn.connect_clicked(glib::clone!(
+                #[weak]
+                popover,
+                move |_| {
+                    popover.popdown();
+                    reload_directory(app, &path);
+                }
+            ));
             b.append(&btn);
         }
     }
@@ -395,10 +400,14 @@ fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
         let ok = vfs_is_remote(path) || crate::glib::path_from_bytes(path).is_dir();
         item.set_sensitive(ok);
         let steps = (i + 1) as c_uint;
-        item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-            popover.popdown();
-            go_history_directory(app, back as c_int, steps);
-        }));
+        item.connect_clicked(glib::clone!(
+            #[weak]
+            popover,
+            move |_| {
+                popover.popdown();
+                go_history_directory(app, back as c_int, steps);
+            }
+        ));
         b.append(&item);
     }
     popover_show(&popover, &b);
@@ -429,8 +438,10 @@ fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool)
 fn history_buttons_new(app: App) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.set_valign(gtk::Align::Center);
-    let back = history_button_new(app, c"go-previous", tr_static_cstr("Back (Shift+H) — Right-Click: Folders Before"), true);
-    let fwd = history_button_new(app, c"go-next", tr_static_cstr("Forward (Shift+L) — Right-Click: Folders After"), false);
+    let back =
+        history_button_new(app, c"go-previous", tr_static_cstr("Back (Shift+H) — Right-Click: Folders Before"), true);
+    let fwd =
+        history_button_new(app, c"go-next", tr_static_cstr("Forward (Shift+L) — Right-Click: Folders After"), false);
     b.append(&back);
     b.append(&fwd);
     bar_edit(app, |t| {
@@ -507,10 +518,14 @@ fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
         if mode == app.default_editor_mode.get() {
             item.add_css_class("menu-item-current");
         }
-        item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-            popover.popdown();
-            set_global_mode(app, mode);
-        }));
+        item.connect_clicked(glib::clone!(
+            #[weak]
+            popover,
+            move |_| {
+                popover.popdown();
+                set_global_mode(app, mode);
+            }
+        ));
         b.append(&item);
     }
     popover_show(&popover, &b);
@@ -521,7 +536,9 @@ fn mode_button_new(app: App) -> gtk::Button {
     btn.set_has_frame(false);
     btn.set_focusable(false);
     btn.add_css_class("status-pill");
-    btn.set_tooltip_text(Some(s(tr_static_cstr("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
+    btn.set_tooltip_text(Some(s(tr_static_cstr(
+        "Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs",
+    ))));
     btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
     let mode = app.default_editor_mode.get();
     icon_button_content(&btn, c"input-keyboard", Some(mode_name(mode)));
@@ -695,11 +712,13 @@ pub fn update_path_label(app: App) {
     let a = app;
 
     if let Some(label) = &t.path_label {
-        let text = format!("Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
-                           base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
-                           SORT_NAMES.get(a.sort_mode.get() as usize).copied().unwrap_or("name"),
-                           if a.show_hidden.get() { "on" } else { "off" },
-                           if a.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" });
+        let text = format!(
+            "Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
+            base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
+            SORT_NAMES.get(a.sort_mode.get() as usize).copied().unwrap_or("name"),
+            if a.show_hidden.get() { "on" } else { "off" },
+            if a.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" }
+        );
         label.set_text(&text);
     }
 
@@ -775,8 +794,10 @@ pub fn update_path_label(app: App) {
         if let Some((name, host)) = machine {
             let term_label = crate::glib::cstring(&printf_s(&tr("SSH: %s"), &name));
             icon_button_content(b, c"network-server", Some(&term_label));
-            let tip = printf_strs(&tr("Connected to remote machine: %s (%s). Click to toggle SSH terminal (Ctrl+T)"),
-                                  &[&name, &host]);
+            let tip = printf_strs(
+                &tr("Connected to remote machine: %s (%s). Click to toggle SSH terminal (Ctrl+T)"),
+                &[&name, &host],
+            );
             b.set_tooltip_text(Some(&lossy(&tip)));
         } else {
             icon_button_content(b, c"utilities-terminal", Some(tr_static_cstr("Terminal")));
@@ -802,8 +823,12 @@ pub fn update_path_label(app: App) {
 }
 
 /// The top bar's row (`app` the application); the three widgets are put in it
-pub fn topbar_new(app: App, ws_minimap: &gtk::Widget, layouts_btn: &gtk::Widget, prefs_btn: &gtk::Widget)
-                  -> gtk::Widget {
+pub fn topbar_new(
+    app: App,
+    ws_minimap: &gtk::Widget,
+    layouts_btn: &gtk::Widget,
+    prefs_btn: &gtk::Widget,
+) -> gtk::Widget {
     let path_label = gtk::Label::new(None);
     path_label.set_visible(false);
 
@@ -812,13 +837,17 @@ pub fn topbar_new(app: App, ws_minimap: &gtk::Widget, layouts_btn: &gtk::Widget,
 
     let files_btn = pill_new(c"folder", tr_static_cstr("Explorer"), s(tr_static_cstr("Show / Hide Explorer Panel")));
     files_btn.connect_clicked(move |_| toggle_files_pill(app));
-    let preview_btn = pill_new(c"document-print-preview", tr_static_cstr("Preview"),
-                               s(tr_static_cstr("Show / Hide Preview Panel")));
+    let preview_btn =
+        pill_new(c"document-print-preview", tr_static_cstr("Preview"), s(tr_static_cstr("Show / Hide Preview Panel")));
     preview_btn.connect_clicked(move |_| toggle_preview_pill(app));
-    let term_btn = pill_new(c"utilities-terminal", tr_static_cstr("Terminal"), s(tr_static_cstr("Show / Hide Terminal Panel")));
+    let term_btn =
+        pill_new(c"utilities-terminal", tr_static_cstr("Terminal"), s(tr_static_cstr("Show / Hide Terminal Panel")));
     term_btn.connect_clicked(move |_| on_term_pill_clicked(app));
-    let help_btn = pill_new(c"dialog-question", tr_static_cstr("Help"),
-                            s(tr_static_cstr("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")));
+    let help_btn = pill_new(
+        c"dialog-question",
+        tr_static_cstr("Help"),
+        s(tr_static_cstr("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")),
+    );
     help_btn.connect_clicked(move |_| {
         // Toggle: a click on the shown Help tab closes it
         if !help_guide_close_shown(app) {
@@ -858,13 +887,22 @@ pub fn topbar_new(app: App, ws_minimap: &gtk::Widget, layouts_btn: &gtk::Widget,
     let notice = create_topbar_notice(app);
     let mode = mode_button_new(app);
     let layouts = layout_controls_new(app, layouts_btn);
-    let mut widgets: Vec<gtk::Widget> = vec![path_label.upcast(), history.upcast(), breadcrumb_box.upcast(),
-                                             spacer.upcast(), notice];
+    let mut widgets: Vec<gtk::Widget> =
+        vec![path_label.upcast(), history.upcast(), breadcrumb_box.upcast(), spacer.upcast(), notice];
     widgets.extend(clock);
     widgets.extend(sysmon_btn);
-    widgets.extend([mode.upcast(), ws_minimap.clone(), layouts.upcast(), prefs_btn.clone(), separator_new().upcast(),
-                    files_btn.upcast(), preview_btn.upcast(), term_btn.upcast(), separator_new().upcast(),
-                    help_btn.upcast()]);
+    widgets.extend([
+        mode.upcast(),
+        ws_minimap.clone(),
+        layouts.upcast(),
+        prefs_btn.clone(),
+        separator_new().upcast(),
+        files_btn.upcast(),
+        preview_btn.upcast(),
+        term_btn.upcast(),
+        separator_new().upcast(),
+        help_btn.upcast(),
+    ]);
     for w in &widgets {
         row.append(w);
     }
@@ -883,9 +921,11 @@ fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk
 
 /// The split and swap buttons of the preview notebook (`app` the application)
 pub fn topbar_split_button_new(app: App) -> gtk::Widget {
-    let split_btn = tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
+    let split_btn =
+        tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
     split_btn.connect_clicked(move |_| editor_toggle_dedicated(app));
-    let swap_btn = tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
+    let swap_btn =
+        tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
     swap_btn.set_visible(false);
     swap_btn.connect_clicked(move |_| editor_swap_toggle(app));
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);

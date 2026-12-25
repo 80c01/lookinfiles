@@ -214,7 +214,12 @@ impl MarkupHandler for TreeParse {
             self.too_deep = true;
             return MarkupFlow::Stop;
         }
-        let n = OdpNode { name: Some(name.to_vec()), attrs: attrs.iter().map(|(n, v)| (n.to_vec(), v.to_vec())).collect(), text: None, children: Vec::new() };
+        let n = OdpNode {
+            name: Some(name.to_vec()),
+            attrs: attrs.iter().map(|(n, v)| (n.to_vec(), v.to_vec())).collect(),
+            text: None,
+            children: Vec::new(),
+        };
         self.stack.push(n);
         MarkupFlow::Go
     }
@@ -241,7 +246,12 @@ impl MarkupHandler for TreeParse {
             last.text.get_or_insert_with(Vec::new).extend_from_slice(bytes);
             return MarkupFlow::Go;
         }
-        parent.children.push(OdpNode { name: None, attrs: Vec::new(), text: Some(bytes.to_vec()), children: Vec::new() });
+        parent.children.push(OdpNode {
+            name: None,
+            attrs: Vec::new(),
+            text: Some(bytes.to_vec()),
+            children: Vec::new(),
+        });
         MarkupFlow::Go
     }
 }
@@ -251,7 +261,12 @@ fn too_deep() -> ::glib::Error {
 }
 
 /// The tree of an XML part (Ok(None): optional and missing)
-pub fn odp_node_parse(zip: &ZipReader, part: &[u8], max_size: usize, optional: bool) -> Result<Option<OdpNode>, ::glib::Error> {
+pub fn odp_node_parse(
+    zip: &ZipReader,
+    part: &[u8],
+    max_size: usize,
+    optional: bool,
+) -> Result<Option<OdpNode>, ::glib::Error> {
     if optional && !zip.has(part) {
         return Ok(None);
     }
@@ -433,7 +448,12 @@ fn add_style(styles: &mut OdpStyles, node: &OdpNode, is_default: bool) {
     if !is_default && name.is_none() {
         return;
     }
-    let mut s = OdpStyle { parent: node.attr(b"style:parent-style-name").map(<[u8]>::to_vec), props: HashMap::new(), list: None, is_default };
+    let mut s = OdpStyle {
+        parent: node.attr(b"style:parent-style-name").map(<[u8]>::to_vec),
+        props: HashMap::new(),
+        list: None,
+        is_default,
+    };
     add_props(styles, &mut s, node);
     if is_default {
         styles.defaults.insert(family.to_vec(), s);
@@ -444,7 +464,11 @@ fn add_style(styles: &mut OdpStyles, node: &OdpNode, is_default: bool) {
 
 fn add_gradient(styles: &mut OdpStyles, node: &OdpNode) {
     let Some(name) = node.attr(b"draw:name") else { return };
-    let mut g = OdpGradient { start: odp_color(node.attr(b"draw:start-color"), 0x000000), end: odp_color(node.attr(b"draw:end-color"), 0xFFFFFF), ..OdpGradient::default() };
+    let mut g = OdpGradient {
+        start: odp_color(node.attr(b"draw:start-color"), 0x000000),
+        end: odp_color(node.attr(b"draw:end-color"), 0xFFFFFF),
+        ..OdpGradient::default()
+    };
     if let Some(angle) = node.attr(b"draw:angle") {
         let (a, _, end) = strtod(angle);
         // No unit: tenths of a degree (ODF 1.2)
@@ -502,7 +526,14 @@ fn add_entry<'t>(styles: &mut OdpStyles<'t>, n: &'t OdpNode) {
         let w = odp_length(pattr(b"fo:page-width"), 0.0);
         let h = odp_length(pattr(b"fo:page-height"), 0.0);
         if let (Some(name), true) = (name, w > 0.0 && h > 0.0) {
-            let values = [w, h, odp_length(pattr(b"fo:margin-top"), 56.7), odp_length(pattr(b"fo:margin-bottom"), 56.7), odp_length(pattr(b"fo:margin-left"), 56.7), odp_length(pattr(b"fo:margin-right"), 56.7)];
+            let values = [
+                w,
+                h,
+                odp_length(pattr(b"fo:margin-top"), 56.7),
+                odp_length(pattr(b"fo:margin-bottom"), 56.7),
+                odp_length(pattr(b"fo:margin-left"), 56.7),
+                odp_length(pattr(b"fo:margin-right"), 56.7),
+            ];
             styles.layouts.insert(name.to_vec(), values);
         }
     } else if n.is(b"style:master-page") {
@@ -525,7 +556,8 @@ impl<'t> OdpStyles<'t> {
     /// The styles of a tree (styles.xml or content.xml)
     pub fn add(&mut self, root: Option<&'t OdpNode>) {
         let Some(root) = root else { return };
-        const SECTIONS: [&[u8]; 4] = [b"office:font-face-decls", b"office:styles", b"office:automatic-styles", b"office:master-styles"];
+        const SECTIONS: [&[u8]; 4] =
+            [b"office:font-face-decls", b"office:styles", b"office:automatic-styles", b"office:master-styles"];
         for section in SECTIONS {
             if let Some(sec) = root.child(section) {
                 for c in &sec.children {
@@ -587,7 +619,21 @@ pub fn odp_styles_page_margins(styles: &OdpStyles, master: Option<&[u8]>) -> Opt
 }
 
 fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
-    const ROMAN: [(c_int, &[u8]); 13] = [(1000, b"m"), (900, b"cm"), (500, b"d"), (400, b"cd"), (100, b"c"), (90, b"xc"), (50, b"l"), (40, b"xl"), (10, b"x"), (9, b"ix"), (5, b"v"), (4, b"iv"), (1, b"i")];
+    const ROMAN: [(c_int, &[u8]); 13] = [
+        (1000, b"m"),
+        (900, b"cm"),
+        (500, b"d"),
+        (400, b"cd"),
+        (100, b"c"),
+        (90, b"xc"),
+        (50, b"l"),
+        (40, b"xl"),
+        (10, b"x"),
+        (9, b"ix"),
+        (5, b"v"),
+        (4, b"iv"),
+        (1, b"i"),
+    ];
     let mut n = n.clamp(1, 3999);
     let mut s = Vec::new();
     for (value, digits) in ROMAN {
@@ -619,7 +665,8 @@ pub fn odp_list_label(l: &OdpListLevel, n: c_int) -> Vec<u8> {
         None => Vec::new(),
         _ => n.to_string().into_bytes(),
     };
-    let label = [l.num_prefix.as_deref().unwrap_or_default(), &num, l.num_suffix.as_deref().unwrap_or_default()].concat();
+    let label =
+        [l.num_prefix.as_deref().unwrap_or_default(), &num, l.num_suffix.as_deref().unwrap_or_default()].concat();
     glib::until_nul(&label).to_vec()
 }
 

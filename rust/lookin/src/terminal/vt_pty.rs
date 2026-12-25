@@ -6,9 +6,9 @@
 use crate::gettext::tr;
 #[cfg(windows)]
 use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_int, CStr};
 #[cfg(windows)]
 use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_int, CStr};
 #[cfg(windows)]
 use std::ptr::{null_mut, NonNull};
 
@@ -157,7 +157,12 @@ mod unix {
     nix::ioctl_write_ptr_bad!(tiocswinsz, libc::TIOCSWINSZ, libc::winsize);
 
     fn set_size(master: &PtyMaster, cols: c_int, rows: c_int) {
-        let ws = libc::winsize { ws_row: rows.clamp(1, 65535) as u16, ws_col: cols.clamp(1, 65535) as u16, ws_xpixel: 0, ws_ypixel: 0 };
+        let ws = libc::winsize {
+            ws_row: rows.clamp(1, 65535) as u16,
+            ws_col: cols.clamp(1, 65535) as u16,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         // SAFETY: TIOCSWINSZ reads a winsize on an open pty
         let _ = unsafe { tiocswinsz(master.as_raw_fd(), &ws) };
     }
@@ -186,7 +191,13 @@ mod unix {
 
     /// In the child after fork(): async-signal-safe calls only, on what the
     /// parent prepared (NULL-terminated vectors)
-    unsafe fn exec_child(slave: &CStr, cwd: *const c_char, program: &CStr, argv: &[*const c_char], env: &[*const c_char]) -> ! {
+    unsafe fn exec_child(
+        slave: &CStr,
+        cwd: *const c_char,
+        program: &CStr,
+        argv: &[*const c_char],
+        env: &[*const c_char],
+    ) -> ! {
         libc::setsid();
         let fd = libc::open(slave.as_ptr(), libc::O_RDWR);
         if fd < 0 {
@@ -213,14 +224,22 @@ mod unix {
         /// what it writes; the pty and the process, or GLib's error (None: no
         /// detail)
         #[allow(clippy::too_many_arguments)]
-        pub fn spawn(argv: &[&CStr], cwd: Option<&CStr>, envv: Option<&[&CStr]>, search_path: bool, cols: c_int,
-                     rows: c_int, output: PtyOutput) -> Result<(Pty, GPid), Option<g::Error>> {
+        pub fn spawn(
+            argv: &[&CStr],
+            cwd: Option<&CStr>,
+            envv: Option<&[&CStr]>,
+            search_path: bool,
+            cols: c_int,
+            rows: c_int,
+            output: PtyOutput,
+        ) -> Result<(Pty, GPid), Option<g::Error>> {
             if !argv_ok(argv) {
                 return Err(None);
             }
             let arg0 = argv[0].to_bytes();
             let program = if search_path && !arg0.contains(&b'/') {
-                g::find_program_in_path(std::ffi::OsStr::from_bytes(arg0)).and_then(|p| CString::new(p.into_os_string().into_vec()).ok())
+                g::find_program_in_path(std::ffi::OsStr::from_bytes(arg0))
+                    .and_then(|p| CString::new(p.into_os_string().into_vec()).ok())
             } else {
                 Some(argv[0].to_owned())
             };
@@ -236,7 +255,11 @@ mod unix {
             let (master, slave) = match opened {
                 Ok(pair) => pair,
                 Err(e) => {
-                    return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_FAILED, &tr("Cannot open a pseudo-terminal: %s"), &[&glib::strerror(e as c_int)])));
+                    return Err(Some(spawn_error(
+                        g::ffi::G_SPAWN_ERROR_FAILED,
+                        &tr("Cannot open a pseudo-terminal: %s"),
+                        &[&glib::strerror(e as c_int)],
+                    )));
                 }
             };
             // Everything the child needs is prepared before fork()
@@ -260,7 +283,11 @@ mod unix {
                 Ok(ForkResult::Parent { child }) => child,
                 Err(e) => {
                     let format = tr("Cannot start %1$s: %2$s");
-                    return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_FORK, &format, &[arg0, &glib::strerror(e as c_int)])));
+                    return Err(Some(spawn_error(
+                        g::ffi::G_SPAWN_ERROR_FORK,
+                        &format,
+                        &[arg0, &glib::strerror(e as c_int)],
+                    )));
                 }
             };
             if let Ok(fl) = fcntl(&master, FcntlArg::F_GETFL) {
@@ -276,7 +303,9 @@ mod unix {
                 closed: Cell::new(false),
             });
             let weak = Rc::downgrade(&shared);
-            let id = g::unix_fd_add_local(fd, IOCondition::IN | IOCondition::HUP | IOCondition::ERR, move |_, _| on_readable(&weak));
+            let id = g::unix_fd_add_local(fd, IOCondition::IN | IOCondition::HUP | IOCondition::ERR, move |_, _| {
+                on_readable(&weak)
+            });
             shared.read_source.set(Some(id));
             Ok((Pty { shared, pid: child }, child.as_raw()))
         }
@@ -297,7 +326,8 @@ mod unix {
                 Some(id) => s.write_source.set(Some(id)),
                 None => {
                     let weak = Rc::downgrade(s);
-                    let id = g::unix_fd_add_local(s.master.as_raw_fd(), IOCondition::OUT, move |_, _| on_writable(&weak));
+                    let id =
+                        g::unix_fd_add_local(s.master.as_raw_fd(), IOCondition::OUT, move |_, _| on_writable(&weak));
                     s.write_source.set(Some(id));
                 }
             }
@@ -385,8 +415,15 @@ impl Pty {
     /// what it writes; the pty and the process, or GLib's error (None: no
     /// detail)
     #[allow(clippy::too_many_arguments)]
-    pub fn spawn(argv: &[&CStr], cwd: Option<&CStr>, envv: Option<&[&CStr]>, search_path: bool, cols: c_int,
-                 rows: c_int, output: PtyOutput) -> Result<(Pty, GPid), Option<gtk4::glib::Error>> {
+    pub fn spawn(
+        argv: &[&CStr],
+        cwd: Option<&CStr>,
+        envv: Option<&[&CStr]>,
+        search_path: bool,
+        cols: c_int,
+        rows: c_int,
+        output: PtyOutput,
+    ) -> Result<(Pty, GPid), Option<gtk4::glib::Error>> {
         if !argv_ok(argv) {
             return Err(None);
         }
@@ -398,10 +435,18 @@ impl Pty {
         // while the call runs; output lives until the Pty is dropped
         unsafe {
             let mut pid: GPid = std::mem::zeroed(); // 0 or NULL: no process
-            let raw = imp::spawn(argv.as_mut_ptr(), cwd.map_or(std::ptr::null(), CStr::as_ptr),
-                                 envv.as_mut().map_or(null_mut(), |e| e.as_mut_ptr()), search_path, cols, rows,
-                                 Some(output_trampoline), output.cast(), &mut pid,
-                                 (&mut error as *mut *mut gtk4::glib::ffi::GError).cast());
+            let raw = imp::spawn(
+                argv.as_mut_ptr(),
+                cwd.map_or(std::ptr::null(), CStr::as_ptr),
+                envv.as_mut().map_or(null_mut(), |e| e.as_mut_ptr()),
+                search_path,
+                cols,
+                rows,
+                Some(output_trampoline),
+                output.cast(),
+                &mut pid,
+                (&mut error as *mut *mut gtk4::glib::ffi::GError).cast(),
+            );
             match NonNull::new(raw) {
                 Some(raw) => Ok((Pty { raw, output }, pid)),
                 None => {

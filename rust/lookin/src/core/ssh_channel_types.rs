@@ -151,13 +151,11 @@ pub struct SshChannel {
 /// Set a vfunc of a gio-sys class structure to one of the functions here
 /// (same C signature, with void pointers for the objects)
 macro_rules! vfunc {
-    ($f:expr) => {
-        {
-            #[allow(clippy::missing_transmute_annotations)] // the type of the slot it fills
-            let f = std::mem::transmute::<*const (), _>($f as *const ());
-            f
-        }
-    };
+    ($f:expr) => {{
+        #[allow(clippy::missing_transmute_annotations)] // the type of the slot it fills
+        let f = std::mem::transmute::<*const (), _>($f as *const ());
+        f
+    }};
 }
 
 unsafe fn in_core(stream: *mut c_void) -> *mut Core {
@@ -172,7 +170,13 @@ unsafe fn ch_core(ch: *mut SshChannel) -> *mut Core {
     gobj::channel(ch.cast()).core.load(Ordering::Acquire)
 }
 
-unsafe fn new_task(source: *mut c_void, cancel: *mut c_void, cb: AsyncReady, ud: *mut c_void, tag: *const c_void) -> *mut c_void {
+unsafe fn new_task(
+    source: *mut c_void,
+    cancel: *mut c_void,
+    cb: AsyncReady,
+    ud: *mut c_void,
+    tag: *const c_void,
+) -> *mut c_void {
     let task = g_task_new(source, cancel, cb, ud);
     g_task_set_source_tag(task, tag);
     g_task_set_check_cancellable(task, 0);
@@ -183,13 +187,23 @@ unsafe fn new_task(source: *mut c_void, cancel: *mut c_void, cb: AsyncReady, ud:
 // SshChannelInputStream (stdout and stderr)
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn input_read_sync(stream: *mut c_void, buffer: *mut c_void, count: usize, cancel: *mut c_void, error: *mut *mut GError) -> isize {
+unsafe extern "C" fn input_read_sync(
+    stream: *mut c_void,
+    buffer: *mut c_void,
+    count: usize,
+    cancel: *mut c_void,
+    error: *mut *mut GError,
+) -> isize {
     let core = in_core(stream);
     let is_stderr = gobj::input(stream).is_stderr.load(Ordering::Acquire);
     if !check(!is_main_thread(), c"input_read_sync", c"!is_main_thread()") {
         return -1;
     }
-    if !check(g_main_context_is_owner((*core).driver.context) == 0, c"input_read_sync", c"!g_main_context_is_owner(self->core->driver.context)") {
+    if !check(
+        g_main_context_is_owner((*core).driver.context) == 0,
+        c"input_read_sync",
+        c"!g_main_context_is_owner(self->core->driver.context)",
+    ) {
         return -1;
     }
     if g_cancellable_set_error_if_cancelled(cancel, error) != 0 {
@@ -212,7 +226,15 @@ unsafe extern "C" fn input_read_sync(stream: *mut c_void, buffer: *mut c_void, c
     sync_wait(&w, error)
 }
 
-unsafe extern "C" fn input_read_async(stream: *mut c_void, buffer: *mut c_void, count: usize, _prio: c_int, cancel: *mut c_void, cb: AsyncReady, ud: *mut c_void) {
+unsafe extern "C" fn input_read_async(
+    stream: *mut c_void,
+    buffer: *mut c_void,
+    count: usize,
+    _prio: c_int,
+    cancel: *mut c_void,
+    cb: AsyncReady,
+    ud: *mut c_void,
+) {
     let core = in_core(stream);
     let is_stderr = gobj::input(stream).is_stderr.load(Ordering::Acquire);
     let task = new_task(stream, cancel, cb, ud, input_read_async as *const c_void);
@@ -269,12 +291,22 @@ unsafe fn input_class_init(k: *mut ::gio::ffi::GInputStreamClass) {
 // SshChannelOutputStream (stdin)
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn output_write_sync(stream: *mut c_void, buffer: *const c_void, count: usize, cancel: *mut c_void, error: *mut *mut GError) -> isize {
+unsafe extern "C" fn output_write_sync(
+    stream: *mut c_void,
+    buffer: *const c_void,
+    count: usize,
+    cancel: *mut c_void,
+    error: *mut *mut GError,
+) -> isize {
     let core = out_core(stream);
     if !check(!is_main_thread(), c"output_write_sync", c"!is_main_thread()") {
         return -1;
     }
-    if !check(g_main_context_is_owner((*core).driver.context) == 0, c"output_write_sync", c"!g_main_context_is_owner(self->core->driver.context)") {
+    if !check(
+        g_main_context_is_owner((*core).driver.context) == 0,
+        c"output_write_sync",
+        c"!g_main_context_is_owner(self->core->driver.context)",
+    ) {
         return -1;
     }
     if g_cancellable_set_error_if_cancelled(cancel, error) != 0 {
@@ -293,7 +325,15 @@ unsafe extern "C" fn output_write_sync(stream: *mut c_void, buffer: *const c_voi
     sync_wait(&w, error)
 }
 
-unsafe extern "C" fn output_write_async(stream: *mut c_void, buffer: *const c_void, count: usize, _prio: c_int, cancel: *mut c_void, cb: AsyncReady, ud: *mut c_void) {
+unsafe extern "C" fn output_write_async(
+    stream: *mut c_void,
+    buffer: *const c_void,
+    count: usize,
+    _prio: c_int,
+    cancel: *mut c_void,
+    cb: AsyncReady,
+    ud: *mut c_void,
+) {
     let core = out_core(stream);
     let task = new_task(stream, cancel, cb, ud, output_write_async as *const c_void);
     let mut err = null_mut();
@@ -336,7 +376,13 @@ unsafe extern "C" fn output_close_sync(stream: *mut c_void, _cancel: *mut c_void
     1
 }
 
-unsafe extern "C" fn output_close_async(stream: *mut c_void, _prio: c_int, cancel: *mut c_void, cb: AsyncReady, ud: *mut c_void) {
+unsafe extern "C" fn output_close_async(
+    stream: *mut c_void,
+    _prio: c_int,
+    cancel: *mut c_void,
+    cb: AsyncReady,
+    ud: *mut c_void,
+) {
     let core = out_core(stream);
     let task = new_task(stream, cancel, cb, ud, output_close_async as *const c_void);
     if core_is_stopped(core, null_mut()) {
@@ -380,7 +426,13 @@ unsafe extern "C" fn channel_close_sync(s: *mut c_void, _c: *mut c_void, _e: *mu
     1
 }
 
-unsafe extern "C" fn channel_close_async(s: *mut c_void, _prio: c_int, c: *mut c_void, cb: AsyncReady, ud: *mut c_void) {
+unsafe extern "C" fn channel_close_async(
+    s: *mut c_void,
+    _prio: c_int,
+    c: *mut c_void,
+    cb: AsyncReady,
+    ud: *mut c_void,
+) {
     ssh_channel_force_close(s.cast());
     let t = g_task_new(s, c, cb, ud);
     g_task_return_boolean(t, 1);
@@ -420,7 +472,15 @@ unsafe fn new_object(gtype: usize) -> *mut c_void {
 /// `driver` a driver; `arg` NULL or a C string; `open_task` NULL or a
 /// GTask; `out_core` NULL or a location.
 #[no_mangle]
-pub unsafe extern "C" fn ssh_channel_create(driver: *const Driver, kind: c_int, arg: *const c_char, cols: c_int, rows: c_int, open_task: *mut c_void, out_core: *mut *mut Core) -> *mut SshChannel {
+pub unsafe extern "C" fn ssh_channel_create(
+    driver: *const Driver,
+    kind: c_int,
+    arg: *const c_char,
+    cols: c_int,
+    rows: c_int,
+    open_task: *mut c_void,
+    out_core: *mut *mut Core,
+) -> *mut SshChannel {
     let d = *driver;
     if !d.context.is_null() {
         g_main_context_ref(d.context);
@@ -548,7 +608,12 @@ pub unsafe extern "C" fn ssh_channel_exit_status(ch: *mut SshChannel, status: *m
 /// # Safety
 /// `ch` an SshChannel; `cancel` NULL or a GCancellable.
 #[no_mangle]
-pub unsafe extern "C" fn ssh_channel_wait_exit_async(ch: *mut SshChannel, cancel: *mut c_void, done: AsyncReady, data: *mut c_void) {
+pub unsafe extern "C" fn ssh_channel_wait_exit_async(
+    ch: *mut SshChannel,
+    cancel: *mut c_void,
+    done: AsyncReady,
+    data: *mut c_void,
+) {
     if !check(is_channel(ch), c"ssh_channel_wait_exit_async", c"SSH_IS_CHANNEL(ch)") {
         return;
     }
@@ -580,7 +645,11 @@ pub unsafe extern "C" fn ssh_channel_wait_exit_async(ch: *mut SshChannel, cancel
 /// # Safety
 /// `ch` an SshChannel; `result` its GTask; `error` NULL or a location.
 #[no_mangle]
-pub unsafe extern "C" fn ssh_channel_wait_exit_finish(ch: *mut SshChannel, result: *mut c_void, error: *mut *mut GError) -> c_int {
+pub unsafe extern "C" fn ssh_channel_wait_exit_finish(
+    ch: *mut SshChannel,
+    result: *mut c_void,
+    error: *mut *mut GError,
+) -> c_int {
     if !check(is_channel(ch), c"ssh_channel_wait_exit_finish", c"SSH_IS_CHANNEL(ch)") {
         return -1;
     }
@@ -590,12 +659,23 @@ pub unsafe extern "C" fn ssh_channel_wait_exit_finish(ch: *mut SshChannel, resul
 /// # Safety
 /// `ch` an SshChannel; worker threads only.
 #[no_mangle]
-pub unsafe extern "C" fn ssh_channel_wait_exit_sync(ch: *mut SshChannel, cancel: *mut c_void, status: *mut c_int, error: *mut *mut GError) -> Gboolean {
-    if !check(is_channel(ch), c"ssh_channel_wait_exit_sync", c"SSH_IS_CHANNEL(ch)") || !check(!is_main_thread(), c"ssh_channel_wait_exit_sync", c"!is_main_thread()") {
+pub unsafe extern "C" fn ssh_channel_wait_exit_sync(
+    ch: *mut SshChannel,
+    cancel: *mut c_void,
+    status: *mut c_int,
+    error: *mut *mut GError,
+) -> Gboolean {
+    if !check(is_channel(ch), c"ssh_channel_wait_exit_sync", c"SSH_IS_CHANNEL(ch)")
+        || !check(!is_main_thread(), c"ssh_channel_wait_exit_sync", c"!is_main_thread()")
+    {
         return 0;
     }
     let core = ch_core(ch);
-    if !check(g_main_context_is_owner((*core).driver.context) == 0, c"ssh_channel_wait_exit_sync", c"!g_main_context_is_owner(ch->core->driver.context)") {
+    if !check(
+        g_main_context_is_owner((*core).driver.context) == 0,
+        c"ssh_channel_wait_exit_sync",
+        c"!g_main_context_is_owner(ch->core->driver.context)",
+    ) {
         return 0;
     }
     if g_cancellable_set_error_if_cancelled(cancel, error) != 0 {

@@ -43,7 +43,15 @@ pub fn match_range(e: &VimEngine, forward: bool) -> Option<VimRange> {
     if t > s {
         last.back();
     }
-    Some(VimRange { ty: REG_CHAR, start: s.off(), end: t.off(), cursor: s.off(), line1: s.line(), line2: last.line(), ..VimRange::default() })
+    Some(VimRange {
+        ty: REG_CHAR,
+        start: s.off(),
+        end: t.off(),
+        cursor: s.off(),
+        line1: s.line(),
+        line2: last.line(),
+        ..VimRange::default()
+    })
 }
 
 /// g; (older) and g,: the places changed

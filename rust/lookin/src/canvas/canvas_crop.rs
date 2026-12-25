@@ -9,7 +9,9 @@
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FOCUS_RING};
-use crate::widgets::dialog::{AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
+use crate::widgets::dialog::{
+    AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf::{InterpType, Pixbuf};
@@ -41,7 +43,7 @@ struct CropState {
     on_done: CanvasCropCallback,
     area: glib::WeakRef<gtk::DrawingArea>,
     size_label: glib::WeakRef<gtk::Label>,
-    pixbuf: Pixbuf,                                // the picture, loaded once
+    pixbuf: Pixbuf,                               // the picture, loaded once
     scaled: RefCell<Option<cairo::ImageSurface>>, // the picture at its shown size (cache)
     cx: Cell<f64>,
     cy: Cell<f64>,
@@ -73,8 +75,16 @@ fn surface_from_pixbuf(pb: &Pixbuf) -> Option<cairo::ImageSurface> {
 
 /// Draw the picture at full_path with relative crop (0..1) into a
 /// destination rectangle of dest_w x dest_h at the origin
-pub fn canvas_draw_cropped_image(cr: &cairo::Context, full_path: &Path, crop_x: f64, crop_y: f64, crop_w: f64,
-                                 crop_h: f64, dest_w: c_int, dest_h: c_int) {
+pub fn canvas_draw_cropped_image(
+    cr: &cairo::Context,
+    full_path: &Path,
+    crop_x: f64,
+    crop_y: f64,
+    crop_w: f64,
+    crop_h: f64,
+    dest_w: c_int,
+    dest_h: c_int,
+) {
     if dest_w <= 0 || dest_h <= 0 {
         return;
     }
@@ -123,14 +133,15 @@ impl CropState {
     fn frame_rect(&self) -> (f64, f64, f64, f64) {
         let sw = self.pic_w() * self.scale.get();
         let sh = self.pic_h() * self.scale.get();
-        (self.ox.get() + self.cx.get() * sw, self.oy.get() + self.cy.get() * sh, self.cw.get() * sw,
-         self.ch.get() * sh)
+        (self.ox.get() + self.cx.get() * sw, self.oy.get() + self.cy.get() * sh, self.cw.get() * sw, self.ch.get() * sh)
     }
 
     fn corner_point(&self, corner: c_int) -> (f64, f64) {
         let (x, y, w, h) = self.frame_rect();
-        (if corner == DRAG_TR || corner == DRAG_BR { x + w } else { x },
-         if corner == DRAG_BL || corner == DRAG_BR { y + h } else { y })
+        (
+            if corner == DRAG_TR || corner == DRAG_BR { x + w } else { x },
+            if corner == DRAG_BL || corner == DRAG_BR { y + h } else { y },
+        )
     }
 
     /// What a press at (x, y) grabs: a corner (the nearest), the frame, or
@@ -329,8 +340,15 @@ fn dialog_new(parent: &gtk::Window) -> (AppDialog, gtk::Box) {
 /// from the crop rectangle given (w or h <= 0: full picture); on_done is
 /// called on Apply, and dropped when the dialog closes (or at once when the
 /// picture cannot be read or there is no window)
-pub fn canvas_crop_dialog_show(parent_window: Option<&gtk::Window>, full_path: Option<&Path>, x: f64, y: f64, w: f64,
-                               h: f64, on_done: CanvasCropCallback) {
+pub fn canvas_crop_dialog_show(
+    parent_window: Option<&gtk::Window>,
+    full_path: Option<&Path>,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    on_done: CanvasCropCallback,
+) {
     adopt();
     let (Some(parent), Some(path)) = (parent_window, full_path) else {
         return;
@@ -375,39 +393,56 @@ pub fn canvas_crop_dialog_show(parent_window: Option<&gtk::Window>, full_path: O
     area.set_size_request(area_w, area_h);
     area.set_hexpand(true);
     area.set_vexpand(true);
-    area.set_draw_func(glib::clone!(#[strong] weak, move |_, cr, width, height| {
-        with(&weak, |st| on_crop_draw(st, cr, width, height))
-    }));
+    area.set_draw_func(glib::clone!(
+        #[strong]
+        weak,
+        move |_, cr, width, height| with(&weak, |st| on_crop_draw(st, cr, width, height))
+    ));
     content.append(&area);
     st.area.set(Some(&area));
 
     let drag = gtk::GestureDrag::new();
     drag.set_button(gtk::gdk::BUTTON_PRIMARY);
-    drag.connect_drag_begin(glib::clone!(#[strong] weak, move |gesture, x, y| with(&weak, |st| {
-        st.drag.set(st.hit_test(x, y));
-        if st.drag.get() == DRAG_NONE {
-            gesture.set_state(gtk::EventSequenceState::Denied);
-            return;
-        }
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        st.start.set((st.cx.get(), st.cy.get(), st.cw.get(), st.ch.get()));
-    })));
-    drag.connect_drag_update(glib::clone!(#[strong] weak, move |_, dx, dy| with(&weak, |st| on_drag_update(st, dx, dy))));
-    drag.connect_drag_end(glib::clone!(#[strong] weak, move |_, _, _| with(&weak, |st| st.drag.set(DRAG_NONE))));
+    drag.connect_drag_begin(glib::clone!(
+        #[strong]
+        weak,
+        move |gesture, x, y| with(&weak, |st| {
+            st.drag.set(st.hit_test(x, y));
+            if st.drag.get() == DRAG_NONE {
+                gesture.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            st.start.set((st.cx.get(), st.cy.get(), st.cw.get(), st.ch.get()));
+        })
+    ));
+    drag.connect_drag_update(glib::clone!(
+        #[strong]
+        weak,
+        move |_, dx, dy| with(&weak, |st| on_drag_update(st, dx, dy))
+    ));
+    drag.connect_drag_end(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, _| with(&weak, |st| st.drag.set(DRAG_NONE))
+    ));
     area.add_controller(drag);
 
     let motion = gtk::EventControllerMotion::new();
-    motion.connect_motion(move |ctrl, x, y| with(&weak, |st| {
-        if st.drag.get() != DRAG_NONE {
-            return;
-        }
-        if let Some(area) = ctrl.widget() {
-            area.set_cursor_from_name(drag_cursor(st.hit_test(x, y)));
-        }
-    }));
+    motion.connect_motion(move |ctrl, x, y| {
+        with(&weak, |st| {
+            if st.drag.get() != DRAG_NONE {
+                return;
+            }
+            if let Some(area) = ctrl.widget() {
+                area.set_cursor_from_name(drag_cursor(st.hit_test(x, y)));
+            }
+        })
+    });
     area.add_controller(motion);
 
-    let hint = gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.").to_string_lossy()));
+    let hint =
+        gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.").to_string_lossy()));
     hint.add_css_class("dim-label");
     hint.set_wrap(true);
     hint.set_halign(gtk::Align::Start);

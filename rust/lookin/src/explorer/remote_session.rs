@@ -6,12 +6,15 @@
 use crate::core::app_types::App;
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
-use crate::core::ssh_link::{ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply,
-                            ssh_link_unref, SshLink, SshLinkAsk};
+use crate::core::ssh_link::{
+    ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply, ssh_link_unref, SshLink,
+    SshLinkAsk,
+};
 #[cfg(have_libssh)]
 use crate::core::ssh_relay::{ssh_relay_serve, ssh_relay_set_program, ssh_relay_stop};
-use crate::core::ssh_session::{ssh_session_cleanup_stale, ssh_session_on_master_missing, ssh_session_shares_connection,
-                               SshMaster, SshTarget};
+use crate::core::ssh_session::{
+    ssh_session_cleanup_stale, ssh_session_on_master_missing, ssh_session_shares_connection, SshMaster, SshTarget,
+};
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount};
 use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
 use crate::gettext::tr;
@@ -25,9 +28,9 @@ use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CStr};
 #[cfg(have_libssh)]
 use std::ffi::{c_char, c_void};
+use std::ffi::{c_int, CStr};
 #[cfg(have_libssh)]
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
@@ -198,18 +201,22 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
         e
     });
     let reply = RefCell::new(Some(reply));
-    dlg.connect_response(glib::clone!(#[strong] entry, move |dlg, response| {
-        let Some(reply) = reply.take() else { return };
-        match &entry {
-            None => reply.send((response == APP_RESPONSE_YES).then_some(c"yes")),
-            Some(e) => {
-                let secret = (response == APP_RESPONSE_OK).then(|| crate::glib::cstring(e.text().as_bytes()));
-                reply.send(secret.as_deref());
-                e.set_text(""); // the secret is not kept
+    dlg.connect_response(glib::clone!(
+        #[strong]
+        entry,
+        move |dlg, response| {
+            let Some(reply) = reply.take() else { return };
+            match &entry {
+                None => reply.send((response == APP_RESPONSE_YES).then_some(c"yes")),
+                Some(e) => {
+                    let secret = (response == APP_RESPONSE_OK).then(|| crate::glib::cstring(e.text().as_bytes()));
+                    reply.send(secret.as_deref());
+                    e.set_text(""); // the secret is not kept
+                }
             }
+            dlg.destroy();
         }
-        dlg.destroy();
-    }));
+    ));
     dlg.present();
     if let Some(e) = &entry {
         e.grab_focus();
@@ -323,7 +330,10 @@ fn entry_finish_ready(e: &MasterEntry, ok: bool, text: &[u8]) {
         let waited = !e.waiters.borrow().is_empty();
         if let Some(app) = APP.get().filter(|_| !waited) {
             // opened in the background
-            let msg = crate::glib::printf_strs(&tr("Cannot open the SSH connection to %s: %s"), &[&e.label.borrow().clone(), text]);
+            let msg = crate::glib::printf_strs(
+                &tr("Cannot open the SSH connection to %s: %s"),
+                &[&e.label.borrow().clone(), text],
+            );
             notice(app, Some(&msg));
         }
     }
@@ -379,15 +389,21 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> Rc<MasterEntry> {
     #[cfg(have_libssh)]
     if use_libssh() {
         e.link.close(); // it dropped
-        // SAFETY: a location; the link's ready() gets the entry, which stays
-        // until entry_free(), closing the link first
+                        // SAFETY: a location; the link's ready() gets the entry, which stays
+                        // until entry_free(), closing the link first
         unsafe {
             let mut rerr: *mut gffi::GError = null_mut();
             if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == FALSE {
                 let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
                 glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
             }
-            e.link.0.set(ssh_link_connect(&t, Some(on_link_ask), null_mut(), Some(on_link_ready), Rc::as_ptr(&e).cast_mut().cast()));
+            e.link.0.set(ssh_link_connect(
+                &t,
+                Some(on_link_ask),
+                null_mut(),
+                Some(on_link_ready),
+                Rc::as_ptr(&e).cast_mut().cast(),
+            ));
         }
         return e;
     }
@@ -448,10 +464,16 @@ fn connect_files(rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
     let result = std::rc::Rc::new(RefCell::new(None));
     let path = mount_dir.to_vec();
     let worker = gtk4::gio::spawn_blocking(move || probe(&path));
-    glib::MainContext::default().spawn_local(glib::clone!(#[strong] main_loop, #[strong] result, async move {
-        *result.borrow_mut() = Some(worker.await.unwrap_or(None));
-        main_loop.quit();
-    }));
+    glib::MainContext::default().spawn_local(glib::clone!(
+        #[strong]
+        main_loop,
+        #[strong]
+        result,
+        async move {
+            *result.borrow_mut() = Some(worker.await.unwrap_or(None));
+            main_loop.quit();
+        }
+    ));
     while result.borrow().is_none() {
         main_loop.run(); // the vfs call is bounded
     }

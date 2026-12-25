@@ -3,8 +3,8 @@
 //! GListStore, parent links, lookup).
 #![forbid(unsafe_code)]
 
-use gio::prelude::*;
 use ::glib::subclass::prelude::*;
+use gio::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
@@ -301,15 +301,35 @@ impl RowObj {
     }
 
     /// A new last child (a leaf); None when `self` is not a container
-    pub fn append(&self, type_: &'static str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+    pub fn append(
+        &self,
+        type_: &'static str,
+        name: impl AsRef<[u8]>,
+        label: impl AsRef<[u8]>,
+        path: impl AsRef<[u8]>,
+    ) -> Option<RowObj> {
         self.insert(c_uint::MAX, false, type_, name, label, path)
     }
     /// A new last child that can have children
-    pub fn append_container(&self, type_: &'static str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+    pub fn append_container(
+        &self,
+        type_: &'static str,
+        name: impl AsRef<[u8]>,
+        label: impl AsRef<[u8]>,
+        path: impl AsRef<[u8]>,
+    ) -> Option<RowObj> {
         self.insert(c_uint::MAX, true, type_, name, label, path)
     }
     /// A new child at `position` (clamped)
-    pub fn insert(&self, position: c_uint, container: bool, type_: &'static str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+    pub fn insert(
+        &self,
+        position: c_uint,
+        container: bool,
+        type_: &'static str,
+        name: impl AsRef<[u8]>,
+        label: impl AsRef<[u8]>,
+        path: impl AsRef<[u8]>,
+    ) -> Option<RowObj> {
         let row = self.new_child(container, type_, name, label, path)?;
         let store = self.store()?;
         let at = position.min(store.n_items());
@@ -319,7 +339,14 @@ impl RowObj {
     }
     /// A new row made for `self` but not added to it (see insert_rows());
     /// None when `self` is not a container
-    pub fn new_child(&self, container: bool, type_: &'static str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+    pub fn new_child(
+        &self,
+        container: bool,
+        type_: &'static str,
+        name: impl AsRef<[u8]>,
+        label: impl AsRef<[u8]>,
+        path: impl AsRef<[u8]>,
+    ) -> Option<RowObj> {
         let owner = self.imp().children.get()?.owner.clone();
         let row: RowObj = ::glib::Object::new();
         let imp = row.imp();

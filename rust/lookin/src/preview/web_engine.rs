@@ -126,8 +126,12 @@ mod engine {
                 c"another version of the module".as_ptr()
             };
             let app = CString::new(APP_DIR_NAME).unwrap_or_default();
-            glib::g_printerr(c"%s: browser tabs: cannot use %s: %s\n".as_ptr(), app.as_ptr(),
-                             if path.is_null() { MODULE_FILE.as_ptr() } else { path }, why);
+            glib::g_printerr(
+                c"%s: browser tabs: cannot use %s: %s\n".as_ptr(),
+                app.as_ptr(),
+                if path.is_null() { MODULE_FILE.as_ptr() } else { path },
+                why,
+            );
             if !module.is_null() {
                 g_module_close(module);
             }
@@ -185,14 +189,20 @@ pub extern "C" fn web_engine_available() -> Gboolean {
 /// # Safety
 /// related is NULL or a widget; callbacks and data as web_engine.h says
 #[no_mangle]
-pub unsafe extern "C" fn web_engine_new(related: *mut GtkWidget, callbacks: *const WebEngineCallbacks, data: *mut c_void) -> *mut GtkWidget {
+pub unsafe extern "C" fn web_engine_new(
+    related: *mut GtkWidget,
+    callbacks: *const WebEngineCallbacks,
+    data: *mut c_void,
+) -> *mut GtkWidget {
     #[cfg(have_webkit)]
     {
         match engine::engine_ops() {
             Some(o) => (o.new_view)(related, callbacks, data),
             None => {
                 use crate::gettext::tr_static_cstr;
-                let label = gtk4::ffi::gtk_label_new(tr_static_cstr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)").as_ptr());
+                let label = gtk4::ffi::gtk_label_new(
+                    tr_static_cstr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)").as_ptr(),
+                );
                 gtk4::ffi::gtk_label_set_wrap(label.cast(), 1);
                 label
             }

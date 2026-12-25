@@ -4,11 +4,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::preview::pdf::render_pdf_preview;
 use crate::media::audio::{audio_preview_stop, render_audio_preview};
-use crate::media::video::{render_video_preview, video_preview_stop};
 use crate::media::image_preview::render_image_preview;
+use crate::media::video::{render_video_preview, video_preview_stop};
 use crate::preview::image_prefetch::image_prefetch_neighbours;
+use crate::preview::pdf::render_pdf_preview;
 use gtk4::prelude::*;
 use std::ffi::c_int;
 

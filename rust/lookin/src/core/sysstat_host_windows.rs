@@ -228,30 +228,69 @@ extern "system" {
     fn K32GetPerformanceInfo(info: *mut PerformanceInformation, size: u32) -> Bool;
     fn GetIfTable2(table: *mut *mut MibIfTable2) -> u32;
     fn FreeMibTable(memory: *mut c_void);
-    fn CreateFileW(name: *const u16, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
-    fn DeviceIoControl(device: Handle, code: u32, input: *mut c_void, input_size: u32, output: *mut c_void, output_size: u32, returned: *mut u32, overlapped: *mut c_void) -> Bool;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: *mut c_void,
+        disposition: u32,
+        flags: u32,
+        template: Handle,
+    ) -> Handle;
+    fn DeviceIoControl(
+        device: Handle,
+        code: u32,
+        input: *mut c_void,
+        input_size: u32,
+        output: *mut c_void,
+        output_size: u32,
+        returned: *mut u32,
+        overlapped: *mut c_void,
+    ) -> Bool;
     fn CloseHandle(handle: Handle) -> c_int;
     fn GetLogicalDriveStringsW(len: u32, buffer: *mut u16) -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn GetDiskFreeSpaceExW(root: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> Bool;
-    fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_size: u32, serial: *mut u32, max_component: *mut u32, flags: *mut u32, fs_name: *mut u16, fs_name_size: u32) -> Bool;
+    fn GetVolumeInformationW(
+        root: *const u16,
+        name: *mut u16,
+        name_size: u32,
+        serial: *mut u32,
+        max_component: *mut u32,
+        flags: *mut u32,
+        fs_name: *mut u16,
+        fs_name_size: u32,
+    ) -> Bool;
     fn SetThreadErrorMode(mode: u32, old: *mut u32) -> Bool;
     fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> Bool;
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    fn LookupAccountSidW(system: *const u16, sid: *mut c_void, name: *mut u16, name_len: *mut u32, domain: *mut u16, domain_len: *mut u32, use_: *mut u32) -> Bool;
+    fn LookupAccountSidW(
+        system: *const u16,
+        sid: *mut c_void,
+        name: *mut u16,
+        name_len: *mut u32,
+        domain: *mut u16,
+        domain_len: *mut u32,
+        use_: *mut u32,
+    ) -> Bool;
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> Bool;
     fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, len: u32, returned: *mut u32) -> Bool;
     fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
     fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> Bool;
     fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> Bool;
     fn OpenProcess(access: u32, inherit: Bool, pid: u32) -> Handle;
-    fn GetProcessTimes(process: Handle, created: *mut FileTime, exited: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> Bool;
+    fn GetProcessTimes(
+        process: Handle,
+        created: *mut FileTime,
+        exited: *mut FileTime,
+        kernel: *mut FileTime,
+        user: *mut FileTime,
+    ) -> Bool;
     fn K32GetProcessMemoryInfo(process: Handle, counters: *mut ProcessMemoryCounters, size: u32) -> Bool;
     fn GetTickCount64() -> u64;
 }
 
-extern "C" {
-}
+extern "C" {}
 
 const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
 
@@ -342,7 +381,12 @@ unsafe fn read_cpus(out: &mut Vec<SysCpuTimes>) {
     }
     if count == 0 {
         for _ in 0..n {
-            push(&SysCpuTimes { user: all.user / n as u64, system: all.system / n as u64, idle: all.idle / n as u64, ..Default::default() });
+            push(&SysCpuTimes {
+                user: all.user / n as u64,
+                system: all.system / n as u64,
+                idle: all.idle / n as u64,
+                ..Default::default()
+            });
         }
     }
 }
@@ -383,10 +427,18 @@ unsafe fn read_net() -> Vec<SysNetDev> {
     let rows = std::ptr::addr_of!((*table).table).cast::<MibIfRow2>();
     for i in 0..(*table).num_entries as usize {
         let row = &*rows.add(i);
-        if row.if_type == IF_TYPE_SOFTWARE_LOOPBACK || row.oper_status != IF_OPER_STATUS_UP || row.flags & IF_FLAG_HARDWARE == 0 || row.flags & IF_FLAG_FILTER != 0 {
+        if row.if_type == IF_TYPE_SOFTWARE_LOOPBACK
+            || row.oper_status != IF_OPER_STATUS_UP
+            || row.flags & IF_FLAG_HARDWARE == 0
+            || row.flags & IF_FLAG_FILTER != 0
+        {
             continue;
         }
-        out.push(SysNetDev { name: glib::cstring(row.interface_index.to_string().as_bytes()), rx_bytes: row.in_octets, tx_bytes: row.out_octets });
+        out.push(SysNetDev {
+            name: glib::cstring(row.interface_index.to_string().as_bytes()),
+            rx_bytes: row.in_octets,
+            tx_bytes: row.out_octets,
+        });
     }
     FreeMibTable(table.cast());
     out
@@ -399,14 +451,25 @@ unsafe fn read_disks() -> Vec<SysDiskDev> {
     let mut out = Vec::new();
     for n in 0..MAX_PHYSICAL_DRIVES {
         let path = wide(&format!("\\\\.\\PhysicalDrive{n}"));
-        let h = CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null_mut(), OPEN_EXISTING, 0, null_mut());
+        let h =
+            CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null_mut(), OPEN_EXISTING, 0, null_mut());
         if h == INVALID_HANDLE_VALUE {
             continue;
         }
         let mut perf: DiskPerformance = std::mem::zeroed();
         let mut got: u32 = 0;
         let size = std::mem::size_of::<DiskPerformance>() as u32;
-        if DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null_mut(), 0, (&mut perf as *mut DiskPerformance).cast(), size, &mut got, null_mut()) != 0 {
+        if DeviceIoControl(
+            h,
+            IOCTL_DISK_PERFORMANCE,
+            null_mut(),
+            0,
+            (&mut perf as *mut DiskPerformance).cast(),
+            size,
+            &mut got,
+            null_mut(),
+        ) != 0
+        {
             let (query, idle) = (perf.query_time as u64, perf.idle_time as u64);
             out.push(SysDiskDev {
                 name: glib::cstring(format!("PhysicalDrive{n}").as_bytes()),
@@ -449,7 +512,16 @@ unsafe fn read_mounts() -> Vec<SysMount> {
         }
         let mut label = [0u16; MAX_PATH + 1];
         let mut fs = [0u16; MAX_PATH + 1];
-        GetVolumeInformationW(d, label.as_mut_ptr(), label.len() as u32, null_mut(), null_mut(), null_mut(), fs.as_mut_ptr(), fs.len() as u32);
+        GetVolumeInformationW(
+            d,
+            label.as_mut_ptr(),
+            label.len() as u32,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            fs.as_mut_ptr(),
+            fs.len() as u32,
+        );
         let mount_point = take_cstring(wide_to_utf8(d));
         out.push(SysMount {
             device: if label[0] != 0 { take_cstring(wide_to_utf8(label.as_ptr())) } else { mount_point.clone() },
@@ -476,7 +548,8 @@ unsafe fn account_name(sid: *mut c_void) -> *mut c_char {
     LocalFree(sid_text.cast());
     let key = CStr::from_ptr(key_ptr).to_bytes().to_vec();
     glib::g_free(key_ptr.cast());
-    let known = ACCOUNT_NAMES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&key).cloned();
+    let known =
+        ACCOUNT_NAMES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&key).cloned();
     if let Some(name) = known {
         return glib::strdup(&name);
     }
@@ -484,7 +557,16 @@ unsafe fn account_name(sid: *mut c_void) -> *mut c_char {
     let mut domain = [0u16; 256];
     let (mut user_len, mut domain_len) = (user.len() as u32, domain.len() as u32);
     let mut use_: u32 = 0;
-    let name = if LookupAccountSidW(std::ptr::null(), sid, user.as_mut_ptr(), &mut user_len, domain.as_mut_ptr(), &mut domain_len, &mut use_) != 0 {
+    let name = if LookupAccountSidW(
+        std::ptr::null(),
+        sid,
+        user.as_mut_ptr(),
+        &mut user_len,
+        domain.as_mut_ptr(),
+        &mut domain_len,
+        &mut use_,
+    ) != 0
+    {
         let p = wide_to_utf8(user.as_ptr());
         let n = CStr::from_ptr(p).to_bytes().to_vec();
         glib::g_free(p.cast());
@@ -504,7 +586,14 @@ unsafe fn process_user(process: Handle) -> *mut c_char {
     // TOKEN_USER, with room for the SID that follows, aligned
     let mut buf = [0u64; 64];
     let mut got: u32 = 0;
-    let name = if GetTokenInformation(token, TOKEN_USER_CLASS, buf.as_mut_ptr().cast(), std::mem::size_of_val(&buf) as u32, &mut got) != 0 {
+    let name = if GetTokenInformation(
+        token,
+        TOKEN_USER_CLASS,
+        buf.as_mut_ptr().cast(),
+        std::mem::size_of_val(&buf) as u32,
+        &mut got,
+    ) != 0
+    {
         account_name(*buf.as_ptr().cast::<*mut c_void>()) // TOKEN_USER.User.Sid
     } else {
         glib::strdup(b"")

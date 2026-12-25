@@ -3,22 +3,25 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
-use super::vim_engine_goto::{goto_alternate, goto_change, goto_file};
-use gtk4::prelude::*;
-use crate::vim::vim_text::push_n;
-use crate::glib::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
 use super::vim_engine_ex_cmds::ex_line;
+use super::vim_engine_goto::{goto_alternate, goto_change, goto_file};
 use super::vim_engine_insert::{clamp_int, insert_newline, open_line, start_insert};
 use super::vim_engine_map::{map_timeout, show_cmdline};
-use super::vim_engine_ops::{delete_block, delete_lines, exec_operator, exec_operator_lines, join_lines, put_lines, range_iters, transform_span, yank_range};
-use super::vim_engine_visual::{select_match, enter_visual, exit_visual, reselect_visual, update_visual, visual_range};
+use super::vim_engine_ops::{
+    delete_block, delete_lines, exec_operator, exec_operator_lines, join_lines, put_lines, range_iters, transform_span,
+    yank_range,
+};
+use super::vim_engine_visual::{enter_visual, exit_visual, reselect_visual, select_match, update_visual, visual_range};
 use super::vim_keys::{ctrl, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, set_vcol, vcol, vcol_end};
 use super::vim_parse::VimCmd;
 use super::vim_text::{get_char, next, push_char, start_of, strlen, It};
 use crate::glib::{ascii_strtoll, ascii_strtoull, until_nul};
+use crate::glib::{unichar_isspace, unichar_tolower};
+use crate::vim::vim_text::push_n;
 use crate::vim_cat;
+use gtk4::prelude::*;
 use std::ffi::c_int;
 
 const fn k(c: u8) -> u32 {
@@ -542,7 +545,8 @@ fn show_char_info(e: &VimEngine, as_utf8: bool) {
         }
         message(e, false, &s);
     } else {
-        let msg = vim_cat!(b"<", crate::glib::until_nul(&buf), b"> ", c.to_string(), format!(", Hex {c:04x}, Oct {c:o}"));
+        let msg =
+            vim_cat!(b"<", crate::glib::until_nul(&buf), b"> ", c.to_string(), format!(", Hex {c:04x}, Oct {c:o}"));
         message(e, false, &msg);
     }
 }
@@ -573,12 +577,21 @@ fn exec_dot(e: &VimEngine, count: c_int) {
                 line_end(&mut le);
                 end.set_line_off(e.shared.dot_vis_cols.get().min(le.line_off()));
             } else if m == MODE_VISUAL_BLOCK {
-                set_vcol(&mut end, vcol(&cur, e.opt.get().tabstop) + e.shared.dot_vis_cols.get() - 1, e.opt.get().tabstop);
+                set_vcol(
+                    &mut end,
+                    vcol(&cur, e.opt.get().tabstop) + e.shared.dot_vis_cols.get() - 1,
+                    e.opt.get().tabstop,
+                );
             }
         }
         place_cursor(e, &end);
         update_visual(e);
-        let (dv, dm, dl, dc) = (e.shared.dot_visual.get(), e.shared.dot_vis_mode.get(), e.shared.dot_vis_lines.get(), e.shared.dot_vis_cols.get());
+        let (dv, dm, dl, dc) = (
+            e.shared.dot_visual.get(),
+            e.shared.dot_vis_mode.get(),
+            e.shared.dot_vis_lines.get(),
+            e.shared.dot_vis_cols.get(),
+        );
         feed_internal(e, &keys);
         *e.shared.dot.borrow_mut() = keys;
         e.shared.dot_visual.set(dv);

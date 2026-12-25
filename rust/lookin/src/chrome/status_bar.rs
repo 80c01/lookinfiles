@@ -4,9 +4,9 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
+use crate::core::app_types::App;
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
@@ -20,9 +20,7 @@ use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branche
 use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
 use crate::preview::preview_location::preview_location_current;
-use crate::preview::preview_state::{
-    self, preview_state_kind,
-};
+use crate::preview::preview_state::{self, preview_state_kind};
 use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::glib;
@@ -35,11 +33,11 @@ use std::rc::Rc;
 /// bar (None until their create_*() call)
 #[derive(Clone, Default)]
 struct Bars {
-    branch: Option<gtk::Label>,         // explorer bar: Git branch of base_dir
-    notice_label: Option<gtk::Label>,   // explorer bar: app_notice() message
-    undo_btn: Option<gtk::Button>,      // explorer bar: Undo after the message
-    sort: Option<gtk::Label>,           // explorer bar: sort order of the files view
-    topbar_notice: Option<gtk::Box>,    // top bar: the message while the explorer is hidden
+    branch: Option<gtk::Label>,       // explorer bar: Git branch of base_dir
+    notice_label: Option<gtk::Label>, // explorer bar: app_notice() message
+    undo_btn: Option<gtk::Button>,    // explorer bar: Undo after the message
+    sort: Option<gtk::Label>,         // explorer bar: sort order of the files view
+    topbar_notice: Option<gtk::Box>,  // top bar: the message while the explorer is hidden
     topbar_notice_label: Option<gtk::Label>,
     topbar_undo_btn: Option<gtk::Button>,
     preview_bar: Option<gtk::Box>, // shown under the preview page
@@ -236,15 +234,19 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
     btn.set_child(Some(&row));
 
     let is_head = info.is_head;
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        popover.popdown();
-        if is_head {
-            return;
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            if is_head {
+                return;
+            }
+            if let Some(dir) = base_dir(app) {
+                start_branch_switch(app, dir, name.clone());
+            }
         }
-        if let Some(dir) = base_dir(app) {
-            start_branch_switch(app, dir, name.clone());
-        }
-    }));
+    ));
     btn
 }
 
@@ -260,19 +262,26 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
     popover.set_size_request(260, -1);
 
     let key_ctrl = gtk::EventControllerKey::new();
-    key_ctrl.connect_key_pressed(glib::clone!(#[weak] popover, #[upgrade_or] glib::Propagation::Proceed,
-                                              move |_, keyval, _, state| {
-        let mods = state & (gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::ALT_MASK
-                            | gtk::gdk::ModifierType::SHIFT_MASK);
-        if mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)
-           && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
-        {
-            popover.popdown();
-            emit(app, APP_EVENT_QUIT);
-            return glib::Propagation::Stop;
+    key_ctrl.connect_key_pressed(glib::clone!(
+        #[weak]
+        popover,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, keyval, _, state| {
+            let mods = state
+                & (gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK
+                    | gtk::gdk::ModifierType::SHIFT_MASK);
+            if mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
+            {
+                popover.popdown();
+                emit(app, APP_EVENT_QUIT);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
         }
-        glib::Propagation::Proceed
-    }));
+    ));
     popover.add_controller(key_ctrl);
 
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -379,7 +388,8 @@ pub fn create_explorer_bar(app: App) -> gtk::Widget {
 
     let status_branch = status_item_new();
     status_branch.add_css_class("status-branch");
-    status_branch.set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
+    status_branch
+        .set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
     status_branch.set_cursor_from_name(Some("pointer"));
     add_click(&status_branch, move || show_git_branches_popover(app));
     bar.append(&status_branch);
@@ -597,19 +607,23 @@ fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
         if upstream {
             if ahead > 0 && behind > 0 {
                 let ahead_s = printf_u(&ntr("%u commit ahead", "%u commits ahead", ahead as u64), &[ahead]);
-                let behind_s = printf_u(&ntr("%u commit behind upstream", "%u commits behind upstream", behind as u64),
-                                        &[behind]);
+                let behind_s =
+                    printf_u(&ntr("%u commit behind upstream", "%u commits behind upstream", behind as u64), &[behind]);
                 tip.push(b'\n');
                 // TRANSLATORS: "2 commits ahead, 1 commit behind upstream"
                 tip.extend(printf_strs(&tr("%s, %s"), &[&ahead_s, &behind_s]));
             } else if ahead > 0 {
                 tip.push(b'\n');
-                tip.extend(printf_u(&ntr("%u commit ahead of upstream", "%u commits ahead of upstream", ahead as u64),
-                                    &[ahead]));
+                tip.extend(printf_u(
+                    &ntr("%u commit ahead of upstream", "%u commits ahead of upstream", ahead as u64),
+                    &[ahead],
+                ));
             } else if behind > 0 {
                 tip.push(b'\n');
-                tip.extend(printf_u(&ntr("%u commit behind upstream", "%u commits behind upstream", behind as u64),
-                                    &[behind]));
+                tip.extend(printf_u(
+                    &ntr("%u commit behind upstream", "%u commits behind upstream", behind as u64),
+                    &[behind],
+                ));
             } else {
                 tip.push(b'\n');
                 tip.extend_from_slice(tr("Up to date with upstream").as_bytes());
@@ -686,7 +700,11 @@ pub fn update_status_bar(app: App) {
         let previewed = shown.as_ref() == Some(&full);
         let (kind, content_type, encoding) = {
             if previewed {
-                (preview_state_kind(app), preview_state::content_type(app), preview_state::encoding(app).map(|e| e.to_bytes().to_vec()))
+                (
+                    preview_state_kind(app),
+                    preview_state::content_type(app),
+                    preview_state::encoding(app).map(|e| e.to_bytes().to_vec()),
+                )
             } else {
                 (file_kind_from_name(&name), None, None)
             }
@@ -729,7 +747,8 @@ pub fn update_status_bar(app: App) {
         }
     }
     selection.set_visible(has_sel);
-    for (label, shown) in [(&b.type_, has_sel), (&b.size, has_size), (&b.mtime, has_mtime), (&b.encoding, has_encoding)] {
+    for (label, shown) in [(&b.type_, has_sel), (&b.size, has_size), (&b.mtime, has_mtime), (&b.encoding, has_encoding)]
+    {
         if let Some(label) = label {
             label.set_visible(shown);
         }

@@ -41,8 +41,14 @@ fn add_lines(view: &gtk4::TextView, at: (f64, f64), surface: &gtk4::Widget, out:
         let (x, y) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, first.x(), first.y());
         let place = gtk4::graphene::Point::new(x as f32, y as f32);
         if let Some(p) = view.compute_point(surface, &place).filter(|_| end > line) {
-            out.push_str(&format!("{:.0} {:.0} {} {} {}\n", at.0 + f64::from(p.x()), at.1 + f64::from(p.y()),
-                                  last.x() - first.x(), first.height(), line.visible_text(&end)));
+            out.push_str(&format!(
+                "{:.0} {:.0} {} {} {}\n",
+                at.0 + f64::from(p.x()),
+                at.1 + f64::from(p.y()),
+                last.x() - first.x(),
+                first.height(),
+                line.visible_text(&end)
+            ));
         }
         if !line.forward_line() {
             return;
@@ -61,9 +67,14 @@ fn add(widget: &gtk4::Widget, at: (f64, f64), surface: &gtk4::Widget, out: &mut 
     if let (Some(text), Some(bounds)) = (text.filter(|t| !t.is_empty()), widget.compute_bounds(surface)) {
         // Shadows are in the surface of a window, not in the widget's place
         let (dx, dy) = surface.native().map_or((0.0, 0.0), |n| n.surface_transform());
-        out.push_str(&format!("{:.0} {:.0} {:.0} {:.0} {}\n", at.0 + dx + f64::from(bounds.x()),
-                              at.1 + dy + f64::from(bounds.y()), bounds.width(), bounds.height(),
-                              text.replace('\n', " ")));
+        out.push_str(&format!(
+            "{:.0} {:.0} {:.0} {:.0} {}\n",
+            at.0 + dx + f64::from(bounds.x()),
+            at.1 + dy + f64::from(bounds.y()),
+            bounds.width(),
+            bounds.height(),
+            text.replace('\n', " ")
+        ));
     }
     if let Some(view) = widget.downcast_ref::<gtk4::TextView>() {
         add_lines(view, at, surface, out);

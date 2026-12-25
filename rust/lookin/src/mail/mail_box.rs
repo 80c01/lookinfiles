@@ -97,7 +97,13 @@ fn read_entry(data: &[u8], p: usize) -> (MailBoxEntry, usize, i64) {
         he = l + 1;
     }
     let m: MailMessage = mail_message_parse(&data[h..he], 0);
-    let mut e = MailBoxEntry { offset: p, from: m.from.clone(), subject: m.subject.clone(), date: m.date, ..MailBoxEntry::default() };
+    let mut e = MailBoxEntry {
+        offset: p,
+        from: m.from.clone(),
+        subject: m.subject.clone(),
+        date: m.date,
+        ..MailBoxEntry::default()
+    };
     if let (true, Some(nl)) = (e.date < 0, nl) {
         // No Date header: the date of the From line ("From a@b Mon Nov  2 08:00:00 2026")
         let line = glib::until_nul(&data[p + 5..nl]);

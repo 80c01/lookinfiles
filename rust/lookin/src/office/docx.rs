@@ -10,8 +10,9 @@ use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
 use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
 use crate::office::docx_styles::{
-    docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para, docx_run_property, docx_run_props_merge, docx_run_props_to_run, docx_styles_para, docx_styles_read, docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, PP_LEVEL,
-    PP_NUM,
+    docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para,
+    docx_run_property, docx_run_props_merge, docx_run_props_to_run, docx_styles_para, docx_styles_read,
+    docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, PP_LEVEL, PP_NUM,
 };
 use crate::preview::preview_doc::{symbol_text, OwnedDoc};
 use std::ffi::{c_int, c_uint};
@@ -59,7 +60,11 @@ impl MarkupHandler for Rels {
         let (Some(id), Some(target)) = (attr(attrs, b"Id"), attr(attrs, b"Target")) else {
             return MarkupFlow::Go;
         };
-        let rel = Rel { kind: attr(attrs, b"Type").map(|t| t.to_vec()), target: target.to_vec(), external: attr(attrs, b"TargetMode") == Some(b"External") };
+        let rel = Rel {
+            kind: attr(attrs, b"Type").map(|t| t.to_vec()),
+            target: target.to_vec(),
+            external: attr(attrs, b"TargetMode") == Some(b"External"),
+        };
         match self.order.get(id) {
             Some(i) => self.list[i] = rel,
             None => {
@@ -82,7 +87,11 @@ impl Rels {
     fn of_part(zip: &ZipReader, part: &[u8]) -> Rels {
         let dir = xml_dirname(part);
         let base = glib::basename(part);
-        let name = if dir.is_empty() { [&b"_rels/"[..], base, b".rels"].concat() } else { [dir, b"/_rels/", base, b".rels"].concat() };
+        let name = if dir.is_empty() {
+            [&b"_rels/"[..], base, b".rels"].concat()
+        } else {
+            [dir, b"/_rels/", base, b".rels"].concat()
+        };
         Rels::read(zip, &name)
     }
 
@@ -173,7 +182,15 @@ struct DocParse<'a> {
 
 impl<'a> DocParse<'a> {
     #[allow(clippy::too_many_arguments)]
-    fn new(zip: &'a ZipReader, part: &[u8], styles: &'a DocxStyles, num: &'a mut DocxNumbering, w: DocBuilder, max_text: usize, image_bytes: usize) -> DocParse<'a> {
+    fn new(
+        zip: &'a ZipReader,
+        part: &[u8],
+        styles: &'a DocxStyles,
+        num: &'a mut DocxNumbering,
+        w: DocBuilder,
+        max_text: usize,
+        image_bytes: usize,
+    ) -> DocParse<'a> {
         DocParse {
             zip,
             part_dir: xml_dirname(part).to_vec(),
@@ -246,7 +263,8 @@ impl<'a> DocParse<'a> {
         let num_id = if self.p_direct.set & PP_NUM != 0 { self.p_direct.num_id } else { eff.num_id };
         let ilvl = if self.p_direct.set & PP_LEVEL != 0 { self.p_direct.ilvl } else { eff.ilvl };
         let mut label_props = docx_styles_run(self.styles, self.p_style.as_deref(), None);
-        let label = if num_id > 0 { docx_numbering_label(self.num, num_id, ilvl, &mut eff, &mut label_props) } else { None };
+        let label =
+            if num_id > 0 { docx_numbering_label(self.num, num_id, ilvl, &mut eff, &mut label_props) } else { None };
         docx_para_props_merge(&mut eff, &self.p_direct);
         let para = docx_para_props_to_para(&eff);
         let mut label_run = docx_run_props_to_run(&label_props);
@@ -270,7 +288,11 @@ impl<'a> DocParse<'a> {
         };
         let size = self.zip.size(&part).map_or(-1, |s| s as i64);
         let mut image = None;
-        if is_shown_image(&part) && size > 0 && size as u64 <= MAX_IMAGE as u64 && self.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
+        if is_shown_image(&part)
+            && size > 0
+            && size as u64 <= MAX_IMAGE as u64
+            && self.image_bytes + size as usize <= MAX_IMAGES_TOTAL
+        {
             image = self.zip.read(&part, MAX_IMAGE).ok();
         }
         if let Some(data) = &image {
@@ -283,13 +305,20 @@ impl<'a> DocParse<'a> {
 
     fn start_picture_element(&mut self, name: &[u8], attrs: Attrs) {
         match name {
-            b"a:blip" if attr(attrs, b"r:embed").is_some() => self.img_rid = attr(attrs, b"r:embed").map(|v| v.to_vec()),
+            b"a:blip" if attr(attrs, b"r:embed").is_some() => {
+                self.img_rid = attr(attrs, b"r:embed").map(|v| v.to_vec())
+            }
             b"v:imagedata" if attr(attrs, b"r:id").is_some() => self.img_rid = attr(attrs, b"r:id").map(|v| v.to_vec()),
             b"v:shape" if self.img_width <= 0.0 => self.img_width = vml_width(attr(attrs, b"style")),
-            b"wp:extent" if attr(attrs, b"cx").is_some() => self.img_width = glib::ascii_strtod(attr(attrs, b"cx").unwrap_or_default()).0 / EMU_PER_PT,
+            b"wp:extent" if attr(attrs, b"cx").is_some() => {
+                self.img_width = glib::ascii_strtod(attr(attrs, b"cx").unwrap_or_default()).0 / EMU_PER_PT
+            }
             b"wp:docPr" => {
                 let non_empty = |k: &[u8]| attr(attrs, k).filter(|v| !v.is_empty());
-                self.img_name = non_empty(b"descr").or_else(|| non_empty(b"title")).or_else(|| attr(attrs, b"name")).map(|v| v.to_vec());
+                self.img_name = non_empty(b"descr")
+                    .or_else(|| non_empty(b"title"))
+                    .or_else(|| attr(attrs, b"name"))
+                    .map(|v| v.to_vec());
             }
             _ => {}
         }
@@ -319,7 +348,11 @@ impl<'a> DocParse<'a> {
         }
         let rid = attr(attrs, b"r:id");
         let is_default = attr(attrs, b"w:type") == Some(b"default");
-        let (slot, slot_default) = if header { (&mut self.header_rid, &mut self.header_default) } else { (&mut self.footer_rid, &mut self.footer_default) };
+        let (slot, slot_default) = if header {
+            (&mut self.header_rid, &mut self.header_default)
+        } else {
+            (&mut self.footer_rid, &mut self.footer_default)
+        };
         if let Some(rid) = rid {
             if slot.is_none() || (is_default && !*slot_default) {
                 *slot = Some(rid.to_vec());
@@ -608,7 +641,15 @@ impl MarkupHandler for DocParse<'_> {
 
 /// The text of a header or footer part
 #[allow(clippy::too_many_arguments)]
-fn read_story(zip: &ZipReader, part: &[u8], styles: &DocxStyles, num: &mut DocxNumbering, size: f64, font: Option<&[u8]>, image_bytes: &mut usize) -> DocModel {
+fn read_story(
+    zip: &ZipReader,
+    part: &[u8],
+    styles: &DocxStyles,
+    num: &mut DocxNumbering,
+    size: f64,
+    font: Option<&[u8]>,
+    image_bytes: &mut usize,
+) -> DocModel {
     let w = DocBuilder::new(font, size);
     let mut d = DocParse::new(zip, part, styles, num, w, MAX_HEADER_TEXT, *image_bytes);
     let _ = zip_xml_read(zip, part, MAX_PART, true, &mut d);
@@ -659,7 +700,14 @@ fn stripped_or_null(s: &[u8]) -> Option<Vec<u8>> {
 
 /// The preview of a Word document in an archive: its pages, or its text
 /// (pages FALSE); size_text, the file's size, goes in the subtitle
-pub fn docx_to_preview(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+pub fn docx_to_preview(
+    zip: &ZipReader,
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> Result<OwnedDoc, ::glib::Error> {
     let Some(main) = main_part_name(zip) else {
         return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("Not a Word document").to_bytes()));
     };
@@ -679,11 +727,25 @@ pub fn docx_to_preview(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, m
     let mut d = DocParse::new(zip, &main, &styles, &mut num, w, max_text, 0);
     zip_xml_read(zip, &main, MAX_XML, false, &mut d)?;
     let body = d.w.finish_model();
-    let (doc_rels, header_rid, footer_rid, page, truncated) = (std::mem::replace(&mut d.rels, Rels { list: Vec::new(), order: StrHashOrder::new() }), d.header_rid.take(), d.footer_rid.take(), d.page, d.truncated);
+    let (doc_rels, header_rid, footer_rid, page, truncated) = (
+        std::mem::replace(&mut d.rels, Rels { list: Vec::new(), order: StrHashOrder::new() }),
+        d.header_rid.take(),
+        d.footer_rid.take(),
+        d.page,
+        d.truncated,
+    );
     let mut image_bytes = d.image_bytes;
     drop(d);
     let mut story = |rid: &Option<Vec<u8>>| match doc_rels.lookup(rid.as_deref()).filter(|r| !r.external) {
-        Some(r) => Some(read_story(zip, &xml_resolve(&dir, &r.target), &styles, &mut num, size, normal.font.as_deref(), &mut image_bytes)),
+        Some(r) => Some(read_story(
+            zip,
+            &xml_resolve(&dir, &r.target),
+            &styles,
+            &mut num,
+            size,
+            normal.font.as_deref(),
+            &mut image_bytes,
+        )),
         None => None,
     };
     let header = story(&header_rid);
@@ -704,11 +766,28 @@ pub fn docx_to_preview(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, m
     }
     let title = title.as_deref().unwrap_or(name);
     let note = truncated.then(|| tr("Document truncated: only the beginning is shown."));
-    Ok(doc_pages_or_text(pages, title, Some(&subtitle), &page, header.as_ref(), &body, footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom))
+    Ok(doc_pages_or_text(
+        pages,
+        title,
+        Some(&subtitle),
+        &page,
+        header.as_ref(),
+        &body,
+        footer.as_ref(),
+        note.as_ref().map(|n| n.to_bytes()),
+        zoom,
+    ))
 }
 
 /// The preview of a Word document file (see docx_to_preview())
-pub fn docx_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, max_text: usize, pages: bool, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+pub fn docx_file_preview(
+    path: &[u8],
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> Result<OwnedDoc, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     docx_to_preview(&zip, name, size_text, max_text, pages, zoom)
 }

@@ -244,8 +244,11 @@ fn append_container_row(parent: &RowObj, c: &Container) {
     let mut text = c.image.to_bytes().to_vec();
     text.extend_from_slice(" \u{b7} ".as_bytes());
     text.extend_from_slice(state.as_bytes());
-    let mut badge = format!("<span foreground=\"{}\">",
-                            palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_str()).into_bytes();
+    let mut badge = format!(
+        "<span foreground=\"{}\">",
+        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_str()
+    )
+    .into_bytes();
     badge.extend_from_slice(&g::markup_escape(&text));
     badge.extend_from_slice(b"</span>");
     row.set_badge(badge);
@@ -278,8 +281,11 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
             continue;
         }
         let list = list.unwrap_or_default();
-        group.set_badge(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(),
-                                list.len()));
+        group.set_badge(format!(
+            "<span foreground=\"{}\">{}</span>",
+            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            list.len()
+        ));
         if list.is_empty() {
             let none = tr("No containers");
             group.append(HINT, none.as_bytes(), none.as_bytes(), program);
@@ -435,11 +441,7 @@ fn selected_full(app: App) -> Option<Selected> {
 /// local one)
 pub fn machine_containers_selected(app: App) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
     let sel = selected_full(app)?;
-    let machine = if sel.machine.is_empty() {
-        None
-    } else {
-        machine_copy(app, &sel.machine).map(|m| m.display_name())
-    };
+    let machine = if sel.machine.is_empty() { None } else { machine_copy(app, &sel.machine).map(|m| m.display_name()) };
     Some((sel.c, engine_name(sel.engine), machine))
 }
 
@@ -522,7 +524,8 @@ pub fn machine_containers_action_selected(app: App, action: c_int) {
 pub fn machine_containers_toggle_selected(app: App) {
     if let Some(sel) = selected_full(app) {
         machine_containers_action_selected(app, if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
-    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP))) {
+    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP)))
+    {
         if let Some(tree) = tree_nav_tree(app) {
             tree.toggle_expanded(&group);
         }

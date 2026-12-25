@@ -59,7 +59,7 @@ fn snapshot_widget(app: Ctx, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>
     tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
 }
 
-/// Exact arrangement of the editor tabs 
+/// Exact arrangement of the editor tabs
 pub fn editor_layout_snapshot(app: App) -> EditorSnapshot {
     let mut snap = EditorSnapshot::default();
     let app = Ctx(app);
@@ -79,8 +79,12 @@ pub fn editor_layout_snapshot(app: App) -> EditorSnapshot {
     snap
 }
 
-fn map_panel_leaves(node: Option<&TabTreeNode>, snap: &EditorSnapshot, map: &mut HashMap<Widget, c_int>,
-                    next_pane: &mut c_int) {
+fn map_panel_leaves(
+    node: Option<&TabTreeNode>,
+    snap: &EditorSnapshot,
+    map: &mut HashMap<Widget, c_int>,
+    next_pane: &mut c_int,
+) {
     let Some(node) = node else { return };
     if node.is_notebook {
         let pane = *next_pane;

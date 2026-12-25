@@ -63,7 +63,25 @@ const STARTER_WIDTH: i32 = 480;
 const COL_WIDTH: i32 = 120;
 
 /// Style names of the "s" attribute of <span>, in CanvasStyle bit order
-const STYLE_NAMES: [&str; 17] = ["b", "i", "u", "s", "code", "h", "h2", "mark", "serif", "mono", "sm", "lg", "c-muted", "c-accent", "c-danger", "c-success", "c-warning"];
+const STYLE_NAMES: [&str; 17] = [
+    "b",
+    "i",
+    "u",
+    "s",
+    "code",
+    "h",
+    "h2",
+    "mark",
+    "serif",
+    "mono",
+    "sm",
+    "lg",
+    "c-muted",
+    "c-accent",
+    "c-danger",
+    "c-success",
+    "c-warning",
+];
 const SHAPE_NAMES: [&str; 7] = ["rect", "round_rect", "ellipse", "diamond", "line", "arrow", "freehand"];
 const FILL_NAMES: [&str; 3] = ["none", "solid", "sketch"];
 
@@ -739,7 +757,10 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" src=\"", b.x, b.y, b.w, b.h));
             out.push_str(&escape(&b.src));
             out.push('"');
-            if b.crop_w > 0.0 && b.crop_h > 0.0 && (b.crop_x > 0.001 || b.crop_y > 0.001 || b.crop_w < 0.999 || b.crop_h < 0.999) {
+            if b.crop_w > 0.0
+                && b.crop_h > 0.0
+                && (b.crop_x > 0.001 || b.crop_y > 0.001 || b.crop_w < 0.999 || b.crop_h < 0.999)
+            {
                 let crop = [b.crop_x, b.crop_y, b.crop_w, b.crop_h].map(|v| number(c"%.4f", v)).join(",");
                 out.push_str(" crop=\"");
                 out.push_str(&escape(&crop));
@@ -748,7 +769,8 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             out.push_str("/>\n");
         }
         CANVAS_BLOCK_SHAPE => {
-            let points: Vec<String> = b.points.iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect();
+            let points: Vec<String> =
+                b.points.iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect();
             out.push_str("  <shape");
             out.push_str(&ids(b));
             out.push_str(" type=\"");
@@ -772,7 +794,16 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             let cw: Vec<String> = b.col_widths.iter().map(|w| w.to_string()).collect();
             out.push_str("  <table");
             out.push_str(&ids(b));
-            out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" rows=\"{}\" cols=\"{}\" col_widths=\"{}\">\n", b.x, b.y, b.w, b.h, b.table_rows, b.table_cols, cw.join(",")));
+            out.push_str(&format!(
+                " x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" rows=\"{}\" cols=\"{}\" col_widths=\"{}\">\n",
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                b.table_rows,
+                b.table_cols,
+                cw.join(",")
+            ));
             for r in 0..b.table_rows {
                 for c in 0..b.table_cols {
                     out.push_str(&format!("    <cell row=\"{r}\" col=\"{c}\">"));
@@ -812,7 +843,8 @@ impl CanvasDoc {
     pub fn prune_media(&self, dir: &Path) -> u32 {
         let media = dir.join(CANVAS_MEDIA_DIR);
         let mut removed = 0;
-        let used: Vec<&str> = self.blocks.iter().filter(|b| b.kind == CANVAS_BLOCK_IMAGE).map(|b| b.src.as_str()).collect();
+        let used: Vec<&str> =
+            self.blocks.iter().filter(|b| b.kind == CANVAS_BLOCK_IMAGE).map(|b| b.src.as_str()).collect();
         for name in dir_names(&media) {
             let rel = format!("{CANVAS_MEDIA_DIR}/{}", name.to_string_lossy());
             if !used.contains(&rel.as_str()) {

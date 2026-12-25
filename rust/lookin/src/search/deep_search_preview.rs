@@ -7,14 +7,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
-                              APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::{
+    app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use crate::core::app_types::App;
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
 use crate::widgets::focus_route;
-use gtk4::prelude::*;
 use gtk4::glib;
+use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};

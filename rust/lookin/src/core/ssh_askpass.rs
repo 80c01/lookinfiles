@@ -235,7 +235,8 @@ pub fn ssh_askpass_serve(program: &CStr, ask: Option<AskFunc>) -> Result<(), gtk
     let svc = gio::SocketService::new();
     let lo = gio::InetAddress::new_loopback(gio::SocketFamily::Ipv4);
     let addr = gio::InetSocketAddress::new(&lo, 0);
-    let bound = svc.add_address(&addr, gio::SocketType::Stream, gio::SocketProtocol::Tcp, None::<&gtk4::glib::Object>)?;
+    let bound =
+        svc.add_address(&addr, gio::SocketType::Stream, gio::SocketProtocol::Tcp, None::<&gtk4::glib::Object>)?;
     let port = bound.downcast_ref::<gio::InetSocketAddress>().map_or(0, |a| a.port());
     drop(bound);
     let token = new_token();

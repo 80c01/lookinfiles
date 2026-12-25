@@ -22,7 +22,11 @@ pub struct PageText {
 /// A character as it is searched: lower case, any white space as a space (a
 /// line break of the page is one)
 fn fold_char(c: char) -> u32 {
-    if c.is_whitespace() { ' ' as u32 } else { unichar_tolower(c as u32) }
+    if c.is_whitespace() {
+        ' ' as u32
+    } else {
+        unichar_tolower(c as u32)
+    }
 }
 
 /// A search text as the pages are searched
@@ -85,7 +89,11 @@ impl PageText {
     pub fn caret(&self, x: f32, y: f32) -> usize {
         let Some(i) = self.nearest(x, y) else { return 0 };
         let r = self.rects[i];
-        if self.chars[i] != '\n' && x > (r[0] + r[2]) / 2.0 { i + 1 } else { i }
+        if self.chars[i] != '\n' && x > (r[0] + r[2]) / 2.0 {
+            i + 1
+        } else {
+            i
+        }
     }
 
     /// The word at a point (a lone character when it is not in a word)

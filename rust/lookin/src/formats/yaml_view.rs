@@ -2,11 +2,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 
@@ -101,10 +101,11 @@ fn is_word(s: &[u8], words: &[&[u8]]) -> bool {
 
 fn scalar_style(s: &[u8]) -> c_int {
     const KEYWORDS: &[&[u8]] = &[
-        b"null", b"Null", b"NULL", b"~", b"true", b"True", b"TRUE", b"false", b"False", b"FALSE", b"yes", b"Yes", b"YES", b"no", b"No", b"NO", b"on", b"On",
-        b"ON", b"off", b"Off", b"OFF",
+        b"null", b"Null", b"NULL", b"~", b"true", b"True", b"TRUE", b"false", b"False", b"FALSE", b"yes", b"Yes",
+        b"YES", b"no", b"No", b"NO", b"on", b"On", b"ON", b"off", b"Off", b"OFF",
     ];
-    const NUMBERS: &[&[u8]] = &[b".inf", b".Inf", b".INF", b"-.inf", b"+.inf", b"-.Inf", b"+.Inf", b".nan", b".NaN", b".NAN"];
+    const NUMBERS: &[&[u8]] =
+        &[b".inf", b".Inf", b".INF", b"-.inf", b"+.inf", b"-.Inf", b"+.Inf", b".nan", b".NaN", b".NAN"];
     if is_word(s, KEYWORDS) {
         return STYLE_KEYWORD;
     }
@@ -190,10 +191,7 @@ impl<'a> Parser<'a> {
     }
 
     fn line_end(&self, pos: usize) -> usize {
-        let mut end = self.text[pos..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(self.text.len(), |r| pos + r);
+        let mut end = self.text[pos..].iter().position(|&b| b == b'\n').map_or(self.text.len(), |r| pos + r);
         if end > pos && self.text[end - 1] == b'\r' {
             end -= 1;
         }
@@ -212,7 +210,9 @@ impl<'a> Parser<'a> {
     }
 
     fn is_complex_key(&self, pos: usize, end: usize) -> bool {
-        pos < end && (self.text[pos] == b'?' || self.text[pos] == b':') && (pos + 1 == end || is_blank(self.text[pos + 1]))
+        pos < end
+            && (self.text[pos] == b'?' || self.text[pos] == b':')
+            && (pos + 1 == end || is_blank(self.text[pos + 1]))
     }
 
     fn end_of_line(&mut self, pos: usize) -> bool {
@@ -234,11 +234,7 @@ impl<'a> Parser<'a> {
         if c == b'"' || c == b'\'' {
             let mut i = pos + 1;
             while i < end && !(self.text[i] == c && !(c == b'\'' && i + 1 < end && self.text[i + 1] == b'\'')) {
-                i += if (c == b'"' && self.text[i] == b'\\') || (c == b'\'' && self.text[i] == b'\'') {
-                    2
-                } else {
-                    1
-                };
+                i += if (c == b'"' && self.text[i] == b'\\') || (c == b'\'' && self.text[i] == b'\'') { 2 } else { 1 };
             }
             if i >= end {
                 return None;
@@ -340,13 +336,29 @@ impl<'a> Parser<'a> {
         Some(tree.add(root, kind, Some(format!("{doc}").as_bytes()), Some(path)))
     }
 
-    fn push(&mut self, kind: NodeKind, indent: c_int, path: &[u8], depth: c_int, first: c_uint, key: Option<&[u8]>) -> bool {
+    fn push(
+        &mut self,
+        kind: NodeKind,
+        indent: c_int,
+        path: &[u8],
+        depth: c_int,
+        first: c_uint,
+        key: Option<&[u8]>,
+    ) -> bool {
         if self.open.len() >= MAX_DEPTH {
             let line_start = self.outline.line_start(first);
             return self.fail_at(line_start, &tr("nested too deeply"));
         }
         let block = if depth > 0 {
-            self.outline.add_block(first, first, Some(path), depth, if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS }, 0, false)
+            self.outline.add_block(
+                first,
+                first,
+                Some(path),
+                depth,
+                if kind == NodeKind::Map { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                0,
+                false,
+            )
         } else {
             NO_BLOCK
         };
@@ -360,15 +372,7 @@ impl<'a> Parser<'a> {
                 _ => None,
             }
         };
-        self.open.push(Node {
-            kind,
-            indent,
-            path: path.to_vec(),
-            depth,
-            block,
-            count: 0,
-            row,
-        });
+        self.open.push(Node { kind, indent, path: path.to_vec(), depth, block, count: 0, row });
         true
     }
 
@@ -492,7 +496,8 @@ impl<'a> Parser<'a> {
                 while i < self.text.len()
                     && !matches!(self.text[i], b',' | b'[' | b']' | b'{' | b'}' | b'\n' | b'\r')
                     && !(self.text[i] == b':'
-                        && (i + 1 >= self.text.len() || matches!(self.text[i + 1], b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}' | 0)))
+                        && (i + 1 >= self.text.len()
+                            || matches!(self.text[i + 1], b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}' | 0)))
                 {
                     i += 1;
                 }
@@ -529,11 +534,7 @@ impl<'a> Parser<'a> {
         if matches!(c, b'"' | b'\'' | b'[' | b'{') {
             let flow = c == b'[' || c == b'{';
             let mut items = 0u32;
-            let close = if flow {
-                self.scan_flow(pos, &mut items)
-            } else {
-                self.scan_quoted(pos)
-            };
+            let close = if flow { self.scan_flow(pos, &mut items) } else { self.scan_quoted(pos) };
             let close = match close {
                 Some(cl) => cl,
                 None => {
@@ -563,7 +564,15 @@ impl<'a> Parser<'a> {
                 self.outline.set_path(start, path);
             }
             if flow && last > line {
-                self.outline.add_block(line, last, Some(path), depth, if c == b'{' { OUTLINE_KEYS } else { OUTLINE_ITEMS }, items, true);
+                self.outline.add_block(
+                    line,
+                    last,
+                    Some(path),
+                    depth,
+                    if c == b'{' { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                    items,
+                    true,
+                );
             }
             if last > line {
                 self.resume = self.outline.line_start(last + 1);
@@ -617,7 +626,8 @@ impl<'a> Parser<'a> {
         let end = self.line_end(pos);
         let item = self.is_item(pos, end);
         if self.pending {
-            let below = indent > self.pending_indent || (indent == self.pending_indent && item && self.pending_same_seq);
+            let below =
+                indent > self.pending_indent || (indent == self.pending_indent && item && self.pending_same_seq);
             let rest = if below { self.skip_properties(pos) } else { pos };
             if rest > pos && (rest >= end || self.text[rest] == b'#') {
                 self.add_token(rest, end, STYLE_COMMENT);
@@ -709,7 +719,8 @@ impl<'a> Parser<'a> {
                 return true;
             } else if rest_item || rest_key.is_some() {
                 let kind = if rest_item { NodeKind::Seq } else { NodeKind::Map };
-                return self.push(kind, column, &path, depth + 1, line, Some(&index)) && self.parse_entry(line, rest, column);
+                return self.push(kind, column, &path, depth + 1, line, Some(&index))
+                    && self.parse_entry(line, rest, column);
             } else {
                 self.start_value(row, Some(&index), &path);
                 return self.parse_value(line, rest, &path, indent, depth + 1);
@@ -756,7 +767,9 @@ impl<'a> Parser<'a> {
         for l in 0..n_lines {
             let start = self.outline.line_start(l);
             let end = self.line_end(start);
-            let marker = end - start >= 3 && self.text[start..start + 3] == *b"---" && (end - start == 3 || is_blank(self.text[start + 3]));
+            let marker = end - start >= 3
+                && self.text[start..start + 3] == *b"---"
+                && (end - start == 3 || is_blank(self.text[start + 3]));
             markers += u32::from(marker);
             let first = self.skip_blanks(start, end);
             if !marker && markers == 0 && first < end && self.text[first] != b'#' && self.text[first] != b'%' {
@@ -894,19 +907,33 @@ fn parse_text(mut slice: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_
 
 fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
+        doc.note(
+            tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
+                .as_bytes(),
+        );
     }
 }
 
 /// The coloured YAML of text (cut: it stops before the end of the file),
 /// folded at the level of fold; what was found, or the error
 /// ("line 3, column 7: bad indentation")
-pub fn yaml_view_append(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<YamlViewInfo, Vec<u8>> {
+pub fn yaml_view_append(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+) -> Result<YamlViewInfo, Vec<u8>> {
     let (mut p, ok) = parse_text(text, cut, None);
     if !ok {
         return Err(p.error.take().unwrap_or_default());
     }
-    let result = YamlViewInfo { n_documents: p.n_documents.max(1), root: p.root, n_root: p.n_root, level: p.outline.level(fold), cut: p.at_cut };
+    let result = YamlViewInfo {
+        n_documents: p.n_documents.max(1),
+        root: p.root,
+        n_root: p.n_root,
+        level: p.outline.level(fold),
+        cut: p.at_cut,
+    };
     note_long(doc, fold, result.level);
     p.outline.print(doc, fold, result.level);
     if cut {
@@ -937,7 +964,13 @@ fn append_summary(doc: &mut DocWriter, info: &YamlViewInfo, note: Option<&[u8]>,
 }
 
 /// The summary line, the note, then the coloured YAML; or the error
-pub fn yaml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn yaml_view_build(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let mut body = OwnedDoc::new();
     let info = yaml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -945,13 +978,20 @@ pub fn yaml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option
 }
 
 /// The summary line, the note, then the documents as a tree; or the error
-pub fn yaml_view_build_tree(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn yaml_view_build_tree(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
     if !ok {
         return Err(p.error.take().unwrap_or_default());
     }
     let mut tree = p.tree.take().unwrap_or_default();
-    let mut info = YamlViewInfo { n_documents: p.n_documents.max(1), root: p.root, n_root: p.n_root, level: 0, cut: p.at_cut };
+    let mut info =
+        YamlViewInfo { n_documents: p.n_documents.max(1), root: p.root, n_root: p.n_root, level: 0, cut: p.at_cut };
     drop(p);
     if cut {
         tree.set_cut(tree.root());

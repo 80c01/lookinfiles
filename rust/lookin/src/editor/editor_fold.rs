@@ -6,21 +6,23 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
-use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
-use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name,
-                               FoldRange};
+use crate::code::fold_ranges::{
+    fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name, FoldRange,
+};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
+use crate::core::app_types::App;
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::{
+    app_tabs, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
+};
+use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED,
-                                  DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
+use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED, DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -64,18 +66,18 @@ struct Folded {
 struct Folds {
     app: App,
     buffer: glib::WeakRef<TextBuffer>,
-    tag: TextTag,                       // invisible
-    ranges: RefCell<Vec<FoldRange>>,    // the lines as they are (moved by edits)
+    tag: TextTag,                    // invisible
+    ranges: RefCell<Vec<FoldRange>>, // the lines as they are (moved by edits)
     folded: RefCell<Vec<Folded>>,
-    timer: RefCell<Option<glib::SourceId>>,      // read the ranges again
-    wait_timer: RefCell<Option<glib::SourceId>>, // the server's answer awaited
-    serial: Cell<c_uint>,               // of the last reading: older answers are dropped
-    server_serial: Cell<c_uint>,        // the reading the server answered
-    request: Cell<i64>,                 // the server's request, 0 when none
+    timer: RefCell<Option<glib::SourceId>>,          // read the ranges again
+    wait_timer: RefCell<Option<glib::SourceId>>,     // the server's answer awaited
+    serial: Cell<c_uint>,                            // of the last reading: older answers are dropped
+    server_serial: Cell<c_uint>,                     // the reading the server answered
+    request: Cell<i64>,                              // the server's request, 0 when none
     cancel: RefCell<Option<gtk4::gio::Cancellable>>, // the built-in scan
-    cursor_line: Cell<c_int>,           // where the cursor was before its last move
-    adjusting: Cell<bool>,              // the cursor moved here
-    orphaned: Cell<bool>,               // timers stopped: no tab showed the buffer
+    cursor_line: Cell<c_int>,                        // where the cursor was before its last move
+    adjusting: Cell<bool>,                           // the cursor moved here
+    orphaned: Cell<bool>,                            // timers stopped: no tab showed the buffer
 }
 
 impl Drop for Folds {
@@ -429,10 +431,15 @@ fn on_timer(f: &F) {
         f.request.set(0);
     }
     let job = job_new(f);
-    let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
-                                          c"textDocument/foldingRange",
-                                          |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
-                                          Box::new(move |_app, _tab: &Tab, result, _utf8| on_server_ranges(job, result)));
+    let request = code_intel_request_with(
+        f.app,
+        tab,
+        CODE_INTEL_RUNNING,
+        Some(c"foldingRangeProvider"),
+        c"textDocument/foldingRange",
+        |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
+        Box::new(move |_app, _tab: &Tab, result, _utf8| on_server_ranges(job, result)),
+    );
     f.request.set(request);
     if request > 0 {
         let weak = Rc::downgrade(f);
@@ -504,12 +511,15 @@ pub fn editor_fold_attach(app: App, tab: &Tab) {
     let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     // (the tab lives until editor_fold_release() takes the functions back)
     let (state, click) = (Rc::downgrade(tab), Rc::downgrade(tab));
-    diff_gutter::set_fold_funcs(&view, Some(Rc::new(move |_, line| state.upgrade().map_or(0, |t| gutter_state(&t, line)))),
-                                Some(Rc::new(move |v, line| {
-                                    if let Some(tab) = click.upgrade() {
-                                        gutter_click(v, &tab, line);
-                                    }
-                                })));
+    diff_gutter::set_fold_funcs(
+        &view,
+        Some(Rc::new(move |_, line| state.upgrade().map_or(0, |t| gutter_state(&t, line)))),
+        Some(Rc::new(move |v, line| {
+            if let Some(tab) = click.upgrade() {
+                gutter_click(v, &tab, line);
+            }
+        })),
+    );
     if let Some(known) = folds_of_buffer(&buffer) {
         if known.orphaned.get() {
             // Shown again after its last view went: read it again
@@ -802,18 +812,18 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
             editor_fold_emacs_prefix(tab);
         } else {
-            mode_message(tab, if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) {
-                c"Quit"
-            } else {
-                c"C-c: C-c @ for folds"
-            });
+            mode_message(
+                tab,
+                if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) { c"Quit" } else { c"C-c: C-c @ for folds" },
+            );
         }
         return true;
     }
     if ctrl
         && !alt
         && is_letter(keyval, gdk::GDK_KEY_c as c_uint)
-        && with_state(tab, |s| s.emacs_prefix == EMACS_PREFIX_NONE && s.emacs_mini_mode == EMACS_MINI_NONE) == Some(true)
+        && with_state(tab, |s| s.emacs_prefix == EMACS_PREFIX_NONE && s.emacs_mini_mode == EMACS_MINI_NONE)
+            == Some(true)
         && !latex_owns_c_c(tab)
     {
         set_prefix(tab, PREFIX_C_C);

@@ -18,7 +18,11 @@ const SERVERS: [ServerDefaults; 22] = [
     ServerDefaults { lang: LANG_OBJC, key: c"objective-c", defaults: &["clangd"] },
     ServerDefaults { lang: LANG_JAVA, key: c"java", defaults: &["jdtls"] },
     ServerDefaults { lang: LANG_CSHARP, key: c"csharp", defaults: &["csharp-ls", "OmniSharp -lsp"] },
-    ServerDefaults { lang: LANG_PYTHON, key: c"python", defaults: &["pylsp", "pyright-langserver --stdio", "jedi-language-server"] },
+    ServerDefaults {
+        lang: LANG_PYTHON,
+        key: c"python",
+        defaults: &["pylsp", "pyright-langserver --stdio", "jedi-language-server"],
+    },
     ServerDefaults { lang: LANG_SHELL, key: c"shellscript", defaults: &["bash-language-server start"] },
     ServerDefaults { lang: LANG_JS, key: c"javascript", defaults: &["typescript-language-server --stdio"] },
     ServerDefaults { lang: LANG_GO, key: c"go", defaults: &["gopls"] },

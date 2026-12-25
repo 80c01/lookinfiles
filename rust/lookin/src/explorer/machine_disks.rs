@@ -30,7 +30,8 @@ pub const MACHINE_DISK_ROW: &CStr = c"remote_disk";
 const MACHINE_HINT_ROW: &str = "remote_hint";
 const DISKS: &str = "remote_disks";
 const DISK: &str = "remote_disk";
-const REMOTE_DISKS_COMMAND: &[u8] = b"findmnt -P -b -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL 2>/dev/null || df -P -k 2>/dev/null";
+const REMOTE_DISKS_COMMAND: &[u8] =
+    b"findmnt -P -b -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL 2>/dev/null || df -P -k 2>/dev/null";
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// Per machine id: its disks, why they could not be listed, whether a
@@ -164,8 +165,11 @@ pub fn machine_disks_append(machine_row: &RowObj, app: App, rm: &RemoteMachine) 
     group.set_glyph(b"root");
     let (disks, error) = MD.with_borrow(|md| (md.lists.get(&id).cloned(), md.errors.get(&id).cloned()));
     if let Some(disks) = disks {
-        group.set_badge(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(),
-                                disks.len()));
+        group.set_badge(format!(
+            "<span foreground=\"{}\">{}</span>",
+            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            disks.len()
+        ));
         for d in disks.iter() {
             append_disk_row(&group, d);
         }

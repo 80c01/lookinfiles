@@ -4,9 +4,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_types::App;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_modes_update_status;
@@ -14,26 +14,27 @@ use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::glib::{printf_s, printf_strs};
 use crate::media::image_utils::image_from_file;
+#[cfg(have_vte)]
+use crate::terminal::terminal::terminal_refresh_theme;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
 use crate::theme::palette::PAL_COUNT;
-use crate::theme::palette::{palette_color, palette_rgb, palette_set, PAL_ACCENT, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_TEXT,
-                            PAL_SYN_FUNCTION, PAL_SYN_KEYWORD, PAL_SYN_STRING};
-use crate::theme::text_tags::text_tags_refresh_all;
+use crate::theme::palette::{
+    palette_color, palette_rgb, palette_set, PAL_ACCENT, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_TEXT, PAL_SYN_FUNCTION,
+    PAL_SYN_KEYWORD, PAL_SYN_STRING,
+};
 #[cfg(have_gsv)]
 use crate::theme::text_style::text_style_refresh_scheme;
+use crate::theme::text_tags::text_tags_refresh_all;
 use crate::theme::theme::theme_reload;
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 use crate::theme::theme_store::{
     font_choice_clear, theme_parse, theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
     theme_store_find, theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
-    theme_store_save_choice, theme_store_save_current, theme_store_save_fonts, theme_store_user_dir, FontChoice,
-    Theme,
+    theme_store_save_choice, theme_store_save_current, theme_store_save_fonts, theme_store_user_dir, FontChoice, Theme,
 };
-#[cfg(have_vte)]
-use crate::terminal::terminal::terminal_refresh_theme;
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
@@ -47,8 +48,14 @@ use std::rc::Rc;
 
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
-const SWATCHES: [c_int; 6] = [PAL_BG_VIEW as c_int, PAL_FG_TEXT as c_int, PAL_ACCENT as c_int, PAL_SYN_KEYWORD as c_int,
-                               PAL_SYN_STRING as c_int, PAL_SYN_FUNCTION as c_int];
+const SWATCHES: [c_int; 6] = [
+    PAL_BG_VIEW as c_int,
+    PAL_FG_TEXT as c_int,
+    PAL_ACCENT as c_int,
+    PAL_SYN_KEYWORD as c_int,
+    PAL_SYN_STRING as c_int,
+    PAL_SYN_FUNCTION as c_int,
+];
 
 pub const THEMES_RESPONSE_SAVE_AS: c_int = 1;
 pub const THEMES_RESPONSE_EDIT: c_int = 2;
@@ -186,7 +193,8 @@ fn refresh_editor_tabs(app: App) {
     let mut seen: HashSet<usize> = HashSet::new(); // the tabs seen, by address
     minimap_viewer_cache_clear(app);
     for w in -1..app.num_workspaces.get() {
-        let editors = if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
+        let editors =
+            if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
         for tab in editors {
             if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
                 if let Some(minimap) = tab.minimap.get() {
@@ -252,11 +260,8 @@ pub fn themes_zoom(app: App, delta: c_int) {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
-        fonts.size[r] = if delta == 0 {
-            0
-        } else {
-            (fonts_size(r as c_int) + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE)
-        };
+        fonts.size[r] =
+            if delta == 0 { 0 } else { (fonts_size(r as c_int) + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE) };
     }
     save_fonts(&fonts);
     if set_theme(current_name().to_bytes(), &fonts).is_ok() {
@@ -332,8 +337,11 @@ fn entry_text(entry: &impl IsA<gtk::Editable>) -> String {
 
 /// A name typed by the user, None if cancelled or empty
 fn prompt_name(app: App, initial: &str) -> Option<String> {
-    let dlg = dialog_new(s(tr_static_cstr("Save Theme As")), app,
-                         &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Save")), APP_RESPONSE_OK)]);
+    let dlg = dialog_new(
+        s(tr_static_cstr("Save Theme As")),
+        app,
+        &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Save")), APP_RESPONSE_OK)],
+    );
     dlg.set_default_response(APP_RESPONSE_OK);
     let b = padded_box(8);
     b.append(&message_label(s(tr_static_cstr("Save the current colours and fonts as a theme named:"))));
@@ -627,10 +635,14 @@ fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_
         std::array::from_fn(|_| gtk::SpinButton::with_range(FONTS_MIN_SIZE as f64, FONTS_MAX_SIZE as f64, 1.0));
     for r in 0..FONT_COUNT {
         let (label_text, tip) = match r {
-            0 => (s(tr_static_cstr("Interface")),
-                  s(tr_static_cstr("Interface and documents: font names separated by commas (empty: the theme's)"))),
-            _ => (s(tr_static_cstr("Code")),
-                  s(tr_static_cstr("Files, code and terminals: font names separated by commas (empty: the theme's)"))),
+            0 => (
+                s(tr_static_cstr("Interface")),
+                s(tr_static_cstr("Interface and documents: font names separated by commas (empty: the theme's)")),
+            ),
+            _ => (
+                s(tr_static_cstr("Code")),
+                s(tr_static_cstr("Files, code and terminals: font names separated by commas (empty: the theme's)")),
+            ),
         };
         let label = gtk::Label::new(Some(label_text));
         label.set_xalign(0.0);
@@ -649,7 +661,11 @@ fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_
 fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: c_int, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
-    button.connect_clicked(glib::clone!(#[weak] dialog, move |_| dialog.response(response)));
+    button.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        move |_| dialog.response(response)
+    ));
     row.append(&button);
     button
 }
@@ -682,14 +698,34 @@ impl ThemesPage {
         b.append(&scroll);
 
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        page_button(dialog, &buttons, s(tr_static_cstr("_Save As…")), THEMES_RESPONSE_SAVE_AS,
-                    s(tr_static_cstr("Save the current colours and fonts as a theme of yours")));
-        page_button(dialog, &buttons, s(tr_static_cstr("From _Image…")), THEMES_RESPONSE_FROM_IMAGE,
-                    s(tr_static_cstr("Create a theme of yours from the colours of an image (the selected one by default)")));
-        let edit_btn = page_button(dialog, &buttons, s(tr_static_cstr("_Edit")), THEMES_RESPONSE_EDIT,
-                                   s(tr_static_cstr("Open the selected theme file in an editor tab: saving it applies it (your themes only)")));
-        let delete_btn = page_button(dialog, &buttons, s(tr_static_cstr("_Delete")), THEMES_RESPONSE_DELETE,
-                                     s(tr_static_cstr("Delete the selected theme file (your themes only)")));
+        page_button(
+            dialog,
+            &buttons,
+            s(tr_static_cstr("_Save As…")),
+            THEMES_RESPONSE_SAVE_AS,
+            s(tr_static_cstr("Save the current colours and fonts as a theme of yours")),
+        );
+        page_button(
+            dialog,
+            &buttons,
+            s(tr_static_cstr("From _Image…")),
+            THEMES_RESPONSE_FROM_IMAGE,
+            s(tr_static_cstr("Create a theme of yours from the colours of an image (the selected one by default)")),
+        );
+        let edit_btn = page_button(
+            dialog,
+            &buttons,
+            s(tr_static_cstr("_Edit")),
+            THEMES_RESPONSE_EDIT,
+            s(tr_static_cstr("Open the selected theme file in an editor tab: saving it applies it (your themes only)")),
+        );
+        let delete_btn = page_button(
+            dialog,
+            &buttons,
+            s(tr_static_cstr("_Delete")),
+            THEMES_RESPONSE_DELETE,
+            s(tr_static_cstr("Delete the selected theme file (your themes only)")),
+        );
         delete_btn.add_css_class("destructive-action");
         b.append(&buttons);
 
@@ -721,12 +757,28 @@ impl ThemesPage {
             }),
         });
         for r in 0..FONT_COUNT {
-            page.family[r].connect_changed(glib::clone!(#[weak] page, move |_| on_family_changed(&page)));
-            page.size[r].connect_value_changed(glib::clone!(#[weak] page, move |_| on_size_changed(&page, r)));
+            page.family[r].connect_changed(glib::clone!(
+                #[weak]
+                page,
+                move |_| on_family_changed(&page)
+            ));
+            page.size[r].connect_value_changed(glib::clone!(
+                #[weak]
+                page,
+                move |_| on_size_changed(&page, r)
+            ));
         }
-        let id = list.connect_row_selected(glib::clone!(#[weak] page, move |_, row| on_row_selected(&page, row)));
+        let id = list.connect_row_selected(glib::clone!(
+            #[weak]
+            page,
+            move |_, row| on_row_selected(&page, row)
+        ));
         page.row_selected.replace(Some(id));
-        list.connect_row_activated(glib::clone!(#[weak] dialog, move |_, _| dialog.response(APP_RESPONSE_OK)));
+        list.connect_row_activated(glib::clone!(
+            #[weak]
+            dialog,
+            move |_, _| dialog.response(APP_RESPONSE_OK)
+        ));
         fill_list(&page, original_name.to_bytes());
         update_font_fields(&page);
         ThemesPage(page)
@@ -758,8 +810,10 @@ impl ThemesPage {
             THEMES_RESPONSE_FROM_IMAGE => save_from_image(p),
             THEMES_RESPONSE_DELETE => {
                 if let Some((name, path)) = &user_file {
-                    let msg = printf_strs(&tr("Delete the theme “%1$s” and its file %2$s?"),
-                                          &[name.to_bytes(), path.to_bytes()]);
+                    let msg = printf_strs(
+                        &tr("Delete the theme “%1$s” and its file %2$s?"),
+                        &[name.to_bytes(), path.to_bytes()],
+                    );
                     if confirm(p.app, s(tr_static_cstr("Delete Theme")), &lossy(&msg), s(tr_static_cstr("_Delete"))) {
                         let _ = std::fs::remove_file(crate::glib::path_from_bytes(path.to_bytes()));
                         fill_list(p, THEME_DEFAULT_NAME.to_bytes());
@@ -834,7 +888,11 @@ fn save_as(p: &Page) {
     let suggestion = lossy(&printf_s(&tr("%s (mine)"), current_name().to_bytes()));
     let Some(name) = prompt_name(app, &suggestion) else { return };
     if builtin_name(p, name.as_bytes()) {
-        notice(app, s(tr_static_cstr("Theme Not Saved")), s(tr_static_cstr("A built-in theme has this name: choose another one.")));
+        notice(
+            app,
+            s(tr_static_cstr("Theme Not Saved")),
+            s(tr_static_cstr("A built-in theme has this name: choose another one.")),
+        );
         return;
     }
     match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), current_dark()) {
@@ -853,8 +911,11 @@ fn prompt_image(app: App) -> Option<(String, String)> {
         .map(|r| r.path_bytes())
         .filter(|p| !p.is_empty() && is_image_file(p))
         .unwrap_or_default();
-    let dlg = dialog_new(s(tr_static_cstr("Theme from Image")), app,
-                         &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Create")), APP_RESPONSE_OK)]);
+    let dlg = dialog_new(
+        s(tr_static_cstr("Theme from Image")),
+        app,
+        &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Create")), APP_RESPONSE_OK)],
+    );
     dlg.set_default_response(APP_RESPONSE_OK);
     let b = padded_box(8);
     b.append(&message_label(s(tr_static_cstr("Create a theme from the colours of the image file:"))));
@@ -894,7 +955,11 @@ fn save_from_image(p: &Page) {
     let builtin = builtin_name(p, name.as_bytes());
     let colors = if builtin { None } else { derive_from_file(&path) };
     if builtin {
-        notice(app, s(tr_static_cstr("Theme Not Created")), s(tr_static_cstr("A built-in theme has this name: choose another one.")));
+        notice(
+            app,
+            s(tr_static_cstr("Theme Not Created")),
+            s(tr_static_cstr("A built-in theme has this name: choose another one.")),
+        );
     } else if let Some(colors) = colors {
         // The current look with the image's colours, saved as a new theme
         for r in 0..PAL_COUNT {

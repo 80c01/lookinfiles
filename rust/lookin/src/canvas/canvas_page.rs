@@ -12,9 +12,10 @@ use crate::canvas::canvas_crop::canvas_crop_dialog_show;
 use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
 use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_history::CanvasHistory;
-use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_box, canvas_item_centered,
-                                 canvas_item_edit, canvas_item_find, canvas_item_new, canvas_item_place,
-                                 canvas_item_select, canvas_item_set_locked, canvas_items, canvas_items_doc};
+use crate::canvas::canvas_item::{
+    canvas_item_bounds, canvas_item_box, canvas_item_centered, canvas_item_edit, canvas_item_find, canvas_item_new,
+    canvas_item_place, canvas_item_select, canvas_item_set_locked, canvas_items, canvas_items_doc,
+};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::{canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_text::canvas_text_active_styles;
@@ -607,7 +608,11 @@ fn add_item(p: &CanvasPage, b: &CanvasBlock) -> Option<CanvasItemRef> {
     }
     let buffer = {
         let i = it.borrow();
-        if i.kind == CANVAS_BLOCK_TEXT { i.buffer.clone() } else { None }
+        if i.kind == CANVAS_BLOCK_TEXT {
+            i.buffer.clone()
+        } else {
+            None
+        }
     };
     if let Some(buffer) = buffer {
         watch_text(p, &buffer);
@@ -692,7 +697,11 @@ pub fn canvas_page_undo(p: &CanvasPage, redo: bool) {
     }
     let can = {
         let h = p.history.borrow();
-        if redo { h.can_redo() } else { h.can_undo() }
+        if redo {
+            h.can_redo()
+        } else {
+            h.can_undo()
+        }
     };
     if !can {
         return;
@@ -700,7 +709,11 @@ pub fn canvas_page_undo(p: &CanvasPage, redo: bool) {
     let now = canvas_page_state(p);
     let state = {
         let mut h = p.history.borrow_mut();
-        if redo { h.redo(now.as_bytes()) } else { h.undo(now.as_bytes()) }
+        if redo {
+            h.redo(now.as_bytes())
+        } else {
+            h.undo(now.as_bytes())
+        }
     };
     restore(p, state);
 }
@@ -746,8 +759,12 @@ fn copy_picture(dir: &Path, from_dir: &Path, src: &str) -> Option<String> {
     if let Some(media) = to.parent() {
         let _ = std::fs::create_dir_all(media);
     }
-    let copied = gtk4::gio::File::for_path(&from).copy(&gtk4::gio::File::for_path(&to), gtk4::gio::FileCopyFlags::NONE,
-                                                         gtk4::gio::Cancellable::NONE, None);
+    let copied = gtk4::gio::File::for_path(&from).copy(
+        &gtk4::gio::File::for_path(&to),
+        gtk4::gio::FileCopyFlags::NONE,
+        gtk4::gio::Cancellable::NONE,
+        None,
+    );
     match copied {
         Ok(()) => Some(dest_src),
         Err(error) => {
@@ -759,8 +776,13 @@ fn copy_picture(dir: &Path, from_dir: &Path, src: &str) -> Option<String> {
 
 /// Add copies of the blocks of doc, moved by (dx, dy), and select them;
 /// returns how many
-pub fn canvas_page_add_copies(p: &CanvasPage, doc: &CanvasDoc, dx: c_int, dy: c_int, from_dir: Option<&Path>)
-                              -> c_uint {
+pub fn canvas_page_add_copies(
+    p: &CanvasPage,
+    doc: &CanvasDoc,
+    dx: c_int,
+    dy: c_int,
+    from_dir: Option<&Path>,
+) -> c_uint {
     let Some(dir) = p.dir() else {
         return 0;
     };
@@ -962,8 +984,14 @@ pub fn canvas_page_apply_style(it: &CanvasItemRef, style: &CanvasShapeStyle) {
     }
 }
 
-pub fn canvas_page_new_shape(p: &CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, shape_type: c_int)
-                             -> Option<CanvasItemRef> {
+pub fn canvas_page_new_shape(
+    p: &CanvasPage,
+    x: c_int,
+    y: c_int,
+    w: c_int,
+    h: c_int,
+    shape_type: c_int,
+) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
     let it = add_item(p, CanvasDoc::new().add_shape(x, y, w, h, shape_type))?;
     canvas_page_apply_style(&it, &p.style.get());
@@ -981,8 +1009,14 @@ pub fn canvas_page_new_table(p: &CanvasPage, x: c_int, y: c_int, rows: c_int, co
 }
 
 /// src: a path in the note
-pub fn canvas_page_new_picture(p: &CanvasPage, src: &str, x: c_int, y: c_int, mut width: c_int, mut height: c_int)
-                               -> Option<CanvasItemRef> {
+pub fn canvas_page_new_picture(
+    p: &CanvasPage,
+    src: &str,
+    x: c_int,
+    y: c_int,
+    mut width: c_int,
+    mut height: c_int,
+) -> Option<CanvasItemRef> {
     if width <= 0 || height <= 0 {
         return None;
     }
@@ -1098,11 +1132,15 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     } else if let Some(it) = it.as_ref().filter(|_| kind == CANVAS_BLOCK_SHAPE) {
         let (style, shape_type) = {
             let i = it.borrow();
-            (CanvasShapeStyle { stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&i.stroke_color),
-                                fill: i.fill_style,
-                                stroke_width: i.stroke_width,
-                                rough: i.rough != 0 },
-             i.shape_type)
+            (
+                CanvasShapeStyle {
+                    stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&i.stroke_color),
+                    fill: i.fill_style,
+                    stroke_width: i.stroke_width,
+                    rough: i.rough != 0,
+                },
+                i.shape_type,
+            )
         };
         ui.props.show_shape(&style, closed_shape(shape_type));
     } else {

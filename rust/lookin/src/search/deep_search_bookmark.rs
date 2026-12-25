@@ -5,16 +5,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
-use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
-use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::core::app_events::notice;
+use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
+use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s};
-use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
-                                       deep_search_store_save, deep_search_target_id, deep_search_target_make,
-                                       saved_deep_search_default_name};
+use crate::search::deep_search_store::{
+    deep_search_store_load, deep_search_store_new_id, deep_search_store_path, deep_search_store_save,
+    deep_search_target_id, deep_search_target_make, saved_deep_search_default_name,
+};
+use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
 use std::ffi::CStr;
@@ -91,7 +92,8 @@ pub fn deep_search_bookmark_save(app: App) {
     folder_dd.set_selected(def_folder);
     bx.append(&folder_dd);
 
-    let cur_check = gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
+    let cur_check =
+        gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
     cur_check.set_active(saved.use_current_folder);
     if saved.folder.is_none() {
         cur_check.set_sensitive(false);
@@ -108,9 +110,13 @@ pub fn deep_search_bookmark_save(app: App) {
     // bookmark_display_location() of saved folder, or None
     let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
     update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
-    cur_check.connect_toggled(gtk4::glib::clone!(#[weak] hint, move |check| {
-        update_hint(&hint, check.is_active(), shown_folder.as_deref());
-    }));
+    cur_check.connect_toggled(gtk4::glib::clone!(
+        #[weak]
+        hint,
+        move |check| {
+            update_hint(&hint, check.is_active(), shown_folder.as_deref());
+        }
+    ));
 
     let mut name: Option<Vec<u8>> = None;
     let mut folder_idx = def_folder;
@@ -154,14 +160,20 @@ pub fn deep_search_bookmark_save(app: App) {
 /// (taken), fill the Deep Search tab and start the search.
 pub fn deep_search_bookmark_open(app: App) {
     let target = app.deep_search_open_target.take();
-    let saved = target.as_deref()
+    let saved = target
+        .as_deref()
         .and_then(deep_search_target_id)
         .and_then(deep_search_store_path)
         .and_then(|path| deep_search_store_load(&path));
     match saved {
         None => {
-            bookmark_message(app, &tr_text("Open Search"), &tr_text("Could not open this saved search."),
-                             &tr_text("_Close"), None);
+            bookmark_message(
+                app,
+                &tr_text("Open Search"),
+                &tr_text("Could not open this saved search."),
+                &tr_text("_Close"),
+                None,
+            );
         }
         Some(saved) => deep_search_tab_run_saved(app, &saved),
     }

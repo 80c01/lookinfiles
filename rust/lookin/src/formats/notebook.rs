@@ -333,7 +333,8 @@ pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<
     };
 
     let meta = get(root, b"metadata");
-    let language = string(get(get(meta, b"language_info"), b"name")).or_else(|| string(get(get(meta, b"kernelspec"), b"language")));
+    let language = string(get(get(meta, b"language_info"), b"name"))
+        .or_else(|| string(get(get(meta, b"kernelspec"), b"language")));
     let kernel = string(get(get(meta, b"kernelspec"), b"display_name"));
 
     let mut md = Vec::new();
@@ -347,7 +348,9 @@ pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<
         match kind.as_deref() {
             Some(b"markdown") | Some(b"heading") => {
                 let shown = match get(cell, b"attachments") {
-                    Some(attachments) => source.as_deref().map(|s| notebook_inline_attachments(s, |name| json_attachment(attachments, name))),
+                    Some(attachments) => source
+                        .as_deref()
+                        .map(|s| notebook_inline_attachments(s, |name| json_attachment(attachments, name))),
                     None => None,
                 };
                 if let Some(t) = shown.as_deref().or(source.as_deref()) {
@@ -365,7 +368,12 @@ pub fn notebook_to_markdown(text: &[u8]) -> Result<(Vec<u8>, NotebookInfo), Vec<
                 md.extend_from_slice(b"*In [");
                 md.extend_from_slice(count.as_deref().unwrap_or(b" "));
                 md.extend_from_slice(b"]:*\n\n");
-                append_block(&mut md, source.as_deref().unwrap_or_default(), language.as_deref().unwrap_or_default(), u32::MAX);
+                append_block(
+                    &mut md,
+                    source.as_deref().unwrap_or_default(),
+                    language.as_deref().unwrap_or_default(),
+                    u32::MAX,
+                );
                 append_outputs(&mut md, get(cell, b"outputs"), count.as_deref());
             }
             _ => {

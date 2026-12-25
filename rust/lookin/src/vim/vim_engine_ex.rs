@@ -4,20 +4,23 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
-use super::vim_engine_expr::insert_value;
-use gtk4::prelude::*;
-use std::cell::RefCell;
 use super::vim_engine_ex_cmds::{ex_chain, ex_line};
+use super::vim_engine_expr::insert_value;
 use super::vim_engine_visual::update_visual;
-use super::vim_ex::{split_search, SearchOffset, split_pattern, Addr, Cmd, COMMAND_NAMES};
+use super::vim_ex::{split_pattern, split_search, Addr, Cmd, SearchOffset, COMMAND_NAMES};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
 use super::vim_keys::{ctrl, is_ctrl, to_display, KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
-use super::vim_regex::{match_offsets, compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
+use super::vim_regex::{
+    compile as regex_compile, count as regex_count, expand, is_match, match_offsets, search as regex_search,
+    tag_matches,
+};
 use super::vim_text::{gstring, push_char, It};
-use crate::glib::{atoi, utf8_strlen, until_nul};
+use crate::glib::{atoi, until_nul, utf8_strlen};
 use crate::vim_cat;
 use gtk4::glib::{Regex, RegexMatchFlags};
+use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
@@ -86,7 +89,7 @@ fn report_match(e: &VimEngine, pattern: &[u8], forward: bool, wrapped: bool, ind
     } else {
         message(e, false, &vim_cat!(if forward { b"/" } else { b"?" }, pattern, counts));
     }
-    }
+}
 
 /// Where the last search with its offset goes from here: at a match (again:
 /// n and N, which look from where the offset led)
@@ -98,7 +101,13 @@ pub fn search_offset(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int,
     let re = compile(e, pattern, false)?;
     let all = match_offsets(gbuf(e), &re);
     let len = all.len() as c_int;
-    let at = if o.line && again { from.line() } else if again { from.off() - o.n } else { from.off() };
+    let at = if o.line && again {
+        from.line()
+    } else if again {
+        from.off() - o.n
+    } else {
+        from.off()
+    };
     let place = |m: &(c_int, c_int)| {
         if o.line && again {
             iter_at(e, m.0).line()
@@ -109,7 +118,11 @@ pub fn search_offset(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int,
         }
     };
     // The first match past the place, then count more of them
-    let first = if forward { all.iter().position(|m| place(m) > at).map_or(len, |i| i as c_int) } else { all.iter().rposition(|m| place(m) < at).map_or(-1, |i| i as c_int) };
+    let first = if forward {
+        all.iter().position(|m| place(m) > at).map_or(len, |i| i as c_int)
+    } else {
+        all.iter().rposition(|m| place(m) < at).map_or(-1, |i| i as c_int)
+    };
     let index = if forward { first + count.max(1) - 1 } else { first - count.max(1) + 1 };
     let wrapped = index < 0 || index >= len;
     if len == 0 || (wrapped && e.opt.get().wrapscan == 0) {
@@ -392,7 +405,9 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     let Some(re) = compile(e, text, true) else { return };
     let from = cursor(e);
     let mut wrapped = false;
-    if let Some((ms, me)) = regex_search(gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan != 0, &mut wrapped) {
+    if let Some((ms, me)) =
+        regex_search(gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan != 0, &mut wrapped)
+    {
         e.buf.apply_tag(&e.tag_incsearch, &ms.0, &me.0);
         place_cursor(e, &ms);
     }
@@ -433,8 +448,25 @@ pub fn cmdline_history(e: &VimEngine, dir: c_int, prefix: &[u8]) -> Option<Vec<u
 }
 
 const OPTION_NAMES: &[&[u8]] = &[
-    b"autoindent", b"autoread", b"clipboard", b"expandtab", b"fixendofline", b"hlsearch", b"ignorecase", b"incsearch", b"nonumber",
-    b"number", b"relativenumber", b"scrolloff", b"shiftwidth", b"smartcase", b"softtabstop", b"tabstop", b"textwidth", b"wrap", b"wrapscan",
+    b"autoindent",
+    b"autoread",
+    b"clipboard",
+    b"expandtab",
+    b"fixendofline",
+    b"hlsearch",
+    b"ignorecase",
+    b"incsearch",
+    b"nonumber",
+    b"number",
+    b"relativenumber",
+    b"scrolloff",
+    b"shiftwidth",
+    b"smartcase",
+    b"softtabstop",
+    b"tabstop",
+    b"textwidth",
+    b"wrap",
+    b"wrapscan",
 ];
 
 /// Names starting with typed, each with prefix in front (sorted later)
@@ -657,7 +689,11 @@ fn report_substitutions(e: &VimEngine, n: c_int, lines: c_int) -> bool {
         return false;
     }
     let s_of = |k: c_int| if k == 1 { b"".as_slice() } else { b"s" };
-    message(e, false, &vim_cat!(n.to_string(), b" substitution", s_of(n), b" on ", lines.to_string(), b" line", s_of(lines)));
+    message(
+        e,
+        false,
+        &vim_cat!(n.to_string(), b" substitution", s_of(n), b" on ", lines.to_string(), b" line", s_of(lines)),
+    );
     true
 }
 
@@ -667,7 +703,11 @@ fn report_substitutions(e: &VimEngine, n: c_int, lines: c_int) -> bool {
 
 /// Show the match asked about and the question
 fn confirm_ask(e: &VimEngine) {
-    let shown = e.confirm.borrow().as_ref().and_then(|c| c.edits.get(c.at).map(|ed| (ed.start + c.delta, ed.end + c.delta, ed.text.clone())));
+    let shown = e
+        .confirm
+        .borrow()
+        .as_ref()
+        .and_then(|c| c.edits.get(c.at).map(|ed| (ed.start + c.delta, ed.end + c.delta, ed.text.clone())));
     let Some((start, end, text)) = shown else { return };
     clear_incsearch(e);
     let (s, t) = (iter_at(e, start), iter_at(e, end));
@@ -801,7 +841,11 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     let (pattern, rep, rest): (Vec<u8>, Vec<u8>, Vec<u8>);
     let split = if name == b"substitute" { split_pattern(&c.args, true).ok() } else { None };
     if let Some((p, r, rs)) = split {
-        let p = if p.is_empty() { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { p };
+        let p = if p.is_empty() {
+            e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
+        } else {
+            p
+        };
         pattern = p;
         rep = expand_tilde(&r.unwrap_or_default(), e.shared.sub_rep.borrow().as_deref());
         rest = rs;
@@ -811,7 +855,11 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
         if name == b"&&" {
             r = vim_cat!(b"&", r);
         }
-        let p = if name == b"~" { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) } else { e.shared.sub_pat.borrow().clone() };
+        let p = if name == b"~" {
+            e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec())
+        } else {
+            e.shared.sub_pat.borrow().clone()
+        };
         let (Some(p), Some(sr)) = (p, e.shared.sub_rep.borrow().clone()) else {
             message(e, true, b"E35: No previous regular expression");
             return;
@@ -869,7 +917,11 @@ pub fn ex_global(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
         message(e, true, b"E476: Invalid command");
         return;
     };
-    let pattern = if pattern.is_empty() { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { pattern };
+    let pattern = if pattern.is_empty() {
+        e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
+    } else {
+        pattern
+    };
     let Some(re) = compile(e, &pattern, false) else { return };
     *e.shared.last_pat.borrow_mut() = Some(Z::new(&pattern));
     e.shared.last_star.set(false);

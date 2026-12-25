@@ -175,7 +175,8 @@ fn list_thread(archive: &[u8]) -> ListData {
         Err(e) => {
             // The message was a C string; none: no error was set
             let message = e.message();
-            d.error = Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
+            d.error =
+                Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
             return d;
         }
     };
@@ -335,8 +336,10 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
             if let Some(buffer) = app.buffer.get() {
-                let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),
-                                          &[&row.name_bytes(), reason.to_bytes()]);
+                let text = g::printf_strs(
+                    &tr("%1$s\n\nCannot show this entry: %2$s\n"),
+                    &[&row.name_bytes(), reason.to_bytes()],
+                );
                 buffer.set_text(&String::from_utf8_lossy(&text));
             }
         }
@@ -368,7 +371,11 @@ pub fn archive_tree_resolve(app: App, row: &RowObj) -> Option<Vec<u8>> {
             archive_extract_entry(&archive, &entry, &to, MAX_EXTRACT, None).map_err(|e| {
                 // The message was a C string; none: no error was set
                 let message = e.message();
-                if message.is_empty() { tr("cannot extract the entry") } else { g::cstring(message.as_bytes()) }
+                if message.is_empty() {
+                    tr("cannot extract the entry")
+                } else {
+                    g::cstring(message.as_bytes())
+                }
             })
         })
         .await;

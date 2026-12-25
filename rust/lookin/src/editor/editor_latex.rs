@@ -6,14 +6,16 @@
 
 #![forbid(unsafe_code)]
 
-use crate::editor::editor_modes::mode_message;
-use crate::editor::editor_emacs::emacs_prompt;
-use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::{EditorTab, Tab};
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use crate::editor::editor_defs::{
+    app_window, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM,
+};
+use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
+use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_vim::vim_is_inserting;
 use crate::gdk::to_lower;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE};
@@ -431,8 +433,13 @@ fn emacs_ask(tab: &Tab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
     text.extend_from_slice(&default_name(env));
     text.extend_from_slice(b"): ");
-    emacs_prompt(tab, &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
-                 Some(if env { "env" } else { "command" }.to_string()));
+    emacs_prompt(
+        tab,
+        &String::from_utf8_lossy(&text),
+        "",
+        Some(std::rc::Rc::new(on_emacs_answer)),
+        Some(if env { "env" } else { "command" }.to_string()),
+    );
 }
 
 /// tr() as a Rust string
@@ -574,11 +581,8 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         match name {
             Some(name) => wrap_command(tab, name),
             None => {
-                let msg = if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
-                    c"Quit"
-                } else {
-                    c"C-c C-f: C-b, C-i, C-e or C-t"
-                };
+                let msg =
+                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { c"Quit" } else { c"C-c C-f: C-b, C-i, C-e or C-t" };
                 mode_message(tab, msg);
             }
         }
@@ -601,9 +605,18 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 fn is_modifier(keyval: c_uint) -> bool {
     [
-        gdk::GDK_KEY_Control_L, gdk::GDK_KEY_Control_R, gdk::GDK_KEY_Shift_L, gdk::GDK_KEY_Shift_R,
-        gdk::GDK_KEY_Alt_L, gdk::GDK_KEY_Alt_R, gdk::GDK_KEY_Meta_L, gdk::GDK_KEY_Meta_R, gdk::GDK_KEY_Super_L,
-        gdk::GDK_KEY_Super_R, gdk::GDK_KEY_ISO_Level3_Shift, gdk::GDK_KEY_Caps_Lock,
+        gdk::GDK_KEY_Control_L,
+        gdk::GDK_KEY_Control_R,
+        gdk::GDK_KEY_Shift_L,
+        gdk::GDK_KEY_Shift_R,
+        gdk::GDK_KEY_Alt_L,
+        gdk::GDK_KEY_Alt_R,
+        gdk::GDK_KEY_Meta_L,
+        gdk::GDK_KEY_Meta_R,
+        gdk::GDK_KEY_Super_L,
+        gdk::GDK_KEY_Super_R,
+        gdk::GDK_KEY_ISO_Level3_Shift,
+        gdk::GDK_KEY_Caps_Lock,
     ]
     .iter()
     .any(|&k| k as c_uint == keyval)
@@ -768,14 +781,18 @@ pub fn editor_latex_attach(tab: &Tab) {
     if view_of(tab).is_some() {
         return;
     }
-    set_rust_data(&view, VIEW_KEY, Rc::new(LatexView {
-        tab: Rc::downgrade(tab),
-        buffer: buffer.clone(),
-        own: NameMarks::default(),
-        other: NameMarks::default(),
-        linked: Cell::new(false),
-        prefix: Cell::new(PREFIX_NONE),
-    }));
+    set_rust_data(
+        &view,
+        VIEW_KEY,
+        Rc::new(LatexView {
+            tab: Rc::downgrade(tab),
+            buffer: buffer.clone(),
+            own: NameMarks::default(),
+            other: NameMarks::default(),
+            linked: Cell::new(false),
+            prefix: Cell::new(PREFIX_NONE),
+        }),
+    );
     VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));
     // Disconnected once the view is disposed
     let weak = view.downgrade();

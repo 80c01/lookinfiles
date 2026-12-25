@@ -123,8 +123,12 @@ impl Source {
 /// A long animation is decoded smaller, and drawn scaled up, to stay in a
 /// memory budget shared by all of them; None when that would be too small to
 /// be of use, or when cancelled. Blocking: worker thread only.
-pub fn animation_frames_load(path: &[u8], width: c_int, height: c_int, cancellable: Option<&gio::Cancellable>)
-                             -> Option<Box<AnimationFrames>> {
+pub fn animation_frames_load(
+    path: &[u8],
+    width: c_int,
+    height: c_int,
+    cancellable: Option<&gio::Cancellable>,
+) -> Option<Box<AnimationFrames>> {
     let mut src = Source::open(path)?;
     let count = src.frame_count();
     if count < 2 {
@@ -142,8 +146,14 @@ pub fn animation_frames_load(path: &[u8], width: c_int, height: c_int, cancellab
     let frame_w = 1.max((width as f64 * scale) as c_int);
     let frame_h = 1.max((height as f64 * scale) as c_int);
 
-    let mut frames = Box::new(AnimationFrames { textures: Vec::new(), delays: Vec::new(),
-                                                play_count: src.play_count(), width, height, reserved: given });
+    let mut frames = Box::new(AnimationFrames {
+        textures: Vec::new(),
+        delays: Vec::new(),
+        play_count: src.play_count(),
+        width,
+        height,
+        reserved: given,
+    });
     let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
     while (frames.textures.len() as c_uint) < count && !cancelled() {
         let Some(delay) = src.next_frame() else { break };

@@ -58,12 +58,14 @@ fn ensure_css() {
     if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c"\
+    theme_add_css_str(
+        c"\
 popover.ipynb-complete > contents { padding: 2px; background-color: @bg_raised; \
 border: 1px solid @border_strong; }\
 .ipynb-complete-name { font-family: @font_code; font-size: @size_code; }\
 .ipynb-complete-kind { font-family: @font_code; font-size: @size_small; color: @accent_fg; \
-background-color: @bg_block; border-radius: 3px; padding: 0 4px; }");
+background-color: @bg_block; border-radius: 3px; padding: 0 4px; }",
+    );
 }
 
 fn complete_ptr(t: &IpynbTab) -> Option<Rc<IpynbComplete>> {
@@ -312,8 +314,14 @@ fn text(b: &[u8]) -> String {
 
 /// The kernel's answer to a request (ipynb_kernel.rs): matches, their
 /// kinds (as many, "" for none) and the code they replace
-pub fn ipynb_complete_reply(t: &IpynbTab, request: c_uint, matches: &[Vec<u8>], kinds: &[Vec<u8>], start: c_int,
-                            end: c_int) {
+pub fn ipynb_complete_reply(
+    t: &IpynbTab,
+    request: c_uint,
+    matches: &[Vec<u8>],
+    kinds: &[Vec<u8>],
+    start: c_int,
+    end: c_int,
+) {
     let Some(c) = complete_ptr(t) else { return };
     if request == 0 || request != c.waiting.get() {
         return;

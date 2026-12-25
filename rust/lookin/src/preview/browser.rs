@@ -6,18 +6,21 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_events::APP_EVENT_ADD_BOOKMARK;
 use crate::core::app_events::{
     app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
     APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
 };
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::{page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s};
 use crate::preview::web_address::web_address_to_uri;
-use crate::preview::web_view::{web_view_available, WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS,
-                               WEB_ENGINE_TITLE, WEB_ENGINE_URI};
+use crate::preview::web_view::{
+    web_view_available, WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS, WEB_ENGINE_TITLE,
+    WEB_ENGINE_URI,
+};
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
@@ -27,7 +30,6 @@ use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
-use crate::core::app_events::APP_EVENT_ADD_BOOKMARK;
 
 type Gboolean = glib::ffi::gboolean;
 
@@ -78,7 +80,9 @@ impl BrowserTab {
 
 /// The tab whose page is page
 fn tab_of(page: &gtk4::Widget) -> Option<Rc<BrowserTab>> {
-    TABS.with(|t| t.borrow().iter().find(|bt| bt.page().is_some_and(|p| p.upcast_ref::<gtk4::Widget>() == page)).cloned())
+    TABS.with(|t| {
+        t.borrow().iter().find(|bt| bt.page().is_some_and(|p| p.upcast_ref::<gtk4::Widget>() == page)).cloned()
+    })
 }
 
 /// The default application for uri (the system browser for web pages)
@@ -151,7 +155,8 @@ fn update_buttons(bt: &BrowserTab) {
     if loading != bt.loading.get() {
         bt.loading.set(loading);
         icon_button_content(&bt.reload_btn, if loading { c"process-stop" } else { c"view-refresh" }, None);
-        bt.reload_btn.set_tooltip_text(Some(&if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.to_string_lossy()));
+        bt.reload_btn
+            .set_tooltip_text(Some(&if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.to_string_lossy()));
     }
     if !loading {
         bt.entry.set_progress_fraction(0.0);
@@ -182,7 +187,10 @@ fn show_address(bt: &BrowserTab) {
 }
 
 fn update_title(bt: &BrowserTab) {
-    let text = page_title(bt).filter(|t| !t.is_empty()).or_else(|| page_uri(bt)).map(|t| lossy(&t))
+    let text = page_title(bt)
+        .filter(|t| !t.is_empty())
+        .or_else(|| page_uri(bt))
+        .map(|t| lossy(&t))
         .unwrap_or_else(|| tr("New Tab").to_string_lossy().into_owned());
     bt.title.set_text(&text);
     bt.label.set_tooltip_text(Some(&text));
@@ -426,7 +434,10 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
         return glib::Propagation::Stop;
     }
     if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
-        app_emit(app, if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
+        app_emit(
+            app,
+            if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL },
+        );
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed
@@ -558,8 +569,14 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         let Some(bt) = weak.upgrade() else { return };
         let Some(page) = bt.page() else { return };
-        editor_page_show_context_menu_extra(bt.app, page.upcast_ref(), bt.label.upcast_ref(), Some(Rc::new(on_menu_close)),
-                                            &tr("Add Bookmark…").to_string_lossy(), Rc::new(on_menu_bookmark));
+        editor_page_show_context_menu_extra(
+            bt.app,
+            page.upcast_ref(),
+            bt.label.upcast_ref(),
+            Some(Rc::new(on_menu_close)),
+            &tr("Add Bookmark…").to_string_lossy(),
+            Rc::new(on_menu_bookmark),
+        );
     });
     bt.label.add_controller(rclick);
 
@@ -676,7 +693,9 @@ pub fn browser_workspace_shown(app: App, ws: &VirtualLayout) {
 /// A workspace is removed: its browser tabs go
 pub fn browser_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < app.workspaces.len()
+    if cur >= 0
+        && cur < app.num_workspaces.get()
+        && (cur as usize) < app.workspaces.len()
         && std::ptr::eq(ws, &app.workspaces[cur as usize])
     {
         for page in notebook_pages(app) {

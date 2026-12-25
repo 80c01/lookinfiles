@@ -128,7 +128,15 @@ impl Snap {
 /// Snap the box at x, y (w x h) to the edges and centres of others, else to
 /// the grid when snap_grid; the guides to show
 #[allow(clippy::too_many_arguments)]
-pub fn canvas_snap_box(x: &mut c_int, y: &mut c_int, w: c_int, h: c_int, others: &[CanvasRect], snap_grid: bool, grid: c_int) -> CanvasGuides {
+pub fn canvas_snap_box(
+    x: &mut c_int,
+    y: &mut c_int,
+    w: c_int,
+    h: c_int,
+    others: &[CanvasRect],
+    snap_grid: bool,
+    grid: c_int,
+) -> CanvasGuides {
     let mut guides = CanvasGuides::default();
     let mut sx = Snap { best: SNAP_THRESHOLD + 1, pos: *x, guide: 0 };
     let mut sy = Snap { best: SNAP_THRESHOLD + 1, pos: *y, guide: 0 };
@@ -326,7 +334,12 @@ pub fn canvas_rotated_bounds(b: &CanvasRect, angle: f64) -> CanvasRect {
     }
     // Rounding errors (1e-12) do not grow the box by a pixel
     let (x, y) = ((x0 + 1e-6).floor() as c_int, (y0 + 1e-6).floor() as c_int);
-    CanvasRect { x, y, w: ((x1 - 1e-6).ceil() as c_int).wrapping_sub(x), h: ((y1 - 1e-6).ceil() as c_int).wrapping_sub(y) }
+    CanvasRect {
+        x,
+        y,
+        w: ((x1 - 1e-6).ceil() as c_int).wrapping_sub(x),
+        h: ((y1 - 1e-6).ceil() as c_int).wrapping_sub(y),
+    }
 }
 
 pub fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: bool) -> f64 {
@@ -345,7 +358,16 @@ pub fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: bool) -> f64 
 /// The box b (turned by angle) resized by the handle on side (sx, sy)
 /// moved by (dx, dy), at least min, its ratio kept when keep
 #[allow(clippy::too_many_arguments)]
-pub fn canvas_resize_box(b: &CanvasRect, angle: f64, sx: c_int, sy: c_int, dx: f64, dy: f64, min: c_int, keep: bool) -> CanvasRect {
+pub fn canvas_resize_box(
+    b: &CanvasRect,
+    angle: f64,
+    sx: c_int,
+    sy: c_int,
+    dx: f64,
+    dy: f64,
+    min: c_int,
+    keep: bool,
+) -> CanvasRect {
     let (sx, sy) = (sx.clamp(-1, 1), sy.clamp(-1, 1));
     // The pointer move along the sides of the turned box
     let (mut lx, mut ly) = (dx, dy);

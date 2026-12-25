@@ -9,7 +9,7 @@
 
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_notebooks::{page_set_layout_key, notebook_of_page, page_set_movable};
+use crate::editor::editor_notebooks::{notebook_of_page, page_set_layout_key, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
 use crate::git::git_tab::git_tab_page;
@@ -206,8 +206,12 @@ fn on_bind(item: &glib::Object) {
         Some(shown) if it.line > 0 => format!("{}:{}", lossy(shown), it.line),
         Some(shown) => lossy(shown).into_owned(),
     };
-    label.set_markup(&format!("{}  <span foreground=\"{}\">{}</span>", escape(&it.text), subtle(),
-                              glib::markup_escape_text(&place)));
+    label.set_markup(&format!(
+        "{}  <span foreground=\"{}\">{}</span>",
+        escape(&it.text),
+        subtle(),
+        glib::markup_escape_text(&place)
+    ));
     label.set_tooltip_text(Some(&lossy(&it.text)));
 }
 
@@ -451,8 +455,13 @@ fn counts_text(errors: u32, warnings: u32) -> Option<Vec<u8>> {
 fn set_header(bp: &BuildPage, state: &[u8]) {
     let dir = short_dir(bp.dir.borrow().as_deref());
     let label = bp.task_label.borrow().clone().unwrap_or_default();
-    bp.header.set_markup(&format!("<b>{}</b>  <span foreground=\"{}\">{}</span>  {}", escape(&label), subtle(),
-                                  escape(&dir), escape(state)));
+    bp.header.set_markup(&format!(
+        "<b>{}</b>  <span foreground=\"{}\">{}</span>  {}",
+        escape(&label),
+        subtle(),
+        escape(&dir),
+        escape(state)
+    ));
 }
 
 fn running_header(bp: &BuildPage) {
@@ -549,8 +558,15 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
     let Some(bp) = page_state(page) else { return };
     let path = m.file.as_deref().map(|f| cstring(f).into_bytes());
     let shown = path.as_deref().map(|p| shown_file(&bp, p));
-    let data = MsgData { kind: m.kind, path, shown, line: m.line, column: m.column, text: cstring(&m.text).into_bytes(),
-                         output_line: m.output_line };
+    let data = MsgData {
+        kind: m.kind,
+        path,
+        shown,
+        line: m.line,
+        column: m.column,
+        text: cstring(&m.text).into_bytes(),
+        output_line: m.output_line,
+    };
     bp.store.append(&glib::BoxedAnyObject::new(data));
     if m.kind == MSG_ERROR {
         bp.errors.set(bp.errors.get() + 1);
@@ -565,8 +581,15 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
 
 /// The run ended: success, exit status (-1: did not start or was stopped),
 /// stopped by the user, its time in microseconds and the counts
-pub fn task_page_finish(page: &Widget, success: bool, status: c_int, stopped: bool, usec: i64, errors: u32,
-                        warnings: u32) {
+pub fn task_page_finish(
+    page: &Widget,
+    success: bool,
+    status: c_int,
+    stopped: bool,
+    usec: i64,
+    errors: u32,
+    warnings: u32,
+) {
     let Some(bp) = page_state(page) else { return };
     flush_output(&bp);
     bp.running.set(false);
@@ -603,7 +626,11 @@ pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
     let cur = bp.selection.selected();
     for k in 1..=n {
         let i = if cur == gtk4::INVALID_LIST_POSITION {
-            if forward != 0 { k - 1 } else { n - k }
+            if forward != 0 {
+                k - 1
+            } else {
+                n - k
+            }
         } else if forward != 0 {
             (cur + k) % n
         } else {
@@ -662,7 +689,10 @@ pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The Build page of ws dropped with it
 pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
         if let Some(page) = detach_page(app) {
             remove_page(app, &page); // still in the editor panel shown
         }

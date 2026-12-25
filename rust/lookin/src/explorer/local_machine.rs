@@ -118,8 +118,11 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
     let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
     let subtle = palette_color(PAL_FG_SUBTLE as c_int);
     let badge = if local_machine_is_current(app) {
-        format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
-                palette_color(PAL_SUCCESS as c_int).as_str(), subtle.as_str())
+        format!(
+            "<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
+            palette_color(PAL_SUCCESS as c_int).as_str(),
+            subtle.as_str()
+        )
     } else {
         format!("<span foreground=\"{}\">{this} ({user})</span>", subtle.as_str())
     };
@@ -128,8 +131,11 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
     let label = tr("Disks");
     if let Some(disks_row) = row.append_container(DISKS_ROW, label.as_bytes(), label.as_bytes(), b"") {
         disks_row.set_glyph(b"root");
-        disks_row.set_badge(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(),
-                                    disks.len()));
+        disks_row.set_badge(format!(
+            "<span foreground=\"{}\">{}</span>",
+            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            disks.len()
+        ));
         for v in disks.iter() {
             append_disk_row(&disks_row, v);
         }
@@ -262,17 +268,25 @@ fn mount_disk(v: &DiskVolume) {
     let Some(volume) = v.volume.as_ref().filter(|_| v.can_mount) else { return };
     let op = gio::MountOperation::new();
     let name = v.name.to_bytes().to_vec();
-    volume.mount(gio::MountMountFlags::NONE, Some(&op), None::<&gio::Cancellable>, glib::clone!(#[strong] volume,
-                                                                                                  move |res| {
-        if let Err(error) = res {
-            notice_error(&tr("Could not mount %1$s: %2$s"), &name, &error);
-            return;
-        }
-        let path = volume.get_mount().and_then(|m| m.root().path());
-        if let (Some(path), Some(app)) = (path, APP.get()) {
-            local_machine_open_dir(app, &g::path_bytes(&path));
-        }
-    }));
+    volume.mount(
+        gio::MountMountFlags::NONE,
+        Some(&op),
+        None::<&gio::Cancellable>,
+        glib::clone!(
+            #[strong]
+            volume,
+            move |res| {
+                if let Err(error) = res {
+                    notice_error(&tr("Could not mount %1$s: %2$s"), &name, &error);
+                    return;
+                }
+                let path = volume.get_mount().and_then(|m| m.root().path());
+                if let (Some(path), Some(app)) = (path, APP.get()) {
+                    local_machine_open_dir(app, &g::path_bytes(&path));
+                }
+            }
+        ),
+    );
 }
 
 /// path is dir or below it

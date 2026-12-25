@@ -6,10 +6,10 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
+use crate::mail::mail_message::mail_message_parse;
 use crate::preview::preview_doc::{DocTable, OwnedDoc};
 use gtk4::gio::prelude::*;
 use std::ffi::c_int;
-use crate::mail::mail_message::mail_message_parse;
 
 const HEADER_BYTES: usize = 64 * 1024;
 const MAX_FILES: usize = 100000;
@@ -83,7 +83,12 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn read_dir(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
     let entries = std::fs::read_dir(glib::path_from_bytes(glib::until_nul(dir))).ok()?;
     // g_dir_read_name() stops at the first error
-    Some(entries.map_while(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+    Some(
+        entries
+            .map_while(Result::ok)
+            .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+            .collect(),
+    )
 }
 
 /// Files of dir as Items (Maildir: unread in new/, flags after ":2,")
@@ -98,7 +103,16 @@ fn list_files(dir: &[u8], maildir_new: bool, mh: bool, out: &mut Vec<Item>) {
         }
         let path = join(dir, &name);
         let Some(m) = metadata(&path).filter(|m| m.is_file()) else { continue };
-        let mut it = Item { path, mtime: mtime_of(&m), unread: false, replied: false, flagged: false, from: None, subject: None, date: -1 };
+        let mut it = Item {
+            path,
+            mtime: mtime_of(&m),
+            unread: false,
+            replied: false,
+            flagged: false,
+            from: None,
+            subject: None,
+            date: -1,
+        };
         if !mh {
             // Maildir names start with the delivery time
             if name[0].is_ascii_digit() {
@@ -174,8 +188,12 @@ fn format_date(t: i64) -> Vec<u8> {
 
 /// The table of the newest max_messages messages of a mail folder, None
 /// when path is not one
-pub fn mail_dir_preview(path: &[u8], name: &[u8], max_messages: u32, cancellable: Option<&gtk4::gio::Cancellable>)
-                        -> Option<OwnedDoc> {
+pub fn mail_dir_preview(
+    path: &[u8],
+    name: &[u8],
+    max_messages: u32,
+    cancellable: Option<&gtk4::gio::Cancellable>,
+) -> Option<OwnedDoc> {
     let k = mail_dir_kind(path);
     if k == MAIL_DIR_NONE {
         return None;
@@ -226,11 +244,23 @@ pub fn mail_dir_preview(path: &[u8], name: &[u8], max_messages: u32, cancellable
         doc.note(tr("\n(empty)").as_bytes());
     } else {
         let mut table = DocTable::new(4);
-        table.set_header(&[tr("Date").as_bytes(), tr("From").as_bytes(), tr("Subject").as_bytes(), tr("Status").as_bytes()]);
+        table.set_header(&[
+            tr("Date").as_bytes(),
+            tr("From").as_bytes(),
+            tr("Subject").as_bytes(),
+            tr("Status").as_bytes(),
+        ]);
         let no_subject = tr("(no subject)");
         for it in &items {
             let date = format_date(it.date);
-            let mut status = if it.unread { tr("unread") } else if it.replied { tr("replied") } else { tr("read") }.into_bytes();
+            let mut status = if it.unread {
+                tr("unread")
+            } else if it.replied {
+                tr("replied")
+            } else {
+                tr("read")
+            }
+            .into_bytes();
             if it.flagged {
                 status.extend_from_slice(tr(", flagged").as_bytes());
             }

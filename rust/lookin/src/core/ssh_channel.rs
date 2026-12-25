@@ -25,11 +25,11 @@ const SSH_CLOSED: c_int = 0x01;
 const SSH_CLOSED_ERROR: c_int = 0x04;
 
 // GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
-use gtk4::gio::ffi::G_IO_ERROR_PENDING as IO_ERROR_PENDING;
 use gtk4::gio::ffi::G_IO_ERROR_BROKEN_PIPE as IO_ERROR_BROKEN_PIPE; // and CONNECTION_CLOSED
+use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
+use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
+use gtk4::gio::ffi::G_IO_ERROR_PENDING as IO_ERROR_PENDING;
 
 use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
 
@@ -70,7 +70,9 @@ struct ChannelCallbacks {
     close: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>,
     signal: *const c_void,
     exit_status: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, *mut c_void)>,
-    exit_signal: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char, c_int, *const c_char, *const c_char, *mut c_void)>,
+    exit_signal: Option<
+        unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char, c_int, *const c_char, *const c_char, *mut c_void),
+    >,
     pty_request: *const c_void,
     shell_request: *const c_void,
     auth_agent_req: *const c_void,
@@ -91,17 +93,38 @@ extern "C" {
     fn g_propagate_error(dest: *mut *mut GError, src: *mut GError);
     fn g_clear_error(error: *mut *mut GError);
     fn g_cancellable_set_error_if_cancelled(cancellable: *mut c_void, error: *mut *mut GError) -> Gboolean;
-    fn g_cancellable_connect(cancellable: *mut c_void, callback: unsafe extern "C" fn(*mut c_void, *mut c_void), data: *mut c_void, destroy: Notify) -> c_ulong;
+    fn g_cancellable_connect(
+        cancellable: *mut c_void,
+        callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        data: *mut c_void,
+        destroy: Notify,
+    ) -> c_ulong;
     fn g_cancellable_disconnect(cancellable: *mut c_void, handler_id: c_ulong);
     fn g_main_context_default() -> *mut c_void;
     fn g_main_context_is_owner(context: *mut c_void) -> Gboolean;
     fn g_main_context_ref(context: *mut c_void) -> *mut c_void;
     fn g_main_context_unref(context: *mut c_void);
     fn g_main_context_invoke(context: *mut c_void, function: SourceFunc, data: *mut c_void);
-    fn g_main_context_invoke_full(context: *mut c_void, priority: c_int, function: SourceFunc, data: *mut c_void, notify: Notify);
+    fn g_main_context_invoke_full(
+        context: *mut c_void,
+        priority: c_int,
+        function: SourceFunc,
+        data: *mut c_void,
+        notify: Notify,
+    );
     fn g_object_ref(object: *mut c_void) -> *mut c_void;
-    fn g_object_new_with_properties(object_type: usize, n_properties: c_uint, names: *const *const c_char, values: *const c_void) -> *mut c_void;
-    fn g_task_new(source: *mut c_void, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void) -> *mut c_void;
+    fn g_object_new_with_properties(
+        object_type: usize,
+        n_properties: c_uint,
+        names: *const *const c_char,
+        values: *const c_void,
+    ) -> *mut c_void;
+    fn g_task_new(
+        source: *mut c_void,
+        cancellable: *mut c_void,
+        callback: AsyncReady,
+        data: *mut c_void,
+    ) -> *mut c_void;
     fn g_task_set_source_tag(task: *mut c_void, tag: *const c_void);
     fn g_task_set_check_cancellable(task: *mut c_void, check: Gboolean);
     fn g_task_get_cancellable(task: *mut c_void) -> *mut c_void;
@@ -117,7 +140,12 @@ extern "C" {
     fn ssh_get_error(error: *mut c_void) -> *const c_char;
     fn ssh_is_connected(session: *mut c_void) -> c_int;
     fn ssh_get_status(session: *mut c_void) -> c_int;
-    fn ssh_channel_get_exit_state(channel: *mut c_void, code: *mut u32, signal: *mut *mut c_char, core_dumped: *mut c_int) -> c_int;
+    fn ssh_channel_get_exit_state(
+        channel: *mut c_void,
+        code: *mut u32,
+        signal: *mut *mut c_char,
+        core_dumped: *mut c_int,
+    ) -> c_int;
     fn ssh_string_free_char(s: *mut c_char);
     fn ssh_set_channel_callbacks(channel: *mut c_void, cb: *mut ChannelCallbacks) -> c_int;
     fn ssh_remove_channel_callbacks(channel: *mut c_void, cb: *mut ChannelCallbacks) -> c_int;
@@ -366,7 +394,12 @@ unsafe fn req_take(r: *mut IoReq, watch_cancel: bool) -> *mut IoReq {
     (*r).cancel = null_mut();
     (*r).core = null_mut();
     if watch_cancel && !(*owned).cancel.is_null() {
-        (*owned).cancel_id = g_cancellable_connect((*owned).cancel, on_cancellable_fired, ssh_channel_core_ref((*owned).core).cast(), Some(core_unref_notify));
+        (*owned).cancel_id = g_cancellable_connect(
+            (*owned).cancel,
+            on_cancellable_fired,
+            ssh_channel_core_ref((*owned).core).cast(),
+            Some(core_unref_notify),
+        );
     }
     owned
 }
@@ -576,7 +609,15 @@ unsafe extern "C" fn on_ch_exit_status(_s: *mut c_void, _ch: *mut c_void, st: c_
     record_exit_status(ud.cast(), st);
 }
 
-unsafe extern "C" fn on_ch_exit_signal(_s: *mut c_void, _ch: *mut c_void, _sig: *const c_char, _cd: c_int, _msg: *const c_char, _lang: *const c_char, ud: *mut c_void) {
+unsafe extern "C" fn on_ch_exit_signal(
+    _s: *mut c_void,
+    _ch: *mut c_void,
+    _sig: *const c_char,
+    _cd: c_int,
+    _msg: *const c_char,
+    _lang: *const c_char,
+    ud: *mut c_void,
+) {
     record_exit_status(ud.cast(), 128);
 }
 
@@ -616,7 +657,12 @@ pub unsafe extern "C" fn ssh_channel_attach(core: *mut Core, raw: *mut c_void) {
     if !(*core).open_task.is_null() {
         let c = g_task_get_cancellable((*core).open_task);
         if !c.is_null() {
-            (*core).open_cancel_id = g_cancellable_connect(c, on_cancellable_fired, ssh_channel_core_ref(core).cast(), Some(core_unref_notify));
+            (*core).open_cancel_id = g_cancellable_connect(
+                c,
+                on_cancellable_fired,
+                ssh_channel_core_ref(core).cast(),
+                Some(core_unref_notify),
+            );
         }
     }
     (*core).state = State::Opening;
@@ -644,7 +690,13 @@ unsafe fn pump_read(core: *mut Core, idx: usize) {
     let n = ssh_channel_read_nonblocking(raw, (*r).rbuf.cast(), (*r).count.min(i32::MAX as usize) as u32, idx as c_int);
     if n > 0 {
         finish_slot(&mut (*core).pending_read[idx], n as isize, null_mut());
-    } else if n == SSH_EOF || (n == 0 && ((*core).remote_eof || (*core).remote_closed || ssh_channel_is_eof(raw) != 0 || ssh_channel_is_closed(raw) != 0)) {
+    } else if n == SSH_EOF
+        || (n == 0
+            && ((*core).remote_eof
+                || (*core).remote_closed
+                || ssh_channel_is_eof(raw) != 0
+                || ssh_channel_is_closed(raw) != 0))
+    {
         (*core).remote_eof = true;
         finish_slot(&mut (*core).pending_read[idx], 0, null_mut());
     } else if n == SSH_ERROR {
@@ -694,10 +746,18 @@ unsafe fn pump_control(core: *mut Core) {
     if raw.is_null() {
         return;
     }
-    if (*core).resize_pending && (*core).cols > 0 && (*core).rows > 0 && ssh_channel_change_pty_size(raw, (*core).resize_cols, (*core).resize_rows) != SSH_AGAIN {
+    if (*core).resize_pending
+        && (*core).cols > 0
+        && (*core).rows > 0
+        && ssh_channel_change_pty_size(raw, (*core).resize_cols, (*core).resize_rows) != SSH_AGAIN
+    {
         (*core).resize_pending = false;
     }
-    if (*core).want_send_eof && !(*core).eof_sent && (*core).pending_write.is_null() && ((*core).remote_closed || ssh_channel_is_closed(raw) != 0 || ssh_channel_send_eof(raw) != SSH_AGAIN) {
+    if (*core).want_send_eof
+        && !(*core).eof_sent
+        && (*core).pending_write.is_null()
+        && ((*core).remote_closed || ssh_channel_is_closed(raw) != 0 || ssh_channel_send_eof(raw) != SSH_AGAIN)
+    {
         (*core).eof_sent = true;
         (*core).want_send_eof = false;
     }
@@ -811,7 +871,9 @@ pub unsafe extern "C" fn ssh_channel_wants_write(core: *const Core) -> Gboolean 
     if c.state != State::Open {
         return 0;
     }
-    ((!c.pending_write.is_null() && ssh_channel_window_size(c.raw_ptr()) > 0) || c.resize_pending || (c.want_send_eof && !c.eof_sent && c.pending_write.is_null())) as Gboolean
+    ((!c.pending_write.is_null() && ssh_channel_window_size(c.raw_ptr()) > 0)
+        || c.resize_pending
+        || (c.want_send_eof && !c.eof_sent && c.pending_write.is_null())) as Gboolean
 }
 
 /// # Safety
@@ -821,7 +883,11 @@ pub unsafe extern "C" fn ssh_channel_fail(core: *mut Core, error: *const GError)
     if (*core).dead {
         return;
     }
-    let err = if error.is_null() { io_error(IO_ERROR_CONNECTION_CLOSED, &tr("the SSH connection was closed")) } else { g_error_copy(error) };
+    let err = if error.is_null() {
+        io_error(IO_ERROR_CONNECTION_CLOSED, &tr("the SSH connection was closed"))
+    } else {
+        g_error_copy(error)
+    };
     terminate_channel(core, err, false);
     glib::g_error_free(err);
 }

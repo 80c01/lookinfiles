@@ -5,11 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{AppData, App};
+use crate::core::app_types::{App, AppData};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
 use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
@@ -17,9 +16,10 @@ use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
 use crate::search::search::search_mode_changed;
-use crate::widgets::{color_column, diff_gutter};
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::minimap::minimap_set_enabled;
+use crate::widgets::{color_column, diff_gutter};
+use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
@@ -33,13 +33,13 @@ use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
-use crate::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM,
-                                  SETTINGS_EXPIRY_COUNT_ON, SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP,
-                                  SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES,
-                                  SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE,
-                                  SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW,
-                                  SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP, SETTINGS_SSH_AUTO,
-                                  SETTINGS_SSH_LIBSSH, SETTINGS_SSH_OPENSSH};
+use crate::core::settings_store::{
+    SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM, SETTINGS_EXPIRY_COUNT_ON,
+    SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP, SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES,
+    SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE, SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW,
+    SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP, SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH,
+    SETTINGS_SSH_OPENSSH,
+};
 use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
@@ -81,22 +81,22 @@ struct Preferences {
     tagbar: gtk::CheckButton,
     preview_tagbar: gtk::CheckButton,
     minimap: gtk::CheckButton,
-    ruler: gtk::CheckButton,          // vertical line at a column
+    ruler: gtk::CheckButton, // vertical line at a column
     ruler_column: gtk::SpinButton,
     width: gtk::SpinButton,
     height: gtk::SpinButton,
-    welcome: gtk::CheckButton,       // the Welcome tab at every startup
-    clock_shown: gtk::CheckButton,   // the top bar shows the time
-    clock_format: gtk::DropDown,     // 24-hour, 12-hour
+    welcome: gtk::CheckButton,     // the Welcome tab at every startup
+    clock_shown: gtk::CheckButton, // the top bar shows the time
+    clock_format: gtk::DropDown,   // 24-hour, 12-hour
     clock_seconds: gtk::CheckButton,
-    timers: gtk::CheckButton,        // the top bar has timers
-    timer: gtk::SpinButton,          // minutes of the top bar timer
-    timer_expiry: gtk::DropDown,     // EXPIRIES
-    auto_terminal: gtk::DropDown,    // PANEL_CHOICES
+    timers: gtk::CheckButton,     // the top bar has timers
+    timer: gtk::SpinButton,       // minutes of the top bar timer
+    timer_expiry: gtk::DropDown,  // EXPIRIES
+    auto_terminal: gtk::DropDown, // PANEL_CHOICES
     auto_preview: gtk::DropDown,
     auto_tagbar: gtk::DropDown,
-    auto_place: gtk::DropDown,       // PLACE_CHOICES
-    ssh: gtk::DropDown,              // SSH_CHOICES
+    auto_place: gtk::DropDown, // PLACE_CHOICES
+    ssh: gtk::DropDown,        // SSH_CHOICES
 }
 
 /// A translated string (tr_static_cstr()) as a &str
@@ -307,7 +307,9 @@ fn mnemonic_label(text: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Label {
 /// The window page: (page, width, height, welcome)
 fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton, gtk::SpinButton, gtk::CheckButton) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr("Size of the window at the next launch, in pixels (--size on the command line wins)."))));
+    b.append(&hint_label(s(tr_static_cstr(
+        "Size of the window at the next launch, in pixels (--size on the command line wins).",
+    ))));
     let grid = grid_new();
     let width = size_spin(SETTINGS_MIN_WIDTH, st.width);
     let height = size_spin(SETTINGS_MIN_HEIGHT, st.height);
@@ -318,18 +320,33 @@ fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton,
     grid.attach(&hl, 0, 1, 1, 1);
     grid.attach(&height, 1, 1, 1, 1);
     b.append(&grid);
-    b.append(&response_button(dialog, s(tr_static_cstr("Use the _current size")), RESPONSE_CURRENT_SIZE,
-                              s(tr_static_cstr("Fill in the size the window has now"))));
-    let welcome = check(s(tr_static_cstr("Show the _Welcome tab at startup")), st.welcome,
-                        Some(s(tr_static_cstr("The tab of the first launch: where to choose the theme and the editor keys, and the essential shortcuts"))));
+    b.append(&response_button(
+        dialog,
+        s(tr_static_cstr("Use the _current size")),
+        RESPONSE_CURRENT_SIZE,
+        s(tr_static_cstr("Fill in the size the window has now")),
+    ));
+    let welcome = check(
+        s(tr_static_cstr("Show the _Welcome tab at startup")),
+        st.welcome,
+        Some(s(tr_static_cstr(
+            "The tab of the first launch: where to choose the theme and the editor keys, and the essential shortcuts",
+        ))),
+    );
     welcome.set_margin_top(8);
     b.append(&welcome);
     (b, width, height, welcome)
 }
 
 /// A labelled drop-down of names, at row of grid, selecting selected
-fn grid_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, names: &[&str], selected: c_uint)
-               -> gtk::DropDown {
+fn grid_choice(
+    grid: &gtk::Grid,
+    row: c_int,
+    label_text: &str,
+    tooltip: &str,
+    names: &[&str],
+    selected: c_uint,
+) -> gtk::DropDown {
     let drop = gtk::DropDown::from_strings(names);
     drop.set_selected(selected);
     drop.set_tooltip_text(Some(tooltip));
@@ -341,10 +358,15 @@ fn grid_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, na
 
 fn remote_page(st: &Settings) -> (gtk::Box, gtk::DropDown) {
     let b = page_box();
-    b.append(&hint_label(s(tr_static_cstr("How LookinFiles connects to remote machines. A change takes effect at the next launch."))));
+    b.append(&hint_label(s(tr_static_cstr(
+        "How LookinFiles connects to remote machines. A change takes effect at the next launch.",
+    ))));
     let grid = grid_new();
-    let names = [s(tr_static_cstr("Automatic (libssh on Windows, the ssh program elsewhere)")), s(tr_static_cstr("Built-in libssh")),
-                 s(tr_static_cstr("The ssh program (OpenSSH)"))];
+    let names = [
+        s(tr_static_cstr("Automatic (libssh on Windows, the ssh program elsewhere)")),
+        s(tr_static_cstr("Built-in libssh")),
+        s(tr_static_cstr("The ssh program (OpenSSH)")),
+    ];
     let ssh = grid_choice(&grid, 0, s(tr_static_cstr("SSH _connection")),
                           s(tr_static_cstr("Built-in libssh: one connection per machine for files, commands, notebooks, language servers and terminals, one password. The ssh program: OpenSSH, with one shared connection where it can multiplex (not on Windows).")),
                           &names, choice_index(&SSH_CHOICES, st.ssh));
@@ -368,18 +390,28 @@ fn remote_page(st: &Settings) -> (gtk::Box, gtk::DropDown) {
 
 /// The clock page: (page, clock shown, format, seconds, timers, timer 1, its expiry)
 #[allow(clippy::type_complexity)]
-fn clock_page(st: &Settings) -> (gtk::Box, gtk::CheckButton, gtk::DropDown, gtk::CheckButton, gtk::CheckButton,
-                                 gtk::SpinButton, gtk::DropDown) {
+fn clock_page(
+    st: &Settings,
+) -> (gtk::Box, gtk::CheckButton, gtk::DropDown, gtk::CheckButton, gtk::CheckButton, gtk::SpinButton, gtk::DropDown) {
     let b = page_box();
     b.append(&hint_label(s(tr_static_cstr("Click the clock or a timer to set up three timers; right-click a timer to pause it. A timer's last minute is shown in reverse colours and its last ten seconds blink."))));
-    let clock_shown = check(s(tr_static_cstr("Sho_w the time")), st.clock_shown,
-                            Some(s(tr_static_cstr("When hidden, an icon opens the timers while none runs (if the timers are shown)"))));
+    let clock_shown = check(
+        s(tr_static_cstr("Sho_w the time")),
+        st.clock_shown,
+        Some(s(tr_static_cstr("When hidden, an icon opens the timers while none runs (if the timers are shown)"))),
+    );
     b.append(&clock_shown);
 
     let grid = grid_new();
     let formats = [s(tr_static_cstr("24-hour (14:05)")), s(tr_static_cstr("12-hour (2:05 PM)"))];
-    let clock_format = grid_choice(&grid, 0, s(tr_static_cstr("Time _format")), s(tr_static_cstr("How the top bar shows the time")),
-                                   &formats, if st.clock_12h != FALSE { 1 } else { 0 });
+    let clock_format = grid_choice(
+        &grid,
+        0,
+        s(tr_static_cstr("Time _format")),
+        s(tr_static_cstr("How the top bar shows the time")),
+        &formats,
+        if st.clock_12h != FALSE { 1 } else { 0 },
+    );
     if let Some(label) = grid.child_at(0, 0) {
         label.set_hexpand(true);
     }
@@ -387,15 +419,24 @@ fn clock_page(st: &Settings) -> (gtk::Box, gtk::CheckButton, gtk::DropDown, gtk:
     let clock_seconds = check(s(tr_static_cstr("Show the _seconds")), st.clock_seconds, None);
     b.append(&clock_seconds);
     // The format and the seconds only matter while the time shows
-    let on_clock_shown = glib::clone!(#[weak] clock_format, #[weak] clock_seconds, move |c: &gtk::CheckButton| {
-        clock_format.set_sensitive(c.is_active());
-        clock_seconds.set_sensitive(c.is_active());
-    });
+    let on_clock_shown = glib::clone!(
+        #[weak]
+        clock_format,
+        #[weak]
+        clock_seconds,
+        move |c: &gtk::CheckButton| {
+            clock_format.set_sensitive(c.is_active());
+            clock_seconds.set_sensitive(c.is_active());
+        }
+    );
     on_clock_shown(&clock_shown);
     clock_shown.connect_toggled(on_clock_shown);
 
-    let timers = check(s(tr_static_cstr("Show the ti_mers")), st.timers_shown,
-                       Some(s(tr_static_cstr("When off, the top bar shows no timer and a click on the clock does nothing"))));
+    let timers = check(
+        s(tr_static_cstr("Show the ti_mers")),
+        st.timers_shown,
+        Some(s(tr_static_cstr("When off, the top bar shows no timer and a click on the clock does nothing"))),
+    );
     timers.set_margin_top(12);
     b.append(&timers);
 
@@ -409,15 +450,25 @@ fn clock_page(st: &Settings) -> (gtk::Box, gtk::CheckButton, gtk::DropDown, gtk:
     label.set_mnemonic_widget(Some(&timer));
     timer_grid.attach(&label, 0, 0, 1, 1);
     timer_grid.attach(&timer, 1, 0, 1, 1);
-    let expiries = [s(tr_static_cstr("Restart")), s(tr_static_cstr("Stop at 0:00")), s(tr_static_cstr("Count on below 0:00"))];
-    let timer_expiry = grid_choice(&timer_grid, 1, s(tr_static_cstr("When timer 1 _expires")),
-                                   s(tr_static_cstr("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)")),
-                                   &expiries, choice_index(&EXPIRIES, st.timer_expiry));
+    let expiries =
+        [s(tr_static_cstr("Restart")), s(tr_static_cstr("Stop at 0:00")), s(tr_static_cstr("Count on below 0:00"))];
+    let timer_expiry = grid_choice(
+        &timer_grid,
+        1,
+        s(tr_static_cstr("When timer 1 _expires")),
+        s(tr_static_cstr("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)")),
+        &expiries,
+        choice_index(&EXPIRIES, st.timer_expiry),
+    );
     b.append(&timer_grid);
     // Timer 1 only matters while the top bar has timers
-    let on_timers = glib::clone!(#[weak] timer_grid, move |c: &gtk::CheckButton| {
-        timer_grid.set_sensitive(c.is_active());
-    });
+    let on_timers = glib::clone!(
+        #[weak]
+        timer_grid,
+        move |c: &gtk::CheckButton| {
+            timer_grid.set_sensitive(c.is_active());
+        }
+    );
     on_timers(&timers);
     timers.connect_toggled(on_timers);
     (b, clock_shown, clock_format, clock_seconds, timers, timer, timer_expiry)
@@ -434,17 +485,31 @@ fn layouts_page(st: &Settings) -> (gtk::Box, gtk::DropDown, gtk::DropDown, gtk::
     let b = page_box();
     b.append(&hint_label(s(tr_static_cstr("The Auto layout (Alt+L) puts the open files in a grid in the editor panel; it can also show or hide the terminal, the preview and the tagbar, and place the terminal."))));
     let grid = grid_new();
-    let auto_terminal = panel_choice(&grid, 0, s(tr_static_cstr("_Terminal")), s(tr_static_cstr("Terminal panel with the Auto layout")),
-                                     st.auto_terminal);
-    let auto_preview = panel_choice(&grid, 1, s(tr_static_cstr("_Preview")), s(tr_static_cstr("Preview panel with the Auto layout")),
-                                    st.auto_preview);
+    let auto_terminal = panel_choice(
+        &grid,
+        0,
+        s(tr_static_cstr("_Terminal")),
+        s(tr_static_cstr("Terminal panel with the Auto layout")),
+        st.auto_terminal,
+    );
+    let auto_preview = panel_choice(
+        &grid,
+        1,
+        s(tr_static_cstr("_Preview")),
+        s(tr_static_cstr("Preview panel with the Auto layout")),
+        st.auto_preview,
+    );
     let places = [s(tr_static_cstr("Where it is")), s(tr_static_cstr("Below")), s(tr_static_cstr("On the right"))];
     let auto_place = grid_choice(&grid, 2, s(tr_static_cstr("Terminal p_lace")),
                                  s(tr_static_cstr("Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)")),
                                  &places, choice_index(&PLACE_CHOICES, st.auto_terminal_place));
-    let auto_tagbar = panel_choice(&grid, 3, s(tr_static_cstr("Tag_bar")),
-                                   s(tr_static_cstr("Tagbar of code and Markdown editor tabs with the Auto layout")),
-                                   st.auto_tagbar);
+    let auto_tagbar = panel_choice(
+        &grid,
+        3,
+        s(tr_static_cstr("Tag_bar")),
+        s(tr_static_cstr("Tagbar of code and Markdown editor tabs with the Auto layout")),
+        st.auto_tagbar,
+    );
     b.append(&grid);
     (b, auto_terminal, auto_preview, auto_place, auto_tagbar)
 }
@@ -460,8 +525,12 @@ fn code_page(dialog: &AppDialog) -> gtk::Box {
         .to_string_lossy()
         .replacen("%s", &path.to_string_lossy(), 1);
     b.append(&hint_label(&text));
-    b.append(&response_button(dialog, s(tr_static_cstr("Edit _lsp.ini")), RESPONSE_EDIT_LSP,
-                              s(tr_static_cstr("Open lsp.ini in an editor tab (created with an example if missing)"))));
+    b.append(&response_button(
+        dialog,
+        s(tr_static_cstr("Edit _lsp.ini")),
+        RESPONSE_EDIT_LSP,
+        s(tr_static_cstr("Open lsp.ini in an editor tab (created with an example if missing)")),
+    ));
     b
 }
 
@@ -548,7 +617,8 @@ fn save_settings(p: &Preferences) {
             ipynb_tab_set_tagbar_shown(app, s.tagbar);
         }
         if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
+            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean);
+            // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {
             workspace_set_preview_tagbar(app, s.preview_tagbar); // every workspace: only when changed
@@ -563,7 +633,9 @@ fn save_settings(p: &Preferences) {
         if s.timer_minutes != old.timer_minutes {
             topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
         }
-        if s.clock_shown != old.clock_shown || s.clock_12h != old.clock_12h || s.clock_seconds != old.clock_seconds
+        if s.clock_shown != old.clock_shown
+            || s.clock_12h != old.clock_12h
+            || s.clock_seconds != old.clock_seconds
             || s.timers_shown != old.timers_shown
         {
             topbar_set_clock(app, &s);
@@ -646,9 +718,35 @@ pub fn show(app: App, section: Option<&str>) {
 
     let [line_numbers, wrap, update_preview, task_save_first, latex_on_save, tagbar, preview_tagbar, minimap] = checks;
     let p = Preferences {
-        app, dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
-        tagbar, preview_tagbar, minimap, ruler, ruler_column, width, height, welcome, clock_shown, clock_format,
-        clock_seconds, timers, timer, timer_expiry, auto_terminal, auto_preview, auto_tagbar, auto_place, ssh,
+        app,
+        dialog,
+        stack,
+        themes,
+        mode,
+        line_numbers,
+        wrap,
+        update_preview,
+        task_save_first,
+        latex_on_save,
+        tagbar,
+        preview_tagbar,
+        minimap,
+        ruler,
+        ruler_column,
+        width,
+        height,
+        welcome,
+        clock_shown,
+        clock_format,
+        clock_seconds,
+        timers,
+        timer,
+        timer_expiry,
+        auto_terminal,
+        auto_preview,
+        auto_tagbar,
+        auto_place,
+        ssh,
     };
 
     let keep;

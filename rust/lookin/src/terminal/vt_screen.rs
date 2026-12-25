@@ -346,7 +346,14 @@ impl VtScreen {
     }
 
     fn save_cursor(&self) -> SavedCursor {
-        SavedCursor { x: self.x, y: self.y, pen: self.pen, graphics: self.graphics, charset: self.charset, origin: self.origin }
+        SavedCursor {
+            x: self.x,
+            y: self.y,
+            pen: self.pen,
+            graphics: self.graphics,
+            charset: self.charset,
+            origin: self.origin,
+        }
     }
 
     fn restore_cursor(&mut self, from: SavedCursor) {
@@ -538,7 +545,9 @@ impl VtScreen {
         let origin_top = if self.origin { self.top } else { 0 };
         match fin {
             b'A' => self.move_to(self.x, (self.y - n).max(if self.y >= self.top { self.top } else { 0 })),
-            b'B' | b'e' => self.move_to(self.x, (self.y + n).min(if self.y <= self.bottom { self.bottom } else { self.rows - 1 })),
+            b'B' | b'e' => {
+                self.move_to(self.x, (self.y + n).min(if self.y <= self.bottom { self.bottom } else { self.rows - 1 }))
+            }
             b'C' | b'a' => self.move_to(self.x + n, self.y),
             b'D' => self.move_to(self.x - n, self.y),
             b'E' => self.move_to(0, (self.y + n).min(self.bottom)),
@@ -872,8 +881,9 @@ fn atoi(s: &[u8]) -> c_int {
 /// DEC special graphics, 0x60-0x7e: diamond, checkerboard, ..., box drawing
 fn dec_graphics(c: u32) -> u32 {
     const MAP: [u32; 31] = [
-        0x25c6, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0x00b0, 0x00b1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514, 0x253c, 0x23ba, 0x23bb, 0x2500, 0x23bc, 0x23bd, 0x251c, 0x2524,
-        0x2534, 0x252c, 0x2502, 0x2264, 0x2265, 0x03c0, 0x2260, 0x00a3, 0x00b7,
+        0x25c6, 0x2592, 0x2409, 0x240c, 0x240d, 0x240a, 0x00b0, 0x00b1, 0x2424, 0x240b, 0x2518, 0x2510, 0x250c, 0x2514,
+        0x253c, 0x23ba, 0x23bb, 0x2500, 0x23bc, 0x23bd, 0x251c, 0x2524, 0x2534, 0x252c, 0x2502, 0x2264, 0x2265, 0x03c0,
+        0x2260, 0x00a3, 0x00b7,
     ];
     if (0x60..=0x7e).contains(&c) {
         MAP[(c - 0x60) as usize]
@@ -972,7 +982,14 @@ impl VtScreen {
 
     /// Lines of one screen to rows x cols; main: lines move to and from the
     /// scrollback, keeping *cy on its line
-    fn resize_lines(&mut self, lines: Option<Vec<Line>>, cols: c_int, rows: c_int, main: bool, cy: &mut c_int) -> Option<Vec<Line>> {
+    fn resize_lines(
+        &mut self,
+        lines: Option<Vec<Line>>,
+        cols: c_int,
+        rows: c_int,
+        main: bool,
+        cy: &mut c_int,
+    ) -> Option<Vec<Line>> {
         let lines = lines?;
         let mut out: Vec<Line> = Vec::with_capacity(rows as usize);
         let drop_top = (*cy + 1 - rows).max(0);

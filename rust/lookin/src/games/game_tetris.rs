@@ -6,13 +6,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
-use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED,
-                            PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK,
-                            PAL_RULE};
-use crate::gtk_glue::{set_rust_data};
+use crate::games::game_rand::game_rand;
+use crate::gtk_glue::set_rust_data;
+use crate::theme::palette::{
+    palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED, PAL_ICON_GREEN,
+    PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK, PAL_RULE,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -21,7 +22,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
-
 
 const TET_COLS: usize = 10;
 const TET_ROWS: usize = 20;
@@ -259,7 +259,8 @@ fn tet_tick(tab: &TetrisTab) {
     }
 
     // Update labels
-    tab.score_label.set_text(&format!("Score: {}   High: {}   Lines: {}   Level: {}", g.score, g.high_score, g.lines, g.level));
+    tab.score_label
+        .set_text(&format!("Score: {}   High: {}   Lines: {}   Level: {}", g.score, g.high_score, g.lines, g.level));
 
     if g.game_over {
         tab.status_label.set_text("GAME OVER - Press R to Restart");
@@ -308,15 +309,20 @@ fn draw_side_piece(cr: &cairo::Context, piece: i32, bx: f32, by: f32, block: f32
     for r in 0..4 {
         for c in 0..4 {
             if shape(piece, 0, r, c) {
-                tet_draw_block(cr, bx + (c as f32 + 0.5) * block * 0.75, by + (r as f32 + 0.5) * block * 0.75,
-                               block * 0.75, tet_color_role(piece), false);
+                tet_draw_block(
+                    cr,
+                    bx + (c as f32 + 0.5) * block * 0.75,
+                    by + (r as f32 + 0.5) * block * 0.75,
+                    block * 0.75,
+                    tet_color_role(piece),
+                    false,
+                );
             }
         }
     }
 }
 
 fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: c_int, height: c_int) {
-
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -373,8 +379,14 @@ fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: c_int, height: c_in
         for r in 0..4 {
             for c in 0..4 {
                 if shape(g.piece_type, g.piece_rot, r, c) {
-                    tet_draw_block(cr, ox + (g.piece_x + c as i32) as f32 * block, oy + (gy + r as i32) as f32 * block,
-                                   block, tet_color_role(g.piece_type), true);
+                    tet_draw_block(
+                        cr,
+                        ox + (g.piece_x + c as i32) as f32 * block,
+                        oy + (gy + r as i32) as f32 * block,
+                        block,
+                        tet_color_role(g.piece_type),
+                        true,
+                    );
                 }
             }
         }
@@ -383,9 +395,14 @@ fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: c_int, height: c_in
         for r in 0..4 {
             for c in 0..4 {
                 if shape(g.piece_type, g.piece_rot, r, c) {
-                    tet_draw_block(cr, ox + (g.piece_x + c as i32) as f32 * block,
-                                   oy + (g.piece_y + r as i32) as f32 * block, block, tet_color_role(g.piece_type),
-                                   false);
+                    tet_draw_block(
+                        cr,
+                        ox + (g.piece_x + c as i32) as f32 * block,
+                        oy + (g.piece_y + r as i32) as f32 * block,
+                        block,
+                        tet_color_role(g.piece_type),
+                        false,
+                    );
                 }
             }
         }
@@ -522,9 +539,22 @@ fn header_button(label: &str, tab: &Weak<TetrisTab>, f: fn(&mut TetrisGame)) -> 
 /// The Tetris tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
 pub fn game_tetris_create_tab(app: App) -> gtk::Widget {
-    let mut game = TetrisGame { paused: false, game_over: false, score: 0, high_score: 5000, lines: 0, level: 0,
-                                board: [[0; TET_COLS]; TET_ROWS], piece_type: 0, piece_rot: 0, piece_x: 0, piece_y: 0,
-                                next_piece: 0, hold_piece: 0, can_hold: false };
+    let mut game = TetrisGame {
+        paused: false,
+        game_over: false,
+        score: 0,
+        high_score: 5000,
+        lines: 0,
+        level: 0,
+        board: [[0; TET_COLS]; TET_ROWS],
+        piece_type: 0,
+        piece_rot: 0,
+        piece_x: 0,
+        piece_y: 0,
+        next_piece: 0,
+        hold_piece: 0,
+        can_hold: false,
+    };
     game.init_game();
 
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -555,8 +585,14 @@ pub fn game_tetris_create_tab(app: App) -> gtk::Widget {
     area.set_hexpand(true);
     area.set_focusable(true);
 
-    let tab = Rc::new(TetrisTab { app, area: area.clone(), score_label, status_label, timer: RefCell::new(None),
-                                  game: RefCell::new(game) });
+    let tab = Rc::new(TetrisTab {
+        app,
+        area: area.clone(),
+        score_label,
+        status_label,
+        timer: RefCell::new(None),
+        game: RefCell::new(game),
+    });
     let weak = Rc::downgrade(&tab);
 
     header.append(&header_button("Pause (P)", &weak, |g| g.paused = !g.paused));

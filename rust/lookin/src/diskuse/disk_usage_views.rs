@@ -7,8 +7,9 @@
 
 use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, DiskUsageSearchFn};
 use super::disk_usage_map::{disk_usage_map_new, disk_usage_map_select, disk_usage_map_show, DiskUsageMapHandlers};
-use super::disk_usage_wheel::{disk_usage_wheel_new, disk_usage_wheel_select, disk_usage_wheel_show,
-                              DiskUsageWheelHandlers};
+use super::disk_usage_wheel::{
+    disk_usage_wheel_new, disk_usage_wheel_select, disk_usage_wheel_show, DiskUsageWheelHandlers,
+};
 use crate::core::disk_scan::DiskFolder;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -50,8 +51,11 @@ fn view_button(label: &str, tooltip: &str) -> gtk4::ToggleButton {
 
 /// The views: what the clicks of the treemap and the wheel ask (the treemap takes all but up), the search of the histograms
 pub fn disk_usage_views_new(clicks: DiskUsageWheelHandlers, search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
-    let map = disk_usage_map_new(DiskUsageMapHandlers { selected: clicks.selected.clone(), open: clicks.open.clone(),
-                                                        reveal: clicks.reveal.clone() });
+    let map = disk_usage_map_new(DiskUsageMapHandlers {
+        selected: clicks.selected.clone(),
+        open: clicks.open.clone(),
+        reveal: clicks.reveal.clone(),
+    });
     let wheel = disk_usage_wheel_new(clicks);
     let charts = disk_usage_charts_new(search);
 
@@ -61,10 +65,12 @@ pub fn disk_usage_views_new(clicks: DiskUsageWheelHandlers, search: Option<DiskU
     switcher.add_css_class("linked");
     switcher.add_css_class("du-switcher");
     switcher.set_halign(gtk4::Align::End);
-    // TRANSLATORS: the views of the Disk Usage tab; v shows the next one
-    let buttons = [view_button(&tr_text("Treemap"), &tr_text("Nested Rectangles (v: Next View)")),
-                   view_button(&tr_text("Wheel"), &tr_text("Rings Around the Folder (v: Next View)")),
-                   view_button(&tr_text("Histograms"), &tr_text("Files by Size and by Age (v: Next View)"))];
+    let buttons = [
+        // TRANSLATORS: the views of the Disk Usage tab; v shows the next one
+        view_button(&tr_text("Treemap"), &tr_text("Nested Rectangles (v: Next View)")),
+        view_button(&tr_text("Wheel"), &tr_text("Rings Around the Folder (v: Next View)")),
+        view_button(&tr_text("Histograms"), &tr_text("Files by Size and by Age (v: Next View)")),
+    ];
     for b in &buttons {
         switcher.append(b);
     }

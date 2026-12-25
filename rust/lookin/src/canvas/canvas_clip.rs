@@ -7,10 +7,13 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_doc::CanvasDoc;
-use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text,
-                                  canvas_media_save_texture};
-use crate::canvas::canvas_page::{canvas_page_add_copies, canvas_page_new_picture, canvas_page_new_text_box,
-                                 canvas_page_of, canvas_page_remove_selected, canvas_page_selected_doc};
+use crate::canvas::canvas_media::{
+    canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text, canvas_media_save_texture,
+};
+use crate::canvas::canvas_page::{
+    canvas_page_add_copies, canvas_page_new_picture, canvas_page_new_text_box, canvas_page_of,
+    canvas_page_remove_selected, canvas_page_selected_doc,
+};
 use crate::canvas::canvas_page_private::*;
 use gtk4 as gtk;
 use gtk4::gdk;
@@ -53,8 +56,10 @@ pub fn canvas_clip_copy(p: &CanvasPage, cut: bool) -> bool {
     }
     // The note directory on the first line, then the blocks
     let data = [&crate::glib::path_bytes(&dir)[..], b"\n", doc.to_xml().as_bytes()].concat();
-    let providers = [gdk::ContentProvider::for_bytes(CLIP_MIME, &glib::Bytes::from_owned(data)),
-                     gdk::ContentProvider::for_value(&doc.to_markdown("").to_value())];
+    let providers = [
+        gdk::ContentProvider::for_bytes(CLIP_MIME, &glib::Bytes::from_owned(data)),
+        gdk::ContentProvider::for_value(&doc.to_markdown("").to_value()),
+    ];
     let provider = gdk::ContentProvider::new_union(&providers);
     let _ = p.surface().clipboard().set_content(Some(&provider));
     if cut {
@@ -98,9 +103,12 @@ fn paste_data(p: &CanvasPage, at: Option<(c_int, c_int)>, data: &[u8]) {
 async fn read_blocks(clip: &gdk::Clipboard) -> Result<glib::Bytes, glib::Error> {
     let (input, _) = clip.read_future(&[CLIP_MIME], glib::Priority::DEFAULT).await?;
     let out = gio::MemoryOutputStream::new_resizable();
-    out.splice_future(&input, gio::OutputStreamSpliceFlags::CLOSE_SOURCE | gio::OutputStreamSpliceFlags::CLOSE_TARGET,
-                      glib::Priority::DEFAULT)
-       .await?;
+    out.splice_future(
+        &input,
+        gio::OutputStreamSpliceFlags::CLOSE_SOURCE | gio::OutputStreamSpliceFlags::CLOSE_TARGET,
+        glib::Priority::DEFAULT,
+    )
+    .await?;
     Ok(out.steal_as_bytes())
 }
 

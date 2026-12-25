@@ -185,15 +185,21 @@ fn commit(b: &Rc<Inner>) {
     };
     show_status(b, Some(&tr_text("Committing…")), false);
     let weak: Weak<Inner> = Rc::downgrade(b);
-    git_write_async(&root, if amending(b) { GIT_WRITE_AMEND } else { GIT_WRITE_COMMIT }, &[],
-                    Some(message.as_bytes()), Some(&cancel), move |result| {
-                        if cancelled(&result) {
-                            return; // the box may be gone
-                        }
-                        if let Some(b) = weak.upgrade() {
-                            on_committed(result, &b);
-                        }
-                    });
+    git_write_async(
+        &root,
+        if amending(b) { GIT_WRITE_AMEND } else { GIT_WRITE_COMMIT },
+        &[],
+        Some(message.as_bytes()),
+        Some(&cancel),
+        move |result| {
+            if cancelled(&result) {
+                return; // the box may be gone
+            }
+            if let Some(b) = weak.upgrade() {
+                on_committed(result, &b);
+            }
+        },
+    );
     update(b);
 }
 
@@ -341,9 +347,18 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
     bx.append(&overlay);
     bx.append(&row);
 
-    let b = Rc::new(Inner { widget: bx, buffer, view, placeholder, amend, button, status,
-                            state: RefCell::new(State::default()), committed: Box::new(committed),
-                            leave: Box::new(leave) });
+    let b = Rc::new(Inner {
+        widget: bx,
+        buffer,
+        view,
+        placeholder,
+        amend,
+        button,
+        status,
+        state: RefCell::new(State::default()),
+        committed: Box::new(committed),
+        leave: Box::new(leave),
+    });
     let weak = Rc::downgrade(&b);
     b.buffer.connect_changed(move |_| {
         if let Some(b) = weak.upgrade() {

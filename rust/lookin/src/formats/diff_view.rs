@@ -2,12 +2,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{
-    text_width, DocWriter, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED, STYLE_SUCCESS,
-    STYLE_TITLE,
-};
 use crate::gettext::ntr;
 use crate::glib;
+use crate::preview::preview_doc::{
+    text_width, DocWriter, STYLE_ADDED, STYLE_BOLD, STYLE_DIM, STYLE_ERROR, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN,
+    STYLE_REMOVED, STYLE_SUCCESS, STYLE_TITLE,
+};
 use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -113,8 +113,18 @@ fn classify(st: &mut State, line: &[u8]) -> Line {
     if has("Binary files ") || has("GIT binary patch") {
         return Line::Binary;
     }
-    const META: [&str; 10] =
-        ["index ", "new file mode", "deleted file mode", "old mode", "new mode", "similarity index", "dissimilarity index", "rename ", "copy ", "===="];
+    const META: [&str; 10] = [
+        "index ",
+        "new file mode",
+        "deleted file mode",
+        "old mode",
+        "new mode",
+        "similarity index",
+        "dissimilarity index",
+        "rename ",
+        "copy ",
+        "====",
+    ];
     if st.in_file && META.iter().any(|p| has(p)) {
         return Line::Meta;
     }
@@ -275,7 +285,9 @@ pub fn diff_view_append(doc: &mut DocWriter, text: &[u8]) -> bool {
             Line::Added => STYLE_ADDED,
             Line::Removed => STYLE_REMOVED,
             Line::Text if line.starts_with(b"Subject: ") => STYLE_BOLD,
-            Line::Text if line.starts_with(b"From ") || line.starts_with(b"From: ") || line.starts_with(b"Date: ") => STYLE_DIM,
+            Line::Text if line.starts_with(b"From ") || line.starts_with(b"From: ") || line.starts_with(b"Date: ") => {
+                STYLE_DIM
+            }
             _ => STYLE_PLAIN,
         };
         // Whole-line backgrounds cover the line break too

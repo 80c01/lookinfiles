@@ -7,20 +7,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::browser::{browser_available, browser_open};
-use crate::search::deep_search_tab::deep_search_tab_show;
-use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare,
-                            diff_tab_selected_for_compare};
-use crate::editor::editor::open_dedicated;
-use crate::preview::preview_state::{self, preview_state_kind};
-use crate::terminal::terminal::terminal_open;
-use crate::core::vfs::vfs_is_remote;
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::remote_path;
+use crate::core::vfs::vfs_is_remote;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
+use crate::editor::editor::open_dedicated;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::{
@@ -29,10 +23,17 @@ use crate::explorer::file_list_nav::{
 };
 use crate::explorer::file_moves::file_moves_can_undo;
 use crate::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
+use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
 use crate::git::git_tab::git_tab_show_history;
-use crate::gettext::tr;
 use crate::glib::FALSE;
+use crate::preview::browser::{browser_available, browser_open};
+use crate::preview::diff_tab::{
+    diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare, diff_tab_selected_for_compare,
+};
+use crate::preview::preview_state::{self, preview_state_kind};
+use crate::search::deep_search_tab::deep_search_tab_show;
+use crate::terminal::terminal::terminal_open;
 use crate::widgets::panels::app_nav_style;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -78,7 +79,8 @@ fn open_default_app(app: App, path: &[u8]) {
     crate::test_hooks::launch_file(&file, app.window.get().as_ref(), move |done| {
         let Err(e) = done else { return };
         if !e.matches(gtk4::DialogError::Dismissed) {
-            let text = crate::glib::printf_s(&tr("Cannot open with the default application: %s"), e.message().as_bytes());
+            let text =
+                crate::glib::printf_s(&tr("Cannot open with the default application: %s"), e.message().as_bytes());
             notice(app, Some(&text), false);
         }
     });
@@ -283,7 +285,10 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
 
     let base_dir = app.base_dir.cstring().unwrap_or_default();
     let tree = tree_nav_tree(app);
-    let row = tree.as_ref().and_then(|t| t.row_at(x, y)).filter(|r| (r.is("dir") || r.is("file")) && !r.path_bytes().is_empty());
+    let row = tree
+        .as_ref()
+        .and_then(|t| t.row_at(x, y))
+        .filter(|r| (r.is("dir") || r.is("file")) && !r.path_bytes().is_empty());
     // The "." row is the folder shown: its menu, not an entry's
     let row = match (row, &tree) {
         (Some(row), _) => {

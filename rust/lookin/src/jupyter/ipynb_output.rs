@@ -25,8 +25,9 @@ const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at mos
 const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 
 // IpynbOutputKind (ipynb_doc.rs)
-use crate::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
-                                IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH};
+use crate::jupyter::ipynb_doc::{
+    IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH,
+};
 
 pub use crate::jupyter::ipynb_doc_outputs::IpynbOutput;
 
@@ -36,14 +37,16 @@ fn ensure_css() {
     if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
+    theme_add_css_str(
+        c".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
 font-size: @size_bar; }\
 .ipynb-tab .ipynb-table label.ipynb-th { font-weight: bold; }\
 .ipynb-tab .ipynb-table label.ipynb-thead-end { border-bottom: 1px solid @border_strong; }\
 .ipynb-tab .ipynb-table label.ipynb-row-alt { background-color: @bg_block; }\
 .ipynb-tab .ipynb-table-note { color: @fg_muted; font-size: @size_bar; }\
 .ipynb-tab .ipynb-rich-output, .ipynb-tab .ipynb-rich-output text { background-color: @bg_view; \
-color: @fg_text; }");
+color: @fg_text; }",
+    );
 }
 
 /// Text as valid UTF-8 (g_utf8_make_valid())
@@ -97,7 +100,10 @@ fn output_math(tex: &[u8], context: &gtk4::Widget) -> gtk4::Widget {
 /// scrolls the frame
 fn on_frame_scroll(ctrl: &gtk4::EventControllerScroll, dy: f64) -> Propagation {
     let state = ctrl.current_event_state();
-    let outer = ctrl.widget().and_then(|f| f.parent()).and_then(|p| p.ancestor(gtk4::ScrolledWindow::static_type()))
+    let outer = ctrl
+        .widget()
+        .and_then(|f| f.parent())
+        .and_then(|p| p.ancestor(gtk4::ScrolledWindow::static_type()))
         .and_downcast::<gtk4::ScrolledWindow>();
     let Some(outer) = outer.filter(|_| dy != 0.0 && !state.contains(gdk::ModifierType::SHIFT_MASK)) else {
         return Propagation::Proceed;
@@ -212,8 +218,13 @@ fn output_table(t: &HtmlGrid) -> gtk4::Widget {
     for c in &t.cells {
         let rows = c.rows.min(n_rows.wrapping_sub(c.row));
         let cols = c.cols.min(n_cols.wrapping_sub(c.col));
-        grid.attach(&grid_cell(t, &c.text, c.row, rows, c.header), c.col as c_int, c.row as c_int, cols as c_int,
-                    rows as c_int);
+        grid.attach(
+            &grid_cell(t, &c.text, c.row, rows, c.header),
+            c.col as c_int,
+            c.row as c_int,
+            cols as c_int,
+            rows as c_int,
+        );
         for r in c.row..c.row.wrapping_add(rows) {
             for k in c.col..c.col.wrapping_add(cols) {
                 taken[(r * n_cols + k) as usize] = true;

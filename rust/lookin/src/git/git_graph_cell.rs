@@ -5,8 +5,10 @@
 #![forbid(unsafe_code)]
 
 use crate::git::git_graph::GitGraphRow;
-use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_DIFF_HUNK_FG, PAL_GIT_ADDED, PAL_GIT_MODIFIED,
-                            PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_YELLOW};
+use crate::theme::palette::{
+    palette_rgb, PAL_ACCENT_FG, PAL_DIFF_HUNK_FG, PAL_GIT_ADDED, PAL_GIT_MODIFIED, PAL_ICON_ORANGE, PAL_ICON_PINK,
+    PAL_ICON_PURPLE, PAL_ICON_YELLOW,
+};
 use gtk4::cairo;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -26,8 +28,16 @@ const CELL_PAD_X: c_int = 12;
 const MAX_LANES: c_uint = 12;
 
 /// The colours of the lanes, in turn
-const LANE_COLORS: [usize; 8] = [PAL_ACCENT_FG, PAL_GIT_ADDED, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_GIT_MODIFIED,
-                                 PAL_ICON_PINK, PAL_DIFF_HUNK_FG, PAL_ICON_YELLOW];
+const LANE_COLORS: [usize; 8] = [
+    PAL_ACCENT_FG,
+    PAL_GIT_ADDED,
+    PAL_ICON_ORANGE,
+    PAL_ICON_PURPLE,
+    PAL_GIT_MODIFIED,
+    PAL_ICON_PINK,
+    PAL_DIFF_HUNK_FG,
+    PAL_ICON_YELLOW,
+];
 
 mod imp {
     use super::*;

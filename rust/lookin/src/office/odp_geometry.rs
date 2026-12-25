@@ -20,7 +20,6 @@ const PATH_LINE: c_int = 1;
 const PATH_CURVE: c_int = 2;
 const PATH_CLOSE: c_int = 3;
 
-
 /// A custom shape geometry (draw:enhanced-geometry)
 #[derive(Clone, Debug, Default)]
 pub struct OdpEnhanced<'a> {
@@ -52,7 +51,11 @@ impl Text<'_> {
         // number ("1.5e-3", "0x1p4", "inf", "nan(1)"), so that the copy
         // made for C is short
         let lead = rest.iter().take_while(|&&c| glib::c_isspace(c)).count();
-        let len = lead + rest[lead..].iter().take_while(|&&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-' | b'(' | b')' | b'_')).count();
+        let len = lead
+            + rest[lead..]
+                .iter()
+                .take_while(|&&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-' | b'(' | b')' | b'_'))
+                .count();
         let (v, read) = glib::ascii_strtod(&rest[..len]);
         (v, i + read)
     }
@@ -161,7 +164,14 @@ impl Pen {
     fn quad(&mut self, qx: f64, qy: f64, x: f64, y: f64) {
         let x0 = if self.has_point { self.x } else { qx };
         let y0 = if self.has_point { self.y } else { qy };
-        self.curve(x0 + 2.0 / 3.0 * (qx - x0), y0 + 2.0 / 3.0 * (qy - y0), x + 2.0 / 3.0 * (qx - x), y + 2.0 / 3.0 * (qy - y), x, y);
+        self.curve(
+            x0 + 2.0 / 3.0 * (qx - x0),
+            y0 + 2.0 / 3.0 * (qy - y0),
+            x + 2.0 / 3.0 * (qx - x),
+            y + 2.0 / 3.0 * (qy - y),
+            x,
+            y,
+        );
     }
 
     /// Elliptical arc from angle a0 to a1 (radians, y down), as curves of at
@@ -323,7 +333,8 @@ fn svg_path(t: Text, min_x: f64, min_y: f64) -> Option<Vec<SlidePathStep>> {
         let bx = if rel { pen.x } else { 0.0 };
         let by = if rel { pen.y } else { 0.0 };
         let mut v = [0.0f64; 7];
-        let read = |n: usize, v: &mut [f64; 7], p: &mut usize| (0..n).all(|i| read_number(t, p).map(|x| v[i] = x).is_some());
+        let read =
+            |n: usize, v: &mut [f64; 7], p: &mut usize| (0..n).all(|i| read_number(t, p).map(|x| v[i] = x).is_some());
         let ok = match cmd.to_ascii_uppercase() {
             b'M' => {
                 let ok = read(2, &mut v, &mut p);
@@ -488,7 +499,16 @@ impl<'a> Eval<'a> {
                 }
             }
         }
-        Eval { names, formulas, box_: g.box_, width: g.width, height: g.height, mods, values: vec![0.0; n], state: vec![0; n] }
+        Eval {
+            names,
+            formulas,
+            box_: g.box_,
+            width: g.width,
+            height: g.height,
+            mods,
+            values: vec![0.0; n],
+            state: vec![0; n],
+        }
     }
 
     fn equation(&mut self, i: usize) -> f64 {

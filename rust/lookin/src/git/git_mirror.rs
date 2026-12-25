@@ -18,7 +18,8 @@ use std::sync::{Condvar, Mutex};
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
 const TAR_BLOCK: usize = 512;
-const LIST_COMMAND: &CStr = c"cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
+const LIST_COMMAND: &CStr =
+    c"cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
 const TAR_COMMAND: &CStr = c"cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
 
 /// A GIOError of code with message
@@ -67,14 +68,22 @@ fn octal(field: &[u8]) -> u64 {
 }
 
 /// g_input_stream_read_all(): the bytes read
-fn read_all(input: &gio::InputStream, buf: &mut [u8], cancel: Option<&gio::Cancellable>) -> Result<usize, glib_rs::Error> {
+fn read_all(
+    input: &gio::InputStream,
+    buf: &mut [u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<usize, glib_rs::Error> {
     match input.read_all(buf, cancel) {
         Ok((n, None)) => Ok(n),
         Ok((_, Some(e))) | Err(e) => Err(e),
     }
 }
 
-fn read_block(input: &gio::InputStream, buf: &mut [u8], cancel: Option<&gio::Cancellable>) -> Result<(), glib_rs::Error> {
+fn read_block(
+    input: &gio::InputStream,
+    buf: &mut [u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(), glib_rs::Error> {
     if read_all(input, buf, cancel)? != buf.len() {
         return Err(io_error(gio::IOErrorEnum::PartialInput, &tr("the copy of the repository was cut short")));
     }
@@ -90,8 +99,12 @@ fn write_error() -> glib_rs::Error {
     io_error(gio::IOErrorEnum::Failed, &tr("the copy of the repository cannot be written"))
 }
 
-fn extract_file(input: &gio::InputStream, path: &[u8], size: u64, cancel: Option<&gio::Cancellable>)
-                -> Result<(), glib_rs::Error> {
+fn extract_file(
+    input: &gio::InputStream,
+    path: &[u8],
+    size: u64,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(), glib_rs::Error> {
     let p = glib::path_from_bytes(path);
     glib_rs::mkdir_with_parents(glib::path_from_bytes(&glib::dirname(path)), 0o700);
     let mut part_bytes = path.to_vec();
@@ -147,8 +160,12 @@ fn field(b: &[u8]) -> &[u8] {
 /// The regular files of the ustar stream input written below dir (the
 /// files counted in files); the error when the stream is cut short or a
 /// file cannot be written
-pub fn git_mirror_extract(input: &gio::InputStream, dir: &[u8], cancel: Option<&gio::Cancellable>, files: &mut c_uint)
-                          -> Result<(), glib_rs::Error> {
+pub fn git_mirror_extract(
+    input: &gio::InputStream,
+    dir: &[u8],
+    cancel: Option<&gio::Cancellable>,
+    files: &mut c_uint,
+) -> Result<(), glib_rs::Error> {
     *files = 0;
     let mut h = [0u8; TAR_BLOCK];
     let mut long_name: Option<Vec<u8>> = None; // a GNU 'L' entry: the name of the next one
@@ -249,8 +266,13 @@ fn feed_names(feed: Feed, names: &[u8]) {
 }
 
 /// Copy the files named (NUL-separated) from top's .git into gitdir
-fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint)
-              -> Result<(), glib_rs::Error> {
+fn copy_files(
+    top: &[u8],
+    names: Vec<u8>,
+    gitdir: &[u8],
+    cancel: Option<&gio::Cancellable>,
+    copied: &mut c_uint,
+) -> Result<(), glib_rs::Error> {
     let mut p = vfs_spawn_process(top, TAR_COMMAND.to_bytes())?;
     let (stdin, stdout) = (p.try_stdin(), p.try_stdout());
     // The names to tar, written while its output is read (both pipes can fill)
@@ -285,7 +307,11 @@ fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_r
 
 /// Bring the local copy of the .git of the repository at top (a remote
 /// path) up to date, the files copied counted in copied
-pub fn git_mirror_sync(top: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint) -> Result<(), glib_rs::Error> {
+pub fn git_mirror_sync(
+    top: &[u8],
+    cancel: Option<&gio::Cancellable>,
+    copied: &mut c_uint,
+) -> Result<(), glib_rs::Error> {
     *copied = 0;
     let root = git_mirror_root(top);
     busy_enter(&root);

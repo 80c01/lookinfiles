@@ -262,7 +262,12 @@ pub fn frame(duration_us: i64, painted: bool, phases: Option<&ProfileFramePhases
     let slow = duration_us > SLOW_FRAME_US;
     let mut detail = String::new();
     if let Some(p) = phases.filter(|_| slow) {
-        detail = format!(" (update {}, layout {}, paint {})", ms(p.update_us.max(0), 1), ms(p.layout_us.max(0), 1), ms(p.paint_us.max(0), 1));
+        detail = format!(
+            " (update {}, layout {}, paint {})",
+            ms(p.update_us.max(0), 1),
+            ms(p.layout_us.max(0), 1),
+            ms(p.paint_us.max(0), 1)
+        );
         detail.truncate(127); // a gchar[128]
     }
     let line = format!(
@@ -346,8 +351,11 @@ fn write_thread_groups() {
         let tid = entry.file_name();
         let Ok(text) = std::fs::read(entry.path().join("stat")) else { continue };
         let text = text.split(|&c| c == 0).next().unwrap_or_default(); // a C string
-        // pid (comm) state ...: comm may hold spaces, the fields follow its ')'
-        let (Some(open), Some(close)) = (text.iter().position(|&c| c == b'('), text.iter().rposition(|&c| c == b')')) else { continue };
+                                                                       // pid (comm) state ...: comm may hold spaces, the fields follow its ')'
+        let (Some(open), Some(close)) = (text.iter().position(|&c| c == b'('), text.iter().rposition(|&c| c == b')'))
+        else {
+            continue;
+        };
         if close <= open {
             continue;
         }
@@ -369,7 +377,9 @@ fn write_thread_groups() {
     for (group, ticks) in groups.iter().take(8) {
         line.push(b' ');
         line.extend_from_slice(group);
-        line.extend_from_slice(format!("={}", if tick > 0 { ticks.wrapping_mul(1000) / tick } else { *ticks }).as_bytes());
+        line.extend_from_slice(
+            format!("={}", if tick > 0 { ticks.wrapping_mul(1000) / tick } else { *ticks }).as_bytes(),
+        );
     }
     write_line(&line);
 }
@@ -400,7 +410,12 @@ fn thread_count() -> i64 {
 fn malloc_fields() -> String {
     // SAFETY: glibc's statistics
     let mi = unsafe { libc::mallinfo2() };
-    format!(" malloc_used_mb={} malloc_big_mb={} malloc_free_mb={}", mi.uordblks >> 20, mi.hblkhd >> 20, mi.fordblks >> 20)
+    format!(
+        " malloc_used_mb={} malloc_big_mb={} malloc_free_mb={}",
+        mi.uordblks >> 20,
+        mi.hblkhd >> 20,
+        mi.fordblks >> 20
+    )
 }
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]

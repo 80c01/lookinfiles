@@ -5,8 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use super::outline_pane::{call_close, queue_collapse_button, row_of, select_pos, selected_item, set_row_expanded,
-                          toggle_collapse_all, toggle_sort, Inner, OutlineItem};
+use super::outline_pane::{
+    call_close, queue_collapse_button, row_of, select_pos, selected_item, set_row_expanded, toggle_collapse_all,
+    toggle_sort, Inner, OutlineItem,
+};
 use crate::explorer::nav_keys::{self, nav_keys_lookup, nav_keys_search_lookup};
 use crate::gettext::tr;
 use gtk4 as gtk;
@@ -78,8 +80,13 @@ fn reveal(p: &Rc<Inner>, items: &[OutlineItem], parents: &[i32], index: usize, f
 /// The next name holding term in direction (+1 / -1), after the row
 /// selected (from_origin: the one selected when the search started),
 /// wrapping around
-pub(super) fn search_find(p: &Rc<Inner>, term: Option<&str>, direction: i32, from_origin: bool, focus: bool)
-                          -> SearchResult {
+pub(super) fn search_find(
+    p: &Rc<Inner>,
+    term: Option<&str>,
+    direction: i32,
+    from_origin: bool,
+    focus: bool,
+) -> SearchResult {
     let Some(term) = term.filter(|t| !t.is_empty()) else {
         return SearchResult::Failed;
     };
@@ -142,9 +149,12 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
         nav_keys::EMACS => {
             let failing = !empty && result == SearchResult::Failed;
             let wrapped = !empty && result == SearchResult::Wrapped;
-            let prompt = format!("{}{}I-search{}: ", if failing { "Failing " } else { "" },
-                                 if wrapped { "Wrapped " } else { "" },
-                                 if p.search_backward.get() { " backward" } else { "" });
+            let prompt = format!(
+                "{}{}I-search{}: ",
+                if failing { "Failing " } else { "" },
+                if wrapped { "Wrapped " } else { "" },
+                if p.search_backward.get() { " backward" } else { "" }
+            );
             p.search_prompt.set_text(&prompt);
             set_echo(p, None, None);
         }
@@ -153,13 +163,15 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
             if !empty && result == SearchResult::Failed {
                 set_echo(p, Some(&format!("E486: Pattern not found: {term}")), Some("vim-message-error"));
             } else if !empty && result == SearchResult::Wrapped {
-                set_echo(p,
-                         Some(if p.search_backward.get() {
-                             "search hit TOP, continuing at BOTTOM"
-                         } else {
-                             "search hit BOTTOM, continuing at TOP"
-                         }),
-                         Some("vim-message-error"));
+                set_echo(
+                    p,
+                    Some(if p.search_backward.get() {
+                        "search hit TOP, continuing at BOTTOM"
+                    } else {
+                        "search hit BOTTOM, continuing at TOP"
+                    }),
+                    Some("vim-message-error"),
+                );
             } else {
                 set_echo(p, None, None);
             }
@@ -408,9 +420,18 @@ pub(super) fn on_list_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
     }
     match action {
         nav_keys::NONE => {}
-        nav_keys::DOWN | nav_keys::UP | nav_keys::FORWARD | nav_keys::BACKWARD | nav_keys::FIRST | nav_keys::LAST |
-        nav_keys::PAGE_DOWN | nav_keys::PAGE_UP | nav_keys::CENTER | nav_keys::TOP | nav_keys::BOTTOM |
-        nav_keys::RECENTER => {
+        nav_keys::DOWN
+        | nav_keys::UP
+        | nav_keys::FORWARD
+        | nav_keys::BACKWARD
+        | nav_keys::FIRST
+        | nav_keys::LAST
+        | nav_keys::PAGE_DOWN
+        | nav_keys::PAGE_UP
+        | nav_keys::CENTER
+        | nav_keys::TOP
+        | nav_keys::BOTTOM
+        | nav_keys::RECENTER => {
             move_by(p, action);
             return true;
         }

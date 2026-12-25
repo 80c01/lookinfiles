@@ -15,8 +15,8 @@ use std::ffi::{c_int, c_uint, CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
-pub use show::git_show_commit;
 use crate::git::git_lib::git_lib_repo;
+pub use show::git_show_commit;
 
 /// Changes of the work tree, as `git status -uall` lists them
 const WT_CHANGES: Status = Status::WT_MODIFIED
@@ -162,7 +162,15 @@ fn badge_markup(role: c_int, letter: &[u8]) -> Vec<u8> {
 type Statuses = HashMap<Vec<u8>, Vec<u8>>;
 
 /// Record the badge of git_root/rel and roll it up to its parent folders
-fn add_status(statuses: &mut Statuses, git_root: &[u8], rel: &[u8], role: c_int, letter: &[u8], is_modified: bool, is_untracked: bool) {
+fn add_status(
+    statuses: &mut Statuses,
+    git_root: &[u8],
+    rel: &[u8],
+    role: c_int,
+    letter: &[u8],
+    is_modified: bool,
+    is_untracked: bool,
+) {
     let root_len = git_root.len();
     let full_path = canonical(&build(git_root, rel));
     // Store file's status
@@ -170,7 +178,10 @@ fn add_status(statuses: &mut Statuses, git_root: &[u8], rel: &[u8], role: c_int,
     // Rollup to parent directories up to git_root
     let mut parent = dirname(&full_path);
     loop {
-        let under_root = parent == git_root || (parent.len() > root_len && parent.starts_with(git_root) && (parent[root_len] == b'/' || parent[root_len] == b'\\'));
+        let under_root = parent == git_root
+            || (parent.len() > root_len
+                && parent.starts_with(git_root)
+                && (parent[root_len] == b'/' || parent[root_len] == b'\\'));
         if !under_root {
             break;
         }
@@ -211,7 +222,9 @@ fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
         }
         // The new name of a renamed file
         let delta = e.index_to_workdir().or_else(|| e.head_to_index());
-        let Some(rel) = delta.as_ref().and_then(|d| d.new_file().path_bytes()).filter(|r| !r.is_empty()) else { continue };
+        let Some(rel) = delta.as_ref().and_then(|d| d.new_file().path_bytes()).filter(|r| !r.is_empty()) else {
+            continue;
+        };
         let (mut role, mut letter, mut is_untracked) = (PAL_GIT_MODIFIED, &b"M"[..], false);
         if st.contains(Status::CONFLICTED) {
             (role, letter) = (PAL_GIT_CONFLICT, b"!");
@@ -244,7 +257,9 @@ fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
     let branch = if b.starts_with(b"HEAD (no branch)") { b"HEAD".to_vec() } else { b[..end].to_vec() };
     let counts = b[end..].iter().position(|&c| c == b'[').map(|i| &b[end + i..]);
     let number = |word: &[u8]| -> c_uint {
-        counts.and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as c_uint)).unwrap_or(0)
+        counts
+            .and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as c_uint))
+            .unwrap_or(0)
     };
     (branch, dots.is_some(), number(b"ahead "), number(b"behind "))
 }
@@ -505,7 +520,8 @@ fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
     }
     let Some(branch_ref) = branch_ref else { return Err(error_text(last.as_ref(), b"Branch not found")) };
 
-    let treeish = branch_ref.get().peel(ObjectType::Commit).map_err(|e| error_text(Some(&e), b"Failed to resolve commit"))?;
+    let treeish =
+        branch_ref.get().peel(ObjectType::Commit).map_err(|e| error_text(Some(&e), b"Failed to resolve commit"))?;
     let mut opts = git2::build::CheckoutBuilder::new();
     opts.safe();
     repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| error_text(Some(&e), b"Conflict prevents checkout"))?;
@@ -630,8 +646,11 @@ pub fn git_relative_date(seconds: i64) -> CString {
         }
         let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int);
         let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int);
-        // TRANSLATORS: "1 year, 2 months ago"
-        return glib::cstring(&glib::printf(&tr("%1$s, %2$s ago"), &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())]));
+        return glib::cstring(&glib::printf(
+            // TRANSLATORS: "1 year, 2 months ago"
+            &tr("%1$s, %2$s ago"),
+            &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())],
+        ));
     }
     units_ago((diff + 183) / 365, YEAR)
 }

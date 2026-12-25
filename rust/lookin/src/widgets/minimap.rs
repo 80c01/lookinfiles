@@ -9,8 +9,9 @@
 
 #![forbid(unsafe_code)]
 
-use super::minimap_render::{cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache,
-                            MINIMAP_WIDTH, SETTLE_MS};
+use super::minimap_render::{
+    cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache, MINIMAP_WIDTH, SETTLE_MS,
+};
 use crate::core::app_types::App;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::diff_gutter::add_companion;
@@ -41,8 +42,9 @@ const KEY: &str = "view-minimap";
 /// as in VS Code: hide GTK's overlay scrollbar, which would be drawn over
 /// the end of long lines. Wheel and keyboard scrolling are unchanged.
 fn sync_vertical_scrollbar(view: Option<&gtk4::TextView>, minimap_shown: bool) {
-    let Some(sw) = view.and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
-                       .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
+    let Some(sw) = view
+        .and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
+        .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
     else {
         return;
     };
@@ -86,9 +88,16 @@ fn debug_minimap() -> bool {
 
 fn debug_minimap_log(who: &str, what: &str, view: &gtk4::TextView) {
     let adj = view.vadjustment();
-    glib::g_printerr!("minimap {} {}: {:.1} ms (view {}x{}, upper {:.0}, page {:.0})\n", who, what,
-                      glib::monotonic_time() as f64 / 1000.0, view.width(), view.height(),
-                      adj.as_ref().map_or(0.0, |a| a.upper()), adj.as_ref().map_or(0.0, |a| a.page_size()));
+    glib::g_printerr!(
+        "minimap {} {}: {:.1} ms (view {}x{}, upper {:.0}, page {:.0})\n",
+        who,
+        what,
+        glib::monotonic_time() as f64 / 1000.0,
+        view.width(),
+        view.height(),
+        adj.as_ref().map_or(0.0, |a| a.upper()),
+        adj.as_ref().map_or(0.0, |a| a.page_size())
+    );
 }
 
 // --- Minimap of a text view (the preview, the Help tab, editor tabs) -------
@@ -283,9 +292,17 @@ fn drag_view(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, y: f64, grab: f
     let (ok, g) = geometry(minimap.upcast_ref(), view);
     let Some(vadj) = view.vadjustment().filter(|_| ok) else { return };
     let lower = vadj.lower();
-    set_scroll(minimap, view,
-               minimap_geometry_value_for_slider(&g, vadj.upper() - lower, vadj.page_size(), minimap.height() as f64,
-                                                 y - grab));
+    set_scroll(
+        minimap,
+        view,
+        minimap_geometry_value_for_slider(
+            &g,
+            vadj.upper() - lower,
+            vadj.page_size(),
+            minimap.height() as f64,
+            y - grab,
+        ),
+    );
 }
 
 /// Mouse wheel over the minimap scrolls the text view: one notch moves a
@@ -301,7 +318,13 @@ fn on_wheel(ctrl: &gtk4::EventControllerScroll, dy: f64, view: &gtk4::TextView) 
     let max_v = min_v.max(vadj.upper() - page);
     let v = vadj.value() + step;
     // CLAMP(v, min_v, max_v)
-    vadj.set_value(if v > max_v { max_v } else if v < min_v { min_v } else { v });
+    vadj.set_value(if v > max_v {
+        max_v
+    } else if v < min_v {
+        min_v
+    } else {
+        v
+    });
     glib::Propagation::Stop
 }
 
@@ -410,23 +433,31 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
     let buffer = text_view.buffer();
     let mut handlers = Vec::new();
     let weak = Rc::downgrade(&vm);
-    handlers.push((buffer.upcast_ref::<glib::Object>().downgrade(),
-                   buffer.connect_changed(move |_| with_vm(&weak, on_stale))));
+    handlers.push((
+        buffer.upcast_ref::<glib::Object>().downgrade(),
+        buffer.connect_changed(move |_| with_vm(&weak, on_stale)),
+    ));
     let tags = buffer.tag_table();
     let weak = Rc::downgrade(&vm);
-    handlers.push((tags.upcast_ref::<glib::Object>().downgrade(),
-                   tags.connect_tag_changed(move |_, _, _| with_vm(&weak, on_stale))));
+    handlers.push((
+        tags.upcast_ref::<glib::Object>().downgrade(),
+        tags.connect_tag_changed(move |_, _, _| with_vm(&weak, on_stale)),
+    ));
     if let Some(vadj) = text_view.vadjustment() {
         let mm = minimap.downgrade();
-        handlers.push((vadj.upcast_ref::<glib::Object>().downgrade(),
-                       vadj.connect_value_changed(move |_| {
-                           if let Some(m) = mm.upgrade().filter(|m| m.get_visible()) {
-                               m.queue_draw();
-                           }
-                       })));
+        handlers.push((
+            vadj.upcast_ref::<glib::Object>().downgrade(),
+            vadj.connect_value_changed(move |_| {
+                if let Some(m) = mm.upgrade().filter(|m| m.get_visible()) {
+                    m.queue_draw();
+                }
+            }),
+        ));
         let weak = Rc::downgrade(&vm);
-        handlers.push((vadj.upcast_ref::<glib::Object>().downgrade(),
-                       vadj.connect_changed(move |_| with_vm(&weak, on_geometry))));
+        handlers.push((
+            vadj.upcast_ref::<glib::Object>().downgrade(),
+            vadj.connect_changed(move |_| with_vm(&weak, on_geometry)),
+        ));
     }
     vm.handlers.replace(handlers);
     minimap
@@ -512,9 +543,12 @@ pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     let minimap = new_for_view(&text_view, "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel
-    set_shown_if(&minimap, Some(Rc::new(move || {
-        app.notebook.get().and_downcast::<gtk4::Notebook>().is_none_or(|nb| nb.current_page() == Some(0))
-    })));
+    set_shown_if(
+        &minimap,
+        Some(Rc::new(move || {
+            app.notebook.get().and_downcast::<gtk4::Notebook>().is_none_or(|nb| nb.current_page() == Some(0))
+        })),
+    );
     add_companion(&text_view, Some(minimap.upcast_ref()));
     app.viewer_minimap.set(Some(minimap.upcast_ref()));
     minimap.upcast()

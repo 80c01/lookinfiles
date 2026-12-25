@@ -131,8 +131,12 @@ fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
 /// properties of props, names of GtkTextTag properties: string and
 /// GdkRGBA values may be roles, followed on theme changes. An unknown
 /// property is warned about and ends the list.
-pub fn text_tag_create(buffer: &gtk4::TextBuffer, name: Option<&CStr>, ensure: bool, props: &[(&CStr, TagVal)])
-                       -> gtk4::TextTag {
+pub fn text_tag_create(
+    buffer: &gtk4::TextBuffer,
+    name: Option<&CStr>,
+    ensure: bool,
+    props: &[(&CStr, TagVal)],
+) -> gtk4::TextTag {
     let name = name.map(|n| n.to_str().unwrap_or_default());
     let table = buffer.tag_table();
     if ensure {

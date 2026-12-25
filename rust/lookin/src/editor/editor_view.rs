@@ -5,34 +5,34 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
-use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
-use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
-use crate::editor::editor_watch::editor_watch_check_tab;
 use crate::code::code_complete::code_complete_detach;
 use crate::code::code_help::code_help_detach;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::gtk_glue::{clear_rust_data, disconnect_handlers_of, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
+use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_modes_private::{tab_keep_handler, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
+use crate::editor::editor_watch::editor_watch_check_tab;
 use crate::gettext::tr;
+use crate::gtk_glue::{clear_rust_data, disconnect_handlers_of, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::theme::text_style::view_monospace;
 #[cfg(have_gsv)]
 use crate::theme::text_style::vscode_scheme;
-use crate::theme::text_style::view_monospace;
-use crate::widgets::{color_column, diff_gutter, filler_lines, minimap};
 use crate::widgets::panels::update_active_panel_highlight;
-use gtk4::prelude::*;
-use gtk4::glib::translate::IntoGlib;
+use crate::widgets::{color_column, diff_gutter, filler_lines, minimap};
 use gtk4::gdk::ffi as gdk;
-use crate::core::app_types::Tab;
-use std::rc::Weak;
+use gtk4::glib::translate::IntoGlib;
+use gtk4::prelude::*;
+use std::cell::Cell;
 use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
-use std::cell::Cell;
 use std::rc::Rc;
+use std::rc::Weak;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
 const PADDING_X: c_int = 10;
@@ -144,8 +144,13 @@ fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
     }
 }
 
-fn on_editor_view_key_press(view: Option<&gtk4::Widget>, tab: &Tab, keyval: c_uint, keycode: c_uint,
-                            state: c_uint) -> gtk4::glib::Propagation {
+fn on_editor_view_key_press(
+    view: Option<&gtk4::Widget>,
+    tab: &Tab,
+    keyval: c_uint,
+    keycode: c_uint,
+    state: c_uint,
+) -> gtk4::glib::Propagation {
     if let Some(view) = view {
         end_stuck_drag(view, state);
     }
@@ -165,7 +170,13 @@ fn clamp_adjustment(adj: &gtk4::Adjustment, value: c_double) {
     let lower = adj.lower();
     let max = lower.max(adj.upper() - adj.page_size());
     // CLAMP: the upper bound first, as the macro
-    let value = if value > max { max } else if value < lower { lower } else { value };
+    let value = if value > max {
+        max
+    } else if value < lower {
+        lower
+    } else {
+        value
+    };
     if value != adj.value() {
         adj.set_value(value);
     }
@@ -175,8 +186,7 @@ fn clamp_adjustment(adj: &gtk4::Adjustment, value: c_double) {
 /// the text under a held button turns the click into a drag selection,
 /// which then moves the cursor and scrolls again. A click places the
 /// cursor in view anyway.
-fn on_editor_pointer_event(view: &gtk4::Widget, event: &gtk4::gdk::Event, tab: &Tab)
-                           -> gtk4::glib::Propagation {
+fn on_editor_pointer_event(view: &gtk4::Widget, event: &gtk4::gdk::Event, tab: &Tab) -> gtk4::glib::Propagation {
     use gtk4::gdk::EventType as E;
     match event.event_type() {
         E::ButtonPress | E::TouchBegin => {
@@ -330,8 +340,7 @@ fn scroll_watch_tick(view: &gtk4::TextView, w: &ScrollWatch) -> gtk4::glib::Cont
 
 /// A handler of tab on object, disconnected when the tab is released
 /// (editor_view_release())
-pub fn editor_view_keep_handler<O: IsA<gtk4::glib::Object>>(tab: &Tab, object: &O,
-                                                            id: gtk4::glib::SignalHandlerId) {
+pub fn editor_view_keep_handler<O: IsA<gtk4::glib::Object>>(tab: &Tab, object: &O, id: gtk4::glib::SignalHandlerId) {
     tab_keep_handler(tab, object, id);
 }
 

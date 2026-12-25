@@ -9,11 +9,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
+use crate::games::game_rand::game_rand;
+use crate::gtk_glue::set_rust_data;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_FG_BRIGHT, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK};
-use crate::gtk_glue::{set_rust_data};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -23,7 +23,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-
 
 const STAGE_W: f32 = 700.0;
 const STAGE_H: f32 = 400.0;
@@ -308,7 +307,8 @@ impl FighterGame {
             }
 
             let target = if fb.owner == 0 { &mut self.cpu } else { &mut self.p1 };
-            if (fb.x - target.x).abs() < 30.0 && (fb.y - (target.y - 40.0)).abs() < 35.0 && target.action != Action::Ko {
+            if (fb.x - target.x).abs() < 30.0 && (fb.y - (target.y - 40.0)).abs() < 35.0 && target.action != Action::Ko
+            {
                 fb.active = false;
                 let is_blocking = target.action == Action::WalkBack;
                 target.hp -= if is_blocking { 4 } else { 18 };
@@ -384,8 +384,13 @@ fn fighter_tick(tab: &FighterTab) {
     g.step();
 
     // Update labels
-    tab.round_label.set_text(&format!("Round {}   Timer: {}   Rounds: {} - {}", g.round_num, g.match_timer / 30,
-                                      g.p1.rounds_won, g.cpu.rounds_won));
+    tab.round_label.set_text(&format!(
+        "Round {}   Timer: {}   Rounds: {} - {}",
+        g.round_num,
+        g.match_timer / 30,
+        g.p1.rounds_won,
+        g.cpu.rounds_won
+    ));
 
     tab.info_label.set_text(&g.announcement.to_string_lossy());
 
@@ -524,7 +529,6 @@ fn draw_fighter_character(cr: &cairo::Context, f: &Fighter) {
 }
 
 fn fighter_draw_func(g: &FighterGame, cr: &cairo::Context, width: c_int, height: c_int) {
-
     let sx = width as f32 / STAGE_W;
     let sy = height as f32 / STAGE_H;
     let scale = if sx < sy { sx } else { sy };
@@ -721,9 +725,20 @@ fn header_button(label: &str, tab: &Weak<FighterTab>, f: fn(&mut FighterGame)) -
 /// The Street Fighter tab (a floating widget); `app` is the application's
 /// data (or NULL), alive as long as the tab
 pub fn game_fighter_create_tab(app: App) -> gtk::Widget {
-    let mut game = FighterGame { paused: false, match_over: false, round_num: 0, match_timer: 0, round_state_timer: 0,
-                                 announcement: c"", p1: Fighter::default(), cpu: Fighter::default(),
-                                 fireballs: [Fireball::default(); 2], in_left: false, in_right: false, in_down: false };
+    let mut game = FighterGame {
+        paused: false,
+        match_over: false,
+        round_num: 0,
+        match_timer: 0,
+        round_state_timer: 0,
+        announcement: c"",
+        p1: Fighter::default(),
+        cpu: Fighter::default(),
+        fireballs: [Fireball::default(); 2],
+        in_left: false,
+        in_right: false,
+        in_down: false,
+    };
     game.init_game();
 
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -754,8 +769,14 @@ pub fn game_fighter_create_tab(app: App) -> gtk::Widget {
     area.set_hexpand(true);
     area.set_focusable(true);
 
-    let tab = Rc::new(FighterTab { app, area: area.clone(), info_label, round_label, timer: RefCell::new(None),
-                                   game: RefCell::new(game) });
+    let tab = Rc::new(FighterTab {
+        app,
+        area: area.clone(),
+        info_label,
+        round_label,
+        timer: RefCell::new(None),
+        game: RefCell::new(game),
+    });
     let weak = Rc::downgrade(&tab);
 
     header.append(&header_button("Pause (P)", &weak, |g| g.paused = !g.paused));

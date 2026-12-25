@@ -16,15 +16,15 @@ use crate::core::line_diff;
 use crate::git::git_utils::git_read_head_blob;
 use crate::gtk_glue::{self, rust_data, set_rust_data};
 use crate::mainloop;
-use crate::theme::palette::{self, PAL_ERROR, PAL_FG, PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
-                            PAL_GUTTER_MODIFIED, PAL_WARNING};
+use crate::theme::palette::{
+    self, PAL_ERROR, PAL_FG, PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED, PAL_WARNING,
+};
 use gtk4::prelude::*;
 use gtk4::{cairo, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
-
 
 const KEY: &str = "diff-gutter";
 /// Width in pixels of the change bar column
@@ -193,7 +193,11 @@ impl Gutter {
         }
         digits = digits.max(NUMBERS_MIN_DIGITS);
         let digit_w = self.view.upgrade().map_or(0, |v| v.create_pango_layout(Some("0")).pixel_size().0);
-        self.marks_width() + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + self.folds_width()
+        self.marks_width()
+            + NUMBERS_PAD_LEFT
+            + digits * digit_w
+            + NUMBERS_PAD_RIGHT
+            + self.folds_width()
             + DIFF_GUTTER_WIDTH
     }
 
@@ -365,8 +369,15 @@ fn fill_deleted(cr: &cairo::Context, x: f64, y: f64) {
 
 /// Line number right-aligned before the change bar (the cursor line is
 /// brighter in editors)
-fn draw_number(view: &gtk4::TextView, cr: &cairo::Context, layout: &gtk4::pango::Layout, number: i32, current: bool,
-               y: f64, bar_x: f64) {
+fn draw_number(
+    view: &gtk4::TextView,
+    cr: &cairo::Context,
+    layout: &gtk4::pango::Layout,
+    number: i32,
+    current: bool,
+    y: f64,
+    bar_x: f64,
+) {
     layout.set_text(&number.to_string());
     let w = layout.pixel_size().0;
     set_source_role(cr, if current { PAL_FG } else { PAL_FG_SUBTLE });

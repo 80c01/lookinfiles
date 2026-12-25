@@ -10,24 +10,28 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events;
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
-use crate::glib::{basename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes,
-                  path_is_absolute, printf_s, printf_strs, printf_su};
+use crate::glib::{
+    basename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, path_is_absolute, printf_s,
+    printf_strs, printf_su,
+};
 use crate::latex::latex_build::latex_build_show_built;
 use crate::latex::latex_log;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
 use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
 use crate::tasks::task_latex::{task_latex_output, task_latex_root, task_latex_tasks};
-use crate::tasks::task_page::{task_page_add_message, task_page_append_output, task_page_begin, task_page_finish,
-                              task_page_present, task_page_set_actions};
+use crate::tasks::task_page::{
+    task_page_add_message, task_page_append_output, task_page_begin, task_page_finish, task_page_present,
+    task_page_set_actions,
+};
 use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
@@ -137,8 +141,15 @@ struct TaskRun {
 impl Default for TaskRun {
     fn default() -> Self {
         // the choices of the last sessions
-        TaskRun { chosen: task_choice_load(&task_choice_path()), last: None, told_no_tex: false, last_project: None,
-                  current: None, then: None, finding: None }
+        TaskRun {
+            chosen: task_choice_load(&task_choice_path()),
+            last: None,
+            told_no_tex: false,
+            last_project: None,
+            current: None,
+            then: None,
+            finding: None,
+        }
     }
 }
 
@@ -197,8 +208,15 @@ fn page_output(page: Option<&Widget>, text: &[u8]) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn page_finish(page: Option<&Widget>, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint,
-               warnings: c_uint) {
+fn page_finish(
+    page: Option<&Widget>,
+    success: bool,
+    status: c_int,
+    stopped: bool,
+    usec: i64,
+    errors: c_uint,
+    warnings: c_uint,
+) {
     if let Some(page) = page {
         task_page_finish(page, success, status, stopped, usec, errors, warnings);
     }
@@ -388,12 +406,19 @@ fn finish_run(r: &Rc<Run>) {
     let msg = if stopped {
         printf_s(&tr("%s stopped"), label)
     } else if errors > 0 && !success {
-        printf_su(&ntr("%1$s: %2$u error (Build tab)", "%1$s: %2$u errors (Build tab)", errors as u64), label, &[errors])
+        printf_su(
+            &ntr("%1$s: %2$u error (Build tab)", "%1$s: %2$u errors (Build tab)", errors as u64),
+            label,
+            &[errors],
+        )
     } else if !success {
         printf_s(&tr("%s failed (Build tab)"), label)
     } else if warnings > 0 {
-        printf_su(&ntr("%1$s done: %2$u warning (Build tab)", "%1$s done: %2$u warnings (Build tab)", warnings as u64),
-                  label, &[warnings])
+        printf_su(
+            &ntr("%1$s done: %2$u warning (Build tab)", "%1$s done: %2$u warnings (Build tab)", warnings as u64),
+            label,
+            &[warnings],
+        )
     } else {
         printf_s(&tr("%s done"), label)
     };
@@ -402,7 +427,11 @@ fn finish_run(r: &Rc<Run>) {
     let current = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
-        if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) { st.current.take() } else { None }
+        if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) {
+            st.current.take()
+        } else {
+            None
+        }
     };
     tell_then(r, result);
     drop(current);
@@ -649,7 +678,8 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
 /// def run here (page: its Build page), or None when it did not start
 fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>> {
     let argv0 = def.argv.first().map_or(&b""[..], |a| a.to_bytes());
-    let Some(program) = (!argv0.is_empty()).then(|| glib::find_program_in_path(path_from_bytes(argv0))).flatten() else {
+    let Some(program) = (!argv0.is_empty()).then(|| glib::find_program_in_path(path_from_bytes(argv0))).flatten()
+    else {
         let msg = printf_s(&tr("%s: program not found (install it or add it to PATH)"), argv0);
         not_started(page, &msg);
         notice(app, &msg);
@@ -659,8 +689,9 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
     let mut argv: Vec<std::ffi::OsString> = vec![program.into_os_string()];
     argv.extend(def.argv.iter().skip(1).map(|a| path_from_bytes(a.to_bytes()).into_os_string()));
     let argv: Vec<&std::ffi::OsStr> = argv.iter().map(|a| a.as_os_str()).collect();
-    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE
-                                                | gio::SubprocessFlags::STDERR_MERGE);
+    let launcher = gio::SubprocessLauncher::new(
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_MERGE,
+    );
     launcher.set_cwd(path_from_bytes(def.dir.to_bytes()));
     for e in &def.env {
         let e = e.to_bytes();
@@ -678,7 +709,10 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
         Ok(p) => p,
         Err(error) => {
             not_started(page, error.message().as_bytes());
-            notice(app, &printf_strs(&tr("%1$s did not start: %2$s"), &[def.label.to_bytes(), error.message().as_bytes()]));
+            notice(
+                app,
+                &printf_strs(&tr("%1$s did not start: %2$s"), &[def.label.to_bytes(), error.message().as_bytes()]),
+            );
             return None;
         }
     };
@@ -746,7 +780,11 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());
-    let r = if vfs_is_remote(def.dir.to_bytes()) { Some(start_remote(app, def, page)) } else { start_local(app, def, page) };
+    let r = if vfs_is_remote(def.dir.to_bytes()) {
+        Some(start_remote(app, def, page))
+    } else {
+        start_local(app, def, page)
+    };
     let Some(r) = r else {
         tell_pending(app, TASK_RUN_FAILED);
         return;
@@ -764,11 +802,17 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     let unsaved = unsaved_under(app, project);
     let label = def.label.to_bytes();
     let msg = if unsaved > 0 {
-        printf_su(&ntr("Running %1$s… (%2$u unsaved file)", "Running %1$s… (%2$u unsaved files)", unsaved as u64),
-                  label, &[unsaved])
+        printf_su(
+            &ntr("Running %1$s… (%2$u unsaved file)", "Running %1$s… (%2$u unsaved files)", unsaved as u64),
+            label,
+            &[unsaved],
+        )
     } else if saved > 0 {
-        printf_su(&ntr("Running %1$s… (%2$u file saved)", "Running %1$s… (%2$u files saved)", saved as u64), label,
-                  &[saved])
+        printf_su(
+            &ntr("Running %1$s… (%2$u file saved)", "Running %1$s… (%2$u files saved)", saved as u64),
+            label,
+            &[saved],
+        )
     } else {
         printf_s(&tr("Running %s…"), label)
     };

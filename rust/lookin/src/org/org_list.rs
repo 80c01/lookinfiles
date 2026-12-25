@@ -5,19 +5,21 @@
 
 #![forbid(unsafe_code)]
 
-use crate::org::org_doc::{col_to_byte, heading_level, heading_rebuilt_with_tags, heading_todo_state, lines_entry_end,
-                          lines_heading_parent, lines_subtree_end, Lines, OrgPos, OrgSwap, OrgTodoConfig};
+use crate::org::org_doc::{
+    col_to_byte, heading_level, heading_rebuilt_with_tags, heading_todo_state, lines_entry_end, lines_heading_parent,
+    lines_subtree_end, Lines, OrgPos, OrgSwap, OrgTodoConfig,
+};
 use std::ffi::c_int;
 
 /// OrgItem (org_doc.rs)
 #[derive(Clone, Copy, Debug)]
 pub struct OrgItem {
-    pub indent: c_int,     // leading whitespace characters
-    pub bullet: [u8; 12],  // "-", "+", "*", "1." or "1)" as written
+    pub indent: c_int,    // leading whitespace characters
+    pub bullet: [u8; 12], // "-", "+", "*", "1." or "1)" as written
     pub ordered: bool,
     pub number: c_int,
-    pub checkbox: u8,      // b' ', b'X', b'-' or 0 when none
-    pub content: c_int,    // byte offset of the item text
+    pub checkbox: u8,   // b' ', b'X', b'-' or 0 when none
+    pub content: c_int, // byte offset of the item text
 }
 
 impl OrgItem {
@@ -144,7 +146,11 @@ fn item_parse(line: &[u8]) -> Option<OrgItem> {
     while at(line, q) == b' ' {
         q += 1;
     }
-    if at(line, q) == b'[' && matches!(at(line, q + 1), b' ' | b'X' | b'x' | b'-') && at(line, q + 2) == b']' && (at(line, q + 3) == b' ' || at(line, q + 3) == 0) {
+    if at(line, q) == b'['
+        && matches!(at(line, q + 1), b' ' | b'X' | b'x' | b'-')
+        && at(line, q + 2) == b']'
+        && (at(line, q + 3) == b' ' || at(line, q + 3) == 0)
+    {
         it.checkbox = if at(line, q + 1) == b'x' { b'X' } else { at(line, q + 1) };
         q += 3;
         while at(line, q) == b' ' {
@@ -458,8 +464,13 @@ pub fn org_indent_item(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mu
 
 /// Move the item at the cursor over its previous (dir < 0) or next
 /// sibling; swap: the blocks swapped
-pub fn org_move_item(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, swap: Option<&mut OrgSwap>,
-                     msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_move_item(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    dir: c_int,
+    swap: Option<&mut OrgSwap>,
+    msg: &mut Option<Vec<u8>>,
+) -> bool {
     let i = item_at(lines, pos.line);
     if i < 0 {
         return false;
@@ -603,7 +614,17 @@ pub fn org_toggle_checkbox(lines: &mut Lines, pos: &OrgPos, msg: &mut Option<Vec
         if total == 0 {
             break;
         }
-        set_checkbox(lines, p, if done == total { b'X' } else if done == 0 && partial == 0 { b' ' } else { b'-' });
+        set_checkbox(
+            lines,
+            p,
+            if done == total {
+                b'X'
+            } else if done == 0 && partial == 0 {
+                b' '
+            } else {
+                b'-'
+            },
+        );
         p = item_parent(lines, p);
     }
     true
@@ -686,7 +707,11 @@ pub fn org_update_statistics(lines: &mut Lines, cfg: Option<&OrgTodoConfig>) -> 
         let mut from = 0;
         while let Some((s, e, pct)) = find_cookie(&l, from) {
             out.extend_from_slice(&l[from..s]);
-            let cookie = if pct { format!("[{}%]", if total > 0 { done.wrapping_mul(100) / total } else { 0 }) } else { format!("[{done}/{total}]") };
+            let cookie = if pct {
+                format!("[{}%]", if total > 0 { done.wrapping_mul(100) / total } else { 0 })
+            } else {
+                format!("[{done}/{total}]")
+            };
             out.extend_from_slice(cookie.as_bytes());
             from = e;
         }

@@ -7,8 +7,9 @@
 
 use crate::canvas::canvas_doc::{canvas_points_xy, CanvasPoint};
 use crate::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points};
-use crate::canvas::canvas_geometry::{canvas_curve_distance, canvas_curve_point, CANVAS_LINE_HANDLE,
-                                     CANVAS_LINE_MID_MIN};
+use crate::canvas::canvas_geometry::{
+    canvas_curve_distance, canvas_curve_point, CANVAS_LINE_HANDLE, CANVAS_LINE_MID_MIN,
+};
 use crate::canvas::canvas_item::canvas_item_find;
 use crate::canvas::canvas_page_private::{CanvasItem, CANVAS_SELECTED_CLASS};
 use gtk4 as gtk;

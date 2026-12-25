@@ -269,8 +269,15 @@ enum MenuAction {
     CopyPath,
 }
 
-fn menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&str>, action: MenuAction,
-             dl: &Weak<Inner>, row: &DsRow) {
+fn menu_item(
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    text: &str,
+    hint: Option<&str>,
+    action: MenuAction,
+    dl: &Weak<Inner>,
+    row: &DsRow,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -285,23 +292,26 @@ fn menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&
     }
     btn.set_child(Some(&line));
     let (dl, row) = (dl.clone(), row.clone());
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        popover.popdown();
-        let (dl, row) = (dl.clone(), row.clone());
-        glib::idle_add_local_once(move || {
-            let Some(dl) = dl.upgrade() else { return };
-            match action {
-                MenuAction::Reveal => dl.reveal_row(&row),
-                MenuAction::Open => dl.open_row(&row),
-                MenuAction::CopyPath => dl.copy_path(&row),
-            }
-        });
-    }));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            let (dl, row) = (dl.clone(), row.clone());
+            glib::idle_add_local_once(move || {
+                let Some(dl) = dl.upgrade() else { return };
+                match action {
+                    MenuAction::Reveal => dl.reveal_row(&row),
+                    MenuAction::Open => dl.open_row(&row),
+                    MenuAction::CopyPath => dl.copy_path(&row),
+                }
+            });
+        }
+    ));
     bx.append(&btn);
 }
 
-fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakRef<gtk4::ListItem>,
-                dl: &Weak<Inner>) {
+fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakRef<gtk4::ListItem>, dl: &Weak<Inner>) {
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     let (Some(item), Some(dl)) = (item.upgrade(), dl.upgrade()) else { return };
     let Some(row) = item.item().and_downcast::<DsRow>() else { return };
@@ -310,7 +320,8 @@ fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakR
     dl.selection.set_selected(item.position());
     view.grab_focus();
 
-    let at = cell.compute_point(&view, &gtk4::graphene::Point::new(x as f32, y as f32))
+    let at = cell
+        .compute_point(&view, &gtk4::graphene::Point::new(x as f32, y as f32))
         .unwrap_or_else(|| gtk4::graphene::Point::new(0.0, 0.0));
     let popover = gtk4::Popover::new();
     popover.set_parent(&view);
@@ -321,11 +332,17 @@ fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakR
 
     let weak = Rc::downgrade(&dl);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    menu_item(&bx, &popover, &tr("Show in Explorer").to_string_lossy(), Some("Enter"), MenuAction::Reveal, &weak,
-              &row);
+    menu_item(&bx, &popover, &tr("Show in Explorer").to_string_lossy(), Some("Enter"), MenuAction::Reveal, &weak, &row);
     if !row.hit().is_dir {
-        menu_item(&bx, &popover, &tr("Open in Editor").to_string_lossy(), Some("Ctrl+Enter"), MenuAction::Open,
-                  &weak, &row);
+        menu_item(
+            &bx,
+            &popover,
+            &tr("Open in Editor").to_string_lossy(),
+            Some("Ctrl+Enter"),
+            MenuAction::Open,
+            &weak,
+            &row,
+        );
     }
     menu_item(&bx, &popover, &tr("Copy Path").to_string_lossy(), None, MenuAction::CopyPath, &weak, &row);
     popover.set_child(Some(&bx));
@@ -391,8 +408,13 @@ fn bind_cell(item: &gtk4::ListItem, col: i32) {
     }
 }
 
-fn add_column(view: &gtk4::ColumnView, title: &str, col: i32, expand: bool, dl: &Weak<Inner>)
-              -> gtk4::ColumnViewColumn {
+fn add_column(
+    view: &gtk4::ColumnView,
+    title: &str,
+    col: i32,
+    expand: bool,
+    dl: &Weak<Inner>,
+) -> gtk4::ColumnViewColumn {
     let factory = gtk4::SignalListItemFactory::new();
     let weak = dl.clone();
     factory.connect_setup(move |_, obj| {
@@ -448,44 +470,68 @@ pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
         scroll.set_hexpand(true);
         scroll.set_vexpand(true);
         scroll.set_child(Some(&view));
-        Inner { app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
-                root: RefCell::default() }
+        Inner {
+            app,
+            handlers,
+            store,
+            filtered,
+            filter,
+            range,
+            selection,
+            view,
+            scroll,
+            matches,
+            line,
+            root: RefCell::default(),
+        }
     });
     let weak = Rc::downgrade(&inner);
-    inner.view.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-        let Some(dl) = weak.upgrade() else { return };
-        if let Some(r) = dl.selection.item(position).and_downcast::<DsRow>() {
-            dl.reveal_row(&r);
+    inner.view.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, position| {
+            let Some(dl) = weak.upgrade() else { return };
+            if let Some(r) = dl.selection.item(position).and_downcast::<DsRow>() {
+                dl.reveal_row(&r);
+            }
         }
-    }));
-    inner.selection.connect_selected_item_notify(glib::clone!(#[strong] weak, move |_| {
-        let Some(dl) = weak.upgrade() else { return };
-        if let Some(r) = dl.selected() {
-            dl.preview_row(&r, false);
+    ));
+    inner.selection.connect_selected_item_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            let Some(dl) = weak.upgrade() else { return };
+            if let Some(r) = dl.selected() {
+                dl.preview_row(&r, false);
+            }
         }
-    }));
+    ));
     focus_route::attach_list(app, &inner.view, &inner.selection);
     // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _code, state| {
-        let Some(dl) = weak.upgrade() else { return glib::Propagation::Proceed };
-        let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK
-            | gdk::ModifierType::SHIFT_MASK);
-        if (keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter) && mods == gdk::ModifierType::CONTROL_MASK {
-            if let Some(r) = dl.selected() {
-                dl.open_row(&r);
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _code, state| {
+            let Some(dl) = weak.upgrade() else { return glib::Propagation::Proceed };
+            let mods =
+                state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+            if (keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter) && mods == gdk::ModifierType::CONTROL_MASK {
+                if let Some(r) = dl.selected() {
+                    dl.open_row(&r);
+                }
+                return glib::Propagation::Stop;
             }
-            return glib::Propagation::Stop;
-        }
-        if (keyval == gdk::Key::space || keyval == gdk::Key::KP_Space) && mods.is_empty() {
-            if let Some(r) = dl.selected() {
-                dl.preview_row(&r, true);
+            if (keyval == gdk::Key::space || keyval == gdk::Key::KP_Space) && mods.is_empty() {
+                if let Some(r) = dl.selected() {
+                    dl.preview_row(&r, true);
+                }
+                return glib::Propagation::Stop;
             }
-            return glib::Propagation::Stop;
+            glib::Propagation::Proceed
         }
-        glib::Propagation::Proceed
-    }));
+    ));
     inner.view.add_controller(keys);
     DeepSearchList(inner)
 }

@@ -10,12 +10,14 @@ use crate::core::app_types::{App, Tab};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor::{editor_current, preview_path, tab_file_bytes, tab_write, update_preview_after_save};
-use crate::editor::editor_defs::{app_base_dir, app_tabs, tab_alive, tab_buffer, tab_name, tab_path, tab_unsaved,
-                                 tab_view};
+use crate::editor::editor_defs::{
+    app_base_dir, app_tabs, tab_alive, tab_buffer, tab_name, tab_path, tab_unsaved, tab_view,
+};
 use crate::editor::editor_modes::editor_tab_label_update;
-use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_saving, editor_watch_record,
-                                  editor_watch_save_again, editor_watch_saving_begin, editor_watch_saving_end,
-                                  EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
+use crate::editor::editor_watch::{
+    editor_watch_before_save, editor_watch_is_saving, editor_watch_record, editor_watch_save_again,
+    editor_watch_saving_begin, editor_watch_saving_end, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
+};
 use crate::editor::file_save::file_save_text_soon;
 use crate::gettext::tr;
 use crate::glib::{dirname, path_bytes, path_from_bytes};
@@ -79,13 +81,16 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
     if editor_watch_is_saving(tab) {
         // Once the write under way ends: the text of then
         let held = Rc::downgrade(tab);
-        editor_watch_save_again(tab, Box::new(move || {
-            if let Some((tab, path)) = held.upgrade().and_then(|t| tab_path(&t).map(|p| (t, p))) {
-                if tab_alive(app, &tab) {
-                    save_tab(app, &tab, path, done);
+        editor_watch_save_again(
+            tab,
+            Box::new(move || {
+                if let Some((tab, path)) = held.upgrade().and_then(|t| tab_path(&t).map(|p| (t, p))) {
+                    if tab_alive(app, &tab) {
+                        save_tab(app, &tab, path, done);
+                    }
                 }
-            }
-        }));
+            }),
+        );
         return;
     }
     if vfs_is_remote(&path) {

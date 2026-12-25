@@ -41,14 +41,15 @@ type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
-                             SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use crate::core::app_types::{
+    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
+};
 
 /// Private to this file: the header's widgets updated by
 /// sidebar_header_update() (in the application's Ext, see HeaderSlot)
 struct SidebarHeader {
-    title: gtk::Label,   // "EXPLORER" / "BOOKMARKS" / ...
-    section: gtk::Label, // current folder (files view)
+    title: gtk::Label,      // "EXPLORER" / "BOOKMARKS" / ...
+    section: gtk::Label,    // current folder (files view)
     files_btn: gtk::Button, // view switches
     bm_btn: gtk::Button,
     notes_btn: gtk::Button,
@@ -208,8 +209,7 @@ fn header_button(icon: &CStr) -> gtk::Button {
 }
 
 /// A header button with its tooltip and click action, appended to row
-fn action_button(row: &gtk::Box, icon: &CStr, tip: &str, app: App, action: impl Fn(App) + 'static)
-                 -> gtk::Button {
+fn action_button(row: &gtk::Box, icon: &CStr, tip: &str, app: App, action: impl Fn(App) + 'static) -> gtk::Button {
     let btn = header_button(icon);
     btn.set_tooltip_text(Some(tip));
     btn.connect_clicked(move |_| action(app));
@@ -342,8 +342,13 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     action_button(&buf_toolbar, c"document-new", &t(tr("New Note (a)")), app, notes_new_note);
     action_button(&buf_toolbar, c"folder-new", &t(tr("New Notebook (Shift+A)")), app, notes_new_notebook);
     action_button(&buf_toolbar, c"document-edit", &t(tr("Edit Selected (F2 / r)")), app, notes_edit_selected);
-    action_button(&buf_toolbar, c"user-trash", &t(tr("Move to Trash / Delete (d / Delete)")), app,
-                  notes_delete_selected);
+    action_button(
+        &buf_toolbar,
+        c"user-trash",
+        &t(tr("Move to Trash / Delete (d / Delete)")),
+        app,
+        notes_delete_selected,
+    );
     buf_toolbar.append(&collapse_button_new(&cb, notes_toggle_collapse_expand));
     buf_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_NOTES));
     header.append(&buf_toolbar);
@@ -352,16 +357,29 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     let remote_toolbar = toolbar("sidebar-remote-toolbar");
     section_label(&remote_toolbar, None);
     action_button(&remote_toolbar, c"list-add", &t(tr("Add Remote Machine (a)")), app, remote_add_dialog);
-    action_button(&remote_toolbar, c"folder-new", &t(tr("New Remote Folder (Shift+A)")), app,
-                  remote_new_folder_dialog);
-    action_button(&remote_toolbar, c"document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app,
-                  remote_edit_dialog);
-    action_button(&remote_toolbar, c"user-trash", &t(tr("Delete Remote Machine (d / Delete)")), app,
-                  remote_delete_selected);
-    action_button(&remote_toolbar, c"network-transmit-receive", &t(tr("Connect / Disconnect Selected (c)")), app,
-                  remote_toggle_connect_selected);
-    action_button(&remote_toolbar, c"utilities-terminal", &t(tr("Open Remote SSH Terminal (t)")), app,
-                  remote_open_terminal_selected);
+    action_button(&remote_toolbar, c"folder-new", &t(tr("New Remote Folder (Shift+A)")), app, remote_new_folder_dialog);
+    action_button(&remote_toolbar, c"document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app, remote_edit_dialog);
+    action_button(
+        &remote_toolbar,
+        c"user-trash",
+        &t(tr("Delete Remote Machine (d / Delete)")),
+        app,
+        remote_delete_selected,
+    );
+    action_button(
+        &remote_toolbar,
+        c"network-transmit-receive",
+        &t(tr("Connect / Disconnect Selected (c)")),
+        app,
+        remote_toggle_connect_selected,
+    );
+    action_button(
+        &remote_toolbar,
+        c"utilities-terminal",
+        &t(tr("Open Remote SSH Terminal (t)")),
+        app,
+        remote_open_terminal_selected,
+    );
     action_button(&remote_toolbar, c"view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, remote_rescan);
     remote_toolbar.append(&collapse_button_new(&cb, remote_toggle_collapse_expand));
     remote_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_REMOTE));
@@ -397,7 +415,9 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
         // Disconnected when the header goes (it holds cb)
         let weak_header = header.downgrade();
         let id = tree.connect_notify_local(Some("model"), move |view, _| {
-            if let Some(cb) = weak_header.upgrade().and_then(|h| rust_data::<_, CollapseButtons>(&h, "collapse-buttons")) {
+            if let Some(cb) =
+                weak_header.upgrade().and_then(|h| rust_data::<_, CollapseButtons>(&h, "collapse-buttons"))
+            {
                 cb_on_model_changed(&cb, view);
             }
         });

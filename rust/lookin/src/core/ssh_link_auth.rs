@@ -65,7 +65,13 @@ extern "C" {
     fn ssh_userauth_kbdint_setanswer(session: *mut c_void, i: c_uint, answer: *const c_char) -> c_int;
     fn ssh_userauth_password(session: *mut c_void, username: *const c_char, password: *const c_char) -> c_int;
     fn ssh_pki_import_pubkey_file(filename: *const c_char, pkey: *mut *mut c_void) -> c_int;
-    fn ssh_pki_import_privkey_file(filename: *const c_char, passphrase: *const c_char, auth_fn: *const c_void, auth_data: *mut c_void, pkey: *mut *mut c_void) -> c_int;
+    fn ssh_pki_import_privkey_file(
+        filename: *const c_char,
+        passphrase: *const c_char,
+        auth_fn: *const c_void,
+        auth_data: *mut c_void,
+        pkey: *mut *mut c_void,
+    ) -> c_int;
     fn ssh_pki_export_privkey_to_pubkey(privkey: *mut c_void, pkey: *mut *mut c_void) -> c_int;
     fn ssh_session_is_known_server(session: *mut c_void) -> c_int;
     fn ssh_session_update_known_hosts(session: *mut c_void) -> c_int;
@@ -133,7 +139,11 @@ fn non_empty(p: *const c_char) -> bool {
 unsafe fn prompt_target_label(l: *mut SshLink) -> CString {
     let mut cfg_user: *mut c_char = null_mut();
     let mut u: *const c_char = (*l).user.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
-    if !non_empty(u) && (*l).session.is_some() && ssh_options_get((*l).session_ptr(), SSH_OPTIONS_USER, &mut cfg_user) == SSH_OK && non_empty(cfg_user) {
+    if !non_empty(u)
+        && (*l).session.is_some()
+        && ssh_options_get((*l).session_ptr(), SSH_OPTIONS_USER, &mut cfg_user) == SSH_OK
+        && non_empty(cfg_user)
+    {
         u = cfg_user;
     }
     let host = (*l).host.as_bytes();
@@ -228,9 +238,17 @@ unsafe fn auth_prepare_next_key(l: *mut SshLink) {
         (*l).auth_step = AuthStep::PubkeyTry;
         return;
     }
-    if import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)) == SSH_OK {
+    if import_key(&mut (*l).cur_privkey, |out| {
+        ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)
+    }) == SSH_OK
+    {
         let privkey = key_ptr(&(*l).cur_privkey);
-        (*l).auth_step = if import_key(&mut (*l).cur_pubkey, |out| ssh_pki_export_privkey_to_pubkey(privkey, out)) == SSH_OK { AuthStep::PubkeyTry } else { AuthStep::PubkeySign };
+        (*l).auth_step =
+            if import_key(&mut (*l).cur_pubkey, |out| ssh_pki_export_privkey_to_pubkey(privkey, out)) == SSH_OK {
+                AuthStep::PubkeyTry
+            } else {
+                AuthStep::PubkeySign
+            };
     } else {
         (*l).auth_step = AuthStep::PubkeyLoad;
     }
@@ -310,7 +328,8 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
                     return;
                 }
                 if rc == SSH_AUTH_SUCCESS {
-                    (*l).auth_step = if (*l).cur_privkey.is_none() { AuthStep::PubkeyLoad } else { AuthStep::PubkeySign };
+                    (*l).auth_step =
+                        if (*l).cur_privkey.is_none() { AuthStep::PubkeyLoad } else { AuthStep::PubkeySign };
                 } else if rc == SSH_AUTH_ERROR {
                     link_fail_session(l, &tr("SSH public-key authentication failed"));
                     return;
@@ -322,7 +341,11 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
 
             AuthStep::PubkeyLoad => {
                 let path = cur_key_path(l);
-                if (*l).pass_tries == 0 && import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)) == SSH_OK {
+                if (*l).pass_tries == 0
+                    && import_key(&mut (*l).cur_privkey, |out| {
+                        ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)
+                    }) == SSH_OK
+                {
                     (*l).auth_step = AuthStep::PubkeySign;
                     continue;
                 }
@@ -409,7 +432,10 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
                 }
                 let label = prompt_target_label(l);
                 let prompt = if (*l).pw_tries > 0 {
-                    take_printf(g_strdup_printf(tr("Permission denied, please try again.\n%s's password:").as_ptr(), label.as_ptr()))
+                    take_printf(g_strdup_printf(
+                        tr("Permission denied, please try again.\n%s's password:").as_ptr(),
+                        label.as_ptr(),
+                    ))
                 } else {
                     take_printf(g_strdup_printf(tr("%s's password:").as_ptr(), label.as_ptr()))
                 };
@@ -457,7 +483,12 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
 unsafe fn ensure_known_hosts_dir(l: *mut SshLink) {
     let path = match (*l).opt_known_hosts.as_ref().filter(|s| !s.as_bytes().is_empty()) {
         Some(p) => glib::strdup(p.as_bytes()),
-        None => g_build_filename(glib::g_get_home_dir(), c".ssh".as_ptr(), c"known_hosts".as_ptr(), std::ptr::null::<c_char>()),
+        None => g_build_filename(
+            glib::g_get_home_dir(),
+            c".ssh".as_ptr(),
+            c"known_hosts".as_ptr(),
+            std::ptr::null::<c_char>(),
+        ),
     };
     let dir = g_path_get_dirname(path);
     g_mkdir_with_parents(dir, 0o700);
@@ -481,7 +512,9 @@ unsafe fn check_host_key(l: *mut SshLink) {
             let (rc, srv_key) = Key::from_out(|out| ssh_get_server_publickey((*l).session_ptr(), out));
             let mut hash: *mut u8 = null_mut();
             let mut hlen: usize = 0;
-            if rc != SSH_OK || ssh_get_publickey_hash(key_ptr(&srv_key), SSH_PUBLICKEY_HASH_SHA256, &mut hash, &mut hlen) != 0 {
+            if rc != SSH_OK
+                || ssh_get_publickey_hash(key_ptr(&srv_key), SSH_PUBLICKEY_HASH_SHA256, &mut hash, &mut hlen) != 0
+            {
                 drop(srv_key);
                 link_fail(l, tr("Could not read the server's host key.").as_ptr());
                 return;
@@ -548,7 +581,9 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
                     (*l).auth_step = AuthStep::PubkeyNext;
                 }
                 Some(a) => {
-                    let rc = import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(cur_key_path(l), a.as_ptr(), std::ptr::null(), null_mut(), out));
+                    let rc = import_key(&mut (*l).cur_privkey, |out| {
+                        ssh_pki_import_privkey_file(cur_key_path(l), a.as_ptr(), std::ptr::null(), null_mut(), out)
+                    });
                     drop(a);
                     (*l).pass_tries += 1;
                     (*l).auth_step = if rc == SSH_OK { AuthStep::PubkeySign } else { AuthStep::PubkeyLoad };

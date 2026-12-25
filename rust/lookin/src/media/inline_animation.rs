@@ -3,8 +3,9 @@
 #![forbid(unsafe_code)]
 
 use crate::media::animation::{animation_frames_load, lookin_animation_new};
-use crate::media::image_utils::{fit_image_expect_animation, fit_image_new, fit_image_set_animation,
-                                pixbuf_animated_file, texture_new_for_pixbuf};
+use crate::media::image_utils::{
+    fit_image_expect_animation, fit_image_new, fit_image_set_animation, pixbuf_animated_file, texture_new_for_pixbuf,
+};
 use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::gio;
 use gtk4::glib;

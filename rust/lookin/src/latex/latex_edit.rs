@@ -21,12 +21,24 @@ struct Token {
 }
 
 pub fn valid_name(name: &[u8]) -> bool {
-    !name.is_empty() && name.len() <= NAME_MAX_LEN && name.iter().all(|&c| c.is_ascii_alphanumeric() || b"*@-:_".contains(&c))
+    !name.is_empty()
+        && name.len() <= NAME_MAX_LEN
+        && name.iter().all(|&c| c.is_ascii_alphanumeric() || b"*@-:_".contains(&c))
 }
 
 fn is_verbatim(name: &[u8]) -> bool {
-    const NAMES: [&[u8]; 10] =
-        [b"verbatim", b"verbatim*", b"Verbatim", b"Verbatim*", b"BVerbatim", b"lstlisting", b"minted", b"comment", b"filecontents", b"filecontents*"];
+    const NAMES: [&[u8]; 10] = [
+        b"verbatim",
+        b"verbatim*",
+        b"Verbatim",
+        b"Verbatim*",
+        b"BVerbatim",
+        b"lstlisting",
+        b"minted",
+        b"comment",
+        b"filecontents",
+        b"filecontents*",
+    ];
     NAMES.contains(&name)
 }
 
@@ -206,7 +218,11 @@ pub fn env_to_close(text: &[u8], offset: usize) -> Option<Vec<u8>> {
             break;
         }
         // The last \begin of the line before offset, open, then arguments only
-        if t.tok.begin && t.partner.is_none() && only_arguments(text, t.tok.end, offset) && toks.get(i + 1).is_none_or(|n| n.tok.start >= offset) {
+        if t.tok.begin
+            && t.partner.is_none()
+            && only_arguments(text, t.tok.end, offset)
+            && toks.get(i + 1).is_none_or(|n| n.tok.start >= offset)
+        {
             let n = name(text, &t.tok);
             // g_strndup() stops at a NUL byte
             let n = &n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())];

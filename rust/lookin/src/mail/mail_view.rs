@@ -244,7 +244,8 @@ fn html_message(msg: &MailMessage, html: &MailPart, subtitle: Option<&[u8]>) -> 
     out.extend_from_slice(b"</head><body>\n<p>");
     let date = mail_view_format_date(msg.date);
     let labels = [tr("From"), tr("To"), tr("Cc"), tr("Date")];
-    let values = [msg.from.as_deref(), msg.to.as_deref(), msg.cc.as_deref(), date.as_deref().or(msg.date_raw.as_deref())];
+    let values =
+        [msg.from.as_deref(), msg.to.as_deref(), msg.cc.as_deref(), date.as_deref().or(msg.date_raw.as_deref())];
     for (label, value) in labels.iter().zip(values) {
         let Some(value) = value else { continue };
         out.extend_from_slice(&[b"<b>", label.as_bytes(), b":</b> "].concat());

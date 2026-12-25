@@ -6,17 +6,17 @@
 //! The rows are BoxedAnyObjects of Item; the state is an Rc in the data of
 //! the tab's view.
 
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
-use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::glib as g;
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
@@ -264,7 +264,8 @@ impl CodeComplete {
         let doc = ui.selection.selected_item().and_then(|obj| item_of(&obj).documentation.clone());
         match doc.filter(|d| !d.is_empty()) {
             Some(doc) => {
-                let flat: Vec<u8> = doc.as_bytes().iter().map(|&c| if c == b'\n' || c == b'\r' { b' ' } else { c }).collect();
+                let flat: Vec<u8> =
+                    doc.as_bytes().iter().map(|&c| if c == b'\n' || c == b'\r' { b' ' } else { c }).collect();
                 let flat = g::strip(&flat);
                 ui.doc_label.set_text(&String::from_utf8_lossy(flat));
                 ui.doc_label.set_visible(!flat.is_empty());
@@ -297,7 +298,9 @@ fn apply_selected(cc: &C) {
     let (edit, text) = {
         let it = item_of(&obj);
         match (&it.edit_text, it.has_edit) {
-            (Some(t), true) => (Some((it.edit_start_line, it.edit_start_col, it.edit_end_line, it.edit_end_col)), t.clone()),
+            (Some(t), true) => {
+                (Some((it.edit_start_line, it.edit_start_col, it.edit_end_line, it.edit_end_col)), t.clone())
+            }
             _ => (None, nonempty(&it.insert_text).unwrap_or(&it.label).to_owned()),
         }
     };
@@ -365,9 +368,11 @@ fn factory() -> gtk4::SignalListItemFactory {
         match nonempty(&it.detail) {
             Some(d) => {
                 let esc = |s: &str| glib::markup_escape_text(s);
-                detail.set_markup(&format!("<span foreground=\"{}\">{}</span>",
-                                           esc(&palette_color(PAL_FG_SUBTLE as c_int).to_string_lossy()),
-                                           esc(&d.to_string_lossy())));
+                detail.set_markup(&format!(
+                    "<span foreground=\"{}\">{}</span>",
+                    esc(&palette_color(PAL_FG_SUBTLE as c_int).to_string_lossy()),
+                    esc(&d.to_string_lossy())
+                ));
                 detail.set_visible(true);
             }
             None => detail.set_visible(false),
@@ -395,22 +400,30 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let weak = Rc::downgrade(cc);
-    selection.connect_selected_item_notify(glib::clone!(#[strong] weak, move |_| {
-        if let Some(cc) = weak.upgrade() {
-            cc.update_doc_footer();
+    selection.connect_selected_item_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(cc) = weak.upgrade() {
+                cc.update_doc_footer();
+            }
         }
-    }));
+    ));
 
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
     list.set_can_focus(false);
-    list.connect_activate(glib::clone!(#[strong] weak, move |_, pos| {
-        if let Some(cc) = weak.upgrade() {
-            if let Some(ui) = cc.ui() {
-                ui.selection.set_selected(pos);
+    list.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, pos| {
+            if let Some(cc) = weak.upgrade() {
+                if let Some(ui) = cc.ui() {
+                    ui.selection.set_selected(pos);
+                }
+                apply_selected(&cc);
             }
-            apply_selected(&cc);
         }
-    }));
+    ));
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
@@ -446,8 +459,12 @@ fn position_and_show(cc: &C, ui: &Ui) {
         cc.hide();
         return;
     };
-    ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as c_int, at.y() as c_int, r.width().max(1),
-                                                          r.height().max(1))));
+    ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(
+        at.x() as c_int,
+        at.y() as c_int,
+        r.width().max(1),
+        r.height().max(1),
+    )));
     if !cc.visible.get() {
         cc.visible.set(true);
         ui.popover.popup();
@@ -504,9 +521,10 @@ fn show_buffer_fallback(cc: &C, prefix: &[u8]) {
     let text = buf.text(&s, &e, true);
     let words = lsp_edit_buffer_identifiers(text.as_bytes(), cc.lang(), prefix, MAX_COMP_ITEMS);
     cc.incomplete.set(false);
-    let items = words.iter()
-                     .map(|w| glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SYM_VARIABLE, ..Default::default() }))
-                     .collect();
+    let items = words
+        .iter()
+        .map(|w| glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SYM_VARIABLE, ..Default::default() }))
+        .collect();
     cc.all_items.replace(items);
     refilter_and_present(cc, prefix);
 }
@@ -531,23 +549,27 @@ fn on_lsp_completions(cc: &C, list: Option<&LspCompletionList>, manual: bool) {
         return;
     };
     cc.incomplete.set(list.incomplete);
-    let items = list.items.iter()
-                    .map(|src| {
-                        glib::BoxedAnyObject::new(Item { label: src.label.clone(),
-                                                         detail: src.detail.clone(),
-                                                         documentation: src.documentation.clone(),
-                                                         insert_text: src.insert_text.clone(),
-                                                         filter_text: src.filter_text.clone(),
-                                                         sort_text: src.sort_text.clone(),
-                                                         kind: src.kind,
-                                                         has_edit: src.has_edit,
-                                                         edit_start_line: src.edit_start_line,
-                                                         edit_start_col: src.edit_start_col,
-                                                         edit_end_line: src.edit_end_line,
-                                                         edit_end_col: src.edit_end_col,
-                                                         edit_text: src.edit_text.clone() })
-                    })
-                    .collect();
+    let items = list
+        .items
+        .iter()
+        .map(|src| {
+            glib::BoxedAnyObject::new(Item {
+                label: src.label.clone(),
+                detail: src.detail.clone(),
+                documentation: src.documentation.clone(),
+                insert_text: src.insert_text.clone(),
+                filter_text: src.filter_text.clone(),
+                sort_text: src.sort_text.clone(),
+                kind: src.kind,
+                has_edit: src.has_edit,
+                edit_start_line: src.edit_start_line,
+                edit_start_col: src.edit_start_col,
+                edit_end_line: src.edit_end_line,
+                edit_end_col: src.edit_end_col,
+                edit_text: src.edit_text.clone(),
+            })
+        })
+        .collect();
     cc.all_items.replace(items);
     refilter_and_present(cc, &p.text);
 }
@@ -620,9 +642,11 @@ pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkMod
         cc.hide();
         return true;
     }
-    if (key == gdkffi::GDK_KEY_Tab || key == gdkffi::GDK_KEY_ISO_Left_Tab || key == gdkffi::GDK_KEY_Return
+    if (key == gdkffi::GDK_KEY_Tab
+        || key == gdkffi::GDK_KEY_ISO_Left_Tab
+        || key == gdkffi::GDK_KEY_Return
         || key == gdkffi::GDK_KEY_KP_Enter)
-       && !ctrl
+        && !ctrl
     {
         apply_selected(&cc);
         return true;
@@ -630,14 +654,24 @@ pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkMod
     let invalid = gtk4::INVALID_LIST_POSITION;
     let cur = ui.selection.selected();
     let next = if key == gdkffi::GDK_KEY_Down || (ctrl && (key == gdkffi::GDK_KEY_n || key == gdkffi::GDK_KEY_N)) {
-        if cur == invalid || cur + 1 >= n { 0 } else { cur + 1 }
+        if cur == invalid || cur + 1 >= n {
+            0
+        } else {
+            cur + 1
+        }
     } else if key == gdkffi::GDK_KEY_Up || (ctrl && (key == gdkffi::GDK_KEY_p || key == gdkffi::GDK_KEY_P)) {
-        if cur == invalid || cur == 0 { n - 1 } else { cur - 1 }
+        if cur == invalid || cur == 0 {
+            n - 1
+        } else {
+            cur - 1
+        }
     } else if key == gdkffi::GDK_KEY_Page_Down || key == gdkffi::GDK_KEY_Page_Up {
         let cur = if cur == invalid { 0 } else { cur };
         if key == gdkffi::GDK_KEY_Page_Down {
             cur.wrapping_add(5).min(n - 1)
-        } else { cur.saturating_sub(5) }
+        } else {
+            cur.saturating_sub(5)
+        }
     } else {
         return false;
     };
@@ -681,8 +715,11 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
 
     let Some(buf) = cc.buffer() else { return };
     let p = cc.current_prefix(&buf);
-    if cc.visible.get() && !cc.incomplete.get() && p.line == cc.anchor_line.get()
-       && p.start_col == cc.prefix_start_col.get() && !p.text.is_empty()
+    if cc.visible.get()
+        && !cc.incomplete.get()
+        && p.line == cc.anchor_line.get()
+        && p.start_col == cc.prefix_start_col.get()
+        && !p.text.is_empty()
     {
         refilter_and_present(cc, &p.text);
     } else if p.text.len() >= 2 {
@@ -760,77 +797,115 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
     if comp_of_view(&view).is_some() {
         return;
     }
-    let cc: C = Rc::new(CodeComplete { app,
-                                       tab: Rc::downgrade(tab),
-                                       can_auto,
-                                       ui: RefCell::new(None),
-                                       all_items: RefCell::new(Vec::new()),
-                                       incomplete: Cell::new(false),
-                                       visible: Cell::new(false),
-                                       applying: Cell::new(false),
-                                       anchor_line: Cell::new(0),
-                                       prefix_start_col: Cell::new(0),
-                                       timer: RefCell::new(None),
-                                       pending_trigger: RefCell::new(None),
-                                       lsp_req_id: Cell::new(0),
-                                       serial: Cell::new(0),
-                                       buffer: buffer.downgrade(),
-                                       buffer_handlers: RefCell::new(Vec::new()),
-                                       destroy_handler: RefCell::new(None) });
+    let cc: C = Rc::new(CodeComplete {
+        app,
+        tab: Rc::downgrade(tab),
+        can_auto,
+        ui: RefCell::new(None),
+        all_items: RefCell::new(Vec::new()),
+        incomplete: Cell::new(false),
+        visible: Cell::new(false),
+        applying: Cell::new(false),
+        anchor_line: Cell::new(0),
+        prefix_start_col: Cell::new(0),
+        timer: RefCell::new(None),
+        pending_trigger: RefCell::new(None),
+        lsp_req_id: Cell::new(0),
+        serial: Cell::new(0),
+        buffer: buffer.downgrade(),
+        buffer_handlers: RefCell::new(Vec::new()),
+        destroy_handler: RefCell::new(None),
+    });
     set_rust_data(&view, COMPLETE_KEY, cc.clone());
     let weak: Weak<CodeComplete> = Rc::downgrade(&cc);
-    let id = view.connect_destroy(glib::clone!(#[strong] weak, move |_| {
-        if let Some(cc) = weak.upgrade() {
-            cc.view_destroyed();
+    let id = view.connect_destroy(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(cc) = weak.upgrade() {
+                cc.view_destroyed();
+            }
         }
-    }));
+    ));
     cc.destroy_handler.replace(Some(id));
 
     let focus = gtk4::EventControllerFocus::new();
-    focus.connect_leave(glib::clone!(#[strong] weak, move |_| {
-        if let Some(cc) = weak.upgrade() {
-            cc.hide();
+    focus.connect_leave(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(cc) = weak.upgrade() {
+                cc.hide();
+            }
         }
-    }));
+    ));
     view.add_controller(focus);
 
     let click = gtk4::GestureClick::new();
     click.set_button(0);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    click.connect_pressed(glib::clone!(#[strong] weak, move |_, _, _, _| {
-        if let Some(cc) = weak.upgrade().filter(|c| c.visible.get()) {
-            cc.hide();
+    click.connect_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, _, _| {
+            if let Some(cc) = weak.upgrade().filter(|c| c.visible.get()) {
+                cc.hide();
+            }
         }
-    }));
+    ));
     view.add_controller(click);
 
     // After the default handler: the prefix is read with the text in
-    let inserted = buffer.connect_local("insert-text", true, glib::clone!(#[strong] weak, move |args| {
-        let len = args.get(3).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0).max(0) as usize;
-        let text: &[u8] = match args.get(2) {
-            // SAFETY: the text of insert-text holds len bytes (not
-            // NUL-terminated there)
-            Some(v) => unsafe {
-                let p = glib::gobject_ffi::g_value_get_string(v.to_glib_none().0);
-                if p.is_null() { &[] } else { std::slice::from_raw_parts(p.cast::<u8>(), len) }
-            },
-            None => &[],
-        };
-        if let Some(cc) = weak.upgrade() {
-            on_insert_text_after(&cc, text);
+    let inserted = buffer.connect_local(
+        "insert-text",
+        true,
+        glib::clone!(
+            #[strong]
+            weak,
+            move |args| {
+                let len = args.get(3).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0).max(0) as usize;
+                let text: &[u8] = match args.get(2) {
+                    // SAFETY: the text of insert-text holds len bytes (not
+                    // NUL-terminated there)
+                    Some(v) => unsafe {
+                        let p = glib::gobject_ffi::g_value_get_string(v.to_glib_none().0);
+                        if p.is_null() {
+                            &[]
+                        } else {
+                            std::slice::from_raw_parts(p.cast::<u8>(), len)
+                        }
+                    },
+                    None => &[],
+                };
+                if let Some(cc) = weak.upgrade() {
+                    on_insert_text_after(&cc, text);
+                }
+                None
+            }
+        ),
+    );
+    let deleted = buffer.connect_local(
+        "delete-range",
+        true,
+        glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(cc) = weak.upgrade() {
+                    on_delete_range_after(&cc);
+                }
+                None
+            }
+        ),
+    );
+    let moved = buffer.connect_cursor_position_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(cc) = weak.upgrade() {
+                on_cursor_moved(&cc);
+            }
         }
-        None
-    }));
-    let deleted = buffer.connect_local("delete-range", true, glib::clone!(#[strong] weak, move |_| {
-        if let Some(cc) = weak.upgrade() {
-            on_delete_range_after(&cc);
-        }
-        None
-    }));
-    let moved = buffer.connect_cursor_position_notify(glib::clone!(#[strong] weak, move |_| {
-        if let Some(cc) = weak.upgrade() {
-            on_cursor_moved(&cc);
-        }
-    }));
+    ));
     cc.buffer_handlers.replace(vec![inserted, deleted, moved]);
 }

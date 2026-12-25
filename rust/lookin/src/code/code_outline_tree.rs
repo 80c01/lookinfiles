@@ -42,10 +42,24 @@ fn nonempty(s: Option<&str>) -> Option<String> {
 
 impl CodeOutlineEntry {
     /// A symbol (an empty detail or container is none)
-    pub fn new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int)
-               -> CodeOutlineEntry {
-        CodeOutlineEntry { name: name.to_owned(), detail: nonempty(detail), container: nonempty(container), kind, level: 0,
-                           declaration: false, line, column }
+    pub fn new(
+        name: &str,
+        detail: Option<&str>,
+        container: Option<&str>,
+        kind: c_int,
+        line: c_int,
+        column: c_int,
+    ) -> CodeOutlineEntry {
+        CodeOutlineEntry {
+            name: name.to_owned(),
+            detail: nonempty(detail),
+            container: nonempty(container),
+            kind,
+            level: 0,
+            declaration: false,
+            line,
+            column,
+        }
     }
 
     /// A heading of text (up to a NUL; made valid UTF-8, its runs of spaces
@@ -210,8 +224,14 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
     // g_strndup(): up to a NUL
     let name = glib::make_valid(glib::until_nul(&text[start..stop]));
     let line_start = text[..start].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
-    let mut e = CodeOutlineEntry::new(&String::from_utf8_lossy(&name), None, None, SYM_MODULE, line,
-                                      (start - line_start) as c_int);
+    let mut e = CodeOutlineEntry::new(
+        &String::from_utf8_lossy(&name),
+        None,
+        None,
+        SYM_MODULE,
+        line,
+        (start - line_start) as c_int,
+    );
     e.level = level;
     out.push(e);
 }
@@ -282,7 +302,20 @@ pub struct CodeOutlineNode {
 }
 
 /// Order of the groups
-const GROUP_ORDER: [c_int; 12] = [SYM_MODULE, SYM_CLASS, SYM_TYPE, SYM_FUNCTION, SYM_METHOD, SYM_MACRO, SYM_CONSTANT, SYM_VARIABLE, SYM_FIELD, SYM_TARGET, SYM_LABEL, SYM_REFERENCE];
+const GROUP_ORDER: [c_int; 12] = [
+    SYM_MODULE,
+    SYM_CLASS,
+    SYM_TYPE,
+    SYM_FUNCTION,
+    SYM_METHOD,
+    SYM_MACRO,
+    SYM_CONSTANT,
+    SYM_VARIABLE,
+    SYM_FIELD,
+    SYM_TARGET,
+    SYM_LABEL,
+    SYM_REFERENCE,
+];
 
 /// The title of a group of symbols of a kind
 pub fn code_outline_group_label(kind: c_int) -> CString {

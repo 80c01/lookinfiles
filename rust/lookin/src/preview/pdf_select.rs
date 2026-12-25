@@ -109,7 +109,8 @@ impl Select {
         let Some(pages) = self.pages.upgrade() else { return false };
         let Some(view) = pages.view() else { return false };
         let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
-        let hit = pages.page_at(bx, by).and_then(|(page, px, py)| Some((page, px as f32, py as f32, pages.text(page)?)));
+        let hit =
+            pages.page_at(bx, by).and_then(|(page, px, py)| Some((page, px as f32, py as f32, pages.text(page)?)));
         let Some((page, px, py, text)) = hit else {
             self.set((0, 0), (0, 0));
             return false;
@@ -154,7 +155,11 @@ impl Select {
     fn pull(&self) -> f64 {
         let height = self.pages.upgrade().and_then(|p| p.view()).map_or(0.0, |v| v.height() as f64);
         let y = self.pointer.get().1;
-        if y < 0.0 { y } else { (y - height).max(0.0) }
+        if y < 0.0 {
+            y
+        } else {
+            (y - height).max(0.0)
+        }
     }
 
     fn autoscroll_step(&self) -> glib::ControlFlow {

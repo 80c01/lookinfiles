@@ -10,15 +10,17 @@ use crate::gettext::tr;
 use crate::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide};
 use crate::jupyter::ipynb_doc::*;
 use crate::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
-use crate::jupyter::ipynb_fold::{ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply,
-                                 ipynb_fold_cycle_all, ipynb_fold_outputs_wrap, ipynb_fold_refresh_outputs,
-                                 ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_toggle_section};
+use crate::jupyter::ipynb_fold::{
+    ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply, ipynb_fold_cycle_all, ipynb_fold_outputs_wrap,
+    ipynb_fold_refresh_outputs, ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_toggle_section,
+};
 use crate::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
 use crate::jupyter::ipynb_outline::ipynb_outline_cell_level;
 use crate::jupyter::ipynb_output::ipynb_output_new;
 use crate::jupyter::ipynb_run::{ipynb_run_from, ipynb_run_range, ipynb_run_state};
-use crate::jupyter::ipynb_select::{ipynb_select_add_head, ipynb_select_delete, ipynb_select_move,
-                                   ipynb_select_set_type, ipynb_select_show};
+use crate::jupyter::ipynb_select::{
+    ipynb_select_add_head, ipynb_select_delete, ipynb_select_move, ipynb_select_set_type, ipynb_select_show,
+};
 use crate::jupyter::ipynb_tab::{ipynb_tab_update_info, tab_shown};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_cursor_moved;
@@ -107,8 +109,7 @@ fn show_markdown(t: &IpynbTab, index: c_uint, render: bool) {
         t.editing.remove(key);
         let buffer = rendered.buffer();
         let path = t.path.string();
-        render_markdown_to_buffer(&buffer, Some(&rendered), &valid, path.as_deref().map(str::as_bytes), false, None,
-                                  0);
+        render_markdown_to_buffer(&buffer, Some(&rendered), &valid, path.as_deref().map(str::as_bytes), false, None, 0);
         // A heading on the first line: no space above it, under the cell bar
         let start = buffer.start_iter();
         let mut end = start;
@@ -282,7 +283,11 @@ fn rendered_view_new(t: &IpynbTab, index: c_uint) -> (gtk4::ScrolledWindow, gtk4
 
 /// The type of a cell: a menu button like the kernel one of the bar
 fn type_menu_new(t: &IpynbTab, index: c_uint, current: c_int) -> gtk4::MenuButton {
-    let types = [(IPYNB_CELL_CODE, tr_text("Code")), (IPYNB_CELL_MARKDOWN, tr_text("Markdown")), (IPYNB_CELL_RAW, tr_text("Raw"))];
+    let types = [
+        (IPYNB_CELL_CODE, tr_text("Code")),
+        (IPYNB_CELL_MARKDOWN, tr_text("Markdown")),
+        (IPYNB_CELL_RAW, tr_text("Raw")),
+    ];
     let button = gtk4::MenuButton::new();
     button.set_has_frame(false);
     button.set_always_show_arrow(true);
@@ -479,18 +484,34 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     actions.add_css_class("ipynb-cell-actions");
     if kind == IPYNB_CELL_CODE {
         actions.append(&cell_button(t, index, c"go-next", &tr_text("Run Cell (Ctrl+Enter)"), ipynb_run_range));
-        actions.append(&cell_button(t, index, c"cell-run-below", &tr_text("Run This Cell and the Ones Below"), ipynb_run_from));
+        actions.append(&cell_button(
+            t,
+            index,
+            c"cell-run-below",
+            &tr_text("Run This Cell and the Ones Below"),
+            ipynb_run_from,
+        ));
     }
-    actions.append(&cell_button(t, index, c"pan-up", &tr_text("Move Cell Up (Alt+Up)"), |t, i| ipynb_select_move(t, i, -1)));
+    actions.append(&cell_button(t, index, c"pan-up", &tr_text("Move Cell Up (Alt+Up)"), |t, i| {
+        ipynb_select_move(t, i, -1)
+    }));
     actions.append(&cell_button(t, index, c"pan-down", &tr_text("Move Cell Down (Alt+Down)"), |t, i| {
         ipynb_select_move(t, i, 1)
     }));
-    actions.append(&cell_button(t, index, c"cell-add-above", &tr_text("Insert Code Cell Above (Alt+Shift+Enter)"), |t, i| {
-        ipynb_tab_insert_cell(t, i, IPYNB_CELL_CODE)
-    }));
-    actions.append(&cell_button(t, index, c"cell-add-below", &tr_text("Insert Code Cell Below (Alt+Enter)"), |t, i| {
-        ipynb_tab_insert_cell(t, i.wrapping_add(1), IPYNB_CELL_CODE)
-    }));
+    actions.append(&cell_button(
+        t,
+        index,
+        c"cell-add-above",
+        &tr_text("Insert Code Cell Above (Alt+Shift+Enter)"),
+        |t, i| ipynb_tab_insert_cell(t, i, IPYNB_CELL_CODE),
+    ));
+    actions.append(&cell_button(
+        t,
+        index,
+        c"cell-add-below",
+        &tr_text("Insert Code Cell Below (Alt+Enter)"),
+        |t, i| ipynb_tab_insert_cell(t, i.wrapping_add(1), IPYNB_CELL_CODE),
+    ));
     actions.append(&cell_button(t, index, c"user-trash", &tr_text("Delete Cell (Alt+Delete)"), ipynb_select_delete));
     head.append(&actions);
     ipynb_select_add_head(t, index, head.upcast_ref());

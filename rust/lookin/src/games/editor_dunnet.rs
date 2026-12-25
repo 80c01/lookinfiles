@@ -8,7 +8,7 @@
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::app_types::EDITOR_MODE_EMACS;
-use crate::editor::editor::{open_buffer, editor_set_tab_mode};
+use crate::editor::editor::{editor_set_tab_mode, open_buffer};
 use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -92,8 +92,12 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
 
     match dunnet_buffer_get(tab) {
         None => {
-            let db = Rc::new(RefCell::new(DunnetBuffer { game: DunnetState::default(), prompt_mark: None, history: Vec::new(),
-                                                         hist_pos: 0 }));
+            let db = Rc::new(RefCell::new(DunnetBuffer {
+                game: DunnetState::default(),
+                prompt_mark: None,
+                history: Vec::new(),
+                hist_pos: 0,
+            }));
             set_rust_data(&buf, DUNNET_BUF_KEY, db.clone());
             dunnet_buffer_start(tab, &buf, &mut db.borrow_mut());
         }
@@ -200,7 +204,11 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
 
     // Command history: M-p / M-n, or Up / Down when on the prompt line
     if (alt && !ctrl && (k == key(gdk::Key::p) || k == key(gdk::Key::n)))
-        || (!ctrl && !alt && !has_sel && on_prompt_line && (keyval == key(gdk::Key::Up) || keyval == key(gdk::Key::Down)))
+        || (!ctrl
+            && !alt
+            && !has_sel
+            && on_prompt_line
+            && (keyval == key(gdk::Key::Up) || keyval == key(gdk::Key::Down)))
     {
         let prev = k == key(gdk::Key::p) || keyval == key(gdk::Key::Up);
         let len = db.history.len() as i32;

@@ -42,16 +42,20 @@ fn media_test_run(desc: &str) -> bool {
     // GStreamer initialized (media_test_init())
     let Ok(pipeline) = gst::parse::launch(desc) else { return false };
     let _ = pipeline.set_state(gst::State::Playing);
-    let ok = pipeline.bus().and_then(|bus| {
-        bus.timed_pop_filtered(gst::ClockTime::from_seconds(20), &[gst::MessageType::Eos, gst::MessageType::Error])
-    }).is_some_and(|msg| msg.type_() == gst::MessageType::Eos);
+    let ok = pipeline
+        .bus()
+        .and_then(|bus| {
+            bus.timed_pop_filtered(gst::ClockTime::from_seconds(20), &[gst::MessageType::Eos, gst::MessageType::Error])
+        })
+        .is_some_and(|msg| msg.type_() == gst::MessageType::Eos);
     let _ = pipeline.set_state(gst::State::Null);
     ok
 }
 
 #[cfg(have_gstreamer)]
 fn media_test_srt(path: &Path, text: &str) {
-    let body = format!("1\n00:00:00,000 --> 00:00:02,000\n{text} one\n\n2\n00:00:02,000 --> 00:00:04,000\n{text} two\n\n");
+    let body =
+        format!("1\n00:00:00,000 --> 00:00:02,000\n{text} one\n\n2\n00:00:02,000 --> 00:00:04,000\n{text} two\n\n");
     let _ = std::fs::write(path, body);
 }
 
@@ -61,18 +65,27 @@ fn media_test_srt(path: &Path, text: &str) {
 /// framework's default handler would report it as "not ok"), and not fatal
 #[cfg(have_gstreamer)]
 unsafe fn media_test_ignored(domain: *const std::ffi::c_char, message: *const std::ffi::c_char) -> bool {
-    super::borrowed(domain) == Some("GStreamer") && super::borrowed(message).is_some_and(|m| m.contains("has no probe with id"))
+    super::borrowed(domain) == Some("GStreamer")
+        && super::borrowed(message).is_some_and(|m| m.contains("has no probe with id"))
 }
 
 #[cfg(have_gstreamer)]
-unsafe extern "C" fn media_test_fatal(domain: *const std::ffi::c_char, _level: glib::ffi::GLogLevelFlags,
-                                      message: *const std::ffi::c_char, _data: glib::ffi::gpointer) -> glib::ffi::gboolean {
+unsafe extern "C" fn media_test_fatal(
+    domain: *const std::ffi::c_char,
+    _level: glib::ffi::GLogLevelFlags,
+    message: *const std::ffi::c_char,
+    _data: glib::ffi::gpointer,
+) -> glib::ffi::gboolean {
     (!media_test_ignored(domain, message)) as glib::ffi::gboolean
 }
 
 #[cfg(have_gstreamer)]
-unsafe extern "C" fn media_test_log(domain: *const std::ffi::c_char, level: glib::ffi::GLogLevelFlags,
-                                    message: *const std::ffi::c_char, data: glib::ffi::gpointer) {
+unsafe extern "C" fn media_test_log(
+    domain: *const std::ffi::c_char,
+    level: glib::ffi::GLogLevelFlags,
+    message: *const std::ffi::c_char,
+    data: glib::ffi::gpointer,
+) {
     if media_test_ignored(domain, message) {
         glib::ffi::g_test_message(c"ignored: %s".as_ptr(), message);
         return;
@@ -100,21 +113,40 @@ pub fn media_test_init() -> bool {
         // SAFETY: the handlers are 'static functions; prev is GLib's handler
         let mut ok = unsafe {
             glib::ffi::g_test_log_set_fatal_handler(Some(media_test_fatal), std::ptr::null_mut());
-            let prev = glib::ffi::g_log_set_default_handler(Some(glib::ffi::g_log_default_handler), std::ptr::null_mut());
+            let prev =
+                glib::ffi::g_log_set_default_handler(Some(glib::ffi::g_log_default_handler), std::ptr::null_mut());
             glib::ffi::g_log_set_default_handler(prev, std::ptr::null_mut());
-            glib::ffi::g_log_set_handler(c"GStreamer".as_ptr(),
-                                         glib::ffi::G_LOG_LEVEL_WARNING | glib::ffi::G_LOG_FLAG_FATAL,
-                                         Some(media_test_log),
-                                         std::mem::transmute::<glib::ffi::GLogFunc, glib::ffi::gpointer>(prev));
-            super::setenv("GST_PLUGIN_FEATURE_RANK",
-                          "pulsesink:NONE,alsasink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,\
+            glib::ffi::g_log_set_handler(
+                c"GStreamer".as_ptr(),
+                glib::ffi::G_LOG_LEVEL_WARNING | glib::ffi::G_LOG_FLAG_FATAL,
+                Some(media_test_log),
+                std::mem::transmute::<glib::ffi::GLogFunc, glib::ffi::gpointer>(prev),
+            );
+            super::setenv(
+                "GST_PLUGIN_FEATURE_RANK",
+                "pulsesink:NONE,alsasink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,\
                            openalsink:NONE,directsoundsink:NONE,wasapisink:NONE,wasapi2sink:NONE,osxaudiosink:NONE,\
-                           sdlaudiosink:NONE");
+                           sdlaudiosink:NONE",
+            );
             gstreamer::init().is_ok()
         };
         const NEEDED: [&str; 17] = [
-            "playbin", "appsink", "videotestsrc", "audiotestsrc", "jpegenc", "jpegdec", "vorbisenc", "vorbisdec",
-            "matroskamux", "matroskademux", "oggmux", "oggdemux", "subparse", "wavenc", "wavparse", "taginject",
+            "playbin",
+            "appsink",
+            "videotestsrc",
+            "audiotestsrc",
+            "jpegenc",
+            "jpegdec",
+            "vorbisenc",
+            "vorbisdec",
+            "matroskamux",
+            "matroskademux",
+            "oggmux",
+            "oggdemux",
+            "subparse",
+            "wavenc",
+            "wavparse",
+            "taginject",
             "fakesink",
         ];
         ok = ok && NEEDED.iter().all(|n| gstreamer::ElementFactory::find(n).is_some());
@@ -212,8 +244,14 @@ fn cover_png() -> Vec<u8> {
         px::gdk_pixbuf_fill(pix, 0x336699ff);
         let mut png: *mut u8 = std::ptr::null_mut();
         let mut len: usize = 0;
-        px::gdk_pixbuf_save_to_buffer(pix, (&mut png as *mut *mut u8).cast(), &mut len, c"png".as_ptr(),
-                                      std::ptr::null_mut(), std::ptr::null::<std::ffi::c_char>());
+        px::gdk_pixbuf_save_to_buffer(
+            pix,
+            (&mut png as *mut *mut u8).cast(),
+            &mut len,
+            c"png".as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null::<std::ffi::c_char>(),
+        );
         glib::gobject_ffi::g_object_unref(pix.cast());
         let out = std::slice::from_raw_parts(png, len).to_vec();
         glib::ffi::g_free(png.cast());
@@ -245,8 +283,18 @@ pub fn media_test_mp3(path: &str, cover: bool) {
         frames.extend_from_slice(&png);
     }
     let n = frames.len() as u32;
-    let mut file = vec![b'I', b'D', b'3', 3, 0, 0, ((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8,
-                        ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8];
+    let mut file = vec![
+        b'I',
+        b'D',
+        b'3',
+        3,
+        0,
+        0,
+        ((n >> 21) & 0x7f) as u8,
+        ((n >> 14) & 0x7f) as u8,
+        ((n >> 7) & 0x7f) as u8,
+        (n & 0x7f) as u8,
+    ];
     file.extend_from_slice(&frames);
     let junk = b"no audio frames here, only tags and words.";
     for _ in 0..20 {

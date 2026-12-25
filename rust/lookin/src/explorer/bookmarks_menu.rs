@@ -3,13 +3,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
+use crate::core::app_events::{
+    APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK,
+};
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
-use crate::explorer::bookmarks::{bm_delete_node, bm_find_row_by_id, bm_selected_node, bm_with, bookmarks_add,
-                                 bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected,
-                                 bookmarks_new_folder, bookmarks_toggle_collapse_expand, bookmarks_toggle_sort};
+use crate::explorer::bookmarks::{
+    bm_delete_node, bm_find_row_by_id, bm_selected_node, bm_with, bookmarks_add, bookmarks_delete_selected,
+    bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected, bookmarks_new_folder,
+    bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
+};
 use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
@@ -23,9 +27,9 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
 
+use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK keys and modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_ALT_MASK;
 const KEY_A_UPPER: c_uint = 0x041;
 const KEY_D_UPPER: c_uint = 0x044;
 const KEY_J_UPPER: c_uint = 0x04a;
@@ -91,7 +95,8 @@ pub fn bookmarks_activate_selected(app: App) {
     if bookmark_target_is_uri(&target) {
         if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
             let reason = e.message();
-            let msg = crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
+            let msg =
+                crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
             bookmark_message(app, &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
         }
         return;
@@ -100,8 +105,16 @@ pub fn bookmarks_activate_selected(app: App) {
     // g_file_test(G_FILE_TEST_EXISTS)
     if !crate::glib::path_from_bytes(&target).exists() {
         let msg = crate::glib::printf_strs(
-            tr_static_cstr("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"), &[&name, &target]);
-        if bookmark_message(app, &tr_text("Missing Location"), &text(&msg), &tr_text("_Remove"), Some(&tr_text("_Keep"))) {
+            tr_static_cstr("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
+            &[&name, &target],
+        );
+        if bookmark_message(
+            app,
+            &tr_text("Missing Location"),
+            &text(&msg),
+            &tr_text("_Remove"),
+            Some(&tr_text("_Keep")),
+        ) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
             if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
@@ -200,8 +213,15 @@ fn tr_text(msgid: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn bm_menu_item(container: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &str, hint: Option<&str>,
-                action: c_int, sensitive: bool) {
+fn bm_menu_item(
+    container: &gtk4::Box,
+    popover: &gtk4::Popover,
+    app: App,
+    text: &str,
+    hint: Option<&str>,
+    action: c_int,
+    sensitive: bool,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);

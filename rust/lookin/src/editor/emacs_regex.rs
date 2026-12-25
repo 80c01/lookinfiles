@@ -48,7 +48,8 @@ fn collection(p: &mut std::iter::Peekable<std::str::Chars>, out: &mut String) ->
             ']' if !first => break,
             '[' if p.peek() == Some(&':') => {
                 let rest: String = p.clone().skip(1).collect();
-                let Some((name, _)) = rest.split_once(":]").filter(|(n, _)| n.chars().all(|c| c.is_ascii_alphabetic())) else {
+                let Some((name, _)) = rest.split_once(":]").filter(|(n, _)| n.chars().all(|c| c.is_ascii_alphabetic()))
+                else {
                     out.push_str("\\[");
                     first = false;
                     continue;
@@ -87,9 +88,27 @@ fn escaped(c: char, p: &mut std::iter::Peekable<std::str::Chars>, out: &mut Stri
         's' | 'S' => {
             let yes = c == 's';
             out.push_str(match p.next() {
-                Some('-' | ' ') => if yes { "\\s" } else { "\\S" },
-                Some('w' | '_') => if yes { "\\w" } else { "\\W" },
-                Some('.') => if yes { "[[:punct:]]" } else { "[^[:punct:]]" },
+                Some('-' | ' ') => {
+                    if yes {
+                        "\\s"
+                    } else {
+                        "\\S"
+                    }
+                }
+                Some('w' | '_') => {
+                    if yes {
+                        "\\w"
+                    } else {
+                        "\\W"
+                    }
+                }
+                Some('.') => {
+                    if yes {
+                        "[[:punct:]]"
+                    } else {
+                        "[^[:punct:]]"
+                    }
+                }
                 None => return Err("Premature end of regular expression".to_string()),
                 _ => return Err("Invalid syntax designator".to_string()),
             });

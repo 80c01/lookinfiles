@@ -2,9 +2,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
 use std::ffi::{CStr, CString};
 
 const MAX_IMPORTS: usize = 100;
@@ -227,7 +227,13 @@ pub fn wasm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>>
     doc.set_layout(true, false);
     doc.field(tr("Format").as_bytes(), &glib::printf_u(&tr("Version %u"), &[i.version]));
     let total_funcs = i.n_imported_funcs.wrapping_add(i.n_defined_funcs);
-    doc.field(tr("Functions").as_bytes(), &glib::printf_u(&tr("%1$u (%2$u defined, %3$u imported)"), &[total_funcs, i.n_defined_funcs, i.n_imported_funcs]));
+    doc.field(
+        tr("Functions").as_bytes(),
+        &glib::printf_u(
+            &tr("%1$u (%2$u defined, %3$u imported)"),
+            &[total_funcs, i.n_defined_funcs, i.n_imported_funcs],
+        ),
+    );
     if i.n_types > 0 {
         doc.field(tr("Types").as_bytes(), i.n_types.to_string().as_bytes());
     }
@@ -236,7 +242,10 @@ pub fn wasm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>>
         let kbs = i.mem_initial_pages.wrapping_mul(64).to_string();
         let max = i.mem_max_pages.to_string();
         let text = if i.has_mem_max {
-            glib::printf_strs(&tr("%1$s pages (%2$s KB), max %3$s pages"), &[pages.as_bytes(), kbs.as_bytes(), max.as_bytes()])
+            glib::printf_strs(
+                &tr("%1$s pages (%2$s KB), max %3$s pages"),
+                &[pages.as_bytes(), kbs.as_bytes(), max.as_bytes()],
+            )
         } else {
             glib::printf_strs(&tr("%1$s pages (%2$s KB), unbounded"), &[pages.as_bytes(), kbs.as_bytes()])
         };

@@ -6,10 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{LspFileEdits, LspTextEdit, LspWorkspaceEdit};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::tab_buffer;

@@ -41,8 +41,11 @@ impl Display {
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                         let pid = std::fs::read_to_string(&claim).ok().and_then(|p| p.trim().parse::<i32>().ok());
                         // SAFETY: signal 0 only checks that the process exists
-                        let gone = pid.is_some_and(|p| p > 0 && unsafe { libc::kill(p, 0) } != 0
-                                                   && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
+                        let gone = pid.is_some_and(|p| {
+                            p > 0
+                                && unsafe { libc::kill(p, 0) } != 0
+                                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+                        });
                         if gone && std::fs::remove_file(&claim).is_ok() {
                             continue; // its runner is gone: try it again
                         }
@@ -111,7 +114,11 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
     // suites run in parallel on one display take each other's focus and
     // active window, so what a window draws (its :backdrop state, the focus
     // ring) changes under a suite
-    let xvfb = Command::new("sh").args(["-c", "command -v xvfb-run"]).stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+    let xvfb = Command::new("sh")
+        .args(["-c", "command -v xvfb-run"])
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut running: Vec<Running> = Vec::new();
     let mut free: Vec<usize> = (0..jobs).rev().collect();
@@ -138,7 +145,11 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             } else {
                 Command::new(&exe)
             };
-            cmd.args(["-p", &format!("/{}", suite.name)]).current_dir(&root).stdout(out).stderr(err).stdin(Stdio::null());
+            cmd.args(["-p", &format!("/{}", suite.name)])
+                .current_dir(&root)
+                .stdout(out)
+                .stderr(err)
+                .stdin(Stdio::null());
             // A process group of its own: a suite that times out is killed
             // with what it started (xvfb-run's Xvfb, helper programs)
             std::os::unix::process::CommandExt::process_group(&mut cmd, 0);

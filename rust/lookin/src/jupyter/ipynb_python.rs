@@ -133,7 +133,12 @@ fn has_jupyter_in(site: &[u8]) -> bool {
 /// The names in a folder (none when it cannot be read)
 fn dir_names(dir: &[u8]) -> Vec<Vec<u8>> {
     std::fs::read_dir(glib::path_from_bytes(dir))
-        .map(|entries| entries.filter_map(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -143,7 +148,9 @@ pub fn venv_has_jupyter(venv: &[u8]) -> bool {
         return true;
     }
     let lib = build(&[venv, b"lib"]);
-    dir_names(&lib).iter().any(|name| name.starts_with(b"python") && has_jupyter_in(&build(&[&lib, name, b"site-packages"])))
+    dir_names(&lib)
+        .iter()
+        .any(|name| name.starts_with(b"python") && has_jupyter_in(&build(&[&lib, name, b"site-packages"])))
 }
 
 /// This process's environment (g_get_environ())
@@ -157,7 +164,11 @@ fn environ_find(envp: &[Vec<u8>], variable: &[u8]) -> Option<usize> {
     envp.iter().position(|e| {
         e.len() > variable.len() && e[variable.len()] == b'=' && {
             let name = &e[..variable.len()];
-            if cfg!(windows) { name.eq_ignore_ascii_case(variable) } else { name == variable }
+            if cfg!(windows) {
+                name.eq_ignore_ascii_case(variable)
+            } else {
+                name == variable
+            }
         }
     })
 }
@@ -257,7 +268,12 @@ fn add_each(out: &mut Vec<Vec<u8>>, parent: &[u8], name: &str) {
 /// The first program called name in the folders of path
 fn add_in_path(out: &mut Vec<Vec<u8>>, path: &[u8], name: &str) {
     let sep = SEARCHPATH_SEPARATOR[0];
-    if let Some(python) = path.split(|&b| b == sep).filter(|d| !d.is_empty()).map(|d| build(&[d, name.as_bytes()])).find(|p| is_program(p)) {
+    if let Some(python) = path
+        .split(|&b| b == sep)
+        .filter(|d| !d.is_empty())
+        .map(|d| build(&[d, name.as_bytes()]))
+        .find(|p| is_program(p))
+    {
         add_found(out, python);
     }
 }
@@ -372,7 +388,10 @@ fn load_choices(file: &[u8]) -> glib::KeyFile {
 pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Option<gtk4::glib::Error>> {
     let dir = glib::until_nul(dir);
     if dir.is_empty() || dir.iter().any(|ch| b"[]\n\r".contains(ch)) {
-        return Err(Some(gtk4::glib::Error::new(gtk4::glib::KeyFileError::InvalidValue, &String::from_utf8_lossy(dir))));
+        return Err(Some(gtk4::glib::Error::new(
+            gtk4::glib::KeyFileError::InvalidValue,
+            &String::from_utf8_lossy(dir),
+        )));
     }
     let kf = load_choices(file);
     let group = glib::cstring(dir);

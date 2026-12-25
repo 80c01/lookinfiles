@@ -54,9 +54,9 @@ struct Book<'a> {
     biff8: bool,
     codepage: c_int,
     date1904: bool,
-    strings: Vec<Vec<u8>>,       // SST
+    strings: Vec<Vec<u8>>,          // SST
     formats: HashMap<u16, Vec<u8>>, // ifmt -> format code
-    xf_formats: Vec<u16>,        // ifmt of each XF
+    xf_formats: Vec<u16>,           // ifmt of each XF
 }
 
 /// One record: type and payload; None at the end or when damaged
@@ -359,7 +359,12 @@ fn literal_section(code: Option<&[u8]>, v: f64) -> Option<Vec<u8>> {
     }
     let sections: Vec<&[u8]> = code.splitn(4, |&c| c == b';').collect();
     let n = sections.len();
-    let literal = sections.iter().all(|s| s.len() >= 2 && s[0] == b'"' && s[s.len() - 1] == b'"' && s[1..].iter().position(|&c| c == b'"') == Some(s.len() - 2));
+    let literal = sections.iter().all(|s| {
+        s.len() >= 2
+            && s[0] == b'"'
+            && s[s.len() - 1] == b'"'
+            && s[1..].iter().position(|&c| c == b'"') == Some(s.len() - 2)
+    });
     if !literal {
         return None;
     }
@@ -416,7 +421,15 @@ fn bool_text(v: u8) -> Vec<u8> {
 /// with its own
 fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, request: &SheetRequest, index: u32, cells: usize) -> usize {
     const CANCEL_RECORDS: u32 = 4096;
-    let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows: request.rows(index), truncated: false, cells, value_column: request.value_column(index), values: Vec::new() };
+    let mut g = Grid {
+        rows: Vec::new(),
+        n_cols: 0,
+        max_rows: request.rows(index),
+        truncated: false,
+        cells,
+        value_column: request.value_column(index),
+        values: Vec::new(),
+    };
     let mut records = 0u32;
     let mut string_cell: Option<(u32, u32)> = None; // a FORMULA waiting for its STRING
     let mut first = true;
@@ -530,7 +543,15 @@ pub fn xls_reader_read(ole: &mut OleReader, request: &SheetRequest) -> Result<Wo
     let biff8 = ole.has(b"Workbook");
     let stream = ole.read(if biff8 { b"Workbook" } else { b"Book" }, BOOK_MAX_STREAM).map_err(fail)?;
     let data = &stream[..];
-    let mut b = Book { data, biff8: false, codepage: 1252, date1904: false, strings: Vec::new(), formats: HashMap::new(), xf_formats: Vec::new() };
+    let mut b = Book {
+        data,
+        biff8: false,
+        codepage: 1252,
+        date1904: false,
+        strings: Vec::new(),
+        formats: HashMap::new(),
+        xf_formats: Vec::new(),
+    };
     let mut sheets: Vec<(u32, u8, Vec<u8>)> = Vec::new(); // position, kind, name
     let mut pos = 0;
     let ok = match next_record(&b, &mut pos) {
@@ -548,7 +569,10 @@ pub fn xls_reader_read(ole: &mut OleReader, request: &SheetRequest) -> Result<Wo
         match kind {
             REC_EOF => break,
             REC_FILEPASS => {
-                return Err(XlsError { error: io_error(IOErrorEnum::PermissionDenied, tr("the workbook is encrypted").as_bytes()), encrypted: true });
+                return Err(XlsError {
+                    error: io_error(IOErrorEnum::PermissionDenied, tr("the workbook is encrypted").as_bytes()),
+                    encrypted: true,
+                });
             }
             REC_CODEPAGE => {
                 if len >= 2 {

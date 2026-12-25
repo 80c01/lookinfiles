@@ -9,7 +9,9 @@ use crate::glib::{self, Arg};
 use crate::mail::mail_msg::mail_msg_read;
 use crate::mail::mail_view::{mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::doc_reader::doc_reader_preview;
-use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties};
+use crate::office::ole_props::{
+    ole_properties_card, ole_properties_new, ole_properties_read, ole_properties_subtitle, OleProperties,
+};
 use crate::office::ole_reader::OleReader;
 use crate::office::ppt_reader::ppt_reader_read;
 use crate::office::slide_render::slide_deck_preview;
@@ -173,15 +175,25 @@ fn subtitle_with_size(props: Option<&OleProperties>, format: c_int, size: i64) -
 
 /// The Outlook message of a compound file as mail_view shows it
 fn outlook_message(ole: &mut OleReader, subtitle: &[u8]) -> Result<OwnedDoc, ::glib::Error> {
-    let msg = mail_msg_read(ole, MAIL_VIEW_MAX_PART).map_err(|message| glib::io_error(::gio::IOErrorEnum::InvalidData, &message))?;
+    let msg = mail_msg_read(ole, MAIL_VIEW_MAX_PART)
+        .map_err(|message| glib::io_error(::gio::IOErrorEnum::InvalidData, &message))?;
     Ok(mail_view_message(&msg, Some(subtitle)))
 }
 
 /// The preview of the compound file at path (see office97.rs); None for
 /// the hex dump (raw, not a Word document)
 #[allow(clippy::too_many_arguments)]
-pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: bool,
-                        table: Option<&TableView>, cancel: Option<&::gio::Cancellable>) -> Result<Option<OwnedDoc>, ::glib::Error> {
+pub fn office97_preview(
+    path: &CStr,
+    name: &[u8],
+    size: i64,
+    max_text: usize,
+    zoom: c_double,
+    max_drawn: c_uint,
+    raw: bool,
+    table: Option<&TableView>,
+    cancel: Option<&::gio::Cancellable>,
+) -> Result<Option<OwnedDoc>, ::glib::Error> {
     let mut reader = OleReader::open(path)?;
     let ole = &mut reader;
     if raw && office97_format(ole) != OFFICE97_WORD {
@@ -207,7 +219,13 @@ pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zo
             let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).unwrap_or(name).to_vec();
             match doc_reader_preview(ole, &title, Some(&subtitle), max_text, !raw, zoom) {
                 Ok(text) => text,
-                Err(e) => summary_because(ole, name, size, Failure::of(e.error, e.encrypted), &tr("The text cannot be read: %s.")),
+                Err(e) => summary_because(
+                    ole,
+                    name,
+                    size,
+                    Failure::of(e.error, e.encrypted),
+                    &tr("The text cannot be read: %s."),
+                ),
             }
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
@@ -224,7 +242,10 @@ pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zo
             doc.set_layout(true, false);
             let sheets = &book.sheets;
             let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", sheets.len() as u64);
-            let subtitle = glib::printf(&format, &[Arg::S(book.format.as_bytes()), Arg::U(sheets.len() as c_uint), Arg::S(&size_text(size))]);
+            let subtitle = glib::printf(
+                &format,
+                &[Arg::S(book.format.as_bytes()), Arg::U(sheets.len() as c_uint), Arg::S(&size_text(size))],
+            );
             doc.title(name, Some(&subtitle));
             if let Some(p) = ole_properties_read(ole) {
                 ole_properties_card(&mut doc, &p);

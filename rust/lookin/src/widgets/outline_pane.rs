@@ -14,8 +14,9 @@
 #![forbid(unsafe_code)]
 
 use super::outline_keys::{on_list_focus_enter, on_list_key, on_search_changed, on_search_key, search_close};
-use crate::code::code_outline_tree::{code_outline_entry_at_line, code_outline_group_label, code_outline_tree,
-                                     CodeOutlineEntry, CodeOutlineNode};
+use crate::code::code_outline_tree::{
+    code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
+};
 use crate::code::code_symbol::code_symbol_kind_name;
 use crate::explorer::nav_keys;
 use crate::gettext::tr;
@@ -64,7 +65,7 @@ pub(super) struct ItemData {
     pub kind: c_int,  // of the symbol, or of a group's symbols
     pub level: c_int, // heading level, 0 for a symbol
     pub declaration: bool,
-    pub entry: c_int,                      // index in the entries, -1 for a group
+    pub entry: c_int,                     // index in the entries, -1 for a group
     pub children: Option<gio::ListStore>, // OutlineItem
 }
 
@@ -165,21 +166,21 @@ pub(super) struct Inner {
     title: gtk::Label,
     pub(super) sort_button: gtk::Button,
     collapse_button: gtk::Button,
-    collapse_shown: Cell<bool>,                 // the collapse button shows "Collapse All"
-    collapse_idle: RefCell<Option<SourceId>>,   // pending update of the collapse button
-    stack: gtk::Stack,                          // "list" or "empty"
+    collapse_shown: Cell<bool>,               // the collapse button shows "Collapse All"
+    collapse_idle: RefCell<Option<SourceId>>, // pending update of the collapse button
+    stack: gtk::Stack,                        // "list" or "empty"
     empty: gtk::Label,
     pub(super) list: gtk::ListView,
     pub(super) selection: gtk::SingleSelection,
     tree: RefCell<Option<gtk::TreeListModel>>,
     pub(super) entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the entries of the rows, None before the first outline
-    jumped: Cell<c_int>,                                              // entry last gone to
+    jumped: Cell<c_int>,                                            // entry last gone to
     sort: Cell<c_int>,
-    collapsed: RefCell<HashSet<String>>, // keys of the rows the user collapsed
-    placing: Cell<bool>,                 // the paned position is being set by the code
-    pub(super) prefix: Cell<c_int>,      // Vim g / z / Ctrl+W, Emacs C-x typed in the list
+    collapsed: RefCell<HashSet<String>>,   // keys of the rows the user collapsed
+    placing: Cell<bool>,                   // the paned position is being set by the code
+    pub(super) prefix: Cell<c_int>,        // Vim g / z / Ctrl+W, Emacs C-x typed in the list
     pub(super) recenter_step: Cell<usize>, // Emacs C-l: center, top, bottom in turn
-    pub(super) search_bar: gtk::Box,     // at the bottom, shown while searching
+    pub(super) search_bar: gtk::Box,       // at the bottom, shown while searching
     pub(super) search_prompt: gtk::Label,
     pub(super) search_entry: gtk::Entry,
     pub(super) search_echo: gtk::Label,
@@ -515,8 +516,8 @@ fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
     click.connect_released(move |gesture, _, _, _| {
         let Some(p) = weak.upgrade() else { return };
         // The row bound to the expander holding the box
-        let row = gesture.widget().and_then(|bx| bx.parent()).and_downcast::<gtk::TreeExpander>()
-                         .and_then(|e| e.list_row());
+        let row =
+            gesture.widget().and_then(|bx| bx.parent()).and_downcast::<gtk::TreeExpander>().and_then(|e| e.list_row());
         if let Some(row) = row {
             activate_row(&p, &row);
         }
@@ -669,9 +670,13 @@ impl OutlinePane {
     /// loading is the text shown before the first outline. Returns the
     /// pane and its GtkPaned, to add to the owner's container: the pane
     /// lives as long as it.
-    pub fn new(content: &impl IsA<gtk::Widget>, get_width: impl Fn() -> c_int + 'static,
-               set_width: impl Fn(c_int) + 'static, loading: &str, callbacks: OutlinePaneCallbacks)
-               -> (OutlinePane, gtk::Paned) {
+    pub fn new(
+        content: &impl IsA<gtk::Widget>,
+        get_width: impl Fn() -> c_int + 'static,
+        set_width: impl Fn(c_int) + 'static,
+        loading: &str,
+        callbacks: OutlinePaneCallbacks,
+    ) -> (OutlinePane, gtk::Paned) {
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
         panel.add_css_class("tagbar");
         panel.set_size_request(MIN_WIDTH, -1);
@@ -774,68 +779,108 @@ impl OutlinePane {
         });
         let weak = Rc::downgrade(&p);
         update_sort_button(&p);
-        p.sort_button.connect_clicked(glib::clone!(#[strong] weak, move |_| {
-            if let Some(p) = weak.upgrade() {
-                toggle_sort(&p);
+        p.sort_button.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    toggle_sort(&p);
+                }
             }
-        }));
+        ));
         update_collapse_button(&p);
-        p.collapse_button.connect_clicked(glib::clone!(#[strong] weak, move |_| {
-            if let Some(p) = weak.upgrade() {
-                toggle_collapse_all(&p);
+        p.collapse_button.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    toggle_collapse_all(&p);
+                }
             }
-        }));
-        close.connect_clicked(glib::clone!(#[strong] weak, move |_| {
-            if let Some(p) = weak.upgrade().filter(|p| !p.detached.get()) {
-                call_close(&p);
+        ));
+        close.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade().filter(|p| !p.detached.get()) {
+                    call_close(&p);
+                }
             }
-        }));
-        factory.connect_setup(glib::clone!(#[strong] weak, move |_, obj| {
-            if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
-                on_setup(&weak, item);
+        ));
+        factory.connect_setup(glib::clone!(
+            #[strong]
+            weak,
+            move |_, obj| {
+                if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+                    on_setup(&weak, item);
+                }
             }
-        }));
-        factory.connect_bind(glib::clone!(#[strong] weak, move |_, obj| {
-            if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
-                on_bind(&p, item);
+        ));
+        factory.connect_bind(glib::clone!(
+            #[strong]
+            weak,
+            move |_, obj| {
+                if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
+                    on_bind(&p, item);
+                }
             }
-        }));
+        ));
         factory.connect_unbind(|_, obj| {
             if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
                 on_unbind(item);
             }
         });
-        p.list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-            let Some(p) = weak.upgrade() else { return };
-            if let Some(row) = p.row_at(position) {
-                activate_row(&p, &row);
+        p.list.connect_activate(glib::clone!(
+            #[strong]
+            weak,
+            move |_, position| {
+                let Some(p) = weak.upgrade() else { return };
+                if let Some(row) = p.row_at(position) {
+                    activate_row(&p, &row);
+                }
             }
-        }));
+        ));
         // Before the list's own keys: the mode decides what the arrows do
         add_keys(&p.list, &weak, on_list_key);
         let focus = gtk::EventControllerFocus::new();
-        focus.connect_enter(glib::clone!(#[strong] weak, move |_| {
-            if let Some(p) = weak.upgrade() {
-                on_list_focus_enter(&p);
+        focus.connect_enter(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    on_list_focus_enter(&p);
+                }
             }
-        }));
+        ));
         p.list.add_controller(focus);
-        p.search_entry.connect_changed(glib::clone!(#[strong] weak, move |entry| {
-            if let Some(p) = weak.upgrade() {
-                on_search_changed(&p, entry);
+        p.search_entry.connect_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |entry| {
+                if let Some(p) = weak.upgrade() {
+                    on_search_changed(&p, entry);
+                }
             }
-        }));
+        ));
         add_keys(&p.search_entry, &weak, on_search_key);
-        paned.connect_max_position_notify(glib::clone!(#[strong] weak, move |_| {
-            if let Some(p) = weak.upgrade() {
-                place_handle(&p);
+        paned.connect_max_position_notify(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(p) = weak.upgrade() {
+                    place_handle(&p);
+                }
             }
-        }));
-        paned.connect_position_notify(glib::clone!(#[strong] weak, move |paned| {
-            if let Some(p) = weak.upgrade() {
-                on_position(&p, paned);
+        ));
+        paned.connect_position_notify(glib::clone!(
+            #[strong]
+            weak,
+            move |paned| {
+                if let Some(p) = weak.upgrade() {
+                    on_position(&p, paned);
+                }
             }
-        }));
+        ));
         set_rust_data(&paned, "outline-pane", p.clone());
         (OutlinePane(p), paned)
     }

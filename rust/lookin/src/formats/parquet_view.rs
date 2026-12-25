@@ -3,11 +3,13 @@
 #![forbid(unsafe_code)]
 
 use super::parquet_codec::io_error;
-use super::parquet_meta::{parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, ParquetMeta};
+use super::parquet_meta::{
+    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, ParquetMeta,
+};
 use super::parquet_pages::{parquet_column_read, ParquetRead};
-use crate::preview::preview_doc::{self as pd, count_text, DocTable, DocWriter};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{self, printf_strs};
+use crate::preview::preview_doc::{self as pd, count_text, DocTable, DocWriter};
 use gtk4::gio::prelude::*;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
@@ -103,15 +105,22 @@ fn append_rows(doc: &mut DocWriter, m: &ParquetMeta, src: &mut Source) {
     table.set_header(&header);
     table.set_row_numbers(true);
     for r in 0..n_rows as usize {
-        let row: Vec<&[u8]> = columns.iter().map(|column| column.get(r).and_then(|c| c.as_deref()).unwrap_or(b"null")).collect();
+        let row: Vec<&[u8]> =
+            columns.iter().map(|column| column.get(r).and_then(|c| c.as_deref()).unwrap_or(b"null")).collect();
         table.add_row(&row);
     }
     doc.add_table(&table);
     if (n_rows as i64) < m.num_rows {
-        doc.note(&printf_strs(&tr("First %1$s of %2$s rows."), &[&count_text(n_rows as u64), &count_text(m.num_rows as u64)]));
+        doc.note(&printf_strs(
+            &tr("First %1$s of %2$s rows."),
+            &[&count_text(n_rows as u64), &count_text(m.num_rows as u64)],
+        ));
     }
     if n_cols < n_leaves {
-        doc.note(&printf_strs(&tr("First %1$s of %2$s columns."), &[&count_text(n_cols as u64), &count_text(n_leaves as u64)]));
+        doc.note(&printf_strs(
+            &tr("First %1$s of %2$s columns."),
+            &[&count_text(n_cols as u64), &count_text(n_leaves as u64)],
+        ));
     }
     for p in &problems {
         doc.note(p);
@@ -130,7 +139,10 @@ fn repetition_name(repetition: c_int) -> Vec<u8> {
 fn append_schema(doc: &mut DocWriter, m: &ParquetMeta) {
     doc.section(tr("Schema").as_bytes());
     let mut table = DocTable::new(6);
-    table.set_header(&[tr("Column"), tr("Type"), tr("Repetition"), tr("Encodings"), tr("Compression"), tr("Size")].map(|h| h.into_bytes()));
+    table.set_header(
+        &[tr("Column"), tr("Type"), tr("Repetition"), tr("Encodings"), tr("Compression"), tr("Size")]
+            .map(|h| h.into_bytes()),
+    );
     table.set_right_aligned(5);
     table.set_max_cell_width(60);
     for (l, leaf) in m.leaves.iter().enumerate() {
@@ -220,11 +232,15 @@ fn append(doc: &mut DocWriter, src: &mut Source) -> Result<(), Error> {
     let mut head = [0u8; 4];
     let mut tail = [0u8; 8];
     let size = src.size;
-    if size < 12 || !src.read(0, &mut head) || !src.read(size - 8, &mut tail) || (&head != b"PAR1" && &head != b"PARE") {
+    if size < 12 || !src.read(0, &mut head) || !src.read(size - 8, &mut tail) || (&head != b"PAR1" && &head != b"PARE")
+    {
         return Err(invalid(tr("not a Parquet file")));
     }
     if &tail[4..] == b"PARE" {
-        doc.field(tr("Encryption").as_bytes(), tr("Encrypted footer: the schema and the data cannot be read.").as_bytes());
+        doc.field(
+            tr("Encryption").as_bytes(),
+            tr("Encrypted footer: the schema and the data cannot be read.").as_bytes(),
+        );
         return Ok(());
     }
     let footer_len = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]);
@@ -261,7 +277,11 @@ pub fn parquet_view_append_bytes(doc: &mut DocWriter, data: &[u8]) -> Result<(),
 
 /// The preview of a Parquet file (only its footer and first pages are
 /// read), or why it cannot be read
-pub fn parquet_view_append_file(doc: &mut DocWriter, file: &gtk4::gio::File, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+pub fn parquet_view_append_file(
+    doc: &mut DocWriter,
+    file: &gtk4::gio::File,
+    cancellable: Option<&Cancellable>,
+) -> Result<(), Error> {
     let stream = file.read(cancellable)?;
     let info = stream.query_info("standard::size", cancellable)?;
     let mut read = |offset: u64, buf: &mut [u8]| {

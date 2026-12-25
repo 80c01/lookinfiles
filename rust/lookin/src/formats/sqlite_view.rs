@@ -5,9 +5,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocWriter, TableView};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{DocWriter, TableView};
 use std::ffi::{c_uint, CStr};
 
 /// The header of an SQLite file
@@ -52,7 +52,10 @@ fn field(doc: &mut DocWriter, label: std::ffi::CString, value: &[u8]) {
 }
 
 fn append_header(doc: &mut DocWriter, h: &SqliteHeader) {
-    let pages = glib::printf(&tr("%1$s × %2$u bytes"), &[glib::Arg::S(h.page_count.to_string().as_bytes()), glib::Arg::U(h.page_size)]);
+    let pages = glib::printf(
+        &tr("%1$s × %2$u bytes"),
+        &[glib::Arg::S(h.page_count.to_string().as_bytes()), glib::Arg::U(h.page_size)],
+    );
     field(doc, tr("Pages"), &pages);
     field(doc, tr("Encoding"), h.encoding.to_bytes());
     let journal: &[u8] = if h.wal { b"write-ahead log (WAL)" } else { b"rollback journal" };
@@ -76,9 +79,9 @@ pub use sqlite::real_text as sqlite_real_text;
 /// The SQLite library (rusqlite), behind the small interface the preview uses
 #[cfg(have_sqlite)]
 mod sqlite {
-    use rusqlite::types::ValueRef;
     use gtk4::gio;
     use gtk4::prelude::CancellableExt;
+    use rusqlite::types::ValueRef;
     use rusqlite::{Connection, OpenFlags};
     use std::ffi::{c_int, CStr};
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -125,7 +128,9 @@ mod sqlite {
     impl Stop {
         fn of(e: &rusqlite::Error) -> Stop {
             match e {
-                rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::OperationInterrupted => Stop::Late,
+                rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::OperationInterrupted => {
+                    Stop::Late
+                }
                 e => Stop::Error(message(e)),
             }
         }
@@ -147,7 +152,12 @@ mod sqlite {
             let deadline = Arc::new(AtomicI64::new(0));
             let d = Arc::clone(&deadline);
             let cancel = cancel.cloned();
-            conn.progress_handler(1000, Some(move || monotonic_time() > d.load(Ordering::Relaxed) || cancel.as_ref().is_some_and(|c| c.is_cancelled())));
+            conn.progress_handler(
+                1000,
+                Some(move || {
+                    monotonic_time() > d.load(Ordering::Relaxed) || cancel.as_ref().is_some_and(|c| c.is_cancelled())
+                }),
+            );
             Ok(Db { conn, deadline })
         }
 
@@ -267,9 +277,9 @@ mod sqlite {
 mod database {
     use super::sqlite::{monotonic_time, Db, Row, Stop, SQLITE_BLOB, SQLITE_NULL};
     use crate::formats::table_order::{matches_text, shown_rows, FirstRows, RowOrder, SortKey, SHOWN_ROWS};
-    use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
     use crate::gettext::tr;
     use crate::glib;
+    use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
     use gtk4::gio::{self, IOErrorEnum};
     use std::ffi::{c_int, c_uint};
 
@@ -356,7 +366,14 @@ mod database {
 
     /// The first limit rows of a table, in its order and through the filter
     /// of view: all its rows are read for them, until whole_deadline
-    fn read_rows(db: &Db, table: &[u8], index: u32, view: Option<&TableView>, limit: usize, whole_deadline: i64) -> Result<TableRows, Vec<u8>> {
+    fn read_rows(
+        db: &Db,
+        table: &[u8],
+        index: u32,
+        view: Option<&TableView>,
+        limit: usize,
+        whole_deadline: i64,
+    ) -> Result<TableRows, Vec<u8>> {
         let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
         let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as c_int);
         let mut sql = [&b"SELECT * FROM "[..], &quote_ident(table)].concat();
@@ -399,7 +416,10 @@ mod database {
         }
         match &t.stop {
             Some(Stop::Late) => {
-                doc.note(&glib::printf_s(&tr("Stopped after %s rows: reading them all takes too long."), &count_text(t.read)));
+                doc.note(&glib::printf_s(
+                    &tr("Stopped after %s rows: reading them all takes too long."),
+                    &count_text(t.read),
+                ));
                 if filtered || sort.is_some() {
                     doc.note(tr("The rest of the table is neither sorted nor filtered.").as_bytes());
                 }
@@ -446,7 +466,8 @@ mod database {
 
     /// The SQL of a table on one line, cut after 160 characters
     fn append_sql(doc: &mut DocWriter, sql: &[u8]) {
-        let one_line: Vec<u8> = glib::until_nul(sql).iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
+        let one_line: Vec<u8> =
+            glib::until_nul(sql).iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
         if glib::utf8_strlen(&one_line) > 160 {
             doc.append_styled(STYLE_COMMENT, &glib::utf8_substring(&one_line, 0, 160));
             doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
@@ -472,11 +493,22 @@ mod database {
         doc.add_table(&list);
     }
 
-    pub(super) fn append_database(doc: &mut DocWriter, path: &[u8], view: Option<&TableView>, cancel: Option<&gio::Cancellable>) -> Result<(), gtk4::glib::Error> {
-        let uri = glib::cstring(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
+    pub(super) fn append_database(
+        doc: &mut DocWriter,
+        path: &[u8],
+        view: Option<&TableView>,
+        cancel: Option<&gio::Cancellable>,
+    ) -> Result<(), gtk4::glib::Error> {
+        let uri =
+            glib::cstring(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
         let db = match Db::open(&uri, cancel) {
             Ok(db) => db,
-            Err(message) => return Err(glib::io_error(IOErrorEnum::Failed, &message.unwrap_or_else(|| tr("cannot open").into_bytes()))),
+            Err(message) => {
+                return Err(glib::io_error(
+                    IOErrorEnum::Failed,
+                    &message.unwrap_or_else(|| tr("cannot open").into_bytes()),
+                ))
+            }
         };
         db.set_deadline(monotonic_time() + QUERY_BUDGET_US);
 
@@ -496,7 +528,11 @@ mod database {
         }
         doc.append(b"\n");
         let shown = if items.len() > 1 { view.and_then(|v| v.sheet) } else { Some(0) };
-        doc.set_sheets(items.iter().map(|it| it.name.clone().unwrap_or_default()).collect(), shown, tr("All Tables").as_bytes());
+        doc.set_sheets(
+            items.iter().map(|it| it.name.clone().unwrap_or_default()).collect(),
+            shown,
+            tr("All Tables").as_bytes(),
+        );
         let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
         let items: Vec<(u32, &SchemaItem)> = (0..).zip(&items).filter(|(i, _)| shown.is_none_or(|s| s == *i)).collect();
         if !filtered {
@@ -531,7 +567,13 @@ mod database {
 
 /// The header fields, and with SQLite the tables, their row counts and
 /// columns and their first rows as view asks; or why there are none
-pub fn sqlite_view_append(doc: &mut DocWriter, path: &[u8], head: &[u8], view: Option<&TableView>, cancel: Option<&gtk4::gio::Cancellable>) -> Result<(), gtk4::glib::Error> {
+pub fn sqlite_view_append(
+    doc: &mut DocWriter,
+    path: &[u8],
+    head: &[u8],
+    view: Option<&TableView>,
+    cancel: Option<&gtk4::gio::Cancellable>,
+) -> Result<(), gtk4::glib::Error> {
     let Some(header) = sqlite_view_read_header(head) else {
         return Err(glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, tr("not an SQLite database").as_bytes()));
     };

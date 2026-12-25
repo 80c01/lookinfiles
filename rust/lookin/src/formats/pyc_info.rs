@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
 use std::ffi::CStr;
 
 const MAX_PYC_DEPTH: u32 = 40;
@@ -380,7 +380,8 @@ pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, Vec<u8>> {
         return Err(tr("invalid .pyc magic delimiter").into_bytes());
     }
     let magic = u16::from_le_bytes([data[0], data[1]]);
-    let (mut flags, mut hash_based, mut check_hash, mut source_mtime, mut source_size) = (0u32, false, false, 0i64, 0u32);
+    let (mut flags, mut hash_based, mut check_hash, mut source_mtime, mut source_size) =
+        (0u32, false, false, 0i64, 0u32);
     let mut hash_hex = None;
     let pos;
     if magic >= 3390 {

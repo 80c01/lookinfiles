@@ -65,7 +65,6 @@ impl Planted {
             ..Default::default()
         });
     }
-
 }
 
 impl std::ops::Deref for Planted {

@@ -5,12 +5,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
+use crate::core::app_types::{App, SIDEBAR_VIEW_FILES};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
 use crate::editor::editor::editor_open;
-use crate::explorer::file_moves::{expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename,
-                                  file_moves_trash};
+use crate::explorer::file_moves::{
+    expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename, file_moves_trash,
+};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row};
 use crate::gettext::tr;
 use crate::glib::{self as g, basename, build_filename, dirname, path_bytes, path_from_bytes, strip};
@@ -67,15 +68,21 @@ fn box_with_margins() -> gtk4::Box {
 fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(c_int) -> bool + 'static) -> c_int {
     let main_loop = glib::MainLoop::new(None, false);
     let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
-    let id = dlg.connect_response(glib::clone!(#[strong] main_loop, #[strong] response, move |_, r| {
-        if !accept(r) {
-            return; // keep the dialog open
+    let id = dlg.connect_response(glib::clone!(
+        #[strong]
+        main_loop,
+        #[strong]
+        response,
+        move |_, r| {
+            if !accept(r) {
+                return; // keep the dialog open
+            }
+            response.set(r);
+            if main_loop.is_running() {
+                main_loop.quit();
+            }
         }
-        response.set(r);
-        if main_loop.is_running() {
-            main_loop.quit();
-        }
-    }));
+    ));
     dlg.present();
     focus_in();
     main_loop.run();
@@ -86,8 +93,14 @@ fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(c_int) ->
 
 /// Modal dialog with a message and, when entry_text is Some, a text entry.
 /// Returns the response and the trimmed entry text on OK.
-fn run_dialog(parent: Option<&gtk4::Window>, title: &str, message: &str, entry_text: Option<&str>, select_stem: bool,
-              ok_label: &str) -> (c_int, Option<Vec<u8>>) {
+fn run_dialog(
+    parent: Option<&gtk4::Window>,
+    title: &str,
+    message: &str,
+    entry_text: Option<&str>,
+    select_stem: bool,
+    ok_label: &str,
+) -> (c_int, Option<Vec<u8>>) {
     let dlg = AppDialog::new(Some(title), parent);
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
@@ -115,7 +128,8 @@ fn run_dialog(parent: Option<&gtk4::Window>, title: &str, message: &str, entry_t
             (Some(entry), Some(t)) => {
                 entry.grab_focus();
                 // Select the name without its extension, like file managers do
-                let end = t.rfind('.').filter(|&i| select_stem && i > 0).map_or(-1, |i| t[..i].chars().count() as c_int);
+                let end =
+                    t.rfind('.').filter(|&i| select_stem && i > 0).map_or(-1, |i| t[..i].chars().count() as c_int);
                 entry.select_region(0, end);
             }
             _ => {
@@ -189,7 +203,8 @@ fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
     if t.is_empty() {
         return None;
     }
-    let abs = if t[0] == b'~' && (t.len() == 1 || t[1] == b'/') { build_filename(&home_dir(), &t[1..]) } else { t.to_vec() };
+    let abs =
+        if t[0] == b'~' && (t.len() == 1 || t[1] == b'/') { build_filename(&home_dir(), &t[1..]) } else { t.to_vec() };
     let rel = base_dir.filter(|b| g::path_is_absolute(b));
     Some(g::canonicalize_filename(&abs, rel))
 }
@@ -253,29 +268,40 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
 
     let made: Rc<RefCell<Option<(Vec<u8>, Vec<u8>)>>> = Rc::default();
     let base = base_dir(app);
-    let accept = glib::clone!(#[weak] name_entry, #[weak] dir_entry, #[strong] made, #[upgrade_or] true, move |r: c_int| {
-        if r != APP_RESPONSE_OK {
-            return true;
-        }
-        let name = stripped(&name_entry);
-        let dir_text = dir_entry.text();
-        // "server:~/x": the mounted machine's folder
-        let dir = parse_remote(app, dir_text.as_bytes()).unwrap_or_else(|| parse_dir(dir_text.as_bytes(), base.as_deref()));
-        if !is_valid_name(&name) {
-            mark_invalid(&name_entry);
-            return false;
-        }
-        match dir.filter(|d| vfs_file_test(d, G_FILE_TEST_IS_DIR)) {
-            Some(dir) => {
-                made.replace(Some((name, dir)));
-                true
+    let accept = glib::clone!(
+        #[weak]
+        name_entry,
+        #[weak]
+        dir_entry,
+        #[strong]
+        made,
+        #[upgrade_or]
+        true,
+        move |r: c_int| {
+            if r != APP_RESPONSE_OK {
+                return true;
             }
-            None => {
-                mark_invalid(&dir_entry);
-                false
+            let name = stripped(&name_entry);
+            let dir_text = dir_entry.text();
+            // "server:~/x": the mounted machine's folder
+            let dir = parse_remote(app, dir_text.as_bytes())
+                .unwrap_or_else(|| parse_dir(dir_text.as_bytes(), base.as_deref()));
+            if !is_valid_name(&name) {
+                mark_invalid(&name_entry);
+                return false;
+            }
+            match dir.filter(|d| vfs_file_test(d, G_FILE_TEST_IS_DIR)) {
+                Some(dir) => {
+                    made.replace(Some((name, dir)));
+                    true
+                }
+                None => {
+                    mark_invalid(&dir_entry);
+                    false
+                }
             }
         }
-    });
+    );
     let response = run_until(
         &dlg,
         || {

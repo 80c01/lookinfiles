@@ -2,8 +2,8 @@
 //! (preview/dir_summary.rs)
 #![forbid(unsafe_code)]
 
-use crate::gettext::{ntr, tr};
 use crate::core::file_types::file_kind_from_name;
+use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring};
 use std::collections::HashSet;
 use std::ffi::{c_int, c_long, CStr, CString};
@@ -134,7 +134,10 @@ impl DirSummary {
     pub fn kinds_line(&self) -> Option<Vec<u8>> {
         let k = &self.kinds;
         let docs: u32 = DOC_KINDS.iter().map(|&i| k[i]).sum();
-        let other: u32 = (0..=KIND_LAST).filter(|i| !DOC_KINDS.contains(i) && ![KIND_IMAGE, KIND_VIDEO, KIND_AUDIO].contains(i)).map(|i| k[i]).sum();
+        let other: u32 = (0..=KIND_LAST)
+            .filter(|i| !DOC_KINDS.contains(i) && ![KIND_IMAGE, KIND_VIDEO, KIND_AUDIO].contains(i))
+            .map(|i| k[i])
+            .sum();
         let (images, videos, audios) = (k[KIND_IMAGE], k[KIND_VIDEO], k[KIND_AUDIO]);
         let parts = [
             (docs, ntr("%u document", "%u documents", docs as u64)),
@@ -178,8 +181,9 @@ fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: c_int) -> std
     let res = match sort {
         SORT_DATE => b.mtime.cmp(&a.mtime),
         SORT_SIZE => b.size.cmp(&a.size),
-        SORT_EXT => glib::casefold(name_extension(a.name.to_bytes()))
-            .cmp(&glib::casefold(name_extension(b.name.to_bytes()))),
+        SORT_EXT => {
+            glib::casefold(name_extension(a.name.to_bytes())).cmp(&glib::casefold(name_extension(b.name.to_bytes())))
+        }
         _ => Equal,
     };
     if res != Equal {

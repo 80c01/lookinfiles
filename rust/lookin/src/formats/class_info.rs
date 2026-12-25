@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
 
 const JAVA_CLASS_MAGIC: u32 = 0xCAFEBABE;
 const MAX_FIELDS_SHOWN: u32 = 200;
@@ -202,7 +202,16 @@ fn method_signature(name: &[u8], desc: &[u8]) -> Vec<u8> {
 }
 
 fn member_flags(flags: u16) -> Vec<u8> {
-    let names: [(u16, &str); 8] = [(0x0001, "public "), (0x0002, "private "), (0x0004, "protected "), (0x0008, "static "), (0x0010, "final "), (0x0400, "abstract "), (0x0040, "volatile "), (0x0080, "transient ")];
+    let names: [(u16, &str); 8] = [
+        (0x0001, "public "),
+        (0x0002, "private "),
+        (0x0004, "protected "),
+        (0x0008, "static "),
+        (0x0010, "final "),
+        (0x0400, "abstract "),
+        (0x0040, "volatile "),
+        (0x0080, "transient "),
+    ];
     names.iter().filter(|(bit, _)| flags & bit != 0).flat_map(|(_, n)| n.bytes()).collect()
 }
 
@@ -275,7 +284,9 @@ pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
         return fail(tr("invalid constant pool count"));
     }
     let Some(cp) = read_pool(&mut r, cp_count) else { return fail(tr("corrupted constant pool")) };
-    let (Some(access_flags), Some(this_idx), Some(super_idx), Some(interfaces_count)) = (r.u16(), r.u16(), r.u16(), r.u16()) else {
+    let (Some(access_flags), Some(this_idx), Some(super_idx), Some(interfaces_count)) =
+        (r.u16(), r.u16(), r.u16(), r.u16())
+    else {
         return fail(tr("truncated class declaration"));
     };
     let mut info = ClassInfo { major, minor, access_flags, ..ClassInfo::default() };
@@ -293,7 +304,9 @@ pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
     if let Some(count) = r.u16() {
         let mut i = 0;
         while i < count && r.more() {
-            let (Some(flags), Some(name), Some(desc), Some(attrs)) = (r.u16(), r.u16(), r.u16(), r.u16()) else { break };
+            let (Some(flags), Some(name), Some(desc), Some(attrs)) = (r.u16(), r.u16(), r.u16(), r.u16()) else {
+                break;
+            };
             if let (Some(name), Some(desc)) = (cp_utf8(&cp, name), cp_utf8(&cp, desc)) {
                 if (fields.len() as u32) < MAX_FIELDS_SHOWN {
                     let ty = descriptor_type(desc, &mut 0);
@@ -309,7 +322,9 @@ pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
     if let Some(count) = r.u16() {
         let mut i = 0;
         while i < count && r.more() {
-            let (Some(flags), Some(name), Some(desc), Some(attrs)) = (r.u16(), r.u16(), r.u16(), r.u16()) else { break };
+            let (Some(flags), Some(name), Some(desc), Some(attrs)) = (r.u16(), r.u16(), r.u16(), r.u16()) else {
+                break;
+            };
             if let (Some(name), Some(desc)) = (cp_utf8(&cp, name), cp_utf8(&cp, desc)) {
                 if (methods.len() as u32) < MAX_METHODS_SHOWN {
                     methods.push([member_flags(flags), method_signature(name, desc)].concat());

@@ -1,7 +1,10 @@
 //! The formats of libarchive for archive_listing (`have_libarchive`): every
 //! archive it reads, and single compressed files through its raw format.
 
-use super::{is_cancelled, ArchiveEntry, ArchiveListing, ENTRY_DIR, ENTRY_FILE, ENTRY_HARDLINK, ENTRY_OTHER, ENTRY_SYMLINK, GZIP_TAR_MAX_US, INNER_HEAD};
+use super::{
+    is_cancelled, ArchiveEntry, ArchiveListing, ENTRY_DIR, ENTRY_FILE, ENTRY_HARDLINK, ENTRY_OTHER, ENTRY_SYMLINK,
+    GZIP_TAR_MAX_US, INNER_HEAD,
+};
 use crate::gettext::{tr, N_};
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
@@ -142,7 +145,12 @@ impl Reader {
     /// The codes of its filters, and its format code
     fn codes(&self) -> (Vec<c_int>, c_int) {
         // SAFETY: an archive, filter indexes below its count
-        unsafe { ((0..archive_filter_count(self.0)).map(|i| archive_filter_code(self.0, i)).collect(), archive_format(self.0)) }
+        unsafe {
+            (
+                (0..archive_filter_count(self.0)).map(|i| archive_filter_code(self.0, i)).collect(),
+                archive_format(self.0),
+            )
+        }
     }
 
     /// "xz", "bzip2"... of the outer compression, none if none
@@ -199,7 +207,10 @@ fn list_single(path: &CStr) -> Result<ArchiveListing, Error> {
     let mut a = match a {
         Some(r) if header_ok && r.filter_label().is_some() => r,
         other => {
-            let message = other.as_ref().and_then(Reader::error_string).unwrap_or_else(|| tr("unknown archive format").into_bytes());
+            let message = other
+                .as_ref()
+                .and_then(Reader::error_string)
+                .unwrap_or_else(|| tr("unknown archive format").into_bytes());
             return Err(glib::io_error(IOErrorEnum::NotSupported, &message));
         }
     };
@@ -219,7 +230,11 @@ fn list_single(path: &CStr) -> Result<ArchiveListing, Error> {
     Ok(l)
 }
 
-pub(super) fn list(path: &[u8], max_entries: c_uint, cancellable: Option<&Cancellable>) -> Result<ArchiveListing, Error> {
+pub(super) fn list(
+    path: &[u8],
+    max_entries: c_uint,
+    cancellable: Option<&Cancellable>,
+) -> Result<ArchiveListing, Error> {
     let path = glib::cstring(path);
     let Some(mut a) = Reader::open(&path, false) else { return list_single(&path) };
     let (rc, mut entry) = a.next_entry(false);
@@ -249,7 +264,10 @@ pub(super) fn list(path: &[u8], max_entries: c_uint, cancellable: Option<&Cancel
         let path_utf8 = glib::make_valid(&e.name.unwrap_or_default());
         let size = if kind == ENTRY_FILE { e.size as u64 } else { 0 };
         let link = target.map(|t| glib::make_valid(&t));
-        l.add(max_entries, ArchiveEntry { path: path_utf8, kind, size, packed: -1, mtime: e.mtime, link, encrypted: e.encrypted });
+        l.add(
+            max_entries,
+            ArchiveEntry { path: path_utf8, kind, size, packed: -1, mtime: e.mtime, link, encrypted: e.encrypted },
+        );
         if gtk4::glib::monotonic_time() - start > GZIP_TAR_MAX_US || is_cancelled(cancellable) {
             l.incomplete = true;
             break;

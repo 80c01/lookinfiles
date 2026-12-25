@@ -96,7 +96,13 @@ extern "system" {
 
 extern "C" {
     fn g_win32_error_message(error: c_int) -> *mut c_char;
-    fn g_utf8_to_utf16(s: *const c_char, len: std::ffi::c_long, read: *mut std::ffi::c_long, written: *mut std::ffi::c_long, error: *mut *mut c_void) -> *mut u16;
+    fn g_utf8_to_utf16(
+        s: *const c_char,
+        len: std::ffi::c_long,
+        read: *mut std::ffi::c_long,
+        written: *mut std::ffi::c_long,
+        error: *mut *mut c_void,
+    ) -> *mut u16;
     fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
     fn g_idle_add(function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void) -> u32;
 }
@@ -106,8 +112,8 @@ const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 /// What the reader thread and the main thread share
 struct Shared {
     console: Handle,
-    input: Handle,  // we write what the user types here
-    output: Handle, // the reader thread reads the console here
+    input: Handle,                   // we write what the user types here
+    output: Handle,                  // the reader thread reads the console here
     pending: Mutex<(Vec<u8>, bool)>, // read, not yet handed to the main thread; idle queued
     closed: AtomicBool,
     output_func: VtPtyOutputFunc, // called on the main thread only
@@ -255,7 +261,9 @@ pub unsafe fn spawn(
         return null_mut();
     };
     let (mut in_read, mut in_write, mut out_read, mut out_write) = (null_mut(), null_mut(), null_mut(), null_mut());
-    if CreatePipe(&mut in_read, &mut in_write, null_mut(), 0) == 0 || CreatePipe(&mut out_read, &mut out_write, null_mut(), 0) == 0 {
+    if CreatePipe(&mut in_read, &mut in_write, null_mut(), 0) == 0
+        || CreatePipe(&mut out_read, &mut out_write, null_mut(), 0) == 0
+    {
         let msg = win32_message(GetLastError());
         spawn_error(error, SPAWN_ERROR_FAILED, &tr("Cannot create pipes: %s"), &[&msg]);
         if !in_read.is_null() {

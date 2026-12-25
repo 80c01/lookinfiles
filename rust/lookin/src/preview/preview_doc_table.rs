@@ -20,11 +20,11 @@ pub struct PreviewTable {
     header: Option<Vec<Vec<u8>>>, // n_cols cells
     rows: Vec<Vec<Vec<u8>>>,      // n_cols cells each
     row_numbers: bool,
-    numbers: Vec<c_uint>,         // the number of each row (empty: 1, 2...)
-    sortable: bool,               // its columns go in PreviewDoc.columns
-    sheet: u32,                   // its index in the file
+    numbers: Vec<c_uint>, // the number of each row (empty: 1, 2...)
+    sortable: bool,       // its columns go in PreviewDoc.columns
+    sheet: u32,           // its index in the file
     sort: Option<TableSort>,
-    names_row: Option<usize>,     // the row that names the columns
+    names_row: Option<usize>, // the row that names the columns
     max_cell: c_uint,
     right: Vec<bool>, // n_cols: right-aligned columns
 }
@@ -44,7 +44,19 @@ fn clean_cell(cell: &[u8]) -> Vec<u8> {
 impl PreviewTable {
     pub fn new(n_cols: c_uint) -> Self {
         let n_cols = n_cols.max(1);
-        PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, numbers: Vec::new(), sortable: false, sheet: 0, sort: None, names_row: None, max_cell: 40, right: vec![false; n_cols as usize] }
+        PreviewTable {
+            n_cols,
+            header: None,
+            rows: Vec::new(),
+            row_numbers: false,
+            numbers: Vec::new(),
+            sortable: false,
+            sheet: 0,
+            sort: None,
+            names_row: None,
+            max_cell: 40,
+            right: vec![false; n_cols as usize],
+        }
     }
 
     pub fn n_cols(&self) -> c_uint {
@@ -97,7 +109,13 @@ impl PreviewTable {
     /// The arrow before the name of the column sorted by
     fn arrow(&self, c: usize) -> &'static str {
         match self.sort {
-            Some(s) if s.column as usize == c => if s.descending { "▼ " } else { "▲ " },
+            Some(s) if s.column as usize == c => {
+                if s.descending {
+                    "▼ "
+                } else {
+                    "▲ "
+                }
+            }
             _ => "",
         }
     }
@@ -232,7 +250,16 @@ enum Line {
 
 /// One table line: cells padded to their column width, joined by " │ "
 #[allow(clippy::too_many_arguments)]
-fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], number: &[u8], number_width: c_uint, widths: &[c_uint], numeric: &[bool], line: Line) {
+fn append_table_line(
+    doc: &mut PreviewDoc,
+    t: &PreviewTable,
+    cells: &[Vec<u8>],
+    number: &[u8],
+    number_width: c_uint,
+    widths: &[c_uint],
+    numeric: &[bool],
+    line: Line,
+) {
     let header = line == Line::Header;
     if t.row_numbers {
         let w = text_width(number);
@@ -265,7 +292,14 @@ fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], 
             append_spaces(doc, pad);
         }
         if header && t.sortable {
-            doc.columns.push(PreviewColumn { start, end: doc.n_chars, name: cells[c].clone(), label: None, sheet: t.sheet, column: c as u32 });
+            doc.columns.push(PreviewColumn {
+                start,
+                end: doc.n_chars,
+                name: cells[c].clone(),
+                label: None,
+                sheet: t.sheet,
+                column: c as u32,
+            });
         }
         if line == Line::Names && t.sortable {
             if let Some(column) = doc.columns.iter_mut().find(|k| k.sheet == t.sheet && k.column == c as u32) {

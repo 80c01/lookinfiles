@@ -10,33 +10,35 @@
 
 #![forbid(unsafe_code)]
 
-use super::vim_engine_ex::{confirm_end, confirm_key, cmdline_cancel, cmdline_submit, highlight_changes, highlight_search, word_under_cursor};
+use super::vim_engine_ex::{
+    cmdline_cancel, cmdline_submit, confirm_end, confirm_key, highlight_changes, highlight_search, word_under_cursor,
+};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
+use super::vim_engine_map::{cmdline_key, drop_held, map_key};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
 use super::vim_engine_normal::{exec_simple, open_cmdline_for};
 use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, motion_range};
+pub use super::vim_engine_state::*;
 use super::vim_engine_surround::exec_surround;
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
+use super::vim_ex::join_search;
+use super::vim_host::NoHost;
+pub use super::vim_host::VimHost;
 use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
-use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
-use crate::vim::vim_text::push_n;
-use crate::glib::until_nul;
-pub use super::vim_engine_state::*;
-pub use super::vim_text::Z;
-use super::vim_engine_map::{cmdline_key, drop_held, map_key};
-pub use super::vim_host::VimHost;
-use super::vim_ex::join_search;
-use super::vim_host::NoHost;
 pub use super::vim_shared::VimOptions;
 use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
+pub use super::vim_text::Z;
+use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
+use crate::glib::until_nul;
 use crate::theme::text_tags::{text_tag_create, TagVal};
+use crate::vim::vim_text::push_n;
+use gtk4::glib::clone;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
-use gtk4::glib::clone;
 
 /// VimMode
 pub const VIM_MODE_NORMAL: c_int = 0;
@@ -53,7 +55,6 @@ pub const VIM_SCROLL_CURSOR_CENTER: c_int = 0;
 pub const VIM_SCROLL_CURSOR_TOP: c_int = 1;
 pub const VIM_SCROLL_CURSOR_BOTTOM: c_int = 2;
 pub const VIM_SCROLL_LINES: c_int = 3;
-
 
 pub const MODE_NORMAL: c_int = 0;
 pub const MODE_INSERT: c_int = 1;
@@ -134,7 +135,7 @@ pub struct VimRange {
     pub line1: c_int,
     pub line2: c_int, // lines (block and linewise)
     pub vcol1: c_int,
-    pub vcol2: c_int, // block columns, inclusive (vcol2 VIM_MAXCOL: to the line end)
+    pub vcol2: c_int,  // block columns, inclusive (vcol2 VIM_MAXCOL: to the line end)
     pub cursor: c_int, // offset where the cursor goes (charwise and linewise)
 }
 
@@ -147,26 +148,26 @@ pub struct VimEngine {
     pub nomap: Cell<c_int>,      // > 0: keys are not mapped (., :normal)
     pub sourcing: Cell<bool>,    // running a vimrc: errors go to source_error
     pub source_error: RefCell<Option<Vec<u8>>>,
-    pub id: u32,             // its number among the engines
+    pub id: u32,               // its number among the engines
     pub shared: Rc<VimShared>, // registers, macros, searches... of all the files
     pub mode: Cell<c_int>,
 
     pub pending: RefCell<Vec<u32>>, // keys of the command being typed
 
     // Command line
-    pub cl_prompt: Cell<u32>,       // ':' '/' '?' (0: closed)
-    pub cl_internal: Cell<bool>,    // typed through feed() (replay)
-    pub cl_text: RefCell<Vec<u8>>,     // internal command line text
-    pub cl_left: Cell<c_int>,          // its cursor, in characters from the end
+    pub cl_prompt: Cell<u32>,        // ':' '/' '?' (0: closed)
+    pub cl_internal: Cell<bool>,     // typed through feed() (replay)
+    pub cl_text: RefCell<Vec<u8>>,   // internal command line text
+    pub cl_left: Cell<c_int>,        // its cursor, in characters from the end
     pub cl_return_mode: Cell<c_int>, // mode under the command line
-    pub cl_has_op: Cell<bool>,      // operator waiting for a / ? motion
+    pub cl_has_op: Cell<bool>,       // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
     pub cl_filter: Cell<Option<VimCmd>>, // the ! operator that opened it
-    pub cl_count: Cell<c_int>, // [count]/ (0: none)
-    pub cl_origin: Cell<c_int>, // cursor offset when the command line opened
+    pub cl_count: Cell<c_int>,           // [count]/ (0: none)
+    pub cl_origin: Cell<c_int>,          // cursor offset when the command line opened
     pub hist_pos: Cell<c_int>,
     pub cl_prefill: RefCell<Option<Vec<u8>>>, // text the command line opened with ('<,'>)
-    pub global_depth: Cell<c_int>,         // :global running
+    pub global_depth: Cell<c_int>,            // :global running
 
     // Visual mode
     pub vis_anchor: RefCell<Option<gtk4::TextMark>>,
@@ -187,12 +188,12 @@ pub struct VimEngine {
     pub ins_count: Cell<c_int>,
     pub ins_kind: Cell<u32>,
     pub ins_start: RefCell<Option<gtk4::TextMark>>,
-    pub ins_ctrl_o: Cell<bool>,     // Ctrl-O: back to Insert after one command
-    pub ins_ctrl_r: Cell<bool>,     // Ctrl-R: next key names a register
-    pub ins_ctrl_x: Cell<bool>,     // Ctrl-X: next key names a completion
-    pub ins_ctrl_v: Cell<bool>,     // Ctrl-V: next key is inserted literally
-    pub ins_indented: Cell<bool>,   // the line holds only the indent put by autoindent
-    pub ins_repeating: Cell<bool>,  // replaying the session for a count
+    pub ins_ctrl_o: Cell<bool>,          // Ctrl-O: back to Insert after one command
+    pub ins_ctrl_r: Cell<bool>,          // Ctrl-R: next key names a register
+    pub ins_ctrl_x: Cell<bool>,          // Ctrl-X: next key names a completion
+    pub ins_ctrl_v: Cell<bool>,          // Ctrl-V: next key is inserted literally
+    pub ins_indented: Cell<bool>,        // the line holds only the indent put by autoindent
+    pub ins_repeating: Cell<bool>,       // replaying the session for a count
     pub replace_stack: RefCell<Vec<u8>>, // Replace mode: characters overwritten (0x1: appended)
     // Keyword completion (Ctrl-N / Ctrl-P)
     pub compl_words: RefCell<Option<Vec<Vec<u8>>>>,
@@ -221,29 +222,28 @@ pub struct VimEngine {
     pub change_pos: Cell<c_int>,
 
     // Search
-    pub hl_active: Cell<bool>,    // hlsearch shown (until :noh)
-    pub buffer_dirty: Cell<bool>, // buffer changed since the highlight
+    pub hl_active: Cell<bool>,                 // hlsearch shown (until :noh)
+    pub buffer_dirty: Cell<bool>,              // buffer changed since the highlight
     pub changed: Cell<Option<(c_int, c_int)>>, // between these offsets
-    pub highlight_all: Cell<bool>, // to do again in the whole text
-    pub confirm: RefCell<Option<Confirm>>, // :s///c waiting for an answer
-    pub confirm_stale: Cell<bool>,         // the text changed under it
+    pub highlight_all: Cell<bool>,             // to do again in the whole text
+    pub confirm: RefCell<Option<Confirm>>,     // :s///c waiting for an answer
+    pub confirm_stale: Cell<bool>,             // the text changed under it
 
     // Macros
     pub macro_depth: Cell<c_int>,
 
-
     pub tag_visual: gtk4::TextTag,
     pub tag_search: gtk4::TextTag,
     pub tag_incsearch: gtk4::TextTag,
-    pub self_edit: Cell<c_int>,           // > 0: changes made by the engine are not recorded
-    pub undo_steps: RefCell<Vec<UndoStep>>,  // steps [0, undo_pos) are applied
+    pub self_edit: Cell<c_int>,             // > 0: changes made by the engine are not recorded
+    pub undo_steps: RefCell<Vec<UndoStep>>, // steps [0, undo_pos) are applied
     pub undo_pos: Cell<c_int>,
     pub undo_cur: RefCell<Option<UndoStep>>, // step being recorded
-    pub undoing: Cell<bool>,              // applying undo / redo: not recorded
-    pub ext_action: Cell<bool>,           // a user action of someone else (Org command, paste) is open
-    pub saved_pos: Cell<c_int>,           // undo_pos when the buffer was saved (-1: none)
-    pub beeped: Cell<bool>,               // the last command failed (stops a running macro)
-    pub updating_visual: Cell<bool>,      // re-entrancy guard of the Visual highlight
+    pub undoing: Cell<bool>,                 // applying undo / redo: not recorded
+    pub ext_action: Cell<bool>,              // a user action of someone else (Org command, paste) is open
+    pub saved_pos: Cell<c_int>,              // undo_pos when the buffer was saved (-1: none)
+    pub beeped: Cell<bool>,                  // the last command failed (stops a running macro)
+    pub updating_visual: Cell<bool>,         // re-entrancy guard of the Visual highlight
 }
 
 // ---------------------------------------------------------------------------
@@ -588,132 +588,156 @@ impl VimEngine {
 
     /// The same, with the registers... of other engines
     pub fn with_shared(buf: &gtk4::TextBuffer, host: Option<Rc<dyn VimHost>>, shared: Rc<VimShared>) -> Rc<VimEngine> {
-    let host = host.unwrap_or_else(|| Rc::new(NoHost));
-    let e = Rc::new(VimEngine {
-        handlers: RefCell::new(Vec::new()),
-        tag_visual: ensure_tag(buf, c"vim-visual", c"@editor_selection"),
-        tag_search: ensure_tag(buf, c"vim-search", c"@editor_match"),
-        tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
-        buf: buf.clone(),
-        id: shared.new_id(),
-        opt: Options::new(&shared),
-        shared,
-        held: RefCell::new(Vec::new()),
-        nomap: Cell::new(0),
-        sourcing: Cell::new(false),
-        source_error: RefCell::new(None),
-        host: RefCell::new(host),
-        mode: Cell::new(MODE_NORMAL),
-        pending: RefCell::new(Vec::new()),
-        cl_prompt: Cell::new(0),
-        cl_internal: Cell::new(false),
-        cl_text: RefCell::new(Vec::new()),
-        cl_left: Cell::new(0),
-        cl_return_mode: Cell::new(MODE_NORMAL),
-        cl_has_op: Cell::new(false),
-        cl_op: Cell::new(VimCmd::default()),
-        cl_filter: Cell::new(None),
-        cl_count: Cell::new(0),
-        cl_origin: Cell::new(0),
-        hist_pos: Cell::new(0),
-        cl_prefill: RefCell::new(None),
-        global_depth: Cell::new(0),
-        vis_anchor: RefCell::new(None),
-        vis_eol: Cell::new(false),
-        last_vis_mode: Cell::new(MODE_NORMAL),
-        last_vis_eol: Cell::new(false),
-        last_vis_cursor_off: Cell::new(0),
-        last_vis_anchor_off: Cell::new(0),
-        curswant: Cell::new(0),
-        want_eol: Cell::new(false),
-        last_cursor_off: Cell::new(-1),
-        change_open: Cell::new(false),
-        ins_keys: RefCell::new(Vec::new()),
-        ins_count: Cell::new(0),
-        ins_kind: Cell::new(0),
-        ins_start: RefCell::new(None),
-        ins_ctrl_o: Cell::new(false),
-        ins_ctrl_r: Cell::new(false),
-        ins_ctrl_x: Cell::new(false),
-        ins_ctrl_v: Cell::new(false),
-        ins_indented: Cell::new(false),
-        ins_repeating: Cell::new(false),
-        replace_stack: RefCell::new(Vec::new()),
-        compl_words: RefCell::new(None),
-        compl_index: Cell::new(0),
-        compl_prefix: RefCell::new(None),
-        compl_start: Cell::new(0),
-        blk_active: Cell::new(false),
-        blk_first: Cell::new(0),
-        blk_last: Cell::new(0),
-        blk_vcol: Cell::new(0),
-        blk_left: Cell::new(-1),
-        blk_append: Cell::new(false),
-        blk_eol: Cell::new(false),
-        dot_pending: RefCell::new(None),
-        dot_pending_visual: Cell::new(false),
-        replaying: Cell::new(0),
-        marks: RefCell::new(vec![None; 128]),
-        jumps: RefCell::new(Vec::new()),
-        jump_pos: Cell::new(0),
-        changes: RefCell::new(Vec::new()),
-        change_pos: Cell::new(0),
-        hl_active: Cell::new(false),
-        buffer_dirty: Cell::new(false),
-        changed: Cell::new(None),
-        highlight_all: Cell::new(false),
-        confirm: RefCell::new(None),
-        confirm_stale: Cell::new(false),
-        macro_depth: Cell::new(0),
-        self_edit: Cell::new(0),
-        undo_steps: RefCell::new(Vec::new()),
-        undo_pos: Cell::new(0),
-        undo_cur: RefCell::new(None),
-        undoing: Cell::new(false),
-        ext_action: Cell::new(false),
-        saved_pos: Cell::new(0),
-        beeped: Cell::new(false),
-        updating_visual: Cell::new(false),
-    });
-    let w = Rc::downgrade(&e);
-    let ids = vec![
-        buf.connect_insert_text(clone!(#[strong] w, move |_, loc, text| {
-            if let Some(e) = w.upgrade() {
-                on_insert_text(&e, &It(*loc), text.as_bytes());
-            }
-        })),
-        buf.connect_delete_range(clone!(#[strong] w, move |_, s, t| {
-            if let Some(e) = w.upgrade() {
-                on_delete_range(&e, &It(*s), &It(*t));
-            }
-        })),
-        buf.connect_mark_set(clone!(#[strong] w, move |b, _, mark| {
-            if let Some(e) = w.upgrade() {
-                on_mark_set(&e, b, mark);
-            }
-        })),
-        buf.connect_modified_changed(clone!(#[strong] w, move |b| {
-            if let Some(e) = w.upgrade() {
-                on_modified_changed(&e, b);
-            }
-        })),
-        buf.connect_begin_user_action(clone!(#[strong] w, move |_| {
-            if let Some(e) = w.upgrade() {
-                on_begin_user_action(&e);
-            }
-        })),
-        buf.connect_end_user_action(clone!(#[strong] w, move |_| {
-            if let Some(e) = w.upgrade() {
-                on_end_user_action(&e);
-            }
-        })),
-    ];
-    *e.handlers.borrow_mut() = ids;
-    e.saved_pos.set(if modified(&e) { -1 } else { 0 });
-    let mut it = cursor(&e);
-    clamp_normal(&mut it);
-    place_cursor(&e, &it);
-    e
+        let host = host.unwrap_or_else(|| Rc::new(NoHost));
+        let e = Rc::new(VimEngine {
+            handlers: RefCell::new(Vec::new()),
+            tag_visual: ensure_tag(buf, c"vim-visual", c"@editor_selection"),
+            tag_search: ensure_tag(buf, c"vim-search", c"@editor_match"),
+            tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
+            buf: buf.clone(),
+            id: shared.new_id(),
+            opt: Options::new(&shared),
+            shared,
+            held: RefCell::new(Vec::new()),
+            nomap: Cell::new(0),
+            sourcing: Cell::new(false),
+            source_error: RefCell::new(None),
+            host: RefCell::new(host),
+            mode: Cell::new(MODE_NORMAL),
+            pending: RefCell::new(Vec::new()),
+            cl_prompt: Cell::new(0),
+            cl_internal: Cell::new(false),
+            cl_text: RefCell::new(Vec::new()),
+            cl_left: Cell::new(0),
+            cl_return_mode: Cell::new(MODE_NORMAL),
+            cl_has_op: Cell::new(false),
+            cl_op: Cell::new(VimCmd::default()),
+            cl_filter: Cell::new(None),
+            cl_count: Cell::new(0),
+            cl_origin: Cell::new(0),
+            hist_pos: Cell::new(0),
+            cl_prefill: RefCell::new(None),
+            global_depth: Cell::new(0),
+            vis_anchor: RefCell::new(None),
+            vis_eol: Cell::new(false),
+            last_vis_mode: Cell::new(MODE_NORMAL),
+            last_vis_eol: Cell::new(false),
+            last_vis_cursor_off: Cell::new(0),
+            last_vis_anchor_off: Cell::new(0),
+            curswant: Cell::new(0),
+            want_eol: Cell::new(false),
+            last_cursor_off: Cell::new(-1),
+            change_open: Cell::new(false),
+            ins_keys: RefCell::new(Vec::new()),
+            ins_count: Cell::new(0),
+            ins_kind: Cell::new(0),
+            ins_start: RefCell::new(None),
+            ins_ctrl_o: Cell::new(false),
+            ins_ctrl_r: Cell::new(false),
+            ins_ctrl_x: Cell::new(false),
+            ins_ctrl_v: Cell::new(false),
+            ins_indented: Cell::new(false),
+            ins_repeating: Cell::new(false),
+            replace_stack: RefCell::new(Vec::new()),
+            compl_words: RefCell::new(None),
+            compl_index: Cell::new(0),
+            compl_prefix: RefCell::new(None),
+            compl_start: Cell::new(0),
+            blk_active: Cell::new(false),
+            blk_first: Cell::new(0),
+            blk_last: Cell::new(0),
+            blk_vcol: Cell::new(0),
+            blk_left: Cell::new(-1),
+            blk_append: Cell::new(false),
+            blk_eol: Cell::new(false),
+            dot_pending: RefCell::new(None),
+            dot_pending_visual: Cell::new(false),
+            replaying: Cell::new(0),
+            marks: RefCell::new(vec![None; 128]),
+            jumps: RefCell::new(Vec::new()),
+            jump_pos: Cell::new(0),
+            changes: RefCell::new(Vec::new()),
+            change_pos: Cell::new(0),
+            hl_active: Cell::new(false),
+            buffer_dirty: Cell::new(false),
+            changed: Cell::new(None),
+            highlight_all: Cell::new(false),
+            confirm: RefCell::new(None),
+            confirm_stale: Cell::new(false),
+            macro_depth: Cell::new(0),
+            self_edit: Cell::new(0),
+            undo_steps: RefCell::new(Vec::new()),
+            undo_pos: Cell::new(0),
+            undo_cur: RefCell::new(None),
+            undoing: Cell::new(false),
+            ext_action: Cell::new(false),
+            saved_pos: Cell::new(0),
+            beeped: Cell::new(false),
+            updating_visual: Cell::new(false),
+        });
+        let w = Rc::downgrade(&e);
+        let ids = vec![
+            buf.connect_insert_text(clone!(
+                #[strong]
+                w,
+                move |_, loc, text| {
+                    if let Some(e) = w.upgrade() {
+                        on_insert_text(&e, &It(*loc), text.as_bytes());
+                    }
+                }
+            )),
+            buf.connect_delete_range(clone!(
+                #[strong]
+                w,
+                move |_, s, t| {
+                    if let Some(e) = w.upgrade() {
+                        on_delete_range(&e, &It(*s), &It(*t));
+                    }
+                }
+            )),
+            buf.connect_mark_set(clone!(
+                #[strong]
+                w,
+                move |b, _, mark| {
+                    if let Some(e) = w.upgrade() {
+                        on_mark_set(&e, b, mark);
+                    }
+                }
+            )),
+            buf.connect_modified_changed(clone!(
+                #[strong]
+                w,
+                move |b| {
+                    if let Some(e) = w.upgrade() {
+                        on_modified_changed(&e, b);
+                    }
+                }
+            )),
+            buf.connect_begin_user_action(clone!(
+                #[strong]
+                w,
+                move |_| {
+                    if let Some(e) = w.upgrade() {
+                        on_begin_user_action(&e);
+                    }
+                }
+            )),
+            buf.connect_end_user_action(clone!(
+                #[strong]
+                w,
+                move |_| {
+                    if let Some(e) = w.upgrade() {
+                        on_end_user_action(&e);
+                    }
+                }
+            )),
+        ];
+        *e.handlers.borrow_mut() = ids;
+        e.saved_pos.set(if modified(&e) { -1 } else { 0 });
+        let mut it = cursor(&e);
+        clamp_normal(&mut it);
+        place_cursor(&e, &it);
+        e
     }
 
     /// Ask another host from now on
@@ -753,7 +777,10 @@ impl Drop for VimEngine {
 
 /// The mode (Operator-pending while an operator waits for its motion)
 pub fn mode(e: &VimEngine) -> c_int {
-    if e.mode.get() == MODE_NORMAL && !e.pending.borrow().is_empty() && e.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32)) {
+    if e.mode.get() == MODE_NORMAL
+        && !e.pending.borrow().is_empty()
+        && e.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32))
+    {
         return MODE_OPERATOR_PENDING;
     }
     e.mode.get()
@@ -967,7 +994,8 @@ pub fn run_motion_after_search(e: &VimEngine, target: &It) {
     e.cl_has_op.set(false);
     let cmd = e.cl_op.get();
     let offset = e.shared.last_offset.get();
-    let m = Motion { pos: *target, numbered: true, linewise: offset.line, inclusive: offset.end, ..Motion::new(target) };
+    let m =
+        Motion { pos: *target, numbered: true, linewise: offset.line, inclusive: offset.end, ..Motion::new(target) };
     push_jump(e);
     begin_change(e);
     let mut r = motion_range(e, &cmd, &m, &cur);
@@ -1128,4 +1156,3 @@ pub fn reset(e: &VimEngine) {
     clamp_cursor(e);
     state_changed(e);
 }
-

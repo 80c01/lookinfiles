@@ -89,7 +89,13 @@ pub fn xml_dirname(part: &[u8]) -> &[u8] {
 
 /// Parses an XML part of an archive (a UTF-8 BOM skipped) through a
 /// handler: Ok(false) when the part is optional and absent
-pub fn zip_xml_read(zip: &ZipReader, part: &[u8], max_size: usize, optional: bool, handler: &mut dyn glib::MarkupHandler) -> Result<bool, ::glib::Error> {
+pub fn zip_xml_read(
+    zip: &ZipReader,
+    part: &[u8],
+    max_size: usize,
+    optional: bool,
+    handler: &mut dyn glib::MarkupHandler,
+) -> Result<bool, ::glib::Error> {
     if optional && !zip.has(part) {
         return Ok(false);
     }
@@ -120,7 +126,8 @@ pub fn zip_xml_rels(zip: &ZipReader, part: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
     }
     let dir = dirname(part);
     let file = &part[dir.len() + !dir.is_empty() as usize..];
-    let rels_part = if dir.is_empty() { [b"_rels/", file, b".rels"].concat() } else { [dir, b"/_rels/", file, b".rels"].concat() };
+    let rels_part =
+        if dir.is_empty() { [b"_rels/", file, b".rels"].concat() } else { [dir, b"/_rels/", file, b".rels"].concat() };
     let mut r = Rels { rels: HashMap::new(), dir };
     let _ = zip_xml_read(zip, &rels_part, 4 * 1024 * 1024, true, &mut r);
     r.rels

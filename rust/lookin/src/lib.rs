@@ -31,8 +31,8 @@ pub mod canvas {
     pub mod canvas_clip;
     pub mod canvas_crop;
     pub mod canvas_doc;
-    pub mod canvas_draw;
     pub mod canvas_drag;
+    pub mod canvas_draw;
     pub mod canvas_export;
     pub mod canvas_float;
     pub mod canvas_format_bar;
@@ -60,25 +60,22 @@ pub mod canvas {
 pub mod chrome {
     pub mod command_palette;
     pub mod diagnostics_tab;
+    pub mod help;
+    pub mod help_guide;
+    pub mod launcher_tab;
+    pub mod new_tab_menu;
+    pub mod preferences;
     pub mod sidebar;
     pub mod status_bar;
-    pub mod launcher_tab;
-    pub mod preferences;
-    pub mod welcome_tab;
-    pub mod new_tab_menu;
-    pub mod help;
     pub mod themes;
-    pub mod help_guide;
     pub mod topbar;
     pub mod ui;
     pub mod user_guide;
     pub mod user_guide_search;
+    pub mod welcome_tab;
 }
 
 pub mod code {
-    pub mod code_index;
-    pub mod code_nav;
-    pub mod code_kind_drop;
     pub mod code_actions;
     pub mod code_complete;
     pub mod code_diag;
@@ -86,21 +83,24 @@ pub mod code {
     pub mod code_goto;
     pub mod code_help;
     pub mod code_highlight;
+    pub mod code_index;
     pub mod code_intel;
+    pub mod code_kind_drop;
+    pub mod code_lint;
+    pub mod code_nav;
     pub mod code_outline;
+    pub mod code_outline_tree;
     pub mod code_problems;
     pub mod code_refs;
     pub mod code_refs_find;
     pub mod code_rename;
-    pub mod code_symbols;
-    pub mod code_workspace_symbols;
-    pub mod code_lint;
-    pub mod code_outline_tree;
     pub mod code_scan;
     pub mod code_scan_c;
-    pub mod code_symbol;
-    pub mod code_tags;
     pub mod code_scan_tex;
+    pub mod code_symbol;
+    pub mod code_symbols;
+    pub mod code_tags;
+    pub mod code_workspace_symbols;
     pub mod fold_ranges;
     pub mod jump_list;
     pub mod lsp_actions;
@@ -126,45 +126,46 @@ pub mod core {
     pub mod disk_remote;
     pub mod disk_scan;
     pub mod disk_stats;
-    pub mod file_types;
     pub mod disk_volumes;
+    pub mod file_types;
     pub mod folder_complete;
     pub mod i18n;
     pub mod line_diff;
     pub mod memory_trim;
     pub mod module_path;
-    pub mod path_globs;
     pub mod path_copy;
+    pub mod path_globs;
     pub mod path_kind;
     pub mod proc_query;
-    pub mod remote_path;
     pub mod profile;
     pub mod remote_disks;
+    pub mod remote_path;
+    pub mod run_time;
     pub mod settings_store;
     pub mod sftp_client;
     pub mod sftp_proto;
+    pub mod shell_command;
+    pub mod ssh_askpass;
     #[cfg(have_libssh)]
     pub mod ssh_channel;
     #[cfg(have_libssh)]
     pub mod ssh_link;
     #[cfg(have_libssh)]
     pub mod ssh_link_exec;
+    pub mod ssh_process;
     #[cfg(have_libssh)]
     pub mod ssh_relay;
     #[cfg(have_libssh)]
     pub mod ssh_relay_helper;
-    #[cfg(have_libssh)]
-    pub mod ssh_trace;
-    pub mod ssh_askpass;
-    pub mod ssh_process;
     pub mod ssh_session;
     pub mod ssh_target;
+    #[cfg(have_libssh)]
+    pub mod ssh_trace;
     pub mod ssh_watch;
+    pub mod sunburst_layout;
     pub mod sysstat;
     pub mod sysstat_host;
     pub mod sysstat_remote;
-    pub mod run_time;
-    pub mod sunburst_layout;
     pub mod text_encoding;
     pub mod treemap_layout;
     pub mod ui_probe;
@@ -173,30 +174,29 @@ pub mod core {
     pub mod vfs_watch;
     pub mod wsl_distros;
     pub mod xml_text;
-    pub mod shell_command;
 }
 
 pub mod games {
+    pub mod belote;
+    pub mod belote_ai;
+    pub mod card_table;
     pub mod dunnet;
     pub mod editor_dunnet;
-    pub mod game_tetris;
-    pub mod game_space;
-    pub mod game_zork;
-    pub mod game_pacman;
-    pub mod game_fighter;
-    pub mod game_chess;
-    pub mod game_cards;
-    pub mod card_table;
-    pub mod game_tarot;
     pub mod game_belote;
+    pub mod game_cards;
+    pub mod game_chess;
+    pub mod game_fighter;
+    pub mod game_pacman;
     pub mod game_rand;
+    pub mod game_space;
+    pub mod game_tarot;
+    pub mod game_tetris;
+    pub mod game_zork;
+    pub mod games;
     pub mod solitaire_deal;
     pub mod solitaire_win;
     pub mod tarot;
     pub mod tarot_ai;
-    pub mod belote;
-    pub mod belote_ai;
-    pub mod games;
 }
 
 pub mod diskuse {
@@ -237,18 +237,18 @@ pub mod git {
     pub mod git_remote;
     pub mod git_repo_info;
     pub mod git_repo_view;
+    pub mod git_space;
+    pub mod git_stage;
     pub mod git_stash_tags;
     pub mod git_stash_view;
-    pub mod git_worktree_remote;
+    pub mod git_state;
     pub mod git_stats;
     pub mod git_stats_charts;
     pub mod git_stats_view;
     pub mod git_tab;
-    pub mod git_space;
     pub mod git_utils;
-    pub mod git_stage;
-    pub mod git_state;
     pub mod git_worktree;
+    pub mod git_worktree_remote;
 }
 
 pub mod jupyter {
@@ -259,8 +259,8 @@ pub mod jupyter {
     pub mod ipynb_fold;
     pub mod ipynb_kernel;
     pub mod ipynb_menu;
-    pub mod ipynb_output;
     pub mod ipynb_outline;
+    pub mod ipynb_output;
     pub mod ipynb_python;
     pub mod ipynb_run;
     pub mod ipynb_save;
@@ -307,9 +307,9 @@ pub mod mail {
 }
 
 pub mod media {
-    pub mod exif;
     pub mod animation;
     pub mod audio;
+    pub mod exif;
     pub mod gif_decoder;
     pub mod image_decode;
     pub mod image_preview;
@@ -334,8 +334,8 @@ pub mod office {
     pub mod epub;
     pub mod odf;
     pub mod odp_geometry;
-    pub mod odp_styles;
     pub mod odp_reader;
+    pub mod odp_styles;
     pub mod odp_text;
     pub mod odt_reader;
     pub mod office97;
@@ -347,8 +347,8 @@ pub mod office {
     pub mod pptx_build;
     pub mod pptx_shapes;
     pub mod pptx_theme;
-    pub mod slide_render;
     pub mod rtf;
+    pub mod slide_render;
     pub mod spreadsheet;
     pub mod xls_reader;
 }
@@ -366,18 +366,20 @@ pub mod notes {
 pub mod org {
     pub mod org_doc;
     pub mod org_fold;
-    pub mod org_render;
     pub mod org_list;
+    pub mod org_render;
     pub mod org_table;
     pub mod org_time;
     pub mod orgmode;
 }
 
 pub mod preview {
+    pub mod browser;
     pub mod diff_tab;
     pub mod diff_tab_render;
     pub mod dir_preview;
     pub mod dir_summary;
+    pub mod image_prefetch;
     pub mod pdf;
     #[cfg(have_poppler)]
     pub mod pdf_find;
@@ -394,30 +396,28 @@ pub mod preview {
     pub mod preview_busy;
     pub mod preview_cache;
     pub mod preview_doc;
-    pub mod preview_formats;
-    pub mod image_prefetch;
     pub mod preview_doc_view;
-    pub mod preview_full;
-    pub mod text_chunks;
-    pub mod preview_menu;
     pub mod preview_folding;
-    pub mod preview_media;
-    pub mod preview_show;
-    pub mod preview_sync;
-    pub mod browser;
-    pub mod web_engine;
-    pub mod preview_symbols;
-    pub mod preview_table;
+    pub mod preview_formats;
+    pub mod preview_full;
     pub mod preview_location;
+    pub mod preview_media;
+    pub mod preview_menu;
+    pub mod preview_show;
     pub mod preview_source;
     pub mod preview_state;
     pub mod preview_summary;
+    pub mod preview_symbols;
+    pub mod preview_sync;
+    pub mod preview_table;
     pub mod preview_tagbar;
     pub mod ps_convert;
     pub mod summary_view;
+    pub mod text_chunks;
     pub mod viewer;
     pub mod viewer_text;
     pub mod web_address;
+    pub mod web_engine;
     pub mod web_keys;
     pub mod web_view;
 }
@@ -448,15 +448,16 @@ pub mod debug {
     pub mod dap_protocol;
     pub mod debug_config;
     pub mod debug_config_view;
-    pub mod debug_tab;
     pub mod debug_launch;
     pub mod debug_session;
+    pub mod debug_tab;
 }
 
 pub mod editor {
     #[allow(clippy::module_inception)]
     pub mod editor;
     pub mod editor_block_cursor;
+    pub mod editor_defs;
     pub mod editor_emacs;
     pub mod editor_emacs_area;
     pub mod editor_emacs_base;
@@ -472,46 +473,45 @@ pub mod editor {
     pub mod editor_emacs_replace;
     pub mod editor_emacs_search;
     pub mod editor_emacs_shell;
-    pub mod editor_defs;
     pub mod editor_expand;
+    pub mod editor_fold;
     pub mod editor_info;
+    pub mod editor_latex;
     pub mod editor_lines;
     pub mod editor_modes;
     pub mod editor_modes_private;
     pub mod editor_mx;
+    pub mod editor_notebooks;
+    pub mod editor_notepad;
+    pub mod editor_org;
     pub mod editor_remote;
     pub mod editor_request;
     pub mod editor_save;
     pub mod editor_session;
-    pub mod editor_view;
-    pub mod editor_fold;
-    pub mod editor_latex;
-    pub mod editor_notebooks;
-    pub mod editor_notepad;
-    pub mod editor_org;
-    pub mod editor_tab_menu;
     pub mod editor_stamp;
     pub mod editor_swap;
+    pub mod editor_tab_menu;
     pub mod editor_tagbar;
+    pub mod editor_view;
     pub mod editor_vim;
-    pub mod emacs_regex;
     pub mod editor_vim_files;
     pub mod editor_vim_rc;
     pub mod editor_watch;
+    pub mod emacs_regex;
     pub mod file_save;
     pub mod line_comment;
     pub mod text_fill;
 }
 
 pub mod explorer {
-    pub mod dir_scan;
-    pub mod explorer_keys;
-    pub mod explorer_row;
+    pub mod archive_tree;
     pub mod bookmark_dialog;
     pub mod bookmark_icons;
     pub mod bookmarks;
     pub mod bookmarks_menu;
-    pub mod archive_tree;
+    pub mod dir_scan;
+    pub mod explorer_keys;
+    pub mod explorer_row;
     pub mod explorer_tree;
     pub mod file_actions;
     pub mod file_list;
@@ -523,13 +523,13 @@ pub mod explorer {
     pub mod local_machine;
     pub mod machine_containers;
     pub mod machine_disks;
-    pub mod remote_session;
     pub mod machine_wsl;
     pub mod nav_history;
     pub mod nav_keys;
     pub mod remote;
     pub mod remote_menu;
     pub mod remote_mounts;
+    pub mod remote_session;
     pub mod remote_store;
     pub mod trash_restore;
     pub mod tree_nav;
@@ -615,27 +615,27 @@ pub mod vim {
     pub mod vim_engine;
     pub mod vim_engine_ex;
     pub mod vim_engine_ex_cmds;
+    pub mod vim_engine_expr;
+    pub mod vim_engine_goto;
     pub mod vim_engine_insert;
+    pub mod vim_engine_map;
     pub mod vim_engine_motions;
     pub mod vim_engine_normal;
     pub mod vim_engine_ops;
-    pub mod vim_engine_expr;
-    pub mod vim_engine_goto;
-    pub mod vim_engine_map;
     pub mod vim_engine_shell;
     pub mod vim_engine_state;
-    pub mod vim_expr;
-    pub mod vim_host;
     pub mod vim_engine_surround;
-    pub mod vim_map;
-    pub mod vim_shared;
     pub mod vim_engine_visual;
     pub mod vim_ex;
+    pub mod vim_expr;
+    pub mod vim_host;
     pub mod vim_keys;
+    pub mod vim_map;
     pub mod vim_motion;
     pub mod vim_motion_textobj;
     pub mod vim_parse;
     pub mod vim_regex;
+    pub mod vim_shared;
     pub mod vim_text;
 }
 
@@ -643,11 +643,12 @@ pub mod widgets {
     pub mod add_button;
     pub mod after_frame;
     pub mod color_column;
+    pub mod dialog;
+    pub mod diff_gutter;
     pub mod filler_lines;
     pub mod focus_route;
-    pub mod histogram;
-    pub mod path_suggest;
     pub mod frame_watch;
+    pub mod histogram;
     pub mod icon_picker;
     pub mod minimap;
     pub mod minimap_geometry;
@@ -656,22 +657,21 @@ pub mod widgets {
     pub mod outline_pane;
     pub mod pane_geometry;
     pub mod panels;
-    pub mod dialog;
-    pub mod diff_gutter;
+    pub mod path_suggest;
     pub mod sparkline;
-    pub mod tab_drop;
     pub mod split_menu;
-    pub mod ui_labels;
     pub mod split_ratio;
+    pub mod tab_drop;
+    pub mod ui_labels;
 }
 
 pub mod workspace {
     pub mod editor_layout;
     pub mod layout_history;
     pub mod layout_history_stack;
-    pub mod layouts;
     pub mod layout_store;
     pub mod layout_switcher;
+    pub mod layouts;
     pub mod session;
     pub mod session_bookmark;
     pub mod session_store;

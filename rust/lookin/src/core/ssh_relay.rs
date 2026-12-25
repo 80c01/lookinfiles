@@ -7,8 +7,8 @@
 //! ssh_relay_helper.rs.
 
 use super::ssh_link::{ssh_link_is_up, ssh_link_ref, ssh_link_unref, trace, OwnedSource, SshLink};
-use gtk4::glib::translate::from_glib_none;
 use crate::glib::{self, Gboolean};
+use gtk4::glib::translate::from_glib_none;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
@@ -26,8 +26,8 @@ pub(crate) const STOP_SAFETY_MS: c_uint = 2000;
 
 pub(crate) use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
 const SOCKET_FAMILY_IPV4: c_int = 2; // AF_INET
-use gtk4::gio::ffi::G_SOCKET_TYPE_STREAM as SOCKET_TYPE_STREAM;
 use gtk4::gio::ffi::G_SOCKET_PROTOCOL_TCP as SOCKET_PROTOCOL_TCP;
+use gtk4::gio::ffi::G_SOCKET_TYPE_STREAM as SOCKET_TYPE_STREAM;
 const IPPROTO_TCP: c_int = 6;
 const TCP_NODELAY: c_int = 1; // Linux, Windows, macOS
 
@@ -58,13 +58,34 @@ extern "C" {
     fn g_socket_service_start(service: *mut c_void);
     fn g_socket_service_stop(service: *mut c_void);
     fn g_socket_listener_close(listener: *mut c_void);
-    fn g_socket_listener_add_address(listener: *mut c_void, address: *mut c_void, kind: c_int, protocol: c_int, source_object: *mut c_void, effective_address: *mut *mut c_void, error: *mut *mut GError) -> Gboolean;
+    fn g_socket_listener_add_address(
+        listener: *mut c_void,
+        address: *mut c_void,
+        kind: c_int,
+        protocol: c_int,
+        source_object: *mut c_void,
+        effective_address: *mut *mut c_void,
+        error: *mut *mut GError,
+    ) -> Gboolean;
     fn g_inet_address_new_loopback(family: c_int) -> *mut c_void;
     fn g_inet_socket_address_new(address: *mut c_void, port: u16) -> *mut c_void;
     fn g_inet_socket_address_get_port(address: *mut c_void) -> u16;
-    fn g_signal_connect_data(instance: *mut c_void, signal: *const c_char, handler: IncomingFunc, data: *mut c_void, destroy: *mut c_void, flags: c_int) -> std::ffi::c_ulong;
+    fn g_signal_connect_data(
+        instance: *mut c_void,
+        signal: *const c_char,
+        handler: IncomingFunc,
+        data: *mut c_void,
+        destroy: *mut c_void,
+        flags: c_int,
+    ) -> std::ffi::c_ulong;
     pub(crate) fn g_socket_connection_get_socket(connection: *mut c_void) -> *mut c_void;
-    fn g_socket_set_option(socket: *mut c_void, level: c_int, optname: c_int, value: c_int, error: *mut *mut GError) -> Gboolean;
+    fn g_socket_set_option(
+        socket: *mut c_void,
+        level: c_int,
+        optname: c_int,
+        value: c_int,
+        error: *mut *mut GError,
+    ) -> Gboolean;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
     fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
@@ -123,7 +144,8 @@ unsafe fn take(p: *mut c_char) -> Vec<u8> {
 
 /// `<runtime>/relay`, created 0700, or None when no private runtime dir exists
 unsafe fn relay_dir() -> Option<CString> {
-    let runtime = crate::core::app_paths::app_runtime_path().map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
+    let runtime = crate::core::app_paths::app_runtime_path()
+        .map_or(std::ptr::null_mut(), |p| crate::glib::strdup(&crate::glib::path_bytes(&p)));
     if runtime.is_null() {
         return None;
     }
@@ -198,7 +220,15 @@ struct State {
 // SAFETY: the links of the tickets are thread-safe refcounted objects
 unsafe impl Send for State {}
 
-static STATE: Mutex<State> = Mutex::new(State { program: None, ticket_ttl_ms: 0, ticket_seq: 0, tickets: None, running: false, port: 0, thread: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    program: None,
+    ticket_ttl_ms: 0,
+    ticket_seq: 0,
+    tickets: None,
+    running: false,
+    port: 0,
+    thread: None,
+});
 
 /// The relay thread's context and loop (read there without the lock)
 pub(crate) static SERVER_CTX: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
@@ -356,7 +386,9 @@ pub unsafe fn ssh_relay_argv(link: *mut SshLink, tty: bool) -> Option<Vec<Vec<u8
     let (port, main_prog, ttl_ms) = {
         let st = state();
         match (&st.program, st.running && st.port != 0) {
-            (Some(p), true) => (st.port, p.clone(), if st.ticket_ttl_ms > 0 { st.ticket_ttl_ms } else { TICKET_DEFAULT_TTL_MS }),
+            (Some(p), true) => {
+                (st.port, p.clone(), if st.ticket_ttl_ms > 0 { st.ticket_ttl_ms } else { TICKET_DEFAULT_TTL_MS })
+            }
             _ => return None,
         }
     };
@@ -365,7 +397,14 @@ pub unsafe fn ssh_relay_argv(link: *mut SshLink, tty: bool) -> Option<Vec<Vec<u8
     let secret = new_secret();
     let (id, path) = write_ticket_file(&dir, &secret)?;
 
-    let t = Ticket { id: id.clone(), secret, path: Some(path), link: ssh_link_ref(link), tty, expires_us: now_us() + ttl_ms as i64 * 1000 };
+    let t = Ticket {
+        id: id.clone(),
+        secret,
+        path: Some(path),
+        link: ssh_link_ref(link),
+        tty,
+        expires_us: now_us() + ttl_ms as i64 * 1000,
+    };
     {
         let mut st = state();
         if !st.running {
@@ -377,7 +416,13 @@ pub unsafe fn ssh_relay_argv(link: *mut SshLink, tty: bool) -> Option<Vec<Vec<u8
     }
 
     let base = take(g_path_get_basename(prog.as_ptr()));
-    trace(&format!("relay: issued ticket id={} port={} tty={} helper={}", String::from_utf8_lossy(&id), port, tty as i32, String::from_utf8_lossy(&base)));
+    trace(&format!(
+        "relay: issued ticket id={} port={} tty={} helper={}",
+        String::from_utf8_lossy(&id),
+        port,
+        tty as i32,
+        String::from_utf8_lossy(&base)
+    ));
 
     Some(vec![prog.as_bytes().to_vec(), b"--ssh-channel".to_vec(), port.to_string().into_bytes(), id])
 }
@@ -453,7 +498,11 @@ struct Ptr(*mut c_void);
 unsafe impl Send for Ptr {}
 
 /// The relay thread: listen, tell the port (or the error), serve until stopped
-unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: std::sync::mpsc::Sender<Result<u16, Ptr>>) {
+unsafe fn relay_thread_main(
+    ctx: *mut c_void,
+    main_loop: *mut c_void,
+    started: std::sync::mpsc::Sender<Result<u16, Ptr>>,
+) {
     // this thread's own refs, dropped (the loop, then the context) when it ends
     let ctx_ref: gtk4::glib::MainContext = from_glib_none(ctx.cast::<gtk4::glib::ffi::GMainContext>());
     let loop_ref: gtk4::glib::MainLoop = from_glib_none(main_loop.cast::<gtk4::glib::ffi::GMainLoop>());
@@ -464,7 +513,15 @@ unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: s
     let addr = g_inet_socket_address_new(lo, 0);
     let mut bound: *mut c_void = null_mut();
     let mut err: *mut GError = null_mut();
-    let ok = g_socket_listener_add_address(svc, addr, SOCKET_TYPE_STREAM, SOCKET_PROTOCOL_TCP, null_mut(), &mut bound, &mut err);
+    let ok = g_socket_listener_add_address(
+        svc,
+        addr,
+        SOCKET_TYPE_STREAM,
+        SOCKET_PROTOCOL_TCP,
+        null_mut(),
+        &mut bound,
+        &mut err,
+    );
     glib::g_object_unref(addr);
     glib::g_object_unref(lo);
     if ok == 0 {
@@ -478,7 +535,14 @@ unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: s
     let port = g_inet_socket_address_get_port(bound);
     glib::g_object_unref(bound);
 
-    let mut srv = RelayServer { service: svc, active_conns: Vec::new(), live_conns: 0, stopping: false, sweep_src: None, stop_timer: None };
+    let mut srv = RelayServer {
+        service: svc,
+        active_conns: Vec::new(),
+        live_conns: 0,
+        stopping: false,
+        sweep_src: None,
+        stop_timer: None,
+    };
     let srv_p: *mut RelayServer = &mut srv;
     G_SERVER.store(srv_p, Ordering::SeqCst);
 

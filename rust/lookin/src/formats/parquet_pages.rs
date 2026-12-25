@@ -5,8 +5,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::formats::parquet_codec::{corrupt_codec, io_error, parquet_codec_supported, parquet_decompress, unsupported, UNCOMPRESSED};
-use crate::formats::parquet_meta::{parquet_encoding_name, parquet_page_header_parse, ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode, ParquetPageHeader, MAX_REP};
+use crate::formats::parquet_codec::{
+    corrupt_codec, io_error, parquet_codec_supported, parquet_decompress, unsupported, UNCOMPRESSED,
+};
+use crate::formats::parquet_meta::{
+    parquet_encoding_name, parquet_page_header_parse, ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode,
+    ParquetPageHeader, MAX_REP,
+};
 use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::IOErrorEnum;
@@ -491,7 +496,8 @@ fn format_time(v: i64, unit: c_int) -> Vec<u8> {
         return v.to_string().into_bytes();
     }
     let secs = v / scale;
-    let mut s = format!("{:02}:{:02}:{:02}", (secs / 3600) as i32, (secs / 60 % 60) as i32, (secs % 60) as i32).into_bytes();
+    let mut s =
+        format!("{:02}:{:02}:{:02}", (secs / 3600) as i32, (secs / 60 % 60) as i32, (secs % 60) as i32).into_bytes();
     append_fraction(&mut s, v % scale, unit);
     s
 }
@@ -608,7 +614,11 @@ fn format_bytes(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
         _ => {}
     }
     // Plain binary: text when it is text
-    if node.logical == L_NONE && !b.is_empty() && !b.contains(&0) && glib::utf8_valid(&b[..b.len().min(CELL_MAX_CHARS * 4)]) {
+    if node.logical == L_NONE
+        && !b.is_empty()
+        && !b.contains(&0)
+        && glib::utf8_valid(&b[..b.len().min(CELL_MAX_CHARS * 4)])
+    {
         return format_text(b);
     }
     format_hex(b)
@@ -742,7 +752,8 @@ impl Column<'_> {
             self.row_append(if def >= self.leaf.rep_def[k] - 1 { b"[]" } else { b"null" });
             return;
         }
-        let text: &[u8] = if self.leaf.max_rep > MAX_REP as c_int { "…".as_bytes() } else { value.unwrap_or(b"null") };
+        let text: &[u8] =
+            if self.leaf.max_rep > MAX_REP as c_int { "…".as_bytes() } else { value.unwrap_or(b"null") };
         self.row_append(text);
     }
 
@@ -761,7 +772,14 @@ impl Column<'_> {
     }
 
     /// Turn the level entries and values of a page into cells
-    fn emit(&mut self, rep: Option<&[u32]>, def: Option<&[u32]>, n_entries: usize, vals: &Values, indices: Option<&[u32]>) {
+    fn emit(
+        &mut self,
+        rep: Option<&[u32]>,
+        def: Option<&[u32]>,
+        n_entries: usize,
+        vals: &Values,
+        indices: Option<&[u32]>,
+    ) {
         let mut k = 0;
         for i in 0..n_entries {
             let present = def.is_none_or(|d| d[i] as i32 == self.leaf.max_def);
@@ -884,7 +902,11 @@ fn read_page(c: &mut Column, chunk: &ParquetChunk, h: &ParquetPageHeader, raw: V
         if h.uncompressed_size < 0 {
             // Not from parquet_page_header_parse(), which refuses negative
             // sizes (the C would write past a one-byte buffer, then fail)
-            return Err(if parquet_codec_supported(chunk.codec) { corrupt_codec(chunk.codec) } else { unsupported(chunk.codec) });
+            return Err(if parquet_codec_supported(chunk.codec) {
+                corrupt_codec(chunk.codec)
+            } else {
+                unsupported(chunk.codec)
+            });
         }
         let mut page = vec![0u8; h.uncompressed_size as usize];
         page[..levels].copy_from_slice(&raw[..levels]);
@@ -929,7 +951,11 @@ fn read_chunk(c: &mut Column, chunk: &ParquetChunk, read: &mut ParquetRead, file
             head.resize(HEADER_MAX, 0); // large statistics: try again with more
             continue;
         }
-        if hlen == 0 || h.compressed_size > PAGE_MAX || h.uncompressed_size > PAGE_MAX || h.compressed_size as u64 > end - off - hlen as u64 {
+        if hlen == 0
+            || h.compressed_size > PAGE_MAX
+            || h.uncompressed_size > PAGE_MAX
+            || h.compressed_size as u64 > end - off - hlen as u64
+        {
             ok = corrupt();
             break;
         }
@@ -952,14 +978,32 @@ fn read_chunk(c: &mut Column, chunk: &ParquetChunk, read: &mut ParquetRead, file
 
 /// Reads the first max_rows cells of a column more into cells (None for a
 /// null), its pages read through read from a file of file_size bytes
-pub fn parquet_column_read(meta: &ParquetMeta, leaf: c_uint, read: &mut ParquetRead, file_size: u64, max_rows: c_uint, cells: &mut Vec<Option<Vec<u8>>>) -> Result<(), Error> {
+pub fn parquet_column_read(
+    meta: &ParquetMeta,
+    leaf: c_uint,
+    read: &mut ParquetRead,
+    file_size: u64,
+    max_rows: c_uint,
+    cells: &mut Vec<Option<Vec<u8>>>,
+) -> Result<(), Error> {
     let Some(lf) = meta.leaves.get(leaf as usize) else {
         glib::return_if_fail_warning(c"parquet_column_read", c"leaf < meta->n_leaves");
         return corrupt();
     };
     let node = &meta.nodes[lf.node as usize];
     let max_rows = (cells.len() as u32).wrapping_add(max_rows);
-    let mut c = Column { leaf: lf, node, dict: Values::default(), has_dict: false, cells, max_rows, row: None, row_null: false, row_depth: 0, row_cut: false };
+    let mut c = Column {
+        leaf: lf,
+        node,
+        dict: Values::default(),
+        has_dict: false,
+        cells,
+        max_rows,
+        row: None,
+        row_null: false,
+        row_depth: 0,
+        row_cut: false,
+    };
     if node.kind == FIXED_LEN_BYTE_ARRAY && node.type_length <= 0 {
         return corrupt();
     }

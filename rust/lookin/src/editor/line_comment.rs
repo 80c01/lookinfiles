@@ -22,22 +22,71 @@ const fn block(open: &'static str, close: &'static str) -> LineCommentSyntax {
 }
 
 const SLASH_EXTS: &[&str] = &[
-    "c", "h", "cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "h++", "ino", "m", "mm", "java", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "go",
-    "rs", "swift", "kt", "kts", "scala", "sc", "dart", "cs", "php", "groovy", "gradle", "v", "zig", "proto", "jsonc", "json5", "scss", "less", "glsl",
-    "vert", "frag", "hlsl", "d", "sol", "fs", "fsx", "hx", "vala", "qml", "odin",
+    "c", "h", "cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "h++", "ino", "m", "mm", "java", "js", "mjs", "cjs",
+    "jsx", "ts", "mts", "cts", "tsx", "go", "rs", "swift", "kt", "kts", "scala", "sc", "dart", "cs", "php", "groovy",
+    "gradle", "v", "zig", "proto", "jsonc", "json5", "scss", "less", "glsl", "vert", "frag", "hlsl", "d", "sol", "fs",
+    "fsx", "hx", "vala", "qml", "odin",
 ];
 const HASH_EXTS: &[&str] = &[
-    "py", "pyw", "pyi", "sh", "bash", "zsh", "fish", "ksh", "rb", "pl", "pm", "r", "yaml", "yml", "toml", "conf", "cfg", "mk", "mak", "cmake", "nix",
-    "tcl", "ps1", "psm1", "jl", "ex", "exs", "awk", "coffee", "cr", "nim", "gitignore", "gitattributes", "dockerignore", "properties", "desktop",
-    "service", "env", "tf", "hcl", "rake", "gemspec", "pyx", "bzl", "star", "mojo",
+    "py",
+    "pyw",
+    "pyi",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "ksh",
+    "rb",
+    "pl",
+    "pm",
+    "r",
+    "yaml",
+    "yml",
+    "toml",
+    "conf",
+    "cfg",
+    "mk",
+    "mak",
+    "cmake",
+    "nix",
+    "tcl",
+    "ps1",
+    "psm1",
+    "jl",
+    "ex",
+    "exs",
+    "awk",
+    "coffee",
+    "cr",
+    "nim",
+    "gitignore",
+    "gitattributes",
+    "dockerignore",
+    "properties",
+    "desktop",
+    "service",
+    "env",
+    "tf",
+    "hcl",
+    "rake",
+    "gemspec",
+    "pyx",
+    "bzl",
+    "star",
+    "mojo",
 ];
-const DASH_EXTS: &[&str] = &["sql", "lua", "hs", "lhs", "elm", "ada", "adb", "ads", "vhd", "vhdl", "purs", "agda", "idr"];
-const SEMI_EXTS: &[&str] = &["lisp", "lsp", "el", "clj", "cljs", "cljc", "edn", "scm", "ss", "rkt", "asm", "s", "ini", "reg", "fnl"];
+const DASH_EXTS: &[&str] =
+    &["sql", "lua", "hs", "lhs", "elm", "ada", "adb", "ads", "vhd", "vhdl", "purs", "agda", "idr"];
+const SEMI_EXTS: &[&str] =
+    &["lisp", "lsp", "el", "clj", "cljs", "cljc", "edn", "scm", "ss", "rkt", "asm", "s", "ini", "reg", "fnl"];
 const PERCENT_EXTS: &[&str] = &["tex", "sty", "cls", "ltx", "dtx", "bib", "erl", "hrl"];
 const QUOTE_EXTS: &[&str] = &["vim"];
 const BANG_EXTS: &[&str] = &["f90", "f95", "f03", "f08"];
 const APOS_EXTS: &[&str] = &["vb", "bas", "vbs"];
-const XML_EXTS: &[&str] = &["html", "htm", "xhtml", "xml", "svg", "xsl", "xslt", "md", "markdown", "vue", "svelte", "plist", "xaml", "csproj", "ui"];
+const XML_EXTS: &[&str] = &[
+    "html", "htm", "xhtml", "xml", "svg", "xsl", "xslt", "md", "markdown", "vue", "svelte", "plist", "xaml", "csproj",
+    "ui",
+];
 const CSS_EXTS: &[&str] = &["css"];
 
 fn families() -> [(&'static [&'static str], LineCommentSyntax); 10] {
@@ -57,8 +106,24 @@ fn families() -> [(&'static [&'static str], LineCommentSyntax); 10] {
 
 /// Files known by their whole name, with a '#' comment
 const HASH_NAMES: &[&str] = &[
-    "makefile", "gnumakefile", "cmakelists.txt", "dockerfile", "containerfile", "pkgbuild", "rakefile", "gemfile", "vagrantfile", "justfile", ".bashrc",
-    ".bash_profile", ".zshrc", ".profile", ".gitignore", ".gitconfig", "build", "workspace",
+    "makefile",
+    "gnumakefile",
+    "cmakelists.txt",
+    "dockerfile",
+    "containerfile",
+    "pkgbuild",
+    "rakefile",
+    "gemfile",
+    "vagrantfile",
+    "justfile",
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".profile",
+    ".gitignore",
+    ".gitconfig",
+    "build",
+    "workspace",
 ];
 
 pub fn syntax(name: &[u8]) -> Option<LineCommentSyntax> {

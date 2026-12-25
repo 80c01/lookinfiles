@@ -4,8 +4,13 @@
 //! stdin, W window size; channel -> socket: O stdout, R stderr, X exit
 //! status) with flow control.
 
-use super::super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_resize_pty, ssh_channel_wait_exit_async, ssh_channel_wait_exit_finish, SshChannel};
-use super::super::ssh_link::{ssh_link_open_channel_async, ssh_link_open_channel_finish, ssh_link_unref, trace, OwnedSource, SshLink};
+use super::super::ssh_channel::{
+    ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_resize_pty, ssh_channel_wait_exit_async,
+    ssh_channel_wait_exit_finish, SshChannel,
+};
+use super::super::ssh_link::{
+    ssh_link_open_channel_async, ssh_link_open_channel_finish, ssh_link_unref, trace, OwnedSource, SshLink,
+};
 use super::*;
 use std::collections::VecDeque;
 
@@ -33,20 +38,84 @@ extern "C" {
     fn g_io_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut GError) -> Gboolean;
     fn g_io_stream_get_input_stream(stream: *mut c_void) -> *mut c_void;
     fn g_io_stream_get_output_stream(stream: *mut c_void) -> *mut c_void;
-    fn g_socket_shutdown(socket: *mut c_void, shutdown_read: Gboolean, shutdown_write: Gboolean, error: *mut *mut GError) -> Gboolean;
+    fn g_socket_shutdown(
+        socket: *mut c_void,
+        shutdown_read: Gboolean,
+        shutdown_write: Gboolean,
+        error: *mut *mut GError,
+    ) -> Gboolean;
     fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
     fn g_data_input_stream_set_newline_type(stream: *mut c_void, kind: c_int);
-    fn g_data_input_stream_read_line_async(stream: *mut c_void, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
-    fn g_data_input_stream_read_line_finish(stream: *mut c_void, result: *mut c_void, length: *mut usize, error: *mut *mut GError) -> *mut c_char;
-    fn g_input_stream_read_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
+    fn g_data_input_stream_read_line_async(
+        stream: *mut c_void,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: Ready,
+        data: *mut c_void,
+    );
+    fn g_data_input_stream_read_line_finish(
+        stream: *mut c_void,
+        result: *mut c_void,
+        length: *mut usize,
+        error: *mut *mut GError,
+    ) -> *mut c_char;
+    fn g_input_stream_read_async(
+        stream: *mut c_void,
+        buffer: *mut c_void,
+        count: usize,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: Ready,
+        data: *mut c_void,
+    );
     fn g_input_stream_read_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> isize;
-    fn g_input_stream_read_all_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
-    fn g_input_stream_read_all_finish(stream: *mut c_void, result: *mut c_void, bytes_read: *mut usize, error: *mut *mut GError) -> Gboolean;
-    fn g_output_stream_write_all_async(stream: *mut c_void, buffer: *const c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
-    fn g_output_stream_write_all_finish(stream: *mut c_void, result: *mut c_void, bytes_written: *mut usize, error: *mut *mut GError) -> Gboolean;
-    fn g_output_stream_write_async(stream: *mut c_void, buffer: *const c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
+    fn g_input_stream_read_all_async(
+        stream: *mut c_void,
+        buffer: *mut c_void,
+        count: usize,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: AsyncReady,
+        data: *mut c_void,
+    );
+    fn g_input_stream_read_all_finish(
+        stream: *mut c_void,
+        result: *mut c_void,
+        bytes_read: *mut usize,
+        error: *mut *mut GError,
+    ) -> Gboolean;
+    fn g_output_stream_write_all_async(
+        stream: *mut c_void,
+        buffer: *const c_void,
+        count: usize,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: Ready,
+        data: *mut c_void,
+    );
+    fn g_output_stream_write_all_finish(
+        stream: *mut c_void,
+        result: *mut c_void,
+        bytes_written: *mut usize,
+        error: *mut *mut GError,
+    ) -> Gboolean;
+    fn g_output_stream_write_async(
+        stream: *mut c_void,
+        buffer: *const c_void,
+        count: usize,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: AsyncReady,
+        data: *mut c_void,
+    );
     fn g_output_stream_write_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> isize;
-    fn g_output_stream_close_async(stream: *mut c_void, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
+    fn g_output_stream_close_async(
+        stream: *mut c_void,
+        prio: c_int,
+        cancellable: *mut c_void,
+        cb: AsyncReady,
+        data: *mut c_void,
+    );
     fn g_output_stream_close_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> Gboolean;
     fn g_strcompress(source: *const c_char) -> *mut c_char;
     fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_uint) -> i64;
@@ -259,7 +328,15 @@ unsafe fn pump_sock_write(c: Conn) {
     (*c).sock_writing = true;
     let mut len = 0usize;
     let ptr = g_bytes_get_data(next, &mut len);
-    g_output_stream_write_all_async((*c).sock_out, ptr, len, PRIORITY_DEFAULT, (*c).cancel, on_sock_written, conn_ref(c));
+    g_output_stream_write_all_async(
+        (*c).sock_out,
+        ptr,
+        len,
+        PRIORITY_DEFAULT,
+        (*c).cancel,
+        on_sock_written,
+        conn_ref(c),
+    );
 }
 
 unsafe fn queue_sock_bytes(c: Conn, bytes: *mut c_void) {
@@ -329,7 +406,8 @@ unsafe fn on_ch_read_done(src: *mut c_void, res: *mut c_void, c: Conn, is_stderr
         } else {
             (*c).out_total += n as u64;
         }
-        let frame = if is_stderr { build_frame(b'R', &(&(*c).err_buf)[..n]) } else { build_frame(b'O', &(&(*c).out_buf)[..n]) };
+        let frame =
+            if is_stderr { build_frame(b'R', &(&(*c).err_buf)[..n]) } else { build_frame(b'O', &(&(*c).out_buf)[..n]) };
         queue_sock_bytes(c, frame);
         maybe_read_channel(c);
     } else if n == 0 {
@@ -367,11 +445,27 @@ unsafe fn maybe_read_channel(c: Conn) {
     }
     if !(*c).out_eof && !(*c).reading_out {
         (*c).reading_out = true;
-        g_input_stream_read_async((*c).ch_out, (*c).out_buf.as_mut_ptr().cast(), RELAY_MAX_FRAME, PRIORITY_DEFAULT, (*c).cancel, on_ch_stdout, conn_ref(c));
+        g_input_stream_read_async(
+            (*c).ch_out,
+            (*c).out_buf.as_mut_ptr().cast(),
+            RELAY_MAX_FRAME,
+            PRIORITY_DEFAULT,
+            (*c).cancel,
+            on_ch_stdout,
+            conn_ref(c),
+        );
     }
     if !(*c).err_eof && !(*c).reading_err {
         (*c).reading_err = true;
-        g_input_stream_read_async((*c).ch_err, (*c).err_buf.as_mut_ptr().cast(), RELAY_MAX_FRAME, PRIORITY_DEFAULT, (*c).cancel, on_ch_stderr, conn_ref(c));
+        g_input_stream_read_async(
+            (*c).ch_err,
+            (*c).err_buf.as_mut_ptr().cast(),
+            RELAY_MAX_FRAME,
+            PRIORITY_DEFAULT,
+            (*c).cancel,
+            on_ch_stderr,
+            conn_ref(c),
+        );
     }
 }
 
@@ -434,7 +528,15 @@ unsafe extern "C" fn on_ch_written(src: *mut c_void, res: *mut c_void, data: *mu
 
 unsafe fn pump_ch_write(c: Conn) {
     let off = (*c).ch_write_off;
-    g_output_stream_write_async((*c).ch_in, (*c).frame_buf.as_ptr().add(off).cast(), (*c).frame_len as usize - off, PRIORITY_DEFAULT, (*c).cancel, Some(on_ch_written), conn_ref(c));
+    g_output_stream_write_async(
+        (*c).ch_in,
+        (*c).frame_buf.as_ptr().add(off).cast(),
+        (*c).frame_len as usize - off,
+        PRIORITY_DEFAULT,
+        (*c).cancel,
+        Some(on_ch_written),
+        conn_ref(c),
+    );
 }
 
 unsafe extern "C" fn on_ch_stdin_closed(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
@@ -464,7 +566,13 @@ unsafe fn dispatch_frame(c: Conn) {
         b'E' => {
             if !(*c).ch_in_closed {
                 (*c).ch_in_closed = true;
-                g_output_stream_close_async((*c).ch_in, PRIORITY_DEFAULT, (*c).cancel, Some(on_ch_stdin_closed), conn_ref(c));
+                g_output_stream_close_async(
+                    (*c).ch_in,
+                    PRIORITY_DEFAULT,
+                    (*c).cancel,
+                    Some(on_ch_stdin_closed),
+                    conn_ref(c),
+                );
             } else {
                 read_next_frame(c);
             }
@@ -515,7 +623,8 @@ unsafe extern "C" fn on_frame_hdr(src: *mut c_void, res: *mut c_void, data: *mut
     let h = (*c).frame_hdr;
     let kind = h[0];
     let len = u32::from_be_bytes([h[1], h[2], h[3], h[4]]);
-    let valid = len as usize <= RELAY_MAX_FRAME && (kind == b'I' || (kind == b'E' && len == 0) || (kind == b'W' && len == 4));
+    let valid =
+        len as usize <= RELAY_MAX_FRAME && (kind == b'I' || (kind == b'E' && len == 0) || (kind == b'W' && len == 4));
     if !valid {
         trace(&format!("relay: bad frame id={} type=0x{:02x} len={}", id_text(c), kind, len));
         conn_abort(c, false);
@@ -527,7 +636,15 @@ unsafe extern "C" fn on_frame_hdr(src: *mut c_void, res: *mut c_void, data: *mut
     if len == 0 {
         dispatch_frame(c);
     } else {
-        g_input_stream_read_all_async((*c).sock_in, (*c).frame_buf.as_mut_ptr().cast(), len as usize, PRIORITY_DEFAULT, (*c).cancel, Some(on_frame_body), conn_ref(c));
+        g_input_stream_read_all_async(
+            (*c).sock_in,
+            (*c).frame_buf.as_mut_ptr().cast(),
+            len as usize,
+            PRIORITY_DEFAULT,
+            (*c).cancel,
+            Some(on_frame_body),
+            conn_ref(c),
+        );
     }
     conn_unref(c);
 }
@@ -536,7 +653,15 @@ unsafe fn read_next_frame(c: Conn) {
     if (*c).closing || ((*c).close_after_drain && !(*c).draining_exit) {
         return;
     }
-    g_input_stream_read_all_async((*c).sock_in, (*c).frame_hdr.as_mut_ptr().cast(), 5, PRIORITY_DEFAULT, (*c).cancel, Some(on_frame_hdr), conn_ref(c));
+    g_input_stream_read_all_async(
+        (*c).sock_in,
+        (*c).frame_hdr.as_mut_ptr().cast(),
+        5,
+        PRIORITY_DEFAULT,
+        (*c).cancel,
+        Some(on_frame_hdr),
+        conn_ref(c),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -556,7 +681,11 @@ unsafe extern "C" fn on_channel_opened(_src: *mut c_void, res: *mut c_void, data
         return;
     }
     if ch.is_null() {
-        trace(&format!("relay: channel open failed id={}: {}", id_text(c), if err.is_null() { "error".to_string() } else { err_text(err) }));
+        trace(&format!(
+            "relay: channel open failed id={}: {}",
+            id_text(c),
+            if err.is_null() { "error".to_string() } else { err_text(err) }
+        ));
         let msg = if err.is_null() { b"could not open channel".to_vec() } else { err_message(err).to_vec() };
         send_err_and_close(c, &msg);
         clear_error(&mut err);
@@ -687,13 +816,23 @@ unsafe extern "C" fn on_hs_line(src: *mut c_void, res: *mut c_void, data: *mut c
             let cmd = g_strcompress(line);
             glib::g_free(line.cast());
             let shell = *cmd == 0;
-            let (kind, arg) = if shell { (KIND_SHELL, c"xterm-256color".as_ptr()) } else { (KIND_EXEC, cmd.cast_const()) };
+            let (kind, arg) =
+                if shell { (KIND_SHELL, c"xterm-256color".as_ptr()) } else { (KIND_EXEC, cmd.cast_const()) };
             let (mut cols, mut rows) = (0, 0);
             if (*c).tty {
                 cols = if (*c).cols > 0 { (*c).cols } else { 80 };
                 rows = if (*c).rows > 0 { (*c).rows } else { 24 };
             }
-            ssh_link_open_channel_async((*c).link, kind, arg, cols, rows, (*c).cancel, Some(on_channel_opened), conn_ref(c));
+            ssh_link_open_channel_async(
+                (*c).link,
+                kind,
+                arg,
+                cols,
+                rows,
+                (*c).cancel,
+                Some(on_channel_opened),
+                conn_ref(c),
+            );
             glib::g_free(cmd.cast());
         }
     }
@@ -723,7 +862,12 @@ unsafe fn g_source_unref_only(src: *mut c_void) {
 }
 
 /// The socket service's "incoming" signal
-pub(crate) unsafe extern "C" fn on_incoming(_svc: *mut c_void, sock: *mut c_void, _src: *mut c_void, data: *mut c_void) -> Gboolean {
+pub(crate) unsafe extern "C" fn on_incoming(
+    _svc: *mut c_void,
+    sock: *mut c_void,
+    _src: *mut c_void,
+    data: *mut c_void,
+) -> Gboolean {
     let srv = data.cast::<RelayServer>();
     if (*srv).stopping {
         return 1;

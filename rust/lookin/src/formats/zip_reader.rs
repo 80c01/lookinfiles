@@ -84,7 +84,8 @@ impl ZipReader {
         if offset > self.archive_size || len > self.archive_size - offset {
             return Err(invalid(tr("data past the end of the file")));
         }
-        let seekable = self.stream.dynamic_cast_ref::<::gio::Seekable>().ok_or_else(|| invalid(tr("truncated file")))?;
+        let seekable =
+            self.stream.dynamic_cast_ref::<::gio::Seekable>().ok_or_else(|| invalid(tr("truncated file")))?;
         seekable.seek(offset as i64, ::glib::SeekType::Set, None::<&::gio::Cancellable>)?;
         let (got, partial) = self.stream.read_all(&mut *buf, None::<&::gio::Cancellable>)?;
         if let Some(e) = partial {
@@ -128,7 +129,10 @@ impl ZipReader {
         if n_entries == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF {
             let mut loc = [0u8; ZIP64_LOCATOR_SIZE];
             let mut rec = [0u8; ZIP64_EOCD_SIZE];
-            if eocd_pos < ZIP64_LOCATOR_SIZE as u64 || self.read_at(eocd_pos - ZIP64_LOCATOR_SIZE as u64, &mut loc).is_err() || &loc[..4] != b"PK\x06\x07" {
+            if eocd_pos < ZIP64_LOCATOR_SIZE as u64
+                || self.read_at(eocd_pos - ZIP64_LOCATOR_SIZE as u64, &mut loc).is_err()
+                || &loc[..4] != b"PK\x06\x07"
+            {
                 return Err(invalid(tr("missing ZIP64 locator")));
             }
             self.read_at(u64_at(&loc, 8), &mut rec)?;
@@ -192,7 +196,8 @@ impl ZipReader {
     fn from_stream(stream: ::gio::InputStream) -> Result<ZipReader, ZipError> {
         let mut zip = ZipReader { stream, archive_size: 0, entries: Vec::new(), by_name: HashMap::new() };
         let not_seekable = || io_error(IOErrorEnum::NotSupported, tr("Stream is not seekable").to_bytes());
-        let seekable = zip.stream.dynamic_cast_ref::<::gio::Seekable>().filter(|s| s.can_seek()).ok_or_else(not_seekable)?;
+        let seekable =
+            zip.stream.dynamic_cast_ref::<::gio::Seekable>().filter(|s| s.can_seek()).ok_or_else(not_seekable)?;
         seekable.seek(0, ::glib::SeekType::End, None::<&::gio::Cancellable>)?;
         zip.archive_size = seekable.tell() as u64;
         zip.read_central_dir()?;
@@ -231,7 +236,8 @@ impl ZipReader {
         let minute = ((e.dos_time >> 5) & 0x3F) as i32;
         let mut mtime = -1;
         if (1..=12).contains(&month) && (1..=31).contains(&day) && hour < 24 && minute < 60 {
-            if let Ok(dt) = ::glib::DateTime::from_utc(year, month, day, hour, minute, (e.dos_time & 0x1F) as f64 * 2.0) {
+            if let Ok(dt) = ::glib::DateTime::from_utc(year, month, day, hour, minute, (e.dos_time & 0x1F) as f64 * 2.0)
+            {
                 mtime = dt.to_unix();
             }
         }
@@ -266,16 +272,22 @@ impl ZipReader {
             return Err(io_error(IOErrorEnum::NotSupported, &with_name(tr("ZIP entry %s is encrypted"))));
         }
         if e.method != METHOD_STORED && e.method != METHOD_DEFLATED {
-            let msg = glib::printf(&tr("ZIP entry %1$s uses an unsupported compression method (%2$u)"), &[glib::Arg::S(name), glib::Arg::U(e.method as u32)]);
+            let msg = glib::printf(
+                &tr("ZIP entry %1$s uses an unsupported compression method (%2$u)"),
+                &[glib::Arg::S(name), glib::Arg::U(e.method as u32)],
+            );
             return Err(io_error(IOErrorEnum::NotSupported, &msg));
         }
         if e.size > max_size as u64 {
             let size = glib::format_size(e.size);
-            let msg = glib::printf(&tr("ZIP entry %1$s is too large (%2$s)"), &[glib::Arg::S(name), glib::Arg::S(&size)]);
+            let msg =
+                glib::printf(&tr("ZIP entry %1$s is too large (%2$s)"), &[glib::Arg::S(name), glib::Arg::S(&size)]);
             return Err(io_error(IOErrorEnum::MessageTooLarge, &msg));
         }
         // DEFLATE never grows data by more than a few bytes per 16 KB block
-        if (e.method == METHOD_STORED && e.comp_size != e.size) || (e.method == METHOD_DEFLATED && e.comp_size > e.size.wrapping_add(e.size / 64).wrapping_add(1024)) {
+        if (e.method == METHOD_STORED && e.comp_size != e.size)
+            || (e.method == METHOD_DEFLATED && e.comp_size > e.size.wrapping_add(e.size / 64).wrapping_add(1024))
+        {
             return Err(io_error(IOErrorEnum::InvalidData, &with_name(tr("Damaged ZIP entry %s: inconsistent sizes"))));
         }
         let mut local = [0u8; LOCAL_HEADER_SIZE];
@@ -283,7 +295,9 @@ impl ZipReader {
         if &local[..4] != b"PK\x03\x04" {
             return Err(invalid(tr("bad local file header")));
         }
-        let data_offset = e.local_offset.wrapping_add(LOCAL_HEADER_SIZE as u64 + u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64);
+        let data_offset = e
+            .local_offset
+            .wrapping_add(LOCAL_HEADER_SIZE as u64 + u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64);
         let size = e.size as usize;
         if e.method == METHOD_STORED {
             let mut out = vec![0u8; size];
@@ -307,13 +321,17 @@ fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: &[u8]) -> Result
     let conv = ::gio::ZlibDecompressor::new(::gio::ZlibCompressorFormat::Raw);
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
     loop {
-        let (res, nread, nwritten) = match conv.convert(&input[in_pos..], &mut out[out_pos..size + 1], ::gio::ConverterFlags::INPUT_AT_END) {
-            Ok(r) => r,
-            Err(err) => {
-                let msg = glib::printf(&tr("Damaged ZIP entry %1$s: %2$s"), &[glib::Arg::S(name), glib::Arg::S(err.message().as_bytes())]);
-                return Err(io_error(IOErrorEnum::InvalidData, &msg));
-            }
-        };
+        let (res, nread, nwritten) =
+            match conv.convert(&input[in_pos..], &mut out[out_pos..size + 1], ::gio::ConverterFlags::INPUT_AT_END) {
+                Ok(r) => r,
+                Err(err) => {
+                    let msg = glib::printf(
+                        &tr("Damaged ZIP entry %1$s: %2$s"),
+                        &[glib::Arg::S(name), glib::Arg::S(err.message().as_bytes())],
+                    );
+                    return Err(io_error(IOErrorEnum::InvalidData, &msg));
+                }
+            };
         in_pos += nread;
         out_pos += nwritten;
         if out_pos > size {
@@ -334,7 +352,8 @@ fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: &[u8]) -> Result
 /// ZIP64 extended information extra field: 64-bit values for the fields
 /// set to 0xFFFFFFFF
 fn apply_zip64_extra(e: &mut Entry, extra: &[u8]) {
-    let (need_size, need_comp, need_offset) = (e.size == 0xFFFF_FFFF, e.comp_size == 0xFFFF_FFFF, e.local_offset == 0xFFFF_FFFF);
+    let (need_size, need_comp, need_offset) =
+        (e.size == 0xFFFF_FFFF, e.comp_size == 0xFFFF_FFFF, e.local_offset == 0xFFFF_FFFF);
     let mut i = 0;
     while i + 4 <= extra.len() {
         let id = u16_at(extra, i);

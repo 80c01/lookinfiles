@@ -29,7 +29,7 @@ pub struct SshProcess {
     runner: Runner,
     #[cfg_attr(not(have_libssh), allow(dead_code))] // joined only with libssh
     drain: Option<std::thread::JoinHandle<()>>, // reads the channel's stderr
-    ended: bool,                                // waited for, or stopped
+    ended: bool, // waited for, or stopped
 }
 
 /// The channel object as ssh_channel.rs takes it
@@ -168,7 +168,11 @@ impl SshProcess {
         let status = match &self.runner {
             Runner::Subprocess(p) => {
                 let _ = p.wait(gio::Cancellable::NONE);
-                if p.has_exited() { p.exit_status() } else { -1 }
+                if p.has_exited() {
+                    p.exit_status()
+                } else {
+                    -1
+                }
             }
             #[cfg(have_libssh)]
             Runner::Channel(c) => {

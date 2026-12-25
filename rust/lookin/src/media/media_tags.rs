@@ -301,7 +301,10 @@ fn parse_ogg(t: &mut Tags, d: &[u8], path: &std::path::Path, size: i64) {
 // --- ID3 ---
 
 fn syncsafe(p: &[u8], at: usize) -> u32 {
-    ((p[at] as u32 & 0x7F) << 21) | ((p[at + 1] as u32 & 0x7F) << 14) | ((p[at + 2] as u32 & 0x7F) << 7) | (p[at + 3] as u32 & 0x7F)
+    ((p[at] as u32 & 0x7F) << 21)
+        | ((p[at + 1] as u32 & 0x7F) << 14)
+        | ((p[at + 2] as u32 & 0x7F) << 7)
+        | (p[at + 3] as u32 & 0x7F)
 }
 
 /// Text of an ID3 text frame (encoding byte first); several values are
@@ -445,7 +448,14 @@ fn parse_mpeg_audio(t: &mut Tags, d: &[u8], start: usize, size: i64) {
             continue;
         }
         let bitrate = if version == 3 { BITRATES_V1_L3[br_index] } else { BITRATES_V2_L3[br_index] };
-        let rate = RATES[sr_index] >> if version == 3 { 0 } else if version == 2 { 1 } else { 2 };
+        let rate = RATES[sr_index]
+            >> if version == 3 {
+                0
+            } else if version == 2 {
+                1
+            } else {
+                2
+            };
         let channels = if d[i + 3] >> 6 == 3 { 1 } else { 2 };
         t.codec = Some(match layer {
             1 => b"MP3".to_vec(),
@@ -456,7 +466,17 @@ fn parse_mpeg_audio(t: &mut Tags, d: &[u8], start: usize, size: i64) {
         t.channels = channels;
         t.bitrate = bitrate;
         // Xing / Info header: exact frame count (variable bitrate)
-        let side = if version == 3 { if channels == 1 { 17 } else { 32 } } else if channels == 1 { 9 } else { 17 };
+        let side = if version == 3 {
+            if channels == 1 {
+                17
+            } else {
+                32
+            }
+        } else if channels == 1 {
+            9
+        } else {
+            17
+        };
         let x = i + 4 + side;
         if x + 12 <= len && (&d[x..x + 4] == b"Xing" || &d[x..x + 4] == b"Info") && d[x + 7] & 1 != 0 {
             let frames = be32(d, x + 8);
@@ -545,9 +565,18 @@ fn mp4_boxes(t: &mut Tags, buf: &[u8], from: usize, to: usize, depth: u32) {
         if kind == b"mvhd" && blen >= 20 {
             let v1 = b[0] == 1;
             // A version 1 header shorter than 24 bytes: C read the scale past the box
-            let word = |i: usize| u32::from_be_bytes([at(body + i), at(body + i + 1), at(body + i + 2), at(body + i + 3)]);
+            let word =
+                |i: usize| u32::from_be_bytes([at(body + i), at(body + i + 1), at(body + i + 2), at(body + i + 3)]);
             let scale = if v1 { word(20) } else { be32(b, 12) };
-            let dur = if v1 { if blen >= 32 { be64(b, 24) } else { 0 } } else { be32(b, 16) as u64 };
+            let dur = if v1 {
+                if blen >= 32 {
+                    be64(b, 24)
+                } else {
+                    0
+                }
+            } else {
+                be32(b, 16) as u64
+            };
             if scale > 0 {
                 t.duration = dur as f64 / scale as f64;
             }
@@ -725,8 +754,19 @@ fn read_tags(path: &std::path::Path) -> Option<Tags> {
 /// The tags of a file, None when it has none (nor audio details)
 pub fn media_tags_read_file(path: &[u8]) -> Option<MediaTags> {
     let mut t = read_tags(&glib::path_from_bytes(path))?;
-    for v in [&mut t.title, &mut t.artist, &mut t.album, &mut t.album_artist, &mut t.year, &mut t.track, &mut t.genre,
-              &mut t.comment, &mut t.codec].into_iter().flatten()
+    for v in [
+        &mut t.title,
+        &mut t.artist,
+        &mut t.album,
+        &mut t.album_artist,
+        &mut t.year,
+        &mut t.track,
+        &mut t.genre,
+        &mut t.comment,
+        &mut t.codec,
+    ]
+    .into_iter()
+    .flatten()
     {
         let n = glib::until_nul(v).len();
         v.truncate(n);

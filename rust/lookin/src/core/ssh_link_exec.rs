@@ -83,7 +83,12 @@ fn write_input(r: &Shared, sink: &gio::OutputStream, input: &[u8], cancel: Optio
 
 /// stdout and stderr of a channel, input written to its stdin, run in a
 /// main context of its own; the first error, if any
-fn collect(ch: &gio::IOStream, stderr: Option<gio::InputStream>, input: &[u8], cancel: Option<&gio::Cancellable>) -> Run {
+fn collect(
+    ch: &gio::IOStream,
+    stderr: Option<gio::InputStream>,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Run {
     let ctx = glib::MainContext::new();
     let r: Shared = Rc::default();
     // the channel completes in the thread-default context
@@ -120,7 +125,11 @@ fn wait_exit(ch: &gio::IOStream, cancel: Option<&gio::Cancellable>) -> Result<c_
 }
 
 /// run_here() once the channel is open: the status, stdout and stderr
-fn run_channel(ch: gio::IOStream, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+fn run_channel(
+    ch: gio::IOStream,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
     let raw: *mut gio::ffi::GIOStream = ch.to_glib_none().0;
     let raw = raw.cast::<SshChannel>();
     // SAFETY: an SshChannel; its stderr a stream it owns, taken with a ref
@@ -157,8 +166,12 @@ fn run_channel(ch: gio::IOStream, input: &[u8], cancel: Option<&gio::Cancellable
 ///
 /// # Safety
 /// `link` a link.
-unsafe fn run_here(link: *mut SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>)
-                   -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+unsafe fn run_here(
+    link: *mut SshLink,
+    command: &CStr,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
     let mut error: *mut GError = null_mut();
     let c: *mut gio::ffi::GCancellable = cancel.to_glib_none().0;
     let ch = ssh_link_open_channel_sync(link, CHANNEL_KIND_EXEC, command.as_ptr(), 0, 0, c.cast(), &mut error);
@@ -183,8 +196,12 @@ unsafe impl Send for LinkPtr {}
 ///
 /// # Safety
 /// `link` a link.
-pub unsafe fn ssh_link_exec(link: *mut SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>)
-                            -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+pub unsafe fn ssh_link_exec(
+    link: *mut SshLink,
+    command: &CStr,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
     if !glib::MainContext::default().is_owner() {
         return run_here(link, command, input, cancel);
     }

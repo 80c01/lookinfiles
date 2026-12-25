@@ -9,7 +9,9 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::rectangle_rows;
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_kill::{kill, region};
-use crate::editor::editor_emacs_move::{before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right};
+use crate::editor::editor_emacs_move::{
+    before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right,
+};
 use crate::editor::editor_lines::editor_lines_toggle_comment;
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_UPPER};
 use crate::editor::editor_save::editor_named_path;
@@ -86,7 +88,11 @@ pub fn delete_chars(tab: &Tab, n: c_int, kills: bool) {
     let mut to = p;
     for _ in 0..n.unsigned_abs() {
         let from = to;
-        if n > 0 { char_right(&mut to) } else { char_left(&mut to) }
+        if n > 0 {
+            char_right(&mut to)
+        } else {
+            char_left(&mut to)
+        }
         if to == from {
             fail(tab);
             return emacs_echo(tab, if n > 0 { "End of buffer" } else { "Beginning of buffer" });
@@ -393,11 +399,17 @@ pub fn set_fill_column(tab: &Tab, arg: Option<c_int>) {
 /// A text in another case
 fn cased(text: &str, case: c_int) -> String {
     let mut inside = false;
-    text.chars().map(|c| {
-        let upper = case == CASE_UPPER || case == CASE_CAPITALIZE && !inside;
-        inside = c.is_alphanumeric() || c == '\'' && in_prose();
-        if upper { c.to_uppercase().to_string() } else { c.to_lowercase().to_string() }
-    }).collect()
+    text.chars()
+        .map(|c| {
+            let upper = case == CASE_UPPER || case == CASE_CAPITALIZE && !inside;
+            inside = c.is_alphanumeric() || c == '\'' && in_prose();
+            if upper {
+                c.to_uppercase().to_string()
+            } else {
+                c.to_lowercase().to_string()
+            }
+        })
+        .collect()
 }
 
 /// M-u M-l M-c: the next n words, or those before; point goes after the next
@@ -523,7 +535,8 @@ pub fn delete_duplicates(tab: &Tab, _n: c_int) {
     to_line_end(&mut last);
     let mut seen = std::collections::HashSet::new();
     let text = b.text(&s, &last, true);
-    let twice: Vec<c_int> = (s.line()..).zip(text.split('\n')).filter(|(_, l)| !seen.insert(*l)).map(|(i, _)| i).collect();
+    let twice: Vec<c_int> =
+        (s.line()..).zip(text.split('\n')).filter(|(_, l)| !seen.insert(*l)).map(|(i, _)| i).collect();
     keep_point(&b, || {
         for &line in twice.iter().rev() {
             let Some(mut from) = b.iter_at_line(line) else { continue };
@@ -571,8 +584,15 @@ pub fn count_words(tab: &Tab, _n: c_int) {
     let lines = text.lines().count();
     let words = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count();
     let some = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    emacs_echo(tab, &format!("{what} has {}, {}, and {}", some(lines, "line"), some(words, "word"),
-                             some(text.chars().count(), "character")));
+    emacs_echo(
+        tab,
+        &format!(
+            "{what} has {}, {}, and {}",
+            some(lines, "line"),
+            some(words, "word"),
+            some(text.chars().count(), "character")
+        ),
+    );
 }
 
 /// C-x =: what is at point
@@ -580,8 +600,13 @@ pub fn describe_char(tab: &Tab, _n: c_int) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = point(&b);
     let total = b.char_count();
-    let place = format!("point={} of {} ({}%) column={}", p.offset() + 1, total,
-                        i64::from(p.offset()) * 100 / i64::from(total.max(1)), p.line_offset());
+    let place = format!(
+        "point={} of {} ({}%) column={}",
+        p.offset() + 1,
+        total,
+        i64::from(p.offset()) * 100 / i64::from(total.max(1)),
+        p.line_offset()
+    );
     if p.is_end() {
         return emacs_echo(tab, &format!("{place} (end of buffer)"));
     }

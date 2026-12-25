@@ -3,9 +3,9 @@
 //! the Rust side translates with crate::gettext.
 
 use crate::glib;
-use std::ffi::{c_char, CStr};
 #[cfg(windows)]
 use std::ffi::c_void;
+use std::ffi::{c_char, CStr};
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr::null_mut;
@@ -51,7 +51,11 @@ pub fn locale_dir(exe_dir: Option<&Path>, fallback: &Path) -> PathBuf {
     }
     if let Some(exe_dir) = exe_dir {
         let candidates = [&["build", "locale"][..], &["share", "locale"], &["..", "share", "locale"]];
-        if let Some(found) = candidates.iter().map(|parts| parts.iter().fold(exe_dir.to_path_buf(), |p, part| p.join(part))).find(|c| c.is_dir()) {
+        if let Some(found) = candidates
+            .iter()
+            .map(|parts| parts.iter().fold(exe_dir.to_path_buf(), |p, part| p.join(part)))
+            .find(|c| c.is_dir())
+        {
             return found;
         }
     }
@@ -77,7 +81,8 @@ fn executable_path() -> Option<PathBuf> {
 
 /// The running executable's directory, if it can be found
 fn executable_dir(argv0: Option<&CStr>) -> Option<PathBuf> {
-    let exe = executable_path().or_else(|| gtk4::glib::find_program_in_path(glib::path_from_bytes(argv0?.to_bytes())))?;
+    let exe =
+        executable_path().or_else(|| gtk4::glib::find_program_in_path(glib::path_from_bytes(argv0?.to_bytes())))?;
     // g_path_get_dirname(): "." for a bare name
     Some(exe.parent().filter(|d| !d.as_os_str().is_empty()).map_or_else(|| PathBuf::from("."), Path::to_path_buf))
 }

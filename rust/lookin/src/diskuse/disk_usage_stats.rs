@@ -15,9 +15,10 @@
 use super::disk_usage_charts::{disk_usage_charts_search_tip, DiskUsageSearchFn};
 use crate::core::app_types::DeepSearchRequest;
 use crate::core::disk_scan::{DiskScan, DiskStats, DiskTally};
-use crate::core::disk_stats::{disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent,
-                              disk_group_tip, disk_kind_name, disk_percent, disk_size_criteria, disk_size_texts,
-                              disk_stats_kinds, disk_stats_top_extensions};
+use crate::core::disk_stats::{
+    disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent, disk_group_tip, disk_kind_name,
+    disk_percent, disk_size_criteria, disk_size_texts, disk_stats_kinds, disk_stats_top_extensions,
+};
 use crate::gettext::{ntr, tr};
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
 use crate::glib::cstring;
@@ -196,7 +197,8 @@ fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
     if let Some(deepest) = &st.deepest {
         // TRANSLATORS: depth of the deepest folder, and its path
         let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64).to_string_lossy().into_owned();
-        let value = format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen("%2$s", &lossy(inside(deepest, root)), 1);
+        let value =
+            format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen("%2$s", &lossy(inside(deepest, root)), 1);
         add(tr_text("Deepest folder"), value);
     }
 }
@@ -300,7 +302,12 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
         if searchable && st.sizes[g].count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
         }
-        HistogramGroup { label: Some(label.to_owned()), tip: Some(tip), count: st.sizes[g].count, size: st.sizes[g].size }
+        HistogramGroup {
+            label: Some(label.to_owned()),
+            tip: Some(tip),
+            count: st.sizes[g].count,
+            size: st.sizes[g].size,
+        }
     });
     let chart = histogram_chart();
     chart.add_css_class("du-histogram");
@@ -320,13 +327,21 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
 fn show_ages(ds: &Stats, st: &DiskStats) {
     let g = section(ds, &tr_text("By Last Change"));
     for a in 0..AGE_COUNT {
-        group_row(ds, &g, a as c_int, &lossy(disk_age_name(a as c_int).to_bytes()), &st.ages[a], st.size, Group::Age(a as c_int));
+        group_row(
+            ds,
+            &g,
+            a as c_int,
+            &lossy(disk_age_name(a as c_int).to_bytes()),
+            &st.ages[a],
+            st.size,
+            Group::Age(a as c_int),
+        );
     }
 }
 
 fn show_extensions(ds: &Stats, st: &DiskStats) {
-    let top: Vec<(CString, DiskTally)> = disk_stats_top_extensions(st, TOP_EXTENSIONS as usize).into_iter()
-        .map(|(e, t)| (cstring(&e), t)).collect();
+    let top: Vec<(CString, DiskTally)> =
+        disk_stats_top_extensions(st, TOP_EXTENSIONS as usize).into_iter().map(|(e, t)| (cstring(&e), t)).collect();
     let g = section(ds, &tr_text("By Extension"));
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it
@@ -528,8 +543,11 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
 /// The panel in its scrolled window; reveal(path): a largest file clicked;
 /// filter(mode): count the files of mode only; search: a group of files
 /// clicked (disk_usage_charts.rs)
-pub fn disk_usage_stats_new(reveal: Option<Rc<dyn Fn(&CStr)>>, filter: Option<Rc<dyn Fn(c_int)>>,
-                            search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
+pub fn disk_usage_stats_new(
+    reveal: Option<Rc<dyn Fn(&CStr)>>,
+    filter: Option<Rc<dyn Fn(c_int)>>,
+    search: Option<DiskUsageSearchFn>,
+) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     bx.add_css_class("du-stats");
     let ds = Rc::new(DuStats {

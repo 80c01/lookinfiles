@@ -101,7 +101,11 @@ fn strtol_octal(field: &[u8]) -> Option<i64> {
 /// Header checksum of a tar block (ustar or old V7 tar)
 fn tar_checksum_ok(block: &[u8]) -> bool {
     let Some(expected) = strtol_octal(&block[148..156]) else { return false };
-    let sum: i64 = block[..TAR_BLOCK].iter().enumerate().map(|(i, &b)| if (148..156).contains(&i) { b' ' as i64 } else { b as i64 }).sum();
+    let sum: i64 = block[..TAR_BLOCK]
+        .iter()
+        .enumerate()
+        .map(|(i, &b)| if (148..156).contains(&i) { b' ' as i64 } else { b as i64 })
+        .sum();
     sum == expected
 }
 
@@ -222,7 +226,18 @@ fn list_zip(path: &[u8], max_entries: c_uint) -> Result<ArchiveListing, Error> {
         let Some(e) = zip.info(i) else { break };
         let kind = if e.is_dir { ENTRY_DIR } else { ENTRY_FILE };
         let path = e.name.to_bytes().to_vec();
-        l.add(max_entries, ArchiveEntry { path, kind, size: e.size, packed: e.compressed_size as i64, mtime: e.mtime, link: None, encrypted: e.encrypted });
+        l.add(
+            max_entries,
+            ArchiveEntry {
+                path,
+                kind,
+                size: e.size,
+                packed: e.compressed_size as i64,
+                mtime: e.mtime,
+                link: None,
+                encrypted: e.encrypted,
+            },
+        );
     }
     l.manifest = zip.read(b"META-INF/MANIFEST.MF", 64 * 1024).ok().as_deref().and_then(manifest_attributes);
     Ok(l)
@@ -236,7 +251,10 @@ fn tar_number(field: &[u8]) -> u64 {
         return field[1..].iter().fold((field[0] & 0x7F) as u64, |v, &b| (v << 8) | b as u64);
     }
     let start = field.iter().position(|&c| c != b' ' && c != 0).unwrap_or(field.len());
-    field[start..].iter().take_while(|c| (b'0'..=b'7').contains(c)).fold(0u64, |v, &c| v.wrapping_mul(8).wrapping_add((c - b'0') as u64))
+    field[start..]
+        .iter()
+        .take_while(|c| (b'0'..=b'7').contains(c))
+        .fold(0u64, |v, &c| v.wrapping_mul(8).wrapping_add((c - b'0') as u64))
 }
 
 fn tar_string(field: &[u8]) -> Vec<u8> {
@@ -258,7 +276,11 @@ fn pax_value(data: &[u8], len: usize, key: &[u8]) -> Option<Vec<u8>> {
         }
         let kv = pos + read + 1;
         let rec_end = pos + rec;
-        if kv <= rec_end && rec_end - kv > key.len() + 1 && &data[kv..kv + key.len()] == key && data[kv + key.len()] == b'=' {
+        if kv <= rec_end
+            && rec_end - kv > key.len() + 1
+            && &data[kv..kv + key.len()] == key
+            && data[kv + key.len()] == b'='
+        {
             let v = kv + key.len() + 1;
             let mut vlen = rec_end - v;
             if vlen > 0 && data[v + vlen - 1] == b'\n' {
@@ -272,7 +294,11 @@ fn pax_value(data: &[u8], len: usize, key: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// g_input_stream_read_all() into buf: (ok, bytes read, the error)
-fn read_all(input: &gio::InputStream, buf: &mut [u8], cancellable: Option<&Cancellable>) -> (bool, usize, Option<Error>) {
+fn read_all(
+    input: &gio::InputStream,
+    buf: &mut [u8],
+    cancellable: Option<&Cancellable>,
+) -> (bool, usize, Option<Error>) {
     match input.read_all(buf, cancellable) {
         Ok((got, None)) => (true, got, None),
         Ok((got, Some(e))) => (false, got, Some(e)),
@@ -329,7 +355,13 @@ fn read_entry_data(input: &gio::InputStream, size: u64, cancellable: Option<&Can
     Some(data)
 }
 
-fn list_tar_stream(l: &mut ArchiveListing, input: &gio::InputStream, max_entries: c_uint, bounded: bool, cancellable: Option<&Cancellable>) {
+fn list_tar_stream(
+    l: &mut ArchiveListing,
+    input: &gio::InputStream,
+    max_entries: c_uint,
+    bounded: bool,
+    cancellable: Option<&Cancellable>,
+) {
     let mut block = [0u8; TAR_BLOCK];
     let mut long_name: Option<Vec<u8>> = None;
     let mut long_link: Option<Vec<u8>> = None;
@@ -455,7 +487,12 @@ fn gunzip(file: &gio::FileInputStream) -> gio::ConverterInputStream {
     gio::ConverterInputStream::new(file, &dec)
 }
 
-fn list_gzip(file: &gio::FileInputStream, head: &[u8], max_entries: c_uint, cancellable: Option<&Cancellable>) -> Result<ArchiveListing, Error> {
+fn list_gzip(
+    file: &gio::FileInputStream,
+    head: &[u8],
+    max_entries: c_uint,
+    cancellable: Option<&Cancellable>,
+) -> Result<ArchiveListing, Error> {
     let inner_size = gzip_size(file);
     let input = gunzip(file);
     // The file is read again from the start for a tar
@@ -564,7 +601,10 @@ fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&C
             }
             glib::make_valid(until_nul(n))
         });
-        l.add(max_entries, ArchiveEntry { path: name, kind: ENTRY_FILE, size, packed: -1, mtime, link: None, encrypted: false });
+        l.add(
+            max_entries,
+            ArchiveEntry { path: name, kind: ENTRY_FILE, size, packed: -1, mtime, link: None, encrypted: false },
+        );
         if !skip_bytes(input, data_size, cancellable) && data_size > 0 {
             break;
         }
@@ -597,7 +637,11 @@ mod libarchive;
 
 /// What the archive at path holds, its first max_entries entries kept; or
 /// why it cannot be listed (NOT_SUPPORTED: a format not read here)
-pub fn archive_list(path: &[u8], max_entries: c_uint, cancellable: Option<&Cancellable>) -> Result<ArchiveListing, Error> {
+pub fn archive_list(
+    path: &[u8],
+    max_entries: c_uint,
+    cancellable: Option<&Cancellable>,
+) -> Result<ArchiveListing, Error> {
     let file = gio::File::for_path(glib::path_from_bytes(path));
     let stream = file.read(cancellable)?;
     let mut head = [0u8; TAR_BLOCK];

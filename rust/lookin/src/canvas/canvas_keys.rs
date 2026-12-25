@@ -3,8 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_clip::{canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste,
-                                 canvas_clip_paste_picture};
+use crate::canvas::canvas_clip::{
+    canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste, canvas_clip_paste_picture,
+};
 use crate::canvas::canvas_drag::canvas_drag_remove_point;
 use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text};
@@ -207,11 +208,7 @@ fn on_key_inner(p: &CanvasPage, keyval: c_uint, state: Mods) -> bool {
     // Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y: undo / redo on the page; while
     // typing, the text box or the table cell undoes its own text
     let typing = f.as_ref().is_some_and(is_typing_widget);
-    if control
-        && no_alt
-        && !typing
-        && (is(key!(GDK_KEY_z), key!(GDK_KEY_Z)) || is(key!(GDK_KEY_y), key!(GDK_KEY_Y)))
-    {
+    if control && no_alt && !typing && (is(key!(GDK_KEY_z), key!(GDK_KEY_Z)) || is(key!(GDK_KEY_y), key!(GDK_KEY_Y))) {
         let mut shift = state & SHIFT != 0;
         if is(key!(GDK_KEY_y), key!(GDK_KEY_Y)) {
             if shift {

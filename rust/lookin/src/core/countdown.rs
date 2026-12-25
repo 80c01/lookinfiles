@@ -229,7 +229,9 @@ pub fn next_change(left: i64, blink: bool) -> i64 {
 /// or the day after), now plus a day when none is found
 pub fn until(tz: &TimeZone, hour: c_int, minute: c_int, now: i64) -> i64 {
     let fallback = now + 24 * 3600 * SECOND;
-    let Ok(local) = DateTime::from_unix_utc(now.div_euclid(SECOND)).and_then(|utc| utc.to_timezone(tz)) else { return fallback };
+    let Ok(local) = DateTime::from_unix_utc(now.div_euclid(SECOND)).and_then(|utc| utc.to_timezone(tz)) else {
+        return fallback;
+    };
     for day in 0..=2 {
         let Ok(base) = local.add_days(day) else { continue };
         let target = DateTime::new(tz, base.year(), base.month(), base.day_of_month(), hour, minute, 0.0);

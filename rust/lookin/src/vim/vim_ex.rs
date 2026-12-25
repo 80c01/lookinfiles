@@ -115,11 +115,76 @@ const EX_NAMES: &[(&str, usize, Option<&str>)] = &[
 
 /// The names offered by the command-line completion
 pub const COMMAND_NAMES: &[&str] = &[
-    "substitute", "set", "saveas", "sort", "write", "wq", "wall", "wqall", "xit", "xall", "quit", "qall", "edit", "enew", "checktime", "update",
-    "undo", "delete", "yank", "print", "put", "move", "mark", "marks", "copy", "center", "join", "jumps", "global", "vglobal", "normal",
-    "nohlsearch", "registers", "redo", "read", "retab", "right", "left", "tabnext", "tabprevious", "file", "help", "tag", "Symbols", "WSymbols",
-    "References", "Problems", "Rename", "Format", "CodeAction", "Implementation", "TypeDefinition", "TagbarToggle", "split", "vsplit", "only",
-    "close", "source", "map", "nmap", "vmap", "imap", "omap", "noremap", "nnoremap", "vnoremap", "inoremap", "onoremap", "unmap", "nunmap",
+    "substitute",
+    "set",
+    "saveas",
+    "sort",
+    "write",
+    "wq",
+    "wall",
+    "wqall",
+    "xit",
+    "xall",
+    "quit",
+    "qall",
+    "edit",
+    "enew",
+    "checktime",
+    "update",
+    "undo",
+    "delete",
+    "yank",
+    "print",
+    "put",
+    "move",
+    "mark",
+    "marks",
+    "copy",
+    "center",
+    "join",
+    "jumps",
+    "global",
+    "vglobal",
+    "normal",
+    "nohlsearch",
+    "registers",
+    "redo",
+    "read",
+    "retab",
+    "right",
+    "left",
+    "tabnext",
+    "tabprevious",
+    "file",
+    "help",
+    "tag",
+    "Symbols",
+    "WSymbols",
+    "References",
+    "Problems",
+    "Rename",
+    "Format",
+    "CodeAction",
+    "Implementation",
+    "TypeDefinition",
+    "TagbarToggle",
+    "split",
+    "vsplit",
+    "only",
+    "close",
+    "source",
+    "map",
+    "nmap",
+    "vmap",
+    "imap",
+    "omap",
+    "noremap",
+    "nnoremap",
+    "vnoremap",
+    "inoremap",
+    "onoremap",
+    "unmap",
+    "nunmap",
 ];
 
 fn expand_name(typed: &[u8]) -> Option<&'static str> {
@@ -311,7 +376,9 @@ fn parse_address(s: &[u8], p: usize) -> (Addr, bool, usize) {
 /// of the argument). :global, :normal and shell commands keep it; for :s, it
 /// is a plain character of the pattern and of the replacement.
 fn split_bar(cmd: &mut Cmd) {
-    let shell = cmd.name == b"!" || matches!(cmd.name.as_slice(), b"read" | b"write") && (cmd.args.first() == Some(&b'!') || (cmd.bang && cmd.name == b"read"));
+    let shell = cmd.name == b"!"
+        || matches!(cmd.name.as_slice(), b"read" | b"write")
+            && (cmd.args.first() == Some(&b'!') || (cmd.bang && cmd.name == b"read"));
     if shell || matches!(cmd.name.as_slice(), b"global" | b"vglobal" | b"normal") {
         return;
     }

@@ -3,13 +3,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Rc;
-use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
-use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_save::{editor_named_path, editor_save_soon};
-use crate::editor::editor_modes::{bar_clip, editor_mode_align_text, editor_mode_toggle_wrap, editor_modes_update_status,
-                                editor_modes_handle_key,
-                                editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_help::code_help_show;
 use crate::code::code_nav::{code_nav_back, code_nav_forward, code_nav_goto_definition, CodeNavMessageFunc};
@@ -19,29 +12,52 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
-pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, emacs_prompt, emacs_prompt_set_completions};
+use crate::core::vfs::vfs_file_test;
+use crate::editor::editor::{
+    editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers,
+};
+use crate::editor::editor_defs::{
+    tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS,
+    EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
+};
 use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
-pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
-use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, run_motion, isearch_start, isearch_typed, IsearchKey};
+pub use crate::editor::editor_emacs_base::{
+    emacs_close_minibuffer, emacs_echo, emacs_prompt, emacs_prompt_set_completions,
+};
 use crate::editor::editor_emacs_commands::{command_names, key_name, run_bound, run_named};
 use crate::editor::editor_emacs_edit::{delete_chars, insert_repeated};
 use crate::editor::editor_emacs_history::{history_add, history_step};
-use crate::editor::editor_emacs_macro::{macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key};
+pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
+use crate::editor::editor_emacs_isearch::{
+    isearch_key, isearch_query, isearch_start, isearch_typed, run_motion, IsearchKey,
+};
+use crate::editor::editor_emacs_macro::{
+    macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key,
+};
 use crate::editor::editor_emacs_move::{leave_mark, line_indent, move_step};
 use crate::editor::editor_emacs_rect_mode::{jump_point, rectangle_after_key, rectangle_key, rectangle_show};
-use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
-use crate::editor::editor_modes_private::{EditorModeState,
-                                          EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
-                                          EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE, EMACS_MINI_QUERY,
-                                          EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
-                                          EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_CTRL_X_R,
-                                          EMACS_PREFIX_META_G, EMACS_PREFIX_NONE, EMACS_PREFIX_READ};
+use crate::editor::editor_emacs_replace::{
+    replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed,
+};
+use crate::editor::editor_modes::{
+    bar_clip, editor_mode_align_text, editor_mode_toggle_wrap, editor_modes_handle_key, editor_modes_step_tab,
+    editor_modes_update_status, editor_save_tab_as,
+};
+use crate::editor::editor_modes_private::{
+    EditorModeState, EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD,
+    EMACS_MINI_MX, EMACS_MINI_NONE, EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
+    EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_CTRL_X_R, EMACS_PREFIX_META_G,
+    EMACS_PREFIX_NONE, EMACS_PREFIX_READ,
+};
 use crate::editor::editor_mx::{editor_mx_is_code, editor_mx_run_code};
-use crate::editor::editor_org::{orgmode_editor_add_command_names, orgmode_editor_command, orgmode_editor_is_org,
-                                orgmode_editor_reset_visibility};
-use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_changed, editor_watch_is_saving, editor_watch_reload_tab};
+use crate::editor::editor_org::{
+    orgmode_editor_add_command_names, orgmode_editor_command, orgmode_editor_is_org, orgmode_editor_reset_visibility,
+};
+use crate::editor::editor_save::{editor_named_path, editor_save_soon};
+use crate::editor::editor_watch::{
+    editor_watch_check_tab, editor_watch_disk_changed, editor_watch_is_saving, editor_watch_reload_tab,
+};
 use crate::explorer::nav_keys;
 use crate::games::editor_dunnet::{editor_dunnet_handle_key, editor_dunnet_is_dungeon, editor_dunnet_open};
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -51,6 +67,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
 
 /// C-u 0 C-x e plays it no more than that
 const MACRO_MAX: c_int = 10_000;
@@ -61,21 +78,43 @@ fn message_fn() -> CodeNavMessageFunc {
 
 /// The file name of a tab as shown (its name, else its path)
 fn name_or_path(tab: &Tab) -> String {
-    tab_name(tab).or_else(|| tab_path(tab))
-        .map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default()
+    tab_name(tab).or_else(|| tab_path(tab)).map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default()
 }
 
 /// M-x command names offered by Tab completion, with those of
 /// editor_emacs_commands
 const MX_COMMANDS: [&str; 31] = [
-    "auto-revert-mode", "display-line-numbers-mode", "dunnet",
-    "flymake-show-buffer-diagnostics", "goto-line",
-    "imenu-list", "isearch-backward-regexp", "isearch-forward-regexp", "lsp-execute-code-action", "lsp-find-implementation", "lsp-find-type-definition",
-    "lsp-format-buffer", "lsp-format-region", "lsp-rename", "notepad-mode", "org-mode", "query-replace",
-    "query-replace-regexp", "redo",
-    "revert-buffer", "save-buffer", "set-justification-center", "set-justification-full",
-    "set-justification-left", "set-justification-right", "text-mode", "toggle-truncate-lines", "undo",
-    "vim-mode", "visual-line-mode", "write-file",
+    "auto-revert-mode",
+    "display-line-numbers-mode",
+    "dunnet",
+    "flymake-show-buffer-diagnostics",
+    "goto-line",
+    "imenu-list",
+    "isearch-backward-regexp",
+    "isearch-forward-regexp",
+    "lsp-execute-code-action",
+    "lsp-find-implementation",
+    "lsp-find-type-definition",
+    "lsp-format-buffer",
+    "lsp-format-region",
+    "lsp-rename",
+    "notepad-mode",
+    "org-mode",
+    "query-replace",
+    "query-replace-regexp",
+    "redo",
+    "revert-buffer",
+    "save-buffer",
+    "set-justification-center",
+    "set-justification-full",
+    "set-justification-left",
+    "set-justification-right",
+    "text-mode",
+    "toggle-truncate-lines",
+    "undo",
+    "vim-mode",
+    "visual-line-mode",
+    "write-file",
 ];
 
 /// M-x: the command names completed
@@ -237,11 +276,14 @@ fn run_mx(tab: &Tab, text: &str) {
             s.emacs_auto_revert != FALSE
         });
         emacs_close_minibuffer(tab);
-        emacs_echo(tab, if on {
-                       "Auto-Revert mode enabled in current buffer"
-                   } else {
-                       "Auto-Revert mode disabled in current buffer"
-                   });
+        emacs_echo(
+            tab,
+            if on {
+                "Auto-Revert mode enabled in current buffer"
+            } else {
+                "Auto-Revert mode disabled in current buffer"
+            },
+        );
         if on {
             editor_watch_check_tab(app, tab, false);
         }
@@ -419,7 +461,8 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         // Any other command key ends the replacement and runs
         return if replace_key(tab, keyval, state) { TRUE } else { emacs_handle_key(tab, keyval, state) };
     }
-    if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G))) {
+    if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G)))
+    {
         emacs_close_minibuffer(tab);
         emacs_echo(tab, "Quit");
         return TRUE;
@@ -436,7 +479,8 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         }
         return TRUE;
     }
-    if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || keyval == key(gdk::GDK_KEY_KP_Tab) {
+    if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || keyval == key(gdk::GDK_KEY_KP_Tab)
+    {
         if !ctrl && state & gdk::GDK_ALT_MASK == 0 {
             emacs_complete(tab);
         }
@@ -489,7 +533,8 @@ pub fn emacs_build_ui(tab: &Tab, st: &mut EditorModeState) {
     vc.set_ellipsize(EllipsizeMode::End);
     modes.set_ellipsize(EllipsizeMode::End);
 
-    let ml_dash = gtk4::Label::new(Some("--------------------------------------------------------------------------------"));
+    let ml_dash =
+        gtk4::Label::new(Some("--------------------------------------------------------------------------------"));
     ml_dash.set_hexpand(true);
     ml_dash.set_xalign(0.0);
     ml_dash.add_css_class("emacs-modeline-pos");
@@ -604,8 +649,12 @@ fn play_macro(tab: &Tab, typed: usize) {
     // One undo step, unless the macro undoes (C-/ C-_ C-? M-_, C-x u)
     let undoes = keys.iter().any(|&(k, state)| {
         state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) != 0 && matches!(key_char(k), Some('/' | '_' | '?'))
-    }) || keys.windows(2).any(|k| lower(k[0].0) == key(gdk::GDK_KEY_x) && k[0].1 & gdk::GDK_CONTROL_MASK != 0
-                              && lower(k[1].0) == key(gdk::GDK_KEY_u) && k[1].1 & gdk::GDK_CONTROL_MASK == 0);
+    }) || keys.windows(2).any(|k| {
+        lower(k[0].0) == key(gdk::GDK_KEY_x)
+            && k[0].1 & gdk::GDK_CONTROL_MASK != 0
+            && lower(k[1].0) == key(gdk::GDK_KEY_u)
+            && k[1].1 & gdk::GDK_CONTROL_MASK == 0
+    });
     if !undoes {
         b.begin_user_action();
     }
@@ -727,8 +776,11 @@ fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: boo
     // delete this one, keep only this one (the other views of the file)
     if !ctrl && !alt && is_key(gdk::GDK_KEY_2, gdk::GDK_KEY_3) {
         emacs_echo(tab, "");
-        editor_split_tab(app, Some(tab),
-            if keyval == key(gdk::GDK_KEY_3) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+        editor_split_tab(
+            app,
+            Some(tab),
+            if keyval == key(gdk::GDK_KEY_3) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN },
+        );
         return TRUE;
     }
     if !ctrl && !alt && keyval == key(gdk::GDK_KEY_0) {
@@ -922,8 +974,7 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             // display-local-help: what the identifier at point is
             code_help_show(app, tab);
         } else {
-            emacs_echo(tab,
-                "C-h: no help command for this key (C-h . describes the symbol at point)");
+            emacs_echo(tab, "C-h: no help command for this key (C-h . describes the symbol at point)");
         }
         return TRUE;
     }
@@ -953,8 +1004,8 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     // 2c. *dungeon* buffer (M-x dunnet): RET runs the prompt line, C-a
     // stops after the prompt, Backspace/Delete cannot erase earlier output
     if (!alt || !is_key(gdk::GDK_KEY_x, gdk::GDK_KEY_X))
-       && editor_dunnet_is_dungeon(tab) != FALSE
-       && editor_dunnet_handle_key(tab, keyval, state) != FALSE
+        && editor_dunnet_is_dungeon(tab) != FALSE
+        && editor_dunnet_handle_key(tab, keyval, state) != FALSE
     {
         return TRUE;
     }
@@ -966,7 +1017,11 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             return TRUE;
         }
         if keyval == key(gdk::GDK_KEY_F4) {
-            if macro_recording() { macro_stop(tab, 1) } else { play_macro(tab, 1) }
+            if macro_recording() {
+                macro_stop(tab, 1)
+            } else {
+                play_macro(tab, 1)
+            }
             return TRUE;
         }
         if keyval == key(gdk::GDK_KEY_e) && last_command(tab) == Command::Macro {
@@ -993,13 +1048,21 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     // Plain arrows/Home/End extend the region while the mark
     // is active (GtkTextView would otherwise drop the selection).
     if get(tab, |s| s.emacs_mark_active != FALSE)
-       && !ctrl
-       && !alt
-       && !shift
-       && [gdk::GDK_KEY_Left, gdk::GDK_KEY_Right, gdk::GDK_KEY_Up, gdk::GDK_KEY_Down, gdk::GDK_KEY_Home, gdk::GDK_KEY_End,
-            gdk::GDK_KEY_Page_Up, gdk::GDK_KEY_Page_Down]
-           .iter()
-           .any(|&k| keyval == key(k))
+        && !ctrl
+        && !alt
+        && !shift
+        && [
+            gdk::GDK_KEY_Left,
+            gdk::GDK_KEY_Right,
+            gdk::GDK_KEY_Up,
+            gdk::GDK_KEY_Down,
+            gdk::GDK_KEY_Home,
+            gdk::GDK_KEY_End,
+            gdk::GDK_KEY_Page_Up,
+            gdk::GDK_KEY_Page_Down,
+        ]
+        .iter()
+        .any(|&k| keyval == key(k))
     {
         let mut it = insert();
         match keyval as c_int {

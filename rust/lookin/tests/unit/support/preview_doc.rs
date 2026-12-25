@@ -58,8 +58,12 @@ impl Doc {
     /// The text styled with style, joined by "|"
     pub fn styled(&self, style: std::ffi::c_int) -> String {
         let chars: Vec<char> = self.text().chars().collect();
-        let parts: Vec<String> =
-            self.spans().iter().filter(|s| s.style == style).map(|s| chars[s.start as usize..s.end as usize].iter().collect()).collect();
+        let parts: Vec<String> = self
+            .spans()
+            .iter()
+            .filter(|s| s.style == style)
+            .map(|s| chars[s.start as usize..s.end as usize].iter().collect())
+            .collect();
         parts.join("|")
     }
 
@@ -141,8 +145,12 @@ pub trait DocRead {
     /// The text styled with style, joined by "|"
     fn styled(&self, style: std::ffi::c_int) -> String {
         let chars: Vec<char> = self.text_str().chars().collect();
-        let parts: Vec<String> =
-            self.doc_spans().iter().filter(|s| s.style == style).map(|s| chars[s.start as usize..s.end as usize].iter().collect()).collect();
+        let parts: Vec<String> = self
+            .doc_spans()
+            .iter()
+            .filter(|s| s.style == style)
+            .map(|s| chars[s.start as usize..s.end as usize].iter().collect())
+            .collect();
         parts.join("|")
     }
 

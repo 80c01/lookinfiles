@@ -100,7 +100,16 @@ fn kill_whole_line(tab: &Tab, _arg: Arg) {
 /// C-a / C-e with an argument: the line n - 1 below
 fn line_start(tab: &Tab, arg: Arg) {
     let below = n(arg) - 1;
-    go(tab, below, |it| { it.forward_line(); }, |it| { it.backward_line(); });
+    go(
+        tab,
+        below,
+        |it| {
+            it.forward_line();
+        },
+        |it| {
+            it.backward_line();
+        },
+    );
     go_in_line(tab, |it| it.set_line_offset(0));
 }
 
@@ -223,10 +232,18 @@ const COMMANDS: &[Command] = &[
     }),
     command("rectangle-mark-mode", &["C-x SPC"], |t, _| rectangle_toggle(t)),
     command("kill-region", &["C-w"], |t, _| {
-        if rectangle(t).is_some() { rect::cut_shown(t, Cut::Kill) } else { kill_region(t) }
+        if rectangle(t).is_some() {
+            rect::cut_shown(t, Cut::Kill)
+        } else {
+            kill_region(t)
+        }
     }),
     command("kill-ring-save", &["M-w"], |t, _| {
-        if rectangle(t).is_some() { rect::cut_shown(t, Cut::Copy) } else { copy_region(t) }
+        if rectangle(t).is_some() {
+            rect::cut_shown(t, Cut::Copy)
+        } else {
+            copy_region(t)
+        }
     }),
     command("yank", &["C-y"], |t, a| {
         if a.is_some() || !rect::yank_killed(t) {
@@ -241,8 +258,11 @@ const COMMANDS: &[Command] = &[
     command("kill-sentence", &["M-k"], kill_sentence),
     command("kill-sexp", &[], |t, a| kill_to(t, n(a), sexp_right, sexp_left)),
     command("zap-to-char", &["M-z"], |t, a| read_char(t, "Zap to char: ", n(a), zap)),
-    command("quoted-insert", &[], // C-q quits the program
-             |t, a| read_char(t, "Insert as it is: ", n(a), insert_repeated)),
+    command(
+        "quoted-insert",
+        &[], // C-q quits the program
+        |t, a| read_char(t, "Insert as it is: ", n(a), insert_repeated),
+    ),
     command("delete-char", &["C-d"], |t, a| delete_chars(t, n(a), a.is_some())),
     command("open-line", &["C-o"], |t, a| open_line(t, n(a))),
     command("newline", &["C-m"], |t, a| insert_repeated(t, '\n', n(a))),
@@ -284,7 +304,9 @@ const COMMANDS: &[Command] = &[
         read_char(t, "Copy rectangle to register: ", 1, rect::rectangle_to_register)
     }),
     command("insert-register", &["C-x r i"], |t, _| read_char(t, "Insert register: ", 1, rect::insert_register)),
-    command("point-to-register", &["C-x r SPC"], |t, _| read_char(t, "Point to register: ", 1, rect::point_to_register)),
+    command("point-to-register", &["C-x r SPC"], |t, _| {
+        read_char(t, "Point to register: ", 1, rect::point_to_register)
+    }),
     command("jump-to-register", &["C-x r j"], |t, _| read_char(t, "Jump to register: ", 1, rect::jump_to_register)),
     command("insert-file", &["C-x i"], |t, _| {
         emacs_prompt(t, "Insert file: ", "", Some(Rc::new(|t, name, _| insert_file(t, name.unwrap_or_default()))), None)

@@ -7,46 +7,56 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Rc;
-use crate::core::app_types::Tab;
-use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_complete::{code_complete_attach, code_complete_handle_key};
 use crate::code::code_help::{code_help_attach, code_help_on_key};
+use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
 use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_paths::app_is_note;
+use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorMode};
 use crate::core::remote_path;
 use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
+use crate::editor::editor_defs::{
+    app_base_dir, app_tabs, app_window, tab_buffer, tab_container, tab_name, tab_path, tab_unsaved, tab_view,
+};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_emacs::{
+    emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key,
+};
 use crate::editor::editor_emacs_base::{argument_end, argument_goes_on, argument_start};
 use crate::editor::editor_emacs_macro::macro_record;
-use crate::editor::editor_emacs::{emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
 use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
-use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
-                                 EditorInfo};
+use crate::editor::editor_info::{
+    editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag, EditorInfo,
+};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{with_state, mode_state, mode_state_new, mode_state_put, mode_state_take, tab_keep_handler, EditorModeState,
-                                          EMACS_MINI_NONE, EMACS_PREFIX_NONE, ORG_PREFIX_NONE};
+use crate::editor::editor_modes_private::{
+    mode_state, mode_state_new, mode_state_put, mode_state_take, tab_keep_handler, with_state, EditorModeState,
+    EMACS_MINI_NONE, EMACS_PREFIX_NONE, ORG_PREFIX_NONE,
+};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
-use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init,
-                                orgmode_editor_is_org};
-use crate::editor::editor_vim::{vim_activate, vim_autoread_enabled, vim_build_ui, vim_cancel_pending, vim_claims_key,
-                                vim_cursor, vim_deactivate, vim_echo, vim_echo_error, vim_fixeol_enabled, vim_free,
-                                vim_handle_key, vim_is_inserting};
-use crate::core::app_paths::app_is_note;
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_container, tab_name, tab_path, tab_unsaved,
-                                 tab_view};
-use crate::editor::editor_watch::{editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view,
-                                  EditorWatchHooks};
+use crate::editor::editor_org::{
+    orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init, orgmode_editor_is_org,
+};
+use crate::editor::editor_vim::{
+    vim_activate, vim_autoread_enabled, vim_build_ui, vim_cancel_pending, vim_claims_key, vim_cursor, vim_deactivate,
+    vim_echo, vim_echo_error, vim_fixeol_enabled, vim_free, vim_handle_key, vim_is_inserting,
+};
+use crate::editor::editor_watch::{
+    editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
+};
 use crate::editor::file_save::file_save_text;
 use crate::explorer::nav_keys::{nav_keys_lookup, NOTEPAD, PREFIX_NONE, TAB_NEXT, TAB_PREV, VIM};
 use crate::gettext::{ntr, tr};
-use crate::glib::{Arg, basename, build_filename, dirname, path_is_absolute, printf, printf_strs, printf_u, unichar_isalnum,
-                  unichar_isalpha, unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper, until_nul, Gboolean, FALSE,
-                  TRUE};
+use crate::glib::{
+    basename, build_filename, dirname, path_is_absolute, printf, printf_strs, printf_u, unichar_isalnum,
+    unichar_isalpha, unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper, until_nul, Arg, Gboolean,
+    FALSE, TRUE,
+};
 use crate::theme::fonts::fonts_zoom_percent;
 use crate::theme::icons::file_type_image_update;
 use crate::theme::text_style::{buffer_language, view_monospace};
@@ -54,10 +64,11 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
+use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Justification, Label, TextBuffer, TextIter, WrapMode};
-use gtk4::gdk::ffi as gdk;
 use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 
 // Case changes (editor_modes.rs)
 pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
@@ -380,7 +391,7 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
 
     // Text-level formatting for center & right alignment
     if target_width > 0
-       && (just == gtk::GTK_JUSTIFY_CENTER || just == gtk::GTK_JUSTIFY_RIGHT || just == gtk::GTK_JUSTIFY_LEFT)
+        && (just == gtk::GTK_JUSTIFY_CENTER || just == gtk::GTK_JUSTIFY_RIGHT || just == gtk::GTK_JUSTIFY_LEFT)
     {
         buffer.begin_user_action();
         for l in start.line()..=end.line() {
@@ -393,9 +404,17 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
             let len = text.chars().count() as c_int;
             if len > 0 {
                 let pad = if just == gtk::GTK_JUSTIFY_CENTER {
-                    if target_width > len { (target_width - len) / 2 } else { 0 }
+                    if target_width > len {
+                        (target_width - len) / 2
+                    } else {
+                        0
+                    }
                 } else if just == gtk::GTK_JUSTIFY_RIGHT {
-                    if target_width > len { target_width - len } else { 0 }
+                    if target_width > len {
+                        target_width - len
+                    } else {
+                        0
+                    }
                 } else {
                     0
                 };
@@ -518,12 +537,20 @@ pub fn mode_find_next(tab: &Tab, query: &str, forward: bool, wrap: bool) -> bool
     let found = if forward {
         let cursor = sel.as_ref().map_or_else(insert, |(_, e)| *e);
         cursor.forward_search(query, flags, None).or_else(|| {
-            if wrap { buffer.start_iter().forward_search(query, flags, Some(&cursor)) } else { None }
+            if wrap {
+                buffer.start_iter().forward_search(query, flags, Some(&cursor))
+            } else {
+                None
+            }
         })
     } else {
         let cursor = sel.as_ref().map_or_else(insert, |(s, _)| *s);
         cursor.backward_search(query, flags, None).or_else(|| {
-            if wrap { buffer.end_iter().backward_search(query, flags, Some(&cursor)) } else { None }
+            if wrap {
+                buffer.end_iter().backward_search(query, flags, Some(&cursor))
+            } else {
+                None
+            }
         })
     };
     match found {
@@ -616,7 +643,8 @@ const EOL_VIM: usize = 2;
 
 /// The line ending's name in style's words (a static or translated string)
 fn eol_label(tab: &Tab, style: usize) -> std::ffi::CString {
-    const NAMES: [[&str; 3]; 3] = [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
+    const NAMES: [[&str; 3]; 3] =
+        [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
     let le = tab.line_ending.get();
     let kind = if le == Some(c"Windows (CRLF)") {
         1
@@ -671,8 +699,16 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, 
     let language = info.language.as_deref().unwrap_or(b"(null)");
     // TRANSLATORS: Notepad status bar: line, column, zoom, language, line ending
     let format = tr("Ln %1$d, Col %2$d   |   %3$d%%   |   %4$s   |   %5$s   |   UTF-8");
-    let mut text = printf(&format, &[Arg::D(line), Arg::D(col), Arg::D(fonts_zoom_percent()), Arg::S(language),
-                                  Arg::S(eol_label(tab, EOL_NOTEPAD).to_bytes())]);
+    let mut text = printf(
+        &format,
+        &[
+            Arg::D(line),
+            Arg::D(col),
+            Arg::D(fonts_zoom_percent()),
+            Arg::S(language),
+            Arg::S(eol_label(tab, EOL_NOTEPAD).to_bytes()),
+        ],
+    );
     if let Some(backend) = &info.backend {
         text.extend_from_slice(b"   |   ");
         text.extend_from_slice(backend);
@@ -690,8 +726,15 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, 
 fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, percent: c_int, modified: bool) {
     let Some([status, bufname_label, pos, linecol, vc_label, modes_label]) = with_state(tab, |s| {
         s.emacs_modeline.is_some().then(|| {
-            [&s.emacs_ml_status, &s.emacs_ml_bufname, &s.emacs_ml_pos, &s.emacs_ml_linecol, &s.emacs_ml_vc, &s.emacs_ml_modes]
-                .map(Clone::clone)
+            [
+                &s.emacs_ml_status,
+                &s.emacs_ml_bufname,
+                &s.emacs_ml_pos,
+                &s.emacs_ml_linecol,
+                &s.emacs_ml_vc,
+                &s.emacs_ml_modes,
+            ]
+            .map(Clone::clone)
         })
     })
     .flatten() else {
@@ -745,7 +788,15 @@ fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, pe
 
 /// Vim, as an airline statusline: "NORMAL  ᚠ main  src/main.c [+]" on the
 /// left, "word  c  utf-8[unix]    42% ☰   42/100 ㏑ :  7" on the right
-fn vim_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, percent: c_int, total: c_int, modified: bool) {
+fn vim_update_status(
+    tab: &Tab,
+    info: &EditorInfo,
+    line: c_int,
+    col: c_int,
+    percent: c_int,
+    total: c_int,
+    modified: bool,
+) {
     let Some([file_label, info_label, ruler]) = with_state(tab, |s| {
         s.vim_statusline.is_some().then(|| [&s.vim_sl_file, &s.vim_sl_info, &s.vim_sl_ruler].map(Clone::clone))
     })
@@ -854,14 +905,13 @@ pub fn editor_modes_refresh_git(app: App) {
 fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
     let mods = gesture.current_event_state();
     if n_press != 1
-       || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
-       || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
-       || !code_nav_is_code(tab)
+        || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
+        || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
+        || !code_nav_is_code(tab)
     {
         return;
     }
-    let (Some(view), Some(buffer)) = (tab_view(tab),
-        tab_buffer(tab)) else { return };
+    let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // The text view must not start a selection
@@ -1123,10 +1173,10 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
 
     // C-u (universal-argument) in Emacs-like modes; vim keeps C-u for scrolling
     if is_emacs_like(tab.mode.get())
-       && ctrl
-       && (state & gdk::GDK_ALT_MASK) == 0
-       && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
-       && with_state(tab, |s| nothing_pending(s)) == Some(true)
+        && ctrl
+        && (state & gdk::GDK_ALT_MASK) == 0
+        && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
+        && with_state(tab, |s| nothing_pending(s)) == Some(true)
     {
         with_state(tab, |s| s.emacs_universal_arg = TRUE);
         argument_start(tab);
@@ -1169,8 +1219,13 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
     notepad_handle_key(tab, keyval, state)
 }
 
-pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
-                                                 _keycode: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn editor_modes_handle_key(
+    app: App,
+    tab: &Tab,
+    keyval: c_uint,
+    _keycode: c_uint,
+    state: gdk::GdkModifierType,
+) -> Gboolean {
     if mode_state(tab).is_none() {
         return FALSE;
     }
@@ -1178,9 +1233,9 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
         macro_record(keyval, state);
     }
     if code_complete_handle_key(tab, keyval, state)
-       || editor_fold_handle_key(tab, keyval, state) != FALSE
-       || editor_expand_handle_key(tab, keyval, state) != FALSE
-       || editor_latex_handle_key(tab, keyval, state) != FALSE
+        || editor_fold_handle_key(tab, keyval, state) != FALSE
+        || editor_expand_handle_key(tab, keyval, state) != FALSE
+        || editor_latex_handle_key(tab, keyval, state) != FALSE
     {
         return TRUE;
     }
@@ -1192,9 +1247,9 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
     let handled = dispatch_key(app, tab, keyval, state);
     // The prefix argument lasts until a complete command (C-c . is two keys)
     if was_c_u
-       && !is_modifier_key(keyval)
-       && with_state(tab, |s| nothing_pending(s)) == Some(true)
-       && !argument_goes_on(tab)
+        && !is_modifier_key(keyval)
+        && with_state(tab, |s| nothing_pending(s)) == Some(true)
+        && !argument_goes_on(tab)
     {
         with_state(tab, |s| s.emacs_universal_arg = FALSE);
         argument_end(tab);
@@ -1202,8 +1257,7 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
     handled
 }
 
-pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType)
-                                                 -> Gboolean {
+pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let Some(window) = app_window(app) else { return FALSE };
     let Some(tab) = &app.last_focused() else { return FALSE };
     // Only the tab whose view has the focus
@@ -1212,16 +1266,17 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
         return FALSE;
     }
     ((tab.mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
-     || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
-     || editor_fold_claims_key(tab, keyval, state) != FALSE
-     || editor_expand_claims_key(tab, keyval, state) != FALSE
-     || orgmode_editor_claims_key(tab, keyval, state) != FALSE) as Gboolean
+        || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
+        || editor_fold_claims_key(tab, keyval, state) != FALSE
+        || editor_expand_claims_key(tab, keyval, state) != FALSE
+        || orgmode_editor_claims_key(tab, keyval, state) != FALSE) as Gboolean
 }
 
 pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
     let Some(container) = tab_container(tab) else { return };
     // The notebook holding the page now (a dragged tab changed notebook)
-    let nb = container.ancestor(gtk4::Notebook::static_type()).or_else(|| tab.nb.get()).and_downcast::<gtk4::Notebook>();
+    let nb =
+        container.ancestor(gtk4::Notebook::static_type()).or_else(|| tab.nb.get()).and_downcast::<gtk4::Notebook>();
     if let (Some(app), Some(nb)) = (tab.app.get(), nb) {
         focus_route::step_tab(app, &nb, step, true);
     }

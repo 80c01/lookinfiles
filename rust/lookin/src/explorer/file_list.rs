@@ -7,26 +7,34 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-                              APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{
+    APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE,
+    APP_EVENT_STATUS_CHANGED,
+};
 use crate::core::app_types::App;
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
 use crate::explorer::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
-use crate::explorer::dir_scan::{dir_scan_add_self, dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_read,
-                                dir_scan_read_async, DirScanNode, PathSet};
+use crate::explorer::dir_scan::{
+    dir_scan_add_self, dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_read, dir_scan_read_async, DirScanNode,
+    PathSet,
+};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::remote::remote_handle_row_toggled;
-use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_nav_select_by_name, tree_nav_select_by_path,
-                                tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
+use crate::explorer::tree_nav::{
+    block_selection_handler, cancel_dir_scan, tree_nav_select_by_name, tree_nav_select_by_path, tree_nav_select_first,
+    tree_nav_selected_row, tree_nav_set_view, tree_nav_tree,
+};
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_scan;
-use crate::git::git_state::{git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts, GitState};
+use crate::git::git_state::{
+    git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts, GitState,
+};
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
 use crate::glib::{self as g, Gboolean};
@@ -39,15 +47,15 @@ use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
-                                        SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+pub(crate) use crate::core::app_types::{
+    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
+};
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
 const MERGE_MAX_CHANGES: c_uint = 64;
 /// Expand all stops opening folders past this many rows: they are built on
 /// the UI thread
 const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
-
 
 fn emit(app: App, event: c_int) {
     crate::core::app_events::emit(app, event);
@@ -85,7 +93,9 @@ fn expanded_add(app: App, path: &[u8]) {
 
 /// Forget path and the paths below it
 fn expanded_remove_under(app: App, path: &[u8]) {
-    app.expanded_paths.borrow_mut().retain(|p| !(p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/'))));
+    app.expanded_paths
+        .borrow_mut()
+        .retain(|p| !(p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/'))));
 }
 
 /// The badge markup of path in the application's git state ("" if none)
@@ -441,12 +451,12 @@ struct MergeResult {
 /// The row shows entry i of node (same kind, name and path)
 fn row_shows_entry(row: &RowObj, node: &DirScanNode, i: usize) -> bool {
     let e = &node.entries[i];
-    row.is(if e.is_dir { "dir" } else { "file" }) && row.name_bytes() == e.name.to_bytes()
+    row.is(if e.is_dir { "dir" } else { "file" })
+        && row.name_bytes() == e.name.to_bytes()
         && row.path_is(entry_path(node, i))
 }
 
-fn rebuild_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>,
-                 out: &mut MergeResult) {
+fn rebuild_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>, out: &mut MergeResult) {
     if parent.is_root() {
         tree.clear();
     } else {
@@ -460,8 +470,7 @@ fn rebuild_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option
 /// entries still there stay (with their expansion, selection and scroll
 /// position), new entries are inserted and gone ones removed. A level whose
 /// order changed (another sort) or that changed a lot is rebuilt.
-fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>,
-               out: &mut MergeResult) {
+fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>, out: &mut MergeResult) {
     let n_old = parent.n_children();
     let listable = node.filter(|n| !n.unreadable && (!n.entries.is_empty() || parent.is_root()));
     let first_is_note = parent.child(0).is_some_and(|f| f.is("-"));
@@ -569,9 +578,10 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
     });
     let start = profile::start();
     let Some(tree) = tree_nav_tree(app) else { return };
-    let Some(node) = node.as_ref().filter(|_| {
-        !row.loaded() && view(app) == SIDEBAR_VIEW_FILES && tree.contains(&row) && tree.is_expanded(&row)
-    }) else {
+    let Some(node) = node
+        .as_ref()
+        .filter(|_| !row.loaded() && view(app) == SIDEBAR_VIEW_FILES && tree.contains(&row) && tree.is_expanded(&row))
+    else {
         return;
     };
     row.remove_children();
@@ -594,8 +604,13 @@ fn on_dir_expanded(app: App, row: &RowObj) {
     }
     if !row.loaded() && !path.is_empty() {
         let (row, start_us) = (row.clone(), profile::start());
-        dir_scan_read_async(&path, app.show_hidden.get(), app.sort_mode.get(), expanded_paths(app),
-                            Box::new(move |node| on_level_read(app, row, start_us, node)));
+        dir_scan_read_async(
+            &path,
+            app.show_hidden.get(),
+            app.sort_mode.get(),
+            expanded_paths(app),
+            Box::new(move |node| on_level_read(app, row, start_us, node)),
+        );
     }
 }
 
@@ -642,9 +657,14 @@ struct DirScan {
 
 /// The listing of dirname and the expanded folders (worker thread); None
 /// when cancelled
-fn dir_scan_worker(dirname: &[u8], show_hidden: bool, sort_mode: c_int, mut expanded: PathSet, expand_all: bool,
-                   cancellable: &gio::Cancellable)
-                   -> Option<(DirScanNode, PathSet)> {
+fn dir_scan_worker(
+    dirname: &[u8],
+    show_hidden: bool,
+    sort_mode: c_int,
+    mut expanded: PathSet,
+    expand_all: bool,
+    cancellable: &gio::Cancellable,
+) -> Option<(DirScanNode, PathSet)> {
     if cancellable.is_cancelled() {
         return None;
     }
@@ -802,8 +822,15 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
 
 /// Read dirname off the UI thread, then show it (select_path or
 /// select_name selected)
-pub(crate) fn start_async_dir_scan(app: App, dirname: &[u8], select_path: Option<&[u8]>,
-                                   select_name: Option<&[u8]>, keep_view: bool, preview: bool, expand_all: bool) {
+pub(crate) fn start_async_dir_scan(
+    app: App,
+    dirname: &[u8],
+    select_path: Option<&[u8]>,
+    select_name: Option<&[u8]>,
+    keep_view: bool,
+    preview: bool,
+    expand_all: bool,
+) {
     let cancellable = new_dir_cancellable(app);
     if !keep_view {
         set_dir_scan_pending(app, true); // the rows shown are not this listing's yet

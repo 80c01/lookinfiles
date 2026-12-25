@@ -10,8 +10,12 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::office::ole_reader::OleReader;
+use crate::office::ppt_text::{
+    apply_cf, apply_pf, atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type,
+    u16_at, u32_at, unichar_utf8, CRun, Cf, Look, PRun, Pf, LEVELS, MASTER_PER_PT, RT_TEXT_BYTES, RT_TEXT_CHARS,
+    TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE,
+};
 use crate::office::slide_render::{Slide, SlideDeck, SlideParagraph, SlideShape};
-use crate::office::ppt_text::{CRun, Cf, LEVELS, Look, MASTER_PER_PT, PRun, Pf, RT_TEXT_BYTES, RT_TEXT_CHARS, TEXT_TYPES, TT_CENTER_TITLE, TT_OTHER, TT_TITLE, apply_cf, apply_pf, atom_chars, default_styles, parse_cf, parse_pf, read_master_style, rec_at, records, style_type, u16_at, u32_at, unichar_utf8};
 use crate::preview::preview_doc::symbol_text;
 use std::collections::HashMap;
 use std::ffi::c_int;
@@ -503,7 +507,6 @@ impl DrawCtx<'_, '_> {
     }
 }
 
-
 /// What a group's first shape gives: its child space mapped onto its box
 enum Shape {
     Done,
@@ -542,7 +545,13 @@ impl DrawCtx<'_, '_> {
                 read_opt(body, r.inst, &mut props);
             } else if r.ty == ART_CLIENT_ANCHOR && (r.len == 8 || r.len >= 16) {
                 // top, left, right, bottom
-                let v: [f64; 4] = std::array::from_fn(|i| if r.len == 8 { u16_at(body, 2 * i) as i16 as f64 } else { u32_at(body, 4 * i) as i32 as f64 });
+                let v: [f64; 4] = std::array::from_fn(|i| {
+                    if r.len == 8 {
+                        u16_at(body, 2 * i) as i16 as f64
+                    } else {
+                        u32_at(body, 4 * i) as i32 as f64
+                    }
+                });
                 bx = [v[1], v[0], v[2] - v[1], v[3] - v[0]];
                 anchored = true;
             } else if r.ty == ART_CHILD_ANCHOR && r.len >= 16 {
@@ -562,13 +571,16 @@ impl DrawCtx<'_, '_> {
                         text = Some(Err(()));
                     } else if k.ty == RT_STYLE_TEXT_PROP {
                         own.style = Some((k.body, k.len));
-                    } else if k.ty == RT_OUTLINE_TEXT_REF && k.len >= 4 && self.blocks.is_some_and(|b| (u32_at(kd, 0) as usize) < b.len()) {
+                    } else if k.ty == RT_OUTLINE_TEXT_REF
+                        && k.len >= 4
+                        && self.blocks.is_some_and(|b| (u32_at(kd, 0) as usize) < b.len())
+                    {
                         text = Some(Ok(u32_at(kd, 0) as usize));
                     }
                 }
             }
         }
-        if (!anchored && flags & 0x400 == 0 /* background */) || flags & 0x08 != 0
+        if (!anchored && flags & 0x400 == 0/* background */) || flags & 0x08 != 0
         /* deleted */
         {
             return Shape::Done;
@@ -583,7 +595,12 @@ impl DrawCtx<'_, '_> {
             let gh = grp[3] as f64 - grp[1] as f64;
             let rx = if gw > 0.0 { bx[2] / gw } else { 1.0 };
             let ry = if gh > 0.0 { bx[3] / gh } else { 1.0 };
-            return Shape::Group(Xform { sx: xf.sx * rx, sy: xf.sy * ry, tx: x - grp[0] as f64 * xf.sx * rx, ty: y - grp[1] as f64 * xf.sy * ry });
+            return Shape::Group(Xform {
+                sx: xf.sx * rx,
+                sy: xf.sy * ry,
+                tx: x - grp[0] as f64 * xf.sx * rx,
+                ty: y - grp[1] as f64 * xf.sy * ry,
+            });
         }
         let mut s = SlideShape::new();
         s.x = x;
@@ -600,8 +617,16 @@ impl DrawCtx<'_, '_> {
         // Fill and outline: explicit ones; autoshapes default to the spec's
         let autoshape = ty != 0 && ty != 75 && ty != 202 && !placeholder && s.geometry != GEOM_LINE;
         let (fb, lb) = (val(0x01BF), val(0x01FF));
-        let mut filled = if props[0x01BF].is_some() && fb & 0x100000 != 0 { fb & 0x10 != 0 } else { props[0x0181].is_some() || autoshape };
-        let mut lined = if props[0x01FF].is_some() && lb & 0x80000 != 0 { lb & 0x08 != 0 } else { props[0x01C0].is_some() || autoshape || s.geometry == GEOM_LINE };
+        let mut filled = if props[0x01BF].is_some() && fb & 0x100000 != 0 {
+            fb & 0x10 != 0
+        } else {
+            props[0x0181].is_some() || autoshape
+        };
+        let mut lined = if props[0x01FF].is_some() && lb & 0x80000 != 0 {
+            lb & 0x08 != 0
+        } else {
+            props[0x01C0].is_some() || autoshape || s.geometry == GEOM_LINE
+        };
         // LibreOffice writes its default drawing style on the text boxes it
         // exports and does not show it: not drawn either
         if ty == 202 && val(0x0181) == 0x00CF9F72 && val(0x01C0) == 0x00A46534 {
@@ -739,7 +764,14 @@ fn read_slide_header(d: &[u8], p: usize, end: usize, scheme: &mut [u32; 8]) -> (
 }
 
 fn notes_text(ppt: &Ppt, p: usize, end: usize, scheme: &[u32; 8]) -> Option<Vec<u8>> {
-    let mut c = DrawCtx { ppt, scheme: *scheme, blocks: None, slide: Slide::new(), background_found: false, master_background: false };
+    let mut c = DrawCtx {
+        ppt,
+        scheme: *scheme,
+        blocks: None,
+        slide: Slide::new(),
+        background_found: false,
+        master_background: false,
+    };
     c.read_drawing(p, end);
     let mut out: Vec<u8> = Vec::new();
     for s in &c.slide.shapes {
@@ -824,11 +856,15 @@ pub fn ppt_reader_read(ole: &mut OleReader) -> Result<SlideDeck, PptReadError> {
     }
 
     if ppt.encrypted {
-        let error = glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the presentation is encrypted").as_bytes());
+        let error =
+            glib::io_error(::gio::IOErrorEnum::PermissionDenied, tr("the presentation is encrypted").as_bytes());
         return Err(failed(error, true));
     }
     if !any {
-        return Err(failed(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("no presentation records").as_bytes()), false));
+        return Err(failed(
+            glib::io_error(::gio::IOErrorEnum::InvalidData, tr("no presentation records").as_bytes()),
+            false,
+        ));
     }
     Ok(read_slides(&ppt))
 }
@@ -863,7 +899,14 @@ fn read_slides(ppt: &Ppt) -> SlideDeck {
         // Master background and shapes under the slide's
         let mend = if ppt.master_offset != 0 { container_end(d, ppt.master_offset, RT_MAIN_MASTER) } else { 0 };
         if mend != 0 {
-            let mut mc = DrawCtx { ppt, scheme, blocks: None, slide: Slide::new(), background_found: false, master_background: false };
+            let mut mc = DrawCtx {
+                ppt,
+                scheme,
+                blocks: None,
+                slide: Slide::new(),
+                background_found: false,
+                master_background: false,
+            };
             mc.read_drawing(ppt.master_offset + 8, mend);
             let master = mc.slide;
             if mc.background_found {
@@ -879,7 +922,8 @@ fn read_slides(ppt: &Ppt) -> SlideDeck {
             }
         }
         let drawn = slide.shapes.len();
-        let mut c = DrawCtx { ppt, scheme, blocks, slide, background_found: false, master_background: flags & 0x04 != 0 };
+        let mut c =
+            DrawCtx { ppt, scheme, blocks, slide, background_found: false, master_background: flags & 0x04 != 0 };
         if end != 0 {
             c.read_drawing(off + 8, end);
         }

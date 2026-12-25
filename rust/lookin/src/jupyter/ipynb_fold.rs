@@ -34,18 +34,18 @@ struct Heading {
 #[derive(Clone)]
 struct SourceFold {
     arrow: gtk4::Button,
-    note: gtk4::Button,  // shown for the folded code
-    first: gtk4::Label,  // the first line in that note
-    more: gtk4::Label,   // "… n more lines" in it
+    note: gtk4::Button, // shown for the folded code
+    first: gtk4::Label, // the first line in that note
+    more: gtk4::Label,  // "… n more lines" in it
 }
 
 #[derive(Clone)]
 struct OutputsFold {
-    area: gtk4::Box,       // the head and the outputs
+    area: gtk4::Box, // the head and the outputs
     head: gtk4::Button,
-    arrow: gtk4::Image,    // in that head
-    prompt: gtk4::Label,   // Out [n] in it
-    note: gtk4::Label,     // "n outputs hidden" in it
+    arrow: gtk4::Image,  // in that head
+    prompt: gtk4::Label, // Out [n] in it
+    note: gtk4::Label,   // "n outputs hidden" in it
     outputs: gtk4::Widget,
 }
 
@@ -56,7 +56,8 @@ fn ensure_css() {
         return;
     }
     // The arrows: the icons and colour of the explorer's tree expanders
-    theme_add_css_str(c"\
+    theme_add_css_str(
+        c"\
 .ipynb-tab button.ipynb-fold { padding: 0; min-width: 16px; min-height: 16px; border: none; \
 background: none; box-shadow: none; color: @fg; }\
 .ipynb-tab button.ipynb-fold:hover { color: @fg_bright; }\
@@ -75,7 +76,8 @@ border-radius: 0; border-bottom: 1px solid @border; background: none; box-shadow
 background-color: @bg_block; box-shadow: none; }\
 .ipynb-tab .ipynb-src-first { color: @fg_text; font-family: @font_code; font-size: @size_code; }\
 .ipynb-tab .ipynb-src-more { color: @fg_muted; font-style: italic; }\
-.ipynb-tab button.ipynb-src-note:hover .ipynb-src-more { color: @fg_text; }");
+.ipynb-tab button.ipynb-src-note:hover .ipynb-src-more { color: @fg_text; }",
+    );
 }
 
 fn s(text: std::ffi::CString) -> String {
@@ -132,8 +134,7 @@ fn section_state(t: &IpynbTab) -> (Vec<c_uint>, Vec<bool>) {
     let doc = t.doc.borrow();
     let n = doc.n_cells();
     let levels: Vec<c_uint> = (0..n as c_uint).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
-    let collapsed: Vec<i32> =
-        (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) as i32).collect();
+    let collapsed: Vec<i32> = (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) as i32).collect();
     let mut hidden = vec![0; n];
     ipynb_outline_hidden(&levels, &collapsed, &mut hidden);
     (levels, hidden.into_iter().map(|h| h != 0).collect())
@@ -157,7 +158,11 @@ pub fn ipynb_fold_apply(t: &IpynbTab) {
         let folded = level > 0 && flag(t, i, IPYNB_FLAG_HEADING_COLLAPSED);
         parts.arrow.set_visible(level > 0);
         point_button(&parts.arrow, folded);
-        parts.arrow.set_tooltip_text(Some(&s(if folded { tr("Unfold Section (Tab)") } else { tr("Fold Section (Tab)") })));
+        parts.arrow.set_tooltip_text(Some(&s(if folded {
+            tr("Unfold Section (Tab)")
+        } else {
+            tr("Fold Section (Tab)")
+        })));
         let count = if folded { ipynb_outline_section_end(&levels, i).wrapping_sub(i).wrapping_sub(1) } else { 0 };
         parts.note.set_visible(count > 0);
         if count > 0 {
@@ -361,8 +366,7 @@ fn on_source_click(t: &IpynbTab, button: &gtk4::Button, index: c_uint) {
 
 /// The arrow folding the code of a code cell, first in its head, and the
 /// note shown in place of the folded code (its first line), after view
-pub fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: &gtk4::Widget, head: &gtk4::Box,
-                             cell: &gtk4::Box) {
+pub fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: &gtk4::Widget, head: &gtk4::Box, cell: &gtk4::Box) {
     ensure_css();
     let arrow = fold_button(None, "ipynb-fold");
     arrow.set_valign(gtk4::Align::Center);

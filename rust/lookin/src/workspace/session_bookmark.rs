@@ -11,8 +11,9 @@ use crate::gettext::tr;
 use crate::glib::{self as g, basename, strip};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::workspace::session::{session_open_workspace, session_save_workspace};
-use crate::workspace::session_store::{session_snapshot_new_id, session_snapshot_path, session_target_id,
-                                      session_target_make};
+use crate::workspace::session_store::{
+    session_snapshot_new_id, session_snapshot_path, session_target_id, session_target_make,
+};
 use gtk4::prelude::*;
 
 fn tr_text(msgid: &str) -> String {
@@ -60,7 +61,11 @@ fn ask_name(app: App, initial: &str) -> Option<String> {
     let name = (dlg.run(Some(&entry)) == APP_RESPONSE_OK).then(|| {
         let text = entry.text();
         let name = String::from_utf8_lossy(strip(text.as_bytes())).into_owned();
-        if name.is_empty() { initial.to_string() } else { name }
+        if name.is_empty() {
+            initial.to_string()
+        } else {
+            name
+        }
     });
     dlg.destroy();
     name
@@ -73,10 +78,16 @@ pub fn session_bookmark_save(app: App) {
     }
     let ws = app.session_save_ws.get().clamp(0, (app.num_workspaces.get() - 1).max(0));
     // The current workspace keeps its folder in app->base_dir until it is left
-    let dir = if ws == app.current_ws.get() { app.base_dir.get() } else { app.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
+    let dir = if ws == app.current_ws.get() { app.base_dir.get() } else { app.workspaces[ws as usize].base_dir.get() }
+        .unwrap_or_default();
     if dir.is_empty() {
-        bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
-                         &tr_text("_Close"), None);
+        bookmark_message(
+            app,
+            &tr_text("Save Workspace"),
+            &tr_text("This workspace has no folder to save."),
+            &tr_text("_Close"),
+            None,
+        );
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();

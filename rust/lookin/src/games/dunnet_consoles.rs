@@ -233,7 +233,11 @@ pub(super) fn handle_ftp_cmd(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
             d.ftp_binary = false;
             return text("200 Type set to A.");
         }
-        b"help" | b"?" => return text("Commands may be abbreviated. Commands are:\nascii    binary   put      send     quit     help"),
+        b"help" | b"?" => {
+            return text(
+                "Commands may be abbreviated. Commands are:\nascii    binary   put      send     quit     help",
+            )
+        }
         _ => {}
     }
     if cmd.starts_with(b"send ") || cmd.starts_with(b"put ") {
@@ -246,12 +250,20 @@ pub(super) fn handle_ftp_cmd(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
                 d.obj_loc[OBJ_STRANGE] = RECEIVING_ROOM;
             }
             let mode: &[u8] = if d.ftp_binary { b"BINARY" } else { b"ASCII" };
-            return cat(&[b"200 PORT command successful.\n150 Opening ", mode, b" mode data connection for ", file, b".\n226 Transfer complete."]);
+            return cat(&[
+                b"200 PORT command successful.\n150 Opening ",
+                mode,
+                b" mode data connection for ",
+                file,
+                b".\n226 Transfer complete.",
+            ]);
         }
         if file == b"paper.o" && d.paper_exists && d.paper_uncompressed {
             d.paper_exists = false;
             d.obj_loc[OBJ_PAPER] = RECEIVING_ROOM;
-            return text("200 PORT command successful.\n150 Opening data connection for paper.o.\n226 Transfer complete.");
+            return text(
+                "200 PORT command successful.\n150 Opening data connection for paper.o.\n226 Transfer complete.",
+            );
         }
         return cat(&[file, b": No such file or directory."]);
     }
@@ -271,7 +283,11 @@ pub(super) fn handle_rlogin_pass(d: &mut DunnetState, line: &[u8]) -> Vec<u8> {
         }
     }
     d.room = RECEIVING_ROOM;
-    describe(d, b"\nYou feel yourself being disassembled into bits and sent across the\nethernet cable to gamma!\n\n", true)
+    describe(
+        d,
+        b"\nYou feel yourself being disassembled into bits and sent across the\nethernet cable to gamma!\n\n",
+        true,
+    )
 }
 
 // ---- IBM PC XT DOS prompt in the Computer Exhibit ----

@@ -7,10 +7,10 @@ use ::glib::ffi::{gboolean, gpointer, GSource, GSourceFunc, GSourceFuncs};
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
-use gtk4::glib::ffi::G_IO_IN;
-use gtk4::glib::ffi::G_IO_OUT;
 use gtk4::glib::ffi::G_IO_ERR;
 use gtk4::glib::ffi::G_IO_HUP;
+use gtk4::glib::ffi::G_IO_IN;
+use gtk4::glib::ffi::G_IO_OUT;
 const G_SOURCE_REMOVE: gboolean = 0;
 
 #[repr(C)]
@@ -86,7 +86,10 @@ pub unsafe extern "C" fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut GSource {
     if fd < 0 {
         return null_mut();
     }
-    let source = ::glib::ffi::g_source_new(std::ptr::addr_of!(WATCH_FUNCS).cast_mut(), std::mem::size_of::<SshWatch>() as c_uint);
+    let source = ::glib::ffi::g_source_new(
+        std::ptr::addr_of!(WATCH_FUNCS).cast_mut(),
+        std::mem::size_of::<SshWatch>() as c_uint,
+    );
     let w = &mut *source.cast::<SshWatch>();
     w.want = cond & (G_IO_IN | G_IO_OUT);
     if !host::start(source, fd) {

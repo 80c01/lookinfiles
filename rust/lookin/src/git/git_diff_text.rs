@@ -46,14 +46,30 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
         return;
     }
     // Same look as the diff preview (preview_doc_view.c)
-    tag_create(buffer, c"diff_add", &[(c"foreground", c"@diff_added_fg"), (c"paragraph-background", c"@diff_added_bg")],
-               None);
-    tag_create(buffer, c"diff_del",
-               &[(c"foreground", c"@diff_removed_fg"), (c"paragraph-background", c"@diff_removed_bg")], None);
-    tag_create(buffer, c"diff_hunk", &[(c"foreground", c"@diff_hunk_fg"), (c"paragraph-background", c"@diff_hunk_bg")],
-               None);
-    tag_create(buffer, c"diff_header", &[(c"foreground", c"@syn_function")],
-               Some((c"weight", gtk4::pango::ffi::PANGO_WEIGHT_BOLD)));
+    tag_create(
+        buffer,
+        c"diff_add",
+        &[(c"foreground", c"@diff_added_fg"), (c"paragraph-background", c"@diff_added_bg")],
+        None,
+    );
+    tag_create(
+        buffer,
+        c"diff_del",
+        &[(c"foreground", c"@diff_removed_fg"), (c"paragraph-background", c"@diff_removed_bg")],
+        None,
+    );
+    tag_create(
+        buffer,
+        c"diff_hunk",
+        &[(c"foreground", c"@diff_hunk_fg"), (c"paragraph-background", c"@diff_hunk_bg")],
+        None,
+    );
+    tag_create(
+        buffer,
+        c"diff_header",
+        &[(c"foreground", c"@syn_function")],
+        Some((c"weight", gtk4::pango::ffi::PANGO_WEIGHT_BOLD)),
+    );
     tag_create(buffer, c"diff_dim", &[(c"foreground", c"@fg_subtle")], None);
 }
 

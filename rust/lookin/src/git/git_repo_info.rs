@@ -106,7 +106,9 @@ fn mask_url(url: &[u8]) -> Vec<u8> {
     let Some(scheme_end) = url.windows(3).position(|w| w == b"://") else { return url.to_vec() };
     let auth = scheme_end + 3;
     let auth_len = url[auth..].iter().position(|c| b"/?#".contains(c)).unwrap_or(url.len() - auth);
-    let Some(at) = url[auth..auth + auth_len].iter().rposition(|&c| c == b'@').map(|i| auth + i) else { return url.to_vec() };
+    let Some(at) = url[auth..auth + auth_len].iter().rposition(|&c| c == b'@').map(|i| auth + i) else {
+        return url.to_vec();
+    };
     let mut out = url[..auth].to_vec();
     if let Some(colon) = url[auth..at].iter().position(|&c| c == b':').map(|i| auth + i) {
         out.extend_from_slice(&url[auth..colon]);
@@ -128,7 +130,9 @@ pub fn git_mask_url(url: &[u8]) -> Vec<u8> {
 
 fn key_secret(key: &[u8]) -> bool {
     let lower = key.to_ascii_lowercase();
-    [&b"password"[..], b"passwd", b"token", b"secret", b"extraheader"].iter().any(|w| lower.windows(w.len()).any(|x| x == *w))
+    [&b"password"[..], b"passwd", b"token", b"secret", b"extraheader"]
+        .iter()
+        .any(|w| lower.windows(w.len()).any(|x| x == *w))
 }
 
 /// Whether the value of key is a secret (a password, a token)
@@ -175,8 +179,12 @@ fn read_config(cfg: &git2::Config) -> Vec<GitConfigItem> {
     let Ok(mut it) = cfg.entries(None) else { return list };
     while let Some(Ok(entry)) = it.next() {
         let name = entry.name_bytes();
-        list.push(GitConfigItem { key: valid(name), value: shown_value(name, entry_value(entry)),
-                                  level: level_of(entry.level()), overridden: false });
+        list.push(GitConfigItem {
+            key: valid(name),
+            value: shown_value(name, entry_value(entry)),
+            level: level_of(entry.level()),
+            overridden: false,
+        });
     }
     drop(it);
     mark_overridden(&mut list);

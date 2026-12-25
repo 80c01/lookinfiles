@@ -130,16 +130,23 @@ impl MBox {
 #[derive(Clone)]
 struct Ctx {
     pc: pango::Context,
-    base: f64,     // text size in pixels
-    level: i32,    // 0 text, 1 script, 2 scriptscript
+    base: f64,  // text size in pixels
+    level: i32, // 0 text, 1 script, 2 scriptscript
     display: bool,
-    stretch: f64,  // height of the \middle delimiters of the enclosing \left \right, or 0
+    stretch: f64, // height of the \middle delimiters of the enclosing \left \right, or 0
 }
 
 impl Ctx {
     fn size(&self) -> f64 {
         // TeX's 0.7 and 0.5, a little larger: legible at interface sizes
-        self.base * (if self.level <= 0 { 1.0 } else if self.level == 1 { 0.75 } else { 0.6 })
+        self.base
+            * (if self.level <= 0 {
+                1.0
+            } else if self.level == 1 {
+                0.75
+            } else {
+                0.6
+            })
     }
 
     fn script(&self) -> Ctx {
@@ -219,12 +226,14 @@ fn layout_ink(l: &Layout) -> Ink {
     if ink.width() <= 0 || ink.height() <= 0 {
         Ink { top: 0.0, bottom: 0.0, left: 0.0, right: advance, advance, baseline }
     } else {
-        Ink { top: ink.y() as f64 / PANGO_SCALE - baseline,
-              bottom: (ink.y() + ink.height()) as f64 / PANGO_SCALE - baseline,
-              left: (ink.x() - logical.x()) as f64 / PANGO_SCALE,
-              right: (ink.x() + ink.width() - logical.x()) as f64 / PANGO_SCALE,
-              advance,
-              baseline }
+        Ink {
+            top: ink.y() as f64 / PANGO_SCALE - baseline,
+            bottom: (ink.y() + ink.height()) as f64 / PANGO_SCALE - baseline,
+            left: (ink.x() - logical.x()) as f64 / PANGO_SCALE,
+            right: (ink.x() + ink.width() - logical.x()) as f64 / PANGO_SCALE,
+            advance,
+            baseline,
+        }
     }
 }
 
@@ -232,8 +241,12 @@ fn layout_ink(l: &Layout) -> Ink {
 fn text_box(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> MBox {
     let l = text_layout(c, text, font, size);
     let ink = layout_ink(&l);
-    MBox { ops: vec![Op::text(l, ink.baseline)], w: fmax(ink.advance, ink.right), asc: fmax(0.0, -ink.top),
-           desc: fmax(0.0, ink.bottom) }
+    MBox {
+        ops: vec![Op::text(l, ink.baseline)],
+        w: fmax(ink.advance, ink.right),
+        asc: fmax(0.0, -ink.top),
+        desc: fmax(0.0, ink.bottom),
+    }
 }
 
 /// Text whose ink is centred on the axis, stretched to height (0: natural)
@@ -282,8 +295,12 @@ fn atom_box(c: &Ctx, n: &TexNode) -> MBox {
     if n.big != 0 {
         // Integrals are short in text fonts: stretched to their TeX height
         if is_integral(n.text.as_deref()) {
-            return centred_box(c, n.text.as_deref(), s * (if c.display { 1.4 } else { 1.1 }),
-                               s * (if c.display { 2.2 } else { 1.35 }));
+            return centred_box(
+                c,
+                n.text.as_deref(),
+                s * (if c.display { 1.4 } else { 1.1 }),
+                s * (if c.display { 2.2 } else { 1.35 }),
+            );
         }
         return centred_box(c, n.text.as_deref(), s * (if c.display { 1.45 } else { 1.1 }), 0.0);
     }
@@ -296,14 +313,14 @@ fn atom_box(c: &Ctx, n: &TexNode) -> MBox {
 fn mu_space(l: c_int, r: c_int) -> i32 {
     const TABLE: [[i8; 8]; 8] = [
         //  ORD  OP  BIN  REL OPEN CLOSE PUNCT INNER
-        [0, 3, -4, -5, 0, 0, 0, -3],         // ORD
-        [3, 3, 0, -5, 0, 0, 0, -3],          // OP
-        [-4, -4, 0, 0, -4, 0, 0, -4],        // BIN
-        [-5, -5, 0, 0, -5, 0, 0, -5],        // REL
-        [0, 0, 0, 0, 0, 0, 0, 0],            // OPEN
-        [0, 3, -4, -5, 0, 0, 0, -3],         // CLOSE
-        [-3, -3, 0, -3, -3, -3, -3, -3],     // PUNCT
-        [-3, 3, -4, -5, -3, 0, -3, -3],      // INNER
+        [0, 3, -4, -5, 0, 0, 0, -3],     // ORD
+        [3, 3, 0, -5, 0, 0, 0, -3],      // OP
+        [-4, -4, 0, 0, -4, 0, 0, -4],    // BIN
+        [-5, -5, 0, 0, -5, 0, 0, -5],    // REL
+        [0, 0, 0, 0, 0, 0, 0, 0],        // OPEN
+        [0, 3, -4, -5, 0, 0, 0, -3],     // CLOSE
+        [-3, -3, 0, -3, -3, -3, -3, -3], // PUNCT
+        [-3, 3, -4, -5, -3, 0, -3, -3],  // INNER
     ];
     TABLE[(l & 7) as usize][(r & 7) as usize] as i32
 }
@@ -576,8 +593,15 @@ fn arrow(b: &mut MBox, x1: f64, x2: f64, y: f64, s: f64, t: f64) {
 fn brace(b: &mut MBox, w: f64, y: f64, d: f64, s: f64, t: f64) {
     let m = w / 2.0;
     let e = fmin(0.12 * s, w / 4.0);
-    let pts = [[0.0, y], [e, y - d / 2.0], [m - e, y - d / 2.0], [m, y - d], [m + e, y - d / 2.0],
-               [w - e, y - d / 2.0], [w, y]];
+    let pts = [
+        [0.0, y],
+        [e, y - d / 2.0],
+        [m - e, y - d / 2.0],
+        [m, y - d],
+        [m + e, y - d / 2.0],
+        [w - e, y - d / 2.0],
+        [w, y],
+    ];
     for i in 0..6 {
         b.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], t);
     }
@@ -688,7 +712,9 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
         row_desc[r] = if compact { 0.2 * s } else { 0.3 * s };
         for (k, cell) in row.iter().enumerate() {
             let cn: &TexNode = cell;
-            let bx = if pairs && k % 2 == 1 && cn.kind == ROW { row_box(&cell_ctx, &cn.items, true) } else {
+            let bx = if pairs && k % 2 == 1 && cn.kind == ROW {
+                row_box(&cell_ctx, &cn.items, true)
+            } else {
                 layout_node(&cell_ctx, Some(cn))
             };
             col_w[k] = fmax(col_w[k], bx.w);
@@ -697,7 +723,13 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
             cells[r * cols + k] = Some(bx);
         }
     }
-    let row_gap = if compact { 0.05 * s } else if n.style == TABLE_ALIGNED { 0.3 * s } else { 0.2 * s };
+    let row_gap = if compact {
+        0.05 * s
+    } else if n.style == TABLE_ALIGNED {
+        0.3 * s
+    } else {
+        0.2 * s
+    };
     let mut height = 0.0;
     for r in 0..rows {
         height += row_asc[r] + row_desc[r] + (if r > 0 { row_gap } else { 0.0 });
@@ -707,7 +739,11 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
     for k in 0..cols {
         if k > 0 {
             let gap = if pairs {
-                if k % 2 == 1 { 0.0 } else { n.em * s }
+                if k % 2 == 1 {
+                    0.0
+                } else {
+                    n.em * s
+                }
             } else if n.style == TABLE_ALIGNED && n_aligns > 1 {
                 0.3 * s
             } else {
@@ -865,7 +901,12 @@ glib::wrapper! {
 /// tex at size_px (the text size); display: display style. pc: the Pango
 /// context of the view (None: the default font map). With the paintable:
 /// how far it goes under the baseline.
-pub fn math_paintable_new(pc: Option<&pango::Context>, tex: &[u8], display: bool, size_px: f64) -> (gdk::Paintable, c_int) {
+pub fn math_paintable_new(
+    pc: Option<&pango::Context>,
+    tex: &[u8],
+    display: bool,
+    size_px: f64,
+) -> (gdk::Paintable, c_int) {
     let pc = pc.cloned().unwrap_or_else(pango_cairo_context);
     // Serif math looks smaller than the sans text around it at the same size
     let c = Ctx { pc, base: fmax(size_px, 4.0) * 1.12, level: 0, display, stretch: 0.0 };

@@ -1,0 +1,4 @@
+# The style of the Rust code (make fmt; make check verifies it): rustfmt's
+# own, with lines of 120 columns that keep short calls on one line
+max_width = 120
+use_small_heuristics = "Max"

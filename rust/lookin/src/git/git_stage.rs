@@ -98,7 +98,6 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
     s
 }
 
-
 /// vfs_exec_output() of command at the remote root, input on its standard
 /// input: its exit status and output
 fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Error> {
@@ -138,11 +137,14 @@ pub fn git_stage_paths(root: &[u8], paths: &[Vec<u8>]) -> Result<(), Error> {
         return run_remote(root, &git_stage_remote_command(paths), None).map(|_| ());
     }
     let repo = open_repo(root)?;
-    let found: Vec<(&[u8], Option<bool>)> = paths.iter().map(|p| {
-        let full = glib::build_filename(root, p);
-        let is_dir = std::fs::symlink_metadata(glib::path_from_bytes(&full)).ok().map(|m| m.is_dir());
-        (glib::until_nul(p), is_dir)
-    }).collect();
+    let found: Vec<(&[u8], Option<bool>)> = paths
+        .iter()
+        .map(|p| {
+            let full = glib::build_filename(root, p);
+            let is_dir = std::fs::symlink_metadata(glib::path_from_bytes(&full)).ok().map(|m| m.is_dir());
+            (glib::until_nul(p), is_dir)
+        })
+        .collect();
     let staged = (|| -> Result<(), git2::Error> {
         let mut index = repo.index()?;
         for &(p, is_dir) in &found {
@@ -215,7 +217,13 @@ fn merge_head_ids(repo: &mut git2::Repository) -> Vec<git2::Oid> {
 
 /// What commit_local() made: the short hash; merging: a merge is under
 /// way, its MERGE_HEAD commits in merge_ids
-fn commit_in(repo: &git2::Repository, message: &str, amend: bool, merging: bool, merge_ids: &[git2::Oid]) -> Result<Vec<u8>, Error> {
+fn commit_in(
+    repo: &git2::Repository,
+    message: &str,
+    amend: bool,
+    merging: bool,
+    merge_ids: &[git2::Oid],
+) -> Result<Vec<u8>, Error> {
     let mut index = repo.index().map_err(|e| git_error(&tr("Could not read the index"), &e))?;
     if index.has_conflicts() {
         return fail(tr("Some files still have conflicts: stage them once resolved"));
@@ -244,7 +252,8 @@ fn commit_in(repo: &git2::Repository, message: &str, amend: bool, merging: bool,
         // The commits of MERGE_HEAD up to the first one not found
         let merged: Vec<git2::Commit> = merge_ids.iter().map_while(|&id| repo.find_commit(id).ok()).collect();
         let parents: Vec<&git2::Commit> = head.iter().chain(merged.iter()).collect();
-        let id = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
+        let id = repo
+            .commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
             .map_err(|e| git_error(&tr("Could not commit"), &e))?;
         if merging {
             let _ = repo.cleanup_state();
@@ -320,14 +329,21 @@ fn write(root: &[u8], op: c_int, paths: &[Vec<u8>], message: &[u8]) -> Result<Ve
 /// done on the main context with "" (stage, unstage, discard), the short
 /// hash (commit, amend) or the message of HEAD; cancelled: a
 /// G_IO_ERROR_CANCELLED error once the work is over
-pub fn git_write_async(root: &[u8], op: c_int, paths: &[Vec<u8>], message: Option<&[u8]>,
-                       cancel: Option<&gio::Cancellable>, done: impl FnOnce(Result<Vec<u8>, Error>) + 'static) {
+pub fn git_write_async(
+    root: &[u8],
+    op: c_int,
+    paths: &[Vec<u8>],
+    message: Option<&[u8]>,
+    cancel: Option<&gio::Cancellable>,
+    done: impl FnOnce(Result<Vec<u8>, Error>) + 'static,
+) {
     let (root, paths, message) = (root.to_vec(), paths.to_vec(), message.unwrap_or_default().to_vec());
     let cancel = cancel.cloned();
-    crate::mainloop::run_in_thread(move || write(&root, op, &paths, &message), move |result| {
-        match cancel.as_ref().map_or(Ok(()), |c| c.set_error_if_cancelled()) {
+    crate::mainloop::run_in_thread(
+        move || write(&root, op, &paths, &message),
+        move |result| match cancel.as_ref().map_or(Ok(()), |c| c.set_error_if_cancelled()) {
             Err(e) => done(Err(e)),
             Ok(()) => done(result),
-        }
-    });
+        },
+    );
 }

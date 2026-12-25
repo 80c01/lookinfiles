@@ -219,7 +219,9 @@ fn locate_ref(app: App, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
             let m = rm.borrow();
             let label = m.label().filter(|_| m.host_bytes().is_some());
             label.and_then(|label| {
-                m.mounts().into_iter().find_map(|(local, root)| map_to_display(path, &local, &label, root.as_deref()))
+                m.mounts()
+                    .into_iter()
+                    .find_map(|(local, root)| map_to_display(path, &local, &label, root.as_deref()))
                     .map(|shown| (shown[label.len() + 1..].to_vec(), label)) // after "<name>:"
             })
         };

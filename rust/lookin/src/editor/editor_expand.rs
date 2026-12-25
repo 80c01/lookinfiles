@@ -8,18 +8,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Weak;
-use std::rc::Rc;
-use crate::core::app_types::Tab;
-use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column,
-                              CODE_INTEL_READY};
-use crate::editor::editor_modes::mode_message;
+use crate::code::code_intel::{
+    code_intel_byte_index, code_intel_request_with, code_intel_server_column, CODE_INTEL_READY,
+};
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
+use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
-                                 EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{
+    tab_app, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
+};
+use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, tab_vim};
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -33,6 +33,8 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
+use std::rc::Weak;
 
 const EXPAND_KEY: &str = "editor-expand";
 use crate::vim::vim_keys::VIM_KEY_ESC;
@@ -156,7 +158,10 @@ fn grow(t: &Shown, x: &X, count: c_int) -> bool {
     for _ in 0..count {
         let cur = current(t);
         let next = x.borrow().ranges.as_ref().and_then(|ranges| {
-            ranges.iter().copied().find(|r| r.start <= cur.start && r.end >= cur.end && (r.start != cur.start || r.end != cur.end))
+            ranges
+                .iter()
+                .copied()
+                .find(|r| r.start <= cur.start && r.end >= cur.end && (r.start != cur.start || r.end != cur.end))
         });
         let Some(next) = next else { break };
         x.borrow_mut().history.push(cur);
@@ -210,8 +215,7 @@ struct Lookup {
     index: c_int,
 }
 
-fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_view::JsonValue>,
-                    utf8: bool, l: Lookup) {
+fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_view::JsonValue>, utf8: bool, l: Lookup) {
     let Some(view) = l.view.upgrade() else { return };
     let Some(x) = rust_data::<_, X>(&view, EXPAND_KEY) else { return };
     {
@@ -226,8 +230,10 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
         Some(found) => {
             let mut ranges = Vec::new();
             for s in &found {
-                let span = Span { start: offset_at(app, &t, s.line, s.column, utf8),
-                                  end: offset_at(app, &t, s.end_line, s.end_column, utf8) };
+                let span = Span {
+                    start: offset_at(app, &t, s.line, s.column, utf8),
+                    end: offset_at(app, &t, s.end_line, s.end_column, utf8),
+                };
                 if span.start < span.end {
                     ranges.push(span);
                 }
@@ -298,20 +304,26 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
     // The ranges around the start of the selection
     let at = t.buffer.iter_at_offset(cur.start);
     let Some(app) = tab_app(&t.tab) else { return grow(t, x, count) };
-    let lookup = Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
+    let lookup =
+        Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
     let (line, index) = (lookup.line, lookup.index);
     let applied = {
         let mut x = x.borrow_mut();
         x.pending = count;
         std::mem::replace(&mut x.applied, cur)
     };
-    let sent = code_intel_request_with(app, &t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
-                                       c"textDocument/selectionRange",
-                                       |path, utf8| {
-                                           let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
-                                           Some(lsp_selection_params(path.to_bytes(), line, column))
-                                       },
-                                       Box::new(move |app, tab: &Tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
+    let sent = code_intel_request_with(
+        app,
+        &t.tab,
+        CODE_INTEL_READY,
+        Some(c"selectionRangeProvider"),
+        c"textDocument/selectionRange",
+        |path, utf8| {
+            let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
+            Some(lsp_selection_params(path.to_bytes(), line, column))
+        },
+        Box::new(move |app, tab: &Tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)),
+    );
     if sent != 0 {
         return true;
     }
@@ -333,11 +345,17 @@ pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifi
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     if mode == EDITOR_MODE_NOTEPAD {
-        return (alt && shift && !ctrl && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint))
+        return (alt
+            && shift
+            && !ctrl
+            && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint))
             as Gboolean;
     }
     if mode == EDITOR_MODE_EMACS {
-        return (ctrl && !alt && !shift && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint))
+        return (ctrl
+            && !alt
+            && !shift
+            && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint))
             as Gboolean;
     }
     FALSE
@@ -350,7 +368,10 @@ pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifi
     }
     let grow_it = keyval == gdk::GDK_KEY_Right as c_uint || keyval == gdk::GDK_KEY_equal as c_uint;
     if editor_expand_run(tab, grow_it as Gboolean, 1) == 0 {
-        mode_message(tab, if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") });
+        mode_message(
+            tab,
+            if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") },
+        );
     }
     TRUE
 }

@@ -32,7 +32,9 @@ pub(crate) fn u32_at(d: &[u8], i: usize) -> u32 {
 }
 
 pub(crate) const CP1252: [u32; 32] = [
-    0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
+    0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD,
+    0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A,
+    0x0153, 0xFFFD, 0x017E, 0x0178,
 ];
 
 /// Record header at p of [p, end)
@@ -49,7 +51,12 @@ pub(crate) fn rec_at(d: &[u8], p: usize, end: usize) -> Option<Rec> {
     if p.wrapping_add(8) > end {
         return None;
     }
-    let r = Rec { inst: (u16_at(d, p) >> 4) as u32, ty: u16_at(d, p.wrapping_add(2)) as u32, len: u32_at(d, p.wrapping_add(4)) as usize, body: p.wrapping_add(8) };
+    let r = Rec {
+        inst: (u16_at(d, p) >> 4) as u32,
+        ty: u16_at(d, p.wrapping_add(2)) as u32,
+        len: u32_at(d, p.wrapping_add(4)) as usize,
+        body: p.wrapping_add(8),
+    };
     (r.len <= end.wrapping_sub(p).wrapping_sub(8)).then_some(r)
 }
 

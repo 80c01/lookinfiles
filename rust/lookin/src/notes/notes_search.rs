@@ -8,11 +8,11 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_view::canvas_view_open_dir;
-use crate::editor::editor::editor_goto;
 use crate::core::app_types::App;
+use crate::core::app_types::{AreaFile, SearchArea};
+use crate::editor::editor::editor_goto;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
-use crate::core::app_types::{AreaFile, SearchArea};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
@@ -24,19 +24,28 @@ fn find(app: App, path: &CStr) -> Option<(CString, NoteItem)> {
         let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
         let nb = &mgr.notebooks[i];
         Some((nb.name.clone(), (*nb.notes[j]).clone()))
-    }).flatten()
+    })
+    .flatten()
 }
 
 fn describe_note(app: App, path: &CStr) -> Option<AreaFile> {
     let (nb_name, note) = find(app, path)?;
     let icon = if note.filename.is_empty() { path } else { note.filename.as_c_str() };
-    Some(AreaFile { title: note.title.as_bytes().to_vec(), detail: nb_name.into_bytes(), icon: icon.to_bytes().to_vec() })
+    Some(AreaFile {
+        title: note.title.as_bytes().to_vec(),
+        detail: nb_name.into_bytes(),
+        icon: icon.to_bytes().to_vec(),
+    })
 }
 
 fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
     let Some((_, note)) = find(app, path) else { return false };
     if note.type_ == NOTE_TYPE_CANVAS {
-        canvas_view_open_dir(app, &crate::glib::path_from_bytes(note.path.to_bytes()), Some(&note.title.to_string_lossy()));
+        canvas_view_open_dir(
+            app,
+            &crate::glib::path_from_bytes(note.path.to_bytes()),
+            Some(&note.title.to_string_lossy()),
+        );
     } else {
         editor_goto(app, path.to_bytes(), line, column);
     }
