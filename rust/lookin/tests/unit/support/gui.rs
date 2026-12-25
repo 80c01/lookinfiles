@@ -367,3 +367,15 @@ pub fn pixbuf(w: i32, h: i32, alpha: bool, rgba: u32) -> gtk4::gdk_pixbuf::Pixbu
 pub fn markup_text(markup: &str) -> String {
     gtk4::pango::parse_markup(markup, '\0').expect("valid markup").1.to_string()
 }
+
+/// A PDF file drawn in a cairo context, its pages w × h points
+/// (cairo::PdfSurface is behind a feature of the crate left out here)
+pub fn pdf_surface(path: impl AsRef<std::path::Path>, w: f64, h: f64) -> gtk4::cairo::Surface {
+    use gtk4::cairo::{ffi::cairo_surface_t, Surface};
+    extern "C" {
+        fn cairo_pdf_surface_create(filename: *const std::ffi::c_char, w: f64, h: f64) -> *mut cairo_surface_t;
+    }
+    let path = super::cstr(path.as_ref().to_str().expect("UTF-8"));
+    // SAFETY: a C string; cairo is linked; the new surface is handed over
+    unsafe { Surface::from_raw_full(cairo_pdf_surface_create(path.as_ptr(), w, h)) }.expect("a surface")
+}

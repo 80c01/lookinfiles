@@ -6,20 +6,18 @@
 //! without lines opens at its top. Waits poll. Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::EditorTab;
+use crate::support::app::{app_new, text_view};
 use crate::support::display::no_display;
-use crate::support::{cstr, iterate, Suite};
-use gtk4::gdk::ffi as gdk;
-use gtk4::ffi as g;
+use crate::support::editor::{list_set, tab_new};
+use crate::support::gui::{parent, to};
+use crate::support::{iterate, wait_for, Suite};
+use gtk4::prelude::*;
+use gtk4::{Adjustment, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
+use lookin::core::app_types::{App, Tab};
 use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
-use crate::support::preview_raw::{preview_state_set_file, preview_sync_goto_line, preview_sync_loading,
-                                  preview_sync_showing};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_page};
+use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_page};
 use lookin::preview::preview_sync::*;
-use std::ffi::{c_char, c_int, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -31,105 +29,81 @@ pub const SUITE: Suite = Suite {
 
 const PATH: &str = "/tmp/doc.txt";
 
-type W = *mut g::GtkWidget;
-
 struct Fixture {
     app: App,
-    win: W,
-    view: W,
-    tab: lookin::core::app_types::Tab,
-    ebuf: *mut g::GtkTextBuffer,
-    path_c: CString, // tab.path while it is PATH
-    renamed_c: CString,
+    win: Window,
+    view: TextView,
+    tab: Tab,
+    ebuf: TextBuffer, // the editor's, in the tab with setup(true)
 }
 
 fn lines(n: i32, word: &str) -> String {
     (0..n).map(|i| format!("{word} {i}\n")).collect()
 }
 
+/// view in a scrolled window, sharing the width
+fn scrolled(view: &TextView) -> ScrolledWindow {
+    let sw = ScrolledWindow::new();
+    sw.set_hexpand(true);
+    sw.set_child(Some(view));
+    sw
+}
+
 fn setup(editor: bool) -> Fixture {
-    let path_c = cstr(PATH);
-    // SAFETY: GTK is started; zeroed AppData and EditorTab are what g_new0() / memset gave
-    let f = unsafe {
-        let app: App = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 500, 300);
-        (*app).window.set_ptr(win.cast());
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_window_set_child(win.cast(), bx);
-        let view = g::gtk_text_view_new();
-        (*app).text_view.set_ptr(view);
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        let sw = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_hexpand(sw, 1);
-        g::gtk_scrolled_window_set_child(sw.cast(), view);
-        g::gtk_box_append(bx.cast(), sw);
-        let tab = EditorTab::new_tab();
-        let mut ebuf = null_mut();
-        if editor {
-            ebuf = g::gtk_text_buffer_new(null_mut());
-            let t = cstr(&lines(200, "src"));
-            g::gtk_text_buffer_set_text(ebuf, t.as_ptr(), -1);
-            tab.buffer.set_ptr(ebuf);
-            tab.path.set(lookin::glib::cstr(path_c.as_ptr() as *mut c_char));
-            tab.view.set_ptr(g::gtk_text_view_new_with_buffer(ebuf));
-            let esw = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_hexpand(esw, 1);
-            g::gtk_scrolled_window_set_child(esw.cast(), tab.view.ptr());
-            g::gtk_box_append(bx.cast(), esw);
-            crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        }
-        g::gtk_window_present(win.cast());
-        Fixture { app, win, view, tab, ebuf, path_c, renamed_c: cstr("/tmp/renamed.txt") }
-    };
-    let end = Instant::now() + Duration::from_secs(5);
-    // SAFETY: a live widget
-    while unsafe { g::gtk_widget_get_mapped(f.view) } == 0 && Instant::now() < end {
-        iterate(true);
+    let app = app_new();
+    let win = Window::new();
+    win.set_default_size(500, 300);
+    app.window.set(Some(&win));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    win.set_child(Some(&bx));
+    let view = text_view(app);
+    bx.append(&scrolled(&view));
+    let tab = tab_new(None, None);
+    let ebuf = TextBuffer::new(None);
+    if editor {
+        ebuf.set_text(&lines(200, "src"));
+        tab.buffer.set(Some(&ebuf));
+        tab.path.set(Some(PATH.as_bytes()));
+        let eview = TextView::with_buffer(&ebuf);
+        tab.view.set(Some(eview.upcast_ref()));
+        bx.append(&scrolled(&eview));
+        list_set(&app.editors, &[tab.clone()]);
     }
-    // SAFETY: as above
-    assert!(unsafe { g::gtk_widget_get_mapped(f.view) } != 0);
-    set_file(f.app, PATH, "doc.txt");
-    f
+    win.present();
+    assert!(wait_for(Duration::from_secs(5), || view.is_mapped()));
+    set_file(app, PATH, "doc.txt");
+    Fixture { app, win, view, tab, ebuf }
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's app and widgets
-    unsafe {
-        preview_sync_free(f.app);
-        assert!(!preview_sync_made(f.app));
-        preview_state_free(f.app);
-        g::gtk_window_destroy(f.win.cast());
-        (*f.app).editors.borrow_mut().clear();
-        if !f.ebuf.is_null() {
-            gtk4::glib::gobject_ffi::g_object_unref(f.ebuf.cast());
-        }
-    }
-    drop(f.tab);
+    preview_sync_free(f.app);
+    assert!(!preview_sync_made(f.app));
+    preview_state_free(f.app);
+    f.win.destroy();
+    f.app.editors.borrow_mut().clear();
 }
 
 fn set_file(app: App, path: &str, name: &str) {
-    let (p, n) = (cstr(path), cstr(name));
-    // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    preview_state::set_file(app, Some(path.as_bytes()), Some(name.as_bytes()));
+}
+
+fn editor_view(f: &Fixture) -> TextView {
+    to(f.tab.view.get().expect("the editor's view"))
+}
+
+fn vadj(f: &Fixture) -> Adjustment {
+    f.view.vadjustment().unwrap()
 }
 
 fn vvalue(f: &Fixture) -> f64 {
-    // SAFETY: a live text view
-    unsafe { g::gtk_adjustment_get_value(g::gtk_scrollable_get_vadjustment(f.view.cast())) }
+    vadj(f).value()
 }
 
 /// The buffer line at height fraction of the preview (0: its top)
 fn line_at_y(f: &Fixture, fraction: f64, top: bool) -> c_int {
-    // SAFETY: a live text view
-    unsafe {
-        let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect(f.view.cast(), &mut visible);
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        let y = if top { visible.y + 1 } else { visible.y + (visible.height as f64 * fraction) as c_int };
-        g::gtk_text_view_get_iter_at_location(f.view.cast(), &mut it, visible.x, y);
-        g::gtk_text_iter_get_line(&it)
-    }
+    let visible = f.view.visible_rect();
+    let y = visible.y() + if top { 1 } else { (visible.height() as f64 * fraction) as c_int };
+    f.view.line_at_y(y).0.line()
 }
 
 /// The buffer line at the top of the preview
@@ -144,20 +118,16 @@ fn line_at(f: &Fixture, fraction: f64) -> c_int {
 
 /// Until the preview's scroll has not changed for 10 frames (5 s at most)
 fn settle(f: &Fixture) {
-    // SAFETY: a live, mapped widget
-    let clock = unsafe { g::gtk_widget_get_frame_clock(f.view) };
+    let clock = f.view.frame_clock().expect("a frame clock");
     let end = Instant::now() + Duration::from_secs(5);
     let mut last = -1.0;
     let mut same = 0;
-    // SAFETY: its frame clock
-    let mut frame = unsafe { gdk::gdk_frame_clock_get_frame_counter(clock) };
+    let mut frame = clock.frame_counter();
     while same < 10 && Instant::now() < end {
         iterate(true);
-        // SAFETY: as above
-        let now = unsafe { gdk::gdk_frame_clock_get_frame_counter(clock) };
+        let now = clock.frame_counter();
         if now == frame {
-            // SAFETY: a live widget
-            unsafe { g::gtk_widget_queue_draw(f.view) };
+            f.view.queue_draw();
             continue;
         }
         frame = now;
@@ -168,43 +138,28 @@ fn settle(f: &Fixture) {
 }
 
 fn set_text(f: &Fixture, text: &str) {
-    let t = cstr(text);
-    // SAFETY: the app's buffer; a C string
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), t.as_ptr(), -1) };
+    f.app.buffer.get().unwrap().set_text(text);
 }
 
 /// The preview built as the viewer does: text lines from first_line
 fn show(f: &Fixture, path: &str, text: &str, first_line: c_int, keep: bool) {
-    let p = cstr(path);
-    // SAFETY: the app; a C string
-    unsafe { preview_sync_loading(f.app, p.as_ptr()) };
+    preview_sync_loading(f.app, path.as_bytes());
     set_text(f, text);
-    // SAFETY: as above
-    unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), None, keep as c_int);
-        if first_line >= 0 {
-            preview_sync_text_lines(f.app, first_line);
-        }
+    preview_sync_showing(f.app, path.as_bytes(), None, keep);
+    if first_line >= 0 {
+        preview_sync_text_lines(f.app, first_line);
     }
     settle(f);
 }
 
 fn scroll_to_line(f: &Fixture, line: c_int) {
-    // SAFETY: the app's buffer and view
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line((*f.app).buffer.ptr(), &mut it, line);
-        let (mut y, mut h) = (0, 0);
-        g::gtk_text_view_get_line_yrange(f.view.cast(), &it, &mut y, &mut h);
-        g::gtk_adjustment_set_value(g::gtk_scrollable_get_vadjustment(f.view.cast()), y as f64);
-    }
+    let it = f.app.buffer.get().unwrap().iter_at_line(line).unwrap();
+    vadj(f).set_value(f.view.line_yrange(&it).0 as f64);
     settle(f);
 }
 
 fn goto_line(app: App, path: Option<&str>, line: c_int) {
-    let p = path.map(cstr);
-    // SAFETY: the app; NULL or a C string
-    unsafe { preview_sync_goto_line(app, p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
+    preview_sync_goto_line(app, path.map(str::as_bytes), line);
 }
 
 fn kept() {
@@ -259,15 +214,11 @@ fn kept() {
     show(&f, PATH, &text, -1, true);
     assert_eq!(top_line(&f), 50);
     // The view unmapped while loading: not kept
-    let p = cstr(PATH);
-    // SAFETY: the fixture's widgets and app
-    unsafe {
-        let parent = g::gtk_widget_get_parent(f.view);
-        g::gtk_widget_set_visible(parent, 0);
-        preview_sync_loading(f.app, p.as_ptr());
-        g::gtk_widget_set_visible(parent, 1);
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
-    }
+    let parent = parent(&f.view);
+    parent.set_visible(false);
+    preview_sync_loading(f.app, PATH.as_bytes());
+    parent.set_visible(true);
+    preview_sync_showing(f.app, PATH.as_bytes(), None, true);
     settle(&f);
     assert_eq!(top_line(&f), 0);
     teardown(f);
@@ -304,19 +255,15 @@ fn goto() {
     show(&f, PATH, &text, 0, true);
     assert_eq!(top_line(&f), 0);
     // A rendered document: its source line
-    let p = cstr(PATH);
-    // SAFETY: a new MdOut, freed here; the app and its buffer
-    unsafe {
-        let mut md = md_out_new();
-        for i in 0..200 {
-            md_out_mark_source(&mut md, i * 2);
-            md_out_append(&mut md, b"para\n");
-        }
-        goto_line(f.app, Some(PATH), 160);
-        preview_sync_loading(f.app, p.as_ptr());
-        g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), md.text.as_ptr().cast(), md.text.len() as i32);
-        preview_sync_showing(f.app, p.as_ptr(), Some(&md), 1);
+    let mut md = md_out_new();
+    for i in 0..200 {
+        md_out_mark_source(&mut md, i * 2);
+        md_out_append(&mut md, b"para\n");
     }
+    goto_line(f.app, Some(PATH), 160);
+    preview_sync_loading(f.app, PATH.as_bytes());
+    set_text(&f, std::str::from_utf8(&md.text).unwrap());
+    preview_sync_showing(f.app, PATH.as_bytes(), Some(&md), true);
     settle(&f);
     let at = line_at(&f, 0.3);
     assert!((at - 80).abs() <= 1);
@@ -328,21 +275,16 @@ fn goto() {
 }
 
 fn place_cursor(f: &Fixture, line: c_int, scroll: Option<f64>) {
-    // SAFETY: the editor's buffer and view
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line(f.ebuf, &mut it, line);
-        if let Some(yalign) = scroll {
-            g::gtk_text_view_scroll_to_iter(f.tab.view.ptr().cast(), &mut it, 0.0, 1, 0.0, yalign);
-            settle(f);
-        }
-        g::gtk_text_buffer_place_cursor(f.ebuf, &it);
+    let mut it = f.ebuf.iter_at_line(line).unwrap();
+    if let Some(yalign) = scroll {
+        editor_view(f).scroll_to_iter(&mut it, 0.0, true, 0.0, yalign);
+        settle(f);
     }
+    f.ebuf.place_cursor(&f.ebuf.iter_at_line(line).unwrap());
 }
 
 fn editor_focus(f: &Fixture) {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_grab_focus(f.tab.view.ptr()) };
+    editor_view(f).grab_focus();
 }
 
 fn editor() {
@@ -358,11 +300,11 @@ fn editor() {
     settle(&f);
     assert!((top_line(&f) - 100).abs() <= 1);
     // The tab saved under another name: no longer followed
-    f.tab.path.set(Some(f.renamed_c.to_bytes()));
+    f.tab.path.set(Some(b"/tmp/renamed.txt"));
     place_cursor(&f, 40, None);
     settle(&f);
     assert!((top_line(&f) - 100).abs() <= 1);
-    f.tab.path.set(Some(f.path_c.to_bytes()));
+    f.tab.path.set(Some(PATH.as_bytes()));
     // A preview opened at its own place (keep FALSE): not followed
     show(&f, PATH, &text, 0, false);
     editor_focus(&f);
@@ -375,55 +317,37 @@ fn editor() {
     assert!((top_line(&f) - 100).abs() <= 1);
     // Shown again while editing (the editor has the focus): the cursor's
     // line, at its height in the editor
-    // SAFETY: the editor's buffer and view
-    unsafe {
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line(f.ebuf, &mut it, 150);
-        set_file(f.app, "/tmp/x", "x"); // not followed meanwhile
-        g::gtk_text_buffer_place_cursor(f.ebuf, &it);
-        set_file(f.app, PATH, "doc.txt");
-        g::gtk_text_view_scroll_to_iter(f.tab.view.ptr().cast(), &mut it, 0.0, 1, 0.0, 0.5);
-    }
+    let mut it = f.ebuf.iter_at_line(150).unwrap();
+    set_file(f.app, "/tmp/x", "x"); // not followed meanwhile
+    f.ebuf.place_cursor(&it);
+    set_file(f.app, PATH, "doc.txt");
+    editor_view(&f).scroll_to_iter(&mut it, 0.0, true, 0.0, 0.5);
     settle(&f);
     assert!((top_line(&f) - 100).abs() <= 1);
     show(&f, PATH, &text, 0, false);
     assert_eq!(top_line(&f), 0);
-    let (p, elsewhere) = (cstr(PATH), cstr("/tmp/elsewhere"));
-    // SAFETY: the app; C strings
-    unsafe { preview_sync_loading(f.app, elsewhere.as_ptr()) };
+    preview_sync_loading(f.app, b"/tmp/elsewhere");
     set_text(&f, &text);
-    // SAFETY: as above
-    unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
-        preview_sync_text_lines(f.app, 0);
-    }
+    preview_sync_showing(f.app, PATH.as_bytes(), None, true);
+    preview_sync_text_lines(f.app, 0);
     settle(&f);
     assert!((line_at(&f, 0.5) - 150).abs() <= 2);
     // The focus in the preview: the cursor no longer followed
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_grab_focus(f.view) };
+    f.view.grab_focus();
     let top = top_line(&f);
     place_cursor(&f, 20, None);
     settle(&f);
     assert_eq!(top_line(&f), top);
     // The editor last focused: followed when shown again
-    // SAFETY: the app; the tab outlives it in the fixture; the editor's view
-    unsafe {
-        (*f.app).set_last_focused(Some(&f.tab));
-        let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line(f.ebuf, &mut it, 20);
-        g::gtk_text_view_scroll_to_iter(f.tab.view.ptr().cast(), &mut it, 0.0, 1, 0.0, 0.0);
-    }
+    f.app.set_last_focused(Some(&f.tab));
+    let mut it = f.ebuf.iter_at_line(20).unwrap();
+    editor_view(&f).scroll_to_iter(&mut it, 0.0, true, 0.0, 0.0);
     settle(&f);
-    // SAFETY: the fixture's window
-    unsafe { g::gtk_window_set_focus(f.win.cast(), null_mut()) };
+    GtkWindowExt::set_focus(&f.win, None::<&Widget>);
     show(&f, "/tmp/elsewhere2", &text, 0, false);
-    // SAFETY: the app; C strings
-    unsafe {
-        preview_sync_loading(f.app, elsewhere.as_ptr());
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
-        preview_sync_text_lines(f.app, 0);
-    }
+    preview_sync_loading(f.app, b"/tmp/elsewhere");
+    preview_sync_showing(f.app, PATH.as_bytes(), None, true);
+    preview_sync_text_lines(f.app, 0);
     settle(&f);
     assert!((top_line(&f) - 20).abs() <= 1);
     teardown(f);

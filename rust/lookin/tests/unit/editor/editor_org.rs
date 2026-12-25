@@ -82,10 +82,7 @@ unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicate
     1
 }
 
-unsafe fn uri_launch(launcher: *mut c_void, _parent: *mut c_void, _cancellable: *mut c_void, _callback: *mut c_void,
-                     _data: *mut c_void) {
-    // SAFETY: a URI launcher
-    let uri = unsafe { borrowed(g::gtk_uri_launcher_get_uri(launcher.cast())) }.unwrap_or("");
+fn uri_launch(uri: &str) {
     let last = &uri[uri.rfind('/').unwrap_or(0)..];
     events_push(&format!("[launch {}]", if uri.starts_with("file://") { &last[1..] } else { uri }));
 }

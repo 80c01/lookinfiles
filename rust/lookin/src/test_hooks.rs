@@ -117,37 +117,16 @@ pub fn fold_scan_event(done: bool) {
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_uri_launcher_launch"]
-    fn real_gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                    callback: *mut c_void, data: *mut c_void);
-}
-
-/// A URI launched (callback a GAsyncReadyCallback passed as a pointer):
-/// editor_org's links and browser's addresses not for a tab; the tests
-/// of editor_org and browser log them
-pub static URI_LAUNCHER_LAUNCH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void, *mut c_void)> =
-    Hook::new();
-
-/// # Safety
-/// As gtk_uri_launcher_launch(), callback NULL or a GAsyncReadyCallback
-pub unsafe fn gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                      callback: *mut c_void, data: *mut c_void) {
-    match URI_LAUNCHER_LAUNCH.get() {
-        Some(f) => unsafe { f(launcher, parent, cancellable, callback, data) },
-        None => unsafe { real_gtk_uri_launcher_launch(launcher, parent, cancellable, callback, data) },
-    }
-}
+/// A URI launched (launch_uri()): editor_org's links and browser's addresses
+/// not for a tab; the tests of editor_org and browser log them
+pub static URI_LAUNCHER_LAUNCH: Hook<fn(&str)> = Hook::new();
 
 /// Open uri with the default application (gtk_uri_launcher_launch(), no
 /// answer asked), through the URI_LAUNCHER_LAUNCH hook
 pub fn launch_uri(uri: &str, parent: Option<&gtk4::Window>) {
-    use gtk4::glib::object::ObjectType;
-    let launcher = gtk4::UriLauncher::new(uri);
-    let parent = parent.map_or(std::ptr::null_mut(), |w| w.as_ptr().cast());
-    // SAFETY: a live launcher, its parent NULL or a live window
-    unsafe {
-        gtk_uri_launcher_launch(launcher.as_ptr().cast(), parent, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    match URI_LAUNCHER_LAUNCH.get() {
+        Some(f) => f(uri),
+        None => gtk4::UriLauncher::new(uri).launch(parent, None::<&gtk4::gio::Cancellable>, |_| {}),
     }
 }
 

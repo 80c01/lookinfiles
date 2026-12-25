@@ -11,27 +11,25 @@
 //! preview job, then cancelled: there is no viewer here). Needs a display
 //! (GTK): skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use crate::support::preview_raw::{latex_build_show_built, monitor_file, preview_state_name, preview_state_path,
-                                  preview_state_set_file};
+use crate::support::editor::{list_set, tab_new};
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
+use glib::signal::signal_has_handler_pending;
+use glib::subclass::signal::SignalId;
+use gtk4::gio::Cancellable;
+use gtk4::prelude::*;
+use gtk4::{TextBuffer, Window};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE,
+                               APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_types::{App, Tab};
+use lookin::explorer::fs_watch::watch_file;
 use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
-use lookin::preview::preview_state::*;
+use lookin::preview::preview_state::{self, *};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_char;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
-use lookin::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "latex_build",
@@ -51,44 +49,36 @@ thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    /// Two editor tabs (zeroed, g_malloc0), their paths set by setup()
+    /// Two editor tabs, their paths set by setup()
     static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
-    /// The preview job seen last (a reference)
-    static SEEN_LOAD: Cell<*mut gio::GCancellable> = const { Cell::new(null_mut()) };
+    /// The preview job seen last
+    static SEEN_LOAD: RefCell<Option<Cancellable>> = const { RefCell::new(None) };
 }
 
 fn push(s: &str) {
     CALLS.with(|c| c.borrow_mut().push_str(s));
 }
 
-fn base(p: *const c_char) -> String {
-    // SAFETY: a C string
-    let s = unsafe { borrowed(p) }.unwrap();
-    Path::new(s).file_name().unwrap().to_str().unwrap().to_string()
+fn base(path: Option<Vec<u8>>) -> String {
+    let path = String::from_utf8(path.expect("a path")).unwrap();
+    Path::new(&path).file_name().unwrap().to_str().unwrap().to_string()
 }
 
 /// A new preview job since the last status: the file loaded (the state
 /// names it then), its job cancelled (its result dropped, there is no
 /// viewer)
-unsafe fn note_load(a: App) {
-    // SAFETY: the case's AppData; the job referenced while seen
-    unsafe {
-        let job = (*a).preview_cancellable.ptr();
-        if job.is_null() || job == SEEN_LOAD.get() {
-            return;
-        }
-        gobject::g_object_ref(job.cast());
-        let old = SEEN_LOAD.replace(job);
-        if !old.is_null() {
-            gobject::g_object_unref(old.cast());
-        }
-        push(&format!("[load {} {}]", borrowed(preview_state_name(a)).unwrap(), base(preview_state_path(a))));
-        gio::g_cancellable_cancel(job);
+fn note_load(a: App) {
+    let job = a.preview_cancellable.get();
+    if job.is_none() || SEEN_LOAD.with_borrow(|seen| *seen == job) {
+        return;
     }
+    push(&format!("[load {} {}]", base(name(a)), base(path(a))));
+    SEEN_LOAD.set(job.clone());
+    job.unwrap().cancel();
 }
 
 fn on_saved(a: App) {
-    push(&format!("[saved {}]", base(a.latex_saved_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
+    push(&format!("[saved {}]", base(a.latex_saved_path.get())));
 }
 
 fn on_stale(_a: App) {
@@ -96,8 +86,7 @@ fn on_stale(_a: App) {
 }
 
 fn on_status(a: App) {
-    // SAFETY: the case's AppData
-    unsafe { note_load(a) };
+    note_load(a);
     push("[status]");
 }
 
@@ -116,83 +105,58 @@ fn check_calls(want: &str) {
 
 /// Spin until calls holds want (at most 5 s)
 fn wait_calls(want: &str) {
-    let end = Instant::now() + Duration::from_secs(5);
-    while CALLS.with(|c| c.borrow().as_str() != want) && Instant::now() < end {
-        crate::support::iterate(false);
-    }
+    wait_for(Duration::from_secs(5), || CALLS.with(|c| c.borrow().as_str() == want));
     check_calls(want);
-}
-
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 fn tab(i: usize) -> Tab {
     TABS.with_borrow(|t| t[i].clone())
 }
 
-fn tab_path(i: usize) -> std::ffi::CString {
-    { (*tab(i)).path.cstring() }.unwrap_or_default()
+fn tab_path(i: usize) -> Vec<u8> {
+    tab(i).path.get().unwrap_or_default()
 }
 
 fn setup() -> App {
-    CALLS.with(|c| c.borrow_mut().clear());
+    CALLS.with_borrow_mut(String::clear);
     DIR.with(|d| *d.borrow_mut() = Some(tmp_dir("test-latex-build-XXXXXX")));
     write_file("main.tex", "\\documentclass{article}\n\\begin{document}\n\\input{intro}\n\\end{document}\n");
     write_file("intro.tex", "\\section{Intro}\n");
     write_file("notes.txt", "x");
-    // SAFETY: a zeroed AppData (as g_new0) and two zeroed tabs (as static
-    // ones)
-    unsafe {
-        let app = crate::support::app::app_new();
-        APP.set(Some(app));
-        (*app).settings_update(|s| s.latex_on_save = 1);
-        app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        if TABS.with_borrow(Vec::is_empty) {
-            TABS.set(vec![crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)]);
-        }
-        (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr())).as_deref());
-        (*tab(1)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr())).as_deref());
-        crate::support::editor::list_set(&(*app).editors, &[tab(0), tab(1)]);
-        app
+    let app = app_new();
+    APP.set(Some(app));
+    app.settings_update(|s| s.latex_on_save = 1);
+    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    if TABS.with_borrow(Vec::is_empty) {
+        TABS.set(vec![tab_new(None, None), tab_new(None, None)]);
     }
+    for (i, name) in ["intro.tex", "notes.txt"].into_iter().enumerate() {
+        tab(i).path.set(Some(in_dir(name).to_str().unwrap().as_bytes()));
+    }
+    list_set(&app.editors, &[tab(0), tab(1)]);
+    app
 }
 
 fn teardown() {
     let app = APP.get().expect("the application");
-    // SAFETY: the AppData of setup(), not used after
-    unsafe {
-        latex_build_free(app);
-        assert!(!latex_build_exists(app));
-        assert!(!(*app).latex_saved_path.is_set());
-        spin(50);
-        monitor_file(app, null());
-        preview_state_free(app);
-        if (*app).preview_cancellable.is_set() {
-            (*app).preview_cancellable.clear();
-            (*app).preview_cancellable.clear();
-        }
-        let seen = SEEN_LOAD.replace(null_mut());
-        if !seen.is_null() {
-            gobject::g_object_unref(seen.cast());
-        }
-        app_events_free(app);
-        for i in 0..2 {
-            (*tab(i)).path.clear();
-            (*tab(i)).path.clear();
-        }
+    latex_build_free(app);
+    assert!(!latex_build_exists(app));
+    assert!(!app.latex_saved_path.is_set());
+    spin(50);
+    watch_file(app, None);
+    preview_state_free(app);
+    app.preview_cancellable.clear();
+    SEEN_LOAD.take();
+    app_events_free(app);
+    for i in 0..2 {
+        tab(i).path.clear();
     }
     if let Some(dir) = DIR.with(|d| d.borrow_mut().take()) {
         std::fs::remove_dir_all(dir).unwrap();
     }
-    CALLS.with(|c| c.borrow_mut().clear());
+    CALLS.with_borrow_mut(String::clear);
 }
 
 fn saved() {
@@ -200,17 +164,17 @@ fn saved() {
         return;
     }
     let app = setup();
-    latex_build_saved(app, Some(tab_path(0).to_bytes()));
+    latex_build_saved(app, Some(&tab_path(0)));
     check_calls("[saved intro.tex]");
-    latex_build_saved(app, Some(tab_path(1).to_bytes())); // not LaTeX
+    latex_build_saved(app, Some(&tab_path(1))); // not LaTeX
     latex_build_saved(app, None);
     check_calls("");
-    let upper = cstr(in_dir("A.TEX").to_str().unwrap());
-    latex_build_saved(app, Some(upper.to_bytes())); // the suffix is .tex, lower case
-    (*app).settings_update(|s| s.latex_on_save = 0);
-    latex_build_saved(app, Some(tab_path(0).to_bytes()));
+    let upper = in_dir("A.TEX");
+    latex_build_saved(app, upper.to_str().map(str::as_bytes)); // the suffix is .tex, lower case
+    app.settings_update(|s| s.latex_on_save = 0);
+    latex_build_saved(app, Some(&tab_path(0)));
     check_calls("");
-    assert!(crate::support::text(&(*app).latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
+    assert!(crate::support::text(&app.latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
     teardown();
 }
 
@@ -221,43 +185,39 @@ fn show_built() {
     let app = setup();
     write_file("main.pdf", "%PDF");
     let pdf_path = in_dir("main.pdf");
-    let pdf = cstr(pdf_path.to_str().unwrap());
-    // SAFETY (the calls of the case): the AppData of setup(), C strings
-    unsafe {
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 3.0);
-        (*app).file_dirty.set(true);
-        latex_build_show_built(app, pdf.as_ptr());
-        check_calls("[load main.pdf main.pdf][status]");
-        assert_eq!(borrowed(preview_state_path(app)), pdf_path.to_str());
-        assert_eq!(borrowed(preview_state_name(app)), Some("main.pdf"));
-        assert!(preview_state_raw(app) == 0);
-        assert!(preview_state_zoom(app) == 1.0);
-        assert!(preview_state_from_editor(app) != 0);
-        assert!(!(*app).file_dirty.get());
-        // Shown already: reloaded where it is
-        preview_state_set_zoom(app, 2.0);
-        latex_build_show_built(app, pdf.as_ptr());
-        check_calls("[stale]");
-        assert!(preview_state_zoom(app) == 2.0);
-        latex_build_show_built(app, null());
-        check_calls("");
-        // latex_sync told: it follows the preview's changes from then on
-        let win = g::gtk_window_new();
-        (*app).window.set_ptr(win.cast());
-        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        latex_sync_init(app);
-        let changed = gobject::g_signal_lookup(c"changed".as_ptr(), g::gtk_text_buffer_get_type());
-        assert!(gobject::g_signal_has_handler_pending((*app).buffer.ptr().cast(), changed, 0, 0) == 0);
-        latex_build_show_built(app, pdf.as_ptr());
-        check_calls("[stale]");
-        assert!(gobject::g_signal_has_handler_pending((*app).buffer.ptr().cast(), changed, 0, 0) != 0);
-        latex_sync_free(app);
-        gobject::g_object_unref((*app).buffer.ptr().cast());
-        (*app).buffer.clear();
-        g::gtk_window_destroy(win.cast());
-        (*app).window.clear();
-    }
+    let pdf = pdf_path.to_str().unwrap().as_bytes();
+    preview_state_set_raw(app, 1);
+    preview_state_set_zoom(app, 3.0);
+    app.file_dirty.set(true);
+    latex_build_show_built(app, pdf);
+    check_calls("[load main.pdf main.pdf][status]");
+    assert_eq!(path(app).as_deref(), Some(pdf));
+    assert_eq!(name(app).as_deref(), Some(&b"main.pdf"[..]));
+    assert!(preview_state_raw(app) == 0);
+    assert!(preview_state_zoom(app) == 1.0);
+    assert!(preview_state_from_editor(app) != 0);
+    assert!(!app.file_dirty.get());
+    // Shown already: reloaded where it is
+    preview_state_set_zoom(app, 2.0);
+    latex_build_show_built(app, pdf);
+    check_calls("[stale]");
+    assert!(preview_state_zoom(app) == 2.0);
+    // latex_sync told: it follows the preview's changes from then on
+    let win = Window::new();
+    app.window.set(Some(&win));
+    let buffer = TextBuffer::new(None);
+    app.buffer.set(Some(&buffer));
+    latex_sync_init(app);
+    let changed = SignalId::lookup("changed", TextBuffer::static_type()).unwrap();
+    let followed = || signal_has_handler_pending(&buffer, changed, None, false);
+    assert!(!followed());
+    latex_build_show_built(app, pdf);
+    check_calls("[stale]");
+    assert!(followed());
+    latex_sync_free(app);
+    app.buffer.clear();
+    win.destroy();
+    app.window.clear();
     teardown();
 }
 
@@ -266,55 +226,51 @@ fn show_pdf() {
         return;
     }
     let app = setup();
-    // SAFETY (the calls of the case): the AppData of setup(), its tabs, C
-    // strings
-    unsafe {
-        // Not built yet: nothing
-        (*app).set_last_focused(Some(&tab(0)));
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        assert!(latex_build_exists(app));
-        spin(300);
-        check_calls("");
-        // Built: the chapter's main document's PDF is shown
-        write_file("main.pdf", "%PDF");
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        wait_calls("[load main.pdf main.pdf][status]");
-        // Shown already: left as it is
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        spin(300);
-        check_calls("");
-        // Another tab selected meanwhile
-        preview_state_set_file(app, null(), null());
-        (*app).set_last_focused(Some(&tab(1)));
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        spin(300);
-        check_calls("");
-        // Not LaTeX: no search, the one under way goes on
-        latex_build_free(app);
-        latex_build_show_pdf(app, tab_path(1).to_bytes());
-        assert!(!latex_build_exists(app));
-        (*app).set_last_focused(Some(&tab(0)));
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        latex_build_show_pdf(app, tab_path(1).to_bytes());
-        wait_calls("[load main.pdf main.pdf][status]");
-        // Another tab's search at once: the first one's answer is dropped
-        preview_state_set_file(app, null(), null());
-        let main_tex = cstr(in_dir("main.tex").to_str().unwrap());
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        latex_build_show_pdf(app, main_tex.to_bytes());
-        spin(300);
-        check_calls("");
-        // Freed meanwhile: nothing comes
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        latex_build_free(app);
-        spin(300);
-        check_calls("");
-        // The same tab twice: shown once
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        latex_build_show_pdf(app, tab_path(0).to_bytes());
-        wait_calls("[load main.pdf main.pdf][status]");
-        spin(200);
-        check_calls("");
-    }
+    // Not built yet: nothing
+    app.set_last_focused(Some(&tab(0)));
+    latex_build_show_pdf(app, &tab_path(0));
+    assert!(latex_build_exists(app));
+    spin(300);
+    check_calls("");
+    // Built: the chapter's main document's PDF is shown
+    write_file("main.pdf", "%PDF");
+    latex_build_show_pdf(app, &tab_path(0));
+    wait_calls("[load main.pdf main.pdf][status]");
+    // Shown already: left as it is
+    latex_build_show_pdf(app, &tab_path(0));
+    spin(300);
+    check_calls("");
+    // Another tab selected meanwhile
+    preview_state::set_file(app, None, None);
+    app.set_last_focused(Some(&tab(1)));
+    latex_build_show_pdf(app, &tab_path(0));
+    spin(300);
+    check_calls("");
+    // Not LaTeX: no search, the one under way goes on
+    latex_build_free(app);
+    latex_build_show_pdf(app, &tab_path(1));
+    assert!(!latex_build_exists(app));
+    app.set_last_focused(Some(&tab(0)));
+    latex_build_show_pdf(app, &tab_path(0));
+    latex_build_show_pdf(app, &tab_path(1));
+    wait_calls("[load main.pdf main.pdf][status]");
+    // Another tab's search at once: the first one's answer is dropped
+    preview_state::set_file(app, None, None);
+    let main_tex = in_dir("main.tex");
+    latex_build_show_pdf(app, &tab_path(0));
+    latex_build_show_pdf(app, main_tex.to_str().unwrap().as_bytes());
+    spin(300);
+    check_calls("");
+    // Freed meanwhile: nothing comes
+    latex_build_show_pdf(app, &tab_path(0));
+    latex_build_free(app);
+    spin(300);
+    check_calls("");
+    // The same tab twice: shown once
+    latex_build_show_pdf(app, &tab_path(0));
+    latex_build_show_pdf(app, &tab_path(0));
+    wait_calls("[load main.pdf main.pdf][status]");
+    spin(200);
+    check_calls("");
     teardown();
 }

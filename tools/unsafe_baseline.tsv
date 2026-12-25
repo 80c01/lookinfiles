@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	2147	3286	326	0	0	13
+# total	1875	3192	326	0	0	13
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -68,7 +68,7 @@ rust/lookin/src/search/quick_open.rs	1	1	0	0	0	0
 rust/lookin/src/terminal/vt_pty.rs	13	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/terminal/vte_title.rs	4	4	1	0	0	1
-rust/lookin/src/test_hooks.rs	17	27	0	0	0	0
+rust/lookin/src/test_hooks.rs	12	12	0	0	0	0
 rust/lookin/src/theme/theme.rs	0	0	3	0	0	0
 rust/lookin/src/tools/bench_tool.rs	5	0	0	0	0	0
 rust/lookin/src/widgets/dialog.rs	1	1	2	0	0	0
@@ -98,7 +98,7 @@ rust/lookin/tests/unit/editor/editor_modes.rs	31	21	0	0	0	0
 rust/lookin/tests/unit/editor/editor_mx.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notebooks.rs	37	58	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notepad.rs	31	29	0	0	0	0
-rust/lookin/tests/unit/editor/editor_org.rs	37	31	0	0	0	0
+rust/lookin/tests/unit/editor/editor_org.rs	35	26	0	0	0	0
 rust/lookin/tests/unit/editor/editor_remote.rs	3	4	0	0	0	0
 rust/lookin/tests/unit/editor/editor_request.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/editor/editor_session.rs	22	23	0	0	0	0
@@ -113,17 +113,10 @@ rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/explorer/local_machine.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	2	0	0	0	0	0
-rust/lookin/tests/unit/latex/latex_build.rs	8	2	0	0	0	0
-rust/lookin/tests/unit/latex/latex_sync.rs	17	5	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	7	10	3	0	0	0
-rust/lookin/tests/unit/preview/browser.rs	43	9	0	0	0	0
-rust/lookin/tests/unit/preview/diff_tab.rs	62	15	0	0	0	0
-rust/lookin/tests/unit/preview/diff_tab_render.rs	24	12	0	0	0	0
-rust/lookin/tests/unit/preview/dir_preview.rs	30	9	0	0	0	0
-rust/lookin/tests/unit/preview/pdf.rs	36	23	0	0	0	0
+rust/lookin/tests/unit/preview/browser.rs	3	1	0	0	0	0
+rust/lookin/tests/unit/preview/pdf.rs	3	5	0	0	0	0
 rust/lookin/tests/unit/preview/preview_source.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/preview/preview_sync.rs	27	3	0	0	0	0
-rust/lookin/tests/unit/preview/viewer.rs	25	4	0	0	0	0
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/support/app.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
@@ -134,7 +127,7 @@ rust/lookin/tests/unit/support/fake_lsp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/support/fake_volumes.rs	75	111	31	0	0	0
 rust/lookin/tests/unit/support/game_tab.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
-rust/lookin/tests/unit/support/gui.rs	3	0	0	0	0	0
+rust/lookin/tests/unit/support/gui.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	25	11	0	0	0	0
 rust/lookin/tests/unit/support/mode_state.rs	2	2	0	0	0	0

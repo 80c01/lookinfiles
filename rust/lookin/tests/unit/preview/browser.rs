@@ -18,33 +18,26 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
-use lookin::core::app_types::App;
-use gtk4::glib::object::ObjectType as _;
+use crate::support::app::{app_new, notebook, notice, viewer_box};
 use crate::support::display::no_display;
-use crate::support::{borrowed, iterate, Suite};
-use gtk4::ffi as g;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED,
+#[cfg(have_webkit)]
+use crate::support::gui::{click, emit, focus_in, key, label_text as label, sensitive, tooltip};
+use crate::support::{iterate, Suite};
+use gtk4::prelude::*;
+#[cfg(have_webkit)]
+use gtk4::Widget;
+use gtk4::{Entry, Label, Notebook, Orientation, Window};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use crate::support::editor_raw::{nbk, raw_of, wid};
+use lookin::core::app_types::App;
+use lookin::preview::browser::{browser_available, browser_close_shown, browser_new_tab_in, browser_open,
+                               browser_open_in};
 #[cfg(have_webkit)]
 use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, browser_workspace_removed,
                                browser_workspace_shown};
-use lookin::preview::browser::{browser_available, browser_close_shown, browser_new_tab_in, browser_open,
-                               browser_open_in};
-#[cfg(all(have_webkit, have_webview2))]
-use lookin::capi::web_engine::web_engine_load;
-#[cfg(all(have_webkit, not(have_webview2)))]
-use lookin::preview::web_engine::web_engine_load;
 use lookin::test_hooks::{CLICK_BUTTON, URI_LAUNCHER_LAUNCH};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_uint, c_void};
-use std::ptr::null_mut;
 
 #[cfg(have_webkit)]
 const CASES: &[(&str, fn())] = &[("open", open), ("page", page), ("windows", windows), ("close", close),
@@ -55,11 +48,10 @@ const CASES: &[(&str, fn())] = &[("no_engine", no_engine)];
 pub const SUITE: Suite = Suite { name: "browser", display: true, cases: CASES, init: Some(init), fini: Some(fini),
                                  ..Suite::BASE };
 
-
 thread_local! {
     /// events, notices, launches
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static BUTTON: Cell<c_uint> = const { Cell::new(1) };
+    static BUTTON: Cell<u32> = const { Cell::new(1) };
 }
 
 fn init() {
@@ -76,10 +68,7 @@ fn push(s: &str) {
     CALLS.with_borrow_mut(|c| c.push_str(s));
 }
 
-unsafe fn fake_launch(launcher: *mut c_void, _parent: *mut c_void, _cancellable: *mut c_void,
-                      _callback: *mut c_void, _data: *mut c_void) {
-    // SAFETY: a live launcher; its address borrowed
-    let uri = unsafe { borrowed(g::gtk_uri_launcher_get_uri(launcher.cast())) }.unwrap_or("(null)").to_string();
+fn fake_launch(uri: &str) {
     push(&format!("[launch {uri}]"));
 }
 
@@ -103,61 +92,53 @@ fn on_prev(_a: App) {
     push("[previous panel]");
 }
 fn on_status(a: App) {
-    // SAFETY: the app; its notice borrowed
-    let n = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("NULL").to_string();
-    push(&format!("[notice {n}]"));
+    push(&format!("[notice {}]", notice(a).unwrap_or("NULL".to_string())));
 }
 fn on_bookmark(a: App) {
     let (t, n) = (crate::support::text(&a.bookmark_add_target), crate::support::text(&a.bookmark_add_name));
     push(&format!("[bookmark {} {}]", t.as_deref().unwrap_or("(null)"), n.as_deref().unwrap_or("(null)")));
 }
 
-type W = *mut g::GtkWidget;
-
 struct Fixture {
     app: App,
-    win: W,
-    nb2: W,
-    other: W,
+    win: Window,
+    nb: Notebook,
+    nb2: Notebook,
+    other: Entry,
 }
 
 fn setup() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
-    unsafe {
-        let app: App = crate::support::app::app_new();
-        (*app).num_workspaces.set(2);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 800, 400);
-        (*app).window.set_ptr(win.cast());
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_window_set_child(win.cast(), bx);
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
-        crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        let nb2 = g::gtk_notebook_new();
-        g::gtk_widget_set_hexpand(nb2, 1);
-        g::gtk_notebook_append_page(nb2.cast(), g::gtk_label_new(c"editor".as_ptr()), null_mut());
-        g::gtk_box_append(bx.cast(), nb2);
-        let other = g::gtk_entry_new();
-        g::gtk_box_append(bx.cast(), other);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
-        g::gtk_window_present(win.cast());
-        while g::gtk_widget_get_mapped(other) == 0 {
-            iterate(true);
-        }
-        Fixture { app, win, nb2, other }
+    let app = app_new();
+    app.num_workspaces.set(2);
+    let win = Window::new();
+    win.set_default_size(800, 400);
+    app.window.set(Some(&win));
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    win.set_child(Some(&bx));
+    let viewer = viewer_box(app);
+    viewer.set_hexpand(true);
+    let nb = notebook(app);
+    nb.append_page(&Label::new(Some("preview")), None::<&Label>);
+    bx.append(&viewer);
+    let nb2 = Notebook::new();
+    nb2.set_hexpand(true);
+    nb2.append_page(&Label::new(Some("editor")), None::<&Label>);
+    bx.append(&nb2);
+    let other = Entry::new();
+    bx.append(&other);
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
+    win.present();
+    while !other.is_mapped() {
+        iterate(true);
     }
+    Fixture { app, win, nb, nb2, other }
 }
 
 fn spin() {
@@ -165,17 +146,14 @@ fn spin() {
 }
 
 fn teardown(f: Fixture) {
-    // SAFETY: the fixture's app and window, freed once
-    unsafe {
-        for i in 0..2 {
-            (*f.app).workspaces[i].browser_pages.clear();
-        }
-        g::gtk_window_destroy(f.win.cast());
-        spin();
-        app_events_free(f.app);
-        (*f.app).bookmark_add_target.clear();
-        (*f.app).bookmark_add_name.clear();
+    for ws in &f.app.workspaces[..2] {
+        ws.browser_pages.clear();
     }
+    f.win.destroy();
+    spin();
+    app_events_free(f.app);
+    f.app.bookmark_add_target.clear();
+    f.app.bookmark_add_name.clear();
 }
 
 fn expect(want: &str) {
@@ -189,26 +167,30 @@ fn calls_len() -> usize {
 }
 
 #[cfg(have_webkit)]
-fn nth(nb: W, i: i32) -> W {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_nth_page(nb.cast(), i) }
+fn nth(nb: &Notebook, i: u32) -> Widget {
+    nb.nth_page(Some(i)).expect("a page")
 }
 
-fn n_pages(nb: W) -> i32 {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_n_pages(nb.cast()) }
+fn n_pages(nb: &Notebook) -> u32 {
+    nb.n_pages()
 }
 
 #[cfg(have_webkit)]
-fn current(nb: W) -> i32 {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_current_page(nb.cast()) }
+fn current(nb: &Notebook) -> Option<u32> {
+    nb.current_page()
 }
 
 #[cfg(have_webkit)]
 mod engine {
     use super::*;
-    use std::ffi::{c_int, CStr};
+    use crate::support::gui::{all_of, ancestor, child, controllers, find_label, first, last, to};
+    use gtk4::glib::ffi as glib;
+    use gtk4::{Button, GestureClick, Popover, PropagationPhase};
+    #[cfg(have_webview2)]
+    use lookin::capi::web_engine::web_engine_load;
+    #[cfg(not(have_webview2))]
+    use lookin::preview::web_engine::web_engine_load;
+    use lookin::gtk_glue::get_data_ptr;
 
     pub fn use_fake() {
         crate::support::setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
@@ -216,241 +198,114 @@ mod engine {
 
     /// A browser page's parts: the bar's children (back, forward, reload,
     /// the address), the view, the tab's title
-    pub fn bar_child(page: W, n: i32) -> W {
-        // SAFETY: a browser page
-        unsafe {
-            let mut c = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(page));
-            let mut i = 0;
-            while i < n && !c.is_null() {
-                c = g::gtk_widget_get_next_sibling(c);
-                i += 1;
-            }
-            c
-        }
+    pub fn bar_child(page: &Widget, n: usize) -> Widget {
+        child(first(page), n)
     }
 
-    pub fn view_of(page: W) -> W {
-        // SAFETY: a browser page
-        unsafe { g::gtk_widget_get_last_child(page) }
+    pub fn entry(page: &Widget) -> Entry {
+        to(bar_child(page, 3))
     }
 
-    pub fn tab_of(nb: W, page: W) -> W {
-        // SAFETY: a page of nb
-        unsafe { g::gtk_notebook_get_tab_label(nb.cast(), page) }
+    pub fn view_of(page: &Widget) -> Widget {
+        last(page)
     }
 
-    pub fn label(w: W) -> String {
-        // SAFETY: a label
-        unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("").to_string()
+    pub fn tab_of(nb: &Notebook, page: &Widget) -> Widget {
+        nb.tab_label(page).expect("a tab")
     }
 
-    pub fn title_of(nb: W, page: W) -> String {
-        // SAFETY: the tab's box
-        label(unsafe { g::gtk_widget_get_last_child(tab_of(nb, page)) })
+    pub fn title_of(nb: &Notebook, page: &Widget) -> String {
+        label(last(tab_of(nb, page)))
     }
 
-    pub fn tooltip(w: W) -> Option<String> {
-        // SAFETY: a live widget; the tooltip borrowed
-        unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }.map(str::to_string)
+    pub fn address(page: &Widget) -> String {
+        entry(page).text().into()
     }
 
-    pub fn address(page: W) -> String {
-        // SAFETY: the bar's entry
-        unsafe { borrowed(g::gtk_editable_get_text(bar_child(page, 3).cast())) }.unwrap_or("").to_string()
+    /// The stand-in view's log (a GString of its C code)
+    fn calls_of(page: &Widget) -> *mut glib::GString {
+        get_data_ptr(&view_of(page), c"calls").cast()
     }
 
-    fn calls_of(page: W) -> *mut glib::GString {
-        // SAFETY: the stand-in view's string
-        unsafe { gobject::g_object_get_data(view_of(page).cast(), c"calls".as_ptr()).cast() }
-    }
-
-    pub fn view_calls(page: W) -> String {
+    pub fn view_calls(page: &Widget) -> String {
         // SAFETY: a live GString
-        unsafe { borrowed((*calls_of(page)).str) }.unwrap_or("").to_string()
+        unsafe { std::ffi::CStr::from_ptr((*calls_of(page)).str) }.to_str().unwrap().to_string()
     }
 
-    pub fn clear_calls(page: W) {
+    pub fn clear_calls(page: &Widget) {
         // SAFETY: a live GString
         unsafe { glib::g_string_truncate(calls_of(page), 0) };
     }
 
-    pub fn page_uri(page: W) -> Option<String> {
-        // SAFETY: NULL or a widget
-        let page = unsafe { wid(page) }?;
-        browser_page_uri(&page).map(|u| String::from_utf8(u).unwrap())
+    pub fn page_uri(page: impl AsRef<Widget>) -> Option<String> {
+        browser_page_uri(page.as_ref()).map(|u| String::from_utf8(u).unwrap())
     }
 
-    pub fn load(page: W, uri: &str) {
+    pub fn load(page: &Widget, uri: &str) {
         let u = crate::support::cstr(uri);
         // SAFETY: the stand-in view; a C string
-        unsafe { web_engine_load(view_of(page), u.as_ptr()) };
+        unsafe { web_engine_load(view_of(page).as_ptr(), u.as_ptr()) };
     }
 
-    pub fn focus_in(f: &Fixture, w: W) -> bool {
-        // SAFETY: the window; live widgets
-        unsafe {
-            let focus = g::gtk_window_get_focus(f.win.cast());
-            !focus.is_null() && (focus == w || g::gtk_widget_is_ancestor(focus, w) != 0)
-        }
-    }
-
-    pub fn grab(w: W) {
-        // SAFETY: a live widget
-        unsafe { g::gtk_widget_grab_focus(w) };
-    }
-
-    pub fn set_text(w: W, text: &CStr) {
-        // SAFETY: an editable
-        unsafe { g::gtk_editable_set_text(w.cast(), text.as_ptr()) };
-    }
-
-    pub fn emit(w: W, signal: &CStr) {
-        // SAFETY: a live widget with that signal, no arguments
-        unsafe { gobject::g_signal_emit_by_name(w.cast(), signal.as_ptr()) };
-    }
-
-    pub fn sensitive(w: W) -> bool {
-        // SAFETY: a live widget
-        unsafe { g::gtk_widget_get_sensitive(w) != 0 }
-    }
-
-    pub fn progress(page: W) -> f64 {
-        // SAFETY: the bar's entry
-        unsafe { g::gtk_entry_get_progress_fraction(bar_child(page, 3).cast()) }
-    }
-
-    fn is_a(w: *mut c_void, t: glib::GType) -> bool {
-        // SAFETY: a live instance
-        unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-    }
-
-    /// The page's key handler (the capture phase, before the page)
-    pub fn key(page: W, keyval: c_uint, state: c_uint) -> bool {
-        let mut done = 0;
-        // SAFETY: the page's controllers; the signal's arguments as GTK's
-        unsafe {
-            let list = g::gtk_widget_observe_controllers(page);
-            for i in 0..gio::g_list_model_get_n_items(list) {
-                let c = gio::g_list_model_get_item(list, i);
-                if is_a(c.cast(), g::gtk_event_controller_key_get_type()) {
-                    gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval, 0 as c_uint, state,
-                                                   &mut done as *mut glib::gboolean);
-                }
-                gobject::g_object_unref(c.cast());
-            }
-            gobject::g_object_unref(list.cast());
-        }
-        done != 0
+    pub fn progress(page: &Widget) -> f64 {
+        entry(page).progress_fraction()
     }
 
     /// Emit signal on the click gesture of w for button b
-    pub fn gesture(w: W, b: c_uint, signal: &CStr) {
-        // SAFETY: w's controllers; the signal's arguments as GTK's
-        unsafe {
-            let list = g::gtk_widget_observe_controllers(w);
-            for i in 0..gio::g_list_model_get_n_items(list) {
-                let c = gio::g_list_model_get_item(list, i);
-                // Not GTK's own gestures (the label's selection: bubble phase)
-                if is_a(c.cast(), g::gtk_gesture_click_get_type())
-                    && g::gtk_gesture_single_get_button(c.cast()) == b
-                    && (b != 0 || g::gtk_event_controller_get_propagation_phase(c.cast()) == g::GTK_PHASE_CAPTURE)
-                {
-                    gobject::g_signal_emit_by_name(c.cast(), signal.as_ptr(), 1 as c_int, 1.0f64, 1.0f64);
-                }
-                gobject::g_object_unref(c.cast());
+    pub fn gesture(w: Widget, b: u32, signal: &str) {
+        for c in controllers::<GestureClick>(w) {
+            // Not GTK's own gestures (the label's selection: bubble phase)
+            if c.button() == b && (b != 0 || c.propagation_phase() == PropagationPhase::Capture) {
+                c.emit_by_name::<()>(signal, &[&1i32, &1.0f64, &1.0f64]);
             }
-            gobject::g_object_unref(list.cast());
         }
     }
 
-    pub fn find_button(root: W, text: &str) -> W {
-        // SAFETY: a live widget tree
-        unsafe {
-            if is_a(root.cast(), g::gtk_label_get_type()) && label(root) == text {
-                return g::gtk_widget_get_ancestor(root, g::gtk_button_get_type());
-            }
-            let mut c = g::gtk_widget_get_first_child(root);
-            while !c.is_null() {
-                let b = find_button(c, text);
-                if !b.is_null() {
-                    return b;
-                }
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-        null_mut()
+    pub fn find_button(root: &Popover, text: &str) -> Button {
+        find_label(root, text).and_then(ancestor).expect("the button")
     }
 
-    pub fn find_popover(root: W) -> W {
-        // SAFETY: a live widget tree
-        unsafe {
-            if is_a(root.cast(), g::gtk_popover_get_type()) && g::gtk_widget_get_visible(root) != 0 {
-                return root;
-            }
-            let mut c = g::gtk_widget_get_first_child(root);
-            while !c.is_null() {
-                let p = find_popover(c);
-                if !p.is_null() {
-                    return p;
-                }
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-        null_mut()
+    pub fn find_popover(root: Widget) -> Popover {
+        all_of::<Popover>(root).into_iter().find(|p| p.get_visible()).expect("the menu")
     }
 
     /// Until the condition, 5 s at most
-    pub fn wait_for(mut cond: impl FnMut() -> bool) {
-        // SAFETY: a plain GLib call
-        let end = gtk4::glib::monotonic_time() + 5 * 1_000_000;
-        // SAFETY: as above
-        while !cond() && gtk4::glib::monotonic_time() < end {
-            iterate(false);
-        }
-        assert!(cond());
+    pub fn wait_for(cond: impl FnMut() -> bool) {
+        assert!(crate::support::wait_for(std::time::Duration::from_secs(5), cond));
     }
 
     pub fn open_uri(app: App, uri: Option<&str>) {
         browser_open(app, uri.map(str::as_bytes));
     }
 
-    pub fn open_in(app: App, uri: Option<&str>, nb: W) -> W {
-        // SAFETY: NULL or a notebook
-        let nb = unsafe { nbk(nb.cast()) };
-        raw_of(uri.zip(nb).and_then(|(uri, nb)| browser_open_in(app, uri.as_bytes(), &nb)))
-    }
-
-    pub fn set_page(nb: W, n: i32) {
-        // SAFETY: a live notebook
-        unsafe { g::gtk_notebook_set_current_page(nb.cast(), n) };
+    pub fn set_page(nb: &Notebook, n: u32) {
+        nb.set_current_page(Some(n));
     }
 }
 
 #[cfg(have_webkit)]
 use engine::*;
 
-// GDK key values (gdk/gdkkeysyms.h) and modifiers (gdk/gdkenums.h)
 #[cfg(have_webkit)]
 mod keys {
-    pub const ESCAPE: u32 = 0xff1b;
-    pub const L_LOWER: u32 = 0x06c;
-    pub const L_UPPER: u32 = 0x04c;
-    pub const A_LOWER: u32 = 0x061;
-    pub const F5: u32 = 0xffc2;
-    pub const F6: u32 = 0xffc3;
-    pub const TAB: u32 = 0xff09;
-    pub const ISO_LEFT_TAB: u32 = 0xfe20;
-    pub const PAGE_UP: u32 = 0xff55;
-    pub const PAGE_DOWN: u32 = 0xff56;
-    pub const SHIFT: u32 = 1 << 0;
-    pub const CONTROL: u32 = 1 << 2;
-    /// GDK_BUTTON_MIDDLE, GDK_BUTTON_SECONDARY
-    pub const BUTTON_MIDDLE: u32 = gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32;
-    pub const BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
+    use gtk4::gdk::ffi as gd;
+    pub const ESCAPE: i32 = gd::GDK_KEY_Escape;
+    pub const L_LOWER: i32 = gd::GDK_KEY_l;
+    pub const L_UPPER: i32 = gd::GDK_KEY_L;
+    pub const A_LOWER: i32 = gd::GDK_KEY_a;
+    pub const F5: i32 = gd::GDK_KEY_F5;
+    pub const F6: i32 = gd::GDK_KEY_F6;
+    pub const TAB: i32 = gd::GDK_KEY_Tab;
+    pub const ISO_LEFT_TAB: i32 = gd::GDK_KEY_ISO_Left_Tab;
+    pub const PAGE_UP: i32 = gd::GDK_KEY_Page_Up;
+    pub const PAGE_DOWN: i32 = gd::GDK_KEY_Page_Down;
+    pub const SHIFT: u32 = gd::GDK_SHIFT_MASK;
+    pub const CONTROL: u32 = gd::GDK_CONTROL_MASK;
+    pub const BUTTON_MIDDLE: u32 = gd::GDK_BUTTON_MIDDLE as u32;
+    pub const BUTTON_SECONDARY: u32 = gd::GDK_BUTTON_SECONDARY as u32;
 }
 #[cfg(have_webkit)]
 use keys::*;
-use lookin::core::app_events::APP_EVENT_ADD_BOOKMARK;
 
 #[cfg(have_webkit)]
 fn open() {
@@ -459,64 +314,58 @@ fn open() {
     }
     use_fake();
     let f = setup();
-    let app = f.app;
-    // SAFETY: the fixture's app and widgets
-    unsafe {
-        assert!(browser_available() != 0);
-        // An address: the panel shown, the page current with the focus
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        open_uri(app, Some("https://example.org/a"));
-        expect("[notice fake view 1][chrome][layout][chrome][rebuilt]");
-        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
-        assert_eq!(n_pages((*app).notebook.ptr()), 2);
-        let a = nth((*app).notebook.ptr(), 1);
-        assert_eq!(current((*app).notebook.ptr()), 1);
-        spin();
-        assert!(focus_in(&f, view_of(a)));
-        assert_eq!(view_calls(a), "new related NULL;load https://example.org/a;");
-        assert_eq!(page_uri(a).as_deref(), Some("https://example.org/a"));
-        assert_eq!(address(a), "https://example.org/a");
-        assert_eq!(title_of((*app).notebook.ptr(), a), "fake view 1");
-        assert_eq!(tooltip(tab_of((*app).notebook.ptr(), a)).as_deref(), Some("fake view 1"));
-        assert!(g::gtk_notebook_get_tab_reorderable((*app).notebook.ptr().cast(), a) != 0);
-        assert!(g::gtk_notebook_get_tab_detachable((*app).notebook.ptr().cast(), a) != 0);
-        // One load: loading (Stop), forward only
-        assert!(!sensitive(bar_child(a, 0)));
-        assert!(sensitive(bar_child(a, 1)));
-        assert_eq!(tooltip(bar_child(a, 2)).as_deref(), Some("Stop (Escape)"));
-        assert_eq!(progress(a), 0.25);
-        // Empty: the focus in the bar, "New Tab", no address
-        open_uri(app, None);
-        expect("[notice fake view 2][chrome]");
-        let b = nth((*app).notebook.ptr(), 2);
-        spin();
-        assert!(focus_in(&f, bar_child(b, 3)));
-        assert_eq!(title_of((*app).notebook.ptr(), b), "New Tab");
-        assert_eq!(page_uri(b), None);
-        assert_eq!(tooltip(bar_child(b, 2)).as_deref(), Some("Reload (F5)"));
-        // about:blank: no address either
-        load(b, "about:blank");
-        assert_eq!(page_uri(b), None);
-        assert_eq!(address(b), "");
-        // In another notebook, shown; NULL: the preview notebook
-        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
-        assert_eq!(n_pages(f.nb2), 2);
-        assert_eq!(current(f.nb2), 1);
-        browser_new_tab_in(app, None);
-        assert_eq!(n_pages((*app).notebook.ptr()), 4);
-        assert_eq!(current((*app).notebook.ptr()), 3);
-        expect("[notice fake view 3][chrome][notice fake view 4][chrome]");
-        // Not shown; nothing without a notebook or an address
-        let c = open_in(app, Some("https://example.org/c"), f.nb2);
-        assert!(c == nth(f.nb2, 2));
-        assert_eq!(current(f.nb2), 1);
-        assert_eq!(address(c), "https://example.org/c");
-        assert!(open_in(app, Some("https://example.org/c"), null_mut()).is_null());
-        assert!(open_in(app, None, f.nb2).is_null());
-        assert_eq!(page_uri(f.other), None);
-        assert_eq!(page_uri(null_mut()), None);
-        expect("[notice fake view 5][chrome]");
-    }
+    let (app, nb) = (f.app, &f.nb);
+    assert!(browser_available() != 0);
+    // An address: the panel shown, the page current with the focus
+    app.viewer_box.get().unwrap().set_visible(false);
+    open_uri(app, Some("https://example.org/a"));
+    expect("[notice fake view 1][chrome][layout][chrome][rebuilt]");
+    assert!(app.viewer_box.get().unwrap().get_visible());
+    assert_eq!(n_pages(nb), 2);
+    let a = &nth(nb, 1);
+    assert_eq!(current(nb), Some(1));
+    spin();
+    assert!(focus_in(&f.win, view_of(a)));
+    assert_eq!(view_calls(a), "new related NULL;load https://example.org/a;");
+    assert_eq!(page_uri(a).as_deref(), Some("https://example.org/a"));
+    assert_eq!(address(a), "https://example.org/a");
+    assert_eq!(title_of(nb, a), "fake view 1");
+    assert_eq!(tooltip(tab_of(nb, a)).as_deref(), Some("fake view 1"));
+    assert!(nb.tab_is_reorderable(a));
+    assert!(nb.tab_is_detachable(a));
+    // One load: loading (Stop), forward only
+    assert!(!sensitive(bar_child(a, 0)));
+    assert!(sensitive(bar_child(a, 1)));
+    assert_eq!(tooltip(bar_child(a, 2)).as_deref(), Some("Stop (Escape)"));
+    assert_eq!(progress(a), 0.25);
+    // Empty: the focus in the bar, "New Tab", no address
+    open_uri(app, None);
+    expect("[notice fake view 2][chrome]");
+    let b = &nth(nb, 2);
+    spin();
+    assert!(focus_in(&f.win, bar_child(b, 3)));
+    assert_eq!(title_of(nb, b), "New Tab");
+    assert_eq!(page_uri(b), None);
+    assert_eq!(tooltip(bar_child(b, 2)).as_deref(), Some("Reload (F5)"));
+    // about:blank: no address either
+    load(b, "about:blank");
+    assert_eq!(page_uri(b), None);
+    assert_eq!(address(b), "");
+    // In another notebook, shown; NULL: the preview notebook
+    browser_new_tab_in(app, Some(&f.nb2));
+    assert_eq!(n_pages(&f.nb2), 2);
+    assert_eq!(current(&f.nb2), Some(1));
+    browser_new_tab_in(app, None);
+    assert_eq!(n_pages(nb), 4);
+    assert_eq!(current(nb), Some(3));
+    expect("[notice fake view 3][chrome][notice fake view 4][chrome]");
+    // Not shown; no address of a widget not a page
+    let c = &browser_open_in(app, b"https://example.org/c", &f.nb2).unwrap();
+    assert!(*c == nth(&f.nb2, 2));
+    assert_eq!(current(&f.nb2), Some(1));
+    assert_eq!(address(c), "https://example.org/c");
+    assert_eq!(page_uri(&f.other), None);
+    expect("[notice fake view 5][chrome]");
     teardown(f);
 }
 
@@ -528,9 +377,9 @@ fn page() {
     use_fake();
     let f = setup();
     let app = f.app;
-    let nb = (*app).notebook.ptr();
+    let nb = &f.nb;
     open_uri(app, Some("https://example.org/a"));
-    let a = nth(nb, 1);
+    let a = &nth(nb, 1);
     spin();
     CALLS.with_borrow_mut(String::clear);
     clear_calls(a);
@@ -542,44 +391,41 @@ fn page() {
     assert_eq!(tooltip(bar_child(a, 2)).as_deref(), Some("Reload (F5)"));
     assert_eq!(progress(a), 0.0);
     // The address being edited is left alone
-    grab(bar_child(a, 3));
-    set_text(bar_child(a, 3), c"typing");
+    bar_child(a, 3).grab_focus();
+    entry(a).set_text("typing");
     load(a, "https://example.org/x");
     assert_eq!(address(a), "typing");
     // Escape in the bar: the address back, the focus in the page
     assert!(key(a, ESCAPE, 0));
     assert_eq!(address(a), "https://example.org/x");
-    assert!(focus_in(&f, view_of(a)));
+    assert!(focus_in(&f.win, view_of(a)));
     // Typed and Enter: the address made a URI, loaded, the page focused
-    grab(bar_child(a, 3));
-    set_text(bar_child(a, 3), c"example.org/typed");
-    emit(bar_child(a, 3), c"activate");
-    assert!(focus_in(&f, view_of(a)));
-    set_text(bar_child(a, 3), c"");
-    emit(bar_child(a, 3), c"activate"); // nothing
+    bar_child(a, 3).grab_focus();
+    entry(a).set_text("example.org/typed");
+    emit(&entry(a), "activate");
+    assert!(focus_in(&f.win, view_of(a)));
+    entry(a).set_text("");
+    emit(&entry(a), "activate"); // nothing
     assert_eq!(view_calls(a),
                "load https://example.org/b;load https://example.org/x;load https://example.org/typed;");
     clear_calls(a);
     // The buttons: loads 4, loading: Stop
-    emit(bar_child(a, 0), c"clicked");
-    emit(bar_child(a, 1), c"clicked");
-    emit(bar_child(a, 2), c"clicked");
+    click(bar_child(a, 0));
+    click(bar_child(a, 1));
+    click(bar_child(a, 2));
     load(a, "https://example.org/d"); // not loading
-    emit(bar_child(a, 2), c"clicked");
+    click(bar_child(a, 2));
     assert_eq!(view_calls(a), "back;forward;stop;load https://example.org/d;reload;");
     clear_calls(a);
     // Keys: Ctrl+L to the bar, F5, Escape stops when loading, else passes
     assert!(key(a, L_LOWER, CONTROL));
-    assert!(focus_in(&f, bar_child(a, 3)));
-    let (mut from, mut to) = (-1, -1); // the address selected
-    // SAFETY: the bar's entry
-    assert!(unsafe { g::gtk_editable_get_selection_bounds(bar_child(a, 3).cast(), &mut from, &mut to) } != 0);
-    assert_eq!(from, 0);
-    assert_eq!(to, address(a).chars().count() as i32);
-    grab(view_of(a));
+    assert!(focus_in(&f.win, bar_child(a, 3)));
+    // (the address selected)
+    assert_eq!(entry(a).selection_bounds(), Some((0, address(a).chars().count() as i32)));
+    view_of(a).grab_focus();
     assert!(key(a, L_UPPER, CONTROL));
-    assert!(focus_in(&f, bar_child(a, 3)));
-    grab(view_of(a));
+    assert!(focus_in(&f.win, bar_child(a, 3)));
+    view_of(a).grab_focus();
     assert!(!key(a, L_LOWER, CONTROL | SHIFT));
     assert!(key(a, F5, 0));
     assert!(!key(a, F5, CONTROL));
@@ -596,33 +442,31 @@ fn page() {
     assert!(!key(a, F6, CONTROL));
     expect("[next panel][previous panel]");
     // Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down / Up: the tabs (three)
-    // SAFETY: the notebook
-    unsafe { g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"third".as_ptr()), null_mut()) };
+    nb.append_page(&Label::new(Some("third")), None::<&Label>);
     set_page(nb, 1);
     assert!(key(a, TAB, CONTROL));
-    assert_eq!(current(nb), 2);
+    assert_eq!(current(nb), Some(2));
     set_page(nb, 1);
     assert!(key(a, ISO_LEFT_TAB, CONTROL | SHIFT));
-    assert_eq!(current(nb), 0);
+    assert_eq!(current(nb), Some(0));
     set_page(nb, 1);
     assert!(key(a, TAB, CONTROL | SHIFT));
-    assert_eq!(current(nb), 0);
-    // SAFETY: the notebook
-    unsafe { g::gtk_notebook_remove_page(nb.cast(), 2) };
+    assert_eq!(current(nb), Some(0));
+    nb.remove_page(Some(2));
     set_page(nb, 1);
     assert!(key(a, PAGE_UP, CONTROL));
-    assert_eq!(current(nb), 0);
+    assert_eq!(current(nb), Some(0));
     assert!(key(a, PAGE_DOWN, CONTROL));
-    assert_eq!(current(nb), 1);
+    assert_eq!(current(nb), Some(1));
     assert!(!key(a, PAGE_DOWN, 0));
     assert!(!key(a, TAB, 0));
     // The mouse's back / forward buttons; another button left
     BUTTON.set(8);
-    gesture(view_of(a), 0, c"pressed");
+    gesture(view_of(a), 0, "pressed");
     BUTTON.set(9);
-    gesture(view_of(a), 0, c"pressed");
+    gesture(view_of(a), 0, "pressed");
     BUTTON.set(1);
-    gesture(view_of(a), 0, c"pressed");
+    gesture(view_of(a), 0, "pressed");
     assert_eq!(view_calls(a), "back;forward;");
     clear_calls(a);
     // The title: the page's, else its address
@@ -641,27 +485,27 @@ fn windows() {
     use_fake();
     let f = setup();
     let app = f.app;
-    let nb = (*app).notebook.ptr();
+    let nb = &f.nb;
     open_uri(app, Some("https://example.org/a"));
     open_uri(app, Some("https://example.org/z"));
-    let a = nth(nb, 1);
+    let a = &nth(nb, 1);
     set_page(nb, 0);
     spin();
     CALLS.with_borrow_mut(String::clear);
     // A new window: a tab after this one, its view related; shown when ready
     load(a, "fake:create");
     assert_eq!(n_pages(nb), 4);
-    let n = nth(nb, 2);
+    let n = &nth(nb, 2);
     let an = label(view_of(a));
     let nn = label(view_of(n));
     assert_eq!(view_calls(n), format!("new related {an};"));
     let want = format!("load fake:create;created {nn};");
     assert!(view_calls(a).ends_with(&want));
-    assert_eq!(current(nb), 0);
+    assert_eq!(current(nb), Some(0));
     load(n, "fake:ready");
-    assert_eq!(current(nb), 2);
+    assert_eq!(current(nb), Some(2));
     spin();
-    assert!(focus_in(&f, view_of(n)));
+    assert!(focus_in(&f.win, view_of(n)));
     expect(&format!("[notice {nn}][chrome]"));
     // window.close(): closed once its call is over (the panels updated)
     load(n, "fake:close");
@@ -683,63 +527,57 @@ fn close() {
     use_fake();
     let f = setup();
     let app = f.app;
-    let nb = (*app).notebook.ptr();
+    let nb = &f.nb;
     open_uri(app, Some("https://example.org/a"));
     open_uri(app, Some("https://example.org/b"));
-    // SAFETY: the app, a notebook
-    unsafe { browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref()) };
+    browser_new_tab_in(app, Some(&f.nb2));
     spin();
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: the app and its widgets
-    unsafe {
-        // Ctrl+W: the tab with the focus (in the editor notebook)
-        assert!(browser_close_shown(app) != 0);
-        assert_eq!(n_pages(f.nb2), 1);
-        // Else the current page of the preview notebook, when mapped
-        grab(f.other);
-        set_page(nb, 1);
-        assert!(browser_close_shown(app) != 0);
-        assert_eq!(n_pages(nb), 2);
-        grab(f.other);
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        assert!(browser_close_shown(app) == 0);
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
-        set_page(nb, 0);
-        assert!(browser_close_shown(app) == 0);
-    }
+    // Ctrl+W: the tab with the focus (in the editor notebook)
+    assert!(browser_close_shown(app) != 0);
+    assert_eq!(n_pages(&f.nb2), 1);
+    // Else the current page of the preview notebook, when mapped
+    f.other.grab_focus();
+    set_page(nb, 1);
+    assert!(browser_close_shown(app) != 0);
+    assert_eq!(n_pages(nb), 2);
+    f.other.grab_focus();
+    app.viewer_box.get().unwrap().set_visible(false);
+    assert!(browser_close_shown(app) == 0);
+    app.viewer_box.get().unwrap().set_visible(true);
+    set_page(nb, 0);
+    assert!(browser_close_shown(app) == 0);
     // A middle click on the tab
-    let b = nth(nb, 1);
-    gesture(tab_of(nb, b), BUTTON_MIDDLE, c"released");
+    let b = &nth(nb, 1);
+    gesture(tab_of(nb, b), BUTTON_MIDDLE, "released");
     assert_eq!(n_pages(nb), 1);
     expect("[chrome][rebuilt][chrome][rebuilt][chrome][rebuilt]"); // the panels updated after each
     // The tab menu: Add Bookmark… (after the menu), Close. GTK 4.14 under
     // Xvfb (GitHub CI) lays a popover out on no monitor and fails a GDK
     // assertion (see rust/lookin/tests/unit/canvas/canvas_menu.rs)
-    // SAFETY: a plain GTK call
-    if unsafe { g::gtk_get_minor_version() } < 18 {
+    if gtk4::minor_version() < 18 {
         teardown(f);
         return;
     }
     open_uri(app, Some("https://example.org/m"));
-    let b = nth(nb, 1);
+    let b = &nth(nb, 1);
     CALLS.with_borrow_mut(String::clear);
-    gesture(tab_of(nb, b), BUTTON_SECONDARY, c"pressed");
+    gesture(tab_of(nb, b), BUTTON_SECONDARY, "pressed");
     let pop = find_popover(tab_of(nb, b));
-    assert!(!pop.is_null());
-    emit(find_button(pop, "Add Bookmark…"), c"clicked");
+    click(find_button(&pop, "Add Bookmark…"));
     wait_for(|| calls_len() > 0);
     expect(&format!("[bookmark https://example.org/m {}]", label(view_of(b))));
-    gesture(tab_of(nb, b), BUTTON_SECONDARY, c"pressed");
+    gesture(tab_of(nb, b), BUTTON_SECONDARY, "pressed");
     let pop = find_popover(tab_of(nb, b));
-    emit(find_button(pop, "Close Tab"), c"clicked");
+    click(find_button(&pop, "Close Tab"));
     wait_for(|| n_pages(nb) == 1);
     // No page: nothing to bookmark
     open_uri(app, None);
-    let b = nth(nb, 1);
+    let b = &nth(nb, 1);
     CALLS.with_borrow_mut(String::clear);
-    gesture(tab_of(nb, b), BUTTON_SECONDARY, c"pressed");
+    gesture(tab_of(nb, b), BUTTON_SECONDARY, "pressed");
     let pop = find_popover(tab_of(nb, b));
-    emit(find_button(pop, "Add Bookmark…"), c"clicked");
+    click(find_button(&pop, "Add Bookmark…"));
     wait_for(|| calls_len() > 0);
     expect("[notice This tab has no page to bookmark]");
     teardown(f);
@@ -753,46 +591,43 @@ fn workspaces() {
     use_fake();
     let f = setup();
     let app = f.app;
-    // SAFETY: the fixture's app, its workspaces and widgets
-    unsafe {
-        let nb = (*app).notebook.ptr();
-        open_uri(app, Some("https://example.org/a"));
-        open_uri(app, Some("https://example.org/b"));
-        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
-        let a = nth(nb, 1);
-        let ws = &app.workspaces[0];
-        let ws1 = &app.workspaces[1];
-        // Hidden: the preview notebook's tabs put aside, the others stay
-        browser_workspace_hidden(app, &*ws);
-        assert_eq!(n_pages(nb), 1);
-        assert_eq!(n_pages(f.nb2), 2);
-        assert_eq!((*ws).browser_pages.len(), 2);
-        assert!((*ws).browser_pages.snapshot()[0].as_ptr() == a.cast());
-        // Closed while aside (window.close())
-        load(a, "fake:close");
-        wait_for(|| (*ws).browser_pages.len() == 1);
-        browser_workspace_hidden(app, &*ws1); // none: no array
-        assert!((*ws1).browser_pages.is_empty());
-        // Shown: back, last
-        CALLS.with_borrow_mut(String::clear);
-        browser_workspace_shown(app, &*ws);
-        assert!((*ws).browser_pages.is_empty());
-        assert_eq!(n_pages(nb), 2);
-        assert_eq!(page_uri(nth(nb, 1)).as_deref(), Some("https://example.org/b"));
-        expect("[chrome]");
-        browser_workspace_shown(app, &*ws);
-        // Removed, the current one: its tabs go; another: its kept tabs go
-        (*app).current_ws.set(0);
-        browser_workspace_removed(app, &*ws);
-        assert_eq!(n_pages(nb), 1);
-        open_uri(app, Some("https://example.org/c"));
-        browser_workspace_hidden(app, &*ws);
-        browser_workspace_removed(app, &*ws1);
-        assert!(!(*ws).browser_pages.is_empty());
-        (*app).current_ws.set(1);
-        browser_workspace_removed(app, &*ws);
-        assert!((*ws).browser_pages.is_empty());
-    }
+    let nb = &f.nb;
+    open_uri(app, Some("https://example.org/a"));
+    open_uri(app, Some("https://example.org/b"));
+    browser_new_tab_in(app, Some(&f.nb2));
+    let a = &nth(nb, 1);
+    let ws = &app.workspaces[0];
+    let ws1 = &app.workspaces[1];
+    // Hidden: the preview notebook's tabs put aside, the others stay
+    browser_workspace_hidden(app, ws);
+    assert_eq!(n_pages(nb), 1);
+    assert_eq!(n_pages(&f.nb2), 2);
+    assert_eq!(ws.browser_pages.len(), 2);
+    assert!(ws.browser_pages.snapshot()[0] == *a);
+    // Closed while aside (window.close())
+    load(a, "fake:close");
+    wait_for(|| ws.browser_pages.len() == 1);
+    browser_workspace_hidden(app, ws1); // none: no array
+    assert!(ws1.browser_pages.is_empty());
+    // Shown: back, last
+    CALLS.with_borrow_mut(String::clear);
+    browser_workspace_shown(app, ws);
+    assert!(ws.browser_pages.is_empty());
+    assert_eq!(n_pages(nb), 2);
+    assert_eq!(page_uri(nth(nb, 1)).as_deref(), Some("https://example.org/b"));
+    expect("[chrome]");
+    browser_workspace_shown(app, ws);
+    // Removed, the current one: its tabs go; another: its kept tabs go
+    app.current_ws.set(0);
+    browser_workspace_removed(app, ws);
+    assert_eq!(n_pages(nb), 1);
+    open_uri(app, Some("https://example.org/c"));
+    browser_workspace_hidden(app, ws);
+    browser_workspace_removed(app, ws1);
+    assert!(!ws.browser_pages.is_empty());
+    app.current_ws.set(1);
+    browser_workspace_removed(app, ws);
+    assert!(ws.browser_pages.is_empty());
     teardown(f);
 }
 
@@ -800,19 +635,16 @@ fn workspaces() {
 fn no_engine_body() {
     let f = setup();
     let app = f.app;
-    // SAFETY: the fixture's app and notebooks
-    unsafe {
-        assert!(browser_available() == 0);
-        browser_open(app, Some(b"https://example.org/a"));
-        browser_open(app, None);
-        browser_new_tab_in(app, nbk(f.nb2.cast()).as_ref());
-        assert!(browser_open_in(app, b"https://example.org/a", &nbk(f.nb2.cast()).unwrap()).is_none());
-        assert!(browser_close_shown(app) == 0);
-    }
+    assert!(browser_available() == 0);
+    browser_open(app, Some(b"https://example.org/a"));
+    browser_open(app, None);
+    browser_new_tab_in(app, Some(&f.nb2));
+    assert!(browser_open_in(app, b"https://example.org/a", &f.nb2).is_none());
+    assert!(browser_close_shown(app) == 0);
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";
     expect(&format!("[launch https://example.org/a][notice {WHY}][notice {WHY}]"));
-    assert_eq!(n_pages((*app).notebook.ptr()), 1);
-    assert_eq!(n_pages(f.nb2), 1);
+    assert_eq!(n_pages(&f.nb), 1);
+    assert_eq!(n_pages(&f.nb2), 1);
     teardown(f);
 }
 
@@ -822,18 +654,14 @@ fn no_engine() {
     }
     #[cfg(have_webkit)]
     {
-        // SAFETY: plain GLib test calls
-        unsafe {
-            if glib::g_test_subprocess() != 0 {
-                no_engine_body();
-                return;
-            }
-            // The module is opened once per process: a subprocess without it
-            crate::support::setenv("LOOKINFILES_MODULEDIR",
-                                   concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/not-there"));
-            glib::g_test_trap_subprocess(std::ptr::null(), 0, glib::G_TEST_SUBPROCESS_INHERIT_STDERR);
-            assert!(glib::g_test_trap_has_passed() != 0);
+        if crate::support::subprocess() {
+            no_engine_body();
+            return;
         }
+        // The module is opened once per process: a subprocess without it
+        crate::support::setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/not-there"));
+        crate::support::trap_subprocess(0);
+        crate::support::trap_assert(crate::support::TRAP_PASSED, None);
     }
     #[cfg(not(have_webkit))]
     no_engine_body();
