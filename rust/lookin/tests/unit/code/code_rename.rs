@@ -6,26 +6,21 @@
 //! message, the notice and the events; an unchanged or empty name sends
 //! nothing; a server without edits is said.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
-use crate::support::app::{app_new, gstr, notice, notice_clear};
+use crate::support::app::{app_new, keep, notice, notice_clear, spin};
 use crate::support::display::no_display;
-use crate::support::text::{iter_at_line, set_text};
-use crate::support::widget_tree::{is_type, unref};
-use crate::support::{borrowed, cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::editor::{buffer_tab, cursor_at_line, list_set};
+use crate::support::gui::{emit, find};
+use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::{Entry, Label, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_rename::code_rename_start;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
+use lookin::core::app_types::{App, Tab};
+use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "code_rename",
@@ -65,56 +60,18 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = tab;
-    // SAFETY: a live tab; a C string
-    unsafe { on_message_c(tab, message.as_ptr()) }
-}
-
-unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
-    let s = format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
-    LOG.with_borrow_mut(|l| l.push_str(&s));
+fn on_message(tab: &Tab, message: &CStr) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap())));
 }
 
 fn on_files(_app: App) {
     LOG.with_borrow_mut(|l| l.push_str("files changed;"));
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: the default main context
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
-    if root.is_null() {
-        return null_mut();
-    }
-    if is_type(root, ty) {
-        return root;
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_type(c, ty);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
 struct World {
     app: App,
     tab: Tab,
-    win: *mut GtkWidget,
+    win: Window,
 }
 
 /// A tab on name in the project, its server ready with caps (None: none
@@ -122,73 +79,53 @@ struct World {
 fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&str>) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join(name));
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
-        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), content);
-        let it = iter_at_line((*tab).buffer.ptr(), line, offset);
-        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 800, 600);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"editor".as_ptr())));
-        (*app).window.set_ptr(win.cast());
-        g::gtk_window_present(win.cast());
-        log_clear();
-        fake_lsp::reset();
-        if let Some(caps) = caps {
-            fake_lsp::caps(caps);
-            fake_lsp::ready(app, &tab);
-        }
-        World { app, tab, win }
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    let tab = buffer_tab(None, path.to_str().unwrap(), content);
+    cursor_at_line(&tab, line, offset);
+    list_set(&app.editors, &[tab.clone()]);
+    let win = keep(Window::new());
+    win.set_default_size(800, 600);
+    win.set_child(Some(&window_overlay_new(Some(Label::new(Some("editor")).upcast_ref()))));
+    app.window.set(Some(&win));
+    win.present();
+    log_clear();
+    fake_lsp::reset();
+    if let Some(caps) = caps {
+        fake_lsp::caps(caps);
+        fake_lsp::ready(app, &tab);
     }
+    World { app, tab, win }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects, freed once
-    unsafe {
-        code_intel_shutdown(w.app);
-        app_dialog_dismiss_top(w.win.cast());
-        spin(20);
-        g::gtk_window_destroy(w.win.cast());
-        spin(20);
-        (*w.app).editors.borrow_mut().clear();
-        unref((*w.tab).buffer.ptr());
-        (*w.tab).path.clear();
-        (*w.tab).name.clear();
-        drop(w.tab);
-        notice_clear(w.app);
-        app_events_free(w.app);
-    }
+    code_intel_shutdown(w.app);
+    dismiss_top(&w.win);
+    spin(20);
+    w.win.destroy();
+    spin(20);
+    w.app.editors.borrow_mut().clear();
+    notice_clear(w.app);
+    app_events_free(w.app);
 }
 
-fn dialog_of(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's window
-    find_type(unsafe { g::gtk_window_get_child(w.win.cast()) }, app_dialog_get_type())
+fn dialog_of(w: &World) -> Option<AppDialog> {
+    find(w.win.child().unwrap())
 }
 
-fn entry_of(w: &World) -> *mut GtkWidget {
-    // SAFETY: a type getter
-    find_type(dialog_of(w), unsafe { g::gtk_entry_get_type() })
+#[track_caller]
+fn entry_of(w: &World) -> Entry {
+    find(dialog_of(w).expect("the dialog")).expect("an entry")
 }
 
 fn entry_text(w: &World) -> String {
-    // SAFETY: the dialog's entry
-    unsafe { borrowed(g::gtk_editable_get_text(entry_of(w).cast())).unwrap().to_string() }
+    entry_of(w).text().into()
 }
 
 /// The new name typed, then Enter
 fn submit(w: &World, name: &str) {
     let entry = entry_of(w);
-    let n = cstr(name);
-    // SAFETY: the dialog's entry
-    unsafe {
-        g::gtk_editable_set_text(entry.cast(), n.as_ptr());
-        glib::gobject_ffi::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
-    }
+    entry.set_text(name);
+    emit(&entry, "activate");
     spin(20);
 }
 
@@ -280,7 +217,7 @@ fn refusals() {
     let w = world_new("main.c", "int x;\n\n", 1, 0, Some(CAPS_RENAME));
     start(&w, true);
     assert_eq!(log(), "message main.c: No symbol at the cursor;");
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     world_free(w);
 }
 
@@ -292,16 +229,10 @@ fn rename() {
     start(&w, true);
     spin(20);
     // No prepare: the word under the cursor, selected
-    let d = dialog_of(&w);
-    assert!(!d.is_null());
     assert_eq!(entry_text(&w), "count");
-    let (mut a, mut b) = (0, 0);
-    // SAFETY: the dialog's entry
-    assert_ne!(unsafe { g::gtk_editable_get_selection_bounds(entry_of(&w).cast(), &mut a, &mut b) }, 0);
-    assert_eq!(a, 0);
-    assert_eq!(b, 5);
+    assert_eq!(entry_of(&w).selection_bounds(), Some((0, 5)));
     submit(&w, "  tally ");
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     assert_eq!(log(), "");
     answer_rename(0, "\"position\":{\"line\":1,\"character\":15},\"newName\":\"tally\"", edit_of(&[2, 1], false));
     assert_eq!(fake_lsp::count(PREPARE), 0); // the server does not prepare
@@ -333,10 +264,10 @@ fn prepare() {
     }
     let w = world_new("main.c", C_TEXT, 1, 15, Some(CAPS_PREPARE));
     start(&w, true);
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     // Not renamable here
     answer_prepare(0, "null");
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     assert_eq!(log(), "message main.c: Cannot rename the symbol at the cursor;");
     // The server's placeholder
     start(&w, true);
@@ -346,8 +277,7 @@ fn prepare() {
     );
     spin(20);
     assert_eq!(entry_text(&w), "Counter");
-    // SAFETY: the world's window
-    unsafe { app_dialog_dismiss_top(w.win.cast()) };
+    dismiss_top(&w.win);
     spin(20);
     // An empty placeholder: the range on one line
     start(&w, true);
@@ -357,8 +287,7 @@ fn prepare() {
     );
     spin(20);
     assert_eq!(entry_text(&w), "total");
-    // SAFETY: the world's window
-    unsafe { app_dialog_dismiss_top(w.win.cast()) };
+    dismiss_top(&w.win);
     spin(20);
     // A range over two lines: the word stays
     start(&w, true);
@@ -368,12 +297,12 @@ fn prepare() {
     // The same name, or nothing: closed, no request
     log_clear();
     submit(&w, " count ");
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     start(&w, true);
     answer_prepare(4, "{\"defaultBehavior\":true}");
     spin(20);
     submit(&w, "   ");
-    assert!(dialog_of(&w).is_null());
+    assert!(dialog_of(&w).is_none());
     assert_eq!(log(), "");
     fake_lsp::barrier();
     assert_eq!(fake_lsp::count(RENAME), 0);

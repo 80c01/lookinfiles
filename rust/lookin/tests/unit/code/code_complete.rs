@@ -8,24 +8,20 @@
 //! once with it; Escape and a newline hide; a stale answer is ignored;
 //! can_auto FALSE does not ask.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
-use crate::support::app::{app_new, gstr};
-use crate::support::display::{no_display, window};
-use crate::support::text::{set_text, text};
-use crate::support::widget_tree::{is_type, sink, unref};
-use crate::support::{borrowed, fake_lsp, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::app::{app_new, spin};
+use crate::support::display::no_display;
+use crate::support::editor::{buffer, list_set, overlay, popover, popover_shown, tab_text, text_tab, view};
+use crate::support::gui::{children, find, is, label_text, last, visible, window};
+use crate::support::{fake_lsp, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::{ListView, SingleSelection, Window};
 use lookin::code::code_complete::*;
 use lookin::code::code_intel::code_intel_shutdown;
+use lookin::core::app_types::{App, Tab};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::path::PathBuf;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "code_complete",
@@ -59,149 +55,66 @@ fn can_auto(_tab: &lookin::core::app_types::Tab) -> bool {
 struct World {
     app: App,
     tab: Tab,
-    win: *mut GtkWidget,
+    win: Window,
 }
 
 fn world_new(content: &str) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
-    // SAFETY: a zeroed EditorTab, GTK started
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, None);
-        (*tab).name.set(lookin::glib::take(gstr("main.c")).as_deref());
-        (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*tab).buffer.ptr(), content);
-        let mut end = crate::support::text::iter();
-        g::gtk_text_buffer_get_end_iter((*tab).buffer.ptr(), &mut end);
-        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &end);
-        (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
-        (*tab).container.set_ptr(g::gtk_overlay_new());
-        g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        let win = window((*tab).container.ptr());
-        g::gtk_widget_grab_focus((*tab).view.ptr());
-        // Answers are shown only while the view has the focus: the window
-        // active
-        let until = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_has_focus((*tab).view.ptr()) == 0 && Instant::now() < until {
-            g::gtk_window_present(win.cast());
-            crate::support::iterate(false);
-        }
-        assert_ne!(g::gtk_widget_has_focus((*tab).view.ptr()), 0);
-        fake_lsp::reset();
-        fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
-        AUTO_OK.set(true);
-        code_complete_attach(app, &tab, Some(can_auto));
-        World { app, tab, win }
-    }
+    let tab = text_tab(None, path.to_str().unwrap(), content);
+    buffer(&tab).place_cursor(&buffer(&tab).end_iter());
+    list_set(&app.editors, &[tab.clone()]);
+    let win = window(overlay(&tab));
+    let view = view(&tab);
+    view.grab_focus();
+    // Answers are shown only while the view has the focus: the window active
+    assert!(wait_for(Duration::from_secs(2), || {
+        win.present();
+        view.has_focus()
+    }));
+    fake_lsp::reset();
+    fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
+    AUTO_OK.set(true);
+    code_complete_attach(app, &tab, Some(can_auto));
+    World { app, tab, win }
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects, freed once
-    unsafe {
-        code_complete_detach(&w.tab);
-        code_intel_shutdown(w.app);
-        g::gtk_window_destroy(w.win.cast());
-        (*w.app).editors.borrow_mut().clear();
-        unref((*w.tab).view.ptr());
-        unref((*w.tab).buffer.ptr());
-        (*w.tab).path.clear();
-        (*w.tab).name.clear();
-        // tab and app leak: the view's data may still point at them
-    }
-}
-
-fn wait_ms(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        crate::support::iterate(false);
-    }
-}
-
-fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
-    if root.is_null() {
-        return null_mut();
-    }
-    if is_type(root, ty) {
-        return root;
-    }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(root);
-        while !c.is_null() {
-            let f = find_type(c, ty);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn popover_of(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's container
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child((*w.tab).container.ptr());
-        while !c.is_null() {
-            if is_type(c, g::gtk_popover_get_type()) {
-                return c;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    code_complete_detach(&w.tab);
+    code_intel_shutdown(w.app);
+    w.win.destroy();
+    w.app.editors.borrow_mut().clear();
 }
 
 fn shown(w: &World) -> bool {
-    let p = popover_of(w);
-    // SAFETY: a live popover
-    !p.is_null() && unsafe { g::gtk_widget_get_visible(p) } != 0
+    popover_shown(&w.tab)
+}
+
+fn list(w: &World) -> ListView {
+    find(popover(&w.tab).expect("a popover")).expect("a list")
 }
 
 fn selected(w: &World) -> u32 {
-    // SAFETY: the popover's list view and its single selection
-    unsafe {
-        let list = find_type(popover_of(w), g::gtk_list_view_get_type());
-        g::gtk_single_selection_get_selected(g::gtk_list_view_get_model(list.cast()).cast())
-    }
+    list(w).model().and_downcast::<SingleSelection>().unwrap().selected()
 }
 
 /// The labels of the rows shown, "a,b,c" (the rows' second label)
 fn rows(w: &World) -> String {
-    wait_ms(50);
-    let mut s = String::new();
-    // SAFETY: the popover's list view
-    unsafe {
-        let list = find_type(popover_of(w), g::gtk_list_view_get_type());
-        let mut row = g::gtk_widget_get_first_child(list);
-        while !row.is_null() {
-            let bx = g::gtk_widget_get_first_child(row);
-            if !bx.is_null() && is_type(bx, g::gtk_box_get_type()) {
-                let kind = g::gtk_widget_get_first_child(bx);
-                let label = g::gtk_widget_get_next_sibling(kind);
-                if !s.is_empty() {
-                    s.push(',');
-                }
-                s.push_str(&format!(
-                    "{} {}",
-                    borrowed(g::gtk_label_get_text(kind.cast())).unwrap(),
-                    borrowed(g::gtk_label_get_text(label.cast())).unwrap()
-                ));
-            }
-            row = g::gtk_widget_get_next_sibling(row);
-        }
-    }
-    s
+    spin(50);
+    let row = |row| {
+        let bx = children(row).into_iter().next().filter(|w| is::<gtk4::Box>(w))?;
+        let labels = children(bx);
+        Some(format!("{} {}", label_text(&labels[0]), label_text(&labels[1])))
+    };
+    children(list(w)).into_iter().filter_map(row).collect::<Vec<_>>().join(",")
 }
 
 fn text_of(w: &World) -> String {
-    text((*w.tab).buffer.ptr())
+    tab_text(&w.tab)
 }
 
-fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    code_complete_handle_key(&w.tab, keyval as c_uint, state)
+fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
+    code_complete_handle_key(&w.tab, keyval as u32, state)
 }
 
 fn trigger(w: &World) {
@@ -209,7 +122,7 @@ fn trigger(w: &World) {
 }
 
 fn insert(w: &World, s: &str) {
-    crate::support::text::insert_at_cursor((*w.tab).buffer.ptr(), s);
+    buffer(&w.tab).insert_at_cursor(s);
 }
 
 /// The prefix first, then the prefix in another case, then a substring,
@@ -232,31 +145,31 @@ fn fallback() {
     trigger(&w);
     assert!(shown(&w)); // no server running: the buffer's words
     assert_eq!(rows(&w), "var count_all,var counter,var xcount"); // not "co" itself; "xcount" last
-    assert!(key(&w, gdk::GDK_KEY_Down as u32, 0));
-    assert!(key(&w, gdk::GDK_KEY_Down as u32, 0));
+    assert!(key(&w, gdk::GDK_KEY_Down, 0));
+    assert!(key(&w, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 2);
-    assert!(key(&w, gdk::GDK_KEY_Down as u32, 0)); // wraps
+    assert!(key(&w, gdk::GDK_KEY_Down, 0)); // wraps
     assert_eq!(selected(&w), 0);
-    assert!(key(&w, gdk::GDK_KEY_p as u32, gdk::GDK_CONTROL_MASK)); // wraps
+    assert!(key(&w, gdk::GDK_KEY_p, gdk::GDK_CONTROL_MASK)); // wraps
     assert_eq!(selected(&w), 2);
-    assert!(key(&w, gdk::GDK_KEY_Up as u32, 0));
+    assert!(key(&w, gdk::GDK_KEY_Up, 0));
     assert_eq!(selected(&w), 1);
-    assert!(!key(&w, gdk::GDK_KEY_Return as u32, gdk::GDK_CONTROL_MASK));
-    assert!(key(&w, gdk::GDK_KEY_Tab as u32, 0));
+    assert!(!key(&w, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
+    assert!(key(&w, gdk::GDK_KEY_Tab, 0));
     assert_eq!(text_of(&w), "int counter;\nint count_all;\nint xcount;\ncounter");
     assert!(!shown(&w));
-    assert!(!key(&w, gdk::GDK_KEY_Tab as u32, 0)); // hidden: not consumed
+    assert!(!key(&w, gdk::GDK_KEY_Tab, 0)); // hidden: not consumed
 
     // Typing two word characters asks after the delay
     insert(&w, "\n");
     insert(&w, "i");
     insert(&w, "n");
     assert!(!shown(&w));
-    wait_ms(250);
+    spin(250);
     assert!(shown(&w));
     assert_eq!(rows(&w), "var int");
     // Escape hides; a newline hides
-    assert!(key(&w, gdk::GDK_KEY_Escape as u32, 0));
+    assert!(key(&w, gdk::GDK_KEY_Escape, 0));
     assert!(!shown(&w));
     trigger(&w);
     assert!(shown(&w));
@@ -266,7 +179,7 @@ fn fallback() {
     // can_auto FALSE: typing asks nothing
     AUTO_OK.set(false);
     insert(&w, "cou");
-    wait_ms(250);
+    spin(250);
     assert!(!shown(&w));
     assert_eq!(fake_lsp::count("initialize"), 0); // never a server
     world_free(w);
@@ -310,21 +223,16 @@ fn server() {
     );
     fake_lsp::spin_until(|| shown(&w));
     assert_eq!(rows(&w), "cls Code,fn Count,var color,mtd decode");
-    // SAFETY: the popover's child
-    let doc_label = unsafe { g::gtk_widget_get_last_child(g::gtk_popover_get_child(popover_of(&w).cast())) };
-    // SAFETY: a live label
-    unsafe {
-        assert_ne!(g::gtk_widget_get_visible(doc_label), 0);
-        assert_eq!(borrowed(g::gtk_label_get_text(doc_label.cast())), Some("Line one line two"));
-    }
-    assert!(key(&w, gdk::GDK_KEY_Up as u32, 0)); // wraps to the last
+    let doc_label = last(popover(&w.tab).unwrap().child().unwrap());
+    assert!(visible(&doc_label));
+    assert_eq!(label_text(&doc_label), "Line one line two");
+    assert!(key(&w, gdk::GDK_KEY_Up, 0)); // wraps to the last
     assert_eq!(selected(&w), 3);
-    // SAFETY: a live label
-    assert_eq!(unsafe { g::gtk_widget_get_visible(doc_label) }, 0);
-    assert!(key(&w, gdk::GDK_KEY_Page_Up as u32, 0));
+    assert!(!visible(&doc_label));
+    assert!(key(&w, gdk::GDK_KEY_Page_Up, 0));
     assert_eq!(selected(&w), 0);
-    assert!(key(&w, gdk::GDK_KEY_n as u32, gdk::GDK_CONTROL_MASK));
-    assert!(key(&w, gdk::GDK_KEY_Return as u32, 0));
+    assert!(key(&w, gdk::GDK_KEY_n, gdk::GDK_CONTROL_MASK));
+    assert!(key(&w, gdk::GDK_KEY_Return, 0));
     assert_eq!(text_of(&w), "x.Counted");
 
     // A trigger character asks at once with it

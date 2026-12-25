@@ -14,30 +14,25 @@
 //! tab; the columns of a closed file (a byte column inside a character
 //! moved to its start).
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
-use crate::support::text::{set_text, text};
-use crate::support::widget_tree::unref;
+use crate::support::editor::{buffer, buffer_tab, list_push, list_remove, tab_text};
 use crate::support::{cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use gtk4::prelude::*;
 use lookin::code::code_diag::{code_diag_file, code_diag_known, code_diag_shutdown, code_diag_store};
 use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
     code_intel_completion_triggers, code_intel_definition, code_intel_detach, code_intel_hover, code_intel_provides,
     code_intel_request_with, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
-    code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
+    code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CodeIntelLocationsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
-use lookin::code::lsp_protocol::LspLocation;
+use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_intel",
@@ -104,21 +99,9 @@ struct World {
 }
 
 fn tab_new(app: App, name: &str, content: &str) -> Tab {
-    // SAFETY: a zeroed EditorTab added to the app's tabs
-    unsafe {
-        let t = crate::support::editor::tab_new(app, Some(&in_project(name)));
-        (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        set_text((*t).buffer.ptr(), content);
-        crate::support::editor::list_push(&(*app).editors, &t);
-        t
-    }
-}
-
-fn tab_free(app: App, t: Tab) {
-    crate::support::editor::list_remove(&(*app).editors, &t);
-    unref((*t).buffer.ptr());
-    (*t).path.clear();
-    drop(t);
+    let t = buffer_tab(app, &in_project(name), content);
+    list_push(&app.editors, &t);
+    t
 }
 
 fn world_new(name: &str, content: &str) -> World {
@@ -131,10 +114,7 @@ fn world_new(name: &str, content: &str) -> World {
 
 fn world_free(w: World) {
     code_intel_shutdown(w.app);
-    while !(*w.app).editors.borrow().is_empty() {
-        let t = crate::support::editor::list_tabs(&(*w.app).editors)[0].clone();
-        tab_free(w.app, t);
-    }
+    w.app.editors.borrow_mut().clear();
     code_diag_shutdown(w.app);
 }
 
@@ -142,13 +122,15 @@ fn label(w: &World) -> Option<String> {
     code_intel_server_label(w.app, &w.tab)
 }
 
-unsafe fn on_locations(_app: App, _tab: &Tab, locs: Option<&[LspLocation]>, data: *mut c_void) {
-    calls_push(&format!("[locations {}", data as usize as i32));
-    for l in locs.unwrap_or_default() {
-        let path = l.path.to_str().unwrap();
-        calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], l.line, l.column));
-    }
-    calls_push("]");
+fn on_locations(n: usize) -> CodeIntelLocationsFunc {
+    Box::new(move |_app, _tab, locs| {
+        calls_push(&format!("[locations {n}"));
+        for l in locs.unwrap_or_default() {
+            let path = l.path.to_str().unwrap();
+            calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], l.line, l.column));
+        }
+        calls_push("]");
+    })
 }
 
 /// Logs "[destroy n]" when the last closure of request n goes
@@ -172,22 +154,8 @@ fn logged(line: &str) -> bool {
     fake_lsp::lines().iter().any(|l| l == line)
 }
 
-fn buffer_text(t: &Tab) -> String {
-    text((*t).buffer.ptr())
-}
-
-fn data(n: usize) -> *mut c_void {
-    n as *mut c_void
-}
-
 fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
-    let d = data(n.unwrap_or(0)) as usize;
-    // SAFETY: the world's app and tab
-    // SAFETY: the answer's app and tab
-    let answer = Box::new(move |a, t: &lookin::core::app_types::Tab, l: Option<&[LspLocation]>| unsafe {
-        on_locations(a, t, l, d as *mut c_void)
-    });
-    code_intel_definition(w.app, &w.tab, line, index, false, answer)
+    code_intel_definition(w.app, &w.tab, line, index, false, on_locations(n.unwrap_or(0)))
 }
 
 fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
@@ -204,7 +172,7 @@ fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) 
         (for_params.0 != 0).then(|| format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", path.to_str().unwrap())
                                     .into_bytes())
     };
-    let answer = Box::new(move |_app, _tab: &lookin::core::app_types::Tab, result: Option<&JsonValue>, utf8: bool| {
+    let answer = Box::new(move |_app, _tab: &Tab, result: Option<&JsonValue>, utf8: bool| {
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
@@ -227,7 +195,7 @@ fn none() {
     // Org-mode: no server even when one is configured
     fake_lsp::serve(Some("c"));
     code_intel_shutdown(w.app);
-    (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EDITOR_MODE_ORGMODE);
     assert!(!provides(&w, CODE_INTEL_START, None));
     world_free(w);
 }
@@ -280,13 +248,8 @@ fn server() {
     calls_clear();
 
     // An edit: sent after the delay
-    // SAFETY: the world's tab
-    unsafe {
-        let b = (*w.tab).buffer.ptr();
-        let mut end = crate::support::text::iter();
-        g::gtk_text_buffer_get_end_iter(b, &mut end);
-        g::gtk_text_buffer_insert(b, &mut end, c"// added\n".as_ptr(), -1);
-    }
+    let b = buffer(&w.tab);
+    b.insert(&mut b.end_iter(), "// added\n");
     let (_, params) = fake_lsp::wait("textDocument/didChange", 0);
     assert!(params.contains("// added"));
 
@@ -334,7 +297,7 @@ fn server() {
     ));
     fake_lsp::send("{\"id\":78,\"method\":\"workspace/applyEdit\",\"params\":{}}");
     fake_lsp::barrier();
-    assert!(buffer_text(&w.tab).starts_with("long été"));
+    assert!(tab_text(&w.tab).starts_with("long été"));
     fake_lsp::spin_until(|| logged("response 77 {\"applied\":true}"));
     fake_lsp::spin_until(|| logged("response 78 {\"applied\":false}"));
 
@@ -365,18 +328,14 @@ fn server() {
     let id = fake_lsp::wait("x/gone", 0).0;
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 1);
     assert!(params.contains("util.c"));
-    tab_free(w.app, second);
+    list_remove(&w.app.editors, &second);
+    drop(second);
     fake_lsp::reply(id, Some("1"));
     fake_lsp::spin_until(|| !calls().is_empty());
     assert_eq!(calls(), "[destroy 7]");
     calls_clear();
     // util.c closed at the next request
-    // SAFETY: the world's app and tab
-    // SAFETY: the answer's app and tab
-    let answer = Box::new(|a, t: &lookin::core::app_types::Tab, l: Option<&[LspLocation]>| unsafe {
-        on_locations(a, t, l, null_mut())
-    });
-    code_intel_definition(w.app, &w.tab, 0, 0, false, answer);
+    definition(&w, 0, 0, None);
     let (_, params) = fake_lsp::wait("textDocument/didClose", 0);
     assert!(params.contains("util.c"));
 
@@ -402,10 +361,8 @@ fn not_running() {
     let base = fake_lsp::dir().parent().unwrap().to_path_buf();
     let program = base.join("bin").join("broken-ls");
     set_contents(&program, "#!/bin/sh\nexit 1\n");
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let ini = fake_lsp::config().join("lookinfiles").join("lsp.ini");
     set_contents(&ini, &format!("[servers]\nc={}\n", program.to_str().unwrap()));
     let w = world_new("main.c", "int x;\n");
@@ -433,7 +390,7 @@ fn builtin() {
     fake_lsp::spin_until(|| code_diag_known(w.app, canon.as_bytes()));
     assert!(label(&w).unwrap().starts_with("built-in: 1 error"));
     // Fixed: no diagnostic after the delay
-    set_text((*w.tab).buffer.ptr(), "{\"a\": [1, 2]}\n");
+    buffer(&w.tab).set_text("{\"a\": [1, 2]}\n");
     fake_lsp::spin_until(|| label(&w).as_deref() == Some("built-in"));
     world_free(w);
     fake_lsp::serve(Some("c"));
@@ -461,5 +418,5 @@ fn columns() {
     // An open tab's text, not the file's
     let t = tab_new(app, "cols.c", "a\nxyz\n");
     assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 3);
-    tab_free(app, t);
+    list_remove(&app.editors, &t);
 }
