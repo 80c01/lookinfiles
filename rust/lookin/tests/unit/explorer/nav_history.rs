@@ -279,10 +279,10 @@ fn recent() {
     go_to(a, "a", None);
     go_to(a, "b", None);
     let file = PathBuf::from(tmp_home()).join("d").join("a").join("n.md").to_str().unwrap().to_owned();
-    nav_history_file_opened(a, Some(file.as_bytes()));
-    nav_history_file_opened(a, Some(b"relative.txt")); // not absolute: not kept
-    nav_history_file_opened(a, None);
-    let recent = nav_history_recent(a);
+    nav_history_file_opened(Some(file.as_bytes()));
+    nav_history_file_opened(Some(b"relative.txt")); // not absolute: not kept
+    nav_history_file_opened(None);
+    let recent = nav_history_recent();
     let b = dir_path("b");
     let first = |l: &[Vec<u8>]| l.first().map(|s| String::from_utf8(s.clone()).unwrap());
     assert_eq!(first(&recent.folders), Some(b.clone()));

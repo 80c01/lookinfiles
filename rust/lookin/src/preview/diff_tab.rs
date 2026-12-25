@@ -158,11 +158,11 @@ pub fn diff_tab_select_for_compare(app: App, path: Option<&[u8]>) {
 }
 
 /// The file of diff_tab_select_for_compare()
-pub fn diff_tab_selected_for_compare(_app: App) -> Option<Vec<u8>> {
+pub fn diff_tab_selected_for_compare() -> Option<Vec<u8>> {
     compare_selected().clone()
 }
 
-pub fn diff_tab_free(_app: App) {
+pub fn diff_tab_free() {
     *compare_selected() = None;
 }
 

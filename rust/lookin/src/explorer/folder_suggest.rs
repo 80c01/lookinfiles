@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::folder_complete;
 use crate::explorer::nav_history::nav_history_recent;
 use crate::glib as g;
@@ -57,8 +56,8 @@ fn add_recent_matching(folders: &[&[u8]], text: &[u8], out: &mut Vec<Vec<u8>>) {
     }
 }
 
-fn add_recent(app: App, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
-    let recent = nav_history_recent(app);
+fn add_recent(text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+    let recent = nav_history_recent();
     let folders: Vec<&[u8]> = recent.folders.iter().map(Vec::as_slice).collect();
     let mut out = Vec::new();
     if is_path {
@@ -69,11 +68,10 @@ fn add_recent(app: App, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
     out
 }
 
-/// Folder suggestions under `entry` (a GtkEntry); `app` the application,
-/// alive as long as it
-pub fn folder_suggest_attach(entry: &gtk4::Widget, app: App) {
+/// Folder suggestions under `entry` (a GtkEntry)
+pub fn folder_suggest_attach(entry: &gtk4::Widget) {
     path_suggest::attach(entry, PathSuggest::Folders);
-    path_suggest::set_extra(entry, Some(Rc::new(move |text, is_path| add_recent(app, text, is_path))));
+    path_suggest::set_extra(entry, Some(Rc::new(add_recent)));
 }
 
 /// The suggestions of entry are on screen

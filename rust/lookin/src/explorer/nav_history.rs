@@ -113,7 +113,7 @@ pub fn nav_history_folder_changed(app: App, old_dir: Option<&[u8]>, new_dir: Opt
 }
 
 /// A file was opened in an editor tab or chosen in quick open
-pub fn nav_history_file_opened(_app: App, path: Option<&[u8]>) {
+pub fn nav_history_file_opened(path: Option<&[u8]>) {
     let Some(path) = path else { return };
     if !crate::glib::path_is_absolute(path) {
         return;
@@ -216,7 +216,7 @@ pub fn nav_history_selection(app: App, dir: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 /// Recent folders and files, most recent first (loaded on first use)
-pub fn nav_history_recent(_app: App) -> RecentList {
+pub fn nav_history_recent() -> RecentList {
     with_recent(|r| r.clone())
 }
 

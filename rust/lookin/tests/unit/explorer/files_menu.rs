@@ -490,7 +490,7 @@ fn actions() {
     click(Some("a.txt"), "Select for Compare");
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
-    assert_eq!(diff_tab_selected_for_compare(app()).as_deref(), Some(this.as_bytes()));
+    assert_eq!(diff_tab_selected_for_compare().as_deref(), Some(this.as_bytes()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");

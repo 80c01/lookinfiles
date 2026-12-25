@@ -153,11 +153,11 @@ fn c_next_problem(a: App, t: &Tab) {
 fn c_prev_problem(a: App, t: &Tab) {
     code_problems_step(a, t, false, MSG);
 }
-fn c_help(a: App, t: &Tab) {
-    code_help_show(a, t);
+fn c_help(_app: App, t: &Tab) {
+    code_help_show(t);
 }
-fn c_signature(a: App, t: &Tab) {
-    code_help_signature(a, t);
+fn c_signature(_app: App, t: &Tab) {
+    code_help_signature(t);
 }
 fn c_tagbar(a: App, t: &Tab) {
     editor_tagbar_toggle(a, t, MSG);

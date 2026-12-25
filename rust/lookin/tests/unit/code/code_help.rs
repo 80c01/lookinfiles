@@ -161,11 +161,11 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(w.app, &w.tab);
+    code_help_show(&w.tab);
 }
 
 fn sig(w: &World) {
-    code_help_signature(w.app, &w.tab);
+    code_help_signature(&w.tab);
 }
 
 fn on_key(w: &World, keyval: i32) {

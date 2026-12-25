@@ -487,7 +487,7 @@ fn tab_menu_actions() {
         events_are(ev);
         if i == 7 {
             // Select for Compare: the file selected, noticed
-            assert_eq!(diff_tab_selected_for_compare(w.app), w.tab.path.get());
+            assert_eq!(diff_tab_selected_for_compare(), w.tab.path.get());
             assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
         }
         if i <= 1 {

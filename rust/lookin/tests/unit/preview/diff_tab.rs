@@ -330,8 +330,8 @@ fn select_for(app: App, path: Option<&str>) {
     diff_tab_select_for_compare(app, path.map(str::as_bytes));
 }
 
-fn selected(app: App) -> Option<String> {
-    diff_tab_selected_for_compare(app).map(|p| String::from_utf8(p).unwrap())
+fn selected() -> Option<String> {
+    diff_tab_selected_for_compare().map(|p| String::from_utf8(p).unwrap())
 }
 
 fn select() {
@@ -341,20 +341,20 @@ fn select() {
     let w = world();
     let other = crate::support::app::app_new(); // the file is kept by the module, not the app
     select_for(other, Some("/x/one.txt"));
-    assert_eq!(selected(other).as_deref(), Some("/x/one.txt"));
+    assert_eq!(selected().as_deref(), Some("/x/one.txt"));
     assert_eq!(opened(), "");
     select_for(w.app, Some("/x/dir/two.c"));
-    assert_eq!(selected(w.app).as_deref(), Some("/x/dir/two.c"));
+    assert_eq!(selected().as_deref(), Some("/x/dir/two.c"));
     assert_eq!(opened(), "[notice Selected “two.c” for compare]");
     clear_opened();
     select_for(w.app, Some(""));
-    assert!(selected(w.app).is_none());
+    assert!(selected().is_none());
     select_for(w.app, None);
-    assert!(selected(w.app).is_none());
+    assert!(selected().is_none());
     assert_eq!(opened(), "");
     select_for(other, Some("/x/three"));
-    diff_tab_free(w.app);
-    assert!(selected(other).is_none());
+    diff_tab_free();
+    assert!(selected().is_none());
     world_free(w);
 }
 

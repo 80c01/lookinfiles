@@ -249,9 +249,9 @@ fn recent() {
     let guide = format!("{}/docs/guide.md", w.dir);
     let util = format!("{}/src/util.c", w.dir);
     let (gc, uc) = (cstr(&guide), cstr(&util));
-    nav_history_file_opened(w.app, Some(gc.to_bytes()));
-    nav_history_file_opened(w.app, Some(uc.to_bytes())); // the most recent
-                                                         // Nothing typed: the recent files of the project first, most recent first
+    nav_history_file_opened(Some(gc.to_bytes()));
+    nav_history_file_opened(Some(uc.to_bytes())); // the most recent
+                                                  // Nothing typed: the recent files of the project first, most recent first
     show(w.app);
     wait_listed(&w);
     assert_eq!(wait_row(&w, 0, "src/util.c").as_deref(), Some("src/util.c"));

@@ -972,7 +972,7 @@ fn run_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
         if keyval == key(gdk::GDK_KEY_period) {
             // display-local-help: what the identifier at point is
-            code_help_show(app, tab);
+            code_help_show(tab);
         } else {
             emacs_echo(tab, "C-h: no help command for this key (C-h . describes the symbol at point)");
         }
@@ -1102,7 +1102,7 @@ fn run_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     }
     if (alt && !ctrl && keyval == key(gdk::GDK_KEY_slash)) || (alt && ctrl && is_key(gdk::GDK_KEY_i, gdk::GDK_KEY_I)) {
         // completion-at-point (C-M-i) / dabbrev-expand (M-/)
-        code_complete_trigger(app, tab);
+        code_complete_trigger(tab);
         return true;
     }
     if alt && keyval == key(gdk::GDK_KEY_comma) {

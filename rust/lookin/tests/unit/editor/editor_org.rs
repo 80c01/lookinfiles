@@ -91,7 +91,6 @@ fn now_local() -> gtk4::glib::DateTime {
 // ---------------------------------------------------------------------------
 
 struct World {
-    app: App,
     tab: Tab,
     st: Planted,
     buffer: TextBuffer,
@@ -196,7 +195,7 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     });
     CUR.set(Some(st.state()));
     events_clear();
-    let w = World { app, tab, st, buffer, win, _tab_label: tab_label };
+    let w = World { tab, st, buffer, win, _tab_label: tab_label };
     if mode == EditorMode::Vim {
         set_inserting(&w, true);
     }
@@ -242,7 +241,7 @@ fn cursor_is(w: &World, line: i32, col: i32) {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_handle_key(w.app, &w.tab, keyval as u32, mods)
+    orgmode_editor_handle_key(&w.tab, keyval as u32, mods)
 }
 
 fn claims(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {

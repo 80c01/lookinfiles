@@ -8,7 +8,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
 use crate::core::view_modes::EditorMode;
@@ -1503,7 +1502,7 @@ fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
     done
 }
 
-pub fn orgmode_editor_handle_key(_app: App, tab: &Tab, keyval: u32, state: u32) -> bool {
+pub fn orgmode_editor_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }

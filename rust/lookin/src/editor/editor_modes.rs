@@ -1190,7 +1190,7 @@ fn dispatch_key(app: App, tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -
     }
 
     if orgmode_editor_is_org(tab) {
-        if orgmode_editor_handle_key(app, tab, keyval, state) {
+        if orgmode_editor_handle_key(tab, keyval, state) {
             return true;
         }
         if tab.mode.get() == EditorMode::Vim {

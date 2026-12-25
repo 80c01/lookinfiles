@@ -657,8 +657,7 @@ fn on_keyword_help(tab: &Tab) -> bool {
     if !code_nav_is_code(tab) {
         return false;
     }
-    let Some(app) = tab.app.get() else { return false };
-    code_help_show(app, tab);
+    code_help_show(tab);
     true
 }
 
@@ -1331,8 +1330,8 @@ impl VimHost for TabHost {
         true
     }
     fn complete(&self) -> bool {
-        let Some((tab, app)) = self.tab().and_then(|t| t.app.get().map(|a| (t.clone(), a))) else { return false };
-        code_complete_trigger(app, &tab);
+        let Some(tab) = self.tab() else { return false };
+        code_complete_trigger(&tab);
         true
     }
     fn open_file(&self, name: &[u8], line: Option<i32>) -> bool {
@@ -1611,8 +1610,7 @@ pub fn vim_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         && state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) == 0
         && keyval == key(gdk::GDK_KEY_space)
     {
-        let Some(app) = tab.app.get() else { return false };
-        code_complete_trigger(app, tab);
+        code_complete_trigger(tab);
         return true;
     }
     let k = vim_key_from_gdk(keyval, state);

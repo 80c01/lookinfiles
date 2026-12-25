@@ -129,7 +129,7 @@ fn recent_case() {
     let entry = &gtk4::Entry::new();
     bx.append(entry);
     bx.append(&gtk4::Button::with_label("other"));
-    folder_suggest_attach(entry.upcast_ref(), app);
+    folder_suggest_attach(entry.upcast_ref());
     let win = window(&bx);
     entry.grab_focus();
     run_loop();

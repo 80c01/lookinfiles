@@ -124,7 +124,7 @@ fn run_action(app: App, action: Action, path_c: &[u8]) {
         Action::Undo => undo_last_file_move(app),
         Action::CompareSelect => diff_tab_select_for_compare(app, Some(path)),
         Action::CompareWith => {
-            if let Some(sel) = diff_tab_selected_for_compare(app) {
+            if let Some(sel) = diff_tab_selected_for_compare() {
                 diff_tab_open_files(app, &sel, path);
             }
         }
@@ -243,7 +243,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr("Select for Compare"), None, Action::CompareSelect);
-        if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| s != &path) {
+        if let Some(sel) = diff_tab_selected_for_compare().filter(|s| s != &path) {
             let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), crate::glib::basename(&sel));
             menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }

@@ -280,7 +280,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option
             entry.set_text(&text(&bookmark_display_location(Some(t))));
         }
         entry.set_activates_default(true);
-        folder_suggest_attach(entry.upcast_ref(), app);
+        folder_suggest_attach(entry.upcast_ref());
         clear_error_on_change(&entry);
         row.append(&entry);
 

@@ -531,7 +531,7 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
     if target_notebook(app).is_none() {
         return;
     }
-    nav_history_file_opened(app, full);
+    nav_history_file_opened(full);
 
     // Already open: switch to its existing tab
     for t in tabs(app) {

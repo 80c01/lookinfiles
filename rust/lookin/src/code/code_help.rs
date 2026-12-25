@@ -565,7 +565,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
 }
 
 /// Help card for the identifier at the cursor
-pub fn code_help_show(_app: App, tab: &Tab) {
+pub fn code_help_show(tab: &Tab) {
     if let Some(h) = help_of(tab) {
         if let Some(cursor) = h.cursor() {
             request_help(&h, &cursor, CardKind::Help);
@@ -646,7 +646,7 @@ fn request_signature(hp: &H, explicit: bool) {
 }
 
 /// Signature help for the call at the cursor
-pub fn code_help_signature(_app: App, tab: &Tab) {
+pub fn code_help_signature(tab: &Tab) {
     if let Some(h) = help_of(tab) {
         request_signature(&h, true);
     }

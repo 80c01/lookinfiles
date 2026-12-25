@@ -808,7 +808,7 @@ pub fn notepad_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         np.set(|s| s.np_chord_k = false);
         np.status("");
         if ctrl && letter(keyval, gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
-            code_help_show(app, tab);
+            code_help_show(tab);
         } else if ctrl && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
             editor_tagbar_toggle(app, tab, message_fn());
         } else if ctrl && letter(keyval, gdk::GDK_KEY_r, gdk::GDK_KEY_R) {
@@ -943,11 +943,11 @@ pub fn notepad_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         return true;
     }
     if ctrl && shift && !alt && keyval == key(gdk::GDK_KEY_space) {
-        code_help_signature(app, tab);
+        code_help_signature(tab);
         return true;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_space) {
-        code_complete_trigger(app, tab);
+        code_complete_trigger(tab);
         return true;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && !ctrl && !alt {

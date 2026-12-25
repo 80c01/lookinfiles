@@ -110,7 +110,7 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
             }
         }
         TabAction::CompareWith => {
-            if let (Some(selected), Some(path)) = (diff_tab_selected_for_compare(app), path) {
+            if let (Some(selected), Some(path)) = (diff_tab_selected_for_compare(), path) {
                 diff_tab_open_files(app, &selected, &path);
             }
         }
@@ -379,7 +379,7 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
             m.item(&trs("Compare with HEAD"), None, TabAction::CompareHead);
         }
         m.item(&trs("Select for Compare"), None, TabAction::CompareSelect);
-        if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| *s != path) {
+        if let Some(sel) = diff_tab_selected_for_compare().filter(|s| *s != path) {
             let lbl = format1("Compare with “%s”", crate::glib::basename(&sel));
             m.item(&lbl, None, TabAction::CompareWith);
         }

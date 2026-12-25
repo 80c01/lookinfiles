@@ -614,7 +614,7 @@ pub fn code_complete_hide(tab: &Tab) {
 }
 
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-pub fn code_complete_trigger(_app: App, tab: &Tab) {
+pub fn code_complete_trigger(tab: &Tab) {
     let Some(cc) = comp_of(tab) else { return };
     if tab_buffer(tab).is_none() || tab.mode.get() == EditorMode::Orgmode {
         return;

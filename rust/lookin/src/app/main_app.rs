@@ -464,7 +464,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     latex_sync_free(app);
     fs_watch_free(app);
     editor_watch_free(app);
-    diff_tab_free(app);
+    diff_tab_free();
     git_tab_cleanup(app);
     panels_free(app);
     drop(git_state_take(&app.ext));
