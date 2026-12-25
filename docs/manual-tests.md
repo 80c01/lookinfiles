@@ -29,7 +29,8 @@ The Windows-only code (`*_windows.rs`, WebView2) is compiled by the
 ## 2. Windows, branch `ssh-safe`, before its merge
 
 The steps are in [remote-todo.md](remote-todo.md#to-test-on-windows-then-merge).
-`ssh-safe` is behind `main`: bring it up to date first.
+`ssh-safe` holds `main` as of 2026-12-25, so section 1 can be done with it at
+the same time.
 
 - [ ] The six steps on Windows.
 - [ ] The same steps on Linux with `LOOKINFILES_SSH_LIBSSH=1`.
