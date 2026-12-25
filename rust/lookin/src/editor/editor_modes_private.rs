@@ -8,7 +8,6 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::glib::Gboolean;
-use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -264,19 +263,6 @@ impl Default for EditorModeState {
             vim_cursor_placed: Default::default(),
             diag_shown: Default::default(),
         }
-    }
-}
-
-/// The raw pointer of a widget field of EditorModeState (NULL for None),
-/// for the C-shaped code not moved to gtk4-rs yet. Borrowed: valid while
-/// the state holds the widget
-pub trait WidgetPtr {
-    fn p(&self) -> *mut GtkWidget;
-}
-
-impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
-    fn p(&self) -> *mut GtkWidget {
-        self.as_ref().map_or(std::ptr::null_mut(), |w| gtk4::glib::object::ObjectType::as_ptr(w.upcast_ref::<gtk4::Widget>()))
     }
 }
 

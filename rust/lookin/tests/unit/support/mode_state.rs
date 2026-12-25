@@ -6,6 +6,14 @@ use lookin::editor::editor_modes_private::{mode_state, mode_state_put, EditorMod
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// A widget of a planted state, as its mode built it
+macro_rules! part {
+    ($st:ident.$field:ident) => {
+        $st.$field.clone().expect("built")
+    };
+}
+pub(crate) use part;
+
 thread_local! {
     static MESSAGES: gtk4::Label = gtk4::Label::new(None);
 }
@@ -13,12 +21,6 @@ thread_local! {
 /// The message label the suites share (Planted::reset())
 pub fn message_label() -> gtk4::Label {
     MESSAGES.with(Clone::clone)
-}
-
-/// The address of the mode state of tab (NULL: none), for the suites that
-/// read and write it between two calls of the module under test
-pub fn mode_state_ptr(tab: &Tab) -> *mut EditorModeState {
-    mode_state(tab).map_or(std::ptr::null_mut(), |s| s.as_ptr())
 }
 
 /// A mode state shared by the suite (it derefs to it) and the tabs it is
@@ -64,10 +66,6 @@ impl Planted {
         });
     }
 
-    /// Its address, the one mode_state_ptr() gives for a tab it is planted in
-    pub fn ptr(&self) -> *mut EditorModeState {
-        self.0.as_ptr()
-    }
 }
 
 impl std::ops::Deref for Planted {
@@ -77,12 +75,5 @@ impl std::ops::Deref for Planted {
         // SAFETY: the suites run on one thread and keep no reference across
         // a call of the module under test that changes the state
         unsafe { &*self.0.as_ptr() }
-    }
-}
-
-impl std::ops::DerefMut for Planted {
-    fn deref_mut(&mut self) -> &mut EditorModeState {
-        // SAFETY: as for deref()
-        unsafe { &mut *self.0.as_ptr() }
     }
 }

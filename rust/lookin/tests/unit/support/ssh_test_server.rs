@@ -6,7 +6,6 @@
 //! resize, and (when started with sftp) the sftp subsystem bridged to
 //! support/sftp_test_server.rs.
 
-#![allow(dead_code)]
 
 use super::sftp_test_server::{server_main, Server};
 use std::cell::RefCell;

@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 1480 | -18861 |
-| raw_ptr | 38798 | 2829 | -35969 |
-| extern_fn | 6957 | 316 | -6641 |
+| unsafe | 20341 | 1074 | -19267 |
+| raw_ptr | 38798 | 2403 | -36395 |
+| extern_fn | 6957 | 307 | -6650 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 11 | -253 |
@@ -285,7 +285,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 94.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1650 now). 314 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1648 now). 315 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -297,7 +297,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 362 modules above 
 | core/ | 24 | 8 | 1816 | 1234 |
 | debug/ | 8 | 7 | 1160 | 1 |
 | diskuse/ | 7 | 7 | 761 | 0 |
-| editor/ | 44 | 39 | 2646 | 7 |
+| editor/ | 44 | 40 | 2646 | 5 |
 | explorer/ | 24 | 22 | 1914 | 26 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 14 | 14 | 468 | 0 |

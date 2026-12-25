@@ -1,38 +1,29 @@
 //! What the suites share (the Rust side of the old tests/*.h): the suite
 //! type, C string helpers, the main loop, the display.
 
-#![allow(dead_code)] // each suite uses a part
+#![allow(dead_code)] // each suite uses a part, a build without a library less
 
 pub mod disk_tree;
 pub mod app;
 pub mod canvas_page_test;
-pub mod dialog;
 pub mod display;
 pub mod editor;
-pub mod editor_raw;
 pub mod fake_volumes;
 pub mod code_types;
 pub mod diff_tab_spy;
-pub mod diff_tab_spy_raw;
 pub mod fake_lsp;
-pub mod text;
 #[cfg(have_vte)]
 pub mod vte_terminal;
 pub mod gif_writer;
-pub mod garray;
 pub mod gui;
 #[cfg(have_vte)]
 pub mod panels_app;
 pub mod preview_doc;
-pub mod preview_raw;
-pub mod raw;
-pub mod raw_slots;
 pub mod md_out;
 pub mod mode_state;
 pub mod media_test_files;
 pub mod terminal_spy;
 pub mod runner;
-pub mod widget_tree;
 pub mod git_repo_fixture;
 pub mod git_view;
 pub mod game_tab;
@@ -107,29 +98,6 @@ pub unsafe fn owned(p: *mut c_char) -> Option<String> {
     let s = unsafe { CStr::from_ptr(p) }.to_str().expect("UTF-8").to_string();
     unsafe { glib::ffi::g_free(p.cast()) };
     Some(s)
-}
-
-/// A NULL-terminated array of C strings (`const gchar* const*`), its
-/// strings kept with it
-pub struct CStrv {
-    strings: Vec<CString>,
-    ptrs: Vec<*const c_char>,
-}
-
-impl CStrv {
-    pub fn new(items: &[&str]) -> Self {
-        let strings: Vec<CString> = items.iter().map(|s| cstr(s)).collect();
-        let mut ptrs: Vec<*const c_char> = strings.iter().map(|s| s.as_ptr()).collect();
-        ptrs.push(std::ptr::null());
-        CStrv { strings, ptrs }
-    }
-    pub fn as_ptr(&self) -> *const *const c_char {
-        self.ptrs.as_ptr()
-    }
-    /// The pointer of item i (to compare a returned pointer with)
-    pub fn item(&self, i: usize) -> *const c_char {
-        self.ptrs[i]
-    }
 }
 
 /// One iteration of the default main context (`g_main_context_iteration`)
@@ -237,30 +205,6 @@ pub fn plain_buffer(text: &str) -> gtk4::TextBuffer {
     buffer
 }
 
-/// The strings of a NULL-terminated array handed over (freed with
-/// g_strfreev; NULL: empty)
-///
-/// # Safety
-/// p is NULL or a `gchar**` from g_malloc the caller owns
-pub unsafe fn strv(p: *mut *mut c_char) -> Vec<String> {
-    let mut out = Vec::new();
-    if p.is_null() {
-        return out;
-    }
-    let mut i = 0;
-    loop {
-        // SAFETY: a NULL-terminated array
-        let s = unsafe { *p.add(i) };
-        if s.is_null() {
-            break;
-        }
-        out.push(unsafe { CStr::from_ptr(s) }.to_str().expect("UTF-8").to_string());
-        i += 1;
-    }
-    unsafe { glib::ffi::g_strfreev(p) };
-    out
-}
-
 /// In the subprocess of trap_subprocess()
 pub fn subprocess() -> bool {
     // SAFETY: no precondition
@@ -309,29 +253,6 @@ pub fn assert_expected_messages() {
     unsafe {
         glib::ffi::g_test_assert_expected_messages_internal(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr())
     };
-}
-
-/// The strings of a NULL-terminated vector handed over (freed with
-/// g_strfreev; NULL: None)
-///
-/// # Safety
-/// v is NULL or a vector of g_malloc'd UTF-8 strings the caller owns
-pub unsafe fn owned_strv(v: *mut *mut c_char) -> Option<Vec<String>> {
-    if v.is_null() {
-        return None;
-    }
-    let mut out = Vec::new();
-    let mut i = 0;
-    loop {
-        let p = unsafe { *v.add(i) };
-        if p.is_null() {
-            break;
-        }
-        out.push(unsafe { CStr::from_ptr(p) }.to_str().expect("UTF-8").to_string());
-        i += 1;
-    }
-    unsafe { glib::ffi::g_strfreev(v) };
-    Some(out)
 }
 
 /// A named pipe made at path

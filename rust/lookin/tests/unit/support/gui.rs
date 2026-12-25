@@ -230,11 +230,6 @@ pub fn prop<V: for<'b> gtk4::glib::value::FromValue<'b> + 'static>(o: &impl IsA<
     o.property(name)
 }
 
-/// Set a property of an object
-pub fn set_prop(o: &impl IsA<gtk4::glib::Object>, name: &str, value: impl ToValue) {
-    o.set_property_from_value(name, &value.to_value());
-}
-
 /// Run f with the handlers of o for a signal and its detail ("notify",
 /// "title"; "": none) blocked
 pub fn blocked(o: &impl IsA<gtk4::glib::Object>, signal: &str, detail: &str, f: impl FnOnce()) {
