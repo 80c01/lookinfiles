@@ -10,7 +10,7 @@ use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CString};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -162,7 +162,7 @@ pub fn ssh_session_cleanup_stale() -> c_uint {
         let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
         let me = std::process::id() as i64;
         for e in rd.flatten() {
-            let name = g::path_bytes(Path::new(&e.file_name())).into_owned();
+            let name = g::path_bytes(e.file_name().as_ref()).into_owned();
             let (pid, used) = g::ascii_strtoll(&name);
             if pid <= 0 || name.get(used) != Some(&b'-') || pid == me {
                 continue;

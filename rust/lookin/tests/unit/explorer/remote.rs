@@ -21,7 +21,7 @@ use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
 use crate::support::gui::{all_of, children, click, click_of, markup_text, nth, press, visible};
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{iterate, setenv, terminal_spy, text, tmp_dir, Suite};
+use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, DropDown, Entry, Label, Popover, Window};
@@ -41,7 +41,7 @@ use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::parent_id;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "remote",
@@ -201,6 +201,8 @@ fn on_chrome(_app: App) {
 /// host of an ssh with -t to SSH_TERM_LOG); waited for up to 10 s
 #[cfg(have_vte)]
 fn took_terminal(remote: bool) {
+    use crate::support::iterate;
+    use std::time::Instant;
     if !remote {
         let inn = terminal_spy::next();
         calls_push(&format!("[terminal {}]", inn.as_deref().unwrap_or("-")));
@@ -426,11 +428,11 @@ fn sel_machine() -> MachineRef {
 }
 
 fn expand(row: &RowObj, yes: bool) {
-    tree().set_expanded(&row, yes);
+    tree().set_expanded(row, yes);
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn rows() {

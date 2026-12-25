@@ -64,24 +64,15 @@ fn executable_path() -> Option<PathBuf> {
     std::fs::read_link("/proc/self/exe").ok()
 }
 
-/// The running executable's path, NULL if not known
-#[cfg(windows)]
-unsafe fn executable_path_c() -> *mut c_char {
-    const MAX_PATH: u32 = 260;
-    let mut wpath = [0u16; MAX_PATH as usize];
-    let n = GetModuleFileNameW(null_mut(), wpath.as_mut_ptr(), MAX_PATH);
-    if n > 0 && n < MAX_PATH {
-        glib::g_utf16_to_utf8(wpath.as_ptr(), n as std::ffi::c_long, null_mut(), null_mut(), null_mut())
-    } else {
-        null_mut()
-    }
-}
-
 /// The running executable's path, if known
 #[cfg(windows)]
 fn executable_path() -> Option<PathBuf> {
-    // SAFETY: a new string or NULL, taken
-    unsafe { glib::take(executable_path_c()) }.map(|p| glib::path_from_bytes(&p))
+    const MAX_PATH: u32 = 260;
+    let mut wpath = [0u16; MAX_PATH as usize];
+    // SAFETY: the buffer holds MAX_PATH units
+    let n = unsafe { GetModuleFileNameW(null_mut(), wpath.as_mut_ptr(), MAX_PATH) };
+    let path = (n > 0 && n < MAX_PATH).then(|| glib::utf16_to_utf8(&wpath[..n as usize]))??;
+    Some(glib::path_from_bytes(&path))
 }
 
 /// The running executable's directory, if it can be found

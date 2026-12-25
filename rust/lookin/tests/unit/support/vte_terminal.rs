@@ -1,11 +1,9 @@
 //! A terminal widget for the suites: VTE's, or the built-in terminal where
 //! it stands in for VTE (its type takes the same name, VteTerminal)
 
-use gtk4::ffi::GtkWidget;
-
 #[cfg(not(have_builtin_term))]
 extern "C" {
-    fn vte_terminal_new() -> *mut GtkWidget;
+    fn vte_terminal_new() -> *mut gtk4::ffi::GtkWidget;
     fn vte_terminal_get_type() -> gtk4::glib::ffi::GType;
 }
 

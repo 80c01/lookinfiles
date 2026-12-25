@@ -230,8 +230,8 @@ fn world_free(w: World) {
         let old = w.app.preview_cancellable.get();
         show(&w, "gone.pdf", false);
         wait_text(&w, "Cannot open PDF: gone.pdf");
-        let old_done = || old.as_ref().map_or(true, |c| c.ref_count() <= 2);
-        let current_done = || w.app.preview_cancellable.get().map_or(true, |c| c.ref_count() <= 2); // the app's, ours
+        let old_done = || old.as_ref().is_none_or(|c| c.ref_count() <= 2);
+        let current_done = || w.app.preview_cancellable.get().is_none_or(|c| c.ref_count() <= 2); // the app's, ours
         wait_until(Duration::from_secs(10), || old_done() && current_done());
         assert!(old_done());
         spin(100);
@@ -335,7 +335,7 @@ mod poppler_cases {
     }
 
     pub fn page_at(w: &World, x: c_int, y: c_int, page: &mut c_int, px: &mut f64, py: &mut f64) -> bool {
-        match { pdf_preview_page_at(w.app, x, y) } {
+        match pdf_preview_page_at(w.app, x, y) {
             Some((pg, x, y)) => {
                 (*page, *px, *py) = (pg, x, y);
                 true
@@ -772,7 +772,7 @@ fn disabled() {
     setenv("LANGUAGE", "C");
     let w = world_new();
     let old = gtk4::gio::Cancellable::new();
-    w.app.preview_cancellable.set(Some(&old));
+    w.app.preview_cancellable.set(Some(old.clone()));
     show(&w, "doc.pdf", false);
     assert!(old.is_cancelled());
     assert!(!w.app.preview_cancellable.is_set());
