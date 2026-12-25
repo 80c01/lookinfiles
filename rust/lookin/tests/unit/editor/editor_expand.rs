@@ -115,7 +115,7 @@ fn reply(older: bool, json: Option<&str>) {
         }
         assert!(Instant::now() < end);
         // SAFETY: the default main context
-        if unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -209,8 +209,7 @@ fn server_start(w: &mut World, caps: &str) {
 }
 
 fn drain() {
-    // SAFETY: the default main context
-    unsafe { while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {} }
+    while crate::support::iterate(false) {}
 }
 
 fn world_clear(mut w: Box<World>) {

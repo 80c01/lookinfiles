@@ -133,7 +133,7 @@ fn world_new(name: &str, content: &str) -> World {
         let until = Instant::now() + Duration::from_secs(2);
         while g::gtk_widget_has_focus((*tab).view.ptr()) == 0 && Instant::now() < until {
             g::gtk_window_present(win.cast());
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
+            crate::support::iterate(false);
         }
         log_clear();
         fake_lsp::reset();

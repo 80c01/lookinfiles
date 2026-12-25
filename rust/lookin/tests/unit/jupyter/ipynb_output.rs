@@ -309,11 +309,11 @@ fn wheel() {
             make(bx, IPYNB_OUTPUT_TEXT, "line\nline\nline");
         }
         for _ in 0..20 {
-            gl::g_main_context_iteration(null_mut(), 0);
+            crate::support::iterate(false);
         }
         let end = Instant::now() + Duration::from_micros(500000);
         while Instant::now() < end {
-            gl::g_main_context_iteration(null_mut(), 0);
+            crate::support::iterate(false);
         }
         let mut wheel: *mut g::GtkEventController = null_mut();
         let ctl = g::gtk_widget_observe_controllers(f);

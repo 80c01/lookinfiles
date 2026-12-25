@@ -192,7 +192,7 @@ fn settle(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 
@@ -399,7 +399,7 @@ fn index() {
         page.is_null()
     } {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
     assert!(!page.is_null());
     assert_labels(

@@ -62,7 +62,7 @@ fn spin(ms: u64) {
 
 fn now_us() -> i64 {
     // SAFETY: no arguments
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 struct Fixture {

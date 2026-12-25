@@ -36,7 +36,7 @@ type W = *mut g::GtkWidget;
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn spin(ms: i64) {
@@ -44,7 +44,7 @@ fn spin(ms: i64) {
     while now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }
@@ -60,7 +60,7 @@ fn poll_label(button: W, text: &str) {
     while button_label(button).as_deref() != Some(text) && now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
     assert_eq!(button_label(button).as_deref(), Some(text));
@@ -76,7 +76,7 @@ fn visible_soon(w: W) -> bool {
     while !visible(w) && now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
     visible(w)
@@ -261,7 +261,7 @@ fn movie() {
     while unsafe { g::gtk_media_stream_is_prepared(stream) } == 0 && now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
     spin(100);

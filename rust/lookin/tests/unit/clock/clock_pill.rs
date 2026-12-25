@@ -6,7 +6,6 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_instance_is_a, GTypeInstance};
 use gtk4::ffi as g;
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
@@ -40,7 +39,7 @@ fn spin(ms: u64) {
     while Instant::now() < end {
         if !iterate(false) {
             // SAFETY: a plain sleep
-            unsafe { g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

@@ -1,0 +1,240 @@
+//! Walking, poking and drawing a widget tree with gtk4-rs objects, for the
+//! suites of widget modules: the widgets of a type below another one, the
+//! texts, a key or a click sent to a controller, a window to map a widget
+//! in, what a widget drew. The widgets are taken by value or by reference;
+//! what a function looks for must be there (the case fails), unless it
+//! returns an Option.
+
+use gtk4::glib::object::ObjectExt;
+use gtk4::glib::value::ToValue;
+use gtk4::prelude::*;
+use gtk4::{gdk, EventController, EventControllerKey, GestureClick, Label, Widget, Window};
+use std::time::Duration;
+
+// --- The tree ---
+
+/// w as a T
+#[track_caller]
+pub fn to<T: IsA<Widget>>(w: impl AsRef<Widget>) -> T {
+    let w = w.as_ref();
+    w.clone().downcast().unwrap_or_else(|w| panic!("a {} instead of a {}", w.type_(), T::static_type()))
+}
+
+/// w is a T
+pub fn is<T: IsA<Widget>>(w: impl AsRef<Widget>) -> bool {
+    w.as_ref().is::<T>()
+}
+
+/// The children of w, in order
+pub fn children(w: impl AsRef<Widget>) -> Vec<Widget> {
+    std::iter::successors(w.as_ref().first_child(), |c| c.next_sibling()).collect()
+}
+
+/// The child n of w
+#[track_caller]
+pub fn child(w: impl AsRef<Widget>, n: usize) -> Widget {
+    children(w).into_iter().nth(n).expect("a child")
+}
+
+/// The first child of w
+#[track_caller]
+pub fn first(w: impl AsRef<Widget>) -> Widget {
+    w.as_ref().first_child().expect("a child")
+}
+
+/// The last child of w
+#[track_caller]
+pub fn last(w: impl AsRef<Widget>) -> Widget {
+    w.as_ref().last_child().expect("a child")
+}
+
+/// The sibling after w
+#[track_caller]
+pub fn next(w: impl AsRef<Widget>) -> Widget {
+    w.as_ref().next_sibling().expect("a sibling")
+}
+
+/// The parent of w
+#[track_caller]
+pub fn parent(w: impl AsRef<Widget>) -> Widget {
+    w.as_ref().parent().expect("a parent")
+}
+
+/// w, then every widget below it, depth first
+pub fn all(w: impl AsRef<Widget>) -> Vec<Widget> {
+    let mut out = vec![w.as_ref().clone()];
+    for c in children(w) {
+        out.extend(all(c));
+    }
+    out
+}
+
+/// The widgets of type T in w and below, depth first
+pub fn all_of<T: IsA<Widget>>(w: impl AsRef<Widget>) -> Vec<T> {
+    all(w).into_iter().filter_map(|w| w.downcast().ok()).collect()
+}
+
+/// The first T in w and below
+pub fn find<T: IsA<Widget>>(w: impl AsRef<Widget>) -> Option<T> {
+    all_of(w).into_iter().next()
+}
+
+/// The T number n in w and below
+#[track_caller]
+pub fn nth<T: IsA<Widget>>(w: impl AsRef<Widget>, n: usize) -> T {
+    all_of(w).into_iter().nth(n).unwrap_or_else(|| panic!("{} number {n}", T::static_type()))
+}
+
+/// The widget named name in w and below
+pub fn named(w: impl AsRef<Widget>, name: &str) -> Option<Widget> {
+    all(w).into_iter().find(|w| w.widget_name() == name)
+}
+
+/// The label showing text in w and below
+pub fn find_label(w: impl AsRef<Widget>, text: &str) -> Option<Widget> {
+    all_of::<Label>(w).into_iter().find(|l| l.text() == text).map(|l| l.upcast())
+}
+
+/// The ancestor of w (or w) of type T
+pub fn ancestor<T: IsA<Widget>>(w: impl AsRef<Widget>) -> Option<T> {
+    w.as_ref().ancestor(T::static_type()).and_downcast()
+}
+
+/// a and b are the same object
+pub fn same(a: &impl IsA<gtk4::glib::Object>, b: &impl IsA<gtk4::glib::Object>) -> bool {
+    a.upcast_ref::<gtk4::glib::Object>() == b.upcast_ref::<gtk4::glib::Object>()
+}
+
+// --- What a widget shows ---
+
+/// The text of a label
+#[track_caller]
+pub fn label_text(w: impl AsRef<Widget>) -> String {
+    to::<Label>(w).text().into()
+}
+
+/// The tooltip of w
+pub fn tooltip(w: impl AsRef<Widget>) -> Option<String> {
+    w.as_ref().tooltip_text().map(Into::into)
+}
+
+/// w has the CSS class
+pub fn has_class(w: impl AsRef<Widget>, class: &str) -> bool {
+    w.as_ref().has_css_class(class)
+}
+
+/// The `visible` property of w (its ancestors may be hidden)
+pub fn visible(w: impl AsRef<Widget>) -> bool {
+    w.as_ref().get_visible()
+}
+
+/// The `sensitive` property of w (its ancestors may not be)
+pub fn sensitive(w: impl AsRef<Widget>) -> bool {
+    w.as_ref().get_sensitive()
+}
+
+/// query-tooltip at a point: the widget has something to show there
+pub fn tooltip_at(w: impl AsRef<Widget>, x: i32, y: i32) -> bool {
+    let tip = gtk4::glib::Object::with_type(gtk4::Tooltip::static_type());
+    w.as_ref().emit_by_name("query-tooltip", &[&x, &y, &false, &tip])
+}
+
+// --- Events ---
+
+/// Emit a signal without arguments nor return value ("clicked",
+/// "activate"...)
+pub fn emit(o: &impl IsA<gtk4::glib::Object>, signal: &str) {
+    o.emit_by_name::<()>(signal, &[]);
+}
+
+/// Click a button
+#[track_caller]
+pub fn click(w: impl AsRef<Widget>) {
+    to::<gtk4::Button>(w).emit_clicked();
+}
+
+/// The controllers of w of type T, the last added first
+pub fn controllers<T: IsA<EventController> + IsA<gtk4::glib::Object>>(w: impl AsRef<Widget>) -> Vec<T> {
+    let list = w.as_ref().observe_controllers();
+    (0..list.n_items()).filter_map(|i| list.item(i).and_downcast()).collect()
+}
+
+/// The first controller of type T added to w
+#[track_caller]
+pub fn controller<T: IsA<EventController> + IsA<gtk4::glib::Object>>(w: impl AsRef<Widget>) -> T {
+    controllers(w).pop().unwrap_or_else(|| panic!("no {}", T::static_type()))
+}
+
+/// The first click gesture of a mouse button (0: any) added to w
+#[track_caller]
+pub fn click_of(w: impl AsRef<Widget>, button: i32) -> GestureClick {
+    controllers::<GestureClick>(w).into_iter().rfind(|c| button == 0 || c.button() == button as u32).expect("a click gesture")
+}
+
+/// key-pressed on a key controller: the key was handled
+pub fn key_to(keys: &EventControllerKey, keyval: i32, mods: u32) -> bool {
+    let mods = gdk::ModifierType::from_bits_retain(mods);
+    keys.emit_by_name("key-pressed", &[&(keyval as u32), &0u32, &mods])
+}
+
+/// A key through the key controllers of w, up to the one that handles it
+pub fn key(w: impl AsRef<Widget>, keyval: i32, mods: u32) -> bool {
+    controllers::<EventControllerKey>(w).iter().any(|k| key_to(k, keyval, mods))
+}
+
+/// pressed on a click gesture
+pub fn press(click: &GestureClick, n: i32, x: f64, y: f64) {
+    click.emit_by_name::<()>("pressed", &[&n, &x, &y]);
+}
+
+/// released on a click gesture
+pub fn release(click: &GestureClick, n: i32, x: f64, y: f64) {
+    click.emit_by_name::<()>("released", &[&n, &x, &y]);
+}
+
+/// A property of an object
+pub fn prop<V: for<'b> gtk4::glib::value::FromValue<'b> + 'static>(o: &impl IsA<gtk4::glib::Object>, name: &str) -> V {
+    o.property(name)
+}
+
+/// Set a property of an object
+pub fn set_prop(o: &impl IsA<gtk4::glib::Object>, name: &str, value: impl ToValue) {
+    o.set_property_from_value(name, &value.to_value());
+}
+
+// --- Windows, drawings ---
+
+/// A window of the test holding w, presented and mapped (`win.destroy()` at
+/// the end of the case)
+#[track_caller]
+pub fn window(w: impl AsRef<Widget>) -> Window {
+    let (win, w) = (Window::new(), w.as_ref());
+    win.set_child(Some(w));
+    win.present();
+    super::wait_for(Duration::from_secs(2), || w.is_mapped());
+    assert!(w.is_mapped());
+    win
+}
+
+/// What w (mapped) last drew, after two frames, as an image surface of its
+/// size
+pub fn render(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
+    let w = w.as_ref();
+    let frames = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = frames.clone();
+    let id = w.add_tick_callback(move |_, _| {
+        count.set(count.get() + 1);
+        gtk4::glib::ControlFlow::Continue
+    });
+    super::wait_for(Duration::from_secs(1), || frames.get() >= 2);
+    id.remove();
+    let (width, height) = (w.width().max(1), w.height().max(1));
+    let snapshot = gtk4::Snapshot::new();
+    gtk4::WidgetPaintable::new(Some(w)).snapshot(&snapshot, width as f64, height as f64);
+    let surface = gtk4::cairo::ImageSurface::create(gtk4::cairo::Format::ARgb32, width, height).expect("surface");
+    if let Some(node) = snapshot.to_node() {
+        node.draw(&gtk4::cairo::Context::new(&surface).expect("cairo context"));
+    }
+    surface.flush();
+    surface
+}

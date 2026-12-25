@@ -60,13 +60,13 @@ type W = *mut g::GtkWidget;
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn idle() {
     if !iterate(false) {
         // SAFETY: a plain GLib call
-        unsafe { glib::g_usleep(1000) };
+        gtk4::glib::usleep(1000);
     }
 }
 

@@ -12,7 +12,6 @@ use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_subscribe;
 use crate::support::preview_raw::{preview_folding_restoring, preview_folding_shown, preview_folding_state,
@@ -570,12 +569,12 @@ fn cursor_visible(f: &Fixture) -> bool {
 
 fn wait_visible(f: &Fixture) {
     // SAFETY: plain GLib calls
-    let cap = unsafe { glib::g_get_monotonic_time() } + 5 * 1_000_000;
+    let cap = gtk4::glib::monotonic_time() + 5 * 1_000_000;
     // SAFETY: as above
-    while !cursor_visible(f) && unsafe { glib::g_get_monotonic_time() } < cap {
+    while !cursor_visible(f) && gtk4::glib::monotonic_time() < cap {
         iterate(false);
         // SAFETY: as above
-        unsafe { glib::g_usleep(1000) };
+        gtk4::glib::usleep(1000);
     }
 }
 

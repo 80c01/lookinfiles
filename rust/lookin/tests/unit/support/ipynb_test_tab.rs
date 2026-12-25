@@ -263,13 +263,10 @@ pub const IPYNB_TEST_DOC: &str = concat!(
 
 /// ipynb_test_spin(): the main loop run for ms
 pub fn spin(ms: i64) {
-    // SAFETY: plain GLib calls on the main thread
-    unsafe {
-        let end = gl::g_get_monotonic_time() + ms * 1000;
-        while gl::g_get_monotonic_time() < end {
-            if gl::g_main_context_iteration(null_mut(), 0) == 0 {
-                gl::g_usleep(1000);
-            }
+    let end = gtk4::glib::monotonic_time() + ms * 1000;
+    while gtk4::glib::monotonic_time() < end {
+        if !crate::support::iterate(false) {
+            gtk4::glib::usleep(1000);
         }
     }
 }

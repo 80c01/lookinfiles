@@ -346,7 +346,7 @@ fn world_free(w: *mut World) {
         }
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
         for i in 0..(*w).n {
             let t = tabp(w, i);
             go::g_signal_handlers_disconnect_matched((*w).buffer.cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
@@ -399,7 +399,7 @@ fn keys(w: *mut World, s: &str) {
 fn idle() {
     // SAFETY: the default main context; the world and the view the editor made
     unsafe {
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
         let w = the_world();
         let twin = if !w.is_null() { made_view(w) } else { None };
         let Some(twin) = twin else {
@@ -413,7 +413,7 @@ fn idle() {
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
         editor_close_tab((*w).app, &twin);
         assert!(made_view(w).is_none());
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
     }
 }
 
@@ -467,11 +467,11 @@ fn idle_asking(w: *mut World) {
         }
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         (*t).is_buffer.set(false);
-        let end = glib::ffi::g_get_monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
-        while glib::ffi::g_get_monotonic_time() < end && !EVENTS.with(|e| e.borrow().contains("[close ")) {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
+        let end = gtk4::glib::monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
+        while gtk4::glib::monotonic_time() < end && !EVENTS.with(|e| e.borrow().contains("[close ")) {
+            crate::support::iterate(false);
         }
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
         (*(*w).app).editors.borrow_mut().clear();
         *(*(*w).app).editors.borrow_mut() = editors;
         (*t).is_buffer.set(is_buffer);
@@ -1809,15 +1809,15 @@ fn laid_out(w: *mut World) -> bool {
     // SAFETY: the world's scroll; the default main context
     unsafe {
         let adj = g::gtk_scrolled_window_get_vadjustment((&(*w).tab[0]).scroll.ptr().cast());
-        let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
-        while glib::ffi::g_get_monotonic_time() < end {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
+        let end = gtk4::glib::monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
+        while gtk4::glib::monotonic_time() < end {
+            crate::support::iterate(false);
             if g::gtk_adjustment_get_page_size(adj) > 0.0
                 && g::gtk_adjustment_get_upper(adj) > g::gtk_adjustment_get_page_size(adj) * 2.0
             {
                 return true;
             }
-            glib::ffi::g_usleep(1000);
+            gtk4::glib::usleep(1000);
         }
     }
     false
@@ -1825,13 +1825,10 @@ fn laid_out(w: *mut World) -> bool {
 
 /// The main loop run for a while (the view laid out again after a move)
 fn settle() {
-    // SAFETY: the default main context
-    unsafe {
-        let end = glib::ffi::g_get_monotonic_time() + glib::ffi::G_USEC_PER_SEC as i64 / 5;
-        while glib::ffi::g_get_monotonic_time() < end {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-            glib::ffi::g_usleep(1000);
-        }
+    let end = gtk4::glib::monotonic_time() + glib::ffi::G_USEC_PER_SEC as i64 / 5;
+    while gtk4::glib::monotonic_time() < end {
+        crate::support::iterate(false);
+        gtk4::glib::usleep(1000);
     }
 }
 
@@ -1840,10 +1837,10 @@ fn settle() {
 fn value_near(adj: *mut g::GtkAdjustment, target: f64) -> f64 {
     // SAFETY: an adjustment; the default main context
     unsafe {
-        let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
-        while glib::ffi::g_get_monotonic_time() < end && (g::gtk_adjustment_get_value(adj) - target).abs() > 1.0 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-            glib::ffi::g_usleep(1000);
+        let end = gtk4::glib::monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
+        while gtk4::glib::monotonic_time() < end && (g::gtk_adjustment_get_value(adj) - target).abs() > 1.0 {
+            crate::support::iterate(false);
+            gtk4::glib::usleep(1000);
         }
         g::gtk_adjustment_get_value(adj)
     }
@@ -1882,10 +1879,10 @@ fn scroll() {
         assert!(h > 0);
         // the whole buffer measured: a scroll is then done at once (else it
         // waits, and the next one asked replaces it)
-        let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
-        while glib::ffi::g_get_monotonic_time() < end && g::gtk_adjustment_get_upper(adj) < (60 * h) as f64 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-            glib::ffi::g_usleep(1000);
+        let end = gtk4::glib::monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
+        while gtk4::glib::monotonic_time() < end && g::gtk_adjustment_get_upper(adj) < (60 * h) as f64 {
+            crate::support::iterate(false);
+            gtk4::glib::usleep(1000);
         }
         assert!(g::gtk_adjustment_get_upper(adj) >= (60 * h) as f64);
         assert_eq!(g::gtk_adjustment_get_value(adj), 0.0);
@@ -1910,7 +1907,7 @@ fn scroll() {
         assert_eq!(g::gtk_adjustment_get_value(adj), 0.0);
         // H / L: the first and last lines wholly visible
         g::gtk_adjustment_set_value(adj, (10 * h + h / 2) as f64);
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
         keys(w, "H");
         vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_line(&it), 11);
@@ -2014,10 +2011,10 @@ fn wildmenu() {
     // SAFETY: the world's state and widgets
     unsafe {
         vim_activate(&tabp(w, 0));
-        let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
-        while glib::ffi::g_get_monotonic_time() < end && g::gtk_widget_get_width((*st).vim_statusline.p()) <= 0 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-            glib::ffi::g_usleep(1000);
+        let end = gtk4::glib::monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
+        while gtk4::glib::monotonic_time() < end && g::gtk_widget_get_width((*st).vim_statusline.p()) <= 0 {
+            crate::support::iterate(false);
+            gtk4::glib::usleep(1000);
         }
         if g::gtk_widget_get_width((*st).vim_statusline.p()) <= 0 {
             skip("the status line was not laid out");

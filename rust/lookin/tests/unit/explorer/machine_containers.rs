@@ -19,7 +19,6 @@ use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
@@ -183,7 +182,7 @@ fn set_connected(yes: bool) {
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn spin(ms: i64) {
@@ -191,7 +190,7 @@ fn spin(ms: i64) {
     while now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

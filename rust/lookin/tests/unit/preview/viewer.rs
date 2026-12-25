@@ -22,7 +22,6 @@ use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
@@ -82,7 +81,7 @@ struct World {
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn spin(ms: i64) {
@@ -90,7 +89,7 @@ fn spin(ms: i64) {
     while now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }
@@ -117,7 +116,7 @@ fn wait_job(w: &World) {
         }
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
     assert!(job_refs(w) <= 1);

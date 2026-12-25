@@ -114,7 +114,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -478,7 +478,7 @@ fn collapse_shows(icon: &str, tip: &str) -> bool {
             return false;
         }
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 
@@ -487,7 +487,7 @@ fn wait_sub() -> RowObj {
     let mut sub = row_named("sub");
     while sub.is_none() && Instant::now() < end {
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
         sub = row_named("sub");
     }
     sub.expect("the row of sub")

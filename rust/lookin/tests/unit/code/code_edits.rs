@@ -159,10 +159,10 @@ fn workspace() {
         apply(app, &e);
         drop(e);
         assert_eq!(GOT_CALLS.get(), 0);
-        let deadline = gf::g_get_monotonic_time() + 10 * gf::G_USEC_PER_SEC as i64;
-        while GOT_CALLS.get() == 0 && gf::g_get_monotonic_time() < deadline {
-            if gf::g_main_context_iteration(null_mut(), 0) == 0 {
-                gf::g_usleep(1000);
+        let deadline = gtk4::glib::monotonic_time() + 10 * gf::G_USEC_PER_SEC as i64;
+        while GOT_CALLS.get() == 0 && gtk4::glib::monotonic_time() < deadline {
+            if !crate::support::iterate(false) {
+                gtk4::glib::usleep(1000);
             }
         }
         assert_eq!(GOT_CALLS.get(), 1);

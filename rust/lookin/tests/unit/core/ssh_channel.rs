@@ -99,7 +99,7 @@ mod t {
         // callback on this thread only
         unsafe {
             while std::ptr::read_volatile(slot).is_null() {
-                gl::g_main_context_iteration(null_mut(), 1);
+                crate::support::iterate(true);
             }
             std::ptr::replace(slot, null_mut())
         }
@@ -107,7 +107,7 @@ mod t {
 
     fn iterate() {
         // SAFETY: the default context, main thread
-        unsafe { gl::g_main_context_iteration(null_mut(), 1) };
+        crate::support::iterate(true);
     }
 
     fn assert_no_error(err: *mut gl::GError) {
@@ -347,7 +347,7 @@ mod t {
             // Let the server fill slow's SSH receive window completely
             let until = Instant::now() + Duration::from_millis(150);
             while Instant::now() < until {
-                gl::g_main_context_iteration(null_mut(), 0);
+                crate::support::iterate(false);
                 std::thread::sleep(Duration::from_millis(5));
             }
 

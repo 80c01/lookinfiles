@@ -364,12 +364,12 @@ fn unified() {
 
 fn spin(ms: i64) {
     // SAFETY: plain GLib calls
-    let end = unsafe { glib::g_get_monotonic_time() } + ms * 1000;
+    let end = gtk4::glib::monotonic_time() + ms * 1000;
     // SAFETY: as above
-    while unsafe { glib::g_get_monotonic_time() } < end {
+    while gtk4::glib::monotonic_time() < end {
         if !iterate(false) {
             // SAFETY: as above
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

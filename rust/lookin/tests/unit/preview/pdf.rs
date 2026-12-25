@@ -113,7 +113,7 @@ struct World {
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn spin(ms: i64) {
@@ -121,7 +121,7 @@ fn spin(ms: i64) {
     while now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }
@@ -150,7 +150,7 @@ fn wait_text(w: &World, want: &str) {
     while !text.contains(want) && now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
         text = buffer_text(w);
     }
@@ -288,7 +288,7 @@ fn world_free(w: World) {
         while ((!old.is_null() && ref_count(old.cast()) > 2) || ref_count(current()) > 1) && now() < end {
             if !iterate(false) {
                 // SAFETY: a plain GLib call
-                unsafe { glib::g_usleep(1000) };
+                gtk4::glib::usleep(1000);
             }
         }
         assert!(old.is_null() || ref_count(old.cast()) <= 2);

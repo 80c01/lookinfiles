@@ -19,6 +19,7 @@ pub mod text;
 pub mod vte_terminal;
 pub mod gif_writer;
 pub mod garray;
+pub mod gui;
 pub mod preview_doc;
 pub mod preview_raw;
 pub mod raw;
@@ -132,8 +133,7 @@ impl CStrv {
 
 /// One iteration of the default main context (`g_main_context_iteration`)
 pub fn iterate(may_block: bool) -> bool {
-    // SAFETY: the default context, on the main thread
-    unsafe { glib::ffi::g_main_context_iteration(std::ptr::null_mut(), may_block.into()) != 0 }
+    glib::MainContext::default().iteration(may_block)
 }
 
 /// Iterate the main context (blocking) until done() holds
@@ -167,9 +167,7 @@ pub fn tmp_dir(template: &str) -> std::path::PathBuf {
 /// `g_setenv(name, value, TRUE)`: GLib's own environment, read by C and Rust
 /// alike (the suite runs in a process of its own)
 pub fn setenv(name: &str, value: &str) {
-    let (n, v) = (cstr(name), cstr(value));
-    // SAFETY: valid strings; the suite runs on one thread
-    unsafe { glib::ffi::g_setenv(n.as_ptr(), v.as_ptr(), 1) };
+    glib::setenv(name, value, true).expect("setenv");
 }
 
 /// `g_unsetenv(name)`
@@ -256,8 +254,5 @@ pub unsafe fn owned_strv(v: *mut *mut c_char) -> Option<Vec<String>> {
 /// `g_file_set_contents(path, text)` (a new file put in place, as the C
 /// tests wrote their files), asserted
 pub fn set_contents(path: impl AsRef<std::path::Path>, text: &str) {
-    let p = cstr(path.as_ref().to_str().expect("UTF-8 path"));
-    // SAFETY: a C string, text holding text.len() bytes
-    let ok = unsafe { glib::ffi::g_file_set_contents(p.as_ptr(), text.as_ptr().cast(), text.len() as isize, std::ptr::null_mut()) };
-    assert!(ok != 0, "g_file_set_contents({})", path.as_ref().display());
+    glib::file_set_contents(path.as_ref(), text.as_bytes()).expect("g_file_set_contents");
 }

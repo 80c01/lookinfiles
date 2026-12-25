@@ -66,12 +66,12 @@ struct Fixture {
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn usleep(us: u64) {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_usleep(us as _) };
+    gtk4::glib::usleep(us as _);
 }
 
 fn width_of(w: *mut g::GtkWidget) -> c_int {

@@ -333,8 +333,8 @@ fn swap_scroll() {
         assert_eq!(events(), "");
         assert!(tree.root() == root);
         assert!(tree.selected() == Some(r30.clone()));
-        let end = glib::ffi::g_get_monotonic_time() + 2 * 1_000_000;
-        while g::gtk_adjustment_get_value(vadj) != before && glib::ffi::g_get_monotonic_time() < end {
+        let end = gtk4::glib::monotonic_time() + 2 * 1_000_000;
+        while g::gtk_adjustment_get_value(vadj) != before && gtk4::glib::monotonic_time() < end {
             spin(10);
         }
         assert_eq!(g::gtk_adjustment_get_value(vadj), before);

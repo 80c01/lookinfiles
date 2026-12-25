@@ -7,7 +7,6 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_type_check_instance_is_a, g_type_name_from_instance, GTypeInstance};
 use gtk4::ffi as g;
 use lookin::core::sysstat::SysProc;
@@ -38,7 +37,7 @@ fn spin(ms: u64) {
     while Instant::now() < end {
         if !iterate(false) {
             // SAFETY: a plain sleep
-            unsafe { g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

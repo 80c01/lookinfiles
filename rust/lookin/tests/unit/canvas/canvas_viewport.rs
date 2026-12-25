@@ -83,9 +83,9 @@ impl Fixture {
             g::gtk_window_set_default_size(f.win.cast(), 400, 300);
             g::gtk_window_set_child(f.win.cast(), f.scroll);
             g::gtk_window_present(f.win.cast());
-            let end = glib::ffi::g_get_monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
-            while g::gtk_widget_get_mapped(f.scroll) == 0 && glib::ffi::g_get_monotonic_time() < end {
-                glib::ffi::g_main_context_iteration(null_mut(), 0);
+            let end = gtk4::glib::monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
+            while g::gtk_widget_get_mapped(f.scroll) == 0 && gtk4::glib::monotonic_time() < end {
+                crate::support::iterate(false);
             }
         }
         spin(100);

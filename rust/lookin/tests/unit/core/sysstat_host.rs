@@ -40,7 +40,7 @@ fn sample() {
     assert_eq!(sysstat_host_load(&mut load), sysstat_host_has_load());
 
     let a = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
-    std::thread::sleep(std::time::Duration::from_micros(50000));
+    gtk4::glib::usleep(50000);
     let mut b = sysstat_host_sample(SYSSTAT_PROCS | SYSSTAT_MOUNTS);
     sysstat_sample_rates(&mut b, Some(&a));
     let s = &b;

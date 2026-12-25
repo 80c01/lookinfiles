@@ -241,7 +241,7 @@ fn world_free(w: *mut World) {
         vim_free(&(*w).tab);
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+        while crate::support::iterate(false) {}
         editor_watch_free((*w).app);
         go::g_object_unref((&(*w).tab).buffer.ptr().cast());
         go::g_object_unref((&(*w).tab).tab_label.ptr().cast());
@@ -315,13 +315,10 @@ fn log_split(w: *mut World) {
 }
 
 fn settle(_w: *mut World, ms: i64) {
-    // SAFETY: the default main context
-    unsafe {
-        let end = glib::ffi::g_get_monotonic_time() + ms * 1000;
-        while glib::ffi::g_get_monotonic_time() < end {
-            while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-            glib::ffi::g_usleep(1000);
-        }
+    let end = gtk4::glib::monotonic_time() + ms * 1000;
+    while gtk4::glib::monotonic_time() < end {
+        while crate::support::iterate(false) {}
+        gtk4::glib::usleep(1000);
     }
 }
 
@@ -1609,8 +1606,8 @@ fn clipboard_text(w: *mut World) -> Option<String> {
                                            null_mut());
         let mut i = 0;
         while i < 2000 && CLIP_TEXT.with(|c| c.borrow().is_none()) {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-            glib::ffi::g_usleep(500);
+            crate::support::iterate(false);
+            gtk4::glib::usleep(500);
             i += 1;
         }
     }

@@ -9,28 +9,22 @@
 //! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
+use crate::support::app::{notice, spin};
+use crate::support::gui::{all_of, ancestor, child, children, click, click_of, has_class, is, key, label_text, parent, press, render,
+                          to, tooltip, visible};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
+use crate::support::display::no_display;
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::{cstr, setenv, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use glib::object::ObjectType;
-use glib::translate::from_glib_none;
-use crate::support::raw_slots::to_c;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::ffi::{c_uint, CStr};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_list",
@@ -60,171 +54,63 @@ fn push(s: &str) {
     CALLS.with(|c| c.borrow_mut().push_str(s));
 }
 
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string living while the case reads it
-    unsafe { borrowed(p) }
+fn model_of(view: &Widget) -> gtk4::SingleSelection {
+    to::<gtk4::ColumnView>(view).model().and_downcast().unwrap()
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+fn n_items(view: &Widget) -> u32 {
+    model_of(view).n_items()
 }
 
-fn is_a(w: *mut c_void, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
-}
-
-fn last_controller(w: *mut GtkWidget, t: glib::ffi::GType, button: c_int) -> *mut c_void {
-    let mut found = null_mut();
-    // SAFETY: the widget's controllers (kept by it)
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(w);
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i);
-            if is_a(c.cast(), t) && (button < 0 || g::gtk_gesture_single_get_button(c.cast()) as c_int == button) {
-                found = c.cast();
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    found
-}
-
-/// A key through the view's key controllers in order (the focus route's,
-/// then the list's), as the capture phase goes
-fn key(view: *mut GtkWidget, keyval: c_int, mods: c_uint) -> bool {
-    let mut handled: gffi::gboolean = 0;
-    // SAFETY: the view's controllers (kept by it); key-pressed (guint,
-    // guint, GdkModifierType) returns a gboolean
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(view);
-        let mut i = 0;
-        while i < gio::g_list_model_get_n_items(list) && handled == 0 {
-            let c = gio::g_list_model_get_item(list, i);
-            if is_a(c.cast(), g::gtk_event_controller_key_get_type()) {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods, std::ptr::from_mut(&mut handled));
-            }
-            gobject::g_object_unref(c.cast());
-            i += 1;
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    handled != 0
-}
-
-fn model_of(view: *mut GtkWidget) -> *mut gio::GListModel {
-    // SAFETY: a column view
-    unsafe { g::gtk_column_view_get_model(view.cast()).cast() }
-}
-
-fn n_items(view: *mut GtkWidget) -> c_uint {
-    // SAFETY: the view's model
-    unsafe { gio::g_list_model_get_n_items(model_of(view)) }
-}
-
-fn children(w: *mut GtkWidget) -> Vec<*mut GtkWidget> {
-    let mut out = Vec::new();
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            out.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
-}
-
-fn label_text(w: *mut GtkWidget) -> &'static str {
-    // SAFETY: a live label
-    text(unsafe { g::gtk_label_get_text(w.cast()) }).unwrap()
-}
-
-fn in_list(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { !g::gtk_widget_get_ancestor(w, g::gtk_list_view_get_type()).is_null() }
+fn in_list(w: &Widget) -> bool {
+    ancestor::<gtk4::ListView>(w).is_some()
 }
 
 /// The labels of the rows shown, "|" between
-fn labels_rec(w: *mut GtkWidget, out: &mut String) {
-    // SAFETY: GTK types
-    if is_a(w.cast(), unsafe { g::gtk_label_get_type() }) && in_list(w) {
+fn labels_rec(w: &Widget, out: &mut String) {
+    if is::<gtk4::Label>(w) && in_list(w) {
         out.push_str(&format!("{}|", label_text(w)));
     }
-    // SAFETY: GTK types
-    if is_a(w.cast(), unsafe { g::gtk_popover_get_type() }) {
+    if is::<gtk4::Popover>(w) {
         return;
     }
     for c in children(w) {
-        labels_rec(c, out);
+        labels_rec(&c, out);
     }
 }
 
-fn cells(view: *mut GtkWidget) -> String {
-    // SAFETY: a widget of a window
-    drop(unsafe { display::render(view) });
+fn cells(view: &Widget) -> String {
+    drop(render(view));
     let mut out = String::new();
     labels_rec(view, &mut out);
     out
 }
 
 /// The label of a cell holding t
-fn cell_label(w: *mut GtkWidget, t: &str) -> *mut GtkWidget {
-    // SAFETY: GTK types
-    if is_a(w.cast(), unsafe { g::gtk_label_get_type() }) && label_text(w) == t && in_list(w) {
-        return w;
-    }
-    for c in children(w) {
-        let found = cell_label(c, t);
-        if !found.is_null() {
-            return found;
-        }
-    }
-    null_mut()
+fn cell_label(w: &Widget, t: &str) -> Widget {
+    all_of::<gtk4::Label>(w).into_iter().find(|l| l.text() == t && in_list(l.upcast_ref())).expect("a cell").upcast()
 }
 
-fn widget(w: *mut GtkWidget) -> gtk4::Widget {
-    // SAFETY: a live widget
-    unsafe { from_glib_none(w) }
-}
-
-fn selected_name(list: *mut GtkWidget) -> Option<String> {
-    disk_usage_list_selected_name(&widget(list)).map(|s| s.into_string().unwrap())
-}
-
-/// A list of the handlers (floating, as from C)
-fn list_new(app: App, h: DiskUsageListFns) -> *mut GtkWidget {
-    to_c(disk_usage_list_new(app, h))
+fn selected_name(list: &Widget) -> Option<String> {
+    disk_usage_list_selected_name(list).map(|s| s.into_string().unwrap())
 }
 
 /// The column view of a list (held by the list)
-fn view_of(list: *mut GtkWidget) -> *mut GtkWidget {
-    disk_usage_list_view(&widget(list)).map_or(null_mut(), |v| v.as_ptr())
+fn view_of(list: &Widget) -> Widget {
+    disk_usage_list_view(list).expect("a list")
 }
 
-fn clear(list: *mut GtkWidget) {
-    disk_usage_list_clear(&widget(list));
+fn clear(list: &Widget) {
+    disk_usage_list_clear(list);
 }
 
-fn position_of(view: *mut GtkWidget, name: &str) -> c_uint {
+fn position_of(view: &Widget, name: &str) -> c_uint {
     let m = model_of(view);
-    // SAFETY: the view's model and its list
-    unsafe {
-        for i in 0..gio::g_list_model_get_n_items(m) {
-            g::gtk_single_selection_set_selected(m.cast(), i);
-            if selected_name(g::gtk_widget_get_parent(view)).as_deref() == Some(name) {
-                return i;
-            }
-        }
-    }
-    unreachable!();
+    let found = (0..m.n_items()).find(|&i| {
+        m.set_selected(i);
+        selected_name(&parent(view)).as_deref() == Some(name)
+    });
+    found.expect("a row")
 }
 
 /// /r: a (300 bytes, 4 files), b (100, unreadable), f.c (200), 2 more
@@ -241,31 +127,22 @@ fn folder_new() -> DiskFolder {
 }
 
 /// The folder i of n, as a snapshot holds it
-fn child(n: &DiskFolder, i: usize) -> DiskNode {
+fn node(n: &DiskFolder, i: usize) -> DiskNode {
     n.at(n.read(|_, n| n.children[i])).values()
 }
 
-fn app_new() -> (App, *mut GtkWidget) {
-    // SAFETY: a zeroed AppData (as g_new0)
-    unsafe {
-        let app = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        (*app).window.set_ptr(win.cast());
-        g::gtk_window_set_default_size(win.cast(), 700, 400);
-        (app, win)
-    }
+fn app_new() -> (App, gtk4::Window) {
+    let app = crate::support::app::app_new();
+    let win = gtk4::Window::new();
+    app.window.set(Some(&win));
+    win.set_default_size(700, 400);
+    (app, win)
 }
 
-fn show_window(win: *mut GtkWidget, list: *mut GtkWidget) {
-    // SAFETY: the window and its child
-    unsafe {
-        g::gtk_window_set_child(win.cast(), list);
-        g::gtk_window_present(win.cast());
-        let end = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_get_mapped(list) == 0 && Instant::now() < end {
-            gffi::g_main_context_iteration(null_mut(), 0);
-        }
-    }
+fn show_window(win: &gtk4::Window, list: &Widget) {
+    win.set_child(Some(list));
+    win.present();
+    wait_for(Duration::from_secs(2), || list.is_mapped());
 }
 
 /// A handler logging its call: "[what path]"
@@ -291,27 +168,21 @@ fn handlers(selected: bool, up_reveal: bool, exclude: bool) -> DiskUsageListFns 
     h
 }
 
-fn show_folder(list: *mut GtkWidget, folder: &DiskFolder, select: Option<&str>) {
-    disk_usage_list_show_folder(&widget(list), folder, select.map(cstr).as_deref());
+fn show_folder(list: &Widget, folder: &DiskFolder, select: Option<&str>) {
+    disk_usage_list_show_folder(list, folder, select.map(cstr).as_deref());
 }
 
-fn select(list: *mut GtkWidget, name: Option<&str>) {
+fn select(list: &Widget, name: Option<&str>) {
     let s = name.map(cstr);
-    disk_usage_list_select(&widget(list), s.as_deref());
+    disk_usage_list_select(list, s.as_deref());
 }
 
-fn show_progress(list: *mut GtkWidget, snap: &DiskScanSnapshot) {
-    disk_usage_list_show_progress(&widget(list), c"/r", snap);
+fn show_progress(list: &Widget, snap: &DiskScanSnapshot) {
+    disk_usage_list_show_progress(list, c"/r", snap);
 }
 
-fn has_class(w: *mut GtkWidget, c: &std::ffi::CStr) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_has_css_class(w, c.as_ptr()) != 0 }
-}
-
-fn activate(view: *mut GtkWidget, pos: c_uint) {
-    // SAFETY: a column view; activate takes a guint
-    unsafe { gobject::g_signal_emit_by_name(view.cast(), c"activate".as_ptr(), pos) };
+fn activate(view: &Widget, pos: c_uint) {
+    view.emit_by_name::<()>("activate", &[&pos]);
 }
 
 fn rows() {
@@ -321,25 +192,16 @@ fn rows() {
     clear_calls();
     let (app, win) = app_new();
     let h = handlers(true, true, true);
-    let list = list_new(app, h);
-    show_window(win, list);
-    // SAFETY: GTK types
-    assert!(is_a(list.cast(), unsafe { g::gtk_scrolled_window_get_type() }));
-    let view = view_of(list);
-    // SAFETY: GTK types; the view and its columns
-    unsafe {
-        assert!(is_a(view.cast(), g::gtk_column_view_get_type()));
-        assert_eq!(borrowed(g::gtk_widget_get_name(view)), Some("disk-usage-list"));
-        assert!(has_class(view, c"data-table"));
-        let cols = g::gtk_column_view_get_columns(view.cast());
-        assert_eq!(gio::g_list_model_get_n_items(cols), 5);
-        let titles = ["Name", "Share", "Size", "Files", "Last Change"];
-        for (i, t) in titles.iter().enumerate() {
-            let c = gio::g_list_model_get_item(cols, i as c_uint);
-            assert_eq!(borrowed(g::gtk_column_view_column_get_title(c.cast())), Some(*t));
-            gobject::g_object_unref(c.cast());
-        }
-    }
+    let list = &disk_usage_list_new(app, h);
+    show_window(&win, list);
+    assert!(is::<gtk4::ScrolledWindow>(list));
+    let view = &view_of(list);
+    assert!(is::<gtk4::ColumnView>(view));
+    assert_eq!(view.widget_name(), "disk-usage-list");
+    assert!(has_class(view, "data-table"));
+    let cols = to::<gtk4::ColumnView>(view).columns();
+    let titles: Vec<_> = (0..cols.n_items()).map(|i| cols.item(i).and_downcast::<gtk4::ColumnViewColumn>().unwrap().title().unwrap()).collect();
+    assert_eq!(titles, ["Name", "Share", "Size", "Files", "Last Change"]);
     assert!(selected_name(list).is_none());
     let root = folder_new();
     show_folder(list, &root, None);
@@ -348,23 +210,16 @@ fn rows() {
     assert_eq!(calls(), "[selected a]");
     clear_calls();
     let shown = cells(view);
-    // SAFETY: a date time, freed here; the text owned
-    let date = unsafe {
-        let dt = gffi::g_date_time_new_from_unix_local(1700000000);
-        let d = owned(gffi::g_date_time_format(dt, c"%Y-%m-%d".as_ptr())).unwrap();
-        gffi::g_date_time_unref(dt);
-        d
-    };
+    let date = glib::DateTime::from_unix_local(1700000000).unwrap().format("%Y-%m-%d").unwrap();
     let want = format!(
         "a|46.2%|300 bytes|4||f.c|30.8%|200 bytes||{date}|\
          b (unreadable)|15.4%|?|?||2 other files|7.7%|50 bytes|2||"
     );
     assert_eq!(shown, want);
-    assert!(has_class(cell_label(view, "b (unreadable)"), c"cell-muted"));
-    assert!(has_class(cell_label(view, "2 other files"), c"cell-muted"));
-    assert!(!has_class(cell_label(view, "a"), c"cell-muted"));
-    // SAFETY: a live label
-    assert_eq!(unsafe { borrowed(g::gtk_widget_get_tooltip_text(cell_label(view, "f.c"))) }, Some("/r/f.c"));
+    assert!(has_class(cell_label(view, "b (unreadable)"), "cell-muted"));
+    assert!(has_class(cell_label(view, "2 other files"), "cell-muted"));
+    assert!(!has_class(cell_label(view, "a"), "cell-muted"));
+    assert_eq!(tooltip(cell_label(view, "f.c")).as_deref(), Some("/r/f.c"));
 
     // The row to select, and select()
     show_folder(list, &root, Some("b"));
@@ -402,12 +257,12 @@ fn rows() {
     assert!(key(view, gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "[selected a][activate a /r/a]");
     clear_calls();
-    (*app).default_editor_mode.set(EDITOR_MODE_VIM);
+    app.default_editor_mode.set(EDITOR_MODE_VIM);
     assert!(key(view, gdk::GDK_KEY_h, 0));
     assert!(key(view, gdk::GDK_KEY_l, 0));
     assert_eq!(calls(), "[up][activate a /r/a]");
     clear_calls();
-    (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
 
     // Cleared
     clear(list);
@@ -416,76 +271,47 @@ fn rows() {
     assert_eq!(calls(), "[selected (null)]");
 
     // Calls on another widget
-    // SAFETY: a label released here, the window
-    unsafe {
-        let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast::<GtkWidget>();
-        show_folder(label, &root, None);
-        show_progress(label, &DiskScanSnapshot::default());
-        assert!(view_of(label).is_null());
-        assert!(selected_name(label).is_none());
-        gobject::g_object_unref(label.cast());
-        g::gtk_window_destroy(win.cast());
-    }
+    let label = &gtk4::Label::new(Some("x")).upcast::<Widget>();
+    show_folder(label, &root, None);
+    show_progress(label, &DiskScanSnapshot::default());
+    assert!(disk_usage_list_view(label).is_none());
+    assert!(selected_name(label).is_none());
+    win.destroy();
     clear_calls();
 }
 
 /// The context menu of the row named name: its items' texts
-fn menu(view: *mut GtkWidget, name: &str, items: &mut String) -> *mut GtkWidget {
-    // SAFETY: a widget of a window
-    drop(unsafe { display::render(view) });
-    let l = cell_label(view, name);
-    assert!(!l.is_null());
-    // SAFETY: the cell's box and its gesture; pressed (gint, gdouble,
-    // gdouble); the view's popover and its buttons
-    unsafe {
-        let bx = g::gtk_widget_get_parent(l);
-        let c = last_controller(bx, g::gtk_gesture_click_get_type(), gdk::GDK_BUTTON_SECONDARY);
-        gobject::g_signal_emit_by_name(c.cast(), c"pressed".as_ptr(), 1 as c_int, 5.0f64, 5.0f64);
-        let mut pop = null_mut();
-        for c in children(view) {
-            if is_a(c.cast(), g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
-                pop = c;
-            }
+fn menu(view: &Widget, name: &str, items: &mut String) -> Option<gtk4::Popover> {
+    render(view);
+    let cell = parent(cell_label(view, name));
+    press(&click_of(cell, gdk::GDK_BUTTON_SECONDARY), 1, 5.0, 5.0);
+    let pop: gtk4::Popover = to(children(view).into_iter().rfind(|c| is::<gtk4::Popover>(c) && visible(c))?);
+    for b in children(pop.child().unwrap()) {
+        let Ok(b) = b.downcast::<gtk4::Button>() else {
+            items.push_str("-|");
+            continue;
+        };
+        for t in children(b.child().unwrap()) {
+            items.push_str(&format!("{} ", label_text(t)));
         }
-        if pop.is_null() {
-            return null_mut();
-        }
-        let bx = g::gtk_popover_get_child(pop.cast());
-        for b in children(bx) {
-            if !is_a(b.cast(), g::gtk_button_get_type()) {
-                items.push_str("-|");
-                continue;
-            }
-            let row = g::gtk_button_get_child(b.cast());
-            for t in children(row) {
-                items.push_str(&format!("{} ", label_text(t)));
-            }
-            items.push('|');
-        }
-        pop
+        items.push('|');
     }
+    Some(pop)
 }
 
 /// The menus left (a popover never shown is never closed) unparented
-fn menus_drop(view: *mut GtkWidget) {
+fn menus_drop(view: &Widget) {
     spin(50);
     for c in children(view) {
-        // SAFETY: GTK types; a popover child of the view
-        unsafe {
-            if is_a(c.cast(), g::gtk_popover_get_type()) {
-                g::gtk_widget_unparent(c);
-            }
+        if is::<gtk4::Popover>(&c) {
+            c.unparent();
         }
     }
 }
 
 /// Click item k of the menu, then let its action run
-fn menu_click(pop: *mut GtkWidget, k: usize) {
-    // SAFETY: the popover's buttons
-    unsafe {
-        let b = children(g::gtk_popover_get_child(pop.cast()))[k];
-        gobject::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr());
-    }
+fn menu_click(pop: &Option<gtk4::Popover>, k: usize) {
+    click(child(pop.as_ref().expect("a menu").child().unwrap(), k));
     spin(100);
 }
 
@@ -496,59 +322,54 @@ fn menu_case() {
     clear_calls();
     let (app, win) = app_new();
     let h = handlers(false, true, true);
-    let list = list_new(app, h);
-    show_window(win, list);
-    let view = view_of(list);
+    let list = &disk_usage_list_new(app, h);
+    show_window(&win, list);
+    let view = &view_of(list);
     let root = folder_new();
     show_folder(list, &root, None);
     let mut items = String::new();
-    let pop = menu(view, "f.c", &mut items);
-    assert!(!pop.is_null());
+    let pop = &menu(view, "f.c", &mut items);
+    assert!(pop.is_some());
     assert_eq!(items, "Show in Explorer Enter |Copy Path |-|Exclude from the Calculation |");
     assert_eq!(selected_name(list).as_deref(), Some("f.c"));
     menu_click(pop, 0);
     assert_eq!(calls(), "[reveal /r/f.c]");
     clear_calls();
     items.clear();
-    let pop = menu(view, "a", &mut items);
+    let pop = &menu(view, "a", &mut items);
     assert_eq!(items, "Open Folder Enter |Show in Explorer |Copy Path |-|Exclude from the Calculation |");
     menu_click(pop, 4);
     items.clear();
-    let pop = menu(view, "a", &mut items);
+    let pop = &menu(view, "a", &mut items);
     menu_click(pop, 0);
     assert_eq!(calls(), "[exclude /r/a][activate a /r/a]");
     clear_calls();
     items.clear();
-    let pop = menu(view, "a", &mut items);
+    let pop = &menu(view, "a", &mut items);
     menu_click(pop, 2);
-    // SAFETY: the AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied “/r/a”"));
+    assert_eq!(notice(app).as_deref(), Some("Copied “/r/a”"));
     // The other files: no menu
     items.clear();
-    assert!(menu(view, "2 other files", &mut items).is_null());
+    assert!(menu(view, "2 other files", &mut items).is_none());
     assert_eq!(calls(), "");
     menus_drop(view);
-    // SAFETY: the window
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
 
     // No exclude handler: no such item; a folder without its node (while
     // the scan runs): no Open Folder
     let (app, win) = app_new();
     let h2 = handlers(false, true, false);
-    let list = list_new(app, h2);
-    show_window(win, list);
-    let view = view_of(list);
-    let snap = DiskScanSnapshot { top: vec![child(&root, 0)], size: 650, ..Default::default() };
+    let list = &disk_usage_list_new(app, h2);
+    show_window(&win, list);
+    let view = &view_of(list);
+    let snap = DiskScanSnapshot { top: vec![node(&root, 0)], size: 650, ..Default::default() };
     show_progress(list, &snap);
     items.clear();
-    let pop = menu(view, "a", &mut items);
+    let pop = &menu(view, "a", &mut items);
     assert_eq!(items, "Show in Explorer |Copy Path |");
-    // SAFETY: the popover, the window
-    unsafe {
-        g::gtk_popover_popdown(pop.cast());
-        menus_drop(view);
-        g::gtk_window_destroy(win.cast());
-    }
+    pop.as_ref().unwrap().popdown();
+    menus_drop(view);
+    win.destroy();
     spin(50);
     clear_calls();
 }
@@ -560,21 +381,21 @@ fn progress() {
     clear_calls();
     let (app, win) = app_new();
     let h = handlers(true, false, false);
-    let list = list_new(app, h);
-    show_window(win, list);
-    let view = view_of(list);
+    let list = &disk_usage_list_new(app, h);
+    show_window(&win, list);
+    let view = &view_of(list);
     let root = folder_new();
     let mut snap = DiskScanSnapshot { size: 1000, ..Default::default() };
     // Nothing yet: no row
     show_progress(list, &snap);
     assert_eq!(n_items(view), 0);
-    snap.top.push(child(&root, 1));
+    snap.top.push(node(&root, 1));
     show_progress(list, &snap);
     assert_eq!(n_items(view), 1);
     assert_eq!(calls(), "[selected b]");
     clear_calls();
     // A folder more, the root's files: the row selected kept
-    snap.top.push(child(&root, 0));
+    snap.top.push(node(&root, 0));
     snap.top_total = 2;
     snap.root_files_count = 3;
     snap.root_files_size = 250;
@@ -616,7 +437,6 @@ fn progress() {
     show_progress(list, &snap);
     assert_eq!(n_items(view), 3);
     assert!(cells(view).contains("|3 files|"));
-    // SAFETY: the window
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
     clear_calls();
 }

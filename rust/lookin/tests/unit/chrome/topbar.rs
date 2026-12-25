@@ -11,7 +11,6 @@ use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -192,7 +191,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -223,7 +222,7 @@ fn go(dir: &str) {
     let end = Instant::now() + Duration::from_secs(10);
     while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }

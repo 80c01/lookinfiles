@@ -8,7 +8,7 @@ use lookin::git::git_stage::*;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
 use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "git_stage",
@@ -367,7 +367,7 @@ fn write_wait(fx: &Fixture, op: c_int, paths: Option<&[&str]>, message: Option<&
     });
     while out.borrow().is_none() {
         // SAFETY: the default main context
-        unsafe { gffi::g_main_context_iteration(null_mut(), 1) };
+        crate::support::iterate(true);
     }
     let v = out.borrow_mut().take().unwrap();
     String::from_utf8(v).unwrap()

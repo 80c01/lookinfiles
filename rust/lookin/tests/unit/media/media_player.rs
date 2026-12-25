@@ -161,19 +161,19 @@ mod played {
     use super::*;
     use crate::support::{cstr, iterate};
     use gtk4::gdk::ffi as gdk;
-    use gtk4::glib::ffi as glib;
+    
 
     pub use lookin::core::countdown::SECOND;
 
     fn now() -> i64 {
         // SAFETY: a plain GLib call
-        unsafe { glib::g_get_monotonic_time() }
+        gtk4::glib::monotonic_time()
     }
 
     fn idle() {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 

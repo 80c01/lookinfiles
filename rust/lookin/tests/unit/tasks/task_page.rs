@@ -67,7 +67,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }

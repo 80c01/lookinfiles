@@ -99,7 +99,7 @@ mod t {
         let end = Instant::now() + Duration::from_millis(ms);
         while Instant::now() < end {
             // SAFETY: the default context, main thread
-            if unsafe { gl::g_main_context_iteration(null_mut(), 0) } == 0 {
+            if !crate::support::iterate(false) {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
@@ -110,7 +110,7 @@ mod t {
         let end = Instant::now() + Duration::from_secs(10);
         while !cond() && Instant::now() < end {
             // SAFETY: as in spin()
-            if unsafe { gl::g_main_context_iteration(null_mut(), 0) } == 0 {
+            if !crate::support::iterate(false) {
                 std::thread::sleep(Duration::from_millis(2));
             }
         }

@@ -110,7 +110,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -123,7 +123,7 @@ fn reload() {
     let end = Instant::now() + Duration::from_secs(10);
     while row_named("big.bin").is_none() && Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -622,7 +622,7 @@ fn branches_case() {
     let end = Instant::now() + Duration::from_secs(30);
     while !events().contains("[git]") && !text(notice()).starts_with("Could not") && Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1)); // leave the CPU to the checkout
         }
     }

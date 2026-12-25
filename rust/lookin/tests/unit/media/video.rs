@@ -17,7 +17,6 @@ use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
 use crate::support::{borrowed, iterate, owned, setenv, skip, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
                            video_preview_seek_key, video_preview_stop, video_preview_toggle_play};
@@ -63,13 +62,13 @@ type W = *mut g::GtkWidget;
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn idle() {
     if !iterate(false) {
         // SAFETY: a plain GLib call
-        unsafe { glib::g_usleep(1000) };
+        gtk4::glib::usleep(1000);
     }
 }
 

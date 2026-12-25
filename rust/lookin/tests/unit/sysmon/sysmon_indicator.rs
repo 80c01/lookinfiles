@@ -8,7 +8,6 @@ use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};
-use glib::ffi::g_usleep;
 use glib::gobject_ffi::g_signal_emit_by_name;
 use gtk4::prelude::ObjectType;
 use gtk4::ffi as g;
@@ -34,7 +33,7 @@ fn spin(ms: u64) {
     while Instant::now() < end {
         if !iterate(false) {
             // SAFETY: a plain sleep
-            unsafe { g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

@@ -198,7 +198,7 @@ fn shows(path: Option<&str>, name: Option<&str>, kind: c_int) {
 
 fn now() -> i64 {
     // SAFETY: a plain GLib call
-    unsafe { glib::g_get_monotonic_time() }
+    gtk4::glib::monotonic_time()
 }
 
 fn spin(ms: i64) {
@@ -206,7 +206,7 @@ fn spin(ms: i64) {
     while now() < end {
         if !iterate(false) {
             // SAFETY: a plain GLib call
-            unsafe { glib::g_usleep(1000) };
+            gtk4::glib::usleep(1000);
         }
     }
 }

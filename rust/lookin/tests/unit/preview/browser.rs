@@ -402,9 +402,9 @@ mod engine {
     /// Until the condition, 5 s at most
     pub fn wait_for(mut cond: impl FnMut() -> bool) {
         // SAFETY: a plain GLib call
-        let end = unsafe { glib::g_get_monotonic_time() } + 5 * 1_000_000;
+        let end = gtk4::glib::monotonic_time() + 5 * 1_000_000;
         // SAFETY: as above
-        while !cond() && unsafe { glib::g_get_monotonic_time() } < end {
+        while !cond() && gtk4::glib::monotonic_time() < end {
             iterate(false);
         }
         assert!(cond());

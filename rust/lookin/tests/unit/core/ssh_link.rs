@@ -178,7 +178,7 @@ mod t {
         // callback on this thread only
         unsafe {
             while std::ptr::read_volatile(slot).is_null() {
-                gl::g_main_context_iteration(null_mut(), 1);
+                crate::support::iterate(true);
             }
             std::ptr::replace(slot, null_mut())
         }
@@ -531,7 +531,7 @@ mod t {
         let until = Instant::now() + Duration::from_millis(450);
         while Instant::now() < until {
             // SAFETY: the default context, main thread
-            unsafe { gl::g_main_context_iteration(null_mut(), 0) };
+            crate::support::iterate(false);
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(is_up(link));

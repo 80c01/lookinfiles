@@ -11,7 +11,6 @@ use crate::support::raw::SetC as _;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
@@ -21,7 +20,6 @@ use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab, IPYNB_RUN_ERRO
 use std::cell::RefCell;
 use std::ffi::c_uint;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -137,7 +135,7 @@ unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
 
 fn iterate_blocking() {
     // SAFETY: the default main context, on the main thread
-    unsafe { gl::g_main_context_iteration(null_mut(), 1) };
+    crate::support::iterate(true);
 }
 
 /// Spin until no cell runs (at most 10 s)

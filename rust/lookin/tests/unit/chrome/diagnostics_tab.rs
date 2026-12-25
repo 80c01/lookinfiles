@@ -149,7 +149,7 @@ fn iterate_for(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 
@@ -158,7 +158,7 @@ fn wait_checked(app: App) {
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end && info_text(app) == "Checking…" {
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
     assert_ne!(info_text(app), "Checking…");
     iterate_for(100);

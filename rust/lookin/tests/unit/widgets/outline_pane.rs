@@ -21,7 +21,6 @@ use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -76,7 +75,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }

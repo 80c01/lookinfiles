@@ -198,22 +198,19 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's objects and the tabs opened, freed once
-    unsafe {
-        code_intel_shutdown(w.app);
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        for t in crate::support::editor::list_tabs(&(*w.app).editors) {
-            if (*t).view.is_set() {
-                unref((*t).view.ptr());
-            }
-            unref((*t).buffer.ptr());
-            (*t).path.clear();
-            (*t).name.clear();
-            drop(t);
+    code_intel_shutdown(w.app);
+    while crate::support::iterate(false) {}
+    for t in crate::support::editor::list_tabs(&(*w.app).editors) {
+        if (*t).view.is_set() {
+            unref((*t).view.ptr());
         }
-        (*w.app).editors.borrow_mut().clear();
-        THE_APP.set(None);
+        unref((*t).buffer.ptr());
+        (*t).path.clear();
+        (*t).name.clear();
+        drop(t);
     }
+    (*w.app).editors.borrow_mut().clear();
+    THE_APP.set(None);
 }
 
 /// The answer to the nth request of method: JSON (None: the server

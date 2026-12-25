@@ -127,7 +127,7 @@ fn wait_ms(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 
@@ -692,7 +692,7 @@ fn wait_watch_ended(t: &Tab) {
     let end = Instant::now() + Duration::from_secs(8);
     while watch_of(t).is_some() && Instant::now() < end {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
     assert!(watch_of(t).is_none());
 }

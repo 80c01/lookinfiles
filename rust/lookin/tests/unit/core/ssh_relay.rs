@@ -759,7 +759,7 @@ mod t {
 
     fn drain_context() {
         // SAFETY: the default context, main thread
-        while unsafe { gl::g_main_context_iteration(null_mut(), 0) } != 0 {}
+        while crate::support::iterate(false) {}
     }
 
     pub fn session_argv_dispatch() {

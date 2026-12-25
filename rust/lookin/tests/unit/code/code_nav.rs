@@ -238,18 +238,15 @@ fn write_file(rel: &str, text: &str) {
 
 fn spin_until_logged(what: &str) {
     let until = Instant::now() + Duration::from_secs(10);
-    // SAFETY: the default main context
-    unsafe {
-        while !log_str().contains(what) && Instant::now() < until {
-            if glib::ffi::g_main_context_iteration(null_mut(), 0) == 0 {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-        // what is queued as well
-        for _ in 0..20 {
-            while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
+    while !log_str().contains(what) && Instant::now() < until {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+    // what is queued as well
+    for _ in 0..20 {
+        while crate::support::iterate(false) {}
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -287,15 +284,12 @@ fn free_tab(t: Tab) {
 
 fn world_free() {
     let app = app();
-    // SAFETY: the world's app and its tabs
-    unsafe {
-        code_intel_shutdown(app);
-        while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        for t in crate::support::editor::list_tabs(&(*app).editors) {
-            free_tab(t);
-        }
-        (*app).editors.borrow_mut().clear();
+    code_intel_shutdown(app);
+    while crate::support::iterate(false) {}
+    for t in crate::support::editor::list_tabs(&(*app).editors) {
+        free_tab(t);
     }
+    (*app).editors.borrow_mut().clear();
     // app leaks: the navigation state has no free function
     log_clear();
 }

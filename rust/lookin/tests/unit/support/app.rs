@@ -34,6 +34,26 @@ pub fn with_notebook(app: App) -> *mut GtkWidget {
     }
 }
 
+/// app.notebook: a new preview notebook, held by the case (the Slot is weak)
+pub fn new_notebook(app: App) -> gtk4::Notebook {
+    let nb = gtk4::Notebook::new();
+    app.notebook.set(Some(nb.upcast_ref()));
+    nb
+}
+
+/// The preview notebook of the application
+#[track_caller]
+pub fn notebook(app: App) -> gtk4::Notebook {
+    crate::support::gui::to(app.notebook.get().expect("app.notebook"))
+}
+
+/// A new window as app.window, not shown
+pub fn new_window(app: App) -> gtk4::Window {
+    let win = gtk4::Window::new();
+    app.window.set(Some(&win));
+    win
+}
+
 /// The editor area: app->editor_paned (horizontal) whose end child is
 /// app->editor_box (vertical), holding app->editor_notebook (floating, as
 /// GTK gives them)

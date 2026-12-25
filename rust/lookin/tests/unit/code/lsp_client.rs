@@ -125,7 +125,7 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
         // timeout source wakes it)
         unsafe {
             let t = glib::ffi::g_timeout_add(50, Some(wake), null_mut());
-            glib::ffi::g_main_context_iteration(null_mut(), 1);
+            crate::support::iterate(true);
             glib::ffi::g_source_remove(t);
         }
         timed_out = Instant::now() >= end;
@@ -263,7 +263,7 @@ fn requests() {
     // Let the exit / reaping run
     for _ in 0..50 {
         // SAFETY: the default main context
-        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
     }
 }
 

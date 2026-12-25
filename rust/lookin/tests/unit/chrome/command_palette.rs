@@ -119,7 +119,7 @@ fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         // SAFETY: GTK initialized
-        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+        if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -242,7 +242,7 @@ fn query(q: &str) {
         g::gtk_editable_set_text(entry().cast(), c.as_ptr());
         let end = Instant::now() + Duration::from_secs(5);
         while REPORTED.with(|r| r.borrow().as_deref() != Some(q)) && Instant::now() < end {
-            if gffi::g_main_context_iteration(null_mut(), 0) == 0 {
+            if !crate::support::iterate(false) {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }

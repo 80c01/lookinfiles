@@ -93,9 +93,9 @@ fn wait_read(r: *mut Read) {
     // SAFETY: the default main context; r live, read volatile
     unsafe {
         let done = || std::ptr::read_volatile(&raw const (*r).done);
-        let end = glib::ffi::g_get_monotonic_time() + 3 * glib::ffi::G_USEC_PER_SEC as i64;
-        while !done() && glib::ffi::g_get_monotonic_time() < end {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
+        let end = gtk4::glib::monotonic_time() + 3 * glib::ffi::G_USEC_PER_SEC as i64;
+        while !done() && gtk4::glib::monotonic_time() < end {
+            crate::support::iterate(false);
         }
         assert!(done());
     }

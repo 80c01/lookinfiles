@@ -150,7 +150,7 @@ fn seen_at(align: f64) -> f64 {
 
 fn iterate() {
     // SAFETY: GTK initialized
-    if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+    if !crate::support::iterate(false) {
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -286,7 +286,7 @@ fn setup() {
         let end = Instant::now() + Duration::from_secs(5);
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
         while r.height == 0 && Instant::now() < end {
-            gffi::g_main_context_iteration(null_mut(), 0);
+            crate::support::iterate(false);
             g::gtk_text_view_get_visible_rect((*tab(1)).view.ptr().cast(), &mut r);
         }
         (*app).window.set_ptr(win.cast());
@@ -364,7 +364,7 @@ fn focus(t: usize) {
         g::gtk_widget_grab_focus(v);
         let end = Instant::now() + Duration::from_secs(2);
         while g::gtk_widget_has_focus(v) == 0 && Instant::now() < end {
-            gffi::g_main_context_iteration(null_mut(), 0);
+            crate::support::iterate(false);
         }
         assert!(g::gtk_widget_has_focus(v) != 0);
     }
@@ -619,7 +619,7 @@ fn ctrl_click_poppler() {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        crate::support::iterate(false);
         if insert_line(1).0 == 6 || Instant::now() >= until {
             break;
         }
