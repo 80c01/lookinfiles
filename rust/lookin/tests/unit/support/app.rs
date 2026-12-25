@@ -4,9 +4,9 @@
 //! fields, the notice shown, the main loop spun for a while.
 
 use crate::support::raw_slots::SetPtr;
-use crate::support::raw::{app_notice, app_notice_get};
+use lookin::core::app_events;
 use lookin::core::app_types::App;
-use super::{borrowed, cstr, iterate};
+use super::{cstr, iterate};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -15,7 +15,6 @@ use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::workspace::workspace::workspaces_init;
 use std::ffi::c_char;
-use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 /// A new AppData (`AppData::new()`: as `g_new0(AppData, 1)`), never freed,
@@ -131,16 +130,19 @@ pub fn gstr(s: &str) -> *mut c_char {
     unsafe { glib::ffi::g_strdup(c.as_ptr()) }
 }
 
-/// The notice shown (`app_notice_get(app, NULL, NULL)`)
+/// The notice shown
 pub fn notice(app: App) -> Option<String> {
-    // SAFETY: a live AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())).map(str::to_string) }
+    app_events::notice_get(app).0.map(|t| String::from_utf8(t).expect("UTF-8"))
 }
 
-/// No notice (`app_notice(app, NULL, FALSE)`)
+/// The number of the notice shown
+pub fn notice_serial(app: App) -> u32 {
+    app_events::notice_get(app).2
+}
+
+/// No notice
 pub fn notice_clear(app: App) {
-    // SAFETY: a live AppData
-    unsafe { app_notice(app, null(), 0) };
+    app_events::notice(app, None, false);
 }
 
 /// Spin the main loop for ms milliseconds

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	4568	4996	398	0	0	24
+# total	4374	4817	396	0	0	23
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -79,7 +79,7 @@ rust/lookin/src/tools/bench_tool.rs	5	0	0	0	0	0
 rust/lookin/src/widgets/dialog.rs	1	1	2	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	1	0	0	0	0	0
 rust/lookin/src/widgets/tab_drop.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/app/main_app.rs	16	9	1	0	0	1
+rust/lookin/tests/unit/app/main_app.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_clip.rs	16	25	3	0	0	0
 rust/lookin/tests/unit/canvas/canvas_crop.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_drag.rs	7	7	1	0	0	0
@@ -115,7 +115,6 @@ rust/lookin/tests/unit/chrome/topbar.rs	23	26	0	0	0	0
 rust/lookin/tests/unit/chrome/ui.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/chrome/welcome_tab.rs	7	4	0	0	0	0
-rust/lookin/tests/unit/clock/clock_pill.rs	28	4	0	0	0	0
 rust/lookin/tests/unit/code/code_actions.rs	10	6	0	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	10	4	0	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	2	1	0	0	0	0
@@ -149,10 +148,6 @@ rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/vfs.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/debug/debug_config_view.rs	18	21	0	0	0	0
-rust/lookin/tests/unit/debug/debug_launch.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/debug/debug_session.rs	12	11	0	0	0	0
-rust/lookin/tests/unit/debug/debug_tab.rs	14	23	0	0	0	0
 rust/lookin/tests/unit/editor/editor.rs	38	27	1	0	0	0
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	56	61	2	0	0	0
@@ -249,8 +244,6 @@ rust/lookin/tests/unit/media/media_player.rs	17	5	0	0	0	0
 rust/lookin/tests/unit/media/track_menu.rs	22	2	0	0	0	0
 rust/lookin/tests/unit/media/video.rs	19	3	0	0	0	0
 rust/lookin/tests/unit/media/video_tab.rs	63	17	1	0	0	0
-rust/lookin/tests/unit/notes/notes.rs	15	10	1	0	0	0
-rust/lookin/tests/unit/notes/notes_store.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/office/doc_pages.rs	2	4	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
@@ -289,7 +282,7 @@ rust/lookin/tests/unit/search/deep_search_tab.rs	35	4	1	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	23	2	0	0	0	0
 rust/lookin/tests/unit/search/quick_open.rs	21	8	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	27	3	2	0	0	0
-rust/lookin/tests/unit/support/app.rs	8	3	0	0	0	0
+rust/lookin/tests/unit/support/app.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
 rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
@@ -318,13 +311,6 @@ rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/vte_terminal.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
 rust/lookin/tests/unit/support/zip_builder.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	8	7	0	0	0	0
-rust/lookin/tests/unit/sysmon/sysmon_procs.rs	19	24	0	0	0	0
-rust/lookin/tests/unit/sysmon/sysmon_tab.rs	12	18	0	0	0	0
-rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/tasks/task_page.rs	20	35	0	0	0	0
-rust/lookin/tests/unit/tasks/task_picker.rs	18	12	0	0	0	0
-rust/lookin/tests/unit/tasks/task_run.rs	14	7	0	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/terminal/terminal.rs	34	26	0	0	0	0

@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 4568 | -15773 |
-| raw_ptr | 38798 | 4996 | -33802 |
-| extern_fn | 6957 | 398 | -6559 |
+| unsafe | 20341 | 4374 | -15967 |
+| raw_ptr | 38798 | 4817 | -33981 |
+| extern_fn | 6957 | 396 | -6561 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 24 | -240 |
+| transmute | 264 | 23 | -241 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 

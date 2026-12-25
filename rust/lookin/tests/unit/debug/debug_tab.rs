@@ -6,22 +6,17 @@
 //! it was, another workspace's tab parked and shown again. Needs a display:
 //! skipped without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{new_notebook, notebook, spin};
+use crate::support::gui::{all_of, buffer_text, click, emit, label_text, nth, sensitive, tags_at, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, setenv, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkNotebook, GtkTextBuffer, GtkTextIter, GtkWidget};
-use gtk4::gio::ffi as gio;
+use crate::support::display::no_display;
+use crate::support::{setenv, Suite};
 use lookin::core::app_types::VirtualLayout;
 use lookin::debug::debug_tab::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint};
-use std::mem::MaybeUninit;
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "debug_tab",
@@ -64,119 +59,47 @@ fn evaluate(expression: &str) {
     push(format!("eval {expression};"));
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-/// The n-th widget of type t under w, depth first
-fn find(w: *mut GtkWidget, t: glib::ffi::GType, n: &mut i32) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            let hit = *n == 0;
-            *n -= 1;
-            if hit {
-                return w;
-            }
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find(c, t, n);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut n: i32) -> *mut GtkWidget {
-    find(w, t, &mut n)
-}
-
-fn button(page: *mut GtkWidget, tip: &str) -> *mut GtkWidget {
-    let mut i = 0;
-    loop {
-        // SAFETY: GTK types; a live button
-        unsafe {
-            let b = nth(page, g::gtk_button_get_type(), i);
-            assert!(!b.is_null());
-            if borrowed(g::gtk_widget_get_tooltip_text(b)) == Some(tip) {
-                return b;
-            }
-        }
-        i += 1;
-    }
+fn button(page: &Widget, tip: &str) -> gtk4::Button {
+    all_of::<gtk4::Button>(page).into_iter().find(|b| b.tooltip_text().as_deref() == Some(tip)).expect(tip)
 }
 
 struct Fixture {
     app: App,
-    win: *mut GtkWidget,
+    win: gtk4::Window,
 }
 
 fn setup() -> Fixture {
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).num_workspaces.set(2);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        let win = display::window((*app).notebook.ptr());
-        g::gtk_window_set_default_size(win.cast(), 900, 700);
-        (*app).window.set_ptr(win.cast());
-        let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch), evaluate: Some(evaluate) };
-        debug_tab_set_actions(Some(&a));
-        CALLS.with(|c| c.borrow_mut().clear());
-        Fixture { app, win }
-    }
+    let app = crate::support::app::app_new();
+    app.num_workspaces.set(2);
+    let nb = new_notebook(app);
+    nb.append_page(&gtk4::Label::new(Some("preview")), None::<&Widget>);
+    let win = window(&nb);
+    win.set_default_size(900, 700);
+    app.window.set(Some(win.upcast_ref()));
+    let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch), evaluate: Some(evaluate) };
+    debug_tab_set_actions(Some(&a));
+    CALLS.with(|c| c.borrow_mut().clear());
+    Fixture { app, win }
 }
 
 fn teardown(f: &Fixture) {
-    // SAFETY: the fixture of setup()
-    unsafe {
-        debug_tab_set_actions(None);
-        g::gtk_window_destroy(f.win.cast());
-        spin(20);
-        if (*f.app).debug_parked_page.is_set() {
-            (*f.app).debug_parked_page.clear();
-            (*f.app).debug_parked_page.clear();
-        }
-        for i in 0..(*f.app).num_workspaces.get() as usize {
-            let ws = &f.app.workspaces[i];
-            ws.debug_page.clear();
-        }
+    debug_tab_set_actions(None);
+    f.win.destroy();
+    spin(20);
+    f.app.debug_parked_page.clear();
+    for i in 0..f.app.num_workspaces.get() as usize {
+        let ws = &f.app.workspaces[i];
+        ws.debug_page.clear();
     }
     // f.app kept: the page freed later may still point to it
 }
 
-fn status(page: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: GTK types
-    nth(page, unsafe { g::gtk_label_get_type() }, 0)
+fn status(page: &Widget) -> gtk4::Label {
+    nth(page, 0)
 }
 
-fn label_text(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }
-}
-
-fn label_markup(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_label(w.cast())) }
-}
-
-fn sensitive(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_sensitive(w) != 0 }
-}
-
-fn page_of(f: &Fixture) -> *mut GtkWidget {
-    (*f.app).debug_page.ptr()
+fn page_of(f: &Fixture) -> Widget {
+    f.app.debug_page.get().expect("the tab")
 }
 
 fn state() {
@@ -184,66 +107,48 @@ fn state() {
         return;
     }
     let f = setup();
-    // SAFETY (the calls of the case): the fixture's AppData and widgets
-    unsafe {
-        debug_tab_show(f.app, true);
-        let page = page_of(&f);
-        assert!(!page.is_null());
-        assert!((*f.app).debug_session_page.ptr() == page);
-        let nb: *mut GtkNotebook = (*f.app).notebook.ptr().cast();
-        assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        assert_eq!(g::gtk_notebook_get_current_page(nb), 1);
-        assert!(g::gtk_notebook_get_tab_reorderable(nb, page) != 0);
-        assert!(g::gtk_notebook_get_tab_detachable(nb, page) != 0);
-        assert!(debug_tab_open(f.app).map(|p| gtk4::glib::object::ObjectType::as_ptr(&p)) == Some(page));
-        assert_eq!(label_text(status(page)), Some("Not debugging (F5 starts)"));
-        let cont = button(page, "Start or Continue (F5)");
-        let pause = button(page, "Pause (F6)");
-        let over = button(page, "Step Over (F10)");
-        let stop = button(page, "Stop (Shift+F5)");
-        let entry = nth(page, g::gtk_entry_get_type(), 0);
-        assert!(g::gtk_widget_has_css_class(entry, c"debug-eval".as_ptr()) != 0);
-        assert!(sensitive(cont));
-        assert!(!sensitive(pause));
-        assert!(!sensitive(stop));
-        assert!(!sensitive(entry));
-        debug_tab_set_state(f.app, DEBUG_STATE_RUNNING, Some(b"a <b> & c"));
-        assert_eq!(label_markup(status(page)), Some("<b>Running</b>  a &lt;b&gt; &amp; c"));
-        assert!(!sensitive(cont));
-        assert!(sensitive(pause));
-        assert!(!sensitive(over));
-        assert!(sensitive(stop));
-        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, Some(b""));
-        assert_eq!(label_markup(status(page)), Some("<b>Paused</b>"));
-        assert!(sensitive(cont));
-        assert!(!sensitive(pause));
-        assert!(sensitive(over));
-        assert!(sensitive(entry));
-        debug_tab_set_state(f.app, DEBUG_STATE_STARTING, None);
-        assert_eq!(label_text(status(page)), Some("Starting…"));
-        // The buttons call the actions
-        gobject::g_signal_emit_by_name(stop.cast(), c"clicked".as_ptr());
-        assert_eq!(calls(), "act 6;");
-    }
+    debug_tab_show(f.app, true);
+    let page = &page_of(&f);
+    assert!(f.app.debug_session_page.get().as_ref() == Some(page));
+    let nb = &notebook(f.app);
+    assert_eq!(nb.n_pages(), 2);
+    assert_eq!(nb.current_page(), Some(1));
+    assert!(nb.tab_is_reorderable(page));
+    assert!(nb.tab_is_detachable(page));
+    assert!(debug_tab_open(f.app).as_ref() == Some(page));
+    assert_eq!(label_text(status(page)), "Not debugging (F5 starts)");
+    let cont = &button(page, "Start or Continue (F5)");
+    let pause = &button(page, "Pause (F6)");
+    let over = &button(page, "Step Over (F10)");
+    let stop = &button(page, "Stop (Shift+F5)");
+    let entry = &nth::<gtk4::Entry>(page, 0);
+    assert!(entry.has_css_class("debug-eval"));
+    assert!(sensitive(cont));
+    assert!(!sensitive(pause));
+    assert!(!sensitive(stop));
+    assert!(!sensitive(entry));
+    debug_tab_set_state(f.app, DEBUG_STATE_RUNNING, Some(b"a <b> & c"));
+    assert_eq!(status(page).label(), "<b>Running</b>  a &lt;b&gt; &amp; c");
+    assert!(!sensitive(cont));
+    assert!(sensitive(pause));
+    assert!(!sensitive(over));
+    assert!(sensitive(stop));
+    debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, Some(b""));
+    assert_eq!(status(page).label(), "<b>Paused</b>");
+    assert!(sensitive(cont));
+    assert!(!sensitive(pause));
+    assert!(sensitive(over));
+    assert!(sensitive(entry));
+    debug_tab_set_state(f.app, DEBUG_STATE_STARTING, None);
+    assert_eq!(label_text(status(page)), "Starting…");
+    // The buttons call the actions
+    click(stop);
+    assert_eq!(calls(), "act 6;");
     teardown(&f);
 }
 
-fn buffer_text(buf: *mut GtkTextBuffer) -> String {
-    // SAFETY: a live buffer; the text freed here
-    unsafe {
-        let mut a = MaybeUninit::<GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buf, a.as_mut_ptr(), b.as_mut_ptr());
-        let t = g::gtk_text_buffer_get_text(buf, a.as_ptr(), b.as_ptr(), 0);
-        let s = borrowed(t).unwrap().to_owned();
-        gffi::g_free(t.cast());
-        s
-    }
-}
-
-fn console_buffer(page: *mut GtkWidget) -> *mut GtkTextBuffer {
-    // SAFETY: the page's text view
-    unsafe { g::gtk_text_view_get_buffer(nth(page, g::gtk_text_view_get_type(), 0).cast()) }
+fn console_buffer(page: &Widget) -> gtk4::TextBuffer {
+    nth::<gtk4::TextView>(page, 0).buffer()
 }
 
 fn console() {
@@ -251,57 +156,42 @@ fn console() {
         return;
     }
     let f = setup();
-    // SAFETY (the calls of the case): the fixture's AppData and widgets
-    unsafe {
-        debug_tab_show(f.app, false);
-        let page = page_of(&f);
-        let buf = console_buffer(page);
-        debug_tab_append(f.app, b"out\n", DEBUG_OUT_PROGRAM);
-        debug_tab_append(f.app, b"err\xff\n", DEBUG_OUT_ERROR);
-        debug_tab_append(f.app, b"info\n", DEBUG_OUT_INFO);
-        debug_tab_append(f.app, b"res\n", DEBUG_OUT_RESULT);
-        assert_eq!(buffer_text(buf), "out\nerr\u{fffd}\ninfo\nres\n");
-        const TAGS: [Option<&str>; 4] = [None, Some("debug-error"), Some("debug-info"), Some("debug-result")];
-        for (line, want) in TAGS.iter().enumerate() {
-            let mut a = MaybeUninit::<GtkTextIter>::uninit();
-            g::gtk_text_buffer_get_iter_at_line(buf, a.as_mut_ptr(), line as c_int);
-            let tags = g::gtk_text_iter_get_tags(a.as_ptr());
-            match want {
-                None => assert!(tags.is_null()),
-                Some(want) => {
-                    assert_eq!(gffi::g_slist_length(tags), 1);
-                    let mut name: *mut c_char = null_mut();
-                    gobject::g_object_get((*tags).data.cast(), c"name".as_ptr(), &mut name as *mut *mut c_char, null::<c_char>());
-                    assert_eq!(borrowed(name), Some(*want));
-                    gffi::g_free(name.cast());
-                }
-            }
-            gffi::g_slist_free(tags);
-        }
-        // An expression: echoed, evaluated, the entry emptied; none when empty
-        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, None);
-        let entry = nth(page, g::gtk_entry_get_type(), 0);
-        g::gtk_editable_set_text(entry.cast(), c"x + 1".as_ptr());
-        gobject::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
-        assert_eq!(calls(), "eval x + 1;");
-        assert_eq!(borrowed(g::gtk_editable_get_text(entry.cast())), Some(""));
-        gobject::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
-        assert_eq!(calls(), "eval x + 1;");
-        assert!(buffer_text(buf).ends_with("res\n> x + 1\n"));
-        debug_tab_clear(f.app);
-        assert_eq!(g::gtk_text_buffer_get_char_count(buf), 0);
-        // Past 2 M characters, the first half (1 M) goes before the next text
-        // (the tab not in front: no layout of it all)
-        let len = 800000usize;
-        let mut big = vec![b'a'; len];
-        for _ in 0..3 {
-            debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
-        }
-        assert_eq!(g::gtk_text_buffer_get_char_count(buf), 2400000);
-        big[0] = b'z';
-        debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
-        assert_eq!(g::gtk_text_buffer_get_char_count(buf), 3200000 - 1024 * 1024);
+    debug_tab_show(f.app, false);
+    let page = &page_of(&f);
+    let buf = &console_buffer(page);
+    debug_tab_append(f.app, b"out\n", DEBUG_OUT_PROGRAM);
+    debug_tab_append(f.app, b"err\xff\n", DEBUG_OUT_ERROR);
+    debug_tab_append(f.app, b"info\n", DEBUG_OUT_INFO);
+    debug_tab_append(f.app, b"res\n", DEBUG_OUT_RESULT);
+    assert_eq!(buffer_text(buf, false), "out\nerr\u{fffd}\ninfo\nres\n");
+    const TAGS: [Option<&str>; 4] = [None, Some("debug-error"), Some("debug-info"), Some("debug-result")];
+    for (line, want) in TAGS.iter().enumerate() {
+        let at = buf.iter_at_line(line as c_int).unwrap().offset();
+        assert_eq!(tags_at(buf, at), want.map(str::to_string).into_iter().collect::<Vec<_>>());
     }
+    // An expression: echoed, evaluated, the entry emptied; none when empty
+    debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, None);
+    let entry = &nth::<gtk4::Entry>(page, 0);
+    entry.set_text("x + 1");
+    emit(entry, "activate");
+    assert_eq!(calls(), "eval x + 1;");
+    assert_eq!(entry.text(), "");
+    emit(entry, "activate");
+    assert_eq!(calls(), "eval x + 1;");
+    assert!(buffer_text(buf, false).ends_with("res\n> x + 1\n"));
+    debug_tab_clear(f.app);
+    assert_eq!(buf.char_count(), 0);
+    // Past 2 M characters, the first half (1 M) goes before the next text
+    // (the tab not in front: no layout of it all)
+    let len = 800000usize;
+    let mut big = vec![b'a'; len];
+    for _ in 0..3 {
+        debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
+    }
+    assert_eq!(buf.char_count(), 2400000);
+    big[0] = b'z';
+    debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
+    assert_eq!(buf.char_count(), 3200000 - 1024 * 1024);
     teardown(&f);
 }
 
@@ -310,49 +200,44 @@ fn frames_scopes() {
         return;
     }
     let f = setup();
-    // SAFETY (the calls of the case): the fixture's AppData and widgets
-    unsafe {
-        debug_tab_show(f.app, true);
-        let page = page_of(&f);
-        spin(30);
-        debug_tab_set_frames(f.app, &["main  main.c:3", "start"], 1);
-        let fsel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 0).cast());
-        assert_eq!(gio::g_list_model_get_n_items(fsel.cast()), 2);
-        assert_eq!(g::gtk_single_selection_get_selected(fsel.cast()), 1);
-        assert_eq!(calls(), ""); // set, not chosen
-        g::gtk_single_selection_set_selected(fsel.cast(), 0);
-        assert_eq!(calls(), "frame 0;");
-        CALLS.with(|c| c.borrow_mut().clear());
-        // The scopes: the ones to unfold unfolded at once; the children of a
-        // variable with a reference read once (the model asks them to know
-        // whether a row unfolds), none for a leaf
-        let scopes = gtk4::gio::ListStore::new::<DebugVar>();
-        let locals = DebugVar::new(b"Locals", None, None, 10);
-        locals.set_unfold(true);
-        scopes.append(&locals);
-        scopes.append(&DebugVar::new(b"Registers", None, Some(b""), 20));
-        scopes.append(&DebugVar::new(b"n", Some(b"1"), Some(b""), 0));
-        debug_tab_set_scopes(f.app, Some(&scopes));
-        let rows: *mut gio::GListModel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 1).cast()).cast();
-        assert!(calls().contains("fetch 10;"));
-        assert_eq!(gio::g_list_model_get_n_items(rows), 4); // Locals, x, Registers, n
-        let row: *mut g::GtkTreeListRow = gio::g_list_model_get_item(rows, 2).cast();
-        assert!(g::gtk_tree_list_row_is_expandable(row) != 0);
-        assert!(g::gtk_tree_list_row_get_expanded(row) == 0);
-        g::gtk_tree_list_row_set_expanded(row, 1);
-        g::gtk_tree_list_row_set_expanded(row, 0);
-        g::gtk_tree_list_row_set_expanded(row, 1); // read once
-        assert_eq!(gio::g_list_model_get_n_items(rows), 5); // Locals, x, Registers, x, n
-        assert_eq!(calls(), "fetch 10;fetch 20;");
-        gobject::g_object_unref(row.cast());
-        let row: *mut g::GtkTreeListRow = gio::g_list_model_get_item(rows, 4).cast();
-        assert!(g::gtk_tree_list_row_is_expandable(row) == 0); // no reference: a leaf
-        gobject::g_object_unref(row.cast());
-        debug_tab_set_scopes(f.app, None);
-        assert_eq!(gio::g_list_model_get_n_items(rows), 0);
-        debug_tab_set_frames(f.app, &[], 0);
-        assert_eq!(gio::g_list_model_get_n_items(fsel.cast()), 0);
-    }
+    debug_tab_show(f.app, true);
+    let page = &page_of(&f);
+    spin(30);
+    debug_tab_set_frames(f.app, &["main  main.c:3", "start"], 1);
+    let fsel: gtk4::SingleSelection = nth::<gtk4::ListView>(page, 0).model().and_downcast().unwrap();
+    assert_eq!(fsel.n_items(), 2);
+    assert_eq!(fsel.selected(), 1);
+    assert_eq!(calls(), ""); // set, not chosen
+    fsel.set_selected(0);
+    assert_eq!(calls(), "frame 0;");
+    CALLS.with(|c| c.borrow_mut().clear());
+    // The scopes: the ones to unfold unfolded at once; the children of a
+    // variable with a reference read once (the model asks them to know
+    // whether a row unfolds), none for a leaf
+    let scopes = gtk4::gio::ListStore::new::<DebugVar>();
+    let locals = DebugVar::new(b"Locals", None, None, 10);
+    locals.set_unfold(true);
+    scopes.append(&locals);
+    scopes.append(&DebugVar::new(b"Registers", None, Some(b""), 20));
+    scopes.append(&DebugVar::new(b"n", Some(b"1"), Some(b""), 0));
+    debug_tab_set_scopes(f.app, Some(&scopes));
+    let rows = nth::<gtk4::ListView>(page, 1).model().unwrap();
+    assert!(calls().contains("fetch 10;"));
+    assert_eq!(rows.n_items(), 4); // Locals, x, Registers, n
+    let row: gtk4::TreeListRow = rows.item(2).and_downcast().unwrap();
+    assert!(row.is_expandable());
+    assert!(!row.is_expanded());
+    row.set_expanded(true);
+    row.set_expanded(false);
+    row.set_expanded(true); // read once
+    assert_eq!(rows.n_items(), 5); // Locals, x, Registers, x, n
+    assert_eq!(calls(), "fetch 10;fetch 20;");
+    let row: gtk4::TreeListRow = rows.item(4).and_downcast().unwrap();
+    assert!(!row.is_expandable()); // no reference: a leaf
+    debug_tab_set_scopes(f.app, None);
+    assert_eq!(rows.n_items(), 0);
+    debug_tab_set_frames(f.app, &[], 0);
+    assert_eq!(fsel.n_items(), 0);
     teardown(&f);
 }
 
@@ -366,42 +251,39 @@ fn close_reopen() {
     }
     let f = setup();
     let app = f.app;
-    // SAFETY (the calls of the case): the fixture's AppData and widgets
-    unsafe {
-        debug_tab_show(app, true);
-        let page = (*app).debug_page.ptr();
-        debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
-        spin(30);
-        assert!(debug_tab_close_shown(app));
-        assert!(!(*app).debug_page.is_set());
-        assert!((*app).debug_parked_page.ptr() == page);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
-        assert!(!debug_tab_close_shown(app));
-        debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
-        debug_tab_reopen_closed(app);
-        assert!((*app).debug_page.ptr() == page);
-        assert!(!(*app).debug_parked_page.is_set());
-        assert_eq!(buffer_text(console_buffer(page)), "kept\nmore\n");
-        // Another workspace: the page parked with the one left, back with it
-        debug_tab_workspace_hidden(app, ws(app, 0));
-        assert!(!(*app).debug_page.is_set());
-        assert!((*ws(app, 0)).debug_page.ptr() == page);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
-        (*app).current_ws.set(1);
-        debug_tab_show(app, false); // a tab of its own takes the session
-        let other = (*app).debug_page.ptr();
-        assert!(!other.is_null() && other != page);
-        assert!((*app).debug_session_page.ptr() == other);
-        debug_tab_workspace_hidden(app, ws(app, 1));
-        (*app).current_ws.set(0);
-        debug_tab_workspace_shown(app, ws(app, 0));
-        assert!((*app).debug_page.ptr() == page);
-        assert!(!(*ws(app, 0)).debug_page.is_set());
-        debug_tab_workspace_removed(app, ws(app, 1));
-        assert!(!(*ws(app, 1)).debug_page.is_set());
-        debug_tab_close(app);
-        assert!(!(*app).debug_page.is_set());
-        assert!(!(*app).debug_parked_page.is_set()); // not the session's: gone
-    }
+    debug_tab_show(app, true);
+    let page = &app.debug_page.get().unwrap();
+    debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
+    spin(30);
+    assert!(debug_tab_close_shown(app));
+    assert!(!app.debug_page.is_set());
+    assert!(app.debug_parked_page.get().as_ref() == Some(page));
+    assert_eq!(notebook(app).n_pages(), 1);
+    assert!(!debug_tab_close_shown(app));
+    debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
+    debug_tab_reopen_closed(app);
+    assert!(app.debug_page.get().as_ref() == Some(page));
+    assert!(!app.debug_parked_page.is_set());
+    assert_eq!(buffer_text(&console_buffer(page), false), "kept\nmore\n");
+    // Another workspace: the page parked with the one left, back with it
+    debug_tab_workspace_hidden(app, ws(app, 0));
+    assert!(!app.debug_page.is_set());
+    assert!(ws(app, 0).debug_page.get().as_ref() == Some(page));
+    assert_eq!(notebook(app).n_pages(), 1);
+    app.current_ws.set(1);
+    debug_tab_show(app, false); // a tab of its own takes the session
+    let other = &app.debug_page.get().unwrap();
+    assert!(other != page);
+    assert!(app.debug_session_page.get().as_ref() == Some(other));
+    debug_tab_workspace_hidden(app, ws(app, 1));
+    app.current_ws.set(0);
+    debug_tab_workspace_shown(app, ws(app, 0));
+    assert!(app.debug_page.get().as_ref() == Some(page));
+    assert!(!ws(app, 0).debug_page.is_set());
+    debug_tab_workspace_removed(app, ws(app, 1));
+    assert!(!ws(app, 1).debug_page.is_set());
+    debug_tab_close(app);
+    assert!(!app.debug_page.is_set());
+    assert!(!app.debug_parked_page.is_set()); // not the session's: gone
     teardown(&f);
 }

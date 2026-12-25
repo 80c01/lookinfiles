@@ -7,25 +7,20 @@
 //! killed), a wait replaced by another, the state freed while a task runs;
 //! calls on NULL. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
+use crate::support::app::{new_notebook, new_window, notebook, notice, notice_serial, spin};
+use crate::support::gui::{buffer_text, click, emit, nth};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextIter, GtkWidget};
-use gtk4::gio::ffi as gio;
+use crate::support::{setenv, tmp_dir, Suite};
 use lookin::core::app_types::App;
 use lookin::tasks::task_run::*;
-use lookin::widgets::dialog::app_dialog_is_open;
-use crate::support::dialog::app_dialog_window_overlay_new;
+use lookin::widgets::dialog;
+use std::os::unix::ffi::OsStrExt;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 
-use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -59,15 +54,6 @@ fn told() -> String {
     TOLD.with(|t| t.borrow().clone())
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 /// Notes under name how a build went
 fn on_done(name: &'static str) -> impl FnOnce(c_int) {
     move |result| {
@@ -88,66 +74,20 @@ fn write_text(dir: &Path, rel: &str, text: &str) {
     assert!(std::fs::write(&path, text).is_ok());
 }
 
-fn notice_of(app: App) -> Option<&'static str> {
-    // SAFETY: the world's AppData
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
-}
-
-fn find(w: *mut GtkWidget, t: glib::ffi::GType, k: &mut i32) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            let hit = *k == 0;
-            *k -= 1;
-            if hit {
-                return w;
-            }
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find(c, t, k);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut k: i32) -> *mut GtkWidget {
-    find(w, t, &mut k)
-}
-
-fn build_page(app: App) -> *mut GtkWidget {
-    (*app).build_page.ptr()
+fn build_page(app: App) -> Widget {
+    app.build_page.get().expect("the Build page")
 }
 
 fn header(app: App) -> String {
-    // SAFETY: the Build page's first label
-    unsafe { borrowed(g::gtk_label_get_label(nth(build_page(app), g::gtk_label_get_type(), 0).cast())) }.unwrap().to_owned()
+    nth::<gtk4::Label>(build_page(app), 0).label().into()
 }
 
 fn output(app: App) -> String {
-    // SAFETY: the Build page's text view; the text freed here
-    unsafe {
-        let buf = g::gtk_text_view_get_buffer(nth(build_page(app), g::gtk_text_view_get_type(), 0).cast());
-        let mut a = MaybeUninit::<GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buf, a.as_mut_ptr(), b.as_mut_ptr());
-        let t = g::gtk_text_buffer_get_text(buf, a.as_ptr(), b.as_ptr(), 1);
-        let s = borrowed(t).unwrap().to_owned();
-        gffi::g_free(t.cast());
-        s
-    }
+    buffer_text(&nth::<gtk4::TextView>(build_page(app), 0).buffer(), true)
 }
 
 fn rows(app: App) -> c_uint {
-    // SAFETY: the Build page's list view
-    unsafe {
-        let list = nth(build_page(app), g::gtk_list_view_get_type(), 0);
-        gio::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
-    }
+    nth::<gtk4::ListView>(build_page(app), 0).model().unwrap().n_items()
 }
 
 /// Until told has n entries (20 s at most)
@@ -168,73 +108,48 @@ fn wait_told(n: usize) {
 /// Until the notice changes from before (10 s at most)
 fn wait_notice(app: App, before: c_uint) {
     let end = Instant::now() + Duration::from_secs(10);
-    let mut serial = before;
-    while serial == before && Instant::now() < end {
+    while notice_serial(app) == before && Instant::now() < end {
         if !crate::support::iterate(false) {
             std::thread::sleep(Duration::from_millis(2));
         }
-        // SAFETY: the world's AppData, a location
-        unsafe { app_notice_get(app, null_mut(), &mut serial) };
     }
-}
-
-fn serial_of(app: App) -> c_uint {
-    let mut serial = 0;
-    // SAFETY: the world's AppData, a location
-    unsafe { app_notice_get(app, null_mut(), &mut serial) };
-    serial
 }
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: gtk4::Window,
 }
 
 fn base_dir(app: App) -> PathBuf {
-    PathBuf::from({ crate::support::text(&(*app).base_dir).as_deref() }.unwrap())
-}
-
-fn dup(p: &Path) -> *mut c_char {
-    let c = cstr(p.to_str().unwrap());
-    // SAFETY: a C string
-    unsafe { gffi::g_strdup(c.as_ptr()) }
+    PathBuf::from(crate::support::text(&app.base_dir).unwrap())
 }
 
 fn world_new(base: &str) -> World {
     TOLD.with(|t| t.borrow_mut().clear());
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    let w = unsafe {
-        let app = crate::support::app::app_new();
-        let win = g::gtk_window_new();
-        (*app).window.set_ptr(win.cast());
-        g::gtk_window_set_default_size(win.cast(), 800, 600);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_button_new_with_label(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
-        g::gtk_window_present(win.cast());
-        let dir = TMP.with(|t| t.borrow().clone()).unwrap().join(base);
-        (*app).base_dir.set(lookin::glib::take(dup(&dir)).as_deref());
-        let _ = std::fs::create_dir_all(&dir);
-        World { app, win }
-    };
+    let app = crate::support::app::app_new();
+    let win = new_window(app);
+    win.set_default_size(800, 600);
+    let nb = new_notebook(app);
+    nb.append_page(&gtk4::Button::with_label("p"), Some(&gtk4::Label::new(Some("t"))));
+    win.set_child(Some(&dialog::window_overlay_new(Some(nb.upcast_ref()))));
+    win.present();
+    let dir = TMP.with(|t| t.borrow().clone()).unwrap().join(base);
+    app.base_dir.set(Some(dir.as_os_str().as_bytes()));
+    let _ = std::fs::create_dir_all(&dir);
     spin(50);
-    w
+    World { app, win }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the world's AppData and window
-    unsafe {
-        task_run_free(w.app);
-        g::gtk_window_destroy(w.win.cast());
-    }
+    task_run_free(w.app);
+    w.win.destroy();
     spin(30);
-    (*w.app).base_dir.clear();
+    w.app.base_dir.clear();
     TOLD.with(|t| t.borrow_mut().clear());
 }
 
 fn dialog_open(w: &World) -> bool {
-    // SAFETY: the world's window
-    unsafe { app_dialog_is_open(w.win.cast()) != 0 }
+    dialog::is_open(&w.win)
 }
 
 fn no_task() {
@@ -244,39 +159,36 @@ fn no_task() {
     let w = world_new("empty");
     let app = w.app;
     let base = base_dir(app);
-    // SAFETY (the calls of the case): the world's AppData, NULL
-    unsafe {
-        let before = serial_of(app);
-        task_run_build_then(app, on_done("a"));
-        wait_told(1);
-        assert_eq!(told(), "[a 1 no task]");
-        let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
-        assert_ne!(serial_of(app), before);
-        assert_eq!(notice_of(app), Some(want.as_str()));
-        assert!(!(*app).build_page.is_set());
-        assert!(task_run_stop(app) == 0);
-        // A broken tasks file: said
-        write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
-        let before = serial_of(app);
-        task_run_again(app);
-        wait_notice(app, before);
-        assert!(notice_of(app).unwrap().starts_with("Tasks file left out: "));
-        // Shift+F7 without tasks: no list
-        let before = serial_of(app);
-        task_run_choose(app);
-        wait_notice(app, before);
-        assert!(!dialog_open(&w));
-        // A document saved without a main one
-        write_text(&base, "loose.tex", "just text\n");
-        (*app).latex_saved_path.set(lookin::glib::take(dup(&base.join("loose.tex"))).as_deref());
-        let before = serial_of(app);
-        task_run_latex_saved(app);
-        assert!(!(*app).latex_saved_path.is_set());
-        wait_notice(app, before);
-        assert_eq!(notice_of(app), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
-        task_run_latex_saved(app); // nothing saved: nothing
-        // Calls on NULL
-    }
+    let before = notice_serial(app);
+    task_run_build_then(app, on_done("a"));
+    wait_told(1);
+    assert_eq!(told(), "[a 1 no task]");
+    let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
+    assert_ne!(notice_serial(app), before);
+    assert_eq!(notice(app).as_deref(), Some(want.as_str()));
+    assert!(!app.build_page.is_set());
+    assert!(task_run_stop(app) == 0);
+    // A broken tasks file: said
+    write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
+    let before = notice_serial(app);
+    task_run_again(app);
+    wait_notice(app, before);
+    assert!(notice(app).unwrap().starts_with("Tasks file left out: "));
+    // Shift+F7 without tasks: no list
+    let before = notice_serial(app);
+    task_run_choose(app);
+    wait_notice(app, before);
+    assert!(!dialog_open(&w));
+    // A document saved without a main one
+    write_text(&base, "loose.tex", "just text\n");
+    app.latex_saved_path.set(Some(base.join("loose.tex").as_os_str().as_bytes()));
+    let before = notice_serial(app);
+    task_run_latex_saved(app);
+    assert!(!app.latex_saved_path.is_set());
+    wait_notice(app, before);
+    assert_eq!(notice(app).as_deref(), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
+    task_run_latex_saved(app); // nothing saved: nothing
+    // Calls on NULL
     world_free(&w);
 }
 
@@ -286,21 +198,17 @@ const TASKS: &str = "[[task]]\nname = \"first <b>\"\ncommand = \"echo one; echo 
                      [[task]]\nname = \"long\"\ncommand = \"echo start; sleep 30; echo never\"\n";
 
 fn choose(w: &World, filter: &str) {
-    let before = serial_of(w.app);
+    let before = notice_serial(w.app);
     task_run_choose(w.app);
     let end = Instant::now() + Duration::from_secs(10);
     while !dialog_open(w) && Instant::now() < end {
         crate::support::iterate(false);
     }
     assert!(dialog_open(w));
-    let f = cstr(filter);
-    // SAFETY: the dialog's search entry, a C string
-    unsafe {
-        let entry = nth(w.win, g::gtk_search_entry_get_type(), 0);
-        g::gtk_editable_set_text(entry.cast(), f.as_ptr());
-        gobject::g_signal_emit_by_name(entry.cast(), c"search-changed".as_ptr());
-        gobject::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
-    }
+    let entry = nth::<gtk4::SearchEntry>(&w.win, 0);
+    entry.set_text(filter);
+    emit(&entry, "search-changed");
+    emit(&entry, "activate");
     wait_notice(w.app, before);
 }
 
@@ -314,114 +222,109 @@ fn run() {
     let sub = base_dir(app).join("sub");
     let _ = std::fs::create_dir_all(&sub);
     // F7 from a folder below: the default task, its output and messages
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        (*app).base_dir.set(lookin::glib::take(dup(&sub)).as_deref());
-        let proj = sub.parent().unwrap().to_path_buf();
-        // An unsaved file of the project, one of a folder of a longer name, a buffer
-        let paths = [Some("src/a.c"), None, Some("src/c.c")];
-        let mut tabs = Vec::new();
-        for (i, p) in paths.iter().enumerate() {
-            let tab = crate::support::editor::tab_new(None, None);
-            let path = match p {
-                None => PathBuf::from(format!("{}-other/x.c", proj.display())),
-                Some(p) => proj.join(p),
-            };
-            (*tab).path.set(lookin::glib::take(dup(&path)).as_deref());
-            (*tab).name.set(lookin::glib::take(dup(Path::new(path.file_name().unwrap()))).as_deref());
-            (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-            g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 1);
-            (*tab).is_buffer.set(i == 2);
-            crate::support::editor::list_push(&(*app).editors, &tab);
-            tabs.push(tab);
-        }
-        let before = serial_of(app);
-        task_run_build_then(app, on_done("a"));
-        wait_notice(app, before);
-        assert_eq!(notice_of(app), Some("Running first <b>… (1 unsaved file)"));
-        assert!((*app).build_page.is_set());
-        assert!(
-            g::gtk_notebook_get_current_page((*app).notebook.ptr().cast())
-                == g::gtk_notebook_page_num((*app).notebook.ptr().cast(), (*app).build_page.ptr())
-        );
-        wait_told(1);
-        assert_eq!(told(), "[a 1 failed]");
-        assert_eq!(notice_of(app), Some("first <b>: 1 error (Build tab)"));
-        assert_eq!(output(app), "one\nsrc/a.c:3:4: error: bad\nsrc/b.c:1:1: warning: meh\n");
-        assert_eq!(rows(app), 2);
-        assert!(header(app).contains("1 error, 1 warning, failed (exit status 3) · "));
-        assert!(header(app).contains("<b>first &lt;b&gt;</b>"));
-        (*app).editors.borrow_mut().clear();
-        (*app).editors.borrow_mut().clear();
+    app.base_dir.set(Some(sub.as_os_str().as_bytes()));
+    let proj = sub.parent().unwrap().to_path_buf();
+    // An unsaved file of the project, one of a folder of a longer name, a buffer
+    let paths = [Some("src/a.c"), None, Some("src/c.c")];
+    let mut tabs = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        let tab = crate::support::editor::tab_new(None, None);
+        let path = match p {
+            None => PathBuf::from(format!("{}-other/x.c", proj.display())),
+            Some(p) => proj.join(p),
+        };
+        tab.path.set(Some(path.as_os_str().as_bytes()));
+        tab.name.set(Some(path.file_name().unwrap().as_bytes()));
+        let buffer = crate::support::app::keep(gtk4::TextBuffer::new(None));
+        buffer.set_modified(true);
+        tab.buffer.set(Some(&buffer));
+        tab.is_buffer.set(i == 2);
+        crate::support::editor::list_push(&app.editors, &tab);
+        tabs.push(tab);
+    }
+    let before = notice_serial(app);
+    task_run_build_then(app, on_done("a"));
+    wait_notice(app, before);
+    assert_eq!(notice(app).as_deref(), Some("Running first <b>… (1 unsaved file)"));
+    assert!(app.build_page.is_set());
+    let nb = notebook(app);
+    assert_eq!(nb.current_page(), nb.page_num(&build_page(app)));
+    wait_told(1);
+    assert_eq!(told(), "[a 1 failed]");
+    assert_eq!(notice(app).as_deref(), Some("first <b>: 1 error (Build tab)"));
+    assert_eq!(output(app), "one\nsrc/a.c:3:4: error: bad\nsrc/b.c:1:1: warning: meh\n");
+    assert_eq!(rows(app), 2);
+    assert!(header(app).contains("1 error, 1 warning, failed (exit status 3) · "));
+    assert!(header(app).contains("<b>first &lt;b&gt;</b>"));
+    app.editors.borrow_mut().clear();
+    app.editors.borrow_mut().clear();
 
-        // Shift+F7: the second one, kept
-        TOLD.with(|t| t.borrow_mut().clear());
-        choose(&w, "second");
-        assert_eq!(notice_of(app), Some("Running second…"));
-        spin(300);
-        let config = PathBuf::from(borrowed(gffi::g_get_user_config_dir()).unwrap());
-        let ini = config.join("lookinfiles").join("tasks.ini");
-        let saved = std::fs::read_to_string(&ini);
-        assert!(saved.is_ok());
-        let saved = saved.unwrap();
-        assert!(saved.contains(proj.to_str().unwrap()));
-        assert!(saved.contains("second"));
-        // F7 now runs it
-        task_run_build_then(app, on_done("b"));
-        wait_told(1);
-        assert_eq!(told(), "[b 1 ok]");
-        assert_eq!(notice_of(app), Some("second done"));
-        assert_eq!(output(app), "two\n");
-        assert!(header(app).contains("done · "));
+    // Shift+F7: the second one, kept
+    TOLD.with(|t| t.borrow_mut().clear());
+    choose(&w, "second");
+    assert_eq!(notice(app).as_deref(), Some("Running second…"));
+    spin(300);
+    let config = glib::user_config_dir();
+    let ini = config.join("lookinfiles").join("tasks.ini");
+    let saved = std::fs::read_to_string(&ini);
+    assert!(saved.is_ok());
+    let saved = saved.unwrap();
+    assert!(saved.contains(proj.to_str().unwrap()));
+    assert!(saved.contains("second"));
+    // F7 now runs it
+    task_run_build_then(app, on_done("b"));
+    wait_told(1);
+    assert_eq!(told(), "[b 1 ok]");
+    assert_eq!(notice(app).as_deref(), Some("second done"));
+    assert_eq!(output(app), "two\n");
+    assert!(header(app).contains("done · "));
 
-        // The long one: a wait replaced, stopped, stopped again
-        TOLD.with(|t| t.borrow_mut().clear());
-        choose(&w, "long");
-        assert_eq!(notice_of(app), Some("Running long…"));
-        spin(200);
-        assert!(header(app).contains("running…"));
-        assert!(task_run_stop(app) != 0);
-        assert!(task_run_stop(app) != 0);
-        let end = Instant::now() + Duration::from_secs(10);
-        while !header(app).contains("stopped") && Instant::now() < end {
-            crate::support::iterate(false);
-        }
-        assert!(header(app).contains("stopped · "));
-        assert_eq!(notice_of(app), Some("long stopped"));
-        spin(100);
-        assert!(task_run_stop(app) == 0);
-        assert_eq!(told(), "");
+    // The long one: a wait replaced, stopped, stopped again
+    TOLD.with(|t| t.borrow_mut().clear());
+    choose(&w, "long");
+    assert_eq!(notice(app).as_deref(), Some("Running long…"));
+    spin(200);
+    assert!(header(app).contains("running…"));
+    assert!(task_run_stop(app) != 0);
+    assert!(task_run_stop(app) != 0);
+    let end = Instant::now() + Duration::from_secs(10);
+    while !header(app).contains("stopped") && Instant::now() < end {
+        crate::support::iterate(false);
+    }
+    assert!(header(app).contains("stopped · "));
+    assert_eq!(notice(app).as_deref(), Some("long stopped"));
+    spin(100);
+    assert!(task_run_stop(app) == 0);
+    assert_eq!(told(), "");
 
-        // Run Again from the Build page: the task run last
-        task_run_build_then(app, on_done("c"));
-        task_run_build_then(app, on_done("d")); // c replaced
-        wait_told(1);
-        assert_eq!(told(), "[c 1 failed]");
-        let before = serial_of(app);
-        wait_notice(app, before);
-        assert_eq!(notice_of(app), Some("Running long…")); // the one chosen; d waits for it
-        spin(100);
-        g::gtk_widget_grab_focus(nth((*app).build_page.ptr(), g::gtk_text_view_get_type(), 0));
-        assert!(g::gtk_widget_is_ancestor(g::gtk_window_get_focus((*app).window.ptr()), (*app).build_page.ptr()) != 0);
-        let before = serial_of(app);
-        task_run_again(app);
-        assert_ne!(serial_of(app), before); // at once: no search
-        assert_eq!(notice_of(app), Some("Running long…"));
-        assert_eq!(told(), "[c 1 failed][d 1 failed]"); // d's run replaced
-        // The Build page's Run Again: replaces the run (stopped)
-        gobject::g_signal_emit_by_name(nth((*app).build_page.ptr(), g::gtk_button_get_type(), 0).cast(), c"clicked".as_ptr());
-        assert_eq!(notice_of(app), Some("Running long…"));
-        spin(100);
-        // Freed while it runs
-        task_run_free(app);
-        assert!(!task_run_exists(app));
-        task_run_free(app);
-        for tab in tabs {
-            (*tab).path.clear();
-            (*tab).name.clear();
-            gobject::g_object_unref((*tab).buffer.ptr().cast());
-            drop(tab);
-        }
+    // Run Again from the Build page: the task run last
+    task_run_build_then(app, on_done("c"));
+    task_run_build_then(app, on_done("d")); // c replaced
+    wait_told(1);
+    assert_eq!(told(), "[c 1 failed]");
+    let before = notice_serial(app);
+    wait_notice(app, before);
+    assert_eq!(notice(app).as_deref(), Some("Running long…")); // the one chosen; d waits for it
+    spin(100);
+    nth::<gtk4::TextView>(build_page(app), 0).grab_focus();
+    assert!(gtk4::prelude::GtkWindowExt::focus(&w.win).unwrap().is_ancestor(&build_page(app)));
+    let before = notice_serial(app);
+    task_run_again(app);
+    assert_ne!(notice_serial(app), before); // at once: no search
+    assert_eq!(notice(app).as_deref(), Some("Running long…"));
+    assert_eq!(told(), "[c 1 failed][d 1 failed]"); // d's run replaced
+    // The Build page's Run Again: replaces the run (stopped)
+    click(nth::<gtk4::Button>(build_page(app), 0));
+    assert_eq!(notice(app).as_deref(), Some("Running long…"));
+    spin(100);
+    // Freed while it runs
+    task_run_free(app);
+    assert!(!task_run_exists(app));
+    task_run_free(app);
+    for tab in tabs {
+        tab.path.clear();
+        tab.name.clear();
+        drop(tab);
     }
     world_free(&w);
 }

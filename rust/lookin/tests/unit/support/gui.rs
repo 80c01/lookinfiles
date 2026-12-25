@@ -238,3 +238,23 @@ pub fn render(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
     surface.flush();
     surface
 }
+
+/// A label with this text or markup in w and below
+pub fn has_label(w: impl AsRef<Widget>, label: &str) -> bool {
+    all_of::<Label>(w).iter().any(|l| l.label() == label)
+}
+
+/// The text of a buffer, its hidden characters included or not
+pub fn buffer_text(b: &impl IsA<gtk4::TextBuffer>, hidden: bool) -> String {
+    b.text(&b.start_iter(), &b.end_iter(), hidden).into()
+}
+
+/// The names of the tags at a character offset, by priority
+pub fn tags_at(b: &impl IsA<gtk4::TextBuffer>, offset: i32) -> Vec<String> {
+    b.iter_at_offset(offset).tags().iter().map(|t| t.name().map_or(String::new(), Into::into)).collect()
+}
+
+/// The strings of a GtkStringList (or of a model of GtkStringObjects)
+pub fn strings(model: &impl IsA<gtk4::gio::ListModel>) -> Vec<String> {
+    (0..model.n_items()).map(|i| model.item(i).and_downcast::<gtk4::StringObject>().expect("a string").string().into()).collect()
+}

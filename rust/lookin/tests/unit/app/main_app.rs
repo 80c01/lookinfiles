@@ -8,19 +8,19 @@
 //! a note given (-n: the Notes view). Needs a display for the runs: skipped
 //! without one.
 
+use crate::support::gui::{all_of, to};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
 use lookin::app::main_app::lookin_main;
 use lookin::core::app_events::{app_emit, APP_EVENT_QUIT};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::path::{Path, PathBuf};
+use std::ffi::{c_char, c_int, CStr};
 use std::ptr::{null, null_mut};
+use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
     name: "main_app",
@@ -62,7 +62,6 @@ fn print(s: &str) {
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    static FOUND_APP: Cell<Option<App>> = const { Cell::new(None) };
     static POLLS: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -145,126 +144,83 @@ fn own_folders() {
     ROOT.with(|r| *r.borrow_mut() = Some(root));
 }
 
-fn find_app(w: *mut GtkWidget) {
-    if FOUND_APP.get().is_some() {
-        return;
-    }
-    // SAFETY: a live widget and its children
-    unsafe {
-        let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w.cast::<g::GtkWidget>());
-        if let Some(app) = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&widget, "app").filter(|_| gobject::g_type_check_instance_is_a(w.cast(), g::gtk_text_view_get_type()) != 0) {
-            FOUND_APP.set(Some(*app));
-            return;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            find_app(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
+fn find_app(w: &Widget) -> Option<App> {
+    let mut texts = all_of::<gtk4::TextView>(w).into_iter();
+    texts.find_map(|t| lookin::gtk_glue::rust_data::<_, App>(t.upcast_ref::<Widget>(), "app").map(|a| *a))
 }
 
 type CheckFunc = fn(App);
 
 /// Once the main loop runs the window: check it, then leave
-unsafe extern "C" fn on_poll(data: *mut c_void) -> gffi::gboolean {
+fn on_poll(check: CheckFunc) -> glib::ControlFlow {
     let polls = POLLS.get();
     POLLS.set(polls + 1);
     if polls > 300 {
         print("no window\n");
         std::process::exit(3);
     }
-    // SAFETY: the toplevels list (freed here) and its live windows; data is
-    // a CheckFunc
-    unsafe {
-        let tops = g::gtk_window_list_toplevels();
-        let mut l = tops;
-        while !l.is_null() && FOUND_APP.get().is_none() {
-            if g::gtk_widget_get_mapped((*l).data.cast()) != 0 {
-                find_app((*l).data.cast());
-            }
-            l = (*l).next;
-        }
-        gffi::g_list_free(tops);
-        let running = |a: &App| a.main_loop.get().is_some_and(|l| l.is_running());
-        if !FOUND_APP.get().is_some_and(|a| running(&a)) {
-            FOUND_APP.set(None);
-            return gffi::GTRUE;
-        }
-        let app = FOUND_APP.get().expect("the application");
-        // What arrives at idle (the listing, the preview) first
-        for _ in 0..200 {
-            crate::support::iterate(false);
-        }
-        let check = std::mem::transmute::<*mut c_void, CheckFunc>(data);
-        check(app);
+    let found = gtk4::Window::list_toplevels().iter().filter(|w| w.is_mapped()).find_map(find_app);
+    let Some(app) = found.filter(|a| a.main_loop.get().is_some_and(|l| l.is_running())) else {
+        return glib::ControlFlow::Continue;
+    };
+    // What arrives at idle (the listing, the preview) first
+    for _ in 0..200 {
+        crate::support::iterate(false);
     }
-    gffi::GFALSE
+    check(app);
+    glib::ControlFlow::Break
 }
 
 fn add_poll(check: CheckFunc) {
-    // SAFETY: a CheckFunc as the data of on_poll()
-    unsafe { gffi::g_timeout_add(20, Some(on_poll), check as *mut c_void) };
+    glib::timeout_add_local(std::time::Duration::from_millis(20), move || on_poll(check));
 }
 
-fn notebook_pages(nb: *mut GtkWidget) -> c_int {
-    // SAFETY: NULL or a notebook
-    if nb.is_null() { -1 } else { unsafe { g::gtk_notebook_get_n_pages(nb.cast()) } }
+fn notebook_pages(nb: Option<Widget>) -> i32 {
+    nb.map_or(-1, |nb| to::<gtk4::Notebook>(nb).n_pages() as i32)
 }
 
-fn s(p: *const c_char) -> &'static str {
-    // SAFETY: NULL or a C string of the running application
-    unsafe { borrowed(p) }.unwrap_or("(null)")
-}
-
-fn visible(w: *mut GtkWidget) -> i32 {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) }
+fn s(p: Option<impl Into<String>>) -> String {
+    p.map_or("(null)".into(), Into::into)
 }
 
 fn config_dir() -> PathBuf {
-    // SAFETY: no precondition; the folder is GLib's
-    Path::new(s(unsafe { gffi::g_get_user_config_dir() })).join("lookinfiles")
+    glib::user_config_dir().join("lookinfiles")
 }
 
 fn check_folder_run(app: App) {
-    // SAFETY: the running application's data and widgets
-    unsafe {
-        let a = &*app;
-        print(&format!("title {}\n", s(g::gtk_window_get_title(a.window.ptr()))));
-        let (mut w, mut h) = (0, 0);
-        g::gtk_window_get_default_size(a.window.ptr(), &mut w, &mut h); // the width grows to the panels' minimum
-        print(&format!("size {w}x{h}\n"));
-        let work = root().join("work");
-        let work = work.to_str().unwrap();
-        print(&format!("base {} start {}\n", (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32, (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32));
-        print(&format!("panels {} {} {} {}\n", visible(a.left_vbox.ptr()), visible(a.viewer_box.ptr()), visible(a.editor_box.ptr()), visible(a.term_scroll.ptr())));
-        print(&format!(
-            "names {} {} {} {}\n",
-            s(g::gtk_widget_get_name(a.tree_view.ptr())),
-            s(g::gtk_widget_get_name(a.left_vbox.ptr())),
-            s(g::gtk_widget_get_name(a.editor_paned.ptr())),
-            s(g::gtk_widget_get_name(a.preview_stack.ptr()))
-        ));
-        // Preview first, then the Welcome tab of a first launch
-        print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
-        print(&format!(
-            "wired {} {} {}\n",
-            a.selection_changed_id.borrow().is_some() as i32,
-            (a.help_window.is_set()) as i32,
-            (a.workspace_hbox.is_set() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
-        ));
-        print(&format!("buffer {}\n", (a.buffer.ptr() == g::gtk_text_view_get_buffer(a.text_view.ptr().cast())) as i32));
-        print(&format!(
-            "prgname {} app {} theme {}\n",
-            s(gffi::g_get_prgname()),
-            s(gffi::g_get_application_name()),
-            s(gffi::g_getenv(c"GTK_THEME".as_ptr()))
-        ));
-        // Made before the main loop: the next launch is not a first one
-        print(&format!("config while running {}\n", config_dir().is_dir() as i32));
-        app_emit(app, APP_EVENT_QUIT);
-    }
+    let a = app;
+    print(&format!("title {}\n", s(a.window.get().unwrap().title())));
+    let (w, h) = a.window.get().unwrap().default_size(); // the width grows to the panels' minimum
+    print(&format!("size {w}x{h}\n"));
+    let work = root().join("work");
+    let work = work.to_str().unwrap();
+    print(&format!("base {} start {}\n", (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32, (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32));
+    print(&format!("panels {} {} {} {}\n", a.left_vbox.get().unwrap().get_visible() as i32, a.viewer_box.get().unwrap().get_visible() as i32, a.editor_box.get().unwrap().get_visible() as i32, a.term_scroll.get().unwrap().get_visible() as i32));
+    print(&format!(
+        "names {} {} {} {}\n",
+        a.tree_view.get().unwrap().widget_name(),
+        a.left_vbox.get().unwrap().widget_name(),
+        a.editor_paned.get().unwrap().widget_name(),
+        a.preview_stack.get().unwrap().widget_name()
+    ));
+    // Preview first, then the Welcome tab of a first launch
+    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.get()) >= 2) as i32));
+    print(&format!(
+        "wired {} {} {}\n",
+        a.selection_changed_id.borrow().is_some() as i32,
+        (a.help_window.is_set()) as i32,
+        (a.workspace_hbox.is_set() && a.help_window.get().unwrap().parent() == a.workspace_hbox.get().map(|b| b.upcast())) as i32
+    ));
+    print(&format!("buffer {}\n", (a.buffer.get() == Some(to::<gtk4::TextView>(a.text_view.get().unwrap()).buffer())) as i32));
+    print(&format!(
+        "prgname {} app {} theme {}\n",
+        s(glib::prgname()),
+        s(glib::application_name()),
+        glib::getenv("GTK_THEME").unwrap().to_str().unwrap()
+    ));
+    // Made before the main loop: the next launch is not a first one
+    print(&format!("config while running {}\n", config_dir().is_dir() as i32));
+    app_emit(app, APP_EVENT_QUIT);
 }
 
 fn folder() {
@@ -293,20 +249,17 @@ fn folder() {
 }
 
 fn check_file_run(app: App) {
-    // SAFETY: the running application's data and widgets
-    unsafe {
-        let a = &*app;
-        print(&format!(
-            "dedicated {} panels {} {} {}\n",
-            a.editor_dedicated.get() as i32,
-            visible(a.left_vbox.ptr()),
-            visible(a.viewer_box.ptr()),
-            visible(a.editor_box.ptr())
-        ));
-        print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.ptr())));
-        print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
-        g::gtk_window_close(a.window.ptr());
-    }
+    let a = app;
+    print(&format!(
+        "dedicated {} panels {} {} {}\n",
+        a.editor_dedicated.get() as i32,
+        a.left_vbox.get().unwrap().get_visible() as i32,
+        a.viewer_box.get().unwrap().get_visible() as i32,
+        a.editor_box.get().unwrap().get_visible() as i32
+    ));
+    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.get())));
+    print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
+    a.window.get().unwrap().close();
 }
 
 fn file() {
@@ -327,7 +280,7 @@ fn file() {
 }
 
 fn check_note_run(app: App) {
-    print(&format!("view {} dedicated {}\n", (*app).sidebar_view.get(), (*app).editor_dedicated.get() as i32));
+    print(&format!("view {} dedicated {}\n", app.sidebar_view.get(), app.editor_dedicated.get() as i32));
     app_emit(app, APP_EVENT_QUIT);
 }
 

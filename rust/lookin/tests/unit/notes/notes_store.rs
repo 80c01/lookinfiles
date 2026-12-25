@@ -1,11 +1,10 @@
 //! notes_store: notebooks on disk and notes.xml
 
-use crate::support::{tmp_dir, Suite};
+use crate::support::{assert_expected_messages, expect_message, tmp_dir, Suite};
 use glib::ffi as gffi;
 use lookin::notes::notes_store::*;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::Path;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "notes_store",
@@ -161,11 +160,9 @@ fn malformed_manifest() {
     let root = tmp_dir("notes-XXXXXX");
     write_file(&root.join("Work"), "a.txt", "a");
     std::fs::write(root.join(NOTES_STORE_MANIFEST), "<notes><notebook name=").unwrap();
-    // SAFETY: C strings
-    unsafe { gffi::g_test_expect_message(null(), gffi::G_LOG_LEVEL_WARNING, c"*malformed*".as_ptr()) };
+    expect_message(None, gffi::G_LOG_LEVEL_WARNING, "*malformed*");
     let mgr = load(&root);
-    // SAFETY: C strings
-    unsafe { gffi::g_test_assert_expected_messages_internal(null(), c"notes_store.rs".as_ptr(), line!() as c_int, c"malformed_manifest".as_ptr()) };
+    assert_expected_messages();
     assert_eq!(mgr.notebooks.len(), 1);
     assert_eq!(text(&mgr.notebooks[0].notes[0].filename), Some("a.txt"));
     let _ = std::fs::remove_dir_all(&root);

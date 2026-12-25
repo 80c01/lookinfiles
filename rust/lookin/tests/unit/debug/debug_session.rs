@@ -8,25 +8,20 @@
 //! code and the end, then debugged again and stopped with Shift+F5. Needs
 //! a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
+use crate::support::app::{new_notebook, notice, spin};
+use crate::support::gui::{all_of, buffer_text, emit, nth, strings, tags_at, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextIter, GtkWidget};
+use crate::support::display::no_display;
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
-use std::mem::MaybeUninit;
+use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -65,15 +60,6 @@ fn fini() {
     }
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 fn put(rel: &str, text: &str) -> PathBuf {
     let path = DIR.with(|d| d.borrow().clone()).unwrap().join(rel);
     let _ = std::fs::create_dir_all(path.parent().unwrap());
@@ -81,52 +67,8 @@ fn put(rel: &str, text: &str) -> PathBuf {
     path
 }
 
-fn find(w: *mut GtkWidget, t: glib::ffi::GType, n: &mut i32) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            let hit = *n == 0;
-            *n -= 1;
-            if hit {
-                return w;
-            }
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find(c, t, n);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut n: i32) -> *mut GtkWidget {
-    find(w, t, &mut n)
-}
-
-fn text_view_type() -> glib::ffi::GType {
-    // SAFETY: GTK initialized
-    unsafe { g::gtk_text_view_get_type() }
-}
-
 fn console_text(app: App) -> String {
-    // SAFETY: the case's AppData; its debug tab's console
-    unsafe {
-        if !(*app).debug_page.is_set() {
-            return String::new();
-        }
-        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page.ptr(), text_view_type(), 0).cast());
-        let mut a = MaybeUninit::<GtkTextIter>::uninit();
-        let mut b = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_bounds(buf, a.as_mut_ptr(), b.as_mut_ptr());
-        let t = g::gtk_text_buffer_get_text(buf, a.as_ptr(), b.as_ptr(), 0);
-        let s = borrowed(t).unwrap_or("").to_owned();
-        gffi::g_free(t.cast());
-        s
-    }
+    app.debug_page.get().map_or(String::new(), |page| buffer_text(&nth::<gtk4::TextView>(page, 0).buffer(), false))
 }
 
 /// Spin until the console holds text (5 s at most)
@@ -142,13 +84,12 @@ fn wait_console(app: App, text: &str) -> bool {
     false
 }
 
-fn status_text(app: App) -> &'static str {
-    // SAFETY: the case's AppData; its debug tab's first label
-    unsafe { borrowed(g::gtk_label_get_text(nth((*app).debug_page.ptr(), g::gtk_label_get_type(), 0).cast())).unwrap_or("") }
+fn status_text(app: App) -> String {
+    nth::<gtk4::Label>(app.debug_page.get().unwrap(), 0).text().into()
 }
 
 fn has_page(app: App) -> bool {
-    (*app).debug_page.is_set()
+    app.debug_page.is_set()
 }
 
 fn wait_status(app: App, prefix: &str) -> bool {
@@ -159,82 +100,58 @@ fn wait_status(app: App, prefix: &str) -> bool {
         }
         spin(20);
     }
-    eprintln!("status: {}", if has_page(app) { status_text(app) } else { "(no tab)" });
+    eprintln!("status: {}", if has_page(app) { status_text(app) } else { "(no tab)".into() });
     false
 }
 
 struct Fixture {
     app: App,
-    win: *mut GtkWidget,
+    win: gtk4::Window,
     py: Tab,
     c: Tab,
     txt: Tab,
 }
 
 fn tab_init(app: App, rel: &str, text: &str) -> Tab {
-    let path = put(rel, text);
-    let p = cstr(path.to_str().unwrap());
-    let t = cstr(text);
-    // SAFETY: a zeroed tab (as memset), set up as the C test does
-    unsafe {
-        let tab = crate::support::editor::tab_new(None, None);
-        (*tab).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
-        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        g::gtk_text_buffer_set_text((*tab).buffer.ptr(), t.as_ptr(), -1);
-        g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
-        (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*tab).app.set(Some(app));
-        crate::support::editor::list_push(&(*app).editors, &tab);
-        tab
-    }
+    let tab = crate::support::editor::tab_new(app, put(rel, text).to_str());
+    let buffer = gtk4::TextBuffer::new(None);
+    buffer.set_text(text);
+    buffer.set_modified(false);
+    tab.view.set(Some(&crate::support::app::keep(gtk4::TextView::with_buffer(&buffer).upcast())));
+    tab.buffer.set(Some(&buffer));
+    crate::support::editor::list_push(&app.editors, &tab);
+    tab
 }
 
 fn setup() -> Fixture {
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).num_workspaces.set(1);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        let win = display::window((*app).notebook.ptr());
-        g::gtk_window_set_default_size(win.cast(), 900, 700);
-        (*app).window.set_ptr(win.cast());
-        put("proj/.git/HEAD", "ref: refs/heads/main\n");
-        let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
-        let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
-        let txt = tab_init(app, "proj/readme.txt", "read me\n");
-        debug_init(app);
-        let session = debug_session_key(app);
-        assert!(session != 0);
-        debug_init(app); // once
-        assert!(debug_session_key(app) == session);
-        Fixture { app, win, py, c, txt }
-    }
+    let app = crate::support::app::app_new();
+    app.num_workspaces.set(1);
+    let nb = new_notebook(app);
+    nb.append_page(&gtk4::Label::new(Some("preview")), None::<&Widget>);
+    let win = window(&nb);
+    win.set_default_size(900, 700);
+    app.window.set(Some(win.upcast_ref()));
+    put("proj/.git/HEAD", "ref: refs/heads/main\n");
+    let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
+    let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
+    let txt = tab_init(app, "proj/readme.txt", "read me\n");
+    debug_init(app);
+    let session = debug_session_key(app);
+    assert!(session != 0);
+    debug_init(app); // once
+    assert!(debug_session_key(app) == session);
+    Fixture { app, win, py, c, txt }
 }
 
 fn teardown(f: &Fixture) {
-    // SAFETY: the fixture of setup(), not used after
-    unsafe {
-        debug_free(f.app);
-        assert!(debug_session_key(f.app) == 0);
-        debug_free(f.app);
-        spin(100);
-        g::gtk_window_destroy(f.win.cast());
-        spin(20);
-        if (*f.app).debug_parked_page.is_set() {
-            (*f.app).debug_parked_page.clear();
-            (*f.app).debug_parked_page.clear();
-        }
-        for t in [f.py.clone(), f.c.clone(), f.txt.clone()] {
-            (*t).path.clear();
-            gobject::g_object_ref_sink((*t).view.ptr().cast());
-            gobject::g_object_unref((*t).view.ptr().cast());
-            gobject::g_object_unref((*t).buffer.ptr().cast());
-            drop(t);
-        }
-        (*f.app).editors.borrow_mut().clear();
-        (*f.app).editors.borrow_mut().clear();
-    }
+    debug_free(f.app);
+    assert!(debug_session_key(f.app) == 0);
+    debug_free(f.app);
+    spin(100);
+    f.win.destroy();
+    spin(20);
+    f.app.debug_parked_page.clear();
+    f.app.editors.borrow_mut().clear();
 }
 
 fn key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
@@ -243,11 +160,6 @@ fn key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
 
 fn active(app: App) -> bool {
     debug_active(app)
-}
-
-fn notice(app: App) -> Option<&'static str> {
-    // SAFETY: the case's AppData
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
 }
 
 fn keys() {
@@ -268,32 +180,18 @@ fn keys() {
     assert!(!active(app));
     // F5 without a tab, on a file without a debugger, on C without one
     assert!(key(app, None, gdk::GDK_KEY_F5 as u32, 0));
-    assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
+    assert_eq!(notice(app).as_deref(), Some("Open a file of the program to debug, then F5"));
     assert!(key(app, Some(&f.txt), gdk::GDK_KEY_F5 as u32, 0));
-    assert_eq!(notice(app), Some("No debugger for this kind of file"));
+    assert_eq!(notice(app).as_deref(), Some("No debugger for this kind of file"));
     debug_start_or_continue(app, Some(&f.c));
-    assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
+    assert_eq!(notice(app).as_deref(), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
-    // SAFETY: the tab's buffer
-    unsafe {
-        let mut it = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_line((*f.py).buffer.ptr(), it.as_mut_ptr(), 1);
-        g::gtk_text_buffer_place_cursor((*f.py).buffer.ptr(), it.as_ptr());
-    }
+    let buffer = f.py.buffer.get().unwrap();
+    buffer.place_cursor(&buffer.iter_at_line(1).unwrap());
     assert!(key(app, Some(&f.py), gdk::GDK_KEY_F9 as u32, 0));
     assert!(key(app, Some(&f.py), gdk::GDK_KEY_F9 as u32, 0));
     teardown(&f);
-}
-
-fn item_string(m: *mut gio::GListModel, i: u32) -> String {
-    // SAFETY: a model of string objects with more than i items
-    unsafe {
-        let o = gio::g_list_model_get_item(m, i);
-        let s = borrowed(g::gtk_string_object_get_string(o.cast())).unwrap().to_owned();
-        gobject::g_object_unref(o.cast());
-        s
-    }
 }
 
 fn session() {
@@ -311,31 +209,19 @@ fn session() {
     // Stopped on the breakpoint: the call stack, the status
     assert!(wait_status(app, "Paused  main  main.c:7"));
     assert_eq!(status_text(app), "Paused  main  main.c:7 (breakpoint)");
-    // SAFETY (the calls of the case): the debug tab's widgets
-    unsafe {
-        let page = (*app).debug_page.ptr();
-        let frames: *mut gio::GListModel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 0).cast()).cast();
-        assert_eq!(gio::g_list_model_get_n_items(frames), 2);
-        assert_eq!(item_string(frames, 0), "main  main.c:7");
-        assert_eq!(item_string(frames, 1), "_start");
-        // The scopes: Locals unfolded and read
-        let vars: *mut gio::GListModel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 1).cast()).cast();
-        let end = Instant::now() + Duration::from_secs(5);
-        while gio::g_list_model_get_n_items(vars) < 3 && Instant::now() < end {
-            spin(20);
-        }
-        assert_eq!(gio::g_list_model_get_n_items(vars), 3); // Locals, x, p
-        // An expression: the fake reverses it
-        let mut entry = nth(page, g::gtk_entry_get_type(), 0);
-        let mut k = 1;
-        while !entry.is_null() && g::gtk_widget_has_css_class(entry, c"debug-eval".as_ptr()) == 0 {
-            entry = nth(page, g::gtk_entry_get_type(), k);
-            k += 1;
-        }
-        assert!(!entry.is_null());
-        g::gtk_editable_set_text(entry.cast(), c"abc".as_ptr());
-        gobject::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
+    let page = &app.debug_page.get().unwrap();
+    assert_eq!(strings(&nth::<gtk4::ListView>(page, 0).model().unwrap()), ["main  main.c:7", "_start"]);
+    // The scopes: Locals unfolded and read
+    let vars = nth::<gtk4::ListView>(page, 1).model().unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while vars.n_items() < 3 && Instant::now() < end {
+        spin(20);
     }
+    assert_eq!(vars.n_items(), 3); // Locals, x, p
+    // An expression: the fake reverses it
+    let entry = all_of::<gtk4::Entry>(page).into_iter().find(|e| e.has_css_class("debug-eval")).unwrap();
+    entry.set_text("abc");
+    emit(&entry, "activate");
     assert!(wait_console(app, "> abc\ncba\n"));
     // F5 goes on: the program's output, its end
     assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, 0));
@@ -345,22 +231,9 @@ fn session() {
     assert!(at.is_some());
     let offset = text[..at.unwrap()].chars().count() as c_int;
     // The program's output without a tag, the session's messages dimmed
-    // SAFETY: the debug tab's console
-    unsafe {
-        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page.ptr(), text_view_type(), 0).cast());
-        let mut it = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_offset(buf, it.as_mut_ptr(), offset);
-        let tags = g::gtk_text_iter_get_tags(it.as_ptr());
-        assert!(tags.is_null());
-        g::gtk_text_buffer_get_iter_at_offset(buf, it.as_mut_ptr(), offset + 6);
-        let tags = g::gtk_text_iter_get_tags(it.as_ptr());
-        assert_eq!(gffi::g_slist_length(tags), 1);
-        let mut name: *mut c_char = null_mut();
-        gobject::g_object_get((*tags).data.cast(), c"name".as_ptr(), &mut name as *mut *mut c_char, std::ptr::null::<c_char>());
-        assert_eq!(borrowed(name), Some("debug-info"));
-        gffi::g_free(name.cast());
-        gffi::g_slist_free(tags);
-    }
+    let console = nth::<gtk4::TextView>(page, 0).buffer();
+    assert!(tags_at(&console, offset).is_empty());
+    assert_eq!(tags_at(&console, offset + 6), ["debug-info"]);
     assert!(!active(app));
     assert!(wait_status(app, "Not debugging"));
     // Again, stopped by Shift+F5

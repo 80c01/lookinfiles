@@ -5,20 +5,19 @@
 //! putting it aside and back, a workspace removed dropping it. Needs a
 //! display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{new_notebook, notebook, spin};
+use crate::support::gui::{all, all_of, click, click_of, first, is, label_text, last, next, parent, release, tooltip, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, iterate, setenv, Suite};
-use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_instance_is_a, GTypeInstance};
-use gtk4::ffi as g;
+use crate::support::display::no_display;
+use crate::support::{setenv, Suite};
 use lookin::core::app_types::VirtualLayout;
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_tab::{
     sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show, sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed,
     sysmon_tab_workspace_shown,
 };
-use std::ffi::CStr;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -33,27 +32,13 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            // SAFETY: a plain sleep
-            gtk4::glib::usleep(1000);
-        }
-    }
-}
-
 struct World {
     app: App,
-    win: *mut g::GtkWidget,
+    win: gtk4::Window,
 }
 
-fn nb(app: App) -> *mut g::GtkNotebook {
-    (*app).notebook.ptr().cast()
-}
-
-fn page(app: App) -> *mut g::GtkWidget {
-    (*app).sysmon_page.ptr()
+fn page(app: App) -> Widget {
+    app.sysmon_page.get().expect("the tab")
 }
 
 /// Workspace k of the AppData
@@ -61,92 +46,49 @@ fn ws(app: App, k: usize) -> &'static VirtualLayout {
     &app.workspaces[k]
 }
 
-fn ws_page(app: App, k: usize) -> *mut g::GtkWidget {
-    (*ws(app, k)).sysmon_page.ptr()
+fn ws_page(app: App, k: usize) -> Option<Widget> {
+    ws(app, k).sysmon_page.get()
 }
 
 fn world_new() -> World {
-    // SAFETY: a zeroed AppData (g_new0) and the widgets of its window
-    unsafe {
-        let app = crate::support::app::app_new();
-        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let n = nb(app);
-        g::gtk_notebook_append_page(n, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
-        g::gtk_notebook_append_page(n, (*app).help_page.ptr(), g::gtk_label_new(c"Help".as_ptr()));
-        g::gtk_notebook_append_page(n, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
-        (*app).num_workspaces.set(2);
-        (*app).current_ws.set(0);
-        let win = window((*app).viewer_box.ptr());
-        g::gtk_window_set_default_size(win.cast(), 1100, 800);
-        (*app).window.set_ptr(win.cast());
-        World { app, win }
+    let app = crate::support::app::app_new();
+    let viewer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    app.viewer_box.set(Some(viewer.upcast_ref()));
+    let nb = new_notebook(app);
+    nb.set_vexpand(true);
+    viewer.append(&nb);
+    let label = |text| gtk4::Label::new(Some(text)).upcast::<Widget>();
+    let help = label("help");
+    app.help_page.set(Some(&help));
+    for (page, title) in [(label("preview"), "Preview"), (help, "Help"), (label("other"), "Other")] {
+        nb.append_page(&page, Some(&label(title)));
     }
+    app.num_workspaces.set(2);
+    app.current_ws.set(0);
+    let win = window(&viewer);
+    win.set_default_size(1100, 800);
+    app.window.set(Some(&win));
+    World { app, win }
 }
 
 fn world_free(w: &World) {
-    // SAFETY: the world's AppData and window
-    unsafe {
-        for k in 0..2 {
-            sysmon_tab_workspace_removed(w.app, ws(w.app, k));
-        }
-        g::gtk_window_destroy(w.win.cast());
+    for k in 0..2 {
+        sysmon_tab_workspace_removed(w.app, ws(w.app, k));
     }
+    w.win.destroy();
     spin(50);
 }
 
-fn is_a(w: *mut g::GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { g_type_check_instance_is_a(w as *mut GTypeInstance, t) != 0 }
+fn has_text(w: &Widget, text: &str) -> bool {
+    all_of::<gtk4::Label>(w).iter().any(|l| l.text().contains(text))
 }
 
-fn label_text(w: *mut g::GtkWidget) -> String {
-    // SAFETY: a live label; its text copied
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("").to_string()
+fn find_class(w: &Widget, cls: &str) -> Widget {
+    all(w).into_iter().find(|w| w.has_css_class(cls)).expect(cls)
 }
 
-fn children(w: *mut g::GtkWidget) -> Vec<*mut g::GtkWidget> {
-    let mut v = Vec::new();
-    // SAFETY: a live widget and its children
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            v.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    v
-}
-
-fn has_text(w: *mut g::GtkWidget, text: &str) -> bool {
-    // SAFETY: GType of GtkLabel
-    if is_a(w, unsafe { g::gtk_label_get_type() }) && label_text(w).contains(text) {
-        return true;
-    }
-    children(w).into_iter().any(|c| has_text(c, text))
-}
-
-fn find_class(w: *mut g::GtkWidget, cls: &CStr) -> *mut g::GtkWidget {
-    // SAFETY: a live widget; a C string
-    if unsafe { g::gtk_widget_has_css_class(w, cls.as_ptr()) } != 0 {
-        return w;
-    }
-    children(w).into_iter().map(|c| find_class(c, cls)).find(|f| !f.is_null()).unwrap_or(null_mut())
-}
-
-fn tooltip<'a>(w: *mut g::GtkWidget) -> Option<&'a str> {
-    // SAFETY: a live widget; its tooltip read at once
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }
-}
-
-fn find_tooltip(w: *mut g::GtkWidget, tip: &str) -> *mut g::GtkWidget {
-    if tooltip(w) == Some(tip) {
-        return w;
-    }
-    children(w).into_iter().map(|c| find_tooltip(c, tip)).find(|f| !f.is_null()).unwrap_or(null_mut())
+fn find_tooltip(w: &Widget, tip: &str) -> Widget {
+    all(w).into_iter().find(|w| tooltip(w).as_deref() == Some(tip)).expect(tip)
 }
 
 fn is_open(app: App) -> bool {
@@ -170,65 +112,48 @@ fn open() {
     }
     let w = world_new();
     let app = w.app;
-    let n = nb(app);
-    // SAFETY: widgets of the world
-    unsafe {
-        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        assert!(!is_open(app));
-        assert!(!close_shown(app)); // nothing to close
-        show(app);
+    let n = &notebook(app);
+    let viewer = app.viewer_box.get().unwrap();
+    viewer.set_visible(false);
+    assert!(!is_open(app));
+    assert!(!close_shown(app)); // nothing to close
+    show(app);
+    spin(50);
+    assert!(is_open(app));
+    assert!(viewer.get_visible());
+    // After the help page, before the others
+    assert_eq!(n.page_num(&page(app)), Some(2));
+    assert_eq!(n.current_page(), Some(2));
+    assert!(page(app).has_css_class("sysmon"));
+    assert!(has_text(&page(app), "System Monitor"));
+    // Shown again: the same page
+    let p = &page(app);
+    n.set_current_page(Some(0));
+    show(app);
+    assert!(&page(app) == p);
+    assert_eq!(n.n_pages(), 4);
+    assert_eq!(n.current_page(), Some(2));
+    // The cards after the first reading
+    let end = Instant::now() + Duration::from_secs(6);
+    while !has_text(&page(app), "cores") && Instant::now() < end {
         spin(50);
-        assert!(is_open(app));
-        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
-        assert!(!page(app).is_null());
-        // After the help page, before the others
-        assert_eq!(g::gtk_notebook_page_num(n, page(app)), 2);
-        assert_eq!(g::gtk_notebook_get_current_page(n), 2);
-        assert!(g::gtk_widget_has_css_class(page(app), c"sysmon".as_ptr()) != 0);
-        assert!(has_text(page(app), "System Monitor"));
-        // Shown again: the same page
-        let p = page(app);
-        g::gtk_notebook_set_current_page(n, 0);
-        show(app);
-        assert!(page(app) == p);
-        assert_eq!(g::gtk_notebook_get_n_pages(n), 4);
-        assert_eq!(g::gtk_notebook_get_current_page(n), 2);
-        // The cards after the first reading
-        let end = Instant::now() + Duration::from_secs(6);
-        while !has_text(page(app), "cores") && Instant::now() < end {
-            spin(50);
-        }
-        let title = find_class(page(app), c"sysmon-card-title");
-        assert_eq!(label_text(title), "CPU");
-        let card = g::gtk_widget_get_parent(g::gtk_widget_get_parent(g::gtk_widget_get_parent(title)));
-        let next = g::gtk_widget_get_next_sibling(card); // the memory card's flow box child
-        assert_eq!(label_text(find_class(next, c"sysmon-card-title")), "Memory");
-        assert!(has_text(page(app), " cores, busiest at ") || has_text(page(app), " core, busiest at "));
-        // The swap bar: its colour class depends on the machine's swap use
-        let swap = find_tooltip(page(app), "Swap in use");
-        assert!(is_a(swap, g::gtk_level_bar_get_type()));
-        let value = find_class(page(app), c"sysmon-card-value");
-        assert!(!value.is_null());
-        assert!(label_text(value).ends_with('%'));
     }
+    let title = &find_class(&page(app), "sysmon-card-title");
+    assert_eq!(label_text(title), "CPU");
+    let card = &parent(parent(parent(&title)));
+    let next = &next(&card); // the memory card's flow box child
+    assert_eq!(label_text(find_class(next, "sysmon-card-title")), "Memory");
+    assert!(has_text(&page(app), " cores, busiest at ") || has_text(&page(app), " core, busiest at "));
+    // The swap bar: its colour class depends on the machine's swap use
+    let swap = find_tooltip(&page(app), "Swap in use");
+    assert!(is::<gtk4::LevelBar>(swap));
+    let value = find_class(&page(app), "sysmon-card-value");
+    assert!(label_text(value).ends_with('%'));
     world_free(&w);
 }
 
-fn middle_click(label: *mut g::GtkWidget) {
-    // SAFETY: a live widget; its controllers listed then released
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(label);
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(list) {
-            let c = gtk4::gio::ffi::g_list_model_get_item(list, i) as *mut g::GtkEventController;
-            if g_type_check_instance_is_a(c as *mut GTypeInstance, g::gtk_gesture_click_get_type()) != 0
-                && g::gtk_gesture_single_get_button(c.cast()) == gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32
-            {
-                g_signal_emit_by_name(c.cast(), c"released".as_ptr(), 1i32, 2.0f64, 2.0f64);
-            }
-            g_object_unref(c.cast());
-        }
-        g_object_unref(list.cast());
-    }
+fn middle_click(label: Option<Widget>) {
+    release(&click_of(label.expect("a label"), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE), 1, 2.0, 2.0);
 }
 
 fn close() {
@@ -240,35 +165,32 @@ fn close() {
     }
     let w = world_new();
     let app = w.app;
-    let n = nb(app);
-    // SAFETY: widgets of the world
-    unsafe {
-        // Not shown: close_shown leaves it
-        show(app);
-        g::gtk_notebook_set_current_page(n, 0);
-        assert!(!close_shown(app));
-        assert!(is_open(app));
-        // Shown: closed
-        g::gtk_notebook_set_current_page(n, 2);
-        assert!(close_shown(app));
-        assert!(!is_open(app));
-        assert!(page(app).is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages(n), 3);
-        // The close button: the header's last child
-        show(app);
-        let header = g::gtk_widget_get_first_child(page(app));
-        assert!(g::gtk_widget_has_css_class(header, c"sysmon-header".as_ptr()) != 0);
-        let button = g::gtk_widget_get_last_child(header);
-        assert_eq!(tooltip(button), Some("Close System Monitor"));
-        g_signal_emit_by_name(button.cast(), c"clicked".as_ptr());
-        spin(30);
-        assert!(!is_open(app));
-        // A middle click on the tab's label
-        show(app);
-        middle_click(g::gtk_notebook_get_tab_label(n, page(app)));
-        spin(30);
-        assert!(!is_open(app));
-    }
+    let n = &notebook(app);
+    // Not shown: close_shown leaves it
+    show(app);
+    n.set_current_page(Some(0));
+    assert!(!close_shown(app));
+    assert!(is_open(app));
+    // Shown: closed
+    n.set_current_page(Some(2));
+    assert!(close_shown(app));
+    assert!(!is_open(app));
+    assert!(app.sysmon_page.get().is_none());
+    assert_eq!(n.n_pages(), 3);
+    // The close button: the header's last child
+    show(app);
+    let header = &first(&page(app));
+    assert!(header.has_css_class("sysmon-header"));
+    let button = &last(&header);
+    assert_eq!(tooltip(button).as_deref(), Some("Close System Monitor"));
+    click(&button);
+    spin(30);
+    assert!(!is_open(app));
+    // A middle click on the tab's label
+    show(app);
+    middle_click(n.tab_label(&page(app)));
+    spin(30);
+    assert!(!is_open(app));
     world_free(&w);
 }
 
@@ -281,33 +203,30 @@ fn workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    let n = nb(app);
-    // SAFETY: widgets and workspaces of the world
-    unsafe {
-        show(app);
-        let p = page(app);
-        // Workspace 0 left: the tab put aside
-        sysmon_tab_workspace_hidden(app, ws(app, 0));
-        assert!(!is_open(app));
-        assert!(ws_page(app, 0) == p);
-        assert_eq!(g::gtk_notebook_get_n_pages(n), 3);
-        // Workspace 1 shown: no tab; its own one opened, then put aside
-        sysmon_tab_workspace_shown(app, ws(app, 1));
-        assert!(!is_open(app));
-        show(app);
-        let other = page(app);
-        assert!(other != p);
-        sysmon_tab_workspace_hidden(app, ws(app, 1));
-        assert!(ws_page(app, 1) == other);
-        // Workspace 0 back: its tab back, in its place
-        sysmon_tab_workspace_shown(app, ws(app, 0));
-        assert!(page(app) == p);
-        assert!(ws_page(app, 0).is_null());
-        assert_eq!(g::gtk_notebook_page_num(n, p), 2);
-        // Workspace 1 removed: its tab goes
-        sysmon_tab_workspace_removed(app, ws(app, 1));
-        assert!(ws_page(app, 1).is_null());
-        assert!(is_open(app));
-    }
+    let n = &notebook(app);
+    show(app);
+    let p = &page(app);
+    // Workspace 0 left: the tab put aside
+    sysmon_tab_workspace_hidden(app, ws(app, 0));
+    assert!(!is_open(app));
+    assert!(ws_page(app, 0).as_ref() == Some(p));
+    assert_eq!(n.n_pages(), 3);
+    // Workspace 1 shown: no tab; its own one opened, then put aside
+    sysmon_tab_workspace_shown(app, ws(app, 1));
+    assert!(!is_open(app));
+    show(app);
+    let other = &page(app);
+    assert!(other != p);
+    sysmon_tab_workspace_hidden(app, ws(app, 1));
+    assert!(ws_page(app, 1).as_ref() == Some(other));
+    // Workspace 0 back: its tab back, in its place
+    sysmon_tab_workspace_shown(app, ws(app, 0));
+    assert!(&page(app) == p);
+    assert!(ws_page(app, 0).is_none());
+    assert_eq!(n.page_num(p), Some(2));
+    // Workspace 1 removed: its tab goes
+    sysmon_tab_workspace_removed(app, ws(app, 1));
+    assert!(ws_page(app, 1).is_none());
+    assert!(is_open(app));
     world_free(&w);
 }
