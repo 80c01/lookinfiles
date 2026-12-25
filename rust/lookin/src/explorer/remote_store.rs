@@ -16,7 +16,7 @@ use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 
 /// A machine of the store, shared
@@ -54,7 +54,7 @@ pub struct RemoteMachine {
 pub struct RemoteFolder {
     pub id: Vec<u8>,
     pub name: Vec<u8>,
-    pub icon: &'static CStr, // one of NOTEBOOK_ICONS
+    pub icon: &'static str, // one of NOTEBOOK_ICONS
     pub expanded: bool,
 }
 
@@ -534,7 +534,7 @@ pub fn remote_save(app: App) {
         xml.extend_from_slice(b"\" name=\"");
         xml.extend(escape(&f.name));
         xml.extend_from_slice(b"\" icon=\"");
-        xml.extend(escape(f.icon.to_bytes()));
+        xml.extend(escape(f.icon.as_bytes()));
         xml.extend_from_slice(b"\" expanded=\"");
         xml.extend_from_slice(expanded);
         xml.extend_from_slice(b"\"/>\n");

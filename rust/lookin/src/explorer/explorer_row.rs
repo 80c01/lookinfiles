@@ -6,7 +6,6 @@
 use ::glib::subclass::prelude::*;
 use gio::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::CStr;
 use std::rc::Rc;
 
 /// A text of a row, None for "". A folder of 100 000 files has as many
@@ -105,7 +104,7 @@ mod imp {
 }
 
 /// g_return_val_if_fail(): false after the critical warning
-fn check(ok: bool, function: &CStr, expression: &CStr) -> bool {
+fn check(ok: bool, function: &str, expression: &str) -> bool {
     if !ok {
         crate::glib::return_if_fail_warning(function, expression);
     }
@@ -370,13 +369,13 @@ impl RowObj {
         if rows.is_empty() {
             return;
         }
-        const F: &CStr = c"explorer_row_insert_rows";
+        const F: &str = "explorer_row_insert_rows";
         let Some(children) = self.imp().children.get() else {
-            check(false, F, c"parent->children != NULL");
+            check(false, F, "parent->children != NULL");
             return;
         };
         let ours = |r: &RowObj| r.imp().parent.borrow().as_ref().is_some_and(|p| Rc::ptr_eq(p, &children.owner));
-        if !check(rows.iter().all(ours), F, c"((ExplorerRow*)g_ptr_array_index(rows, i))->parent == parent") {
+        if !check(rows.iter().all(ours), F, "((ExplorerRow*)g_ptr_array_index(rows, i))->parent == parent") {
             return;
         }
         let at = position.min(children.store.n_items());

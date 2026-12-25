@@ -52,7 +52,6 @@ mod vte_cases {
     use lookin::terminal::terminal::terminal_add_tab;
     use lookin::widgets::pane_geometry::PaneZone;
     use lookin::workspace::editor_layout::*;
-    use std::ffi::CStr;
 
     fn setup() {
         panels_app::setup(&Panels { workspaces: 1, ..Panels::BASE });
@@ -72,9 +71,8 @@ mod vte_cases {
     }
 
     // The key is kept, not copied (a static string)
-    fn tool_page(nb: &Notebook, key: &'static CStr) -> Widget {
-        let name = key.to_str().unwrap();
-        let p: Widget = label_page(nb, name, name).upcast();
+    fn tool_page(nb: &Notebook, key: &'static str) -> Widget {
+        let p: Widget = label_page(nb, key, key).upcast();
         nbs::page_set_movable(&p);
         nbs::page_set_layout_key(&p, key);
         p
@@ -152,9 +150,9 @@ mod vte_cases {
         tab_in(&root());
         let right = split(&root(), PaneZone::Right);
         add_terminal(&root());
-        tool_page(&right, c"build");
+        tool_page(&right, "build");
         tab_in(&right);
-        tool_page(&preview(), c"problems");
+        tool_page(&preview(), "problems");
         spin(50);
         assert_shape("^H:0\\.[0-9]{3}\\(\\[0,t\\],\\[0,o\\]\\)$");
         assert_eq!(capture_tools(), "problems=p;build=e1");
@@ -237,8 +235,8 @@ mod vte_cases {
         label_page(&preview(), "front", "Front");
         preview().set_current_page(Some(1));
         tab_in(&root());
-        let p = tool_page(&root(), c"problems");
-        let q = tool_page(&root(), c"build");
+        let p = tool_page(&root(), "problems");
+        let q = tool_page(&root(), "build");
         editor_layout_place_tools(app(), b"problems=p;build=e0");
         assert!(holder(&p) == Some(preview()));
         assert!(holder(&q) == Some(root()));

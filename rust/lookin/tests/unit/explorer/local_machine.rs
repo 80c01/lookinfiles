@@ -30,7 +30,6 @@ use lookin::explorer::remote_store::{add_machine, RemoteMachine};
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -52,7 +51,7 @@ pub const SUITE: Suite = Suite {
 
 // explorer/local_machine.rs, core/app_types.rs
 use lookin::explorer::local_machine::{LOCAL_DISKS_ROW, LOCAL_MACHINE_ROW};
-const LOCAL_DISK_ROW: &CStr = c"disk";
+const LOCAL_DISK_ROW: &str = "disk";
 
 /// The file put in the preview: its loss tells a reload
 const MARK: &[u8] = b"/lmtest-mark";
@@ -216,11 +215,11 @@ fn rebuild() -> String {
     s
 }
 
-fn find(kind: &CStr, name: Option<&str>) -> RowObj {
+fn find(kind: &str, name: Option<&str>) -> RowObj {
     let mut stack = vec![tree().root()];
     while let Some(r) = stack.pop() {
         for c in r.children() {
-            if c.is(kind.to_str().unwrap()) && name.is_none_or(|n| c.name() == n) {
+            if c.is(kind) && name.is_none_or(|n| c.name() == n) {
                 return c;
             }
             stack.push(c);
@@ -229,12 +228,12 @@ fn find(kind: &CStr, name: Option<&str>) -> RowObj {
     panic!("no row {kind:?} {name:?}");
 }
 
-fn select_row_of(kind: &CStr, name: Option<&str>) {
+fn select_row_of(kind: &str, name: Option<&str>) {
     assert!(tree().select(&find(kind, name)));
 }
 
 fn disk(id: Option<&str>) -> Option<String> {
-    local_machine_disk(id?.as_bytes()).map(|v| v.name.to_str().unwrap().to_string())
+    local_machine_disk(id?.as_bytes()).map(|v| v.name.to_string())
 }
 
 fn rows() {
@@ -263,7 +262,7 @@ fn rows() {
     assert_eq!(disk(None), None);
 }
 
-fn toggled(kind: &CStr, expanded: bool) -> bool {
+fn toggled(kind: &str, expanded: bool) -> bool {
     local_machine_row_toggled(&find(kind, None), expanded)
 }
 

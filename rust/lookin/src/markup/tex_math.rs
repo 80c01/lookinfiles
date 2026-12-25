@@ -517,7 +517,7 @@ impl Parser {
                 b"{" => b"{".to_vec(),
                 b"}" => b"}".to_vec(),
                 b"|" => "‖".as_bytes().to_vec(),
-                _ => tex_symbol_find(&name).map_or(Vec::new(), |s| s.text.to_bytes().to_vec()),
+                _ => tex_symbol_find(&name).map_or(Vec::new(), |s| s.text.as_bytes().to_vec()),
             };
         }
         let start = self.p;
@@ -660,23 +660,23 @@ impl Parser {
                 if self.variant == Variant::Bold || self.variant == Variant::BoldItalic {
                     font |= FONT_BOLD;
                 }
-                return Some(atom_new(sym.text.to_bytes(), sym.cls, font));
+                return Some(atom_new(sym.text.as_bytes(), sym.cls, font));
             }
             if let Some((text, limits)) = tex_symbol_big_op(name) {
-                let mut n = atom_new(text.to_bytes(), MathClass::Op, 0);
+                let mut n = atom_new(text.as_bytes(), MathClass::Op, 0);
                 n.big = 1;
                 n.limits = limits;
                 return Some(n);
             }
             if let Some((text, limits)) = tex_symbol_function(name) {
-                let mut n = atom_new(text.to_bytes(), MathClass::Op, 0);
+                let mut n = atom_new(text.as_bytes(), MathClass::Op, 0);
                 n.limits = limits;
                 return Some(n);
             }
             if let Some((accent, text)) = tex_symbol_accent(name) {
                 let mut n = node_new(NodeKind::Accent);
                 n.accent = accent;
-                n.text = text.map(|t| t.to_bytes().to_vec());
+                n.text = text.map(|t| t.as_bytes().to_vec());
                 n.body = Some(self.parse_arg());
                 if accent == Accent::Overbrace || accent == Accent::Underbrace {
                     n.limits = Limits::Always;
@@ -931,7 +931,7 @@ impl Parser {
                     t.extend_from_slice("\u{338}".as_bytes());
                     t
                 }
-                Some(negated) => negated.to_bytes().to_vec(),
+                Some(negated) => negated.as_bytes().to_vec(),
             });
             return Some(n);
         }

@@ -19,8 +19,8 @@ fn parse_of(out: Option<&str>) -> Vec<Container> {
     containers::parse(out.unwrap_or_default().as_bytes())
 }
 
-fn s(c: &std::ffi::CStr) -> Option<&str> {
-    c.to_str().ok()
+fn s(c: &str) -> Option<&str> {
+    Some(c)
 }
 
 fn parse() {
@@ -77,7 +77,7 @@ fn commands() {
     assert!(line.starts_with("docker exec -it 'web' sh -c '"));
     assert_eq!(containers::engine_from_program(b"podman"), Some(Engine::Podman));
     assert_eq!(containers::engine_from_program(b"lxc"), None);
-    assert_eq!(containers::engine_name(Engine::Docker), c"Docker");
+    assert_eq!(containers::engine_name(Engine::Docker), "Docker");
 }
 
 fn error_text_of(output: Option<&str>) -> String {

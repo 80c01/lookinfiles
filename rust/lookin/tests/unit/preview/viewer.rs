@@ -196,7 +196,7 @@ fn kind(w: &World) -> FileKind {
 }
 
 fn encoding(w: &World) -> Option<String> {
-    preview_state::encoding(w.app).map(|e| e.to_str().unwrap().to_string())
+    preview_state::encoding(w.app).map(|e| e.to_string())
 }
 
 fn monospace(w: &World) -> bool {

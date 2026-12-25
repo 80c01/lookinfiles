@@ -24,7 +24,7 @@ use crate::explorer::tree_nav::{
     block_selection_handler, cancel_dir_scan, explorer_view, tree_nav_reveal, tree_nav_reveal_quietly,
     tree_nav_select_first, tree_nav_selected_row, tree_nav_tree,
 };
-use crate::gettext::{ntr, tr, tr_static_cstr};
+use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{
     casefold, markup_escape, markup_parse, path_bytes, printf_s, printf_su, strip, utf8_collate, MarkupFlow,
     MarkupHandler,
@@ -36,17 +36,16 @@ use crate::widgets::dialog::{APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 use crate::workspace::session_store::{session_snapshot_remove, session_target_id};
 use gtk4::glib;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::PathBuf;
 
 /// One item of the bookmark tree
 pub(crate) struct Item {
-    pub(crate) id: u32,             // session-unique id, stored in ExplorerRow.bm_id
-    pub(crate) folder: bool,        // virtual organizational folder
-    pub(crate) name: Vec<u8>,       // user-visible name
-    pub(crate) target: Vec<u8>,     // links only: absolute path or URI
-    pub(crate) expanded: bool,      // folders only: expanded in the explorer panel
-    pub(crate) icon: &'static CStr, // folders only: glyph from NOTEBOOK_ICONS
+    pub(crate) id: u32,            // session-unique id, stored in ExplorerRow.bm_id
+    pub(crate) folder: bool,       // virtual organizational folder
+    pub(crate) name: Vec<u8>,      // user-visible name
+    pub(crate) target: Vec<u8>,    // links only: absolute path or URI
+    pub(crate) expanded: bool,     // folders only: expanded in the explorer panel
+    pub(crate) icon: &'static str, // folders only: glyph from NOTEBOOK_ICONS
     pub(crate) children: Vec<Item>,
 }
 
@@ -63,10 +62,6 @@ pub(crate) type Pos = Vec<usize>;
 
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 // ---- Model helpers ------------------------------------------------------
@@ -225,7 +220,7 @@ fn bm_write_children(out: &mut Vec<u8>, list: &[Item], depth: usize) {
             out.extend_from_slice(b"<folder name=\"");
             out.extend_from_slice(&markup_escape(&c.name));
             out.extend_from_slice(b"\" icon=\"");
-            out.extend_from_slice(&markup_escape(c.icon.to_bytes()));
+            out.extend_from_slice(&markup_escape(c.icon.as_bytes()));
             out.extend_from_slice(if c.expanded { b"\" expanded=\"true\"" } else { b"\" expanded=\"false\"" });
             out.extend_from_slice(if c.children.is_empty() { b"/>\n" } else { b">\n" });
             if !c.children.is_empty() {
@@ -268,7 +263,7 @@ impl MarkupHandler for BmParser<'_> {
         let (name, target) = (attr(b"name").filter(|n| !n.is_empty()), attr(b"target"));
         if element == b"folder" {
             let fallback = tr("Folder");
-            let mut item = self.b.new_item(true, name.unwrap_or(fallback.to_bytes()), b"");
+            let mut item = self.b.new_item(true, name.unwrap_or(fallback.as_bytes()), b"");
             item.expanded = attr(b"expanded") == Some(b"true");
             item.icon = bookmark_folder_icon_normalize(attr(b"icon"));
             self.current = self.b.append(&self.current, item);
@@ -359,8 +354,8 @@ pub fn bookmarks_free(app: App) {
 
 // ---- Explorer panel rendering --------------------------------------------
 
-fn bm_append_placeholder(parent: &RowObj, label: &CStr) {
-    parent.append("-", b"", label.to_bytes(), b"");
+fn bm_append_placeholder(parent: &RowObj, label: &str) {
+    parent.append("-", b"", label.as_bytes(), b"");
 }
 
 /// The view shows the bookmarks (with its tree)
@@ -386,7 +381,7 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
         let faint = palette_color(PAL_FG_FAINT as i32);
         if folder {
             let Some(row) = parent.append_container("bm_folder", &name, &name, b"") else { continue };
-            row.set_glyph(icon.to_bytes());
+            row.set_glyph(icon.as_bytes());
             if count > 0 {
                 row.set_badge(format!("<span foreground=\"{}\">{count}</span>", faint.as_str()));
             }
@@ -394,7 +389,7 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
             if count > 0 {
                 bm_append_children(app, &row, &at);
             } else {
-                bm_append_placeholder(&row, tr_static_cstr("  (empty)"));
+                bm_append_placeholder(&row, tr_static("  (empty)"));
             }
         } else {
             bookmark_icon_check(app, &target);
@@ -416,7 +411,7 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
 pub fn bookmarks_append_rows(root: &RowObj, app: App) {
     let Some(empty) = bm_with(app, |b| b.top.is_empty()) else { return };
     if empty {
-        bm_append_placeholder(root, tr_static_cstr("No bookmarks yet — press a or Ctrl+D to add one"));
+        bm_append_placeholder(root, tr_static("No bookmarks yet — press a or Ctrl+D to add one"));
         return;
     }
     bm_append_children(app, root, &[]);
@@ -555,7 +550,7 @@ fn bm_collect_folders(list: &[Item], depth: usize, exclude: u32, ids: &mut Vec<u
 /// The folder chooser: the top level then the folders outside exclude
 fn bm_folder_choices(app: App, exclude: u32) -> (Vec<u32>, Vec<String>) {
     let mut ids = vec![0];
-    let mut labels = vec![tr_text("Bookmarks (top level)")];
+    let mut labels = vec![tr("Bookmarks (top level)")];
     bm_with(app, |b| bm_collect_folders(&b.top, 1, exclude, &mut ids, &mut labels));
     (ids, labels)
 }
@@ -581,7 +576,7 @@ struct ItemDialog<'a> {
 
 /// bookmark_item_dialog() with the parent folder chosen among the folders
 /// outside `exclude`; icon (folders) is updated with the one chosen
-fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static CStr>) -> (i32, Option<DialogOut>) {
+fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static str>) -> (i32, Option<DialogOut>) {
     let (ids, labels) = bm_folder_choices(app, d.exclude);
     let selected = ids.iter().position(|&id| id == d.parent).unwrap_or(0) as u32;
     let spec = BookmarkDialogSpec {
@@ -657,8 +652,8 @@ fn bm_add_dialog(app: App, init_target: Option<&[u8]>, name_hint: Option<&[u8]>,
     };
     let parent_id = bm_with(app, |b| b.folder_id(parent)).unwrap_or(0);
     let d = ItemDialog {
-        title: &tr_text("Add Bookmark"),
-        ok_label: &tr_text("_Add"),
+        title: &tr("Add Bookmark"),
+        ok_label: &tr("_Add"),
         is_folder: false,
         allow_remove: false,
         name: init_name.as_deref(),
@@ -713,12 +708,12 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
             );
             printf_su(&fmt, &name, &[n])
         } else if folder {
-            printf_s(tr_static_cstr("Delete the empty folder “%s”?"), &name)
+            printf_s(tr_static("Delete the empty folder “%s”?"), &name)
         } else {
-            printf_s(tr_static_cstr("Delete the bookmark “%s”?"), &name)
+            printf_s(tr_static("Delete the bookmark “%s”?"), &name)
         };
-        let title = if folder { tr_text("Delete Folder") } else { tr_text("Delete Bookmark") };
-        if !bookmark_message(app, &title, &text(&msg), &tr_text("_Delete"), Some(&tr_text("_Cancel"))) {
+        let title = if folder { tr("Delete Folder") } else { tr("Delete Bookmark") };
+        if !bookmark_message(app, &title, &text(&msg), &tr("_Delete"), Some(&tr("_Cancel"))) {
             return;
         }
     }
@@ -761,8 +756,8 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
         return;
     };
     let d = ItemDialog {
-        title: &if folder { tr_text("Edit Folder") } else { tr_text("Edit Bookmark") },
-        ok_label: &tr_text("_Save"),
+        title: &if folder { tr("Edit Folder") } else { tr("Edit Bookmark") },
+        ok_label: &tr("_Save"),
         is_folder: folder,
         allow_remove,
         name: Some(&name),
@@ -922,8 +917,8 @@ pub fn bookmarks_new_folder(app: App) {
     let mut icon = BOOKMARK_FOLDER_ICON_DEFAULT;
     let context = bm_context_folder(app);
     let d = ItemDialog {
-        title: &tr_text("New Bookmark Folder"),
-        ok_label: &tr_text("_Create"),
+        title: &tr("New Bookmark Folder"),
+        ok_label: &tr("_Create"),
         is_folder: true,
         allow_remove: false,
         name: None,

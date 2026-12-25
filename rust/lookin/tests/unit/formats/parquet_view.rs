@@ -14,7 +14,6 @@ use lookin::formats::parquet_meta::{
 use lookin::formats::parquet_pages::{parquet_column_read, parquet_format_value};
 use lookin::formats::parquet_view::{parquet_view_append_bytes, parquet_view_append_file};
 use lookin::preview::preview_doc::OwnedDoc;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "parquet",
@@ -507,8 +506,8 @@ fn meta_limits() {
     assert!(w.parse().is_none());
 }
 
-fn name(p: &CStr) -> &str {
-    p.to_str().unwrap()
+fn name(p: &str) -> &str {
+    p
 }
 
 fn page_header_v2() {

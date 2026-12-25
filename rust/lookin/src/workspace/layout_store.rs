@@ -26,13 +26,13 @@ const TERM_MAX_TABS: u64 = 32; // TERM_LAYOUT_MAX_TABS
 const SIDE_DEFAULT_SHARE: f64 = 0.25; // SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 const SIDE_MAX_SHARE: f64 = 0.40; // SPLIT_SIDE_MAX_SHARE
 const TAGBAR_MAX_WIDTH: i32 = 4000;
-const DEFAULT_GROUP: &CStr = c"Default";
+const DEFAULT_GROUP: &str = "Default";
 
 /// A layout: the panels shown, their shares, the terminal and editor panes
 /// and the tool tabs
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedLayout {
-    pub name: CString,
+    pub name: String,
     pub files_vis: bool,
     pub preview_vis: bool,
     pub term_vis: bool,
@@ -42,8 +42,8 @@ pub struct SavedLayout {
     pub main_frac: f64,
     pub right_frac: f64,
     pub editor_frac: f64,
-    pub terminals: CString,
-    pub editor_splits: CString,
+    pub terminals: String,
+    pub editor_splits: String,
     pub tool_tabs: CString,
     pub tagbars: bool,
     pub editor_tagbar: bool,
@@ -89,7 +89,7 @@ impl SavedLayout {
     /// The default panels, named name
     pub fn new(name: &[u8]) -> Self {
         SavedLayout {
-            name: cstring(name),
+            name: crate::glib::lossy(name),
             files_vis: true,
             preview_vis: true,
             term_vis: false,
@@ -99,8 +99,8 @@ impl SavedLayout {
             main_frac: 0.0, // the explorer's default width
             right_frac: 0.70,
             editor_frac: 0.50,
-            terminals: CString::default(),
-            editor_splits: CString::default(),
+            terminals: String::default(),
+            editor_splits: String::default(),
             tool_tabs: CString::default(),
             tagbars: false,
             editor_tagbar: false,
@@ -122,7 +122,7 @@ impl SavedLayout {
             parts.push(tr("Preview").into_bytes());
         }
         if l.editor_dedicated {
-            let tree = tab_tree_parse(l.editor_splits.to_bytes());
+            let tree = tab_tree_parse(l.editor_splits.as_bytes());
             let panes = tab_tree_notebook_count(tree.as_ref());
             let terms = tab_tree_terminal_count(tree.as_ref());
             let pane_text = (panes > 1).then(|| glib::printf_u(&ntr("%u pane", "%u panes", panes as u64), &[panes]));
@@ -136,7 +136,7 @@ impl SavedLayout {
             });
         }
         if l.term_vis {
-            let n = term_layout_count(term_layout_parse(l.terminals.to_bytes()).as_deref()).max(1);
+            let n = term_layout_count(term_layout_parse(l.terminals.as_bytes()).as_deref()).max(1);
             parts.push(if n > 1 {
                 let format = if l.stacked {
                     ntr("Terminal (%u terminal, below)", "Terminal (%u terminals, below)", n as u64)
@@ -169,60 +169,60 @@ impl SavedLayout {
     }
 
     /// The layout of a group of a key file, named name
-    pub fn read(kf: &KeyFile, group: &CStr, name: &[u8]) -> Self {
+    pub fn read(kf: &KeyFile, group: &str, name: &[u8]) -> Self {
         let mut l = SavedLayout::new(name);
-        l.files_vis = read_bool(kf, group, c"Explorer", true);
-        l.preview_vis = read_bool(kf, group, c"Preview", true);
-        l.term_vis = read_bool(kf, group, c"Terminal", false);
-        l.editor_dedicated = read_bool(kf, group, c"EditorPanel", false);
-        l.editor_left = read_bool(kf, group, c"EditorLeft", false);
-        l.stacked = read_bool(kf, group, c"TerminalBelow", false);
-        l.main_frac = read_frac(kf, group, c"ExplorerWidth", l.main_frac);
-        l.right_frac = read_frac(kf, group, c"PreviewShare", l.right_frac);
-        l.editor_frac = read_frac(kf, group, c"EditorShare", l.editor_frac);
-        let terms = kf.string(group, c"TerminalPanes").unwrap_or_default();
-        l.terminals = cstring(&term_layout_to_string(term_layout_parse(&terms).as_deref()));
-        let splits = kf.string(group, c"EditorSplits").unwrap_or_default();
-        l.editor_splits = cstring(&tab_tree_to_string(tab_tree_parse(glib::until_nul(&splits)).as_ref()));
-        let tools = kf.string(group, c"ToolTabs").unwrap_or_default();
+        l.files_vis = read_bool(kf, group, "Explorer", true);
+        l.preview_vis = read_bool(kf, group, "Preview", true);
+        l.term_vis = read_bool(kf, group, "Terminal", false);
+        l.editor_dedicated = read_bool(kf, group, "EditorPanel", false);
+        l.editor_left = read_bool(kf, group, "EditorLeft", false);
+        l.stacked = read_bool(kf, group, "TerminalBelow", false);
+        l.main_frac = read_frac(kf, group, "ExplorerWidth", l.main_frac);
+        l.right_frac = read_frac(kf, group, "PreviewShare", l.right_frac);
+        l.editor_frac = read_frac(kf, group, "EditorShare", l.editor_frac);
+        let terms = kf.string(group, "TerminalPanes").unwrap_or_default();
+        l.terminals = crate::glib::lossy(&term_layout_to_string(term_layout_parse(&terms).as_deref()));
+        let splits = kf.string(group, "EditorSplits").unwrap_or_default();
+        l.editor_splits = crate::glib::lossy(&tab_tree_to_string(tab_tree_parse(glib::until_nul(&splits)).as_ref()));
+        let tools = kf.string(group, "ToolTabs").unwrap_or_default();
         l.tool_tabs = cstring(&layout_store_tool_tabs_normalize(&tools));
-        l.tagbars = kf.has_key(group, c"EditorTagbar") || kf.has_key(group, c"PreviewTagbar");
-        l.editor_tagbar = read_bool(kf, group, c"EditorTagbar", false);
-        l.preview_tagbar = read_bool(kf, group, c"PreviewTagbar", false);
-        let width = kf.integer(group, c"TagbarWidth").unwrap_or(0); // 0 if missing
+        l.tagbars = kf.has_key(group, "EditorTagbar") || kf.has_key(group, "PreviewTagbar");
+        l.editor_tagbar = read_bool(kf, group, "EditorTagbar", false);
+        l.preview_tagbar = read_bool(kf, group, "PreviewTagbar", false);
+        let width = kf.integer(group, "TagbarWidth").unwrap_or(0); // 0 if missing
         l.tagbar_width = width.clamp(0, TAGBAR_MAX_WIDTH);
         l
     }
 
     /// Write the layout to a group of a key file (named: with its name)
-    pub fn write(&self, kf: &KeyFile, group: &CStr, named: bool) {
+    pub fn write(&self, kf: &KeyFile, group: &str, named: bool) {
         let l = self;
         if named {
-            kf.set_string(group, c"Name", &l.name);
+            kf.set_string(group, "Name", l.name.as_bytes());
         }
-        kf.set_boolean(group, c"Explorer", l.files_vis);
-        kf.set_boolean(group, c"Preview", l.preview_vis);
-        kf.set_boolean(group, c"Terminal", l.term_vis);
-        kf.set_boolean(group, c"EditorPanel", l.editor_dedicated);
-        kf.set_boolean(group, c"EditorLeft", l.editor_left);
-        kf.set_boolean(group, c"TerminalBelow", l.stacked);
+        kf.set_boolean(group, "Explorer", l.files_vis);
+        kf.set_boolean(group, "Preview", l.preview_vis);
+        kf.set_boolean(group, "Terminal", l.term_vis);
+        kf.set_boolean(group, "EditorPanel", l.editor_dedicated);
+        kf.set_boolean(group, "EditorLeft", l.editor_left);
+        kf.set_boolean(group, "TerminalBelow", l.stacked);
         if l.main_frac > 0.0 {
-            set_frac(kf, group, c"ExplorerWidth", l.main_frac);
+            set_frac(kf, group, "ExplorerWidth", l.main_frac);
         }
-        set_frac(kf, group, c"PreviewShare", l.right_frac);
-        set_frac(kf, group, c"EditorShare", l.editor_frac);
-        kf.set_string(group, c"TerminalPanes", &l.terminals);
+        set_frac(kf, group, "PreviewShare", l.right_frac);
+        set_frac(kf, group, "EditorShare", l.editor_frac);
+        kf.set_string(group, "TerminalPanes", l.terminals.as_bytes());
         if !l.editor_splits.is_empty() {
-            kf.set_string(group, c"EditorSplits", &l.editor_splits);
+            kf.set_string(group, "EditorSplits", l.editor_splits.as_bytes());
         }
         if !l.tool_tabs.is_empty() {
-            kf.set_string(group, c"ToolTabs", &l.tool_tabs);
+            kf.set_string(group, "ToolTabs", l.tool_tabs.as_bytes());
         }
         if l.tagbars {
-            kf.set_boolean(group, c"EditorTagbar", l.editor_tagbar);
-            kf.set_boolean(group, c"PreviewTagbar", l.preview_tagbar);
+            kf.set_boolean(group, "EditorTagbar", l.editor_tagbar);
+            kf.set_boolean(group, "PreviewTagbar", l.preview_tagbar);
             if l.tagbar_width > 0 {
-                kf.set_integer(group, c"TagbarWidth", l.tagbar_width);
+                kf.set_integer(group, "TagbarWidth", l.tagbar_width);
             }
         }
     }
@@ -272,11 +272,11 @@ pub fn layout_store_default_path() -> CString {
     cstring(&glib::path_bytes(&app_config_path().join("layouts.ini")))
 }
 
-fn read_frac(kf: &KeyFile, group: &CStr, key: &CStr, fallback: f64) -> f64 {
+fn read_frac(kf: &KeyFile, group: &str, key: &str, fallback: f64) -> f64 {
     kf.double(group, key).map_or(fallback, |v| clamp(v, 0.05, 0.95))
 }
 
-fn read_bool(kf: &KeyFile, group: &CStr, key: &CStr, fallback: bool) -> bool {
+fn read_bool(kf: &KeyFile, group: &str, key: &str, fallback: bool) -> bool {
     kf.boolean(group, key).unwrap_or(fallback)
 }
 
@@ -288,7 +288,7 @@ fn open_store(path: &CStr) -> Option<KeyFile> {
 
 /// The index of the layout named name
 pub fn layout_store_find(layouts: &[SavedLayout], name: &[u8]) -> Option<usize> {
-    layouts.iter().position(|l| l.name.to_bytes() == name)
+    layouts.iter().position(|l| l.name.as_bytes() == name)
 }
 
 /// The named layouts of the file at path (none when it does not load)
@@ -296,11 +296,11 @@ pub fn layout_store_load(path: &CStr) -> Vec<SavedLayout> {
     let mut layouts = Vec::new();
     let Some(kf) = open_store(path) else { return layouts };
     for g in kf.groups() {
-        if g == DEFAULT_GROUP.to_bytes() {
+        if g == DEFAULT_GROUP.as_bytes() {
             continue;
         }
-        let group = cstring(&g);
-        let Some(name) = kf.string(&group, c"Name").map(|n| glib::until_nul(&n).to_vec()) else { continue };
+        let group = crate::glib::lossy(&g);
+        let Some(name) = kf.string(&group, "Name").map(|n| glib::until_nul(&n).to_vec()) else { continue };
         if !name.is_empty() && layout_store_find(&layouts, &name).is_none() {
             layouts.push(SavedLayout::read(&kf, &group, &name));
         }
@@ -349,7 +349,7 @@ pub fn layout_store_presets(saved: Option<&[SavedLayout]>) -> Vec<SavedLayout> {
         l.main_frac = p.main_frac;
         l.right_frac = p.right_frac;
         l.editor_frac = p.editor_frac;
-        l.terminals = cstring(p.terminals);
+        l.terminals = crate::glib::lossy(p.terminals);
         presets.push(l);
     }
     presets
@@ -360,7 +360,7 @@ fn grid_line(n: u32, dir: u8) -> Vec<u8> {
     if n <= 1 {
         return b"[0]".to_vec();
     }
-    let frac = glib::ascii_formatd(c"%.3f", 1.0 / n as f64); // a dot whatever the locale
+    let frac = glib::ascii_formatd("%.3f", 1.0 / n as f64); // a dot whatever the locale
     [&[dir, b':'][..], frac.as_bytes(), b"([0],", &grid_line(n - 1, dir), b")"].concat()
 }
 
@@ -404,7 +404,7 @@ pub fn layout_store_auto(
     height: i32,
 ) -> SavedLayout {
     let mut l = current.clone();
-    l.name = cstring(tr("Auto").as_bytes());
+    l.name = tr("Auto").to_string();
     if !current.editor_dedicated {
         l.editor_frac = 0.40; // the editor panel opens beside the preview: give it the room
     }
@@ -447,7 +447,7 @@ pub fn layout_store_auto(
             (ew, eh) = l.editor_area(width, height);
         }
     }
-    l.editor_splits = cstring(&layout_store_grid_splits(files, ew, eh));
+    l.editor_splits = crate::glib::lossy(&layout_store_grid_splits(files, ew, eh));
     l
 }
 
@@ -535,8 +535,8 @@ pub fn layout_store_load_default(path: &CStr) -> SavedLayout {
 }
 
 /// Fractions with 3 decimals ("0.700", not "0.69999999999999996")
-fn set_frac(kf: &KeyFile, group: &CStr, key: &CStr, value: f64) {
-    kf.set_value(group, key, &cstring(glib::ascii_formatd(c"%.3f", value).as_bytes()));
+fn set_frac(kf: &KeyFile, group: &str, key: &str, value: f64) {
+    kf.set_value(group, key, cstring(glib::ascii_formatd("%.3f", value).as_bytes()).as_bytes());
 }
 
 /// Save the named layouts, and the default one when customized, to the
@@ -551,7 +551,7 @@ pub fn layout_store_save(
         d.write(&kf, DEFAULT_GROUP, false);
     }
     for (i, l) in layouts.iter().enumerate() {
-        let group = cstring(format!("Layout {}", i + 1).as_bytes());
+        let group = format!("Layout {}", i + 1);
         l.write(&kf, &group, true);
     }
     kf.save_to(path).map_err(Some)
@@ -559,7 +559,7 @@ pub fn layout_store_save(
 
 /// Add layout, or replace the one of its name
 pub fn layout_store_put(layouts: &mut Vec<SavedLayout>, layout: SavedLayout) {
-    match layout_store_find(layouts, layout.name.to_bytes()) {
+    match layout_store_find(layouts, layout.name.as_bytes()) {
         Some(i) => layouts[i] = layout,
         None => layouts.push(layout),
     }
@@ -645,7 +645,7 @@ fn append_node(s: &mut Vec<u8>, n: &TermLayoutNode) {
         return;
     }
     s.extend_from_slice(&[if n.vertical { b'V' } else { b'H' }, b':']);
-    s.extend_from_slice(glib::ascii_formatd(c"%.3f", n.frac).as_bytes());
+    s.extend_from_slice(glib::ascii_formatd("%.3f", n.frac).as_bytes());
     s.push(b'(');
     if let Some(first) = &n.first {
         append_node(s, first);

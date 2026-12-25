@@ -14,7 +14,6 @@ use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
 use crate::preview::preview_doc::{DocTable, DocWriter, TableView};
 use gtk4::prelude::CancellableExt;
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::{CStr, CString};
 
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
@@ -99,12 +98,12 @@ pub struct Sheet {
 /// A workbook: its kind ("Excel workbook") and its sheets
 #[derive(Debug)]
 pub struct Workbook {
-    pub format: CString,
+    pub format: String,
     pub sheets: Vec<Sheet>,
 }
 
 impl Workbook {
-    pub fn new(format: CString) -> Self {
+    pub fn new(format: String) -> Self {
         Workbook { format, sheets: Vec::new() }
     }
 
@@ -203,7 +202,7 @@ fn code_is_date(clean: &[u8]) -> bool {
 
 /// The cells keep the separators of their format code, whatever the locale:
 /// numbers are written with a dot, as in the C locale
-fn ascii_number(format: &CStr, value: f64) -> Vec<u8> {
+fn ascii_number(format: &str, value: f64) -> Vec<u8> {
     glib::ascii_format_number(format, value)
 }
 
@@ -219,7 +218,7 @@ fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec
         .ok()
         .and_then(|epoch| epoch.add_days(glib::c_int_of(days)).ok())
     else {
-        return ascii_number(c"%g", value);
+        return ascii_number("%g", value);
     };
     let fmt = match (has_date, has_time, seconds) {
         (true, true, true) => "%Y-%m-%d %H:%M:%S",
@@ -233,7 +232,7 @@ fn format_date(value: f64, has_date: bool, has_time: bool, seconds: bool) -> Vec
 
 /// Number with a fixed number of decimals and optional thousands separators
 fn format_fixed(value: f64, decimals: i32, thousands: bool) -> Vec<u8> {
-    let format = glib::cstring(format!("%.{}f", decimals.clamp(0, 30)).as_bytes());
+    let format = format!("%.{}f", decimals.clamp(0, 30));
     let digits = ascii_number(&format, value.abs());
     let dot = digits.iter().position(|&c| c == b'.');
     let int_len = dot.unwrap_or(digits.len());
@@ -256,9 +255,9 @@ fn format_fixed(value: f64, decimals: i32, thousands: bool) -> Vec<u8> {
 /// General format: up to 10 significant digits, no trailing zeros
 fn format_general(value: f64) -> Vec<u8> {
     if value == value.floor() && value.abs() < 1e15 {
-        ascii_number(c"%.0f", value)
+        ascii_number("%.0f", value)
     } else {
-        ascii_number(c"%.10g", value)
+        ascii_number("%.10g", value)
     }
 }
 
@@ -293,7 +292,7 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
         return format_date(value, date, has_any(&code, b"hHsS"), has_any(&code, b"sS"));
     }
     if has_any(&code, b"Ee") && code.contains(&b'0') {
-        return ascii_number(c"%.2E", value);
+        return ascii_number("%.2E", value);
     }
     let percent = code.contains(&b'%');
     let thousands = find(&code, b"#,").is_some() || find(&code, b"0,0").is_some();

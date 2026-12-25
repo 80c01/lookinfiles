@@ -22,7 +22,6 @@ use crate::theme::icons::icon_button;
 use gtk4::gdk;
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{CStr, CString};
 use std::rc::Weak;
 
 /// The option toggles of the content, and their keys (with Alt), as in
@@ -176,7 +175,7 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
         show_error(
             f,
             Some(widget(&f.depth)),
-            Some(tr("The depth is a number of levels: 1 for the folder's own entries").to_bytes().to_vec()),
+            Some(tr("The depth is a number of levels: 1 for the folder's own entries").as_bytes().to_vec()),
         );
         return false;
     };
@@ -220,15 +219,15 @@ pub(crate) fn set_entry(e: &gtk4::Entry, text: &[u8]) {
 }
 
 /// set_entry() of a field of a saved search
-fn set_entry_opt(e: &gtk4::Entry, text: &Option<CString>) {
-    set_entry(e, text.as_deref().map_or(b"", CStr::to_bytes));
+fn set_entry_opt(e: &gtk4::Entry, text: &Option<String>) {
+    set_entry(e, text.as_deref().map_or(b"", str::as_bytes));
 }
 
 /// A copy of text (stripped), None when empty
-pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<CString> {
+pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<String> {
     let s = if strip { crate::glib::strip(text) } else { text };
     let s = crate::glib::until_nul(s);
-    (!s.is_empty()).then(|| crate::glib::cstring(s))
+    (!s.is_empty()).then(|| crate::glib::lossy(s))
 }
 
 /// Fill the criteria widgets from s (without touching the folder)
@@ -357,10 +356,10 @@ fn with_tab(tab: &Weak<DeepSearchTab>, run: impl FnOnce(&DeepSearchTab)) {
     }
 }
 
-fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, chars: i32) -> gtk4::Entry {
+fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &str, tooltip: &str, chars: i32) -> gtk4::Entry {
     let e = gtk4::Entry::new();
-    e.set_placeholder_text(Some(&placeholder.to_string_lossy()));
-    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_placeholder_text(Some(placeholder));
+    e.set_tooltip_text(Some(tooltip));
     // A small minimum: the form fits a narrow preview panel
     e.set_width_chars(if chars > 0 { chars } else { 6 });
     if chars <= 0 {
@@ -372,8 +371,8 @@ fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, char
 }
 
 /// A label of the form, its fields on its right (a box)
-fn form_row(grid: &gtk4::Grid, row: i32, col: i32, label: &CStr, width: i32) -> gtk4::Box {
-    let l = gtk4::Label::new(Some(&label.to_string_lossy()));
+fn form_row(grid: &gtk4::Grid, row: i32, col: i32, label: &str, width: i32) -> gtk4::Box {
+    let l = gtk4::Label::new(Some(label));
     l.set_xalign(1.0);
     l.add_css_class("ds-field");
     grid.attach(&l, col, row, 1, 1);
@@ -383,17 +382,17 @@ fn form_row(grid: &gtk4::Grid, row: i32, col: i32, label: &CStr, width: i32) -> 
     bx
 }
 
-fn option_new(tab: &Weak<DeepSearchTab>, label: &str, tooltip: &CStr) -> gtk4::ToggleButton {
+fn option_new(tab: &Weak<DeepSearchTab>, label: &str, tooltip: &str) -> gtk4::ToggleButton {
     let b = gtk4::ToggleButton::with_label(label);
-    b.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    b.set_tooltip_text(Some(tooltip));
     b.set_focus_on_click(false);
     let tab = tab.clone();
     b.connect_toggled(move |b| with_tab(&tab, |dt| on_option_toggled(&dt.form, b)));
     b
 }
 
-fn between_label(text: &CStr) -> gtk4::Label {
-    let l = gtk4::Label::new(Some(&text.to_string_lossy()));
+fn between_label(text: &str) -> gtk4::Label {
+    let l = gtk4::Label::new(Some(text));
     l.add_css_class("ds-field");
     l
 }
@@ -413,7 +412,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     let folder = field_new(tab, &tr("Folder to search"), &tr("The folder searched, with everything below it"), 0);
     bx.append(&folder);
     folder_suggest_attach(widget(&folder), app);
-    let parent = icon_button(c"pan-up", Some(&tr("Parent Folder")));
+    let parent = icon_button("pan-up", Some(&tr("Parent Folder")));
     let weak_folder = folder.downgrade();
     parent.connect_clicked(move |_| {
         if let Some(folder) = weak_folder.upgrade() {
@@ -423,7 +422,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
         }
     });
     bx.append(&parent);
-    let use_current = icon_button(c"folder", Some(&tr("Use the Explorer's Folder")));
+    let use_current = icon_button("folder", Some(&tr("Use the Explorer's Folder")));
     let weak_folder = folder.downgrade();
     use_current.connect_clicked(move |_| {
         if let (Some(folder), Some(base)) = (weak_folder.upgrade(), base_dir(app)) {
@@ -458,15 +457,13 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&extensions);
     // TRANSLATORS: between the extensions and the category of file
     bx.append(&between_label(&tr("or")));
-    let any = tr("Any category").to_string_lossy().into_owned();
+    let any = tr("Any category");
     let mut families = vec![any];
     for f in FileFamily::ALL.into_iter().filter(|&f| f != FileFamily::Other) {
-        families.push(file_family_name(f).to_string_lossy().into_owned());
+        families.push(file_family_name(f).to_string());
     }
     let family = drop_down(&families.iter().map(String::as_str).collect::<Vec<_>>());
-    family.set_tooltip_text(Some(
-        &tr("A category of files, from their extension, instead of extensions").to_string_lossy(),
-    ));
+    family.set_tooltip_text(Some(&tr("A category of files, from their extension, instead of extensions")));
     let t = tab.clone();
     family.connect_selected_notify(move |_| with_tab(&t, |dt| on_family_changed(&dt.form)));
     bx.append(&family);
@@ -489,8 +486,8 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&toggles);
     let bx = form_row(&grid, 2, 2, &tr("Type"), 1);
     let (k0, k1, k2) = (tr("Files and folders"), tr("Files"), tr("Folders"));
-    let kind = drop_down(&[&k0.to_string_lossy(), &k1.to_string_lossy(), &k2.to_string_lossy()]);
-    kind.set_tooltip_text(Some(&tr("The kind of entries found (links count as files)").to_string_lossy()));
+    let kind = drop_down(&[k0.as_str(), k1.as_str(), k2.as_str()]);
+    kind.set_tooltip_text(Some(&tr("The kind of entries found (links count as files)")));
     bx.append(&kind);
 
     let size_tip = tr("In bytes, or with k, M, G (powers of 1024); both ends included; files only");
@@ -519,11 +516,11 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&depth);
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     grid.attach(&bx, 1, 5, 3, 1);
-    let hidden = gtk4::CheckButton::with_label(&tr("Hidden entries").to_string_lossy());
-    hidden.set_tooltip_text(Some(&tr("Also the names starting with a dot").to_string_lossy()));
+    let hidden = gtk4::CheckButton::with_label(&tr("Hidden entries"));
+    hidden.set_tooltip_text(Some(&tr("Also the names starting with a dot")));
     bx.append(&hidden);
-    let one_fs = gtk4::CheckButton::with_label(&tr("This filesystem only").to_string_lossy());
-    one_fs.set_tooltip_text(Some(&tr("Do not enter the other filesystems mounted below the folder").to_string_lossy()));
+    let one_fs = gtk4::CheckButton::with_label(&tr("This filesystem only"));
+    one_fs.set_tooltip_text(Some(&tr("Do not enter the other filesystems mounted below the folder")));
     one_fs.set_active(true);
     bx.append(&one_fs);
     // Scrolled sideways in a panel narrower than the form

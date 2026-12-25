@@ -30,7 +30,6 @@ use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_sta
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
-use crate::glib::cstring;
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
@@ -40,15 +39,14 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // While the find bar is open, matches are tagged (palette roles
 // editor_match and editor_match_current) rather than selected: the
 // selection of an unfocused view is too faint to see. Closing the bar
 // selects the match.
-const NP_MATCH_TAG: &CStr = c"np-search-match";
-const NP_CURRENT_TAG: &CStr = c"np-search-current";
+const NP_MATCH_TAG: &str = "np-search-match";
+const NP_CURRENT_TAG: &str = "np-search-current";
 const NP_MAX_TAGGED: i32 = 10000;
 
 fn flags() -> TextSearchFlags {
@@ -61,11 +59,6 @@ fn key(k: i32) -> u32 {
 
 fn message_fn() -> CodeNavMessageFunc {
     Some(crate::editor::editor_modes::mode_message)
-}
-
-/// A translated string
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 /// The Notepad side of a tab that has its mode state
@@ -130,7 +123,7 @@ impl<'a> Np<'a> {
     }
 
     fn not_found(&self) {
-        self.status(&tr_text("Cannot find \"%s\"").replacen("%s", &self.query(), 1));
+        self.status(&tr("Cannot find \"%s\"").replacen("%s", &self.query(), 1));
     }
 
     fn grab_view(&self) {
@@ -140,8 +133,8 @@ impl<'a> Np<'a> {
     }
 }
 
-fn np_tag(b: &TextBuffer, name: &CStr, bg: &CStr) -> TextTag {
-    let t = text_tag_create(b, Some(name), true, &[(c"background", TagVal::S(bg))]);
+fn np_tag(b: &TextBuffer, name: &str, bg: &str) -> TextTag {
+    let t = text_tag_create(b, Some(name), true, &[("background", TagVal::S(bg))]);
     // Above the syntax highlighting
     t.set_priority(b.tag_table().size() - 1);
     t
@@ -150,7 +143,7 @@ fn np_tag(b: &TextBuffer, name: &CStr, bg: &CStr) -> TextTag {
 fn clear_tags(b: &TextBuffer) {
     let (s, e) = b.bounds();
     for name in [NP_MATCH_TAG, NP_CURRENT_TAG] {
-        if let Some(t) = b.tag_table().lookup(name.to_str().unwrap_or_default()) {
+        if let Some(t) = b.tag_table().lookup(name) {
             b.remove_tag(&t, &s, &e);
         }
     }
@@ -164,7 +157,7 @@ fn highlight(np: Np) {
     if q.is_empty() {
         return;
     }
-    let all = np_tag(&b, NP_MATCH_TAG, c"@editor_match");
+    let all = np_tag(&b, NP_MATCH_TAG, "@editor_match");
     let mut it = b.start_iter();
     let mut n = 0;
     while n < NP_MAX_TAGGED {
@@ -175,7 +168,7 @@ fn highlight(np: Np) {
     }
     let (ms, me) = np.get(|s| (s.np_ms, s.np_me));
     if ms >= 0 {
-        let tag = np_tag(&b, NP_CURRENT_TAG, c"@editor_match_current");
+        let tag = np_tag(&b, NP_CURRENT_TAG, "@editor_match_current");
         b.apply_tag(&tag, &b.iter_at_offset(ms), &b.iter_at_offset(me));
     }
 }
@@ -299,7 +292,7 @@ fn on_replace(np: Np) {
     np.set_match(-1, -1);
     b.place_cursor(&s);
     if search_from(np, &s, true) {
-        np.status(&tr_text("Occurrence replaced"));
+        np.status(&tr("Occurrence replaced"));
     }
 }
 
@@ -328,7 +321,7 @@ fn on_replace_all(np: Np) {
         np.not_found();
     } else {
         let fmt = ntr("Replaced %d occurrence", "Replaced %d occurrences", count as u64);
-        np.status(&fmt.to_string_lossy().replacen("%d", &count.to_string(), 1));
+        np.status(&fmt.as_str().replacen("%d", &count.to_string(), 1));
     }
 }
 
@@ -459,13 +452,13 @@ fn on_goto_confirm(np: Np) {
     let rest = &bytes[used..];
     let blank = !rest.iter().any(|&c| !crate::glib::is_space(c));
     if used == 0 || !blank || line < 1 {
-        np.status(&tr_text("Type a line number"));
+        np.status(&tr("Type a line number"));
         return;
     }
     let total = np.buffer().line_count();
     if line > total as i64 {
         let fmt = ntr("The file has %d line", "The file has %d lines", total as u64);
-        np.status(&fmt.to_string_lossy().replacen("%d", &total.to_string(), 1));
+        np.status(&fmt.as_str().replacen("%d", &total.to_string(), 1));
         return;
     }
     hide_goto(np);
@@ -501,12 +494,12 @@ fn save_as(np: Np, path: &[u8]) {
 /// behind, for another name
 fn confirm_replace(np: Np, path: Vec<u8>) {
     let Some(app) = np.tab.app.get() else { return };
-    let dlg = AppDialog::new(Some(&tr_text("Replace File")), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Replace"), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Replace File")), app_window(app).as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Replace"), APP_RESPONSE_OK);
     dlg.set_default_response(APP_RESPONSE_CANCEL);
     let shown = String::from_utf8_lossy(&crate::core::remote_path::display(app, &path)).into_owned();
-    let label = Label::new(Some(&tr_text("%s already exists. Replace it?").replacen("%s", &shown, 1)));
+    let label = Label::new(Some(&tr("%s already exists. Replace it?").replacen("%s", &shown, 1)));
     label.set_wrap(true);
     label.set_max_width_chars(58);
     label.set_xalign(0.0);
@@ -619,8 +612,8 @@ fn button(label: &str, tooltip: &str, np: Np, on_click: fn(Np)) -> gtk4::Button 
 }
 
 fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
-    let tooltip = cstring(tooltip.as_bytes());
-    let btn: Widget = icon_button(c"window-close", Some(&tooltip)).upcast();
+    let tooltip = tooltip.to_string();
+    let btn: Widget = icon_button("window-close", Some(&tooltip)).upcast();
     if let Some(b) = btn.downcast_ref::<gtk4::Button>() {
         let held = NpRef::of(np);
         b.connect_clicked(move |_| held.with(on_click));
@@ -674,15 +667,15 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     let held = NpRef::of(np);
     find_entry.connect_changed(move |_| held.with(on_find_changed));
     add_entry_keys(&find_entry, np, on_entry_key);
-    row1.append(&Label::new(Some(&tr_text("Find:"))));
+    row1.append(&Label::new(Some(&tr("Find:"))));
     row1.append(&find_entry);
-    row1.append(&button(&tr_text("Find Next"), &tr_text("Find Next (Enter / F3)"), np, |np| {
+    row1.append(&button(&tr("Find Next"), &tr("Find Next (Enter / F3)"), np, |np| {
         find_again(np, true);
     }));
-    row1.append(&button(&tr_text("Find Prev"), &tr_text("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
+    row1.append(&button(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
         find_again(np, false);
     }));
-    row1.append(&close_button(&tr_text("Close Find Bar (Esc)"), np, hide_find));
+    row1.append(&close_button(&tr("Close Find Bar (Esc)"), np, hide_find));
     find_bar.append(&row1);
 
     // Row 2: Replace
@@ -690,20 +683,15 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     let replace_entry = Entry::new();
     replace_entry.set_hexpand(true);
     add_entry_keys(&replace_entry, np, on_entry_key);
-    row2.append(&Label::new(Some(&tr_text("Replace:"))));
+    row2.append(&Label::new(Some(&tr("Replace:"))));
     row2.append(&replace_entry);
-    row2.append(&button(
-        &tr_text("Replace"),
-        &tr_text("Replace the match and find the next one (Enter)"),
-        np,
-        on_replace,
-    ));
-    row2.append(&button(&tr_text("Replace All"), &tr_text("Replace every match"), np, on_replace_all));
+    row2.append(&button(&tr("Replace"), &tr("Replace the match and find the next one (Enter)"), np, on_replace));
+    row2.append(&button(&tr("Replace All"), &tr("Replace every match"), np, on_replace_all));
 
     // Formatting quick buttons in notepad bar
-    row2.append(&align_button(&tr_text("Left"), &tr_text("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
-    row2.append(&align_button(&tr_text("Center"), &tr_text("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
-    row2.append(&align_button(&tr_text("Right"), &tr_text("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
+    row2.append(&align_button(&tr("Left"), &tr("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
+    row2.append(&align_button(&tr("Center"), &tr("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
+    row2.append(&align_button(&tr("Right"), &tr("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
     find_bar.append(&row2);
     st.np_find_entry = Some(find_entry);
     st.np_replace_entry = Some(replace_entry);
@@ -724,10 +712,10 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     let held = NpRef::of(np);
     goto_entry.connect_activate(move |_| held.with(on_goto_confirm));
     add_entry_keys(&goto_entry, np, on_bar_entry_escape);
-    goto_bar.append(&Label::new(Some(&tr_text("Go to line:"))));
+    goto_bar.append(&Label::new(Some(&tr("Go to line:"))));
     goto_bar.append(&goto_entry);
-    goto_bar.append(&button(&tr_text("Go To"), &tr_text("Go to the line (Enter)"), np, on_goto_confirm));
-    goto_bar.append(&close_button(&tr_text("Close (Esc)"), np, hide_goto));
+    goto_bar.append(&button(&tr("Go To"), &tr("Go to the line (Enter)"), np, on_goto_confirm));
+    goto_bar.append(&close_button(&tr("Close (Esc)"), np, hide_goto));
     st.np_goto_entry = Some(goto_entry);
     st.np_goto_bar = Some(goto_bar.clone());
 
@@ -738,13 +726,13 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     let held = NpRef::of(np);
     save_entry.connect_activate(move |_| held.with(on_save_as_confirm));
     add_entry_keys(&save_entry, np, on_bar_entry_escape);
-    let save = gtk4::Button::with_label(&tr_text("Save"));
+    let save = gtk4::Button::with_label(&tr("Save"));
     let held = NpRef::of(np);
     save.connect_clicked(move |_| held.with(on_save_as_confirm));
-    let cancel = gtk4::Button::with_label(&tr_text("Cancel"));
+    let cancel = gtk4::Button::with_label(&tr("Cancel"));
     let held = NpRef::of(np);
     cancel.connect_clicked(move |_| held.with(hide_save_as));
-    save_bar.append(&Label::new(Some(&tr_text("Save As:"))));
+    save_bar.append(&Label::new(Some(&tr("Save As:"))));
     save_bar.append(&save_entry);
     save_bar.append(&save);
     save_bar.append(&cancel);
@@ -756,13 +744,13 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     status_box.add_css_class("notepad-statusbar");
     let file_label = Label::new(Some(""));
     shrinkable(&file_label, EllipsizeMode::Start, 0.0);
-    let status_label = Label::new(Some(&tr_text("Ready")));
+    let status_label = Label::new(Some(&tr("Ready")));
     shrinkable(&status_label, EllipsizeMode::End, 0.0);
     status_label.set_hexpand(true);
     let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
     shrinkable(&info_label, EllipsizeMode::End, 1.0);
     info_label.set_cursor_from_name(Some("pointer"));
-    info_label.set_tooltip_text(Some(&tr_text("Click to open Problems panel (Ctrl+Shift+M)")));
+    info_label.set_tooltip_text(Some(&tr("Click to open Problems panel (Ctrl+Shift+M)")));
     let info_click = gtk4::GestureClick::new();
     let held = NpRef::of(np);
     info_click.connect_released(move |_, _, _, _| {

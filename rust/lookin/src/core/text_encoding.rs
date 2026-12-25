@@ -3,14 +3,14 @@
 use crate::glib;
 use gtk4::glib::translate::FromGlibPtrFull;
 use gtk4::glib::GString;
-use std::ffi::{c_char, CStr};
+use std::ffi::c_char;
 use std::ptr::null_mut;
 
-const UTF8: &CStr = c"UTF-8";
+const UTF8: &str = "UTF-8";
 
 /// UTF-16 without a byte order mark: mostly NUL bytes at odd (LE) or even
 /// (BE) positions, as ASCII text gives
-fn utf16_without_bom(d: &[u8]) -> Option<&'static CStr> {
+fn utf16_without_bom(d: &[u8]) -> Option<&'static str> {
     if d.len() < 8 {
         return None;
     }
@@ -22,9 +22,9 @@ fn utf16_without_bom(d: &[u8]) -> Option<&'static CStr> {
     }
     let pairs = n / 2;
     if odd * 10 >= pairs * 6 && even * 20 <= pairs {
-        Some(c"UTF-16LE")
+        Some("UTF-16LE")
     } else if even * 10 >= pairs * 6 && odd * 20 <= pairs {
-        Some(c"UTF-16BE")
+        Some("UTF-16BE")
     } else {
         None
     }
@@ -32,21 +32,21 @@ fn utf16_without_bom(d: &[u8]) -> Option<&'static CStr> {
 
 /// The encoding of d: UTF-32, UTF-16 (byte order mark or not), UTF-8
 /// (with its byte order mark or not) or Windows-1252
-pub fn detect(d: &[u8]) -> &'static CStr {
+pub fn detect(d: &[u8]) -> &'static str {
     if d.starts_with(b"\xFF\xFE\0\0") {
-        return c"UTF-32LE";
+        return "UTF-32LE";
     }
     if d.starts_with(b"\0\0\xFE\xFF") {
-        return c"UTF-32BE";
+        return "UTF-32BE";
     }
     if d.starts_with(b"\xEF\xBB\xBF") {
-        return c"UTF-8 BOM";
+        return "UTF-8 BOM";
     }
     if d.starts_with(b"\xFF\xFE") {
-        return c"UTF-16LE";
+        return "UTF-16LE";
     }
     if d.starts_with(b"\xFE\xFF") {
-        return c"UTF-16BE";
+        return "UTF-16BE";
     }
     if let Some(e) = utf16_without_bom(d) {
         return e;
@@ -57,7 +57,7 @@ pub fn detect(d: &[u8]) -> &'static CStr {
     if end + 4 > d.len() {
         UTF8 // valid, or only the last character is cut
     } else {
-        c"Windows-1252"
+        "Windows-1252"
     }
 }
 
@@ -75,14 +75,15 @@ fn make_valid(d: &[u8]) -> GString {
 /// d converted to UTF-8 from the encoding from (fallback: "?" for the
 /// characters UTF-8 lacks; to_latin1: Latin-1 conversion, no fallback);
 /// None when it fails
-fn convert(d: &[u8], from: &CStr, fallback: bool) -> Option<GString> {
+fn convert(d: &[u8], from: &str, fallback: bool) -> Option<GString> {
+    let (to, from) = (glib::cstring(UTF8.as_bytes()), glib::cstring(from.as_bytes()));
     // SAFETY: d holds d.len() bytes; C strings
     let out = unsafe {
         if fallback {
             glib::g_convert_with_fallback(
                 d.as_ptr().cast(),
                 d.len() as isize,
-                UTF8.as_ptr(),
+                to.as_ptr(),
                 from.as_ptr(),
                 c"?".as_ptr(),
                 null_mut(),
@@ -93,7 +94,7 @@ fn convert(d: &[u8], from: &CStr, fallback: bool) -> Option<GString> {
             glib::g_convert(
                 d.as_ptr().cast(),
                 d.len() as isize,
-                UTF8.as_ptr(),
+                to.as_ptr(),
                 from.as_ptr(),
                 null_mut(),
                 null_mut(),
@@ -106,15 +107,15 @@ fn convert(d: &[u8], from: &CStr, fallback: bool) -> Option<GString> {
 
 /// The text of d in UTF-8 (cut at its first NUL), and the encoding
 /// detect() found
-pub fn to_utf8(d: &[u8]) -> (GString, &'static CStr) {
+pub fn to_utf8(d: &[u8]) -> (GString, &'static str) {
     let enc = detect(d);
-    let (skip, from, unit): (usize, Option<&CStr>, usize) = match enc.to_bytes() {
+    let (skip, from, unit): (usize, Option<&str>, usize) = match enc.as_bytes() {
         b"UTF-32LE" | b"UTF-32BE" => (4, Some(enc), 4),
         b"UTF-16LE" | b"UTF-16BE" => {
             ((d.starts_with(b"\xFF\xFE") || d.starts_with(b"\xFE\xFF")) as usize * 2, Some(enc), 2)
         }
         b"UTF-8 BOM" => (3, None, 1),
-        b"Windows-1252" => (0, Some(c"WINDOWS-1252"), 1),
+        b"Windows-1252" => (0, Some("WINDOWS-1252"), 1),
         _ => (0, None, 1),
     };
     let Some(from) = from else { return (make_valid(&d[skip..]), enc) };
@@ -123,7 +124,7 @@ pub fn to_utf8(d: &[u8]) -> (GString, &'static CStr) {
     let mut out = convert(&rest[..n], from, true);
     if out.is_none() && unit == 1 {
         // Bytes Windows-1252 leaves undefined (0x81...): Latin-1 maps every byte
-        out = convert(d, c"ISO-8859-1", false);
+        out = convert(d, "ISO-8859-1", false);
     }
     if out.is_none() && unit == 2 && n >= 2 {
         // A cut surrogate pair at the end: drop the last unit
@@ -133,7 +134,7 @@ pub fn to_utf8(d: &[u8]) -> (GString, &'static CStr) {
 }
 
 /// The line ending most used in d: "Windows (CRLF)", "Mac (CR)" or "Unix (LF)"
-pub fn line_ending_detect(d: &[u8]) -> &'static CStr {
+pub fn line_ending_detect(d: &[u8]) -> &'static str {
     let (mut lf, mut crlf, mut cr) = (0usize, 0usize, 0usize);
     let mut i = 0;
     while i < d.len() {
@@ -150,29 +151,29 @@ pub fn line_ending_detect(d: &[u8]) -> &'static CStr {
         i += 1;
     }
     if crlf > lf && crlf >= cr {
-        c"Windows (CRLF)"
+        "Windows (CRLF)"
     } else if cr > lf && cr > crlf {
-        c"Mac (CR)"
+        "Mac (CR)"
     } else {
-        c"Unix (LF)"
+        "Unix (LF)"
     }
 }
 
 /// The line break d ends with ("" for none)
-pub fn final_break(d: &[u8]) -> &'static CStr {
+pub fn final_break(d: &[u8]) -> &'static str {
     match d {
-        [.., b'\r', b'\n'] => c"\r\n",
-        [.., b'\n'] => c"\n",
-        [.., b'\r'] => c"\r",
-        _ => c"",
+        [.., b'\r', b'\n'] => "\r\n",
+        [.., b'\n'] => "\n",
+        [.., b'\r'] => "\r",
+        _ => "",
     }
 }
 
 /// The line break of a line ending of line_ending_detect() ("\n" for None)
-pub fn line_break(line_ending: Option<&[u8]>) -> &'static CStr {
+pub fn line_break(line_ending: Option<&[u8]>) -> &'static str {
     match line_ending {
-        Some(b"Windows (CRLF)") => c"\r\n",
-        Some(b"Mac (CR)") => c"\r",
-        _ => c"\n",
+        Some(b"Windows (CRLF)") => "\r\n",
+        Some(b"Mac (CR)") => "\r",
+        _ => "\n",
     }
 }

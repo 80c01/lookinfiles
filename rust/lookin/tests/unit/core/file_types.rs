@@ -62,7 +62,7 @@ fn extension(name: Option<&str>) -> String {
 }
 
 fn label(kind: FileKind) -> Option<&'static str> {
-    file_kind_label(kind).map(|l| l.to_str().unwrap())
+    file_kind_label(kind)
 }
 
 fn name_is(f: fn(&[u8]) -> bool, name: Option<&str>) -> bool {
@@ -392,6 +392,6 @@ fn families() {
     assert_eq!(family("README"), FileFamily::Other); // no extension
     assert_eq!(family(".bashrc"), FileFamily::Other);
     for f in FileFamily::ALL {
-        assert!(!file_family_name(f).to_bytes().is_empty());
+        assert!(!file_family_name(f).is_empty());
     }
 }

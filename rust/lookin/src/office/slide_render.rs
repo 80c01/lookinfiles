@@ -17,7 +17,6 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::CStr;
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
 
@@ -31,7 +30,7 @@ pub enum Anchor {
 }
 
 const RENDER_WIDTH: f64 = 960.0; // pixels of a slide picture
-const DEFAULT_FONT: &CStr = c"sans"; // fallback family of Pango
+const DEFAULT_FONT: &str = "sans"; // fallback family of Pango
 const ROUND_RECT_RATIO: f64 = 0.1667;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
@@ -690,7 +689,7 @@ fn paragraph_layout(
     let layout = pangocairo::functions::create_layout(cr);
     let mut text: Vec<u8> = Vec::new();
     let attrs = pango::AttrList::new();
-    let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.to_bytes());
+    let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.as_bytes());
     let runs = &p.runs;
     let first = runs.first();
     let first_size = first.map_or(p.size, |r| r.size);
@@ -1140,7 +1139,7 @@ pub fn slide_deck_preview(
             doc.append(b"\n");
         }
         if n == 0 {
-            doc.note(tr("(no slides)").to_bytes());
+            doc.note(tr("(no slides)").as_bytes());
         }
     }
     PICTURE_CACHE.with_borrow_mut(|c| *c = outer);

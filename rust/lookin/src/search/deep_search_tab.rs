@@ -17,7 +17,7 @@ use crate::editor::editor_notebooks::{move_page_direction, page_set_layout_key, 
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
-use crate::gettext::{ctr_static_cstr, ntr, tr};
+use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{printf_f, printf_s, printf_strs, printf_u};
 use crate::search::deep_query::DeepQuery;
 use crate::search::deep_query::EntryFilter;
@@ -139,7 +139,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".deep-search { background-color: @bg_view; }\
+        ".deep-search { background-color: @bg_view; }\
 .deep-search .ds-header { padding: 4px 10px; color: @fg; }\
 .deep-search .ds-form { padding: 4px 12px 6px 12px; color: @fg_text; }\
 .deep-search .ds-field { color: @fg_subtle; }\
@@ -195,7 +195,7 @@ fn format_duration(us: i64) -> Vec<u8> {
 }
 
 /// fmt (from ngettext(), one %s) with n
-fn with_count(fmt: &CStr, n: u64) -> Vec<u8> {
+fn with_count(fmt: &str, n: u64) -> Vec<u8> {
     printf_s(fmt, n.to_string().as_bytes())
 }
 
@@ -272,14 +272,14 @@ fn show_progress(dt: &DeepSearchTab, search: Option<&DeepSearch>, done: bool) {
     match if done { p.state } else { SearchEnd::Running } {
         SearchEnd::Stopped => {
             s.extend_from_slice(" · ".as_bytes());
-            s.extend_from_slice(tr("stopped before the end").to_bytes());
+            s.extend_from_slice(tr("stopped before the end").as_bytes());
         }
         SearchEnd::Full => {
             s.extend_from_slice(" · ".as_bytes());
             // TRANSLATORS: %u is the most results kept
             s.extend_from_slice(&printf_u(&tr("stopped at %u results"), &[DEEP_SEARCH_MAX_HITS]));
         }
-        SearchEnd::NoFolder => s = tr("The folder cannot be read").to_bytes().to_vec(),
+        SearchEnd::NoFolder => s = tr("The folder cannot be read").as_bytes().to_vec(),
         _ => {}
     }
     set_status(dt, Some(s));
@@ -314,7 +314,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
     let f = &dt.form;
     clear_errors(f);
     let Some(root) = folder_path(dt.app, f) else {
-        show_error(f, Some(f.folder.upcast_ref()), Some(tr("Type the folder to search").to_bytes().to_vec()));
+        show_error(f, Some(f.folder.upcast_ref()), Some(tr("Type the folder to search").as_bytes().to_vec()));
         return;
     };
     if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
@@ -362,7 +362,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
             }
         }
     });
-    set_status(dt, Some(tr("Searching…").to_bytes().to_vec()));
+    set_status(dt, Some(tr("Searching…").as_bytes().to_vec()));
     dt.current.set_visible(true);
     if dt.timer.borrow().is_none() {
         let weak = dt_weak(dt);
@@ -421,7 +421,7 @@ fn charts_natural_height(dt: &DeepSearchTab) {
 // Buttons and keys
 
 fn ready_text() -> Vec<u8> {
-    tr("Fill in the criteria, then press Enter").to_bytes().to_vec()
+    tr("Fill in the criteria, then press Enter").as_bytes().to_vec()
 }
 
 /// Stop any running search and clear the previous results
@@ -557,9 +557,9 @@ pub(crate) fn small_label(css: &str) -> gtk4::Label {
 
 fn header_button(
     bar: &gtk4::Box,
-    icon: &CStr,
-    tooltip: &CStr,
-    text: Option<&CStr>,
+    icon: &str,
+    tooltip: &str,
+    text: Option<&str>,
     tab: &Weak<DeepSearchTab>,
     handler: fn(&DeepSearchTab),
 ) -> gtk4::Button {
@@ -578,7 +578,7 @@ fn header_button(
 }
 
 /// An icon + text widget
-fn icon_label(icon: &CStr, text: &CStr) -> gtk4::Widget {
+fn icon_label(icon: &str, text: &str) -> gtk4::Widget {
     crate::theme::icons::icon_label(icon, Some(text)).upcast()
 }
 
@@ -598,7 +598,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         // Header: title, buttons
         let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         bar.add_css_class("ds-header");
-        let title = icon_label(c"edit-find", &tr("Deep Search"));
+        let title = icon_label("edit-find", &tr("Deep Search"));
         // Cut in a narrow panel rather than widen it
         if let Some(text) = title.last_child().and_downcast::<gtk4::Label>() {
             text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
@@ -608,7 +608,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         bar.append(&title);
         header_button(
             &bar,
-            c"edit-clear",
+            "edit-clear",
             &tr("Reset the Criteria and the Results"),
             Some(&tr("Reset")),
             tab,
@@ -616,20 +616,20 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         );
         let search = header_button(
             &bar,
-            c"edit-find",
+            "edit-find",
             &tr("Search (Enter / F5)"),
-            Some(ctr_static_cstr("action", "Search")),
+            Some(ctr_static("action", "Search")),
             tab,
             start_search,
         );
         let stop =
-            header_button(&bar, c"process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab, stop_search);
-        header_button(&bar, c"bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
+            header_button(&bar, "process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab, stop_search);
+        header_button(&bar, "bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
             app_emit(dt.app, AppEvent::SaveSearchBookmark)
         });
         let beside =
-            header_button(&bar, c"view-dual", &tr("Show the Preview on the Right"), None, tab, on_beside_clicked);
-        header_button(&bar, c"window-close", &tr("Close Deep Search"), None, tab, |dt| close_page(dt.app));
+            header_button(&bar, "view-dual", &tr("Show the Preview on the Right"), None, tab, on_beside_clicked);
+        header_button(&bar, "window-close", &tr("Close Deep Search"), None, tab, |dt| close_page(dt.app));
         page.append(&bar);
 
         let form = build_form(app, &page, tab);
@@ -697,7 +697,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         });
         page.add_controller(keys);
 
-        let label = icon_label(c"edit-find", &tr("Deep Search"));
+        let label = icon_label("edit-find", &tr("Deep Search"));
         let mclick = gtk4::GestureClick::new();
         mclick.set_button(gtk4::gdk::BUTTON_MIDDLE);
         mclick.connect_released(move |gesture, _, _, _| {
@@ -718,7 +718,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
                 &page,
                 dt.label.upcast_ref(),
                 Some(Rc::new(move |_| close_page(app))),
-                &tr("Save as Bookmark…").to_string_lossy(),
+                &tr("Save as Bookmark…"),
                 Rc::new(move |_| on_menu_bookmark(app)),
             );
         });
@@ -758,7 +758,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         }
     });
     page_set_movable(&page_w);
-    page_set_layout_key(&page_w, c"deep-search");
+    page_set_layout_key(&page_w, "deep-search");
     sync_buttons(&dt);
     insert_page(app, &dt, &page_w);
     Some(dt)

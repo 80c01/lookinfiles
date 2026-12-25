@@ -7,6 +7,7 @@
 use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::window;
+use crate::support::utf8::AsUtf8;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
@@ -57,8 +58,8 @@ fn world_free(w: World) {
     w.app.base_dir.clear();
 }
 
-fn s(p: &Option<std::ffi::CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn s<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn read_saved(app: App) -> SavedDeepSearch {
@@ -75,12 +76,12 @@ fn run() {
     let dir = cstr(w.dir.to_str().unwrap());
     let r = DeepSearchRequest {
         folder: Some(dir.clone()),
-        extensions: Some(cstr("c, h")),
-        min_size: Some(cstr("1024")),
-        max_size: Some(cstr("10M")),
-        after: Some(cstr("7d")),
-        before: Some(cstr("2030-01-01")),
-        exclude: Some(cstr("/build")),
+        extensions: Some(String::from("c, h")),
+        min_size: Some(String::from("1024")),
+        max_size: Some(String::from("10M")),
+        after: Some(String::from("7d")),
+        before: Some(String::from("2030-01-01")),
+        exclude: Some(String::from("/build")),
     };
     app.deep_search_request.replace(Some(r));
     deep_search_request_run(app);
@@ -133,12 +134,12 @@ fn nothing() {
     let app = w.app;
     let r = DeepSearchRequest {
         folder: None,
-        extensions: Some(cstr("c")),
-        min_size: Some(cstr("1")),
-        max_size: Some(cstr("2")),
-        after: Some(cstr("7d")),
-        before: Some(cstr("1d")),
-        exclude: Some(cstr("x")),
+        extensions: Some(String::from("c")),
+        min_size: Some(String::from("1")),
+        max_size: Some(String::from("2")),
+        after: Some(String::from("7d")),
+        before: Some(String::from("1d")),
+        exclude: Some(String::from("x")),
     };
     deep_search_request_run(app); // no request
     assert!(!app.deep_search_page.is_set());

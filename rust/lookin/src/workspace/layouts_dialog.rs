@@ -21,11 +21,6 @@ use std::rc::Rc;
 const RESPONSE_SAVE: i32 = 1;
 const RESPONSE_DELETE: i32 = 2;
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// Text of bytes (lossy UTF-8)
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
@@ -45,7 +40,7 @@ fn margins(w: &impl IsA<gtk4::Widget>) {
 
 fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
@@ -61,7 +56,7 @@ fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
 
 fn notice(app: App, title: &str, message: &str) {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
     margins(&label);
@@ -82,7 +77,7 @@ fn save_store(app: App, d: &LayoutsDialog) {
     if let Err(err) = layout_store_save(&path, &d.layouts, Some(&d.def)) {
         let why = err.as_ref().map_or("", |e| e.message());
         let msg = g::printf_strs(&tr("Could not save %1$s:\n%2$s"), &[path.to_bytes(), why.as_bytes()]);
-        notice(app, &tr_text("Layouts Not Saved"), &text(&msg));
+        notice(app, &tr("Layouts Not Saved"), &text(&msg));
     }
 }
 
@@ -90,7 +85,7 @@ fn save_store(app: App, d: &LayoutsDialog) {
 const DEFAULT_NAME: &str = "Default";
 
 fn default_name_shown() -> String {
-    ctr("layout name", "Default").to_string_lossy().into_owned()
+    ctr("layout name", "Default")
 }
 
 fn is_default_name(name: &str) -> bool {
@@ -100,9 +95,9 @@ fn is_default_name(name: &str) -> bool {
 /// Ask a name and save the current layout under it ("Default" replaces the
 /// default layout). Returns the list index saved to (0 = default), or -1.
 fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
-    let dlg = AppDialog::new(Some(&tr_text("Save Layout")), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Save Layout")), app_window(app).as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     margins(&bx);
     let prompt = g::printf_strs(
@@ -132,7 +127,7 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
         let msg = {
             let d = d.borrow();
             if is_default {
-                Some(tr_text("Make the panels of this workspace the default layout of new workspaces?"))
+                Some(tr("Make the panels of this workspace the default layout of new workspaces?"))
             } else if layout_store_find(&d.layouts, typed.as_bytes()).is_some() {
                 Some(text(&g::printf_strs(&tr("A layout named “%s” already exists. Replace it?"), &[typed.as_bytes()])))
             } else if layout_store_find(&d.presets, typed.as_bytes()).is_some() {
@@ -145,8 +140,8 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
             }
         };
         if let Some(msg) = msg {
-            let title = if is_default { tr_text("Replace Default Layout") } else { tr_text("Replace Layout") };
-            if !confirm(app, &title, &msg, &tr_text("_Replace")) {
+            let title = if is_default { tr("Replace Default Layout") } else { tr("Replace Layout") };
+            if !confirm(app, &title, &msg, &tr("_Replace")) {
                 continue;
             }
         }
@@ -209,15 +204,15 @@ pub fn layouts_list_separate_at(list: &gtk4::ListBox, index: i32) {
 /// Title of a built-in preset's row, e.g. "Code (built-in)"
 pub fn layouts_preset_title(preset: &SavedLayout) -> String {
     // TRANSLATORS: %s is the name of a layout that comes with the application
-    text(&g::printf_strs(&tr("%s (built-in)"), &[preset.name.to_bytes()]))
+    text(&g::printf_strs(&tr("%s (built-in)"), &[preset.name.as_bytes()]))
 }
 
 /// Title of the default layout's row
 pub fn layouts_default_title(def: &SavedLayout) -> String {
     if def.is_customized() {
-        tr_text("Default — new workspaces")
+        tr("Default — new workspaces")
     } else {
-        tr_text("Default — new workspaces (built-in)")
+        tr("Default — new workspaces (built-in)")
     }
 }
 
@@ -230,7 +225,7 @@ fn fill_list(list: &gtk4::ListBox, d: &RefCell<LayoutsDialog>, select_index: i32
         let mut d = d.borrow_mut();
         d.presets = layout_store_presets(Some(&d.layouts));
         std::iter::once(layouts_row_new(&layouts_default_title(&d.def), &d.def))
-            .chain(d.layouts.iter().map(|l| layouts_row_new(&l.name.to_string_lossy(), l)))
+            .chain(d.layouts.iter().map(|l| layouts_row_new(l.name.as_str(), l)))
             .chain(d.presets.iter().map(|l| layouts_row_new(&layouts_preset_title(l), l)))
             .collect()
     };
@@ -270,7 +265,7 @@ fn is_preset_index(d: &LayoutsDialog, index: i32) -> bool {
 /// Delete removes a named layout; on the default layout it becomes Reset
 fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: i32) {
     if let Some(del) = dlg.widget_for_response(RESPONSE_DELETE).and_then(|w| w.downcast::<gtk4::Button>().ok()) {
-        del.set_label(&if index == 0 { tr_text("_Reset Default") } else { tr_text("_Delete") });
+        del.set_label(&if index == 0 { tr("_Reset Default") } else { tr("_Delete") });
         del.set_sensitive((index > 0 && !is_preset_index(d, index)) || (index == 0 && d.def.is_customized()));
     }
     if let Some(ok) = dlg.widget_for_response(APP_RESPONSE_OK) {
@@ -290,17 +285,17 @@ pub fn layouts_show_dialog(app: App) {
         presets: Vec::new(),
     }));
 
-    let dlg = AppDialog::new(Some(&tr_text("Workspace Layouts")), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Delete"), RESPONSE_DELETE).add_css_class("destructive-action");
-    dlg.add_button(&tr_text("_Save Current…"), RESPONSE_SAVE);
-    dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
-    dlg.add_button(&tr_text("_Apply"), APP_RESPONSE_OK).add_css_class("suggested-action");
+    let dlg = AppDialog::new(Some(&tr("Workspace Layouts")), app_window(app).as_ref());
+    dlg.add_button(&tr("_Delete"), RESPONSE_DELETE).add_css_class("destructive-action");
+    dlg.add_button(&tr("_Save Current…"), RESPONSE_SAVE);
+    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Apply"), APP_RESPONSE_OK).add_css_class("suggested-action");
     dlg.set_default_response(APP_RESPONSE_OK);
     dlg.set_width(480);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     margins(&bx);
-    let hint = gtk4::Label::new(Some(&tr_text("Select a layout, then Apply it to this workspace (or double-click it). Save Current… replaces the selected layout or adds a new one; the default layout is the one new workspaces open with. Saving under the name of a built-in layout replaces it.")));
+    let hint = gtk4::Label::new(Some(&tr("Select a layout, then Apply it to this workspace (or double-click it). Save Current… replaces the selected layout or adds a new one; the default layout is the one new workspaces open with. Saving under the name of a built-in layout replaces it.")));
     hint.add_css_class("dim-label");
     hint.set_wrap(true);
     hint.set_max_width_chars(58);
@@ -353,7 +348,7 @@ pub fn layouts_show_dialog(app: App) {
             let suggestion = if index == 0 {
                 default_name_shown()
             } else if let Some(l) = &l {
-                l.name.to_string_lossy().into_owned()
+                l.name.to_string()
             } else {
                 text(&g::printf_u(&tr("Layout %u"), &[n_layouts as u32 + 1]))
             };
@@ -362,18 +357,18 @@ pub fn layouts_show_dialog(app: App) {
                 fill_list(&list, &d, saved);
             }
         } else if resp == RESPONSE_DELETE && index == 0 {
-            if confirm(app, &tr_text("Reset Default Layout"),
-                       &tr_text("Reset the default layout of new workspaces to the built-in one (explorer and preview, no terminal)?"),
-                       &tr_text("_Reset"))
+            if confirm(app, &tr("Reset Default Layout"),
+                       &tr("Reset the default layout of new workspaces to the built-in one (explorer and preview, no terminal)?"),
+                       &tr("_Reset"))
             {
                 d.borrow_mut().def = layout_store_builtin_default();
                 save_store(app, &d.borrow());
                 fill_list(&list, &d, 0);
             }
         } else if let (RESPONSE_DELETE, Some(l), false) = (resp, &l, is_preset) {
-            let msg = g::printf_strs(&tr("Delete the layout “%s”?"), &[l.name.to_bytes()]);
-            if confirm(app, &tr_text("Delete Layout"), &text(&msg), &tr_text("_Delete")) {
-                layout_store_remove(&mut d.borrow_mut().layouts, l.name.to_bytes());
+            let msg = g::printf_strs(&tr("Delete the layout “%s”?"), &[l.name.as_bytes()]);
+            if confirm(app, &tr("Delete Layout"), &text(&msg), &tr("_Delete")) {
+                layout_store_remove(&mut d.borrow_mut().layouts, l.name.as_bytes());
                 save_store(app, &d.borrow());
                 fill_list(&list, &d, index - 1);
             }

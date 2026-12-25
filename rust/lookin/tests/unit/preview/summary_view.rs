@@ -6,7 +6,7 @@
 
 use crate::support::display::no_display;
 use crate::support::gui::tags_at;
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextTag, TextView};
 use lookin::preview::preview_summary::SummaryLine;
@@ -32,8 +32,8 @@ fn add(
         kind,
         text: text.as_bytes().to_vec(),
         detail: detail.map(|d| d.as_bytes().to_vec()),
-        glyph: glyph.map(cstr),
-        file_icon: file_icon.map(cstr),
+        glyph: glyph.map(String::from),
+        file_icon: file_icon.map(String::from),
     });
 }
 

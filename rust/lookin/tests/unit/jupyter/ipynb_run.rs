@@ -183,7 +183,7 @@ fn run() {
     assert_eq!(label_text(t.kernel_state.w()), "Kernel idle (x/.venv)");
     assert_eq!(tooltip(t.kernel_state.w()).as_deref(), Some("/x/.venv/bin/python"));
     assert!(sensitive(t.restart_button.w()));
-    assert_eq!(t.doc.borrow().kernel().map(|k| k.to_str().unwrap()), Some("Python 3"));
+    assert_eq!(t.doc.borrow().kernel(), Some("Python 3"));
 
     // An error: its mark; the count of the cell given by the kernel
     ipynb_run_cell(&t, 1);

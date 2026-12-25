@@ -4,9 +4,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::text_encoding;
-use crate::gettext::{nc, tr_static_cstr};
+use crate::gettext::{nc, tr_static};
 use crate::glib::{self, is_space};
-use std::ffi::CStr;
 
 /// Number of leading bytes file_kind_detect() needs
 pub const FILE_SNIFF_BYTES: usize = 4096;
@@ -552,49 +551,49 @@ pub fn file_kind_is_text(kind: FileKind) -> bool {
     is_text_kind(kind)
 }
 
-pub fn file_kind_label(kind: FileKind) -> Option<&'static CStr> {
+pub fn file_kind_label(kind: FileKind) -> Option<&'static str> {
     // The untranslated names (NC_() in C): shown with g_dpgettext2()
-    let label: &CStr = match kind {
-        FileKind::Markdown => nc("file kind", c"Markdown"),
-        FileKind::Html => nc("file kind", c"HTML"),
-        FileKind::Org => nc("file kind", c"Org-mode"),
-        FileKind::Image => nc("file kind", c"Image"),
-        FileKind::Pdf => nc("file kind", c"PDF"),
-        FileKind::Video => nc("file kind", c"Video"),
-        FileKind::Audio => nc("file kind", c"Audio"),
-        FileKind::Binary => nc("file kind", c"Binary"),
-        FileKind::Executable => nc("file kind", c"ELF"),
-        FileKind::Document => nc("file kind", c"Document"),
-        FileKind::Spreadsheet => nc("file kind", c"Spreadsheet"),
-        FileKind::Presentation => nc("file kind", c"Presentation"),
-        FileKind::Ebook => nc("file kind", c"EPUB"),
-        FileKind::Archive => nc("file kind", c"Archive"),
-        FileKind::Font => nc("file kind", c"Font"),
-        FileKind::Database => nc("file kind", c"SQLite"),
-        FileKind::Certificate => nc("file kind", c"Certificate"),
-        FileKind::Csv => nc("file kind", c"CSV"),
-        FileKind::Json => nc("file kind", c"JSON"),
-        FileKind::Xml => nc("file kind", c"XML"),
-        FileKind::Toml => nc("file kind", c"TOML"),
-        FileKind::Yaml => nc("file kind", c"YAML"),
-        FileKind::Notebook => nc("file kind", c"Jupyter"),
-        FileKind::Diff => nc("file kind", c"Diff"),
-        FileKind::Log => nc("file kind", c"Log"),
-        FileKind::Calendar => nc("file kind", c"Calendar"),
-        FileKind::Contact => nc("file kind", c"vCard"),
-        FileKind::Desktop => nc("file kind", c"Desktop Entry"),
-        FileKind::Manpage => nc("file kind", c"Man Page"),
-        FileKind::Rtf => nc("file kind", c"Rich Text"),
-        FileKind::Ole => nc("file kind", c"Office 97-2003"),
-        FileKind::Mail => nc("file kind", c"Mail"),
-        FileKind::Translation => nc("file kind", c"Translations"),
-        FileKind::Class => nc("file kind", c"Java Class"),
-        FileKind::Wasm => nc("file kind", c"WebAssembly"),
-        FileKind::Torrent => nc("file kind", c"BitTorrent"),
-        FileKind::Pyc => nc("file kind", c"Python Bytecode"),
-        FileKind::Tfm => nc("file kind", c"TeX Font Metric"),
-        FileKind::Pcap => nc("file kind", c"Packet Capture"),
-        FileKind::Parquet => nc("file kind", c"Parquet"),
+    let label: &str = match kind {
+        FileKind::Markdown => nc("file kind", "Markdown"),
+        FileKind::Html => nc("file kind", "HTML"),
+        FileKind::Org => nc("file kind", "Org-mode"),
+        FileKind::Image => nc("file kind", "Image"),
+        FileKind::Pdf => nc("file kind", "PDF"),
+        FileKind::Video => nc("file kind", "Video"),
+        FileKind::Audio => nc("file kind", "Audio"),
+        FileKind::Binary => nc("file kind", "Binary"),
+        FileKind::Executable => nc("file kind", "ELF"),
+        FileKind::Document => nc("file kind", "Document"),
+        FileKind::Spreadsheet => nc("file kind", "Spreadsheet"),
+        FileKind::Presentation => nc("file kind", "Presentation"),
+        FileKind::Ebook => nc("file kind", "EPUB"),
+        FileKind::Archive => nc("file kind", "Archive"),
+        FileKind::Font => nc("file kind", "Font"),
+        FileKind::Database => nc("file kind", "SQLite"),
+        FileKind::Certificate => nc("file kind", "Certificate"),
+        FileKind::Csv => nc("file kind", "CSV"),
+        FileKind::Json => nc("file kind", "JSON"),
+        FileKind::Xml => nc("file kind", "XML"),
+        FileKind::Toml => nc("file kind", "TOML"),
+        FileKind::Yaml => nc("file kind", "YAML"),
+        FileKind::Notebook => nc("file kind", "Jupyter"),
+        FileKind::Diff => nc("file kind", "Diff"),
+        FileKind::Log => nc("file kind", "Log"),
+        FileKind::Calendar => nc("file kind", "Calendar"),
+        FileKind::Contact => nc("file kind", "vCard"),
+        FileKind::Desktop => nc("file kind", "Desktop Entry"),
+        FileKind::Manpage => nc("file kind", "Man Page"),
+        FileKind::Rtf => nc("file kind", "Rich Text"),
+        FileKind::Ole => nc("file kind", "Office 97-2003"),
+        FileKind::Mail => nc("file kind", "Mail"),
+        FileKind::Translation => nc("file kind", "Translations"),
+        FileKind::Class => nc("file kind", "Java Class"),
+        FileKind::Wasm => nc("file kind", "WebAssembly"),
+        FileKind::Torrent => nc("file kind", "BitTorrent"),
+        FileKind::Pyc => nc("file kind", "Python Bytecode"),
+        FileKind::Tfm => nc("file kind", "TeX Font Metric"),
+        FileKind::Pcap => nc("file kind", "Packet Capture"),
+        FileKind::Parquet => nc("file kind", "Parquet"),
         _ => return None, // FileKind::Text: the syntax language names it
     };
     Some(label)
@@ -619,7 +618,7 @@ fn looks_like_text(head: &[u8]) -> bool {
     if head.starts_with(b"\xFF\xFE") || head.starts_with(b"\xFE\xFF") {
         return true; // UTF-16 byte order mark
     }
-    let encoding = text_encoding::detect(head).to_bytes();
+    let encoding = text_encoding::detect(head).as_bytes();
     if encoding.starts_with(b"UTF-16") {
         return true; // UTF-16 without a mark
     }
@@ -728,15 +727,15 @@ pub fn file_family_from_name(name: &[u8]) -> FileFamily {
 }
 
 /// The translated name of a family, kept for the program
-pub fn file_family_name(family: FileFamily) -> &'static CStr {
+pub fn file_family_name(family: FileFamily) -> &'static str {
     match family {
-        FileFamily::Documents => tr_static_cstr("Documents"),
-        FileFamily::Images => tr_static_cstr("Images"),
-        FileFamily::Videos => tr_static_cstr("Videos"),
-        FileFamily::Audio => tr_static_cstr("Audio"),
-        FileFamily::Archives => tr_static_cstr("Archives"),
-        FileFamily::Code => tr_static_cstr("Text and code"),
-        FileFamily::Programs => tr_static_cstr("Programs"),
-        _ => tr_static_cstr("Other"),
+        FileFamily::Documents => tr_static("Documents"),
+        FileFamily::Images => tr_static("Images"),
+        FileFamily::Videos => tr_static("Videos"),
+        FileFamily::Audio => tr_static("Audio"),
+        FileFamily::Archives => tr_static("Archives"),
+        FileFamily::Code => tr_static("Text and code"),
+        FileFamily::Programs => tr_static("Programs"),
+        _ => tr_static("Other"),
     }
 }

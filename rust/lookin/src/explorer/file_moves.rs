@@ -161,7 +161,7 @@ pub fn file_moves_can_undo(app: App) -> bool {
 pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {
-        notice(app, Some(tr("Nothing to undo").to_bytes()), false);
+        notice(app, Some(tr("Nothing to undo").as_bytes()), false);
         return None;
     };
     let result = if u.kind == UndoKind::Trash {

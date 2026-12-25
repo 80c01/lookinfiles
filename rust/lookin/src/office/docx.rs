@@ -708,7 +708,7 @@ pub fn docx_to_preview(
     zoom: f64,
 ) -> Result<OwnedDoc, ::glib::Error> {
     let Some(main) = main_part_name(zip) else {
-        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("Not a Word document").to_bytes()));
+        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("Not a Word document").as_bytes()));
     };
     let dir = xml_dirname(&main).to_vec();
     let rels = Rels::of_part(zip, &main);
@@ -773,7 +773,7 @@ pub fn docx_to_preview(
         header.as_ref(),
         &body,
         footer.as_ref(),
-        note.as_ref().map(|n| n.to_bytes()),
+        note.as_ref().map(|n| n.as_bytes()),
         zoom,
     ))
 }

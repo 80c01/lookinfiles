@@ -4,7 +4,6 @@
 use crate::support::Suite;
 use lookin::notes::note_types::NoteType;
 use lookin::notes::note_types::*;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "note_types",
@@ -35,8 +34,8 @@ fn from_badge(s: Option<&str>) -> NoteType {
     note_type_from_badge(b(s))
 }
 
-fn text(s: &'static CStr) -> Option<&'static str> {
-    s.to_str().ok()
+fn text(s: &'static str) -> Option<&'static str> {
+    Some(s)
 }
 
 fn from_filename() {
@@ -63,8 +62,8 @@ fn has_note_ext() {
 
 fn str() {
     for t in NoteType::ALL {
-        assert_eq!(note_type_from_str(Some(note_type_to_str(t).to_bytes()), b""), t);
-        assert_eq!(note_type_from_badge(note_type_badge(t).to_bytes()), t);
+        assert_eq!(note_type_from_str(Some(note_type_to_str(t).as_bytes()), b""), t);
+        assert_eq!(note_type_from_badge(note_type_badge(t).as_bytes()), t);
     }
     assert_eq!(text(note_type_to_str(NoteType::Markdown)), Some("markdown"));
     // Former name of Markdown notes in notes.xml

@@ -143,7 +143,7 @@ fn render_row(icon: &gtk4::Image, name: &gtk4::Label, badge: &gtk4::Label, row: 
     let has_icon = !icon_name.is_empty() || !glyph.is_empty();
     icon.set_visible(has_icon);
     if !icon_name.is_empty() {
-        file_type_image_update(icon, &crate::glib::cstring(&icon_name), false);
+        file_type_image_update(icon, &crate::glib::lossy(&icon_name), false);
     } else if has_icon {
         glyph_image_update(icon, Some(glyph.as_bytes()));
     }

@@ -71,7 +71,7 @@ enum Action {
 
 fn open_default_app(app: App, path: &[u8]) {
     let refused = tr("Opening with another application is not available on a remote machine yet");
-    if remote_path::refuse(app, path, refused.to_bytes()) {
+    if remote_path::refuse(app, path, refused.as_bytes()) {
         return;
     }
     let file = gtk4::gio::File::for_path(crate::glib::path_from_bytes(path));
@@ -143,10 +143,6 @@ struct Menu {
     path: Rc<CString>,
 }
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 fn menu_item(m: &Menu, text: &str, hint: Option<&str>, action: Action) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
@@ -192,11 +188,11 @@ fn side_panel_key(app: App) -> Option<&'static str> {
 
 /// Copy Name, Copy Git Relative Path (in a git repository) and Copy Path
 fn copy_items(m: &Menu, path: &CStr) {
-    menu_item(m, &tr_text("Copy Name"), None, Action::CopyName);
+    menu_item(m, &tr("Copy Name"), None, Action::CopyName);
     if has_relative(path.to_bytes()) {
-        menu_item(m, &tr_text("Copy Git Relative Path"), None, Action::CopyRelative);
+        menu_item(m, &tr("Copy Git Relative Path"), None, Action::CopyRelative);
     }
-    menu_item(m, &tr_text("Copy Path"), None, Action::CopyPath);
+    menu_item(m, &tr("Copy Path"), None, Action::CopyPath);
 }
 
 /// path is in the repository of a remote machine's folder shown (its root
@@ -223,55 +219,55 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     let kind = if is_dir { FileKind::Binary } else { kind_of(app, row) };
     let text = file_kind_is_text(kind);
     // e opens text files in the editor only: not shown for media or binaries
-    menu_item(m, &tr_text("Open"), Some(if !is_dir && text { "Enter / e" } else { "Enter" }), Action::Open);
+    menu_item(m, &tr("Open"), Some(if !is_dir && text { "Enter / e" } else { "Enter" }), Action::Open);
     if !is_dir {
         if text {
-            menu_item(m, &tr_text("Open in Side Panel"), side_panel_key(app), Action::OpenSide);
+            menu_item(m, &tr("Open in Side Panel"), side_panel_key(app), Action::OpenSide);
         } else {
-            menu_item(m, &tr_text("Open With Default App"), None, Action::OpenDefaultApp);
+            menu_item(m, &tr("Open With Default App"), None, Action::OpenDefaultApp);
         }
         if browser_available() && is_html_file(&row.name_bytes()) {
-            menu_item(m, &tr_text("Open in Browser Tab"), None, Action::OpenBrowser);
+            menu_item(m, &tr("Open in Browser Tab"), None, Action::OpenBrowser);
         }
     } else {
-        menu_item(m, &tr_text("Open Terminal Here"), None, Action::Terminal);
-        menu_item(m, &tr_text("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
-        menu_item(m, &tr_text("Search Here"), Some("Shift+F"), Action::DeepSearch);
+        menu_item(m, &tr("Open Terminal Here"), None, Action::Terminal);
+        menu_item(m, &tr("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
+        menu_item(m, &tr("Search Here"), Some("Shift+F"), Action::DeepSearch);
     }
     menu_separator(m);
-    menu_item(m, &tr_text("Rename…"), Some("F2"), Action::Rename);
-    menu_item(m, &tr_text("Move to Trash…"), Some("Delete"), Action::Trash);
+    menu_item(m, &tr("Rename…"), Some("F2"), Action::Rename);
+    menu_item(m, &tr("Move to Trash…"), Some("Delete"), Action::Trash);
     menu_separator(m);
     copy_items(m, &path);
     let in_repo = |app, path: &[u8]| has_relative(path) || in_remote_repository(app, path);
     // The kind looked at again, as the C did (the preview may have changed it)
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
-        menu_item(m, &tr_text("Select for Compare"), None, Action::CompareSelect);
+        menu_item(m, &tr("Select for Compare"), None, Action::CompareSelect);
         if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| s != path.to_bytes()) {
             let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), crate::glib::basename(&sel));
             menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }
         if in_repo(app, path.to_bytes()) {
-            menu_item(m, &tr_text("Compare with HEAD"), None, Action::CompareHead);
+            menu_item(m, &tr("Compare with HEAD"), None, Action::CompareHead);
         }
     }
     if in_repo(app, path.to_bytes()) {
         menu_separator(m);
-        menu_item(m, &tr_text("Git History"), None, Action::GitHistory);
+        menu_item(m, &tr("Git History"), None, Action::GitHistory);
     }
     menu_separator(m);
-    menu_item(m, &tr_text("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
+    menu_item(m, &tr("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
 }
 
 fn fill_folder_menu(m: &Menu, base_dir: &CStr) {
-    menu_item(m, &tr_text("New File…"), Some("a"), Action::NewFile);
-    menu_item(m, &tr_text("New Folder…"), Some("Shift+A"), Action::NewFolder);
+    menu_item(m, &tr("New File…"), Some("a"), Action::NewFile);
+    menu_item(m, &tr("New Folder…"), Some("Shift+A"), Action::NewFolder);
     menu_separator(m);
-    menu_item(m, &tr_text("Open Terminal Here"), None, Action::Terminal);
-    menu_item(m, &tr_text("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
-    menu_item(m, &tr_text("Search Here"), Some("Shift+F"), Action::DeepSearch);
-    menu_item(m, &tr_text("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
+    menu_item(m, &tr("Open Terminal Here"), None, Action::Terminal);
+    menu_item(m, &tr("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
+    menu_item(m, &tr("Search Here"), Some("Shift+F"), Action::DeepSearch);
+    menu_item(m, &tr("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
     menu_separator(m);
     copy_items(m, base_dir);
 }
@@ -316,7 +312,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     }
     if file_moves_can_undo(app) {
         menu_separator(&m);
-        menu_item(&m, &tr_text("Undo"), Some("u"), Action::Undo);
+        menu_item(&m, &tr("Undo"), Some("u"), Action::Undo);
     }
     m.popover.set_child(Some(&m.bx));
     m.popover.connect_closed(|popover| {

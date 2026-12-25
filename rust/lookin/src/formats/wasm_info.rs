@@ -6,7 +6,6 @@ use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
-use std::ffi::{CStr, CString};
 
 const MAX_IMPORTS: usize = 100;
 const MAX_EXPORTS: usize = 150;
@@ -175,7 +174,7 @@ fn parse_memory(r: &mut Reader, info: &mut WasmInfo) {
     }
 }
 
-fn parse(data: &[u8]) -> Result<WasmInfo, CString> {
+fn parse(data: &[u8]) -> Result<WasmInfo, String> {
     if data.len() < 8 {
         return Err(tr("file too small for WebAssembly binary"));
     }
@@ -207,10 +206,10 @@ fn parse(data: &[u8]) -> Result<WasmInfo, CString> {
 
 /// The module's declarations, or why it cannot be read
 pub fn wasm_info_parse(data: &[u8]) -> Result<WasmInfo, Vec<u8>> {
-    parse(data).map_err(CString::into_bytes)
+    parse(data).map_err(String::into_bytes)
 }
 
-fn list(doc: &mut DocWriter, title: &CStr, items: &[Vec<u8>]) {
+fn list(doc: &mut DocWriter, title: &str, items: &[Vec<u8>]) {
     if items.is_empty() {
         return;
     }

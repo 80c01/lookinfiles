@@ -159,7 +159,7 @@ impl Failure {
 
 /// The summary with the reason a reader gave up
 /// (format: the translated "... cannot be read: %s.")
-fn summary_because(ole: &mut OleReader, name: &[u8], size: i64, failure: Failure, format: &CStr) -> OwnedDoc {
+fn summary_because(ole: &mut OleReader, name: &[u8], size: i64, failure: Failure, format: &str) -> OwnedDoc {
     let reason = match failure {
         Failure::Encrypted => tr("Encrypted: the content needs the password.").into_bytes(),
         Failure::Error(e) => glib::printf_s(format, e.message().as_bytes()),

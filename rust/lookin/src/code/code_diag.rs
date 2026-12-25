@@ -72,43 +72,38 @@ const DIAG_ERROR_LINE_TAG: &str = "lsp-error-line";
 fn ensure_diag_tags(buf: &TextBuffer) {
     let table = buf.tag_table();
     let line_tag = table.lookup(DIAG_ERROR_LINE_TAG).unwrap_or_else(|| {
-        text_tag_create(
-            buf,
-            Some(c"lsp-error-line"),
-            false,
-            &[(c"paragraph-background", TagVal::S(c"@diff_removed_bg"))],
-        )
+        text_tag_create(buf, Some("lsp-error-line"), false, &[("paragraph-background", TagVal::S("@diff_removed_bg"))])
     });
     if table.lookup("lsp-error").is_none() {
         // An int: PangoUnderline, an enum property set from its type
         use gtk4::pango::ffi::{PANGO_UNDERLINE_DOUBLE, PANGO_UNDERLINE_SINGLE};
         text_tag_create(
             buf,
-            Some(c"lsp-error"),
+            Some("lsp-error"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagVal::S(c"@error"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), ("underline-rgba", TagVal::S("@error"))],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-warning"),
+            Some("lsp-warning"),
             false,
             &[
-                (c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
-                (c"underline-rgba", TagVal::S(c"@warning")),
-                (c"background", TagVal::S(c"@bg_code_inline")),
+                ("underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
+                ("underline-rgba", TagVal::S("@warning")),
+                ("background", TagVal::S("@bg_code_inline")),
             ],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-info"),
+            Some("lsp-info"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), ("underline-rgba", TagVal::S("@link"))],
         );
         text_tag_create(
             buf,
-            Some(c"lsp-hint"),
+            Some("lsp-hint"),
             false,
-            &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))],
+            &[("underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), ("underline-rgba", TagVal::S("@link"))],
         );
     }
     // Keep diagnostic tags above GtkSourceBuffer syntax tags

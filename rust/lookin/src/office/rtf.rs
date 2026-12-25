@@ -169,7 +169,7 @@ impl Rtf {
 
     /// A byte of the code page as UTF-8
     fn emit_codepage_byte(&mut self, byte: u8) {
-        let convert = |from: &[u8]| glib::convert(&[byte], c"UTF-8", &glib::cstring(from));
+        let convert = |from: &[u8]| glib::convert(&[byte], "UTF-8", &glib::lossy(from));
         let utf8 = convert(self.charset.as_deref().unwrap_or(b"WINDOWS-1252")).or_else(|| convert(b"ISO-8859-1"));
         if let Some(utf8) = utf8 {
             self.emit(glib::until_nul(&utf8));
@@ -487,7 +487,7 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
     doc.extend_from_slice(&r.out);
     if r.truncated {
         doc.extend_from_slice(b"<hr>\n<p><i>");
-        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").to_bytes());
+        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").as_bytes());
         doc.extend_from_slice(b"</i></p>\n");
     }
     doc.extend_from_slice(b"</body></html>\n");

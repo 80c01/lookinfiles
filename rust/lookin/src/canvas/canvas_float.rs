@@ -14,7 +14,6 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const BAR_GAP: i32 = 6; // between the bar and the block
@@ -39,7 +38,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }",
+        ".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }",
     );
 }
 
@@ -200,7 +199,7 @@ impl CanvasFloat {
 /// tip: an N_() string, translated here
 pub fn canvas_float_button(
     child: &impl IsA<gtk::Widget>,
-    tip: &CStr,
+    tip: &str,
     on_clicked: impl Fn(&gtk::Button) + 'static,
 ) -> gtk::Button {
     adopt();
@@ -209,7 +208,7 @@ pub fn canvas_float_button(
     b.add_css_class("canvas-fmt");
     b.set_focus_on_click(false);
     b.set_focusable(false);
-    b.set_tooltip_text(Some(&tr(&tip.to_string_lossy()).to_string_lossy()));
+    b.set_tooltip_text(Some(&tr(tip)));
     b.connect_clicked(move |b| on_clicked(b));
     b
 }

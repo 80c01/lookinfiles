@@ -334,7 +334,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
     let mut entries = Vec::new();
     let def = &r.def;
     let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a.to_bytes()) };
-    let source = cstring(basename(program));
+    let source = crate::glib::lossy(basename(program));
     for msg in msgs {
         let here = if local { None } else { Some(message_here(r, msg)) };
         let m = here.as_ref().unwrap_or(msg);
@@ -351,7 +351,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
                 MessageKind::Warning => Severity::Warning,
                 _ => Severity::Info,
             },
-            message: cstring(&m.text),
+            message: crate::glib::lossy(&m.text),
             source: Some(source.clone()),
         };
         entries.push(CodeDiagEntry { path: cstring(file), diag });

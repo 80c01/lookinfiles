@@ -657,8 +657,8 @@ fn save() {
     w.tab.path.clear();
     let path = save_dir.join("doc.txt");
     w.tab.path.set(path.to_str().map(str::as_bytes));
-    w.tab.final_break.set(Some(c"\n"));
-    w.tab.line_ending.set(Some(c"Unix (LF)"));
+    w.tab.final_break.set(Some("\n"));
+    w.tab.line_ending.set(Some("Unix (LF)"));
     list_set(&w.app.editors, std::slice::from_ref(&w.tab));
     set_contents(
         &path,

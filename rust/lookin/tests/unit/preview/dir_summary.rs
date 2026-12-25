@@ -4,7 +4,7 @@
 use crate::support::Suite;
 use lookin::core::view_modes::SortMode;
 use lookin::preview::dir_summary::*;
-use std::ffi::{c_long, CString};
+use std::ffi::c_long;
 
 pub const SUITE: Suite = Suite {
     name: "dir_summary",
@@ -48,12 +48,12 @@ fn entries(s: &Ds) -> &[DirSummaryEntry] {
     &s.entries
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st(p: &Option<String>) -> Option<&str> {
+    p.as_deref()
 }
 
 fn name_at(s: &Ds, i: usize) -> Option<&str> {
-    entries(s)[i].name.to_str().ok()
+    Some(&entries(s)[i].name)
 }
 
 fn totals() {

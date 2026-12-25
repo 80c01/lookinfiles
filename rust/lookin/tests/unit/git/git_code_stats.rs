@@ -14,7 +14,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn lang(path: &str, head: Option<&str>) -> Option<&'static str> {
-    git_code_language(path.as_bytes(), head.unwrap_or_default().as_bytes()).map(|n| n.to_str().unwrap())
+    git_code_language(path.as_bytes(), head.unwrap_or_default().as_bytes())
 }
 
 fn language() {
@@ -85,8 +85,8 @@ fn lang_at(s: &GitCodeStats, i: usize) -> &GitLangStats {
     &s.languages[i]
 }
 
-fn name(p: Option<&std::ffi::CStr>) -> Option<&str> {
-    p.map(|p| p.to_str().unwrap())
+fn name(p: Option<&str>) -> Option<&str> {
+    p
 }
 
 fn add() {
@@ -192,7 +192,7 @@ fn read() {
     assert_eq!(s.files, 2);
     assert_eq!(s.generated, 1);
     assert_eq!(s.binary, 1);
-    let c = s.languages.iter().find(|l| l.name == Some(c"C"));
+    let c = s.languages.iter().find(|l| l.name == Some("C"));
     assert!(c.is_some());
     let c = c.unwrap();
     assert_eq!(c.files, 1);

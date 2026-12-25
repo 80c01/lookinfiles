@@ -173,7 +173,7 @@ impl CropState {
         let w = ((self.cw.get() * self.pic_w()).round() as i32).max(1);
         let h = ((self.ch.get() * self.pic_h()).round() as i32).max(1);
         // TRANSLATORS: size of the cropped picture, in pixels
-        let format = tr("%1$d × %2$d pixels").to_string_lossy().into_owned();
+        let format = tr("%1$d × %2$d pixels");
         let text = format.replace("%1$d", &w.to_string()).replace("%2$d", &h.to_string());
         if let Some(label) = self.size_label.upgrade() {
             label.set_text(&text);
@@ -326,10 +326,10 @@ fn on_response(dialog: &AppDialog, st: &CropState, response: i32) {
 /// A new AppDialog for parent with the buttons of the Crop dialog, and its
 /// content area
 fn dialog_new(parent: &gtk::Window) -> (AppDialog, gtk::Box) {
-    let dlg = AppDialog::new(Some(&tr("Crop Image").to_string_lossy()), Some(parent));
-    dlg.add_button(&tr("_Reset").to_string_lossy(), APP_RESPONSE_REJECT);
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Apply").to_string_lossy(), APP_RESPONSE_APPLY);
+    let dlg = AppDialog::new(Some(&tr("Crop Image")), Some(parent));
+    dlg.add_button(&tr("_Reset"), APP_RESPONSE_REJECT);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Apply"), APP_RESPONSE_APPLY);
     dlg.set_default_response(APP_RESPONSE_APPLY);
     let content = dlg.content_area();
     (dlg, content)
@@ -440,8 +440,7 @@ pub fn canvas_crop_dialog_show(
     });
     area.add_controller(motion);
 
-    let hint =
-        gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.").to_string_lossy()));
+    let hint = gtk::Label::new(Some(&tr("Drag a corner to crop, the inside of the frame to move it.")));
     hint.add_css_class("dim-label");
     hint.set_wrap(true);
     hint.set_halign(gtk::Align::Start);

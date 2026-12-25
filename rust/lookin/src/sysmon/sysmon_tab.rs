@@ -23,7 +23,7 @@ use crate::core::sysstat::{
 };
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
-use crate::gettext::{ntr, tr_static_cstr};
+use crate::gettext::{ntr, tr_static};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -46,7 +46,6 @@ use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -123,7 +122,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".sysmon { background-color: @bg_view; }.sysmon .sysmon-header { padding: 4px 10px; color: @fg; }.sysmon .sysmon-info { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-card { background-color: @bg_block; border: 1px solid @border;  border-radius: 6px; padding: 8px 10px; }.sysmon .sysmon-card-title { color: @fg_muted; font-size: @size_small; font-weight: bold; }.sysmon .sysmon-card-value { color: @fg_strong; font-size: @size_title; }.sysmon .sysmon-detail { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-section { color: @fg_strong; font-weight: bold; padding: 10px 12px 4px 12px; }.sysmon .sysmon-mount { color: @fg_text; }.sysmon .sysmon-num { font-feature-settings: \"tnum\"; }.sysmon flowbox, .sysmon flowboxchild { background: none; padding: 0; }.sysmon levelbar trough { background-color: @bg_input; border: none; border-radius: 3px;  min-height: 6px; padding: 0; }.sysmon levelbar block { min-height: 6px; border: none; border-radius: 3px; }.sysmon levelbar block.filled { background-color: @accent; }.sysmon levelbar block.empty { background-color: transparent; }.sysmon levelbar.sysmon-warn block.filled { background-color: @warning; }.sysmon levelbar.sysmon-crit block.filled { background-color: @error; }");
+    theme_add_css_str(".sysmon { background-color: @bg_view; }.sysmon .sysmon-header { padding: 4px 10px; color: @fg; }.sysmon .sysmon-info { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-card { background-color: @bg_block; border: 1px solid @border;  border-radius: 6px; padding: 8px 10px; }.sysmon .sysmon-card-title { color: @fg_muted; font-size: @size_small; font-weight: bold; }.sysmon .sysmon-card-value { color: @fg_strong; font-size: @size_title; }.sysmon .sysmon-detail { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-section { color: @fg_strong; font-weight: bold; padding: 10px 12px 4px 12px; }.sysmon .sysmon-mount { color: @fg_text; }.sysmon .sysmon-num { font-feature-settings: \"tnum\"; }.sysmon flowbox, .sysmon flowboxchild { background: none; padding: 0; }.sysmon levelbar trough { background-color: @bg_input; border: none; border-radius: 3px;  min-height: 6px; padding: 0; }.sysmon levelbar block { min-height: 6px; border: none; border-radius: 3px; }.sysmon levelbar block.filled { background-color: @accent; }.sysmon levelbar block.empty { background-color: transparent; }.sysmon levelbar.sysmon-warn block.filled { background-color: @warning; }.sysmon levelbar.sysmon-crit block.filled { background-color: @error; }");
 }
 
 /// Text of bytes for a label (lossy UTF-8)
@@ -160,7 +159,7 @@ fn tab_state(app: App) -> Option<Rc<Tab>> {
 
 /// "12.3 MB/s"
 fn format_rate(bytes_per_second: f64) -> Vec<u8> {
-    printf(tr_static_cstr("%s/s"), &[Arg::S(&format_size((bytes_per_second + 0.5) as u64))])
+    printf(tr_static("%s/s"), &[Arg::S(&format_size((bytes_per_second + 0.5) as u64))])
 }
 
 fn format_uptime(seconds: f64) -> Vec<u8> {
@@ -169,21 +168,21 @@ fn format_uptime(seconds: f64) -> Vec<u8> {
     let hours = (s % 86400 / 3600) as u32;
     let minutes = (s % 3600 / 60) as u32;
     if days == 0 {
-        return printf(c"%u:%02u", &[Arg::U(hours), Arg::U(minutes)]);
+        return printf("%u:%02u", &[Arg::U(hours), Arg::U(minutes)]);
     }
     let format = ntr("%u day", "%u days", days as u64);
     let d = printf(&format, &[Arg::U(days)]);
-    printf(c"%s %u:%02u", &[Arg::S(&d), Arg::U(hours), Arg::U(minutes)])
+    printf("%s %u:%02u", &[Arg::S(&d), Arg::U(hours), Arg::U(minutes)])
 }
 
 /// printf() of a translated format of five strings
-fn printf_5s(format: &CStr, a: [&[u8]; 5]) -> Vec<u8> {
+fn printf_5s(format: &str, a: [&[u8]; 5]) -> Vec<u8> {
     printf(format, &a.map(Arg::S))
 }
 
 /// printf() of a translated format of three doubles and two
 /// unsigned numbers
-fn printf_3f2u(format: &CStr, f: [f64; 3], u: [u32; 2]) -> Vec<u8> {
+fn printf_3f2u(format: &str, f: [f64; 3], u: [u32; 2]) -> Vec<u8> {
     printf(format, &[Arg::F(f[0]), Arg::F(f[1]), Arg::F(f[2]), Arg::U(u[0]), Arg::U(u[1])])
 }
 
@@ -226,12 +225,12 @@ fn small_label(css: &str) -> gtk::Label {
 }
 
 /// A card in flow: title and value on a row, the chart, then the details
-fn card_new(flow: &gtk::FlowBox, title: &CStr, role: usize, max: f64) -> Card {
+fn card_new(flow: &gtk::FlowBox, title: &str, role: usize, max: f64) -> Card {
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 4);
     bx.add_css_class("sysmon-card");
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let t = small_label("sysmon-card-title");
-    t.set_text(&title.to_string_lossy());
+    t.set_text(title);
     t.set_hexpand(true);
     row.append(&t);
     let value = gtk::Label::new(Some("–"));
@@ -295,13 +294,13 @@ fn draw_cores(values: &[f64], cr: &gtk::cairo::Context, width: i32, height: i32)
 fn mount_size_text(m: &SysMount, percent: f64) -> Vec<u8> {
     // used / total (percent), free
     printf(
-        tr_static_cstr("%s / %s (%.0f%%), %s free"),
+        tr_static("%s / %s (%.0f%%), %s free"),
         &[Arg::S(&format_size(m.used)), Arg::S(&format_size(m.total)), Arg::F(percent), Arg::S(&format_size(m.avail))],
     )
 }
 
 fn mount_device_text(m: &SysMount) -> Vec<u8> {
-    printf(c"%s · %s", &[Arg::S(m.device.to_bytes()), Arg::S(m.fs_type.to_bytes())])
+    printf("%s · %s", &[Arg::S(m.device.as_bytes()), Arg::S(m.fs_type.as_bytes())])
 }
 
 fn mount_percent(m: &SysMount) -> f64 {
@@ -396,7 +395,7 @@ fn show_mounts(tab: &Tab, mounts: &[SysMount]) {
     }
     if mounts.is_empty() {
         let none = small_label("sysmon-detail");
-        none.set_text(&tr_static_cstr("(empty)").to_string_lossy());
+        none.set_text(tr_static("(empty)"));
         grid.attach(&none, 0, 0, 1, 1);
     }
 }
@@ -406,9 +405,9 @@ fn show_procs_count(tab: &Tab) {
     let (shown, total) = sysmon_procs_counts(&tab.procs);
     let t = if sysmon_procs_filtered(&tab.procs) {
         // TRANSLATORS: processes matching the filter, of all the processes
-        printf(tr_static_cstr("Processes (%u of %u)"), &[Arg::U(shown), Arg::U(total)])
+        printf(tr_static("Processes (%u of %u)"), &[Arg::U(shown), Arg::U(total)])
     } else {
-        printf(tr_static_cstr("Processes (%u)"), &[Arg::U(total)])
+        printf(tr_static("Processes (%u)"), &[Arg::U(total)])
     };
     set_label(&tab.procs_title, &t);
 }
@@ -427,7 +426,7 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     let ncpu: u32 = if cpu_len > 1 { cpu_len - 1 } else { 1 };
 
     sparkline::push(&tab.cpu.chart, 0, s.cpu_percent);
-    set_label(&tab.cpu.value, &printf(c"%.0f%%", &[Arg::F(s.cpu_percent)]));
+    set_label(&tab.cpu.value, &printf("%.0f%%", &[Arg::F(s.cpu_percent)]));
     let busiest = {
         let mut st = tab.state.borrow_mut();
         st.core_values.clear();
@@ -441,7 +440,7 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     let used = sysstat_mem_used(&s.mem);
     let mem_percent = if s.mem.total > 0 { 100.0 * used as f64 / s.mem.total as f64 } else { 0.0 };
     sparkline::push(&tab.mem.chart, 0, mem_percent);
-    set_label(&tab.mem.value, &printf(c"%.0f%%", &[Arg::F(mem_percent)]));
+    set_label(&tab.mem.value, &printf("%.0f%%", &[Arg::F(mem_percent)]));
     let u = format_size(used);
     let t = format_size(s.mem.total);
     let c = format_size(s.mem.cached.wrapping_add(s.mem.buffers));
@@ -449,11 +448,11 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     // used of total, cache; swap used of total
     let detail = if s.mem.swap_total > 0 {
         printf_5s(
-            tr_static_cstr("%s of %s used, %s cache\nSwap: %s of %s"),
+            tr_static("%s of %s used, %s cache\nSwap: %s of %s"),
             [&u, &t, &c, &format_size(swap_used), &format_size(s.mem.swap_total)],
         )
     } else {
-        printf(tr_static_cstr("%s of %s used, %s cache\nNo swap"), &[Arg::S(&u), Arg::S(&t), Arg::S(&c)])
+        printf(tr_static("%s of %s used, %s cache\nNo swap"), &[Arg::S(&u), Arg::S(&t), Arg::S(&c)])
     };
     set_detail(&tab.mem.detail, &detail);
     let swap_percent = if s.mem.swap_total > 0 { 100.0 * swap_used as f64 / s.mem.swap_total as f64 } else { 0.0 };
@@ -469,11 +468,11 @@ fn show_sample(tab: &Tab, s: &SysSample) {
         };
         sparkline::set_max(&load.chart, (ncpu as f64).max(peak * 1.1));
         sparkline::push(&load.chart, 0, s.load[0]);
-        set_label(&load.value, &printf(c"%.2f", &[Arg::F(s.load[0])]));
+        set_label(&load.value, &printf("%.2f", &[Arg::F(s.load[0])]));
         set_detail(
             &load.detail,
             &printf_3f2u(
-                tr_static_cstr("1, 5, 15 minutes: %.2f  %.2f  %.2f\n%u running of %u tasks"),
+                tr_static("1, 5, 15 minutes: %.2f  %.2f  %.2f\n%u running of %u tasks"),
                 s.load,
                 [s.tasks_running, s.tasks_total],
             ),
@@ -484,22 +483,22 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     sparkline::push(&tab.net.chart, tab.net_tx, s.net_tx_rate);
     let rx = format_rate(s.net_rx_rate);
     let tx = format_rate(s.net_tx_rate);
-    set_label(&tab.net.value, &printf(c"↓ %s", &[Arg::S(&rx)]));
+    set_label(&tab.net.value, &printf("↓ %s", &[Arg::S(&rx)]));
     set_detail(
         &tab.net.detail,
         &printf(
-            tr_static_cstr("Received %s, sent %s (%u interfaces)"),
+            tr_static("Received %s, sent %s (%u interfaces)"),
             &[Arg::S(&rx), Arg::S(&tx), Arg::U(s.net.len() as u32)],
         ),
     );
 
     sparkline::push(&tab.disk.chart, tab.disk_read, s.disk_read_rate);
     sparkline::push(&tab.disk.chart, tab.disk_write, s.disk_write_rate);
-    set_label(&tab.disk.value, &printf(c"%.0f%%", &[Arg::F(s.disk_busy)]));
+    set_label(&tab.disk.value, &printf("%.0f%%", &[Arg::F(s.disk_busy)]));
     set_detail(
         &tab.disk.detail,
         &printf(
-            tr_static_cstr("Read %s, written %s; busiest disk at %.0f%%"),
+            tr_static("Read %s, written %s; busiest disk at %.0f%%"),
             &[Arg::S(&format_rate(s.disk_read_rate)), Arg::S(&format_rate(s.disk_write_rate)), Arg::F(s.disk_busy)],
         ),
     );
@@ -513,7 +512,7 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     // host · system and version · uptime · CPUs
     set_label(
         &tab.info,
-        &printf(tr_static_cstr("%s · %s · up %s · %u CPUs"), &[Arg::S(&host), Arg::S(&os), Arg::S(&up), Arg::U(ncpu)]),
+        &printf(tr_static("%s · %s · up %s · %u CPUs"), &[Arg::S(&host), Arg::S(&os), Arg::S(&up), Arg::U(ncpu)]),
     );
 
     if let Some(mounts) = &s.mounts {
@@ -531,7 +530,7 @@ fn take_sample(tab: &Tab, s: SysSample) {
     if had_prev {
         show_sample(tab, &s);
     } else {
-        set_label(&tab.procs_title, tr_static_cstr("Processes").to_bytes());
+        set_label(&tab.procs_title, tr_static("Processes").as_bytes());
         if let Some(mounts) = &s.mounts {
             show_mounts(tab, mounts);
         }
@@ -601,12 +600,12 @@ fn on_remote_read(r: RemoteRead, reply: SshReply) {
         } else if let Some(e) = &reply.error {
             e.message().as_bytes().to_vec()
         } else {
-            tr_static_cstr("no Linux /proc there").to_bytes().to_vec()
+            tr_static("no Linux /proc there").as_bytes().to_vec()
         };
         let source = tab.state.borrow().source.clone().unwrap_or_default();
         set_label(
             &tab.info,
-            &printf(tr_static_cstr("Cannot read the statistics of %s: %s"), &[Arg::S(&source), Arg::S(strip(&reason))]),
+            &printf(tr_static("Cannot read the statistics of %s: %s"), &[Arg::S(&source), Arg::S(strip(&reason))]),
         );
     }
 }
@@ -628,12 +627,11 @@ fn switch_source(tab: &Tab, machine: Option<Vec<u8>>) {
     sysmon_procs_update(&tab.procs, Some(&[]));
     sysmon_procs_set_page_size(&tab.procs, sysstat_page_size());
     if let Some(machine) = machine {
-        set_label(&tab.info, &printf(tr_static_cstr("Reading the statistics of %s…"), &[Arg::S(&machine)]));
+        set_label(&tab.info, &printf(tr_static("Reading the statistics of %s…"), &[Arg::S(&machine)]));
     } else if sysstat_host_available() {
         tab.info.set_text("");
     } else {
-        tab.info
-            .set_text(&tr_static_cstr("System statistics are only available on Linux and Windows").to_string_lossy());
+        tab.info.set_text(tr_static("System statistics are only available on Linux and Windows"));
     }
 }
 
@@ -680,7 +678,7 @@ fn on_tick(tab: &Rc<Tab>) {
         let r = RemoteRead { tab: Rc::downgrade(tab), cancel: tab.cancel.clone(), flags, generation };
         let cmd = sysstat_remote_command(flags);
         let Some(m) = active else { return };
-        ssh_exec_async(&m.target(), cmd.to_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_read(r, reply));
+        ssh_exec_async(&m.target(), cmd.as_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_read(r, reply));
         return;
     }
     let weak = Rc::downgrade(tab);
@@ -750,9 +748,9 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     Some(page)
 }
 
-fn section_title(text: &CStr) -> gtk::Label {
+fn section_title(text: &str) -> gtk::Label {
     let l = small_label("sysmon-section");
-    l.set_text(&text.to_string_lossy());
+    l.set_text(text);
     l
 }
 
@@ -778,11 +776,11 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     // Header: title, machine, close button
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bar.add_css_class("sysmon-header");
-    bar.append(&icon_label(c"utilities-system-monitor", Some(tr_static_cstr("System Monitor"))));
+    bar.append(&icon_label("utilities-system-monitor", Some(tr_static("System Monitor"))));
     let info = small_label("sysmon-info");
     info.set_hexpand(true);
     bar.append(&info);
-    let close = icon_button(c"window-close", Some(tr_static_cstr("Close System Monitor")));
+    let close = icon_button("window-close", Some(tr_static("Close System Monitor")));
     bar.append(&close);
     page.append(&bar);
 
@@ -799,21 +797,21 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     flow.set_margin_top(6);
     flow.set_focusable(false);
 
-    let cpu = card_new(&flow, tr_static_cstr("CPU"), PAL_ACCENT_FG, 100.0);
+    let cpu = card_new(&flow, tr_static("CPU"), PAL_ACCENT_FG, 100.0);
     let cores = gtk::DrawingArea::new();
     cores.set_size_request(-1, 18);
     cpu.bx.insert_child_after(&cores, Some(&cpu.chart));
-    let mem = card_new(&flow, tr_static_cstr("Memory"), PAL_SYN_CONTROL, 100.0);
+    let mem = card_new(&flow, tr_static("Memory"), PAL_SYN_CONTROL, 100.0);
     let swap_bar = level_new();
-    swap_bar.set_tooltip_text(Some(&tr_static_cstr("Swap in use").to_string_lossy()));
+    swap_bar.set_tooltip_text(Some(tr_static("Swap in use")));
     mem.bx.append(&swap_bar);
-    let load = sysstat_host_has_load().then(|| card_new(&flow, tr_static_cstr("Load Average"), PAL_WARNING, 0.0));
-    let net = card_new(&flow, tr_static_cstr("Network"), PAL_SUCCESS, 0.0);
+    let load = sysstat_host_has_load().then(|| card_new(&flow, tr_static("Load Average"), PAL_WARNING, 0.0));
+    let net = card_new(&flow, tr_static("Network"), PAL_SUCCESS, 0.0);
     let net_tx = sparkline::add_series(&net.chart, PAL_LINK as i32);
-    net.chart.set_tooltip_text(Some(&tr_static_cstr("Received and sent per second").to_string_lossy()));
-    let disk = card_new(&flow, tr_static_cstr("Disk I/O"), PAL_DIFF_HUNK_FG, 0.0);
+    net.chart.set_tooltip_text(Some(tr_static("Received and sent per second")));
+    let disk = card_new(&flow, tr_static("Disk I/O"), PAL_DIFF_HUNK_FG, 0.0);
     let disk_write = sparkline::add_series(&disk.chart, PAL_GIT_MODIFIED as i32);
-    disk.chart.set_tooltip_text(Some(&tr_static_cstr("Read and written per second").to_string_lossy()));
+    disk.chart.set_tooltip_text(Some(tr_static("Read and written per second")));
 
     let mounts = gtk::Grid::new();
     mounts.set_row_spacing(4);
@@ -824,7 +822,7 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
 
     let top = gtk::Box::new(gtk::Orientation::Vertical, 0);
     top.append(&flow);
-    top.append(&section_title(tr_static_cstr("Filesystems")));
+    top.append(&section_title(tr_static("Filesystems")));
     top.append(&mounts);
     let top_scroll = gtk::ScrolledWindow::new();
     top_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -834,14 +832,14 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     // Bottom: the processes
     let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let procs_head = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    let procs_title = section_title(tr_static_cstr("Processes"));
+    let procs_title = section_title(tr_static("Processes"));
     procs_title.set_hexpand(true);
     procs_head.append(&procs_title);
     let procs = sysmon_procs_new(app);
     let filter = gtk::SearchEntry::new();
     filter.set_search_delay(150);
-    filter.set_placeholder_text(Some(&tr_static_cstr("Filter the processes").to_string_lossy()));
-    filter.set_tooltip_text(Some(&tr_static_cstr("Only the processes whose name, user or PID hold every word, and whose values meet every condition: cpu>10, mem>100M (no unit: MB), threads>=50; also < and <=").to_string_lossy()));
+    filter.set_placeholder_text(Some(tr_static("Filter the processes")));
+    filter.set_tooltip_text(Some(tr_static("Only the processes whose name, user or PID hold every word, and whose values meet every condition: cpu>10, mem>100M (no unit: MB), threads>=50; also < and <=")));
     filter.set_width_chars(24);
     filter.set_valign(gtk::Align::End);
     filter.set_margin_top(6);
@@ -867,10 +865,10 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     page.append(&paned);
 
     if !sysstat_host_available() {
-        info.set_text(&tr_static_cstr("System statistics are only available on Linux and Windows").to_string_lossy());
+        info.set_text(tr_static("System statistics are only available on Linux and Windows"));
     }
 
-    let label: gtk::Widget = icon_label(c"utilities-system-monitor", Some(tr_static_cstr("System Monitor"))).upcast();
+    let label: gtk::Widget = icon_label("utilities-system-monitor", Some(tr_static("System Monitor"))).upcast();
     let mclick = gtk::GestureClick::new();
     mclick.set_button(2); // GDK_BUTTON_MIDDLE
     label.add_controller(mclick.clone());

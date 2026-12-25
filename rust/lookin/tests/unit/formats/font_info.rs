@@ -39,7 +39,7 @@ fn truetype() {
     assert_eq!(s(&i.family), Some("DejaVu Sans"));
     assert_eq!(s(&i.style), Some("Bold"));
     assert_eq!(i.weight, 700);
-    assert_eq!(font_info_weight_name(i.weight), Some(c"Bold"));
+    assert_eq!(font_info_weight_name(i.weight), Some("Bold"));
     assert!(i.n_glyphs > 1000);
     assert!(i.version.is_some());
     assert!(!s(&i.version).unwrap().starts_with("Version "));

@@ -70,23 +70,23 @@ fn parse_definition(msg: &LspMessage) -> Option<String> {
 }
 
 fn parse_hover(msg: &LspMessage) -> Option<String> {
-    lsp_parse_hover(msg.result()).map(|s| s.into_string().unwrap())
+    lsp_parse_hover(msg.result())
 }
 
 fn parse_completion(msg: &LspMessage) -> Option<String> {
     let cl = lsp_parse_completions(msg.result());
-    Some(cl.items.first().map_or(String::new(), |it| it.label.to_str().unwrap().to_string()))
+    Some(cl.items.first().map_or(String::new(), |it| it.label.to_string()))
 }
 
 fn parse_ws_symbols(msg: &LspMessage) -> Option<String> {
     let syms = lsp_parse_symbols(msg.result());
-    Some(syms.first().map_or(String::new(), |s| s.name.to_str().unwrap().to_string()))
+    Some(syms.first().map_or(String::new(), |s| s.name.to_string()))
 }
 
 fn parse_rename(msg: &LspMessage) -> Option<String> {
     let ws = lsp_parse_workspace_edit(msg.result());
     let te = ws.as_ref().and_then(|ws| ws.files.first()).and_then(|fe| fe.edits.first());
-    Some(te.map_or(String::new(), |te| te.new_text.to_str().unwrap().to_string()))
+    Some(te.map_or(String::new(), |te| te.new_text.to_string()))
 }
 
 fn parse_executed(msg: &LspMessage) -> Option<String> {
@@ -174,10 +174,10 @@ fn requests() {
     assert!(!caps.references);
     assert!(caps.workspace_symbol);
     assert!(caps.completion);
-    assert_eq!(caps.completion_triggers.to_str(), Ok(".>"));
+    assert_eq!(caps.completion_triggers, ".>");
     assert!(caps.rename);
     assert!(caps.prepare_rename);
-    assert_eq!(caps.signature_triggers.to_str(), Ok("("));
+    assert_eq!(caps.signature_triggers, "(");
 
     // The server sees the documents as synchronized
     let hover = lsp_params_position(doc.as_bytes(), 0, 0, -1);

@@ -147,8 +147,8 @@ fn update_marks(app: App) {
             }
         }
         let buffer = buffer_of(app);
-        let scope = tag_make(&buffer, c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-        let line = tag_make(&buffer, c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]);
+        let scope = tag_make(&buffer, "fold_scope", true, &[("paragraph-background", S("@bg_block"))]);
+        let line = tag_make(&buffer, "fold_cursor_line", true, &[("paragraph-background", S("@bg_hover"))]);
         let (start, end) = buffer.bounds();
         buffer.remove_tag(&scope, &start, &end);
         buffer.remove_tag(&line, &start, &end);

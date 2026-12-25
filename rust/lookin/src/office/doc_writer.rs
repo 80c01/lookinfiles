@@ -515,7 +515,7 @@ fn add_run_spans(e: &mut Emit, start: i32, end: i32, r: &DocRun, in_table: bool)
     let size = if r.size > 0.0 { r.size } else { e.default_size };
     let scale = clamp(size / e.default_size, 0.5, 4.0);
     if r.vert == 0 && !(0.99..=1.01).contains(&scale) {
-        doc.add_arg_span(start, end, PreviewStyle::Scale, glib::ascii_formatd(c"%.3f", scale).as_bytes());
+        doc.add_arg_span(start, end, PreviewStyle::Scale, glib::ascii_formatd("%.3f", scale).as_bytes());
     }
 }
 

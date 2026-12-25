@@ -966,10 +966,7 @@ mod player {
         let obj = p.obj();
         let gfile = obj.file();
         let Some(path) = gfile.as_ref().and_then(|f| f.path()) else {
-            obj.set_error(glib::Error::new(
-                gio::IOErrorEnum::NotSupported,
-                &tr("Only local files can be played").to_string_lossy(),
-            ));
+            obj.set_error(glib::Error::new(gio::IOErrorEnum::NotSupported, &tr("Only local files can be played")));
             return;
         };
         let Some(playbin) = ensure_playbin(p) else {

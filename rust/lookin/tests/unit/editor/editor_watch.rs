@@ -129,8 +129,8 @@ fn tab_on(w: &World, name: &str, buffer: &TextBuffer) -> Tab {
     let t = crate::support::editor::tab_new(w.app, Some(&path_of(name)));
     t.name.set(Some(name.as_bytes()));
     t.buffer.set(Some(buffer));
-    t.final_break.set(Some(c"\n"));
-    t.line_ending.set(Some(c"Unix (LF)"));
+    t.final_break.set(Some("\n"));
+    t.line_ending.set(Some("Unix (LF)"));
     let view = TextView::with_buffer(buffer);
     t.view.set(Some(view.upcast_ref()));
     let scroll = ScrolledWindow::new();
@@ -244,7 +244,7 @@ fn disk_changed() {
     put("big.txt", &big);
     let bt = crate::support::editor::tab_new(w.app, None);
     bt.name.set(Some(b"big.txt"));
-    bt.final_break.set(Some(c""));
+    bt.final_break.set(Some(""));
     bt.path.set(Some(path_of("big.txt").as_bytes()));
     let bb = TextBuffer::new(None);
     bt.buffer.set(Some(&bb));
@@ -312,10 +312,10 @@ fn reload() {
     assert_eq!(cursor(&t), 7 + 3);
     assert!(!modified(&t));
     assert!(!editor_watch_is_reloading(&buffer(&t)));
-    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-    assert_eq!(split.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(split.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(t.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(t.final_break.get(), Some(""));
+    assert_eq!(split.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(split.final_break.get(), Some(""));
     check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
     buffer(&t).undo();
     check_text(&t, "alpha\nbeta\ngamma");
@@ -327,7 +327,7 @@ fn reload() {
     assert!(reload_tab(w.app, &t, true));
     check_text(&t, "café\nab");
     assert_eq!(cursor(&t), 7);
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert_eq!(t.final_break.get(), Some("\n"));
     check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0]");
     put("r.txt", b"x\nab\ny\n"); // past a middle line's end: at its end
     set_text(&t, "line zero\nlong line one\nz");

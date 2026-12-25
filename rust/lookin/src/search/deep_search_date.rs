@@ -69,11 +69,11 @@ fn on_calendar_day(cal: &gtk4::Calendar, state: &Cal, entry: &gtk4::Editable, bu
 pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::MenuButton {
     let entry = entry.upcast_ref::<gtk4::Editable>();
     let button = gtk4::MenuButton::new();
-    let image = icon_image(c"x-office-calendar");
+    let image = icon_image("x-office-calendar");
     button.set_child(Some(&image));
     button.set_has_frame(false);
     button.set_focus_on_click(false);
-    button.set_tooltip_text(Some(&tr("Pick a Day").to_string_lossy()));
+    button.set_tooltip_text(Some(&tr("Pick a Day")));
     let cal = gtk4::Calendar::new();
     let state = Rc::new(Cal::default());
     cal.connect_day_selected(glib::clone!(
@@ -99,7 +99,7 @@ pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::Me
     cal.connect_next_year(moved);
     let clear = gtk4::Button::new();
     let tip = tr("Clear the Date");
-    icon_button_content(&clear, c"edit-clear", Some(&tip));
+    icon_button_content(&clear, "edit-clear", Some(&tip));
     clear.set_halign(gtk4::Align::End);
     // Clear: no date in the field
     clear.connect_clicked(glib::clone!(

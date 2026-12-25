@@ -3,7 +3,8 @@
 
 use crate::core::remote_path;
 use crate::core::ssh_session::ssh_session_argv;
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr;
+use crate::gettext::tr_static;
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
 use crate::jupyter::ipynb_doc::*;
 use crate::jupyter::ipynb_kernel::KernelState;
@@ -18,7 +19,6 @@ use crate::widgets::path_suggest::PathSuggest;
 use crate::widgets::path_suggest::{self};
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -49,12 +49,8 @@ fn clear_kernel(t: &IpynbTab) {
     drop(k); // not borrowed any more
 }
 
-fn tr_text(msgid: &'static str) -> String {
-    tr_static_cstr(msgid).to_string_lossy().into_owned()
-}
-
 /// A format taking strings (translated), filled
-fn fmt(format: &CStr, args: &[&str]) -> String {
+fn fmt(format: &str, args: &[&str]) -> String {
     let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
     String::from_utf8_lossy(&crate::glib::printf_strs(format, &args)).into_owned()
 }
@@ -121,7 +117,7 @@ pub fn ipynb_run_state(t: &IpynbTab, index: u32) -> (IpynbRunState, Option<Strin
         if !t.running.contains(key) {
             return (IPYNB_RUN_NONE, None);
         }
-        return (IPYNB_RUN_WAITING, Some(tr_text("waiting")));
+        return (IPYNB_RUN_WAITING, Some(tr("waiting")));
     };
     let took = crate::core::run_time::format(if timing.took >= 0 {
         timing.took
@@ -174,16 +170,16 @@ fn update_kernel_label(t: &IpynbTab) {
     label.remove_css_class("ipynb-error");
     let has_kernel = t.doc.borrow().kernel().is_some();
     let text = match state {
-        KernelState::Starting => tr_text("Kernel starting…"),
-        KernelState::Idle => tr_text("Kernel idle"),
-        KernelState::Busy => tr_text("Kernel busy"),
-        KernelState::Dead => tr_text("Kernel died"),
-        _ if has_kernel => tr_text("Kernel not started"),
-        _ => tr_text("No kernel"),
+        KernelState::Starting => tr("Kernel starting…"),
+        KernelState::Idle => tr("Kernel idle"),
+        KernelState::Busy => tr("Kernel busy"),
+        KernelState::Dead => tr("Kernel died"),
+        _ if has_kernel => tr("Kernel not started"),
+        _ => tr("No kernel"),
     };
     let on = state != KernelState::Off;
     let where_ = match t.kernel_host.string() {
-        Some(host) if on => fmt(tr_static_cstr("%1$s on %2$s"), &[&text, &host]),
+        Some(host) if on => fmt(tr_static("%1$s on %2$s"), &[&text, &host]),
         _ => text,
     };
     // The Python that runs it: its environment, else its path
@@ -191,7 +187,7 @@ fn update_kernel_label(t: &IpynbTab) {
     let which = t.kernel_env.string().filter(|e| on && !e.is_empty()).unwrap_or_else(|| python.clone());
     if !which.is_empty() {
         // TRANSLATORS: the kernel state and its Python, e.g. "Kernel idle (project/.venv)"
-        label.set_text(&fmt(tr_static_cstr("%1$s (%2$s)"), &[&where_, &which]));
+        label.set_text(&fmt(tr_static("%1$s (%2$s)"), &[&where_, &which]));
     } else {
         label.set_text(&where_);
     }
@@ -265,19 +261,16 @@ fn no_jupyter_text(t: &IpynbTab, venv: Option<&str>) -> String {
     let host = t.kernel_host.string();
     match (venv.filter(|v| !v.is_empty()), host) {
         (Some(venv), Some(host)) => fmt(
-            tr_static_cstr(
-                "Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel",
-            ),
+            tr_static("Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel"),
             &[venv, &host],
         ),
-        (Some(venv), None) => fmt(
-            tr_static_cstr("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel"),
-            &[venv],
-        ),
-        (None, Some(host)) => {
-            fmt(tr_static_cstr("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel"), &[&host])
+        (Some(venv), None) => {
+            fmt(tr_static("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel"), &[venv])
         }
-        (None, None) => tr_text("Running cells needs Jupyter: pip install jupyter_client ipykernel"),
+        (None, Some(host)) => {
+            fmt(tr_static("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel"), &[&host])
+        }
+        (None, None) => tr("Running cells needs Jupyter: pip install jupyter_client ipykernel"),
     }
 }
 
@@ -288,17 +281,17 @@ fn failure_text(t: &IpynbTab, code: &[u8], message: &[u8]) -> String {
         b"no-jupyter" => no_jupyter_text(t, None),
         b"no-jupyter-venv" => no_jupyter_text(t, Some(&message)),
         b"no-python" => match t.kernel_host.string() {
-            Some(host) => fmt(tr_static_cstr("Running cells needs Python 3 on %s"), &[&host]),
-            None => tr_text("Running cells needs Python 3"),
+            Some(host) => fmt(tr_static("Running cells needs Python 3 on %s"), &[&host]),
+            None => tr("Running cells needs Python 3"),
         },
-        b"no-kernel" => fmt(tr_static_cstr("Kernel not installed: %s"), &[&message]),
+        b"no-kernel" => fmt(tr_static("Kernel not installed: %s"), &[&message]),
         // message: what the bridge (Python, ssh) wrote last on its error output
         // (a traceback ends with the error)
         b"exited" if !message.is_empty() => {
-            fmt(tr_static_cstr("The kernel stopped: %s"), &[message.rsplit('\n').next().unwrap_or_default()])
+            fmt(tr_static("The kernel stopped: %s"), &[message.rsplit('\n').next().unwrap_or_default()])
         }
-        b"exited" => tr_text("The kernel stopped (no error message)"),
-        _ => fmt(tr_static_cstr("Kernel error: %s"), &[&message]),
+        b"exited" => tr("The kernel stopped (no error message)"),
+        _ => fmt(tr_static("Kernel error: %s"), &[&message]),
     }
 }
 
@@ -369,7 +362,7 @@ fn on_done(t: &IpynbTab, key: u32, status: &[u8]) {
 fn on_input_request(t: &IpynbTab, prompt: &[u8], password: bool) {
     let prompt = String::from_utf8_lossy(crate::glib::until_nul(prompt)).into_owned();
     if let Some(label) = t.input_prompt.opt() {
-        label.set_text(&if prompt.is_empty() { tr_text("Input:") } else { prompt });
+        label.set_text(&if prompt.is_empty() { tr("Input:") } else { prompt });
     }
     let (Some(entry), Some(secret), Some(row)) = (t.input_entry.opt(), t.input_password.opt(), t.input_row.opt())
     else {
@@ -499,7 +492,7 @@ fn bridge_argv(t: &IpynbTab) -> Result<Bridge, String> {
     let chosen = chosen_python(t);
     let (python, env) = ipynb_python::local(t.dir.bytes().as_deref(), chosen.as_deref());
     let Some(python) = python else {
-        return Err(tr_text("Running cells needs Python 3"));
+        return Err(tr("Running cells needs Python 3"));
     };
     let script = crate::glib::until_nul(&bridge).to_vec();
     Ok(Bridge { argv: vec![python, b"-c".to_vec(), script], cwd: None, env })
@@ -535,7 +528,7 @@ fn ensure_kernel(t: &IpynbTab) -> bool {
         Err(e) => error = Some(e),
     }
     if kernel(t).is_none() {
-        let text = error.unwrap_or_else(|| tr_text("No kernel"));
+        let text = error.unwrap_or_else(|| tr("No kernel"));
         set_kernel_error(t, Some(&text), None);
     }
     update_kernel_label(t);
@@ -602,8 +595,7 @@ fn python_changed(t: &IpynbTab, python: &str) {
         ensure_kernel(t);
     }
     update_kernel_label(t);
-    let text =
-        if !python.is_empty() { fmt(tr_static_cstr("Python: %s"), &[python]) } else { tr_text("Python: automatic") };
+    let text = if !python.is_empty() { fmt(tr_static("Python: %s"), &[python]) } else { tr("Python: automatic") };
     t.set_status(&text, false);
 }
 
@@ -618,11 +610,11 @@ fn python_problem(t: &IpynbTab, python: &str) -> Option<String> {
         None => std::path::PathBuf::from(python),
     };
     if !path.is_absolute() {
-        Some(tr_text("Type the full path of the Python program."))
+        Some(tr("Type the full path of the Python program."))
     } else if !ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_EXECUTABLE as i32)
         || ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_DIR as i32)
     {
-        Some(fmt(tr_static_cstr("%s is not a program."), &[python]))
+        Some(fmt(tr_static("%s is not a program."), &[python]))
     } else {
         None
     }
@@ -671,18 +663,18 @@ fn choose_python(t: &IpynbTab) {
     let mut text = current.clone();
     let mut problem: Option<String> = None;
     loop {
-        let dlg = AppDialog::new(Some(&tr_text("Python Interpreter")), t.window().as_ref());
-        dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-        dlg.add_button(&tr_text("_Use"), APP_RESPONSE_OK);
+        let dlg = AppDialog::new(Some(&tr("Python Interpreter")), t.window().as_ref());
+        dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+        dlg.add_button(&tr("_Use"), APP_RESPONSE_OK);
         dlg.set_default_response(APP_RESPONSE_OK);
         let bx = dialog_body(&dlg);
         dialog_label(
             &bx,
-            &fmt(tr_static_cstr("The Python that runs the notebooks of %s and of its subfolders:"), &[&folder]),
+            &fmt(tr_static("The Python that runs the notebooks of %s and of its subfolders:"), &[&folder]),
         );
         let entry = gtk4::Entry::new();
         entry.set_text(&text);
-        entry.set_placeholder_text(Some(&tr_text("Automatic")));
+        entry.set_placeholder_text(Some(&tr("Automatic")));
         entry.set_activates_default(true);
         entry.set_size_request(420, -1);
         bx.append(&entry);
@@ -692,10 +684,10 @@ fn choose_python(t: &IpynbTab) {
         }
         let hint = match &host {
             Some(host) => fmt(
-                tr_static_cstr("A path on %s (~/ for the home folder there). Empty: the virtual environment of the project (.venv, venv or env), else python3."),
+                tr_static("A path on %s (~/ for the home folder there). Empty: the virtual environment of the project (.venv, venv or env), else python3."),
                 &[host],
             ),
-            None => tr_text("Empty: the virtual environment of the project (.venv, venv or env), else python3."),
+            None => tr("Empty: the virtual environment of the project (.venv, venv or env), else python3."),
         };
         dialog_label(&bx, &hint).add_css_class("dim-label");
         if let Some(p) = problem.take() {
@@ -718,7 +710,7 @@ fn choose_python(t: &IpynbTab) {
         let dir = t.dir.bytes().unwrap_or_default();
         if let Err(error) = ipynb_python::choose(&file, &dir, Some(text.as_bytes())) {
             let message = error.as_ref().map_or(String::new(), |e| e.message().to_string());
-            problem = Some(fmt(tr_static_cstr("Not saved: %s"), &[&message]));
+            problem = Some(fmt(tr_static("Not saved: %s"), &[&message]));
             continue;
         }
         python_changed(t, &text);
@@ -740,8 +732,8 @@ fn menu_item(text: &str) -> gtk4::Button {
 fn menu_add_python(t: &IpynbTab) {
     let Some(menu) = t.kernel_menu.opt() else { return };
     menu.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    let item = menu_item(&tr_text("Python Interpreter…"));
-    let python = chosen_python(t).map_or_else(|| tr_text("Automatic"), |p| lossy(&p));
+    let item = menu_item(&tr("Python Interpreter…"));
+    let python = chosen_python(t).map_or_else(|| tr("Automatic"), |p| lossy(&p));
     item.set_tooltip_text(Some(&python));
     let weak = t.weak();
     item.connect_clicked(move |_| {
@@ -768,7 +760,7 @@ fn fill_kernel_menu(t: &IpynbTab, listed: Result<Vec<IpynbKernelSpec>, IpynbKern
         }
     };
     if specs.is_empty() {
-        menu_message(t, &tr_text("No kernel installed (e.g. pip install ipykernel)"));
+        menu_message(t, &tr("No kernel installed (e.g. pip install ipykernel)"));
         return;
     }
     menu_clear(t);
@@ -810,7 +802,7 @@ fn on_kernel_menu_show(t: &IpynbTab) {
             return;
         }
     };
-    menu_message(t, &tr_text("Looking for kernels…"));
+    menu_message(t, &tr("Looking for kernels…"));
     let cancel = gtk4::gio::Cancellable::new();
     t.list_cancel.replace(Some(cancel.clone()));
     let env = bridge.env.as_deref().map(slices);
@@ -908,7 +900,7 @@ fn on_restart(t: &IpynbTab) {
     if let Some(k) = kernel(t) {
         k.restart();
     }
-    t.set_status(&tr_text("Kernel restarted"), false);
+    t.set_status(&tr("Kernel restarted"), false);
 }
 
 fn on_input_activate(t: &IpynbTab, text: &str) {
@@ -921,7 +913,7 @@ fn on_input_activate(t: &IpynbTab, text: &str) {
     ipynb_tab_focus_cell(t, t.current.get());
 }
 
-fn run_button(t: &IpynbTab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb: fn(&IpynbTab)) -> gtk4::Button {
+fn run_button(t: &IpynbTab, icon: &str, text: Option<&str>, tooltip: &str, cb: fn(&IpynbTab)) -> gtk4::Button {
     let b = icon_button(icon, Some(tooltip));
     icon_button_content(&b, icon, text);
     let weak = t.weak();
@@ -937,24 +929,20 @@ fn run_button(t: &IpynbTab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb
 /// by the caller; also creates t->kernel_state, the state label of the
 /// status bar
 pub fn ipynb_run_bar(t: &IpynbTab, bar: &gtk4::Box) -> gtk4::MenuButton {
-    bar.append(&run_button(
-        t,
-        c"go-next",
-        Some(tr_static_cstr("Run All")),
-        tr_static_cstr("Run Every Code Cell"),
-        |t| ipynb_run_from(t, 0),
-    ));
-    let interrupt = run_button(t, c"process-stop", None, tr_static_cstr("Interrupt the Kernel"), on_interrupt);
+    bar.append(&run_button(t, "go-next", Some(tr_static("Run All")), tr_static("Run Every Code Cell"), |t| {
+        ipynb_run_from(t, 0)
+    }));
+    let interrupt = run_button(t, "process-stop", None, tr_static("Interrupt the Kernel"), on_interrupt);
     t.interrupt_button.put(&interrupt);
     bar.append(&interrupt);
-    let restart = run_button(t, c"view-refresh", None, tr_static_cstr("Restart the Kernel (Outputs Kept)"), on_restart);
+    let restart = run_button(t, "view-refresh", None, tr_static("Restart the Kernel (Outputs Kept)"), on_restart);
     t.restart_button.put(&restart);
     bar.append(&restart);
     let button = gtk4::MenuButton::new();
     t.kernel_button.put(&button);
     button.set_has_frame(false);
     button.set_always_show_arrow(true);
-    button.set_tooltip_text(Some(&tr_text("Choose the Kernel")));
+    button.set_tooltip_text(Some(&tr("Choose the Kernel")));
     button.set_margin_start(8);
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);

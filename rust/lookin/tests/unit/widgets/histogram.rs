@@ -13,7 +13,6 @@ use gtk4::Widget;
 use lookin::theme::palette::*;
 use lookin::widgets::histogram::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "histogram",
@@ -38,17 +37,17 @@ fn calls() -> String {
 }
 
 fn bins() -> Vec<HistogramGroup> {
-    let g = |label: &CStr, tip: Option<&CStr>, count, size| HistogramGroup {
+    let g = |label: &str, tip: Option<&str>, count, size| HistogramGroup {
         label: Some(label.into()),
         tip: tip.map(Into::into),
         count,
         size,
     };
     vec![
-        g(c"1k", Some(c"small files"), 10, 100),
-        g(c"1M", None, 5, 50000),
-        g(c"1G", Some(c"big"), 0, 0),
-        g(c"more", Some(c"the rest"), 1, 1),
+        g("1k", Some("small files"), 10, 100),
+        g("1M", None, 5, 50000),
+        g("1G", Some("big"), 0, 0),
+        g("more", Some("the rest"), 1, 1),
     ]
 }
 

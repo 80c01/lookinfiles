@@ -142,5 +142,5 @@ pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
 
 /// The final line break of a tab's file ("" for none)
 pub fn tab_final_break(tab: &EditorTab) -> Vec<u8> {
-    tab.final_break.get().map_or(Vec::new(), |b| b.to_bytes().to_vec())
+    tab.final_break.get().map_or(Vec::new(), |b| b.as_bytes().to_vec())
 }

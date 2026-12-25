@@ -31,7 +31,7 @@ fn header() {
     let h = sqlite_view_read_header(&data).expect("a header");
     assert_eq!(h.page_size, 4096);
     assert_eq!(h.user_version, 7);
-    assert_eq!(h.encoding, c"UTF-8");
+    assert_eq!(h.encoding, "UTF-8");
     assert_eq!(h.page_count, data.len() as u64 / 4096);
     assert!(sqlite_view_read_header(b"SQLite format 2").is_none());
 }

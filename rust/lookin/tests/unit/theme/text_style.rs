@@ -164,7 +164,7 @@ fn scheme() {
     if no_display() {
         return;
     }
-    let pal = |name: &str| ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32;
+    let pal = |name: &str| ROLES.iter().position(|r| r.0 == name).expect("a role") as i32;
     palette_reset();
     let (b, v) = (sourceview5::Buffer::new(None), gtk4::TextView::new());
     vscode_scheme(b.upcast_ref(), &v);

@@ -62,10 +62,10 @@ fn file() {
     assert!(!preview_state_made(app));
 }
 
-static UTF8: &std::ffi::CStr = c"UTF-8";
-static LATIN1: &std::ffi::CStr = c"ISO-8859-1";
+static UTF8: &str = "UTF-8";
+static LATIN1: &str = "ISO-8859-1";
 
-fn set_detected(app: App, kind: FileKind, encoding: &'static std::ffi::CStr, content_type: Option<&str>) -> bool {
+fn set_detected(app: App, kind: FileKind, encoding: &'static str, content_type: Option<&str>) -> bool {
     preview_state::set_detected(app, kind, Some(encoding), content_type.map(str::as_bytes))
 }
 

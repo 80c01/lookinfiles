@@ -9,7 +9,6 @@ use lookin::core::diagnostics::{
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_os_name, diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "diagnostics",
@@ -47,7 +46,7 @@ fn find<'a>(items: &'a Items, id: &str) -> Option<&'a DiagItem> {
 /// The found text of an existing item
 fn found<'a>(items: &'a Items, id: &str) -> Option<&'a str> {
     let item = find(items, id).unwrap_or_else(|| panic!("item {id}"));
-    item.found.as_deref().map(|f| f.to_str().unwrap())
+    item.found.as_deref()
 }
 
 fn checked(items: &Items, id: &str) -> bool {
@@ -60,14 +59,14 @@ fn fam(os: Option<&str>) -> PackageFamily {
 }
 
 fn install(item: Option<&DiagItem>, family: PackageFamily) -> Option<String> {
-    item.and_then(|i| diagnostics_install_command(i, family)).map(|c| c.into_string().unwrap())
+    item.and_then(|i| diagnostics_install_command(i, family))
 }
 
-fn add_lang_server(items: &mut Items, key: &str, language: &CStr, lines: Option<&[&str]>) {
+fn add_lang_server(items: &mut Items, key: &str, language: &str, lines: Option<&[&str]>) {
     diagnostics_add_lang_server(items, key.as_bytes(), language, lines.unwrap_or_default());
 }
 
-fn add_info(items: &mut Items, section: DiagSection, id: &str, feature: &CStr, detail: &str) {
+fn add_info(items: &mut Items, section: DiagSection, id: &str, feature: &str, detail: &str) {
     diagnostics_add_info(items, section, id.as_bytes(), feature, detail.as_bytes());
 }
 
@@ -123,15 +122,15 @@ fn items_case() {
 fn lang_server() {
     let mut items = items(true);
     let n = items.len();
-    add_lang_server(&mut items, "rust", c"Rust", None);
+    add_lang_server(&mut items, "rust", "Rust", None);
     assert_eq!(items.len(), n);
-    add_lang_server(&mut items, "python", c"Python", Some(&["pylsp", "pyright-langserver --stdio", "pylsp --verbose"]));
+    add_lang_server(&mut items, "python", "Python", Some(&["pylsp", "pyright-langserver --stdio", "pylsp --verbose"]));
     let item = find(&items, "lsp-python");
     let i = item.expect("lsp-python");
     assert_eq!(i.section, DiagSection::LangServers);
-    assert_eq!(i.feature.to_str(), Ok("Python"));
+    assert_eq!(i.feature, "Python");
     assert_eq!(i.programs.len(), 2);
-    assert_eq!(i.programs[1].to_str(), Ok("pyright-langserver"));
+    assert_eq!(i.programs[1], "pyright-langserver");
     assert_eq!(install(item, PackageFamily::Apt).as_deref(), Some("sudo apt install python3-pylsp"));
     assert_eq!(install(item, PackageFamily::Unknown).as_deref(), Some("pipx install python-lsp-server"));
 }
@@ -150,7 +149,7 @@ fn install_command() {
     let libssh = find(&items, "libssh");
     assert_eq!(install(libssh, PackageFamily::Apt).as_deref(), Some("sudo apt install libssh-dev"));
     // Found: nothing to install
-    diagnostics_find_mut(&mut items, b"gs").unwrap().found = Some(c"/usr/bin/gs".to_owned());
+    diagnostics_find_mut(&mut items, b"gs").unwrap().found = Some("/usr/bin/gs".to_owned());
     assert!(install(find(&items, "gs"), PackageFamily::Apt).is_none());
     // No item (was NULL): no command
     assert!(install(None, PackageFamily::Apt).is_none());
@@ -158,7 +157,7 @@ fn install_command() {
 
 fn check_local() {
     let mut items = items(false);
-    add_lang_server(&mut items, "shell", c"Shell", Some(&["sh"]));
+    add_lang_server(&mut items, "shell", "Shell", Some(&["sh"]));
     diagnostics_check_local(&mut items);
     for item in &items {
         assert!(item.checked);
@@ -168,8 +167,8 @@ fn check_local() {
 
 fn remote_parse() {
     let mut items = items(true);
-    add_info(&mut items, DiagSection::Connection, "ssh-transport", c"SSH transport", "libssh (shared connection)");
-    add_lang_server(&mut items, "c", c"C", Some(&["clangd"]));
+    add_info(&mut items, DiagSection::Connection, "ssh-transport", "SSH transport", "libssh (shared connection)");
+    add_lang_server(&mut items, "c", "C", Some(&["clangd"]));
     let out = "@@os\nID=debian\nPRETTY_NAME=\"Debian\"\n\
                @@find\nfind (GNU findutils) 4.9.0\n\
                @@jupyter\n/usr/bin/python3\n\
@@ -197,7 +196,7 @@ fn remote_parse() {
     assert!(found(&items, "python").is_none());
     assert_eq!(found(&items, "ssh-transport"), Some("libssh (shared connection)"));
     let mut empty: Items = Vec::new();
-    add_info(&mut empty, DiagSection::Connection, "ssh-transport", c"SSH transport", "OpenSSH");
+    add_info(&mut empty, DiagSection::Connection, "ssh-transport", "SSH transport", "OpenSSH");
     assert_eq!(empty.len(), 1);
     assert_eq!(found(&empty, "ssh-transport"), Some("OpenSSH"));
 }
@@ -205,7 +204,7 @@ fn remote_parse() {
 /// The command runs in the local sh and its output reads back
 fn remote_command_runs() {
     let mut items = items(true);
-    add_lang_server(&mut items, "shell", c"Shell", Some(&["sh -s", "no-such-server-xyz"]));
+    add_lang_server(&mut items, "shell", "Shell", Some(&["sh -s", "no-such-server-xyz"]));
     let cmd = diagnostics_remote_command(&items);
     let ran = std::process::Command::new("/bin/sh")
         .arg("-c")
@@ -252,7 +251,7 @@ fn parse_version() {
 
 fn tool_of(name: Option<&str>) -> Option<&'static str> {
     // NULL was the empty name
-    diagnostics_build_tool_of(name.unwrap_or_default().as_bytes()).map(|t| t.to_str().unwrap())
+    diagnostics_build_tool_of(name.unwrap_or_default().as_bytes())
 }
 
 fn build_tool_of() {

@@ -30,7 +30,7 @@ pub fn viewer_background(view: &impl IsA<gtk4::Widget>) {
     let display = view.display();
     let styled = STYLED_DISPLAY.with_borrow(|d| d.upgrade());
     if styled.as_ref() != Some(&display) {
-        theme_add_css_str(c"#viewer text { background-color: @bg_view; }");
+        theme_add_css_str("#viewer text { background-color: @bg_view; }");
         STYLED_DISPLAY.with_borrow(|d| d.set(Some(&display)));
     }
 }

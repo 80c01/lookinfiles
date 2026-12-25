@@ -43,7 +43,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".canvas-table-box { background-color: @bg_view; border-radius: 4px; }.canvas-table-grid { border: 1px solid @border; border-radius: 2px; }.canvas-table-cell { background-color: transparent; color: @fg_text; border: 1px solid @rule; border-radius: 0; min-height: 24px; padding: 2px 6px; font-family: @font_ui; }.canvas-table-cell:focus { border-color: @accent; background-color: @bg_block; }.canvas-table-header { font-weight: bold; background-color: @bg_block; }");
+    theme_add_css_str(".canvas-table-box { background-color: @bg_view; border-radius: 4px; }.canvas-table-grid { border: 1px solid @border; border-radius: 2px; }.canvas-table-cell { background-color: transparent; color: @fg_text; border: 1px solid @rule; border-radius: 0; min-height: 24px; padding: 2px 6px; font-family: @font_ui; }.canvas-table-cell:focus { border-color: @accent; background-color: @bg_block; }.canvas-table-header { font-weight: bold; background-color: @bg_block; }");
 }
 
 fn state_of(w: &impl IsA<gtk4::Widget>) -> Option<Rc<CanvasTableState>> {

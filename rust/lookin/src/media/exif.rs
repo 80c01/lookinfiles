@@ -411,7 +411,7 @@ pub fn exif_find_preview(data: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// printf() with one double
-fn printf_f(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
+fn printf_f(format: &str, d: f64) -> Vec<u8> {
     glib::printf(format, &[Arg::F(d)])
 }
 
@@ -516,9 +516,9 @@ fn printf_ints(format: &[u8], args: &[i32]) -> Vec<u8> {
 /// "1/250 s", "2 s", "0.5 s"
 fn format_exposure(t: f64) -> Vec<u8> {
     if t >= 1.0 || t <= 0.0 {
-        printf_f(c"%g s", t)
+        printf_f("%g s", t)
     } else {
-        printf_f(c"1/%.0f s", 1.0 / t)
+        printf_f("1/%.0f s", 1.0 / t)
     }
 }
 
@@ -563,7 +563,7 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     }
     if info.f_number > 0.0 {
         sep(&mut exposure);
-        exposure.extend(printf_f(c"f/%g", (info.f_number * 10.0).round() / 10.0));
+        exposure.extend(printf_f("f/%g", (info.f_number * 10.0).round() / 10.0));
     }
     if info.iso > 0 {
         sep(&mut exposure);
@@ -571,7 +571,7 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     }
     if info.focal_length > 0.0 {
         sep(&mut exposure);
-        exposure.extend(printf_f(c"%g mm", (info.focal_length * 10.0).round() / 10.0));
+        exposure.extend(printf_f("%g mm", (info.focal_length * 10.0).round() / 10.0));
         if info.focal_length_35mm > 0 && (info.focal_length_35mm as f64 - info.focal_length).abs() > 0.5 {
             exposure.extend_from_slice(format!(" ({} mm equiv.)", info.focal_length_35mm).as_bytes());
         }
@@ -595,15 +595,15 @@ pub fn exif_summary_lines(info: &ExifInfo) -> Vec<Vec<u8>> {
     if info.has_gps {
         let lat = (info.latitude.abs(), if info.latitude < 0.0 { b'S' } else { b'N' });
         let lon = (info.longitude.abs(), if info.longitude < 0.0 { b'W' } else { b'E' });
-        // "%.5f° %c, %.5f° %c"
-        let mut place = printf_f(c"%.5f° ", lat.0);
+        // "%.5f° %c, %.5f° %"
+        let mut place = printf_f("%.5f° ", lat.0);
         place.push(lat.1);
         place.extend_from_slice(b", ");
-        place.extend(printf_f(c"%.5f° ", lon.0));
+        place.extend(printf_f("%.5f° ", lon.0));
         place.push(lon.1);
         if info.has_altitude {
             sep(&mut place);
-            place.extend(printf_f(c"%.0f m", info.altitude));
+            place.extend(printf_f("%.0f m", info.altitude));
         }
         lines.push(place);
     }

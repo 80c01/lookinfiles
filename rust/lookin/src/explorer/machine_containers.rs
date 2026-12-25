@@ -25,10 +25,9 @@ use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CStr;
 use std::rc::Rc;
 
-pub const CONTAINERS_ROW: &CStr = c"containers";
+pub const CONTAINERS_ROW: &str = "containers";
 const GROUP: &str = "containers";
 const CONTAINER: &str = "container";
 const HINT: &str = "container_hint";
@@ -64,7 +63,7 @@ thread_local! {
 fn state_key(machine: &[u8], engine: Engine) -> Vec<u8> {
     let mut k = machine.to_vec();
     k.push(b'/');
-    k.extend_from_slice(engine_program(engine).to_bytes());
+    k.extend_from_slice(engine_program(engine).as_bytes());
     k
 }
 
@@ -236,11 +235,11 @@ fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
 // ---- Rows ---------------------------------------------------------------
 
 fn append_container_row(parent: &RowObj, c: &Container) {
-    let Some(row) = parent.append(CONTAINER, c.name.to_bytes(), c.name.to_bytes(), c.id.to_bytes()) else { return };
+    let Some(row) = parent.append(CONTAINER, c.name.as_bytes(), c.name.as_bytes(), c.id.as_bytes()) else { return };
     let running = c.running;
     row.set_glyph(if running { &b"container-running"[..] } else { b"container" });
     let state = if running { ctr("container", "running") } else { ctr("container", "stopped") };
-    let mut text = c.image.to_bytes().to_vec();
+    let mut text = c.image.as_bytes().to_vec();
     text.extend_from_slice(" \u{b7} ".as_bytes());
     text.extend_from_slice(state.as_bytes());
     let mut badge = format!(
@@ -270,8 +269,8 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
         if list.is_none() && error.is_none() {
             continue; // not listed yet, or not installed
         }
-        let name = engine_name(engine).to_bytes();
-        let program = engine_program(engine).to_bytes();
+        let name = engine_name(engine).as_bytes();
+        let program = engine_program(engine).as_bytes();
         let Some(group) = machine_row.append_container(GROUP, name, name, program) else { continue };
         group.set_glyph(b"container");
         if let Some(error) = &error {
@@ -435,7 +434,7 @@ fn selected_full(app: App) -> Option<Selected> {
 /// The selected container, None for another row, with its engine
 /// ("Docker" or "Podman") and the name of its remote machine (None for the
 /// local one)
-pub fn machine_containers_selected(app: App) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
+pub fn machine_containers_selected(app: App) -> Option<(Container, &'static str, Option<Vec<u8>>)> {
     let sel = selected_full(app)?;
     let machine = if sel.machine.is_empty() { None } else { machine_copy(app, &sel.machine).map(|m| m.display_name()) };
     Some((sel.c, engine_name(sel.engine), machine))
@@ -446,18 +445,18 @@ pub fn machine_containers_terminal_selected(app: App) {
     let Some(sel) = selected_full(app) else { return };
     let c = &sel.c;
     if !c.running {
-        notice(app, &g::printf_s(&tr("%s is stopped: start it first (c)"), c.name.to_bytes()));
+        notice(app, &g::printf_s(&tr("%s is stopped: start it first (c)"), c.name.as_bytes()));
         return;
     }
     if sel.machine.is_empty() {
-        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
+        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.as_bytes()), None);
         return;
     }
     let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
     let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-    argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
+    argv.push(containers::shell_command(sel.engine, c.id.as_bytes()));
     terminal_open_command(app, &argv, None);
 }
 
@@ -500,8 +499,8 @@ pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
     }
     let c = &sel.c;
     let job = match mount_of(rm.as_ref()) {
-        Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.to_bytes()) },
-        None => Run::Here(containers::action_argv(sel.engine, action, c.id.to_bytes())),
+        Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.as_bytes()) },
+        None => Run::Here(containers::action_argv(sel.engine, action, c.id.as_bytes())),
     };
     let format = if action == ContainerAction::Stop {
         tr("Stopping %s…")
@@ -510,8 +509,8 @@ pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
     } else {
         tr("Starting %s…")
     };
-    notice(app, &g::printf_s(&format, c.name.to_bytes()));
-    let (machine, engine, name) = (sel.machine.clone(), sel.engine, c.name.to_bytes().to_vec());
+    notice(app, &g::printf_s(&format, c.name.as_bytes()));
+    let (machine, engine, name) = (sel.machine.clone(), sel.engine, c.name.as_bytes().to_vec());
     run_job(job, move |a| on_action_done(machine, engine, name, action, a));
 }
 

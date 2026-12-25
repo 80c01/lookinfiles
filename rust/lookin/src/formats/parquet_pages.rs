@@ -16,7 +16,6 @@ use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::IOErrorEnum;
 use gtk4::glib::Error;
-use std::ffi::CStr;
 
 /// Reads buf.len() bytes at an offset into buf; false if they cannot be read
 pub type ParquetRead<'a> = dyn FnMut(u64, &mut [u8]) -> bool + 'a;
@@ -84,7 +83,7 @@ fn corrupt<T>() -> Result<T, Error> {
 }
 
 fn encoding_unsupported<T>(encoding: i32) -> Result<T, Error> {
-    let name = parquet_encoding_name(encoding).to_bytes();
+    let name = parquet_encoding_name(encoding).as_bytes();
     // TRANSLATORS: %s is a Parquet encoding, e.g. "BIT_PACKED"
     Err(io_error(IOErrorEnum::NotSupported, &glib::printf_s(&tr("%s encoding is not supported"), name)))
 }
@@ -468,9 +467,8 @@ fn append_fraction(s: &mut Vec<u8>, frac: i64, unit: i32) {
 }
 
 /// g_date_time_format() of a UTC time, None out of GDateTime's range
-fn utc_format(secs: i64, format: &CStr) -> Option<Vec<u8>> {
+fn utc_format(secs: i64, format: &str) -> Option<Vec<u8>> {
     let dt = gtk4::glib::DateTime::from_unix_utc(secs).ok()?;
-    let format = format.to_str().ok()?;
     Some(dt.format(format).ok()?.as_bytes().to_vec())
 }
 
@@ -481,7 +479,7 @@ fn format_timestamp(v: i64, unit: i32) -> Vec<u8> {
         frac += scale;
         secs -= 1;
     }
-    match utc_format(secs, c"%Y-%m-%d %H:%M:%S") {
+    match utc_format(secs, "%Y-%m-%d %H:%M:%S") {
         Some(mut s) => {
             append_fraction(&mut s, frac, unit);
             s
@@ -503,13 +501,13 @@ fn format_time(v: i64, unit: i32) -> Vec<u8> {
 }
 
 fn format_date(days: i64) -> Vec<u8> {
-    utc_format(days.wrapping_mul(86400), c"%Y-%m-%d").unwrap_or_else(|| days.to_string().into_bytes())
+    utc_format(days.wrapping_mul(86400), "%Y-%m-%d").unwrap_or_else(|| days.to_string().into_bytes())
 }
 
 fn shortest(d: f64, from: i32, to: i32, same: impl Fn(&str) -> bool) -> Vec<u8> {
     let mut buf = String::new();
     for digits in from..=to {
-        let format = glib::cstring(format!("%.{digits}g").as_bytes());
+        let format = format!("%.{digits}g");
         buf = glib::ascii_formatd(&format, d);
         if same(&buf) {
             break;
@@ -608,7 +606,7 @@ fn format_bytes(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
             if f.is_nan() || f.is_infinite() {
                 return format_float(f);
             }
-            return glib::ascii_formatd(c"%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
+            return glib::ascii_formatd("%.4g", f as f64).into_bytes(); // a half has ~3.3 digits
         }
         L_STRING | L_ENUM | L_JSON => return format_text(b),
         _ => {}
@@ -986,7 +984,7 @@ pub fn parquet_column_read(
     cells: &mut Vec<Option<Vec<u8>>>,
 ) -> Result<(), Error> {
     let Some(lf) = meta.leaves.get(leaf as usize) else {
-        glib::return_if_fail_warning(c"parquet_column_read", c"leaf < meta->n_leaves");
+        glib::return_if_fail_warning("parquet_column_read", "leaf < meta->n_leaves");
         return corrupt();
     };
     let node = &meta.nodes[lf.node as usize];

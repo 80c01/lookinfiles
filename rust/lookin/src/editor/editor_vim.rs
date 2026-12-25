@@ -61,7 +61,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // VimMode (vim_engine.rs)
@@ -165,39 +164,39 @@ pub fn vim_is_inserting(tab: &Tab) -> bool {
 // Status line
 // ---------------------------------------------------------------------------
 
-fn badge_text(m: VimMode, label: &str) -> &'static CStr {
+fn badge_text(m: VimMode, label: &str) -> &'static str {
     let insert_label = label.contains("(insert)");
     match m {
         VimMode::Insert => {
             if insert_label {
-                c"(INSERT)"
+                "(INSERT)"
             } else {
-                c"INSERT"
+                "INSERT"
             }
         }
-        VimMode::Replace => c"REPLACE",
-        VimMode::Visual => c"VISUAL",
-        VimMode::VisualLine => c"V-LINE",
-        VimMode::VisualBlock => c"V-BLOCK",
-        VimMode::Cmdline => c"COMMAND",
-        VimMode::OperatorPending => c"O-PENDING",
+        VimMode::Replace => "REPLACE",
+        VimMode::Visual => "VISUAL",
+        VimMode::VisualLine => "V-LINE",
+        VimMode::VisualBlock => "V-BLOCK",
+        VimMode::Cmdline => "COMMAND",
+        VimMode::OperatorPending => "O-PENDING",
         _ => {
             if insert_label {
-                c"(INSERT)"
+                "(INSERT)"
             } else {
-                c"NORMAL"
+                "NORMAL"
             }
         }
     }
 }
 
-fn badge_class(m: VimMode) -> &'static CStr {
+fn badge_class(m: VimMode) -> &'static str {
     match m {
-        VimMode::Insert => c"vim-mode-insert",
-        VimMode::Replace => c"vim-mode-replace",
-        VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock => c"vim-mode-visual",
-        VimMode::Cmdline => c"vim-mode-command",
-        _ => c"vim-mode-normal",
+        VimMode::Insert => "vim-mode-insert",
+        VimMode::Replace => "vim-mode-replace",
+        VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock => "vim-mode-visual",
+        VimMode::Cmdline => "vim-mode-command",
+        _ => "vim-mode-normal",
     }
 }
 
@@ -295,8 +294,8 @@ fn wild_render(tab: &Tab) {
         if i == index {
             markup.push_str(&format!(
                 "<span background=\"{}\" foreground=\"{}\">{}</span>",
-                palette_color(PAL_HIGHLIGHT as i32).to_string_lossy(),
-                palette_color(PAL_HIGHLIGHT_FG as i32).to_string_lossy(),
+                palette_color(PAL_HIGHLIGHT as i32).as_str(),
+                palette_color(PAL_HIGHLIGHT_FG as i32).as_str(),
                 escaped
             ));
         } else {
@@ -337,10 +336,10 @@ fn on_state_changed(tab: &Tab) {
         mode.remove_css_class(c);
         ruler.remove_css_class(c);
     }
-    let class = badge_class(m).to_str().unwrap_or_default();
+    let class = badge_class(m);
     mode.add_css_class(class);
     ruler.add_css_class(class);
-    mode.set_text(badge_text(m, label).to_str().unwrap_or_default());
+    mode.set_text(badge_text(m, label));
 
     let pending = engine::pending_keys(&e);
     let rec = e.shared.rec_reg.get();

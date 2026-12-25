@@ -29,8 +29,8 @@ fn read_text(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// g_find_program_in_path() of program, as a C string
-fn find_program(program: &CStr) -> Option<CString> {
-    let path = gtk4::glib::find_program_in_path(program.to_str().ok()?)?;
+fn find_program(program: &str) -> Option<CString> {
+    let path = gtk4::glib::find_program_in_path(program)?;
     Some(cstring(&glib::path_bytes(&path)))
 }
 
@@ -164,8 +164,8 @@ fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
     let engine = latex_root_engine(text.as_deref().unwrap_or_default());
     // On a remote machine latexmk is run there (TeX Live has it)
     let remote = vfs_is_remote(root);
-    let latexmk = if remote { Some(c"latexmk".to_owned()) } else { find_program(c"latexmk") };
-    let tectonic = if latexmk.is_none() { find_program(c"tectonic") } else { None };
+    let latexmk = if remote { Some(c"latexmk".to_owned()) } else { find_program("latexmk") };
+    let tectonic = if latexmk.is_none() { find_program("tectonic") } else { None };
     let engine_name = latex_root_engine_name(engine);
     let tex = if latexmk.is_none() && tectonic.is_none() { find_program(engine_name) } else { None };
     let (interaction, file_line, synctex) = (c"-interaction=nonstopmode", c"-file-line-error", c"-synctex=1");
@@ -188,6 +188,12 @@ fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
     } else if tectonic.is_some() {
         add_task(tasks, &dir, &name, &[c"tectonic", c"--keep-logs", c"--synctex"], Some(root_c));
     } else if tex.is_some() {
-        add_task(tasks, &dir, &name, &[engine_name, interaction, file_line, synctex], Some(root_c));
+        add_task(
+            tasks,
+            &dir,
+            &name,
+            &[&cstring(engine_name.as_bytes()), interaction, file_line, synctex],
+            Some(root_c),
+        );
     }
 }

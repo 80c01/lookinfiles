@@ -37,7 +37,7 @@ const MAX_TEXT: usize = 256 * 1024;
 pub struct PreviewInput<'a> {
     /// The file to read (a local copy of a remote file)
     pub path: &'a CStr,
-    pub name: &'a CStr,
+    pub name: &'a str,
     /// In bytes, -1 when unknown
     pub size: i64,
     /// FileKind
@@ -45,7 +45,7 @@ pub struct PreviewInput<'a> {
     /// Its first bytes (up to FILE_SNIFF_BYTES)
     pub head: &'a [u8],
     /// Its text, valid UTF-8, when it was read as text
-    pub text: Option<&'a CStr>,
+    pub text: Option<&'a str>,
     /// The text is cut (PREVIEW_BYTES)
     pub text_truncated: bool,
     /// The page shown (documents)
@@ -66,11 +66,11 @@ impl PreviewInput<'_> {
     fn input(&self) -> Input<'_> {
         Input {
             path: Some(self.path.to_bytes()),
-            name: self.name.to_bytes(),
+            name: self.name.as_bytes(),
             size: self.size,
             kind: self.kind,
             head: self.head,
-            text: self.text.map(CStr::to_bytes),
+            text: self.text.map(str::as_bytes),
             text_truncated: self.text_truncated,
             page: self.page,
             fold: self.fold,
@@ -244,14 +244,14 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     let cols = count(data.n_cols as u64);
     let rows_text = glib::printf_s(&ntr("%s row", "%s rows", body_rows as u64), &rows);
     let cols_text = glib::printf_s(&ntr("%s column", "%s columns", data.n_cols as u64), &cols);
-    let sep_name = ctr("csv separator", csv::csv_separator_name(sep).to_str().unwrap_or_default());
+    let sep_name = ctr("csv separator", csv::csv_separator_name(sep));
     // TRANSLATORS: "12 rows × 3 columns · comma-separated"
     let format = if input.text_truncated {
         tr("%1$s × %2$s · %3$s-separated (start of the file)\n")
     } else {
         tr("%1$s × %2$s · %3$s-separated\n")
     };
-    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.to_bytes()]));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.as_bytes()]));
     note_truncated_text(&mut doc, input);
     if let (Some(v), Some(s)) = (view, &selection) {
         if !v.filter.trim().is_empty() {
@@ -436,7 +436,7 @@ fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built
     let listing = archive_list(input.path_bytes(), ARCHIVE_MAX_ENTRIES, cancellable);
     let format = match &listing {
         Ok(l) => Some(l.format.clone()),
-        Err(_) => archive_listing_format_name(input.head).map(CStr::to_owned),
+        Err(_) => archive_listing_format_name(input.head).map(str::to_owned),
     };
     let format = match (format, &listing) {
         (Some(f), Ok(_)) => f,
@@ -488,7 +488,7 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
     doc.field(tr("Contents").as_bytes(), &contents);
     let unpacked = format_size(l.total_size);
     doc.field(tr("Unpacked").as_bytes(), &unpacked);
-    let zip = l.format.to_bytes().starts_with(b"ZIP");
+    let zip = l.format.as_bytes().starts_with(b"ZIP");
     if zip {
         let saved = format_percent_saved(l.total_packed, l.total_size);
         doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
@@ -742,8 +742,8 @@ pub fn preview_format_build_file(
         Ok((_, Some(e))) | Err(e) => Err(Some(e)),
     };
     let mut len = read(&mut data[..SNIFF_BYTES])?;
-    let (path, name) = (glib::cstring(path), glib::cstring(name));
-    let (found, is_text) = (file_kind_detect(name.to_bytes(), &data[..len]), file_content_is_text(&data[..len]));
+    let (path, name) = (glib::cstring(path), glib::lossy(name));
+    let (found, is_text) = (file_kind_detect(name.as_bytes(), &data[..len]), file_content_is_text(&data[..len]));
     if let Some(kind) = kind {
         *kind = found;
     }
@@ -751,11 +751,8 @@ pub fn preview_format_build_file(
         len += read(&mut data[len..cap])?;
     }
     drop(stream);
-    let text = if is_text {
-        Some(glib::cstring(crate::core::text_encoding::to_utf8(&data[..len]).0.as_bytes()))
-    } else {
-        None
-    };
+    let text =
+        if is_text { Some(glib::lossy(crate::core::text_encoding::to_utf8(&data[..len]).0.as_bytes())) } else { None };
     let input = PreviewInput {
         path: &path,
         name: &name,
@@ -787,8 +784,8 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
     let mut header = match label {
         Some(label) if kind != FileKind::Binary => {
             // TRANSLATORS: %s is a file kind, e.g. "Archive"
-            let label = ctr("file kind", label.to_str().unwrap_or_default());
-            glib::printf_s(&tr("[ %s file ]"), label.to_bytes())
+            let label = ctr("file kind", label);
+            glib::printf_s(&tr("[ %s file ]"), label.as_bytes())
         }
         _ => tr("[ Binary file ]").into_bytes(),
     };

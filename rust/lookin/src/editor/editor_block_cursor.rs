@@ -146,9 +146,9 @@ fn block_cursor_update(tab: &Tab) {
         let tag = tag.get_or_insert_with(|| {
             text_tag_create(
                 &b,
-                Some(c"emacs_block_cursor"),
+                Some("emacs_block_cursor"),
                 false,
-                &[(c"background", TagVal::S(c"@editor_cursor")), (c"foreground", TagVal::S(c"@bg_view"))],
+                &[("background", TagVal::S("@editor_cursor")), ("foreground", TagVal::S("@bg_view"))],
             )
         });
         tag.set_priority(table.size() - 1);

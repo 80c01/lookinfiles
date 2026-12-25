@@ -178,8 +178,8 @@ pub(crate) unsafe fn main_window_build(
             }
         }
     ));
-    window.set_title(Some(&format!("{} {APP_VERSION}", APP_NAME.to_string_lossy())));
-    gtk4::Window::set_default_icon_name(&APP_ID.to_string_lossy());
+    window.set_title(Some(&format!("{} {APP_VERSION}", APP_NAME)));
+    gtk4::Window::set_default_icon_name(APP_ID);
     window.set_default_size(win_width, win_height);
 
     // Left pane: explorer tree (files, bookmarks, notes, remote views)
@@ -225,7 +225,7 @@ pub(crate) unsafe fn main_window_build(
     let notebook = editor_tabs_notebook();
     let preview_page = preview_busy_wrap(preview_stack.upcast_ref());
     notebook
-        .append_page(&preview_page, Some(&icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
+        .append_page(&preview_page, Some(&icon_label("document-print-preview", Some(&crate::gettext::tr("Preview")))));
 
     // Preview panel: notebook, its search bar below it
     let viewer_row = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -269,10 +269,9 @@ pub(crate) unsafe fn main_window_build(
     term_scroll.set_visible(false);
     #[cfg(not(have_vte))]
     {
-        let term_stub = gtk4::Label::new(Some(
-            &crate::gettext::tr("Terminal panel disabled:\ninstall libvte-2.91-gtk4-dev then rebuild (make).")
-                .to_string_lossy(),
-        ));
+        let term_stub = gtk4::Label::new(Some(&crate::gettext::tr(
+            "Terminal panel disabled:\ninstall libvte-2.91-gtk4-dev then rebuild (make).",
+        )));
         term_stub.set_halign(gtk4::Align::Center);
         term_stub.set_valign(gtk4::Align::Center);
         term_scroll.set_child(Some(&term_stub));
@@ -338,13 +337,13 @@ pub(crate) unsafe fn main_window_build(
     workspace::workspaces_init(app);
     // Held until the top bar holds it
     let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
-    let layouts_btn = icon_button(c"view-grid", Some(&crate::gettext::tr("Workspace Layouts (Alt+L)")));
+    let layouts_btn = icon_button("view-grid", Some(&crate::gettext::tr("Workspace Layouts (Alt+L)")));
     layouts_btn.add_css_class("status-pill");
     // SAFETY (both buttons): the application, alive as long as its widgets
     layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app));
     app.layouts_btn.set(Some(layouts_btn.upcast_ref()));
     // Top-bar gear button
-    let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
+    let prefs_btn = icon_button("applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
     prefs_btn.connect_clicked(move |_| crate::chrome::preferences::preferences_show(app, None));
     // The tree lives as long as the program: the application only points at it

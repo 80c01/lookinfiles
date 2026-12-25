@@ -24,11 +24,10 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE};
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CStr;
 use std::rc::Rc;
 
-pub const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
-pub const MACHINE_DISK_ROW: &CStr = c"remote_disk";
+pub const MACHINE_DISKS_ROW: &str = "remote_disks";
+pub const MACHINE_DISK_ROW: &str = "remote_disk";
 const MACHINE_HINT_ROW: &str = "remote_hint";
 const DISKS: &str = "remote_disks";
 const DISK: &str = "remote_disk";
@@ -139,7 +138,7 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
 
 fn append_disk_row(parent: &RowObj, d: &Disk) {
     let Some(row) = parent.append(DISK, &d.name, &d.name, &d.target) else { return };
-    row.set_glyph(disk_volume_glyph(d.kind).to_bytes());
+    row.set_glyph(disk_volume_glyph(d.kind).as_bytes());
     let badge = if d.size > 0 {
         let avail = g::format_size(d.avail);
         let text = g::printf_strs(&tr("%1$s, %2$s free"), &[&d.target, &avail]);

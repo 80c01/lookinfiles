@@ -142,9 +142,9 @@ fn roundtrip() {
 
 fn read_cells() {
     let (doc, _text) = load_fixture();
-    assert_eq!(doc.doc().language().map(|s| s.to_str().unwrap()), Some("python"));
-    assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
-    assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3"));
+    assert_eq!(doc.doc().language(), Some("python"));
+    assert_eq!(doc.doc().file_extension(), Some(".py"));
+    assert_eq!(doc.doc().kernel(), Some("Python 3"));
     assert_eq!(doc.n_cells(), 2);
     assert_eq!(doc.cell_type(0), CellKind::Markdown);
     assert_eq!(doc.cell_type(1), CellKind::Code);
@@ -502,8 +502,8 @@ fn kernel_info() {
         assert!(doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
         assert!(!doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
         assert_eq!(doc.doc().kernel_name(), Some(&b"python3"[..]));
-        assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3 (ipykernel)"));
-        assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
+        assert_eq!(doc.doc().kernel(), Some("Python 3 (ipykernel)"));
+        assert_eq!(doc.doc().file_extension(), Some(".py"));
     }
     assert!(doc
         .json()

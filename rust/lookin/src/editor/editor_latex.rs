@@ -334,7 +334,7 @@ fn close_env(tab: &Tab) {
     let text = buffer_text(&b);
     let all = text.as_bytes();
     let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-        mode_message(tab, c"No open environment here");
+        mode_message(tab, "No open environment here");
         return;
     };
     let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
@@ -386,7 +386,7 @@ fn go_to(tab: &Tab, wher: GoTo) {
     match dest {
         Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
         None => {
-            let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
+            let msg = if wher == GoTo::End { "No closed environment here" } else { "No environment here" };
             mode_message(tab, msg);
         }
     }
@@ -414,7 +414,7 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
         name = default_name(env);
     }
     if !latex_edit::valid_name(&name) {
-        let msg = if env { c"Not an environment name" } else { c"Not a command name" };
+        let msg = if env { "Not an environment name" } else { "Not a command name" };
         mode_message(tab, msg);
         return false;
     }
@@ -447,14 +447,14 @@ fn emacs_ask(tab: &Tab, env: bool) {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 /// Notepad: the name in an AppDialog
 fn dialog_ask(tab: &Tab, env: bool) {
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
     let Some(app) = tab.app.get() else { return };
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(title.as_str()), app_window(app).as_ref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
@@ -555,15 +555,15 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
             wait_for(LatexPrefix::CtrlCF);
-            mode_message(tab, c"C-c C-f-");
+            mode_message(tab, "C-c C-f-");
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as u32 {
             close_env(tab);
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as u32 {
             editor_fold_emacs_prefix(tab); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
-            mode_message(tab, c"Quit");
+            mode_message(tab, "Quit");
         } else {
-            mode_message(tab, c"C-c: this key is not a LaTeX command");
+            mode_message(tab, "C-c: this key is not a LaTeX command");
         }
         return true;
     }
@@ -585,7 +585,7 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
             Some(name) => wrap_command(tab, name),
             None => {
                 let msg =
-                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { c"Quit" } else { c"C-c C-f: C-b, C-i, C-e or C-t" };
+                    if ctrl && is_letter(keyval, gdk::GDK_KEY_g) { "Quit" } else { "C-c C-f: C-b, C-i, C-e or C-t" };
                 mode_message(tab, msg);
             }
         }
@@ -596,7 +596,7 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     }
     if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && lv.is_some() {
         wait_for(LatexPrefix::CtrlC);
-        mode_message(tab, c"C-c-");
+        mode_message(tab, "C-c-");
         return true;
     }
     if ctrl && alt && (is_letter(keyval, gdk::GDK_KEY_a) || is_letter(keyval, gdk::GDK_KEY_e)) {

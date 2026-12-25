@@ -64,7 +64,7 @@ impl Out {
 
 /// The tag name of a span
 pub fn span_tag(s: &MdSpan) -> &str {
-    s.tag.to_str().unwrap_or("")
+    s.tag
 }
 
 /// A string of the output (an object's text, a link's URL)

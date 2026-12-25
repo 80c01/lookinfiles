@@ -1,7 +1,7 @@
 //! lsp_edit: text edits applied (unsorted, UTF-16 positions, overlaps
 //! rejected) and the identifiers of a buffer for completion.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::code::code_symbol::CodeLang;
 use lookin::code::lsp_edit::{lsp_edit_apply, lsp_edit_buffer_identifiers};
 use lookin::code::lsp_protocol::LspTextEdit;
@@ -19,7 +19,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn make_edit(sl: i32, sc: i32, el: i32, ec: i32, text: &str) -> LspTextEdit {
-    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(text) }
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: String::from(text) }
 }
 
 /// lsp_edit_apply(): the text, or the error's message

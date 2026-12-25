@@ -183,7 +183,7 @@ fn mh_unseen(path: &[u8], items: &mut [Item]) {
 }
 
 fn format_date(t: Option<i64>) -> Vec<u8> {
-    t.and_then(|t| glib::format_local_time(t, c"%Y-%m-%d %H:%M")).unwrap_or_default()
+    t.and_then(|t| glib::format_local_time(t, "%Y-%m-%d %H:%M")).unwrap_or_default()
 }
 
 /// The table of the newest max_messages messages of a mail folder, None

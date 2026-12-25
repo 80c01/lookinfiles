@@ -15,10 +15,9 @@ use crate::gdk::to_unicode;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 
-pub const ISEARCH_TAG: &CStr = c"emacs_isearch";
-pub const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
+pub const ISEARCH_TAG: &str = "emacs_isearch";
+pub const ISEARCH_LAZY_TAG: &str = "emacs_isearch_lazy";
 
 pub fn key(k: i32) -> u32 {
     k as u32
@@ -63,7 +62,7 @@ pub enum Command {
 
 const MARKS_MAX: usize = 16;
 
-pub const RECTANGLE_TAG: &CStr = c"emacs_rectangle";
+pub const RECTANGLE_TAG: &str = "emacs_rectangle";
 pub const COLUMN_MAX: i32 = 10_000;
 
 /// The columns of rectangle-mark-mode (editor_emacs_rect_mode), of point and
@@ -135,7 +134,7 @@ pub fn rectangle_end(tab: &Tab) {
     let Some((_, watch)) = past(tab, |p| p.rectangle.take()) else { return };
     let Some(b) = tab_buffer(tab) else { return };
     b.disconnect(watch);
-    if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG.to_str().unwrap_or_default()) {
+    if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG) {
         b.remove_tag(&tag, &b.start_iter(), &b.end_iter());
     }
 }
@@ -400,12 +399,12 @@ pub fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
 }
 
 /// bg: a palette role ("@editor_match")
-pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
+pub fn isearch_tag(b: &gtk4::TextBuffer, name: &str, bg: &str) -> gtk4::TextTag {
     let t = crate::theme::text_tags::text_tag_create(
         b,
         Some(name),
         true,
-        &[(c"background", crate::theme::text_tags::TagVal::S(bg))],
+        &[("background", crate::theme::text_tags::TagVal::S(bg))],
     );
     // Above the syntax highlighting and the selection-like tags
     t.set_priority(b.tag_table().size() - 1);
@@ -415,7 +414,7 @@ pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTa
 pub fn isearch_clear_highlight(buffer: &gtk4::TextBuffer) {
     let (s, e) = buffer.bounds();
     for name in [ISEARCH_TAG, ISEARCH_LAZY_TAG] {
-        if let Some(t) = buffer.tag_table().lookup(name.to_str().unwrap_or_default()) {
+        if let Some(t) = buffer.tag_table().lookup(name) {
             buffer.remove_tag(&t, &s, &e);
         }
     }

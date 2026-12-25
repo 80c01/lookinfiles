@@ -3,13 +3,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::git::git_lib::{git_lib_patch_text, git_lib_repo};
 use crate::glib;
 use git2::Delta;
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 pub const GIT_CHANGE_GROUPS: usize = 3;
 
@@ -49,12 +49,12 @@ const WORKDIR_FLAGS: u32 = 0x100 | 0x200 | 0x400 | 0x800 | 0x80 | 0x8000;
 const STATUS_CONFLICTED: u32 = 0x8000;
 
 /// The title of a group of changes, translated
-pub fn git_change_group_title(group: ChangeGroup) -> &'static CStr {
+pub fn git_change_group_title(group: ChangeGroup) -> &'static str {
     (match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
-        ChangeGroup::Staged => tr_static_cstr("Staged"),
-        ChangeGroup::Unstaged => tr_static_cstr("Changes"),
-        ChangeGroup::Untracked => tr_static_cstr("Untracked"),
+        ChangeGroup::Staged => tr_static("Staged"),
+        ChangeGroup::Unstaged => tr_static("Changes"),
+        ChangeGroup::Untracked => tr_static("Untracked"),
     }) as _
 }
 

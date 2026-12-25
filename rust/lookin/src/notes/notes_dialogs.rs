@@ -15,18 +15,12 @@ use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 use crate::widgets::dialog::APP_RESPONSE_CLOSE;
 pub(crate) use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 pub(crate) use crate::notes::note_types::NOTE_TYPE_COUNT;
-
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
 
 /// text without the ASCII spaces at its ends, as g_strstrip()
 fn stripped(text: &str) -> &str {
@@ -36,8 +30,8 @@ fn stripped(text: &str) -> &str {
 /// The dialog with Cancel and OK (ok_btn_text, or "_OK")
 fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, ok_btn_text: Option<&str>) -> AppDialog {
     let dlg = AppDialog::new(title, parent);
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&ok_btn_text.map_or_else(|| tr_text("_OK"), str::to_string), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&ok_btn_text.map_or_else(|| tr("_OK"), str::to_string), APP_RESPONSE_OK);
     dlg
 }
 
@@ -91,10 +85,10 @@ const NOTE_FORMATS: [NoteType; 4] = [NoteType::Markdown, NoteType::Org, NoteType
 /// The label of a format choice
 fn note_format_label(t: NoteType) -> String {
     match t {
-        NoteType::Markdown => tr_text("Markdown (.md - headings, lists, tables, images)"),
-        NoteType::Org => tr_text("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
-        NoteType::Text => tr_text("Plain Text (.txt - unformatted plain text)"),
-        NoteType::Canvas => tr_text("Canvas (text boxes and pasted pictures placed freely)"),
+        NoteType::Markdown => tr("Markdown (.md - headings, lists, tables, images)"),
+        NoteType::Org => tr("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
+        NoteType::Text => tr("Plain Text (.txt - unformatted plain text)"),
+        NoteType::Canvas => tr("Canvas (text boxes and pasted pictures placed freely)"),
     }
 }
 
@@ -107,17 +101,17 @@ fn note_dialog_type(rb: &[Option<gtk4::CheckButton>]) -> NoteType {
 fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButton>], preview: &gtk4::Label) {
     let text = entry.text();
     let title = stripped(&text);
-    let untitled = tr_text("Untitled");
+    let untitled = tr("Untitled");
     let disp_title = if title.is_empty() { untitled.as_str() } else { title };
     let t = note_dialog_type(rb);
     let esc = |s: &str| glib::markup_escape_text(s).to_string();
     let markup = format!(
         "{} <b>{}{}</b>  <span foreground=\"{}\">({})</span>",
-        esc(&tr_text("File Preview:")),
+        esc(&tr("File Preview:")),
         esc(disp_title),
-        esc(&note_type_ext(t).to_string_lossy()),
+        esc(note_type_ext(t)),
         esc(palette_color(PAL_FG_SUBTLE as i32).as_str()),
-        esc(&note_type_name(t).to_string_lossy())
+        esc(note_type_name(t))
     );
     preview.set_markup(&markup);
 }
@@ -130,21 +124,21 @@ fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButto
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn notes_prompt_note(
     parent_win: Option<&gtk4::Window>,
-    title: &CStr,
-    ok_btn_text: &CStr,
-    init_title: Option<&CStr>,
+    title: &str,
+    ok_btn_text: &str,
+    init_title: Option<&str>,
     init_type: NoteType,
     existing: bool,
-    notebooks: Option<(&[CString], &mut usize)>,
+    notebooks: Option<(&[String], &mut usize)>,
     focus_notebook: bool,
-) -> Option<(CString, NoteType)> {
-    let init_title = init_title.map(|t| t.to_string_lossy().into_owned());
+) -> Option<(String, NoteType)> {
+    let init_title = init_title.map(|t| t.to_string());
 
-    let dlg = dialog_new(Some(&title.to_string_lossy()), parent_win, Some(&ok_btn_text.to_string_lossy()));
+    let dlg = dialog_new(Some(title), parent_win, Some(ok_btn_text));
     dlg.set_default_response(APP_RESPONSE_OK);
     let bx = notes_dialog_body(&dlg);
 
-    bx.append(&start_label(&tr_text("Note Title:")));
+    bx.append(&start_label(&tr("Note Title:")));
     let entry = gtk4::Entry::new();
     if let Some(t) = &init_title {
         entry.set_text(t);
@@ -155,14 +149,14 @@ pub(crate) fn notes_prompt_note(
     let mut nb_dd: Option<gtk4::DropDown> = None;
     let mut io_nb = None;
     if let Some((notebooks, current)) = notebooks {
-        let nb_lbl = start_label(&tr_text("Notebook:"));
+        let nb_lbl = start_label(&tr("Notebook:"));
         nb_lbl.set_margin_top(6);
         bx.append(&nb_lbl);
-        let labels: Vec<String> = notebooks.iter().map(|nb| nb.to_string_lossy().into_owned()).collect();
+        let labels: Vec<String> = notebooks.iter().map(|nb| nb.to_string()).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let dd = gtk4::DropDown::from_strings(&labels);
         dd.set_selected(*current as u32);
-        dd.set_tooltip_text(Some(&tr_text("Notebook the note belongs to: pick another one to move the note")));
+        dd.set_tooltip_text(Some(&tr("Notebook the note belongs to: pick another one to move the note")));
         dd.set_sensitive(notebooks.len() > 1);
         bx.append(&dd);
         nb_dd = Some(dd);
@@ -170,7 +164,7 @@ pub(crate) fn notes_prompt_note(
     }
 
     bx.append(&separator());
-    let tlabel = start_label(&tr_text("Select Note Format & Type:"));
+    let tlabel = start_label(&tr("Select Note Format & Type:"));
     tlabel.add_css_class("dim-label");
     bx.append(&tlabel);
 
@@ -235,7 +229,7 @@ pub(crate) fn notes_prompt_note(
         let raw = entry.text();
         let trimmed = stripped(&raw);
         if !trimmed.is_empty() && !trimmed.contains('/') && !trimmed.contains('\\') {
-            result = Some((crate::glib::cstring(trimmed.as_bytes()), note_dialog_type(&rb)));
+            result = Some((trimmed.to_string(), note_dialog_type(&rb)));
             if let (Some(dd), Some(io_nb)) = (&nb_dd, io_nb) {
                 // (GTK_INVALID_LIST_POSITION: nothing chosen)
                 if dd.selected() != gtk4::INVALID_LIST_POSITION {
@@ -248,31 +242,31 @@ pub(crate) fn notes_prompt_note(
     result
 }
 
-fn update_notebook_preview(entry: &gtk4::Entry, icon: &CStr, image: &gtk4::Image, preview: &gtk4::Label) {
+fn update_notebook_preview(entry: &gtk4::Entry, icon: &str, image: &gtk4::Image, preview: &gtk4::Label) {
     let text = entry.text();
     let name = stripped(&text);
-    let default = tr_text("Notebook");
+    let default = tr("Notebook");
     let display_name = if name.is_empty() { default.as_str() } else { name };
-    glyph_image_update(image, Some(icon.to_bytes()));
+    glyph_image_update(image, Some(icon.as_bytes()));
     preview.set_markup(&format!("<b>{}</b>", glib::markup_escape_text(display_name)));
 }
 
 /// The notebook dialog (name, icon); on OK the name and icon
 pub(crate) fn notes_prompt_notebook(
     parent_win: Option<&gtk4::Window>,
-    title: &CStr,
-    ok_btn_text: &CStr,
-    init_name: Option<&CStr>,
-    init_icon: Option<&CStr>,
-) -> Option<(CString, CString)> {
-    let init_name = init_name.map(|n| n.to_string_lossy().into_owned());
+    title: &str,
+    ok_btn_text: &str,
+    init_name: Option<&str>,
+    init_icon: Option<&str>,
+) -> Option<(String, String)> {
+    let init_name = init_name.map(|n| n.to_string());
 
-    let dlg = dialog_new(Some(&title.to_string_lossy()), parent_win, Some(&ok_btn_text.to_string_lossy()));
+    let dlg = dialog_new(Some(title), parent_win, Some(ok_btn_text));
     dlg.set_default_response(APP_RESPONSE_OK);
     let bx = notes_dialog_body(&dlg);
 
     // 1. Notebook Name
-    bx.append(&start_label(&tr_text("Notebook Name:")));
+    bx.append(&start_label(&tr("Notebook Name:")));
     let name_entry = gtk4::Entry::new();
     if let Some(n) = &init_name {
         name_entry.set_text(n);
@@ -281,12 +275,12 @@ pub(crate) fn notes_prompt_notebook(
     bx.append(&name_entry);
 
     // 2. Icon: one toggle button per theme icon, 11 per row
-    let icon_lbl = start_label(&tr_text("Notebook Icon:"));
+    let icon_lbl = start_label(&tr("Notebook Icon:"));
     icon_lbl.set_margin_top(6);
     bx.append(&icon_lbl);
 
-    let icon = Rc::new(Cell::new(notebook_icon_normalize(init_icon.map(CStr::to_bytes))));
-    let preview_icon = glyph_image(Some(icon.get().to_bytes()));
+    let icon = Rc::new(Cell::new(notebook_icon_normalize(init_icon.map(str::as_bytes))));
+    let preview_icon = glyph_image(Some(icon.get().as_bytes()));
     let prev_lbl = gtk4::Label::new(Some(""));
     let update = {
         let (entry, icon, image, preview) =
@@ -299,7 +293,7 @@ pub(crate) fn notes_prompt_notebook(
     };
     let on_icon = {
         let (icon, update) = (icon.clone(), update.clone());
-        Box::new(move |i: &'static CStr| {
+        Box::new(move |i: &'static str| {
             icon.set(i);
             update();
         }) as icon_picker::IconPickerCallback
@@ -311,7 +305,7 @@ pub(crate) fn notes_prompt_notebook(
     let prev_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     prev_box.set_margin_top(8);
     prev_box.set_margin_bottom(4);
-    prev_box.append(&gtk4::Label::new(Some(&tr_text("Preview:"))));
+    prev_box.append(&gtk4::Label::new(Some(&tr("Preview:"))));
     prev_box.append(&preview_icon);
     prev_lbl.set_halign(gtk4::Align::Start);
     prev_box.append(&prev_lbl);
@@ -334,7 +328,7 @@ pub(crate) fn notes_prompt_notebook(
         let trimmed = stripped(&raw);
         if !trimmed.is_empty() && !trimmed.contains('/') && !trimmed.contains('\\') && trimmed != "." && trimmed != ".."
         {
-            result = Some((crate::glib::cstring(trimmed.as_bytes()), icon.get().to_owned()));
+            result = Some((trimmed.to_string(), icon.get().to_owned()));
         }
     }
     dlg.destroy();
@@ -342,20 +336,20 @@ pub(crate) fn notes_prompt_notebook(
 }
 
 /// The dialog of a message, on the window of the application
-fn message_dialog(app: Option<App>, title: &CStr, message: &[u8]) -> (AppDialog, gtk4::Label) {
+fn message_dialog(app: Option<App>, title: &str, message: &[u8]) -> (AppDialog, gtk4::Label) {
     let window = app.and_then(|a| a.window.get());
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
+    let dlg = AppDialog::new(Some(title), window.as_ref());
     let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
     lbl.set_wrap(true);
     (dlg, lbl)
 }
 
 /// Ask before an action; true on OK (destructive: a red OK button)
-pub(crate) fn notes_confirm(app: App, title: &CStr, message: &[u8], ok_label: &CStr, destructive: bool) -> bool {
+pub(crate) fn notes_confirm(app: App, title: &str, message: &[u8], ok_label: &str, destructive: bool) -> bool {
     let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok_btn = dlg.add_button(&ok_label.to_string_lossy(), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok_btn = dlg.add_button(ok_label, APP_RESPONSE_OK);
     ok_btn.add_css_class(if destructive { "destructive-action" } else { "suggested-action" });
     dlg.set_default_response(if destructive { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
 
@@ -370,10 +364,10 @@ pub(crate) fn notes_confirm(app: App, title: &CStr, message: &[u8], ok_label: &C
 }
 
 /// Information message with a single Close button
-pub(crate) fn notes_notice(app: App, title: &CStr, message: &[u8]) {
+pub(crate) fn notes_notice(app: App, title: &str, message: &[u8]) {
     let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
-    dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
     let bx = notes_dialog_body(&dlg);
     lbl.set_xalign(0.0);
     bx.append(&lbl);

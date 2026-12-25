@@ -25,7 +25,6 @@ use crate::widgets::path_suggest::{PathSuggest, PATH_SUGGEST_MAX};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -303,7 +302,7 @@ fn automatic_python(root: &[u8], file: &[u8]) -> Vec<u8> {
 }
 
 fn set_title(v: &View, extra: Option<&[u8]>) {
-    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration").to_string_lossy()));
+    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration")));
     if let Some(extra) = extra {
         m.push_str("  ");
         m.push_str(&glib::markup_escape_text(&String::from_utf8_lossy(extra)));
@@ -311,10 +310,10 @@ fn set_title(v: &View, extra: Option<&[u8]>) {
     v.title.set_markup(&m);
 }
 
-fn show_empty(v: &View, why: &CStr) {
+fn show_empty(v: &View, why: &str) {
     save_pending();
     v.root.replace(None);
-    v.empty.set_text(&why.to_string_lossy());
+    v.empty.set_text(why);
     v.empty.set_visible(true);
     v.grid.set_visible(false);
     set_title(v, None);
@@ -361,12 +360,12 @@ fn refresh(v: &View) {
     v.just_my_code.set_active(c.just_my_code);
     v.loading.set(false);
 
-    v.labels[Field::Program as usize].set_text(&if python { tr("Script") } else { tr("Program") }.to_string_lossy());
+    v.labels[Field::Program as usize].set_text(if python { tr("Script") } else { tr("Program") }.as_str());
     let file = g::basename(&path);
     let placeholder = if python {
         g::printf(&tr("The file of the tab (%s)"), &[Arg::S(file)])
     } else {
-        tr("Asked at the first F5").to_bytes().to_vec()
+        tr("Asked at the first F5").as_bytes().to_vec()
     };
     let program = &v.entries[Field::Program as usize];
     program.set_placeholder_text(Some(&String::from_utf8_lossy(&placeholder)));
@@ -405,25 +404,25 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }");
+    theme_add_css_str(".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }");
 }
 
 /// A field's label and entry (no mnemonic: Alt+letter is the window's)
-fn field_widgets(label: &CStr, placeholder: Option<&CStr>, tooltip: &CStr) -> (gtk4::Label, gtk4::Entry) {
-    let l = gtk4::Label::new(Some(&label.to_string_lossy()));
+fn field_widgets(label: &str, placeholder: Option<&str>, tooltip: &str) -> (gtk4::Label, gtk4::Entry) {
+    let l = gtk4::Label::new(Some(label));
     l.set_xalign(0.0);
     let e = gtk4::Entry::new();
     e.set_hexpand(true);
     if let Some(p) = placeholder {
-        e.set_placeholder_text(Some(&p.to_string_lossy()));
+        e.set_placeholder_text(Some(p));
     }
-    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_tooltip_text(Some(tooltip));
     (l, e)
 }
 
-fn check(label: &CStr, tooltip: &CStr) -> gtk4::CheckButton {
-    let c = gtk4::CheckButton::with_label(&label.to_string_lossy());
-    c.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+fn check(label: &str, tooltip: &str) -> gtk4::CheckButton {
+    let c = gtk4::CheckButton::with_label(label);
+    c.set_tooltip_text(Some(tooltip));
     c
 }
 
@@ -460,7 +459,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         field_widgets(&tr("Folder"), Some(&tr("The project folder")), &tr("The folder the program runs in")),
         field_widgets(
             &tr("Environment"),
-            Some(c"NAME=value NAME2=\"a b\""),
+            Some("NAME=value NAME2=\"a b\""),
             &tr("Variables set for the program, NAME=value pairs split as a shell would split them"),
         ),
         field_widgets(
@@ -481,7 +480,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         checks.append(c);
     }
     grid.attach(&checks, 1, 6, 1, 1);
-    let note = gtk4::Label::new(Some(&tr("Kept for the project; the next start (F5) uses it.").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("Kept for the project; the next start (F5) uses it.")));
     note.set_xalign(0.0);
     note.set_wrap(true);
     note.add_css_class("dim-label");
@@ -558,7 +557,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         }
     ));
     if let Some(v) = weak.upgrade() {
-        show_empty(&v, c"");
+        show_empty(&v, "");
     }
     expander.upcast()
 }

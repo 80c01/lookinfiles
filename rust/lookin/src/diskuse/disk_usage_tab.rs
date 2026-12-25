@@ -156,7 +156,7 @@ impl DiskUsageTab {
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        theme_add_css_str(c".disk-usage { background-color: @bg_view; }\
+        theme_add_css_str(".disk-usage { background-color: @bg_view; }\
 .disk-usage .du-header { padding: 4px 10px; color: @fg; }\
 .disk-usage .du-title { color: @fg_strong; }\
 .disk-usage .du-status { color: @fg_text; padding: 2px 12px 0 12px; }\
@@ -182,14 +182,9 @@ fn ensure_css() {
     });
 }
 
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// format with its arguments: %1$s, %2$u... by number, then %s and %u in turn
-fn fill(format: &CStr, args: &[&str]) -> String {
-    let mut out = format.to_string_lossy().into_owned();
+fn fill(format: &str, args: &[&str]) -> String {
+    let mut out = format.to_string();
     for (i, a) in args.iter().enumerate() {
         for conv in ["s", "u"] {
             out = out.replace(&format!("%{}${}", i + 1, conv), a);
@@ -247,7 +242,7 @@ fn sync_buttons(dt: &DiskUsageTab) {
     if n > 0 {
         // TRANSLATORS: %s is a number of files and folders excluded from the calculation
         let text = fill(&ntr("%s excluded", "%s excluded", n as u64), &[&n.to_string()]);
-        icon_button_content(&dt.w.include, c"edit-undo", Some(&crate::glib::cstring(text.as_bytes())));
+        icon_button_content(&dt.w.include, "edit-undo", Some(&text));
         let mut tip = tr("Include the Excluded Entries Again").into_bytes();
         for p in excluded.iter() {
             tip.push(b'\n');
@@ -317,16 +312,13 @@ fn show_summary(dt: &DiskUsageTab) {
     }
     if dt.scan_mode.get() != FilterMode::None {
         text.push_str(" · ");
-        let what = if dt.scan_mode.get() == FilterMode::Repo {
-            tr_text("repository files only")
-        } else {
-            tr_text("ignored files only")
-        };
+        let what =
+            if dt.scan_mode.get() == FilterMode::Repo { tr("repository files only") } else { tr("ignored files only") };
         text.push_str(&what);
     }
     if scan.cancelled() {
         text.push_str(" · ");
-        text.push_str(&tr_text("stopped before the end"));
+        text.push_str(&tr("stopped before the end"));
     }
     set_label(&dt.w.status, &text);
 }
@@ -468,7 +460,7 @@ fn start_scan(dt: &Tab, quiet: bool) {
         let shown = display(dt.app, root.to_bytes());
         set_label(&dt.w.title, &shown);
         dt.w.title.set_tooltip_text(Some(&shown));
-        set_label(&dt.w.status, &tr_text("Reading…"));
+        set_label(&dt.w.status, &tr("Reading…"));
         set_label(&dt.w.current, &shown);
     }
     if dt.timer.borrow().is_none() {
@@ -502,7 +494,7 @@ fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<
         show_folder(dt, folder, None);
     } else if let Some(path) = path {
         if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
-            notice(dt.app, Some(tr("The folders open once the whole tree is read").to_bytes()), false);
+            notice(dt.app, Some(tr("The folders open once the whole tree is read").as_bytes()), false);
         } else {
             reveal(dt, path);
         }
@@ -550,7 +542,7 @@ fn is_dir_separator(c: u8) -> bool {
 /// The entries excluded below folder as Deep Search patterns from it
 /// ("/build, /a/b.c"), None when none. A name holding a comma or a
 /// wildcard cannot be written as a pattern: it is searched.
-fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<CString> {
+fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<String> {
     let mut len = folder.len();
     while len > 1 && is_dir_separator(folder[len - 1]) {
         len -= 1;
@@ -577,7 +569,7 @@ fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<CString> {
         out.push(b'/');
         out.extend_from_slice(rel);
     }
-    (!out.is_empty()).then(|| crate::glib::cstring(&out))
+    (!out.is_empty()).then(|| crate::glib::lossy(&out))
 }
 
 /// A group of the statistics or the histograms clicked: its files in the
@@ -751,11 +743,11 @@ fn ensure_page(app: App) -> Option<Tab> {
             // Header: title, folder, buttons
             let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             bar.add_css_class("du-header");
-            bar.append(&icon_label(c"drive-harddisk", Some(&tr("Disk Usage"))));
+            bar.append(&icon_label("drive-harddisk", Some(&tr("Disk Usage"))));
             let title = small_label("du-title");
             title.set_hexpand(true);
             bar.append(&title);
-            let header_button = |icon: &CStr, tip: &CStr, f: fn(&Tab)| {
+            let header_button = |icon: &str, tip: &str, f: fn(&Tab)| {
                 let b = icon_button(icon, Some(tip));
                 let me = me.clone();
                 b.connect_clicked(move |_| {
@@ -766,12 +758,12 @@ fn ensure_page(app: App) -> Option<Tab> {
                 bar.append(&b);
                 b
             };
-            let up = header_button(c"pan-up", &tr("Parent Folder (Backspace / Left)"), |dt| go_up(dt));
-            let refresh = header_button(c"view-refresh", &tr("Read Again (F5)"), |dt| start_scan(dt, false));
-            let include = header_button(c"edit-undo", &tr("Include the Excluded Entries Again"), on_include_clicked);
+            let up = header_button("pan-up", &tr("Parent Folder (Backspace / Left)"), |dt| go_up(dt));
+            let refresh = header_button("view-refresh", &tr("Read Again (F5)"), |dt| start_scan(dt, false));
+            let include = header_button("edit-undo", &tr("Include the Excluded Entries Again"), on_include_clicked);
             include.set_visible(false);
-            let stop = icon_button(c"process-stop", Some(&tr("Stop Reading (Escape)")));
-            icon_button_content(&stop, c"process-stop", Some(&tr("Stop"))); // not taken for the close button
+            let stop = icon_button("process-stop", Some(&tr("Stop Reading (Escape)")));
+            icon_button_content(&stop, "process-stop", Some(&tr("Stop"))); // not taken for the close button
             let w = me.clone();
             stop.connect_clicked(move |_| {
                 if let Some(dt) = w.upgrade() {
@@ -779,7 +771,7 @@ fn ensure_page(app: App) -> Option<Tab> {
                 }
             });
             bar.append(&stop);
-            header_button(c"window-close", &tr("Close Disk Usage"), |dt| close_page(dt.app));
+            header_button("window-close", &tr("Close Disk Usage"), |dt| close_page(dt.app));
             page.append(&bar);
 
             let progress = gtk4::ProgressBar::new();
@@ -866,7 +858,7 @@ fn ensure_page(app: App) -> Option<Tab> {
             });
             page.add_controller(keys);
 
-            let label: gtk4::Widget = icon_label(c"drive-harddisk", Some(&tr("Disk Usage"))).upcast();
+            let label: gtk4::Widget = icon_label("drive-harddisk", Some(&tr("Disk Usage"))).upcast();
             let mclick = gtk4::GestureClick::new();
             mclick.set_button(gdk::BUTTON_MIDDLE);
             let w = me.clone();

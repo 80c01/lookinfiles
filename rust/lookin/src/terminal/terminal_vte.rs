@@ -9,7 +9,6 @@ use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
-use crate::glib::cstring;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::FontRole;
@@ -151,7 +150,7 @@ thread_local! {
     static PENDING_ARGV: RefCell<Option<Vec<Vec<u8>>>> = const { RefCell::new(None) };
     /// The machine terminal_open_remote() opens a shell on, in place of the
     /// workspace's one, for the terminal it opens
-    static PENDING_REMOTE_ID: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
+    static PENDING_REMOTE_ID: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The idle of on_term_page_removed() while it is pending: it holds the
     /// app, removed by terminal_free()
     static CLOSE_IF_EMPTY_PENDING: RefCell<Option<gtk4::glib::SourceId>> = const { RefCell::new(None) };
@@ -202,7 +201,7 @@ fn trace(text: &str) {
 
 /// "\r\n[ Press Enter to close ]\r\n" on term; it closes on Enter now
 fn feed_close_hint(term: &Term) {
-    term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close").to_string_lossy()).as_bytes());
+    term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close")).as_bytes());
     term_state(term).exited.set(true);
 }
 
@@ -297,7 +296,7 @@ pub(super) fn set_pending_argv(argv: Option<Vec<Vec<u8>>>) {
 }
 
 pub(super) fn set_pending_remote(id: Option<&[u8]>) {
-    PENDING_REMOTE_ID.set(id.map(cstring));
+    PENDING_REMOTE_ID.set(id.map(crate::glib::lossy));
 }
 
 /// The ssh command of a terminal on the machine rm: ssh_session_argv()
@@ -317,7 +316,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     let pending = PENDING_REMOTE_ID.take();
     // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => machine_copy(app, id.to_bytes()),
+        Some(id) => machine_copy(app, id.as_bytes()),
         None => active_machine(app).map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);

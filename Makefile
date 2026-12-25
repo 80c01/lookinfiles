@@ -382,7 +382,7 @@ $(BUILD_DIR):
 # Translations (src/core/i18n.h, po/): po/<lang>.po compiled to
 # build/locale/<lang>/LC_MESSAGES/lookinfiles.mo, where ./lookinfiles finds
 # them. Without msgfmt (gettext tools) the build goes on in English.
-# Rust files are read as C: tr("...") and nc("context", c"...") mark their strings (rust/lookin/src/gettext.rs).
+# Rust files are read as C: tr("...") and nc("context", "...") mark their strings (rust/lookin/src/gettext.rs).
 # make pot rebuilds the template from the marked strings; make po-update merges
 # it into every po/<lang>.po.
 XGETTEXT ?= xgettext
@@ -395,7 +395,7 @@ MO_FILES = $(LINGUAS:%=$(BUILD_DIR)/locale/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 HAVE_MSGFMT != command -v $(MSGFMT) >/dev/null 2>&1 && echo yes || echo no
 XGETTEXT_FLAGS = --from-code=UTF-8 --language=C --add-comments=TRANSLATORS: \
 	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
-	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=tr_static_cstr --keyword=tr_text --keyword=ctr_static:1c,2 --keyword=ctr_static_cstr:1c,2 --keyword=ctr:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
+	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=ctr_static:1c,2 --keyword=ctr:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
 	--keyword=action_button:2 --keyword=diff_bar_button:2 --keyword=canvas_float_button:2 --keyword=col --keyword=count_text:1,2 --keyword=counted:1,2 --keyword=field_label --keyword=format1 --keyword=gettext --keyword=gettext_of --keyword=label_text:2 --keyword=menu_button:2 --keyword=canvas_menu_item --keyword=pop_item:2 --keyword=section_title --keyword=tell --keyword=tr_cstr --keyword=trs \
 	--package-name=$(TARGET) --package-version=$(VERSION) --msgid-bugs-address=https://github.com/80c01/lookinfiles/issues
 

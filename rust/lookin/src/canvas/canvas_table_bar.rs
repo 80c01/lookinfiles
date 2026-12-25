@@ -14,7 +14,6 @@ use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 /// Called with the action of the button clicked (TableEdit)
 pub type CanvasTableBarAction = Box<dyn Fn(TableEdit)>;
@@ -33,19 +32,19 @@ impl CanvasTableBar {
         let on_action = std::rc::Rc::new(on_action);
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         let floating = CanvasFloat::new(&bx);
-        let add = |icon: &CStr, tip: &CStr, action: TableEdit| {
+        let add = |icon: &str, tip: &str, action: TableEdit| {
             let on_action = on_action.clone();
             let b = canvas_float_button(&icon_image(icon), tip, move |_| on_action(action));
             bx.append(&b);
             b
         };
-        add(c"canvas-row-add-above", N_(c"Insert Row Above"), TableEdit::RowAbove);
-        add(c"canvas-row-add-below", N_(c"Insert Row Below"), TableEdit::RowBelow);
-        let del_row = add(c"canvas-row-delete", N_(c"Delete Row"), TableEdit::RowDelete);
+        add("canvas-row-add-above", N_("Insert Row Above"), TableEdit::RowAbove);
+        add("canvas-row-add-below", N_("Insert Row Below"), TableEdit::RowBelow);
+        let del_row = add("canvas-row-delete", N_("Delete Row"), TableEdit::RowDelete);
         canvas_float_add_separator(&bx);
-        add(c"canvas-column-add-left", N_(c"Insert Column Left"), TableEdit::ColLeft);
-        add(c"canvas-column-add-right", N_(c"Insert Column Right"), TableEdit::ColRight);
-        let del_col = add(c"canvas-column-delete", N_(c"Delete Column"), TableEdit::ColDelete);
+        add("canvas-column-add-left", N_("Insert Column Left"), TableEdit::ColLeft);
+        add("canvas-column-add-right", N_("Insert Column Right"), TableEdit::ColRight);
+        let del_col = add("canvas-column-delete", N_("Delete Column"), TableEdit::ColDelete);
         CanvasTableBar { bx, del_row, del_col, floating }
     }
 

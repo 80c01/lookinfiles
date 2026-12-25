@@ -72,10 +72,6 @@ fn tables_of(app: App) -> Rc<PreviewTables> {
     app.ext.get_or_init()
 }
 
-fn tr_text(msgid: &str) -> String {
-    crate::gettext::tr(msgid).to_string_lossy().into_owned()
-}
-
 fn text_view(app: App) -> Option<gtk4::TextView> {
     app.text_view.get().and_downcast()
 }
@@ -106,7 +102,7 @@ impl PreviewTables {
         let single = self.single();
         let sort = single.and_then(|s| view.sort(s));
         self.filling.set(true);
-        let names: Vec<String> = std::iter::once(tr_text("File order"))
+        let names: Vec<String> = std::iter::once(tr("File order"))
             .chain(self.columns.borrow().iter().map(|c| String::from_utf8_lossy(&c.name).into_owned()))
             .collect();
         fill_names(&b.names, &names);
@@ -129,7 +125,7 @@ impl PreviewTables {
         }
         b.direction.set_sensitive(sort.is_some());
         let descending = sort.is_some_and(|s| s.descending);
-        icon_button_content(&b.direction, if descending { c"pan-down" } else { c"pan-up" }, None);
+        icon_button_content(&b.direction, if descending { "pan-down" } else { "pan-up" }, None);
         self.filling.set(false);
     }
 }
@@ -212,11 +208,11 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.set_visible(false);
 
     let sheet_names = gtk4::StringList::new(&[]);
-    let sheets = names_drop_down(&sheet_names, &tr_text("Show All or Only One"));
+    let sheets = names_drop_down(&sheet_names, &tr("Show All or Only One"));
     bar.append(&sheets);
     let filter = gtk4::SearchEntry::new();
-    filter.set_placeholder_text(Some(&tr_text("Filter the rows")));
-    filter.set_tooltip_text(Some(&tr_text(
+    filter.set_placeholder_text(Some(&tr("Filter the rows")));
+    filter.set_tooltip_text(Some(&tr(
         "Only the rows with a cell that holds this text (Tab from the table, Esc back to it)",
     )));
     filter.set_search_delay(FILTER_DELAY_MS);
@@ -225,9 +221,9 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.append(&filter);
 
     let names = gtk4::StringList::new(&[]);
-    let order = names_drop_down(&names, &tr_text("Sort by a Column (or click its header)"));
+    let order = names_drop_down(&names, &tr("Sort by a Column (or click its header)"));
     bar.append(&order);
-    let direction = icon_button(c"pan-up", Some(tr("Reverse the Order").as_c_str()));
+    let direction = icon_button("pan-up", Some(tr("Reverse the Order").as_str()));
     bar.append(&direction);
 
     filter.connect_search_changed(move |f| {

@@ -52,10 +52,10 @@ use std::rc::Rc;
 struct Row {
     header: bool, // file row
     path: CString,
-    shown: Vec<u8>,             // path shown (relative to the project; SearchArea: the detail)
-    title: Option<Vec<u8>>,     // header: bold name (None: the file name)
-    icon_name: Option<CString>, // header: file name of its type icon (None: the file's)
-    line: i32,                  // occurrence: line and byte column of the name
+    shown: Vec<u8>,            // path shown (relative to the project; SearchArea: the detail)
+    title: Option<Vec<u8>>,    // header: bold name (None: the file name)
+    icon_name: Option<String>, // header: file name of its type icon (None: the file's)
+    line: i32,                 // occurrence: line and byte column of the name
     column: i32,
     length: i32,   // bytes of the name
     text: Vec<u8>, // occurrence: the line
@@ -96,7 +96,7 @@ struct RefsPage {
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
     area: RefCell<Option<SearchArea>>, // how its files show and open (None: as files)
-    origin: RefCell<Option<CString>>,  // References: where the lookup started
+    origin: RefCell<Option<Vec<u8>>>,  // References: where the lookup started
     origin_line: Cell<i32>,
     origin_column: Cell<i32>,
 }
@@ -128,12 +128,12 @@ pub fn code_refs_search_page(app: App) -> Option<gtk4::Widget> {
 /// A translated sentence with %s and %u arguments put in Pango markup: the
 /// sentence is escaped, the arguments are markup already (bold names,
 /// count_markup()) or numbers
-fn markup_sentence(translated: &CStr, args: &[Arg]) -> Vec<u8> {
-    g::printf(&g::cstring(&g::markup_escape(translated.to_bytes())), args)
+fn markup_sentence(translated: &str, args: &[Arg]) -> Vec<u8> {
+    g::printf(&g::lossy(&g::markup_escape(translated.as_bytes())), args)
 }
 
 /// "3 files", translated and escaped for markup
-fn count_markup(translated: &CStr, n: u32) -> Vec<u8> {
+fn count_markup(translated: &str, n: u32) -> Vec<u8> {
     g::markup_escape(&g::printf(translated, &[Arg::U(n)]))
 }
 
@@ -145,7 +145,7 @@ fn bold(text: &[u8]) -> Vec<u8> {
 /// `<span foreground="colour">text</span>`, text escaped
 fn colored(role: usize, text: &[u8]) -> Vec<u8> {
     let color = palette_color(role as i32);
-    [&b"<span foreground=\""[..], &g::markup_escape(color.to_bytes()), b"\">", &g::markup_escape(text), b"</span>"]
+    [&b"<span foreground=\""[..], &g::markup_escape(color.as_bytes()), b"\">", &g::markup_escape(text), b"</span>"]
         .concat()
 }
 
@@ -173,7 +173,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }");
+    theme_add_css_str(".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }");
 }
 
 /// Bytes of a result's line shown around the match
@@ -189,7 +189,7 @@ fn continuation(b: u8) -> bool {
 fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     if it.header {
         let base = g::basename(it.path.as_bytes()).to_vec();
-        let icon_name = it.icon_name.clone().unwrap_or_else(|| g::cstring(&base));
+        let icon_name = it.icon_name.clone().unwrap_or_else(|| g::lossy(&base));
         if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
             file_type_image_update(image, &icon_name, false);
         }
@@ -231,7 +231,7 @@ fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     }
     m.extend_from_slice(&g::markup_escape(before));
     m.extend_from_slice(b"<span background=\"");
-    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as i32).to_bytes()));
+    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as i32).as_bytes()));
     m.extend_from_slice(b"\">");
     m.extend_from_slice(&bold(name));
     m.extend_from_slice(b"</span>");
@@ -284,7 +284,7 @@ impl RefsPage {
         // The jump starts where the lookup did: back (Ctrl-O...) returns there
         if editor_goto(self.app, path.to_bytes(), line, column).is_some() {
             if let Some(origin) = self.origin.borrow().as_ref() {
-                code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
+                code_nav_remember(self.app, origin, self.origin_line.get(), self.origin_column.get());
             }
         }
     }
@@ -386,7 +386,7 @@ fn insert_page(app: App, rp: &RefsPage) {
 
 /// The References or Search page (slot), made when missing: right after
 /// the Git tab, or after the other result page
-fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
+fn ensure_page(app: App, slot: Slot, title: &str) -> Option<Rc<RefsPage>> {
     if let Some(found) = page_state(slot_of(app, slot).get().as_ref()) {
         return Some(found);
     }
@@ -407,8 +407,8 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
     header.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     header.set_hexpand(true);
     bar.append(&header);
-    let tip = g::cstring(&g::printf(&tr("Close %s"), &[Arg::S(title.to_bytes())]));
-    let close = icon_button(c"window-close", Some(&tip));
+    let tip = g::lossy(&g::printf(&tr("Close %s"), &[Arg::S(title.as_bytes())]));
+    let close = icon_button("window-close", Some(&tip));
     close.connect_clicked(move |_| close_slot(app, slot));
     bar.append(&close);
     page.append(&bar);
@@ -416,7 +416,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-    let label: gtk4::Widget = icon_label(c"edit-find", Some(title)).upcast();
+    let label: gtk4::Widget = icon_label("edit-find", Some(title)).upcast();
     let rp = Rc::new(RefsPage {
         app,
         slot,
@@ -454,7 +454,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
                 return glib::Propagation::Proceed;
             };
             rp.app.nav_prefix.set(NavPrefix::None);
-            editor_goto(rp.app, origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
+            editor_goto(rp.app, &origin, rp.origin_line.get(), rp.origin_column.get());
             glib::Propagation::Stop
         }
     ));
@@ -485,7 +485,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
     });
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref());
-    page_set_layout_key(page.upcast_ref(), if slot == Slot::Refs { c"references" } else { c"search" });
+    page_set_layout_key(page.upcast_ref(), if slot == Slot::Refs { "references" } else { "search" });
     insert_page(app, &rp);
     Some(rp)
 }
@@ -538,7 +538,7 @@ fn describe(area: Option<&SearchArea>, path: &CStr, d: &mut Row) -> bool {
     let Some(f) = describe(path) else { return false };
     d.title = Some(f.title);
     d.shown = f.detail;
-    d.icon_name = Some(g::cstring(&f.icon));
+    d.icon_name = Some(g::lossy(&f.icon));
     true
 }
 
@@ -567,21 +567,21 @@ pub(crate) fn show_references(
     app: App,
     tab: Option<&Tab>,
     message: CodeNavMessageFunc,
-    name: &CStr,
+    name: &str,
     refs: &[CodeReference],
     root: Option<&CStr>,
-    source: &CStr,
+    source: &str,
     truncated: bool,
     implementations: bool,
 ) {
     let app_raw = app;
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
-    let (name, source) = (name.to_bytes(), source.to_bytes());
+    let (name, source) = (name.as_bytes(), source.as_bytes());
     rp.origin.replace(None);
     let listed = tab.filter(|t| tab_alive(app_raw, t));
     if let (Some(path), Some(buffer)) = (listed.and_then(|t| tab_path(t)), listed.and_then(|t| tab_buffer(t))) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
-        rp.origin.replace(Some(g::cstring(&path)));
+        rp.origin.replace(Some(path));
         rp.origin_line.set(it.line());
         rp.origin_column.set(it.line_index());
     }
@@ -602,7 +602,7 @@ pub(crate) fn show_references(
         };
         sentence = markup_sentence(&format, &[Arg::S(&b), Arg::U(n), Arg::S(&in_files)]);
         if truncated {
-            sentence.extend_from_slice(&g::markup_escape(tr(", list cut").to_bytes()));
+            sentence.extend_from_slice(&g::markup_escape(tr(", list cut").as_bytes()));
         }
         hint = g::printf(&tr("%s; Enter opens"), &[Arg::S(source)]);
     }
@@ -621,7 +621,7 @@ pub(crate) fn show_references(
             } else {
                 ntr("%1$u reference to %2$s (References tab)", "%1$u references to %2$s (References tab)", n as u64)
             };
-            let msg = g::cstring(&g::printf(&format, &[Arg::U(n), Arg::S(name)]));
+            let msg = g::lossy(&g::printf(&format, &[Arg::U(n), Arg::S(name)]));
             message(tab, &msg);
         }
     }
@@ -804,7 +804,7 @@ pub fn code_refs_open(app: App, search: bool) -> Option<gtk4::Widget> {
         } else {
             tr("No references yet — press Shift+F12 on a name in an editor tab")
         };
-        set_markup(&rp.header, &colored(PAL_FG_SUBTLE, empty.to_bytes()));
+        set_markup(&rp.header, &colored(PAL_FG_SUBTLE, empty.as_bytes()));
     }
     rp.page.upgrade()
 }

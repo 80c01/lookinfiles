@@ -152,7 +152,7 @@ impl Find {
         self.paint_all();
         search_pages_report(self.app, SearchResult::Failed, 0, 0);
         if (0..n).all(|i| pages.folded(i).is_some_and(|f| f.iter().all(|&c| c == ' ' as u32))) {
-            notice(self.app, Some(tr("This document has no text to search (scanned pages?)").to_bytes()), false);
+            notice(self.app, Some(tr("This document has no text to search (scanned pages?)").as_bytes()), false);
         }
     }
 

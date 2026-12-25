@@ -71,7 +71,7 @@ fn append_commit_header(out: &mut Vec<u8>, c: &git2::Commit) {
     }
 }
 
-/// Name of a file in the diffstat: "a/{old => new}/c" for a rename, as git
+/// Name of a file in the diffstat: "a/{old => new}/" for a rename, as git
 /// prints it (pprint_rename() in diff.c)
 fn stat_name(d: &git2::DiffDelta) -> Vec<u8> {
     let a = d.old_file().path_bytes();
@@ -199,7 +199,7 @@ fn append_diffstat(out: &mut Vec<u8>, diff: &git2::Diff) {
     }
 
     for l in &lines {
-        // A name too long keeps its end, from a slash: ".../dir/file.c"
+        // A name too long keeps its end, from a slash: ".../dir/file."
         let mut name = &l.name[..];
         let mut prefix = &b""[..];
         let mut len = name_width;

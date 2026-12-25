@@ -53,12 +53,12 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
         return 0;
     }
     // Byte columns
-    let mut list: Vec<(i32, i32, i32, i32, &CStr)> = edits
+    let mut list: Vec<(i32, i32, i32, i32, &str)> = edits
         .iter()
         .map(|te| {
             let sc = lsp_column_to_byte(code_edits_line(buf, te.start_line).as_bytes(), te.start_col, utf8);
             let ec = lsp_column_to_byte(code_edits_line(buf, te.end_line).as_bytes(), te.end_col, utf8);
-            (te.start_line, sc, te.end_line, ec, te.new_text.as_c_str())
+            (te.start_line, sc, te.end_line, ec, te.new_text.as_str())
         })
         .collect();
     // The last first (a stable sort, as g_array_sort())
@@ -70,7 +70,7 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
         let mut s = iter_at(buf, lines, sl, sc);
         let mut e = iter_at(buf, lines, el, ec);
         buf.delete(&mut s, &mut e);
-        buf.insert(&mut s, &String::from_utf8_lossy(text.to_bytes()));
+        buf.insert(&mut s, text);
     }
     buf.end_user_action();
     list.len() as u32

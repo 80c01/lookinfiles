@@ -13,7 +13,7 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, cursor_at, list_set, overlay, popover, popover_shown, text_tab, view};
 use crate::support::gui::{buffer_text, find, window};
-use crate::support::{cstr, fake_lsp, set_contents, tmp_dir, wait_for, Suite};
+use crate::support::{fake_lsp, set_contents, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextView, Window};
@@ -25,7 +25,6 @@ use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -95,8 +94,8 @@ fn markdown(text: &str) -> String {
     format!("{{\"contents\":{{\"kind\":\"markdown\",\"value\":\"{text}\"}}}}")
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message.to_str().unwrap())));
+fn on_message(_tab: &Tab, message: &str) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message)));
 }
 
 struct World {
@@ -131,7 +130,7 @@ fn set_diag(w: &World, severity: Severity, message: Option<&str>) {
         code_diag_forget(w.app, &path);
         return;
     };
-    let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
+    let d = LspDiagnostic { end_column: 40, severity, message: String::from(message), ..Default::default() };
     code_diag_store(w.app, &path, Some(&buffer(&w.tab)), vec![d]);
 }
 

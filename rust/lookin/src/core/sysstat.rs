@@ -43,7 +43,7 @@ pub struct SysMemInfo {
 /// SysNetDev
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysNetDev {
-    pub name: CString,
+    pub name: String,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
 }
@@ -51,7 +51,7 @@ pub struct SysNetDev {
 /// SysDiskDev
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysDiskDev {
-    pub name: CString,
+    pub name: String,
     pub read_sectors: u64,
     pub write_sectors: u64,
     pub io_ms: u64,
@@ -60,9 +60,9 @@ pub struct SysDiskDev {
 /// SysMount
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysMount {
-    pub device: CString,
+    pub device: String,
     pub mount_point: CString,
-    pub fs_type: CString,
+    pub fs_type: String,
     pub total: u64,
     pub used: u64,
     pub avail: u64,
@@ -72,13 +72,13 @@ pub struct SysMount {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysProc {
     pub pid: i32,
-    pub name: CString,
+    pub name: String,
     pub state: c_char,
     pub cpu_ticks: u64,
     pub rss_pages: u64,
     pub threads: u32,
     pub uid: u32,
-    pub user: CString,
+    pub user: String,
     pub cpu_percent: c_double,
 }
 
@@ -293,7 +293,7 @@ pub fn sysstat_parse_netdev(text: &[u8]) -> Vec<SysNetDev> {
             continue;
         }
         let mut p = colon + 1;
-        let mut d = SysNetDev { name: glib::cstring(name), ..Default::default() };
+        let mut d = SysNetDev { name: glib::lossy(name), ..Default::default() };
         d.rx_bytes = next_u64(b, &mut p);
         for _ in 0..7 {
             next_u64(b, &mut p); // packets errs drop fifo frame compressed multicast
@@ -331,7 +331,7 @@ pub fn sysstat_parse_diskstats(text: &[u8], keep: Option<&dyn Fn(&[u8]) -> bool>
             continue;
         }
         p = name_end;
-        let mut d = SysDiskDev { name: glib::cstring(name), ..Default::default() };
+        let mut d = SysDiskDev { name: glib::lossy(name), ..Default::default() };
         next_u64(l, &mut p); // reads completed
         next_u64(l, &mut p); // reads merged
         d.read_sectors = next_u64(l, &mut p);
@@ -399,9 +399,9 @@ pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
         seen.insert(dk);
         seen.insert(mk);
         out.push(SysMount {
-            device: glib::cstring(&dev),
+            device: glib::lossy(&dev),
             mount_point: glib::cstring(&dir),
-            fs_type: glib::cstring(f[2]),
+            fs_type: glib::lossy(f[2]),
             ..Default::default()
         });
     }
@@ -446,7 +446,7 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
     if pid <= 0 {
         return false;
     }
-    let name = glib::cstring(&glib::make_valid(&b[open + 1..close]));
+    let name = glib::lossy(&glib::make_valid(&b[open + 1..close]));
     let mut p = close + 1;
     while blank(at(b, p)) {
         p += 1;
@@ -490,15 +490,15 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
 /// User names by uid, shared by the worker threads
 static USER_NAMES: Mutex<Option<HashMap<u32, Vec<u8>>>> = Mutex::new(None);
 
-fn user_name(uid: u32) -> CString {
+fn user_name(uid: u32) -> String {
     let mut names = USER_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let names = names.get_or_insert_with(HashMap::new);
     if let Some(known) = names.get(&uid) {
-        return glib::cstring(known);
+        return glib::lossy(known);
     }
     let name = passwd_name(uid).unwrap_or_else(|| uid.to_string().into_bytes());
     names.insert(uid, name.clone());
-    glib::cstring(&name)
+    glib::lossy(&name)
 }
 
 /// The account name of uid (getpwuid_r() with the C's 1 KiB buffer)

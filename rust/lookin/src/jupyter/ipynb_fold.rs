@@ -56,7 +56,7 @@ fn ensure_css() {
     }
     // The arrows: the icons and colour of the explorer's tree expanders
     theme_add_css_str(
-        c"\
+        "\
 .ipynb-tab button.ipynb-fold { padding: 0; min-width: 16px; min-height: 16px; border: none; \
 background: none; box-shadow: none; color: @fg; }\
 .ipynb-tab button.ipynb-fold:hover { color: @fg_bright; }\
@@ -79,8 +79,8 @@ background-color: @bg_block; box-shadow: none; }\
     );
 }
 
-fn s(text: std::ffi::CString) -> String {
-    text.to_string_lossy().into_owned()
+fn s(text: String) -> String {
+    text.to_string()
 }
 
 /// one or more with n for %u

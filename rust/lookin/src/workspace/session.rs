@@ -31,11 +31,6 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::CStr;
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// The keys of a set of strings (NULL: none), sorted
 fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
     let mut keys: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
@@ -76,7 +71,7 @@ fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Ve
     l.editor_frac = w.editor_frac.get();
     #[cfg(have_vte)]
     {
-        l.terminals = g::cstring(&terms.unwrap_or_default());
+        l.terminals = g::lossy(&terms.unwrap_or_default());
     }
     l
 }
@@ -106,9 +101,9 @@ fn restore_panels(app: App, l: &SavedLayout) {
     #[cfg(have_vte)]
     {
         // New shells in the saved panes (the switch opened one)
-        let tree = if l.term_vis { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        let tree = if l.term_vis { term_layout_parse(l.terminals.as_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
-            term_layout_apply(app, l.terminals.to_bytes(), None);
+            term_layout_apply(app, l.terminals.as_bytes(), None);
             app_emit(app, AppEvent::LayoutRebuilt);
         }
     }
@@ -223,7 +218,7 @@ pub fn session_save_workspace(app: App, idx: i32, path: &CStr) -> Result<(), Opt
     emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     if !capture_workspace(app, &mut s, idx) {
-        return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &tr_text("This workspace has no folder"))));
+        return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &tr("This workspace has no folder"))));
     }
     session_save(&s, path)
 }
@@ -234,7 +229,7 @@ pub fn session_save_workspace(app: App, idx: i32, path: &CStr) -> Result<(), Opt
 /// machine could not be connected
 pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::Error>> {
     let Some(s) = session_load(path) else {
-        let msg = tr_text("The saved workspace is missing or unreadable");
+        let msg = tr("The saved workspace is missing or unreadable");
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &msg)));
     };
     // session_load() never returns an empty one

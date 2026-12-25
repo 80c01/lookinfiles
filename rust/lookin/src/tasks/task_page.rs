@@ -25,7 +25,6 @@ use crate::widgets::panels::use_thin_handle;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -130,7 +129,7 @@ fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        theme_add_css_str(c".task-build { background-color: @bg_view; }\
+        theme_add_css_str(".task-build { background-color: @bg_view; }\
 .task-build listview { background-color: @bg_view; }\
 .task-build .task-header { padding: 4px 10px; color: @fg; }\
 .task-build .task-row { padding: 3px 10px; }\
@@ -149,11 +148,11 @@ fn kind_class(kind: MessageKind) -> &'static str {
     }
 }
 
-fn kind_icon(kind: MessageKind) -> &'static CStr {
+fn kind_icon(kind: MessageKind) -> &'static str {
     match kind {
-        MessageKind::Error => c"dialog-error",
-        MessageKind::Warning => c"dialog-warning",
-        _ => c"dialog-information",
+        MessageKind::Error => "dialog-error",
+        MessageKind::Warning => "dialog-warning",
+        _ => "dialog-information",
     }
 }
 
@@ -291,7 +290,7 @@ fn scrolled(child: &impl IsA<Widget>) -> gtk4::ScrolledWindow {
 }
 
 /// A header button calling an action of task_run
-fn action_button(app: App, icon: &CStr, tooltip: &CStr, second: bool) -> gtk4::Button {
+fn action_button(app: App, icon: &str, tooltip: &str, second: bool) -> gtk4::Button {
     let button = icon_button(icon, Some(tooltip));
     button.connect_clicked(move |_| {
         let (run_again, stop) = ACTIONS.with(Cell::get);
@@ -323,11 +322,11 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     header.set_ellipsize(pango::EllipsizeMode::End);
     header.set_hexpand(true);
     bar.append(&header);
-    bar.append(&action_button(app, c"view-refresh", &tr("Run Again (F7)"), false));
-    let stop = action_button(app, c"process-stop", &tr("Stop (Ctrl+F7)"), true);
+    bar.append(&action_button(app, "view-refresh", &tr("Run Again (F7)"), false));
+    let stop = action_button(app, "process-stop", &tr("Stop (Ctrl+F7)"), true);
     stop.set_sensitive(false);
     bar.append(&stop);
-    let close_button = icon_button(c"window-close", Some(&tr("Close Build")));
+    let close_button = icon_button("window-close", Some(&tr("Close Build")));
     bar.append(&close_button);
     page.append(&bar);
 
@@ -358,7 +357,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     paned.set_position(160);
     page.append(&paned);
 
-    let label = icon_label(c"applications-engineering", Some(&tr("Build")));
+    let label = icon_label("applications-engineering", Some(&tr("Build")));
     let page: Widget = page.upcast();
     let bp = Rc::new(BuildPage {
         app,
@@ -414,7 +413,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     });
     bp.label.add_controller(rclick);
     page_set_movable(&page);
-    page_set_layout_key(&page, c"build");
+    page_set_layout_key(&page, "build");
 
     insert_page(app, &bp, &page);
     Some((page, bp))
@@ -525,7 +524,7 @@ pub fn task_page_append_output(page: &Widget, text: &[u8]) {
         pending.extend_from_slice(text);
         if bp.out_lines.get() >= MAX_OUTPUT_LINES {
             bp.truncated.set(true);
-            pending.extend_from_slice(tr("(the rest of the output is not shown)").to_bytes());
+            pending.extend_from_slice(tr("(the rest of the output is not shown)").as_bytes());
             pending.push(b'\n');
         }
     }
@@ -728,7 +727,7 @@ pub fn task_page_open(app: App) -> Option<Widget> {
     let (page, bp) = ensure_page(app, true)?;
     if fresh {
         let empty = tr("No task run yet — press F7 to build the project");
-        bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.to_bytes())));
+        bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.as_bytes())));
     }
     Some(page)
 }

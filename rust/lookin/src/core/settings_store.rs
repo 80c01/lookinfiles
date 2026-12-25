@@ -5,7 +5,6 @@
 use crate::core::countdown::TimerExpiry;
 use crate::glib::{self};
 use gtk4::glib::KeyFileFlags;
-use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
 /// The keys of the editor a new tab has
@@ -55,14 +54,14 @@ const MAX_TIMER_MINUTES: i32 = 1440;
 // SettingsPanel
 // SettingsPlace
 
-const EXPIRIES: [(&CStr, TimerExpiry); 3] =
-    [(c"restart", TimerExpiry::Restart), (c"stop", TimerExpiry::Stop), (c"count-on", TimerExpiry::CountOn)];
-const SSH_CHOICES: [(&CStr, SshChoice); 3] =
-    [(c"auto", SshChoice::Auto), (c"libssh", SshChoice::Libssh), (c"openssh", SshChoice::Openssh)];
+const EXPIRIES: [(&str, TimerExpiry); 3] =
+    [("restart", TimerExpiry::Restart), ("stop", TimerExpiry::Stop), ("count-on", TimerExpiry::CountOn)];
+const SSH_CHOICES: [(&str, SshChoice); 3] =
+    [("auto", SshChoice::Auto), ("libssh", SshChoice::Libssh), ("openssh", SshChoice::Openssh)];
 /// The first is the default, not written
-const SOLITAIRE_NAMES: [&CStr; 4] = [c"random", c"easy", c"medium", c"hard"];
-const EDITORS: [(&CStr, EditorKeys); 3] =
-    [(c"notepad", EditorKeys::Notepad), (c"vim", EditorKeys::Vim), (c"emacs", EditorKeys::Emacs)];
+const SOLITAIRE_NAMES: [&str; 4] = ["random", "easy", "medium", "hard"];
+const EDITORS: [(&str, EditorKeys); 3] =
+    [("notepad", EditorKeys::Notepad), ("vim", EditorKeys::Vim), ("emacs", EditorKeys::Emacs)];
 
 /// The preferences
 #[repr(C)]
@@ -162,17 +161,17 @@ impl Default for Settings {
 }
 
 /// The index of name in names (any case)
-fn index_of(name: &[u8], names: &[&CStr]) -> Option<i32> {
-    names.iter().position(|n| n.to_bytes().eq_ignore_ascii_case(name)).map(|i| i as i32)
+fn index_of(name: &[u8], names: &[&str]) -> Option<i32> {
+    names.iter().position(|n| n.as_bytes().eq_ignore_ascii_case(name)).map(|i| i as i32)
 }
 
 /// The choice named name (any case)
-fn choice_named<T: Copy>(name: &[u8], choices: &[(&CStr, T)]) -> Option<T> {
-    choices.iter().find(|(n, _)| n.to_bytes().eq_ignore_ascii_case(name)).map(|&(_, v)| v)
+fn choice_named<T: Copy>(name: &[u8], choices: &[(&str, T)]) -> Option<T> {
+    choices.iter().find(|(n, _)| n.as_bytes().eq_ignore_ascii_case(name)).map(|&(_, v)| v)
 }
 
 /// The name of a choice in the file
-fn choice_name<T: PartialEq>(value: T, choices: &[(&'static CStr, T)]) -> &'static CStr {
+fn choice_name<T: PartialEq>(value: T, choices: &[(&'static str, T)]) -> &'static str {
     choices.iter().find(|(_, v)| *v == value).unwrap_or(&choices[0]).0
 }
 
@@ -182,7 +181,7 @@ pub fn settings_editor_parse(name: &[u8]) -> Option<EditorKeys> {
 }
 
 /// The name of the editor keys
-pub fn settings_editor_name(editor: EditorKeys) -> &'static CStr {
+pub fn settings_editor_name(editor: EditorKeys) -> &'static str {
     choice_name(editor, &EDITORS)
 }
 
@@ -191,13 +190,13 @@ pub fn settings_store_path() -> PathBuf {
     crate::core::app_paths::app_config_path().join("settings.ini")
 }
 
-const LAYOUTS: &CStr = c"Layouts";
+const LAYOUTS: &str = "Layouts";
 
 /// A GKeyFile, its groups and keys as C string literals (ASCII)
 struct KeyFile(gtk4::glib::KeyFile);
 
-fn name(s: &CStr) -> &str {
-    s.to_str().unwrap_or_default()
+fn name(s: &str) -> &str {
+    s
 }
 
 impl KeyFile {
@@ -209,35 +208,35 @@ impl KeyFile {
         self.0.load_from_file(path, flags).is_ok()
     }
 
-    fn has_key(&self, group: &CStr, key: &CStr) -> bool {
+    fn has_key(&self, group: &str, key: &str) -> bool {
         self.0.has_key(name(group), name(key)).unwrap_or(false)
     }
 
-    fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
+    fn string(&self, group: &str, key: &str) -> Option<Vec<u8>> {
         self.0.string(name(group), name(key)).ok().map(|v| v.as_bytes().to_vec())
     }
 
-    fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
+    fn boolean(&self, group: &str, key: &str) -> Option<bool> {
         self.0.boolean(name(group), name(key)).ok()
     }
 
-    fn integer(&self, group: &CStr, key: &CStr) -> Option<i32> {
+    fn integer(&self, group: &str, key: &str) -> Option<i32> {
         self.0.integer(name(group), name(key)).ok()
     }
 
-    fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
+    fn set_string(&self, group: &str, key: &str, value: &str) {
         self.0.set_string(name(group), name(key), name(value));
     }
 
-    fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
+    fn set_boolean(&self, group: &str, key: &str, value: bool) {
         self.0.set_boolean(name(group), name(key), value);
     }
 
-    fn set_integer(&self, group: &CStr, key: &CStr, value: i32) {
+    fn set_integer(&self, group: &str, key: &str, value: i32) {
         self.0.set_integer(name(group), name(key), value);
     }
 
-    fn remove_key(&self, group: &CStr, key: &CStr) {
+    fn remove_key(&self, group: &str, key: &str) {
         let _ = self.0.remove_key(name(group), name(key));
     }
 
@@ -255,7 +254,7 @@ impl KeyFile {
 }
 
 /// A panel rule: true shows, false hides, missing or invalid keeps
-fn read_panel(kf: &KeyFile, key: &CStr) -> PanelRule {
+fn read_panel(kf: &KeyFile, key: &str) -> PanelRule {
     if !kf.has_key(LAYOUTS, key) {
         return PanelRule::Keep;
     }
@@ -266,7 +265,7 @@ fn read_panel(kf: &KeyFile, key: &CStr) -> PanelRule {
     }
 }
 
-fn write_panel(kf: &KeyFile, key: &CStr, panel: PanelRule) {
+fn write_panel(kf: &KeyFile, key: &str, panel: PanelRule) {
     if panel == PanelRule::Keep {
         kf.remove_key(LAYOUTS, key);
     } else {
@@ -274,7 +273,7 @@ fn write_panel(kf: &KeyFile, key: &CStr, panel: PanelRule) {
     }
 }
 
-fn read_int(kf: &KeyFile, group: &CStr, key: &CStr, min: i32, max: i32, def: i32) -> i32 {
+fn read_int(kf: &KeyFile, group: &str, key: &str, min: i32, max: i32, def: i32) -> i32 {
     kf.integer(group, key).filter(|v| (min..=max).contains(v)).unwrap_or(def)
 }
 
@@ -286,48 +285,46 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     if !path.is_some_and(|p| kf.load(p, KeyFileFlags::NONE)) {
         return false;
     }
-    let bool_of = |group: &CStr, key: &CStr, def: bool| kf.boolean(group, key).unwrap_or(def);
-    if let Some(i) = kf.string(c"Editor", c"mode").and_then(|m| choice_named(&m, &EDITORS)) {
+    let bool_of = |group: &str, key: &str, def: bool| kf.boolean(group, key).unwrap_or(def);
+    if let Some(i) = kf.string("Editor", "mode").and_then(|m| choice_named(&m, &EDITORS)) {
         s.editor = i;
     }
-    s.line_numbers = bool_of(c"Editor", c"line-numbers", s.line_numbers);
-    s.wrap = bool_of(c"Editor", c"wrap", s.wrap);
-    s.tagbar = bool_of(c"Editor", c"tagbar", s.tagbar);
-    s.preview_tagbar = bool_of(c"Preview", c"tagbar", s.preview_tagbar);
-    s.minimap = bool_of(c"Editor", c"minimap", s.minimap);
-    s.update_preview = bool_of(c"Editor", c"update-preview", s.update_preview);
-    s.task_save_first = bool_of(c"Tasks", c"save-first", s.task_save_first);
-    s.latex_on_save = bool_of(c"LaTeX", c"compile-on-save", s.latex_on_save);
-    s.auto_terminal = read_panel(&kf, c"auto-terminal");
-    s.auto_preview = read_panel(&kf, c"auto-preview");
-    s.auto_tagbar = read_panel(&kf, c"auto-tagbar");
-    s.auto_terminal_place = match kf.string(LAYOUTS, c"auto-terminal-place").as_deref() {
+    s.line_numbers = bool_of("Editor", "line-numbers", s.line_numbers);
+    s.wrap = bool_of("Editor", "wrap", s.wrap);
+    s.tagbar = bool_of("Editor", "tagbar", s.tagbar);
+    s.preview_tagbar = bool_of("Preview", "tagbar", s.preview_tagbar);
+    s.minimap = bool_of("Editor", "minimap", s.minimap);
+    s.update_preview = bool_of("Editor", "update-preview", s.update_preview);
+    s.task_save_first = bool_of("Tasks", "save-first", s.task_save_first);
+    s.latex_on_save = bool_of("LaTeX", "compile-on-save", s.latex_on_save);
+    s.auto_terminal = read_panel(&kf, "auto-terminal");
+    s.auto_preview = read_panel(&kf, "auto-preview");
+    s.auto_tagbar = read_panel(&kf, "auto-tagbar");
+    s.auto_terminal_place = match kf.string(LAYOUTS, "auto-terminal-place").as_deref() {
         Some(b"below") => PlaceRule::Below,
         Some(b"beside") => PlaceRule::Beside,
         _ => PlaceRule::Keep,
     };
-    s.color_column = read_int(&kf, c"Editor", c"color-column", 0, MAX_COLUMN, s.color_column);
-    s.clock_shown = bool_of(c"Clock", c"clock", s.clock_shown);
-    s.clock_12h = match kf.string(c"Clock", c"clock-format").as_deref() {
+    s.color_column = read_int(&kf, "Editor", "color-column", 0, MAX_COLUMN, s.color_column);
+    s.clock_shown = bool_of("Clock", "clock", s.clock_shown);
+    s.clock_12h = match kf.string("Clock", "clock-format").as_deref() {
         Some(b"12h") => true,
         Some(b"24h") => false,
         _ => s.clock_12h,
     };
-    s.clock_seconds = bool_of(c"Clock", c"clock-seconds", s.clock_seconds);
-    s.timers_shown = bool_of(c"Clock", c"timers", s.timers_shown);
-    s.timer_minutes = read_int(&kf, c"Clock", c"timer-minutes", 0, MAX_TIMER_MINUTES, s.timer_minutes);
-    if let Some(i) = kf.string(c"Clock", c"timer-expiry").and_then(|v| choice_named(&v, &EXPIRIES)) {
+    s.clock_seconds = bool_of("Clock", "clock-seconds", s.clock_seconds);
+    s.timers_shown = bool_of("Clock", "timers", s.timers_shown);
+    s.timer_minutes = read_int(&kf, "Clock", "timer-minutes", 0, MAX_TIMER_MINUTES, s.timer_minutes);
+    if let Some(i) = kf.string("Clock", "timer-expiry").and_then(|v| choice_named(&v, &EXPIRIES)) {
         s.timer_expiry = i;
     }
-    s.ssh = kf
-        .string(c"Remote", c"ssh")
-        .and_then(|v| choice_named(glib::strip(&v), &SSH_CHOICES))
-        .unwrap_or(SshChoice::Auto);
-    s.width = read_int(&kf, c"Window", c"width", MIN_WIDTH, MAX_SIZE, s.width);
-    s.height = read_int(&kf, c"Window", c"height", MIN_HEIGHT, MAX_SIZE, s.height);
-    s.welcome = bool_of(c"Window", c"welcome", s.welcome);
-    s.solitaire_deal = kf.string(c"Games", c"solitaire-deal").and_then(|v| index_of(&v, &SOLITAIRE_NAMES)).unwrap_or(0);
-    s.tarot_players = read_int(&kf, c"Games", c"tarot-players", 3, 5, s.tarot_players);
+    s.ssh =
+        kf.string("Remote", "ssh").and_then(|v| choice_named(glib::strip(&v), &SSH_CHOICES)).unwrap_or(SshChoice::Auto);
+    s.width = read_int(&kf, "Window", "width", MIN_WIDTH, MAX_SIZE, s.width);
+    s.height = read_int(&kf, "Window", "height", MIN_HEIGHT, MAX_SIZE, s.height);
+    s.welcome = bool_of("Window", "welcome", s.welcome);
+    s.solitaire_deal = kf.string("Games", "solitaire-deal").and_then(|v| index_of(&v, &SOLITAIRE_NAMES)).unwrap_or(0);
+    s.tarot_players = read_int(&kf, "Games", "tarot-players", 3, 5, s.tarot_players);
     true
 }
 
@@ -343,42 +340,42 @@ pub fn settings_store_load(path: &Path) -> Settings {
 pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.load(path, KeyFileFlags::KEEP_COMMENTS);
-    kf.set_string(c"Editor", c"mode", settings_editor_name(s.editor));
-    kf.set_boolean(c"Editor", c"line-numbers", s.line_numbers);
-    kf.set_boolean(c"Editor", c"wrap", s.wrap);
-    kf.set_boolean(c"Editor", c"tagbar", s.tagbar);
-    kf.set_boolean(c"Editor", c"minimap", s.minimap);
-    kf.set_boolean(c"Editor", c"update-preview", s.update_preview);
-    kf.set_boolean(c"Tasks", c"save-first", s.task_save_first);
-    kf.set_boolean(c"LaTeX", c"compile-on-save", s.latex_on_save);
-    kf.set_boolean(c"Preview", c"tagbar", s.preview_tagbar);
-    kf.set_integer(c"Editor", c"color-column", s.color_column);
-    write_panel(&kf, c"auto-terminal", s.auto_terminal);
-    write_panel(&kf, c"auto-preview", s.auto_preview);
-    write_panel(&kf, c"auto-tagbar", s.auto_tagbar);
+    kf.set_string("Editor", "mode", settings_editor_name(s.editor));
+    kf.set_boolean("Editor", "line-numbers", s.line_numbers);
+    kf.set_boolean("Editor", "wrap", s.wrap);
+    kf.set_boolean("Editor", "tagbar", s.tagbar);
+    kf.set_boolean("Editor", "minimap", s.minimap);
+    kf.set_boolean("Editor", "update-preview", s.update_preview);
+    kf.set_boolean("Tasks", "save-first", s.task_save_first);
+    kf.set_boolean("LaTeX", "compile-on-save", s.latex_on_save);
+    kf.set_boolean("Preview", "tagbar", s.preview_tagbar);
+    kf.set_integer("Editor", "color-column", s.color_column);
+    write_panel(&kf, "auto-terminal", s.auto_terminal);
+    write_panel(&kf, "auto-preview", s.auto_preview);
+    write_panel(&kf, "auto-tagbar", s.auto_tagbar);
     if s.auto_terminal_place == PlaceRule::Keep {
-        kf.remove_key(LAYOUTS, c"auto-terminal-place");
+        kf.remove_key(LAYOUTS, "auto-terminal-place");
     } else {
         kf.set_string(
             LAYOUTS,
-            c"auto-terminal-place",
-            if s.auto_terminal_place == PlaceRule::Below { c"below" } else { c"beside" },
+            "auto-terminal-place",
+            if s.auto_terminal_place == PlaceRule::Below { "below" } else { "beside" },
         );
     }
-    kf.set_boolean(c"Clock", c"clock", s.clock_shown);
-    kf.set_string(c"Clock", c"clock-format", if s.clock_12h { c"12h" } else { c"24h" });
-    kf.set_boolean(c"Clock", c"clock-seconds", s.clock_seconds);
-    kf.set_boolean(c"Clock", c"timers", s.timers_shown);
-    kf.set_integer(c"Clock", c"timer-minutes", s.timer_minutes);
-    kf.set_string(c"Clock", c"timer-expiry", choice_name(s.timer_expiry, &EXPIRIES));
-    kf.set_string(c"Remote", c"ssh", choice_name(s.ssh, &SSH_CHOICES));
-    kf.set_integer(c"Window", c"width", s.width);
-    kf.set_integer(c"Window", c"height", s.height);
-    kf.set_boolean(c"Window", c"welcome", s.welcome);
+    kf.set_boolean("Clock", "clock", s.clock_shown);
+    kf.set_string("Clock", "clock-format", if s.clock_12h { "12h" } else { "24h" });
+    kf.set_boolean("Clock", "clock-seconds", s.clock_seconds);
+    kf.set_boolean("Clock", "timers", s.timers_shown);
+    kf.set_integer("Clock", "timer-minutes", s.timer_minutes);
+    kf.set_string("Clock", "timer-expiry", choice_name(s.timer_expiry, &EXPIRIES));
+    kf.set_string("Remote", "ssh", choice_name(s.ssh, &SSH_CHOICES));
+    kf.set_integer("Window", "width", s.width);
+    kf.set_integer("Window", "height", s.height);
+    kf.set_boolean("Window", "welcome", s.welcome);
     match SOLITAIRE_NAMES.get(s.solitaire_deal as u32 as usize) {
-        Some(deal) if s.solitaire_deal != 0 => kf.set_string(c"Games", c"solitaire-deal", deal),
-        _ => kf.remove_key(c"Games", c"solitaire-deal"),
+        Some(deal) if s.solitaire_deal != 0 => kf.set_string("Games", "solitaire-deal", deal),
+        _ => kf.remove_key("Games", "solitaire-deal"),
     }
-    kf.set_integer(c"Games", c"tarot-players", s.tarot_players);
+    kf.set_integer("Games", "tarot-players", s.tarot_players);
     kf.save(path)
 }

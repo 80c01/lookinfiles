@@ -20,16 +20,15 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// Text colours: style flags, and the palette role showing them
-const TEXT_COLORS: [(u32, &CStr, &CStr); 5] = [
-    (CANVAS_STYLE_MUTED, c"fg_subtle", N_(c"Grey Text")),
-    (CANVAS_STYLE_ACCENT, c"accent", N_(c"Accent Text")),
-    (CANVAS_STYLE_DANGER, c"error", N_(c"Red Text")),
-    (CANVAS_STYLE_SUCCESS, c"success", N_(c"Green Text")),
-    (CANVAS_STYLE_WARNING, c"warning", N_(c"Yellow Text")),
+const TEXT_COLORS: [(u32, &str, &str); 5] = [
+    (CANVAS_STYLE_MUTED, "fg_subtle", N_("Grey Text")),
+    (CANVAS_STYLE_ACCENT, "accent", N_("Accent Text")),
+    (CANVAS_STYLE_DANGER, "error", N_("Red Text")),
+    (CANVAS_STYLE_SUCCESS, "success", N_("Green Text")),
+    (CANVAS_STYLE_WARNING, "warning", N_("Yellow Text")),
 ];
 
 /// What the buttons call: a style flag toggled, a paragraph preset, a list
@@ -80,14 +79,14 @@ fn ensure_css() {
     }
     let mut css = String::from(".canvas-fmt-swatch { min-width: 14px; min-height: 14px; border-radius: 50%; }");
     for (_, color, _) in TEXT_COLORS {
-        let c = color.to_str().unwrap_or_default();
+        let c = color;
         css.push_str(&format!(".canvas-fmt-c-{c} {{ background-color: @{c}; }}"));
     }
-    theme_add_css_str(&CString::new(css).unwrap_or_default());
+    theme_add_css_str(&css);
 }
 
-fn gettext(msgid: &CStr) -> String {
-    tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
+fn gettext(msgid: &str) -> String {
+    tr(msgid)
 }
 
 // --- Buttons ---------------------------------------------------------------
@@ -98,17 +97,17 @@ fn popdown(item: &gtk::Widget) {
     }
 }
 
-fn swatch_new(color: &CStr) -> gtk::Widget {
+fn swatch_new(color: &str) -> gtk::Widget {
     let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     dot.add_css_class("canvas-fmt-swatch");
-    dot.add_css_class(&format!("canvas-fmt-c-{}", color.to_str().unwrap_or_default()));
+    dot.add_css_class(&format!("canvas-fmt-c-{}", color));
     dot.set_halign(gtk::Align::Center);
     dot.set_valign(gtk::Align::Center);
     dot.upcast()
 }
 
 /// Menu button; its popover box is filled by the caller
-fn menu_button(child: &gtk::Widget, tip: &CStr, o: gtk::Orientation) -> (gtk::MenuButton, gtk::Box) {
+fn menu_button(child: &gtk::Widget, tip: &str, o: gtk::Orientation) -> (gtk::MenuButton, gtk::Box) {
     let mb = gtk::MenuButton::new();
     mb.set_child(Some(child));
     mb.set_has_frame(false);
@@ -122,7 +121,7 @@ fn menu_button(child: &gtk::Widget, tip: &CStr, o: gtk::Orientation) -> (gtk::Me
     (mb, pop_box)
 }
 
-fn pop_item(pop_box: &gtk::Box, label: &CStr, on_clicked: impl Fn() + 'static) -> gtk::Button {
+fn pop_item(pop_box: &gtk::Box, label: &str, on_clicked: impl Fn() + 'static) -> gtk::Button {
     let item = gtk::Button::with_label(&gettext(label));
     item.set_has_frame(false);
     item.add_css_class("canvas-pop-item");
@@ -141,15 +140,15 @@ impl CanvasFormatBar {
     fn build(&mut self, c: Cbs) {
         let row = self.bx.clone();
         let (presets, pop_box) = menu_button(
-            &icon_image(c"format-text-rich"),
-            N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"),
+            &icon_image("format-text-rich"),
+            N_("Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"),
             gtk::Orientation::Vertical,
         );
-        let preset_items: [(&CStr, TextPreset); 4] = [
-            (N_(c"Heading 1"), TextPreset::H1),
-            (N_(c"Heading 2"), TextPreset::H2),
-            (N_(c"Body Text"), TextPreset::Body),
-            (N_(c"Quote"), TextPreset::Quote),
+        let preset_items: [(&str, TextPreset); 4] = [
+            (N_("Heading 1"), TextPreset::H1),
+            (N_("Heading 2"), TextPreset::H2),
+            (N_("Body Text"), TextPreset::Body),
+            (N_("Quote"), TextPreset::Quote),
         ];
         for (name, preset) in preset_items {
             let c = c.clone();
@@ -159,11 +158,11 @@ impl CanvasFormatBar {
         }
         row.append(&presets);
         canvas_float_add_separator(&row);
-        let styles: [(&CStr, &CStr, u32); 4] = [
-            (c"format-text-bold", N_(c"Bold (Ctrl+B)"), CANVAS_STYLE_BOLD),
-            (c"format-text-italic", N_(c"Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC),
-            (c"format-text-underline", N_(c"Underline (Ctrl+U)"), CANVAS_STYLE_UNDERLINE),
-            (c"format-text-strikethrough", N_(c"Strikethrough (Ctrl+Shift+S)"), CANVAS_STYLE_STRIKE),
+        let styles: [(&str, &str, u32); 4] = [
+            ("format-text-bold", N_("Bold (Ctrl+B)"), CANVAS_STYLE_BOLD),
+            ("format-text-italic", N_("Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC),
+            ("format-text-underline", N_("Underline (Ctrl+U)"), CANVAS_STYLE_UNDERLINE),
+            ("format-text-strikethrough", N_("Strikethrough (Ctrl+Shift+S)"), CANVAS_STYLE_STRIKE),
         ];
         for (icon, tip, flag) in styles {
             let c = c.clone();
@@ -172,7 +171,7 @@ impl CanvasFormatBar {
             row.append(&b);
         }
 
-        let (colors, pop_box) = menu_button(&swatch_new(c"accent"), N_(c"Text Color"), gtk::Orientation::Horizontal);
+        let (colors, pop_box) = menu_button(&swatch_new("accent"), N_("Text Color"), gtk::Orientation::Horizontal);
         for (flag, color, tip) in TEXT_COLORS {
             let c = c.clone();
             let sw = canvas_float_button(&swatch_new(color), tip, move |b| {
@@ -183,14 +182,14 @@ impl CanvasFormatBar {
         }
         row.append(&colors);
 
-        let (more, pop_box) = menu_button(&icon_image(c"view-more"), N_(c"More Styles"), gtk::Orientation::Vertical);
-        let more_items: [(&CStr, u32); 6] = [
-            (N_(c"Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
-            (N_(c"Code (Ctrl+E)"), CANVAS_STYLE_CODE),
-            (N_(c"Serif Font"), CANVAS_STYLE_SERIF),
-            (N_(c"Monospace Font"), CANVAS_STYLE_MONO),
-            (N_(c"Small Size"), CANVAS_STYLE_SMALL),
-            (N_(c"Large Size"), CANVAS_STYLE_LARGE),
+        let (more, pop_box) = menu_button(&icon_image("view-more"), N_("More Styles"), gtk::Orientation::Vertical);
+        let more_items: [(&str, u32); 6] = [
+            (N_("Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
+            (N_("Code (Ctrl+E)"), CANVAS_STYLE_CODE),
+            (N_("Serif Font"), CANVAS_STYLE_SERIF),
+            (N_("Monospace Font"), CANVAS_STYLE_MONO),
+            (N_("Small Size"), CANVAS_STYLE_SMALL),
+            (N_("Large Size"), CANVAS_STYLE_LARGE),
         ];
         for (name, flag) in more_items {
             let c = c.clone();
@@ -200,15 +199,15 @@ impl CanvasFormatBar {
         canvas_float_add_separator(&row);
 
         let c2 = c.clone();
-        let center = canvas_float_button(&icon_image(c"format-justify-center"), N_(c"Center Text"), move |_| {
+        let center = canvas_float_button(&icon_image("format-justify-center"), N_("Center Text"), move |_| {
             (c2.on_center)();
         });
         row.append(&center);
         self.center_button = Some(center.upcast());
         canvas_float_add_separator(&row);
 
-        let lists: [(&CStr, &CStr, &'static str); 2] =
-            [(c"view-list-bullet", N_(c"Bullet List"), "- "), (c"view-list-ordered", N_(c"Numbered List"), "1. ")];
+        let lists: [(&str, &str, &'static str); 2] =
+            [("view-list-bullet", N_("Bullet List"), "- "), ("view-list-ordered", N_("Numbered List"), "1. ")];
         for (icon, tip, prefix) in lists {
             let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
@@ -216,11 +215,11 @@ impl CanvasFormatBar {
             }));
         }
         let c2 = c.clone();
-        row.append(&canvas_float_button(&icon_image(c"object-select"), N_(c"Task Checkbox (Ctrl+Space)"), move |_| {
+        row.append(&canvas_float_button(&icon_image("object-select"), N_("Task Checkbox (Ctrl+Space)"), move |_| {
             (c2.on_checkbox)();
         }));
-        let indents: [(&CStr, &CStr, i32); 2] =
-            [(c"format-indent-less", N_(c"Decrease Indent"), -1), (c"format-indent-more", N_(c"Increase Indent"), 1)];
+        let indents: [(&str, &str, i32); 2] =
+            [("format-indent-less", N_("Decrease Indent"), -1), ("format-indent-more", N_("Increase Indent"), 1)];
         for (icon, tip, step) in indents {
             let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {

@@ -177,7 +177,7 @@ fn is_name(s: &str) -> bool {
 pub fn debug_config_split_env(text: &str) -> Result<Vec<String>, glib::Error> {
     let pairs = debug_config_split_args(text)?;
     if let Some(bad) = pairs.iter().find(|p| !p.find('=').is_some_and(|eq| is_name(&p[..eq]))) {
-        let message = tr("Not a NAME=value pair: %s").to_string_lossy().replacen("%s", bad, 1);
+        let message = tr("Not a NAME=value pair: %s").replacen("%s", bad, 1);
         return Err(glib::Error::new(ShellFailed, &message));
     }
     Ok(pairs)

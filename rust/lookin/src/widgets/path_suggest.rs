@@ -371,7 +371,7 @@ fn on_setup(kind: PathSuggest, item: &gtk4::ListItem) {
     row.set_margin_start(4);
     row.set_margin_end(4);
     let image: gtk4::Widget =
-        if kind == PathSuggest::Folders { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
+        if kind == PathSuggest::Folders { icon_image("folder") } else { glyph_image(Some(b"folder")).upcast() };
     row.append(&image);
     let label = gtk4::Label::new(None);
     label.set_xalign(0.0);
@@ -403,7 +403,7 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
             if folder {
                 glyph_image_update(&image, Some(b"folder"));
             } else if folder_complete::is_python(name) {
-                file_type_image_update(&image, c"python.py", false);
+                file_type_image_update(&image, "python.py", false);
             } else {
                 glyph_image_update(&image, Some(b"utilities-terminal"));
             }
@@ -417,7 +417,7 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
             format!(
                 "{}  <span foreground=\"{}\">{}</span>",
                 escape(&path[i + 1..]),
-                escape(colour.to_bytes()),
+                escape(colour.as_bytes()),
                 escape(parent)
             )
         }

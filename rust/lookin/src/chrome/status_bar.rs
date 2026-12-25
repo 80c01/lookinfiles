@@ -15,7 +15,7 @@ use crate::core::view_modes::SidebarView;
 use crate::core::view_modes::SortMode;
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
 use crate::explorer::tree_nav::tree_nav_selected_row;
-use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
+use crate::gettext::{ctr, ntr, tr, tr_static};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
 use crate::git::git_state::git_state_in;
 use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branches, git_read_branch, GitBranchInfo};
@@ -28,7 +28,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -90,8 +89,8 @@ thread_local! {
     static GIT_BRANCHES_POPOVER: RefCell<Option<gtk::Popover>> = const { RefCell::new(None) };
 }
 
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -146,10 +145,10 @@ fn update_notice(app: App, b: &Bars) {
 }
 
 fn undo_button_new(app: App) -> gtk::Button {
-    let undo = gtk::Button::with_mnemonic(s(tr_static_cstr("_Undo")));
+    let undo = gtk::Button::with_mnemonic(s(tr_static("_Undo")));
     undo.set_has_frame(false);
     undo.set_focusable(false);
-    undo.set_tooltip_text(Some(s(tr_static_cstr("Undo the Last Trash or Rename (u)"))));
+    undo.set_tooltip_text(Some(s(tr_static("Undo the Last Trash or Rename (u)"))));
     undo.set_visible(false);
     undo.connect_clicked(move |_| undo_last_file_move(app));
     undo
@@ -214,7 +213,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
     }
     row.append(&icon_label);
 
-    let name = info.name.to_bytes().to_vec();
+    let name = info.name.as_bytes().to_vec();
     let name_label = gtk::Label::new(Some(&lossy(&name)));
     name_label.set_xalign(0.0);
     name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -226,8 +225,8 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
 
     if info.is_head {
         btn.add_css_class("menu-item-current");
-        row.append(&dim_label(s(tr_static_cstr("(current)"))));
-        btn.set_tooltip_text(Some(s(tr_static_cstr("Currently checked out branch"))));
+        row.append(&dim_label(s(tr_static("(current)"))));
+        btn.set_tooltip_text(Some(s(tr_static("Currently checked out branch"))));
     } else if info.is_remote {
         btn.set_tooltip_text(Some(&lossy(&printf_s(&tr("Switch to remote tracking branch %s"), &name))));
     } else {
@@ -292,7 +291,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);
 
-    let title = dim_label(s(tr_static_cstr("Git Branches")));
+    let title = dim_label(s(tr_static("Git Branches")));
     title.set_margin_start(6);
     title.set_margin_top(2);
     title.set_margin_bottom(4);
@@ -315,7 +314,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
             sep.set_margin_bottom(4);
             list_box.append(&sep);
 
-            let rem_title = dim_label(s(tr_static_cstr("Remote Branches")));
+            let rem_title = dim_label(s(tr_static("Remote Branches")));
             rem_title.set_margin_start(6);
             rem_title.set_margin_bottom(2);
             rem_title.set_xalign(0.0);
@@ -390,8 +389,7 @@ pub fn create_explorer_bar(app: App) -> gtk::Widget {
 
     let status_branch = status_item_new();
     status_branch.add_css_class("status-branch");
-    status_branch
-        .set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
+    status_branch.set_tooltip_text(Some(s(tr_static("Git Branch of the Current Directory — Click to View Branches"))));
     status_branch.set_cursor_from_name(Some("pointer"));
     add_click(&status_branch, move || show_git_branches_popover(app));
     bar.append(&status_branch);
@@ -458,7 +456,7 @@ pub fn create_preview_bar(app: App) -> gtk::Widget {
     bar.append(&status_selection);
 
     let status_location = status_item_new();
-    status_location.set_tooltip_text(Some(s(tr_static_cstr("Path of the value at the cursor (y copies it)"))));
+    status_location.set_tooltip_text(Some(s(tr_static("Path of the value at the cursor (y copies it)"))));
     bar.append(&status_location);
 
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -507,29 +505,29 @@ pub fn status_bar_show_location(app: App) {
 /// language mode
 fn status_type_label(name: &[u8], type_: &[u8], kind: FileKind, content_type: Option<&str>) -> String {
     let fixed = match type_ {
-        b"dir" => Some(tr_static_cstr("Folder")),
-        b"bookmark" => Some(tr_static_cstr("Bookmark")),
-        b"bm_folder" => Some(tr_static_cstr("Bookmark Folder")),
-        b"notebook" => Some(tr_static_cstr("Notebook")),
-        b"remote" => Some(tr_static_cstr("Remote Machine")),
-        b"local_machine" => Some(tr_static_cstr("Local Machine")),
-        b"machine_disks" | b"remote_disks" => Some(tr_static_cstr("Disks")),
-        b"containers" => Some(tr_static_cstr("Containers")),
-        b"container" => Some(tr_static_cstr("Container")),
-        b"machine_wsl" => Some(c"WSL"),
-        b"wsl_distro" => Some(tr_static_cstr("WSL Distribution")),
-        b"disk" | b"remote_disk" => Some(tr_static_cstr("Disk")),
-        b"remote_folder" => Some(tr_static_cstr("Remote Folder")),
-        b"trash" => Some(tr_static_cstr("Trash")),
-        b"trash_note" => Some(tr_static_cstr("Trashed Note")),
-        b"note" | b"buffer" => Some(tr_static_cstr("Note")),
+        b"dir" => Some(tr_static("Folder")),
+        b"bookmark" => Some(tr_static("Bookmark")),
+        b"bm_folder" => Some(tr_static("Bookmark Folder")),
+        b"notebook" => Some(tr_static("Notebook")),
+        b"remote" => Some(tr_static("Remote Machine")),
+        b"local_machine" => Some(tr_static("Local Machine")),
+        b"machine_disks" | b"remote_disks" => Some(tr_static("Disks")),
+        b"containers" => Some(tr_static("Containers")),
+        b"container" => Some(tr_static("Container")),
+        b"machine_wsl" => Some("WSL"),
+        b"wsl_distro" => Some(tr_static("WSL Distribution")),
+        b"disk" | b"remote_disk" => Some(tr_static("Disk")),
+        b"remote_folder" => Some(tr_static("Remote Folder")),
+        b"trash" => Some(tr_static("Trash")),
+        b"trash_note" => Some(tr_static("Trashed Note")),
+        b"note" | b"buffer" => Some(tr_static("Note")),
         _ => None,
     };
     if let Some(label) = fixed {
         return s(label).to_owned();
     }
     if let Some(label) = file_kind_label(kind) {
-        return ctr("file kind", label.to_str().unwrap_or_default()).to_string_lossy().into_owned();
+        return ctr("file kind", label);
     }
     // The content type of the previewed text also finds scripts without extension (#!)
     #[cfg(have_gsv)]
@@ -545,24 +543,24 @@ fn status_type_label(name: &[u8], type_: &[u8], kind: FileKind, content_type: Op
     if !ext.is_empty() {
         return lossy(&ext.to_ascii_uppercase());
     }
-    s(tr_static_cstr("Plain Text")).to_owned()
+    s(tr_static("Plain Text")).to_owned()
 }
 
 fn sort_label(mode: SortMode) -> &'static str {
     match mode {
-        SortMode::Date => s(tr_static_cstr("⇅ Date")),
-        SortMode::Size => s(tr_static_cstr("⇅ Size")),
-        SortMode::Ext => s(tr_static_cstr("⇅ Ext")),
-        SortMode::Name => s(tr_static_cstr("⇅ Name")),
+        SortMode::Date => s(tr_static("⇅ Date")),
+        SortMode::Size => s(tr_static("⇅ Size")),
+        SortMode::Ext => s(tr_static("⇅ Ext")),
+        SortMode::Name => s(tr_static("⇅ Name")),
     }
 }
 
-fn sort_tip(mode: SortMode) -> &'static CStr {
+fn sort_tip(mode: SortMode) -> &'static str {
     match mode {
-        SortMode::Date => tr_static_cstr("Sorted by Date (Newest First)"),
-        SortMode::Size => tr_static_cstr("Sorted by Size (Largest First)"),
-        SortMode::Ext => tr_static_cstr("Sorted by Extension"),
-        SortMode::Name => tr_static_cstr("Sorted by Name"),
+        SortMode::Date => tr_static("Sorted by Date (Newest First)"),
+        SortMode::Size => tr_static("Sorted by Size (Largest First)"),
+        SortMode::Ext => tr_static("Sorted by Extension"),
+        SortMode::Name => tr_static("Sorted by Name"),
     }
 }
 
@@ -588,16 +586,16 @@ fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
             git.as_ref().map_or((false, false, 0, 0), |g| (g.has_changes(), g.has_upstream(), g.ahead(), g.behind()));
         let changes = in_scanned_repo && has_changes;
         let upstream = in_scanned_repo && has_upstream;
-        let mut text = printf_s(c"⎇ %s", branch);
+        let mut text = printf_s("⎇ %s", branch);
         if changes {
             text.extend_from_slice(b" *");
         }
         if upstream {
             if ahead > 0 {
-                text.extend(printf_u(c" ↑%u", &[ahead]));
+                text.extend(printf_u(" ↑%u", &[ahead]));
             }
             if behind > 0 {
-                text.extend(printf_u(c" ↓%u", &[behind]));
+                text.extend(printf_u(" ↓%u", &[behind]));
             }
         }
         label.set_text(&lossy(&text));
@@ -665,7 +663,7 @@ pub fn update_status_bar(app: App) {
     if let Some(sort) = &b.sort {
         let mode = sort_mode;
         sort.set_text(sort_label(mode));
-        sort.set_tooltip_text(Some(&lossy(&printf_s(&tr("%s — Click to Change (o)"), sort_tip(mode).to_bytes()))));
+        sort.set_tooltip_text(Some(&lossy(&printf_s(&tr("%s — Click to Change (o)"), sort_tip(mode).as_bytes()))));
         sort.set_visible(files_view);
     }
 
@@ -705,7 +703,7 @@ pub fn update_status_bar(app: App) {
                 (
                     preview_state_kind(app),
                     preview_state::content_type(app),
-                    preview_state::encoding(app).map(|e| e.to_bytes().to_vec()),
+                    preview_state::encoding(app).map(|e| e.as_bytes().to_vec()),
                 )
             } else {
                 (file_kind_from_name(&name), None, None)

@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::CStr;
 
 /// The program that builds a LaTeX document
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -203,11 +202,11 @@ pub fn latex_root_engine(text: &[u8]) -> LatexEngine {
 }
 
 /// The program of an engine
-pub fn latex_root_engine_name(engine: LatexEngine) -> &'static CStr {
+pub fn latex_root_engine_name(engine: LatexEngine) -> &'static str {
     match engine {
-        LatexEngine::XeLatex => c"xelatex",
-        LatexEngine::LuaLatex => c"lualatex",
-        _ => c"pdflatex",
+        LatexEngine::XeLatex => "xelatex",
+        LatexEngine::LuaLatex => "lualatex",
+        _ => "pdflatex",
     }
 }
 

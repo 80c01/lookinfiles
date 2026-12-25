@@ -27,7 +27,7 @@ fn contains(d: &mut DunnetState, cmd: &str, expected: &str) {
 }
 
 fn prompt(d: &DunnetState) -> &'static str {
-    d.prompt().to_str().unwrap()
+    d.prompt()
 }
 
 fn score(d: &DunnetState) -> i32 {

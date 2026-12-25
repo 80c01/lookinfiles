@@ -2,8 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::CStr;
-
 /// The format of a note
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NoteType {
@@ -21,18 +19,18 @@ impl NoteType {
 }
 
 struct Info {
-    str: &'static CStr,
-    ext: &'static CStr,
-    name: &'static CStr,
-    badge: &'static CStr,
+    str: &'static str,
+    ext: &'static str,
+    name: &'static str,
+    badge: &'static str,
 }
 
 /// By NoteType
 const TYPES: [Info; NOTE_TYPE_COUNT] = [
-    Info { str: c"text", ext: c".txt", name: c"Plain Text", badge: c"" },
-    Info { str: c"markdown", ext: c".md", name: c"Markdown", badge: c"md" },
-    Info { str: c"org", ext: c".org", name: c"Org-mode", badge: c"org" },
-    Info { str: c"canvas", ext: c".canvas", name: c"Canvas", badge: c"canvas" },
+    Info { str: "text", ext: ".txt", name: "Plain Text", badge: "" },
+    Info { str: "markdown", ext: ".md", name: "Markdown", badge: "md" },
+    Info { str: "org", ext: ".org", name: "Org-mode", badge: "org" },
+    Info { str: "canvas", ext: ".canvas", name: "Canvas", badge: "canvas" },
 ];
 
 const ORG_EXTS: [&[u8]; 2] = [b"org", b"org_archive"];
@@ -79,7 +77,7 @@ pub fn note_type_has_note_ext(filename: &[u8]) -> bool {
 }
 
 /// The name of a type in notes.xml
-pub fn note_type_to_str(t: NoteType) -> &'static CStr {
+pub fn note_type_to_str(t: NoteType) -> &'static str {
     info(t).str
 }
 
@@ -87,7 +85,7 @@ pub fn note_type_to_str(t: NoteType) -> &'static CStr {
 /// filename
 pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> NoteType {
     if let Some(s) = str {
-        if let Some(t) = NoteType::ALL.into_iter().find(|&t| s.eq_ignore_ascii_case(info(t).str.to_bytes())) {
+        if let Some(t) = NoteType::ALL.into_iter().find(|&t| s.eq_ignore_ascii_case(info(t).str.as_bytes())) {
             return t;
         }
         if s.eq_ignore_ascii_case(b"rich") {
@@ -98,17 +96,17 @@ pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> NoteType {
 }
 
 /// The file extension of a type (with its dot)
-pub fn note_type_ext(t: NoteType) -> &'static CStr {
+pub fn note_type_ext(t: NoteType) -> &'static str {
     info(t).ext
 }
 
 /// The name of a type shown to the user
-pub fn note_type_name(t: NoteType) -> &'static CStr {
+pub fn note_type_name(t: NoteType) -> &'static str {
     info(t).name
 }
 
 /// The badge of a type in the notes view ("" for plain text)
-pub fn note_type_badge(t: NoteType) -> &'static CStr {
+pub fn note_type_badge(t: NoteType) -> &'static str {
     info(t).badge
 }
 
@@ -117,5 +115,5 @@ pub fn note_type_from_badge(badge: &[u8]) -> NoteType {
     if badge.is_empty() {
         return NoteType::Text;
     }
-    NoteType::ALL.into_iter().find(|&t| info(t).badge.to_bytes() == badge).unwrap_or(NoteType::Text)
+    NoteType::ALL.into_iter().find(|&t| info(t).badge.as_bytes() == badge).unwrap_or(NoteType::Text)
 }

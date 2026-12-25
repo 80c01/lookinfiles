@@ -7,7 +7,6 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
@@ -16,7 +15,7 @@ const CANCEL_STEP: u32 = 256;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitAuthorStats {
     /// Valid UTF-8, "?" for none
-    pub name: CString,
+    pub name: String,
     pub commits: u32,
     /// Unix times of the first and the last commit
     pub first: i64,
@@ -127,7 +126,7 @@ pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: i32, author: &
     let i = match s.by_author.get(name) {
         Some(&i) => i,
         None => {
-            s.authors.push(GitAuthorStats { name: glib::cstring(name), commits: 0, first: time, last: time });
+            s.authors.push(GitAuthorStats { name: glib::lossy(name), commits: 0, first: time, last: time });
             s.by_author.insert(name.to_vec(), s.authors.len() - 1);
             s.authors.len() - 1
         }
@@ -139,8 +138,8 @@ pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: i32, author: &
 }
 
 /// g_utf8_collate() of two names
-fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
-    glib::utf8_collate(a.to_bytes(), b.to_bytes()).cmp(&0)
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    glib::utf8_collate(a.as_bytes(), b.as_bytes()).cmp(&0)
 }
 
 /// Most commits first, then by name
@@ -151,7 +150,7 @@ fn by_commits(a: &GitAuthorStats, b: &GitAuthorStats) -> std::cmp::Ordering {
 /// The authors sorted, most commits first (after the last git_stats_add())
 pub fn git_stats_finish(s: &mut GitStats) {
     s.authors.sort_by(by_commits);
-    s.by_author = s.authors.iter().enumerate().map(|(i, a)| (a.name.to_bytes().to_vec(), i)).collect();
+    s.by_author = s.authors.iter().enumerate().map(|(i, a)| (a.name.as_bytes().to_vec(), i)).collect();
 }
 
 /// The statistics of the commits of HEAD in the work tree at root; None if

@@ -11,7 +11,6 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::CStr;
 
 const MAX_DEPTH: i32 = 128;
 
@@ -89,7 +88,7 @@ impl Parser<'_> {
         self.at(self.pos)
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
             let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
@@ -100,7 +99,7 @@ impl Parser<'_> {
                     col += 1;
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             // The message was a C string
             self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
         }

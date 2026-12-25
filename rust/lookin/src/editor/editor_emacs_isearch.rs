@@ -125,7 +125,7 @@ fn isearch_update(tab: &Tab) {
     let search = Search::new(&q, is.regexp);
     let (mut total, mut index) = (0, 0);
     if let Some(search) = search.as_ref().ok().filter(|_| !q.is_empty()) {
-        let lazy = isearch_tag(&buffer, ISEARCH_LAZY_TAG, c"@editor_match");
+        let lazy = isearch_tag(&buffer, ISEARCH_LAZY_TAG, "@editor_match");
         let all = search.all(&buffer, 0, None, ISEARCH_MAX_LAZY);
         total = all.len();
         index = all.iter().filter(|m| is.has && m.start <= is.ms).count();
@@ -136,7 +136,7 @@ fn isearch_update(tab: &Tab) {
     let mut cur = if is.has {
         let s = buffer.iter_at_offset(is.ms);
         let e = buffer.iter_at_offset(is.me);
-        buffer.apply_tag(&isearch_tag(&buffer, ISEARCH_TAG, c"@editor_match_current"), &s, &e);
+        buffer.apply_tag(&isearch_tag(&buffer, ISEARCH_TAG, "@editor_match_current"), &s, &e);
         if is.forward {
             e
         } else {

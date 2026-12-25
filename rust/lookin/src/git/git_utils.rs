@@ -11,7 +11,6 @@ use crate::glib;
 use crate::theme::palette::palette_color;
 use git2::{BranchType, ObjectType, Repository, Status, StatusOptions, StatusShow};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
@@ -159,7 +158,7 @@ pub fn git_relative_path(path: &[u8]) -> Option<Vec<u8>> {
 /// Explorer badge: the status letter in bold, in the role's colour
 fn badge_markup(role: i32, letter: &[u8]) -> Vec<u8> {
     let colour = palette_color(role);
-    [b"<span foreground=\"", colour.to_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
+    [b"<span foreground=\"", colour.as_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
 }
 
 /// Full path -> badge markup
@@ -406,7 +405,7 @@ pub fn git_read_branch(dir: &[u8]) -> Option<Vec<u8>> {
 /// A branch of a repository
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchInfo {
-    pub name: CString,
+    pub name: String,
     /// Checked out
     pub is_head: bool,
     /// A remote-tracking branch (origin/main)
@@ -422,11 +421,11 @@ fn compare_branches(ba: &GitBranchInfo, bb: &GitBranchInfo) -> std::cmp::Orderin
     if ba.is_remote != bb.is_remote {
         return if ba.is_remote { Greater } else { Less };
     }
-    glib::ascii_casecmp(ba.name.to_bytes(), bb.name.to_bytes())
+    glib::ascii_casecmp(ba.name.as_bytes(), bb.name.as_bytes())
 }
 
 fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> GitBranchInfo {
-    GitBranchInfo { name: glib::cstring(name), is_head, is_remote }
+    GitBranchInfo { name: glib::lossy(name), is_head, is_remote }
 }
 
 /// The repository of the work tree dir is in
@@ -570,15 +569,15 @@ pub fn git_read_head_blob(path: &[u8]) -> Option<Vec<u8>> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitCommitInfo {
     /// Full SHA in hex
-    pub hash: CString,
-    pub short_hash: CString,
+    pub hash: String,
+    pub short_hash: String,
     /// First paragraph, on one line
-    pub subject: CString,
+    pub subject: String,
     /// Whole message, no trailing white space
-    pub message: CString,
-    pub author: CString,
+    pub message: String,
+    pub author: String,
     /// Relative date ("2 days ago")
-    pub date: CString,
+    pub date: String,
     /// Unix time of the commit
     pub time: i64,
     /// Full SHAs of the parents
@@ -586,8 +585,8 @@ pub struct GitCommitInfo {
 }
 
 /// printf of a translated "%d ..." format
-fn printf_d(format: &CStr, v: i32) -> CString {
-    glib::cstring(&glib::printf(format, &[glib::Arg::D(v)]))
+fn printf_d(format: &str, v: i32) -> String {
+    glib::lossy(&glib::printf(format, &[glib::Arg::D(v)]))
 }
 
 /// The unit an age is told in
@@ -603,7 +602,7 @@ enum AgeUnit {
 }
 
 /// "3 days ago"
-fn units_ago(n: i64, unit: AgeUnit) -> CString {
+fn units_ago(n: i64, unit: AgeUnit) -> String {
     let k = n as std::ffi::c_ulong as u64;
     let format = match unit {
         AgeUnit::Second => ntr("%d second ago", "%d seconds ago", k),
@@ -619,7 +618,7 @@ fn units_ago(n: i64, unit: AgeUnit) -> CString {
 
 /// "2 days ago" for seconds ago, with the same steps and rounding as git
 /// (show_date_relative() in date.c)
-pub fn git_relative_date(seconds: i64) -> CString {
+pub fn git_relative_date(seconds: i64) -> String {
     if seconds < 0 {
         return tr("in the future");
     }
@@ -653,10 +652,10 @@ pub fn git_relative_date(seconds: i64) -> CString {
         }
         let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as i32);
         let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as i32);
-        return glib::cstring(&glib::printf(
+        return glib::lossy(&glib::printf(
             // TRANSLATORS: "1 year, 2 months ago"
             &tr("%1$s, %2$s ago"),
-            &[glib::Arg::S(y.to_bytes()), glib::Arg::S(m.to_bytes())],
+            &[glib::Arg::S(y.as_bytes()), glib::Arg::S(m.as_bytes())],
         ));
     }
     units_ago((diff + 183) / 365, AgeUnit::Year)

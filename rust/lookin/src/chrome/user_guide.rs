@@ -4,10 +4,9 @@
 
 use crate::glib;
 use gtk4::gio;
-use std::ffi::CStr;
 
 /// The first page of the guide (its table of contents)
-pub const USER_GUIDE_HOME: &CStr = c"user-guide/README.md";
+pub const USER_GUIDE_HOME: &str = "user-guide/README.md";
 
 /// Resource path of the pages (guide.gresource.xml, made by the Makefile)
 const GUIDE_PREFIX: &str = "/org/lookin/guide/";

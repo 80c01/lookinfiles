@@ -40,7 +40,6 @@ use lookin::editor::editor_tagbar::{
     editor_tagbar_wrap,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -83,9 +82,8 @@ fn path_of(path: &str) -> String {
     }
 }
 
-fn message(tab: &EditorTab, text: &CStr) {
+fn message(tab: &EditorTab, text: &str) {
     let name = crate::support::text(&tab.name).unwrap_or_default();
-    let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
 }
 

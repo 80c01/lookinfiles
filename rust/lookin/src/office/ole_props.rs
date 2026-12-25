@@ -8,7 +8,6 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
 use crate::office::ole_reader::OleReader;
 use crate::preview::preview_doc::DocWriter;
-use std::ffi::{CStr, CString};
 
 const PROPS_MAX_BYTES: usize = 1024 * 1024;
 
@@ -87,8 +86,8 @@ pub fn ole_properties_new() -> OleProperties {
     OleProperties::default()
 }
 
-fn convert(s: &[u8], from: &CStr) -> Option<Vec<u8>> {
-    glib::convert(s, c"UTF-8", from)
+fn convert(s: &[u8], from: &str) -> Option<Vec<u8>> {
+    glib::convert(s, "UTF-8", from)
 }
 
 /// 8-bit text in a Windows code page as UTF-8
@@ -98,13 +97,13 @@ fn from_codepage(s: &[u8], codepage: i32) -> Vec<u8> {
         out = Some(glib::until_nul(s).to_vec());
     } else {
         let name = if codepage == 1252 || codepage <= 0 {
-            c"WINDOWS-1252".to_owned()
+            "WINDOWS-1252".to_owned()
         } else if codepage == 10000 {
-            c"MACINTOSH".to_owned()
+            "MACINTOSH".to_owned()
         } else {
-            glib::cstring(format!("CP{codepage}").as_bytes())
+            format!("CP{codepage}")
         };
-        out = out.or_else(|| convert(s, &name)).or_else(|| convert(s, c"WINDOWS-1252"));
+        out = out.or_else(|| convert(s, &name)).or_else(|| convert(s, "WINDOWS-1252"));
     }
     let out = out.unwrap_or_else(|| glib::until_nul(s).to_vec());
     let out = if glib::utf8_valid(&out) { out } else { glib::make_valid(&out) };
@@ -288,7 +287,7 @@ pub fn ole_properties_read(ole: &mut OleReader) -> Option<OleProperties> {
 }
 
 fn format_time(t: i64) -> Option<Vec<u8>> {
-    glib::format_local_time(t, c"%Y-%m-%d %H:%M")
+    glib::format_local_time(t, "%Y-%m-%d %H:%M")
 }
 
 /// "%d page" in the plural n asks for
@@ -309,13 +308,13 @@ fn slides(n: i32) -> Vec<u8> {
     count_text("%d slide", "%d slides", n)
 }
 
-fn field(doc: &mut DocWriter, label: &CStr, value: &[u8]) {
-    doc.field(label.to_bytes(), value);
+fn field(doc: &mut DocWriter, label: &str, value: &[u8]) {
+    doc.field(label.as_bytes(), value);
 }
 
 /// The summary card: a field per property given
 pub fn ole_properties_card(doc: &mut DocWriter, p: &OleProperties) {
-    let mut text = |label: CString, s: &Option<Vec<u8>>| {
+    let mut text = |label: String, s: &Option<Vec<u8>>| {
         if let Some(v) = s {
             field(doc, &label, v);
         }

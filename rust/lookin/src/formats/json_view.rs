@@ -10,7 +10,6 @@ use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
-use std::ffi::CStr;
 use std::sync::Arc;
 
 /// Most lines written; the rest is replaced by a note
@@ -104,7 +103,7 @@ impl Parser {
         self.pos < self.text.len()
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
             let (mut line, mut col) = (1u32, 1u32);
             for &c in &self.text[..self.pos.min(self.text.len())] {
@@ -115,7 +114,7 @@ impl Parser {
                     col = col.wrapping_add(1);
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             // The message was a C string
             self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
         }

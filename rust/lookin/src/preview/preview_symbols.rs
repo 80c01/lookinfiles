@@ -25,15 +25,8 @@ fn scan(text: &[u8], lang: CodeLang, first_line: i32, cancel: &gio::Cancellable)
     let syms = code_scan_text(text, lang, None);
     let mut entries = Vec::new();
     for s in syms.iter().take_while(|_| !cancel.is_cancelled()) {
-        let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-        let mut e = CodeOutlineEntry::new(
-            &s.name.to_string_lossy(),
-            detail.as_deref(),
-            None,
-            s.kind,
-            s.line + first_line,
-            s.column,
-        );
+        let detail = s.signature.as_deref();
+        let mut e = CodeOutlineEntry::new(s.name.as_str(), detail, None, s.kind, s.line + first_line, s.column);
         e.declaration = s.declaration;
         entries.push(e);
     }

@@ -69,15 +69,11 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".git-stats { padding: 6px 14px 14px 14px; }.git-stats .git-stats-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-stats .git-stats-summary { color: @fg_text; }.git-stats .git-chart { font-size: @size_small; }.git-stats .git-author { color: @fg_text; }.git-stats .git-author-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }");
+    theme_add_css_str(".git-stats { padding: 6px 14px 14px 14px; }.git-stats .git-stats-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-stats .git-stats-summary { color: @fg_text; }.git-stats .git-chart { font-size: @size_small; }.git-stats .git-author { color: @fg_text; }.git-stats .git-author-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }");
 }
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 fn cancel_read(v: &Inner) {
@@ -115,11 +111,11 @@ fn show_authors(v: &Inner, s: Option<&GitStats>) {
     let shown = min(authors.len() as u32, AUTHORS_SHOWN);
     for (i, a) in authors.iter().take(shown as usize).enumerate() {
         let row = i as i32;
-        let name = cell(grid, &a.name.to_string_lossy(), "git-author", 0, row, false);
+        let name = cell(grid, a.name.as_str(), "git-author", 0, row, false);
         name.set_ellipsize(pango::EllipsizeMode::End);
         name.set_max_width_chars(32);
         cell(grid, &a.commits.to_string(), "git-author", 1, row, true);
-        let share = printf(c"%.0f %%", &[Arg::F(100.0 * a.commits as f64 / max(s.commits, 1) as f64)]);
+        let share = printf("%.0f %%", &[Arg::F(100.0 * a.commits as f64 / max(s.commits, 1) as f64)]);
         cell(grid, &text(share), "git-author-dim", 2, row, true);
         let (first, last) = (month_of(a.first), month_of(a.last));
         let span = if first == last { first } else { format!("{first} – {last}") };
@@ -134,7 +130,7 @@ fn show_authors(v: &Inner, s: Option<&GitStats>) {
 
 fn summary_text(s: &GitStats) -> String {
     if s.commits == 0 {
-        return tr_text("No commits in this repository.");
+        return tr("No commits in this repository.");
     }
     let (first, last) = (month_of(s.first), month_of(s.last));
     let format = ntr("%u commit", "%u commits", s.commits as u64);
@@ -170,7 +166,7 @@ fn start_read(v: &Rc<Inner>) {
         (s.root.clone().unwrap_or_default(), s.stats.is_none())
     };
     if empty {
-        v.summary.set_text(&tr_text("Reading the history…"));
+        v.summary.set_text(&tr("Reading the history…"));
     }
     let weak: Weak<Inner> = Rc::downgrade(v);
     let thread_cancel = cancel.clone();
@@ -185,7 +181,7 @@ fn start_read(v: &Rc<Inner>) {
             Some(stats) => show_stats(&v, Some(stats)),
             None => {
                 show_stats(&v, None);
-                v.summary.set_text(&tr_text("The history of this repository cannot be read."));
+                v.summary.set_text(&tr("The history of this repository cannot be read."));
             }
         }
     });
@@ -241,17 +237,17 @@ pub fn git_stats_view_new() -> GitStatsView {
     bx.append(&summary);
 
     let charts = [GitChart::Calendar, GitChart::Punch, GitChart::Months].map(git_stats_chart_new);
-    add_section(&bx, &tr_text("The Last Twelve Months"), &charts[GitChart::Calendar as usize]);
-    add_section(&bx, &tr_text("By Day of the Week and Hour (Author's Time)"), &charts[GitChart::Punch as usize]);
-    add_section(&bx, &tr_text("By Month"), &charts[GitChart::Months as usize]);
+    add_section(&bx, &tr("The Last Twelve Months"), &charts[GitChart::Calendar as usize]);
+    add_section(&bx, &tr("By Day of the Week and Hour (Author's Time)"), &charts[GitChart::Punch as usize]);
+    add_section(&bx, &tr("By Month"), &charts[GitChart::Months as usize]);
 
     let authors = gtk4::Grid::new();
     authors.set_column_spacing(16);
     authors.set_row_spacing(2);
-    add_section(&bx, &tr_text("Authors"), &authors);
+    add_section(&bx, &tr("Authors"), &authors);
 
     let code = git_code_view_new();
-    add_section(&bx, &tr_text("Languages"), &git_code_view_widget(&code));
+    add_section(&bx, &tr("Languages"), &git_code_view_widget(&code));
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_hexpand(true);

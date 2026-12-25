@@ -34,7 +34,7 @@ use gtk4::pango::ffi::PANGO_SCALE;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> i32 {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
+    ROLES.iter().position(|r| r.0 == name).expect("a role") as i32
 }
 
 struct Fixture {

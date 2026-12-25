@@ -1,5 +1,6 @@
 //! theme_store: theme files, inheritance, save and the remembered choice.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size};
@@ -37,11 +38,11 @@ type GErr = Option<glib::Error>;
 
 /// PALETTE_ROLES (ROLES, generated from the header)
 fn pal(name: &str) -> i32 {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as i32
+    ROLES.iter().position(|r| r.0 == name).expect("a role of palette.h") as i32
 }
 
-fn s(p: Option<&CString>) -> Option<&str> {
-    p.map(|p| p.to_str().unwrap())
+fn s<T: AsUtf8>(p: Option<&T>) -> Option<&str> {
+    p.and_then(AsUtf8::as_utf8)
 }
 
 fn fields(t: Option<&Theme>) -> &Theme {
@@ -165,7 +166,7 @@ fn icon_set() {
     add(parse_theme("[Theme]\nname=Plain\ninherits=Retro\nicons=default\n", None, &mut error));
     add(parse_theme("[Theme]\nname=Other\ninherits=Retro\nicons=flat\n", None, &mut error));
     no_error(&error);
-    let icon_set = || theme_store_icon_set().map(|s| s.into_string().unwrap());
+    let icon_set = || theme_store_icon_set();
     assert!(themes.apply("Retro", None, None));
     assert_eq!(icon_set().as_deref(), Some("desktop"));
     assert!(themes.apply("Kid", None, None));
@@ -247,7 +248,7 @@ fn color(name: &str) -> Option<String> {
 }
 
 fn default_color(name: &str) -> Option<&'static str> {
-    palette_default(pal(name)).to_str().ok()
+    Some(palette_default(pal(name)))
 }
 
 fn apply_inheritance() {
@@ -365,7 +366,7 @@ fn choice() {
 
     // Fonts saved next to the choice, keeping it, and applied over a theme
     let mut fonts = FontChoice::default();
-    fonts.family[FontRole::Code as usize] = Some(c"Hack, monospace".to_owned());
+    fonts.family[FontRole::Code as usize] = Some("Hack, monospace".to_owned());
     fonts.size[FontRole::Ui as usize] = 15;
     assert!(theme_store_save_fonts(path.to_bytes(), &fonts).is_ok());
     clear_fonts(&mut fonts);

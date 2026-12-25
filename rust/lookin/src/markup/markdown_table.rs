@@ -14,7 +14,6 @@ use crate::theme::fonts::FontRole;
 use crate::theme::palette::{color_bytes, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 use crate::theme::fonts::FONT_SCALE_CODE;
@@ -441,9 +440,9 @@ pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], co
             border_bot.push_str("┘\n");
         }
     }
-    let mut tagged = |text: &[u8], tag: &CStr| md_out_append_tagged(out, text, Some(tag.to_bytes()));
+    let mut tagged = |text: &[u8], tag: &str| md_out_append_tagged(out, text, Some(tag.as_bytes()));
 
-    tagged(border_top.as_bytes(), c"md_table_border");
+    tagged(border_top.as_bytes(), "md_table_border");
 
     for (r, cells) in row_list.iter().enumerate() {
         let mut row_str = "│".as_bytes().to_vec();
@@ -457,11 +456,11 @@ pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], co
             row_str.extend_from_slice(" │".as_bytes());
         }
         row_str.push(b'\n');
-        tagged(&row_str, if r == 0 { c"md_table_header" } else { c"md_table" });
+        tagged(&row_str, if r == 0 { "md_table_header" } else { "md_table" });
         if r == 0 {
-            tagged(border_mid.as_bytes(), c"md_table_border");
+            tagged(border_mid.as_bytes(), "md_table_border");
         }
     }
 
-    tagged(border_bot.as_bytes(), c"md_table_border");
+    tagged(border_bot.as_bytes(), "md_table_border");
 }

@@ -54,14 +54,14 @@ fn branches() {
     let b = git_remote_parse_branches(out);
     assert_eq!(b.len(), 3);
     let i = &b[0];
-    assert_eq!(i.name.to_str(), Ok("dev"));
+    assert_eq!(i.name, "dev");
     assert!(!i.is_head);
     let i = &b[1];
-    assert_eq!(i.name.to_str(), Ok("main"));
+    assert_eq!(i.name, "main");
     assert!(i.is_head);
     assert!(!i.is_remote);
     let i = &b[2];
-    assert_eq!(i.name.to_str(), Ok("origin/main"));
+    assert_eq!(i.name, "origin/main");
     assert!(i.is_remote);
 }
 

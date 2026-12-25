@@ -26,7 +26,6 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const RESPONSE_GO: i32 = 1;
@@ -194,7 +193,7 @@ fn factory() -> gtk4::SignalListItemFactory {
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}</span>",
             esc(&it.name),
-            esc(&color.to_string_lossy()),
+            esc(color.as_str()),
             esc(&it.kind),
             if it.detail.is_some() { " · " } else { "" },
             esc(it.detail.as_deref().unwrap_or_default()),
@@ -208,12 +207,12 @@ fn factory() -> gtk4::SignalListItemFactory {
 }
 
 /// The dialog over the symbols of store
-fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
+fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &str) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(560);
     dialog.set_default_response(RESPONSE_GO);
     // Same margins as the other dialogs
@@ -225,7 +224,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr("Filter the symbols by name").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Filter the symbols by name")));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     entry.set_hexpand(true);
@@ -322,7 +321,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     let n = store.n_items();
     // TRANSLATORS: %2$s is where the symbols come from, e.g. "built-in scanner"
     let format = ntr("%1$u symbol (%2$s)", "%1$u symbols (%2$s)", n as u64);
-    let hint = printf(&format, &[Arg::U(n), Arg::S(source.to_bytes())]);
+    let hint = printf(&format, &[Arg::U(n), Arg::S(source.as_bytes())]);
     let note = gtk4::Label::new(Some(&String::from_utf8_lossy(&hint)));
     note.add_css_class("dim-label");
     note.set_xalign(0.0);
@@ -367,7 +366,7 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
 }
 
 /// The outline collected: the picker, or a message when there is none
-fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, message: CodeNavMessageFunc) {
+fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &str, message: CodeNavMessageFunc) {
     if app_window(app).is_some_and(|w| is_open(&w)) {
         return;
     }
@@ -382,7 +381,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, 
         return;
     }
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-    let heading = ctr("symbol kind", "heading").to_string_lossy().into_owned();
+    let heading = ctr("symbol kind", "heading");
     for e in entries {
         fn s(s: &Option<String>) -> Option<&[u8]> {
             s.as_deref().map(str::as_bytes)
@@ -400,11 +399,7 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, 
         store.append(&glib::BoxedAnyObject::new(Item {
             name: e.name.clone(),
             detail: detail.filter(|d| !d.is_empty()).map(|d| String::from_utf8_lossy(&d).into_owned()),
-            kind: if heading_row {
-                heading.clone()
-            } else {
-                code_symbol_kind_name(e.kind).to_string_lossy().into_owned()
-            },
+            kind: if heading_row { heading.clone() } else { code_symbol_kind_name(e.kind).to_string() },
             kind_id: e.kind,
             heading: heading_row,
             line: e.line,

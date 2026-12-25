@@ -19,7 +19,7 @@ use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
 use crate::explorer::tree_nav::tree_nav_set_view;
 use crate::gettext::tr;
-use crate::glib::{cstring, printf_s, printf_u};
+use crate::glib::{printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::remote_search::remote_search_all_files;
 use crate::theme::icons::{file_type_image, file_type_image_update};
@@ -73,22 +73,18 @@ fn cs(b: &[u8]) -> CString {
     CString::new(b).unwrap_or_default()
 }
 
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    crate::gettext::tr_static_cstr(msgid)
-}
-
 fn update_note(p: &Picker, matches: u32) {
     let text: Vec<u8> = match &*p.files.borrow() {
-        None => tr_cstr("Listing the project files…").to_bytes().to_vec(),
+        None => tr("Listing the project files…").into_bytes(),
         Some(files) if p.recent_mode.get() => printf_u(
-            tr_cstr("%1$u of %2$u recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file"),
+            &tr("%1$u of %2$u recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file"),
             &[matches, files.len() as u32],
         ),
         Some(files) => printf_u(
-            if p.truncated.get() {
-                tr_cstr("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
+            &if p.truncated.get() {
+                tr("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
             } else {
-                tr_cstr("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
+                tr("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
             },
             &[matches, files.len() as u32],
         ),
@@ -257,7 +253,7 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
     let Some(row) = item.child() else { return };
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel));
     if let Some(image) = row.first_child() {
-        let name = cs(&rel[base..]);
+        let name = crate::glib::lossy(&rel[base..]);
         if let Some(image) = image.downcast_ref::<gtk4::Image>() {
             file_type_image_update(image, &name, is_folder);
         }
@@ -313,7 +309,7 @@ fn choose(p: &Picker, edit: bool) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
+        notice(app, Some(&printf_s(&tr("“%s” no longer exists"), &path)), false);
         return;
     }
     if is_folder {
@@ -400,12 +396,12 @@ fn destroy_dialog(p: &Picker) {
 }
 
 /// The dialog, its list empty
-fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
+fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
     let window = app_window(app);
-    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Edit").to_string_lossy(), RESPONSE_EDIT);
-    dialog.add_button(&tr("_Open").to_string_lossy(), RESPONSE_SHOW);
+    let dialog = AppDialog::new(Some(title), window.as_ref());
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Edit"), RESPONSE_EDIT);
+    dialog.add_button(&tr("_Open"), RESPONSE_SHOW);
     dialog.set_width(640);
     dialog.set_default_response(RESPONSE_SHOW);
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -416,7 +412,7 @@ fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
     dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&placeholder.to_string_lossy()));
+    entry.set_placeholder_text(Some(placeholder));
     entry.set_search_delay(60);
     area.append(&entry);
 
@@ -524,8 +520,9 @@ pub fn quick_open_show(app: App) {
     let root = code_index_project_root(&base);
     // the machine's name for its folder
     let root_name = root.as_deref().and_then(|r| remote_path::display_name(app, r));
-    let title = cstring(&printf_s(tr_cstr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
-    let p = picker_new(app, &title, tr_cstr("Type part of a file name or path"));
+    let title =
+        crate::glib::lossy(&printf_s(&tr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
+    let p = picker_new(app, &title, &tr("Type part of a file name or path"));
     p.root.replace(root.clone());
 
     let cancel = p.cancellable.clone();
@@ -549,8 +546,8 @@ pub fn quick_open_show_recent(app: App) {
     }
     let p = picker_new(
         app,
-        crate::gettext::tr_static_cstr("Recent Folders and Files"),
-        tr_cstr("Type part of a folder or file name"),
+        crate::gettext::tr_static("Recent Folders and Files"),
+        &tr("Type part of a folder or file name"),
     );
     p.recent_mode.set(true);
     let mut folders = HashSet::new();

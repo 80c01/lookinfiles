@@ -48,7 +48,7 @@ struct FilePlace {
 /// The place of a view's file, until forgotten
 type PlaceCell = RefCell<Option<Rc<FilePlace>>>;
 
-/// path below dir ("src/main.c"), None when it is not inside dir
+/// path below dir ("src/main."), None when it is not inside dir
 fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
     let d = dir?;
     let mut len = d.len();
@@ -198,8 +198,7 @@ pub fn editor_info_update_line_diag(
             Severity::Warning => tr("Warning: "),
             _ => tr("Info: "),
         }
-        .to_string_lossy()
-        .into_owned()
+        .to_string()
     };
     let full = pfx + &String::from_utf8_lossy(&diag);
     editor_info_clear_diag_classes(target.upcast_ref());

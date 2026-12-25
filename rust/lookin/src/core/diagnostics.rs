@@ -5,7 +5,7 @@
 
 use crate::gettext::{tr, N_};
 use crate::glib::{self, cstring};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{c_int, CString};
 use std::ptr::{null, null_mut};
 
 /// A section of the diagnostics
@@ -267,7 +267,7 @@ const WHERE_BOTH: u8 = 3;
 struct Check {
     id: &'static str,
     section: DiagSection,
-    feature: &'static CStr,
+    feature: &'static str,
     programs: &'static [&'static str], // none: built in, or a check of its own (jupyter, find)
     place: u8,
     version_arg: Option<&'static str>, // compilers: what prints their version
@@ -276,7 +276,7 @@ struct Check {
 const fn ck(
     id: &'static str,
     section: DiagSection,
-    feature: &'static CStr,
+    feature: &'static str,
     programs: &'static [&'static str],
     place: u8,
     version_arg: Option<&'static str>,
@@ -285,57 +285,57 @@ const fn ck(
 }
 
 static CHECKS: &[Check] = &[
-    ck("vte", DiagSection::BuiltIn, N_(c"Embedded terminal"), &[], WHERE_LOCAL, None),
-    ck("gtksourceview", DiagSection::BuiltIn, N_(c"Syntax highlighting in the editor"), &[], WHERE_LOCAL, None),
-    ck("poppler", DiagSection::BuiltIn, N_(c"PDF preview"), &[], WHERE_LOCAL, None),
-    ck("sqlite", DiagSection::BuiltIn, N_(c"Database preview"), &[], WHERE_LOCAL, None),
-    ck("libarchive", DiagSection::BuiltIn, N_(c"7z, RAR, xz, zstd and ISO archives"), &[], WHERE_LOCAL, None),
-    ck("zstd", DiagSection::BuiltIn, N_(c"Zstandard pages of Parquet files"), &[], WHERE_LOCAL, None),
-    ck("libjpeg", DiagSection::BuiltIn, N_(c"Fast JPEG photo preview"), &[], WHERE_LOCAL, None),
-    ck("webp", DiagSection::BuiltIn, N_(c"Animated WebP pictures"), &[], WHERE_LOCAL, None),
-    ck("webkit", DiagSection::BuiltIn, N_(c"Browser tabs"), &[], WHERE_LOCAL, None),
-    ck("gstreamer", DiagSection::BuiltIn, N_(c"Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
-    ck("libssh", DiagSection::BuiltIn, N_(c"Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
+    ck("vte", DiagSection::BuiltIn, N_("Embedded terminal"), &[], WHERE_LOCAL, None),
+    ck("gtksourceview", DiagSection::BuiltIn, N_("Syntax highlighting in the editor"), &[], WHERE_LOCAL, None),
+    ck("poppler", DiagSection::BuiltIn, N_("PDF preview"), &[], WHERE_LOCAL, None),
+    ck("sqlite", DiagSection::BuiltIn, N_("Database preview"), &[], WHERE_LOCAL, None),
+    ck("libarchive", DiagSection::BuiltIn, N_("7z, RAR, xz, zstd and ISO archives"), &[], WHERE_LOCAL, None),
+    ck("zstd", DiagSection::BuiltIn, N_("Zstandard pages of Parquet files"), &[], WHERE_LOCAL, None),
+    ck("libjpeg", DiagSection::BuiltIn, N_("Fast JPEG photo preview"), &[], WHERE_LOCAL, None),
+    ck("webp", DiagSection::BuiltIn, N_("Animated WebP pictures"), &[], WHERE_LOCAL, None),
+    ck("webkit", DiagSection::BuiltIn, N_("Browser tabs"), &[], WHERE_LOCAL, None),
+    ck("gstreamer", DiagSection::BuiltIn, N_("Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
+    ck("libssh", DiagSection::BuiltIn, N_("Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
     ck(
         "ctags",
         DiagSection::Programs,
-        N_(c"Code outline and Go to Definition without a language server"),
+        N_("Code outline and Go to Definition without a language server"),
         &["ctags", "universal-ctags", "ctags-universal"],
         WHERE_LOCAL,
         None,
     ),
-    ck("latex", DiagSection::Programs, N_(c"LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
-    ck("gs", DiagSection::Programs, N_(c"PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
-    ck("dvips", DiagSection::Programs, N_(c"DVI preview"), &["dvips"], WHERE_LOCAL, None),
-    ck("ssh", DiagSection::Programs, N_(c"Remote machines"), &["ssh"], WHERE_LOCAL, None),
-    ck("python", DiagSection::Programs, N_(c"Python for Jupyter notebooks"), &["python3", "python"], WHERE_BOTH, None),
+    ck("latex", DiagSection::Programs, N_("LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
+    ck("gs", DiagSection::Programs, N_("PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
+    ck("dvips", DiagSection::Programs, N_("DVI preview"), &["dvips"], WHERE_LOCAL, None),
+    ck("ssh", DiagSection::Programs, N_("Remote machines"), &["ssh"], WHERE_LOCAL, None),
+    ck("python", DiagSection::Programs, N_("Python for Jupyter notebooks"), &["python3", "python"], WHERE_BOTH, None),
     ck(
         "jupyter",
         DiagSection::Programs,
-        N_(c"Running notebook cells (jupyter_client, ipykernel)"),
+        N_("Running notebook cells (jupyter_client, ipykernel)"),
         &[],
         WHERE_BOTH,
         None,
     ),
-    ck("git", DiagSection::Programs, N_(c"Git tab and Git badges"), &["git"], WHERE_REMOTE, None),
-    ck("grep", DiagSection::Programs, N_(c"Search in files"), &["grep"], WHERE_REMOTE, None),
+    ck("git", DiagSection::Programs, N_("Git tab and Git badges"), &["git"], WHERE_REMOTE, None),
+    ck("grep", DiagSection::Programs, N_("Search in files"), &["grep"], WHERE_REMOTE, None),
     ck(
         "find",
         DiagSection::Programs,
-        N_(c"Deep Search, Disk Usage and the Git tab (GNU find)"),
+        N_("Deep Search, Disk Usage and the Git tab (GNU find)"),
         &[],
         WHERE_REMOTE,
         None,
     ),
-    ck("c", DiagSection::Compilers, N_(c"C and C++"), &["gcc", "clang"], WHERE_BOTH, Some("--version")),
-    ck("make", DiagSection::Compilers, N_(c"Make"), &["make"], WHERE_BOTH, Some("--version")),
-    ck("cmake", DiagSection::Compilers, N_(c"CMake"), &["cmake"], WHERE_BOTH, Some("--version")),
-    ck("meson", DiagSection::Compilers, N_(c"Meson and Ninja"), &["meson", "ninja"], WHERE_BOTH, Some("--version")),
-    ck("rust", DiagSection::Compilers, N_(c"Rust (Cargo)"), &["cargo", "rustc"], WHERE_BOTH, Some("--version")),
-    ck("go", DiagSection::Compilers, N_(c"Go"), &["go"], WHERE_BOTH, Some("version")),
-    ck("java", DiagSection::Compilers, N_(c"Java (JDK)"), &["javac"], WHERE_BOTH, Some("-version")),
-    ck("dotnet", DiagSection::Compilers, N_(c".NET (C#)"), &["dotnet"], WHERE_BOTH, Some("--version")),
-    ck("node", DiagSection::Compilers, N_(c"Node.js (npm)"), &["node", "npm"], WHERE_BOTH, Some("--version")),
+    ck("c", DiagSection::Compilers, N_("C and C++"), &["gcc", "clang"], WHERE_BOTH, Some("--version")),
+    ck("make", DiagSection::Compilers, N_("Make"), &["make"], WHERE_BOTH, Some("--version")),
+    ck("cmake", DiagSection::Compilers, N_("CMake"), &["cmake"], WHERE_BOTH, Some("--version")),
+    ck("meson", DiagSection::Compilers, N_("Meson and Ninja"), &["meson", "ninja"], WHERE_BOTH, Some("--version")),
+    ck("rust", DiagSection::Compilers, N_("Rust (Cargo)"), &["cargo", "rustc"], WHERE_BOTH, Some("--version")),
+    ck("go", DiagSection::Compilers, N_("Go"), &["go"], WHERE_BOTH, Some("version")),
+    ck("java", DiagSection::Compilers, N_("Java (JDK)"), &["javac"], WHERE_BOTH, Some("-version")),
+    ck("dotnet", DiagSection::Compilers, N_(".NET (C#)"), &["dotnet"], WHERE_BOTH, Some("--version")),
+    ck("node", DiagSection::Compilers, N_("Node.js (npm)"), &["node", "npm"], WHERE_BOTH, Some("--version")),
 ];
 
 extern "C" {
@@ -387,17 +387,17 @@ fn spawn_sync(argv: &[&[u8]], quiet: bool) -> Option<Spawned> {
 /// DiagItem (diagnostics.rs): a check, what it found once checked
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DiagItem {
-    pub id: CString,
+    pub id: String,
     pub section: DiagSection,
-    pub feature: CString, // untranslated (N_()), the language of a language server
-    pub programs: Vec<CString>,
-    pub version_arg: Option<CString>,
-    pub found: Option<CString>,
+    pub feature: String, // untranslated (N_()), the language of a language server
+    pub programs: Vec<String>,
+    pub version_arg: Option<String>,
+    pub found: Option<String>,
     pub checked: bool,
 }
 
-fn item_new(id: &[u8], section: DiagSection, feature: &CStr) -> DiagItem {
-    DiagItem { id: cstring(id), section, feature: feature.to_owned(), ..Default::default() }
+fn item_new(id: &[u8], section: DiagSection, feature: &str) -> DiagItem {
+    DiagItem { id: crate::glib::lossy(id), section, feature: feature.to_owned(), ..Default::default() }
 }
 
 /// The checks of this computer, or of a remote machine
@@ -406,17 +406,17 @@ pub fn diagnostics_items(remote: bool) -> Vec<DiagItem> {
     let mut items = Vec::new();
     for c in CHECKS.iter().filter(|c| c.place & place != 0) {
         let mut item = item_new(c.id.as_bytes(), c.section, c.feature);
-        item.programs = c.programs.iter().map(|p| cstring(p.as_bytes())).collect();
-        item.version_arg = c.version_arg.map(|v| cstring(v.as_bytes()));
+        item.programs = c.programs.iter().map(|p| p.to_string()).collect();
+        item.version_arg = c.version_arg.map(|v| v.to_string());
         items.push(item);
     }
     items
 }
 
 /// A checked item that only shows detail
-pub fn diagnostics_add_info(items: &mut Vec<DiagItem>, section: DiagSection, id: &[u8], feature: &CStr, detail: &[u8]) {
+pub fn diagnostics_add_info(items: &mut Vec<DiagItem>, section: DiagSection, id: &[u8], feature: &str, detail: &[u8]) {
     let mut item = item_new(id, section, feature);
-    item.found = Some(cstring(detail));
+    item.found = Some(crate::glib::lossy(detail));
     item.checked = true;
     items.push(item);
 }
@@ -429,12 +429,7 @@ fn first_word(line: &[u8]) -> Option<Vec<u8>> {
 
 /// The item "lsp-<key>" of the language servers of a language: the
 /// programs of its command lines, none (no item) when no line parses
-pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(
-    items: &mut Vec<DiagItem>,
-    key: &[u8],
-    language: &CStr,
-    lines: &[L],
-) {
+pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(items: &mut Vec<DiagItem>, key: &[u8], language: &str, lines: &[L]) {
     let mut programs: Vec<Vec<u8>> = Vec::new();
     for line in lines {
         let Some(first) = first_word(c_text(line.as_ref())) else { continue };
@@ -447,18 +442,18 @@ pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(
     }
     let id = [&b"lsp-"[..], key].concat();
     let mut item = item_new(&id, DiagSection::LangServers, language);
-    item.programs = programs.iter().map(|p| cstring(p)).collect();
+    item.programs = programs.iter().map(|p| crate::glib::lossy(p)).collect();
     items.push(item);
 }
 
 /// The item of an id
 pub fn diagnostics_find<'a>(items: &'a [DiagItem], id: &[u8]) -> Option<&'a DiagItem> {
-    items.iter().find(|item| item.id.to_bytes() == id)
+    items.iter().find(|item| item.id.as_bytes() == id)
 }
 
 /// The item of an id, to change
 pub fn diagnostics_find_mut<'a>(items: &'a mut [DiagItem], id: &[u8]) -> Option<&'a mut DiagItem> {
-    items.iter_mut().find(|item| item.id.to_bytes() == id)
+    items.iter_mut().find(|item| item.id.as_bytes() == id)
 }
 
 /// Whether this build has the library of a built-in item
@@ -542,41 +537,41 @@ pub fn diagnostics_parse_version(line: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The build tool of a file name ("*.ext" patterns or whole names)
-fn build_tool_of(name: &[u8]) -> Option<&'static CStr> {
-    const TOOLS: &[(&[u8], &CStr)] = &[
-        (b"*.c", c"c"),
-        (b"*.h", c"c"),
-        (b"*.cc", c"c"),
-        (b"*.cpp", c"c"),
-        (b"*.cxx", c"c"),
-        (b"*.hpp", c"c"),
-        (b"*.hh", c"c"),
-        (b"*.m", c"c"),
-        (b"Makefile", c"make"),
-        (b"makefile", c"make"),
-        (b"GNUmakefile", c"make"),
-        (b"*.mk", c"make"),
-        (b"CMakeLists.txt", c"cmake"),
-        (b"*.cmake", c"cmake"),
-        (b"meson.build", c"meson"),
-        (b"*.rs", c"rust"),
-        (b"Cargo.toml", c"rust"),
-        (b"*.go", c"go"),
-        (b"go.mod", c"go"),
-        (b"*.java", c"java"),
-        (b"pom.xml", c"java"),
-        (b"build.gradle", c"java"),
-        (b"*.cs", c"dotnet"),
-        (b"*.csproj", c"dotnet"),
-        (b"*.sln", c"dotnet"),
-        (b"*.fs", c"dotnet"),
-        (b"package.json", c"node"),
-        (b"*.js", c"node"),
-        (b"*.mjs", c"node"),
-        (b"*.cjs", c"node"),
-        (b"*.ts", c"node"),
-        (b"*.jsx", c"node"),
-        (b"*.tsx", c"node"),
+fn build_tool_of(name: &[u8]) -> Option<&'static str> {
+    const TOOLS: &[(&[u8], &str)] = &[
+        (b"*.c", "c"),
+        (b"*.h", "c"),
+        (b"*.cc", "c"),
+        (b"*.cpp", "c"),
+        (b"*.cxx", "c"),
+        (b"*.hpp", "c"),
+        (b"*.hh", "c"),
+        (b"*.m", "c"),
+        (b"Makefile", "make"),
+        (b"makefile", "make"),
+        (b"GNUmakefile", "make"),
+        (b"*.mk", "make"),
+        (b"CMakeLists.txt", "cmake"),
+        (b"*.cmake", "cmake"),
+        (b"meson.build", "meson"),
+        (b"*.rs", "rust"),
+        (b"Cargo.toml", "rust"),
+        (b"*.go", "go"),
+        (b"go.mod", "go"),
+        (b"*.java", "java"),
+        (b"pom.xml", "java"),
+        (b"build.gradle", "java"),
+        (b"*.cs", "dotnet"),
+        (b"*.csproj", "dotnet"),
+        (b"*.sln", "dotnet"),
+        (b"*.fs", "dotnet"),
+        (b"package.json", "node"),
+        (b"*.js", "node"),
+        (b"*.mjs", "node"),
+        (b"*.cjs", "node"),
+        (b"*.ts", "node"),
+        (b"*.jsx", "node"),
+        (b"*.tsx", "node"),
     ];
     let dot = name.iter().rposition(|&c| c == b'.');
     TOOLS
@@ -585,8 +580,8 @@ fn build_tool_of(name: &[u8]) -> Option<&'static CStr> {
         .map(|(_, id)| *id)
 }
 
-/// The id of the build tool of a file name ("c", "make"...)
-pub fn diagnostics_build_tool_of(name: &[u8]) -> Option<&'static CStr> {
+/// The id of the build tool of a file name ("", "make"...)
+pub fn diagnostics_build_tool_of(name: &[u8]) -> Option<&'static str> {
     build_tool_of(name)
 }
 
@@ -623,18 +618,18 @@ fn first_line(text: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Every program of a compiler item found in PATH, with its version
-fn local_tools(item: &DiagItem, version_arg: &CStr) -> Option<Vec<u8>> {
+fn local_tools(item: &DiagItem, version_arg: &str) -> Option<Vec<u8>> {
     let mut s = Vec::new();
     for program in &item.programs {
-        let Some(path) = program_path(program.to_bytes()) else { continue };
+        let Some(path) = program_path(program.as_bytes()) else { continue };
         let mut line = None;
-        if let Some(ran) = spawn_sync(&[&path, version_arg.to_bytes()], false) {
+        if let Some(ran) = spawn_sync(&[&path, version_arg.as_bytes()], false) {
             line = first_line(&ran.out.unwrap_or_default());
             if line.is_none() {
                 line = first_line(&ran.err.unwrap_or_default()); // javac -version before Java 9
             }
         }
-        append_tool(&mut s, program.to_bytes(), &path, line.as_deref());
+        append_tool(&mut s, program.as_bytes(), &path, line.as_deref());
     }
     (!s.is_empty()).then_some(s)
 }
@@ -647,15 +642,15 @@ pub fn diagnostics_check_local(items: &mut [DiagItem]) {
         }
         item.found = None;
         let found = if item.section == DiagSection::BuiltIn {
-            built_in(item.id.to_bytes()).then(|| tr("built in").into_bytes())
-        } else if item.id.to_bytes() == b"jupyter" {
+            built_in(item.id.as_bytes()).then(|| tr("built in").into_bytes())
+        } else if item.id.as_bytes() == b"jupyter" {
             local_kernel_python()
         } else if let Some(version_arg) = &item.version_arg {
             local_tools(item, version_arg)
         } else {
-            first_in_path(&item.programs.iter().map(|p| p.to_bytes()).collect::<Vec<_>>())
+            first_in_path(&item.programs.iter().map(|p| p.as_bytes()).collect::<Vec<_>>())
         };
-        item.found = found.map(|f| cstring(&f));
+        item.found = found.map(|f| crate::glib::lossy(&f));
         item.checked = true;
     }
 }
@@ -673,9 +668,9 @@ pub fn diagnostics_remote_command(items: &[DiagItem]) -> Vec<u8> {
     s.extend_from_slice(b"echo @@versions; ");
     for item in items {
         let Some(version_arg) = &item.version_arg else { continue };
-        let arg = shell_quote(version_arg.to_bytes());
+        let arg = shell_quote(version_arg.as_bytes());
         for program in &item.programs {
-            let q = shell_quote(program.to_bytes());
+            let q = shell_quote(program.as_bytes());
             for piece in [
                 &b"if command -v "[..],
                 &q,
@@ -697,7 +692,7 @@ pub fn diagnostics_remote_command(items: &[DiagItem]) -> Vec<u8> {
     let mut seen: Vec<&[u8]> = Vec::new();
     for item in items {
         for program in &item.programs {
-            let program = program.to_bytes();
+            let program = program.as_bytes();
             if seen.contains(&program) {
                 continue;
             }
@@ -749,7 +744,7 @@ fn section_text(sec: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<Vec<u8>> {
 fn remote_tools(item: &DiagItem, versions: Option<&[u8]>) -> Option<Vec<u8>> {
     let mut s = Vec::new();
     let lines: Vec<&[u8]> = versions.unwrap_or_default().split(|&c| c == b'\n').collect();
-    for program in item.programs.iter().map(|p| p.to_bytes()) {
+    for program in item.programs.iter().map(|p| p.as_bytes()) {
         for line in &lines {
             let mut f = line.splitn(3, |&c| c == b'\t');
             let (Some(name), Some(path)) = (f.next(), f.next()) else { continue };
@@ -783,7 +778,7 @@ pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option
             continue;
         }
         item.found = None;
-        let id = item.id.to_bytes();
+        let id = item.id.as_bytes();
         let found = if item.version_arg.is_some() {
             remote_tools(item, versions)
         } else if id == b"find" {
@@ -794,13 +789,13 @@ pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option
             let found = item.programs.iter().find_map(|p| {
                 paths
                     .iter()
-                    .find(|(q, _)| *q == p.to_bytes())
+                    .find(|(q, _)| *q == p.as_bytes())
                     .map(|(_, path)| path.as_slice())
                     .filter(|path| !path.is_empty())
             });
             found.map(<[u8]>::to_vec)
         };
-        item.found = found.map(|f| cstring(&f));
+        item.found = found.map(|f| crate::glib::lossy(&f));
         item.checked = true;
     }
     section_text(&sec, b"os")
@@ -913,15 +908,15 @@ fn packages_command(p: Option<&Packages>, family: PackageFamily) -> Option<Strin
 }
 
 /// The command installing a missing item on a system of family
-pub fn diagnostics_install_command(item: &DiagItem, family: PackageFamily) -> Option<CString> {
+pub fn diagnostics_install_command(item: &DiagItem, family: PackageFamily) -> Option<String> {
     if item.found.is_some() {
         return None;
     }
     let command = if item.section != DiagSection::LangServers {
-        packages_command(packages_of(item.id.to_bytes()), family)
+        packages_command(packages_of(item.id.as_bytes()), family)
     } else {
         // The first server that has an install command
-        item.programs.iter().find_map(|p| packages_command(packages_of(p.to_bytes()), family))
+        item.programs.iter().find_map(|p| packages_command(packages_of(p.as_bytes()), family))
     };
-    command.map(|c| cstring(c.as_bytes()))
+    command.map(|c| c.to_string())
 }

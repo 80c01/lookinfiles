@@ -54,7 +54,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }",
+        ".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }",
     );
 }
 
@@ -78,7 +78,7 @@ fn on_tick(ind: &Indicator) {
     let Some(prev) = ind.prev.replace(Some(cur)) else { return };
     let percent = sysstat_cpu_percent(&prev, &cur);
     sparkline::push(&ind.chart, 0, percent);
-    ind.value.set_text(&String::from_utf8_lossy(&printf_f(c"%.0f%%", &[percent])));
+    ind.value.set_text(&String::from_utf8_lossy(&printf_f("%.0f%%", &[percent])));
 
     let mut mem = SysMemInfo::default();
     let have_mem = sysstat_host_mem(&mut mem);
@@ -116,7 +116,7 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
     btn.add_css_class("status-pill");
     btn.add_css_class("sysmon-indicator");
     btn.set_tooltip_text(Some(&String::from_utf8_lossy(
-        tr("System Monitor: CPU, memory, disks, network and processes").to_bytes(),
+        tr("System Monitor: CPU, memory, disks, network and processes").as_bytes(),
     )));
     btn.connect_clicked(move |_| {
         if !sysmon_tab_close_shown(app) {

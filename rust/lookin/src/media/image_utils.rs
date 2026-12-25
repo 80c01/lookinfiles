@@ -276,7 +276,7 @@ pub fn fit_image_expect_animation(fit: &LookinFitImage) {
 pub fn fit_image_set_animation(fit: &LookinFitImage, animation: &gdk::Paintable) {
     let imp = fit.imp();
     if imp.animation.borrow().is_some() {
-        crate::glib::return_if_fail_warning(c"fit_image_set_animation", c"fit->animation == NULL");
+        crate::glib::return_if_fail_warning("fit_image_set_animation", "fit->animation == NULL");
         return;
     }
     let weak = fit.downgrade();

@@ -11,6 +11,7 @@
 
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, controller, find_label, key_to, label_text, next, nth, tooltip, window};
+use crate::support::utf8::AsUtf8;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -22,7 +23,7 @@ use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_filter::FilterMode;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -61,7 +62,9 @@ fn call(s: String) {
 }
 
 fn on_search(r: DeepSearchRequest) {
-    let t = |s: &Option<CString>| s.as_ref().map_or("-", |s| s.to_str().unwrap()).to_string();
+    fn t<T: AsUtf8>(s: &Option<T>) -> &str {
+        s.as_ref().and_then(AsUtf8::as_utf8).unwrap_or("-")
+    }
     call(format!(
         "[search {} ext {} min {} max {} after {} before {}]",
         t(&r.folder),

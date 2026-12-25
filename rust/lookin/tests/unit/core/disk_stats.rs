@@ -88,7 +88,7 @@ fn size_groups() {
         assert!(!disk_size_name(g).is_empty());
         assert!(!disk_size_label(g).is_empty());
     }
-    assert_eq!(disk_size_label(DISK_SIZE_1M), c"1M");
+    assert_eq!(disk_size_label(DISK_SIZE_1M), "1M");
     assert_eq!(bounds(DISK_SIZE_EMPTY), (0, 0));
     assert_eq!(bounds(DISK_SIZE_TINY), (1, 1023));
     assert_eq!(bounds(DISK_SIZE_10K), (10 * 1024, 100 * 1024 - 1));
@@ -161,7 +161,7 @@ fn format() {
     assert_eq!(disk_format_files(0), "0 files");
     let t = DiskTally { size: 2000, count: 3 };
     assert_eq!(String::from_utf8(disk_format_tally(&t)).unwrap(), "2.0\u{a0}kB (3 files)");
-    let g = String::from_utf8(disk_group_tip(c"1k to 10k", &t, 12, 8000)).unwrap();
+    let g = String::from_utf8(disk_group_tip("1k to 10k", &t, 12, 8000)).unwrap();
     assert_eq!(g, "1k to 10k\n3 files (25.0%)\n2.0\u{a0}kB (25.0%)");
 }
 

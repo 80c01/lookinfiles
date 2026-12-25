@@ -214,7 +214,7 @@ fn append_node(s: &mut Vec<u8>, n: &TabTreeNode) {
     }
     s.push(if n.vertical { b'V' } else { b'H' });
     s.push(b':');
-    s.extend_from_slice(glib::ascii_formatd(c"%.3f", n.frac).as_bytes());
+    s.extend_from_slice(glib::ascii_formatd("%.3f", n.frac).as_bytes());
     s.push(b'(');
     if let Some(f) = &n.first {
         append_node(s, f);

@@ -15,7 +15,7 @@ pub const SUITE: Suite = Suite {
 // LspSeverity (code/lsp_protocol.rs)
 
 fn source_name(path: Option<&str>) -> Option<&'static str> {
-    code_lint_source_name(path.unwrap_or_default().as_bytes()).map(|s| s.to_str().unwrap())
+    code_lint_source_name(path.unwrap_or_default().as_bytes())
 }
 
 /// The diagnostics of text
@@ -28,7 +28,7 @@ fn diags(d: &[LspDiagnostic]) -> Vec<&LspDiagnostic> {
 }
 
 fn source(d: &LspDiagnostic) -> Option<&str> {
-    d.source.as_ref().map(|s| s.to_str().unwrap())
+    d.source.as_deref()
 }
 
 fn source_names() {

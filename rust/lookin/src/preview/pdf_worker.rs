@@ -503,9 +503,9 @@ impl Job {
 }
 
 /// The message of an error, or `otherwise` when it has none
-fn error_text(e: &glib::Error, otherwise: &std::ffi::CStr) -> Vec<u8> {
+fn error_text(e: &glib::Error, otherwise: &str) -> Vec<u8> {
     if e.message().is_empty() {
-        otherwise.to_bytes().to_vec()
+        otherwise.as_bytes().to_vec()
     } else {
         e.message().as_bytes().to_vec()
     }

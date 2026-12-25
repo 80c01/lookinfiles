@@ -25,8 +25,8 @@ fn is_absolute(path: &[u8]) -> bool {
 pub fn info_parse(contents: &[u8], topdir: Option<&[u8]>) -> Option<(Vec<u8>, Vec<u8>)> {
     let kf = KeyFile::new();
     let ok = kf.load_data(contents, 0);
-    let get = |key: &std::ffi::CStr| if ok { kf.string(c"Trash Info", key) } else { None };
-    let (raw, date) = (get(c"Path"), get(c"DeletionDate"));
+    let get = |key: &str| if ok { kf.string("Trash Info", key) } else { None };
+    let (raw, date) = (get("Path"), get("DeletionDate"));
     let path = glib::uri_unescape(&raw?)?;
     if path.is_empty() || (!is_absolute(&path) && topdir.is_none()) {
         return None;

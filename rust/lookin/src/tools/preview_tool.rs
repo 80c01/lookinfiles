@@ -59,13 +59,13 @@ fn c_path(path: &Path) -> CString {
     CString::new(path_bytes(path)).unwrap_or_default()
 }
 
-fn c_name(path: &Path) -> CString {
-    CString::new(path.file_name().map_or(Vec::new(), |n| path_bytes(Path::new(n)).into_owned())).unwrap_or_default()
+fn c_name(path: &Path) -> String {
+    path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
 /// The label of a kind
 fn label(kind: FileKind) -> String {
-    file_kind_label(kind).map_or_else(|| "Text".into(), |l| l.to_string_lossy().into_owned())
+    file_kind_label(kind).map_or_else(|| "Text".into(), |l| l.to_string())
 }
 
 fn run_bench(files: &[PathBuf]) -> i32 {
@@ -80,7 +80,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
         }
         let t0 = Instant::now();
         let doc =
-            preview_format_build_file(cpath.to_bytes(), name.to_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
+            preview_format_build_file(cpath.to_bytes(), name.as_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);

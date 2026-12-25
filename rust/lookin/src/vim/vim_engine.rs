@@ -533,9 +533,9 @@ pub fn set_line_indent(e: &VimEngine, line: i32, width: i32) {
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-fn ensure_tag(buf: &gtk4::TextBuffer, name: &std::ffi::CStr, bg: &'static std::ffi::CStr) -> gtk4::TextTag {
+fn ensure_tag(buf: &gtk4::TextBuffer, name: &str, bg: &'static str) -> gtk4::TextTag {
     // bg: a palette role ("@editor_selection"), followed on theme changes
-    let tag = text_tag_create(buf, Some(name), true, &[(c"background", TagVal::S(bg))]);
+    let tag = text_tag_create(buf, Some(name), true, &[("background", TagVal::S(bg))]);
     tag.set_priority(buf.tag_table().size() - 1);
     tag
 }
@@ -551,9 +551,9 @@ impl VimEngine {
         let host = host.unwrap_or_else(|| Rc::new(NoHost));
         let e = Rc::new(VimEngine {
             handlers: RefCell::new(Vec::new()),
-            tag_visual: ensure_tag(buf, c"vim-visual", c"@editor_selection"),
-            tag_search: ensure_tag(buf, c"vim-search", c"@editor_match"),
-            tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
+            tag_visual: ensure_tag(buf, "vim-visual", "@editor_selection"),
+            tag_search: ensure_tag(buf, "vim-search", "@editor_match"),
+            tag_incsearch: ensure_tag(buf, "vim-incsearch", "@editor_match_current"),
             buf: buf.clone(),
             id: shared.new_id(),
             opt: Options::new(&shared),

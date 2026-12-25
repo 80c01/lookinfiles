@@ -602,7 +602,7 @@ fn search(query: Option<&[u8]>) -> Vec<Hit> {
     let mut found = Vec::new();
     for pass in 0..3 {
         for page in &pages {
-            let home = page.as_slice() == USER_GUIDE_HOME.to_bytes();
+            let home = page.as_slice() == USER_GUIDE_HOME.as_bytes();
             let guide = page.starts_with(b"user-guide/");
             if (pass == 0) != home || (pass == 1) != (guide && !home) {
                 continue;

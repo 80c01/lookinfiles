@@ -22,7 +22,7 @@ pub enum StampField {
     Repeat,
 }
 
-const DAY_NAMES: [&std::ffi::CStr; 7] = [c"Mon", c"Tue", c"Wed", c"Thu", c"Fri", c"Sat", c"Sun"];
+const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// OrgTimestamp
 #[repr(C)]
@@ -95,7 +95,7 @@ fn weekday_of(ts: &OrgTimestamp) -> Option<i32> {
 /// The English day name of a date, "???" when it is invalid
 pub fn org_day_name(year: i32, month: i32, day: i32) -> &'static [u8] {
     match weekday_of(&OrgTimestamp { year, month, day, ..Default::default() }) {
-        Some(d) => DAY_NAMES[d as usize].to_bytes(),
+        Some(d) => DAY_NAMES[d as usize].as_bytes(),
         None => b"???",
     }
 }
@@ -512,7 +512,7 @@ fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: bool) -> bool {
     }
     // Day name: next such day (today excluded)
     for (d, name) in DAY_NAMES.iter().enumerate() {
-        let low = name.to_bytes().to_ascii_lowercase();
+        let low = name.as_bytes().to_ascii_lowercase();
         if s.starts_with(&low) && len <= 9 && s[len - 1].is_ascii_alphabetic() {
             let today = weekday_of(ts).unwrap_or(0);
             let delta = (d as i32 - today + 7) % 7;

@@ -461,7 +461,7 @@ pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, 
     if !zip.has(b"content.xml") {
         return Err(glib::io_error(
             ::gio::IOErrorEnum::InvalidData,
-            tr("not an OpenDocument file (no content.xml)").to_bytes(),
+            tr("not an OpenDocument file (no content.xml)").as_bytes(),
         ));
     }
     let content = odp_node_parse(zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
@@ -550,7 +550,7 @@ pub fn odt_reader_pages(
         o.header.as_ref(),
         &o.body,
         o.footer.as_ref(),
-        note.as_ref().map(|n| n.to_bytes()),
+        note.as_ref().map(|n| n.as_bytes()),
         zoom,
     ))
 }

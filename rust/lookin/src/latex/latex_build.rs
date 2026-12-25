@@ -18,7 +18,7 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 /// The state of an application (in its Ext, made on first use)
 #[derive(Default)]
@@ -70,7 +70,7 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
 
 /// The PDF of the main document of the .tex file saved, when it was built
 /// (in a worker)
-fn find_pdf(saved: &CString) -> Option<CString> {
+fn find_pdf(saved: &CStr) -> Option<CString> {
     let root = task_latex_root(saved.to_bytes())?;
     let pdf = task_latex_output(&root, b".pdf");
     vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as i32).then(|| cstring(&pdf))
@@ -100,13 +100,13 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
         // Still the selected tab
         let tab = app.last_focused();
         let Some(pdf) = pdf else { return };
-        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.as_bytes())) {
+        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.to_bytes())) {
             return;
         }
-        if preview_state::is_path(app, pdf.as_bytes()) {
+        if preview_state::is_path(app, pdf.to_bytes()) {
             return;
         }
-        latex_build_show_built(app, pdf.as_bytes());
+        latex_build_show_built(app, pdf.to_bytes());
     });
 }
 

@@ -275,7 +275,6 @@ pub fn sftp_status_error(code: u32, message: &[u8]) -> gtk4::glib::Error {
     // The server's text (English) only says more for a plain failure
     let message = glib::until_nul(message);
     let own = gcode != gtk4::gio::IOErrorEnum::Failed || code == EOF || message.is_empty();
-    let text =
-        if own { fallback.to_string_lossy().into_owned() } else { String::from_utf8_lossy(message).into_owned() };
+    let text = if own { fallback.to_string() } else { String::from_utf8_lossy(message).into_owned() };
     gtk4::glib::Error::new(gcode, &text)
 }

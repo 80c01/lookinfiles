@@ -4,7 +4,6 @@
 
 use crate::glib;
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::CString;
 
 /// What an entry of a folder is
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +46,13 @@ pub struct DiskRemoteListing {
 }
 
 /// The shell command listing the folder, then every entry below it
-pub fn disk_remote_command(one_filesystem: bool) -> CString {
+pub fn disk_remote_command(one_filesystem: bool) -> String {
     let text = format!(
         "find \"$PWD\" -maxdepth 0 -printf '%y %s %b %T@ %D %i %n .\\0' 2>/dev/null && \
          find \"$PWD\" -mindepth 1{} -printf '%y %s %b %T@ %D %i %n %P\\0' 2>/dev/null; exit 0",
         if one_filesystem { " -xdev" } else { "" }
     );
-    glib::cstring(text.as_bytes())
+    text.to_string()
 }
 
 pub fn disk_remote_listing_new() -> DiskRemoteListing {

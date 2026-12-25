@@ -145,7 +145,7 @@ pub struct TorrentInfo {
     pub files: Vec<(Vec<u8>, u64)>,
 }
 
-fn parse(data: &[u8]) -> Result<TorrentInfo, std::ffi::CString> {
+fn parse(data: &[u8]) -> Result<TorrentInfo, String> {
     if data.len() < 10 {
         return Err(tr("file too small for torrent"));
     }
@@ -215,7 +215,7 @@ fn parse(data: &[u8]) -> Result<TorrentInfo, std::ffi::CString> {
 
 /// The torrent's metainfo, or why it cannot be read
 pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, Vec<u8>> {
-    parse(data).map_err(std::ffi::CString::into_bytes)
+    parse(data).map_err(String::into_bytes)
 }
 
 /// The preview of a torrent, or why it cannot be read
@@ -234,7 +234,7 @@ pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u
         );
     }
     if i.creation_date > 0 {
-        if let Some(text) = glib::format_local_time(i.creation_date, c"%Y-%m-%d %H:%M") {
+        if let Some(text) = glib::format_local_time(i.creation_date, "%Y-%m-%d %H:%M") {
             doc.field(tr("Created").as_bytes(), &text);
         }
     }

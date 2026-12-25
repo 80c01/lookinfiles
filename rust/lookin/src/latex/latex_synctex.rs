@@ -77,8 +77,8 @@ pub fn parse_edit(output: &[u8], dir: Option<&[u8]>) -> Option<(Vec<u8>, i32)> {
 /// The argument of "synctex edit -o": page (from 0), x and y in points,
 /// the PDF
 pub fn edit_arg(page: i32, x: f64, y: f64, pdf: &[u8]) -> Vec<u8> {
-    let xs = glib::ascii_formatd(c"%.2f", x);
-    let ys = glib::ascii_formatd(c"%.2f", y);
+    let xs = glib::ascii_formatd("%.2f", x);
+    let ys = glib::ascii_formatd("%.2f", y);
     let mut out = format!("{}:{xs}:{ys}:", page.wrapping_add(1)).into_bytes();
     out.extend_from_slice(pdf);
     out

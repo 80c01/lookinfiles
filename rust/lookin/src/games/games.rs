@@ -23,7 +23,7 @@ use crate::games::game_space::game_space_create_tab;
 use crate::games::game_tarot::game_tarot_create_tab;
 use crate::games::game_tetris::game_tetris_create_tab;
 use crate::games::game_zork::game_zork_create_tab;
-use crate::gettext::{ctr_static_cstr, tr};
+use crate::gettext::{ctr_static, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::glyph_image;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
@@ -33,7 +33,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 /// Longest pause allowed between two keys of the secret sequence
@@ -475,9 +474,9 @@ fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
     ));
 }
 
-fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &CStr) {
+fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &str) {
     if let Some(row) = parent.append("game", name, label, path) {
-        set_game_badge(&row, "applications-games", genre.to_bytes());
+        set_game_badge(&row, "applications-games", genre.as_bytes());
     }
 }
 
@@ -491,23 +490,11 @@ pub fn games_append_rows(root: &RowObj) {
     let tarot = tr("French Tarot");
     let belote = tr("Belote");
 
-    game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static_cstr("game genre", "Arcade"));
-    game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static_cstr("game genre", "Puzzle"));
-    game_row(
-        root,
-        "space_commander",
-        b"Space Commander",
-        "game:space_commander",
-        ctr_static_cstr("game genre", "Arcade"),
-    );
-    game_row(
-        root,
-        "street_fighter",
-        b"Street Fighter",
-        "game:street_fighter",
-        ctr_static_cstr("game genre", "Fighting"),
-    );
-    game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static_cstr("game genre", "Board"));
+    game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static("game genre", "Arcade"));
+    game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static("game genre", "Puzzle"));
+    game_row(root, "space_commander", b"Space Commander", "game:space_commander", ctr_static("game genre", "Arcade"));
+    game_row(root, "street_fighter", b"Street Fighter", "game:street_fighter", ctr_static("game genre", "Fighting"));
+    game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static("game genre", "Board"));
 
     // Card games: an expandable folder
     if let Some(folder) = root.append_container("game_folder", "card_games", cards.as_bytes(), "game_folder:cards") {
@@ -517,39 +504,21 @@ pub fn games_append_rows(root: &RowObj) {
             "cards_blackjack",
             b"Blackjack (21)",
             "game:cards_blackjack",
-            ctr_static_cstr("game genre", "Cards"),
+            ctr_static("game genre", "Cards"),
         );
         game_row(
             &folder,
             "cards_solitaire",
             solitaire.as_bytes(),
             "game:cards_solitaire",
-            ctr_static_cstr("game genre", "Cards"),
+            ctr_static("game genre", "Cards"),
         );
-        game_row(
-            &folder,
-            "cards_memory",
-            memory.as_bytes(),
-            "game:cards_memory",
-            ctr_static_cstr("game genre", "Cards"),
-        );
-        game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static_cstr("game genre", "Cards"));
-        game_row(
-            &folder,
-            "cards_belote",
-            belote.as_bytes(),
-            "game:cards_belote",
-            ctr_static_cstr("game genre", "Cards"),
-        );
+        game_row(&folder, "cards_memory", memory.as_bytes(), "game:cards_memory", ctr_static("game genre", "Cards"));
+        game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static("game genre", "Cards"));
+        game_row(&folder, "cards_belote", belote.as_bytes(), "game:cards_belote", ctr_static("game genre", "Cards"));
     }
 
-    game_row(
-        root,
-        "zork",
-        b"Zork: The Great Underground Empire",
-        "game:zork",
-        ctr_static_cstr("game genre", "Adventure"),
-    );
+    game_row(root, "zork", b"Zork: The Great Underground Empire", "game:zork", ctr_static("game genre", "Adventure"));
 }
 
 /// The Games view filled again, the selection kept when it still is there
@@ -679,16 +648,12 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         "game:tetris" => (game_tetris_create_tab(app), "Tetris".into()),
         "game:space_commander" => (game_space_create_tab(app), "Space Commander".into()),
         "game:street_fighter" => (game_fighter_create_tab(app), "Street Fighter".into()),
-        "game:chess" => (game_chess_create_tab(app), tr("Chess").to_string_lossy().into_owned()),
+        "game:chess" => (game_chess_create_tab(app), tr("Chess")),
         "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
-        "game:cards_solitaire" => {
-            (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned())
-        }
-        "game:cards_memory" => {
-            (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned())
-        }
-        "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot").to_string_lossy().into_owned()),
-        "game:cards_belote" => (game_belote_create_tab(app), tr("Belote").to_string_lossy().into_owned()),
+        "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire")),
+        "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match")),
+        "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot")),
+        "game:cards_belote" => (game_belote_create_tab(app), tr("Belote")),
         "game:zork" => (game_zork_create_tab(app), "Zork".into()),
         _ => return,
     };

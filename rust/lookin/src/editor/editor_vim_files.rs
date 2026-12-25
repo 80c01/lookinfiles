@@ -150,9 +150,7 @@ fn lines_text(tab: &Tab, l1: i32, l2: i32, fixeol: bool) -> Vec<u8> {
     if next.is_none() {
         let fb = tab_final_break(tab);
         if fb.is_empty() && fixeol && b.char_count() > 0 {
-            text.extend_from_slice(
-                text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes)).to_bytes(),
-            );
+            text.extend_from_slice(text_encoding::line_break(tab.line_ending.get().map(str::as_bytes)).as_bytes());
         }
         text.extend_from_slice(&fb);
     }

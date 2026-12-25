@@ -143,7 +143,7 @@ impl DataTree {
         self.nodes.push(node_new(kind, key, path));
         match self.nodes[parent].children.as_mut() {
             Some(children) => children.push(id),
-            None => glib::return_if_fail_warning(c"data_tree_add", c"parent != NULL && parent->children != NULL"),
+            None => glib::return_if_fail_warning("data_tree_add", "parent != NULL && parent->children != NULL"),
         }
         id
     }

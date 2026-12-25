@@ -1,13 +1,12 @@
 //! text_tags (rust/lookin/src/theme/text_tags.rs): text tags whose colours and fonts are palette / font
 //! roles, set again after a theme change. Headless.
 
-use crate::support::{assert_expected_messages, cstr, expect_message, Suite};
+use crate::support::{assert_expected_messages, expect_message, Suite};
 use gtk4::prelude::*;
 use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set};
 use lookin::theme::palette::{palette_default, palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::{text_tag_create, text_tags_refresh_all, text_tags_resolve, TagVal};
-use std::ffi::{CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "text_tags",
@@ -25,7 +24,7 @@ pub const SUITE: Suite = Suite {
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> i32 {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
+    ROLES.iter().position(|r| r.0 == name).expect("a role") as i32
 }
 
 /// A property value of text_tag_create()
@@ -40,25 +39,18 @@ enum V<'a> {
 /// and GdkRGBA properties as strings, the others of their type; an
 /// unknown property ends the list
 fn tag_make(buf: &gtk4::TextBuffer, name: Option<&str>, ensure: bool, props: &[(&str, V)]) -> gtk4::TextTag {
-    let name = name.map(cstr);
-    let pnames: Vec<CString> = props.iter().map(|p| cstr(p.0)).collect();
-    let svalues: Vec<Option<CString>> =
-        props.iter().map(|p| if let V::S(s) = p.1 { Some(cstr(s)) } else { None }).collect();
-    let values: Vec<(&CStr, TagVal)> = props
+    let values: Vec<(&str, TagVal)> = props
         .iter()
-        .enumerate()
-        .map(|(i, (_, v))| {
-            (
-                pnames[i].as_c_str(),
-                match v {
-                    V::S(_) => TagVal::S(svalues[i].as_deref().unwrap()),
-                    V::I(n) => TagVal::I(*n),
-                    V::D(d) => TagVal::D(*d),
-                },
-            )
+        .map(|&(name, v)| {
+            let value = match v {
+                V::S(s) => TagVal::S(s),
+                V::I(n) => TagVal::I(n),
+                V::D(d) => TagVal::D(d),
+            };
+            (name, value)
         })
         .collect();
-    text_tag_create(buf, name.as_deref(), ensure, &values)
+    text_tag_create(buf, name, ensure, &values)
 }
 
 fn create(buf: &gtk4::TextBuffer, name: Option<&str>, props: &[(&str, V)]) -> gtk4::TextTag {
@@ -96,8 +88,8 @@ fn resolve_of(s: &str) -> Option<String> {
     text_tags_resolve(s)
 }
 
-fn st(text: &std::ffi::CStr) -> Option<&str> {
-    text.to_str().ok()
+fn st(text: &str) -> Option<&str> {
+    Some(text)
 }
 
 fn set_color(role: &str, value: &str) {

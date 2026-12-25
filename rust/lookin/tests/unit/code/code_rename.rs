@@ -20,7 +20,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -61,10 +60,8 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-fn on_message(tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| {
-        l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap()))
-    });
+fn on_message(tab: &Tab, message: &str) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message)));
 }
 
 fn on_files(_app: App) {

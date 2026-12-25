@@ -1,10 +1,10 @@
 //! deep_search_store: saved Deep Search criteria.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{cstr, Suite};
 use lookin::core::file_types::FileFamily;
 use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::*;
-use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_store",
@@ -24,12 +24,12 @@ fn new_search() -> SavedDeepSearch {
     SavedDeepSearch::default()
 }
 
-fn dup(s: &str) -> Option<CString> {
-    Some(cstr(s))
+fn dup(s: &str) -> Option<String> {
+    Some(s.to_owned())
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn save(s: &SavedDeepSearch, path: &str) -> bool {
@@ -50,7 +50,7 @@ fn round_trip_full() {
     assert!(load(path).is_none());
 
     let mut s = new_search();
-    s.folder = dup("/home/u/projects");
+    s.folder = Some(cstr("/home/u/projects"));
     s.name = dup("*.c");
     s.extensions = dup("c, h");
     s.content = dup("  TODO: fix  ");
@@ -100,7 +100,7 @@ fn current_folder_and_category() {
     let path = path.to_str().unwrap();
 
     let mut s = new_search();
-    s.folder = dup("/ignored/when/current");
+    s.folder = Some(cstr("/ignored/when/current"));
     s.use_current_folder = true;
     s.extensions = dup("jpg");
     s.family = Some(FileFamily::Images);
@@ -187,7 +187,7 @@ fn default_name() {
     let mut s = new_search();
     assert_eq!(name_of(&s).as_deref(), Some("Deep Search"));
 
-    s.folder = dup("/home/u/Documents");
+    s.folder = Some(cstr("/home/u/Documents"));
     assert_eq!(name_of(&s).as_deref(), Some("Documents"));
 
     s.family = Some(FileFamily::Images);

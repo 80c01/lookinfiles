@@ -61,7 +61,7 @@ impl Listing {
         &self.entries()[i]
     }
     fn format(&self) -> Option<&str> {
-        self.get().format.to_str().ok()
+        Some(&self.get().format)
     }
 }
 
@@ -176,7 +176,7 @@ fn tar() {
     assert_eq!(l.format(), Some("tar archive"));
     check_tar_listing(&l);
     assert!(!l.get().incomplete);
-    assert_eq!(archive_listing_format_name(&tar), Some(c"tar archive"));
+    assert_eq!(archive_listing_format_name(&tar), Some("tar archive"));
 
     let gz = gzip(&tar);
     let gz_path = write_file("a.tgz", &gz);

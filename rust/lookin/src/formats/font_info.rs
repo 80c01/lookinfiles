@@ -7,7 +7,6 @@ use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::prelude::*;
 use std::borrow::Cow;
-use std::ffi::{CStr, CString};
 
 const MAX_FONT_FILE: usize = 32 * 1024 * 1024;
 const OTTO: u32 = 0x4F54544F;
@@ -169,7 +168,7 @@ struct Parsed {
     weight: u32,
 }
 
-fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
+fn parse(data: &[u8]) -> Result<Parsed, String> {
     let len = data.len();
     if len < 12 {
         return Err(tr("not a font file"));
@@ -230,7 +229,7 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
 
 /// The details of a font in memory, or why there are none
 pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, Vec<u8>> {
-    let p = parse(bytes).map_err(CString::into_bytes)?;
+    let p = parse(bytes).map_err(String::into_bytes)?;
     let [family, style, full_name, version, designer, manufacturer, copyright, license, license_url] = p.names;
     Ok(FontInfo {
         format: p.format,
@@ -251,29 +250,27 @@ pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, Vec<u8>> {
 
 /// The details of a font file (32 MiB at most), or why there are none
 pub fn font_info_read_file(file: &gtk4::gio::File) -> Result<FontInfo, gtk4::glib::Error> {
-    let invalid = |message: CString| {
-        gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidData, message.to_str().unwrap_or_default())
-    };
+    let invalid = |message: String| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidData, message.as_str());
     let info = file.query_info("standard::size", gtk4::gio::FileQueryInfoFlags::NONE, gtk4::gio::Cancellable::NONE)?;
     if info.size() > MAX_FONT_FILE as i64 {
         return Err(invalid(tr("font file too large")));
     }
     let (data, _) = file.load_contents(gtk4::gio::Cancellable::NONE)?;
-    font_info_parse(&data).map_err(|m| invalid(CString::new(m).unwrap_or_default()))
+    font_info_parse(&data).map_err(|m| invalid(crate::glib::lossy(&m)))
 }
 
 /// The name of an OS/2 weight class ("Semi Bold"), None for 0
-pub fn font_info_weight_name(weight: u32) -> Option<&'static CStr> {
+pub fn font_info_weight_name(weight: u32) -> Option<&'static str> {
     match weight {
         0 => None,
-        1..=149 => Some(c"Thin"),
-        150..=249 => Some(c"Extra Light"),
-        250..=349 => Some(c"Light"),
-        350..=449 => Some(c"Regular"),
-        450..=549 => Some(c"Medium"),
-        550..=649 => Some(c"Semi Bold"),
-        650..=749 => Some(c"Bold"),
-        750..=849 => Some(c"Extra Bold"),
-        _ => Some(c"Black"),
+        1..=149 => Some("Thin"),
+        150..=249 => Some("Extra Light"),
+        250..=349 => Some("Light"),
+        350..=449 => Some("Regular"),
+        450..=549 => Some("Medium"),
+        550..=649 => Some("Semi Bold"),
+        650..=749 => Some("Bold"),
+        750..=849 => Some("Extra Bold"),
+        _ => Some("Black"),
     }
 }

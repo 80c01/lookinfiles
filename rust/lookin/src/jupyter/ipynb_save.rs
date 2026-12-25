@@ -11,7 +11,8 @@ use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr;
+use crate::gettext::tr_static;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::AppDialog;
@@ -25,12 +26,8 @@ const SAVE_DELAY_MS: u64 = 1000;
 // AppResponse (dialog.h)
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
-fn tr_text(msgid: &'static str) -> String {
-    tr_static_cstr(msgid).to_string_lossy().into_owned()
-}
-
 /// The translated format with its one %s replaced by s
-fn printf_s(format: &std::ffi::CStr, s: &str) -> String {
+fn printf_s(format: &str, s: &str) -> String {
     String::from_utf8_lossy(&crate::glib::printf_s(format, s.as_bytes())).into_owned()
 }
 
@@ -52,13 +49,13 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
     }
     let Some(path) = t.path.string() else {
         if !t.closed.get() {
-            t.set_status(&tr_text("Not saved yet (Ctrl+S to choose a file)"), false);
+            t.set_status(&tr("Not saved yet (Ctrl+S to choose a file)"), false);
         }
         return;
     };
     match file_save_text(path.as_bytes(), &doc_json(t)) {
         Err(e) => {
-            let msg = printf_s(tr_static_cstr("Not saved: %s"), e.message());
+            let msg = printf_s(tr_static("Not saved: %s"), e.message());
             if !t.closed.get() {
                 t.set_status(&msg, true);
             }
@@ -67,7 +64,7 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
         Ok(()) => {
             t.dirty.set(false);
             if !t.closed.get() {
-                t.set_status(&tr_text("Saved"), false);
+                t.set_status(&tr("Saved"), false);
             }
         }
     }
@@ -76,7 +73,7 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
 /// The notebook changed: saved shortly
 pub fn ipynb_tab_mark_changed(t: &IpynbTab) {
     t.dirty.set(true);
-    t.set_status(&tr_text("Modified"), false);
+    t.set_status(&tr("Modified"), false);
     let weak = t.weak();
     t.save_source.set(glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
         if let Some(t) = weak.upgrade() {
@@ -174,14 +171,11 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
 fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
     let dlg = Dialog::new(
         t,
-        &tr_text("Replace File"),
-        &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)],
+        &tr("Replace File"),
+        &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Replace"), APP_RESPONSE_OK)],
         APP_RESPONSE_CANCEL,
     );
-    dialog_label(
-        &dlg.body(),
-        &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(t.app(), path)),
-    );
+    dialog_label(&dlg.body(), &printf_s(tr_static("%s already exists. Replace it?"), &path_display(t.app(), path)));
     dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
@@ -225,12 +219,12 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
     loop {
         let dlg = Dialog::new(
             t,
-            &tr_text("Save Notebook"),
-            &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Save"), APP_RESPONSE_OK)],
+            &tr("Save Notebook"),
+            &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Save"), APP_RESPONSE_OK)],
             APP_RESPONSE_OK,
         );
         let bx = dlg.body();
-        dialog_label(&bx, &tr_text("File name (from the notebook's folder):"));
+        dialog_label(&bx, &tr("File name (from the notebook's folder):"));
         let entry = gtk4::Entry::new();
         entry.set_text(&text);
         entry.set_activates_default(true);
@@ -248,29 +242,29 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
 
         let typed = typed_path(t, &text);
         let Ok(path) = typed else {
-            problem = Some(tr_text("Only the folder opened on the remote machine can be used."));
+            problem = Some(tr("Only the folder opened on the remote machine can be used."));
             continue;
         };
         let Some(path) = path else {
-            problem = Some(tr_text("Type a file name."));
+            problem = Some(tr("Type a file name."));
             continue;
         };
         let shown = path_display(t.app(), &path);
         let open = ipynb_tab_find_path(t.app(), path.as_bytes());
         if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
-            problem = Some(printf_s(tr_static_cstr("%s is open in another tab."), &shown));
+            problem = Some(printf_s(tr_static("%s is open in another tab."), &shown));
         } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as i32) {
-            problem = Some(printf_s(tr_static_cstr("%s is a folder."), &shown));
+            problem = Some(printf_s(tr_static("%s is a folder."), &shown));
         } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as i32) || confirm_replace(t, &path) {
             match file_save_text(path.as_bytes(), &doc_json(t)) {
                 Ok(()) => {
                     set_path(t, &path);
                     t.dirty.set(false);
-                    t.set_status(&tr_text("Saved"), false);
+                    t.set_status(&tr("Saved"), false);
                     app_emit(t.app(), AppEvent::FilesChanged);
                     return true;
                 }
-                Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),
+                Err(e) => problem = Some(printf_s(tr_static("Not saved: %s"), e.message())),
             }
         }
         // problem None: not replaced, asked again
@@ -285,21 +279,18 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
     }
     let dlg = Dialog::new(
         t,
-        &tr_text("Unsaved Notebook"),
+        &tr("Unsaved Notebook"),
         &[
-            (&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
-            (&tr_text("Close _Without Saving"), APP_RESPONSE_NO),
-            (&tr_text("_Save…"), APP_RESPONSE_OK),
+            (&tr("_Cancel"), APP_RESPONSE_CANCEL),
+            (&tr("Close _Without Saving"), APP_RESPONSE_NO),
+            (&tr("_Save…"), APP_RESPONSE_OK),
         ],
         // Destructive choice: Enter keeps the notebook
         APP_RESPONSE_CANCEL,
     );
     dialog_label(
         &dlg.body(),
-        &printf_s(
-            tr_static_cstr("%s has never been saved. Save it before closing?"),
-            &t.name.string().unwrap_or_default(),
-        ),
+        &printf_s(tr_static("%s has never been saved. Save it before closing?"), &t.name.string().unwrap_or_default()),
     );
     let response = dlg.run(None, APP_RESPONSE_CANCEL);
     drop(dlg);

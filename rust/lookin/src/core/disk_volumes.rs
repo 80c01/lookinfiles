@@ -5,7 +5,7 @@ use crate::gettext::tr;
 use crate::glib::{self, cstring};
 use gtk4::gio;
 use gtk4::gio::prelude::*;
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, CString};
 
 // DiskVolumeKind
 /// The kind of a volume
@@ -23,11 +23,11 @@ const VOLUME_IDENTIFIER_KIND_UNIX_DEVICE: &str = "unix-device";
 /// A disk: a mount with a local path, or a volume not mounted
 #[derive(Clone, Debug)]
 pub struct DiskVolume {
-    pub id: CString,
-    pub name: CString,
+    pub id: Vec<u8>,
+    pub name: String,
     /// where it is mounted, None when it is not
     pub path: Option<CString>,
-    pub device: Option<CString>,
+    pub device: Option<String>,
     pub kind: VolumeKind,
     pub can_mount: bool,
     pub can_unmount: bool,
@@ -37,7 +37,7 @@ pub struct DiskVolume {
 }
 
 impl DiskVolume {
-    fn new(id: CString, name: CString) -> DiskVolume {
+    fn new(id: Vec<u8>, name: String) -> DiskVolume {
         DiskVolume {
             id,
             name,
@@ -117,7 +117,7 @@ pub fn volume_order(a: (VolumeKind, bool, &[u8]), b: (VolumeKind, bool, &[u8])) 
 
 /// The order of the list: by kind, the mounted ones first, then by name
 pub fn disk_volume_compare(a: &DiskVolume, b: &DiskVolume) -> std::cmp::Ordering {
-    volume_order((a.kind, a.path.is_some(), a.name.to_bytes()), (b.kind, b.path.is_some(), b.name.to_bytes()))
+    volume_order((a.kind, a.path.is_some(), a.name.as_bytes()), (b.kind, b.path.is_some(), b.name.as_bytes()))
 }
 
 /// Icon names of a GIcon when it is themed
@@ -136,8 +136,8 @@ fn guess(icon: &gio::Icon, drive: Option<gio::Drive>, path: Option<&[u8]>) -> Vo
     disk_volume_kind_guess(&names, drive_removable(drive), path)
 }
 
-fn gcstring(s: impl AsRef<str>) -> CString {
-    cstring(s.as_ref().as_bytes())
+fn gcstring(s: impl AsRef<str>) -> String {
+    crate::glib::lossy(s.as_ref().as_bytes())
 }
 
 fn add_mount(out: &mut Vec<DiskVolume>, mount: &gio::Mount) {
@@ -150,7 +150,7 @@ fn add_mount(out: &mut Vec<DiskVolume>, mount: &gio::Mount) {
     if disk_volumes_find(out, path.to_bytes()).is_some() {
         return;
     }
-    let mut v = DiskVolume::new(path.clone(), gcstring(mount.name()));
+    let mut v = DiskVolume::new(path.to_bytes().to_vec(), gcstring(mount.name()));
     v.mount = Some(mount.clone());
     v.volume = mount.volume();
     v.device = v.volume.as_ref().and_then(|vol| vol.identifier(VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)).map(gcstring);
@@ -169,8 +169,8 @@ fn add_unmounted_volume(out: &mut Vec<DiskVolume>, volume: &gio::Volume) {
     let device = volume.identifier(VOLUME_IDENTIFIER_KIND_UNIX_DEVICE);
     let name = volume.name();
     let key = uuid.as_deref().or(device.as_deref()).unwrap_or(name.as_str());
-    let id = cstring(&[&b"volume:"[..], key.as_bytes()].concat());
-    if disk_volumes_find(out, id.to_bytes()).is_some() {
+    let id = [&b"volume:"[..], key.as_bytes()].concat();
+    if disk_volumes_find(out, &id).is_some() {
         return;
     }
     let mut v = DiskVolume::new(id, gcstring(&name));
@@ -189,7 +189,7 @@ pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume
     let mut out = Vec::new();
     #[cfg(not(windows))]
     {
-        let mut root = DiskVolume::new(c"/".into(), tr("File System"));
+        let mut root = DiskVolume::new("/".into(), tr("File System"));
         root.path = Some(c"/".into());
         root.kind = VolumeKind::System;
         out.push(root);
@@ -215,21 +215,21 @@ pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume
 
 /// The volume of volumes whose id is id
 pub fn disk_volumes_find<'a>(volumes: &'a [DiskVolume], id: &[u8]) -> Option<&'a DiskVolume> {
-    volumes.iter().find(|v| v.id.to_bytes() == id)
+    volumes.iter().find(|v| v.id == id)
 }
 
 /// The glyph of a kind of disk
-pub fn disk_volume_glyph(kind: VolumeKind) -> &'static CStr {
+pub fn disk_volume_glyph(kind: VolumeKind) -> &'static str {
     match kind {
-        VolumeKind::Removable => c"drive-removable",
-        VolumeKind::Optical => c"drive-optical",
-        VolumeKind::Network => c"folder-remote",
-        _ => c"root",
+        VolumeKind::Removable => "drive-removable",
+        VolumeKind::Optical => "drive-optical",
+        VolumeKind::Network => "folder-remote",
+        _ => "root",
     }
 }
 
 /// The name of a kind of disk, translated
-pub fn disk_volume_kind_name(kind: VolumeKind) -> CString {
+pub fn disk_volume_kind_name(kind: VolumeKind) -> String {
     match kind {
         VolumeKind::System => tr("System disk"),
         VolumeKind::Removable => tr("Removable disk"),

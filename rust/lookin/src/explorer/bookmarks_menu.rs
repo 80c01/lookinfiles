@@ -16,7 +16,7 @@ use crate::explorer::bookmarks::{
 };
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
@@ -96,9 +96,8 @@ pub fn bookmarks_activate_selected(app: App) {
     if bookmark_target_is_uri(&target) {
         if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
             let reason = e.message();
-            let msg =
-                crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
-            bookmark_message(app, &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
+            let msg = crate::glib::printf_strs(tr_static("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
+            bookmark_message(app, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
         }
         return;
     }
@@ -106,16 +105,10 @@ pub fn bookmarks_activate_selected(app: App) {
     // g_file_test(G_FILE_TEST_EXISTS)
     if !crate::glib::path_from_bytes(&target).exists() {
         let msg = crate::glib::printf_strs(
-            tr_static_cstr("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
+            tr_static("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
             &[&name, &target],
         );
-        if bookmark_message(
-            app,
-            &tr_text("Missing Location"),
-            &text(&msg),
-            &tr_text("_Remove"),
-            Some(&tr_text("_Keep")),
-        ) {
+        if bookmark_message(app, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep"))) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
             if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
@@ -208,10 +201,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 #[allow(clippy::too_many_arguments)]
 fn bm_menu_item(
     container: &gtk4::Box,
@@ -277,7 +266,7 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     let item = |text: &str, hint: Option<&str>, action: BookmarkAction, sensitive: bool| {
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
-    let delete = tr_text("Delete");
+    let delete = tr("Delete");
     let Some((state, any)) = bm_with(app, |b| {
         let state = node.map(|at| {
             let folder = b.is_folder(&at);
@@ -290,32 +279,32 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     };
     if let Some((folder, has_prev, has_next)) = state {
         if folder {
-            item(&tr_text("Add Bookmark Here…"), Some("a"), BookmarkAction::Add, true);
-            item(&tr_text("New Subfolder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
+            item(&tr("Add Bookmark Here…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr("New Subfolder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
             bm_menu_separator(&vbox);
-            item(&tr_text("Rename / Move…"), Some("F2"), BookmarkAction::Edit, true);
-            item(&tr_text("Delete Folder"), Some(&delete), BookmarkAction::Delete, true);
+            item(&tr("Rename / Move…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&tr("Delete Folder"), Some(&delete), BookmarkAction::Delete, true);
         } else {
-            item(&tr_text("Open"), Some("Enter"), BookmarkAction::Open, true);
-            item(&tr_text("Edit…"), Some("F2"), BookmarkAction::Edit, true);
+            item(&tr("Open"), Some("Enter"), BookmarkAction::Open, true);
+            item(&tr("Edit…"), Some("F2"), BookmarkAction::Edit, true);
             item(&delete, Some(&delete), BookmarkAction::Delete, true);
         }
         bm_menu_separator(&vbox);
-        item(&tr_text("Move Up"), Some("Shift+K"), BookmarkAction::MoveUp, has_prev);
-        item(&tr_text("Move Down"), Some("Shift+J"), BookmarkAction::MoveDown, has_next);
+        item(&tr("Move Up"), Some("Shift+K"), BookmarkAction::MoveUp, has_prev);
+        item(&tr("Move Down"), Some("Shift+J"), BookmarkAction::MoveDown, has_next);
         if !folder {
             bm_menu_separator(&vbox);
-            item(&tr_text("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
-            item(&tr_text("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
+            item(&tr("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+            item(&tr("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
         }
     } else {
-        item(&tr_text("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
-        item(&tr_text("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
+        item(&tr("Add Bookmark…"), Some("a"), BookmarkAction::Add, true);
+        item(&tr("New Folder…"), Some("Shift+A"), BookmarkAction::AddFolder, true);
     }
     bm_menu_separator(&vbox);
-    item(&tr_text("Save Workspace as Bookmark…"), None, BookmarkAction::SaveWorkspace, true);
-    item(&tr_text("Sort A–Z / Z–A"), Some("o"), BookmarkAction::Sort, any);
-    item(&tr_text("Collapse / Expand All"), None, BookmarkAction::Collapse, any);
+    item(&tr("Save Workspace as Bookmark…"), None, BookmarkAction::SaveWorkspace, true);
+    item(&tr("Sort A–Z / Z–A"), Some("o"), BookmarkAction::Sort, any);
+    item(&tr("Collapse / Expand All"), None, BookmarkAction::Collapse, any);
 
     popover.set_child(Some(&vbox));
     popover.connect_closed(|popover| {

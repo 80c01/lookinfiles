@@ -144,7 +144,7 @@ Options:\n\
 }
 
 /// g_printerr() of a translated format of %s and its strings
-fn printerr(format: &CStr, args: &[&[u8]]) {
+fn printerr(format: &str, args: &[&[u8]]) {
     glib::g_printerr!("{}", String::from_utf8_lossy(&crate::glib::printf_strs(format, args)));
 }
 
@@ -189,7 +189,7 @@ fn scan_int(s: &[u8]) -> Option<(i64, &[u8])> {
     Some((if neg { -v } else { v }, &digits[n..]))
 }
 
-/// -s / --size value: None if it is not WIDTHxHEIGHT (sscanf "%d %c %d %c"
+/// -s / --size value: None if it is not WIDTHxHEIGHT (sscanf "%d %c %d %"
 /// matching 3 items, a separator x or X, both sizes positive)
 fn parse_size(val: &[u8]) -> Option<(c_int, c_int)> {
     let (w, rest) = scan_int(val)?;
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     profile::init(); // LOOKIN_PROFILE: the origin of the start-up timings
     tune_malloc();
-    i18n_init(if argc > 0 && !(*argv).is_null() { Some(CStr::from_ptr(*argv)) } else { None }); // before any message is printed
+    i18n_init(if argc > 0 && !(*argv).is_null() { CStr::from_ptr(*argv).to_str().ok() } else { None }); // before any message is printed
     let mut start_fullscreen = false;
     // A new user: no configuration folder yet (before anything writes to it)
     let first_launch = !crate::core::app_paths::app_config_path().is_dir();
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             return 0;
         } else if arg == b"-V" || arg == b"--version" {
             let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME.to_string_lossy());
+            let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME);
             let _ = out.flush();
             return 0;
         } else if arg == b"-n" || arg == b"--note" {
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
 
     glib::set_prgname(Some(APP_DIR_NAME));
-    glib::set_application_name(&APP_NAME.to_string_lossy());
+    glib::set_application_name(APP_NAME);
 
     // Force GTK 4 built-in Default dark theme to avoid GTK 3 system theme CSS errors
     let _ = glib::setenv("GTK_THEME", "Default:dark", true);

@@ -6,7 +6,6 @@
 use crate::markup::html_tags::{tag_make, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextTag, TextView};
-use std::ffi::{CStr, CString};
 
 use TagVal::{D, I, S};
 
@@ -41,29 +40,29 @@ const STYLE_ITALIC_P: i32 = 2;
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 
 /// Tag names in bit order
-pub const CANVAS_TEXT_STYLE_TAGS: [&CStr; 17] = [
-    c"b",
-    c"i",
-    c"u",
-    c"s",
-    c"code",
-    c"h",
-    c"h2",
-    c"mark",
-    c"serif",
-    c"mono",
-    c"sm",
-    c"lg",
-    c"c-muted",
-    c"c-accent",
-    c"c-danger",
-    c"c-success",
-    c"c-warning",
+pub const CANVAS_TEXT_STYLE_TAGS: [&str; 17] = [
+    "b",
+    "i",
+    "u",
+    "s",
+    "code",
+    "h",
+    "h2",
+    "mark",
+    "serif",
+    "mono",
+    "sm",
+    "lg",
+    "c-muted",
+    "c-accent",
+    "c-danger",
+    "c-success",
+    "c-warning",
 ];
 
 /// The tag of the table named name
-fn lookup(buffer: &TextBuffer, name: &CStr) -> Option<TextTag> {
-    buffer.tag_table().lookup(name.to_str().unwrap_or_default())
+fn lookup(buffer: &TextBuffer, name: &str) -> Option<TextTag> {
+    buffer.tag_table().lookup(name)
 }
 
 /// The iterator at the start of a line (the end of the buffer past the last)
@@ -95,35 +94,33 @@ pub fn canvas_text_style_tag(buffer: &TextBuffer, bit_index: u32) -> Option<Text
     if let Some(tag) = lookup(buffer, name) {
         return Some(tag);
     }
-    let ensure = |props: &[(&CStr, TagVal)]| Some(tag_make(buffer, name, true, props));
+    let ensure = |props: &[(&str, TagVal)]| Some(tag_make(buffer, name, true, props));
     match bit_index {
-        0 => ensure(&[(c"weight", I(WEIGHT_BOLD))]),
-        1 => ensure(&[(c"style", I(STYLE_ITALIC_P))]),
-        2 => ensure(&[(c"underline", I(UNDERLINE_SINGLE))]),
-        3 => ensure(&[(c"strikethrough", I(1))]),
-        4 => ensure(&[
-            (c"family", S(c"@font_code")),
-            (c"background", S(c"@bg_code_inline")),
-            (c"scale", D(FONT_SCALE_CODE)),
-        ]),
-        5 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H1))]),
-        6 => ensure(&[(c"weight", I(WEIGHT_BOLD)), (c"scale", D(FONT_SCALE_H2))]),
-        7 => ensure(&[(c"background", S(c"@highlight")), (c"foreground", S(c"@highlight_fg"))]),
-        8 => ensure(&[(c"family", S(c"@font_serif"))]),
-        9 => ensure(&[(c"family", S(c"@font_code"))]),
-        10 => ensure(&[(c"scale", D(FONT_SCALE_SMALL))]),
-        11 => ensure(&[(c"scale", D(FONT_SCALE_H3))]),
-        12 => ensure(&[(c"foreground", S(c"@fg_subtle"))]),
-        13 => ensure(&[(c"foreground", S(c"@accent"))]),
-        14 => ensure(&[(c"foreground", S(c"@error"))]),
-        15 => ensure(&[(c"foreground", S(c"@success"))]),
-        16 => ensure(&[(c"foreground", S(c"@warning"))]),
+        0 => ensure(&[("weight", I(WEIGHT_BOLD))]),
+        1 => ensure(&[("style", I(STYLE_ITALIC_P))]),
+        2 => ensure(&[("underline", I(UNDERLINE_SINGLE))]),
+        3 => ensure(&[("strikethrough", I(1))]),
+        4 => {
+            ensure(&[("family", S("@font_code")), ("background", S("@bg_code_inline")), ("scale", D(FONT_SCALE_CODE))])
+        }
+        5 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H1))]),
+        6 => ensure(&[("weight", I(WEIGHT_BOLD)), ("scale", D(FONT_SCALE_H2))]),
+        7 => ensure(&[("background", S("@highlight")), ("foreground", S("@highlight_fg"))]),
+        8 => ensure(&[("family", S("@font_serif"))]),
+        9 => ensure(&[("family", S("@font_code"))]),
+        10 => ensure(&[("scale", D(FONT_SCALE_SMALL))]),
+        11 => ensure(&[("scale", D(FONT_SCALE_H3))]),
+        12 => ensure(&[("foreground", S("@fg_subtle"))]),
+        13 => ensure(&[("foreground", S("@accent"))]),
+        14 => ensure(&[("foreground", S("@error"))]),
+        15 => ensure(&[("foreground", S("@success"))]),
+        16 => ensure(&[("foreground", S("@warning"))]),
         _ => None,
     }
 }
 
-fn indent_name(level: i32) -> CString {
-    CString::new(format!("indent_{level}")).unwrap_or_default()
+fn indent_name(level: i32) -> String {
+    format!("indent_{level}")
 }
 
 /// Ensure all font/color/weight tags exist on the buffer
@@ -134,7 +131,7 @@ pub fn canvas_text_ensure_tags(buffer: &TextBuffer) {
     for level in 1..=6 {
         let name = indent_name(level);
         if lookup(buffer, &name).is_none() {
-            tag_make(buffer, &name, true, &[(c"left-margin", I(level * 24))]);
+            tag_make(buffer, &name, true, &[("left-margin", I(level * 24))]);
         }
     }
 }

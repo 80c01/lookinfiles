@@ -3,9 +3,9 @@
 //! the Rust side translates with crate::gettext.
 
 use crate::glib;
+use std::ffi::c_char;
 #[cfg(windows)]
 use std::ffi::c_void;
-use std::ffi::{c_char, CStr};
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr::null_mut;
@@ -17,7 +17,7 @@ const LOCALEDIR: &str = match option_env!("LOOKIN_LOCALEDIR") {
     None => "/usr/local/share/locale",
 };
 
-const GETTEXT_PACKAGE: &CStr = c"lookinfiles";
+const GETTEXT_PACKAGE: &std::ffi::CStr = c"lookinfiles";
 
 #[cfg(not(windows))]
 extern "C" {
@@ -80,15 +80,15 @@ fn executable_path() -> Option<PathBuf> {
 }
 
 /// The running executable's directory, if it can be found
-fn executable_dir(argv0: Option<&CStr>) -> Option<PathBuf> {
+fn executable_dir(argv0: Option<&str>) -> Option<PathBuf> {
     let exe =
-        executable_path().or_else(|| gtk4::glib::find_program_in_path(glib::path_from_bytes(argv0?.to_bytes())))?;
+        executable_path().or_else(|| gtk4::glib::find_program_in_path(glib::path_from_bytes(argv0?.as_bytes())))?;
     // g_path_get_dirname(): "." for a bare name
     Some(exe.parent().filter(|d| !d.as_os_str().is_empty()).map_or_else(|| PathBuf::from("."), Path::to_path_buf))
 }
 
 /// Set the locale and bind the catalogs (first thing in main())
-pub fn i18n_init(argv0: Option<&CStr>) {
+pub fn i18n_init(argv0: Option<&str>) {
     let exe_dir = executable_dir(argv0);
     let dir = glib::cstring(&glib::path_bytes(&locale_dir(exe_dir.as_deref(), Path::new(LOCALEDIR))));
     // SAFETY: C strings; the results are GLib's and libintl's

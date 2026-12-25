@@ -73,7 +73,7 @@ pub enum IntelFeature {
 pub type CodeIntelLocationsFunc = Box<dyn FnOnce(App, &Tab, Option<&[LspLocation]>)>;
 /// Called with the hover text in Markdown (None: no answer or nothing);
 /// dropped unanswered when the tab closes or the request fails
-pub type CodeIntelTextFunc = Box<dyn FnOnce(App, &Tab, Option<&CStr>)>;
+pub type CodeIntelTextFunc = Box<dyn FnOnce(App, &Tab, Option<&str>)>;
 /// Called with the signature (None: no answer or none); dropped unanswered
 pub type CodeIntelSignatureFunc = Box<dyn FnOnce(App, &Tab, Option<&LspSignature>)>;
 /// Called with the symbols (None: no answer); dropped unanswered when the
@@ -91,7 +91,7 @@ pub type CodeIntelWorkspaceEditFunc = Box<dyn FnOnce(App, &Tab, Option<&LspWorks
 /// The answer to textDocument/prepareRename
 pub struct PrepareRenameAnswer<'a> {
     pub ok: bool,
-    pub placeholder: Option<&'a CStr>,
+    pub placeholder: Option<&'a str>,
     pub start_line: i32,
     pub start_col: i32,
     pub end_line: i32,
@@ -696,13 +696,13 @@ pub fn code_intel_completion(
     tab: &Tab,
     line: i32,
     index: i32,
-    trigger_char: Option<&CStr>,
+    trigger_char: Option<&str>,
     func: CodeIntelCompletionFunc,
 ) -> i64 {
     let Some(s) = server_with(app, tab, IntelState::Running, Capability::Completion) else { return 0 };
     let path = canonical(&tab_path(tab).unwrap_or_default());
     let column = server_column(app, &s, &path, line, index);
-    let params = lsp_params_completion(&path, line, column, trigger_char.map(CStr::to_bytes));
+    let params = lsp_params_completion(&path, line, column, trigger_char.map(str::as_bytes));
     send_to(app, tab, &s, "textDocument/completion", &params, Func::Completion(func))
 }
 
@@ -761,12 +761,12 @@ pub fn code_intel_rename(
 
 /// Whether tab's server, as when asks, gives provider (None: any server;
 /// unknown while it starts: true)
-pub fn code_intel_provides(app: App, tab: &Tab, when: IntelState, provider: Option<&CStr>) -> bool {
+pub fn code_intel_provides(app: App, tab: &Tab, when: IntelState, provider: Option<&str>) -> bool {
     let Some(s) = usable_server(app, tab, when) else { return false };
     if s.state() == ClientState::Starting {
         return true; // unknown yet: try
     }
-    provider.is_none_or(|p| s.capabilities().is_some_and(|c| c.provides(p.to_bytes())))
+    provider.is_none_or(|p| s.capabilities().is_some_and(|c| c.provides(p.as_bytes())))
 }
 
 /// Send method to the server of tab, as when asks, if it gives provider
@@ -778,8 +778,8 @@ pub fn code_intel_request_with(
     app: App,
     tab: &Tab,
     when: IntelState,
-    provider: Option<&CStr>,
-    method: &CStr,
+    provider: Option<&str>,
+    method: &str,
     params: impl FnOnce(&CStr, bool) -> Option<Vec<u8>>,
     func: CodeIntelResultFn,
 ) -> i64 {
@@ -789,7 +789,7 @@ pub fn code_intel_request_with(
     let Some(s) = usable_server(app, tab, when) else { return 0 };
     let path = cstring(&canonical(&tab_path(tab).unwrap_or_default()));
     let Some(json) = params(&path, utf8_positions(&s)) else { return 0 };
-    send_to(app, tab, &s, &String::from_utf8_lossy(method.to_bytes()), &json, Func::Result(func))
+    send_to(app, tab, &s, method, &json, Func::Result(func))
 }
 
 /// The server column of a byte index in line of path
@@ -889,7 +889,7 @@ pub fn code_intel_resolve_action(
 ) -> bool {
     let Some(action) = action else { return false };
     let Some(s) = server_with(app, tab, IntelState::Ready, Capability::CodeActionResolve) else { return false };
-    send_to(app, tab, &s, "codeAction/resolve", action.json.to_bytes(), Func::CodeAction(func)) > 0
+    send_to(app, tab, &s, "codeAction/resolve", action.json.as_bytes(), Func::CodeAction(func)) > 0
 }
 
 /// Run a command of tab's server, with its arguments (JSON)
@@ -917,14 +917,14 @@ fn with_caps<T>(app: App, tab: &Tab, f: impl FnOnce(&LspCapabilities) -> T) -> O
 
 /// The characters starting a signature help
 pub fn code_intel_signature_triggers(app: App, tab: &Tab) -> Vec<u8> {
-    with_caps(app, tab, |c| c.signature_triggers.to_bytes().to_vec())
+    with_caps(app, tab, |c| c.signature_triggers.as_bytes().to_vec())
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| b"(,".to_vec())
 }
 
 /// The characters starting a completion (None: none known)
 pub fn code_intel_completion_triggers(app: App, tab: &Tab) -> Option<Vec<u8>> {
-    with_caps(app, tab, |c| c.completion_triggers.to_bytes().to_vec()).filter(|t| !t.is_empty())
+    with_caps(app, tab, |c| c.completion_triggers.as_bytes().to_vec()).filter(|t| !t.is_empty())
 }
 
 /// The name of tab's server ("name (starting)", "name (not running)",
@@ -1000,7 +1000,7 @@ fn on_server_notify(app: App, client: &LspClient, msg: &LspMessage) {
         return;
     }
     let Some((path, mut diags)) = lsp_parse_diagnostics(msg.params()) else { return };
-    let canon = canonical(path.to_bytes());
+    let canon = canonical(&path);
     if editor_tab_of_path(app, &canon).is_none() {
         code_diag_forget(app, &canon);
         return;

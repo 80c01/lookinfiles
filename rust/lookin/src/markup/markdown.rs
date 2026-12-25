@@ -10,7 +10,6 @@ use crate::markup::html_tags::{
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_show::md_out_show;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 use crate::core::app_types::TEXT_SCROLLBAR_CLEARANCE;
 const PANGO_SCALE: i32 = gtk4::pango::SCALE;
@@ -23,71 +22,71 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
     let tt = buffer.tag_table();
 
     // Colours and fonts as roles ("@accent"): they follow theme changes
-    let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
+    let create = |name: &str, props: &[(&str, TagVal)]| {
         tag_make(buffer, name, true, props);
     };
 
     // VS Code Markdown preview look (Dark+): headings in the text colour with
     // a rule under h1/h2, quiet lists, padded code panels, quotes with a bar.
     // Tags created later win: base spacing first, highlighting tags last.
-    create(c"md_body", &[(c"pixels-inside-wrap", I(4))]);
+    create("md_body", &[("pixels-inside-wrap", I(4))]);
     // a display formula ($$...$$), centred
     create(
-        c"md_math_display",
-        &[(c"justification", I(JUSTIFY_CENTER)), (c"pixels-above-lines", I(6)), (c"pixels-below-lines", I(6))],
+        "md_math_display",
+        &[("justification", I(JUSTIFY_CENTER)), ("pixels-above-lines", I(6)), ("pixels-below-lines", I(6))],
     );
-    create(c"md_gap", &[(c"size-points", D(8.0))]); // blank line between blocks
-    create(c"md_block_gap", &[(c"size-points", D(7.0))]); // extra space around code panels
-    let heading = |scale: f64, fg: &'static CStr, above: i32, below: i32| {
+    create("md_gap", &[("size-points", D(8.0))]); // blank line between blocks
+    create("md_block_gap", &[("size-points", D(7.0))]); // extra space around code panels
+    let heading = |scale: f64, fg: &'static str, above: i32, below: i32| {
         [
-            (c"scale", D(scale)),
-            (c"weight", I(600)),
-            (c"foreground", S(fg)),
-            (c"pixels-above-lines", I(above)),
-            (c"pixels-below-lines", I(below)),
+            ("scale", D(scale)),
+            ("weight", I(600)),
+            ("foreground", S(fg)),
+            ("pixels-above-lines", I(above)),
+            ("pixels-below-lines", I(below)),
         ]
     };
-    create(c"md_h1", &heading(FONT_SCALE_H1, c"@fg_strong", 16, 6));
-    create(c"md_h2", &heading(FONT_SCALE_H2, c"@fg_strong", 16, 6));
-    create(c"md_h3", &heading(FONT_SCALE_H3, c"@fg_strong", 14, 4));
-    create(c"md_h4", &heading(FONT_SCALE_H4, c"@fg_strong", 12, 4));
-    create(c"md_h5", &heading(FONT_SCALE_H5, c"@fg_strong", 10, 4));
-    create(c"md_h6", &heading(FONT_SCALE_H6, c"@fg_muted", 10, 4));
+    create("md_h1", &heading(FONT_SCALE_H1, "@fg_strong", 16, 6));
+    create("md_h2", &heading(FONT_SCALE_H2, "@fg_strong", 16, 6));
+    create("md_h3", &heading(FONT_SCALE_H3, "@fg_strong", 14, 4));
+    create("md_h4", &heading(FONT_SCALE_H4, "@fg_strong", 12, 4));
+    create("md_h5", &heading(FONT_SCALE_H5, "@fg_strong", 10, 4));
+    create("md_h6", &heading(FONT_SCALE_H6, "@fg_muted", 10, 4));
 
     // Thin full-width line (under h1/h2, horizontal rule): a line holding a
     // space in a tiny font, with a paragraph background (GtkTextView paints no
     // background on a line without characters)
-    create(c"md_rule", &[(c"size-points", D(1.0)), (c"paragraph-background", S(c"@rule"))]);
-    create(c"md_hr", &[(c"size-points", D(1.6)), (c"paragraph-background", S(c"@rule"))]);
-    create(c"md_bold", &[(c"weight", I(WEIGHT_BOLD))]);
-    create(c"md_italic", &[(c"style", I(STYLE_ITALIC))]);
-    create(c"md_bold_italic", &[(c"weight", I(WEIGHT_BOLD)), (c"style", I(STYLE_ITALIC))]);
-    create(c"md_strike", &[(c"strikethrough", I(1)), (c"foreground", S(c"@fg_subtle"))]);
+    create("md_rule", &[("size-points", D(1.0)), ("paragraph-background", S("@rule"))]);
+    create("md_hr", &[("size-points", D(1.6)), ("paragraph-background", S("@rule"))]);
+    create("md_bold", &[("weight", I(WEIGHT_BOLD))]);
+    create("md_italic", &[("style", I(STYLE_ITALIC))]);
+    create("md_bold_italic", &[("weight", I(WEIGHT_BOLD)), ("style", I(STYLE_ITALIC))]);
+    create("md_strike", &[("strikethrough", I(1)), ("foreground", S("@fg_subtle"))]);
     create(
-        c"md_inline_code",
+        "md_inline_code",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_CODE)),
-            (c"background", S(c"@bg_code_inline")),
-            (c"foreground", S(c"@syn_escape")),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_CODE)),
+            ("background", S("@bg_code_inline")),
+            ("foreground", S("@syn_escape")),
         ],
     );
 
     // Code block: padded panel
     create(
-        c"md_code_block",
+        "md_code_block",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_CODE)),
-            (c"foreground", S(c"@fg_text")),
-            (c"paragraph-background", S(c"@bg_block")),
-            (c"left-margin", I(10)),
-            (c"indent", I(16)), // every code line is a paragraph: 16 px inner padding
-            (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"pixels-inside-wrap", I(0)),
-            (c"pixels-above-lines", I(1)),
-            (c"pixels-below-lines", I(1)),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_CODE)),
+            ("foreground", S("@fg_text")),
+            ("paragraph-background", S("@bg_block")),
+            ("left-margin", I(10)),
+            ("indent", I(16)), // every code line is a paragraph: 16 px inner padding
+            ("right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("pixels-inside-wrap", I(0)),
+            ("pixels-above-lines", I(1)),
+            ("pixels-below-lines", I(1)),
         ],
     );
 
@@ -95,79 +94,79 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
     // padding lines share the same margins: a paragraph background starts at
     // its line's left margin, so different margins would notch the panel.
     create(
-        c"md_code_label",
+        "md_code_label",
         &[
-            (c"foreground", S(c"@fg_subtle")),
-            (c"style", I(STYLE_ITALIC)),
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"left-margin", I(10)),
+            ("foreground", S("@fg_subtle")),
+            ("style", I(STYLE_ITALIC)),
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("left-margin", I(10)),
         ],
     );
     create(
-        c"md_code_pad",
+        "md_code_pad",
         &[
-            (c"size-points", D(10.0)),
-            (c"left-margin", I(10)),
-            (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
-            (c"paragraph-background", S(c"@bg_block")),
+            ("size-points", D(10.0)),
+            ("left-margin", I(10)),
+            ("right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
+            ("paragraph-background", S("@bg_block")),
         ],
     );
     create(
-        c"md_quote",
+        "md_quote",
         &[
-            (c"foreground", S(c"@fg_muted")),
-            (c"paragraph-background", S(c"@bg_block")),
-            (c"left-margin", I(10)),
-            (c"pixels-above-lines", I(0)),
-            (c"pixels-below-lines", I(0)),
+            ("foreground", S("@fg_muted")),
+            ("paragraph-background", S("@bg_block")),
+            ("left-margin", I(10)),
+            ("pixels-above-lines", I(0)),
+            ("pixels-below-lines", I(0)),
         ],
     );
-    create(c"md_quote_bar", &[(c"foreground", S(c"@accent"))]);
-    create(c"md_list_bullet", &[(c"foreground", S(c"@fg"))]);
+    create("md_quote_bar", &[("foreground", S("@accent"))]);
+    create("md_list_bullet", &[("foreground", S("@fg"))]);
 
     // Disc / circle / square list markers, sized like VS Code's (the plain
     // bullet glyph is much smaller)
-    create(c"md_list_disc", &[(c"foreground", S(c"@fg")), (c"scale", D(0.62)), (c"rise", I(PANGO_SCALE))]);
-    create(c"md_list_task_done", &[(c"foreground", S(c"@fg"))]);
-    create(c"md_list_task_todo", &[(c"foreground", S(c"@fg"))]);
+    create("md_list_disc", &[("foreground", S("@fg")), ("scale", D(0.62)), ("rise", I(PANGO_SCALE))]);
+    create("md_list_task_done", &[("foreground", S("@fg"))]);
+    create("md_list_task_todo", &[("foreground", S("@fg"))]);
     // In-progress task ([/] or [-]): half-filled box, VS Code's warning amber
-    create(c"md_list_task_running", &[(c"foreground", S(c"@warning"))]);
-    create(c"md_link", &[(c"foreground", S(c"@link"))]);
-    let table = |weight: Option<i32>, fg: &'static CStr| {
-        let mut v = vec![(c"family", S(c"@font_code")), (c"scale", D(FONT_SCALE_CODE))];
+    create("md_list_task_running", &[("foreground", S("@warning"))]);
+    create("md_link", &[("foreground", S("@link"))]);
+    let table = |weight: Option<i32>, fg: &'static str| {
+        let mut v = vec![("family", S("@font_code")), ("scale", D(FONT_SCALE_CODE))];
         if let Some(w) = weight {
-            v.push((c"weight", I(w)));
+            v.push(("weight", I(w)));
         }
         v.extend_from_slice(&[
-            (c"foreground", S(fg)),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"left-margin", I(10)),
-            (c"pixels-inside-wrap", I(0)),
-            (c"pixels-above-lines", I(1)),
-            (c"pixels-below-lines", I(1)),
+            ("foreground", S(fg)),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("left-margin", I(10)),
+            ("pixels-inside-wrap", I(0)),
+            ("pixels-above-lines", I(1)),
+            ("pixels-below-lines", I(1)),
         ]);
         v
     };
-    create(c"md_table", &table(None, c"@fg"));
-    create(c"md_table_header", &table(Some(WEIGHT_BOLD), c"@fg_strong"));
-    create(c"md_table_border", &table(None, c"@rule"));
+    create("md_table", &table(None, "@fg"));
+    create("md_table_header", &table(Some(WEIGHT_BOLD), "@fg_strong"));
+    create("md_table_border", &table(None, "@rule"));
 
     // GitHub alerts: coloured bar and title, body like a quote
-    create(c"md_alert_note", &[(c"foreground", S(c"@link")), (c"weight", I(600))]);
-    create(c"md_alert_tip", &[(c"foreground", S(c"@success")), (c"weight", I(600))]);
-    create(c"md_alert_important", &[(c"foreground", S(c"@syn_control")), (c"weight", I(600))]);
-    create(c"md_alert_warning", &[(c"foreground", S(c"@warning")), (c"weight", I(600))]);
-    create(c"md_alert_caution", &[(c"foreground", S(c"@error")), (c"weight", I(600))]);
-    create(c"md_image", &[(c"foreground", S(c"@syn_variable")), (c"style", I(STYLE_ITALIC))]);
+    create("md_alert_note", &[("foreground", S("@link")), ("weight", I(600))]);
+    create("md_alert_tip", &[("foreground", S("@success")), ("weight", I(600))]);
+    create("md_alert_important", &[("foreground", S("@syn_control")), ("weight", I(600))]);
+    create("md_alert_warning", &[("foreground", S("@warning")), ("weight", I(600))]);
+    create("md_alert_caution", &[("foreground", S("@error")), ("weight", I(600))]);
+    create("md_image", &[("foreground", S("@syn_variable")), ("style", I(STYLE_ITALIC))]);
     create(
-        c"md_preview_banner",
+        "md_preview_banner",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"foreground", S(c"@syn_function")),
-            (c"background", S(c"@bg_code_inline")),
-            (c"pixels-above-lines", I(4)),
-            (c"pixels-below-lines", I(8)),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("foreground", S("@syn_function")),
+            ("background", S("@bg_code_inline")),
+            ("pixels-above-lines", I(4)),
+            ("pixels-below-lines", I(8)),
         ],
     );
 

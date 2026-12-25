@@ -117,7 +117,7 @@ fn found(app: App, job: &FindJob, f: Found) {
                 tell
             };
             if tell {
-                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").to_bytes());
+                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").as_bytes());
             }
         }
         return;
@@ -165,7 +165,7 @@ fn found(app: App, job: &FindJob, f: Found) {
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();
     if job.choose {
         let run = |app: App, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
-        task_picker_show(app, &cstring(&project), tasks, chosen.as_ref(), run);
+        task_picker_show(app, &crate::glib::cstring(&project), tasks, chosen.as_ref(), run);
         return;
     }
     // The task chosen last in this project when it is still there, else the

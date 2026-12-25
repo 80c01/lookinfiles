@@ -14,13 +14,13 @@ use crate::theme::palette::{
 use gtk4::gio;
 use gtk4::glib::{Error, KeyFile, KeyFileFlags};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::sync::Mutex;
 
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 
 /// Name of the default theme: the palette and font defaults
-pub const THEME_DEFAULT_NAME: &CStr = c"Dark Modern";
+pub const THEME_DEFAULT_NAME: &str = "Dark Modern";
 use crate::theme::palette::PAL_COUNT;
 const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 /// Resource path of the bundled .ini files of themes/ (theme.gresource.xml,
@@ -28,7 +28,7 @@ const DEFAULT_NAME: &[u8] = b"Dark Modern"; // THEME_DEFAULT_NAME
 const RESOURCE_DIR: &[u8] = b"/org/lookin/themes/";
 
 /// [Fonts] keys of each role: family, size
-const FONT_KEYS: [(&CStr, &CStr); FONT_COUNT] = [(c"ui", c"ui_size"), (c"code", c"code_size")];
+const FONT_KEYS: [(&str, &str); FONT_COUNT] = [("ui", "ui_size"), ("code", "code_size")];
 
 // Built-in themes, in list order. Dark Modern is the palette and font
 // defaults.
@@ -193,25 +193,25 @@ const BUILTIN_THEMES: [&str; 3] = [
 /// A theme: its name, what it inherits and what it sets
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Theme {
-    pub name: CString,
+    pub name: String,
     /// None: starts from the defaults
-    pub inherits: Option<CString>,
+    pub inherits: Option<String>,
     pub dark: bool,
     pub has_dark: bool,
     /// "default" or a set name; None: inherited
-    pub icon_set: Option<CString>,
+    pub icon_set: Option<String>,
     /// None for a built-in theme
     pub path: Option<CString>,
     /// Role name -> "#rrggbb"
     pub colors: HashMap<Vec<u8>, Vec<u8>>,
-    pub font_family: [Option<CString>; FONT_COUNT],
+    pub font_family: [Option<String>; FONT_COUNT],
     pub font_size: [i32; FONT_COUNT],
 }
 
 /// The user's fonts, over any theme: None and 0 keep the theme's
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FontChoice {
-    pub family: [Option<CString>; FONT_COUNT],
+    pub family: [Option<String>; FONT_COUNT],
     pub size: [i32; FONT_COUNT],
 }
 
@@ -271,10 +271,10 @@ fn parse_theme_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
                 if v.is_empty() {
                     return Err(fail(b"[Theme] name is empty"));
                 }
-                t.name = cstring(&v);
+                t.name = crate::glib::lossy(&v);
                 named = true;
             }
-            b"inherits" => t.inherits = Some(&v).filter(|v| !v.is_empty()).map(|v| cstring(v)),
+            b"inherits" => t.inherits = Some(&v).filter(|v| !v.is_empty()).map(|v| crate::glib::lossy(v)),
             b"dark" => {
                 if v.eq_ignore_ascii_case(b"true") {
                     t.dark = true;
@@ -292,7 +292,7 @@ fn parse_theme_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
                             .concat(),
                     ));
                 }
-                t.icon_set = Some(cstring(&v));
+                t.icon_set = Some(crate::glib::lossy(&v));
             }
             _ => return Err(fail(&[&b"[Theme] "[..], &key, b": unknown key (name, dark, inherits, icons)"].concat())),
         }
@@ -324,15 +324,15 @@ fn parse_fonts_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
         let v = value(kf, "Fonts", &key);
         let mut known = false;
         for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-            if key == family_key.to_bytes() {
+            if key == family_key.as_bytes() {
                 known = true;
                 if !fonts_valid_family(&v) {
                     return Err(fail(
                         &[&b"[Fonts] "[..], &key, b": ", &quoted(&v), b" is not a list of font names"].concat(),
                     ));
                 }
-                t.font_family[r] = Some(cstring(&v));
-            } else if key == size_key.to_bytes() {
+                t.font_family[r] = Some(crate::glib::lossy(&v));
+            } else if key == size_key.as_bytes() {
                 known = true;
                 let (size, read) = glib::ascii_strtoll(&v);
                 if v.is_empty()
@@ -383,7 +383,7 @@ pub fn theme_parse(text: &[u8], path: Option<&[u8]>) -> Result<Theme, Error> {
 /// The theme named name
 pub fn theme_store_find<'a>(themes: &'a [Theme], name: &[u8]) -> Option<&'a Theme> {
     let name = glib::until_nul(name);
-    themes.iter().find(|t| t.name.to_bytes() == name)
+    themes.iter().find(|t| t.name.as_bytes() == name)
 }
 
 /// Add theme, or replace the one of the same name
@@ -449,14 +449,14 @@ pub fn theme_store_list(dir: Option<&[u8]>, mut errors: Option<&mut Vec<Vec<u8>>
 // ---- Apply ----
 
 /// Icon set of the theme applied last, None: the default
-static CURRENT_ICON_SET: Mutex<Option<CString>> = Mutex::new(None);
+static CURRENT_ICON_SET: Mutex<Option<String>> = Mutex::new(None);
 
-fn set_icon_set(value: Option<CString>) {
+fn set_icon_set(value: Option<String>) {
     *CURRENT_ICON_SET.lock().unwrap_or_else(|e| e.into_inner()) = value;
 }
 
 /// The icon set of the theme applied last, None: the default
-pub fn theme_store_icon_set() -> Option<CString> {
+pub fn theme_store_icon_set() -> Option<String> {
     CURRENT_ICON_SET.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -471,16 +471,16 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
             let message = match chain.last() {
                 None => [&b"no theme named "[..], &quoted(n)].concat(),
                 Some(last) => {
-                    [last.name.to_bytes(), b" inherits from ", &quoted(n), b", which does not exist"].concat()
+                    [last.name.as_bytes(), b" inherits from ", &quoted(n), b", which does not exist"].concat()
                 }
             };
             return Err(fail(&message));
         };
         if chain.iter().any(|c| std::ptr::eq(*c, t)) {
-            return Err(fail(&[&b"inheritance loop through "[..], &quoted(t.name.to_bytes())].concat()));
+            return Err(fail(&[&b"inheritance loop through "[..], &quoted(t.name.as_bytes())].concat()));
         }
         chain.push(t);
-        next = t.inherits.as_deref().map(CStr::to_bytes);
+        next = t.inherits.as_deref().map(str::as_bytes);
     }
 
     palette_reset();
@@ -492,7 +492,7 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
             is_dark = t.dark;
         }
         if let Some(set) = &t.icon_set {
-            set_icon_set(if set.to_bytes() == b"default" { None } else { Some(set.clone()) });
+            set_icon_set(if set.as_bytes() == b"default" { None } else { Some(set.clone()) });
         }
         for (key, value) in &t.colors {
             if let Some(role) = palette_lookup(key) {
@@ -500,7 +500,7 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
             }
         }
         for r in 0..FONT_COUNT {
-            fonts_set(FontRole::ALL[r], t.font_family[r].as_deref().map(CStr::to_bytes), t.font_size[r]);
+            fonts_set(FontRole::ALL[r], t.font_family[r].as_deref().map(str::as_bytes), t.font_size[r]);
         }
     }
     Ok(is_dark)
@@ -514,17 +514,17 @@ pub fn theme_store_current_to_ini(name: &[u8], dark: bool) -> Vec<u8> {
     kf.set_string("Theme", "name", &String::from_utf8_lossy(glib::until_nul(name)));
     kf.set_boolean("Theme", "dark", dark);
     if let Some(icons) = theme_store_icon_set() {
-        kf.set_string("Theme", "icons", &icons.to_string_lossy());
+        kf.set_string("Theme", "icons", icons.as_str());
     }
     for i in 0..PAL_COUNT {
-        let key = palette_name(i).to_string_lossy();
-        kf.set_string("Colors", &key, palette_color(i).as_str());
-        let comment = [" ", &palette_description(i).to_string_lossy()].concat();
-        let _ = kf.set_comment(Some("Colors"), Some(&key), &comment);
+        let key = palette_name(i);
+        kf.set_string("Colors", key, palette_color(i).as_str());
+        let comment = [" ", palette_description(i)].concat();
+        let _ = kf.set_comment(Some("Colors"), Some(key), &comment);
     }
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        kf.set_string("Fonts", &family_key.to_string_lossy(), &fonts_family(FontRole::ALL[r]));
-        kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts_size(FontRole::ALL[r]));
+        kf.set_string("Fonts", family_key, &fonts_family(FontRole::ALL[r]));
+        kf.set_integer("Fonts", size_key, fonts_size(FontRole::ALL[r]));
     }
     kf.to_data().as_bytes().to_vec()
 }
@@ -627,13 +627,13 @@ pub fn theme_store_load_fonts(path: Option<&[u8]>, fonts: &mut FontChoice) {
     font_choice_clear(fonts);
     let kf = open_choice_file(path);
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        if let Ok(family) = kf.string("Fonts", &family_key.to_string_lossy()) {
+        if let Ok(family) = kf.string("Fonts", family_key) {
             let family = glib::strip(family.as_bytes());
             if fonts_valid_family(family) {
-                fonts.family[r] = Some(cstring(family));
+                fonts.family[r] = Some(crate::glib::lossy(family));
             }
         }
-        if let Ok(size) = kf.integer("Fonts", &size_key.to_string_lossy()) {
+        if let Ok(size) = kf.integer("Fonts", size_key) {
             if ((FONTS_MIN_SIZE as i64)..=(FONTS_MAX_SIZE as i64)).contains(&(size as i64)) {
                 fonts.size[r] = size;
             }
@@ -647,10 +647,10 @@ pub fn theme_store_save_fonts(path: &[u8], fonts: &FontChoice) -> Result<(), Err
     let _ = kf.remove_group("Fonts");
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
         if let Some(family) = &fonts.family[r] {
-            kf.set_string("Fonts", &family_key.to_string_lossy(), &family.to_string_lossy());
+            kf.set_string("Fonts", family_key, family.as_str());
         }
         if fonts.size[r] > 0 {
-            kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts.size[r]);
+            kf.set_integer("Fonts", size_key, fonts.size[r]);
         }
     }
     save_choice_file(&kf, path)
@@ -659,7 +659,7 @@ pub fn theme_store_save_fonts(path: &[u8], fonts: &FontChoice) -> Result<(), Err
 /// Apply the user's fonts over the fonts of the theme
 pub fn theme_store_apply_fonts(fonts: &FontChoice) {
     for r in 0..FONT_COUNT {
-        fonts_set(FontRole::ALL[r], fonts.family[r].as_deref().map(CStr::to_bytes), fonts.size[r]);
+        fonts_set(FontRole::ALL[r], fonts.family[r].as_deref().map(str::as_bytes), fonts.size[r]);
     }
 }
 

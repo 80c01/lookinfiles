@@ -164,7 +164,7 @@ impl Builder {
 struct ListData {
     root: Option<Box<ArcNode>>,
     incomplete: bool,
-    error: Option<CString>,
+    error: Option<String>,
 }
 
 fn list_thread(archive: &[u8]) -> ListData {
@@ -174,8 +174,7 @@ fn list_thread(archive: &[u8]) -> ListData {
         Err(e) => {
             // The message was a C string; none: no error was set
             let message = e.message();
-            d.error =
-                Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
+            d.error = Some(if message.is_empty() { tr("cannot read the archive") } else { message.to_string() });
             return d;
         }
     };
@@ -225,7 +224,7 @@ fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
             row.set_loaded(true);
             apply_node(&row, archive, k);
             if k.kids.is_empty() {
-                append_note(&row, tr("  (empty)").to_bytes());
+                append_note(&row, tr("  (empty)").as_bytes());
             }
         } else {
             let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o.to_bytes()));
@@ -248,7 +247,7 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
         let unreadable = tr("cannot read the archive");
         let reason = d.error.as_deref().unwrap_or(&unreadable);
         let mut label = b"  (".to_vec();
-        label.extend_from_slice(reason.to_bytes());
+        label.extend_from_slice(reason.as_bytes());
         label.push(b')');
         if let Some(note) = &note {
             note.set_label(&label);
@@ -258,14 +257,14 @@ fn on_listed(app: App, row: &RowObj, d: ListData) {
     apply_node(row, &row.path_bytes(), root);
     let mut more = !root.kids.is_empty();
     if d.incomplete {
-        append_note(row, tr("  (more entries not shown)").to_bytes());
+        append_note(row, tr("  (more entries not shown)").as_bytes());
         more = true;
     }
     if let Some(note) = &note {
         if more {
             note.remove();
         } else {
-            note.set_label(tr("  (empty)").to_bytes());
+            note.set_label(tr("  (empty)").as_bytes());
         }
     }
     row.set_loaded(true);
@@ -279,9 +278,9 @@ fn start_listing(app: App, row: &RowObj) {
     // Reuse the placeholder: a row emptied while expanded collapses
     let first = if row.n_children() == 1 { row.child(0) } else { None };
     match first.filter(|f| f.is("-")) {
-        Some(first) => first.set_label(tr("  (reading...)").to_bytes()),
+        Some(first) => first.set_label(tr("  (reading...)").as_bytes()),
         None => {
-            append_note(row, tr("  (reading...)").to_bytes());
+            append_note(row, tr("  (reading...)").as_bytes());
             while row.n_children() > 1 {
                 row.remove_at(0);
             }
@@ -325,7 +324,7 @@ thread_local! {
     static IN_FLIGHT: std::cell::RefCell<HashSet<Vec<u8>>> = std::cell::RefCell::new(HashSet::new());
 }
 
-fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>) {
+fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), String>) {
     IN_FLIGHT.with_borrow_mut(|set| set.remove(dest));
     let Some(tree) = tree_nav_tree(app) else { return };
     if tree.selected().as_ref() != Some(row) {
@@ -337,7 +336,7 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>
             if let Some(buffer) = app.buffer.get() {
                 let text = g::printf_strs(
                     &tr("%1$s\n\nCannot show this entry: %2$s\n"),
-                    &[&row.name_bytes(), reason.to_bytes()],
+                    &[&row.name_bytes(), reason.as_bytes()],
                 );
                 buffer.set_text(&String::from_utf8_lossy(&text));
             }
@@ -373,7 +372,7 @@ pub fn archive_tree_resolve(app: App, row: &RowObj) -> Option<Vec<u8>> {
                 if message.is_empty() {
                     tr("cannot extract the entry")
                 } else {
-                    g::cstring(message.as_bytes())
+                    message.to_string()
                 }
             })
         })

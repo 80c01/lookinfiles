@@ -5,7 +5,6 @@
 
 use crate::glib;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 
 /// Character standing for an object (MD_OUT_OBJECT_CHAR)
@@ -46,7 +45,7 @@ pub struct MdSpan {
     pub start: i32,
     pub end: i32,
     /// Interned: one address per name
-    pub tag: &'static CStr,
+    pub tag: &'static str,
 }
 
 /// The text from start to end is a link to url
@@ -77,15 +76,15 @@ pub struct MdOut {
 
 /// The tag name (up to a NUL byte), one address per name, as
 /// g_intern_string() gives
-fn intern(tag: &[u8]) -> &'static CStr {
-    static TAGS: Mutex<Option<HashMap<Vec<u8>, &'static CStr>>> = Mutex::new(None);
+fn intern(tag: &[u8]) -> &'static str {
+    static TAGS: Mutex<Option<HashMap<Vec<u8>, &'static str>>> = Mutex::new(None);
     let tag = glib::until_nul(tag);
     let mut tags = TAGS.lock().unwrap_or_else(|e| e.into_inner());
     let tags = tags.get_or_insert_with(HashMap::new);
     if let Some(t) = tags.get(tag) {
         return t;
     }
-    let t: &'static CStr = Box::leak(CString::new(tag).unwrap_or_default().into_boxed_c_str());
+    let t: &'static str = Box::leak(glib::lossy(tag).into_boxed_str());
     tags.insert(tag.to_vec(), t);
     t
 }

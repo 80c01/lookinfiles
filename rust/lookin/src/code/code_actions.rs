@@ -20,14 +20,13 @@ use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstring, printf, Arg};
+use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::rc::Weak;
 
@@ -54,7 +53,7 @@ impl Job {
     }
 
     /// Tell text to the tab while it is open
-    fn say(&self, text: &CStr) {
+    fn say(&self, text: &str) {
         if let (Some(message), Some(tab)) = (self.message, self.open_tab()) {
             message(&tab, text);
         }
@@ -109,7 +108,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
             view.scroll_mark_onscreen(&buf.get_insert());
         }
         let text = printf(&ntr("Formatted: %u change", "Formatted: %u changes", n as u64), &[Arg::U(n)]);
-        j.say(&cstring(&text));
+        j.say(&crate::glib::lossy(&text));
     }
 }
 
@@ -166,20 +165,20 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     if !from.alive() {
         return;
     }
-    from.say(&cstring(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
+    from.say(&crate::glib::lossy(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
     if let Some(edit) = &action.edit {
         let told = from.clone();
         let done = Box::new(move |_app, _edits, _files, failed: u32| {
             if failed > 0 {
                 let format = ntr("%u file could not be changed", "%u files could not be changed", failed as u64);
-                told.say(&cstring(&printf(&format, &[Arg::U(failed)])));
+                told.say(&crate::glib::lossy(&printf(&format, &[Arg::U(failed)])));
             }
         });
         code_edits_apply(from.app, edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
-        let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.to_bytes(), arguments))
+        let arguments = action.arguments.as_ref().map(|a| a.as_bytes());
+        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.as_bytes(), arguments))
         {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
@@ -191,7 +190,7 @@ fn choose(m: &Menu, index: u32) {
     let j = m.job.clone();
     if let Some(disabled) = &a.disabled {
         let text = if !disabled.is_empty() {
-            cstring(&printf(&tr("Not available: %s"), &[Arg::S(disabled.as_bytes())]))
+            crate::glib::lossy(&printf(&tr("Not available: %s"), &[Arg::S(disabled.as_bytes())]))
         } else {
             tr("This action is not available here")
         };
@@ -221,7 +220,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c"popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }");
+    theme_add_css_str("popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }");
 }
 
 /// The rectangle of the cursor of the view in container
@@ -258,7 +257,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         let key = gtk4::Label::new(Some(&(i + 1).to_string()));
         key.add_css_class("code-action-key");
         row.append(&key);
-        let title = gtk4::Label::new(Some(&a.title.to_string_lossy()));
+        let title = gtk4::Label::new(Some(a.title.as_str()));
         title.set_xalign(0.0);
         title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         title.set_max_width_chars(70);
@@ -266,7 +265,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         title.add_css_class("code-action-title");
         row.append(&title);
         if let Some(kind) = a.kind.as_ref().filter(|k| !k.is_empty()) {
-            let kind = gtk4::Label::new(Some(&kind.to_string_lossy()));
+            let kind = gtk4::Label::new(Some(kind.as_str()));
             kind.add_css_class("code-action-kind");
             row.append(&kind);
         }
@@ -274,7 +273,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         if let Some(disabled) = &a.disabled {
             btn.add_css_class("dim-label");
             if !disabled.is_empty() {
-                btn.set_tooltip_text(Some(&disabled.to_string_lossy()));
+                btn.set_tooltip_text(Some(disabled.as_str()));
             }
         }
         btn.connect_clicked(glib::clone!(

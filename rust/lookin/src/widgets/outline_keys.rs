@@ -180,10 +180,10 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
             }
         }
         _ => {
-            p.search_prompt.set_text(&tr("Find:").to_string_lossy());
+            p.search_prompt.set_text(&tr("Find:"));
             if !empty && result == SearchResult::Failed {
                 // _("Cannot find \"%s\"") with the term
-                let msg = tr("Cannot find \"%s\"").to_string_lossy().replacen("%s", &term, 1);
+                let msg = tr("Cannot find \"%s\"").replacen("%s", &term, 1);
                 set_echo(p, Some(&msg), Some("dim-label"));
             } else {
                 set_echo(p, None, Some("dim-label"));

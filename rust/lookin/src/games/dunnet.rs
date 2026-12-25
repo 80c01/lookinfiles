@@ -4,8 +4,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::CStr;
-
 #[path = "dunnet_consoles.rs"]
 mod consoles;
 #[path = "dunnet_world.rs"]
@@ -827,15 +825,15 @@ impl DunnetState {
     }
 
     /// The prompt of the current mode
-    pub fn prompt(&self) -> &'static CStr {
+    pub fn prompt(&self) -> &'static str {
         match self.mode {
-            Mode::UnixLogin => c"login: ",
-            Mode::UnixPass | Mode::FtpPass | Mode::RloginPass => c"Password: ",
-            Mode::UnixShell => c"$ ",
-            Mode::FtpUser => c"Name (gamma:toukmond): ",
-            Mode::FtpCmd => c"ftp> ",
-            Mode::Dos => c"A>",
-            Mode::Dungeon => c">",
+            Mode::UnixLogin => "login: ",
+            Mode::UnixPass | Mode::FtpPass | Mode::RloginPass => "Password: ",
+            Mode::UnixShell => "$ ",
+            Mode::FtpUser => "Name (gamma:toukmond): ",
+            Mode::FtpCmd => "ftp> ",
+            Mode::Dos => "A>",
+            Mode::Dungeon => ">",
         }
     }
 

@@ -20,7 +20,7 @@ use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
 
 use crate::core::app_types::{App, VirtualLayout};
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -44,7 +44,7 @@ const PAGE_KEY: &str = "code-problems-page";
 struct Prob {
     header: bool,
     path: CString,
-    shown: CString,         // relative path for header
+    shown: String,          // relative path for header
     message: String,        // single-line diagnostic text
     source: Option<String>, // e.g. "clang"
     severity: Severity,
@@ -163,9 +163,9 @@ impl ProblemsPage {
             return true;
         }
         let has = |text: &[u8]| g::utf8_strdown(text).windows(needle.len()).any(|w| w == &needle[..]);
-        has(e.diag.message.to_bytes())
+        has(e.diag.message.as_bytes())
             || has(e.path.to_bytes())
-            || e.diag.source.as_ref().is_some_and(|s| has(s.to_bytes()))
+            || e.diag.source.as_ref().is_some_and(|s| has(s.as_bytes()))
     }
 }
 
@@ -179,16 +179,16 @@ fn after_dir<'a>(path: &'a [u8], dir: &[u8]) -> Option<&'a [u8]> {
     (n > 0 && path.len() > n && path[..n] == dir[..n] && path[n] == b'/').then(|| &path[n + 1..])
 }
 
-fn rel_path_for(base: Option<&[u8]>, path: &[u8]) -> CString {
+fn rel_path_for(base: Option<&[u8]>, path: &[u8]) -> String {
     if let Some(rel) = base.and_then(|b| after_dir(path, b)) {
-        return g::cstring(rel);
+        return g::lossy(rel);
     }
     if let Some(root) = code_index_project_root(path) {
         if let Some(rel) = after_dir(path, &root) {
-            return g::cstring(rel);
+            return g::lossy(rel);
         }
     }
-    g::cstring(path)
+    g::lossy(path)
 }
 
 /// true when path is dir or inside it
@@ -218,7 +218,7 @@ fn span(role: usize, text: &str, bold: bool) -> String {
     let (b, nb) = if bold { ("<b>", "</b>") } else { ("", "") };
     format!(
         "<span foreground=\"{}\">{b}{}{nb}</span>",
-        glib::markup_escape_text(&palette_color(role as i32).to_string_lossy()),
+        glib::markup_escape_text(palette_color(role as i32).as_str()),
         glib::markup_escape_text(text)
     )
 }
@@ -271,8 +271,8 @@ fn populate(pp: &ProblemsPage) {
         }
         rows.push(glib::BoxedAnyObject::new(Prob {
             path: e.path.clone(),
-            message: one_line_message(e.diag.message.to_bytes()),
-            source: e.diag.source.as_ref().map(|s| s.to_string_lossy().into_owned()),
+            message: one_line_message(e.diag.message.as_bytes()),
+            source: e.diag.source.as_ref().map(|s| s.to_string()),
             severity: e.diag.severity,
             line: e.diag.line,
             column: e.diag.column,
@@ -284,7 +284,7 @@ fn populate(pp: &ProblemsPage) {
     }
 
     let m = if total == 0 {
-        span(PAL_FG_SUBTLE, &tr("No problems detected in this workspace's files").to_string_lossy(), false)
+        span(PAL_FG_SUBTLE, &tr("No problems detected in this workspace's files"), false)
     } else {
         let es = count_text("%u error", "%u errors", total_err);
         let ws = count_text("%u warning", "%u warnings", total_warn);
@@ -307,7 +307,7 @@ fn sev_tag(sev: Severity) -> (String, usize) {
         Severity::Info => (tr("info"), PAL_LINK),
         Severity::Hint => (tr("hint"), PAL_FG_MUTED),
     };
-    (name.to_string_lossy().into_owned(), role)
+    (name.to_string(), role)
 }
 
 /// The rows: a file icon and its path, or a diagnostic
@@ -339,11 +339,7 @@ fn factory() -> gtk4::SignalListItemFactory {
             if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
                 file_type_image_update(image, &it.shown, false);
             }
-            format!(
-                "<b>{}</b>  {}",
-                esc(&it.shown.to_string_lossy()),
-                span(PAL_FG_SUBTLE, &format!("({})", it.count), false)
-            )
+            format!("<b>{}</b>  {}", esc(it.shown.as_str()), span(PAL_FG_SUBTLE, &format!("({})", it.count), false))
         } else {
             bx.set_margin_start(22);
             bx.set_margin_end(6);
@@ -371,7 +367,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".code-problems { background-color: @bg_view; }
+        ".code-problems { background-color: @bg_view; }
 .code-problems listview { background-color: @bg_view; }
 .code-problems-bar {
   background-color: @bg_bar;
@@ -450,16 +446,16 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
     // No close button on the tab header (ui-conventions.md)
-    let label: gtk4::Widget = icon_label(c"dialog-warning", Some(tr_static_cstr("Problems"))).upcast();
+    let label: gtk4::Widget = icon_label("dialog-warning", Some(tr_static("Problems"))).upcast();
 
     let pp = Rc::new_cyclic(|weak: &Weak<ProblemsPage>| ProblemsPage {
         app,
         page: page.upcast_ref::<gtk4::Widget>().downgrade(),
         label: label.clone(),
         summary,
-        btn_err: filter_button(weak, &bar, &tr("Errors").to_string_lossy()),
-        btn_warn: filter_button(weak, &bar, &tr("Warnings").to_string_lossy()),
-        btn_info: filter_button(weak, &bar, &tr("Info").to_string_lossy()),
+        btn_err: filter_button(weak, &bar, &tr("Errors")),
+        btn_warn: filter_button(weak, &bar, &tr("Warnings")),
+        btn_info: filter_button(weak, &bar, &tr("Info")),
         list: list.clone(),
         store,
         selection: selection.clone(),
@@ -472,7 +468,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     let weak = Rc::downgrade(&pp);
 
     let filter_entry = gtk4::SearchEntry::new();
-    filter_entry.set_placeholder_text(Some(&tr("Filter…").to_string_lossy()));
+    filter_entry.set_placeholder_text(Some(&tr("Filter…")));
     filter_entry.set_width_chars(14);
     filter_entry.connect_search_changed(glib::clone!(
         #[strong]
@@ -486,7 +482,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     ));
     bar.append(&filter_entry);
 
-    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Problems")));
+    let close = icon_button("window-close", Some(tr_static("Close Problems")));
     close.connect_clicked(glib::clone!(
         #[strong]
         page_weak,
@@ -542,7 +538,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     });
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref());
-    page_set_layout_key(page.upcast_ref(), c"problems");
+    page_set_layout_key(page.upcast_ref(), "problems");
 
     insert_page(app, &pp);
     Some(pp)
@@ -680,8 +676,8 @@ pub fn code_problems_step(app: App, tab: &Tab, forward: bool, message: CodeNavMe
 
     if let Some(m) = message {
         let (tag, _) = sev_tag(diag.severity);
-        let flat = one_line_message(diag.message.to_bytes());
-        let msg = g::cstring(format!("[{tag}] {flat} ({}:{})", target_line + 1, target_idx + 1).as_bytes());
+        let flat = one_line_message(diag.message.as_bytes());
+        let msg = format!("[{tag}] {flat} ({}:{})", target_line + 1, target_idx + 1);
         m(tab, &msg);
     }
     true

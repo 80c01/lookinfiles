@@ -30,7 +30,6 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -46,24 +45,24 @@ pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
 
 #[derive(Default)]
 struct Item {
-    label: CString,
-    detail: Option<CString>,
-    documentation: Option<CString>,
-    insert_text: Option<CString>,
-    filter_text: Option<CString>,
-    sort_text: Option<CString>,
+    label: String,
+    detail: Option<String>,
+    documentation: Option<String>,
+    insert_text: Option<String>,
+    filter_text: Option<String>,
+    sort_text: Option<String>,
     kind: SymbolKind,
     has_edit: bool,
     edit_start_line: i32,
     edit_start_col: i32,
     edit_end_line: i32,
     edit_end_col: i32,
-    edit_text: Option<CString>,
+    edit_text: Option<String>,
 }
 
 impl Item {
     /// The text an item is sorted by
-    fn sort_key(&self) -> &CStr {
+    fn sort_key(&self) -> &str {
         self.sort_text.as_deref().unwrap_or(&self.label)
     }
 }
@@ -73,7 +72,7 @@ fn item_of(obj: &glib::Object) -> Ref<'_, Item> {
 }
 
 /// A text, None when empty
-fn nonempty(s: &Option<CString>) -> Option<&CStr> {
+fn nonempty(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.is_empty())
 }
 
@@ -99,7 +98,7 @@ struct CodeComplete {
     anchor_line: Cell<i32>,
     prefix_start_col: Cell<i32>, // byte offset of prefix start on anchor_line
     timer: RefCell<Option<glib::SourceId>>,
-    pending_trigger: RefCell<Option<CString>>,
+    pending_trigger: RefCell<Option<String>>,
     lsp_req_id: Cell<i64>,
     serial: Cell<u32>,
     buffer: glib::WeakRef<gtk4::TextBuffer>,
@@ -123,20 +122,20 @@ fn comp_of(tab: &Tab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
-fn kind_short(k: SymbolKind) -> &'static CStr {
+fn kind_short(k: SymbolKind) -> &'static str {
     match k {
-        SymbolKind::Function => c"fn",
-        SymbolKind::Method => c"mtd",
-        SymbolKind::Macro => c"mac",
-        SymbolKind::Type => c"typ",
-        SymbolKind::Class => c"cls",
-        SymbolKind::Variable => c"var",
-        SymbolKind::Constant => c"cst",
-        SymbolKind::Field => c"fld",
-        SymbolKind::Module => c"mod",
-        SymbolKind::Target => c"tgt",
-        SymbolKind::Label => c"lbl",
-        SymbolKind::Reference => c"bib",
+        SymbolKind::Function => "fn",
+        SymbolKind::Method => "mtd",
+        SymbolKind::Macro => "mac",
+        SymbolKind::Type => "typ",
+        SymbolKind::Class => "cls",
+        SymbolKind::Variable => "var",
+        SymbolKind::Constant => "cst",
+        SymbolKind::Field => "fld",
+        SymbolKind::Module => "mod",
+        SymbolKind::Target => "tgt",
+        SymbolKind::Label => "lbl",
+        SymbolKind::Reference => "bib",
     }
 }
 
@@ -148,7 +147,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    const CSS: &CStr = c"popover.code-complete-popover > contents {
+    const CSS: &str = "popover.code-complete-popover > contents {
   padding: 2px;
   background-color: @bg_raised;
   border: 1px solid @border_strong;
@@ -358,15 +357,15 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(label) = kind.next_sibling().and_downcast::<gtk4::Label>() else { return };
         let Some(detail) = bx.last_child().and_downcast::<gtk4::Label>() else { return };
         let it = item_of(&obj);
-        kind.set_text(&kind_short(it.kind).to_string_lossy());
-        label.set_text(&it.label.to_string_lossy());
+        kind.set_text(kind_short(it.kind));
+        label.set_text(it.label.as_str());
         match nonempty(&it.detail) {
             Some(d) => {
                 let esc = |s: &str| glib::markup_escape_text(s);
                 detail.set_markup(&format!(
                     "<span foreground=\"{}\">{}</span>",
-                    esc(&palette_color(PAL_FG_SUBTLE as i32).to_string_lossy()),
-                    esc(&d.to_string_lossy())
+                    esc(palette_color(PAL_FG_SUBTLE as i32).as_str()),
+                    esc(d)
                 ));
                 detail.set_visible(true);
             }
@@ -476,7 +475,7 @@ fn refilter_and_present(cc: &C, prefix: &[u8]) {
     let mut ranked: Vec<(glib::BoxedAnyObject, i32)> = Vec::new();
     for obj in cc.all_items.borrow().iter() {
         let it = item_of(obj.upcast_ref());
-        let f = nonempty(&it.filter_text).unwrap_or(&it.label).to_bytes();
+        let f = nonempty(&it.filter_text).unwrap_or(&it.label).as_bytes();
         let rank = if prefix.is_empty() || f.starts_with(prefix) {
             0
         } else {
@@ -519,7 +518,7 @@ fn show_buffer_fallback(cc: &C, prefix: &[u8]) {
     let items = words
         .iter()
         .map(|w| {
-            glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SymbolKind::Variable, ..Default::default() })
+            glib::BoxedAnyObject::new(Item { label: g::lossy(w), kind: SymbolKind::Variable, ..Default::default() })
         })
         .collect();
     cc.all_items.replace(items);
@@ -571,7 +570,7 @@ fn on_lsp_completions(cc: &C, list: Option<&LspCompletionList>, manual: bool) {
     refilter_and_present(cc, &p.text);
 }
 
-fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
+fn start_completion(cc: &C, trigger_char: Option<&str>, manual: bool) {
     let Some(buf) = cc.buffer() else { return };
     cc.cancel_pending();
     cc.serial.set(cc.serial.get().wrapping_add(1));
@@ -705,7 +704,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
 
     if is_trigger_char(cc, text) {
         cc.cancel_pending();
-        cc.pending_trigger.replace(Some(g::cstring(text)));
+        cc.pending_trigger.replace(Some(g::lossy(text)));
         schedule(cc, TRIGGER_DELAY_MS);
         return;
     }

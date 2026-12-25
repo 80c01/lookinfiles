@@ -4,54 +4,49 @@
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::*;
 use crate::glib::{self, path_bytes, path_from_bytes};
-use std::ffi::CStr;
 
 /// A language's key in lsp.ini and its candidate command lines, best first
 struct ServerDefaults {
     lang: CodeLang,
-    key: &'static CStr,
+    key: &'static str,
     defaults: &'static [&'static str],
 }
 
 const SERVERS: [ServerDefaults; 22] = [
-    ServerDefaults { lang: CodeLang::C, key: c"c", defaults: &["clangd"] },
-    ServerDefaults { lang: CodeLang::Cpp, key: c"cpp", defaults: &["clangd"] },
-    ServerDefaults { lang: CodeLang::Objc, key: c"objective-c", defaults: &["clangd"] },
-    ServerDefaults { lang: CodeLang::Java, key: c"java", defaults: &["jdtls"] },
-    ServerDefaults { lang: CodeLang::Csharp, key: c"csharp", defaults: &["csharp-ls", "OmniSharp -lsp"] },
+    ServerDefaults { lang: CodeLang::C, key: "c", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Cpp, key: "cpp", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Objc, key: "objective-c", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Java, key: "java", defaults: &["jdtls"] },
+    ServerDefaults { lang: CodeLang::Csharp, key: "csharp", defaults: &["csharp-ls", "OmniSharp -lsp"] },
     ServerDefaults {
         lang: CodeLang::Python,
-        key: c"python",
+        key: "python",
         defaults: &["pylsp", "pyright-langserver --stdio", "jedi-language-server"],
     },
-    ServerDefaults { lang: CodeLang::Shell, key: c"shellscript", defaults: &["bash-language-server start"] },
-    ServerDefaults { lang: CodeLang::Js, key: c"javascript", defaults: &["typescript-language-server --stdio"] },
-    ServerDefaults { lang: CodeLang::Go, key: c"go", defaults: &["gopls"] },
-    ServerDefaults { lang: CodeLang::Rust, key: c"rust", defaults: &["rust-analyzer"] },
-    ServerDefaults { lang: CodeLang::Lua, key: c"lua", defaults: &["lua-language-server"] },
-    ServerDefaults { lang: CodeLang::Ruby, key: c"ruby", defaults: &["solargraph stdio", "ruby-lsp"] },
-    ServerDefaults {
-        lang: CodeLang::Php,
-        key: c"php",
-        defaults: &["intelephense --stdio", "phpactor language-server"],
-    },
-    ServerDefaults { lang: CodeLang::Perl, key: c"perl", defaults: &["pls"] },
-    ServerDefaults { lang: CodeLang::Kotlin, key: c"kotlin", defaults: &["kotlin-language-server"] },
-    ServerDefaults { lang: CodeLang::Swift, key: c"swift", defaults: &["sourcekit-lsp"] },
-    ServerDefaults { lang: CodeLang::Scala, key: c"scala", defaults: &["metals"] },
-    ServerDefaults { lang: CodeLang::Dart, key: c"dart", defaults: &["dart language-server"] },
-    ServerDefaults { lang: CodeLang::Haskell, key: c"haskell", defaults: &["haskell-language-server-wrapper --lsp"] },
-    ServerDefaults { lang: CodeLang::Elixir, key: c"elixir", defaults: &["elixir-ls"] },
-    ServerDefaults { lang: CodeLang::Erlang, key: c"erlang", defaults: &["erlang_ls"] },
-    ServerDefaults { lang: CodeLang::Latex, key: c"latex", defaults: &["texlab"] },
+    ServerDefaults { lang: CodeLang::Shell, key: "shellscript", defaults: &["bash-language-server start"] },
+    ServerDefaults { lang: CodeLang::Js, key: "javascript", defaults: &["typescript-language-server --stdio"] },
+    ServerDefaults { lang: CodeLang::Go, key: "go", defaults: &["gopls"] },
+    ServerDefaults { lang: CodeLang::Rust, key: "rust", defaults: &["rust-analyzer"] },
+    ServerDefaults { lang: CodeLang::Lua, key: "lua", defaults: &["lua-language-server"] },
+    ServerDefaults { lang: CodeLang::Ruby, key: "ruby", defaults: &["solargraph stdio", "ruby-lsp"] },
+    ServerDefaults { lang: CodeLang::Php, key: "php", defaults: &["intelephense --stdio", "phpactor language-server"] },
+    ServerDefaults { lang: CodeLang::Perl, key: "perl", defaults: &["pls"] },
+    ServerDefaults { lang: CodeLang::Kotlin, key: "kotlin", defaults: &["kotlin-language-server"] },
+    ServerDefaults { lang: CodeLang::Swift, key: "swift", defaults: &["sourcekit-lsp"] },
+    ServerDefaults { lang: CodeLang::Scala, key: "scala", defaults: &["metals"] },
+    ServerDefaults { lang: CodeLang::Dart, key: "dart", defaults: &["dart language-server"] },
+    ServerDefaults { lang: CodeLang::Haskell, key: "haskell", defaults: &["haskell-language-server-wrapper --lsp"] },
+    ServerDefaults { lang: CodeLang::Elixir, key: "elixir", defaults: &["elixir-ls"] },
+    ServerDefaults { lang: CodeLang::Erlang, key: "erlang", defaults: &["erlang_ls"] },
+    ServerDefaults { lang: CodeLang::Latex, key: "latex", defaults: &["texlab"] },
 ];
 
 fn defaults_of(lang: CodeLang) -> Option<&'static ServerDefaults> {
     SERVERS.iter().find(|d| d.lang == lang)
 }
 
-/// The key of lang in lsp.ini ("c", "python"...), None without a server
-pub fn lsp_config_key(lang: CodeLang) -> Option<&'static CStr> {
+/// The key of lang in lsp.ini ("", "python"...), None without a server
+pub fn lsp_config_key(lang: CodeLang) -> Option<&'static str> {
     defaults_of(lang).map(|d| d.key)
 }
 
@@ -71,11 +66,11 @@ fn installed(line: &[u8]) -> Option<Vec<Vec<u8>>> {
 }
 
 /// Configured command line of key: None when absent, empty when disabled
-fn configured(config_path: Option<&[u8]>, key: &CStr) -> Option<Vec<u8>> {
+fn configured(config_path: Option<&[u8]>, key: &str) -> Option<Vec<u8>> {
     let path = path_from_bytes(glib::until_nul(config_path?));
     let kf = gtk4::glib::KeyFile::new();
     kf.load_from_file(path, gtk4::glib::KeyFileFlags::NONE).ok()?;
-    let v = kf.string("servers", key.to_str().ok()?).ok()?;
+    let v = kf.string("servers", key).ok()?;
     let v = glib::strip(v.as_bytes());
     if v.eq_ignore_ascii_case(b"none") || v.eq_ignore_ascii_case(b"off") {
         Some(Vec::new())
@@ -84,12 +79,12 @@ fn configured(config_path: Option<&[u8]>, key: &CStr) -> Option<Vec<u8>> {
     }
 }
 
-/// The configured line for lang (C++ and Objective-C fall back to "c")
+/// The configured line for lang (C++ and Objective-C fall back to "")
 fn configured_line(d: &ServerDefaults, lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
     configured(config_path, d.key).or_else(|| {
         let c_family = code_lang_family(lang) == CodeLang::C && lang != CodeLang::C;
         if c_family {
-            configured(config_path, c"c")
+            configured(config_path, "c")
         } else {
             None
         }

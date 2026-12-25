@@ -40,7 +40,6 @@ use gtk4::glib;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -77,8 +76,8 @@ struct CodeHelp {
     serial: Cell<u32>,       // of the latest request: older answers are dropped
     anchor_line: Cell<i32>,  // where the card points (word start)
     anchor_index: Cell<i32>,
-    word: RefCell<CString>,                 // identifier of a help request
-    call: RefCell<CString>,                 // function of a signature request
+    word: RefCell<String>,                  // identifier of a help request
+    call: RefCell<String>,                  // function of a signature request
     argument: Cell<i32>,                    // argument under the cursor in that call
     mouse_rect: Cell<(i32, i32, i32, i32)>, // word under the mouse (widget coordinates)
     mouse_x: Cell<f64>,
@@ -115,7 +114,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c"popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }");
+    theme_add_css_str("popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }");
 }
 
 /// g_unichar_isspace()
@@ -144,7 +143,7 @@ impl CodeHelp {
         self.tab.upgrade()
     }
 
-    fn say(&self, text: &CStr) {
+    fn say(&self, text: &str) {
         if let (Some(f), Some(tab)) = (self.message, self.tab()) {
             f(&tab, text);
         }
@@ -424,8 +423,8 @@ fn bold_parameter(md: &mut Vec<u8>, sig: &[u8], range: Option<(usize, usize)>) {
     }
 }
 
-fn shown_path<'a>(path: &'a [u8], root: Option<&CStr>) -> &'a [u8] {
-    let root = root.map_or(&[][..], CStr::to_bytes);
+fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
+    let root = root.unwrap_or_default();
     let n = root.len();
     if n > 0 && path.len() > n && path.starts_with(root) && path[n] == b'/' {
         return &path[n + 1..];
@@ -434,7 +433,7 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&CStr>) -> &'a [u8] {
 }
 
 /// The index's answer: the card (or the echo area line) of the symbol
-fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>) {
+fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>) {
     if h.asked.get() == CardKind::Signature {
         let Some(m) = m else {
             h.hide_kind(CardKind::Signature);
@@ -451,13 +450,13 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
                 Some((s, e)) => bracketed(&sig, s, e),
                 None => sig,
             };
-            h.say(&g::cstring(&line));
+            h.say(&g::lossy(&line));
         } else {
             let mut md = Vec::new();
             bold_parameter(&mut md, &sig, range);
             if let Some(doc) = doc {
                 md.extend_from_slice(b"\n\n");
-                append_escaped(&mut md, doc.to_bytes());
+                append_escaped(&mut md, doc.as_bytes());
             }
             h.show_card(CardKind::Signature, &md, false);
         }
@@ -470,7 +469,7 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
             h.show_card(kind, &d, true);
         } else if kind == CardKind::Help && h.message.is_some() {
             let word = h.word.borrow().clone();
-            h.say(&g::cstring(&g::printf(&tr("No information found for %s"), &[Arg::S(word.to_bytes())])));
+            h.say(&g::lossy(&g::printf(&tr("No information found for %s"), &[Arg::S(word.as_bytes())])));
         }
         return;
     };
@@ -483,10 +482,10 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
     }
     md.extend_from_slice(b"\n```\n\n");
     if let Some(doc) = doc {
-        append_escaped(&mut md, doc.to_bytes());
+        append_escaped(&mut md, doc.as_bytes());
         md.extend_from_slice(b"\n\n");
     }
-    let kind_name = code_symbol_kind_name(sym.kind).to_bytes();
+    let kind_name = code_symbol_kind_name(sym.kind).as_bytes();
     let what =
         // TRANSLATORS: %s is a symbol kind, e.g. "function"
         if sym.declaration { g::printf(&tr("%s declaration"), &[Arg::S(kind_name)]) } else { kind_name.to_vec() };
@@ -498,14 +497,14 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
     h.show_card(kind, &md, false);
 }
 
-fn index_lookup(hp: &H, name: &CStr) {
+fn index_lookup(hp: &H, name: &str) {
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&str>, root: Option<&[u8]>| {
         if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
             on_found(&h, m, doc, root);
         }
     });
-    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.to_bytes(), Some(func)));
+    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.as_bytes(), Some(func)));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }
@@ -545,14 +544,14 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
     hp.hide();
     hp.diagnostics.replace(diagnostics);
     hp.asked.set(kind);
-    hp.word.replace(g::cstring(&line.as_bytes()[ws as usize..we as usize]));
+    hp.word.replace(g::lossy(&line.as_bytes()[ws as usize..we as usize]));
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ws);
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&str>| {
         let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) else { return };
         match markdown {
-            Some(md) => h.show_card(h.asked.get(), md.to_bytes(), false),
+            Some(md) => h.show_card(h.asked.get(), md.as_bytes(), false),
             None => {
                 let word = h.word.borrow().clone();
                 index_lookup(&h, &word);
@@ -592,7 +591,7 @@ fn on_signature(hp: &H, sig: Option<&LspSignature>) {
             Some((s, e)) => bracketed(label, s, e),
             None => label.to_vec(),
         };
-        hp.say(&g::cstring(&line));
+        hp.say(&g::lossy(&line));
         return;
     }
     let mut md = Vec::new();
@@ -630,7 +629,7 @@ fn request_signature(hp: &H, explicit: bool) {
     }
     hp.serial.set(hp.serial.get().wrapping_add(1));
     hp.asked.set(CardKind::Signature);
-    hp.call.replace(g::cstring(&line.as_bytes()[ns as usize..ne as usize]));
+    hp.call.replace(g::lossy(&line.as_bytes()[ns as usize..ne as usize]));
     hp.argument.set(arg);
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ns);
@@ -812,8 +811,8 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         serial: Cell::new(0),
         anchor_line: Cell::new(0),
         anchor_index: Cell::new(0),
-        word: RefCell::new(CString::default()),
-        call: RefCell::new(CString::default()),
+        word: RefCell::new(String::default()),
+        call: RefCell::new(String::default()),
         argument: Cell::new(0),
         mouse_rect: Cell::new((0, 0, 0, 0)),
         mouse_x: Cell::new(0.0),

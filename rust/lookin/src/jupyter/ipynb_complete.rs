@@ -7,7 +7,7 @@
 //! gives the list its keys first (ipynb_complete_key()).
 #![forbid(unsafe_code)]
 
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::jupyter::ipynb_kernel::IpynbKernel;
 use crate::jupyter::ipynb_kernel::KernelState;
 use crate::jupyter::ipynb_tab_private::*;
@@ -55,7 +55,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c"\
+        "\
 popover.ipynb-complete > contents { padding: 2px; background-color: @bg_raised; \
 border: 1px solid @border_strong; }\
 .ipynb-complete-name { font-family: @font_code; font-size: @size_code; }\
@@ -321,7 +321,7 @@ pub fn ipynb_complete_reply(t: &IpynbTab, request: u32, matches: &[Vec<u8>], kin
         return;
     }
     if matches.is_empty() {
-        t.set_status(&tr_static_cstr("No completions").to_string_lossy(), false);
+        t.set_status(tr_static("No completions"), false);
         return;
     }
     let matches: Vec<String> = matches.iter().map(|m| text(m)).collect();
@@ -460,7 +460,7 @@ pub fn ipynb_complete_key(t: &IpynbTab, keyval: gdk::Key, mods: gdk::ModifierTyp
         if tab {
             return false; // indents, as without a kernel in JupyterLab
         }
-        t.set_status(&tr_static_cstr("Completion asks the kernel: run a cell to start it").to_string_lossy(), false);
+        t.set_status(tr_static("Completion asks the kernel: run a cell to start it"), false);
         return true;
     }
     request(t, &view);

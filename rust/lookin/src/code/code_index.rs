@@ -61,7 +61,7 @@ pub struct CodeReference {
     pub line: i32,
     pub column: i32,
     pub length: i32,
-    pub text: CString,
+    pub text: String,
 }
 
 fn cancelled(cancellable: Option<&Cancellable>) -> bool {
@@ -378,9 +378,9 @@ fn word_byte(lang: CodeLang, b: u8) -> bool {
 
 /// The line text of a reference: up to a NUL (g_strndup()), tabs and CR
 /// as spaces, valid UTF-8
-fn reference_text(line: &[u8]) -> CString {
+fn reference_text(line: &[u8]) -> String {
     let raw: Vec<u8> = until_nul(line).iter().map(|&c| if c == b'\t' || c == b'\r' { b' ' } else { c }).collect();
-    cstring(&if utf8_valid(&raw) { raw } else { make_valid(&raw) })
+    crate::glib::lossy(&if utf8_valid(&raw) { raw } else { make_valid(&raw) })
 }
 
 /// Occurrences of name in one text; false when the limit is reached
@@ -580,7 +580,7 @@ pub fn code_index_search_symbols(
             // ctags search by prefix (an empty prefix retrieves all up to the
             // cap); the counts cover every match, the hits only the cap
             let mut tag_counts = [0 as u32; SymbolKind::COUNT];
-            let skip = |path: &std::ffi::CStr| in_texts(path.to_bytes());
+            let skip = |path: &[u8]| in_texts(path);
             let matching = tags.count(prefix, &skip, &mut tag_counts);
             let hits = tags.search(prefix, kinds, limit.wrapping_mul(4));
             if matching > 0 || q_low.is_empty() {

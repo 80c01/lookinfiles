@@ -25,7 +25,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 struct BrowserTab {
@@ -95,7 +94,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".browser-page { background-color: @bg_view; }.browser-page .browser-bar { padding: 3px 8px; background-color: @bg_bar; border-bottom: 1px solid @border; font-size: @size_bar; color: @fg; }.browser-page .browser-bar button { padding: 0 6px; border: none; min-height: 23px; }.browser-page .browser-bar entry { min-height: 22px; padding-top: 0; padding-bottom: 0; font-size: @size_normal; }");
+    theme_add_css_str(".browser-page { background-color: @bg_view; }.browser-page .browser-bar { padding: 3px 8px; background-color: @bg_bar; border-bottom: 1px solid @border; font-size: @size_bar; color: @fg; }.browser-page .browser-bar button { padding: 0 6px; border: none; min-height: 23px; }.browser-page .browser-bar entry { min-height: 22px; padding-top: 0; padding-bottom: 0; font-size: @size_normal; }");
 }
 
 /// The notebook holding page, if any
@@ -149,9 +148,8 @@ fn update_buttons(bt: &BrowserTab) {
     bt.forward_btn.set_sensitive(view.can_go_forward());
     if loading != bt.loading.get() {
         bt.loading.set(loading);
-        icon_button_content(&bt.reload_btn, if loading { c"process-stop" } else { c"view-refresh" }, None);
-        bt.reload_btn
-            .set_tooltip_text(Some(&if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.to_string_lossy()));
+        icon_button_content(&bt.reload_btn, if loading { "process-stop" } else { "view-refresh" }, None);
+        bt.reload_btn.set_tooltip_text(Some(if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.as_str()));
     }
     if !loading {
         bt.entry.set_progress_fraction(0.0);
@@ -186,7 +184,7 @@ fn update_title(bt: &BrowserTab) {
         .filter(|t| !t.is_empty())
         .or_else(|| page_uri(bt))
         .map(|t| lossy(&t))
-        .unwrap_or_else(|| tr("New Tab").to_string_lossy().into_owned());
+        .unwrap_or_else(|| tr("New Tab"));
     bt.title.set_text(&text);
     bt.label.set_tooltip_text(Some(&text));
 }
@@ -371,7 +369,7 @@ fn on_menu_close(page: &gtk4::Widget) {
 fn on_menu_bookmark(page: &gtk4::Widget) {
     let Some(bt) = tab_of(page) else { return };
     let Some(uri) = engine_uri(&bt).filter(|u| !u.is_empty()) else {
-        notice(bt.app, Some(tr("This tab has no page to bookmark").to_bytes()), false);
+        notice(bt.app, Some(tr("This tab has no page to bookmark").as_bytes()), false);
         return;
     };
     let title = page_title(&bt);
@@ -436,7 +434,7 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
 }
 
 /// A button of the bar
-fn bar_button(bar: &gtk4::Box, icon: &CStr, tooltip: &CStr) -> gtk4::Button {
+fn bar_button(bar: &gtk4::Box, icon: &str, tooltip: &str) -> gtk4::Button {
     let btn = icon_button(icon, Some(tooltip));
     bar.append(&btn);
     btn
@@ -464,18 +462,18 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
 
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     bar.add_css_class("browser-bar");
-    let back_btn = bar_button(&bar, c"go-previous", &tr("Back"));
-    let forward_btn = bar_button(&bar, c"go-next", &tr("Forward"));
-    let reload_btn = bar_button(&bar, c"view-refresh", &tr("Reload (F5)"));
+    let back_btn = bar_button(&bar, "go-previous", &tr("Back"));
+    let forward_btn = bar_button(&bar, "go-next", &tr("Forward"));
+    let reload_btn = bar_button(&bar, "view-refresh", &tr("Reload (F5)"));
     let entry = gtk4::Entry::new();
-    entry.set_placeholder_text(Some(&tr("Address, file path or search").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Address, file path or search")));
     entry.set_input_purpose(gtk4::InputPurpose::Url);
-    entry.set_tooltip_text(Some(&tr("Address or words to search (Ctrl+L)").to_string_lossy()));
+    entry.set_tooltip_text(Some(&tr("Address or words to search (Ctrl+L)")));
     entry.set_hexpand(true);
     bar.append(&entry);
     page.append(&bar);
 
-    let label: gtk4::Widget = icon_label(c"globe", Some(&tr("New Tab"))).upcast();
+    let label: gtk4::Widget = icon_label("globe", Some(&tr("New Tab"))).upcast();
     let title: gtk4::Label = label.last_child().and_then(|t| t.downcast().ok()).expect("the label's text");
     let bt = Rc::new(BrowserTab {
         app,
@@ -566,7 +564,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
             page.upcast_ref(),
             bt.label.upcast_ref(),
             Some(Rc::new(on_menu_close)),
-            &tr("Add Bookmark…").to_string_lossy(),
+            &tr("Add Bookmark…"),
             Rc::new(on_menu_bookmark),
         );
     });
@@ -586,7 +584,7 @@ fn open_without_engine(app: App, uri: Option<&[u8]>) {
     let why = tr("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program");
     #[cfg(not(windows))]
     let why = tr("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)");
-    notice(app, Some(why.to_bytes()), false);
+    notice(app, Some(why.as_bytes()), false);
 }
 
 /// Load uri in the tab, shown in its address bar

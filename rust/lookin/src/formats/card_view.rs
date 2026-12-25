@@ -8,7 +8,6 @@ use crate::glib;
 use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
 use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
-use std::ffi::CStr;
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
@@ -201,9 +200,9 @@ fn shorten(text: Option<Vec<u8>>, max: usize) -> Option<Vec<u8>> {
 }
 
 /// A "label  value" line (nothing for none)
-fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
+fn field(doc: &mut DocWriter, label: &str, value: Option<&[u8]>) {
     if let Some(value) = value {
-        doc.field(label.to_bytes(), value);
+        doc.field(label.as_bytes(), value);
     }
 }
 
@@ -230,9 +229,9 @@ fn compare_items(x: &CalItem, y: &CalItem) -> std::cmp::Ordering {
 
 /// A time formatted in the local time zone, with its year and day of the
 /// year (empty and 0 when out of range)
-fn format_time(t: i64, format: &CStr) -> (Vec<u8>, i32, i32) {
+fn format_time(t: i64, format: &str) -> (Vec<u8>, i32, i32) {
     let Ok(dt) = DateTime::from_unix_local(t) else { return (Vec::new(), 0, 0) };
-    let text = format.to_str().ok().and_then(|f| dt.format(f).ok()).map(|t| t.as_bytes().to_vec()).unwrap_or_default();
+    let text = dt.format(format).ok().map(|t| t.as_bytes().to_vec()).unwrap_or_default();
     (text, dt.year(), dt.day_of_year())
 }
 
@@ -243,14 +242,14 @@ fn format_when(start_line: &Line, end_line: Option<&Line>) -> Vec<u8> {
     let (mut out, year, day) = if all_day {
         format_time(start, &tr("%Y-%m-%d %a (all day)"))
     } else {
-        format_time(start, c"%Y-%m-%d %a %H:%M")
+        format_time(start, "%Y-%m-%d %a %H:%M")
     };
     if let Some(end_line) = end_line.filter(|_| !all_day) {
         let end = time_or_invalid(&end_line.value);
         if end > start {
-            let (_, ey, ed) = format_time(end, c"%Y");
+            let (_, ey, ed) = format_time(end, "%Y");
             let same_day = ed == day && ey == year;
-            let (end_text, _, _) = format_time(end, if same_day { c"%H:%M" } else { c"%Y-%m-%d %a %H:%M" });
+            let (end_text, _, _) = format_time(end, if same_day { "%H:%M" } else { "%Y-%m-%d %a %H:%M" });
             out.extend_from_slice(" – ".as_bytes());
             out.extend(end_text);
         }
@@ -309,7 +308,7 @@ fn format_rrule(rule: &[u8]) -> Vec<u8> {
         } else if let Some(until) = p.strip_prefix(b"UNTIL=") {
             let until = time_or_invalid(until);
             if until >= 0 {
-                let (text, _, _) = format_time(until, c"%Y-%m-%d");
+                let (text, _, _) = format_time(until, "%Y-%m-%d");
                 out.extend(glib::printf_s(&tr(", until %s"), &text));
             }
         }
@@ -454,7 +453,7 @@ fn type_label(l: &Line) -> Option<Vec<u8>> {
         .map(<[u8]>::to_ascii_lowercase)
 }
 
-/// Structured value ("a;b;;c") joined with sep, empty parts skipped
+/// Structured value ("a;b;;") joined with sep, empty parts skipped
 fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if value.is_empty() {
@@ -473,7 +472,7 @@ fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
     out
 }
 
-fn append_multi(doc: &mut DocWriter, lines: &[Line], name: &[u8], label: &CStr, address: bool) {
+fn append_multi(doc: &mut DocWriter, lines: &[Line], name: &[u8], label: &str, address: bool) {
     let mut values = Vec::new();
     for l in lines.iter().filter(|l| l.name == name) {
         if !values.is_empty() {
@@ -582,7 +581,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
 
     // "URL" is not marked for translation: C passed it to _() as is
     let url_label = "URL";
-    let fields: [(&str, std::ffi::CString); 11] = [
+    let fields: [(&str, String); 11] = [
         ("Type", tr("Type")),
         ("Exec", tr("Command")),
         ("TryExec", tr("Requires")),

@@ -19,7 +19,7 @@ use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, tab_vim};
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
@@ -245,7 +245,7 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
         std::mem::take(&mut x.pending)
     };
     if !grow(&t, &x, count) {
-        mode_message(tab, tr_static_cstr("No larger selection"));
+        mode_message(tab, tr_static("No larger selection"));
     }
 }
 
@@ -312,8 +312,8 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
         app,
         &t.tab,
         IntelState::Ready,
-        Some(c"selectionRangeProvider"),
-        c"textDocument/selectionRange",
+        Some("selectionRangeProvider"),
+        "textDocument/selectionRange",
         |path, utf8| {
             let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
             Some(lsp_selection_params(path.to_bytes(), line, column))
@@ -356,10 +356,7 @@ pub fn editor_expand_handle_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierT
     }
     let grow_it = keyval == gdk::GDK_KEY_Right as u32 || keyval == gdk::GDK_KEY_equal as u32;
     if !editor_expand_run(tab, grow_it, 1) {
-        mode_message(
-            tab,
-            if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") },
-        );
+        mode_message(tab, if grow_it { tr_static("No larger selection") } else { tr_static("No smaller selection") });
     }
     true
 }

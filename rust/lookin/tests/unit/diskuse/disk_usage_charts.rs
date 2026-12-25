@@ -8,6 +8,7 @@
 use crate::support::disk_tree::{TestTree, ROOT};
 use crate::support::display::no_display;
 use crate::support::gui::{controller, first, key_to, label_text, next, nth, visible, window};
+use crate::support::utf8::AsUtf8;
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -17,7 +18,6 @@ use lookin::core::disk_scan::{DiskFolder, DiskTally, NodeId};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use lookin::diskuse::disk_usage_charts::*;
 use std::cell::RefCell;
-use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_charts",
@@ -45,8 +45,8 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn or_dash(s: &Option<CString>) -> &str {
-    s.as_ref().map_or("-", |s| s.to_str().unwrap())
+fn or_dash<T: AsUtf8>(s: &Option<T>) -> &str {
+    s.as_ref().and_then(AsUtf8::as_utf8).unwrap_or("-")
 }
 
 /// The search handler of the charts: logs its request with d
@@ -198,6 +198,6 @@ fn search() {
 }
 
 fn tip() {
-    let tip = disk_usage_charts_search_tip(c"3 files");
-    assert_eq!(tip.to_str(), Ok("3 files\nList These Files in Deep Search (Click / Enter)"));
+    let tip = disk_usage_charts_search_tip("3 files");
+    assert_eq!(tip, "3 files\nList These Files in Deep Search (Click / Enter)");
 }

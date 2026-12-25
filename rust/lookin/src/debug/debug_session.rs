@@ -47,7 +47,7 @@ use crate::debug::debug_tab::{
 };
 use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
 use crate::formats::json_view::JsonValue;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::glib::{cstring, printf, printf_strs, Arg};
 use crate::jupyter::ipynb_python;
 use crate::tasks::task_run::task_run_build_then;
@@ -60,7 +60,6 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -192,8 +191,8 @@ fn file_test(path: &[u8], test: i32) -> bool {
 
 /// A message of the debugger (the window's notice: the editor modes call
 /// the debugger, it does not call them back)
-fn msg_tab(app: App, text: &CStr) {
-    notice(app, Some(text.to_bytes()), false);
+fn msg_tab(app: App, text: &str) {
+    notice(app, Some(text.as_bytes()), false);
 }
 
 /// debug_tab_append() of the session
@@ -201,8 +200,8 @@ fn append(s: &DebugSession, text: &[u8], kind: DebugOutput) {
     debug_tab_append(s.app, text, kind);
 }
 
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    tr_static(msgid)
 }
 
 /// The path and the buffer of an editor tab
@@ -373,12 +372,7 @@ fn show_current(s: &DebugSession, tab: &Tab, line: i32) {
         return;
     }
     if buf.tag_table().lookup(CURRENT_TAG).is_none() {
-        text_tag_create(
-            &buf,
-            Some(c"debug-current-line"),
-            false,
-            &[(c"paragraph-background", TagVal::S(c"@highlight"))],
-        );
+        text_tag_create(&buf, Some("debug-current-line"), false, &[("paragraph-background", TagVal::S("@highlight"))]);
     }
     let lines = buf.line_count();
     let a = buf.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buf.end_iter());
@@ -454,19 +448,19 @@ fn set_state_program(s: &DebugSession, state: DebugState) {
     set_state(s, state, program.as_deref());
 }
 
-fn report_failure(s: &DebugSession, msg: Option<&DapMessage>, what: &CStr) {
+fn report_failure(s: &DebugSession, msg: Option<&DapMessage>, what: &str) {
     let message = msg.and_then(|m| m.message.as_deref()).filter(|m| !m.is_empty());
     let why = match (msg, message) {
-        (None, _) => tr("the debug adapter ended").to_string_lossy().into_owned(),
+        (None, _) => tr("the debug adapter ended"),
         (_, Some(m)) => m.to_string(),
-        _ => tr("failed").to_string_lossy().into_owned(),
+        _ => tr("failed"),
     };
-    append(s, format!("{}: {why}\n", what.to_string_lossy()).as_bytes(), DebugOutput::Error);
+    append(s, format!("{}: {why}\n", what).as_bytes(), DebugOutput::Error);
 }
 
 // --- Ending ---
 
-fn end_session(s: &S, why: Option<&CStr>) {
+fn end_session(s: &S, why: Option<&str>) {
     let Some(client) = s.client.borrow_mut().take() else { return };
     s.generation.set(s.generation.get().wrapping_add(1));
     glib::idle_add_local_once(move || drop(client)); // never from its own callback
@@ -481,7 +475,7 @@ fn end_session(s: &S, why: Option<&CStr>) {
     }
     diff_gutter::queue_draw_all();
     if let Some(why) = why {
-        append(s, format!("{}\n", why.to_string_lossy()).as_bytes(), DebugOutput::Info);
+        append(s, format!("{}\n", why).as_bytes(), DebugOutput::Info);
     }
     set_state(s, DebugState::Idle, None);
     if s.restart.replace(false) {
@@ -532,7 +526,7 @@ fn on_variables(msg: Option<&DapMessage>, r: &Req) {
     }
     if vars.is_empty() {
         let text = if msg.is_some_and(|m| !m.success) { tr_cstr("(not available)") } else { tr_cstr("(empty)") };
-        store.append(&DebugVar::new(text.to_bytes(), None, None, 0));
+        store.append(&DebugVar::new(text.as_bytes(), None, None, 0));
     }
 }
 

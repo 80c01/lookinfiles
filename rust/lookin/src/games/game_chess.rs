@@ -26,7 +26,6 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PIECE_PAWN: i32 = 1;
@@ -66,7 +65,7 @@ struct ChessGame {
     cur_r: i32,
     cur_c: i32,
     in_check: bool,
-    message: &'static CStr,
+    message: &'static str,
 }
 
 #[rustfmt::skip]
@@ -185,7 +184,7 @@ impl ChessGame {
         self.cur_c = 4;
         self.in_check = false;
         self.game_over = false;
-        self.message = c"White to move";
+        self.message = "White to move";
     }
 
     fn is_pseudo_legal_move(&self, fr: i32, fc: i32, tr: i32, tc: i32) -> bool {
@@ -396,19 +395,19 @@ impl ChessGame {
             self.game_over = true;
             self.message = if self.in_check {
                 if self.turn < 0 {
-                    c"Checkmate! White wins!"
+                    "Checkmate! White wins!"
                 } else {
-                    c"Checkmate! Black wins!"
+                    "Checkmate! Black wins!"
                 }
             } else {
-                c"Stalemate! Draw!"
+                "Stalemate! Draw!"
             };
         } else {
             self.message = match (self.turn > 0, self.in_check) {
-                (true, true) => c"White in Check!",
-                (true, false) => c"White to move",
-                (false, true) => c"Black in Check!",
-                (false, false) => c"Black to move",
+                (true, true) => "White in Check!",
+                (true, false) => "White to move",
+                (false, true) => "Black in Check!",
+                (false, false) => "Black to move",
             };
         }
     }
@@ -481,15 +480,15 @@ fn evaluate_board(b: &Board) -> i32 {
     val
 }
 
-fn chess_piece_glyph(p: i32) -> &'static CStr {
+fn chess_piece_glyph(p: i32) -> &'static str {
     match p.abs() {
-        PIECE_PAWN => c"♟",
-        PIECE_KNIGHT => c"♞",
-        PIECE_BISHOP => c"♝",
-        PIECE_ROOK => c"♜",
-        PIECE_QUEEN => c"♛",
-        PIECE_KING => c"♚",
-        _ => c"",
+        PIECE_PAWN => "♟",
+        PIECE_KNIGHT => "♞",
+        PIECE_BISHOP => "♝",
+        PIECE_ROOK => "♜",
+        PIECE_QUEEN => "♛",
+        PIECE_KING => "♚",
+        _ => "",
     }
 }
 
@@ -659,7 +658,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) 
             // Draw piece glyph
             let p = at(&g.board, r, c);
             if p != 0 {
-                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p).to_str().unwrap_or(""));
+                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p));
 
                 cr.move_to((x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
                 layout_path(cr, &layout);
@@ -698,7 +697,7 @@ struct ChessTab {
 }
 
 fn show_message(tab: &ChessTab, g: &ChessGame) {
-    tab.status_label.set_text(&g.message.to_string_lossy());
+    tab.status_label.set_text(g.message);
     tab.area.queue_draw();
 }
 
@@ -812,7 +811,7 @@ pub fn game_chess_create_tab(app: App) -> gtk::Widget {
         cur_r: 0,
         cur_c: 0,
         in_check: false,
-        message: c"",
+        message: "",
     };
     game.init_board();
 

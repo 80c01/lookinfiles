@@ -284,7 +284,7 @@ fn on_banner_reload_clicked(tab: &Tab) {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 fn banner_button(bar: &gtk4::Box, tab: &Tab, label: &str, tip: &str, handler: fn(&Tab)) -> gtk4::Button {
@@ -402,7 +402,7 @@ fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
 }
 
 /// A message of a translated format with the tab's name for %s
-fn named(format: std::ffi::CString, name: &[u8]) -> String {
+fn named(format: String, name: &[u8]) -> String {
     String::from_utf8_lossy(&printf_s(&format, name)).into_owned()
 }
 
@@ -544,7 +544,7 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     let line_ending = text_encoding::line_ending_detect(&data);
     let final_break = text_encoding::final_break(&data);
     // (inserted up to a NUL, as a C string was)
-    let body = crate::glib::until_nul(&data[..data.len() - final_break.to_bytes().len()]);
+    let body = crate::glib::until_nul(&data[..data.len() - final_break.len()]);
     let contents = String::from_utf8_lossy(body);
 
     // Remember cursor (line, char offset) and vertical scroll per view
@@ -792,9 +792,9 @@ fn message_label(dlg: &AppDialog, msg: &str) {
 }
 
 /// A new dialog for the application's window with a Cancel button
-fn new_dialog(app: App, title: std::ffi::CString) -> AppDialog {
+fn new_dialog(app: App, title: String) -> AppDialog {
     let window = app_window(app);
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
+    let dlg = AppDialog::new(Some(title.as_str()), window.as_ref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     dlg
 }

@@ -7,7 +7,7 @@ use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::text_tab;
 use crate::support::gui::{has_class, label_text as text, tooltip};
-use crate::support::{cstr, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Label;
 use lookin::code::code_diag::{code_diag_shutdown, code_diag_store};
@@ -174,8 +174,14 @@ fn place() {
 }
 
 fn store(app: App, path: &str, line: i32, sev: Severity, msg: &str) {
-    let d =
-        LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
+    let d = LspDiagnostic {
+        line,
+        end_line: line,
+        end_column: 1,
+        severity: sev,
+        message: String::from(msg),
+        ..Default::default()
+    };
     code_diag_store(app, path.as_bytes(), None, vec![d]);
 }
 

@@ -24,11 +24,6 @@ use std::rc::Rc;
 
 const G_FILE_TEST_IS_DIR: i32 = glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// Text of bytes (lossy UTF-8)
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
@@ -102,7 +97,7 @@ fn run_dialog(
     ok_label: &str,
 ) -> (i32, Option<Vec<u8>>) {
     let dlg = AppDialog::new(Some(title), parent);
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
     // Confirmations (no entry) default to Cancel, like the other delete dialogs
     dlg.set_default_response(if entry_text.is_none() { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
@@ -145,7 +140,7 @@ fn run_dialog(
 
 fn show_error(parent: Option<&gtk4::Window>, title: &str, message: &str) {
     let dlg = AppDialog::new(Some(title), parent);
-    dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
+    dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
     label.set_margin_top(14);
@@ -243,10 +238,10 @@ fn mark_invalid(entry: &gtk4::Entry) {
 /// New file / folder dialog: name and parent folder (both editable, like
 /// the new bookmark folder dialog). Some((name, dir)) on OK.
 fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-    let title = if is_folder { tr_text("New Folder") } else { tr_text("New File") };
+    let title = if is_folder { tr("New Folder") } else { tr("New File") };
     let dlg = AppDialog::new(Some(&title), app_window(app).as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr_text("_Create"), APP_RESPONSE_OK);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Create"), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
     dlg.set_default_response(APP_RESPONSE_OK);
     dlg.set_width(480);
@@ -254,15 +249,15 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
     let bx = box_with_margins();
     dlg.content_area().append(&bx);
 
-    bx.append(&field_label(&tr_text("Name")));
-    let placeholder = if is_folder { tr_text("Folder name") } else { tr_text("File name") };
+    bx.append(&field_label(&tr("Name")));
+    let placeholder = if is_folder { tr("Folder name") } else { tr("File name") };
     let name_entry = field_entry(if is_folder { "folder" } else { "" }, &placeholder);
     bx.append(&name_entry);
 
-    bx.append(&field_label(&tr_text("Parent folder")));
+    bx.append(&field_label(&tr("Parent folder")));
     let remote = remote_display(app, init_dir);
     let shown = if remote != init_dir { remote } else { display_dir(init_dir) };
-    let dir_entry = field_entry(&text(&shown), &tr_text("~/projects or /tmp"));
+    let dir_entry = field_entry(&text(&shown), &tr("~/projects or /tmp"));
     bx.append(&dir_entry);
 
     let made: Rc<RefCell<Option<(Vec<u8>, Vec<u8>)>>> = Rc::default();
@@ -368,14 +363,14 @@ pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
     let old_name = basename(&path).to_vec();
     let message = text(&g::printf_strs(&tr("Rename “%s” to:"), &[&old_name]));
     let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);
-    let title = if is_dir { tr_text("Rename Folder") } else { tr_text("Rename File") };
+    let title = if is_dir { tr("Rename Folder") } else { tr("Rename File") };
     let (response, new_name) =
-        run_dialog(window.as_ref(), &title, &message, Some(&text(&old_name)), !is_dir, &tr_text("_Rename"));
+        run_dialog(window.as_ref(), &title, &message, Some(&text(&old_name)), !is_dir, &tr("_Rename"));
     let new_name = new_name.filter(|n| response == APP_RESPONSE_OK && *n != old_name)?;
     let new_path = build_filename(&dirname(&path), &new_name);
-    let cannot = tr_text("Cannot Rename");
+    let cannot = tr("Cannot Rename");
     if !is_valid_name(&new_name) {
-        show_error(window.as_ref(), &cannot, &tr_text("A name cannot contain “/” or be “.” or “..”."));
+        show_error(window.as_ref(), &cannot, &tr("A name cannot contain “/” or be “.” or “..”."));
         return None;
     }
     if file_moves_exists(&new_path) {
@@ -412,8 +407,8 @@ pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
         tr("Move the file “%s” to the trash?")
     };
     let message = text(&g::printf_strs(&format, &[&name]));
-    let title = if is_dir { tr_text("Delete Folder") } else { tr_text("Delete File") };
-    let ok_label = if remote { tr_text("_Delete") } else { tr_text("_Move to Trash") };
+    let title = if is_dir { tr("Delete Folder") } else { tr("Delete File") };
+    let ok_label = if remote { tr("_Delete") } else { tr("_Move to Trash") };
     let (response, _) = run_dialog(window.as_ref(), &title, &message, None, false, &ok_label);
     if response != APP_RESPONSE_OK {
         return None;
@@ -427,7 +422,7 @@ pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
         Ok(()) => Some(dirname(&path)),
         Err(e) => {
             let msg = g::printf_strs(&format, &[&name, e.message().as_bytes()]);
-            show_error(window.as_ref(), &tr_text("Cannot Delete"), &text(&msg));
+            show_error(window.as_ref(), &tr("Cannot Delete"), &text(&msg));
             None
         }
     }

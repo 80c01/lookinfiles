@@ -21,8 +21,8 @@ fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
     glib::build_filename(a, b)
 }
 
-fn io_error(code: IOErrorEnum, message: &std::ffi::CStr) -> Error {
-    Error::new(code, &message.to_string_lossy())
+fn io_error(code: IOErrorEnum, message: &str) -> Error {
+    Error::new(code, message)
 }
 
 fn os(path: &[u8]) -> std::path::PathBuf {

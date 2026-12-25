@@ -44,7 +44,7 @@ pub fn remote_search_list_command(ignored: bool) -> String {
 }
 
 /// The letters of a fuzzy query in order, as an extended regular
-/// expression: "abc" -> "a.*b.*c" (spaces left out, as text_search.c)
+/// expression: "abc" -> "a.*b.*" (spaces left out, as text_search.c)
 fn fuzzy_pattern(query: &[u8]) -> Vec<u8> {
     let valid = glib::make_valid(query);
     let mut s = String::new();

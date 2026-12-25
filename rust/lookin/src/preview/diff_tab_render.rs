@@ -16,7 +16,6 @@ use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const DIFF_UNIFIED_CTX: u32 = 3;
@@ -211,31 +210,31 @@ fn ensure_diff_tags(buf: &gtk::TextBuffer) {
     use TagVal::{I, S};
     const BOLD: i32 = 700; // PANGO_WEIGHT_BOLD
     const UNDERLINE_SINGLE: i32 = 1; // PANGO_UNDERLINE_SINGLE
-    tag_make(buf, c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
-    tag_make(buf, c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
-    tag_make(buf, c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
+    tag_make(buf, "diff-added", true, &[("paragraph-background", S("@diff_added_bg"))]);
+    tag_make(buf, "diff-removed", true, &[("paragraph-background", S("@diff_removed_bg"))]);
+    tag_make(buf, "diff-filler", true, &[("paragraph-background", S("@bg_block"))]);
     tag_make(
         buf,
-        c"diff-added-word",
+        "diff-added-word",
         true,
-        &[(c"foreground", S(c"@diff_added_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))],
+        &[("foreground", S("@diff_added_fg")), ("weight", I(BOLD)), ("underline", I(UNDERLINE_SINGLE))],
     );
     tag_make(
         buf,
-        c"diff-removed-word",
+        "diff-removed-word",
         true,
-        &[(c"foreground", S(c"@diff_removed_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))],
+        &[("foreground", S("@diff_removed_fg")), ("weight", I(BOLD)), ("underline", I(UNDERLINE_SINGLE))],
     );
     tag_make(
         buf,
-        c"diff-hunk",
+        "diff-hunk",
         true,
-        &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg")), (c"weight", I(BOLD))],
+        &[("foreground", S("@diff_hunk_fg")), ("paragraph-background", S("@diff_hunk_bg")), ("weight", I(BOLD))],
     );
-    tag_make(buf, c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(buf, "diff-subtle", true, &[("foreground", S("@fg_subtle"))]);
 }
 
-fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: i32) {
+fn apply_line_tag(buf: &gtk::TextBuffer, tag: &str, line: i32) {
     let s = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
     let mut e = s;
     if !e.ends_line() {
@@ -244,11 +243,10 @@ fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: i32) {
     if !e.is_end() {
         e.forward_char();
     }
-    buf.apply_tag_by_name(&tag.to_string_lossy(), &s, &e);
+    buf.apply_tag_by_name(tag, &s, &e);
 }
 
-fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: i32, line_text: &[u8], spans: &[SideDiffSpan]) {
-    let tag = tag.to_string_lossy();
+fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &str, line: i32, line_text: &[u8], spans: &[SideDiffSpan]) {
     for sp in spans {
         if sp.start >= sp.end || sp.end as usize > line_text.len() {
             continue;
@@ -257,7 +255,7 @@ fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: i32, line_text: &[u
         let cend = crate::glib::utf8_strlen(&line_text[..sp.end as usize]);
         let s = buf.iter_at_line_offset(line, cstart as i32).unwrap_or_else(|| buf.end_iter());
         let e = buf.iter_at_line_offset(line, cend as i32).unwrap_or_else(|| buf.end_iter());
-        buf.apply_tag_by_name(&tag, &s, &e);
+        buf.apply_tag_by_name(tag, &s, &e);
     }
 }
 
@@ -293,16 +291,16 @@ pub fn diff_render_split(
     for (i, r) in doc.rows.iter().enumerate() {
         let i = i as i32;
         if r.kind == SideDiff::Added {
-            apply_line_tag(left_buf, c"diff-filler", i);
-            apply_line_tag(right_buf, c"diff-added", i);
+            apply_line_tag(left_buf, "diff-filler", i);
+            apply_line_tag(right_buf, "diff-added", i);
         } else if r.kind == SideDiff::Removed {
-            apply_line_tag(left_buf, c"diff-removed", i);
-            apply_line_tag(right_buf, c"diff-filler", i);
+            apply_line_tag(left_buf, "diff-removed", i);
+            apply_line_tag(right_buf, "diff-filler", i);
         } else if r.kind == SideDiff::Modified {
-            apply_line_tag(left_buf, c"diff-removed", i);
-            apply_line_tag(right_buf, c"diff-added", i);
-            apply_byte_spans(left_buf, c"diff-removed-word", i, &r.left_text, &r.left_spans);
-            apply_byte_spans(right_buf, c"diff-added-word", i, &r.right_text, &r.right_spans);
+            apply_line_tag(left_buf, "diff-removed", i);
+            apply_line_tag(right_buf, "diff-added", i);
+            apply_byte_spans(left_buf, "diff-removed-word", i, &r.left_text, &r.left_spans);
+            apply_byte_spans(right_buf, "diff-added-word", i, &r.right_text, &r.right_spans);
         }
     }
     for g in [left_gutter, right_gutter].into_iter().flatten() {
@@ -333,8 +331,8 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
     ensure_diff_tags(unified_buf);
     let hunks = &doc.hunks;
     if hunks.is_empty() {
-        unified_buf.set_text(&tr("Files are identical.").to_string_lossy());
-        apply_line_tag(unified_buf, c"diff-subtle", 0);
+        unified_buf.set_text(&tr("Files are identical."));
+        apply_line_tag(unified_buf, "diff-subtle", 0);
         return u;
     }
 
@@ -437,9 +435,9 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
     for (i, &k) in line_tags.iter().enumerate() {
         let i = i as i32;
         match k {
-            1 => apply_line_tag(unified_buf, c"diff-hunk", i),
-            2 => apply_line_tag(unified_buf, c"diff-removed", i),
-            3 => apply_line_tag(unified_buf, c"diff-added", i),
+            1 => apply_line_tag(unified_buf, "diff-hunk", i),
+            2 => apply_line_tag(unified_buf, "diff-removed", i),
+            3 => apply_line_tag(unified_buf, "diff-added", i),
             _ => {}
         }
     }

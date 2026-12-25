@@ -54,14 +54,14 @@ struct Inner {
 /// Label of a row: the kind, and how many symbols of it match once known
 fn row_label(counts: Option<&[u32; N_KINDS]>, row: u32) -> String {
     let name = if row == 0 { tr("All kinds") } else { code_outline_group_label(KIND_CHOICES[row as usize - 1]) };
-    let Some(counts) = counts else { return name.to_string_lossy().into_owned() };
+    let Some(counts) = counts else { return name.to_string() };
     let n: u32 = if row == 0 {
         counts.iter().fold(0u32, |a, &c| a.wrapping_add(c))
     } else {
         counts[KIND_CHOICES[row as usize - 1] as usize]
     };
     // TRANSLATORS: a kind of symbol and how many match, "Functions (12)"
-    let text = printf(&ctr("symbol kind count", "%1$s (%2$u)"), &[Arg::S(name.to_bytes()), Arg::U(n)]);
+    let text = printf(&ctr("symbol kind count", "%1$s (%2$u)"), &[Arg::S(name.as_bytes()), Arg::U(n)]);
     String::from_utf8_lossy(&text).into_owned()
 }
 
@@ -74,7 +74,7 @@ pub fn code_kind_drop_new(remembered: Option<Rc<Cell<u32>>>, changed: Option<Cod
     let drop = gtk4::DropDown::new(Some(rows.clone()), None::<gtk4::Expression>);
     let row = remembered.as_ref().map(|r| r.get()).filter(|&r| r < N_ROWS).unwrap_or(0);
     drop.set_selected(row);
-    drop.set_tooltip_text(Some(&tr("Kind of symbol (Alt+K / Alt+Shift+K)").to_string_lossy()));
+    drop.set_tooltip_text(Some(&tr("Kind of symbol (Alt+K / Alt+Shift+K)")));
     drop.set_focus_on_click(false);
     let handler = drop.connect_selected_notify(move |drop| {
         if let Some(r) = &remembered {
@@ -146,7 +146,7 @@ impl CodeKindDrop {
 
 /// A dim label naming the keys, for the foot of the dialog
 pub fn code_kind_drop_hint_new() -> gtk4::Label {
-    let hint = gtk4::Label::new(Some(&tr("Alt+K / Alt+Shift+K: next / previous kind").to_string_lossy()));
+    let hint = gtk4::Label::new(Some(&tr("Alt+K / Alt+Shift+K: next / previous kind")));
     hint.add_css_class("dim-label");
     hint.set_xalign(1.0);
     hint

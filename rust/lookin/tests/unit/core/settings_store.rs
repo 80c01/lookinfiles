@@ -49,8 +49,8 @@ fn editor_names() {
     assert!(!parse(Some("nano"), &mut e));
     assert!(!parse(None, &mut e));
     assert_eq!(e, EditorKeys::Emacs); // unchanged
-    assert_eq!(settings_editor_name(EditorKeys::Notepad), c"notepad");
-    assert_eq!(settings_editor_name(EditorKeys::Vim), c"vim");
+    assert_eq!(settings_editor_name(EditorKeys::Notepad), "notepad");
+    assert_eq!(settings_editor_name(EditorKeys::Vim), "vim");
 }
 
 fn load(path: &Path, s: &mut Settings) -> bool {

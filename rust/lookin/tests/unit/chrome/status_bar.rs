@@ -368,7 +368,7 @@ fn preview_bar_case() {
     assert!(!visible(pv(6)));
     // Previewed: its detected kind and encoding
     preview_state::set_file(app, Some(full.as_bytes()), Some(b"big.bin"));
-    preview_state::set_detected(app, FileKind::Text, Some(c"UTF-8"), Some(b"text/plain"));
+    preview_state::set_detected(app, FileKind::Text, Some("UTF-8"), Some(b"text/plain"));
     update();
     assert!(visible(pv(6)));
     assert_eq!(text(pv(6)), "UTF-8");

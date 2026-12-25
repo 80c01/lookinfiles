@@ -30,7 +30,7 @@ use crate::explorer::file_list_nav::{go_back_directory, go_forward_directory, go
 use crate::explorer::nav_history::{nav_history_can_go, nav_history_folders};
 use crate::explorer::remote_store::active_machine;
 use crate::explorer::tree_nav::explorer_set_view;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::git::git_tab::git_tab_update;
 use crate::glib::{printf_s, printf_strs};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -45,9 +45,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-#[cfg(windows)]
-use std::ffi::CString;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const HISTORY_MENU_MAX: usize = 15;
@@ -95,8 +93,8 @@ fn bar_edit(app: App, f: impl FnOnce(&mut Bar)) {
     f(&mut cell.borrow_mut());
 }
 
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -338,7 +336,7 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
         if drives & (1 << i) != 0 {
             let letter = b'A' + i;
             let path = [letter, b':', b'\\'];
-            let label = CString::new([letter, b':']).unwrap_or_default();
+            let label = format!("{}:", letter as char);
             let btn = gtk::Button::new();
             btn.set_child(Some(&glyph_label(Some(b"root"), Some(&label))));
             btn.set_has_frame(false);
@@ -413,7 +411,7 @@ fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
     popover_show(&popover, &b);
 }
 
-fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool) -> gtk::Button {
+fn history_button_new(app: App, icon: &str, tooltip: &'static str, back: bool) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("breadcrumb-item");
     btn.connect_clicked(move |_| {
@@ -438,10 +436,8 @@ fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool)
 fn history_buttons_new(app: App) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.set_valign(gtk::Align::Center);
-    let back =
-        history_button_new(app, c"go-previous", tr_static_cstr("Back (Shift+H) — Right-Click: Folders Before"), true);
-    let fwd =
-        history_button_new(app, c"go-next", tr_static_cstr("Forward (Shift+L) — Right-Click: Folders After"), false);
+    let back = history_button_new(app, "go-previous", tr_static("Back (Shift+H) — Right-Click: Folders Before"), true);
+    let fwd = history_button_new(app, "go-next", tr_static("Forward (Shift+L) — Right-Click: Folders After"), false);
     b.append(&back);
     b.append(&fwd);
     bar_edit(app, |t| {
@@ -451,7 +447,7 @@ fn history_buttons_new(app: App) -> gtk::Box {
     b
 }
 
-fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: App, back: bool) -> gtk::Button {
+fn layout_history_button_new(icon: &str, tooltip: &'static str, app: App, back: bool) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("status-pill");
     btn.add_css_class("layout-history-btn");
@@ -470,8 +466,8 @@ fn layout_controls_new(app: App, layouts_btn: &gtk::Widget) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.set_valign(gtk::Align::Center);
     b.add_css_class("layout-history-group");
-    let back = layout_history_button_new(c"go-previous", tr_static_cstr("Previous Layout (Alt+Shift+Left)"), app, true);
-    let fwd = layout_history_button_new(c"go-next", tr_static_cstr("Next Layout (Alt+Shift+Right)"), app, false);
+    let back = layout_history_button_new("go-previous", tr_static("Previous Layout (Alt+Shift+Left)"), app, true);
+    let fwd = layout_history_button_new("go-next", tr_static("Next Layout (Alt+Shift+Right)"), app, false);
     b.append(&back);
     b.append(layouts_btn);
     b.append(&fwd);
@@ -482,11 +478,11 @@ fn layout_controls_new(app: App, layouts_btn: &gtk::Widget) -> gtk::Box {
     b
 }
 
-fn mode_name(mode: EditorMode) -> &'static CStr {
+fn mode_name(mode: EditorMode) -> &'static str {
     match mode {
-        EditorMode::Vim => c"Vim",
-        EditorMode::Emacs => c"Emacs",
-        _ => c"Notepad",
+        EditorMode::Vim => "Vim",
+        EditorMode::Emacs => "Emacs",
+        _ => "Notepad",
     }
 }
 
@@ -508,7 +504,7 @@ fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
     let popover = popover_new(btn.upcast_ref());
     let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
     margins(&b, 6);
-    let title = gtk::Label::new(Some(s(tr_static_cstr("Global Mode"))));
+    let title = gtk::Label::new(Some(s(tr_static("Global Mode"))));
     title.add_css_class("dim-label");
     title.set_margin_bottom(2);
     b.append(&title);
@@ -536,12 +532,10 @@ fn mode_button_new(app: App) -> gtk::Button {
     btn.set_has_frame(false);
     btn.set_focusable(false);
     btn.add_css_class("status-pill");
-    btn.set_tooltip_text(Some(s(tr_static_cstr(
-        "Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs",
-    ))));
+    btn.set_tooltip_text(Some(s(tr_static("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
     btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
     let mode = app.default_editor_mode.get();
-    icon_button_content(&btn, c"input-keyboard", Some(mode_name(mode)));
+    icon_button_content(&btn, "input-keyboard", Some(mode_name(mode)));
     let b2 = btn.clone();
     bar_edit(app, |t| {
         t.mode_btn = Some(b2);
@@ -558,7 +552,7 @@ struct Seg {
 }
 
 /// A panel pill of the top bar: icon and label, no frame, never focused
-fn pill_new(icon: &CStr, label: &CStr, tooltip: &str) -> gtk::Button {
+fn pill_new(icon: &str, label: &str, tooltip: &str) -> gtk::Button {
     let btn = gtk::Button::new();
     icon_button_content(&btn, icon, Some(label));
     btn.set_has_frame(false);
@@ -686,7 +680,7 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
         let glyph = if is_last && i > 0 { Some(&b"folder"[..]) } else { seg.glyph };
         let btn = gtk::Button::new();
         match glyph {
-            Some(g) => btn.set_child(Some(&glyph_label(Some(g), Some(&crate::glib::cstring(&seg.label))))),
+            Some(g) => btn.set_child(Some(&glyph_label(Some(g), Some(&crate::glib::lossy(&seg.label))))),
             None => btn.set_label(&lossy(&seg.label)),
         }
         btn.set_has_frame(false);
@@ -742,7 +736,7 @@ pub fn update_path_label(app: App) {
         // Rebuilt only when the mode changes (stored as mode + 1)
         let mode = app.default_editor_mode.get();
         if t.mode_state != Some(mode) {
-            icon_button_content(mode_btn, c"input-keyboard", Some(mode_name(mode)));
+            icon_button_content(mode_btn, "input-keyboard", Some(mode_name(mode)));
             bar_edit(app, |t| t.mode_state = Some(mode));
         }
     }
@@ -761,11 +755,11 @@ pub fn update_path_label(app: App) {
     if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
         if !app.editor_dedicated.get() && has_dockable_tabs(app) {
-            icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Main")));
-            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Main Panel (Preview and Editor Tabs)"))));
+            icon_button_content(b, "document-print-preview", Some(tr_static("Main")));
+            b.set_tooltip_text(Some(s(tr_static("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
-            icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Preview")));
-            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Preview Panel"))));
+            icon_button_content(b, "document-print-preview", Some(tr_static("Preview")));
+            b.set_tooltip_text(Some(s(tr_static("Show / Hide Preview Panel"))));
         }
         set_class(b, "pill-active", preview_vis);
     }
@@ -774,12 +768,12 @@ pub fn update_path_label(app: App) {
         b.set_visible(has_dockable_tabs(app));
         if app.editor_dedicated.get() {
             b.add_css_class("tab-action-active");
-            icon_button_content(b, c"view-paged", None);
-            b.set_tooltip_text(Some(s(tr_static_cstr("Merge Tabs into Main Panel"))));
+            icon_button_content(b, "view-paged", None);
+            b.set_tooltip_text(Some(s(tr_static("Merge Tabs into Main Panel"))));
         } else {
             b.remove_css_class("tab-action-active");
-            icon_button_content(b, c"view-dual", None);
-            b.set_tooltip_text(Some(s(tr_static_cstr("Split Preview Tab from Main Panel"))));
+            icon_button_content(b, "view-dual", None);
+            b.set_tooltip_text(Some(s(tr_static("Split Preview Tab from Main Panel"))));
         }
     }
     if let Some(b) = &t.swap_btn {
@@ -792,16 +786,16 @@ pub fn update_path_label(app: App) {
             (m.display_name(), m.host_bytes().unwrap_or_default())
         });
         if let Some((name, host)) = machine {
-            let term_label = crate::glib::cstring(&printf_s(&tr("SSH: %s"), &name));
-            icon_button_content(b, c"network-server", Some(&term_label));
+            let term_label = crate::glib::lossy(&printf_s(&tr("SSH: %s"), &name));
+            icon_button_content(b, "network-server", Some(&term_label));
             let tip = printf_strs(
                 &tr("Connected to remote machine: %s (%s). Click to toggle SSH terminal (Ctrl+T)"),
                 &[&name, &host],
             );
             b.set_tooltip_text(Some(&lossy(&tip)));
         } else {
-            icon_button_content(b, c"utilities-terminal", Some(tr_static_cstr("Terminal")));
-            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Terminal Panel (Ctrl+T)"))));
+            icon_button_content(b, "utilities-terminal", Some(tr_static("Terminal")));
+            b.set_tooltip_text(Some(s(tr_static("Show / Hide Terminal Panel (Ctrl+T)"))));
         }
         set_class(b, "pill-active", term_vis);
     }
@@ -835,18 +829,17 @@ pub fn topbar_new(
     let breadcrumb_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     breadcrumb_box.set_valign(gtk::Align::Center);
 
-    let files_btn = pill_new(c"folder", tr_static_cstr("Explorer"), s(tr_static_cstr("Show / Hide Explorer Panel")));
+    let files_btn = pill_new("folder", tr_static("Explorer"), s(tr_static("Show / Hide Explorer Panel")));
     files_btn.connect_clicked(move |_| toggle_files_pill(app));
     let preview_btn =
-        pill_new(c"document-print-preview", tr_static_cstr("Preview"), s(tr_static_cstr("Show / Hide Preview Panel")));
+        pill_new("document-print-preview", tr_static("Preview"), s(tr_static("Show / Hide Preview Panel")));
     preview_btn.connect_clicked(move |_| toggle_preview_pill(app));
-    let term_btn =
-        pill_new(c"utilities-terminal", tr_static_cstr("Terminal"), s(tr_static_cstr("Show / Hide Terminal Panel")));
+    let term_btn = pill_new("utilities-terminal", tr_static("Terminal"), s(tr_static("Show / Hide Terminal Panel")));
     term_btn.connect_clicked(move |_| on_term_pill_clicked(app));
     let help_btn = pill_new(
-        c"dialog-question",
-        tr_static_cstr("Help"),
-        s(tr_static_cstr("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")),
+        "dialog-question",
+        tr_static("Help"),
+        s(tr_static("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")),
     );
     help_btn.connect_clicked(move |_| {
         // Toggle: a click on the shown Help tab closes it
@@ -910,7 +903,7 @@ pub fn topbar_new(
 }
 
 /// A flat button of the preview notebook's tab strip
-fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk::Button {
+fn tab_action_button_new(icon: &str, name: &str, tooltip: &'static str) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.set_widget_name(name);
     btn.set_has_frame(false);
@@ -921,11 +914,10 @@ fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk
 
 /// The split and swap buttons of the preview notebook (`app` the application)
 pub fn topbar_split_button_new(app: App) -> gtk::Widget {
-    let split_btn =
-        tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
+    let split_btn = tab_action_button_new("view-dual", "tab-split-btn", tr_static("Split Preview Tab from Main Panel"));
     split_btn.connect_clicked(move |_| editor_toggle_dedicated(app));
     let swap_btn =
-        tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
+        tab_action_button_new("swap-horizontal", "tab-swap-btn", tr_static("Swap Preview and Editor Panels"));
     swap_btn.set_visible(false);
     swap_btn.connect_clicked(move |_| editor_swap_toggle(app));
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);

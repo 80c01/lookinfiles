@@ -1,11 +1,12 @@
 //! layout_store: the saved layouts file and the terminal pane trees.
 
-use crate::support::{numeric_locale, skip, tmp_dir, Suite};
+use crate::support::utf8::AsUtf8;
+use crate::support::{cstr, numeric_locale, skip, tmp_dir, Suite};
 use lookin::glib::KeyFile;
 use lookin::widgets::split_ratio::SIDE_MAX_SHARE;
 use lookin::workspace::layout_store::*;
 use lookin::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count};
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -45,12 +46,12 @@ fn count(t: &Option<Box<TermLayoutNode>>) -> u32 {
     term_layout_count(t.as_deref())
 }
 
-fn c(s: &str) -> CString {
-    CString::new(s).unwrap()
+fn c(s: &str) -> String {
+    s.to_owned()
 }
 
-fn s(c: &CStr) -> &str {
-    c.to_str().unwrap()
+fn s<T: AsUtf8 + ?Sized>(c: &T) -> &str {
+    c.as_utf8().unwrap()
 }
 
 fn text(v: Vec<u8>) -> String {
@@ -97,11 +98,11 @@ fn find<'a>(layouts: &'a [SavedLayout], name: &str) -> Option<&'a SavedLayout> {
 }
 
 fn save(path: &Path, layouts: &[SavedLayout], default: Option<&SavedLayout>) -> bool {
-    layout_store_save(&c(path.to_str().unwrap()), layouts, default).is_ok()
+    layout_store_save(&cstr(path.to_str().unwrap()), layouts, default).is_ok()
 }
 
 fn load(path: &str) -> Vec<SavedLayout> {
-    layout_store_load(&c(path))
+    layout_store_load(&cstr(path))
 }
 
 fn summary_of(l: &SavedLayout) -> String {
@@ -163,7 +164,7 @@ fn save_load() {
 fn default() {
     let dir = tmp_dir("layouts-XXXXXX");
     let path = dir.join("layouts.ini");
-    let p = c(path.to_str().unwrap());
+    let p = cstr(path.to_str().unwrap());
     let mut named = Vec::new();
     layout_store_put(&mut named, new("Work"));
 
@@ -204,12 +205,12 @@ fn summary() {
     );
 }
 
-fn write(kf: &KeyFile, group: &CStr, l: &SavedLayout) {
+fn write(kf: &KeyFile, group: &str, l: &SavedLayout) {
     l.write(kf, group, true);
 }
 
-fn read(kf: &KeyFile, group: &CStr, name: &CStr) -> SavedLayout {
-    SavedLayout::read(kf, group, name.to_bytes())
+fn read(kf: &KeyFile, group: &str, name: &str) -> SavedLayout {
+    SavedLayout::read(kf, group, name.as_bytes())
 }
 
 fn tool_tabs_add(text: &[u8], key: &str, place: i32) -> Vec<u8> {
@@ -241,17 +242,17 @@ fn tool_tabs() {
     let kf = KeyFile::new();
     let mut l = new("Tools");
     assert!(!l.is_customized());
-    write(&kf, c"N", &l);
-    assert!(!kf.has_key(c"N", c"ToolTabs"));
+    write(&kf, "N", &l);
+    assert!(!kf.has_key("N", "ToolTabs"));
     l.tool_tabs = CString::new(t.clone()).unwrap();
     assert!(l.is_customized());
-    write(&kf, c"G", &l);
-    let back = read(&kf, c"G", c"Tools");
+    write(&kf, "G", &l);
+    let back = read(&kf, "G", "Tools");
     assert_eq!(back.tool_tabs.to_bytes(), &t[..]);
     let copy = back.clone();
     assert_eq!(copy.tool_tabs.to_bytes(), &t[..]);
-    kf.set_string(c"G", c"ToolTabs", c"zz");
-    let back = read(&kf, c"G", c"Tools");
+    kf.set_string("G", "ToolTabs", b"zz");
+    let back = read(&kf, "G", "Tools");
     assert_eq!(s(&back.tool_tabs), "");
 }
 
@@ -262,26 +263,26 @@ fn editor_splits() {
     l.editor_dedicated = true;
     l.editor_splits = c("V:0.300([0,t],[0])");
     assert!(l.is_customized());
-    write(&kf, c"G", &l);
-    let back = read(&kf, c"G", c"Split");
+    write(&kf, "G", &l);
+    let back = read(&kf, "G", "Split");
     assert_eq!(s(&back.editor_splits), "V:0.300([0,t],[0])");
     let copy = back.clone();
     assert_eq!(s(&copy.editor_splits), "V:0.300([0,t],[0])");
 
     // Invalid or missing: no splits (and no key written for none)
-    kf.set_string(c"G", c"EditorSplits", c"H:([0]");
-    let back = read(&kf, c"G", c"Split");
+    kf.set_string("G", "EditorSplits", b"H:([0]");
+    let back = read(&kf, "G", "Split");
     assert_eq!(s(&back.editor_splits), "");
     l.editor_splits = c("");
-    write(&kf, c"H", &l);
-    assert!(!kf.has_key(c"H", c"EditorSplits"));
+    write(&kf, "H", &l);
+    assert!(!kf.has_key("H", "EditorSplits"));
 
     // The editor panel's side: right by default, left when swapped
-    let back = read(&kf, c"H", c"Split");
+    let back = read(&kf, "H", "Split");
     assert!(!back.editor_left);
     l.editor_left = true;
-    write(&kf, c"H", &l);
-    let back = read(&kf, c"H", c"Split");
+    write(&kf, "H", &l);
+    let back = read(&kf, "H", "Split");
     assert!(back.editor_left);
     let mut left = new("Left");
     left.editor_left = true;
@@ -292,10 +293,10 @@ fn editor_splits() {
 fn tagbars() {
     let kf = KeyFile::new();
     let mut l = new("Tags");
-    write(&kf, c"Old", &l);
-    let back = read(&kf, c"Old", c"Tags");
+    write(&kf, "Old", &l);
+    let back = read(&kf, "Old", "Tags");
     assert!(!back.tagbars);
-    assert!(!kf.has_key(c"Old", c"EditorTagbar"));
+    assert!(!kf.has_key("Old", "EditorTagbar"));
 
     l.tagbars = true;
     assert!(!l.is_customized()); // both hidden: as built in
@@ -303,8 +304,8 @@ fn tagbars() {
     l.tagbar_width = 310;
     assert!(l.is_customized());
     assert_eq!(summary_of(&l), "Explorer · Preview · Tagbar (editor)");
-    write(&kf, c"New", &l);
-    let back = read(&kf, c"New", c"Tags");
+    write(&kf, "New", &l);
+    let back = read(&kf, "New", "Tags");
     assert!(back.tagbars);
     assert!(back.editor_tagbar);
     assert!(!back.preview_tagbar);
@@ -317,10 +318,10 @@ fn tagbars() {
 
     // Default width: no key; a bad width falls back to the default
     l.tagbar_width = 0;
-    write(&kf, c"Wide", &l);
-    assert!(!kf.has_key(c"Wide", c"TagbarWidth"));
-    kf.set_integer(c"Wide", c"TagbarWidth", -5);
-    let back = read(&kf, c"Wide", c"Tags");
+    write(&kf, "Wide", &l);
+    assert!(!kf.has_key("Wide", "TagbarWidth"));
+    kf.set_integer("Wide", "TagbarWidth", -5);
+    let back = read(&kf, "Wide", "Tags");
     assert_eq!(back.tagbar_width, 0);
     assert!(back.preview_tagbar);
 }
@@ -495,7 +496,7 @@ fn presets() {
     let code = find(&presets, "Code").unwrap();
     assert!(code.editor_dedicated && code.term_vis && code.stacked);
     let term = find(&presets, "Terminal").unwrap();
-    assert_eq!(term_layout_count(term_layout_parse(term.terminals.to_bytes()).as_deref()), 2);
+    assert_eq!(term_layout_count(term_layout_parse(term.terminals.as_bytes()).as_deref()), 2);
     let focus = find(&presets, "Focus").unwrap();
     assert!(focus.preview_vis && !focus.files_vis && !focus.term_vis);
     for l in &presets {

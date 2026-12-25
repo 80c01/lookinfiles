@@ -26,7 +26,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -179,19 +178,19 @@ fn logged() -> String {
     log_str()
 }
 
-fn on_message(tab: &Tab, message: &CStr) {
+fn on_message(tab: &Tab, message: &str) {
     assert!(list_tabs(&app().editors).into_iter().any(|t| is_tab(Some(t), tab)));
     log_opened();
     log_push("message ");
-    log_rooted(message.to_str().unwrap());
+    log_rooted(message);
     log_push(";");
 }
 
 fn on_found(
     t: &Tab,
     m: Option<&lookin::code::code_index::CodeMatch>,
-    doc: Option<&CStr>,
-    root: Option<&CStr>,
+    doc: Option<&str>,
+    root: Option<&[u8]>,
     data: usize,
 ) {
     assert!(std::rc::Rc::ptr_eq(t, &tab()));
@@ -199,12 +198,12 @@ fn on_found(
     if let Some(m) = m {
         log_rooted(m.path.to_str().unwrap());
         let s = &m.symbol;
-        log_push(&format!(":{} {} decl {}", s.line, s.name.to_str().unwrap(), s.declaration as i32));
+        log_push(&format!(":{} {} decl {}", s.line, s.name.as_str(), s.declaration as i32));
     } else {
         log_push("nothing");
     }
-    log_push(&format!(" doc {} root ", doc.map_or("-", |d| d.to_str().unwrap())));
-    log_rooted(root.map_or("(null)", |r| r.to_str().unwrap()));
+    log_push(&format!(" doc {} root ", doc.map_or("-", |d| d)));
+    log_rooted(root.map_or("(null)", |r| std::str::from_utf8(r).unwrap()));
     log_push(";");
 }
 

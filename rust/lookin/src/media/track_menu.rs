@@ -96,8 +96,8 @@ pub fn track_menu_new(stream: &gtk4::MediaStream, key_hints: bool) -> gtk4::Widg
     crate::gtk_glue::adopt();
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     bx.add_css_class("track-menu");
-    let audio = kind_button_new(&if key_hints { tr("Audio Track (a)") } else { tr("Audio Track") }.to_string_lossy());
-    let subtitles = kind_button_new(&if key_hints { tr("Subtitles (s)") } else { tr("Subtitles") }.to_string_lossy());
+    let audio = kind_button_new(if key_hints { tr("Audio Track (a)") } else { tr("Audio Track") }.as_str());
+    let subtitles = kind_button_new(if key_hints { tr("Subtitles (s)") } else { tr("Subtitles") }.as_str());
     bx.append(&audio);
     bx.append(&subtitles);
     let tm = Rc::new(TrackMenu { stream: stream.clone(), buttons: [audio, subtitles] });

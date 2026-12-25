@@ -13,7 +13,7 @@ use std::collections::{HashSet, VecDeque};
 use std::ffi::{CStr, CString};
 
 /// DIR_SCAN_SELF
-const SELF: &CStr = c".";
+const SELF: &str = ".";
 
 /// The paths of the expanded folders (canonical)
 pub type PathSet = HashSet<Vec<u8>>;
@@ -257,7 +257,7 @@ pub fn dir_scan_read(
 
 /// name is the "." entry (the folder itself)
 pub fn dir_scan_is_self(name: &[u8]) -> bool {
-    name == SELF.to_bytes()
+    name == SELF.as_bytes()
 }
 
 /// A "." entry first in node (once), for the folder itself
@@ -266,8 +266,8 @@ pub fn dir_scan_add_self(node: &mut DirScanNode) {
         return;
     }
     let mtime = stat(node.dirname.to_bytes()).as_ref().map_or(0, mtime_seconds);
-    let mut e = DirScanEntry::new(SELF.to_bytes(), true, mtime, 0);
-    e.name_key = Some(glib::utf8_collate_key(SELF.to_bytes()));
+    let mut e = DirScanEntry::new(SELF.as_bytes(), true, mtime, 0);
+    e.name_key = Some(glib::utf8_collate_key(SELF.as_bytes()));
     node.entries.insert(0, e);
     node.children.insert(0, None);
 }

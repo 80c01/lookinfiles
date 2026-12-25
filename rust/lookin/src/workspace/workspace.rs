@@ -755,9 +755,9 @@ fn set_default_panels(ws: &VirtualLayout, def: &SavedLayout) {
 fn apply_default_terminals(app: App, def: &SavedLayout) {
     #[cfg(have_vte)]
     {
-        let tree = if def.term_vis { term_layout_parse(def.terminals.to_bytes()) } else { None };
+        let tree = if def.term_vis { term_layout_parse(def.terminals.as_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
-            crate::terminal::term_layout::term_layout_apply(app, def.terminals.to_bytes(), None);
+            crate::terminal::term_layout::term_layout_apply(app, def.terminals.as_bytes(), None);
             workspace_apply_positions(app);
         }
     }

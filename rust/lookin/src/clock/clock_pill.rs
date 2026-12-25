@@ -25,7 +25,6 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const CLOCK_KEY: &str = "lookin-clock-pill";
@@ -97,7 +96,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }");
+    theme_add_css_str(".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }");
 }
 
 fn animations_on(widget: &impl IsA<gtk::Widget>) -> bool {
@@ -122,8 +121,8 @@ fn format_date(dt: &glib::DateTime, format: &str) -> String {
     dt.format(format).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
-fn cstr_text(s: &CStr) -> String {
-    s.to_string_lossy().into_owned()
+fn cstr_text(s: &str) -> String {
+    s.to_string()
 }
 
 fn text(bytes: Vec<u8>) -> String {
@@ -820,7 +819,7 @@ pub fn clock_pill_new(s: &Settings) -> gtk::Widget {
     ensure_css();
     let clock_label = gtk::Label::new(None);
     clock_label.add_css_class("clock-time");
-    let clock_icon = icon_image(c"alarm");
+    let clock_icon = icon_image("alarm");
     let clock_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     clock_box.append(&clock_icon);
     clock_box.append(&clock_label);

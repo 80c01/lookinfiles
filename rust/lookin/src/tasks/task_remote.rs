@@ -206,7 +206,7 @@ fn take_output(t: &Shared, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8
 /// The task's folders: where its machine is seen, that folder and the
 /// task's own on the machine; else why not
 fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Vec<u8>> {
-    let no_place = || tr("the folder is not on a remote machine").to_bytes().to_vec();
+    let no_place = || tr("the folder is not on a remote machine").as_bytes().to_vec();
     let mount = vfs_mount_of(def.dir.to_bytes()).ok_or_else(no_place)?;
     let root = vfs_remote_dir(&mount).map_err(|e| e.message().as_bytes().to_vec())?;
     let dir = vfs_remote_dir(def.dir.to_bytes()).map_err(|e| e.message().as_bytes().to_vec())?;

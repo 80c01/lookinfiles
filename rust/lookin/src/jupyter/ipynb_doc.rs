@@ -7,7 +7,7 @@
 use crate::formats::json_view::JsonValue;
 use crate::formats::notebook::{notebook_data_uri, notebook_inline_attachments};
 use crate::gettext::tr;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 
 /// What an output of a cell holds
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -67,9 +67,9 @@ pub type IpynbCell = Node;
 pub struct IpynbDoc {
     root: Node,
     next_key: u32, // key of the next cell read or added
-    language: Option<std::ffi::CString>,
-    extension: Option<std::ffi::CString>,
-    kernel: Option<std::ffi::CString>,
+    language: Option<String>,
+    extension: Option<String>,
+    kernel: Option<String>,
 }
 
 fn node_new(kind: NodeType, text: Option<&[u8]>) -> Node {
@@ -233,9 +233,9 @@ impl IpynbDoc {
         let info = get(meta, b"language_info");
         let spec = get(meta, b"kernelspec");
         let lang = info.and_then(|i| i.get_string(b"name")).or_else(|| spec.and_then(|s| s.get_string(b"language")));
-        self.language = lang.map(cstring);
-        self.extension = info.and_then(|i| i.get_string(b"file_extension")).map(cstring);
-        self.kernel = spec.and_then(|s| s.get_string(b"display_name")).map(cstring);
+        self.language = lang.map(crate::glib::lossy);
+        self.extension = info.and_then(|i| i.get_string(b"file_extension")).map(crate::glib::lossy);
+        self.kernel = spec.and_then(|s| s.get_string(b"display_name")).map(crate::glib::lossy);
     }
 
     fn cells(&self) -> Option<&Node> {
@@ -335,7 +335,7 @@ impl IpynbDoc {
         if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
             return Err(gtk4::glib::Error::new(
                 gtk4::glib::FileError::Inval,
-                &tr("Not a Jupyter notebook (nbformat 4)").to_string_lossy(),
+                &tr("Not a Jupyter notebook (nbformat 4)"),
             ));
         }
         let mut doc =
@@ -376,17 +376,17 @@ impl IpynbDoc {
     }
 
     /// The language of the notebook, if it says
-    pub fn language(&self) -> Option<&std::ffi::CStr> {
+    pub fn language(&self) -> Option<&str> {
         self.language.as_deref()
     }
 
     /// The file extension of its language, if it says
-    pub fn file_extension(&self) -> Option<&std::ffi::CStr> {
+    pub fn file_extension(&self) -> Option<&str> {
         self.extension.as_deref()
     }
 
     /// The display name of its kernel, if it says
-    pub fn kernel(&self) -> Option<&std::ffi::CStr> {
+    pub fn kernel(&self) -> Option<&str> {
         self.kernel.as_deref()
     }
 

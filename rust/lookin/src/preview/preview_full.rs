@@ -98,9 +98,9 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_start(16);
     label.set_margin_end(16);
     let window = pf.app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_ref());
-    let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Load").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Load Whole File")), window.as_ref());
+    let cancel = dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Load"), APP_RESPONSE_OK);
     dlg.content_area().append(&label);
     dlg.set_default_response(APP_RESPONSE_CANCEL);
     let response = dlg.run(Some(&cancel));
@@ -121,7 +121,7 @@ fn on_load_clicked(pf: &PreviewFull) {
         return;
     }
     *pf.wanted_path.borrow_mut() = Some(path);
-    pf.label.set_text(&tr("Loading the whole file…").to_string_lossy());
+    pf.label.set_text(&tr("Loading the whole file…"));
     pf.button.set_sensitive(false);
     app_emit(pf.app, AppEvent::PreviewStale);
 }
@@ -136,9 +136,9 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     label.set_hexpand(true);
     bar.append(&label);
-    let button = gtk4::Button::with_label(&tr("Load Whole File").to_string_lossy());
+    let button = gtk4::Button::with_label(&tr("Load Whole File"));
     button.set_focusable(false);
-    button.set_tooltip_text(Some(&tr("Load Whole File into the Preview").to_string_lossy()));
+    button.set_tooltip_text(Some(&tr("Load Whole File into the Preview")));
     bar.append(&button);
     bar.set_visible(false);
 

@@ -163,11 +163,6 @@ fn cell_text(r: &RowData, col: Column) -> String {
     }
 }
 
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 fn lossy(s: &CStr) -> String {
     s.to_string_lossy().into_owned()
 }
@@ -228,10 +223,11 @@ fn bind(item: &gtk4::ListItem, col: Column) {
         else {
             return;
         };
-        file_type_image_update(&image, if r.kind == RowKind::Other { c"" } else { &r.name }, r.kind == RowKind::Dir);
+        let icon_name = if r.kind == RowKind::Other { "".into() } else { r.name.to_string_lossy() };
+        file_type_image_update(&image, &icon_name, r.kind == RowKind::Dir);
         if r.unreadable {
             // TRANSLATORS: a folder that could not be read
-            label.set_text(&tr("%s (unreadable)").to_string_lossy().replacen("%s", &lossy(&r.name), 1));
+            label.set_text(&tr("%s (unreadable)").replacen("%s", &lossy(&r.name), 1));
         } else {
             label.set_text(&lossy(&r.name));
         }
@@ -447,21 +443,21 @@ fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClic
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     if open {
-        menu_item(dl, &bx, &popover, &r, &tr_text("Open Folder"), Some("Enter"), MenuAction::Open);
+        menu_item(dl, &bx, &popover, &r, &tr("Open Folder"), Some("Enter"), MenuAction::Open);
     }
     menu_item(
         dl,
         &bx,
         &popover,
         &r,
-        &tr_text("Show in Explorer"),
+        &tr("Show in Explorer"),
         (kind == RowKind::File).then_some("Enter"),
         MenuAction::Reveal,
     );
-    menu_item(dl, &bx, &popover, &r, &tr_text("Copy Path"), None, MenuAction::CopyPath);
+    menu_item(dl, &bx, &popover, &r, &tr("Copy Path"), None, MenuAction::CopyPath);
     if dl.handlers.exclude.is_some() {
         bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-        menu_item(dl, &bx, &popover, &r, &tr_text("Exclude from the Calculation"), None, MenuAction::Exclude);
+        menu_item(dl, &bx, &popover, &r, &tr("Exclude from the Calculation"), None, MenuAction::Exclude);
     }
     popover.set_child(Some(&bx));
     popover.connect_closed(|p| {
@@ -495,11 +491,11 @@ pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget
         shown_files: Cell::new(false),
     });
     let weak = Rc::downgrade(&dl);
-    add_column(&weak, &view, &tr_text("Name"), Column::Name, true);
-    add_column(&weak, &view, &tr_text("Share"), Column::Share, true);
-    let size = add_column(&weak, &view, &tr_text("Size"), Column::Size, false);
-    add_column(&weak, &view, &tr_text("Files"), Column::Files, false);
-    add_column(&weak, &view, &tr_text("Last Change"), Column::Date, false);
+    add_column(&weak, &view, &tr("Name"), Column::Name, true);
+    add_column(&weak, &view, &tr("Share"), Column::Share, true);
+    let size = add_column(&weak, &view, &tr("Size"), Column::Size, false);
+    add_column(&weak, &view, &tr("Files"), Column::Files, false);
+    add_column(&weak, &view, &tr("Last Change"), Column::Date, false);
 
     selection.set_autoselect(true);
     view.set_model(Some(&selection));
@@ -567,7 +563,7 @@ fn folder_row(n: &DiskNode, folder: Option<DiskFolder>, parent_path: &[u8], tota
 fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     // TRANSLATORS: %s is a number of files
     let format = if all { ntr("%s file", "%s files", count) } else { ntr("%s other file", "%s other files", count) };
-    let name = format.to_string_lossy().replacen("%s", &count.to_string(), 1);
+    let name = format.as_str().replacen("%s", &count.to_string(), 1);
     row_new(RowData {
         kind: RowKind::Other,
         name: cstring(name.as_bytes()),

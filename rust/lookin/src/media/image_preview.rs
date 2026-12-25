@@ -26,7 +26,6 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
@@ -95,13 +94,13 @@ fn preview_size(app: App, render_raw: bool, zoom: f64) -> ImageDecodeSize {
 enum Val {
     Int(i32),
     Double(f64),
-    Str(&'static CStr),
+    Str(&'static str),
 }
 
 /// text_tag_create() of these properties (role values such as "@fg_strong"
 /// resolved and followed by text_tags)
-fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&'static CStr, Val)]) {
-    let props: Vec<(&CStr, TagVal)> = props
+fn tag_create(buffer: &gtk4::TextBuffer, name: &str, props: &[(&'static str, Val)]) {
+    let props: Vec<(&str, TagVal)> = props
         .iter()
         .map(|(n, v)| {
             (
@@ -117,46 +116,46 @@ fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&'static CStr, V
     text_tag_create(buffer, Some(name), false, &props);
 }
 
-fn has_tag(buffer: &gtk4::TextBuffer, name: &CStr) -> bool {
-    buffer.tag_table().lookup(&name.to_string_lossy()).is_some()
+fn has_tag(buffer: &gtk4::TextBuffer, name: &str) -> bool {
+    buffer.tag_table().lookup(name).is_some()
 }
 
 fn ensure_image_tags(buffer: &gtk4::TextBuffer) {
     let center = gtk::GTK_JUSTIFY_CENTER;
-    if !has_tag(buffer, c"img_center") {
-        tag_create(buffer, c"img_center", &[(c"justification", Val::Int(center))]);
+    if !has_tag(buffer, "img_center") {
+        tag_create(buffer, "img_center", &[("justification", Val::Int(center))]);
     }
-    if !has_tag(buffer, c"img_header") {
+    if !has_tag(buffer, "img_header") {
         tag_create(
             buffer,
-            c"img_header",
+            "img_header",
             &[
-                (c"justification", Val::Int(center)),
-                (c"weight", Val::Int(PANGO_WEIGHT_BOLD)),
-                (c"scale", Val::Double(FONT_SCALE_TITLE)),
-                (c"foreground", Val::Str(c"@fg_strong")),
+                ("justification", Val::Int(center)),
+                ("weight", Val::Int(PANGO_WEIGHT_BOLD)),
+                ("scale", Val::Double(FONT_SCALE_TITLE)),
+                ("foreground", Val::Str("@fg_strong")),
             ],
         );
     }
-    if !has_tag(buffer, c"img_sub") {
+    if !has_tag(buffer, "img_sub") {
         tag_create(
             buffer,
-            c"img_sub",
+            "img_sub",
             &[
-                (c"justification", Val::Int(center)),
-                (c"foreground", Val::Str(c"@fg_subtle")),
-                (c"scale", Val::Double(FONT_SCALE_SMALL)),
+                ("justification", Val::Int(center)),
+                ("foreground", Val::Str("@fg_subtle")),
+                ("scale", Val::Double(FONT_SCALE_SMALL)),
             ],
         );
     }
-    if !has_tag(buffer, c"img_details") {
+    if !has_tag(buffer, "img_details") {
         tag_create(
             buffer,
-            c"img_details",
+            "img_details",
             &[
-                (c"justification", Val::Int(center)),
-                (c"foreground", Val::Str(c"@fg_muted")),
-                (c"pixels-below-lines", Val::Int(2)),
+                ("justification", Val::Int(center)),
+                ("foreground", Val::Str("@fg_muted")),
+                ("pixels-below-lines", Val::Int(2)),
             ],
         );
     }
@@ -198,8 +197,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
 
     let resized = d.orig_w != d.target_w || d.orig_h != d.target_h;
-    let animated =
-        if d.animation.is_some() { tr("  •  animated").to_string_lossy().into_owned() } else { String::new() };
+    let animated = if d.animation.is_some() { tr("  •  animated") } else { String::new() };
     let mode_hint = if rq.size.zoom != 1.0 {
         String::from_utf8_lossy(&printf(
             &tr("  [%.0f %%, press 0 to fit]"),
@@ -207,11 +205,11 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
         ))
         .into_owned()
     } else if d.is_fitted {
-        tr("  [fitted, press m for 1:1, + / - to zoom]").to_string_lossy().into_owned()
+        tr("  [fitted, press m for 1:1, + / - to zoom]")
     } else if rq.size.render_raw && resized {
-        tr("  [1:1 scale, press m to fit]").to_string_lossy().into_owned()
+        tr("  [1:1 scale, press m to fit]")
     } else {
-        tr("  [1:1 scale]").to_string_lossy().into_owned()
+        tr("  [1:1 scale]")
     };
     let meta = format!(
         "{}  •  {} × {} px  •  {}{}{}\n\n",
@@ -362,7 +360,7 @@ pub fn image_preview_attach_menu(app: App, view: &gtk4::TextView) {
     view.insert_action_group("image", Some(&group));
 
     let menu = gtk4::gio::Menu::new();
-    let item = gtk4::gio::MenuItem::new(Some(&tr("Copy Image").to_string_lossy()), Some("image.copy-image"));
+    let item = gtk4::gio::MenuItem::new(Some(&tr("Copy Image")), Some("image.copy-image"));
     item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
     menu.append_item(&item);
     view.set_extra_menu(Some(&menu));

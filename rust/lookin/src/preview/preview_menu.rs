@@ -35,7 +35,7 @@ enum Action {
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 /// Does action
@@ -94,7 +94,7 @@ impl Menu {
     /// (transparent when off so the labels stay aligned)
     fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: Action) {
         let row = self.item(label, shortcut, action);
-        let check = icon_image(c"object-select");
+        let check = icon_image("object-select");
         check.set_opacity(if active { 1.0 } else { 0.0 });
         row.prepend(&check);
         row.set_spacing(6);

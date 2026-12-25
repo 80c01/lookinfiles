@@ -132,7 +132,7 @@ pub fn video_preview_init(app: App) {
     let header_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     header_box.set_hexpand(true);
 
-    let video_title = gtk4::Label::new(Some(&tr("Video Preview").to_string_lossy()));
+    let video_title = gtk4::Label::new(Some(&tr("Video Preview")));
     video_title.set_widget_name("video-title");
     video_title.set_selectable(true);
     video_title.set_xalign(0.5);

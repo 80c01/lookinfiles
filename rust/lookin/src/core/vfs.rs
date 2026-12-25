@@ -17,7 +17,7 @@ use gtk4::glib::{self, Bytes, Error, MainContext, MainLoop};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -31,8 +31,8 @@ const FILE_TEST_IS_REGULAR: i32 = glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
 const FILE_TEST_IS_DIR: i32 = glib::ffi::G_FILE_TEST_IS_DIR as i32;
 const FILE_TEST_EXISTS: i32 = glib::ffi::G_FILE_TEST_EXISTS as i32;
 
-fn io_error(code: IOErrorEnum, message: &CStr) -> Error {
-    Error::new(code, &message.to_string_lossy())
+fn io_error(code: IOErrorEnum, message: &str) -> Error {
+    Error::new(code, message)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -300,7 +300,7 @@ where
         let mut st = lock(&STATE);
         if st.worker.as_ref().is_some_and(|w| w.handle.thread().id() == std::thread::current().id()) {
             // it would wait for itself
-            return Err(io_error(IOErrorEnum::WouldBlock, c"vfs call on its own thread"));
+            return Err(io_error(IOErrorEnum::WouldBlock, "vfs call on its own thread"));
         }
         thread_context(&mut st)
     };

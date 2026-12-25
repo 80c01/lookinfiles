@@ -58,11 +58,6 @@ impl TaskChoice {
     }
 }
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// Text of bytes (lossy UTF-8)
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
@@ -157,8 +152,8 @@ pub fn task_picker_show(
 
     let title = g::printf_strs(&tr("Run a Task of %s"), &[g::basename(project.to_bytes())]);
     let dlg = AppDialog::new(Some(&text(&title)), Some(&window));
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Run"), RESPONSE_RUN);
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Run"), RESPONSE_RUN);
     dlg.set_width(520);
     dlg.set_default_response(RESPONSE_RUN);
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -169,7 +164,7 @@ pub fn task_picker_show(
     dlg.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr_text("Filter the tasks")));
+    entry.set_placeholder_text(Some(&tr("Filter the tasks")));
     // The filter text, lower case
     let needle: Rc<RefCell<String>> = Rc::default();
     let filter = gtk4::CustomFilter::new(glib::clone!(

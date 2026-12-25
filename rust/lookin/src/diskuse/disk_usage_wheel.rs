@@ -201,7 +201,7 @@ fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
 fn other_text(a: &Arc) -> String {
     let format =
         if a.others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
-    format.to_string_lossy().replacen("%s", &a.count.to_string(), 1)
+    format.as_str().replacen("%s", &a.count.to_string(), 1)
 }
 
 /// text centred on (x, y), cut to width
@@ -235,7 +235,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
     let Some(node) = node.filter(|n| n.size > 0) else {
         layout.set_alignment(pango::Alignment::Left);
         let text = if w.folder.is_none() { tr("The wheel comes once the folder is read") } else { tr("(empty)") };
-        layout.set_text(&text.to_string_lossy());
+        layout.set_text(text.as_str());
         layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as i32);
         set_color(cr, PAL_FG_SUBTLE, 1.0);
         cr.move_to(12.0, 10.0);
@@ -314,7 +314,7 @@ fn has_parent(w: &Wheel) -> bool {
 fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
     let (a, hole) = arc_at(w, area, x as f64, y as f64);
     if hole && has_parent(w) {
-        tooltip.set_text(Some(&tr("Parent Folder").to_string_lossy()));
+        tooltip.set_text(Some(&tr("Parent Folder")));
         return true;
     }
     let (Some(a), Some(folder)) = (a, &w.folder) else { return false };

@@ -73,16 +73,12 @@ fn item_of(row: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
     row.and_downcast::<gtk4::TreeListRow>()?.item().and_downcast::<glib::BoxedAnyObject>()
 }
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
 fn group_title(group: ChangeGroup) -> String {
-    git_change_group_title(group).to_string_lossy().into_owned()
+    git_change_group_title(group).to_string()
 }
 
 fn emit(app: App, event: AppEvent) {
@@ -348,7 +344,7 @@ fn merge_files(group: &glib::BoxedAnyObject, fresh: &glib::BoxedAnyObject) {
 
 /// Above the patch: the file and its group, with its old name when renamed
 fn show_file_header(inner: &Inner, ch: &GitChange) {
-    let group = git_change_group_title(ch.group).to_bytes();
+    let group = git_change_group_title(ch.group).as_bytes();
     let text = match &ch.old_path {
         // TRANSLATORS: above the patch of a renamed file: old name, new name, group
         // ("Staged")
@@ -365,8 +361,8 @@ fn on_patch_ready(inner: &Inner, patch: Option<Vec<u8>>) {
     }
     inner.state.borrow_mut().shown_patch = None;
     match patch {
-        None => inner.detail_buf.set_text(&tr_text("The changes of this file cannot be read.")),
-        Some(p) if p.is_empty() => inner.detail_buf.set_text(&tr_text("No change left in this file.")),
+        None => inner.detail_buf.set_text(&tr("The changes of this file cannot be read.")),
+        Some(p) if p.is_empty() => inner.detail_buf.set_text(&tr("No change left in this file.")),
         Some(p) => {
             git_diff_text_show(&inner.detail_buf, &p);
             inner.state.borrow_mut().shown_patch = Some(p);
@@ -387,7 +383,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         Err(group) => {
             // A group: its title, and what Enter does on it
             inner.header_label.set_text(&group_title(group));
-            inner.show_detail_text(&tr_text("Enter or a click folds or unfolds the group."));
+            inner.show_detail_text(&tr("Enter or a click folds or unfolds the group."));
             return;
         }
         Ok(ch) => ch,
@@ -468,9 +464,9 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
         + counts[ChangeGroup::Unstaged as usize]
         + counts[ChangeGroup::Untracked as usize];
     let summary = if !readable {
-        Some(tr_text("The changes of this work tree cannot be read."))
+        Some(tr("The changes of this work tree cannot be read."))
     } else if files == 0 {
-        Some(tr_text("Nothing to commit: the work tree is clean"))
+        Some(tr("Nothing to commit: the work tree is clean"))
     } else if read.more {
         Some(lossy(&printf(&tr("Only the first %u files are listed."), &[Arg::U(GIT_CHANGES_MAX)])))
     } else {
@@ -513,7 +509,7 @@ fn start_read(inner: &Rc<Inner>) {
     let c = gio::Cancellable::new();
     inner.state.borrow_mut().cancellable = Some(c.clone());
     if inner.groups.n_items() == 0 {
-        inner.show_summary(Some(&tr_text("Reading the changes…")));
+        inner.show_summary(Some(&tr("Reading the changes…")));
     }
     let weak = Rc::downgrade(inner);
     glib::MainContext::default().spawn_local(async move {
@@ -634,10 +630,9 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
     };
     let window = inner.widget.root().and_downcast::<gtk4::Window>();
     let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
-    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr_text("_Discard Changes"), APP_RESPONSE_OK);
-    let text =
-        gtk4::Label::new(Some(&tr_text("The files go back to what is staged, or committed. This cannot be undone.")));
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Discard Changes"), APP_RESPONSE_OK);
+    let text = gtk4::Label::new(Some(&tr("The files go back to what is staged, or committed. This cannot be undone.")));
     text.set_wrap(true);
     text.set_xalign(0.0);
     dlg.content_area().append(&text);
@@ -662,13 +657,13 @@ fn write_selected(inner: &Rc<Inner>, op: GitWrite) {
     let untracked = item_ref(&b).group() == ChangeGroup::Untracked;
     if paths.is_empty() {
         inner.show_commit_error(Some(&if op == GitWrite::Stage {
-            tr_text("Already staged")
+            tr("Already staged")
         } else if op == GitWrite::Unstage {
-            tr_text("Not staged")
+            tr("Not staged")
         } else if untracked {
-            tr_text("Untracked files have no changes to discard: delete them instead")
+            tr("Untracked files have no changes to discard: delete them instead")
         } else {
-            tr_text("Only changes that are not staged are discarded: unstage them first")
+            tr("Only changes that are not staged are discarded: unstage them first")
         }));
         return;
     }
@@ -749,10 +744,10 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     popover.set_halign(gtk4::Align::Start);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let entries = [
-        (tr_text("Stage"), "s", GitWrite::Stage, group != ChangeGroup::Staged),
-        (tr_text("Unstage"), "u", GitWrite::Unstage, group == ChangeGroup::Staged),
-        (tr_text("Discard Changes…"), "d", GitWrite::Discard, group == ChangeGroup::Unstaged),
-        (tr_text("Commit…"), "c", GitWrite::Commit, true),
+        (tr("Stage"), "s", GitWrite::Stage, group != ChangeGroup::Staged),
+        (tr("Unstage"), "u", GitWrite::Unstage, group == ChangeGroup::Staged),
+        (tr("Discard Changes…"), "d", GitWrite::Discard, group == ChangeGroup::Unstaged),
+        (tr("Commit…"), "c", GitWrite::Commit, true),
     ];
     for (text, hint, op, sensitive) in entries {
         let weak = Rc::downgrade(inner);
@@ -956,7 +951,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
     let keys = gtk4::EventControllerKey::new();
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
-    list.set_tooltip_text(Some(&tr_text(
+    list.set_tooltip_text(Some(&tr(
         "Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit",
     )));
     focus_route::attach_list(app, &list, &selection);

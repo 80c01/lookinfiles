@@ -390,7 +390,7 @@ impl LspClient {
     /// The server's name: the one it gives, else its program's
     pub fn name(&self) -> Vec<u8> {
         match self.0.caps.get().and_then(|c| c.server_name.as_ref()) {
-            Some(name) => name.to_bytes().to_vec(),
+            Some(name) => name.as_bytes().to_vec(),
             None => self.0.program.clone(),
         }
     }

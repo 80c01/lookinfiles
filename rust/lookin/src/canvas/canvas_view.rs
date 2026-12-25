@@ -91,12 +91,9 @@ pub extern "C" fn canvas_view_ensure_css() {
         ".canvas-text { padding: 2px 6px 6px 6px; }",
         ".canvas-shape-label, .canvas-shape-label text { background-color: transparent;",
         " color: @fg_text; font-family: @font_ui; }",
-        "\0"
     );
     // A line or an arrow shows its handles instead (canvas_line.rs)
-    if let Ok(css) = std::ffi::CStr::from_bytes_with_nul(css.as_bytes()) {
-        theme_add_css_str(css);
-    }
+    theme_add_css_str(css);
 }
 
 /// The page while it lives, for a handler
@@ -302,8 +299,8 @@ fn export_now(root: &gtk::Widget, generation: u32, svg: bool) {
     let export = canvas_doc_export_path(&dir, Some(&glib::home_dir()), ext);
     let name = export.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = match canvas_export_picture(p.surface().upcast_ref(), &export, svg) {
-        Ok(()) => tr("Canvas exported to %s").to_string_lossy().replacen("%s", &name, 1),
-        Err(error) => tr("Canvas export failed: %s").to_string_lossy().replacen("%s", error.message(), 1),
+        Ok(()) => tr("Canvas exported to %s").replacen("%s", &name, 1),
+        Err(error) => tr("Canvas export failed: %s").replacen("%s", error.message(), 1),
     };
     notice(p.app, &text);
 }
@@ -430,7 +427,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
 
 /// The tab label: the icon and the canvas name; its text label
 fn tab_label_new() -> (gtk::Widget, gtk::Label) {
-    let label: gtk::Widget = icon_label(c"document-edit", Some(c"Canvas")).upcast();
+    let label: gtk::Widget = icon_label("document-edit", Some("Canvas")).upcast();
     let text = label.last_child().and_downcast::<gtk::Label>().unwrap_or_default();
     text.set_ellipsize(gtk::pango::EllipsizeMode::End);
     text.set_max_width_chars(TAB_MAX_CHARS);
@@ -549,7 +546,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     title.set_hexpand(true);
     bar.append(&title);
     zoom.add_css_class("flat");
-    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)").to_string_lossy()));
+    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)")));
     let a = w.clone();
     zoom.connect_clicked(move |_| {
         with(&a, |p| {

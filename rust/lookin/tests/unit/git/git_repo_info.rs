@@ -2,11 +2,11 @@
 //! temporary folder with libgit2 (no git program); libgit2 looks for the
 //! system, XDG and global files there only.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use git2::ConfigLevel;
 use lookin::git::git_repo_info::SettingLevel;
 use lookin::git::git_repo_info::*;
-use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "git_repo_info",
@@ -64,8 +64,8 @@ fn commit(repo: &git2::Repository) -> git2::Oid {
 /// The levels whose files libgit2 looks for in its search path
 const SEARCHED: [ConfigLevel; 3] = [ConfigLevel::System, ConfigLevel::XDG, ConfigLevel::Global];
 
-fn text<'a>(p: impl Into<Option<&'a CString>>) -> Option<&'a str> {
-    p.into().map(|p| p.to_str().unwrap())
+fn text<'a, T: AsUtf8 + 'a>(p: impl Into<Option<&'a T>>) -> Option<&'a str> {
+    p.into().and_then(AsUtf8::as_utf8)
 }
 
 fn item<'a>(info: &'a GitRepoInfo, key: &str, level: SettingLevel) -> Option<&'a GitConfigItem> {

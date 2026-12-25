@@ -78,12 +78,12 @@ mod vte {
         bx.map_or(0, |b| all_of::<Widget>(b).iter().filter(|w| is_terminal(w)).count())
     }
 
-    fn s(c: &std::ffi::CStr) -> Option<&str> {
-        c.to_str().ok()
+    fn s(c: &str) -> Option<&str> {
+        Some(c)
     }
 
-    fn c(s: &str) -> std::ffi::CString {
-        std::ffi::CString::new(s).unwrap()
+    fn c(s: &str) -> String {
+        s.to_owned()
     }
 
     pub fn capture_panels() {
@@ -157,7 +157,7 @@ mod vte {
         lf.editor_dedicated = true;
         lf.editor_splits = c("H:0.300([0],[0])");
         lf.terminals = c("H:0.500(T,T)");
-        lf.tool_tabs = c("problems=e1");
+        lf.tool_tabs = crate::support::cstr("problems=e1");
         lf.tagbars = true;
         lf.preview_tagbar = true;
         lf.editor_tagbar = true; // shown: the preference becomes TRUE
@@ -202,7 +202,7 @@ mod vte {
             l.term_vis = true;
             l.files_vis = false;
             l.terminals = c("T3");
-            l.tool_tabs = c("build=p;problems=p");
+            l.tool_tabs = crate::support::cstr("build=p;problems=p");
             layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);

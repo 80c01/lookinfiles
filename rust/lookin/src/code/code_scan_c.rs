@@ -598,7 +598,7 @@ fn cut_initializers(s: &[u8], b: usize, e: usize) -> usize {
 }
 
 impl CScan<'_> {
-    /// Names of a declaration list "type a = 1, *b[2], c": each part's
+    /// Names of a declaration list "type a = 1, *b[2], ": each part's
     /// name. need_type: the first part must have a type before its name.
     fn emit_names(&self, b: usize, e: usize, kind: SymbolKind, decl: bool, need_type: bool) {
         let s = &self.acc[..];

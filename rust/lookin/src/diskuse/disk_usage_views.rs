@@ -33,11 +33,6 @@ struct Views {
     charts: gtk4::Widget,
 }
 
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 fn view_button(label: &str, tooltip: &str) -> gtk4::ToggleButton {
     let b = gtk4::ToggleButton::with_label(label);
     // Cut in a narrow panel rather than widen it
@@ -67,9 +62,9 @@ pub fn disk_usage_views_new(clicks: DiskUsageWheelHandlers, search: Option<DiskU
     switcher.set_halign(gtk4::Align::End);
     let buttons = [
         // TRANSLATORS: the views of the Disk Usage tab; v shows the next one
-        view_button(&tr_text("Treemap"), &tr_text("Nested Rectangles (v: Next View)")),
-        view_button(&tr_text("Wheel"), &tr_text("Rings Around the Folder (v: Next View)")),
-        view_button(&tr_text("Histograms"), &tr_text("Files by Size and by Age (v: Next View)")),
+        view_button(&tr("Treemap"), &tr("Nested Rectangles (v: Next View)")),
+        view_button(&tr("Wheel"), &tr("Rings Around the Folder (v: Next View)")),
+        view_button(&tr("Histograms"), &tr("Files by Size and by Age (v: Next View)")),
     ];
     for b in &buttons {
         switcher.append(b);

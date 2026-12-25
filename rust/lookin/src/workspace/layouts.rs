@@ -64,9 +64,9 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     lr.editor_frac = ws.editor_frac.get();
     #[cfg(have_vte)]
     {
-        lr.terminals = crate::glib::cstring(&term_layout_capture(raw));
+        lr.terminals = crate::glib::lossy(&term_layout_capture(raw));
     }
-    lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
+    lr.editor_splits = crate::glib::lossy(&editor_layout_capture(raw));
     lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
     lr.tagbars = true;
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
@@ -208,14 +208,14 @@ fn arrange(
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
-        editor_layout_apply_spare(app, l.editor_splits.to_bytes(), editor_spare, l.tool_tabs.to_bytes());
+        editor_layout_apply_spare(app, l.editor_splits.as_bytes(), editor_spare, l.tool_tabs.to_bytes());
     }
     editor_layout_place_tools(app, l.tool_tabs.to_bytes());
     #[cfg(have_vte)]
     {
-        let tree = if l.term_vis { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        let tree = if l.term_vis { term_layout_parse(l.terminals.as_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 0 {
-            term_layout_apply(app, l.terminals.to_bytes(), term_spare);
+            term_layout_apply(app, l.terminals.as_bytes(), term_spare);
         }
     }
     #[cfg(not(have_vte))]

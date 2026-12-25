@@ -3,12 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::ctr_static_cstr;
+use crate::gettext::ctr_static;
 use crate::git::git_lib::git_lib_repo;
 use crate::glib::{self, cstring};
 use git2::ConfigLevel;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -29,9 +29,9 @@ pub enum SettingLevel {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitConfigItem {
     /// Valid UTF-8
-    pub key: CString,
+    pub key: String,
     /// As shown: secrets hidden, URLs masked
-    pub value: CString,
+    pub value: String,
     pub level: SettingLevel,
     /// Set again at a closer level
     pub overridden: bool,
@@ -40,20 +40,20 @@ pub struct GitConfigItem {
 /// A remote
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRemoteInfo {
-    pub name: CString,
+    pub name: String,
     /// Masked
-    pub url: CString,
+    pub url: String,
     /// Masked, None when the same as url
-    pub push_url: Option<CString>,
+    pub push_url: Option<String>,
 }
 
 /// A local branch and its upstream
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitBranchState {
-    pub name: CString,
+    pub name: String,
     pub is_head: bool,
     /// "origin/main", None if none set
-    pub upstream: Option<CString>,
+    pub upstream: Option<String>,
     /// The upstream is set but missing
     pub gone: bool,
     pub ahead: u32,
@@ -64,12 +64,12 @@ pub struct GitBranchState {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRepoInfo {
     /// The effective identity, None if not set; levels: SettingLevel
-    pub user_name: Option<CString>,
+    pub user_name: Option<String>,
     pub user_name_level: SettingLevel,
-    pub user_email: Option<CString>,
+    pub user_email: Option<String>,
     pub user_email_level: SettingLevel,
     pub signs: bool,
-    pub signing_key: Option<CString>,
+    pub signing_key: Option<String>,
     /// By name
     pub remotes: Vec<GitRemoteInfo>,
     /// By name
@@ -83,14 +83,14 @@ pub struct GitRepoInfo {
 }
 
 /// The title of a SettingLevel ("Global"), a static string
-pub fn git_config_level_title(level: SettingLevel) -> &'static CStr {
+pub fn git_config_level_title(level: SettingLevel) -> &'static str {
     match level {
         // TRANSLATORS: where a Git setting comes from
-        SettingLevel::System => ctr_static_cstr("git config level", "System"),
-        SettingLevel::Global => ctr_static_cstr("git config level", "Global"),
-        SettingLevel::Repository => ctr_static_cstr("git config level", "Repository"),
-        SettingLevel::Worktree => ctr_static_cstr("git config level", "Worktree"),
-        _ => ctr_static_cstr("git config level", "Other"),
+        SettingLevel::System => ctr_static("git config level", "System"),
+        SettingLevel::Global => ctr_static("git config level", "Global"),
+        SettingLevel::Repository => ctr_static("git config level", "Repository"),
+        SettingLevel::Worktree => ctr_static("git config level", "Worktree"),
+        _ => ctr_static("git config level", "Other"),
     }
 }
 
@@ -144,8 +144,8 @@ pub fn git_config_key_secret(key: &[u8]) -> bool {
 }
 
 /// g_utf8_make_valid() of bytes
-fn valid(s: &[u8]) -> CString {
-    cstring(&glib::make_valid(s))
+fn valid(s: &[u8]) -> String {
+    crate::glib::lossy(&glib::make_valid(s))
 }
 
 /// The value of a config entry, "" if none
@@ -158,15 +158,15 @@ fn entry_value<'a>(e: &'a git2::ConfigEntry) -> &'a [u8] {
 }
 
 /// The value shown for key: hidden when secret, URLs masked
-fn shown_value(key: &[u8], value: &[u8]) -> CString {
+fn shown_value(key: &[u8], value: &[u8]) -> String {
     if key_secret(glib::until_nul(key)) {
-        return cstring(MASK);
+        return crate::glib::lossy(MASK);
     }
-    cstring(&mask_url(&glib::make_valid(value)))
+    crate::glib::lossy(&mask_url(&glib::make_valid(value)))
 }
 
 /// An effective setting and its level; None when not set
-fn effective(cfg: &git2::Config, key: &str, level: Option<&mut SettingLevel>) -> Option<CString> {
+fn effective(cfg: &git2::Config, key: &str, level: Option<&mut SettingLevel>) -> Option<String> {
     let entry = cfg.get_entry(key).ok()?;
     let shown = shown_value(key.as_bytes(), entry_value(&entry));
     if let Some(level) = level {
@@ -200,11 +200,11 @@ fn mark_overridden(list: &mut [GitConfigItem]) {
     // key -> closest level + 1
     let mut closest: HashMap<Vec<u8>, u32> = HashMap::new();
     for i in list.iter() {
-        let l = closest.entry(i.key.to_bytes().to_vec()).or_insert(0);
+        let l = closest.entry(i.key.as_bytes().to_vec()).or_insert(0);
         *l = (*l).max(i.level as u32 + 1);
     }
     for i in list.iter_mut() {
-        i.overridden = closest[i.key.to_bytes()] > i.level as u32 + 1;
+        i.overridden = closest[i.key.as_bytes()] > i.level as u32 + 1;
     }
 }
 
@@ -216,10 +216,10 @@ fn read_remotes(repo: &git2::Repository) -> Vec<GitRemoteInfo> {
         let Some(remote) = std::str::from_utf8(n).ok().and_then(|n| repo.find_remote(n).ok()) else { continue };
         let url = remote.url_bytes();
         let push_url = match remote.pushurl_bytes() {
-            Some(push) if push != url => Some(cstring(&mask_url(push))),
+            Some(push) if push != url => Some(crate::glib::lossy(&mask_url(push))),
             _ => None,
         };
-        remotes.push(GitRemoteInfo { name: valid(n), url: cstring(&mask_url(url)), push_url });
+        remotes.push(GitRemoteInfo { name: valid(n), url: crate::glib::lossy(&mask_url(url)), push_url });
     }
     remotes.sort_by(|x, y| x.name.cmp(&y.name));
     remotes
@@ -233,7 +233,7 @@ fn read_upstream(repo: &git2::Repository, r: &git2::Reference, b: &mut GitBranch
     let Ok(name) = repo.branch_upstream_name(refname) else { return }; // none set
     let full = glib::until_nul(&name);
     let shortened = full.strip_prefix(b"refs/remotes/").or_else(|| full.strip_prefix(b"refs/heads/")).unwrap_or(full);
-    b.upstream = Some(cstring(&glib::make_valid(shortened)));
+    b.upstream = Some(crate::glib::lossy(&glib::make_valid(shortened)));
     let Ok(upname) = std::str::from_utf8(full) else {
         b.gone = true;
         return;

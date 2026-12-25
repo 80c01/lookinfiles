@@ -7,7 +7,6 @@ use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocTable, DocWriter};
-use std::ffi::CStr;
 
 const MAX_PYC_DEPTH: u32 = 40;
 const MAX_FUNCS_SHOWN: usize = 80;
@@ -17,7 +16,7 @@ const MAX_NAMES_SHOWN: usize = 60;
 #[derive(Debug)]
 pub struct PycInfo {
     pub magic: u16,
-    pub python_version: &'static CStr,
+    pub python_version: &'static str,
     pub flags: u32,
     pub hash_based: bool,
     pub check_hash: bool,
@@ -35,27 +34,27 @@ pub struct PycInfo {
     pub varnames: Vec<Vec<u8>>,
 }
 
-fn magic_to_version(magic: u16) -> &'static CStr {
+fn magic_to_version(magic: u16) -> &'static str {
     match magic {
-        62211 => c"Python 2.7",
-        3000 => c"Python 3.0",
-        3140 | 3150 => c"Python 3.1 / 3.2",
-        3180 => c"Python 3.3",
-        3310 => c"Python 3.4",
-        3350 | 3351 => c"Python 3.5",
-        3360 | 3370 | 3379 => c"Python 3.6",
-        3390 | 3394 => c"Python 3.7",
-        3410 | 3413 => c"Python 3.8",
-        3414 => c"Python 3.9",
-        3439 => c"Python 3.10",
-        3495 => c"Python 3.11",
-        3531 => c"Python 3.12",
-        3570 | 3571 => c"Python 3.13",
-        3600 => c"Python 3.14",
-        m if m > 3571 => c"Python 3.13+",
-        m if m >= 3390 => c"Python 3.7+",
-        m if m >= 3000 => c"Python 3.x",
-        _ => c"Python",
+        62211 => "Python 2.7",
+        3000 => "Python 3.0",
+        3140 | 3150 => "Python 3.1 / 3.2",
+        3180 => "Python 3.3",
+        3310 => "Python 3.4",
+        3350 | 3351 => "Python 3.5",
+        3360 | 3370 | 3379 => "Python 3.6",
+        3390 | 3394 => "Python 3.7",
+        3410 | 3413 => "Python 3.8",
+        3414 => "Python 3.9",
+        3439 => "Python 3.10",
+        3495 => "Python 3.11",
+        3531 => "Python 3.12",
+        3570 | 3571 => "Python 3.13",
+        3600 => "Python 3.14",
+        m if m > 3571 => "Python 3.13+",
+        m if m >= 3390 => "Python 3.7+",
+        m if m >= 3000 => "Python 3.x",
+        _ => "Python",
     }
 }
 
@@ -451,7 +450,7 @@ pub fn pyc_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
     let i = pyc_info_parse(data)?;
     doc.set_layout(true, false);
 
-    let ver = glib::printf_su(&tr("%1$s (magic %2$u)"), i.python_version.to_bytes(), &[i.magic as u32]);
+    let ver = glib::printf_su(&tr("%1$s (magic %2$u)"), i.python_version.as_bytes(), &[i.magic as u32]);
     doc.field(tr("Version").as_bytes(), &ver);
     if let Some(f) = &i.filename {
         doc.field(tr("Source file").as_bytes(), f);
@@ -465,7 +464,7 @@ pub fn pyc_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
             doc.field(tr("Source size").as_bytes(), &glib::format_size(i.source_size as u64));
         }
         if i.source_mtime > 0 {
-            if let Some(d) = glib::format_local_time(i.source_mtime, c"%Y-%m-%d %H:%M:%S") {
+            if let Some(d) = glib::format_local_time(i.source_mtime, "%Y-%m-%d %H:%M:%S") {
                 doc.field(tr("Source modified").as_bytes(), &d);
             }
         }
@@ -517,10 +516,10 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert_eq!(magic_to_version(3495), c"Python 3.11");
-        assert_eq!(magic_to_version(3580), c"Python 3.13+");
-        assert_eq!(magic_to_version(3395), c"Python 3.7+");
-        assert_eq!(magic_to_version(100), c"Python");
+        assert_eq!(magic_to_version(3495), "Python 3.11");
+        assert_eq!(magic_to_version(3580), "Python 3.13+");
+        assert_eq!(magic_to_version(3395), "Python 3.7+");
+        assert_eq!(magic_to_version(100), "Python");
     }
 
     #[test]

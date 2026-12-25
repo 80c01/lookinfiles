@@ -14,7 +14,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use crate::widgets::split_ratio::{
@@ -26,7 +26,6 @@ use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, graphene};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::f64::consts::PI;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -174,8 +173,8 @@ fn shares_of(set: Shares) -> &'static [f64] {
 }
 
 /// A translated string as a &str
-fn text(s: &'static CStr) -> &'static str {
-    s.to_str().unwrap_or_default()
+fn text(s: &'static str) -> &'static str {
+    s
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -284,32 +283,32 @@ fn draw_edge(cr: &cairo::Context, at_start: bool, expand: bool, lit: bool) {
     let _ = cr.stroke();
 }
 
-fn side_tooltip(paned: &gtk::Paned, at_start: bool, expand: bool) -> &'static CStr {
+fn side_tooltip(paned: &gtk::Paned, at_start: bool, expand: bool) -> &'static str {
     if paned_vertical(paned) {
         return match (expand, at_start) {
-            (true, true) => tr_static_cstr("Expand the Top Side"),
-            (true, false) => tr_static_cstr("Expand the Bottom Side"),
-            (false, true) => tr_static_cstr("Collapse the Top Side"),
-            (false, false) => tr_static_cstr("Collapse the Bottom Side"),
+            (true, true) => tr_static("Expand the Top Side"),
+            (true, false) => tr_static("Expand the Bottom Side"),
+            (false, true) => tr_static("Collapse the Top Side"),
+            (false, false) => tr_static("Collapse the Bottom Side"),
         };
     }
     match (expand, at_start) {
-        (true, true) => tr_static_cstr("Expand the Left Side"),
-        (true, false) => tr_static_cstr("Expand the Right Side"),
-        (false, true) => tr_static_cstr("Collapse the Left Side"),
-        (false, false) => tr_static_cstr("Collapse the Right Side"),
+        (true, true) => tr_static("Expand the Left Side"),
+        (true, false) => tr_static("Expand the Right Side"),
+        (false, true) => tr_static("Collapse the Left Side"),
+        (false, false) => tr_static("Collapse the Right Side"),
     }
 }
 
 /// The tooltips of the even shares name the sides: "a third" alone does
 /// not say which one
-fn even_tip(vertical: bool, i: usize) -> &'static CStr {
+fn even_tip(vertical: bool, i: usize) -> &'static str {
     match (vertical, i) {
-        (false, 0) => tr_static_cstr("Left Side a Third, Right Side Two Thirds"),
-        (false, 2) => tr_static_cstr("Left Side Two Thirds, Right Side a Third"),
-        (true, 0) => tr_static_cstr("Top Side a Third, Bottom Side Two Thirds"),
-        (true, 2) => tr_static_cstr("Top Side Two Thirds, Bottom Side a Third"),
-        _ => tr_static_cstr("Split in Half (Double-Click the Border)"),
+        (false, 0) => tr_static("Left Side a Third, Right Side Two Thirds"),
+        (false, 2) => tr_static("Left Side Two Thirds, Right Side a Third"),
+        (true, 0) => tr_static("Top Side a Third, Bottom Side Two Thirds"),
+        (true, 2) => tr_static("Top Side Two Thirds, Bottom Side a Third"),
+        _ => tr_static("Split in Half (Double-Click the Border)"),
     }
 }
 
@@ -422,15 +421,15 @@ impl Inner {
                 // A fifth, then a half
                 if i + 1 < shares.len() {
                     if vertical {
-                        tr_static_cstr("Top Side a Fifth, Bottom Side Four Fifths")
+                        tr_static("Top Side a Fifth, Bottom Side Four Fifths")
                     } else {
-                        tr_static_cstr("Left Side a Fifth, Right Side Four Fifths")
+                        tr_static("Left Side a Fifth, Right Side Four Fifths")
                     }
                 } else {
-                    tr_static_cstr("Split in Half")
+                    tr_static("Split in Half")
                 }
             } else if i == 1 && (def.is_some() || fit.is_some()) {
-                tr_static_cstr("Split in Half")
+                tr_static("Split in Half")
             } else {
                 even_tip(vertical, i)
             };
@@ -438,12 +437,12 @@ impl Inner {
             b.set_sensitive(split_ratio_reachable(max, shares[i], smin, emin));
         }
         buttons[BTN_DEFAULT].set_visible(def.is_some());
-        buttons[BTN_DEFAULT].set_tooltip_text(Some(text(tr_static_cstr("Default Width (Double-Click the Border)"))));
+        buttons[BTN_DEFAULT].set_tooltip_text(Some(text(tr_static("Default Width (Double-Click the Border)"))));
         buttons[BTN_FIT].set_visible(fit.is_some());
         buttons[BTN_FIT].set_tooltip_text(Some(text(if def.is_some() {
-            tr_static_cstr("Fit to the Widest Name")
+            tr_static("Fit to the Widest Name")
         } else {
-            tr_static_cstr("Fit to the Widest Name (Double-Click the Border)")
+            tr_static("Fit to the Widest Name (Double-Click the Border)")
         })));
         for b in buttons {
             queue_draw_child(b);
@@ -630,19 +629,19 @@ fn paned_collapsed(paned: &gtk::Paned) -> i32 {
     split_ratio_collapsed(paned.position(), paned_room(paned))
 }
 
-fn collapsed_tooltip(paned: &gtk::Paned, side: i32) -> &'static CStr {
+fn collapsed_tooltip(paned: &gtk::Paned, side: i32) -> &'static str {
     let start = side == SIDE_START;
     if paned_vertical(paned) {
         return if start {
-            tr_static_cstr("Top Side Collapsed: Click to Expand")
+            tr_static("Top Side Collapsed: Click to Expand")
         } else {
-            tr_static_cstr("Bottom Side Collapsed: Click to Expand")
+            tr_static("Bottom Side Collapsed: Click to Expand")
         };
     }
     if start {
-        tr_static_cstr("Left Side Collapsed: Click to Expand")
+        tr_static("Left Side Collapsed: Click to Expand")
     } else {
-        tr_static_cstr("Right Side Collapsed: Click to Expand")
+        tr_static("Right Side Collapsed: Click to Expand")
     }
 }
 

@@ -199,10 +199,9 @@ pub unsafe extern "C" fn web_engine_new(
         match engine::engine_ops() {
             Some(o) => (o.new_view)(related, callbacks, data),
             None => {
-                use crate::gettext::tr_static_cstr;
-                let label = gtk4::ffi::gtk_label_new(
-                    tr_static_cstr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)").as_ptr(),
-                );
+                use crate::gettext::tr;
+                let text = tr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)");
+                let label = gtk4::ffi::gtk_label_new(crate::glib::cstring(text.as_bytes()).as_ptr());
                 gtk4::ffi::gtk_label_set_wrap(label.cast(), 1);
                 label
             }

@@ -40,7 +40,7 @@ fn symbols(text: &[u8], only: Option<&str>) -> String {
                 SymbolKind::Type => "env",
                 _ => "other",
             };
-            format!("{kind}:{}@{}:{}", s.name.to_str().unwrap(), s.line + 1, s.column)
+            format!("{kind}:{}@{}:{}", s.name.as_str(), s.line + 1, s.column)
         })
         .collect();
     out.join(" ")

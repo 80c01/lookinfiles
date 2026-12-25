@@ -368,10 +368,7 @@ fn exit_status(p: &gio::Subprocess) -> c_int {
 
 /// The error of a machine without an open connection
 pub(crate) fn not_connected() -> glib::Error {
-    glib::Error::new(
-        gio::IOErrorEnum::NotConnected,
-        &tr("the SSH connection to the machine is not open").to_string_lossy(),
-    )
+    glib::Error::new(gio::IOErrorEnum::NotConnected, &tr("the SSH connection to the machine is not open"))
 }
 
 // ---------------------------------------------------------------------------

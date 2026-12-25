@@ -23,7 +23,6 @@ use crate::gettext::tr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::rc::Weak;
 use std::time::Duration;
@@ -35,7 +34,7 @@ const SERVER_WAIT: Duration = Duration::from_millis(2500);
 /// CodeOutlineFunc: entries sorted by line; source: "clangd", "built-in
 /// scanner", "Markdown headings". Called once at most, dropped with the
 /// request (when no answer can come any more).
-pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &CStr)>;
+pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &str)>;
 
 /// A request, held by what can still answer it: the server's answer, the
 /// wait for it, the scan
@@ -71,7 +70,7 @@ fn request_live(r: &Req) -> bool {
     q.tab.upgrade().is_some_and(|t| tab_open_anywhere(q.app, &t))
 }
 
-fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
+fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &str) {
     if !request_live(r) {
         return;
     }
@@ -102,9 +101,9 @@ fn scan(text: &[u8], markdown: bool, lang: CodeLang) -> Vec<CodeOutlineEntry> {
         code_scan_text(text, lang, None)
             .into_iter()
             .map(|s| {
-                let name = s.name.to_string_lossy();
-                let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-                let mut e = CodeOutlineEntry::new(&name, detail.as_deref(), None, s.kind, s.line, s.column);
+                let name = s.name.as_str();
+                let detail = s.signature.as_deref();
+                let mut e = CodeOutlineEntry::new(name, detail, None, s.kind, s.line, s.column);
                 e.declaration = s.declaration;
                 e
             })
@@ -161,7 +160,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         start_scan(r, true);
         return;
     };
-    let text = |p: &CStr| String::from_utf8_lossy(p.to_bytes()).into_owned();
+    let text = |p: &str| String::from_utf8_lossy(p.as_bytes()).into_owned();
     let mut entries: Vec<CodeOutlineEntry> = symbols
         .iter()
         .map(|s| {
@@ -181,8 +180,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         (q.app, q.tab.upgrade())
     };
     let Some(tab) = tab else { return };
-    let source = code_intel_server_label(app, &tab)
-        .map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app, &tab).map_or_else(|| tr("language server"), |s| s.to_string());
     answer(&r, entries, &source);
 }
 

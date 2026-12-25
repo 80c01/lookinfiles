@@ -19,7 +19,7 @@ use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
 use crate::editor::editor::editor_current;
 use crate::editor::editor_defs::{app_base_dir, app_window, tab_buffer};
-use crate::gettext::{ntr, tr, tr_static_cstr};
+use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{
@@ -29,7 +29,6 @@ use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const RESPONSE_SEARCH: i32 = 1;
@@ -136,7 +135,7 @@ fn only_xml_text(refs: &mut Vec<CodeReference>, name: &[u8]) {
             Some((text, column, length)) => {
                 r.column = column;
                 r.length = length;
-                r.text = crate::glib::cstring(&text);
+                r.text = crate::glib::lossy(&text);
                 true
             }
         }
@@ -197,7 +196,7 @@ fn refs_array(matches: Vec<TextMatch>) -> Vec<CodeReference> {
             line: m.line,
             column: m.column,
             length: m.length,
-            text: cstring(&m.text),
+            text: crate::glib::lossy(&m.text),
         })
         .collect()
 }
@@ -209,8 +208,8 @@ fn add_note(n: &mut Vec<u8>, note: &[u8]) {
     n.extend_from_slice(note);
 }
 
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    tr_static(msgid)
 }
 
 /// Why the search stopped early and what it skipped, or None
@@ -220,7 +219,7 @@ fn stop_note(s: &Found) -> Option<Vec<u8>> {
         add_note(&mut n, &printf_s(tr_cstr("the remote machine could not be searched: %s"), failed));
     }
     if s.cut_remote {
-        add_note(&mut n, tr_cstr("more lines found on the remote machine than read").to_bytes());
+        add_note(&mut n, tr_cstr("more lines found on the remote machine than read").as_bytes());
     }
     if s.cut_files {
         add_note(&mut n, &printf_u(tr_cstr("only the first %u files listed"), &[TEXT_SEARCH_MAX_FILES]));
@@ -264,7 +263,7 @@ fn describe(opts: &TextSearchOptions, sc: &Scope) -> Vec<u8> {
     }
     if sc.ignored {
         s.extend_from_slice(b", ");
-        s.extend_from_slice(tr_cstr("ignored files too").to_bytes());
+        s.extend_from_slice(tr_cstr("ignored files too").as_bytes());
     }
     s
 }
@@ -458,30 +457,23 @@ fn on_response(p: &Prompt, response: i32) {
     }
 }
 
-fn option_new(label: &str, tooltip: &CStr, active: bool) -> gtk4::ToggleButton {
+fn option_new(label: &str, tooltip: &str, active: bool) -> gtk4::ToggleButton {
     let b = gtk4::ToggleButton::with_label(label);
-    b.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    b.set_tooltip_text(Some(tooltip));
     b.set_focus_on_click(false);
     b.set_active(active);
     b
 }
 
 /// "Files to include" / "exclude": a label with a mnemonic and its entry
-fn filter_row(
-    grid: &gtk4::Grid,
-    row: i32,
-    label: &CStr,
-    placeholder: &CStr,
-    tooltip: &CStr,
-    text: &[u8],
-) -> gtk4::Entry {
-    let l = gtk4::Label::with_mnemonic(&label.to_string_lossy());
+fn filter_row(grid: &gtk4::Grid, row: i32, label: &str, placeholder: &str, tooltip: &str, text: &[u8]) -> gtk4::Entry {
+    let l = gtk4::Label::with_mnemonic(label);
     l.set_xalign(0.0);
     let e = gtk4::Entry::new();
     e.set_hexpand(true);
-    e.set_placeholder_text(Some(&placeholder.to_string_lossy()));
+    e.set_placeholder_text(Some(placeholder));
     e.set_activates_default(true);
-    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_tooltip_text(Some(tooltip));
     e.set_text(&String::from_utf8_lossy(crate::glib::until_nul(text)));
     l.set_mnemonic_widget(Some(&e));
     grid.attach(&l, 0, row, 1, 1);
@@ -489,7 +481,7 @@ fn filter_row(
     e
 }
 
-fn globs_tooltip() -> &'static CStr {
+fn globs_tooltip() -> &'static str {
     tr_cstr("Patterns separated by commas: *.c (a name at any depth), src/ui (from the project root), build/ (folders only)")
 }
 
@@ -501,9 +493,9 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let last = last.borrow();
     let window = app_window(app);
     let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
-    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    let search: gtk4::Widget = dialog.add_button(&tr("_Search").to_string_lossy(), RESPONSE_SEARCH).upcast();
+    let dialog = AppDialog::new(Some(title.as_str()), window.as_ref());
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let search: gtk4::Widget = dialog.add_button(&tr("_Search"), RESPONSE_SEARCH).upcast();
     search.add_css_class("suggested-action");
     dialog.set_default_response(RESPONSE_SEARCH);
     dialog.set_width(560);
@@ -519,7 +511,7 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let entry = gtk4::Entry::new();
     entry.set_hexpand(true);
-    entry.set_placeholder_text(Some(&tr("Text to find").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Text to find")));
     entry.set_activates_default(true);
     let initial = selected_text(app).or_else(|| last.query.clone()).unwrap_or_default();
     entry.set_text(&String::from_utf8_lossy(crate::glib::until_nul(&initial)));
@@ -571,10 +563,9 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
         &last.scope.exclude,
     );
     bx.append(&grid);
-    let ignored = gtk4::CheckButton::with_mnemonic(&tr("Include _ignored files").to_string_lossy());
-    ignored.set_tooltip_text(Some(
-        &tr("Also the files git ignores (.gitignore); outside git, hidden and build folders").to_string_lossy(),
-    ));
+    let ignored = gtk4::CheckButton::with_mnemonic(&tr("Include _ignored files"));
+    ignored
+        .set_tooltip_text(Some(&tr("Also the files git ignores (.gitignore); outside git, hidden and build folders")));
     ignored.set_active(last.scope.ignored);
     bx.append(&ignored);
     grid.set_visible(!notes);

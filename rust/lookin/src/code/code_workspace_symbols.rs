@@ -111,12 +111,12 @@ impl WsPicker {
         }
     }
 
-    fn add_row(&self, name: &CStr, detail: Option<&[u8]>, kind: &CStr, path: &[u8], line: i32, column: i32) {
+    fn add_row(&self, name: &str, detail: Option<&[u8]>, kind: &str, path: &[u8], line: i32, column: i32) {
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         self.store.append(&glib::BoxedAnyObject::new(Sym {
-            name: name.to_string_lossy().into_owned(),
+            name: name.to_string(),
             detail: detail.filter(|d| !d.is_empty()).map(text),
-            kind: kind.to_string_lossy().into_owned(),
+            kind: kind.to_string(),
             path: path.to_vec(),
             rel_path: text(rel_of(&self.root, path)),
             line,
@@ -142,7 +142,7 @@ impl WsPicker {
             let s = &m.symbol;
             let declaration = tr("declaration");
             let detail =
-                if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(CStr::to_bytes) };
+                if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(str::as_bytes) };
             self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), m.path.as_bytes(), s.line, s.column);
         }
         self.kinds.set_counts(counts);
@@ -264,8 +264,8 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
         if serial != p.serial.get() {
             return;
         }
-        let source = if found.tags { c"ctags".to_owned() } else { tr("built-in index") };
-        p.show_matches(&found.matches, &found.counts, source.to_bytes(), found.truncated);
+        let source = if found.tags { "ctags".to_owned() } else { tr("built-in index") };
+        p.show_matches(&found.matches, &found.counts, source.as_bytes(), found.truncated);
     });
 }
 
@@ -312,7 +312,7 @@ fn run_search(pp: &Rc<WsPicker>) {
     pp.serial.set(pp.serial.get().wrapping_add(1));
 
     let query = pp.entry.text().as_bytes().to_vec();
-    pp.note.set_text(&tr("Searching…").to_string_lossy());
+    pp.note.set_text(&tr("Searching…"));
 
     if let Some(tab) = pp.open_tab() {
         let (weak, serial, q) = (Rc::downgrade(pp), pp.serial.get(), query.clone());
@@ -389,7 +389,7 @@ fn factory() -> gtk4::SignalListItemFactory {
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}:{}</span>",
             esc(&it.name),
-            esc(&color.to_string_lossy()),
+            esc(color.as_str()),
             esc(&it.kind),
             if it.detail.is_some() { " · " } else { "" },
             esc(it.detail.as_deref().unwrap_or_default()),
@@ -420,9 +420,9 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
         return;
     };
 
-    let dialog = AppDialog::new(Some(&tr("Workspace Symbols").to_string_lossy()), Some(&window));
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    let dialog = AppDialog::new(Some(&tr("Workspace Symbols")), Some(&window));
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To"), RESPONSE_GO);
     dialog.set_width(620);
     dialog.set_default_response(RESPONSE_GO);
 
@@ -434,9 +434,9 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
     dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr("Search project symbols by name…").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Search project symbols by name…")));
     entry.set_hexpand(true);
-    let note = gtk4::Label::new(Some(&tr("Searching…").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("Searching…")));
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));

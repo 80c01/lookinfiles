@@ -776,14 +776,14 @@ fn ids(b: &CanvasBlock) -> String {
         s += &format!(" group=\"{}\"", b.group);
     }
     if b.kind == BlockKind::Shape && canvas_doc_angle(b.angle) != 0.0 {
-        s += &format!(" angle=\"{}\"", glib::ascii_formatd(c"%.1f", canvas_doc_angle(b.angle)));
+        s += &format!(" angle=\"{}\"", glib::ascii_formatd("%.1f", canvas_doc_angle(b.angle)));
     }
     s
 }
 
 /// A number with a '.' decimal point whatever the locale (printf would
 /// write "16,3" in a French locale, read back as two numbers)
-fn number(format: &std::ffi::CStr, v: f64) -> String {
+fn number(format: &str, v: f64) -> String {
     glib::ascii_formatd(format, v)
 }
 
@@ -813,7 +813,7 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
                 && b.crop_h > 0.0
                 && (b.crop_x > 0.001 || b.crop_y > 0.001 || b.crop_w < 0.999 || b.crop_h < 0.999)
             {
-                let crop = [b.crop_x, b.crop_y, b.crop_w, b.crop_h].map(|v| number(c"%.4f", v)).join(",");
+                let crop = [b.crop_x, b.crop_y, b.crop_w, b.crop_h].map(|v| number("%.4f", v)).join(",");
                 out.push_str(" crop=\"");
                 out.push_str(&escape(&crop));
                 out.push('"');
@@ -822,7 +822,7 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
         }
         BlockKind::Shape => {
             let points: Vec<String> =
-                b.points.iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect();
+                b.points.iter().map(|p| format!("{},{}", number("%.1f", p.x), number("%.1f", p.y))).collect();
             out.push_str("  <shape");
             out.push_str(&ids(b));
             out.push_str(" type=\"");

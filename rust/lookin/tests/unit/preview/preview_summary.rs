@@ -1,7 +1,7 @@
 //! preview_summary: summaries of remote machines, notebooks, bookmark
 //! folders and the notes trash, and their column alignment.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
@@ -122,10 +122,10 @@ fn local() {
 
 fn disk() {
     let mut v = DiskVolume {
-        id: c"".into(),
-        name: c"USB KEY".into(),
+        id: "".into(),
+        name: "USB KEY".into(),
         path: Some(c"/media/ann/USB KEY".into()),
-        device: Some(c"/dev/sdb1".into()),
+        device: Some("/dev/sdb1".into()),
         kind: VolumeKind::Removable,
         can_mount: false,
         can_unmount: false,
@@ -188,13 +188,13 @@ fn wsl() {
 
 fn container() {
     let mut c = Container {
-        id: c"0123456789ab".into(),
-        name: c"web".into(),
-        image: c"nginx:1.27".into(),
-        state: c"running".into(),
-        status: c"Up 3 hours".into(),
-        created: c"2024-05-03 09:00:00".into(),
-        ports: c"0.0.0.0:8080->80/tcp".into(),
+        id: "0123456789ab".into(),
+        name: "web".into(),
+        image: "nginx:1.27".into(),
+        state: "running".into(),
+        status: "Up 3 hours".into(),
+        created: "2024-05-03 09:00:00".into(),
+        ports: "0.0.0.0:8080->80/tcp".into(),
         running: true,
     };
     let s = text(preview_summary_container_info(Some(b"Docker"), Some(b"box"), Some(&c))).unwrap();
@@ -203,7 +203,7 @@ fn container() {
     assert!(s.contains("0.0.0.0:8080->80/tcp"));
     assert!(s.contains("Docker"));
     assert_eq!(column_of(&s, "Image:", "nginx"), column_of(&s, "Status:", "Up 3"));
-    c.ports = c"".into();
+    c.ports = "".into();
     let s = text(preview_summary_container_info(None, None, Some(&c))).unwrap();
     assert!(!s.contains("Ports:"));
     assert!(!s.contains("Machine:"));
@@ -236,8 +236,8 @@ fn str_of(p: Option<&[u8]>) -> Option<&str> {
     p.map(|p| std::str::from_utf8(p).unwrap())
 }
 
-fn cstr_of(p: &Option<std::ffi::CString>) -> Option<&str> {
-    p.as_ref().map(|p| p.to_str().unwrap())
+fn cstr_of(p: &Option<String>) -> Option<&str> {
+    p.as_deref()
 }
 
 /// The typed lines summary_view draws: icons come from the rows
@@ -341,8 +341,8 @@ fn bookmark_folder_and_trash() {
     assert!(s.contains("old idea   from R&D")); // markup decoded
 }
 
-fn dup(s: &str) -> Option<std::ffi::CString> {
-    Some(cstr(s))
+fn dup(s: &str) -> Option<String> {
+    Some(s.to_owned())
 }
 
 fn saved_search() {

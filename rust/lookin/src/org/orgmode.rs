@@ -24,7 +24,6 @@ use crate::org::org_time::Now;
 use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 use TagVal::{D, I, S};
@@ -47,62 +46,59 @@ pub fn orgmode_install_gtksourceview_spec() {
 /// Register tags for rich Orgmode rendering in GtkTextBuffer
 pub fn ensure_orgmode_tags(buffer: &gtk4::TextBuffer) {
     // Colours and fonts as roles ("@accent"): they follow theme changes
-    let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
+    let create = |name: &str, props: &[(&str, TagVal)]| {
         tag_make(buffer, name, true, props);
     };
-    let bold = (c"weight", I(WEIGHT_BOLD));
-    let fg = |role: &'static CStr| (c"foreground", S(role));
-    let bg = |role: &'static CStr| (c"background", S(role));
-    let small = (c"scale", D(FONT_SCALE_SMALL));
-    let code = (c"family", S(c"@font_code"));
-    let above = |n: i32| (c"pixels-above-lines", I(n));
-    let below = |n: i32| (c"pixels-below-lines", I(n));
+    let bold = ("weight", I(WEIGHT_BOLD));
+    let fg = |role: &'static str| ("foreground", S(role));
+    let bg = |role: &'static str| ("background", S(role));
+    let small = ("scale", D(FONT_SCALE_SMALL));
+    let code = ("family", S("@font_code"));
+    let above = |n: i32| ("pixels-above-lines", I(n));
+    let below = |n: i32| ("pixels-below-lines", I(n));
 
-    create(c"org_title", &[(c"scale", D(1.6)), bold, fg(c"@accent_fg"), above(12), below(6)]);
-    create(c"org_meta", &[small, (c"style", I(STYLE_ITALIC)), fg(c"@fg_subtle"), below(4)]);
-    create(c"org_banner", &[small, fg(c"@fg_subtle"), above(2), below(6)]);
-    create(c"org_h1", &[(c"scale", D(1.35)), bold, fg(c"@syn_constant"), above(12), below(4)]);
-    create(c"org_h2", &[(c"scale", D(1.25)), bold, fg(c"@syn_function"), above(10), below(3)]);
-    create(c"org_h3", &[(c"scale", D(1.15)), bold, fg(c"@syn_type"), above(8), below(2)]);
-    create(c"org_h4", &[(c"scale", D(1.05)), bold, fg(c"@syn_control"), above(6), below(2)]);
-    create(c"org_h5", &[(c"scale", D(1.0)), bold, fg(c"@syn_string"), above(4), below(2)]);
-    create(c"org_h6", &[(c"scale", D(0.95)), bold, fg(c"@syn_variable"), above(4), below(2)]);
-    create(c"org_todo", &[bold, fg(c"@badge_fg"), bg(c"@badge_red")]);
-    create(c"org_done", &[bold, fg(c"@badge_fg"), bg(c"@badge_green")]);
-    create(c"org_next", &[bold, fg(c"@badge_fg"), bg(c"@badge_blue")]);
-    create(c"org_running", &[bold, fg(c"@highlight_fg"), bg(c"@highlight")]);
-    create(c"org_waiting", &[bold, fg(c"@badge_fg"), bg(c"@badge_orange")]);
-    create(c"org_cancelled", &[bold, fg(c"@fg_subtle"), bg(c"@bg_code_inline"), (c"strikethrough", I(1))]);
-    create(c"org_done_text", &[(c"strikethrough", I(1)), fg(c"@fg_faint")]);
-    create(c"org_prio_a", &[bold, fg(c"@error")]);
-    create(c"org_prio_b", &[bold, fg(c"@syn_escape")]);
-    create(c"org_prio_c", &[bold, fg(c"@accent_fg")]);
-    create(c"org_tag", &[small, fg(c"@syn_variable"), bg(c"@bg_code_inline")]);
-    create(c"org_deadline_label", &[bold, fg(c"@error")]);
-    create(c"org_scheduled_label", &[bold, fg(c"@syn_type")]);
-    create(c"org_closed_label", &[fg(c"@fg_faint")]);
-    create(c"org_timestamp", &[fg(c"@syn_escape"), (c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"org_inactive_ts", &[fg(c"@fg_faint")]);
-    create(c"org_drawer", &[code, small, fg(c"@fg_faint"), bg(c"@bg_block")]);
-    create(
-        c"org_src_block",
-        &[code, bg(c"@bg_block"), fg(c"@fg_text"), (c"left-margin", I(24)), (c"right-margin", I(24))],
-    );
-    create(c"org_src_header", &[code, small, fg(c"@fg_subtle"), bg(c"@bg_block"), (c"left-margin", I(24))]);
-    create(c"org_quote", &[(c"style", I(STYLE_ITALIC)), fg(c"@fg_muted"), (c"left-margin", I(24))]);
-    create(c"org_table", &[code, fg(c"@fg_text")]);
-    create(c"org_table_hdr", &[code, bold, fg(c"@accent_fg")]);
-    create(c"org_checkbox_checked", &[fg(c"@success"), bold]);
-    create(c"org_checkbox_unchecked", &[fg(c"@fg_text"), bold]);
-    create(c"org_checkbox_partial", &[fg(c"@warning"), bold]);
-    create(c"org_cookie", &[fg(c"@accent_fg"), small, bold]);
-    create(c"org_fold_cookie", &[fg(c"@fg_subtle"), bold]);
-    create(c"org_bold", &[bold]);
-    create(c"org_italic", &[(c"style", I(STYLE_ITALIC))]);
-    create(c"org_underline", &[(c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"org_code", &[code, fg(c"@syn_string"), bg(c"@bg_code_inline")]);
-    create(c"org_strike", &[(c"strikethrough", I(1)), fg(c"@fg_subtle")]);
-    create(c"org_link", &[fg(c"@link"), (c"underline", I(UNDERLINE_SINGLE))]);
+    create("org_title", &[("scale", D(1.6)), bold, fg("@accent_fg"), above(12), below(6)]);
+    create("org_meta", &[small, ("style", I(STYLE_ITALIC)), fg("@fg_subtle"), below(4)]);
+    create("org_banner", &[small, fg("@fg_subtle"), above(2), below(6)]);
+    create("org_h1", &[("scale", D(1.35)), bold, fg("@syn_constant"), above(12), below(4)]);
+    create("org_h2", &[("scale", D(1.25)), bold, fg("@syn_function"), above(10), below(3)]);
+    create("org_h3", &[("scale", D(1.15)), bold, fg("@syn_type"), above(8), below(2)]);
+    create("org_h4", &[("scale", D(1.05)), bold, fg("@syn_control"), above(6), below(2)]);
+    create("org_h5", &[("scale", D(1.0)), bold, fg("@syn_string"), above(4), below(2)]);
+    create("org_h6", &[("scale", D(0.95)), bold, fg("@syn_variable"), above(4), below(2)]);
+    create("org_todo", &[bold, fg("@badge_fg"), bg("@badge_red")]);
+    create("org_done", &[bold, fg("@badge_fg"), bg("@badge_green")]);
+    create("org_next", &[bold, fg("@badge_fg"), bg("@badge_blue")]);
+    create("org_running", &[bold, fg("@highlight_fg"), bg("@highlight")]);
+    create("org_waiting", &[bold, fg("@badge_fg"), bg("@badge_orange")]);
+    create("org_cancelled", &[bold, fg("@fg_subtle"), bg("@bg_code_inline"), ("strikethrough", I(1))]);
+    create("org_done_text", &[("strikethrough", I(1)), fg("@fg_faint")]);
+    create("org_prio_a", &[bold, fg("@error")]);
+    create("org_prio_b", &[bold, fg("@syn_escape")]);
+    create("org_prio_c", &[bold, fg("@accent_fg")]);
+    create("org_tag", &[small, fg("@syn_variable"), bg("@bg_code_inline")]);
+    create("org_deadline_label", &[bold, fg("@error")]);
+    create("org_scheduled_label", &[bold, fg("@syn_type")]);
+    create("org_closed_label", &[fg("@fg_faint")]);
+    create("org_timestamp", &[fg("@syn_escape"), ("underline", I(UNDERLINE_SINGLE))]);
+    create("org_inactive_ts", &[fg("@fg_faint")]);
+    create("org_drawer", &[code, small, fg("@fg_faint"), bg("@bg_block")]);
+    create("org_src_block", &[code, bg("@bg_block"), fg("@fg_text"), ("left-margin", I(24)), ("right-margin", I(24))]);
+    create("org_src_header", &[code, small, fg("@fg_subtle"), bg("@bg_block"), ("left-margin", I(24))]);
+    create("org_quote", &[("style", I(STYLE_ITALIC)), fg("@fg_muted"), ("left-margin", I(24))]);
+    create("org_table", &[code, fg("@fg_text")]);
+    create("org_table_hdr", &[code, bold, fg("@accent_fg")]);
+    create("org_checkbox_checked", &[fg("@success"), bold]);
+    create("org_checkbox_unchecked", &[fg("@fg_text"), bold]);
+    create("org_checkbox_partial", &[fg("@warning"), bold]);
+    create("org_cookie", &[fg("@accent_fg"), small, bold]);
+    create("org_fold_cookie", &[fg("@fg_subtle"), bold]);
+    create("org_bold", &[bold]);
+    create("org_italic", &[("style", I(STYLE_ITALIC))]);
+    create("org_underline", &[("underline", I(UNDERLINE_SINGLE))]);
+    create("org_code", &[code, fg("@syn_string"), bg("@bg_code_inline")]);
+    create("org_strike", &[("strikethrough", I(1)), fg("@fg_subtle")]);
+    create("org_link", &[fg("@link"), ("underline", I(UNDERLINE_SINGLE))]);
 }
 
 /// Heading level of an Org line ("** Title" -> 2), 0 if not a heading

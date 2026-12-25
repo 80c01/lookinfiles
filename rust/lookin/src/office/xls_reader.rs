@@ -84,9 +84,9 @@ fn decode_8bit(b: &Book, s: &[u8]) -> Vec<u8> {
         } else {
             format!("CP{}", b.codepage)
         };
-        let name = glib::cstring(name.as_bytes());
-        let conv = |from: &std::ffi::CStr| glib::convert(s, c"UTF-8", from);
-        out = conv(&name).or_else(|| conv(c"WINDOWS-1252"));
+        let name = name.to_string();
+        let conv = |from: &str| glib::convert(s, "UTF-8", from);
+        out = conv(&name).or_else(|| conv("WINDOWS-1252"));
     }
     // As C reads it, up to a NUL
     let out = glib::until_nul(out.as_deref().unwrap_or(s)).to_vec();

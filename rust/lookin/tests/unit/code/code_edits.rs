@@ -25,7 +25,7 @@ pub const SUITE: Suite = Suite {
 
 /// An edit (no text: "")
 fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> LspTextEdit {
-    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(t.unwrap_or("")) }
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: String::from(t.unwrap_or("")) }
 }
 
 fn line() {

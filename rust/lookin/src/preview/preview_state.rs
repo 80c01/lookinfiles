@@ -8,7 +8,6 @@
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 /// Private to this file (in the application's Ext)
@@ -17,7 +16,7 @@ struct PreviewState {
     name: Option<Vec<u8>>,
     kind: FileKind,
     content_type: Option<Vec<u8>>,
-    encoding: Option<&'static CStr>,
+    encoding: Option<&'static str>,
     raw: bool,
     zoom: f64,
     slides: bool,
@@ -116,12 +115,12 @@ pub fn content_type(app: App) -> Option<Vec<u8>> {
 }
 
 /// Text encoding of the shown file, None if not text
-pub fn encoding(app: App) -> Option<&'static CStr> {
+pub fn encoding(app: App) -> Option<&'static str> {
     with_state(app, |s| s.encoding).flatten()
 }
 
 /// Set the three above; true when one of them changed
-pub fn set_detected(app: App, kind: FileKind, encoding: Option<&'static CStr>, content_type: Option<&[u8]>) -> bool {
+pub fn set_detected(app: App, kind: FileKind, encoding: Option<&'static str>, content_type: Option<&[u8]>) -> bool {
     let s = state_get(app);
     let mut s = s.borrow_mut();
     if s.kind == kind && s.encoding == encoding && s.content_type.as_deref() == content_type {

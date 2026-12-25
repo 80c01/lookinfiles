@@ -21,15 +21,15 @@ const BOOKMARK_FOLDER_ICON_DEFAULT: &str = "folder";
 
 /// The presets
 fn presets() -> Vec<&'static str> {
-    NOTEBOOK_ICONS.iter().map(|c| c.to_str().unwrap()).collect()
+    NOTEBOOK_ICONS.to_vec()
 }
 
 fn notebook(s: Option<&str>) -> Option<&'static str> {
-    notebook_icon_normalize(s.map(str::as_bytes)).to_str().ok()
+    Some(notebook_icon_normalize(s.map(str::as_bytes)))
 }
 
 fn folder(s: Option<&str>) -> Option<&'static str> {
-    bookmark_folder_icon_normalize(s.map(str::as_bytes)).to_str().ok()
+    Some(bookmark_folder_icon_normalize(s.map(str::as_bytes)))
 }
 
 fn presets_kept() {

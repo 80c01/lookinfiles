@@ -116,10 +116,10 @@ fn logged() -> String {
     LOG.with_borrow(String::clone)
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
+fn on_message(_tab: &Tab, message: &str) {
     log_opened();
     log_push("message ");
-    log_rooted(message.to_str().ok());
+    log_rooted(Some(message));
     log_push(";");
 }
 
@@ -225,7 +225,7 @@ fn server() {
     let nb = notebook(w.app);
     assert_eq!(nb.page_num(page), Some(2)); // after Git
     assert_eq!(nb.current_page(), Some(2));
-    assert_eq!(page_layout_key(page), Some(c"references"));
+    assert_eq!(page_layout_key(page), Some("references"));
     assert!(page_is_movable(page));
     assert_eq!(n_rows(page), 6);
     assert_labels(
@@ -326,7 +326,7 @@ fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> Cod
         line,
         column,
         length,
-        text: cstr(text),
+        text: String::from(text),
     }
 }
 

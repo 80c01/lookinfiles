@@ -216,7 +216,7 @@ fn member_flags(flags: u16) -> Vec<u8> {
     names.iter().filter(|(bit, _)| flags & bit != 0).flat_map(|(_, n)| n.bytes()).collect()
 }
 
-fn fail(message: std::ffi::CString) -> Result<ClassInfo, Vec<u8>> {
+fn fail(message: String) -> Result<ClassInfo, Vec<u8>> {
     Err(message.into_bytes())
 }
 

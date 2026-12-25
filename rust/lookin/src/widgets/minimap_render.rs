@@ -24,7 +24,6 @@ use crate::widgets::minimap_geometry::{minimap_geometry_compute, minimap_geometr
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -32,7 +31,7 @@ pub use crate::core::app_types::MINIMAP_WIDTH;
 /// MINIMAP_MAX_SCALE (minimap_geometry.rs)
 const MINIMAP_MAX_SCALE: f64 = 0.25;
 /// The surface a texture was made from (set by pdf_worker)
-pub const MINIMAP_TEXTURE_SOURCE: &CStr = c"minimap-source";
+pub const MINIMAP_TEXTURE_SOURCE: &std::ffi::CStr = c"minimap-source";
 /// The downscaled copy of a texture, kept on it
 const THUMB_KEY: &str = "lookin-minimap-thumb";
 

@@ -287,7 +287,7 @@ fn add_resize_handle(overlay: &gtk::Overlay, sx: i32, sy: i32) {
     handle.set_halign(aligns[(sx + 1) as usize]);
     handle.set_valign(aligns[(sy + 1) as usize]);
     handle.set_cursor_from_name(Some(side_cursor(sx, sy)));
-    handle.set_tooltip_text(Some(&tr("Drag to Resize").to_string_lossy()));
+    handle.set_tooltip_text(Some(&tr("Drag to Resize")));
     overlay.add_overlay(&handle);
 }
 
@@ -312,7 +312,7 @@ fn item_base_new(
         let grip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         grip.add_css_class("canvas-grip");
         grip.set_cursor_from_name(Some("move"));
-        grip.set_tooltip_text(Some(&tr("Drag to Move (Esc, then Arrows)").to_string_lossy()));
+        grip.set_tooltip_text(Some(&tr("Drag to Move (Esc, then Arrows)")));
         frame.append(&grip);
     }
 

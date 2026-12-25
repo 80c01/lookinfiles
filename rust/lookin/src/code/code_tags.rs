@@ -38,8 +38,8 @@ fn run_capture(program: &[u8], arg: &str) -> Option<Vec<u8>> {
 }
 
 /// Path of a Universal Ctags with JSON output in PATH, checked once
-pub fn code_tags_program() -> Option<&'static CStr> {
-    static PROGRAM: OnceLock<Option<CString>> = OnceLock::new();
+pub fn code_tags_program() -> Option<&'static [u8]> {
+    static PROGRAM: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     let found = PROGRAM.get_or_init(|| {
         for name in ["ctags", "universal-ctags", "ctags-universal"] {
             let Some(path) = gtk4::glib::find_program_in_path(name) else {
@@ -50,7 +50,7 @@ pub fn code_tags_program() -> Option<&'static CStr> {
             let universal =
                 run_capture(&path, "--version").is_some_and(|v| has(glib::until_nul(&v), b"Universal Ctags"));
             if universal && run_capture(&path, "--list-features").is_some_and(|f| has(glib::until_nul(&f), b"json")) {
-                return Some(glib::cstring(&path));
+                return Some(path);
             }
         }
         None
@@ -237,7 +237,7 @@ pub fn code_tags_parse_line(line: &[u8]) -> Option<(Vec<u8>, CodeSymbol)> {
     let lineno = glib::c_int_of(line_v.number()).wrapping_sub(1);
     let mut s = CodeSymbol::new(&name, k, decl, lineno.max(0), name_column(&text, &name), &text);
     if let Some(sig) = tag_signature(&name, member_string(&obj, b"signature"), member_string(&obj, b"typeref")) {
-        s.signature = Some(glib::cstring(&sig));
+        s.signature = Some(glib::lossy(&sig));
     }
     Some((file, s))
 }
@@ -351,7 +351,7 @@ struct Inner {
 
 /// The ctags index of a project, with its cache file
 pub struct CodeTagsIndex {
-    program: Option<CString>,
+    program: Option<Vec<u8>>,
     cache_path: Option<Vec<u8>>,
     inner: Mutex<Inner>,
 }
@@ -396,7 +396,7 @@ fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
             let Some(kind) = SymbolKind::from_index(atoi(f[1])) else { continue };
             let mut sym = CodeSymbol::new(f[5], kind, atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
             if !f[7].is_empty() {
-                sym.signature = Some(glib::cstring(f[7]));
+                sym.signature = Some(glib::lossy(f[7]));
             }
             file.symbols.push(Arc::new(sym));
         }
@@ -449,9 +449,9 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
 impl CodeTagsIndex {
     /// An index tagging with program (None: it cannot update), its tags
     /// kept in cache_path (read here)
-    pub fn new(program: Option<&CStr>, cache_path: Option<&[u8]>) -> CodeTagsIndex {
+    pub fn new(program: Option<&[u8]>, cache_path: Option<&[u8]>) -> CodeTagsIndex {
         let index = CodeTagsIndex {
-            program: program.map(CStr::to_owned),
+            program: program.map(<[u8]>::to_vec),
             cache_path: cache_path.map(<[u8]>::to_vec),
             inner: Mutex::new(Inner { files: Ordered::new(), names: Ordered::new(), names_dirty: false }),
         };
@@ -547,7 +547,7 @@ impl CodeTagsIndex {
     /// The number of symbols whose name starts with prefix (ASCII case
     /// ignored), those of the files skip accepts left out; counts
     /// (by SymbolKind) gets the numbers by kind added
-    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&CStr) -> bool, counts: &mut [u32]) -> u32 {
+    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&[u8]) -> bool, counts: &mut [u32]) -> u32 {
         let mut total = 0;
         let mut inner = self.lock();
         rebuild_names(&mut inner);
@@ -556,7 +556,7 @@ impl CodeTagsIndex {
                 continue;
             }
             for r in refs {
-                if skip(&r.path) {
+                if skip(r.path.to_bytes()) {
                     continue;
                 }
                 if let Some(c) = counts.get_mut(r.symbol.kind as usize) {
@@ -578,7 +578,7 @@ impl CodeTagsIndex {
 
 /// Run ctags on paths; the tags by file (path -> TagFile), None on failure
 fn run_ctags(
-    program: &CStr,
+    program: &[u8],
     paths: &[Vec<u8>],
     stats: &Ordered<(i64, i64)>,
     cancellable: Option<&gio::Cancellable>,
@@ -586,7 +586,7 @@ fn run_ctags(
     let launcher = gio::SubprocessLauncher::new(
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
     );
-    let program = glib::path_from_bytes(program.to_bytes());
+    let program = glib::path_from_bytes(program);
     let args = [
         "--output-format=json",
         "--fields=+nKSset",
@@ -653,7 +653,7 @@ fn rebuild_names(inner: &mut Inner) {
     for (_, file) in files.entries() {
         for s in &file.symbols {
             let r = TagRef { path: file.path.clone(), symbol: s.clone() };
-            let name = s.name.to_bytes();
+            let name = s.name.as_bytes();
             match names.get_mut(name) {
                 Some(refs) => refs.push(r),
                 None => names.insert(name, vec![r]),

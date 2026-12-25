@@ -249,7 +249,7 @@ pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
         content,
         move || app.editor_tagbar_width.get(),
         move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the headings…").to_string_lossy(),
+        &tr("Reading the headings…"),
         callbacks(&tb),
     );
     tb.pane.replace(Some(pane));

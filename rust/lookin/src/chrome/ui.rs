@@ -342,7 +342,7 @@ pub fn on_window_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
         if keyval == GDK_KEY_F7 as u32 {
             if ctrl && !shift {
                 if !task_run_stop(app) {
-                    notice(app, Some(tr("No task is running").to_bytes()), false);
+                    notice(app, Some(tr("No task is running").as_bytes()), false);
                 }
             } else if shift && !ctrl {
                 task_run_choose(app);
@@ -467,7 +467,7 @@ pub fn on_window_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
         if is_key(keyval, &[GDK_KEY_t as u32, GDK_KEY_T as u32]) && state & CONTROL == 0 {
-            preferences_show(app, PREFERENCES_APPEARANCE.to_str().ok());
+            preferences_show(app, Some(PREFERENCES_APPEARANCE));
             return true;
         }
         // Alt+R: recent folders and files

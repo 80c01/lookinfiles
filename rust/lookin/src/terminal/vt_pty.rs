@@ -28,7 +28,8 @@ extern "C" {
 
 /// Sets a GSpawnError of code to format (translated) applied to args
 #[cfg(windows)]
-unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &CString, args: &[&[u8]]) {
+unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &str, args: &[&[u8]]) {
+    let format = glib::cstring(format.as_bytes());
     let args: Vec<CString> = args.iter().map(|a| glib::cstring(a)).collect();
     let message = match args.as_slice() {
         [a] => glib::g_strdup_printf(format.as_ptr(), a.as_ptr()),
@@ -42,7 +43,7 @@ unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &CString, ar
 /// g_return_val_if_fail(argv != NULL && argv[0] != NULL, NULL)
 fn argv_ok(argv: &[&CStr]) -> bool {
     if argv.is_empty() {
-        crate::glib::return_if_fail_warning(c"vt_pty_spawn", c"argv != NULL && argv[0] != NULL");
+        crate::glib::return_if_fail_warning("vt_pty_spawn", "argv != NULL && argv[0] != NULL");
         return false;
     }
     true
@@ -87,7 +88,7 @@ mod unix {
     }
 
     /// A GSpawnError of code: format (translated) applied to args
-    fn spawn_error(code: c_int, format: &CString, args: &[&[u8]]) -> g::Error {
+    fn spawn_error(code: c_int, format: &str, args: &[&[u8]]) -> g::Error {
         let message = glib::printf_strs(format, args);
         g::Error::new(SpawnError(code), &String::from_utf8_lossy(&message))
     }

@@ -7,7 +7,6 @@ use lookin::code::lsp_actions::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::code::lsp_protocol::Severity;
 use lookin::formats::json_view::JsonValue;
-use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_actions",
@@ -32,8 +31,8 @@ fn st(v: Vec<u8>) -> String {
     String::from_utf8(v).unwrap()
 }
 
-fn text(s: &Option<CString>) -> Option<&str> {
-    s.as_ref().map(|s| s.to_str().unwrap())
+fn text(s: &Option<String>) -> Option<&str> {
+    s.as_deref()
 }
 
 fn params() {
@@ -55,8 +54,8 @@ fn params() {
         end_line: 2,
         end_column: 9,
         severity: Severity::Warning,
-        message: c"unused \"x\"".to_owned(),
-        source: Some(c"clang".to_owned()),
+        message: "unused \"x\"".to_owned(),
+        source: Some("clang".to_owned()),
     };
     let p = st(lsp_params_code_action(b"/w/a.c", 2, 4, 2, 4, &[d]));
     assert_eq!(
@@ -89,7 +88,7 @@ fn text_edits() {
     assert_eq!(e.start_line, 4);
     assert_eq!(e.start_col, 1);
     assert_eq!(e.end_line, 5);
-    assert_eq!(e.new_text.to_str(), Ok(""));
+    assert_eq!(e.new_text, "");
     let v = parse("null");
     assert!(lsp_parse_text_edits(Some(&v)).is_none());
 }
@@ -109,7 +108,7 @@ fn code_actions() {
     assert_eq!(items.len(), 5);
     let order = ["Include <stdio.h>", "Add ;", "Run tests", "Extract", "Not here"];
     for (a, want) in items.iter().zip(order) {
-        assert_eq!(a.title.to_str(), Ok(want));
+        assert_eq!(a.title, want);
     }
     let inc = &items[0];
     assert!(inc.preferred);
@@ -126,7 +125,7 @@ fn code_actions() {
     assert_eq!(text(&run.arguments), Some("[1,\"a\"]"));
     assert!(run.kind.is_none());
     let ext = &items[3];
-    assert_eq!(ext.json.to_str(), Ok("{\"title\":\"Extract\",\"kind\":\"refactor.extract\",\"data\":{\"id\":7}}"));
+    assert_eq!(ext.json, "{\"title\":\"Extract\",\"kind\":\"refactor.extract\",\"data\":{\"id\":7}}");
     let off = &items[4];
     assert_eq!(text(&off.disabled), Some("no selection"));
 
@@ -143,6 +142,6 @@ fn apply_edit() {
     let edit = lsp_parse_apply_edit(Some(&v)).unwrap();
     let fe = &edit.files[0];
     assert_eq!(fe.path.to_str(), Ok("/w/b.c"));
-    assert_eq!(fe.edits[0].new_text.to_str(), Ok("#include <x.h>\n"));
+    assert_eq!(fe.edits[0].new_text, "#include <x.h>\n");
     assert!(lsp_parse_apply_edit(None).is_none());
 }

@@ -29,7 +29,6 @@ use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::borrow::Cow;
-use std::ffi::CString;
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: u32 = 20;
@@ -103,7 +102,7 @@ pub(super) fn build_parquet(input: &Input, cancellable: Option<&gio::Cancellable
 
 // --- Fonts ---
 
-fn font_sample() -> CString {
+fn font_sample() -> String {
     // TRANSLATORS: a pangram of your language for the font sample
     tr("The quick brown fox jumps over the lazy dog")
 }
@@ -118,7 +117,7 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
     let mut w = doc.writer();
     w.set_monospace();
     let size = size_text(input.size);
-    let weight = font_info::font_info_weight_name(info.weight).map(std::ffi::CStr::to_bytes);
+    let weight = font_info::font_info_weight_name(info.weight).map(str::as_bytes);
     let style = info.style.as_deref().or(weight);
     let subtitle = match style {
         None => glib::printf_strs(&tr("%1$s font · %2$s"), &[&info.format, &size]),
@@ -126,7 +125,7 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
         Some(style) => glib::printf_strs(&tr("%1$s font · %2$s · %3$s"), &[&info.format, style, &size]),
     };
     w.title(info.family.as_deref().unwrap_or(input.name), Some(&subtitle));
-    let field = |w: &mut DocWriter, label: CString, value: &Option<Vec<u8>>| {
+    let field = |w: &mut DocWriter, label: String, value: &Option<Vec<u8>>| {
         w.field(label.as_bytes(), value.as_deref().unwrap_or_default())
     };
     field(&mut w, tr("Full name"), &info.full_name);
@@ -241,7 +240,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
     let sheets = &book.sheets;
     let n = sheets.len() as u32;
     let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64);
-    let subtitle = glib::printf(&format, &[Arg::S(book.format.to_bytes()), Arg::U(n), Arg::S(&size)]);
+    let subtitle = glib::printf(&format, &[Arg::S(book.format.as_bytes()), Arg::U(n), Arg::S(&size)]);
     w.title(input.name, Some(&subtitle));
     if n > 1 {
         let names: Vec<&[u8]> = sheets.iter().map(|s| glib::until_nul(&s.name)).collect();
@@ -416,7 +415,7 @@ fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
         // TRANSLATORS: %3$s is "+" when the mailbox was not read to the end
         let format = tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn");
         // (four arguments: the name, the last, goes into the format)
-        let format = glib::cstring(&replace_all(format.as_bytes(), b"%4$s", &printf_escape(input.name)));
+        let format = glib::lossy(&replace_all(format.as_bytes(), b"%4$s", &printf_escape(input.name)));
         let subtitle = glib::printf(&format, &[Arg::U(input.page), Arg::U(n), Arg::S(more)]);
         // A message past the data: an empty one
         doc = match msg {
@@ -495,7 +494,7 @@ pub(super) fn build_mail(input: &Input, _cancellable: Option<&gio::Cancellable>)
     };
     drop(map);
     let size = size_text(input.size);
-    let kind = if tnef { c"Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
+    let kind = if tnef { "Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
     let subtitle = [kind.as_bytes(), " · ".as_bytes(), &size].concat();
     Ok(match msg {
         Some(msg) => mail_view_message(&msg, Some(&subtitle)),
@@ -558,7 +557,7 @@ pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellab
 /// A parser that writes the preview of a file's bytes, or says why it cannot
 type AppendSafe = fn(&mut DocWriter, &[u8]) -> Result<(), Vec<u8>>;
 
-fn build_binary_doc(input: &Input, label: CString, max_size: usize, append: AppendSafe) -> Built {
+fn build_binary_doc(input: &Input, label: String, max_size: usize, append: AppendSafe) -> Built {
     if input.size > max_size as i64 {
         return Err(invalid(tr("file too large").as_bytes()));
     }

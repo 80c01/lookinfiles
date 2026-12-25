@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{cstr, tmp_dir, Suite};
 use lookin::core::view_modes::SidebarView;
 use lookin::core::view_modes::SortMode;
@@ -29,8 +30,8 @@ fn c(p: &Path) -> CString {
     cstr(p.to_str().unwrap())
 }
 
-fn s(c: &CString) -> &str {
-    c.to_str().unwrap()
+fn s<T: AsUtf8 + ?Sized>(c: &T) -> &str {
+    c.as_utf8().unwrap()
 }
 
 fn opt(c: &Option<CString>) -> Option<&str> {
@@ -102,7 +103,7 @@ fn session_layout() {
     l.files_vis = false;
     l.term_vis = true;
     l.main_frac = 0.3;
-    l.terminals = cstr("H:0.500(T,T2)");
+    l.terminals = String::from("H:0.500(T,T2)");
     w.panels = Some(l);
     ses.add_workspace(b"/old", &[], None, false, SortMode::Name, &tabs); // nothing more saved
     assert!(session_save(&ses, &p).is_ok());

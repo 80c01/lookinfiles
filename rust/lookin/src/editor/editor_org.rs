@@ -35,10 +35,9 @@ use gtk4::glib::ffi::{G_FILE_TEST_IS_DIR, G_FILE_TEST_IS_REGULAR};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::cell::Cell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
-const FOLD_TAG: &CStr = c"org_folded";
+const FOLD_TAG: &str = "org_folded";
 const GLOBAL_STATE_KEY: &str = "org_editor_global_fold";
 
 use crate::org::org_time::StampField;
@@ -143,7 +142,7 @@ fn is_modifier_key(keyval: u32) -> bool {
 // ---------------------------------------------------------------------------
 
 fn fold_tag(b: &gtk4::TextBuffer) -> gtk4::TextTag {
-    let name = FOLD_TAG.to_str().unwrap_or_default();
+    let name = FOLD_TAG;
     b.tag_table().lookup(name).unwrap_or_else(|| {
         let t = gtk4::TextTag::builder().name(name).invisible(true).build();
         b.tag_table().add(&t);
@@ -233,7 +232,7 @@ fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
     if with_state(tab, |s| s.org_revealing).unwrap_or(true) || !orgmode_editor_is_org(tab) {
         return;
     }
-    let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
+    let Some(t) = buffer.tag_table().lookup(FOLD_TAG) else { return };
     if !buffer.iter_at_mark(&buffer.get_insert()).has_tag(&t) {
         return;
     }
@@ -700,11 +699,11 @@ fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
     }
 }
 
-fn prompt_date(tab: &Tab, what: &CStr) {
+fn prompt_date(tab: &Tab, what: &str) {
     if !can_prompt(tab) {
         return;
     }
-    let w = what.to_bytes();
+    let w = what.as_bytes();
     let mut with_time = false;
     let prompt: Vec<u8> = if w[0] == b'<' || w[0] == b'[' {
         with_time = with_state(tab, |s| s.emacs_universal_arg) == Some(true);
@@ -1023,51 +1022,51 @@ enum Act {
     TableAlign,
 }
 
-const COMMANDS: &[(&CStr, Act)] = &[
-    (c"org-cycle", Act::Cycle),
-    (c"org-global-cycle", Act::GlobalCycle),
-    (c"org-shifttab", Act::GlobalCycle),
-    (c"org-show-all", Act::ShowAll),
-    (c"org-fold-show-all", Act::ShowAll),
-    (c"org-todo", Act::Todo),
-    (c"org-priority-up", Act::PriorityUp),
-    (c"org-priority-down", Act::PriorityDown),
-    (c"org-set-tags-command", Act::Tags),
-    (c"org-schedule", Act::Schedule),
-    (c"org-deadline", Act::Deadline),
-    (c"org-time-stamp", Act::Timestamp),
-    (c"org-timestamp", Act::Timestamp),
-    (c"org-time-stamp-inactive", Act::TimestampInactive),
-    (c"org-timestamp-inactive", Act::TimestampInactive),
-    (c"org-insert-heading", Act::InsertHeading),
-    (c"org-insert-heading-respect-content", Act::InsertHeadingAfter),
-    (c"org-insert-todo-heading", Act::InsertTodoHeading),
-    (c"org-insert-todo-heading-respect-content", Act::InsertTodoHeadingAfter),
-    (c"org-toggle-heading", Act::ToggleHeading),
-    (c"org-promote-subtree", Act::PromoteSubtree),
-    (c"org-demote-subtree", Act::DemoteSubtree),
-    (c"org-do-promote", Act::Promote),
-    (c"org-do-demote", Act::Demote),
-    (c"org-move-subtree-up", Act::MoveUp),
-    (c"org-move-subtree-down", Act::MoveDown),
-    (c"org-toggle-checkbox", Act::ToggleCheckbox),
-    (c"org-ctrl-c-ctrl-c", Act::CtrlCCtrlC),
-    (c"org-ctrl-c-minus", Act::CtrlCMinus),
-    (c"org-update-statistics-cookies", Act::Statistics),
-    (c"org-clock-in", Act::ClockIn),
-    (c"org-clock-out", Act::ClockOut),
-    (c"org-insert-link", Act::InsertLink),
-    (c"org-open-at-point", Act::OpenLink),
-    (c"org-next-visible-heading", Act::NextHeading),
-    (c"org-previous-visible-heading", Act::PrevHeading),
-    (c"org-forward-heading-same-level", Act::ForwardSame),
-    (c"org-backward-heading-same-level", Act::BackwardSame),
-    (c"outline-up-heading", Act::UpHeading),
-    (c"org-up-heading", Act::UpHeading),
-    (c"org-show-todo-tree", Act::TodoTree),
-    (c"org-sparse-tree", Act::RegexpTree),
-    (c"org-occur", Act::RegexpTree),
-    (c"org-table-align", Act::TableAlign),
+const COMMANDS: &[(&str, Act)] = &[
+    ("org-cycle", Act::Cycle),
+    ("org-global-cycle", Act::GlobalCycle),
+    ("org-shifttab", Act::GlobalCycle),
+    ("org-show-all", Act::ShowAll),
+    ("org-fold-show-all", Act::ShowAll),
+    ("org-todo", Act::Todo),
+    ("org-priority-up", Act::PriorityUp),
+    ("org-priority-down", Act::PriorityDown),
+    ("org-set-tags-command", Act::Tags),
+    ("org-schedule", Act::Schedule),
+    ("org-deadline", Act::Deadline),
+    ("org-time-stamp", Act::Timestamp),
+    ("org-timestamp", Act::Timestamp),
+    ("org-time-stamp-inactive", Act::TimestampInactive),
+    ("org-timestamp-inactive", Act::TimestampInactive),
+    ("org-insert-heading", Act::InsertHeading),
+    ("org-insert-heading-respect-content", Act::InsertHeadingAfter),
+    ("org-insert-todo-heading", Act::InsertTodoHeading),
+    ("org-insert-todo-heading-respect-content", Act::InsertTodoHeadingAfter),
+    ("org-toggle-heading", Act::ToggleHeading),
+    ("org-promote-subtree", Act::PromoteSubtree),
+    ("org-demote-subtree", Act::DemoteSubtree),
+    ("org-do-promote", Act::Promote),
+    ("org-do-demote", Act::Demote),
+    ("org-move-subtree-up", Act::MoveUp),
+    ("org-move-subtree-down", Act::MoveDown),
+    ("org-toggle-checkbox", Act::ToggleCheckbox),
+    ("org-ctrl-c-ctrl-c", Act::CtrlCCtrlC),
+    ("org-ctrl-c-minus", Act::CtrlCMinus),
+    ("org-update-statistics-cookies", Act::Statistics),
+    ("org-clock-in", Act::ClockIn),
+    ("org-clock-out", Act::ClockOut),
+    ("org-insert-link", Act::InsertLink),
+    ("org-open-at-point", Act::OpenLink),
+    ("org-next-visible-heading", Act::NextHeading),
+    ("org-previous-visible-heading", Act::PrevHeading),
+    ("org-forward-heading-same-level", Act::ForwardSame),
+    ("org-backward-heading-same-level", Act::BackwardSame),
+    ("outline-up-heading", Act::UpHeading),
+    ("org-up-heading", Act::UpHeading),
+    ("org-show-todo-tree", Act::TodoTree),
+    ("org-sparse-tree", Act::RegexpTree),
+    ("org-occur", Act::RegexpTree),
+    ("org-table-align", Act::TableAlign),
 ];
 
 /// Context of the cursor line
@@ -1154,19 +1153,19 @@ fn do_action(tab: &Tab, act: Act) -> bool {
             true
         }
         Act::Schedule => {
-            prompt_date(tab, c"SCHEDULED");
+            prompt_date(tab, "SCHEDULED");
             true
         }
         Act::Deadline => {
-            prompt_date(tab, c"DEADLINE");
+            prompt_date(tab, "DEADLINE");
             true
         }
         Act::Timestamp => {
-            prompt_date(tab, c"<");
+            prompt_date(tab, "<");
             true
         }
         Act::TimestampInactive => {
-            prompt_date(tab, c"[");
+            prompt_date(tab, "[");
             true
         }
         Act::InsertHeading => run_simple(tab, cmd_insert_heading, 0, 0, false),
@@ -1244,7 +1243,7 @@ pub fn orgmode_editor_add_command_names(tab: &Tab, names: &mut Vec<String>) {
     if !orgmode_editor_is_org(tab) {
         return;
     }
-    names.extend(COMMANDS.iter().map(|(name, _)| name.to_string_lossy().into_owned()));
+    names.extend(COMMANDS.iter().map(|(name, _)| name.to_string()));
 }
 
 /// Run the Org command name (its M-x name) in an Org tab; false: no such
@@ -1253,7 +1252,7 @@ pub fn orgmode_editor_command(tab: &Tab, name: &str) -> bool {
     if !orgmode_editor_is_org(tab) {
         return false;
     }
-    COMMANDS.iter().find(|(n, _)| n.to_bytes() == name.as_bytes()).is_some_and(|&(_, act)| do_action(tab, act))
+    COMMANDS.iter().find(|(n, _)| n.as_bytes() == name.as_bytes()).is_some_and(|&(_, act)| do_action(tab, act))
 }
 
 // ---------------------------------------------------------------------------

@@ -482,7 +482,7 @@ pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib:
     doc.extend_from_slice(glib::until_nul(&b.out));
     if b.truncated {
         doc.extend_from_slice(b"<hr>\n<p><i>");
-        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").to_bytes());
+        doc.extend_from_slice(tr("Document truncated: only the beginning is shown.").as_bytes());
         doc.extend_from_slice(b"</i></p>\n");
     }
     doc.extend_from_slice(b"</body></html>\n");

@@ -6,7 +6,7 @@ use crate::glib::{self, cstring, markup_escape, MarkupFlow, MarkupHandler};
 use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_filename, note_type_from_str, note_type_has_note_ext, note_type_to_str};
 use crate::notes::notebook_icons::notebook_icon_normalize;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::path::Path;
 
 pub const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
@@ -35,7 +35,7 @@ impl NoteItem {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NotebookItem {
     pub name: CString,
-    pub icon: CString,
+    pub icon: String,
     pub path: CString,
     pub expanded: bool,
     pub notes: Vec<Box<NoteItem>>,
@@ -146,14 +146,14 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
         )
         .as_bytes(),
     );
-    let esc = |c: &CStr| markup_escape(c.to_bytes());
+    let esc = |c: &[u8]| markup_escape(c);
     for nb in &m.notebooks {
         out.extend(
             [
                 &b"  <notebook name=\""[..],
-                &esc(&nb.name),
+                &esc(nb.name.to_bytes()),
                 b"\" icon=\"",
-                &esc(&nb.icon),
+                &esc(nb.icon.as_bytes()),
                 b"\" expanded=\"",
                 true_false(nb.expanded),
                 b"\">\n",
@@ -164,11 +164,11 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
             out.extend(
                 [
                     &b"    <note filename=\""[..],
-                    &esc(&note.filename),
+                    &esc(note.filename.to_bytes()),
                     b"\" title=\"",
-                    &esc(&note.title),
+                    &esc(note.title.to_bytes()),
                     b"\" type=\"",
-                    &esc(note_type_to_str(note.type_)),
+                    &esc(note_type_to_str(note.type_).as_bytes()),
                     b"\"/>\n",
                 ]
                 .concat(),
@@ -181,15 +181,15 @@ pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
         out.extend(
             [
                 &b"    <trashed_note filename=\""[..],
-                &esc(&t.filename),
+                &esc(t.filename.to_bytes()),
                 b"\" title=\"",
-                &esc(&t.title),
+                &esc(t.title.to_bytes()),
                 b"\" original_nb=\"",
-                &esc(&t.original_nb),
+                &esc(t.original_nb.to_bytes()),
                 b"\" trashed_at=\"",
                 t.trashed_at.to_string().as_bytes(),
                 b"\" type=\"",
-                &esc(note_type_to_str(t.type_)),
+                &esc(note_type_to_str(t.type_).as_bytes()),
                 b"\"/>\n",
             ]
             .concat(),

@@ -101,7 +101,7 @@ fn close(a: f64, b: f64) -> bool {
 fn tfm_parsing() {
     let b = build_synthetic_tfm();
     let i = tfm_info_parse(&b).unwrap();
-    assert_eq!(i.format.to_str().ok(), Some("TeX Font Metric (.tfm)"));
+    assert_eq!(i.format, "TeX Font Metric (.tfm)");
     assert_eq!(some(&i.coding_scheme), Some("TeX text"));
     assert_eq!(some(&i.font_family), Some("CMR"));
     assert_eq!(i.checksum, 0x12345678);
@@ -138,7 +138,7 @@ fn vf_parsing() {
     append_be32(&mut b, 12 << 20); // 12.0 pt
 
     let i = tfm_info_parse(&b).unwrap();
-    assert_eq!(i.format.to_str().ok(), Some("TeX Virtual Font (.vf)"));
+    assert_eq!(i.format, "TeX Virtual Font (.vf)");
     assert_eq!(some(&i.comment), Some("test_vf"));
     assert_eq!(i.checksum, 0xAABBCCDD);
     assert!(close(i.design_size, 12.0));
@@ -156,7 +156,7 @@ fn pfb_parsing() {
     b.extend_from_slice(ps_text.as_bytes());
 
     let i = tfm_info_parse(&b).unwrap();
-    assert_eq!(i.format.to_str().ok(), Some("PostScript Type 1 (.pfb)"));
+    assert_eq!(i.format, "PostScript Type 1 (.pfb)");
     assert_eq!(some(&i.font_family), Some("MyFontFamily"));
     assert_eq!(some(&i.full_name), Some("My Font Full Name"));
 }

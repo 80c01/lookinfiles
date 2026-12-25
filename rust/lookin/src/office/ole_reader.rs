@@ -79,8 +79,8 @@ fn u32le(p: &[u8]) -> u32 {
 }
 
 /// "damaged compound file: <what>"
-fn fail(what: &CStr) -> OleError {
-    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("damaged compound file: %s"), what.to_bytes()))
+fn fail(what: &str) -> OleError {
+    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("damaged compound file: %s"), what.as_bytes()))
 }
 
 /// A set of sector numbers, as the bit arrays of the C

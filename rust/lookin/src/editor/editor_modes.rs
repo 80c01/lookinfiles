@@ -71,18 +71,12 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Justification, Label, TextBuffer, TextIter, WrapMode};
-use std::ffi::CStr;
 use std::rc::Rc;
 
 // Case changes (editor_modes.rs)
 
 fn is_emacs_like(mode: EditorMode) -> bool {
     mode == EditorMode::Emacs || mode == EditorMode::Orgmode
-}
-
-/// A C string of bytes (without NUL in them)
-fn cstring(b: Vec<u8>) -> std::ffi::CString {
-    std::ffi::CString::new(b).unwrap_or_default()
 }
 
 static CSS_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -96,7 +90,7 @@ pub fn editor_modes_load_css() {
     // The three modes share one bar look (the app's status bar colours and
     // sizes); each keeps its own content: monospace Emacs mode line and Vim
     // status line with a mode badge, Notepad status bar in the UI font.
-    const CSS_DATA: &CStr = c".emacs-modeline, .vim-statusline, .notepad-statusbar {
+    const CSS_DATA: &str = ".emacs-modeline, .vim-statusline, .notepad-statusbar {
   background: @bg_bar;
   color: @fg;
   border-top: 1px solid @border;
@@ -304,7 +298,7 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
 
     if let Err(e) = file_save_text(&full_path, &editor_tab_file_text(tab)) {
         let shown = remote_path::display(app, &full_path);
-        message_bytes(tab, &printf_strs(c"Cannot save to %s: %s", &[&shown, e.message().as_bytes()]));
+        message_bytes(tab, &printf_strs("Cannot save to %s: %s", &[&shown, e.message().as_bytes()]));
         return false;
     }
 
@@ -645,13 +639,13 @@ const EOL_EMACS: usize = 1;
 const EOL_VIM: usize = 2;
 
 /// The line ending's name in style's words (a static or translated string)
-fn eol_label(tab: &Tab, style: usize) -> std::ffi::CString {
+fn eol_label(tab: &Tab, style: usize) -> String {
     const NAMES: [[&str; 3]; 3] =
         [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
     let le = tab.line_ending.get();
-    let kind = if le == Some(c"Windows (CRLF)") {
+    let kind = if le == Some("Windows (CRLF)") {
         1
-    } else if le == Some(c"Mac (CR)") {
+    } else if le == Some("Mac (CR)") {
         2
     } else {
         0
@@ -663,7 +657,7 @@ fn eol_label(tab: &Tab, style: usize) -> std::ffi::CString {
             _ => tr("Unix (LF)"),
         }
     } else {
-        cstring(NAMES[style][kind].as_bytes().to_vec())
+        NAMES[style][kind].to_owned()
     }
 }
 
@@ -709,7 +703,7 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, modi
             Arg::D(col),
             Arg::D(fonts_zoom_percent()),
             Arg::S(language),
-            Arg::S(eol_label(tab, EOL_NOTEPAD).to_bytes()),
+            Arg::S(eol_label(tab, EOL_NOTEPAD).as_bytes()),
         ],
     );
     if let Some(backend) = &info.backend {
@@ -860,7 +854,7 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: i32) {
         return; // the Vim command line
     }
     let notepad = !is_emacs_like(mode) && mode != EditorMode::Vim;
-    let clear = if notepad { tr("Ready").to_string_lossy().into_owned() } else { String::new() };
+    let clear = if notepad { tr("Ready") } else { String::new() };
     editor_info_update_line_diag(app, tab, label.as_ref(), &clear, line_zero, Some(&mut shown));
     with_state(tab, |s| s.diag_shown = shown);
 }
@@ -1073,10 +1067,10 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
         let (start, end) = b.bounds();
         until_nul(b.text(&start, &end, true).as_bytes()).to_vec()
     });
-    let mut fb: &'static CStr = tab.final_break.get().unwrap_or(c"");
+    let mut fb: &'static str = tab.final_break.get().unwrap_or("");
     if fb.is_empty() && !text.is_empty() && tab.mode.get() == EditorMode::Vim && vim_fixeol_enabled(tab) {
         // From now on the file ends with a break, for every view of it
-        fb = text_encoding::line_break(tab.line_ending.get().map(CStr::to_bytes));
+        fb = text_encoding::line_break(tab.line_ending.get().map(str::as_bytes));
         tab.final_break.set(Some(fb));
         if let Some(app) = tab.app.get() {
             for t in app_tabs(app) {
@@ -1086,7 +1080,7 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
             }
         }
     }
-    text.extend_from_slice(fb.to_bytes());
+    text.extend_from_slice(fb.as_bytes());
     text
 }
 
@@ -1310,8 +1304,8 @@ pub fn message_str(tab: &Tab, msg: &str) {
 }
 
 /// message_str() of a C string
-pub fn mode_message(tab: &Tab, msg: &CStr) {
-    message_str(tab, &msg.to_string_lossy());
+pub fn mode_message(tab: &Tab, msg: &str) {
+    message_str(tab, msg);
 }
 
 /// message_str() of text built from bytes
@@ -1323,7 +1317,7 @@ fn message_bytes(tab: &Tab, msg: &[u8]) {
 pub fn editor_tab_label_update(tab: &Tab) {
     let Some(title) = tab.tab_label.get() else { return };
     if let Some(image) = title.first_child().and_downcast::<gtk4::Image>() {
-        file_type_image_update(&image, &tab.name.cstring().unwrap_or_default(), false);
+        file_type_image_update(&image, &tab_name(tab).map(|n| crate::glib::lossy(&n)).unwrap_or_default(), false);
     }
     if let Some(label) = title.last_child().and_downcast::<Label>() {
         let name = tab_name(tab).unwrap_or_default();

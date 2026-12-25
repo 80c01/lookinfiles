@@ -222,7 +222,7 @@ impl PreviewTagbar {
         let entries = Rc::new(self.collect_entries());
         let symbols = entries.iter().any(|e| e.level == 0);
         let any = !entries.is_empty();
-        let source = symbols.then(|| tr("built-in scanner").to_string_lossy().into_owned());
+        let source = symbols.then(|| tr("built-in scanner"));
         self.pane().set_entries(entries, !symbols, source.as_deref());
         self.pane().set_shown(self.wanted.get() && any);
     }
@@ -413,7 +413,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
         content,
         move || app.editor_tagbar_width.get(),
         move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the headings…").to_string_lossy(),
+        &tr("Reading the headings…"),
         callbacks(&pt.me, app),
     );
     let _ = pt.pane.set(pane);

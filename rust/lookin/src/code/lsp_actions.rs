@@ -6,22 +6,21 @@ use crate::code::lsp_protocol::{
 };
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib;
-use std::ffi::CString;
 
 /// A code action of a server: its edit, its command, or both
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspCodeAction {
-    pub title: CString,
-    pub kind: Option<CString>,
+    pub title: String,
+    pub kind: Option<String>,
     pub preferred: bool,
     /// Why it cannot be applied ("" when the server gave no reason)
-    pub disabled: Option<CString>,
+    pub disabled: Option<String>,
     pub edit: Option<LspWorkspaceEdit>,
-    pub command: Option<CString>,
+    pub command: Option<String>,
     /// The JSON array of the command's arguments
-    pub arguments: Option<CString>,
+    pub arguments: Option<String>,
     /// The action as the server sent it (for codeAction/resolve)
-    pub json: CString,
+    pub json: String,
 }
 
 // --- Parameters ---
@@ -142,9 +141,9 @@ fn get<'a>(obj: J<'a>, key: &[u8]) -> J<'a> {
 }
 
 /// The string member key of obj (up to a NUL), or None
-fn dup_string(obj: J, key: &[u8]) -> Option<CString> {
+fn dup_string(obj: J, key: &[u8]) -> Option<String> {
     match get(obj, key) {
-        Some(v) if v.kind() == jv::STRING => v.string().map(|s| glib::cstring(&s)),
+        Some(v) if v.kind() == jv::STRING => v.string().map(|s| glib::lossy(&s)),
         _ => None,
     }
 }
@@ -183,7 +182,7 @@ fn read_command(a: &mut LspCodeAction, cmd: J) {
     let Some(name) = dup_string(cmd, b"command") else { return };
     a.command = Some(name);
     let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
-    a.arguments = args.map(|v| glib::cstring(&v.to_json()));
+    a.arguments = args.map(|v| glib::lossy(&v.to_json()));
 }
 
 /// A code action (or a bare Command), None without a title
@@ -191,7 +190,7 @@ pub fn lsp_parse_code_action(item: Option<&JsonValue>) -> Option<LspCodeAction> 
     let obj = item.filter(|i| i.kind() == jv::OBJECT)?;
     let item = Some(obj);
     let title = dup_string(item, b"title")?;
-    let mut a = LspCodeAction { title, json: glib::cstring(&obj.to_json()), ..LspCodeAction::default() };
+    let mut a = LspCodeAction { title, json: glib::lossy(&obj.to_json()), ..LspCodeAction::default() };
     let command = get(item, b"command");
     if is_type(command, jv::STRING) {
         // A bare Command

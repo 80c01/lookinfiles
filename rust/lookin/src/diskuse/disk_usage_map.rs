@@ -202,7 +202,7 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 fn other_text(t: &Tile) -> String {
     let format =
         if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
-    format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
+    format.as_str().replacen("%s", &t.count.to_string(), 1)
 }
 
 /// text in one line from (x, y), cut to width
@@ -237,7 +237,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
     let size = m.folder.as_ref().map(|f| f.read(|_, n| n.size));
     if size.unwrap_or(0) == 0 {
         let text = if size.is_none() { tr("The map comes once the folder is read") } else { tr("(empty)") };
-        draw_text(cr, &layout, &text.to_string_lossy(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
+        draw_text(cr, &layout, text.as_str(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
         return;
     }
     ensure_layout(m, width, height);

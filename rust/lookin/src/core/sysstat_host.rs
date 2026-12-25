@@ -9,7 +9,7 @@ use super::sysstat::{
     sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample,
 };
 use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
-use std::ffi::{c_double, CString};
+use std::ffi::c_double;
 
 #[cfg(windows)]
 #[path = "sysstat_host_windows.rs"]
@@ -52,12 +52,12 @@ mod linux {
         read_proc("loadavg").is_some_and(|text| sysstat_parse_loadavg(&text, load, &mut running, &mut total))
     }
 
-    pub fn os() -> CString {
+    pub fn os() -> String {
         if let Some(release) = read_proc("sys/kernel/osrelease") {
-            return glib::cstring(&[&b"Linux "[..], glib::strip(&release)].concat());
+            return glib::lossy(&[&b"Linux "[..], glib::strip(&release)].concat());
         }
         let name = gtk4::glib::os_info("NAME");
-        name.map_or_else(|| c"?".to_owned(), |n| glib::cstring(n.as_bytes()))
+        name.map_or_else(|| "?".to_owned(), |n| n.to_string())
     }
 }
 
@@ -102,6 +102,6 @@ pub fn sysstat_host_load(load: &mut [c_double; 3]) -> bool {
 }
 
 /// The name of the system ("Linux 6.8.0", "Windows 11 (22631)")
-pub fn sysstat_host_os() -> CString {
+pub fn sysstat_host_os() -> String {
     host::os()
 }

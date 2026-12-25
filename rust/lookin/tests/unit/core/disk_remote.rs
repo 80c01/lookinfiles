@@ -55,9 +55,9 @@ fn listing() {
 }
 
 fn command() {
-    let c = disk_remote_command(true).into_string().unwrap();
+    let c = disk_remote_command(true);
     assert!(c.contains("-maxdepth 0 -printf '%y %s %b %T@ %D %i %n .\\0'"));
     assert!(c.contains("-mindepth 1 -xdev -printf '%y %s %b %T@ %D %i %n %P\\0'"));
-    let c = disk_remote_command(false).into_string().unwrap();
+    let c = disk_remote_command(false);
     assert!(!c.contains("-xdev"));
 }

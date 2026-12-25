@@ -20,11 +20,11 @@ pub const SUITE: Suite = Suite {
 /// The text as UTF-8 and its encoding
 fn decode(data: &[u8]) -> (Vec<u8>, String) {
     let (text, enc) = te::to_utf8(data);
-    (text.as_bytes().to_vec(), enc.to_str().unwrap().to_string())
+    (text.as_bytes().to_vec(), enc.to_string())
 }
 
-fn s(c: &'static std::ffi::CStr) -> Option<&'static str> {
-    c.to_str().ok()
+fn s(c: &'static str) -> Option<&'static str> {
+    Some(c)
 }
 
 /// The ending of the first len bytes of data (None: no data)

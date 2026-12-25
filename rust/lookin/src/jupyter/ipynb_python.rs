@@ -26,7 +26,7 @@ const SEARCHPATH_SEPARATOR: &[u8] = b":";
 
 /// IPYNB_PYTHON_VENV_VAR
 const VENV_VAR: &str = "LOOKIN_IPYNB_VENV";
-const KEY_PYTHON: &std::ffi::CStr = c"python";
+const KEY_PYTHON: &str = "python";
 
 const TEST_IS_REGULAR: i32 = 1;
 const TEST_IS_DIR: i32 = 4;
@@ -362,7 +362,9 @@ pub fn chosen(file: &[u8], dir: &[u8]) -> Option<Vec<u8>> {
     let kf = load_choices(file);
     let mut d = dir.to_vec();
     for _ in 0..MAX_LEVELS {
-        let python = kf.string(&glib::cstring(&d), KEY_PYTHON).filter(|p| !p.is_empty());
+        // A key file is UTF-8: no Python is kept for another name
+        let python =
+            std::str::from_utf8(&d).ok().and_then(|group| kf.string(group, KEY_PYTHON)).filter(|p| !p.is_empty());
         if python.is_some() {
             return python;
         }
@@ -393,10 +395,15 @@ pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Opti
         )));
     }
     let kf = load_choices(file);
-    let group = glib::cstring(dir);
+    let Ok(group) = std::str::from_utf8(dir) else {
+        return Err(Some(gtk4::glib::Error::new(
+            gtk4::glib::KeyFileError::InvalidValue,
+            &String::from_utf8_lossy(dir),
+        )));
+    };
     match python.map(glib::until_nul).filter(|p| !p.is_empty()) {
-        Some(p) => kf.set_string(&group, KEY_PYTHON, &glib::cstring(p)),
-        None => kf.remove_group(&group),
+        Some(p) => kf.set_string(group, KEY_PYTHON, p),
+        None => kf.remove_group(group),
     }
     kf.save_to(&glib::cstring(file)).map_err(Some)
 }

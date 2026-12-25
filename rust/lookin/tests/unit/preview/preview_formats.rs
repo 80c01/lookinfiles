@@ -72,7 +72,7 @@ fn has_raw_builder(kind: FileKind) -> bool {
 
 /// An input of path, name and kind, the rest zero ({...} designated
 /// initializers)
-fn input<'a>(path: &'a CStr, name: &'a CStr, kind: FileKind) -> PreviewInput<'a> {
+fn input<'a>(path: &'a CStr, name: &'a str, kind: FileKind) -> PreviewInput<'a> {
     PreviewInput {
         path,
         name,
@@ -111,7 +111,7 @@ fn registry() {
     assert!(has_builder(FileKind::Document));
     assert!(!has_builder(FileKind::Text));
     assert!(!has_builder(FileKind::Image));
-    let inp = input(c"/nonexistent", c"x", FileKind::Text);
+    let inp = input(c"/nonexistent", "x", FileKind::Text);
     let error = preview_format_build(&inp, None).err().flatten().expect("an error");
     assert!(error.matches(gio::IOErrorEnum::NotSupported));
 }
@@ -218,10 +218,9 @@ fn csv() {
 
 /// The preview of a CSV text in an order and with a filter
 fn csv_view(text: &str, cut: bool, view: &TableView) -> Doc {
-    let t = cstr(text);
-    let mut inp = input(c"/nonexistent", c"x.csv", FileKind::Csv);
+    let mut inp = input(c"/nonexistent", "x.csv", FileKind::Csv);
     inp.size = text.len() as i64;
-    inp.text = Some(&t);
+    inp.text = Some(text);
     inp.text_truncated = cut;
     inp.table = Some(view);
     doc_of(preview_format_build(&inp, None), None)
@@ -281,10 +280,10 @@ fn json() {
     let json_len = json_text.len();
     json_text.push(0); // NUL-terminated, as g_file_get_contents() gives it
     let jp = cstr(json_path.to_str().unwrap());
-    let mut raw_in = input(&jp, c"sample.json", FileKind::Json);
+    let mut raw_in = input(&jp, "sample.json", FileKind::Json);
     raw_in.size = json_len as i64;
     raw_in.head = &json_text[..json_len];
-    raw_in.text = Some(CStr::from_bytes_with_nul(&json_text).unwrap());
+    raw_in.text = Some(std::str::from_utf8(&json_text[..json_len]).unwrap());
     raw_in.raw = true;
     let raw = doc_of(preview_format_build(&raw_in, None), None);
     assert!(raw.text().starts_with("Object · 10 keys\n\n{\n  \"name\": \"lookin-demo\",\n"));
@@ -404,7 +403,7 @@ fn spreadsheets() {
 /// The preview of the spreadsheet at path in a view
 fn sheet_view(path: &Path, kind: FileKind, view: &TableView) -> Doc {
     let p = cstr(path.to_str().unwrap());
-    let mut inp = input(&p, c"book", kind);
+    let mut inp = input(&p, "book", kind);
     inp.size = std::fs::metadata(path).unwrap().len() as i64;
     let head = std::fs::read(path).unwrap();
     inp.head = &head[..head.len().min(4096)];

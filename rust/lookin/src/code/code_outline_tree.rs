@@ -5,7 +5,6 @@
 use crate::code::code_symbol::SymbolKind;
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::CString;
 
 /// The order of the symbols of the outline
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -312,7 +311,7 @@ const GROUP_ORDER: [SymbolKind; 12] = [
 ];
 
 /// The title of a group of symbols of a kind
-pub fn code_outline_group_label(kind: SymbolKind) -> CString {
+pub fn code_outline_group_label(kind: SymbolKind) -> String {
     match kind {
         SymbolKind::Function => tr("Functions"),
         SymbolKind::Method => tr("Methods"),

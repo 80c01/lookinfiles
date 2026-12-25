@@ -19,11 +19,10 @@ use gtk4::cairo;
 use gtk4::gdk_pixbuf;
 use gtk4::pango;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 const PX_PER_PT: f64 = 1.6; // pixels of a page per point at zoom 1 (A4: 952 px wide)
 const PIXEL_BUDGET: f64 = (48u32 << 20) as f64; // pixels of all the pages drawn
-const DEFAULT_FAMILY: &CStr = c"serif";
+const DEFAULT_FAMILY: &str = "serif";
 const TAB_STEP_PT: f64 = 36.0; // default tab stops: 1.27 cm
 const CELL_PAD_X_PT: f64 = 5.4; // cell margins of Word: 0.19 cm
 const CELL_PAD_Y_PT: f64 = 1.5;
@@ -177,7 +176,7 @@ fn non_empty(s: Option<&[u8]>) -> Option<&[u8]> {
 
 fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> pango::FontDescription {
     let mut fd = pango::FontDescription::new();
-    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.to_bytes());
+    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.as_bytes());
     fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
     fd.set_absolute_size(cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
     fd

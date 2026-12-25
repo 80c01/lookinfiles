@@ -34,7 +34,7 @@ const NAV_MARK: &str = "lookin-nav-keys";
 const FOCUS_MARK: &str = "lookin-focus-target";
 const EDITOR_TABS_GROUP: &str = "editor-tabs";
 /// Group name of the terminal notebooks (their tabs move between them only)
-pub const TERM_TABS_GROUP: &std::ffi::CStr = c"term-tabs";
+pub const TERM_TABS_GROUP: &str = "term-tabs";
 const WINDOW_KEY: &str = "lookin-focus-route";
 const LIST_SEARCH_KEY: &str = "lookin-list-search";
 const HISTORY_LEN: usize = 8;
@@ -144,7 +144,7 @@ fn in_group(nb: &gtk::Notebook, group: &str) -> bool {
 }
 
 fn is_terminal_notebook(w: &gtk::Widget) -> bool {
-    w.downcast_ref::<gtk::Notebook>().is_some_and(|nb| in_group(nb, TERM_TABS_GROUP.to_str().unwrap_or_default()))
+    w.downcast_ref::<gtk::Notebook>().is_some_and(|nb| in_group(nb, TERM_TABS_GROUP))
 }
 
 fn is_list(w: &gtk::Widget) -> bool {

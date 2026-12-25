@@ -216,7 +216,7 @@ fn references() {
     }
     // The origin first, then by path
     assert_eq!(s, "src/main.c:4:11 include/shop.h:3:4 src/extra/other.c:1:11 src/shop.c:2:4 ");
-    assert_eq!(refs[0].text.to_str(), Ok("    return shop_total(3);"));
+    assert_eq!(refs[0].text, "    return shop_total(3);");
     // Whole words only; open buffers instead of files
     let mut texts = CodeTexts::new();
     texts.insert(origin.clone().into_bytes(), b"int shop_total_x;\nshop_total();\tshop_total;\n".to_vec());
@@ -225,7 +225,7 @@ fn references() {
     let first = &refs[1];
     assert_eq!(first.line, 1);
     assert_eq!(first.column, 14);
-    assert_eq!(first.text.to_str(), Ok("shop_total(); shop_total;"));
+    assert_eq!(first.text, "shop_total(); shop_total;");
     remove_tree(Path::new(&root));
 }
 
@@ -240,7 +240,7 @@ fn search(
 }
 
 fn symbol_name(m: &CodeMatch) -> String {
-    m.symbol.name.to_str().unwrap().to_string()
+    m.symbol.name.to_string()
 }
 
 fn symbol_kind(m: &CodeMatch) -> SymbolKind {

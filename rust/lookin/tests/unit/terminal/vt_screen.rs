@@ -93,7 +93,7 @@ fn modes_of(s: &Screen) -> u32 {
 }
 
 fn title_of(s: &Screen) -> Option<String> {
-    Some(s.0.borrow().title().to_str().unwrap().to_string())
+    Some(s.0.borrow().title().to_string())
 }
 
 /// The reply taken (None: none)

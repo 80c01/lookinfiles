@@ -270,11 +270,11 @@ pub(crate) fn unsupported(codec: i32) -> gtk4::glib::Error {
     io_error(
         IOErrorEnum::NotSupported,
         // TRANSLATORS: %s is a compression codec, e.g. "BROTLI"
-        &glib::printf_s(&tr("%s compression is not supported"), parquet_codec_name(codec).to_bytes()),
+        &glib::printf_s(&tr("%s compression is not supported"), parquet_codec_name(codec).as_bytes()),
     )
 }
 
 /// "corrupt %s data"
 pub(crate) fn corrupt_codec(codec: i32) -> gtk4::glib::Error {
-    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("corrupt %s data"), parquet_codec_name(codec).to_bytes()))
+    io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("corrupt %s data"), parquet_codec_name(codec).as_bytes()))
 }

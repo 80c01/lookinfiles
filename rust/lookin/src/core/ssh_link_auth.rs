@@ -195,7 +195,7 @@ unsafe fn ask_kbdint_prompt(l: *mut SshLink) {
     let text = if (*l).kbdint_idx == 0 && non_empty(instruction) {
         take_printf(g_strdup_printf(c"%s\n%s".as_ptr(), instruction, if p.is_null() { c"".as_ptr() } else { p }))
     } else if p.is_null() {
-        tr("Verification code:")
+        glib::cstring(tr("Verification code:").as_bytes())
     } else {
         CStr::from_ptr(p).to_owned()
     };
@@ -354,7 +354,10 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
                     (*l).auth_step = AuthStep::PubkeyNext;
                     continue;
                 }
-                let prompt = take_printf(g_strdup_printf(tr("Enter passphrase for key '%s':").as_ptr(), path));
+                let prompt = take_printf(g_strdup_printf(
+                    glib::cstring(tr("Enter passphrase for key '%s':").as_bytes()).as_ptr(),
+                    path,
+                ));
                 send_ask(l, ASK_SECRET, AskStage::Passphrase, prompt.as_ptr());
                 return;
             }
@@ -403,7 +406,7 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
                         continue;
                     }
                     if (*l).ask_func.is_none() {
-                        link_fail(l, tr("Authentication cancelled.").as_ptr());
+                        link_fail(l, glib::cstring(tr("Authentication cancelled.").as_bytes()).as_ptr());
                         return;
                     }
                     (*l).kbdint_n = np;
@@ -423,21 +426,24 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
 
             AuthStep::PasswordAsk => {
                 if (*l).pw_tries >= MAX_PASSWORD_TRIES {
-                    link_fail(l, tr("Permission denied.").as_ptr());
+                    link_fail(l, glib::cstring(tr("Permission denied.").as_bytes()).as_ptr());
                     return;
                 }
                 if (*l).ask_func.is_none() {
-                    link_fail(l, tr("Permission denied (password required).").as_ptr());
+                    link_fail(l, glib::cstring(tr("Permission denied (password required).").as_bytes()).as_ptr());
                     return;
                 }
                 let label = prompt_target_label(l);
                 let prompt = if (*l).pw_tries > 0 {
                     take_printf(g_strdup_printf(
-                        tr("Permission denied, please try again.\n%s's password:").as_ptr(),
+                        glib::cstring(tr("Permission denied, please try again.\n%s's password:").as_bytes()).as_ptr(),
                         label.as_ptr(),
                     ))
                 } else {
-                    take_printf(g_strdup_printf(tr("%s's password:").as_ptr(), label.as_ptr()))
+                    take_printf(g_strdup_printf(
+                        glib::cstring(tr("%s's password:").as_bytes()).as_ptr(),
+                        label.as_ptr(),
+                    ))
                 };
                 send_ask(l, ASK_SECRET, AskStage::Password, prompt.as_ptr());
                 return;
@@ -469,7 +475,7 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
             }
 
             AuthStep::Exhausted => {
-                link_fail(l, tr("Permission denied.").as_ptr());
+                link_fail(l, glib::cstring(tr("Permission denied.").as_bytes()).as_ptr());
                 return;
             }
         }
@@ -516,7 +522,7 @@ unsafe fn check_host_key(l: *mut SshLink) {
                 || ssh_get_publickey_hash(key_ptr(&srv_key), SSH_PUBLICKEY_HASH_SHA256, &mut hash, &mut hlen) != 0
             {
                 drop(srv_key);
-                link_fail(l, tr("Could not read the server's host key.").as_ptr());
+                link_fail(l, glib::cstring(tr("Could not read the server's host key.").as_bytes()).as_ptr());
                 return;
             }
             let fp = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, hlen);
@@ -528,11 +534,11 @@ unsafe fn check_host_key(l: *mut SshLink) {
                 if !fp.is_null() {
                     ssh_string_free_char(fp);
                 }
-                link_fail(l, tr("Host key verification failed.").as_ptr());
+                link_fail(l, glib::cstring(tr("Host key verification failed.").as_bytes()).as_ptr());
                 return;
             }
             let prompt = take_printf(g_strdup_printf(
-                tr("The authenticity of host '%s' can't be established.\n%s key fingerprint is %s.\nAre you sure you want to continue connecting?").as_ptr(),
+                glib::cstring(tr("The authenticity of host '%s' can't be established.\n%s key fingerprint is %s.\nAre you sure you want to continue connecting?").as_bytes()).as_ptr(),
                 (*l).host.as_ptr(),
                 if ktype.is_null() { c"SSH".as_ptr() } else { ktype },
                 if fp.is_null() { c"".as_ptr() } else { fp.cast_const() },
@@ -543,7 +549,7 @@ unsafe fn check_host_key(l: *mut SshLink) {
             send_ask(l, ASK_CONFIRM, AskStage::Hostkey, prompt.as_ptr());
         }
         SSH_KNOWN_HOSTS_CHANGED | SSH_KNOWN_HOSTS_OTHER => {
-            link_fail(l, tr("REMOTE HOST IDENTIFICATION HAS CHANGED! The host key for this server has changed; the connection was refused.").as_ptr());
+            link_fail(l, glib::cstring(tr("REMOTE HOST IDENTIFICATION HAS CHANGED! The host key for this server has changed; the connection was refused.").as_bytes()).as_ptr());
         }
         _ => link_fail_session(l, &tr("Host key verification failed.")),
     }
@@ -563,7 +569,7 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
     match stage {
         AskStage::Hostkey => {
             if answer.is_none() {
-                link_fail(l, tr("Host key verification failed.").as_ptr());
+                link_fail(l, glib::cstring(tr("Host key verification failed.").as_bytes()).as_ptr());
                 return 0;
             }
             drop(answer);
@@ -594,7 +600,7 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
         }
         AskStage::Kbdint => {
             let Some(a) = answer else {
-                link_fail(l, tr("Authentication cancelled.").as_ptr());
+                link_fail(l, glib::cstring(tr("Authentication cancelled.").as_bytes()).as_ptr());
                 return 0;
             };
             ssh_userauth_kbdint_setanswer((*l).session_ptr(), (*l).kbdint_idx as c_uint, a.as_ptr());
@@ -611,9 +617,9 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
         AskStage::Password => {
             let Some(a) = answer else {
                 if (*l).pw_tries > 0 {
-                    link_fail(l, tr("Permission denied.").as_ptr());
+                    link_fail(l, glib::cstring(tr("Permission denied.").as_bytes()).as_ptr());
                 } else {
-                    link_fail(l, tr("Authentication cancelled.").as_ptr());
+                    link_fail(l, glib::cstring(tr("Authentication cancelled.").as_bytes()).as_ptr());
                 }
                 return 0;
             };
@@ -654,7 +660,7 @@ pub(crate) unsafe fn drive_connect(l: *mut SshLink) {
 unsafe extern "C" fn on_connect_timeout(data: *mut c_void) -> Gboolean {
     let l = data.cast::<SshLink>();
     if (*l).state == LinkState::Connecting {
-        link_fail(l, tr("Timed out while connecting to the remote machine.").as_ptr());
+        link_fail(l, glib::cstring(tr("Timed out while connecting to the remote machine.").as_bytes()).as_ptr());
     }
     0
 }
@@ -680,7 +686,7 @@ pub(crate) unsafe extern "C" fn on_start_on_link(data: *mut c_void) -> Gboolean 
         return 0;
     }
     let Some(session) = Session::from_raw(ssh_new()) else {
-        link_fail(l, tr("Could not initialise libssh session.").as_ptr());
+        link_fail(l, glib::cstring(tr("Could not initialise libssh session.").as_bytes()).as_ptr());
         return 0;
     };
     let s = session.as_ptr();

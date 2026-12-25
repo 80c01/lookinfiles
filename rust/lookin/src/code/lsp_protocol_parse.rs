@@ -9,7 +9,7 @@ use crate::code::lsp_protocol::Severity;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of};
 use std::collections::HashSet;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 // LspSeverity
 
@@ -33,8 +33,8 @@ fn kind(v: J) -> i32 {
 }
 
 /// The member key of v (none for none or not an object)
-fn member<'a>(v: J<'a>, key: &CStr) -> J<'a> {
-    v.and_then(|v| v.get(key.to_bytes()))
+fn member<'a>(v: J<'a>, key: &str) -> J<'a> {
+    v.and_then(|v| v.get(key.as_bytes()))
 }
 
 /// Members of an object, items of an array (0 for none or a scalar)
@@ -57,13 +57,13 @@ fn dup_key(v: J) -> Option<Vec<u8>> {
 }
 
 /// A member of obj as a string (None for objects, arrays and null)
-fn dup_member(obj: J, key: &CStr) -> Option<Vec<u8>> {
-    member_string(obj, key.to_bytes())
+fn dup_member(obj: J, key: &str) -> Option<Vec<u8>> {
+    member_string(obj, key.as_bytes())
 }
 
 /// A member of obj as a C string (None for objects, arrays and null)
-fn member_c(obj: J, key: &CStr) -> Option<CString> {
-    dup_member(obj, key).map(|s| glib::cstring(&s))
+fn member_c(obj: J, key: &str) -> Option<String> {
+    dup_member(obj, key).map(|s| glib::lossy(&s))
 }
 
 /// The path of a file: URI
@@ -100,7 +100,7 @@ fn is_null(v: J) -> bool {
 }
 
 /// A capability: present and not null / false
-fn provides(caps: J, key: &CStr) -> bool {
+fn provides(caps: J, key: &str) -> bool {
     !caps.is_null() && !is_null(member(caps, key))
 }
 
@@ -123,9 +123,9 @@ pub struct LspCapabilities {
     pub code_action: bool,
     pub code_action_resolve: bool,
     pub execute_command: bool,
-    pub signature_triggers: CString,
-    pub completion_triggers: CString,
-    pub server_name: Option<CString>,
+    pub signature_triggers: String,
+    pub completion_triggers: String,
+    pub server_name: Option<String>,
     /// The members of capabilities named ...Provider, not null nor false
     providers: HashSet<Vec<u8>>,
 }
@@ -157,42 +157,42 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 /// The capabilities of an initialize result
 pub fn lsp_parse_capabilities(result: J) -> LspCapabilities {
     let mut c = LspCapabilities::default();
-    let caps = member(result, c"capabilities");
-    c.utf8_positions = dup_member(caps, c"positionEncoding").as_deref() == Some(b"utf-8");
-    c.definition = provides(caps, c"definitionProvider");
-    c.declaration = provides(caps, c"declarationProvider");
-    c.references = provides(caps, c"referencesProvider");
-    c.hover = provides(caps, c"hoverProvider");
-    c.document_symbol = provides(caps, c"documentSymbolProvider");
-    c.workspace_symbol = provides(caps, c"workspaceSymbolProvider");
-    c.signature_help = provides(caps, c"signatureHelpProvider");
-    c.completion = provides(caps, c"completionProvider");
-    c.rename = provides(caps, c"renameProvider");
-    c.formatting = provides(caps, c"documentFormattingProvider");
-    c.range_formatting = provides(caps, c"documentRangeFormattingProvider");
-    c.code_action = provides(caps, c"codeActionProvider");
-    let ca = member(caps, c"codeActionProvider");
+    let caps = member(result, "capabilities");
+    c.utf8_positions = dup_member(caps, "positionEncoding").as_deref() == Some(b"utf-8");
+    c.definition = provides(caps, "definitionProvider");
+    c.declaration = provides(caps, "declarationProvider");
+    c.references = provides(caps, "referencesProvider");
+    c.hover = provides(caps, "hoverProvider");
+    c.document_symbol = provides(caps, "documentSymbolProvider");
+    c.workspace_symbol = provides(caps, "workspaceSymbolProvider");
+    c.signature_help = provides(caps, "signatureHelpProvider");
+    c.completion = provides(caps, "completionProvider");
+    c.rename = provides(caps, "renameProvider");
+    c.formatting = provides(caps, "documentFormattingProvider");
+    c.range_formatting = provides(caps, "documentRangeFormattingProvider");
+    c.code_action = provides(caps, "codeActionProvider");
+    let ca = member(caps, "codeActionProvider");
     if !ca.is_null() && kind(ca) == jv::OBJECT {
-        c.code_action_resolve = provides(ca, c"resolveProvider");
+        c.code_action_resolve = provides(ca, "resolveProvider");
     }
-    c.execute_command = provides(caps, c"executeCommandProvider");
-    let ren = member(caps, c"renameProvider");
+    c.execute_command = provides(caps, "executeCommandProvider");
+    let ren = member(caps, "renameProvider");
     if !ren.is_null() && kind(ren) == jv::OBJECT {
-        c.prepare_rename = provides(ren, c"prepareProvider");
+        c.prepare_rename = provides(ren, "prepareProvider");
     }
     let mut triggers = Vec::new();
-    let sig = member(caps, c"signatureHelpProvider");
-    append_triggers(&mut triggers, member(sig, c"triggerCharacters"), false);
-    append_triggers(&mut triggers, member(sig, c"retriggerCharacters"), true);
-    c.signature_triggers = glib::cstring(&triggers);
+    let sig = member(caps, "signatureHelpProvider");
+    append_triggers(&mut triggers, member(sig, "triggerCharacters"), false);
+    append_triggers(&mut triggers, member(sig, "retriggerCharacters"), true);
+    c.signature_triggers = glib::lossy(&triggers);
 
     let mut comp_tr = Vec::new();
-    let comp = member(caps, c"completionProvider");
-    append_triggers(&mut comp_tr, member(comp, c"triggerCharacters"), true);
-    c.completion_triggers = glib::cstring(&comp_tr);
+    let comp = member(caps, "completionProvider");
+    append_triggers(&mut comp_tr, member(comp, "triggerCharacters"), true);
+    c.completion_triggers = glib::lossy(&comp_tr);
 
-    let info = member(result, c"serverInfo");
-    c.server_name = member_c(info, c"name");
+    let info = member(result, "serverInfo");
+    c.server_name = member_c(info, "name");
 
     let n = if !caps.is_null() && kind(caps) == jv::OBJECT { len(caps) } else { 0 };
     for i in 0..n {
@@ -215,12 +215,12 @@ pub struct LspLocation {
 }
 
 fn read_position(range: J) -> Option<(i32, i32)> {
-    let start = member(range, c"start");
+    let start = member(range, "start");
     if start.is_null() {
         return None;
     }
-    let l = member(start, c"line");
-    let c = member(start, c"character");
+    let l = member(start, "line");
+    let c = member(start, "character");
     if l.is_null() || c.is_null() {
         return None;
     }
@@ -231,11 +231,11 @@ fn add_location(out: &mut Vec<LspLocation>, item: J) {
     if item.is_null() || kind(item) != jv::OBJECT {
         return;
     }
-    let link = !member(item, c"targetUri").is_null();
-    let uri = dup_member(item, if link { c"targetUri" } else { c"uri" });
-    let mut range = member(item, if link { c"targetSelectionRange" } else { c"range" });
+    let link = !member(item, "targetUri").is_null();
+    let uri = dup_member(item, if link { "targetUri" } else { "uri" });
+    let mut range = member(item, if link { "targetSelectionRange" } else { "range" });
     if range.is_null() && link {
-        range = member(item, c"targetRange");
+        range = member(item, "targetRange");
     }
     if let (Some(path), Some((line, column))) = (uri_path(uri), read_position(range)) {
         out.push(LspLocation { path: glib::cstring(&path), line, column });
@@ -269,8 +269,8 @@ fn marked_string(v: J) -> Option<Vec<u8>> {
     if kind(v) != jv::OBJECT {
         return None;
     }
-    let value = dup_member(v, c"value");
-    match (dup_member(v, c"language"), value) {
+    let value = dup_member(v, "value");
+    match (dup_member(v, "language"), value) {
         (Some(language), Some(value)) => {
             let mut s = b"```".to_vec();
             s.extend_from_slice(&language);
@@ -289,11 +289,11 @@ fn is_blank(c: u8) -> bool {
 }
 
 /// The Markdown of a hover answer, trimmed (None when empty)
-pub fn lsp_parse_hover(result: J) -> Option<CString> {
+pub fn lsp_parse_hover(result: J) -> Option<String> {
     if is_null(result) {
         return None;
     }
-    let contents = member(result, c"contents");
+    let contents = member(result, "contents");
     if contents.is_null() {
         return None;
     }
@@ -314,14 +314,14 @@ pub fn lsp_parse_hover(result: J) -> Option<CString> {
     // g_strstrip() in place: the result is the stripped text
     let start = s.iter().position(|&c| !is_blank(c)).unwrap_or(s.len());
     let end = s.iter().rposition(|&c| !is_blank(c)).map_or(start, |e| e + 1);
-    (start < end).then(|| glib::cstring(&s[start..end]))
+    (start < end).then(|| glib::lossy(&s[start..end]))
 }
 
 /// The active signature of a signatureHelp answer
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspSignature {
-    pub label: CString,
-    pub documentation: Option<CString>,
+    pub label: String,
+    pub documentation: Option<String>,
     /// The byte range of the active parameter in label, -1 when unknown
     pub param_start: i32,
     pub param_end: i32,
@@ -334,33 +334,33 @@ pub fn lsp_parse_signature_help(result: J) -> Option<LspSignature> {
     if is_null(result) {
         return None;
     }
-    let sigs = member(result, c"signatures");
+    let sigs = member(result, "signatures");
     if sigs.is_null() || kind(sigs) != jv::ARRAY || len(sigs) == 0 {
         return None;
     }
     let n = len(sigs);
-    let av = member(result, c"activeSignature");
+    let av = member(result, "activeSignature");
     let mut active = if av.is_null() { 0 } else { uint_of(av) };
     if active >= n {
         active = 0;
     }
     let s = item(sigs, active);
     let mut sig = LspSignature {
-        label: member_c(s, c"label").unwrap_or_default(),
-        documentation: marked_string(member(s, c"documentation")).map(|d| glib::cstring(&d)),
+        label: member_c(s, "label").unwrap_or_default(),
+        documentation: marked_string(member(s, "documentation")).map(|d| glib::lossy(&d)),
         param_start: -1,
         param_end: -1,
         count: n,
     };
-    let mut ap = member(s, c"activeParameter");
+    let mut ap = member(s, "activeParameter");
     if ap.is_null() || is_null(ap) {
-        ap = member(result, c"activeParameter");
+        ap = member(result, "activeParameter");
     }
-    let params = member(s, c"parameters");
+    let params = member(s, "parameters");
     if !ap.is_null() && !params.is_null() && kind(params) == jv::ARRAY {
         let index = uint_of(ap);
         if index < len(params) {
-            let label = member(item(params, index), c"label");
+            let label = member(item(params, index), "label");
             let text = sig.label.as_bytes();
             if !label.is_null() && kind(label) == jv::ARRAY && len(label) == 2 {
                 // UTF-16 offsets
@@ -399,9 +399,9 @@ pub fn lsp_symbol_kind(kind: i32) -> SymbolKind {
 /// A symbol of a document or of the workspace
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspSymbol {
-    pub name: CString,
-    pub detail: Option<CString>,
-    pub container: Option<CString>,
+    pub name: String,
+    pub detail: Option<String>,
+    pub container: Option<String>,
     /// Of a workspace symbol (SymbolInformation)
     pub path: Option<CString>,
     pub kind: SymbolKind,
@@ -409,27 +409,27 @@ pub struct LspSymbol {
     pub column: i32,
 }
 
-fn add_symbols(out: &mut Vec<LspSymbol>, list: J, container: Option<&CString>) {
+fn add_symbols(out: &mut Vec<LspSymbol>, list: J, container: Option<&String>) {
     for item in items(list) {
-        let name = member_c(item, c"name");
-        let k = member(item, c"kind");
+        let name = member_c(item, "name");
+        let k = member(item, "kind");
         let kind = lsp_symbol_kind(if k.is_null() { 0 } else { int_of(k) });
-        let detail = member_c(item, c"detail");
-        let location = member(item, c"location");
+        let detail = member_c(item, "detail");
+        let location = member(item, "location");
         let (path, position, container) = if !location.is_null() {
             // SymbolInformation
-            let path = uri_path(dup_member(location, c"uri")).map(|p| glib::cstring(&p));
-            (path, read_position(member(location, c"range")), member_c(item, c"containerName"))
+            let path = uri_path(dup_member(location, "uri")).map(|p| glib::cstring(&p));
+            (path, read_position(member(location, "range")), member_c(item, "containerName"))
         } else {
-            let mut range = member(item, c"selectionRange");
+            let mut range = member(item, "selectionRange");
             if range.is_null() {
-                range = member(item, c"range");
+                range = member(item, "range");
             }
             (None, read_position(range), container.cloned())
         };
         let (Some(name), Some((line, column))) = (name, position) else { continue };
         out.push(LspSymbol { name: name.clone(), detail, container, path, kind, line, column });
-        add_symbols(out, member(item, c"children"), Some(&name));
+        add_symbols(out, member(item, "children"), Some(&name));
     }
 }
 
@@ -449,25 +449,25 @@ pub struct LspDiagnostic {
     pub end_line: i32,
     pub end_column: i32,
     pub severity: Severity,
-    pub message: CString,
-    pub source: Option<CString>,
+    pub message: String,
+    pub source: Option<String>,
 }
 
 /// The file and the diagnostics of a publishDiagnostics notification (None
 /// without a file: URI)
-pub fn lsp_parse_diagnostics(params: J) -> Option<(CString, Vec<LspDiagnostic>)> {
+pub fn lsp_parse_diagnostics(params: J) -> Option<(Vec<u8>, Vec<LspDiagnostic>)> {
     if params.is_null() {
         return None;
     }
-    let path = uri_path(dup_member(params, c"uri"))?;
+    let path = uri_path(dup_member(params, "uri"))?;
     let mut out = Vec::new();
-    for d in items(member(params, c"diagnostics")) {
-        let range = member(d, c"range");
+    for d in items(member(params, "diagnostics")) {
+        let range = member(d, "range");
         let Some((line, column)) = read_position(range) else { continue };
-        let end = member(range, c"end");
-        let el = member(end, c"line");
-        let ec = member(end, c"character");
-        let sev = member(d, c"severity");
+        let end = member(range, "end");
+        let el = member(end, "line");
+        let ec = member(end, "character");
+        let sev = member(d, "severity");
         let severity = match int_of(sev) {
             2 => Severity::Warning,
             3 => Severity::Info,
@@ -480,11 +480,11 @@ pub fn lsp_parse_diagnostics(params: J) -> Option<(CString, Vec<LspDiagnostic>)>
             end_line: if el.is_null() { line } else { int_of(el) },
             end_column: if ec.is_null() { column } else { int_of(ec) },
             severity,
-            message: member_c(d, c"message").unwrap_or_default(),
-            source: member_c(d, c"source"),
+            message: member_c(d, "message").unwrap_or_default(),
+            source: member_c(d, "source"),
         });
     }
-    Some((glib::cstring(&path), out))
+    Some((path, out))
 }
 
 // --- Completion ---
@@ -494,12 +494,12 @@ fn read_range(range: J) -> Option<[i32; 4]> {
     if range.is_null() || kind(range) != jv::OBJECT {
         return None;
     }
-    let start = member(range, c"start");
-    let end = member(range, c"end");
+    let start = member(range, "start");
+    let end = member(range, "end");
     if start.is_null() || end.is_null() {
         return None;
     }
-    let v = [member(start, c"line"), member(start, c"character"), member(end, c"line"), member(end, c"character")];
+    let v = [member(start, "line"), member(start, "character"), member(end, "line"), member(end, "character")];
     if v.iter().any(|p| p.is_null()) {
         return None;
     }
@@ -525,19 +525,19 @@ fn completion_kind(k: i32) -> SymbolKind {
 /// A completion
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspCompletionItem {
-    pub label: CString,
-    pub detail: Option<CString>,
-    pub documentation: Option<CString>,
-    pub insert_text: Option<CString>,
-    pub filter_text: Option<CString>,
-    pub sort_text: Option<CString>,
+    pub label: String,
+    pub detail: Option<String>,
+    pub documentation: Option<String>,
+    pub insert_text: Option<String>,
+    pub filter_text: Option<String>,
+    pub sort_text: Option<String>,
     pub kind: SymbolKind,
     pub has_edit: bool,
     pub edit_start_line: i32,
     pub edit_start_col: i32,
     pub edit_end_line: i32,
     pub edit_end_col: i32,
-    pub edit_text: Option<CString>,
+    pub edit_text: Option<String>,
 }
 
 /// The completions of an answer
@@ -556,8 +556,8 @@ pub fn lsp_parse_completions(result: J) -> LspCompletionList {
     let arr = if kind(result) == jv::ARRAY {
         result
     } else if kind(result) == jv::OBJECT {
-        out.incomplete = provides(result, c"isIncomplete");
-        member(result, c"items")
+        out.incomplete = provides(result, "isIncomplete");
+        member(result, "items")
     } else {
         None
     };
@@ -568,25 +568,25 @@ pub fn lsp_parse_completions(result: J) -> LspCompletionList {
         if obj.is_null() || kind(obj) != jv::OBJECT {
             continue;
         }
-        let Some(label) = member_c(obj, c"label").filter(|l| !l.is_empty()) else { continue };
-        let k = member(obj, c"kind");
+        let Some(label) = member_c(obj, "label").filter(|l| !l.is_empty()) else { continue };
+        let k = member(obj, "kind");
         let mut it = LspCompletionItem {
             label,
-            detail: member_c(obj, c"detail"),
-            documentation: marked_string(member(obj, c"documentation")).map(|d| glib::cstring(&d)),
-            insert_text: member_c(obj, c"insertText"),
-            filter_text: member_c(obj, c"filterText"),
-            sort_text: member_c(obj, c"sortText"),
+            detail: member_c(obj, "detail"),
+            documentation: marked_string(member(obj, "documentation")).map(|d| glib::lossy(&d)),
+            insert_text: member_c(obj, "insertText"),
+            filter_text: member_c(obj, "filterText"),
+            sort_text: member_c(obj, "sortText"),
             kind: completion_kind(if k.is_null() { 0 } else { int_of(k) }),
             ..LspCompletionItem::default()
         };
-        let te = member(obj, c"textEdit");
+        let te = member(obj, "textEdit");
         if !te.is_null() && kind(te) == jv::OBJECT {
-            let mut rng = member(te, c"range");
+            let mut rng = member(te, "range");
             if rng.is_null() {
-                rng = member(te, c"insert"); // InsertReplaceEdit
+                rng = member(te, "insert"); // InsertReplaceEdit
             }
-            if let Some(nt) = member_c(te, c"newText") {
+            if let Some(nt) = member_c(te, "newText") {
                 if let Some([sl, sc, el, ec]) = read_range(rng) {
                     it.edit_start_line = sl;
                     it.edit_start_col = sc;
@@ -611,7 +611,7 @@ pub struct LspTextEdit {
     pub start_col: i32,
     pub end_line: i32,
     pub end_col: i32,
-    pub new_text: CString,
+    pub new_text: String,
 }
 
 /// The edits of one file
@@ -636,12 +636,12 @@ pub struct LspPrepareRename {
     pub start_col: i32,
     pub end_line: i32,
     pub end_col: i32,
-    pub placeholder: Option<CString>,
+    pub placeholder: Option<String>,
 }
 
 /// The answer of prepareRename
 pub fn lsp_parse_prepare_rename(result: J) -> LspPrepareRename {
-    let with = |ok: bool, v: [i32; 4], placeholder: Option<CString>| LspPrepareRename {
+    let with = |ok: bool, v: [i32; 4], placeholder: Option<String>| LspPrepareRename {
         ok,
         start_line: v[0],
         start_col: v[1],
@@ -652,17 +652,17 @@ pub fn lsp_parse_prepare_rename(result: J) -> LspPrepareRename {
     if is_null(result) || kind(result) != jv::OBJECT {
         return with(false, [-1; 4], None);
     }
-    let rng = member(result, c"range");
+    let rng = member(result, "range");
     if !rng.is_null() {
         return match read_range(rng) {
-            Some(v) => with(true, v, member_c(result, c"placeholder")),
+            Some(v) => with(true, v, member_c(result, "placeholder")),
             None => with(false, [-1; 4], None),
         };
     }
     if let Some(v) = read_range(result) {
         return with(true, v, None);
     }
-    with(provides(result, c"defaultBehavior"), [-1; 4], None)
+    with(provides(result, "defaultBehavior"), [-1; 4], None)
 }
 
 fn append_edits_for_path(ws: &mut LspWorkspaceEdit, path: &[u8], arr: J) {
@@ -685,8 +685,8 @@ fn append_edits_for_path(ws: &mut LspWorkspaceEdit, path: &[u8], arr: J) {
         if item.is_null() || kind(item) != jv::OBJECT {
             continue;
         }
-        let Some([sl, sc, el, ec]) = read_range(member(item, c"range")) else { continue };
-        let new_text = member_c(item, c"newText").unwrap_or_default();
+        let Some([sl, sc, el, ec]) = read_range(member(item, "range")) else { continue };
+        let new_text = member_c(item, "newText").unwrap_or_default();
         fe.edits.push(LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text });
     }
 }
@@ -705,21 +705,21 @@ pub fn lsp_parse_workspace_edit(result: J) -> Option<LspWorkspaceEdit> {
     }
     let mut ws = LspWorkspaceEdit::default();
     // Prefer documentChanges when present (per LSP spec), else changes
-    let doc_changes = member(result, c"documentChanges");
+    let doc_changes = member(result, "documentChanges");
     if !doc_changes.is_null() && kind(doc_changes) == jv::ARRAY {
         for entry in items(doc_changes) {
             if entry.is_null() || kind(entry) != jv::OBJECT {
                 continue;
             }
-            let td = member(entry, c"textDocument");
-            let edits = member(entry, c"edits");
+            let td = member(entry, "textDocument");
+            let edits = member(entry, "edits");
             if td.is_null() || edits.is_null() {
                 continue;
             }
-            append_uri_edits(&mut ws, dup_member(td, c"uri"), edits);
+            append_uri_edits(&mut ws, dup_member(td, "uri"), edits);
         }
     } else {
-        let changes = member(result, c"changes");
+        let changes = member(result, "changes");
         if !changes.is_null() && kind(changes) == jv::OBJECT {
             for i in 0..len(changes) {
                 let arr = item(changes, i);

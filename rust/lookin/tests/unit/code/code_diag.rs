@@ -46,8 +46,8 @@ fn on_diags(_app: App) {
     LOG.with_borrow_mut(|l| l.push_str("diags;"));
 }
 
-fn opt(s: Option<&str>) -> Option<std::ffi::CString> {
-    s.map(cstr)
+fn opt(s: Option<&str>) -> Option<String> {
+    s.map(String::from)
 }
 
 fn diag(
@@ -65,7 +65,7 @@ fn diag(
         end_line,
         end_column: end_col,
         severity: sev,
-        message: cstr(message),
+        message: String::from(message),
         source: opt(source),
     }
 }
@@ -111,7 +111,15 @@ fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
 }
 
 fn ld(line: i32, column: i32, severity: Severity, message: &str, source: Option<&str>) -> LspDiagnostic {
-    LspDiagnostic { line, column, end_line: 0, end_column: 0, severity, message: cstr(message), source: opt(source) }
+    LspDiagnostic {
+        line,
+        column,
+        end_line: 0,
+        end_column: 0,
+        severity,
+        message: String::from(message),
+        source: opt(source),
+    }
 }
 
 fn store() {
@@ -167,7 +175,7 @@ fn store() {
     let (gl, gc, got) = code_diag_step(app, &tab, 0, 0, true).unwrap();
     assert_eq!(gl, 0);
     assert_eq!(gc, 9);
-    assert_eq!(got.message.to_str(), Ok("expected ';'\nafter y"));
+    assert_eq!(got.message, "expected ';'\nafter y");
     assert!(step(app, &tab, 1, 0, true, &mut l, &mut c));
     assert_eq!(c, 4);
     assert!(step(app, &tab, 1, 4, true, &mut l, &mut c)); // wraps
@@ -192,15 +200,7 @@ fn store() {
     let all = code_diag_all(app);
     let s: String = all
         .iter()
-        .map(|x| {
-            format!(
-                "{} {}:{} {};",
-                x.path.to_str().unwrap(),
-                x.diag.line,
-                x.diag.column,
-                x.diag.message.to_str().unwrap()
-            )
-        })
+        .map(|x| format!("{} {}:{} {};", x.path.to_str().unwrap(), x.diag.line, x.diag.column, x.diag.message.as_str()))
         .collect();
     assert_eq!(
         s,

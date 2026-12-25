@@ -207,7 +207,7 @@ fn scan_int(s: &[u8], i: &mut usize) -> Option<i32> {
     Some((if neg { v.saturating_neg() } else { v }) as i32)
 }
 
-/// sscanf(s, "%d-%d-%d %d:%d%c"): the fields read and their count
+/// sscanf(s, "%d-%d-%d %d:%d%"): the fields read and their count
 fn scan_date(s: &[u8]) -> (usize, [i32; 5]) {
     let mut v = [0 as i32; 5];
     let mut i = 0;
@@ -323,7 +323,7 @@ pub struct DeepFilter {
     name_fold: Option<Vec<u8>>,
     /// Or a GPatternSpec of the whole name, case folded
     name_glob: Option<PatternSpec>,
-    /// ".c", ".tar.gz": case folded
+    /// ".", ".tar.gz": case folded
     exts: Option<Vec<Vec<u8>>>,
     exclude: Option<PathGlobs>,
     content: bool,
@@ -354,7 +354,7 @@ impl DeepFilter {
             let exts: Vec<Vec<u8>> = glib::until_nul(q.extensions.as_deref().unwrap_or_default())
                 .split(|&c| c == b',' || c == b' ' || c == b';')
                 .filter_map(|p| {
-                    let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*.c"
+                    let start = p.iter().position(|&c| c != b'*').unwrap_or(p.len()); // "*."
                     let p = &p[start..];
                     let start = p.iter().position(|&c| c != b'.').unwrap_or(p.len());
                     let e = &p[start..];
@@ -433,7 +433,7 @@ impl DeepFilter {
         }
         if ok {
             if let Some(exts) = &self.exts {
-                // not the whole name: ".c" is no C file
+                // not the whole name: "." is no C file
                 ok = exts.iter().any(|e| folded.len() > e.len() && folded.ends_with(e));
             }
         }

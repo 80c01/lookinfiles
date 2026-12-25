@@ -358,10 +358,10 @@ fn detection() {
 fn mailbox_page(name: &str, page: u32) -> Doc {
     let path = mail_path(name);
     let size = std::fs::metadata(&path).expect("stat").len() as i64;
-    let (p, n) = (cstr(&path), cstr(name));
+    let p = cstr(&path);
     let input = PreviewInput {
         path: &p,
-        name: &n,
+        name,
         size,
         kind: FileKind::Mail,
         head: &[],

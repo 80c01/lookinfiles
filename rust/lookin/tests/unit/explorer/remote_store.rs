@@ -6,7 +6,6 @@ use crate::support::Suite;
 use lookin::core::app_types::App;
 use lookin::explorer::remote_store::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -239,7 +238,7 @@ fn folders() {
     let prod = add_folder(app, Some(b"Prod & <test>"), Some(b"starred")).unwrap();
     let empty = add_folder(app, Some(b""), Some(b"not-an-icon")).unwrap();
     assert_eq!(empty.borrow().name, b"Folder");
-    assert_eq!(empty.borrow().icon, c"folder");
+    assert_eq!(empty.borrow().icon, "folder");
     let prod_id = prod.borrow().id.clone();
     assert!(prod_id.starts_with(b"rfold_"));
     assert!(prod_id != empty.borrow().id);
@@ -261,7 +260,7 @@ fn folders() {
     assert_eq!(n_folders(app), 2);
     let back = folder_find(app, &prod_id).expect("folder back");
     assert_eq!(back.borrow().name, b"Prod & <test>");
-    assert_eq!(back.borrow().icon, c"starred");
+    assert_eq!(back.borrow().icon, "starred");
     assert!(!back.borrow().expanded);
     assert!(machine_folder(app, &m(app, "rem_f")).is_some_and(|f| Rc::ptr_eq(&f, &back)));
 
@@ -317,8 +316,8 @@ fn parse_edges() {
                                       // A folder added goes last
     let added = add_folder(app, None, None).unwrap();
     assert!(Rc::ptr_eq(remote_folders(app).last().unwrap(), &added));
-    let icon: &CStr = added.borrow().icon;
-    assert_eq!(icon, c"folder");
+    let icon: &str = added.borrow().icon;
+    assert_eq!(icon, "folder");
     // A machine whose folder is gone is saved at the top level
     find(app, "rem_p").unwrap().borrow_mut().set_folder_id(Some(b"rfold_gone"));
     remote_save(app);

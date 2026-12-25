@@ -20,13 +20,7 @@ use crate::widgets::histogram::{
 };
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
-
-/// A translated text
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
 
 const CHARTS_KEY: &str = "lookin-disk-usage-charts";
 
@@ -56,12 +50,12 @@ fn titled(bx: &gtk4::Box, title: &str, chart: &gtk4::Widget) {
 
 /// The tooltip of a group of files that can be listed in the Deep Search
 /// tab: tip and the hint of the click
-pub fn disk_usage_charts_search_tip(tip: &CStr) -> CString {
+pub fn disk_usage_charts_search_tip(tip: &str) -> String {
     let hint = tr("List These Files in Deep Search (Click / Enter)");
-    let mut t = tip.to_bytes().to_vec();
+    let mut t = tip.as_bytes().to_vec();
     t.push(b'\n');
     t.extend_from_slice(hint.as_bytes());
-    crate::glib::cstring(&t)
+    crate::glib::lossy(&t)
 }
 
 /// One histogram of the groups of node; with searchable, the tooltip of a
@@ -70,24 +64,18 @@ fn fill(
     chart: &gtk4::Widget,
     node: &DiskNode,
     tallies: &[DiskTally],
-    name: fn(i32) -> &'static CStr,
-    label: fn(i32) -> &'static CStr,
+    name: fn(i32) -> &'static str,
+    label: fn(i32) -> &'static str,
     searchable: bool,
 ) {
     let groups = tallies.iter().enumerate().map(|(i, t)| {
-        let mut tip = crate::glib::cstring(&disk_group_tip(name(i as i32), t, node.n_files, node.size));
+        let mut tip = crate::glib::lossy(&disk_group_tip(name(i as i32), t, node.n_files, node.size));
         if searchable && t.count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
         }
         HistogramGroup { label: Some(label(i as i32).to_owned()), tip: Some(tip), count: t.count, size: t.size }
     });
     histogram_show(chart, groups.collect());
-}
-
-/// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
-fn criteria(f: fn(i32) -> (Option<String>, Option<String>), group: i32) -> (Option<CString>, Option<CString>) {
-    let (a, b) = f(group);
-    (a.map(|v| crate::glib::cstring(v.as_bytes())), b.map(|v| crate::glib::cstring(v.as_bytes())))
 }
 
 /// The files of a group of the folder shown, in the Deep Search tab
@@ -100,7 +88,7 @@ fn search_group(c: &Charts, size: bool, group: u32) {
         return;
     }
     let folder = Some(crate::glib::cstring(&folder.path()));
-    let (a, b) = criteria(if size { disk_size_criteria } else { disk_age_criteria }, group as i32);
+    let (a, b) = if size { disk_size_criteria(group as i32) } else { disk_age_criteria(group as i32) };
     search(if size {
         DeepSearchRequest { folder, min_size: a, max_size: b, ..Default::default() }
     } else {
@@ -122,9 +110,9 @@ pub fn disk_usage_charts_new(search: Option<DiskUsageSearchFn>) -> gtk4::Widget 
     let left = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     let right = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     let sizes = histogram_chart();
-    titled(&left, &tr_text("By Size"), &sizes);
+    titled(&left, &tr("By Size"), &sizes);
     let ages = histogram_chart();
-    titled(&right, &tr_text("By Last Change"), &ages);
+    titled(&right, &tr("By Last Change"), &ages);
     sizes.add_css_class("du-histogram");
     ages.add_css_class("du-histogram");
     // Side by side in a wide panel, else one over the other
@@ -161,9 +149,9 @@ pub fn disk_usage_charts_show(charts: &gtk4::Widget, folder: Option<&DiskFolder>
     c.note.set_visible(!files);
     let Some(n) = &n.filter(|_| files) else {
         c.note.set_text(&if folder.is_none() {
-            tr_text("The charts come once the folder is read")
+            tr("The charts come once the folder is read")
         } else {
-            tr_text("(no file)")
+            tr("(no file)")
         });
         return;
     };

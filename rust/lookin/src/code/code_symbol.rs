@@ -5,9 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::ctr_static_cstr;
+use crate::gettext::ctr_static;
 use crate::glib;
-use std::ffi::{CStr, CString};
 
 /// The language of a source file
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -118,13 +117,13 @@ impl SymbolKind {
 /// A definition or declaration found by a scanner
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CodeSymbol {
-    pub name: CString,
+    pub name: String,
     pub kind: SymbolKind,
     pub declaration: bool, // prototype, extern variable, forward declaration
     pub line: i32,         // 0-based
     pub column: i32,       // byte index of the name in its line
-    pub text: CString,     // the source line, trimmed, valid UTF-8
-    pub signature: Option<CString>,
+    pub text: String,      // the source line, trimmed, valid UTF-8
+    pub signature: Option<String>,
 }
 
 impl CodeSymbol {
@@ -146,12 +145,12 @@ impl CodeSymbol {
             }
         }
         CodeSymbol {
-            name: glib::cstring(glib::until_nul(name)),
+            name: glib::lossy(glib::until_nul(name)),
             kind,
             declaration,
             line,
             column,
-            text: glib::cstring(strip(&raw)),
+            text: glib::lossy(strip(&raw)),
             signature: None,
         }
     }
@@ -316,54 +315,54 @@ pub fn code_lang_family(lang: CodeLang) -> CodeLang {
 }
 
 /// Short name for messages ("C", "Python"...)
-pub fn code_lang_name(lang: CodeLang) -> &'static CStr {
-    let name: &'static CStr = match lang {
-        CodeLang::C => c"C",
-        CodeLang::Cpp => c"C++",
-        CodeLang::Java => c"Java",
-        CodeLang::Csharp => c"C#",
-        CodeLang::Python => c"Python",
-        CodeLang::Shell => c"Shell",
-        CodeLang::Js => c"JavaScript",
-        CodeLang::Go => c"Go",
-        CodeLang::Rust => c"Rust",
-        CodeLang::Lua => c"Lua",
-        CodeLang::Ruby => c"Ruby",
-        CodeLang::Make => c"Makefile",
-        CodeLang::Objc => c"Objective-C",
-        CodeLang::Php => c"PHP",
-        CodeLang::Perl => c"Perl",
-        CodeLang::Kotlin => c"Kotlin",
-        CodeLang::Swift => c"Swift",
-        CodeLang::Scala => c"Scala",
-        CodeLang::Dart => c"Dart",
-        CodeLang::Haskell => c"Haskell",
-        CodeLang::Elixir => c"Elixir",
-        CodeLang::Erlang => c"Erlang",
-        CodeLang::Julia => c"Julia",
-        CodeLang::R => c"R",
-        CodeLang::Tcl => c"Tcl",
-        CodeLang::Latex => c"LaTeX",
-        _ => c"text",
+pub fn code_lang_name(lang: CodeLang) -> &'static str {
+    let name: &'static str = match lang {
+        CodeLang::C => "C",
+        CodeLang::Cpp => "C++",
+        CodeLang::Java => "Java",
+        CodeLang::Csharp => "C#",
+        CodeLang::Python => "Python",
+        CodeLang::Shell => "Shell",
+        CodeLang::Js => "JavaScript",
+        CodeLang::Go => "Go",
+        CodeLang::Rust => "Rust",
+        CodeLang::Lua => "Lua",
+        CodeLang::Ruby => "Ruby",
+        CodeLang::Make => "Makefile",
+        CodeLang::Objc => "Objective-C",
+        CodeLang::Php => "PHP",
+        CodeLang::Perl => "Perl",
+        CodeLang::Kotlin => "Kotlin",
+        CodeLang::Swift => "Swift",
+        CodeLang::Scala => "Scala",
+        CodeLang::Dart => "Dart",
+        CodeLang::Haskell => "Haskell",
+        CodeLang::Elixir => "Elixir",
+        CodeLang::Erlang => "Erlang",
+        CodeLang::Julia => "Julia",
+        CodeLang::R => "R",
+        CodeLang::Tcl => "Tcl",
+        CodeLang::Latex => "LaTeX",
+        _ => "text",
     };
     name
 }
 
 /// "function", "macro", "field"...
-pub fn code_symbol_kind_name(kind: SymbolKind) -> &'static CStr {
+pub fn code_symbol_kind_name(kind: SymbolKind) -> &'static str {
     match kind {
-        SymbolKind::Function => ctr_static_cstr("symbol kind", "function"),
-        SymbolKind::Method => ctr_static_cstr("symbol kind", "method"),
-        SymbolKind::Macro => ctr_static_cstr("symbol kind", "macro"),
-        SymbolKind::Type => ctr_static_cstr("symbol kind", "type"),
-        SymbolKind::Class => ctr_static_cstr("symbol kind", "class"),
-        SymbolKind::Variable => ctr_static_cstr("symbol kind", "variable"),
-        SymbolKind::Constant => ctr_static_cstr("symbol kind", "constant"),
-        SymbolKind::Field => ctr_static_cstr("symbol kind", "field"),
-        SymbolKind::Module => ctr_static_cstr("symbol kind", "module"),
-        SymbolKind::Target => ctr_static_cstr("symbol kind", "target"),
-        SymbolKind::Label => ctr_static_cstr("symbol kind", "label"),
-        SymbolKind::Reference => ctr_static_cstr("symbol kind", "bibliography entry"),
+        SymbolKind::Function => ctr_static("symbol kind", "function"),
+        SymbolKind::Method => ctr_static("symbol kind", "method"),
+        SymbolKind::Macro => ctr_static("symbol kind", "macro"),
+        SymbolKind::Type => ctr_static("symbol kind", "type"),
+        SymbolKind::Class => ctr_static("symbol kind", "class"),
+        SymbolKind::Variable => ctr_static("symbol kind", "variable"),
+        SymbolKind::Constant => ctr_static("symbol kind", "constant"),
+        SymbolKind::Field => ctr_static("symbol kind", "field"),
+        SymbolKind::Module => ctr_static("symbol kind", "module"),
+        SymbolKind::Target => ctr_static("symbol kind", "target"),
+        SymbolKind::Label => ctr_static("symbol kind", "label"),
+        SymbolKind::Reference => ctr_static("symbol kind", "bibliography entry"),
     }
 }
 

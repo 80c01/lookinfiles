@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::gdk::{key, to_lower, ALT_MASK, CONTROL_MASK, SHIFT_MASK};
-use std::ffi::CStr;
 
 /// The keys the lists follow
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -358,10 +357,10 @@ pub fn nav_keys_search_lookup(style: NavStyle, keyval: u32, state: u32) -> Searc
 }
 
 /// The name of a navigation style
-pub fn nav_style_name(style: NavStyle) -> &'static CStr {
+pub fn nav_style_name(style: NavStyle) -> &'static str {
     match style {
-        NavStyle::Vim => c"Vim",
-        NavStyle::Emacs => c"Emacs",
-        _ => c"Notepad",
+        NavStyle::Vim => "Vim",
+        NavStyle::Emacs => "Emacs",
+        _ => "Notepad",
     }
 }

@@ -74,7 +74,7 @@ fn ensure_css() {
         ".ipynb-tab .ipynb-out-prompt { color: @fg_subtle; font-family: @font_code;",
         " font-size: @size_code; }"
     );
-    theme_add_css_str(&crate::glib::cstring(CSS.as_bytes()));
+    theme_add_css_str(CSS);
 }
 
 // --- The tabs of the application ---
@@ -147,9 +147,9 @@ pub fn ipynb_tab_update_info(t: &IpynbTab) {
     if let Some(info) = t.info.opt() {
         info.set_text(&String::from_utf8_lossy(&cells));
     }
-    let kernel = t.doc.borrow().kernel().map(|k| k.to_string_lossy().into_owned());
+    let kernel = t.doc.borrow().kernel().map(|k| k.to_string());
     if let Some(button) = t.kernel_button.opt() {
-        button.set_label(&kernel.unwrap_or_else(|| tr("Choose a Kernel").to_string_lossy().into_owned()));
+        button.set_label(&kernel.unwrap_or_else(|| tr("Choose a Kernel")));
     }
 }
 
@@ -310,7 +310,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     let name = t.name.string().unwrap_or_default();
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let image = file_type_image();
-    file_type_image_update(&image, &crate::glib::cstring(name.as_bytes()), false);
+    file_type_image_update(&image, &name, false);
     bx.append(&image);
     let text = gtk4::Label::new(Some(&name));
     t.label_text.put(&text);
@@ -402,7 +402,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     status_bar.append(&status);
     t.status.put(&status);
     let info = gtk4::Label::new(None);
-    info.set_tooltip_text(Some(&tr("Shift+Enter: run the cell and go to the next; Ctrl+Enter: run it; Double-click or Enter: edit a rendered Markdown cell; Ctrl+Up / Ctrl+Down: previous / next cell; Alt+Up / Alt+Down: move the cell; Alt+Enter: new code cell; Alt+Delete: delete the cell; Ctrl+Shift+Up / Ctrl+Shift+Down, Shift+click on a cell's head: select cells; Ctrl+Shift+C / X / V: copy, cut, paste cells; Ctrl+Shift+M: merge cells; Tab after a word or Ctrl+Space: complete it (by the kernel)").to_string_lossy()));
+    info.set_tooltip_text(Some(&tr("Shift+Enter: run the cell and go to the next; Ctrl+Enter: run it; Double-click or Enter: edit a rendered Markdown cell; Ctrl+Up / Ctrl+Down: previous / next cell; Alt+Up / Alt+Down: move the cell; Alt+Enter: new code cell; Alt+Delete: delete the cell; Ctrl+Shift+Up / Ctrl+Shift+Down, Shift+click on a cell's head: select cells; Ctrl+Shift+C / X / V: copy, cut, paste cells; Ctrl+Shift+M: merge cells; Tab after a word or Ctrl+Space: complete it (by the kernel)")));
     status_bar.append(&info);
     t.info.put(&info);
     page.append(&status_bar);
@@ -436,7 +436,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     // Shown as in a new editor tab (Preferences → Editor)
     ipynb_tagbar_set_shown(t, app.settings.get().tagbar);
     t.set_status(
-        &if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.to_string_lossy(),
+        if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.as_str(),
         false,
     );
     (tab, page)

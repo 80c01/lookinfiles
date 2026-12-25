@@ -26,8 +26,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::rc::Rc;
 
-pub const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
-pub const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
+pub const LOCAL_MACHINE_ROW: &str = "local_machine";
+pub const LOCAL_DISKS_ROW: &str = "machine_disks";
 const MACHINE: &str = "local_machine";
 const DISKS_ROW: &str = "machine_disks";
 const DISK_ROW: &str = "disk";
@@ -92,10 +92,10 @@ fn span(color: i32, text: &[u8]) -> Vec<u8> {
 }
 
 fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
-    let Some(row) = parent.append(DISK_ROW, v.name.to_bytes(), v.name.to_bytes(), v.id.to_bytes()) else { return };
-    row.set_glyph(disk_volume_glyph(v.kind).to_bytes());
+    let Some(row) = parent.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
+    row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
     let badge = match &v.path {
-        Some(path) if *path != v.name => Some(span(PAL_FG_SUBTLE as i32, path.to_bytes())),
+        Some(path) if path.to_bytes() != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path.to_bytes())),
         Some(_) => None,
         None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
     };
@@ -114,7 +114,7 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
     let host = glib::host_name();
     let row = parent.append_container(MACHINE, host.as_bytes(), host.as_bytes(), b"")?;
     row.set_glyph(b"computer");
-    let this = glib::markup_escape_text(&tr("This computer").to_string_lossy());
+    let this = glib::markup_escape_text(&tr("This computer"));
     let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
     let subtle = palette_color(PAL_FG_SUBTLE as i32);
     let badge = if local_machine_is_current(app) {
@@ -256,7 +256,7 @@ pub fn local_machine_open_terminal(app: App) {
 
 // ---- Disks: open, mount, unmount, eject --------------------------------
 
-fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
+fn notice_error(format: &str, name: &[u8], error: &glib::Error) {
     let Some(app) = APP.get() else { return };
     if error.matches(gio::IOErrorEnum::FailedHandled) {
         return;
@@ -267,7 +267,7 @@ fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
 fn mount_disk(v: &DiskVolume) {
     let Some(volume) = v.volume.as_ref().filter(|_| v.can_mount) else { return };
     let op = gio::MountOperation::new();
-    let name = v.name.to_bytes().to_vec();
+    let name = v.name.as_bytes().to_vec();
     volume.mount(
         gio::MountMountFlags::NONE,
         Some(&op),
@@ -299,7 +299,7 @@ fn path_under(path: Option<&[u8]>, dir: &[u8]) -> bool {
 fn unmount_disk(app: App, v: &DiskVolume) {
     let Some(mount) = v.mount.as_ref().filter(|_| v.can_eject || v.can_unmount) else {
         if v.path.is_some() {
-            notice(app, &g::printf_s(&tr("%s cannot be unmounted"), v.name.to_bytes()));
+            notice(app, &g::printf_s(&tr("%s cannot be unmounted"), v.name.as_bytes()));
         }
         return;
     };
@@ -310,7 +310,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
         reload_directory(app, &g::path_bytes(&glib::home_dir()));
     }
     let op = gio::MountOperation::new();
-    let name = v.name.to_bytes().to_vec();
+    let name = v.name.as_bytes().to_vec();
     if v.can_eject {
         mount.eject_with_operation(gio::MountUnmountFlags::NONE, Some(&op), None::<&gio::Cancellable>, move |res| {
             match res {

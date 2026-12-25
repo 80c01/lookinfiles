@@ -96,7 +96,7 @@ fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key:
         if node.entry < 0 {
             d.group = true;
             d.kind = node.group;
-            d.name = code_outline_group_label(node.group).to_string_lossy().into_owned();
+            d.name = code_outline_group_label(node.group).to_string();
         } else {
             let e = &entries[node.entry as usize];
             d.name = e.name.clone();
@@ -335,9 +335,9 @@ fn update_collapse_button(p: &Inner) {
         return;
     }
     p.collapse_shown.set(expanded);
-    icon_button_content(&p.collapse_button, if expanded { c"pan-up" } else { c"pan-down" }, None);
+    icon_button_content(&p.collapse_button, if expanded { "pan-up" } else { "pan-down" }, None);
     let tip = if expanded { tr("Collapse All (c)") } else { tr("Expand All (c)") };
-    p.collapse_button.set_tooltip_text(Some(&tip.to_string_lossy()));
+    p.collapse_button.set_tooltip_text(Some(tip.as_str()));
 }
 
 pub(super) fn queue_collapse_button(p: &Rc<Inner>) {
@@ -514,9 +514,8 @@ fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
 /// The detail of a symbol: its kind in file order, then "declaration" or
 /// its detail
 fn symbol_detail(p: &Inner, d: &ItemData) -> Option<String> {
-    let kind =
-        (p.sort.get() == OutlineSort::Line).then(|| code_symbol_kind_name(d.kind).to_string_lossy().into_owned());
-    let extra = if d.declaration { Some(tr("declaration").to_string_lossy().into_owned()) } else { d.detail.clone() };
+    let kind = (p.sort.get() == OutlineSort::Line).then(|| code_symbol_kind_name(d.kind).to_string());
+    let extra = if d.declaration { Some(tr("declaration")) } else { d.detail.clone() };
     match (kind, extra) {
         (Some(k), Some(e)) => Some(format!("{k} · {e}")),
         (k, e) => k.or(e),
@@ -571,9 +570,9 @@ fn on_unbind(item: &gtk::ListItem) {
 
 fn update_sort_button(p: &Inner) {
     let by_kind = p.sort.get() == OutlineSort::Kind;
-    icon_button_content(&p.sort_button, if by_kind { c"view-list-ordered" } else { c"view-list-bullet" }, None);
+    icon_button_content(&p.sort_button, if by_kind { "view-list-ordered" } else { "view-list-bullet" }, None);
     let tip = if by_kind { tr("Sort By Line (s)") } else { tr("Group By Kind (s)") };
-    p.sort_button.set_tooltip_text(Some(&tip.to_string_lossy()));
+    p.sort_button.set_tooltip_text(Some(tip.as_str()));
 }
 
 pub(super) fn toggle_sort(p: &Inner) {
@@ -667,17 +666,17 @@ impl OutlinePane {
         panel.set_size_request(MIN_WIDTH, -1);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         header.add_css_class("tagbar-header");
-        let title = gtk::Label::new(Some(&tr("Symbols").to_string_lossy()));
+        let title = gtk::Label::new(Some(&tr("Symbols")));
         title.add_css_class("tagbar-title");
         title.set_xalign(0.0);
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         title.set_hexpand(true);
         header.append(&title);
-        let sort_button = icon_button(c"view-list-ordered", None);
+        let sort_button = icon_button("view-list-ordered", None);
         header.append(&sort_button);
-        let collapse_button = icon_button(c"pan-up", None);
+        let collapse_button = icon_button("pan-up", None);
         header.append(&collapse_button);
-        let close = icon_button(c"window-close", Some(&tr("Hide Tagbar (q)")));
+        let close = icon_button("window-close", Some(&tr("Hide Tagbar (q)")));
         header.append(&close);
         panel.append(&header);
 
@@ -890,12 +889,12 @@ impl OutlinePane {
         p.entries.replace(Some(entries));
         p.jumped.set(-1);
         let title = if headings { tr("Headings") } else { tr("Symbols") };
-        p.title.set_text(&title.to_string_lossy());
+        p.title.set_text(title.as_str());
         // The scanner name is a tooltip so the header stays narrow
         p.title.set_tooltip_text(if headings { None } else { source });
         p.sort_button.set_visible(!headings);
         let empty = if headings { tr("No headings in this file") } else { tr("No symbols in this file") };
-        p.empty.set_text(&empty.to_string_lossy());
+        p.empty.set_text(empty.as_str());
         p.stack.set_visible_child_name(if any { "list" } else { "empty" });
         rebuild(p);
     }

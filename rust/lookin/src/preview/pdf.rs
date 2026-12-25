@@ -124,47 +124,47 @@ mod with_poppler {
         if missing("pdf_header") {
             text_tag_create(
                 buffer,
-                Some(c"pdf_header"),
+                Some("pdf_header"),
                 false,
                 &[
-                    (c"justification", center),
-                    (c"weight", TagVal::I(WEIGHT_BOLD)),
-                    (c"scale", TagVal::D(FONT_SCALE_TITLE)),
-                    (c"foreground", TagVal::S(c"@fg_strong")),
+                    ("justification", center),
+                    ("weight", TagVal::I(WEIGHT_BOLD)),
+                    ("scale", TagVal::D(FONT_SCALE_TITLE)),
+                    ("foreground", TagVal::S("@fg_strong")),
                 ],
             );
         }
         if missing("pdf_meta") {
             text_tag_create(
                 buffer,
-                Some(c"pdf_meta"),
+                Some("pdf_meta"),
                 false,
                 &[
-                    (c"justification", center),
-                    (c"foreground", TagVal::S(c"@fg_subtle")),
-                    (c"scale", TagVal::D(FONT_SCALE_SMALL)),
+                    ("justification", center),
+                    ("foreground", TagVal::S("@fg_subtle")),
+                    ("scale", TagVal::D(FONT_SCALE_SMALL)),
                 ],
             );
         }
         if missing("pdf_page_badge") {
             text_tag_create(
                 buffer,
-                Some(c"pdf_page_badge"),
+                Some("pdf_page_badge"),
                 false,
                 &[
-                    (c"justification", center),
-                    (c"weight", TagVal::I(WEIGHT_BOLD)),
-                    (c"foreground", TagVal::S(c"@fg_muted")),
-                    (c"scale", TagVal::D(FONT_SCALE_SMALL)),
+                    ("justification", center),
+                    ("weight", TagVal::I(WEIGHT_BOLD)),
+                    ("foreground", TagVal::S("@fg_muted")),
+                    ("scale", TagVal::D(FONT_SCALE_SMALL)),
                 ],
             );
         }
         if missing("pdf_text_header") {
             text_tag_create(
                 buffer,
-                Some(c"pdf_text_header"),
+                Some("pdf_text_header"),
                 false,
-                &[(c"weight", TagVal::I(WEIGHT_BOLD)), (c"foreground", TagVal::S(c"@fg_strong"))],
+                &[("weight", TagVal::I(WEIGHT_BOLD)), ("foreground", TagVal::S("@fg_strong"))],
             );
         }
     }
@@ -375,10 +375,10 @@ mod with_poppler {
         let meta_text = match task.doc_author.as_deref().filter(|a| !a.is_empty()) {
             Some(author) => printf_strs(
                 &tr("By %1$s  •  %2$s  •  %3$s  •  %4$s%5$s\n\n"),
-                &[author, &type_text, &pages_text, &task.size_str, mode_hint.to_bytes()],
+                &[author, &type_text, &pages_text, &task.size_str, mode_hint.as_bytes()],
             ),
             None => {
-                printf_strs(c"%s  •  %s  •  %s%s\n\n", &[&type_text, &pages_text, &task.size_str, mode_hint.to_bytes()])
+                printf_strs("%s  •  %s  •  %s%s\n\n", &[&type_text, &pages_text, &task.size_str, mode_hint.as_bytes()])
             }
         };
         insert_tagged(buffer, iter, &meta_text, "pdf_meta");
@@ -395,7 +395,7 @@ mod with_poppler {
             if !page_text.is_empty() {
                 buffer.insert(iter, &text(page_text));
             } else {
-                buffer.insert(iter, &text(tr("(no text on this page)\n").to_bytes()));
+                buffer.insert(iter, &text(tr("(no text on this page)\n").as_bytes()));
             }
             buffer.insert(iter, "\n\n");
         }
@@ -559,7 +559,7 @@ mod with_poppler {
             }
         };
         for (label, action) in [(tr("Copy Selected Text"), "pdf.copy-text"), (tr("Go to Page…"), "pdf.go-to-page")] {
-            let item = gio::MenuItem::new(Some(&label.to_string_lossy()), Some(action));
+            let item = gio::MenuItem::new(Some(label.as_str()), Some(action));
             item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
             menu.append_item(&item);
         }

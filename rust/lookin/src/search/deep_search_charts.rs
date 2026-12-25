@@ -19,7 +19,7 @@ use crate::core::date_bins::{
 use crate::core::disk_scan::{disk_size_bounds, disk_size_of, DiskTally, DISK_SIZE_COUNT};
 use crate::core::disk_stats::{disk_group_tip, disk_size_texts};
 use crate::gettext::tr;
-use crate::glib::{cstring, printf_s};
+use crate::glib::printf_s;
 use crate::search::deep_search::DeepHit;
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::widgets::histogram::{
@@ -114,7 +114,7 @@ impl State {
                 let tip = disk_group_tip(name, &self.sizes[g], self.n_files, self.size);
                 HistogramGroup {
                     label: Some(label.to_owned()),
-                    tip: Some(cstring(&tip)),
+                    tip: Some(crate::glib::lossy(&tip)),
                     count: self.sizes[g].count,
                     size: self.sizes[g].size,
                 }
@@ -169,10 +169,10 @@ impl State {
                 // TRANSLATORS: a bar of the dates: the files of this year and of the years before
                 name = printf_s(&tr("%s and before"), &name);
             }
-            let tip = disk_group_tip(&cstring(&name), &g.tally, self.n_files, self.size);
+            let tip = disk_group_tip(&crate::glib::lossy(&name), &g.tally, self.n_files, self.size);
             bins.push(HistogramGroup {
-                label: Some(cstring(&label)),
-                tip: Some(cstring(&tip)),
+                label: Some(crate::glib::lossy(&label)),
+                tip: Some(crate::glib::lossy(&tip)),
                 count: g.tally.count,
                 size: g.tally.size,
             });
@@ -272,22 +272,22 @@ pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'stat
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     bx.add_css_class("ds-charts");
     let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files").to_string_lossy()));
+    let hint = gtk4::Label::new(Some(&tr("Click a bar to list only its files")));
     hint.set_xalign(0.0);
     hint.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     hint.set_hexpand(true);
     hint.add_css_class("ds-chart-hint");
     head.append(&hint);
-    let show_all = icon_button(c"edit-clear", Some(&tr("List Every Result Again")));
-    icon_button_content(&show_all, c"edit-clear", Some(&tr("Show All")));
+    let show_all = icon_button("edit-clear", Some(&tr("List Every Result Again")));
+    icon_button_content(&show_all, "edit-clear", Some(&tr("Show All")));
     show_all.set_visible(false);
     head.append(&show_all);
     bx.append(&head);
 
     let sizes_chart = histogram_chart();
-    let sizes = column(&tr("By Size").to_string_lossy(), &sizes_chart);
+    let sizes = column(&tr("By Size"), &sizes_chart);
     let dates_chart = histogram_chart();
-    let dates = column(&tr("By Last Change").to_string_lossy(), &dates_chart);
+    let dates = column(&tr("By Last Change"), &dates_chart);
     // Side by side in a wide panel, else one over the other
     let pair = histogram_pair(&sizes, &dates);
     pair.set_vexpand(true); // the height the pane gives

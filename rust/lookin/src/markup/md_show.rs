@@ -23,7 +23,7 @@ const PANGO_SCALE: i32 = gtk4::pango::SCALE;
 mod gsv {
     use super::*;
 
-    /// GtkSourceView language id of a code fence info string ("c", "py", "bash"...)
+    /// GtkSourceView language id of a code fence info string ("", "py", "bash"...)
     fn code_language(info: &[u8]) -> Option<Vec<u8>> {
         let info = crate::glib::until_nul(info);
         if info.is_empty() {
@@ -185,12 +185,12 @@ pub fn md_out_show(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, md:
     }
     // Tags by name, looked up once per name
     let table = buffer.tag_table();
-    let mut last_name: Option<&'static std::ffi::CStr> = None;
+    let mut last_name: Option<&'static str> = None;
     let mut last_tag: Option<gtk4::TextTag> = None;
     for span in &md.spans {
         if !last_name.is_some_and(|n| std::ptr::eq(n, span.tag)) {
             last_name = Some(span.tag); // interned
-            last_tag = span.tag.to_str().ok().and_then(|n| table.lookup(n));
+            last_tag = table.lookup(span.tag);
         }
         if let Some(tag) = &last_tag {
             let a = buffer.iter_at_offset(span.start);

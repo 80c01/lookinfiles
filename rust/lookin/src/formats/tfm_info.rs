@@ -6,12 +6,11 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocTable, DocWriter};
-use std::ffi::{CStr, CString};
 
 /// What a font metric, virtual font or Type 1 font file declares
 #[derive(Debug)]
 pub struct TfmInfo {
-    pub format: &'static CStr,
+    pub format: &'static str,
     pub font_family: Option<Vec<u8>>,
     pub coding_scheme: Option<Vec<u8>>,
     pub full_name: Option<Vec<u8>>,
@@ -52,7 +51,7 @@ fn fix_to_double(fix: u32) -> f64 {
 }
 
 /// A new TfmInfo with only its format set
-fn new_info(format: &'static CStr) -> TfmInfo {
+fn new_info(format: &'static str) -> TfmInfo {
     TfmInfo {
         format,
         font_family: None,
@@ -83,7 +82,7 @@ fn new_info(format: &'static CStr) -> TfmInfo {
     }
 }
 
-fn fail(message: CString) -> Result<TfmInfo, Vec<u8>> {
+fn fail(message: String) -> Result<TfmInfo, Vec<u8>> {
     Err(message.into_bytes())
 }
 
@@ -108,7 +107,7 @@ fn parse_tfm(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
     if lf < 6 + lh || ec + 1 < bc {
         return fail(tr("invalid TFM header dimensions"));
     }
-    let mut info = new_info(c"TeX Font Metric (.tfm)");
+    let mut info = new_info("TeX Font Metric (.tfm)");
     let i = &mut info;
     i.bc = bc;
     i.ec = ec;
@@ -162,7 +161,7 @@ fn parse_vf(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
     if 3 + k + 8 > len {
         return fail(tr("truncated VF header"));
     }
-    let mut info = new_info(c"TeX Virtual Font (.vf)");
+    let mut info = new_info("TeX Virtual Font (.vf)");
     if k > 0 {
         info.comment = text_of(&data[3..3 + k]);
     }
@@ -203,7 +202,7 @@ fn parse_pfb(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
         seg_len = len - 6;
     }
     let ascii = glib::until_nul(&data[6..6 + seg_len]);
-    let mut info = new_info(c"PostScript Type 1 (.pfb)");
+    let mut info = new_info("PostScript Type 1 (.pfb)");
     info.font_family = extract_ps_key(ascii, b"/FamilyName").or_else(|| extract_ps_key(ascii, b"/FontName"));
     info.full_name = extract_ps_key(ascii, b"/FullName");
     info.coding_scheme = extract_ps_key(ascii, b"/Encoding");
@@ -227,7 +226,7 @@ pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
     let i = tfm_info_parse(data)?;
     doc.set_layout(true, false);
 
-    doc.field(tr("Format").as_bytes(), i.format.to_bytes());
+    doc.field(tr("Format").as_bytes(), i.format.as_bytes());
     if let Some(v) = &i.font_family {
         doc.field(tr("Family").as_bytes(), v);
     }
@@ -241,7 +240,7 @@ pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
         doc.field(tr("Coding scheme").as_bytes(), v);
     }
     if i.design_size > 0.0 {
-        doc.field(tr("Design size").as_bytes(), &glib::printf_f(c"%.2f pt", &[i.design_size]));
+        doc.field(tr("Design size").as_bytes(), &glib::printf_f("%.2f pt", &[i.design_size]));
     }
     if i.checksum != 0 {
         doc.field(tr("Checksum").as_bytes(), format!("0x{:08X}", i.checksum).as_bytes());
@@ -257,10 +256,10 @@ pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
             tr("Normal space").as_bytes(),
             &glib::printf_f(&tr("%1$.4f (stretch %2$.4f, shrink %3$.4f)"), &[i.space, i.space_stretch, i.space_shrink]),
         );
-        doc.field(tr("x-height (ex)").as_bytes(), &glib::printf_f(c"%.4f", &[i.x_height]));
-        doc.field(tr("Quad width (em)").as_bytes(), &glib::printf_f(c"%.4f", &[i.quad]));
+        doc.field(tr("x-height (ex)").as_bytes(), &glib::printf_f("%.4f", &[i.x_height]));
+        doc.field(tr("Quad width (em)").as_bytes(), &glib::printf_f("%.4f", &[i.quad]));
         if i.slant != 0.0 {
-            doc.field(tr("Slant ratio").as_bytes(), &glib::printf_f(c"%.4f", &[i.slant]));
+            doc.field(tr("Slant ratio").as_bytes(), &glib::printf_f("%.4f", &[i.slant]));
         }
     }
     if i.nw > 0 || i.nh > 0 || i.nd > 0 {
@@ -271,18 +270,18 @@ pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
         table.set_right_aligned(1);
         table.set_max_cell_width(50);
         let tables = [
-            (c"Width (nw)", i.nw, tr("Character widths")),
-            (c"Height (nh)", i.nh, tr("Character heights")),
-            (c"Depth (nd)", i.nd, tr("Character depths")),
-            (c"Italic (ni)", i.ni, tr("Italic corrections")),
-            (c"Lig/Kern (nl)", i.nl, tr("Ligature and kerning steps")),
-            (c"Kern (nk)", i.nk, tr("Kerning distances")),
-            (c"Extensible (ne)", i.ne, tr("Extensible character recipes")),
-            (c"Param (np)", i.np, tr("Font parameter words")),
+            ("Width (nw)", i.nw, tr("Character widths")),
+            ("Height (nh)", i.nh, tr("Character heights")),
+            ("Depth (nd)", i.nd, tr("Character depths")),
+            ("Italic (ni)", i.ni, tr("Italic corrections")),
+            ("Lig/Kern (nl)", i.nl, tr("Ligature and kerning steps")),
+            ("Kern (nk)", i.nk, tr("Kerning distances")),
+            ("Extensible (ne)", i.ne, tr("Extensible character recipes")),
+            ("Param (np)", i.np, tr("Font parameter words")),
         ];
         for (name, words, desc) in &tables {
             if *words > 0 {
-                table.add_row(&[name.to_bytes(), words.to_string().as_bytes(), desc.as_bytes()]);
+                table.add_row(&[name.as_bytes(), words.to_string().as_bytes(), desc.as_bytes()]);
             }
         }
         doc.add_table(&table);

@@ -4,7 +4,6 @@
 
 use crate::support::{tmp_dir, Suite};
 use lookin::git::git_stash_tags::*;
-use std::ffi::CString;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -69,8 +68,8 @@ fn oid_str(id: &Oid) -> String {
     id.to_string()
 }
 
-fn text(p: Option<&CString>) -> Option<&str> {
-    p.map(|p| p.to_str().unwrap())
+fn text(p: Option<&String>) -> Option<&str> {
+    p.map(String::as_str)
 }
 
 fn read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
@@ -139,7 +138,7 @@ fn tags() {
 }
 
 fn show_stash(root: &[u8], s: &GitStashInfo) -> Option<String> {
-    git_show_stash(root, s.hash.to_bytes(), s.untracked_hash.as_ref().map(|u| u.to_bytes()))
+    git_show_stash(root, s.hash.as_bytes(), s.untracked_hash.as_ref().map(|u| u.as_bytes()))
         .map(|t| String::from_utf8(t).unwrap())
 }
 

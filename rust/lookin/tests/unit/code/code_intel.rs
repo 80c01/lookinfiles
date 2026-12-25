@@ -160,13 +160,10 @@ fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
 }
 
 fn provides(w: &World, when: IntelState, provider: Option<&str>) -> bool {
-    let p = provider.map(cstr);
-    code_intel_provides(w.app, &w.tab, when, p.as_deref())
+    code_intel_provides(w.app, &w.tab, when, provider)
 }
 
 fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) -> i64 {
-    let p = provider.map(cstr);
-    let m = cstr(method);
     let destroy = std::rc::Rc::new(Destroy(n));
     let for_params = destroy.clone();
     let params = move |path: &CStr, _utf8| {
@@ -177,7 +174,7 @@ fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) 
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
-    code_intel_request_with(app, tab, IntelState::Ready, p.as_deref(), &m, params, answer)
+    code_intel_request_with(app, tab, IntelState::Ready, provider, method, params, answer)
 }
 
 fn none() {

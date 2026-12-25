@@ -382,11 +382,11 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     let Some(node) = node else { return };
     if node.unreadable {
         let label = if top { tr("(cannot read directory)") } else { tr("  (cannot read directory)") };
-        append_placeholder(parent, b"(cannot read directory)", label.to_bytes(), node.dirname.to_bytes());
+        append_placeholder(parent, b"(cannot read directory)", label.as_bytes(), node.dirname.to_bytes());
         return;
     }
     if node.entries.is_empty() && !top {
-        append_placeholder(parent, b"(empty)", tr("  (empty)").to_bytes(), b"");
+        append_placeholder(parent, b"(empty)", tr("  (empty)").as_bytes(), b"");
         return;
     }
     // The whole level in one model change: the view handles one insertion,

@@ -8,7 +8,7 @@ use crate::core::vfs::vfs_exec_output;
 use crate::git::git_state::{git_state_make, GitState};
 use crate::git::git_utils::FileTracking;
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
@@ -87,7 +87,11 @@ pub fn git_remote_parse_branches(data: &[u8]) -> Vec<GitBranchInfo> {
         if name.is_empty() || (remote && name.ends_with(b"/HEAD")) {
             continue;
         }
-        out.push(GitBranchInfo { name: cstring(name), is_head: line.first() == Some(&b'*'), is_remote: remote });
+        out.push(GitBranchInfo {
+            name: crate::glib::lossy(name),
+            is_head: line.first() == Some(&b'*'),
+            is_remote: remote,
+        });
     }
     // Local ones first, then by name (stable, as g_ptr_array_sort())
     out.sort_by(|x, y| x.is_remote.cmp(&y.is_remote).then_with(|| x.name.cmp(&y.name)));

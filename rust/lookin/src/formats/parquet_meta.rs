@@ -6,7 +6,6 @@
 
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::CStr;
 
 /// The repeated levels described in a leaf
 pub const MAX_REP: usize = 8;
@@ -828,25 +827,25 @@ pub fn parquet_page_header_parse(d: &[u8], h: &mut ParquetPageHeader) -> usize {
 
 // --- Names ---
 
-pub fn parquet_codec_name(codec: i32) -> &'static CStr {
-    const NAMES: [&CStr; 8] = [c"UNCOMPRESSED", c"SNAPPY", c"GZIP", c"LZO", c"BROTLI", c"LZ4", c"ZSTD", c"LZ4_RAW"];
-    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
+pub fn parquet_codec_name(codec: i32) -> &'static str {
+    const NAMES: [&str; 8] = ["UNCOMPRESSED", "SNAPPY", "GZIP", "LZO", "BROTLI", "LZ4", "ZSTD", "LZ4_RAW"];
+    usize::try_from(codec).ok().and_then(|i| NAMES.get(i)).unwrap_or(&"?")
 }
 
-pub fn parquet_encoding_name(e: i32) -> &'static CStr {
-    const NAMES: [&CStr; 10] = [
-        c"PLAIN",
-        c"GROUP_VAR_INT",
-        c"PLAIN_DICTIONARY",
-        c"RLE",
-        c"BIT_PACKED",
-        c"DELTA_BINARY_PACKED",
-        c"DELTA_LENGTH_BYTE_ARRAY",
-        c"DELTA_BYTE_ARRAY",
-        c"RLE_DICTIONARY",
-        c"BYTE_STREAM_SPLIT",
+pub fn parquet_encoding_name(e: i32) -> &'static str {
+    const NAMES: [&str; 10] = [
+        "PLAIN",
+        "GROUP_VAR_INT",
+        "PLAIN_DICTIONARY",
+        "RLE",
+        "BIT_PACKED",
+        "DELTA_BINARY_PACKED",
+        "DELTA_LENGTH_BYTE_ARRAY",
+        "DELTA_BYTE_ARRAY",
+        "RLE_DICTIONARY",
+        "BYTE_STREAM_SPLIT",
     ];
-    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&c"?")
+    usize::try_from(e).ok().and_then(|i| NAMES.get(i)).unwrap_or(&"?")
 }
 
 fn node_type(n: &ParquetNode) -> String {

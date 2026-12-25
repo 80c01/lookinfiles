@@ -71,12 +71,8 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c"#git-commit-box textview, #git-commit-box textview text { background-color: @bg_input; color: @fg; }#git-commit-box .git-commit-frame { border: 1px solid @border; border-radius: 4px; }#git-commit-box .git-commit-frame:focus-within { border-color: @focus_ring; }#git-commit-box label.git-commit-placeholder { color: @fg_faint; }#git-commit-box label.git-commit-error { color: @error; }#git-commit-box label.git-commit-done { color: @fg_subtle; }",
+        "#git-commit-box textview, #git-commit-box textview text { background-color: @bg_input; color: @fg; }#git-commit-box .git-commit-frame { border: 1px solid @border; border-radius: 4px; }#git-commit-box .git-commit-frame:focus-within { border-color: @focus_ring; }#git-commit-box label.git-commit-placeholder { color: @fg_faint; }#git-commit-box label.git-commit-error { color: @error; }#git-commit-box label.git-commit-done { color: @fg_subtle; }",
     );
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 fn message_text(b: &Inner) -> String {
@@ -99,12 +95,12 @@ fn update(b: &Inner) {
         (s.root.is_some(), s.running, s.staged)
     };
     let label = if amending(b) {
-        tr_text("_Amend Last Commit")
+        tr("_Amend Last Commit")
     } else if staged > 0 {
         let format = ntr("_Commit %u File", "_Commit %u Files", staged as u64);
         String::from_utf8_lossy(&printf(&format, &[Arg::U(staged)])).into_owned()
     } else {
-        tr_text("_Commit")
+        tr("_Commit")
     };
     b.button.set_label(&label);
     let can = has_root && !running && !message_empty(b) && (staged > 0 || amending(b));
@@ -169,7 +165,7 @@ fn commit(b: &Rc<Inner>) {
         let nothing = s.root.is_some() && !s.running && s.staged == 0;
         drop(s);
         if nothing && !amending(b) {
-            show_status(b, Some(&tr_text("Nothing is staged to commit: stage files with s")), true);
+            show_status(b, Some(&tr("Nothing is staged to commit: stage files with s")), true);
         }
         return;
     }
@@ -182,7 +178,7 @@ fn commit(b: &Rc<Inner>) {
         s.cancel = Some(cancel.clone());
         s.root.clone().unwrap_or_default()
     };
-    show_status(b, Some(&tr_text("Committing…")), false);
+    show_status(b, Some(&tr("Committing…")), false);
     let weak: Weak<Inner> = Rc::downgrade(b);
     git_write_async(
         &root,
@@ -294,7 +290,7 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
     view.set_right_margin(6);
     view.set_top_margin(4);
     view.set_bottom_margin(4);
-    view.set_tooltip_text(Some(&tr_text("Commit Message (Ctrl+Enter: commit, Esc: back to the list)")));
+    view.set_tooltip_text(Some(&tr("Commit Message (Ctrl+Enter: commit, Esc: back to the list)")));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     view.add_controller(keys.clone());
@@ -306,7 +302,7 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
     scroll.set_propagate_natural_height(true);
     scroll.set_child(Some(&view));
 
-    let placeholder = gtk4::Label::new(Some(&tr_text("Message (Ctrl+Enter to commit)")));
+    let placeholder = gtk4::Label::new(Some(&tr("Message (Ctrl+Enter to commit)")));
     placeholder.add_css_class("git-commit-placeholder");
     placeholder.set_halign(gtk4::Align::Start);
     placeholder.set_valign(gtk4::Align::Start);
@@ -318,10 +314,10 @@ pub fn git_commit_box_new(committed: impl Fn(&[u8]) + 'static, leave: impl Fn() 
     overlay.add_overlay(&placeholder);
     overlay.add_css_class("git-commit-frame");
 
-    let amend = gtk4::CheckButton::with_mnemonic(&tr_text("A_mend"));
-    amend.set_tooltip_text(Some(&tr_text("Replace the last commit (its message is offered)")));
-    let button = gtk4::Button::with_mnemonic(&tr_text("_Commit"));
-    button.set_tooltip_text(Some(&tr_text("Commit Staged Changes (Ctrl+Enter)")));
+    let amend = gtk4::CheckButton::with_mnemonic(&tr("A_mend"));
+    amend.set_tooltip_text(Some(&tr("Replace the last commit (its message is offered)")));
+    let button = gtk4::Button::with_mnemonic(&tr("_Commit"));
+    button.set_tooltip_text(Some(&tr("Commit Staged Changes (Ctrl+Enter)")));
     let status = gtk4::Label::new(None);
     status.set_xalign(0.0);
     status.set_ellipsize(pango::EllipsizeMode::End);

@@ -18,7 +18,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CString;
 use std::rc::{Rc, Weak};
 
 const MAX_ITEMS: usize = 20;
@@ -67,7 +66,7 @@ struct ZorkGame {
     items: [Item; MAX_ITEMS],
 
     // History
-    history: Vec<CString>,
+    history: Vec<String>,
     history_pos: i32,
 }
 
@@ -484,7 +483,7 @@ fn on_entry_activate(game: &RefCell<ZorkGame>, entry: &gtk::Entry) {
     if text.is_empty() {
         return;
     }
-    let text = CString::new(text.as_str()).unwrap_or_default();
+    let text = text.replace('\0', "");
     {
         let mut g = game.borrow_mut();
         // Add to history
@@ -494,7 +493,7 @@ fn on_entry_activate(game: &RefCell<ZorkGame>, entry: &gtk::Entry) {
         g.history.push(text.clone());
         g.history_pos = g.history.len() as i32;
 
-        g.execute_command(text.to_bytes());
+        g.execute_command(text.as_bytes());
     }
     entry.set_text("");
 }
@@ -503,8 +502,8 @@ fn on_entry_key_press(game: &RefCell<ZorkGame>, keyval: gdk::Key) -> glib::Propa
     let mut g = game.borrow_mut();
     let count = g.history.len() as i32;
     let entry = g.entry.clone();
-    let show = |line: &CString| {
-        entry.set_text(&line.to_string_lossy());
+    let show = |line: &String| {
+        entry.set_text(line.as_str());
         entry.set_position(-1);
     };
 

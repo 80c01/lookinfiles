@@ -626,7 +626,7 @@ fn file_text_case() {
     let w = world_new("a.txt", EditorMode::Notepad, "x\ny");
     let t = w.tab.clone();
     assert_eq!(file_text_of(&t), "x\ny");
-    t.final_break.set(Some(c"\r\n"));
+    t.final_break.set(Some("\r\n"));
     assert_eq!(file_text_of(&t), "x\ny\r\n");
     // Vim's fixeol: a break of the line ending, for every view
     let other = EditorTab::new_tab();
@@ -639,11 +639,11 @@ fn file_text_case() {
     list_push(&w.app.editors, &po);
     list_push(&w.app.editors, &ps);
     editor_modes_apply_mode(no_events(), &t, EditorMode::Vim);
-    t.final_break.set(Some(c""));
-    t.line_ending.set(Some(c"Windows (CRLF)"));
+    t.final_break.set(Some(""));
+    t.line_ending.set(Some("Windows (CRLF)"));
     assert_eq!(file_text_of(&t), "x\ny\r\n");
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
-    assert_eq!(po.final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
+    assert_eq!(t.final_break.get(), Some("\r\n"));
+    assert_eq!(po.final_break.get(), Some("\r\n"));
     assert!(ps.final_break.get().is_none());
     // An empty text: no break added
     t.final_break.set(None);
@@ -662,7 +662,7 @@ fn status() {
     let w = world_new("notes.txt", EditorMode::Notepad, "one\ntwo\nthree");
     let t = w.tab.clone();
     let st = st_of(&w);
-    t.line_ending.set(Some(c"Windows (CRLF)"));
+    t.line_ending.set(Some("Windows (CRLF)"));
     cursor_at(&w, 5);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.np_file_label), "notes.txt");

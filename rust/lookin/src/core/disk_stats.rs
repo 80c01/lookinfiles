@@ -5,9 +5,8 @@
 use super::disk_scan::{disk_size_bounds, DiskStats, DiskTally};
 use super::file_types::{file_family_name, file_family_of_kind, file_kind_from_name};
 use crate::core::file_types::FileFamily;
-use crate::gettext::{ntr, tr, tr_static_cstr};
+use crate::gettext::{ntr, tr, tr_static};
 use crate::glib;
-use std::ffi::CStr;
 
 const KIND_COUNT: usize = FileFamily::ALL.len();
 const AGE_COUNT: i32 = 6;
@@ -25,7 +24,7 @@ pub fn disk_kind_of_extension(ext: &[u8]) -> FileFamily {
 }
 
 /// Translated name of a kind
-pub fn disk_kind_name(kind: FileFamily) -> &'static CStr {
+pub fn disk_kind_name(kind: FileFamily) -> &'static str {
     file_family_name(kind)
 }
 
@@ -49,53 +48,52 @@ pub fn disk_stats_top_extensions(st: &DiskStats, n: usize) -> Vec<(Vec<u8>, Disk
 }
 
 /// Translated name of an age group
-pub fn disk_age_name(age: i32) -> &'static CStr {
+pub fn disk_age_name(age: i32) -> &'static str {
     match age {
-        0 => tr_static_cstr("Less than a day"),
-        1 => tr_static_cstr("Less than a week"),
-        2 => tr_static_cstr("Less than a month"),
-        3 => tr_static_cstr("Less than a year"),
-        4 => tr_static_cstr("1 to 3 years"),
-        _ => tr_static_cstr("Over 3 years"),
+        0 => tr_static("Less than a day"),
+        1 => tr_static("Less than a week"),
+        2 => tr_static("Less than a month"),
+        3 => tr_static("Less than a year"),
+        4 => tr_static("1 to 3 years"),
+        _ => tr_static("Over 3 years"),
     }
 }
 
 /// Translated name of a size group
-pub fn disk_size_name(size: i32) -> &'static CStr {
+pub fn disk_size_name(size: i32) -> &'static str {
     match size {
         // TRANSLATORS: a group of files by size: those of 0 bytes
-        0 => tr_static_cstr("Empty"),
+        0 => tr_static("Empty"),
         // TRANSLATORS: groups of files by size; k, M, G are powers of 1024
-        1 => tr_static_cstr("Under 1k"),
-        2 => tr_static_cstr("1k to 10k"),
-        3 => tr_static_cstr("10k to 100k"),
-        4 => tr_static_cstr("100k to 1M"),
-        5 => tr_static_cstr("1M to 10M"),
-        6 => tr_static_cstr("10M to 100M"),
-        7 => tr_static_cstr("100M to 1G"),
-        8 => tr_static_cstr("1G to 10G"),
-        _ => tr_static_cstr("10G and more"),
+        1 => tr_static("Under 1k"),
+        2 => tr_static("1k to 10k"),
+        3 => tr_static("10k to 100k"),
+        4 => tr_static("100k to 1M"),
+        5 => tr_static("1M to 10M"),
+        6 => tr_static("10M to 100M"),
+        7 => tr_static("100M to 1G"),
+        8 => tr_static("1G to 10G"),
+        _ => tr_static("10G and more"),
     }
 }
 
 /// Short label of a size group (the units of the criteria: not translated)
-pub fn disk_size_label(size: i32) -> &'static CStr {
-    const LABELS: [&CStr; SIZE_COUNT as usize] =
-        [c"0", c"<1k", c"1k", c"10k", c"100k", c"1M", c"10M", c"100M", c"1G", c"10G+"];
+pub fn disk_size_label(size: i32) -> &'static str {
+    const LABELS: [&str; SIZE_COUNT as usize] = ["0", "<1k", "1k", "10k", "100k", "1M", "10M", "100M", "1G", "10G+"];
     let i = if (size as u32) < SIZE_COUNT as u32 { size } else { SIZE_HUGE };
     LABELS[i as usize]
 }
 
 /// Short label of an age group
-pub fn disk_age_label(age: i32) -> &'static CStr {
+pub fn disk_age_label(age: i32) -> &'static str {
     match age {
         // TRANSLATORS: short labels of the age groups under the bars of a chart: less than a day, a week...
-        0 => tr_static_cstr("< 1 d"),
-        1 => tr_static_cstr("< 1 w"),
-        2 => tr_static_cstr("< 1 mo"),
-        3 => tr_static_cstr("< 1 y"),
-        4 => tr_static_cstr("1–3 y"),
-        _ => tr_static_cstr("3 y +"),
+        0 => tr_static("< 1 d"),
+        1 => tr_static("< 1 w"),
+        2 => tr_static("< 1 mo"),
+        3 => tr_static("< 1 y"),
+        4 => tr_static("1–3 y"),
+        _ => tr_static("3 y +"),
     }
 }
 
@@ -115,7 +113,7 @@ pub fn disk_format_percent(part: u64, whole: u64) -> String {
     if part > 0 && p < 0.1 {
         return "< 0.1%".to_string();
     }
-    String::from_utf8_lossy(&glib::printf_f(c"%.1f%%", &[p])).into_owned()
+    String::from_utf8_lossy(&glib::printf_f("%.1f%%", &[p])).into_owned()
 }
 
 /// "1 file", "12340 files"
@@ -143,17 +141,17 @@ pub fn disk_age_criteria(age: i32) -> (Option<String>, Option<String>) {
 }
 
 /// disk_size_label() and disk_size_name() of a size group
-pub fn disk_size_texts(size: i32) -> (&'static CStr, &'static CStr) {
+pub fn disk_size_texts(size: i32) -> (&'static str, &'static str) {
     (disk_size_label(size), disk_size_name(size))
 }
 
 /// Tooltip of a group of a histogram
-pub fn disk_group_tip(name: &CStr, t: &DiskTally, all_count: u64, all_size: u64) -> Vec<u8> {
+pub fn disk_group_tip(name: &str, t: &DiskTally, all_count: u64, all_size: u64) -> Vec<u8> {
     let files = disk_format_files(t.count);
     let files_pct = disk_format_percent(t.count, all_count);
     let size = glib::format_size(t.size);
     let size_pct = disk_format_percent(t.size, all_size);
-    let mut tip = name.to_bytes().to_vec();
+    let mut tip = name.as_bytes().to_vec();
     for (sep, s) in [
         (&b"\n"[..], files.as_bytes()),
         (b" (", files_pct.as_bytes()),

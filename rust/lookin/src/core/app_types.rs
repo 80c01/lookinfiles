@@ -59,8 +59,8 @@ pub struct EditorTab {
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
     pub status_bar: Slot<Widget>,
-    pub line_ending: Cell<Option<&'static CStr>>, // None: unknown
-    pub final_break: Cell<Option<&'static CStr>>, // None: unknown
+    pub line_ending: Cell<Option<&'static str>>, // None: unknown
+    pub final_break: Cell<Option<&'static str>>, // None: unknown
     pub view_insert: Slot<TextMark>,
     pub view_bound: Slot<TextMark>,
     pub view_passive: Cell<bool>,
@@ -120,12 +120,12 @@ pub struct VirtualLayout {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchRequest {
     pub folder: Option<CString>,
-    pub extensions: Option<CString>,
-    pub min_size: Option<CString>,
-    pub max_size: Option<CString>,
-    pub after: Option<CString>,
-    pub before: Option<CString>,
-    pub exclude: Option<CString>,
+    pub extensions: Option<String>,
+    pub min_size: Option<String>,
+    pub max_size: Option<String>,
+    pub after: Option<String>,
+    pub before: Option<String>,
+    pub exclude: Option<String>,
 }
 
 /// AppData: the shared application state
@@ -538,9 +538,9 @@ pub struct AreaFile {
 }
 
 /// How a file of an area shows (None: as a file)
-pub type AreaDescribe = std::rc::Rc<dyn Fn(&std::ffi::CStr) -> Option<AreaFile>>;
+pub type AreaDescribe = std::rc::Rc<dyn Fn(&CStr) -> Option<AreaFile>>;
 /// Open a file of an area at a line and byte column (false: as a file)
-pub type AreaOpen = std::rc::Rc<dyn Fn(&std::ffi::CStr, i32, i32) -> bool>;
+pub type AreaOpen = std::rc::Rc<dyn Fn(&CStr, i32, i32) -> bool>;
 
 /// A folder searched in its own way (the notes)
 #[derive(Clone)]

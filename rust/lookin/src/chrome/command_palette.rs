@@ -48,7 +48,6 @@ use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const RESPONSE_RUN: i32 = 1;
@@ -66,14 +65,14 @@ enum CommandFunc {
 }
 
 struct Command {
-    id: &'static str,            // kept in the recent list
-    label: &'static CStr,        // N_(): translated when shown
-    keys: Option<&'static CStr>, // in Notepad mode or globally
+    id: &'static str,           // kept in the recent list
+    label: &'static str,        // N_(): translated when shown
+    keys: Option<&'static str>, // in Notepad mode or globally
     needs_tab: bool,
     run: CommandFunc,
 }
 
-fn msg(tab: &Tab, text: &CStr) {
+fn msg(tab: &Tab, text: &str) {
     crate::editor::editor_modes::mode_message(tab, text);
 }
 
@@ -239,7 +238,7 @@ fn c_task_choose(a: App) {
 }
 fn c_task_stop(a: App) {
     if !task_run_stop(a) {
-        notice(a, Some(tr("No task is running").to_bytes()), false);
+        notice(a, Some(tr("No task is running").as_bytes()), false);
     }
 }
 fn c_terminal(a: App) {
@@ -277,66 +276,66 @@ macro_rules! cmd {
 }
 
 static COMMANDS: [Command; 55] = [
-    cmd!("format", N_(c"Format Document"), c"Shift+Alt+F", true, c_format),
-    cmd!("format-selection", N_(c"Format Selection"), c"Ctrl+K Ctrl+F", true, c_format_sel),
-    cmd!("code-actions", N_(c"Code Actions…"), c"Ctrl+.", true, c_actions),
-    cmd!("rename", N_(c"Rename Symbol…"), c"Shift+F2", true, c_rename),
-    cmd!("definition", N_(c"Go to Definition"), c"F12", true, c_definition),
-    cmd!("declaration", N_(c"Go to Declaration"), c"Ctrl+F12", true, c_declaration),
-    cmd!("references", N_(c"Find All References"), c"Shift+F12", true, c_references),
-    cmd!("implementation", N_(c"Go to Implementations"), c"Ctrl+Shift+F12", true, c_implementation),
-    cmd!("type-definition", N_(c"Go to Type Definition"), None, true, c_type_definition),
-    cmd!("back", N_(c"Go Back"), c"Ctrl+Alt+-", true, c_back),
-    cmd!("forward", N_(c"Go Forward"), c"Ctrl+Shift+-", true, c_forward),
-    cmd!("symbols", N_(c"Go to Symbol in File…"), c"Ctrl+Shift+O", true, c_symbols),
-    cmd!("workspace-symbols", N_(c"Go to Symbol in Project…"), c"Ctrl+Alt+O", true, c_ws_symbols),
-    cmd!("problems", N_(c"Show Problems"), c"Ctrl+Shift+M", true, c_problems),
-    cmd!("next-problem", N_(c"Go to Next Problem"), c"F8", true, c_next_problem),
-    cmd!("previous-problem", N_(c"Go to Previous Problem"), c"Shift+F8", true, c_prev_problem),
-    cmd!("help", N_(c"Show Help Card"), c"Ctrl+K Ctrl+I", true, c_help),
-    cmd!("signature", N_(c"Show Signature"), c"Ctrl+Shift+Space", true, c_signature),
-    cmd!("tagbar", N_(c"Toggle Tagbar"), c"Ctrl+K Ctrl+O", true, c_tagbar),
-    cmd!("expand-selection", N_(c"Expand Selection"), c"Shift+Alt+Right", true, c_expand),
-    cmd!("shrink-selection", N_(c"Shrink Selection"), c"Shift+Alt+Left", true, c_shrink),
-    cmd!("fold", N_(c"Fold"), c"Ctrl+Shift+[", true, c_fold),
-    cmd!("unfold", N_(c"Unfold"), c"Ctrl+Shift+]", true, c_unfold),
-    cmd!("fold-all", N_(c"Fold All"), c"Ctrl+K Ctrl+0", true, c_fold_all),
-    cmd!("unfold-all", N_(c"Unfold All"), c"Ctrl+K Ctrl+J", true, c_unfold_all),
-    cmd!("comment", N_(c"Toggle Line Comment"), c"Ctrl+/", true, c_comment),
-    cmd!("move-up", N_(c"Move Line Up"), c"Alt+Up", true, c_move_up),
-    cmd!("move-down", N_(c"Move Line Down"), c"Alt+Down", true, c_move_down),
-    cmd!("copy-up", N_(c"Copy Line Up"), c"Shift+Alt+Up", true, c_copy_up),
-    cmd!("copy-down", N_(c"Copy Line Down"), c"Shift+Alt+Down", true, c_copy_down),
-    cmd!("delete-line", N_(c"Delete Line"), c"Ctrl+Shift+K", true, c_delete_line),
-    cmd!("indent", N_(c"Indent Lines"), c"Tab", true, c_indent),
-    cmd!("unindent", N_(c"Outdent Lines"), c"Shift+Tab", true, c_unindent),
-    cmd!("upper", N_(c"Transform to Uppercase"), None, true, c_upper),
-    cmd!("lower", N_(c"Transform to Lowercase"), None, true, c_lower),
-    cmd!("wrap", N_(c"Toggle Word Wrap"), None, true, c_wrap),
-    cmd!("line-numbers", N_(c"Toggle Line Numbers"), c"Ctrl+Alt+N", true, c_numbers),
-    cmd!("debug", N_(c"Start Debugging or Continue"), c"F5", true, c_debug),
-    cmd!("debug-choose", N_(c"Choose the Program and Start Debugging…"), c"Ctrl+F5", true, c_debug_choose),
-    cmd!("debug-stop", N_(c"Stop Debugging"), c"Shift+F5", false, c_debug_stop),
-    cmd!("breakpoint", N_(c"Toggle Breakpoint"), c"F9", true, c_breakpoint),
-    cmd!("save", N_(c"Save"), c"Ctrl+S", true, c_save),
-    cmd!("save-all", N_(c"Save All"), None, true, c_save_all),
-    cmd!("close", N_(c"Close Editor"), c"Ctrl+W", true, c_close),
-    cmd!("quick-open", N_(c"Go to File…"), c"Ctrl+P", false, c_quick_open),
-    cmd!("recent", N_(c"Open Recent…"), c"Alt+R", false, c_recent),
-    cmd!("search", N_(c"Search in Files…"), c"Ctrl+Shift+F", false, c_search),
-    cmd!("task", N_(c"Run Task"), c"F7", false, c_task),
-    cmd!("task-choose", N_(c"Choose and Run Task…"), c"Shift+F7", false, c_task_choose),
-    cmd!("task-stop", N_(c"Stop Task"), c"Ctrl+F7", false, c_task_stop),
-    cmd!("terminal", N_(c"New Terminal"), c"Ctrl+T", false, c_terminal),
-    cmd!("terminal-below", N_(c"New Terminal Below"), c"Ctrl+Shift+T", false, c_terminal_below),
-    cmd!("preferences", N_(c"Preferences…"), c"Ctrl+,", false, c_preferences),
-    cmd!("themes", N_(c"Themes and Fonts…"), c"Alt+T", false, c_themes),
-    cmd!("quit", N_(c"Quit"), c"Ctrl+Q", false, c_quit),
+    cmd!("format", N_("Format Document"), "Shift+Alt+F", true, c_format),
+    cmd!("format-selection", N_("Format Selection"), "Ctrl+K Ctrl+F", true, c_format_sel),
+    cmd!("code-actions", N_("Code Actions…"), "Ctrl+.", true, c_actions),
+    cmd!("rename", N_("Rename Symbol…"), "Shift+F2", true, c_rename),
+    cmd!("definition", N_("Go to Definition"), "F12", true, c_definition),
+    cmd!("declaration", N_("Go to Declaration"), "Ctrl+F12", true, c_declaration),
+    cmd!("references", N_("Find All References"), "Shift+F12", true, c_references),
+    cmd!("implementation", N_("Go to Implementations"), "Ctrl+Shift+F12", true, c_implementation),
+    cmd!("type-definition", N_("Go to Type Definition"), None, true, c_type_definition),
+    cmd!("back", N_("Go Back"), "Ctrl+Alt+-", true, c_back),
+    cmd!("forward", N_("Go Forward"), "Ctrl+Shift+-", true, c_forward),
+    cmd!("symbols", N_("Go to Symbol in File…"), "Ctrl+Shift+O", true, c_symbols),
+    cmd!("workspace-symbols", N_("Go to Symbol in Project…"), "Ctrl+Alt+O", true, c_ws_symbols),
+    cmd!("problems", N_("Show Problems"), "Ctrl+Shift+M", true, c_problems),
+    cmd!("next-problem", N_("Go to Next Problem"), "F8", true, c_next_problem),
+    cmd!("previous-problem", N_("Go to Previous Problem"), "Shift+F8", true, c_prev_problem),
+    cmd!("help", N_("Show Help Card"), "Ctrl+K Ctrl+I", true, c_help),
+    cmd!("signature", N_("Show Signature"), "Ctrl+Shift+Space", true, c_signature),
+    cmd!("tagbar", N_("Toggle Tagbar"), "Ctrl+K Ctrl+O", true, c_tagbar),
+    cmd!("expand-selection", N_("Expand Selection"), "Shift+Alt+Right", true, c_expand),
+    cmd!("shrink-selection", N_("Shrink Selection"), "Shift+Alt+Left", true, c_shrink),
+    cmd!("fold", N_("Fold"), "Ctrl+Shift+[", true, c_fold),
+    cmd!("unfold", N_("Unfold"), "Ctrl+Shift+]", true, c_unfold),
+    cmd!("fold-all", N_("Fold All"), "Ctrl+K Ctrl+0", true, c_fold_all),
+    cmd!("unfold-all", N_("Unfold All"), "Ctrl+K Ctrl+J", true, c_unfold_all),
+    cmd!("comment", N_("Toggle Line Comment"), "Ctrl+/", true, c_comment),
+    cmd!("move-up", N_("Move Line Up"), "Alt+Up", true, c_move_up),
+    cmd!("move-down", N_("Move Line Down"), "Alt+Down", true, c_move_down),
+    cmd!("copy-up", N_("Copy Line Up"), "Shift+Alt+Up", true, c_copy_up),
+    cmd!("copy-down", N_("Copy Line Down"), "Shift+Alt+Down", true, c_copy_down),
+    cmd!("delete-line", N_("Delete Line"), "Ctrl+Shift+K", true, c_delete_line),
+    cmd!("indent", N_("Indent Lines"), "Tab", true, c_indent),
+    cmd!("unindent", N_("Outdent Lines"), "Shift+Tab", true, c_unindent),
+    cmd!("upper", N_("Transform to Uppercase"), None, true, c_upper),
+    cmd!("lower", N_("Transform to Lowercase"), None, true, c_lower),
+    cmd!("wrap", N_("Toggle Word Wrap"), None, true, c_wrap),
+    cmd!("line-numbers", N_("Toggle Line Numbers"), "Ctrl+Alt+N", true, c_numbers),
+    cmd!("debug", N_("Start Debugging or Continue"), "F5", true, c_debug),
+    cmd!("debug-choose", N_("Choose the Program and Start Debugging…"), "Ctrl+F5", true, c_debug_choose),
+    cmd!("debug-stop", N_("Stop Debugging"), "Shift+F5", false, c_debug_stop),
+    cmd!("breakpoint", N_("Toggle Breakpoint"), "F9", true, c_breakpoint),
+    cmd!("save", N_("Save"), "Ctrl+S", true, c_save),
+    cmd!("save-all", N_("Save All"), None, true, c_save_all),
+    cmd!("close", N_("Close Editor"), "Ctrl+W", true, c_close),
+    cmd!("quick-open", N_("Go to File…"), "Ctrl+P", false, c_quick_open),
+    cmd!("recent", N_("Open Recent…"), "Alt+R", false, c_recent),
+    cmd!("search", N_("Search in Files…"), "Ctrl+Shift+F", false, c_search),
+    cmd!("task", N_("Run Task"), "F7", false, c_task),
+    cmd!("task-choose", N_("Choose and Run Task…"), "Shift+F7", false, c_task_choose),
+    cmd!("task-stop", N_("Stop Task"), "Ctrl+F7", false, c_task_stop),
+    cmd!("terminal", N_("New Terminal"), "Ctrl+T", false, c_terminal),
+    cmd!("terminal-below", N_("New Terminal Below"), "Ctrl+Shift+T", false, c_terminal_below),
+    cmd!("preferences", N_("Preferences…"), "Ctrl+,", false, c_preferences),
+    cmd!("themes", N_("Themes and Fonts…"), "Alt+T", false, c_themes),
+    cmd!("quit", N_("Quit"), "Ctrl+Q", false, c_quit),
 ];
 
 /// The translated label of a command, _(c->label)
 fn label_of(c: &Command) -> String {
-    tr_found(c.label.to_bytes()).as_deref().unwrap_or(c.label).to_string_lossy().into_owned()
+    tr_found(c.label).as_deref().unwrap_or(c.label).to_string()
 }
 
 thread_local! {
@@ -509,7 +508,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
         }
     };
     let accent = palette_color(PAL_ACCENT_FG as i32);
-    let accent = accent.to_string_lossy();
+    let accent = accent.as_str();
     let mut markup = String::new();
     for (from, ch) in label.char_indices() {
         let to = from + ch.len_utf8();
@@ -529,7 +528,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     // Vim or Emacs mode has keys of its own: see the help)
     let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EditorMode::Notepad);
     let keys = match c.keys {
-        Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
+        Some(k) if notepad || !c.needs_tab => k,
         _ => "",
     };
     if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
@@ -549,9 +548,9 @@ pub fn show(app: App) {
         return;
     }
     let tab = editor_current_tab(app);
-    let dialog = AppDialog::new(Some(&tr("Commands").to_string_lossy()), Some(&window));
-    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dialog.add_button(&tr("_Run").to_string_lossy(), RESPONSE_RUN);
+    let dialog = AppDialog::new(Some(&tr("Commands")), Some(&window));
+    dialog.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Run"), RESPONSE_RUN);
     dialog.set_width(560);
     dialog.set_default_response(RESPONSE_RUN);
     let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -562,7 +561,7 @@ pub fn show(app: App) {
     dialog.content_area().append(&area);
 
     let entry = gtk::SearchEntry::new();
-    entry.set_placeholder_text(Some(&tr("Type part of a command").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Type part of a command")));
     entry.set_search_delay(30);
     area.append(&entry);
 

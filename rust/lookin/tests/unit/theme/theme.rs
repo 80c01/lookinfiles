@@ -46,7 +46,7 @@ fn fini() {
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> i32 {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
+    ROLES.iter().position(|r| r.0 == name).expect("a role") as i32
 }
 
 fn write_file(path: &Path, text: &str) {
@@ -141,7 +141,7 @@ fn sheets() {
     bx.append(framed);
     let win = window(&bx);
     // A module's sheet added before the global one still wins over it
-    theme_add_css_str(c"button.test-theme-sheet { color: @accent; }\n");
+    theme_add_css_str("button.test-theme-sheet { color: @accent; }\n");
     apply_panel_borders();
     spin(30);
     assert_eq!(color_of(dim), role_color(pal("accent")));

@@ -5,7 +5,6 @@
 
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::CString;
 use std::io::{Read, Seek, SeekFrom};
 
 /// Width of the field labels in elf_info_format() (values start one column after)
@@ -418,7 +417,7 @@ pub fn elf_info_is_elf(head: &[u8]) -> bool {
     is_elf(head)
 }
 
-fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CString> {
+fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, String> {
     let mut eh = [0u8; 64];
     if !read(0, &mut eh[..52]) || !is_elf(&eh) {
         return Err(tr("Not an ELF file"));
@@ -488,7 +487,7 @@ fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CSt
 /// The ELF details read through read (len bytes at an offset; false when
 /// they cannot be read), or why there are none
 pub fn elf_info_read(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, Vec<u8>> {
-    read_elf(read).map_err(CString::into_bytes)
+    read_elf(read).map_err(String::into_bytes)
 }
 
 /// The ELF details of a file, or why there are none
@@ -544,7 +543,7 @@ pub fn elf_info_machine_name(machine: u16) -> Vec<u8> {
 }
 
 /// The kind of file ("Shared library"), translated
-pub fn elf_info_type_name(i: &ElfInfo) -> CString {
+pub fn elf_info_type_name(i: &ElfInfo) -> String {
     match i.elf_type {
         ET_REL => tr("Relocatable object"),
         ET_EXEC => tr("Executable"),

@@ -22,7 +22,7 @@ pub const SUITE: Suite = Suite {
 /// PAL_<NAME> of src/theme/palette.h: the index of its role in
 /// PALETTE_ROLES (ROLES, generated from the header)
 fn pal(name: &str) -> i32 {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as i32
+    ROLES.iter().position(|r| r.0 == name).expect("a role of palette.h") as i32
 }
 
 /// PAL_COUNT
@@ -30,8 +30,8 @@ fn pal_count() -> i32 {
     ROLES.len() as i32
 }
 
-fn s(text: &std::ffi::CStr) -> Option<&str> {
-    text.to_str().ok()
+fn s(text: &str) -> Option<&str> {
+    Some(text)
 }
 
 /// No value (a NULL in C) is the empty value
@@ -50,7 +50,7 @@ fn defaults() {
         assert_eq!(v.len(), 7);
         assert!(v.starts_with('#'));
         assert!(!palette_description(i).is_empty());
-        assert_eq!(palette_lookup(palette_name(i).to_bytes()), Some(i as usize));
+        assert_eq!(palette_lookup(palette_name(i).as_bytes()), Some(i as usize));
     }
     assert_eq!(palette_lookup(b"no_such_role"), None);
     // The terminal takes the 16 ANSI colours as a run of roles

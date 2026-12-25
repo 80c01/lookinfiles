@@ -14,7 +14,6 @@ use crate::preview::preview_doc::{count_text, DocTable, DocWriter};
 use gtk4::gio::prelude::*;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
-use std::ffi::CStr;
 
 /// Rows shown
 const ROWS: u32 = 100;
@@ -60,7 +59,7 @@ fn codecs_text(meta: &ParquetMeta) -> Vec<u8> {
         if !s.is_empty() {
             s.extend_from_slice(b", ");
         }
-        s.extend_from_slice(parquet_codec_name(codec).to_bytes());
+        s.extend_from_slice(parquet_codec_name(codec).as_bytes());
     }
     s
 }
@@ -163,13 +162,13 @@ fn append_schema(doc: &mut DocWriter, m: &ParquetMeta) {
             if !enc.is_empty() {
                 enc.extend_from_slice(b", ");
             }
-            enc.extend_from_slice(parquet_encoding_name(e).to_bytes());
+            enc.extend_from_slice(parquet_encoding_name(e).as_bytes());
         }
         let kind = parquet_leaf_type(m, leaf);
         let size_text = glib::format_size(size.max(0) as u64);
         let repetition = m.nodes[leaf.node as usize].repetition;
-        let codec_name: &CStr = if codec >= 0 { parquet_codec_name(codec) } else { c"" };
-        table.add_row(&[&leaf.label[..], &kind, &repetition_name(repetition), &enc, codec_name.to_bytes(), &size_text]);
+        let codec_name: &str = if codec >= 0 { parquet_codec_name(codec) } else { "" };
+        table.add_row(&[&leaf.label[..], &kind, &repetition_name(repetition), &enc, codec_name.as_bytes(), &size_text]);
     }
     doc.add_table(&table);
 }
@@ -225,7 +224,7 @@ fn append_file_details(doc: &mut DocWriter, m: &ParquetMeta, footer_len: u32) {
     doc.add_table(&table);
 }
 
-fn invalid(message: std::ffi::CString) -> Error {
+fn invalid(message: String) -> Error {
     io_error(IOErrorEnum::InvalidData, message.as_bytes())
 }
 

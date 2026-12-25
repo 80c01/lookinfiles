@@ -517,13 +517,13 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EditorMode::Orgmode {
         tr("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
     } else if mode == EditorMode::Vim {
-        c"VIM -- NORMAL --".to_owned()
+        "VIM -- NORMAL --".to_owned()
     } else if mode == EditorMode::Emacs {
         tr("Emacs mode")
     } else {
         tr("Notepad mode")
     };
-    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+    let label = gtk4::Label::new(Some(text.as_str()));
     label.set_xalign(0.0);
     label.set_hexpand(true);
     set_data_ptr(&status_bar, c"label", label.as_ptr().cast());

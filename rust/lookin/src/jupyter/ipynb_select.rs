@@ -4,7 +4,8 @@
 //! copy, cut, paste, merge) and their keys
 #![forbid(unsafe_code)]
 
-use crate::gettext::{ntr, tr_static_cstr};
+use crate::gettext::ntr;
+use crate::gettext::tr;
 use crate::jupyter::ipynb_doc::CellKind;
 use crate::jupyter::ipynb_doc::IpynbCell;
 use crate::jupyter::ipynb_tab_private::*;
@@ -19,7 +20,7 @@ fn ensure_css() {
     if CSS_DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }");
+    theme_add_css_str(".ipynb-tab .ipynb-cell.ipynb-selected { border-left-color: @accent; }.ipynb-tab .ipynb-cell.ipynb-selected > .ipynb-cell-head { background-color: @bg_selected; border-radius: 3px 3px 0 0; }");
 }
 
 fn n_cells(t: &IpynbTab) -> u32 {
@@ -256,12 +257,8 @@ thread_local! {
     static CLIPBOARD: RefCell<Vec<IpynbCell>> = const { RefCell::new(Vec::new()) };
 }
 
-fn status_count(t: &IpynbTab, format: std::ffi::CString, n: u32) {
+fn status_count(t: &IpynbTab, format: String, n: u32) {
     t.set_status(&String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])), false);
-}
-
-fn tr_text(msgid: &'static str) -> String {
-    tr_static_cstr(msgid).to_string_lossy().into_owned()
 }
 
 /// Copy the cells of index's range (for every notebook tab)
@@ -289,7 +286,7 @@ pub fn ipynb_select_cut(t: &IpynbTab, index: u32) {
 pub fn ipynb_select_paste(t: &IpynbTab, index: u32) {
     let n = CLIPBOARD.with_borrow(Vec::len) as u32;
     if n == 0 {
-        t.set_status(&tr_text("No cells to paste: copy some first"), false);
+        t.set_status(&tr("No cells to paste: copy some first"), false);
         return;
     }
     let (_, last) = ipynb_select_range(t, index);
@@ -314,7 +311,7 @@ pub fn ipynb_select_merge(t: &IpynbTab, index: u32) {
         last = first.wrapping_add(1); // a cell alone: with the next one
     }
     if last >= n_cells(t) {
-        t.set_status(&tr_text("No cell below to merge with"), false);
+        t.set_status(&tr("No cell below to merge with"), false);
         return;
     }
     // Kept for Undo, which puts them back in place of the merged cell

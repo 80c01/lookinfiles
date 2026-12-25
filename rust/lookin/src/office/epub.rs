@@ -364,7 +364,7 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     }
     if !toc.entries.is_empty() {
         out.extend_from_slice(b"<h2>");
-        out.extend_from_slice(tr("Contents").to_bytes());
+        out.extend_from_slice(tr("Contents").as_bytes());
         out.extend_from_slice(b"</h2>\n<ul>\n");
         for e in &toc.entries {
             out.extend_from_slice(b"<li>");
@@ -394,7 +394,7 @@ fn book_html(zip: &ZipReader, o: &Opf, max_text: usize) -> Vec<u8> {
     }
     if cut {
         out.extend_from_slice(b"<hr>\n<p><i>");
-        out.extend_from_slice(tr("Only the first chapters are shown.").to_bytes());
+        out.extend_from_slice(tr("Only the first chapters are shown.").as_bytes());
         out.extend_from_slice(b"</i></p>\n");
     }
     out.extend_from_slice(b"</body></html>\n");

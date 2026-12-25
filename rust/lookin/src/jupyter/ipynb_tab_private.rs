@@ -279,11 +279,11 @@ impl DocCell {
 
 /// A text of the tab (a path, a name...), or none
 #[derive(Default)]
-pub struct Str(std::cell::RefCell<Option<std::ffi::CString>>);
+pub struct Str(std::cell::RefCell<Option<String>>);
 
 impl Str {
     pub fn string(&self) -> Option<String> {
-        self.0.borrow().as_ref().map(|s| s.to_string_lossy().into_owned())
+        self.0.borrow().as_ref().map(|s| s.to_string())
     }
 
     /// The text as it is (not made UTF-8)
@@ -292,7 +292,7 @@ impl Str {
     }
 
     pub fn put_bytes(&self, text: Option<&[u8]>) {
-        self.0.replace(text.map(crate::glib::cstring));
+        self.0.replace(text.map(crate::glib::lossy));
     }
 
     pub fn is_none(&self) -> bool {
@@ -300,7 +300,7 @@ impl Str {
     }
 
     pub fn put(&self, text: Option<&str>) {
-        self.0.replace(text.map(|s| std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()));
+        self.0.replace(text.map(|s| s.replace('\0', "")));
     }
 }
 

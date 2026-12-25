@@ -12,7 +12,6 @@ use gtk4::glib::{self, prelude::*};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::CStr;
 
 /// A warning of the default domain (as g_warning() in C)
 fn warn(message: &str) {
@@ -23,7 +22,7 @@ fn warn(message: &str) {
 /// too), a number of the property's type
 #[derive(Clone, Copy, Debug)]
 pub enum TagVal<'a> {
-    S(&'a CStr),
+    S(&'a str),
     I(i32),
     D(f64),
 }
@@ -103,7 +102,7 @@ fn bind(tag: &gtk4::TextTag, property: &str, role: &str) {
 fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
     if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
         return match value {
-            TagVal::S(s) => s.to_str().unwrap_or_default().to_value(),
+            TagVal::S(s) => s.to_value(),
             _ => None::<&str>.to_value(),
         };
     }
@@ -133,11 +132,10 @@ fn tag_value(ty: glib::Type, value: TagVal) -> glib::Value {
 /// property is warned about and ends the list.
 pub fn text_tag_create(
     buffer: &gtk4::TextBuffer,
-    name: Option<&CStr>,
+    name: Option<&str>,
     ensure: bool,
-    props: &[(&CStr, TagVal)],
+    props: &[(&str, TagVal)],
 ) -> gtk4::TextTag {
-    let name = name.map(|n| n.to_str().unwrap_or_default());
     let table = buffer.tag_table();
     if ensure {
         if let Some(tag) = name.and_then(|n| table.lookup(n)) {
@@ -153,7 +151,6 @@ pub fn text_tag_create(
         }
     }
     for &(pname, value) in props {
-        let pname = pname.to_str().unwrap_or_default();
         let Some(pspec) = tag.find_property(pname) else {
             warn(&format!("text_tag_create: no property \"{pname}\""));
             break;
@@ -161,7 +158,7 @@ pub fn text_tag_create(
         let ty = pspec.value_type();
         if ty == glib::Type::STRING || ty == gtk4::gdk::RGBA::static_type() {
             let v = match value {
-                TagVal::S(s) => s.to_str().ok(),
+                TagVal::S(s) => Some(s),
                 _ => None,
             };
             let resolved = v.and_then(|v| resolve(v.as_bytes()));

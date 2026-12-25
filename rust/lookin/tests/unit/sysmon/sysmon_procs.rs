@@ -8,7 +8,7 @@
 use crate::support::app::spin;
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, children, find, to, window};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::sysstat::SysProc;
@@ -44,8 +44,8 @@ fn add<'a>(
 ) -> &'a mut SysProc {
     list.push(SysProc {
         pid,
-        name: cstr(name),
-        user: cstr(user),
+        name: String::from(name),
+        user: String::from(user),
         cpu_percent: cpu,
         rss_pages: pages,
         threads,

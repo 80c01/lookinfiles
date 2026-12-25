@@ -55,7 +55,7 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
     });
 
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let paste = menu_item(&tr("Paste").to_string_lossy(), "Ctrl+V");
+    let paste = menu_item(&tr("Paste"), "Ctrl+V");
     paste.set_sensitive(canvas_clip_can_paste(p));
     // Where the menu was opened, in page coordinates
     let (mx, my) = (x as i32, y as i32);

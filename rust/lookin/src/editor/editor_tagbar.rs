@@ -336,9 +336,9 @@ fn refresh_now(tb: &Rc<Tagbar>) {
     let cancellable = gio::Cancellable::new();
     *tb.cancellable.borrow_mut() = Some(cancellable.clone());
     let weak = Rc::downgrade(tb);
-    let on_outline = move |entries: &Rc<Vec<CodeOutlineEntry>>, source: &std::ffi::CStr| {
+    let on_outline = move |entries: &Rc<Vec<CodeOutlineEntry>>, source: &str| {
         let Some(tb) = weak.upgrade() else { return };
-        tb.pane().set_entries(entries.clone(), source == c"Markdown headings", Some(&source.to_string_lossy()));
+        tb.pane().set_entries(entries.clone(), source == "Markdown headings", Some(source));
         update_status(&tb); // headings are in file order; the file may have a new name
     };
     code_outline_collect(tb.app, &tab, Some(&cancellable), Box::new(on_outline));
@@ -403,7 +403,7 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
         content.upcast_ref(),
         move || app.editor_tagbar_width.get(),
         move |w| app.editor_tagbar_width.set(w),
-        &tr("Reading the symbols…").to_string_lossy(),
+        &tr("Reading the symbols…"),
         callbacks(&tb),
     );
     tb.pane.set(pane).ok().expect("the pane is set once");

@@ -157,7 +157,7 @@ pub fn rectangle_show(tab: &Tab) {
     let (Some(r), Some(b)) = (rectangle(tab), tab_buffer(tab)) else { return };
     let (point, mark) = places(tab);
     let (point, mark) = (b.iter_at_offset(point).line(), b.iter_at_offset(mark).line());
-    let tag = isearch_tag(&b, RECTANGLE_TAG, c"@editor_selection");
+    let tag = isearch_tag(&b, RECTANGLE_TAG, "@editor_selection");
     let (s, e) = b.bounds();
     b.remove_tag(&tag, &s, &e);
     let (from, to) = (r.column.min(r.mark_column), r.column.max(r.mark_column));

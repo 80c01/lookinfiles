@@ -177,7 +177,7 @@ fn is_pseudo_dir(path: &[u8]) -> bool {
     cfg!(unix) && matches!(path, b"/proc" | b"/sys" | b"/dev")
 }
 
-/// The path below the root ("a/b.c")
+/// The path below the root ("a/b.")
 fn relative<'a>(r: &Run, path: &'a [u8]) -> &'a [u8] {
     let n = r.s.root.as_bytes().len();
     let mut rel = &path[n.min(path.len())..];

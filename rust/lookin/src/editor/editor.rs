@@ -445,8 +445,8 @@ fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
 /// Give tab (its view built) a page with a title in target_nb, make it
 /// current and focus it
 fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
-    let name = crate::glib::cstring(&tab_name(tab).unwrap_or_default());
-    let label = file_type_label(&name, Some(c""));
+    let name = crate::glib::lossy(&tab_name(tab).unwrap_or_default());
+    let label = file_type_label(&name, Some(""));
     tab.tab_label.set(Some(label.upcast_ref()));
     label_update(tab);
 
@@ -591,7 +591,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
         text = crate::glib::until_nul(converted.as_bytes());
         let mut m = or_null(name).to_vec();
         m.extend_from_slice(b" read as ");
-        m.extend_from_slice(encoding.to_bytes());
+        m.extend_from_slice(encoding.as_bytes());
         m.extend_from_slice(b": saving writes UTF-8");
         notice(app, Some(&m), false);
     }
@@ -615,7 +615,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
         t.is_buffer.set(is_buffer);
         t.mode.set(mode);
     }
-    let text = &text[..text.len() - final_break.to_bytes().len()];
+    let text = &text[..text.len() - final_break.len()];
     let buffer = new_buffer();
     buffer.set_text(&String::from_utf8_lossy(text));
     // set_text leaves the cursor at the end: start editing at the top
@@ -645,8 +645,8 @@ pub fn open_buffer(app: App, name: &[u8], mode: EditorMode) -> Option<Tab> {
     tab.name.set(Some(name));
     tab.is_buffer.set(true);
     tab.nb.set(Some(target_nb.upcast_ref()));
-    tab.line_ending.set(Some(c"Unix (LF)"));
-    tab.final_break.set(Some(c"\n"));
+    tab.line_ending.set(Some("Unix (LF)"));
+    tab.final_break.set(Some("\n"));
     tab.mode.set(mode);
     let buffer = new_buffer();
     build_view(app, &tab, &buffer);
@@ -675,8 +675,8 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
     let tab = tab_alloc(app);
     tab.name.set(Some(&name));
     tab.nb.set(Some(nb.upcast_ref()));
-    tab.line_ending.set(Some(c"Unix (LF)"));
-    tab.final_break.set(Some(c"\n"));
+    tab.line_ending.set(Some("Unix (LF)"));
+    tab.final_break.set(Some("\n"));
     tab.mode.set(mode);
     let buffer = new_buffer();
     if extension.is_some() {
@@ -900,9 +900,9 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
         return true; // another view of the file keeps the changes
     }
     let window = app_window(app);
-    let dlg = AppDialog::new(Some(&tr("Unsaved Changes").to_string_lossy()), window.as_ref());
-    let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("Close _Without Saving").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Unsaved Changes")), window.as_ref());
+    let cancel = dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("Close _Without Saving"), APP_RESPONSE_OK);
     let message =
         crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
     let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));

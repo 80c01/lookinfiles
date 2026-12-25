@@ -20,7 +20,7 @@ use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{basename, printf_s};
@@ -41,7 +41,6 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
 
@@ -127,7 +126,7 @@ struct DiffSource {
     right_path: Option<Vec<u8>>,
     left_text: Option<Vec<u8>>,
     right_text: Option<Vec<u8>>,
-    lang_hint: Option<CString>,
+    lang_hint: Option<String>,
 }
 
 impl Drop for DiffTab {
@@ -350,8 +349,8 @@ fn update_headers(dt: &DiffTab) {
 /// The stats of a diff with changes, as Pango markup
 fn stats_markup(doc: &SideDiffDoc) -> String {
     let n_hunks = doc.hunks.len() as u32;
-    let color = |role| glib::markup_escape_text(&String::from_utf8_lossy(palette_color(role as i32).to_bytes()));
-    let text = |s: CString| glib::markup_escape_text(&s.to_string_lossy());
+    let color = |role| glib::markup_escape_text(palette_color(role as i32).as_str());
+    let text = |s: String| glib::markup_escape_text(s.as_str());
     format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
             color(PAL_DIFF_ADDED_FG), doc.added, color(PAL_DIFF_REMOVED_FG), doc.removed, color(PAL_FG_SUBTLE), n_hunks,
             text(if n_hunks == 1 { tr("hunk") } else { tr("hunks") }),
@@ -379,7 +378,7 @@ fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
 
     let n_hunks = doc.hunks.len();
     if n_hunks == 0 {
-        dt.stats_label.set_text(&tr("Files are identical").to_string_lossy());
+        dt.stats_label.set_text(&tr("Files are identical"));
     } else {
         dt.stats_label.set_markup(&stats_markup(&doc));
     }
@@ -512,7 +511,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
     }
     let cancellable = gtk::gio::Cancellable::new();
     *dt.cancellable.borrow_mut() = Some(cancellable.clone());
-    dt.stats_label.set_text(&tr("Comparing…").to_string_lossy());
+    dt.stats_label.set_text(&tr("Comparing…"));
 
     let src = &dt.src;
     let job = DiffJob {
@@ -694,7 +693,7 @@ fn view_open_on_double_click(view: &gtk::TextView, dt: &Weak<DiffTab>) {
 
 fn tab_label_new(title: &str) -> gtk::Widget {
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    hbox.append(&icon_image(c"view-dual"));
+    hbox.append(&icon_image("view-dual"));
 
     let lbl = gtk::Label::new(Some(title));
     lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -753,8 +752,8 @@ fn scroll_new(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn diff_bar_button(icon: &CStr, tip: &'static str) -> gtk::Button {
-    let b = icon_button(icon, Some(tr_static_cstr(tip)));
+fn diff_bar_button(icon: &str, tip: &'static str) -> gtk::Button {
+    let b = icon_button(icon, Some(tr_static(tip)));
     b.set_focusable(false);
     b
 }
@@ -790,7 +789,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     bar.add_css_class("diff-tab-bar");
 
-    let stats_label = gtk::Label::new(Some(&tr("Comparing…").to_string_lossy()));
+    let stats_label = gtk::Label::new(Some(&tr("Comparing…")));
     stats_label.set_xalign(0.0);
     stats_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     stats_label.set_hexpand(true);
@@ -802,16 +801,16 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 
     let nav_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     nav_box.add_css_class("linked");
-    let prev_btn = diff_bar_button(c"go-previous", "Previous Hunk (Alt+Up / [c)");
-    let next_btn = diff_bar_button(c"go-next", "Next Hunk (Alt+Down / ]c)");
+    let prev_btn = diff_bar_button("go-previous", "Previous Hunk (Alt+Up / [c)");
+    let next_btn = diff_bar_button("go-next", "Next Hunk (Alt+Down / ]c)");
     nav_box.append(&prev_btn);
     nav_box.append(&next_btn);
     bar.append(&nav_box);
 
     let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     mode_box.add_css_class("linked");
-    let split_btn = gtk::ToggleButton::with_label(&tr("Split").to_string_lossy());
-    let unified_btn = gtk::ToggleButton::with_label(&tr("Unified").to_string_lossy());
+    let split_btn = gtk::ToggleButton::with_label(&tr("Split"));
+    let unified_btn = gtk::ToggleButton::with_label(&tr("Unified"));
     unified_btn.set_group(Some(&split_btn));
     split_btn.set_active(true);
     split_btn.set_focusable(false);
@@ -820,11 +819,11 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     mode_box.append(&unified_btn);
     bar.append(&mode_box);
 
-    let swap_btn = diff_bar_button(c"swap-horizontal", "Swap Left and Right Sides");
+    let swap_btn = diff_bar_button("swap-horizontal", "Swap Left and Right Sides");
     bar.append(&swap_btn);
-    let refresh_btn = diff_bar_button(c"view-refresh", "Refresh Comparison (F5)");
+    let refresh_btn = diff_bar_button("view-refresh", "Refresh Comparison (F5)");
     bar.append(&refresh_btn);
-    let edit_btn = diff_bar_button(c"document-edit", "Edit File at Current Line (Enter)");
+    let edit_btn = diff_bar_button("document-edit", "Edit File at Current Line (Enter)");
     bar.append(&edit_btn);
 
     root.append(&bar);
@@ -998,7 +997,7 @@ pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
         kind: SourceKind::Files,
         left_label: String::from_utf8_lossy(lpath).into_owned(),
         right_label: String::from_utf8_lossy(rpath).into_owned(),
-        lang_hint: Some(crate::glib::cstring(rbase)),
+        lang_hint: Some(crate::glib::lossy(rbase)),
         left_path: Some(lpath.to_vec()),
         right_path: Some(rpath.to_vec()),
         left_text: None,
@@ -1026,7 +1025,7 @@ pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
         kind: SourceKind::Head,
         left_label: llabel,
         right_label: rlabel,
-        lang_hint: Some(crate::glib::cstring(base)),
+        lang_hint: Some(crate::glib::lossy(base)),
         left_path: None,
         right_path: Some(path.to_vec()),
         left_text: None,
@@ -1057,7 +1056,7 @@ pub fn diff_tab_open_two_texts(
         right_path: path.map(<[u8]>::to_vec),
         left_text: Some(crate::glib::until_nul(left_text).to_vec()),
         right_text: Some(crate::glib::until_nul(right_text).to_vec()),
-        lang_hint: lang_hint.map(crate::glib::cstring),
+        lang_hint: lang_hint.map(crate::glib::lossy),
     };
     diff_tab_create(app, title, src);
 }

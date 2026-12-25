@@ -12,23 +12,22 @@ use crate::formats::xml_view::xml_view_append;
 use crate::formats::yaml_view::yaml_view_append;
 use crate::glib;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::CStr;
 
 const MAX_BYTES: usize = 512 * 1024;
 // LspSeverity
 
-fn source_name(kind: FileKind) -> Option<&'static CStr> {
+fn source_name(kind: FileKind) -> Option<&'static str> {
     match kind {
-        FileKind::Json => Some(c"json"),
-        FileKind::Toml => Some(c"toml"),
-        FileKind::Yaml => Some(c"yaml"),
-        FileKind::Xml => Some(c"xml"),
+        FileKind::Json => Some("json"),
+        FileKind::Toml => Some("toml"),
+        FileKind::Yaml => Some("yaml"),
+        FileKind::Xml => Some("xml"),
         _ => None,
     }
 }
 
 /// The source of the diagnostics of a file ("json"...), None when it has none
-pub fn code_lint_source_name(path: &[u8]) -> Option<&'static CStr> {
+pub fn code_lint_source_name(path: &[u8]) -> Option<&'static str> {
     if path.is_empty() {
         return None;
     }
@@ -182,7 +181,7 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
             end_line: line,
             end_column: end_col,
             severity: Severity::Error,
-            message: glib::cstring(&msg),
+            message: glib::lossy(&msg),
             source: Some(src.to_owned()),
         });
     }

@@ -12,13 +12,13 @@ variable.
 
 | Case | Write |
 |------|-------|
-| Text shown to the user | `tr("Copy path")` (a `CString`) |
-| A `const gchar*` kept, never freed | `tr_static("Name")` |
+| Text shown to the user | `tr("Copy path")` (a `String`) |
+| A `&'static str`, kept for the life of the program | `tr_static("Name")` |
 | Same English word, two meanings | `ctr_static("sort order", "Name")` |
 | A count | `ntr("%u file", "%u files", n)`, its numbers through `glib::printf_u()` |
 | Note for translators | `// TRANSLATORS: ...` on the line above |
-| Entry of a static table | `N_(c"Name")` in the table, translated where it is shown |
-| Shortcut table (`help.rs`) | `N_()` on sections and descriptions; keys stay as written, except mouse actions and words: `nc("key", c"Right-click")` |
+| Entry of a static table | `N_("Name")` in the table, translated where it is shown |
+| Shortcut table (`help.rs`) | `N_()` on sections and descriptions; keys stay as written, except mouse actions and words: `nc("key", "Right-click")` |
 
 Rules:
 
@@ -44,7 +44,7 @@ Rules:
 
 A function or a `let` closure that passes one of its parameters to `tr()`,
 `ntr()`, `ctr()`, `tr_static()`... (or to another such wrapper), like the
-`tr_text(msgid) -> String` of many modules, translates what its callers
+`tr_cstr(msgid) -> CString` of some modules, translates what its callers
 give: its name must be a keyword of `XGETTEXT_FLAGS` in the Makefile, with
 the positions of the msgid arguments (`--keyword=count_text:1,2` for a
 singular and a plural, `:1c,2` for a context), or `make pot` silently

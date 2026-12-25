@@ -19,7 +19,7 @@ use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_r
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::text_style::{view_monospace, view_text_padding};
@@ -31,7 +31,6 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
@@ -270,7 +269,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".debug-tab .debug-header { padding: 4px 8px; background-color: @bg_bar; }.debug-tab label.debug-pane-title { color: @fg_subtle; font-weight: bold; padding: 4px 8px; }.debug-tab label.debug-var-value { font-family: @font_code; }.debug-tab label.debug-var-type { color: @fg_subtle; }.debug-tab label.debug-frame { font-family: @font_code; }.debug-tab entry.debug-eval { font-family: @font_code; }");
+    theme_add_css_str(".debug-tab .debug-header { padding: 4px 8px; background-color: @bg_bar; }.debug-tab label.debug-pane-title { color: @fg_subtle; font-weight: bold; padding: 4px 8px; }.debug-tab label.debug-var-value { font-family: @font_code; }.debug-tab label.debug-var-type { color: @fg_subtle; }.debug-tab label.debug-frame { font-family: @font_code; }.debug-tab entry.debug-eval { font-family: @font_code; }");
 }
 
 fn scrolled(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
@@ -282,9 +281,9 @@ fn scrolled(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
     scroll
 }
 
-fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
+fn titled(title: &str, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let label = gtk4::Label::new(Some(&title.to_string_lossy()));
+    let label = gtk4::Label::new(Some(title));
     label.set_xalign(0.0);
     label.add_css_class("debug-pane-title");
     bx.append(&label);
@@ -293,8 +292,8 @@ fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
 }
 
 /// The translation of msgid, kept for the program
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    tr_static(msgid)
 }
 
 fn frame_factory() -> gtk4::SignalListItemFactory {
@@ -397,10 +396,8 @@ fn ensure_tags(buf: &gtk4::TextBuffer) {
     if buf.tag_table().lookup("debug-error").is_some() {
         return;
     }
-    for (name, role) in
-        [(c"debug-error", c"@error"), (c"debug-info", c"@fg_subtle"), (c"debug-result", c"@accent_text")]
-    {
-        text_tag_create(buf, Some(name), false, &[(c"foreground", TagVal::S(role))]);
+    for (name, role) in [("debug-error", "@error"), ("debug-info", "@fg_subtle"), ("debug-result", "@accent_text")] {
+        text_tag_create(buf, Some(name), false, &[("foreground", TagVal::S(role))]);
     }
 }
 
@@ -446,13 +443,13 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     bar.append(&status);
     let mut buttons = Vec::with_capacity(N_ACTIONS);
     for (a, icon, tip) in [
-        (DebugAction::Continue, c"media-playback-start", tr_static_cstr("Start or Continue (F5)")),
-        (DebugAction::Pause, c"media-playback-pause", tr_static_cstr("Pause (F6)")),
-        (DebugAction::StepOver, c"go-next", tr_static_cstr("Step Over (F10)")),
-        (DebugAction::StepInto, c"pan-down", tr_static_cstr("Step Into (F11)")),
-        (DebugAction::StepOut, c"pan-up", tr_static_cstr("Step Out (Shift+F11)")),
-        (DebugAction::Restart, c"view-refresh", tr_static_cstr("Restart (Ctrl+Shift+F5)")),
-        (DebugAction::Stop, c"process-stop", tr_static_cstr("Stop (Shift+F5)")),
+        (DebugAction::Continue, "media-playback-start", tr_static("Start or Continue (F5)")),
+        (DebugAction::Pause, "media-playback-pause", tr_static("Pause (F6)")),
+        (DebugAction::StepOver, "go-next", tr_static("Step Over (F10)")),
+        (DebugAction::StepInto, "pan-down", tr_static("Step Into (F11)")),
+        (DebugAction::StepOut, "pan-up", tr_static("Step Out (Shift+F11)")),
+        (DebugAction::Restart, "view-refresh", tr_static("Restart (Ctrl+Shift+F5)")),
+        (DebugAction::Stop, "process-stop", tr_static("Stop (Shift+F5)")),
     ] {
         let b = icon_button(icon, Some(tip));
         b.connect_clicked(move |_| {
@@ -463,7 +460,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         bar.append(&b);
         buttons.push(b.upcast::<gtk4::Widget>());
     }
-    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Debug")));
+    let close = icon_button("window-close", Some(tr_static("Close Debug")));
     close.connect_clicked(move |_| debug_tab_close(app));
     bar.append(&close);
     page.append(&bar);
@@ -505,7 +502,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let console_end = console.create_mark(None, &console.end_iter(), false);
     let entry = gtk4::Entry::new();
     entry.add_css_class("debug-eval");
-    entry.set_placeholder_text(Some(&tr("Expression to evaluate (Enter)").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Expression to evaluate (Enter)")));
     let right = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     right.append(&scrolled(&console_view));
     right.append(&entry);
@@ -520,7 +517,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     paned.set_position(320);
     page.append(&paned);
 
-    let label: gtk4::Widget = icon_label(c"media-playback-start", Some(tr_static_cstr("Debug"))).upcast();
+    let label: gtk4::Widget = icon_label("media-playback-start", Some(tr_static("Debug"))).upcast();
     let t = Rc::new(DebugTab {
         page: page.upcast_ref::<gtk4::Widget>().downgrade(),
         label: label.clone(),
@@ -587,7 +584,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     ));
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
-    page_set_layout_key(page.upcast_ref(), c"debug");
+    page_set_layout_key(page.upcast_ref(), "debug");
     insert_page(app, &t);
     tab_set_state(&t, DebugState::Idle, None);
     Some(t)
@@ -637,7 +634,7 @@ fn tab_set_state(t: &DebugTab, state: DebugState, text: Option<&[u8]>) {
         DebugState::Stopped => tr("Paused"),
         _ => tr("Not debugging (F5 starts)"),
     };
-    let word = glib::markup_escape_text(&word.to_string_lossy());
+    let word = glib::markup_escape_text(word.as_str());
     let markup = match text.filter(|t| !t.is_empty()) {
         Some(text) => format!("<b>{word}</b>  {}", glib::markup_escape_text(&String::from_utf8_lossy(text))),
         None => format!("<b>{word}</b>"),

@@ -178,14 +178,14 @@ pub fn layout_history_same_panels(a: Option<&SavedLayout>, b: Option<&SavedLayou
         return false;
     }
     if a.term_vis
-        && !same_text(a.terminals.to_bytes(), b.terminals.to_bytes(), term_layout_parse, |x, y| {
+        && !same_text(a.terminals.as_bytes(), b.terminals.as_bytes(), term_layout_parse, |x, y| {
             same_term_tree(Some(x), Some(y))
         })
     {
         return false;
     }
     if a.editor_dedicated
-        && !same_text(a.editor_splits.to_bytes(), b.editor_splits.to_bytes(), tab_tree_parse, |x, y| {
+        && !same_text(a.editor_splits.as_bytes(), b.editor_splits.as_bytes(), tab_tree_parse, |x, y| {
             same_tab_tree(Some(x), Some(y))
         })
     {

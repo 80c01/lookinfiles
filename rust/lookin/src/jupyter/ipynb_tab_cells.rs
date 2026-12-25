@@ -31,7 +31,6 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 const MAX_OUTPUT_LINES: u32 = 200;
 
@@ -42,10 +41,6 @@ pub struct CellParts {
     pub prompt: Option<gtk4::Label>,      // a code cell's In [n] label
     pub time: Option<gtk4::Label>,        // a code cell's run time label
     pub outputs: Option<gtk4::Box>,       // a code cell's outputs box
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 /// Build the cells again once the signal being handled is over (after a
@@ -240,8 +235,8 @@ fn rendered_view_new(t: &IpynbTab, index: u32) -> (gtk4::ScrolledWindow, gtk4::T
     let buffer = rendered.buffer();
     ensure_markdown_tags(&buffer);
     // Created after the Markdown tags: it wins over their space above
-    text_tag_create(&buffer, Some(c"ipynb_first_line"), true, &[(c"pixels-above-lines", TagVal::I(0))]);
-    rendered.set_tooltip_text(Some(&tr_text("Double-click or Enter to edit the Markdown")));
+    text_tag_create(&buffer, Some("ipynb_first_line"), true, &[("pixels-above-lines", TagVal::I(0))]);
+    rendered.set_tooltip_text(Some(&tr("Double-click or Enter to edit the Markdown")));
     ipynb_tab_track_focus(t, &rendered, index);
     // Capture: before the view's own double click (select a word)
     let click = gtk4::GestureClick::new();
@@ -283,13 +278,12 @@ fn rendered_view_new(t: &IpynbTab, index: u32) -> (gtk4::ScrolledWindow, gtk4::T
 
 /// The type of a cell: a menu button like the kernel one of the bar
 fn type_menu_new(t: &IpynbTab, index: u32, current: CellKind) -> gtk4::MenuButton {
-    let types =
-        [(CellKind::Code, tr_text("Code")), (CellKind::Markdown, tr_text("Markdown")), (CellKind::Raw, tr_text("Raw"))];
+    let types = [(CellKind::Code, tr("Code")), (CellKind::Markdown, tr("Markdown")), (CellKind::Raw, tr("Raw"))];
     let button = gtk4::MenuButton::new();
     button.set_has_frame(false);
     button.set_always_show_arrow(true);
     button.set_focusable(false);
-    button.set_tooltip_text(Some(&tr_text("Cell Type")));
+    button.set_tooltip_text(Some(&tr("Cell Type")));
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
@@ -322,9 +316,8 @@ fn type_menu_new(t: &IpynbTab, index: u32, current: CellKind) -> gtk4::MenuButto
 }
 
 /// A button of the cell's actions: run applied to the cell at index
-fn cell_button(t: &IpynbTab, index: u32, icon: &CStr, tooltip: &str, run: fn(&IpynbTab, u32)) -> gtk4::Button {
-    let tooltip = std::ffi::CString::new(tooltip).unwrap_or_default();
-    let b = icon_button(icon, Some(&tooltip));
+fn cell_button(t: &IpynbTab, index: u32, icon: &str, tooltip: &str, run: fn(&IpynbTab, u32)) -> gtk4::Button {
+    let b = icon_button(icon, Some(tooltip));
     let weak = t.weak();
     b.connect_clicked(move |_| {
         if let Some(t) = weak.upgrade() {
@@ -352,8 +345,8 @@ fn code_name(t: &IpynbTab) -> String {
         ("octave", ".m"),
     ];
     let doc = t.doc.borrow();
-    let ext = doc.file_extension().map(|e| e.to_string_lossy().into_owned()).or_else(|| {
-        let lang = doc.language()?.to_bytes();
+    let ext = doc.file_extension().map(|e| e.to_string()).or_else(|| {
+        let lang = doc.language()?.as_bytes();
         KNOWN.iter().find(|(l, _)| l.as_bytes().eq_ignore_ascii_case(lang)).map(|(_, e)| (*e).to_owned())
     });
     let ext = ext.unwrap_or_else(|| ".py".to_owned()); // most notebooks
@@ -472,7 +465,7 @@ fn build_cell(t: &IpynbTab, index: u32) -> gtk4::Box {
     if kind == CellKind::Code {
         let time = gtk4::Label::new(None);
         time.add_css_class("ipynb-time");
-        time.set_tooltip_text(Some(&tr_text("Time the Last Run Took")));
+        time.set_tooltip_text(Some(&tr("Time the Last Run Took")));
         head.append(&time);
         parts.time = Some(time);
     }
@@ -480,36 +473,30 @@ fn build_cell(t: &IpynbTab, index: u32) -> gtk4::Box {
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     actions.add_css_class("ipynb-cell-actions");
     if kind == CellKind::Code {
-        actions.append(&cell_button(t, index, c"go-next", &tr_text("Run Cell (Ctrl+Enter)"), ipynb_run_range));
+        actions.append(&cell_button(t, index, "go-next", &tr("Run Cell (Ctrl+Enter)"), ipynb_run_range));
         actions.append(&cell_button(
             t,
             index,
-            c"cell-run-below",
-            &tr_text("Run This Cell and the Ones Below"),
+            "cell-run-below",
+            &tr("Run This Cell and the Ones Below"),
             ipynb_run_from,
         ));
     }
-    actions.append(&cell_button(t, index, c"pan-up", &tr_text("Move Cell Up (Alt+Up)"), |t, i| {
-        ipynb_select_move(t, i, -1)
-    }));
-    actions.append(&cell_button(t, index, c"pan-down", &tr_text("Move Cell Down (Alt+Down)"), |t, i| {
+    actions.append(&cell_button(t, index, "pan-up", &tr("Move Cell Up (Alt+Up)"), |t, i| ipynb_select_move(t, i, -1)));
+    actions.append(&cell_button(t, index, "pan-down", &tr("Move Cell Down (Alt+Down)"), |t, i| {
         ipynb_select_move(t, i, 1)
     }));
     actions.append(&cell_button(
         t,
         index,
-        c"cell-add-above",
-        &tr_text("Insert Code Cell Above (Alt+Shift+Enter)"),
+        "cell-add-above",
+        &tr("Insert Code Cell Above (Alt+Shift+Enter)"),
         |t, i| ipynb_tab_insert_cell(t, i, CellKind::Code),
     ));
-    actions.append(&cell_button(
-        t,
-        index,
-        c"cell-add-below",
-        &tr_text("Insert Code Cell Below (Alt+Enter)"),
-        |t, i| ipynb_tab_insert_cell(t, i.wrapping_add(1), CellKind::Code),
-    ));
-    actions.append(&cell_button(t, index, c"user-trash", &tr_text("Delete Cell (Alt+Delete)"), ipynb_select_delete));
+    actions.append(&cell_button(t, index, "cell-add-below", &tr("Insert Code Cell Below (Alt+Enter)"), |t, i| {
+        ipynb_tab_insert_cell(t, i.wrapping_add(1), CellKind::Code)
+    }));
+    actions.append(&cell_button(t, index, "user-trash", &tr("Delete Cell (Alt+Delete)"), ipynb_select_delete));
     head.append(&actions);
     ipynb_select_add_head(t, index, head.upcast_ref());
     ipynb_menu_attach(t, index, &head);

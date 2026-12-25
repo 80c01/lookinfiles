@@ -24,7 +24,7 @@ use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown, editor_tagbar_toggle};
 use crate::editor::editor_watch::editor_watch_reload_interactive;
-use crate::gettext::{ctr_static_cstr, tr};
+use crate::gettext::{ctr_static, tr};
 use crate::git::git_state::git_state_in;
 use crate::glib::printf_s;
 use crate::preview::diff_tab::{
@@ -183,7 +183,7 @@ impl TabMenu {
     /// (transparent when off so the labels stay aligned)
     fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: TabAction) {
         let (_, row) = self.item(label, shortcut, action);
-        let check = icon_image(c"object-select");
+        let check = icon_image("object-select");
         check.set_opacity(if active { 1.0 } else { 0.0 });
         row.prepend(&check);
         row.set_spacing(6);
@@ -222,17 +222,17 @@ const TAB_MOVES: [(&str, &str, EditorMoveDirection, TabAction); 4] = [
 /// The name of a move, translated (C_("editor tab", ...))
 fn move_name(i: usize) -> String {
     let name = match i {
-        0 => ctr_static_cstr("editor tab", "Move Right"),
-        1 => ctr_static_cstr("editor tab", "Move Left"),
-        2 => ctr_static_cstr("editor tab", "Move Down"),
-        _ => ctr_static_cstr("editor tab", "Move Up"),
+        0 => ctr_static("editor tab", "Move Right"),
+        1 => ctr_static("editor tab", "Move Left"),
+        2 => ctr_static("editor tab", "Move Down"),
+        _ => ctr_static("editor tab", "Move Up"),
     };
-    name.to_string_lossy().into_owned()
+    name.to_string()
 }
 
 /// tr() as a Rust string
 fn trs(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
+    tr(msgid)
 }
 
 fn separator(bx: &gtk4::Box) {

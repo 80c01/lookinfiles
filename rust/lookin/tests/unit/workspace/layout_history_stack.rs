@@ -6,7 +6,6 @@
 use crate::support::Suite;
 use lookin::workspace::layout_history_stack::*;
 use lookin::workspace::layout_store::{layout_store_builtin_default, SavedLayout};
-use std::ffi::CString;
 
 pub const SUITE: Suite = Suite {
     name: "layout_history_stack",
@@ -89,8 +88,8 @@ fn limit_and_clear() {
     assert_eq!(s.len(), 2);
 }
 
-fn c(s: &str) -> CString {
-    CString::new(s).unwrap()
+fn c(s: &str) -> String {
+    s.to_owned()
 }
 
 fn same(a: &SavedLayout, b: &SavedLayout) -> bool {

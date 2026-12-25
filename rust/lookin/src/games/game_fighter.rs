@@ -22,7 +22,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const STAGE_W: f32 = 700.0;
@@ -76,7 +75,7 @@ struct FighterGame {
     round_num: i32,
     match_timer: i32, // 99 seconds
     round_state_timer: i32,
-    announcement: &'static CStr,
+    announcement: &'static str,
 
     p1: Fighter,
     cpu: Fighter,
@@ -164,7 +163,7 @@ impl FighterGame {
 
         self.match_timer = 99 * 30; // 99 seconds at 30 fps
         self.round_state_timer = 45; // "FIGHT!" duration
-        self.announcement = c"FIGHT!";
+        self.announcement = "FIGHT!";
     }
 
     fn init_game(&mut self) {
@@ -266,7 +265,7 @@ impl FighterGame {
         if self.round_state_timer > 0 {
             self.round_state_timer -= 1;
             if self.round_state_timer == 0 {
-                self.announcement = c"";
+                self.announcement = "";
             }
         }
 
@@ -330,21 +329,21 @@ impl FighterGame {
             if self.round_state_timer == 0 {
                 if self.p1.hp > self.cpu.hp {
                     self.p1.rounds_won += 1;
-                    self.announcement = c"K.O.! RYU WINS!";
+                    self.announcement = "K.O.! RYU WINS!";
                     self.p1.action = Action::Win;
                 } else {
                     self.cpu.rounds_won += 1;
-                    self.announcement = c"K.O.! KEN WINS!";
+                    self.announcement = "K.O.! KEN WINS!";
                     self.cpu.action = Action::Win;
                 }
                 self.round_state_timer = 90; // 3 seconds celebration
             } else if self.round_state_timer == 1 {
                 if self.p1.rounds_won >= 2 {
                     self.match_over = true;
-                    self.announcement = c"★ YOU WIN THE TOURNAMENT! ★";
+                    self.announcement = "★ YOU WIN THE TOURNAMENT! ★";
                 } else if self.cpu.rounds_won >= 2 {
                     self.match_over = true;
-                    self.announcement = c"YOU LOSE! PRESS R TO RETRY";
+                    self.announcement = "YOU LOSE! PRESS R TO RETRY";
                 } else {
                     self.round_num += 1;
                     self.reset_round();
@@ -393,7 +392,7 @@ fn fighter_tick(tab: &FighterTab) {
         g.cpu.rounds_won
     ));
 
-    tab.info_label.set_text(&g.announcement.to_string_lossy());
+    tab.info_label.set_text(g.announcement);
 
     tab.area.queue_draw();
 }
@@ -732,7 +731,7 @@ pub fn game_fighter_create_tab(app: App) -> gtk::Widget {
         round_num: 0,
         match_timer: 0,
         round_state_timer: 0,
-        announcement: c"",
+        announcement: "",
         p1: Fighter::default(),
         cpu: Fighter::default(),
         fireballs: [Fireball::default(); 2],

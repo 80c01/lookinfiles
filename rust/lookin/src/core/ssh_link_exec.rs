@@ -148,7 +148,7 @@ fn run_channel(
     if run.error.is_none() && code < 0 {
         let m = tr("the remote command ended without an exit status");
         // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
-        run.error = Some(glib::Error::new(gio::IOErrorEnum::BrokenPipe, &m.to_string_lossy()));
+        run.error = Some(glib::Error::new(gio::IOErrorEnum::BrokenPipe, m.as_str()));
     }
     // SAFETY: an SshChannel
     unsafe { ssh_channel_force_close(raw) };

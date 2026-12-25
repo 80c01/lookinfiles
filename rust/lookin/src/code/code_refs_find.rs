@@ -33,7 +33,7 @@ fn buffer_text(b: &TextBuffer) -> Vec<u8> {
 }
 
 /// Say text through message to tab
-fn say(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
+fn say(message: CodeNavMessageFunc, tab: &Tab, text: &str) {
     if let Some(m) = message {
         m(tab, text);
     }
@@ -60,7 +60,7 @@ fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts
 
 /// Look name up in the project files in a worker (the unsaved buffers as
 /// edited); the answer is dropped when another lookup started meanwhile
-fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageFunc) {
+fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFunc) {
     let serial = next_refs_serial();
     let tab_file = tab_path(tab).unwrap_or_default();
     let origin = canonicalize_filename(&tab_file, None);
@@ -78,7 +78,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageF
     let worker_name = name.clone();
     gtk4::glib::MainContext::default().spawn_local(async move {
         let found =
-            gtk4::gio::spawn_blocking(move || find_in_project(worker_name.to_bytes(), &origin, lang, &texts)).await;
+            gtk4::gio::spawn_blocking(move || find_in_project(worker_name.as_bytes(), &origin, lang, &texts)).await;
         let Ok(found) = found else { return };
         if serial != refs_serial() {
             return;
@@ -134,7 +134,7 @@ fn show_locations(
     app: App,
     tab: &Tab,
     message: CodeNavMessageFunc,
-    name: &CStr,
+    name: &str,
     locations: &[LspLocation],
     implementations: bool,
 ) {
@@ -154,13 +154,19 @@ fn show_locations(
         if !utf8_valid(&text) {
             text = make_valid(&text);
         }
-        refs.push(CodeReference { path, line: loc.line, column: loc.column, length: 0, text: cstring(&text) });
+        refs.push(CodeReference {
+            path,
+            line: loc.line,
+            column: loc.column,
+            length: 0,
+            text: crate::glib::lossy(&text),
+        });
     }
     let origin = canonicalize_filename(&tab_path(tab).unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
     show_references(app, Some(tab), message, name, &refs, root.as_deref(), &source, false, implementations);
 }
 
@@ -170,7 +176,7 @@ pub fn code_refs_show_implementations(
     app: App,
     tab: &Tab,
     message: CodeNavMessageFunc,
-    name: &CStr,
+    name: &str,
     locations: &[LspLocation],
 ) {
     if crate::editor::editor_defs::tab_path(tab).is_none() {
@@ -202,8 +208,12 @@ pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool 
         say(message, tab, &tr("No identifier under the cursor"));
         return false;
     };
-    let name = cstring(&line.as_bytes()[ws as usize..we as usize]);
-    say(message, tab, &cstring(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])));
+    let name = crate::glib::lossy(&line.as_bytes()[ws as usize..we as usize]);
+    say(
+        message,
+        tab,
+        &crate::glib::lossy(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])),
+    );
     let serial = next_refs_serial();
     let server_name = name.clone();
     let answer = Box::new(move |app: App, tab: &Tab, locations: Option<&[LspLocation]>| {

@@ -21,7 +21,6 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::glib::Propagation;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 /// matches counted for the Emacs [n/total]
@@ -363,7 +362,7 @@ fn style_bar(app: App, sb: &AppSearchBar) {
         }
         _ => {
             sb.bar.add_css_class("notepad-bar");
-            sb.prompt.set_text(&tr("Find:").to_string_lossy());
+            sb.prompt.set_text(&tr("Find:"));
         }
     }
 }
@@ -507,12 +506,12 @@ fn count_matches(hcv: &[u32], ncv: &[u32], match_: Option<i32>, index: &mut i32)
 // editor_match_current) rather than selected while the bar is open: the
 // unfocused selection is too faint to see. The bar closing selects the
 // current match.
-const VIEWER_MATCH_TAG: &CStr = c"viewer-search-match";
-const VIEWER_CURRENT_TAG: &CStr = c"viewer-search-current";
+const VIEWER_MATCH_TAG: &str = "viewer-search-match";
+const VIEWER_CURRENT_TAG: &str = "viewer-search-current";
 const VIEWER_MAX_TAGGED: i32 = 20000;
 
-fn viewer_tag(buf: &gtk4::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk4::TextTag {
-    let tag = text_tag_create(buf, Some(name), true, &[(c"background", TagVal::S(bg))]);
+fn viewer_tag(buf: &gtk4::TextBuffer, name: &str, bg: &'static str) -> gtk4::TextTag {
+    let tag = text_tag_create(buf, Some(name), true, &[("background", TagVal::S(bg))]);
     // Above the syntax highlighting
     tag.set_priority(buf.tag_table().size() - 1);
     tag
@@ -521,7 +520,7 @@ fn viewer_tag(buf: &gtk4::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk4::T
 fn viewer_clear_tags(buf: &gtk4::TextBuffer) {
     let (s, e) = buf.bounds();
     for name in [VIEWER_MATCH_TAG, VIEWER_CURRENT_TAG] {
-        if let Some(tag) = buf.tag_table().lookup(name.to_str().unwrap_or_default()) {
+        if let Some(tag) = buf.tag_table().lookup(name) {
             buf.remove_tag(&tag, &s, &e);
         }
     }
@@ -534,8 +533,8 @@ fn viewer_tag_range(buf: &gtk4::TextBuffer, tag: &gtk4::TextTag, offset: i32, le
 }
 
 fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: Option<i32>) {
-    let all = viewer_tag(buf, VIEWER_MATCH_TAG, c"@editor_match");
-    let current = viewer_tag(buf, VIEWER_CURRENT_TAG, c"@editor_match_current");
+    let all = viewer_tag(buf, VIEWER_MATCH_TAG, "@editor_match");
+    let current = viewer_tag(buf, VIEWER_CURRENT_TAG, "@editor_match_current");
     let nlen = ncv.len() as i32;
     let mut count = 0;
     let mut next = folded_find_from(hcv, ncv, 0);
@@ -770,12 +769,12 @@ fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::Modif
 }
 
 /// A Notepad bar button whose label shrinks with the panel
-fn bar_button_new(text: &CStr, tooltip: &CStr) -> gtk4::Button {
-    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+fn bar_button_new(text: &str, tooltip: &str) -> gtk4::Button {
+    let label = gtk4::Label::new(Some(text));
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     let btn = gtk4::Button::new();
     btn.set_child(Some(&label));
-    btn.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    btn.set_tooltip_text(Some(tooltip));
     btn
 }
 
@@ -800,7 +799,7 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     bar.append(&row);
 
-    let prompt = gtk4::Label::new(Some(&tr("Find:").to_string_lossy()));
+    let prompt = gtk4::Label::new(Some(&tr("Find:")));
     let entry = gtk4::Entry::new();
     entry.set_width_chars(5);
     entry.set_hexpand(true);
@@ -814,7 +813,7 @@ pub fn search_bar_new(app: App, in_viewer: bool) -> gtk4::Box {
     let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let next = bar_button_new(&tr("Find Next"), &tr("Find Next (Enter / F3)"));
     let prev = bar_button_new(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"));
-    let close = icon_button(c"window-close", Some(&tr("Close Find Bar (Esc)")));
+    let close = icon_button("window-close", Some(&tr("Close Find Bar (Esc)")));
     next.connect_clicked(move |_| find_again(app, 1));
     prev.connect_clicked(move |_| find_again(app, -1));
     close.connect_clicked(move |_| hide_search(app));

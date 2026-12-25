@@ -96,7 +96,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".git-code-head { color: @fg_subtle; font-weight: 600; }.git-code-cell { color: @fg_text; font-feature-settings: \"tnum\"; }.git-code-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }");
+    theme_add_css_str(".git-code-head { color: @fg_subtle; font-weight: 600; }.git-code-cell { color: @fg_text; font-feature-settings: \"tnum\"; }.git-code-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }");
 }
 
 fn text(bytes: Vec<u8>) -> String {
@@ -119,7 +119,7 @@ fn share_of(s: &State, lines: u64) -> f64 {
 }
 
 fn share_text(share: f64) -> String {
-    text(printf(c"%.1f %%", &[Arg::F(share)]))
+    text(printf("%.1f %%", &[Arg::F(share)]))
 }
 
 /// The parts of stats: the first languages, then the others summed, the
@@ -140,7 +140,7 @@ fn fill_parts(st: &mut State) {
         if parts.len() < LANGS_SHOWN {
             let k = parts.len();
             parts.push(Part {
-                name: name.to_string_lossy().into_owned(),
+                name: name.to_string(),
                 files: l.files,
                 lines: l.lines,
                 nonblank: l.nonblank,
@@ -162,7 +162,7 @@ fn fill_parts(st: &mut State) {
     }
     if let Some(u) = unknown {
         parts.push(Part {
-            name: tr("Other files").to_string_lossy().into_owned(),
+            name: tr("Other files"),
             files: u.files,
             lines: u.lines,
             nonblank: u.nonblank,
@@ -251,12 +251,12 @@ fn show_table(v: &Inner) {
     let head = |t: &str, col: i32, right: bool| {
         cell(table, t, "git-code-head", col, 0, right);
     };
-    head(&tr("Language").to_string_lossy(), 1, false);
-    head(&tr("Files").to_string_lossy(), 2, true);
-    head(&tr("Lines").to_string_lossy(), 3, true);
-    head(&tr("Non-Blank").to_string_lossy(), 4, true);
-    head(&tr("Size").to_string_lossy(), 5, true);
-    head(&tr("Share").to_string_lossy(), 6, true);
+    head(&tr("Language"), 1, false);
+    head(&tr("Files"), 2, true);
+    head(&tr("Lines"), 3, true);
+    head(&tr("Non-Blank"), 4, true);
+    head(&tr("Size"), 5, true);
+    head(&tr("Share"), 6, true);
     for (i, p) in s.parts.iter().enumerate() {
         let row = i as i32 + 1;
         let swatch = gtk4::DrawingArea::new();
@@ -281,7 +281,7 @@ fn show_table(v: &Inner) {
 
 fn summary_text(s: &GitCodeStats) -> String {
     if s.tree.is_none() {
-        return tr("No commits in this repository.").to_string_lossy().into_owned();
+        return tr("No commits in this repository.");
     }
     let format = ntr("%u file", "%u files", s.files as u64);
     let files = printf(&format, &[Arg::U(s.files)]);
@@ -335,7 +335,7 @@ fn start_read(v: &Rc<Inner>) {
         )
     };
     if empty {
-        v.summary.set_text(&tr("Counting the files…").to_string_lossy());
+        v.summary.set_text(&tr("Counting the files…"));
     }
     let weak: Weak<Inner> = Rc::downgrade(v);
     let thread_cancel = cancel.clone();
@@ -351,7 +351,7 @@ fn start_read(v: &Rc<Inner>) {
             Some(GitCodeRead::Counted(stats)) => show_stats(&v, Some(stats)),
             _ => {
                 show_stats(&v, None);
-                v.summary.set_text(&tr("The files of this repository cannot be read.").to_string_lossy());
+                v.summary.set_text(&tr("The files of this repository cannot be read."));
             }
         }
     });

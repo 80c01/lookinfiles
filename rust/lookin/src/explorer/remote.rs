@@ -54,7 +54,6 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
@@ -90,10 +89,6 @@ fn folder_id_of(app: App, rm: Option<&MachineRef>) -> Option<FolderRef> {
 
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
-}
-
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
 }
 
 /// The selected row when it is of type_
@@ -133,7 +128,7 @@ fn remote_append_machine_row(parent: &RowObj, app: App, m: &RemoteMachine) {
     let subtle = palette_color(PAL_FG_SUBTLE as i32);
     let status_markup = if connected {
         format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {}</span>  <span foreground=\"{}\">({target}:{port})</span>",
-                palette_color(PAL_SUCCESS as i32).as_str(), glib::markup_escape_text(&tr_text("Connected")),
+                palette_color(PAL_SUCCESS as i32).as_str(), glib::markup_escape_text(&tr("Connected")),
                 subtle.as_str())
     } else {
         format!("<span foreground=\"{}\">{target}:{port}</span>", subtle.as_str())
@@ -158,7 +153,7 @@ fn append_rows(root: &RowObj, app: App) {
     }
     let (machines, folders) = (remote_machines(app), remote_folders(app));
     if machines.is_empty() && folders.is_empty() {
-        root.append("-", b"", tr("No remote machines yet — press a to add one").to_bytes(), b"");
+        root.append("-", b"", tr("No remote machines yet — press a to add one").as_bytes(), b"");
         return;
     }
     // Copies: appending rows emits signals whose handlers may read the store
@@ -169,7 +164,7 @@ fn append_rows(root: &RowObj, app: App) {
         let Some(row) = root.append_container(REMOTE_FOLDER, &fo.name, &fo.name, &fo.id) else {
             continue;
         };
-        row.set_glyph(fo.icon.to_bytes());
+        row.set_glyph(fo.icon.as_bytes());
         let n = folder_count(app, &fo.id);
         if n > 0 {
             row.set_badge(format!("<span foreground=\"{}\">{n}</span>", palette_color(PAL_FG_FAINT as i32).as_str()));
@@ -180,7 +175,7 @@ fn append_rows(root: &RowObj, app: App) {
             }
         }
         if n == 0 {
-            row.append("-", b"", tr("  (empty)").to_bytes(), b"");
+            row.append("-", b"", tr("  (empty)").as_bytes(), b"");
         }
     }
     for m in &machines {
@@ -305,7 +300,7 @@ pub fn remote_toggle_collapse_expand(app: App) {
         }
     }
     if !expand && (local_machine_owns_selected(app) || machine_wsl_owns_selected(app)) {
-        remote_refresh_select(app, Some((LOCAL_MACHINE_ROW.to_str().unwrap_or_default(), b"")));
+        remote_refresh_select(app, Some((LOCAL_MACHINE_ROW, b"")));
     } else if let (false, Some(id)) = (expand, &disk_machine) {
         remote_refresh_select(app, Some((REMOTE, id)));
     } else if let (false, Some(parent)) = (expand, &parent) {
@@ -380,7 +375,7 @@ fn create_labeled_entry(
 
 /// "Folder" drop-down of the machine dialogs: the top level, then every folder
 fn create_folder_dropdown(bx: &gtk4::Box, app: App, current: Option<&FolderRef>) -> gtk4::DropDown {
-    let mut labels = vec![tr_text("Remote machines (top level)")];
+    let mut labels = vec![tr("Remote machines (top level)")];
     let mut selected = 0;
     for f in remote_folders(app) {
         if current.is_some_and(|c| Rc::ptr_eq(c, &f)) {
@@ -392,7 +387,7 @@ fn create_folder_dropdown(bx: &gtk4::Box, app: App, current: Option<&FolderRef>)
     let strs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let dd = gtk4::DropDown::from_strings(&strs);
     dd.set_selected(selected);
-    row.append(&field_label(&tr_text("Folder:")));
+    row.append(&field_label(&tr("Folder:")));
     row.append(&dd);
     bx.append(&row);
     dd
@@ -457,11 +452,11 @@ fn new_machine_id() -> Vec<u8> {
 pub fn remote_add_dialog(app: App) {
     let dlg = dialog_new(
         app,
-        &tr_text("Add Remote Machine (SSH)"),
+        &tr("Add Remote Machine (SSH)"),
         &[
-            (&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
-            (&tr_text("_Save & Connect"), APP_RESPONSE_APPLY),
-            (&tr_text("_Save"), APP_RESPONSE_OK),
+            (&tr("_Cancel"), APP_RESPONSE_CANCEL),
+            (&tr("_Save & Connect"), APP_RESPONSE_APPLY),
+            (&tr("_Save"), APP_RESPONSE_OK),
         ],
     );
     dlg.set_default_response(APP_RESPONSE_OK);
@@ -470,29 +465,24 @@ pub fn remote_add_dialog(app: App) {
     let e = MachineEntries {
         name: create_labeled_entry(
             &bx,
-            &tr_text("Friendly Name:"),
-            Some(&tr_text("Dev Server")),
-            Some(&tr_text("e.g. AWS Production")),
+            &tr("Friendly Name:"),
+            Some(&tr("Dev Server")),
+            Some(&tr("e.g. AWS Production")),
         ),
         host: create_labeled_entry(
             &bx,
-            &tr_text("Host / IP Address *:"),
+            &tr("Host / IP Address *:"),
             Some(""),
-            Some(&tr_text("e.g. 192.168.1.100 or dev.example.com")),
+            Some(&tr("e.g. 192.168.1.100 or dev.example.com")),
         ),
-        user: create_labeled_entry(&bx, &tr_text("User:"), user.to_str(), Some(&tr_text("e.g. ubuntu, root, dev"))),
-        port: create_labeled_entry(&bx, &tr_text("Port:"), Some("22"), Some(&tr_text("default: 22"))),
-        path: create_labeled_entry(
-            &bx,
-            &tr_text("Remote Directory:"),
-            Some("~"),
-            Some(&tr_text("default: ~ or /var/www")),
-        ),
+        user: create_labeled_entry(&bx, &tr("User:"), user.to_str(), Some(&tr("e.g. ubuntu, root, dev"))),
+        port: create_labeled_entry(&bx, &tr("Port:"), Some("22"), Some(&tr("default: 22"))),
+        path: create_labeled_entry(&bx, &tr("Remote Directory:"), Some("~"), Some(&tr("default: ~ or /var/www"))),
         key: create_labeled_entry(
             &bx,
-            &tr_text("Identity Key Path (optional):"),
+            &tr("Identity Key Path (optional):"),
             Some(""),
-            Some(&tr_text("e.g. ~/.ssh/id_ed25519")),
+            Some(&tr("e.g. ~/.ssh/id_ed25519")),
         ),
     };
     let folder_dd = create_folder_dropdown(&bx, app, remote_context_folder(app).as_ref());
@@ -528,26 +518,21 @@ pub fn remote_edit_dialog(app: App) {
     let m = rm.borrow().clone();
     let dlg = dialog_new(
         app,
-        &tr_text("Edit Remote Machine"),
-        &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Save"), APP_RESPONSE_OK)],
+        &tr("Edit Remote Machine"),
+        &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Save"), APP_RESPONSE_OK)],
     );
     dlg.set_default_response(APP_RESPONSE_OK);
     let bx = remote_dialog_body(&dlg);
     let value = |v: Option<Vec<u8>>| v.map(|v| text(&v));
     let e = MachineEntries {
-        name: create_labeled_entry(&bx, &tr_text("Friendly Name:"), value(m.name_bytes()).as_deref(), Some("")),
-        host: create_labeled_entry(&bx, &tr_text("Host / IP Address *:"), value(m.host_bytes()).as_deref(), Some("")),
-        user: create_labeled_entry(&bx, &tr_text("User:"), value(m.user_bytes()).as_deref(), Some("")),
-        port: create_labeled_entry(&bx, &tr_text("Port:"), Some(&m.port.to_string()), Some("")),
-        path: create_labeled_entry(
-            &bx,
-            &tr_text("Remote Directory:"),
-            value(m.remote_path_bytes()).as_deref(),
-            Some(""),
-        ),
+        name: create_labeled_entry(&bx, &tr("Friendly Name:"), value(m.name_bytes()).as_deref(), Some("")),
+        host: create_labeled_entry(&bx, &tr("Host / IP Address *:"), value(m.host_bytes()).as_deref(), Some("")),
+        user: create_labeled_entry(&bx, &tr("User:"), value(m.user_bytes()).as_deref(), Some("")),
+        port: create_labeled_entry(&bx, &tr("Port:"), Some(&m.port.to_string()), Some("")),
+        path: create_labeled_entry(&bx, &tr("Remote Directory:"), value(m.remote_path_bytes()).as_deref(), Some("")),
         key: create_labeled_entry(
             &bx,
-            &tr_text("Identity Key Path (optional):"),
+            &tr("Identity Key Path (optional):"),
             value(m.identity_file_bytes()).as_deref(),
             Some(""),
         ),
@@ -575,8 +560,7 @@ pub fn remote_edit_dialog(app: App) {
 
 /// A confirmation with Cancel (the default) and Delete; true on Delete
 fn remote_confirm_delete(app: App, title: &str, msg: &str) -> bool {
-    let dlg =
-        dialog_new(app, title, &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Delete"), APP_RESPONSE_OK)]);
+    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (&tr("_Delete"), APP_RESPONSE_OK)]);
     dlg.set_default_response(APP_RESPONSE_CANCEL);
     let bx = remote_dialog_body(&dlg);
     let lbl = gtk4::Label::new(Some(msg));
@@ -595,11 +579,11 @@ pub fn remote_delete_selected(app: App) {
     }
     let Some(m) = remote_get_selected(app).map(|rm| rm.borrow().clone()) else { return };
     let msg = g::printf_strs(
-        tr("Are you sure you want to remove remote machine '%s' (%s)?").as_c_str(),
+        tr("Are you sure you want to remove remote machine '%s' (%s)?").as_str(),
         &[&m.display_name(), &m.host_bytes().unwrap_or_default()],
     );
     let id = m.id_bytes().unwrap_or_default();
-    let ok = remote_confirm_delete(app, &tr_text("Remove Remote Machine"), &text(&msg));
+    let ok = remote_confirm_delete(app, &tr("Remove Remote Machine"), &text(&msg));
     let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
     if ok {
         if let Some(rm) = rm {
@@ -620,14 +604,14 @@ fn remote_folder_dialog(
     title: &str,
     ok_label: &str,
     init_name: Option<&str>,
-    init_icon: &'static CStr,
-) -> Option<(String, &'static CStr)> {
-    let dlg = dialog_new(app, title, &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (ok_label, APP_RESPONSE_OK)]);
+    init_icon: &'static str,
+) -> Option<(String, &'static str)> {
+    let dlg = dialog_new(app, title, &[(&tr("_Cancel"), APP_RESPONSE_CANCEL), (ok_label, APP_RESPONSE_OK)]);
     dlg.set_default_response(APP_RESPONSE_OK);
     let bx = remote_dialog_body(&dlg);
-    let name_ent = create_labeled_entry(&bx, &tr_text("Name:"), init_name, Some(&tr_text("e.g. Production")));
+    let name_ent = create_labeled_entry(&bx, &tr("Name:"), init_name, Some(&tr("e.g. Production")));
     name_ent.set_activates_default(true);
-    bx.append(&field_label(&tr_text("Icon:")));
+    bx.append(&field_label(&tr("Icon:")));
     let picker = icon_picker::new(&NOTEBOOK_ICONS, Some(init_icon), None);
     bx.append(&picker);
 
@@ -644,14 +628,10 @@ fn remote_folder_dialog(
 }
 
 pub fn remote_new_folder_dialog(app: App) {
-    if let Some((name, icon)) = remote_folder_dialog(
-        app,
-        &tr_text("New Remote Folder"),
-        &tr_text("_Create"),
-        None,
-        BOOKMARK_FOLDER_ICON_DEFAULT,
-    ) {
-        let f = add_folder(app, Some(name.as_bytes()), Some(icon.to_bytes()));
+    if let Some((name, icon)) =
+        remote_folder_dialog(app, &tr("New Remote Folder"), &tr("_Create"), None, BOOKMARK_FOLDER_ICON_DEFAULT)
+    {
+        let f = add_folder(app, Some(name.as_bytes()), Some(icon.as_bytes()));
         save(app);
         let id = f.map(|f| f.borrow().id.clone()).unwrap_or_default();
         remote_refresh_select(app, Some((REMOTE_FOLDER, &id)));
@@ -662,7 +642,7 @@ pub fn remote_edit_folder_dialog(app: App) {
     let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
     let id = fo.id.clone();
     let name = text(&fo.name);
-    let answer = remote_folder_dialog(app, &tr_text("Edit Remote Folder"), &tr_text("_Save"), Some(&name), fo.icon);
+    let answer = remote_folder_dialog(app, &tr("Edit Remote Folder"), &tr("_Save"), Some(&name), fo.icon);
     let f = find_folder(app, &id); // the interface ran meanwhile: it may be gone
     if let (Some((name, icon)), Some(f)) = (answer, f) {
         {
@@ -687,10 +667,10 @@ pub fn remote_delete_folder_selected(app: App) {
         );
         g::printf_su(&fmt, &name, &[n])
     } else {
-        g::printf_s(tr("Delete the empty folder “%s”?").as_c_str(), &name)
+        g::printf_s(tr("Delete the empty folder “%s”?").as_str(), &name)
     };
     let id = fo.id;
-    let ok = remote_confirm_delete(app, &tr_text("Delete Remote Folder"), &text(&msg));
+    let ok = remote_confirm_delete(app, &tr("Delete Remote Folder"), &text(&msg));
     let f = find_folder(app, &id); // the interface ran meanwhile: it may be gone
     if let (true, Some(f)) = (ok, f) {
         remove_folder(app, &f);
@@ -703,7 +683,7 @@ pub fn remote_delete_folder_selected(app: App) {
 
 /// Message dialog with a Close button
 fn remote_show_message(app: App, title: &str, message: &str) {
-    let dlg = dialog_new(app, title, &[(&tr_text("_Close"), APP_RESPONSE_OK)]);
+    let dlg = dialog_new(app, title, &[(&tr("_Close"), APP_RESPONSE_OK)]);
     let bx = remote_dialog_body(&dlg);
     let lbl = gtk4::Label::new(Some(message));
     lbl.set_wrap(true);
@@ -726,8 +706,8 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     let Some(m) = machine_copy(app, id) else { return false };
     let id = m.id_bytes().unwrap_or_default();
     let Some(mount_dir) = remote_mounts_dir(&id) else {
-        remote_show_message(app, &tr_text("Connection Failed"),
-                            &tr_text("Could not create a private folder for the machine. Check that $XDG_RUNTIME_DIR (or the temporary folder) is yours and closed to other users."));
+        remote_show_message(app, &tr("Connection Failed"),
+                            &tr("Could not create a private folder for the machine. Check that $XDG_RUNTIME_DIR (or the temporary folder) is yours and closed to other users."));
         return false;
     };
 
@@ -749,10 +729,10 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     let Some(rm) = rm.filter(|_| connected) else {
         if let (false, Some(err), Some(m)) = (connected, error_text, machine_copy(app, &id)) {
             let msg = g::printf_strs(
-                tr("Could not connect to '%s' (%s):\n\n%s").as_c_str(),
+                tr("Could not connect to '%s' (%s):\n\n%s").as_str(),
                 &[&m.display_name(), &m.host_bytes().unwrap_or_default(), &err],
             );
-            remote_show_message(app, &tr_text("Connection Failed"), &text(&msg));
+            remote_show_message(app, &tr("Connection Failed"), &text(&msg));
         }
         return false;
     };

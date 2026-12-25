@@ -16,7 +16,6 @@ use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
 use crate::org::org_doc::OrgVisibility;
-use std::ffi::CStr;
 
 /// A line of the rendered preview: the Org line it shows and what a click
 /// or a key does on it
@@ -86,12 +85,12 @@ impl Render {
         md_out_append(&mut self.out.borrow_mut(), text)
     }
 
-    fn tag_from(&self, start: i32, tag: &CStr) {
-        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.to_bytes()))
+    fn tag_from(&self, start: i32, tag: &str) {
+        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.as_bytes()))
     }
 
     /// text with tag over it (append_tagged_len())
-    fn tagged(&self, text: &[u8], tag: Option<&CStr>) {
+    fn tagged(&self, text: &[u8], tag: Option<&str>) {
         let start = self.offset();
         self.append(text);
         if let Some(tag) = tag {
@@ -128,7 +127,7 @@ impl Render {
         ph.extend_from_slice(label);
         ph.push(b']');
         self.append(&ph);
-        self.tag_from(start, c"org_link");
+        self.tag_from(start, "org_link");
     }
 
     /// Inline markup: *bold*, /italic/, _underline_, =verbatim=, ~code~,
@@ -151,7 +150,7 @@ impl Render {
                         self.image_link(clean, label);
                     } else {
                         // Regular link: styled text, as in Markdown
-                        self.tagged(if label.is_empty() { target } else { label }, Some(c"org_link"));
+                        self.tagged(if label.is_empty() { target } else { label }, Some("org_link"));
                         if info.link_target.is_none() {
                             info.link_target = Some(String::from_utf8_lossy(clean).into_owned());
                         }
@@ -165,7 +164,7 @@ impl Render {
             if (c == b'<' || c == b'[') && at(t, p + 1).is_ascii_digit() {
                 if let Some(ts_end) = chr(t, p, if c == b'<' { b'>' } else { b']' }) {
                     if ts_end - p < 40 {
-                        let tag = if c == b'<' { c"org_timestamp" } else { c"org_inactive_ts" };
+                        let tag = if c == b'<' { "org_timestamp" } else { "org_inactive_ts" };
                         self.tagged(&t[p..=ts_end], Some(tag));
                         p = ts_end + 1;
                         continue;
@@ -184,17 +183,17 @@ impl Render {
                     let after = at(t, end + 1);
                     if end > p + 1 && (after == 0 || c_isspace(after) || after.is_ascii_punctuation()) {
                         let tag = match c {
-                            b'*' => c"org_bold",
-                            b'/' => c"org_italic",
-                            b'_' => c"org_underline",
-                            b'+' => c"org_strike",
-                            _ => c"org_code",
+                            b'*' => "org_bold",
+                            b'/' => "org_italic",
+                            b'_' => "org_underline",
+                            b'+' => "org_strike",
+                            _ => "org_code",
                         };
                         let start = self.offset();
                         self.append(&t[p + 1..end]);
                         self.tag_from(start, tag);
                         if dim_done {
-                            self.tag_from(start, c"org_done_text");
+                            self.tag_from(start, "org_done_text");
                         }
                         p = end + 1;
                         continue;
@@ -207,7 +206,7 @@ impl Render {
             while next < t.len() && !b"[<*/_=~+".contains(&t[next]) {
                 next += 1;
             }
-            self.tagged(&t[p..next], dim_done.then_some(c"org_done_text"));
+            self.tagged(&t[p..next], dim_done.then_some("org_done_text"));
             p = next;
         }
     }
@@ -241,9 +240,9 @@ impl Render {
         if at(raw, rest) == b'[' && at(raw, rest + 1) == b'#' && at(raw, rest + 2) != 0 && at(raw, rest + 3) == b']' {
             let prio = raw[rest + 2];
             let tag = match prio {
-                b'A' => c"org_prio_a",
-                b'B' => c"org_prio_b",
-                _ => c"org_prio_c",
+                b'A' => "org_prio_a",
+                b'B' => "org_prio_b",
+                _ => "org_prio_c",
             };
             self.tagged(&[b'[', b'#', prio, b']', b' '], Some(tag));
             rest = skip_spaces(raw, rest + 4);
@@ -270,26 +269,26 @@ impl Render {
         self.inline(title, dim_done, info);
         if let Some(tags) = tag_part {
             self.append(b"  ");
-            self.tagged(tags, Some(c"org_tag"));
+            self.tagged(tags, Some("org_tag"));
         }
         if is_folded {
-            self.tagged(b" ...", Some(c"org_fold_cookie"));
+            self.tagged(b" ...", Some("org_fold_cookie"));
         }
 
-        const HEADING_TAGS: [&CStr; 6] = [c"org_h1", c"org_h2", c"org_h3", c"org_h4", c"org_h5", c"org_h6"];
+        const HEADING_TAGS: [&str; 6] = ["org_h1", "org_h2", "org_h3", "org_h4", "org_h5", "org_h6"];
         self.tag_from(start, HEADING_TAGS[hlevel.clamp(1, 6) as usize - 1]);
         if dim_done {
-            self.tag_from(start, c"org_done_text");
+            self.tag_from(start, "org_done_text");
         }
         self.append(b"\n");
     }
 
     /// Planning line: SCHEDULED:, DEADLINE:, CLOSED: and their timestamps
     fn planning(&self, t: &[u8]) {
-        const LABELS: [(&[u8], &CStr); 3] = [
-            (b"DEADLINE:", c"org_deadline_label"),
-            (b"SCHEDULED:", c"org_scheduled_label"),
-            (b"CLOSED:", c"org_closed_label"),
+        const LABELS: [(&[u8], &str); 3] = [
+            (b"DEADLINE:", "org_deadline_label"),
+            (b"SCHEDULED:", "org_scheduled_label"),
+            (b"CLOSED:", "org_closed_label"),
         ];
         self.append(b"    ");
         let mut p = 0;
@@ -306,7 +305,7 @@ impl Render {
             let c = t[p];
             if c == b'<' || c == b'[' {
                 if let Some(end) = chr(t, p, if c == b'<' { b'>' } else { b']' }) {
-                    let tag = if c == b'<' { c"org_timestamp" } else { c"org_inactive_ts" };
+                    let tag = if c == b'<' { "org_timestamp" } else { "org_inactive_ts" };
                     self.tagged(&t[p..=end], Some(tag));
                     p = skip_spaces(t, end + 1);
                     if p < t.len() {
@@ -343,11 +342,11 @@ impl Render {
             info.is_checkbox = true;
             info.checkbox_done = done;
             let (glyph, tag) = if done {
-                ("☑ ", c"org_checkbox_checked")
+                ("☑ ", "org_checkbox_checked")
             } else if mark == b'-' {
-                ("⊟ ", c"org_checkbox_partial")
+                ("⊟ ", "org_checkbox_partial")
             } else {
-                ("☐ ", c"org_checkbox_unchecked")
+                ("☐ ", "org_checkbox_unchecked")
             };
             self.tagged(glyph.as_bytes(), Some(tag));
             l = skip_spaces(raw, l + 3);
@@ -377,7 +376,7 @@ impl Render {
         let start = self.offset();
         self.append(title);
         self.append(b"\n");
-        self.tag_from(start, c"org_title");
+        self.tag_from(start, "org_title");
         if author.is_some() || date.is_some() {
             let mut meta = b"By ".to_vec();
             if let Some(a) = author {
@@ -390,14 +389,14 @@ impl Render {
                 meta.extend_from_slice(d);
             }
             meta.extend_from_slice(b"\n\n");
-            self.tagged(&meta, Some(c"org_meta"));
+            self.tagged(&meta, Some("org_meta"));
         } else {
             self.append(b"\n");
         }
     }
 
     /// "  line\n" with tag
-    fn block_line(&self, line: &[u8], tag: &CStr) {
+    fn block_line(&self, line: &[u8], tag: &str) {
         let start = self.offset();
         self.append(b"  ");
         self.append(line);
@@ -406,7 +405,7 @@ impl Render {
     }
 
     /// line + "\n" with tag
-    fn tagged_line(&self, line: &[u8], tag: &CStr) {
+    fn tagged_line(&self, line: &[u8], tag: &str) {
         let start = self.offset();
         self.append(line);
         self.append(b"\n");
@@ -414,13 +413,13 @@ impl Render {
     }
 }
 
-const TODO_KEYWORDS: [(&str, &CStr); 6] = [
-    ("TODO", c"org_todo"),
-    ("DONE", c"org_done"),
-    ("NEXT", c"org_next"),
-    ("RUNNING", c"org_running"),
-    ("WAITING", c"org_waiting"),
-    ("CANCELLED", c"org_cancelled"),
+const TODO_KEYWORDS: [(&str, &str); 6] = [
+    ("TODO", "org_todo"),
+    ("DONE", "org_done"),
+    ("NEXT", "org_next"),
+    ("RUNNING", "org_running"),
+    ("WAITING", "org_waiting"),
+    ("CANCELLED", "org_cancelled"),
 ];
 
 fn is_image_path(path: &[u8]) -> bool {
@@ -455,7 +454,7 @@ pub fn org_render_parse(
             let mut banner = b"  [ PREVIEW ] ".to_vec();
             banner.extend_from_slice(name);
             banner.extend_from_slice(format!(" ({total_size} bytes total)  •  Org-mode\n\n").as_bytes());
-            r.tagged(&banner, Some(c"org_banner"));
+            r.tagged(&banner, Some("org_banner"));
         }
     }
     r.title(&lines);
@@ -503,22 +502,22 @@ pub fn org_render_parse(
             if trimmed.starts_with(b":END:") {
                 in_drawer = false;
             }
-            r.block_line(trimmed, c"org_drawer");
+            r.block_line(trimmed, "org_drawer");
         } else if trimmed.starts_with(b"#+BEGIN_SRC") || trimmed.starts_with(b"#+begin_src") {
             in_src_block = true;
-            r.block_line(trimmed, c"org_src_header");
+            r.block_line(trimmed, "org_src_header");
         } else if in_src_block {
             if trimmed.starts_with(b"#+END_SRC") || trimmed.starts_with(b"#+end_src") {
                 in_src_block = false;
-                r.tagged(b"  #+END_SRC\n\n", Some(c"org_src_header"));
+                r.tagged(b"  #+END_SRC\n\n", Some("org_src_header"));
             } else {
-                r.tagged_line(raw, c"org_src_block");
+                r.tagged_line(raw, "org_src_block");
             }
         } else if contains(trimmed, b"SCHEDULED:") || contains(trimmed, b"DEADLINE:") || contains(trimmed, b"CLOSED:") {
             r.planning(trimmed);
         } else if trimmed.starts_with(b"#+") {
             // Directives (#+TITLE... shown above too)
-            r.tagged_line(trimmed, c"org_meta");
+            r.tagged_line(trimmed, "org_meta");
         } else {
             let lead = raw.iter().position(|&c| c != b' ' && c != b'\t').unwrap_or(raw.len());
             let c = at(raw, lead);
@@ -529,7 +528,7 @@ pub fn org_render_parse(
                 line_maps.push(info);
             } else if trimmed.first() == Some(&b'|') {
                 let rule = contains(trimmed, b"|-") || contains(trimmed, b"|=");
-                r.block_line(trimmed, if rule { c"org_drawer" } else { c"org_table" });
+                r.block_line(trimmed, if rule { "org_drawer" } else { "org_table" });
             } else {
                 let mut info = r.line_info_new(i);
                 r.append(b"  ");

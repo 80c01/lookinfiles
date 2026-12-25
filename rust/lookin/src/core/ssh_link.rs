@@ -665,7 +665,7 @@ pub unsafe extern "C" fn ssh_link_reply(ask: *mut SshLinkAsk, answer: *const c_c
     if ask.is_null() {
         return;
     }
-    if !check(!(*ask).replied, c"ssh_link_reply", c"!ask->replied") {
+    if !check(!(*ask).replied, "ssh_link_reply", "!ask->replied") {
         return;
     }
     (*ask).replied = true;
@@ -714,7 +714,7 @@ unsafe fn link_cleanup_on_thread(l: *mut SshLink, channel_err: *const GError) {
             g_error_new_literal(
                 g_io_error_quark(),
                 IO_ERROR_CONNECTION_CLOSED,
-                tr("the SSH connection to the remote machine was closed").as_ptr(),
+                glib::cstring(tr("the SSH connection to the remote machine was closed").as_bytes()).as_ptr(),
             )
         } else {
             g_error_copy(channel_err)
@@ -747,7 +747,7 @@ unsafe fn link_cleanup_on_thread(l: *mut SshLink, channel_err: *const GError) {
 pub(crate) unsafe fn link_fail(l: *mut SshLink, message: *const c_char) {
     let msg = match glib::cstr(message) {
         Some(m) => glib::cstring(m),
-        None => tr("SSH connection failed"),
+        None => glib::cstring(tr("SSH connection failed").as_bytes()),
     };
     trace(&format!("link failed (state={}): {}", (*l).state as i32, String::from_utf8_lossy(msg.as_bytes())));
     let err = g_error_new_literal(g_io_error_quark(), IO_ERROR_CONNECTION_CLOSED, msg.as_ptr());
@@ -758,13 +758,13 @@ pub(crate) unsafe fn link_fail(l: *mut SshLink, message: *const c_char) {
 }
 
 /// Fail with libssh's error, else `fallback`
-pub(crate) unsafe fn link_fail_session(l: *mut SshLink, fallback: &CStr) {
+pub(crate) unsafe fn link_fail_session(l: *mut SshLink, fallback: &str) {
     let msg = match (*l).session.as_ref() {
         None => std::ptr::null(),
         Some(s) => ssh_get_error(s.as_ptr()),
     };
     if none_or_empty(glib::cstr(msg)) {
-        link_fail(l, fallback.as_ptr());
+        link_fail(l, glib::cstring(fallback.as_bytes()).as_ptr());
     } else {
         let text = glib::g_utf8_make_valid(msg, -1);
         link_fail(l, text);
@@ -860,7 +860,7 @@ unsafe extern "C" fn on_keepalive_tick(data: *mut c_void) -> Gboolean {
         } else {
             (*l).keepalive_misses += 1;
             if (*l).keepalive_misses >= KEEPALIVE_MAX_MISSES {
-                link_fail(l, tr("the SSH connection timed out").as_ptr());
+                link_fail(l, glib::cstring(tr("the SSH connection timed out").as_bytes()).as_ptr());
                 return 0;
             }
         }
@@ -951,7 +951,7 @@ pub unsafe fn ssh_link_connect(
     ready: ReadyFunc,
     ready_data: *mut c_void,
 ) -> *mut SshLink {
-    if !check(!target.host().is_empty(), c"ssh_link_connect", c"target->host[0] != '\\0'") {
+    if !check(!target.host().is_empty(), "ssh_link_connect", "target->host[0] != '\\0'") {
         return null_mut();
     }
     ensure_libssh_init();
@@ -1030,7 +1030,7 @@ pub unsafe fn ssh_link_connect(
 /// `link` a link.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_link_ref(link: *mut SshLink) -> *mut SshLink {
-    if !check(!link.is_null(), c"ssh_link_ref", c"link != NULL") {
+    if !check(!link.is_null(), "ssh_link_ref", "link != NULL") {
         return null_mut();
     }
     (*link).refs.fetch_add(1, Ordering::SeqCst);

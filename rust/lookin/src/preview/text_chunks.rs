@@ -124,7 +124,7 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     let mut len = text.len();
     // The file's final line break ends its last line (no empty line after)
     if at_end {
-        len -= text_encoding::final_break(&text).to_bytes().len();
+        len -= text_encoding::final_break(&text).len();
     }
     buffer.insert(&mut buffer.end_iter(), &String::from_utf8_lossy(&text[..len]));
     let (offset, size, loaded, first_line, line_numbers, file) = {

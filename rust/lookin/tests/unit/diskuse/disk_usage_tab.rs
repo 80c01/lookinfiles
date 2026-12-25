@@ -65,7 +65,7 @@ fn on_rebuilt(app: App) {
 
 fn on_search(app: App) {
     let r = app.deep_search_request.borrow().clone().expect("a request");
-    let exclude = r.exclude.as_ref().map_or("-", |e| e.to_str().unwrap());
+    let exclude = r.exclude.as_ref().map_or("-", |e| e.as_str());
     let s = format!("[search {} exclude {exclude}]", r.folder.as_ref().unwrap().to_str().unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }

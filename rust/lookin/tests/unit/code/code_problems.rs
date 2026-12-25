@@ -11,7 +11,7 @@ use crate::support::app::{app_new, keep, label_page, notebook, spin, viewer_box}
 use crate::support::display::no_display;
 use crate::support::editor::{cursor, cursor_at, is_tab, list_set, text_tab, view};
 use crate::support::gui::{all_of, ancestor, children, emit, find, next, to, visible, window};
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::{Label, ListView, Notebook, Orientation, SearchEntry, SingleSelection, ToggleButton, Widget};
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
@@ -22,7 +22,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_notebooks::{move_page_to, page_is_movable, page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite { name: "code_problems", display: true, cases: &[("page", page)], ..Suite::BASE };
 
@@ -40,8 +39,8 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-fn on_message(_tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message.to_str().unwrap())));
+fn on_message(_tab: &Tab, message: &str) {
+    LOG.with_borrow_mut(|l| l.push_str(&format!("message {};", message)));
 }
 
 fn diag(line: i32, col: i32, sev: Severity, message: &str, source: Option<&str>) -> LspDiagnostic {
@@ -51,8 +50,8 @@ fn diag(line: i32, col: i32, sev: Severity, message: &str, source: Option<&str>)
         column: col,
         end_column: col + 1,
         severity: sev,
-        message: cstr(message),
-        source: source.map(cstr),
+        message: String::from(message),
+        source: source.map(String::from),
     }
 }
 
@@ -117,7 +116,7 @@ fn page() {
     assert_eq!(nb.page_num(&page), Some(2)); // after Git
     assert_eq!(nb.current_page(), Some(2));
     assert_eq!(log(), "");
-    assert_eq!(page_layout_key(&page), Some(c"problems"));
+    assert_eq!(page_layout_key(&page), Some("problems"));
     assert!(page_is_movable(&page));
     assert_page(
         app,

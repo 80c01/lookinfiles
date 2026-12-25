@@ -6,7 +6,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_doc::split_source;
 use crate::jupyter::ipynb_tab_private::*;
 use gtk4::gio;
@@ -112,20 +112,19 @@ fn show_cell_menu(tab: &IpynbTab, index: u32, widget: &gtk4::Widget, x: f64, y: 
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);
 
-    let pick =
-        |one: std::ffi::CString, more: std::ffi::CString| if many { more } else { one }.to_string_lossy().into_owned();
+    let pick = |one: String, more: String| if many { more } else { one }.to_string();
     let item =
         |label: &str, keys: Option<&str>, run: CellAction| add_item(t.clone(), &bx, &popover, index, label, keys, run);
     item(&pick(tr("Run Cell"), tr("Run Cells")), Some("Ctrl+Enter"), run_cells);
-    item(&tr("Run This Cell and the Ones Below").to_string_lossy(), None, ipynb_run_from);
+    item(&tr("Run This Cell and the Ones Below"), None, ipynb_run_from);
     add_separator(&bx);
     item(&pick(tr("Copy Cell"), tr("Copy Cells")), Some("Ctrl+Shift+C"), ipynb_select_copy);
     item(&pick(tr("Cut Cell"), tr("Cut Cells")), Some("Ctrl+Shift+X"), ipynb_select_cut);
-    item(&tr("Paste Cells Below").to_string_lossy(), Some("Ctrl+Shift+V"), ipynb_select_paste);
+    item(&tr("Paste Cells Below"), Some("Ctrl+Shift+V"), ipynb_select_paste);
     item(&pick(tr("Merge with the Next Cell"), tr("Merge Cells")), Some("Ctrl+Shift+M"), ipynb_select_merge);
     add_separator(&bx);
-    item(&tr("Insert Code Cell Above").to_string_lossy(), Some("Alt+Shift+Enter"), insert_above);
-    item(&tr("Insert Code Cell Below").to_string_lossy(), Some("Alt+Enter"), insert_below);
+    item(&tr("Insert Code Cell Above"), Some("Alt+Shift+Enter"), insert_above);
+    item(&tr("Insert Code Cell Below"), Some("Alt+Enter"), insert_below);
     item(&pick(tr("Move Cell Up"), tr("Move Cells Up")), Some("Alt+Up"), move_up);
     item(&pick(tr("Move Cell Down"), tr("Move Cells Down")), Some("Alt+Down"), move_down);
     add_separator(&bx);
@@ -165,7 +164,7 @@ fn on_split_cell(t: &IpynbTab, index: u32, view: &gtk4::TextView) {
     };
     let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
     let Some(parts) = split_source(text.as_bytes(), from as i64, to as i64) else {
-        t.set_status(&tr_static_cstr("Nothing to split here").to_string_lossy(), false);
+        t.set_status(tr_static("Nothing to split here"), false);
         return;
     };
     // Every part shows the same: the split ends the edit of a Markdown cell
@@ -192,7 +191,7 @@ pub fn ipynb_menu_add_text(t: &IpynbTab, index: u32, view: &gtk4::TextView) {
     view.insert_action_group("cell", Some(&group));
     // In a section of its own: a separator above it, under the text commands
     let section = gio::Menu::new();
-    section.append(Some(&tr("Split Cell").to_string_lossy()), Some("cell.split"));
+    section.append(Some(&tr("Split Cell")), Some("cell.split"));
     let menu = gio::Menu::new();
     menu.append_section(None, &section);
     view.set_extra_menu(Some(&menu));

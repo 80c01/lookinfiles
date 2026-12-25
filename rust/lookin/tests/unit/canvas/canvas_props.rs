@@ -16,7 +16,6 @@ use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::*;
 use lookin::theme::icons::icon_image;
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_props",
@@ -198,7 +197,7 @@ fn icon_of(button: &Button) -> String {
 /// The first name icons.rs gives the icon called name: the C test binary
 /// had no bundled icons ("<name>-symbolic"); this binary has them, so the
 /// set's name comes first ("lookin-set-<name>-symbolic")
-fn icon_named(name: &CStr) -> String {
+fn icon_named(name: &str) -> String {
     first_name(&to(icon_image(name)))
 }
 
@@ -231,7 +230,7 @@ fn selection() {
     assert!(!visible(&a[13]));
     assert!(!visible(&a[14]));
     assert_eq!(tooltip(lock).as_deref(), Some("Lock (Ctrl+Shift+K)"));
-    assert_eq!(icon_of(lock), icon_named(c"canvas-lock")); // "canvas-lock-symbolic" in C
+    assert_eq!(icon_of(lock), icon_named("canvas-lock")); // "canvas-lock-symbolic" in C
 
     // Two boxes: align, not distribute; locked; group and ungroup
     sel =
@@ -241,7 +240,7 @@ fn selection() {
     assert!(!sensitive(&a[6]));
     assert!(!sensitive(&a[7]));
     assert_eq!(tooltip(lock).as_deref(), Some("Unlock (Ctrl+Shift+K)"));
-    assert_eq!(icon_of(lock), icon_named(c"canvas-unlock")); // "canvas-unlock-symbolic" in C
+    assert_eq!(icon_of(lock), icon_named("canvas-unlock")); // "canvas-unlock-symbolic" in C
     assert!(visible(&a[13]));
     assert!(visible(&a[14]));
     assert!(!visible(&a[15]));

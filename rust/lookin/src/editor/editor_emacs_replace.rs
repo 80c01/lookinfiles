@@ -193,7 +193,7 @@ fn start(tab: &Tab, find: &str, rep: &str) {
         steps: Vec::new(),
         all: 0,
     };
-    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, c"@editor_match");
+    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, "@editor_match");
     for m in query.search.all(&b, from.offset(), Some(to.offset()), MAX_SHOWN).iter().filter(|m| query.inside(&b, m)) {
         b.apply_tag(&lazy, &b.iter_at_offset(m.start), &b.iter_at_offset(m.end));
     }
@@ -231,7 +231,7 @@ fn next(tab: &Tab, from: i32) -> bool {
 }
 
 fn show(tab: &Tab, b: &TextBuffer, marks: (&TextMark, &TextMark), s: &TextIter, e: &TextIter) {
-    let current = isearch_tag(b, ISEARCH_TAG, c"@editor_match_current");
+    let current = isearch_tag(b, ISEARCH_TAG, "@editor_match_current");
     b.remove_tag(&current, &b.start_iter(), &b.end_iter());
     b.apply_tag(&current, s, e);
     b.move_mark(marks.0, s);

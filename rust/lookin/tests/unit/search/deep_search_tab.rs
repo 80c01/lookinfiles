@@ -16,6 +16,7 @@ use crate::support::display::no_display;
 use crate::support::gui::{
     self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window,
 };
+use crate::support::utf8::AsUtf8;
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
@@ -29,7 +30,6 @@ use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
-use std::ffi::CString;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -317,8 +317,8 @@ fn read_saved(app: App, s: &mut SavedDeepSearch) -> bool {
     }
 }
 
-fn st(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().map(|p| p.to_str().unwrap())
+fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn errors() {
@@ -377,14 +377,14 @@ fn saved() {
     let mut s = SavedDeepSearch::default();
     assert!(!read_saved(app, &mut s)); // no tab
     s.use_current_folder = true;
-    s.name = Some(cstr("c"));
+    s.name = Some(String::from("c"));
     s.family = Some(FileFamily::Code);
-    s.extensions = Some(cstr("txt")); // a category wins
+    s.extensions = Some(String::from("txt")); // a category wins
     s.content_opts.regex = true;
     s.content_opts.fuzzy = true; // not with a regex
     s.kind = EntryFilter::Files;
-    s.depth = Some(cstr("4"));
-    s.exclude = Some(cstr("sub"));
+    s.depth = Some(String::from("4"));
+    s.exclude = Some(String::from("sub"));
     s.one_filesystem = false;
     deep_search_tab_run_saved(app, &s);
     let end = Instant::now() + Duration::from_secs(10);

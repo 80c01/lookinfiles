@@ -20,7 +20,6 @@ use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::Rc;
 
 const LAUNCHER_KEY: &str = "lookin-launcher-tab";
@@ -28,8 +27,8 @@ const LAUNCHER_KEY: &str = "lookin-launcher-tab";
 // EditorMode
 
 /// _() of a string marked with N_()
-fn gettext_of(s: &CStr) -> String {
-    tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
+fn gettext_of(s: &str) -> String {
+    tr_found(s).as_deref().unwrap_or(s).to_string()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,85 +44,85 @@ enum LaunchKind {
 }
 
 struct LauncherApp {
-    id: &'static CStr,
+    id: &'static str,
     kind: LaunchKind,
-    label: &'static CStr,             // N_()
-    desc: &'static CStr,              // N_()
-    glyph: Option<&'static CStr>,     // glyph_image_set(), or None
-    file_icon: Option<&'static CStr>, // file name of a file-type icon, or None
-    missing: Option<&'static CStr>,   // N_(): why it is not available
+    label: &'static str,             // N_()
+    desc: &'static str,              // N_()
+    glyph: Option<&'static str>,     // glyph_image_set(), or None
+    file_icon: Option<&'static str>, // file name of a file-type icon, or None
+    missing: Option<&'static str>,   // N_(): why it is not available
 }
 
 static APPS: [LauncherApp; 8] = [
     LauncherApp {
-        id: c"web",
+        id: "web",
         kind: LaunchKind::Web,
-        label: N_(c"Web Browser"),
-        desc: N_(c"Web pages in a tab"),
-        glyph: Some(c"globe"),
+        label: N_("Web Browser"),
+        desc: N_("Web pages in a tab"),
+        glyph: Some("globe"),
         file_icon: None,
-        missing: Some(N_(c"Needs WebKitGTK 6.0 (WebView2 on Windows)")),
+        missing: Some(N_("Needs WebKitGTK 6.0 (WebView2 on Windows)")),
     },
     LauncherApp {
-        id: c"jupyter",
+        id: "jupyter",
         kind: LaunchKind::Jupyter,
-        label: N_(c"Jupyter Notebook"),
-        desc: N_(c"A new notebook in memory, run cell by cell"),
+        label: N_("Jupyter Notebook"),
+        desc: N_("A new notebook in memory, run cell by cell"),
         glyph: None,
-        file_icon: Some(c"notebook.ipynb"),
+        file_icon: Some("notebook.ipynb"),
         missing: None,
     },
     LauncherApp {
-        id: c"canvas",
+        id: "canvas",
         kind: LaunchKind::Canvas,
-        label: N_(c"Canvas"),
-        desc: N_(c"A new Canvas note: text boxes and pictures on a page"),
-        glyph: Some(c"canvas"),
+        label: N_("Canvas"),
+        desc: N_("A new Canvas note: text boxes and pictures on a page"),
+        glyph: Some("canvas"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"org",
+        id: "org",
         kind: LaunchKind::Org,
-        label: N_(c"Org-mode"),
-        desc: N_(c"An empty Org-mode document"),
+        label: N_("Org-mode"),
+        desc: N_("An empty Org-mode document"),
         glyph: None,
-        file_icon: Some(c"notes.org"),
+        file_icon: Some("notes.org"),
         missing: None,
     },
     LauncherApp {
-        id: c"markdown",
+        id: "markdown",
         kind: LaunchKind::Markdown,
-        label: N_(c"Markdown"),
-        desc: N_(c"An empty Markdown document"),
+        label: N_("Markdown"),
+        desc: N_("An empty Markdown document"),
         glyph: None,
-        file_icon: Some(c"README.md"),
+        file_icon: Some("README.md"),
         missing: None,
     },
     LauncherApp {
-        id: c"vim",
+        id: "vim",
         kind: LaunchKind::Vim,
-        label: N_(c"Vim"),
-        desc: N_(c"An empty editor tab with the Vim keys"),
-        glyph: Some(c"document-edit"),
+        label: N_("Vim"),
+        desc: N_("An empty editor tab with the Vim keys"),
+        glyph: Some("document-edit"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"emacs",
+        id: "emacs",
         kind: LaunchKind::Emacs,
-        label: N_(c"Emacs"),
-        desc: N_(c"An empty editor tab with the Emacs keys"),
-        glyph: Some(c"document-edit"),
+        label: N_("Emacs"),
+        desc: N_("An empty editor tab with the Emacs keys"),
+        glyph: Some("document-edit"),
         file_icon: None,
         missing: None,
     },
     LauncherApp {
-        id: c"notepad",
+        id: "notepad",
         kind: LaunchKind::Notepad,
-        label: N_(c"Notepad"),
-        desc: N_(c"An empty editor tab with the usual keys"),
-        glyph: Some(c"text-x-generic"),
+        label: N_("Notepad"),
+        desc: N_("An empty editor tab with the usual keys"),
+        glyph: Some("text-x-generic"),
         file_icon: None,
         missing: None,
     },
@@ -143,7 +142,7 @@ struct LauncherTab {
 }
 
 fn app_of_id(id: &str) -> Option<&'static LauncherApp> {
-    APPS.iter().find(|a| a.id.to_bytes() == id.as_bytes())
+    APPS.iter().find(|a| a.id.as_bytes() == id.as_bytes())
 }
 
 fn app_available(a: &LauncherApp) -> bool {
@@ -171,7 +170,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".launcher { background-color: @bg_view; }\
+        ".launcher { background-color: @bg_view; }\
 .launcher listview { background: none; }\
 .launcher row { padding: 6px 10px; border-radius: 6px; }\
 .launcher .launcher-title { color: @fg_strong; }\
@@ -265,9 +264,7 @@ fn filter_matches(query: &RefCell<Option<String>>, item: &glib::Object) -> bool 
     let Some(a) = app_of_item(Some(item.clone())) else { return false };
     let query = query.borrow();
     let Some(q) = query.as_deref() else { return true };
-    contains_folded(&gettext_of(a.label), q)
-        || contains_folded(&gettext_of(a.desc), q)
-        || contains_folded(&a.id.to_string_lossy(), q)
+    contains_folded(&gettext_of(a.label), q) || contains_folded(&gettext_of(a.desc), q) || contains_folded(a.id, q)
 }
 
 fn on_search_changed(lt: &LauncherTab, entry: &gtk::SearchEntry) {
@@ -352,7 +349,7 @@ fn on_row_bind(item: &gtk::ListItem) {
     if let Some(f) = a.file_icon {
         file_type_image_update(&file_icon, f, false);
     } else {
-        glyph_image_update(&glyph, a.glyph.map(CStr::to_bytes));
+        glyph_image_update(&glyph, a.glyph.map(str::as_bytes));
     }
     file_icon.set_visible(a.file_icon.is_some());
     glyph.set_visible(a.file_icon.is_none());
@@ -379,7 +376,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 
     let entry = gtk::SearchEntry::new();
     entry.set_search_delay(0);
-    entry.set_placeholder_text(Some(&tr("Search the applications").to_string_lossy()));
+    entry.set_placeholder_text(Some(&tr("Search the applications")));
     entry.set_margin_top(12);
     entry.set_margin_start(12);
     entry.set_margin_end(12);
@@ -387,7 +384,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 
     let ids = gtk::StringList::new(&[]);
     for a in APPS.iter() {
-        ids.append(&a.id.to_string_lossy());
+        ids.append(a.id);
     }
     let query: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let q = query.clone();
@@ -418,14 +415,14 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     scroll.set_margin_end(6);
     page.append(&scroll);
 
-    let empty = gtk::Label::new(Some(&tr("No application matches").to_string_lossy()));
+    let empty = gtk::Label::new(Some(&tr("No application matches")));
     empty.add_css_class("launcher-empty");
     empty.set_visible(false);
     empty.set_margin_bottom(12);
     page.append(&empty);
 
     // Tab header: icon and name; closed with Ctrl+W or a middle click
-    let label = glyph_label(Some(b"view-grid"), Some(tr("Applications").as_c_str())).upcast::<gtk::Widget>();
+    let label = glyph_label(Some(b"view-grid"), Some(tr("Applications").as_str())).upcast::<gtk::Widget>();
 
     let lt = Rc::new(LauncherTab {
         app,

@@ -23,8 +23,8 @@ fn init() {
 
 fn make(name: &str, path: Option<&str>, kind: VolumeKind) -> DiskVolume {
     DiskVolume {
-        id: cstr(path.unwrap_or(name)),
-        name: cstr(name),
+        id: path.unwrap_or(name).into(),
+        name: String::from(name),
         path: path.map(cstr),
         device: None,
         kind,
@@ -42,7 +42,7 @@ fn guess(icons: Option<&[&str]>, removable: bool, path: Option<&str>) -> VolumeK
 }
 
 fn name(v: &DiskVolume) -> Option<&str> {
-    v.name.to_str().ok()
+    Some(&v.name)
 }
 
 fn kind_guess() {

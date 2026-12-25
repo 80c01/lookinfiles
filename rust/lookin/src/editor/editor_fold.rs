@@ -20,7 +20,7 @@ use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
-use crate::gettext::tr_static_cstr;
+use crate::gettext::tr_static;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::GutterFold;
 use crate::widgets::diff_gutter::{self};
@@ -435,8 +435,8 @@ fn on_timer(f: &F) {
         f.app,
         tab,
         IntelState::Running,
-        Some(c"foldingRangeProvider"),
-        c"textDocument/foldingRange",
+        Some("foldingRangeProvider"),
+        "textDocument/foldingRange",
         |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
         Box::new(move |_app, _tab: &Tab, result, _utf8| on_server_ranges(job, result)),
     );
@@ -742,7 +742,7 @@ fn set_prefix(tab: &Tab, p: isize) {
 
 fn run_key(tab: &Tab, action: FoldAction) {
     if !editor_fold_run(tab, action) {
-        mode_message(tab, tr_static_cstr("No fold here"));
+        mode_message(tab, tr_static("No fold here"));
     }
 }
 
@@ -769,13 +769,13 @@ pub fn editor_fold_emacs_prefix(tab: &Tab) {
         return;
     }
     set_prefix(tab, PREFIX_C_C_AT);
-    mode_message(tab, c"C-c @-");
+    mode_message(tab, "C-c @-");
 }
 
 /// hideshow: C-c @ C-c / C-e toggle, C-h / C-d hide, C-s show, C-M-h / C-t
 /// hide all, C-M-s / C-a show all
 fn emacs_command(tab: &Tab, keyval: u32, ctrl: bool, alt: bool) {
-    mode_message(tab, c"");
+    mode_message(tab, "");
     if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_h as u32) {
         run_key(tab, FoldAction::CloseEverything);
     } else if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_s as u32) {
@@ -791,9 +791,9 @@ fn emacs_command(tab: &Tab, keyval: u32, ctrl: bool, alt: bool) {
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_a as u32) {
         run_key(tab, FoldAction::OpenEverything);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g as u32) {
-        mode_message(tab, c"Quit");
+        mode_message(tab, "Quit");
     } else {
-        mode_message(tab, c"C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
+        mode_message(tab, "C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
     }
 }
 
@@ -810,7 +810,7 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         } else {
             mode_message(
                 tab,
-                if ctrl && is_letter(keyval, gdk::GDK_KEY_g as u32) { c"Quit" } else { c"C-c: C-c @ for folds" },
+                if ctrl && is_letter(keyval, gdk::GDK_KEY_g as u32) { "Quit" } else { "C-c: C-c @ for folds" },
             );
         }
         return true;
@@ -823,7 +823,7 @@ fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
         && !latex_owns_c_c(tab)
     {
         set_prefix(tab, PREFIX_C_C);
-        mode_message(tab, c"C-c-");
+        mode_message(tab, "C-c-");
         return true;
     }
     false
@@ -858,7 +858,7 @@ fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
             return false;
         };
         with_state(tab, |s| s.np_chord_k = false);
-        mode_message(tab, c"");
+        mode_message(tab, "");
         run_key(tab, action);
         return true;
     }

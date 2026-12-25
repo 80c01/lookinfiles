@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn key(lang: CodeLang) -> Option<&'static str> {
-    lsp_config_key(lang).map(|k| k.to_str().unwrap())
+    lsp_config_key(lang)
 }
 
 fn strings(v: Vec<Vec<u8>>) -> Vec<String> {

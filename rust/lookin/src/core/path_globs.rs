@@ -65,7 +65,7 @@ impl PathGlobs {
         PathGlobs::new(&String::from_utf8_lossy(list))
     }
 
-    /// rel ("dir/file.c") matches one of the patterns
+    /// rel ("dir/file.") matches one of the patterns
     pub fn matches(&self, rel: &str) -> bool {
         let rel: Vec<char> = rel.chars().collect();
         self.globs.iter().any(|g| glob_match(g, &rel))

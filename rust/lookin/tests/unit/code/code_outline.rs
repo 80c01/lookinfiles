@@ -64,9 +64,9 @@ fn answers() -> String {
     ANSWERS.with_borrow(String::clone)
 }
 
-fn on_outline(entries: &[CodeOutlineEntry], source: &CStr, data: &Data) {
+fn on_outline(entries: &[CodeOutlineEntry], source: &str, data: &Data) {
     assert_eq!(data.0, DATA);
-    let mut s = format!("{}:", source.to_str().unwrap());
+    let mut s = format!("{}:", source);
     for e in entries {
         s.push_str(&format!(" {}@{}", e.name, e.line));
         if e.level > 0 {

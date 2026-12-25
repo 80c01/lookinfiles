@@ -859,11 +859,11 @@ fn invalid(message: &[u8]) -> ::glib::Error {
 fn read_deck(path: &[u8], picture_pages: u32) -> Result<SlideDeck, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     if !zip.has(b"content.xml") {
-        return Err(invalid(tr("not an OpenDocument file (no content.xml)").to_bytes()));
+        return Err(invalid(tr("not an OpenDocument file (no content.xml)").as_bytes()));
     }
     let content = odp_node_parse(&zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
     let Some(presentation) = content.child(b"office:body").and_then(|b| b.child(b"office:presentation")) else {
-        return Err(invalid(tr("not an OpenDocument presentation").to_bytes()));
+        return Err(invalid(tr("not an OpenDocument presentation").as_bytes()));
     };
     let styles_root = odp_node_parse(&zip, b"styles.xml", MAX_PART, true).ok().flatten();
     let mut styles = OdpStyles::new();

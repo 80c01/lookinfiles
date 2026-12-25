@@ -36,7 +36,7 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
+        ".ipynb-tab .ipynb-table label { padding: 3px 10px; color: @fg_text; font-family: @font_ui; \
 font-size: @size_bar; }\
 .ipynb-tab .ipynb-table label.ipynb-th { font-weight: bold; }\
 .ipynb-tab .ipynb-table label.ipynb-thead-end { border-bottom: 1px solid @border_strong; }\
@@ -68,7 +68,7 @@ fn output_label(text: &[u8], error: bool) -> gtk4::Widget {
 
 fn output_image(image: Option<&glib::Bytes>) -> gtk4::Widget {
     let Some(texture) = image.and_then(|b| gdk::Texture::from_bytes(b).ok()) else {
-        return output_label(tr("(image not shown)").to_bytes(), false);
+        return output_label(tr("(image not shown)").as_bytes(), false);
     };
     let picture = gtk4::Picture::for_paintable(&texture);
     picture.set_can_shrink(true);

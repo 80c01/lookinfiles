@@ -6,9 +6,9 @@ use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::FileKind;
 use crate::core::view_modes::SortMode;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use std::collections::HashSet;
-use std::ffi::{c_long, CStr, CString};
+use std::ffi::c_long;
 
 /// Entries kept at most: a larger directory is reported as truncated
 pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
@@ -29,15 +29,15 @@ const DOC_KINDS: [FileKind; 10] = [
 ];
 
 /// g_utf8_collate() of two names
-fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
-    glib::utf8_collate(a.to_bytes(), b.to_bytes()).cmp(&0)
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    glib::utf8_collate(a.as_bytes(), b.as_bytes()).cmp(&0)
 }
 
 /// The FileKind of a name (file_types.rs)
 /// An entry of a directory
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirSummaryEntry {
-    pub name: CString,
+    pub name: String,
     pub is_dir: bool,
     /// 0 for a folder
     pub size: u64,
@@ -56,7 +56,7 @@ pub struct DirSummary {
     /// Entries were left out
     pub truncated: bool,
     /// The best README among the files
-    pub readme: Option<CString>,
+    pub readme: Option<String>,
     /// Files by FileKind
     pub kinds: [u32; FileKind::ALL.len()],
 }
@@ -100,15 +100,15 @@ impl DirSummary {
             self.truncated = true;
             return false;
         }
-        let name = cstring(name);
+        let name = crate::glib::lossy(name);
         if is_dir {
             self.n_dirs += 1;
         } else {
             self.n_files += 1;
             self.total_size = self.total_size.wrapping_add(size);
-            self.kinds[file_kind_from_name(name.to_bytes()) as usize] += 1;
-            let rank = dir_summary_readme_rank(Some(name.to_bytes()));
-            if rank > 0 && rank > dir_summary_readme_rank(self.readme.as_deref().map(CStr::to_bytes)) {
+            self.kinds[file_kind_from_name(name.as_bytes()) as usize] += 1;
+            let rank = dir_summary_readme_rank(Some(name.as_bytes()));
+            if rank > 0 && rank > dir_summary_readme_rank(self.readme.as_deref().map(str::as_bytes)) {
                 self.readme = Some(name.clone());
             }
         }
@@ -175,7 +175,7 @@ fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: SortMode) -> 
         SortMode::Date => b.mtime.cmp(&a.mtime),
         SortMode::Size => b.size.cmp(&a.size),
         SortMode::Ext => {
-            glib::casefold(name_extension(a.name.to_bytes())).cmp(&glib::casefold(name_extension(b.name.to_bytes())))
+            glib::casefold(name_extension(a.name.as_bytes())).cmp(&glib::casefold(name_extension(b.name.as_bytes())))
         }
         _ => Equal,
     };
@@ -252,7 +252,7 @@ pub fn dir_summary_count_git(statuses: &[(&[u8], &[u8])], dir: &[u8]) -> DirGitC
     c
 }
 
-fn printf_int(format: &CStr, n: i64) -> Vec<u8> {
+fn printf_int(format: &str, n: i64) -> Vec<u8> {
     glib::printf(format, &[glib::Arg::D(n as i32)])
 }
 

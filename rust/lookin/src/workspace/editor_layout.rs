@@ -30,7 +30,6 @@ use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
-use std::ffi::CStr;
 
 // ---------------------------------------------------------------------------
 // The application and its tabs
@@ -158,7 +157,7 @@ impl Tab {
 
 /// The key of a tool page (page_layout_key()), None for other pages
 fn layout_key(page: &Widget) -> Option<&'static [u8]> {
-    page_layout_key(page).map(CStr::to_bytes)
+    page_layout_key(page).map(str::as_bytes)
 }
 
 #[cfg(have_vte)]

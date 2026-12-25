@@ -26,8 +26,8 @@ struct AttachCall {
     core: *mut Core,
 }
 
-unsafe fn link_fail_open_channel(core: *mut Core, code: c_int, msg: &CStr) {
-    let err = g_error_new_literal(g_io_error_quark(), code, msg.as_ptr());
+unsafe fn link_fail_open_channel(core: *mut Core, code: c_int, msg: &str) {
+    let err = g_error_new_literal(g_io_error_quark(), code, glib::cstring(msg.as_bytes()).as_ptr());
     ssh_channel_fail(core, err);
     glib::g_error_free(err);
     ssh_channel_core_unref(core);
@@ -66,7 +66,7 @@ unsafe fn not_open_error() -> *mut GError {
     g_error_new_literal(
         g_io_error_quark(),
         IO_ERROR_NOT_CONNECTED,
-        tr("the SSH connection to the machine is not open").as_ptr(),
+        glib::cstring(tr("the SSH connection to the machine is not open").as_bytes()).as_ptr(),
     )
 }
 
@@ -181,16 +181,16 @@ pub unsafe extern "C" fn ssh_link_open_channel_sync(
 ) -> *mut SshChannel {
     if !check(
         g_main_context_is_owner(g_main_context_default()) == 0,
-        c"ssh_link_open_channel_sync",
-        c"!g_main_context_is_owner(g_main_context_default())",
+        "ssh_link_open_channel_sync",
+        "!g_main_context_is_owner(g_main_context_default())",
     ) {
         return null_mut();
     }
     if !link.is_null()
         && !check(
             g_main_context_is_owner((*link).ctx.as_ptr().cast()) == 0,
-            c"ssh_link_open_channel_sync",
-            c"!g_main_context_is_owner(link->ctx)",
+            "ssh_link_open_channel_sync",
+            "!g_main_context_is_owner(link->ctx)",
         )
     {
         return null_mut();

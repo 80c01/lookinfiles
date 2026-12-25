@@ -8,13 +8,12 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocWriter, TableView};
-use std::ffi::CStr;
 
 /// The header of an SQLite file
 pub struct SqliteHeader {
     pub page_size: u32,
     pub page_count: u64,
-    pub encoding: &'static CStr,
+    pub encoding: &'static str,
     pub user_version: u32,
     pub application_id: u32,
     pub sqlite_version: u32,
@@ -31,10 +30,10 @@ pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
         return None;
     }
     let page = ((head[16] as u32) << 8) | head[17] as u32;
-    let encoding: &CStr = match be32(&head[56..]) {
-        2 => c"UTF-16le",
-        3 => c"UTF-16be",
-        _ => c"UTF-8",
+    let encoding: &str = match be32(&head[56..]) {
+        2 => "UTF-16le",
+        3 => "UTF-16be",
+        _ => "UTF-8",
     };
     Some(SqliteHeader {
         page_size: if page == 1 { 65536 } else { page },
@@ -47,7 +46,7 @@ pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
     })
 }
 
-fn field(doc: &mut DocWriter, label: std::ffi::CString, value: &[u8]) {
+fn field(doc: &mut DocWriter, label: String, value: &[u8]) {
     doc.field(label.as_bytes(), value);
 }
 
@@ -57,7 +56,7 @@ fn append_header(doc: &mut DocWriter, h: &SqliteHeader) {
         &[glib::Arg::S(h.page_count.to_string().as_bytes()), glib::Arg::U(h.page_size)],
     );
     field(doc, tr("Pages"), &pages);
-    field(doc, tr("Encoding"), h.encoding.to_bytes());
+    field(doc, tr("Encoding"), h.encoding.as_bytes());
     let journal: &[u8] = if h.wal { b"write-ahead log (WAL)" } else { b"rollback journal" };
     field(doc, tr("Journal"), journal);
     if h.sqlite_version > 0 {
@@ -83,7 +82,7 @@ mod sqlite {
     use gtk4::prelude::CancellableExt;
     use rusqlite::types::ValueRef;
     use rusqlite::{Connection, OpenFlags};
-    use std::ffi::CStr;
+
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Arc;
 
@@ -142,8 +141,7 @@ mod sqlite {
     impl Db {
         /// Opens a database URI read-only, or says why it cannot (None: no
         /// message); its queries stop too when cancel is cancelled
-        pub fn open(uri: &CStr, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<Vec<u8>>> {
-            let uri = uri.to_str().map_err(|_| None)?;
+        pub fn open(uri: &str, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<Vec<u8>>> {
             let conn = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
                 .map_err(|e| match e {
                     rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into_bytes()),
@@ -194,7 +192,7 @@ mod sqlite {
         if v.is_infinite() {
             return if v > 0.0 { b"Inf".to_vec() } else { b"-Inf".to_vec() };
         }
-        let s = crate::glib::ascii_format_number(c"%.15g", v);
+        let s = crate::glib::ascii_format_number("%.15g", v);
         let (mantissa, exponent) = match s.iter().position(|&c| c == b'e') {
             Some(e) => s.split_at(e),
             None => (&s[..], &[][..]),
@@ -507,7 +505,7 @@ mod database {
         cancel: Option<&gio::Cancellable>,
     ) -> Result<(), gtk4::glib::Error> {
         let uri =
-            glib::cstring(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
+            glib::lossy(&[&b"file:"[..], &uri_escape_path(glib::until_nul(path)), b"?mode=ro&immutable=1"].concat());
         let db = match Db::open(&uri, cancel) {
             Ok(db) => db,
             Err(message) => {

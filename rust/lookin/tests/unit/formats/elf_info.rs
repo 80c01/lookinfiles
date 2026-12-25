@@ -316,7 +316,7 @@ impl Info {
         String::from_utf8(elf_info_format(self.get())).unwrap()
     }
     fn type_name(&self) -> Option<String> {
-        elf_info_type_name(self.get()).into_string().ok()
+        Some(elf_info_type_name(self.get()))
     }
 }
 

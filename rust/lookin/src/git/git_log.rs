@@ -74,11 +74,11 @@ fn commit_info(c: &git2::Commit, hash: &[u8], now: i64) -> GitCommitInfo {
     let time = c.time().seconds();
     let parents: Vec<Vec<u8>> = c.parent_ids().map(|id| id.to_string().into_bytes()).collect();
     GitCommitInfo {
-        hash: glib::cstring(hash),
-        short_hash: glib::cstring(&git_lib_object_short_id(c.as_object())),
-        subject: glib::cstring(&glib::make_valid(c.summary_bytes().unwrap_or_default())),
-        message: glib::cstring(&message),
-        author: glib::cstring(&glib::make_valid(author.name_bytes())),
+        hash: glib::lossy(hash),
+        short_hash: glib::lossy(&git_lib_object_short_id(c.as_object())),
+        subject: glib::lossy(&glib::make_valid(c.summary_bytes().unwrap_or_default())),
+        message: glib::lossy(&message),
+        author: glib::lossy(&glib::make_valid(author.name_bytes())),
         date: git_relative_date(now - time),
         time,
         parents,

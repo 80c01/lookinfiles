@@ -8,7 +8,7 @@
 use crate::core::app_types::App;
 use crate::glib::{self};
 use std::cell::RefCell;
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 
 /// The number of events
 pub const EVENT_COUNT: usize = AppEvent::ALL.len();
@@ -114,10 +114,10 @@ pub type AppEventHandler = fn(app: App);
 struct AppEvents {
     handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; EVENT_COUNT],
     count: [usize; EVENT_COUNT],
-    notice: Option<CString>, // app_notice() message
-    notice_undo: bool,       // the message offers Undo
-    notice_serial: u32,      // bumped by each app_notice() (restarts its timeout)
-    layout_held: bool,       // app_layout_begin() until app_layout_release()
+    notice: Option<String>, // app_notice() message
+    notice_undo: bool,      // the message offers Undo
+    notice_serial: u32,     // bumped by each app_notice() (restarts its timeout)
+    layout_held: bool,      // app_layout_begin() until app_layout_release()
 }
 
 /// f on the events of app (created when create is set); None when it has
@@ -143,7 +143,7 @@ pub fn app_events_free(app: App) {
 /// Register handler for event (main.c only)
 pub fn app_events_subscribe(app: App, event: AppEvent, handler: Option<AppEventHandler>) {
     let Some(handler) = handler else {
-        glib::return_if_fail_warning(c"app_events_subscribe", c"handler != NULL");
+        glib::return_if_fail_warning("app_events_subscribe", "handler != NULL");
         return;
     };
     let e = event as usize;
@@ -156,7 +156,7 @@ pub fn app_events_subscribe(app: App, event: AppEvent, handler: Option<AppEventH
         false
     });
     if full == Some(true) {
-        glib::return_if_fail_warning(c"app_events_subscribe", c"ev->count[event] < MAX_HANDLERS");
+        glib::return_if_fail_warning("app_events_subscribe", "ev->count[event] < MAX_HANDLERS");
     }
 }
 
@@ -179,7 +179,7 @@ pub fn app_emit(app: App, event: AppEvent) {
 /// it); with undo, an Undo button follows it
 pub fn notice(app: App, text: Option<&[u8]>, undo: bool) {
     with_events(app, true, |ev| {
-        ev.notice = text.map(crate::glib::cstring);
+        ev.notice = text.map(crate::glib::lossy);
         ev.notice_undo = text.is_some() && undo;
         ev.notice_serial = ev.notice_serial.wrapping_add(1);
     });

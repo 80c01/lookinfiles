@@ -35,11 +35,6 @@ const PREVIEW_DELAY: Duration = Duration::from_millis(120);
 
 // SettingsPanel and SettingsPlace (settings_store.rs)
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 struct Switcher {
     app: App,
     popover: gtk4::Popover,
@@ -190,7 +185,7 @@ fn panel_rule(panel: PanelRule) -> i32 {
 /// open files, unless a saved layout took its name), the presets; the index
 /// of the first preset
 fn rows(app: App) -> (Vec<SavedLayout>, usize) {
-    let mut layouts = vec![layouts_capture(app, tr_text("Current Layout").as_bytes())];
+    let mut layouts = vec![layouts_capture(app, tr("Current Layout").as_bytes())];
     let path = layout_store_default_path();
     let named = layout_store_load(&path);
     layouts.push(layout_store_load_default(&path));
@@ -216,7 +211,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     };
     let (w, h) = area.map_or((0, 0), |a| (a.width(), a.height()));
     let auto_layout = layout_store_auto(&layouts[0], files, Some(&rules), w, h);
-    if files > 0 && layout_store_find(&named, auto_layout.name.to_bytes()).is_none() {
+    if files > 0 && layout_store_find(&named, auto_layout.name.as_bytes()).is_none() {
         layouts.push(auto_layout);
     }
     layouts.extend(layout_store_presets(Some(&named)));
@@ -249,13 +244,13 @@ pub fn layout_switcher_open(app: App) {
     list.set_selection_mode(gtk4::SelectionMode::Single);
     for (i, l) in layouts.iter().enumerate() {
         let title = if i == 0 {
-            tr_text("Current Layout")
+            tr("Current Layout")
         } else if i == 1 {
             layouts_default_title(l)
         } else if i >= first_preset {
             layouts_preset_title(l)
         } else {
-            l.name.to_string_lossy().into_owned()
+            l.name.to_string()
         };
         list.append(&layouts_row_new(&title, l));
     }
@@ -268,9 +263,9 @@ pub fn layout_switcher_open(app: App) {
     scroll.set_child(Some(&list));
     bx.append(&scroll);
     bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    let edit = gtk4::Button::with_mnemonic(&tr_text("_Edit Layouts…"));
+    let edit = gtk4::Button::with_mnemonic(&tr("_Edit Layouts…"));
     edit.set_has_frame(false);
-    edit.set_tooltip_text(Some(&tr_text("Save, Delete or Reset Layouts")));
+    edit.set_tooltip_text(Some(&tr("Save, Delete or Reset Layouts")));
     bx.append(&edit);
 
     let popover = gtk4::Popover::new();

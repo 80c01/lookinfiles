@@ -7,7 +7,6 @@
 
 use crate::glib;
 use std::collections::VecDeque;
-use std::ffi::{CStr, CString};
 
 pub const VT_ATTR_BOLD: u16 = 1 << 0;
 pub const VT_ATTR_DIM: u16 = 1 << 1;
@@ -133,7 +132,7 @@ pub struct VtScreen {
     utf8_cp: u32,
     utf8_need: u32,
 
-    title: CString,
+    title: String,
     reply: Vec<u8>,
     changes: u32,
 }
@@ -673,7 +672,7 @@ impl VtScreen {
         if code == 0 || code == 2 {
             let title = &text[semi + 1..];
             if self.title.as_bytes() != title {
-                self.title = CString::new(glib::make_valid(title)).unwrap_or_default();
+                self.title = glib::lossy(title);
                 self.changes |= CHANGE_TITLE;
             }
         }
@@ -971,7 +970,7 @@ impl VtScreen {
             osc: Vec::new(),
             utf8_cp: 0,
             utf8_need: 0,
-            title: CString::default(),
+            title: String::default(),
             reply: Vec::new(),
             changes: 0,
         };
@@ -1098,7 +1097,7 @@ impl VtScreen {
     }
 
     /// The title the program set ("" for none)
-    pub fn title(&self) -> &CStr {
+    pub fn title(&self) -> &str {
         &self.title
     }
 

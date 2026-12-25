@@ -89,12 +89,12 @@ pub fn session_default_path() -> CString {
 }
 
 /// A string list key, empty when missing
-fn get_list(kf: &KeyFile, group: &CStr, key: &CStr) -> Vec<CString> {
+fn get_list(kf: &KeyFile, group: &str, key: &str) -> Vec<CString> {
     kf.string_list(group, key).unwrap_or_default().iter().map(|i| cstring(i)).collect()
 }
 
 /// A string key, None when missing
-fn get_string(kf: &KeyFile, group: &CStr, key: &CStr) -> Option<CString> {
+fn get_string(kf: &KeyFile, group: &str, key: &str) -> Option<CString> {
     kf.string(group, key).map(|v| cstring(&v))
 }
 
@@ -106,31 +106,31 @@ pub fn session_load(path: &CStr) -> Option<Session> {
         return None;
     }
     let mut s = Session::new();
-    let count = kf.integer(c"Session", c"workspaces").unwrap_or(0);
+    let count = kf.integer("Session", "workspaces").unwrap_or(0);
     for i in 0..count {
-        let group = cstring(format!("Workspace {}", i + 1).as_bytes());
-        let g = group.as_c_str();
-        let Some(dir) = kf.string(g, c"dir").filter(|d| !d.is_empty()) else { continue };
-        let selected = kf.string(g, c"selected");
+        let group = format!("Workspace {}", i + 1);
+        let g = group.as_str();
+        let Some(dir) = kf.string(g, "dir").filter(|d| !d.is_empty()) else { continue };
+        let selected = kf.string(g, "selected");
         let ws = s.add_workspace(
             &dir,
             &[],
             selected.as_deref(),
-            kf.boolean(g, c"hidden").unwrap_or(false),
-            kf.integer(g, c"sort").and_then(SortMode::from_index).unwrap_or(SortMode::Name),
+            kf.boolean(g, "hidden").unwrap_or(false),
+            kf.integer(g, "sort").and_then(SortMode::from_index).unwrap_or(SortMode::Name),
             &[],
         );
-        ws.expanded = get_list(&kf, g, c"expanded");
-        ws.tabs = get_list(&kf, g, c"tabs");
-        ws.view = kf.integer(g, c"view").and_then(SidebarView::from_index).unwrap_or(SidebarView::Files);
-        ws.remote_id = get_string(&kf, g, c"remote");
-        ws.preview_tabs = get_string(&kf, g, c"preview_tabs");
-        ws.editor_tabs = get_string(&kf, g, c"editor_tabs");
-        if kf.has_key(g, c"Explorer") {
+        ws.expanded = get_list(&kf, g, "expanded");
+        ws.tabs = get_list(&kf, g, "tabs");
+        ws.view = kf.integer(g, "view").and_then(SidebarView::from_index).unwrap_or(SidebarView::Files);
+        ws.remote_id = get_string(&kf, g, "remote");
+        ws.preview_tabs = get_string(&kf, g, "preview_tabs");
+        ws.editor_tabs = get_string(&kf, g, "editor_tabs");
+        if kf.has_key(g, "Explorer") {
             ws.panels = Some(SavedLayout::read(&kf, g, b"Session"));
         }
     }
-    let current = kf.integer(c"Session", c"current").unwrap_or(0).wrapping_sub(1);
+    let current = kf.integer("Session", "current").unwrap_or(0).wrapping_sub(1);
     let n = s.workspaces.len() as i32;
     if n == 0 {
         return None;
@@ -143,28 +143,28 @@ pub fn session_load(path: &CStr) -> Option<Session> {
 /// fails
 pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::glib::Error>> {
     let kf = KeyFile::new();
-    kf.set_integer(c"Session", c"workspaces", session.workspaces.len() as i32);
-    kf.set_integer(c"Session", c"current", session.current.wrapping_add(1));
+    kf.set_integer("Session", "workspaces", session.workspaces.len() as i32);
+    kf.set_integer("Session", "current", session.current.wrapping_add(1));
     for (i, ws) in session.workspaces.iter().enumerate() {
-        let group = cstring(format!("Workspace {}", i + 1).as_bytes());
-        let g = group.as_c_str();
-        let set = |key: &CStr, value: &Option<CString>| {
+        let group = format!("Workspace {}", i + 1);
+        let g = group.as_str();
+        let set = |key: &str, value: &Option<CString>| {
             if let Some(v) = value {
-                kf.set_string(g, key, v);
+                kf.set_string(g, key, v.to_bytes());
             }
         };
-        kf.set_string(g, c"dir", &ws.dir);
-        kf.set_strings(g, c"expanded", &ws.expanded);
-        set(c"selected", &ws.selected);
-        kf.set_boolean(g, c"hidden", ws.show_hidden);
-        kf.set_integer(g, c"sort", ws.sort_mode as i32);
+        kf.set_string(g, "dir", ws.dir.to_bytes());
+        kf.set_strings(g, "expanded", &ws.expanded);
+        set("selected", &ws.selected);
+        kf.set_boolean(g, "hidden", ws.show_hidden);
+        kf.set_integer(g, "sort", ws.sort_mode as i32);
         if ws.view != SidebarView::Files {
-            kf.set_integer(g, c"view", ws.view as i32);
+            kf.set_integer(g, "view", ws.view as i32);
         }
-        kf.set_strings(g, c"tabs", &ws.tabs);
-        set(c"remote", &ws.remote_id);
-        set(c"preview_tabs", &ws.preview_tabs);
-        set(c"editor_tabs", &ws.editor_tabs);
+        kf.set_strings(g, "tabs", &ws.tabs);
+        set("remote", &ws.remote_id);
+        set("preview_tabs", &ws.preview_tabs);
+        set("editor_tabs", &ws.editor_tabs);
         if let Some(panels) = &ws.panels {
             panels.write(&kf, g, false);
         }
@@ -230,8 +230,8 @@ pub fn recent_list_load(path: &CStr) -> RecentList {
     let mut r = RecentList::default();
     let kf = KeyFile::new();
     if kf.load(path, 0) {
-        for (key, list) in [(c"folders", &mut r.folders), (c"files", &mut r.files)] {
-            for item in kf.string_list(c"Recent", key).unwrap_or_default() {
+        for (key, list) in [("folders", &mut r.folders), ("files", &mut r.files)] {
+            for item in kf.string_list("Recent", key).unwrap_or_default() {
                 if list.len() >= RECENT_MAX {
                     break;
                 }
@@ -247,7 +247,7 @@ pub fn recent_list_load(path: &CStr) -> RecentList {
 /// Save the lists to path (its folder made); the error of GLib when it fails
 pub fn recent_list_save(recent: &RecentList, path: &CStr) -> Result<(), Option<gtk4::glib::Error>> {
     let kf = KeyFile::new();
-    kf.set_strings(c"Recent", c"folders", &recent.folders);
-    kf.set_strings(c"Recent", c"files", &recent.files);
+    kf.set_strings("Recent", "folders", &recent.folders);
+    kf.set_strings("Recent", "files", &recent.files);
     kf.save_to(path).map_err(Some)
 }

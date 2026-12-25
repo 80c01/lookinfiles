@@ -18,23 +18,18 @@ use crate::search::deep_search_store::{
 use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
 use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 // AppResponse of dialog.h
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
-fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    crate::gettext::tr_static_cstr(msgid)
+fn tr_cstr(msgid: &'static str) -> &'static str {
+    crate::gettext::tr_static(msgid)
 }
 
 /// The hint under the check button: the folder searched
 fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
     match shown_folder.filter(|_| !current) {
-        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.").to_string_lossy()),
+        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.")),
         Some(folder) => {
             // TRANSLATORS: %s is a folder path
             let text = printf_s(tr_cstr("Searches %s. Only the criteria are saved; opening the bookmark runs the search."), folder);
@@ -44,7 +39,7 @@ fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
 }
 
 fn field_label(text: &str) -> gtk4::Label {
-    let label = gtk4::Label::new(Some(&tr(text).to_string_lossy()));
+    let label = gtk4::Label::new(Some(&tr(text)));
     label.set_xalign(0.0);
     label.add_css_class("dim-label");
     label
@@ -66,9 +61,9 @@ pub fn deep_search_bookmark_save(app: App) {
     let (folders, def_folder) = bookmarks_folder_names(app);
 
     let window = app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_ref());
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark")), window.as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
     dlg.set_default_response(APP_RESPONSE_OK);
     dlg.set_width(480);
@@ -92,8 +87,7 @@ pub fn deep_search_bookmark_save(app: App) {
     folder_dd.set_selected(def_folder);
     bx.append(&folder_dd);
 
-    let cur_check =
-        gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
+    let cur_check = gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened"));
     cur_check.set_active(saved.use_current_folder);
     if saved.folder.is_none() {
         cur_check.set_sensitive(false);
@@ -148,10 +142,10 @@ pub fn deep_search_bookmark_save(app: App) {
         } else {
             let reason = match &saved_ok {
                 Err(Some(err)) => err.message().as_bytes().to_vec(),
-                _ => tr_cstr("unknown error").to_bytes().to_vec(),
+                _ => tr_cstr("unknown error").as_bytes().to_vec(),
             };
             let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
-            bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+            bookmark_message(app, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }
 }
@@ -167,13 +161,7 @@ pub fn deep_search_bookmark_open(app: App) {
         .and_then(|path| deep_search_store_load(&path));
     match saved {
         None => {
-            bookmark_message(
-                app,
-                &tr_text("Open Search"),
-                &tr_text("Could not open this saved search."),
-                &tr_text("_Close"),
-                None,
-            );
+            bookmark_message(app, &tr("Open Search"), &tr("Could not open this saved search."), &tr("_Close"), None);
         }
         Some(saved) => deep_search_tab_run_saved(app, &saved),
     }

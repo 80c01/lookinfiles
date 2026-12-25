@@ -263,9 +263,9 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     };
     // SAFETY: the session's application; its window NULL or a live window
     let window = s.app.window.get();
-    let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_ref());
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-    dlg.add_button(&tr("_Debug").to_string_lossy(), APP_RESPONSE_OK);
+    let dlg = AppDialog::new(Some(&tr("Debug a Program")), window.as_ref());
+    dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Debug"), APP_RESPONSE_OK);
     dlg.set_width(520);
     dlg.set_default_response(APP_RESPONSE_OK);
     let grid = gtk4::Grid::new();
@@ -275,20 +275,20 @@ pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     grid.set_margin_bottom(14);
     grid.set_margin_start(16);
     grid.set_margin_end(16);
-    let l1 = gtk4::Label::with_mnemonic(&tr("_Program").to_string_lossy());
+    let l1 = gtk4::Label::with_mnemonic(&tr("_Program"));
     l1.set_xalign(0.0);
     let e1 = gtk4::Entry::new();
     e1.set_text(&prog_text);
     e1.set_activates_default(true);
     e1.set_hexpand(true);
     l1.set_mnemonic_widget(Some(&e1));
-    let l2 = gtk4::Label::with_mnemonic(&tr("_Arguments").to_string_lossy());
+    let l2 = gtk4::Label::with_mnemonic(&tr("_Arguments"));
     l2.set_xalign(0.0);
     let e2 = gtk4::Entry::new();
     e2.set_text(&cfg.args);
     e2.set_activates_default(true);
     l2.set_mnemonic_widget(Some(&e2));
-    let note = gtk4::Label::new(Some(&tr("The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest.").to_string_lossy()));
+    let note = gtk4::Label::new(Some(&tr("The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest.")));
     note.set_wrap(true);
     note.set_xalign(0.0);
     note.add_css_class("dim-label");

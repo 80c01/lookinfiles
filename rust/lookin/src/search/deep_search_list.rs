@@ -335,19 +335,11 @@ fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakR
 
     let weak = Rc::downgrade(&dl);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    menu_item(&bx, &popover, &tr("Show in Explorer").to_string_lossy(), Some("Enter"), MenuAction::Reveal, &weak, &row);
+    menu_item(&bx, &popover, &tr("Show in Explorer"), Some("Enter"), MenuAction::Reveal, &weak, &row);
     if !row.hit().is_dir {
-        menu_item(
-            &bx,
-            &popover,
-            &tr("Open in Editor").to_string_lossy(),
-            Some("Ctrl+Enter"),
-            MenuAction::Open,
-            &weak,
-            &row,
-        );
+        menu_item(&bx, &popover, &tr("Open in Editor"), Some("Ctrl+Enter"), MenuAction::Open, &weak, &row);
     }
-    menu_item(&bx, &popover, &tr("Copy Path").to_string_lossy(), None, MenuAction::CopyPath, &weak, &row);
+    menu_item(&bx, &popover, &tr("Copy Path"), None, MenuAction::CopyPath, &weak, &row);
     popover.set_child(Some(&bx));
     popover.connect_closed(|popover| {
         let popover = popover.clone();
@@ -401,8 +393,9 @@ fn bind_cell(item: &gtk4::ListItem, col: Column) {
         let image = child.first_child().and_downcast::<gtk4::Image>().expect("the name's image");
         let label = image.next_sibling().and_downcast::<gtk4::Label>().expect("the name's label");
         let name = CStr::from_bytes_with_nul(&d.hit.path.to_bytes_with_nul()[d.name..]).unwrap_or_default();
-        file_type_image_update(&image, name, d.hit.is_dir);
-        label.set_text(&name.to_string_lossy());
+        let name = name.to_string_lossy();
+        file_type_image_update(&image, &name, d.hit.is_dir);
+        label.set_text(&name);
         label.set_tooltip_text(Some(&d.hit.path.to_string_lossy()));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
         let text = cell_text(d, col);
@@ -447,8 +440,7 @@ pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
         view.set_widget_name("deep-search-list");
         view.add_css_class("data-table");
         view.set_show_column_separators(false);
-        let col =
-            |title: &str, c: Column, expand: bool| add_column(&view, &tr(title).to_string_lossy(), c, expand, weak);
+        let col = |title: &str, c: Column, expand: bool| add_column(&view, &tr(title), c, expand, weak);
         col("Name", Column::Name, true);
         col("Folder", Column::Folder, true);
         col("Size", Column::Size, false);

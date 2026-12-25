@@ -37,30 +37,30 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     // Same look as the directory preview header and sections
     tag_make(
         buffer,
-        c"sum_title",
+        "sum_title",
         false,
         &[
-            (c"weight", I(600)),
-            (c"scale", D(FONT_SCALE_TITLE)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"pixels-below-lines", I(4)),
+            ("weight", I(600)),
+            ("scale", D(FONT_SCALE_TITLE)),
+            ("foreground", S("@fg_strong")),
+            ("pixels-below-lines", I(4)),
         ],
     );
-    tag_make(buffer, c"sum_dim", false, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(buffer, "sum_dim", false, &[("foreground", S("@fg_subtle"))]);
     tag_make(
         buffer,
-        c"sum_section",
+        "sum_section",
         false,
         &[
-            (c"weight", I(600)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"paragraph-background", S(c"@bg_block")),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(6)),
+            ("weight", I(600)),
+            ("foreground", S("@fg_strong")),
+            ("paragraph-background", S("@bg_block")),
+            ("pixels-above-lines", I(6)),
+            ("pixels-below-lines", I(6)),
         ],
     );
-    tag_make(buffer, c"sum_key", false, &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong"))]);
-    tag_make(buffer, c"sum_row", false, &[(c"pixels-above-lines", I(2)), (c"pixels-below-lines", I(2))]);
+    tag_make(buffer, "sum_key", false, &[("weight", I(600)), ("foreground", S("@fg_strong"))]);
+    tag_make(buffer, "sum_row", false, &[("pixels-above-lines", I(2)), ("pixels-below-lines", I(2))]);
     // Their tab stops are set for each summary
     for name in ["sum_tabs_fields", "sum_tabs_items", "sum_tabs_keys"] {
         buffer.create_tag(Some(name), &[]);
@@ -125,9 +125,9 @@ fn insert(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, text: &[u8], tags:
 
 fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, line: &PreviewSummaryLine, tag: &str) {
     if let Some(glyph) = &line.glyph {
-        text_insert_glyph_at(buffer, it, glyph.to_bytes(), Some(tag));
+        text_insert_glyph_at(buffer, it, glyph.as_bytes(), Some(tag));
     } else if let Some(icon) = &line.file_icon {
-        text_insert_file_icon_at(buffer, it, icon.to_bytes(), false, Some(tag));
+        text_insert_file_icon_at(buffer, it, icon.as_bytes(), false, Some(tag));
     }
 }
 

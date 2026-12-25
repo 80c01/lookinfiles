@@ -31,8 +31,8 @@ use std::time::Duration;
 const HIGHLIGHT_KEY: &str = "code-highlight";
 const HIGHLIGHT_DELAY: Duration = Duration::from_millis(250);
 const HIGHLIGHT_MAX_CHARS: i32 = 2 * 1024 * 1024;
-const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
-const PROVIDER: &CStr = c"documentHighlightProvider";
+const HIGHLIGHT_TAG: &str = "code-occurrence";
+const PROVIDER: &str = "documentHighlightProvider";
 
 struct Highlight {
     app: App,
@@ -82,12 +82,12 @@ fn clear(h: &H) {
         hm.buffer.clone()
     };
     let (s, e) = buf.bounds();
-    buf.remove_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
+    buf.remove_tag_by_name(HIGHLIGHT_TAG, &s, &e);
 }
 
 fn ensure_tag(buf: &TextBuffer) {
-    if buf.tag_table().lookup(HIGHLIGHT_TAG.to_str().unwrap_or_default()).is_none() {
-        text_tag_create(buf, Some(HIGHLIGHT_TAG), false, &[(c"background", TagVal::S(c"@editor_occurrence"))]);
+    if buf.tag_table().lookup(HIGHLIGHT_TAG).is_none() {
+        text_tag_create(buf, Some(HIGHLIGHT_TAG), false, &[("background", TagVal::S("@editor_occurrence"))]);
     }
 }
 
@@ -101,7 +101,7 @@ fn highlight_words(buf: &TextBuffer, lang: CodeLang, word: &str) -> bool {
         let start_ok = !before.backward_char() || !code_is_word_char(lang, before.char() as u32);
         let end_ok = me.is_end() || !code_is_word_char(lang, me.char() as u32);
         if start_ok && end_ok {
-            buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &ms, &me);
+            buf.apply_tag_by_name(HIGHLIGHT_TAG, &ms, &me);
             shown = true;
         }
         from = me;
@@ -162,7 +162,7 @@ fn on_server_highlights(
         if s >= e {
             continue;
         }
-        buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
+        buf.apply_tag_by_name(HIGHLIGHT_TAG, &s, &e);
         h.borrow_mut().shown = true;
     }
 }
@@ -228,7 +228,7 @@ fn on_timer(h: &H) {
             tab,
             IntelState::Ready,
             Some(PROVIDER),
-            c"textDocument/documentHighlight",
+            "textDocument/documentHighlight",
             params,
             func,
         );

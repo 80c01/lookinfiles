@@ -22,15 +22,15 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
-use crate::glib::{cstring, printf, Arg};
+use crate::glib::{printf, Arg};
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 struct Goto {
     serial: u32,
     type_: bool, // typeDefinition, else implementation
-    name: CString,
+    name: String,
     line: i32, // the word under the cursor (byte indexes)
     start: i32,
     end: i32,
@@ -43,7 +43,7 @@ thread_local! {
 }
 
 /// message(tab, text), when there is one
-fn tell(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
+fn tell(message: CodeNavMessageFunc, tab: &Tab, text: &str) {
     if let Some(f) = message {
         f(tab, text);
     }
@@ -75,7 +75,7 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
             && loc.column >= g.start
             && loc.column <= g.end)
     });
-    let name = g.name.to_bytes();
+    let name = g.name.as_bytes();
     let mut told = tab.clone();
     let msg: Option<Vec<u8>> = if locs.is_empty() {
         let format = if g.type_ { tr("No type definition found for %s") } else { tr("No implementation of %s found") };
@@ -87,7 +87,7 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
         let loc = &locs[0];
         let dest = code_nav_jump(app, Some(tab), loc.path.to_bytes(), loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
-        let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
+        let server = code_intel_server_label(app, tab);
         let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
         let text = if let Some(dest) = dest {
             // TRANSLATORS: the last %s is the language server, e.g. clangd
@@ -99,7 +99,7 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
             let label = server.unwrap_or_else(|| tr("language server"));
             let text = printf(
                 &format,
-                &[Arg::S(g.name.to_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.to_bytes())],
+                &[Arg::S(g.name.as_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.as_bytes())],
             );
             told = dest;
             text
@@ -109,7 +109,7 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
         Some(text)
     };
     if let Some(msg) = msg {
-        tell(g.message, &told, &cstring(&msg));
+        tell(g.message, &told, &crate::glib::lossy(&msg));
     }
 }
 
@@ -137,7 +137,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
         return true;
     };
     let type_ = type_definition;
-    let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
+    let provider: &str = if type_ { "typeDefinitionProvider" } else { "implementationProvider" };
     if !code_intel_provides(app, tab, IntelState::Start, Some(provider)) {
         tell(
             message,
@@ -157,7 +157,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
     let g = Goto {
         serial,
         type_,
-        name: cstring(&line.as_bytes()[ws as usize..we as usize]),
+        name: crate::glib::lossy(&line.as_bytes()[ws as usize..we as usize]),
         line: it.line(),
         start: ws,
         end: we,
@@ -165,7 +165,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
         message,
     };
     let (word_line, word_start) = (g.line, g.start);
-    let method: &CStr = if type_ { c"textDocument/typeDefinition" } else { c"textDocument/implementation" };
+    let method: &str = if type_ { "textDocument/typeDefinition" } else { "textDocument/implementation" };
     let params = |path: &CStr, utf8: bool| {
         let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))

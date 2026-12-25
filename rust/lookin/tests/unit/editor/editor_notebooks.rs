@@ -322,8 +322,8 @@ fn page_data() {
     page_set_file(p, None);
     assert!(page_file(p).is_none());
     assert!(page_layout_key(p).is_none());
-    page_set_layout_key(p, c"problems");
-    assert_eq!(page_layout_key(p), Some(c"problems"));
+    page_set_layout_key(p, "problems");
+    assert_eq!(page_layout_key(p), Some("problems"));
     #[cfg(have_vte)]
     assert!(page_is_movable(&crate::support::vte_terminal::terminal_new())); // a terminal always moves
                                                                              // The notebook of a page: not of a widget inside one

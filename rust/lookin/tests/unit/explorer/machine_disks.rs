@@ -450,7 +450,7 @@ fn rows() {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
         let d = d.expect("disk");
-        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind).to_str().unwrap());
+        assert_eq!(glyph(&find_disk("rem_a", &target)), disk_volume_glyph(d.kind));
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_none());
@@ -504,7 +504,7 @@ fn rows() {
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
     assert_ne!(kind, VolumeKind::System);
-    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind).to_str().unwrap());
+    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind));
 }
 
 fn disconnected_meanwhile() {

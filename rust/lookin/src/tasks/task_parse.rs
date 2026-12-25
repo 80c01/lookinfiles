@@ -144,7 +144,7 @@ impl TaskParser {
     /// and line, maybe column, kind and text); false when it is not one
     pub fn add_matcher(&mut self, pattern: &[u8]) -> bool {
         let Some(re) = Regex::new(pattern, REGEX_OPTIMIZE) else { return false };
-        if re.string_number(c"file") < 0 || re.string_number(c"line") < 0 {
+        if re.string_number("file") < 0 || re.string_number("line") < 0 {
             return false;
         }
         self.matchers.push(re);
@@ -226,7 +226,7 @@ fn match_int(m: &RegexMatch, group: i32) -> i32 {
     int_of(m.fetch(group))
 }
 
-fn named_int(m: &RegexMatch, name: &CStr) -> i32 {
+fn named_int(m: &RegexMatch, name: &str) -> i32 {
     int_of(m.fetch_named(name))
 }
 
@@ -369,10 +369,10 @@ impl TaskParser {
         let mut found = None;
         for re in &self.matchers {
             let Some(m) = re.find(text) else { continue };
-            let file = m.fetch_named(c"file");
-            let line = named_int(&m, c"line");
+            let file = m.fetch_named("file");
+            let line = named_int(&m, "line");
             let Some(file) = file.filter(|f| !f.is_empty() && line > 0) else { continue };
-            let lower = m.fetch_named(c"severity").map(|w| w.to_ascii_lowercase());
+            let lower = m.fetch_named("severity").map(|w| w.to_ascii_lowercase());
             let kind = match lower.as_deref() {
                 None | Some(b"") => MessageKind::Error,
                 Some(w) if w.starts_with(b"warn") => MessageKind::Warning,
@@ -386,8 +386,8 @@ impl TaskParser {
                 }
                 Some(_) => MessageKind::Error,
             };
-            let body = m.fetch_named(c"message").filter(|b| !b.is_empty()).unwrap_or_else(|| text.to_bytes().to_vec());
-            found = Some((kind, file, line, named_int(&m, c"column"), body));
+            let body = m.fetch_named("message").filter(|b| !b.is_empty()).unwrap_or_else(|| text.to_bytes().to_vec());
+            found = Some((kind, file, line, named_int(&m, "column"), body));
             break;
         }
         let Some((kind, file, line, column, body)) = found else { return false };

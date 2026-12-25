@@ -12,7 +12,6 @@ use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, Doc
 use crate::office::ole_reader::OleReader;
 use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::CString;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
 const TABLE_MAX_STREAM: usize = 32 * 1024 * 1024;
@@ -347,7 +346,7 @@ struct Sheet {
     /// ftcAsci of the style sheet
     default_font: i32,
     /// names, by font index
-    fonts: Vec<CString>,
+    fonts: Vec<String>,
 }
 
 /// The slice [fc, fc + lcb) of the table stream, when it is inside
@@ -443,7 +442,7 @@ fn read_fonts(sheet: &mut Sheet, table: &[u8], fc: u32, lcb: u32) {
             }
             k += 2;
         }
-        sheet.fonts.push(CString::new(name).unwrap_or_default());
+        sheet.fonts.push(name);
         off += size;
         i += 1;
     }
@@ -823,7 +822,7 @@ impl<'a> Out<'a> {
 }
 
 fn font_name(sheet: &Sheet, font: i32) -> Option<&[u8]> {
-    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.to_bytes())
+    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.as_bytes())
 }
 
 /// g_string_append_unichar()
@@ -1009,7 +1008,7 @@ pub struct DocReadError {
     pub encrypted: bool, // the document needs its password
 }
 
-fn invalid(message: CString) -> ::glib::Error {
+fn invalid(message: String) -> ::glib::Error {
     glib::io_error(::gio::IOErrorEnum::InvalidData, message.as_bytes())
 }
 
@@ -1190,7 +1189,7 @@ fn render_document(
         header.as_ref(),
         &body,
         footer.as_ref(),
-        note.as_ref().map(|n| n.to_bytes()),
+        note.as_ref().map(|n| n.as_bytes()),
         zoom,
     )
 }

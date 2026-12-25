@@ -15,7 +15,7 @@ use crate::core::app_types::{App, VirtualLayout};
 use crate::core::nav_keys as nav;
 use crate::core::nav_keys::{NavAction, NavPrefix};
 use crate::games::games::games_check_help_key;
-use crate::gettext::{tr, tr_static_cstr};
+use crate::gettext::{tr, tr_static};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::printf_s;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -36,12 +36,11 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-help-guide";
-const MATCH_TAG: &CStr = c"help-search-match";
-const CURRENT_TAG: &CStr = c"help-search-current";
+const MATCH_TAG: &str = "help-search-match";
+const CURRENT_TAG: &str = "help-search-current";
 /// USER_GUIDE_SEARCH_PREFIX (user_guide_search.rs)
 const SEARCH_PREFIX: &[u8] = b"search:";
 /// USER_GUIDE_ACTION_WELCOME (user_guide.rs)
@@ -90,12 +89,12 @@ fn ensure_css() {
         return;
     }
     theme_add_css_str(
-        c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }",
+        ".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }",
     );
 }
 
-fn s(text: &'static CStr) -> &'static str {
-    text.to_str().unwrap_or_default()
+fn s(text: &'static str) -> &'static str {
+    text
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -241,13 +240,13 @@ fn load_page(hg: &HelpGuide, page: &[u8]) {
     let title = if results { Some(printf_s(&tr("Search: %s"), query)) } else { user_guide::title(&text) };
     match title {
         Some(t) => hg.title.set_text(&lossy(&t)),
-        None => hg.title.set_text(s(tr_static_cstr("User Guide"))),
+        None => hg.title.set_text(s(tr_static("User Guide"))),
     }
     hg.st.borrow_mut().current = Some(page.to_vec());
 }
 
-fn match_tag(buffer: &gtk::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk::TextTag {
-    let tag = text_tag_create(buffer, Some(name), true, &[(c"background", TagVal::S(bg))]);
+fn match_tag(buffer: &gtk::TextBuffer, name: &str, bg: &'static str) -> gtk::TextTag {
+    let tag = text_tag_create(buffer, Some(name), true, &[("background", TagVal::S(bg))]);
     // Above the Markdown tags
     tag.set_priority(buffer.tag_table().size() - 1);
     tag
@@ -257,8 +256,8 @@ fn match_tag(buffer: &gtk::TextBuffer, name: &CStr, bg: &'static CStr) -> gtk::T
 fn set_highlight(hg: &HelpGuide, query: Option<&[u8]>) {
     let buffer = hg.view.buffer();
     let (start, end) = buffer.bounds();
-    let all = match_tag(&buffer, MATCH_TAG, c"@editor_match");
-    let current = match_tag(&buffer, CURRENT_TAG, c"@editor_match_current");
+    let all = match_tag(&buffer, MATCH_TAG, "@editor_match");
+    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
     buffer.remove_tag(&all, &start, &end);
     buffer.remove_tag(&current, &start, &end);
     let highlight = query.filter(|q| !q.is_empty()).map(<[u8]>::to_vec);
@@ -287,9 +286,9 @@ fn step_match(hg: &HelpGuide, step: i32) {
     };
     if matches.is_empty() {
         let msg = if has_highlight {
-            s(tr_static_cstr("The searched words are not in this page"))
+            s(tr_static("The searched words are not in this page"))
         } else {
-            s(tr_static_cstr("Search the guide first (the search key of your mode)"))
+            s(tr_static("Search the guide first (the search key of your mode)"))
         };
         notice(hg.app, Some(msg.as_bytes()), false);
         return;
@@ -315,7 +314,7 @@ fn step_match(hg: &HelpGuide, step: i32) {
         i
     };
     let buffer = hg.view.buffer();
-    let current = match_tag(&buffer, CURRENT_TAG, c"@editor_match_current");
+    let current = match_tag(&buffer, CURRENT_TAG, "@editor_match_current");
     let (s0, e0) = buffer.bounds();
     buffer.remove_tag(&current, &s0, &e0);
     let (a, b) = matches[i as usize];
@@ -574,8 +573,8 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
 /// A header button calling f with the guide
 fn header_button(
     bar: &gtk::Box,
-    icon: &CStr,
-    tooltip: &'static CStr,
+    icon: &str,
+    tooltip: &'static str,
     weak: &Weak<HelpGuide>,
     f: impl Fn(&HelpGuide) + 'static,
 ) -> gtk::Button {
@@ -645,18 +644,17 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     let view = gtk::TextView::new();
     let entry = gtk::SearchEntry::new();
     let title = gtk::Label::new(None);
-    let label = icon_label(c"dialog-question", Some(tr_static_cstr("Help"))).upcast::<gtk::Widget>();
+    let label = icon_label("dialog-question", Some(tr_static("Help"))).upcast::<gtk::Widget>();
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     bar.add_css_class("help-guide-header");
 
     let hg = Rc::new_cyclic(|weak: &Weak<HelpGuide>| {
-        let back_btn =
-            header_button(&bar, c"go-previous", tr_static_cstr("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
+        let back_btn = header_button(&bar, "go-previous", tr_static("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
         let forward_btn =
-            header_button(&bar, c"go-next", tr_static_cstr("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
-        header_button(&bar, c"go-home", tr_static_cstr("Contents of the User Guide"), weak, |hg| {
-            go_to(hg, USER_GUIDE_HOME.to_bytes(), None, 0, true, None);
+            header_button(&bar, "go-next", tr_static("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
+        header_button(&bar, "go-home", tr_static("Contents of the User Guide"), weak, |hg| {
+            go_to(hg, USER_GUIDE_HOME.as_bytes(), None, 0, true, None);
             hg.view.grab_focus();
         });
         HelpGuide {
@@ -678,8 +676,8 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_hexpand(true);
     bar.append(&title);
-    entry.set_placeholder_text(Some(s(tr_static_cstr("Search the guide"))));
-    entry.set_tooltip_text(Some(s(tr_static_cstr("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
+    entry.set_placeholder_text(Some(s(tr_static("Search the guide"))));
+    entry.set_tooltip_text(Some(s(tr_static("Search every page of the guide (the search key of your mode: Ctrl+F, / or C-s; Enter lists the sections that hold every word)"))));
     entry.set_width_chars(18);
     entry.set_valign(gtk::Align::Center);
     // Enter in the search field: the results page, the keys back to the page
@@ -704,10 +702,10 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
         }
     ));
     bar.append(&entry);
-    header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak, |hg| {
+    header_button(&bar, "dialog-question", tr_static("Show Keyboard Shortcuts (?)"), &weak, |hg| {
         toggle_help_panel(hg.app)
     });
-    header_button(&bar, c"window-close", tr_static_cstr("Close Help"), &weak, |hg| close_page(hg.app));
+    header_button(&bar, "window-close", tr_static("Close Help"), &weak, |hg| close_page(hg.app));
     page.append(&bar);
 
     view.set_editable(false);
@@ -809,7 +807,7 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     let opened = guide_state(app).is_some();
     let Some(hg) = ensure_page(app) else { return };
     if !opened {
-        go_to(&hg, page.unwrap_or(USER_GUIDE_HOME.to_bytes()), None, 0, false, None);
+        go_to(&hg, page.unwrap_or(USER_GUIDE_HOME.as_bytes()), None, 0, false, None);
     } else if let Some(page) = page {
         if hg.st.borrow().current.as_deref() != Some(page) {
             go_to(&hg, page, None, 0, true, None);

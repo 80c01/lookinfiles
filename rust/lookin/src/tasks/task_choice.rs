@@ -53,12 +53,12 @@ pub fn task_choice_save(path: &Path, chosen: &HashMap<Vec<u8>, TaskDef>) -> Resu
         if !group_name_ok(key) || def.argv.is_empty() {
             continue;
         }
-        let group = cstring(key);
-        kf.set_string(&group, c"label", &def.label);
-        kf.set_string(&group, c"dir", &def.dir);
-        kf.set_strings(&group, c"argv", &def.argv);
+        let group = crate::glib::lossy(key);
+        kf.set_string(&group, "label", def.label.as_bytes());
+        kf.set_string(&group, "dir", def.dir.as_bytes());
+        kf.set_strings(&group, "argv", &def.argv);
         if !def.env.is_empty() {
-            kf.set_strings(&group, c"env", &def.env);
+            kf.set_strings(&group, "env", &def.env);
         }
     }
     kf.save_to(&cstring(&glib::path_bytes(path)))

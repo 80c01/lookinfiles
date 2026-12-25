@@ -9,7 +9,7 @@ use crate::core::file_types::is_video_file;
 use crate::editor::editor_notebooks::{add_page, add_page_to, move_page_to, page_set_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::glib::{cstring, path_from_bytes, printf, Arg};
+use crate::glib::{path_from_bytes, printf, Arg};
 use crate::gtk_glue::{
     widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
@@ -70,7 +70,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    theme_add_css_str(c".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }");
+    theme_add_css_str(".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }");
 }
 
 /// The tab whose page is root
@@ -237,7 +237,7 @@ fn on_menu_close(page: &gtk4::Widget) {
 fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let image = file_type_image();
-    file_type_image_update(&image, &cstring(name), false);
+    file_type_image_update(&image, &crate::glib::lossy(name), false);
     bx.append(&image);
     let name = String::from_utf8_lossy(name);
     let text = gtk4::Label::new(Some(&name));
@@ -312,7 +312,9 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
     where_.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
     where_.set_xalign(0.0);
     where_.set_hexpand(true);
-    where_.set_tooltip_text(Some(&tr("Space: play / pause; Left / Right: 5 s back / forward; Home: start; a: next audio track; s: next subtitles").to_string_lossy()));
+    where_.set_tooltip_text(Some(&tr(
+        "Space: play / pause; Left / Right: 5 s back / forward; Home: start; a: next audio track; s: next subtitles",
+    )));
     bar.append(&where_);
     let tracks = track_menu_new(&stream, true);
     bar.append(&tracks);

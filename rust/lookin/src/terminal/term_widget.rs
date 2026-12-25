@@ -1308,7 +1308,7 @@ impl Terminal {
             return None;
         }
         let st = self.imp().st.borrow();
-        let title = st.screen.title().to_bytes();
+        let title = st.screen.title().as_bytes();
         (!title.is_empty()).then(|| title.to_vec())
     }
 
@@ -1336,7 +1336,7 @@ impl Terminal {
         let cs = |s: &str| std::ffi::CString::new(s).unwrap_or_default();
         let cwd = working_directory.map(cs);
         let args: Vec<std::ffi::CString> = argv.iter().map(|a| cs(a)).collect();
-        let args: Vec<&CStr> = args.iter().map(|a| a.as_c_str()).collect();
+        let args: Vec<&std::ffi::CStr> = args.iter().map(|a| a.as_c_str()).collect();
         let env: Option<Vec<std::ffi::CString>> = (!envv.is_empty()).then(|| {
             let mut env: Vec<String> = glib::environ().iter().map(|v| v.to_string_lossy().into_owned()).collect();
             for v in envv {
@@ -1348,7 +1348,7 @@ impl Terminal {
             }
             env.iter().map(|v| cs(v)).collect()
         });
-        let env: Option<Vec<&CStr>> = env.as_ref().map(|e| e.iter().map(|v| v.as_c_str()).collect());
+        let env: Option<Vec<&std::ffi::CStr>> = env.as_ref().map(|e| e.iter().map(|v| v.as_c_str()).collect());
         let search_path = spawn_flags.contains(glib::SpawnFlags::SEARCH_PATH);
         let (pid, error) = spawn_now(self, cwd.as_deref(), &args, env.as_deref(), search_path);
         callback(match error {

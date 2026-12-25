@@ -6,7 +6,6 @@
 use crate::theme::text_tags::text_tag_create;
 use gtk4::glib::prelude::*;
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 pub use crate::theme::fonts::{
     FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_H4, FONT_SCALE_H5, FONT_SCALE_H6,
@@ -23,7 +22,7 @@ pub use crate::theme::text_tags::TagVal;
 
 /// text_tag_create() (ensure FALSE) or text_tag_ensure() (TRUE) with the
 /// properties of props (names of GtkTextTag properties)
-pub fn tag_make(buffer: &gtk4::TextBuffer, name: &CStr, ensure: bool, props: &[(&CStr, TagVal)]) -> gtk4::TextTag {
+pub fn tag_make(buffer: &gtk4::TextBuffer, name: &str, ensure: bool, props: &[(&str, TagVal)]) -> gtk4::TextTag {
     text_tag_create(buffer, Some(name), ensure, props)
 }
 
@@ -35,195 +34,195 @@ pub fn ensure_html_tags(buffer: &gtk4::TextBuffer) {
     let tt = buffer.tag_table();
 
     // Colours and fonts as roles ("@accent"): they follow theme changes
-    let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
+    let create = |name: &str, props: &[(&str, TagVal)]| {
         tag_make(buffer, name, true, props);
     };
-    let heading = |scale: f64, fg: &'static CStr, above: i32, below: i32| {
+    let heading = |scale: f64, fg: &'static str, above: i32, below: i32| {
         [
-            (c"scale", D(scale)),
-            (c"weight", I(WEIGHT_BOLD)),
-            (c"foreground", S(fg)),
-            (c"pixels-above-lines", I(above)),
-            (c"pixels-below-lines", I(below)),
+            ("scale", D(scale)),
+            ("weight", I(WEIGHT_BOLD)),
+            ("foreground", S(fg)),
+            ("pixels-above-lines", I(above)),
+            ("pixels-below-lines", I(below)),
         ]
     };
 
-    create(c"html_title", &heading(FONT_SCALE_H2, c"@fg_strong", 8, 4));
-    create(c"html_h1", &heading(FONT_SCALE_H1, c"@fg_strong", 14, 6));
-    create(c"html_h2", &heading(FONT_SCALE_H2, c"@fg_strong", 12, 4));
-    create(c"html_h3", &heading(FONT_SCALE_H3, c"@fg_strong", 10, 3));
-    create(c"html_h4", &heading(FONT_SCALE_H4, c"@fg_strong", 8, 2));
-    create(c"html_h5", &heading(FONT_SCALE_H5, c"@fg_strong", 6, 2));
-    create(c"html_h6", &heading(FONT_SCALE_H6, c"@fg_muted", 6, 2));
+    create("html_title", &heading(FONT_SCALE_H2, "@fg_strong", 8, 4));
+    create("html_h1", &heading(FONT_SCALE_H1, "@fg_strong", 14, 6));
+    create("html_h2", &heading(FONT_SCALE_H2, "@fg_strong", 12, 4));
+    create("html_h3", &heading(FONT_SCALE_H3, "@fg_strong", 10, 3));
+    create("html_h4", &heading(FONT_SCALE_H4, "@fg_strong", 8, 2));
+    create("html_h5", &heading(FONT_SCALE_H5, "@fg_strong", 6, 2));
+    create("html_h6", &heading(FONT_SCALE_H6, "@fg_muted", 6, 2));
 
-    create(c"html_bold", &[(c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_italic", &[(c"style", I(STYLE_ITALIC))]);
-    create(c"html_underline", &[(c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"html_strike", &[(c"strikethrough", I(1)), (c"foreground", S(c"@fg_subtle"))]);
+    create("html_bold", &[("weight", I(WEIGHT_BOLD))]);
+    create("html_italic", &[("style", I(STYLE_ITALIC))]);
+    create("html_underline", &[("underline", I(UNDERLINE_SINGLE))]);
+    create("html_strike", &[("strikethrough", I(1)), ("foreground", S("@fg_subtle"))]);
     create(
-        c"html_code",
+        "html_code",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_CODE)),
-            (c"background", S(c"@bg_code_inline")),
-            (c"foreground", S(c"@syn_escape")),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_CODE)),
+            ("background", S("@bg_code_inline")),
+            ("foreground", S("@syn_escape")),
         ],
     );
     create(
-        c"html_kbd",
+        "html_kbd",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_CODE)),
-            (c"background", S(c"@bg_code_inline")),
-            (c"foreground", S(c"@syn_function")),
-            (c"weight", I(WEIGHT_BOLD)),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_CODE)),
+            ("background", S("@bg_code_inline")),
+            ("foreground", S("@syn_function")),
+            ("weight", I(WEIGHT_BOLD)),
         ],
     );
     create(
-        c"html_pre",
+        "html_pre",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_CODE)),
-            (c"background", S(c"@bg_block")),
-            (c"foreground", S(c"@fg_text")),
-            (c"left-margin", I(24)),
-            (c"right-margin", I(24)),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"pixels-above-lines", I(3)),
-            (c"pixels-below-lines", I(3)),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_CODE)),
+            ("background", S("@bg_block")),
+            ("foreground", S("@fg_text")),
+            ("left-margin", I(24)),
+            ("right-margin", I(24)),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("pixels-above-lines", I(3)),
+            ("pixels-below-lines", I(3)),
         ],
     );
     create(
-        c"html_code_header",
+        "html_code_header",
         &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"foreground", S(c"@fg_subtle")),
-            (c"background", S(c"@bg_view")),
-            (c"left-margin", I(24)),
-            (c"pixels-above-lines", I(8)),
-            (c"pixels-below-lines", I(2)),
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("foreground", S("@fg_subtle")),
+            ("background", S("@bg_view")),
+            ("left-margin", I(24)),
+            ("pixels-above-lines", I(8)),
+            ("pixels-below-lines", I(2)),
         ],
     );
     create(
-        c"html_quote",
+        "html_quote",
         &[
-            (c"style", I(STYLE_ITALIC)),
-            (c"foreground", S(c"@fg_muted")),
-            (c"left-margin", I(24)),
-            (c"pixels-above-lines", I(2)),
-            (c"pixels-below-lines", I(2)),
+            ("style", I(STYLE_ITALIC)),
+            ("foreground", S("@fg_muted")),
+            ("left-margin", I(24)),
+            ("pixels-above-lines", I(2)),
+            ("pixels-below-lines", I(2)),
         ],
     );
-    create(c"html_quote_bar", &[(c"foreground", S(c"@accent")), (c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_link", &[(c"foreground", S(c"@link")), (c"underline", I(UNDERLINE_SINGLE))]);
-    create(c"html_mark", &[(c"background", S(c"@highlight")), (c"foreground", S(c"@highlight_fg"))]);
-    create(c"html_small", &[(c"scale", D(FONT_SCALE_SMALL))]);
-    create(c"html_sub", &[(c"scale", D(0.8))]);
-    create(c"html_sup", &[(c"scale", D(0.8))]);
-    create(c"html_bullet", &[(c"foreground", S(c"@fg")), (c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_num", &[(c"foreground", S(c"@fg")), (c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_task_done", &[(c"foreground", S(c"@syn_comment")), (c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_task_todo", &[(c"foreground", S(c"@syn_function")), (c"weight", I(WEIGHT_BOLD))]);
-    create(c"html_hr", &[(c"foreground", S(c"@rule")), (c"pixels-above-lines", I(8)), (c"pixels-below-lines", I(8))]);
+    create("html_quote_bar", &[("foreground", S("@accent")), ("weight", I(WEIGHT_BOLD))]);
+    create("html_link", &[("foreground", S("@link")), ("underline", I(UNDERLINE_SINGLE))]);
+    create("html_mark", &[("background", S("@highlight")), ("foreground", S("@highlight_fg"))]);
+    create("html_small", &[("scale", D(FONT_SCALE_SMALL))]);
+    create("html_sub", &[("scale", D(0.8))]);
+    create("html_sup", &[("scale", D(0.8))]);
+    create("html_bullet", &[("foreground", S("@fg")), ("weight", I(WEIGHT_BOLD))]);
+    create("html_num", &[("foreground", S("@fg")), ("weight", I(WEIGHT_BOLD))]);
+    create("html_task_done", &[("foreground", S("@syn_comment")), ("weight", I(WEIGHT_BOLD))]);
+    create("html_task_todo", &[("foreground", S("@syn_function")), ("weight", I(WEIGHT_BOLD))]);
+    create("html_hr", &[("foreground", S("@rule")), ("pixels-above-lines", I(8)), ("pixels-below-lines", I(8))]);
     create(
-        c"html_table",
+        "html_table",
         &[
-            (c"family", S(c"@font_code")),
-            (c"foreground", S(c"@fg")),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(1)),
-            (c"pixels-below-lines", I(1)),
-        ],
-    );
-    create(
-        c"html_table_header",
-        &[
-            (c"family", S(c"@font_code")),
-            (c"weight", I(WEIGHT_BOLD)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"background", S(c"@bg_code_inline")),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(1)),
-            (c"pixels-below-lines", I(1)),
+            ("family", S("@font_code")),
+            ("foreground", S("@fg")),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(1)),
+            ("pixels-below-lines", I(1)),
         ],
     );
     create(
-        c"html_table_border",
+        "html_table_header",
         &[
-            (c"family", S(c"@font_code")),
-            (c"foreground", S(c"@rule")),
-            (c"wrap-mode", I(WRAP_NONE)),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(1)),
-            (c"pixels-below-lines", I(1)),
+            ("family", S("@font_code")),
+            ("weight", I(WEIGHT_BOLD)),
+            ("foreground", S("@fg_strong")),
+            ("background", S("@bg_code_inline")),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(1)),
+            ("pixels-below-lines", I(1)),
         ],
     );
     create(
-        c"html_table_caption",
+        "html_table_border",
         &[
-            (c"family", S(c"@font_code")),
-            (c"weight", I(WEIGHT_BOLD)),
-            (c"foreground", S(c"@fg_subtle")),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(4)),
-            (c"pixels-below-lines", I(2)),
-        ],
-    );
-    create(c"html_tag", &[(c"scale", D(FONT_SCALE_SMALL)), (c"foreground", S(c"@fg_subtle"))]);
-    create(
-        c"html_preview_header",
-        &[
-            (c"family", S(c"@font_code")),
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"foreground", S(c"@fg_subtle")),
-            (c"background", S(c"@bg_view")),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(4)),
+            ("family", S("@font_code")),
+            ("foreground", S("@rule")),
+            ("wrap-mode", I(WRAP_NONE)),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(1)),
+            ("pixels-below-lines", I(1)),
         ],
     );
     create(
-        c"html_meta_sub",
+        "html_table_caption",
         &[
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"foreground", S(c"@fg_subtle")),
-            (c"style", I(STYLE_ITALIC)),
-            (c"left-margin", I(16)),
-            (c"pixels-above-lines", I(2)),
-            (c"pixels-below-lines", I(6)),
+            ("family", S("@font_code")),
+            ("weight", I(WEIGHT_BOLD)),
+            ("foreground", S("@fg_subtle")),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(4)),
+            ("pixels-below-lines", I(2)),
+        ],
+    );
+    create("html_tag", &[("scale", D(FONT_SCALE_SMALL)), ("foreground", S("@fg_subtle"))]);
+    create(
+        "html_preview_header",
+        &[
+            ("family", S("@font_code")),
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("foreground", S("@fg_subtle")),
+            ("background", S("@bg_view")),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(6)),
+            ("pixels-below-lines", I(4)),
         ],
     );
     create(
-        c"html_dt",
+        "html_meta_sub",
         &[
-            (c"weight", I(WEIGHT_BOLD)),
-            (c"foreground", S(c"@fg_strong")),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(2)),
-        ],
-    );
-    create(c"html_dd", &[(c"left-margin", I(28)), (c"foreground", S(c"@fg")), (c"pixels-below-lines", I(3))]);
-    create(
-        c"html_summary",
-        &[
-            (c"weight", I(WEIGHT_BOLD)),
-            (c"foreground", S(c"@accent_fg")),
-            (c"pixels-above-lines", I(6)),
-            (c"pixels-below-lines", I(3)),
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("foreground", S("@fg_subtle")),
+            ("style", I(STYLE_ITALIC)),
+            ("left-margin", I(16)),
+            ("pixels-above-lines", I(2)),
+            ("pixels-below-lines", I(6)),
         ],
     );
     create(
-        c"html_figcaption",
+        "html_dt",
         &[
-            (c"scale", D(FONT_SCALE_SMALL)),
-            (c"foreground", S(c"@fg_subtle")),
-            (c"style", I(STYLE_ITALIC)),
-            (c"left-margin", I(24)),
-            (c"pixels-above-lines", I(2)),
-            (c"pixels-below-lines", I(4)),
+            ("weight", I(WEIGHT_BOLD)),
+            ("foreground", S("@fg_strong")),
+            ("pixels-above-lines", I(6)),
+            ("pixels-below-lines", I(2)),
+        ],
+    );
+    create("html_dd", &[("left-margin", I(28)), ("foreground", S("@fg")), ("pixels-below-lines", I(3))]);
+    create(
+        "html_summary",
+        &[
+            ("weight", I(WEIGHT_BOLD)),
+            ("foreground", S("@accent_fg")),
+            ("pixels-above-lines", I(6)),
+            ("pixels-below-lines", I(3)),
+        ],
+    );
+    create(
+        "html_figcaption",
+        &[
+            ("scale", D(FONT_SCALE_SMALL)),
+            ("foreground", S("@fg_subtle")),
+            ("style", I(STYLE_ITALIC)),
+            ("left-margin", I(24)),
+            ("pixels-above-lines", I(2)),
+            ("pixels-below-lines", I(4)),
         ],
     );
 

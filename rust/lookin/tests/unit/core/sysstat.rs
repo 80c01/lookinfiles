@@ -1,5 +1,6 @@
 //! sysstat: /proc parsers, snapshots and rates.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{tmp_dir, Suite};
 use lookin::core::sysstat::{
     sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill,
@@ -7,7 +8,7 @@ use lookin::core::sysstat::{
     sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample, sysstat_sample_rates, SysCpuTimes, SysMemInfo,
     SysMount, SysProc, SysSample,
 };
-use std::ffi::{c_char, CStr};
+use std::ffi::c_char;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -116,8 +117,8 @@ fn loadavg() {
     assert!(!sysstat_parse_loadavg(b"", &mut load, &mut running, &mut total));
 }
 
-fn s(p: &CStr) -> Option<&str> {
-    p.to_str().ok()
+fn s<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
 fn netdev() {

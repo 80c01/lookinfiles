@@ -7,7 +7,6 @@
 use crate::gettext::ntr;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
-use std::ffi::CStr;
 
 pub const GIT_DIFF_MAX_LINES: u32 = 5000;
 
@@ -32,8 +31,8 @@ pub fn git_diff_text_cut(text: &[u8], max_lines: u32) -> Vec<u8> {
 }
 
 /// text_tag_create() with string properties (roles) and an int one
-fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, strings: &[(&CStr, &CStr)], int: Option<(&CStr, i32)>) {
-    let mut props: Vec<(&CStr, TagVal)> = strings.iter().map(|&(p, v)| (p, TagVal::S(v))).collect();
+fn tag_create(buffer: &gtk4::TextBuffer, name: &str, strings: &[(&str, &str)], int: Option<(&str, i32)>) {
+    let mut props: Vec<(&str, TagVal)> = strings.iter().map(|&(p, v)| (p, TagVal::S(v))).collect();
     if let Some((property, value)) = int {
         props.push((property, TagVal::I(value)));
     }
@@ -48,29 +47,29 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     // Same look as the diff preview (preview_doc_view.c)
     tag_create(
         buffer,
-        c"diff_add",
-        &[(c"foreground", c"@diff_added_fg"), (c"paragraph-background", c"@diff_added_bg")],
+        "diff_add",
+        &[("foreground", "@diff_added_fg"), ("paragraph-background", "@diff_added_bg")],
         None,
     );
     tag_create(
         buffer,
-        c"diff_del",
-        &[(c"foreground", c"@diff_removed_fg"), (c"paragraph-background", c"@diff_removed_bg")],
+        "diff_del",
+        &[("foreground", "@diff_removed_fg"), ("paragraph-background", "@diff_removed_bg")],
         None,
     );
     tag_create(
         buffer,
-        c"diff_hunk",
-        &[(c"foreground", c"@diff_hunk_fg"), (c"paragraph-background", c"@diff_hunk_bg")],
+        "diff_hunk",
+        &[("foreground", "@diff_hunk_fg"), ("paragraph-background", "@diff_hunk_bg")],
         None,
     );
     tag_create(
         buffer,
-        c"diff_header",
-        &[(c"foreground", c"@syn_function")],
-        Some((c"weight", gtk4::pango::ffi::PANGO_WEIGHT_BOLD)),
+        "diff_header",
+        &[("foreground", "@syn_function")],
+        Some(("weight", gtk4::pango::ffi::PANGO_WEIGHT_BOLD)),
     );
-    tag_create(buffer, c"diff_dim", &[(c"foreground", c"@fg_subtle")], None);
+    tag_create(buffer, "diff_dim", &[("foreground", "@fg_subtle")], None);
 }
 
 /// Replace the text of buffer with raw, a patch as git prints it, in the

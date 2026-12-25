@@ -22,7 +22,7 @@ use crate::core::ssh_session::Transport;
 use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, machine_copy, remote_machines, RemoteMachine};
-use crate::gettext::{ntr, tr, tr_found, tr_static_cstr, N_};
+use crate::gettext::{ntr, tr, tr_found, tr_static, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{path_bytes, printf_s, printf_strs, printf_u, shell_quote, strip};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -38,7 +38,6 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-diagnostics-tab";
@@ -164,7 +163,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css_str(c".diagnostics { background-color: @bg_view; }\
+    theme_add_css_str(".diagnostics { background-color: @bg_view; }\
 .diagnostics .diag-header { padding: 4px 10px; color: @fg; }\
 .diagnostics .diag-info { color: @fg_subtle; font-size: @size_small; }\
 .diagnostics .diag-section { color: @fg_strong; font-weight: bold; padding: 10px 2px 2px 2px; }\
@@ -212,8 +211,8 @@ fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
 // --- The rows ---
 
 /// "ctags / universal-ctags"
-fn programs_text(programs: &[std::ffi::CString]) -> Vec<u8> {
-    let names: Vec<&[u8]> = programs.iter().map(|p| p.to_bytes()).collect();
+fn programs_text(programs: &[String]) -> Vec<u8> {
+    let names: Vec<&[u8]> = programs.iter().map(|p| p.as_bytes()).collect();
     names.join(&b" / "[..])
 }
 
@@ -223,7 +222,7 @@ fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
         return tr("Checking…").into_bytes();
     }
     if let Some(found) = &item.found {
-        return found.to_bytes().to_vec();
+        return found.as_bytes().to_vec();
     }
     if item.section == DiagSection::BuiltIn {
         return if row.command.is_some() {
@@ -232,7 +231,7 @@ fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
             tr("Not in this build").into_bytes()
         };
     }
-    if item.id.to_bytes() == b"jupyter" {
+    if item.id.as_bytes() == b"jupyter" {
         return tr(
             "Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)",
         )
@@ -307,7 +306,7 @@ fn on_more_clicked(tab: &DiagTab, rw: &RowWidgets) {
 fn on_setup(weak: &Weak<DiagTab>, li: &gtk::ListItem) {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     // One icon per state, the state's own shown
-    const ICONS: [&CStr; 3] = [c"view-more", c"object-select", c"dialog-warning"];
+    const ICONS: [&str; 3] = ["view-more", "object-select", "dialog-warning"];
     const CLASSES: [&str; 3] = ["diag-detail", "diag-ok", "diag-missing"];
     let icons: Vec<gtk::Widget> = ICONS
         .iter()
@@ -339,11 +338,11 @@ fn on_setup(weak: &Weak<DiagTab>, li: &gtk::ListItem) {
     command.set_ellipsize(pango::EllipsizeMode::End);
     command.set_valign(gtk::Align::Center);
     b.append(&command);
-    let copy = gtk::Button::with_label(&text(tr("Copy").to_bytes()));
-    copy.set_tooltip_text(Some(&text(tr("Copy the Install Command").to_bytes())));
+    let copy = gtk::Button::with_label(&text(tr("Copy").as_bytes()));
+    copy.set_tooltip_text(Some(&text(tr("Copy the Install Command").as_bytes())));
     copy.set_valign(gtk::Align::Center);
     b.append(&copy);
-    let term = gtk::Button::with_label(&text(tr("Open in Terminal").to_bytes()));
+    let term = gtk::Button::with_label(&text(tr("Open in Terminal").as_bytes()));
     term.set_valign(gtk::Align::Center);
     b.append(&term);
     let more = gtk::Button::with_label("");
@@ -404,7 +403,7 @@ fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
         } else {
             tr("The terminals of this workspace open on another machine")
         };
-        rw.term.set_tooltip_text(Some(&text(tip.to_bytes())));
+        rw.term.set_tooltip_text(Some(&text(tip.as_bytes())));
     }
     rw.feature.remove_css_class("diag-section");
     rw.feature.remove_css_class("diag-feature");
@@ -422,9 +421,9 @@ fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
     let feature = if item.section == DiagSection::LangServers {
         item.feature.clone()
     } else {
-        tr_found(item.feature.to_bytes()).unwrap_or_else(|| item.feature.clone())
+        tr_found(&item.feature).unwrap_or_else(|| item.feature.clone())
     };
-    rw.feature.set_text(&text(feature.to_bytes()));
+    rw.feature.set_text(&text(feature.as_bytes()));
     let detail = detail_text(&row, item);
     rw.detail.set_text(&text(&detail));
     rw.detail.set_tooltip_text(Some(&text(&detail)));
@@ -433,13 +432,13 @@ fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
     rw.command.set_tooltip_text(command.as_deref());
 }
 
-fn section_title(section: DiagSection) -> &'static CStr {
+fn section_title(section: DiagSection) -> &'static str {
     match section {
-        DiagSection::Connection => tr_static_cstr("Connection"),
-        DiagSection::BuiltIn => tr_static_cstr("Built In"),
-        DiagSection::Programs => tr_static_cstr("Programs"),
-        DiagSection::Compilers => tr_static_cstr("Compilers and Build Tools"),
-        DiagSection::LangServers => tr_static_cstr("Language Servers"),
+        DiagSection::Connection => tr_static("Connection"),
+        DiagSection::BuiltIn => tr_static("Built In"),
+        DiagSection::Programs => tr_static("Programs"),
+        DiagSection::Compilers => tr_static("Compilers and Build Tools"),
+        DiagSection::LangServers => tr_static("Language Servers"),
     }
 }
 
@@ -449,7 +448,7 @@ fn item_shown(st: &TabState, item: &DiagItem) -> bool {
     if item.section != DiagSection::LangServers && item.section != DiagSection::Compilers {
         return true;
     }
-    item.found.is_some() || !item.checked || st.relevant.as_ref().is_some_and(|r| r.contains(item.id.to_bytes()))
+    item.found.is_some() || !item.checked || st.relevant.as_ref().is_some_and(|r| r.contains(item.id.as_bytes()))
 }
 
 /// The fold of a section: "Show 3 other languages" / "Hide the other tools"
@@ -475,7 +474,7 @@ fn select_row(tab: &DiagTab) {
             .store
             .item(i)
             .and_downcast::<DiagRow>()
-            .is_some_and(|r| r.imp().d.borrow().item().is_some_and(|it| it.id.to_bytes() == select_id));
+            .is_some_and(|r| r.imp().d.borrow().item().is_some_and(|it| it.id.as_bytes() == select_id));
         if matched {
             tab.st.borrow_mut().select_id = None;
             tab.list.scroll_to(i, gtk::ListScrollFlags::SELECT | gtk::ListScrollFlags::FOCUS, None);
@@ -500,7 +499,7 @@ fn fill_store(tab: &DiagTab) {
         let item_row = |i: usize| row_new(RowKind::Item, b"", Some((items.clone(), i)), family);
         let mut rows: Vec<DiagRow> = Vec::new();
         for section in DiagSection::ALL {
-            let header = || row_new(RowKind::Header, section_title(section).to_bytes(), None, family);
+            let header = || row_new(RowKind::Header, section_title(section).as_bytes(), None, family);
             let mut titled = false;
             let mut hidden: u32 = 0;
             for (i, item) in items.iter().enumerate() {
@@ -552,7 +551,7 @@ fn add_lang_servers(items: &mut Vec<DiagItem>, ini: &[u8]) {
         }
         let Some(key) = lsp_config_key(lang) else { continue };
         let commands = lsp_config_command_lines(lang, Some(ini)).unwrap_or_default();
-        diagnostics_add_lang_server(items, key.to_bytes(), code_lang_name(lang), &commands);
+        diagnostics_add_lang_server(items, key.as_bytes(), code_lang_name(lang), &commands);
     }
 }
 
@@ -590,10 +589,10 @@ fn folder_languages(dir: Option<&[u8]>) -> HashSet<Vec<u8>> {
             let lang = code_lang_family(code_lang_from_name(&name));
             let key = if lang != CodeLang::None { lsp_config_key(lang) } else { None };
             if let Some(key) = key {
-                ids.insert([&b"lsp-"[..], key.to_bytes()].concat());
+                ids.insert([&b"lsp-"[..], key.as_bytes()].concat());
             }
             if let Some(tool) = diagnostics_build_tool_of(&name) {
-                ids.insert(tool.to_bytes().to_vec());
+                ids.insert(tool.as_bytes().to_vec());
             }
         }
         d += 1;
@@ -656,7 +655,7 @@ fn show_info(tab: &DiagTab, os_name: Option<&[u8]>) {
         }
         s.extend_from_slice(" · ".as_bytes());
         if missing == 0 {
-            s.extend_from_slice(tr("nothing missing").to_bytes());
+            s.extend_from_slice(tr("nothing missing").as_bytes());
         } else {
             s.extend_from_slice(&printf_u(&ntr("%u missing", "%u missing", missing as u64), &[missing]));
         }
@@ -717,7 +716,7 @@ fn add_transport_item(items: &mut Vec<DiagItem>, transport: Transport) {
         items,
         DiagSection::Connection,
         b"ssh-transport",
-        N_(c"SSH transport"),
+        N_("SSH transport"),
         &transport_detail(transport),
     );
 }
@@ -756,8 +755,7 @@ fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>
     let os_name = os_release.as_deref().and_then(diagnostics_os_name);
     let unknown = tr("unknown system");
     let transport = transport_short(job.transport);
-    let shown =
-        printf_strs(c"%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.to_bytes())]);
+    let shown = printf_strs("%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.as_bytes())]);
     let family = diagnostics_family(os_release.as_deref().unwrap_or_default());
     show_results(&tab, std::mem::take(&mut job.items), None, family, Some(&shown));
 }
@@ -795,7 +793,7 @@ fn run_checks(tab: &Rc<DiagTab>) {
         st.busy = true;
         (st.generation, st.machine_id.clone())
     };
-    tab.info.set_text(&text(tr("Checking…").to_bytes()));
+    tab.info.set_text(&text(tr("Checking…").as_bytes()));
     if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app, &id)) {
         run_remote_checks(tab, &rm);
         return;
@@ -843,7 +841,7 @@ fn on_machine_selected(tab: &Rc<DiagTab>) {
 /// checked stays selected, or this computer when it is gone
 fn fill_machines(tab: &DiagTab) {
     let names = gtk::StringList::new(&[] as &[&str]);
-    names.append(&text(tr("This computer").to_bytes()));
+    names.append(&text(tr("This computer").as_bytes()));
     let (selected, any) = {
         let mut st = tab.st.borrow_mut();
         st.machine_ids.clear();
@@ -938,7 +936,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     // Header: title, system, Check Again, close button
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bar.add_css_class("diag-header");
-    bar.append(&icon_label(c"applications-system", Some(tr_static_cstr("Diagnostics"))));
+    bar.append(&icon_label("applications-system", Some(tr_static("Diagnostics"))));
     let info = gtk::Label::new(None);
     info.add_css_class("diag-info");
     info.set_xalign(0.0);
@@ -946,12 +944,12 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     info.set_hexpand(true);
     bar.append(&info);
     let machines = gtk::DropDown::new(None::<gio::ListModel>, None::<gtk::Expression>);
-    machines.set_tooltip_text(Some(&text(tr("Machine to Check").to_bytes())));
+    machines.set_tooltip_text(Some(&text(tr("Machine to Check").as_bytes())));
     machines.set_valign(gtk::Align::Center);
     bar.append(&machines);
-    let refresh = icon_button(c"view-refresh", Some(tr_static_cstr("Check Again")));
+    let refresh = icon_button("view-refresh", Some(tr_static("Check Again")));
     bar.append(&refresh);
-    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Diagnostics")));
+    let close = icon_button("window-close", Some(tr_static("Close Diagnostics")));
     bar.append(&close);
     page.append(&bar);
 
@@ -967,7 +965,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     scroll.set_vexpand(true);
     page.append(&scroll);
 
-    let label = icon_label(c"applications-system", Some(tr_static_cstr("Diagnostics")));
+    let label = icon_label("applications-system", Some(tr_static("Diagnostics")));
     let mclick = gtk::GestureClick::new();
     mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
     mclick.connect_released(move |g, _, _, _| {

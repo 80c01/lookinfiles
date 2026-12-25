@@ -944,7 +944,7 @@ fn files() {
     assert!(is_tab(w.app.last_focused(), &t));
     echo_is(w, "\"a.txt\" 2L, 8B written", false);
     assert_eq!(std::fs::read_to_string(&a_path).expect("written"), "one\ntwo\n");
-    t.final_break.set(Some(c"\r\n"));
+    t.final_break.set(Some("\r\n"));
     ex(w, "w!");
     echo_is(w, "\"a.txt\" 2L, 9B written", false);
     events_are("[save t0]");
@@ -1854,7 +1854,7 @@ fn disk_changed() {
     let leaked: &'static str = path.clone().leak();
     let w = &world_new(Some(leaked), "one\ntwo");
     let t = w.tab[0].clone();
-    t.final_break.set(Some(c"\n"));
+    t.final_break.set(Some("\n"));
     vim_activate(&t);
     editor_watch_record(&t);
     ex(w, "w");

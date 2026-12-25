@@ -525,8 +525,8 @@ fn selection_and_keys() {
     // The local running container: a terminal in it
     assert!(select(&find_row("container", Some("a1"), 0)));
     let (c, engine, machine) = machine_containers_selected(app()).expect("container");
-    assert_eq!(c.name.to_str().ok(), Some("web"));
-    assert_eq!(engine.to_str().ok(), Some("Docker"));
+    assert_eq!(c.name, "web");
+    assert_eq!(engine, "Docker");
     assert!(machine.is_none());
     call(machine_containers_activate_selected);
     call(machine_containers_terminal_selected);
@@ -578,7 +578,7 @@ fn selection_and_keys() {
     take_log("remote");
     assert!(select(&find_row("container", Some("a1"), 1)));
     let (c, _, machine) = machine_containers_selected(app()).expect("container");
-    assert_eq!(c.name.to_str().ok(), Some("web"));
+    assert_eq!(c.name, "web");
     assert_eq!(machine.as_deref(), Some(&b"Server"[..]));
     assert!(selected_machine_row() == Some(find_row("remote", Some("rem_r"), 0)));
     calls_clear();

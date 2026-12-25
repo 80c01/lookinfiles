@@ -125,7 +125,7 @@ fn state_name(state: c_char) -> String {
         b'I' => tr("Idle"),
         _ => return "?".into(),
     };
-    name.to_string_lossy().into_owned()
+    name.to_string()
 }
 
 /// Width of a column's cells in characters: a fixed natural width, so the
@@ -152,7 +152,7 @@ fn cell_text(p: &ProcData, col: Column) -> String {
         Column::Name => lossy(&p.name).into_owned(),
         Column::Pid => p.pid.to_string(),
         Column::User => lossy(&p.user).into_owned(),
-        Column::Cpu => lossy(&crate::glib::printf_f(c"%.1f", &[p.cpu])).into_owned(),
+        Column::Cpu => lossy(&crate::glib::printf_f("%.1f", &[p.cpu])).into_owned(),
         Column::Mem => lossy(&crate::glib::format_size(p.rss)).into_owned(),
         Column::Threads => p.threads.to_string(),
         Column::State => state_name(p.state),
@@ -315,14 +315,14 @@ pub fn sysmon_procs_new(app: App) -> gtk::Widget {
     view.set_widget_name("sysmon-procs");
     view.add_css_class("data-table");
     view.set_show_column_separators(false);
-    add_column(&view, &tr("Process").to_string_lossy(), Column::Name, true);
-    add_column(&view, &tr("PID").to_string_lossy(), Column::Pid, false);
-    add_column(&view, &tr("User").to_string_lossy(), Column::User, false);
-    let cpu = add_column(&view, &tr("CPU %").to_string_lossy(), Column::Cpu, false);
-    add_column(&view, &tr("Memory").to_string_lossy(), Column::Mem, false);
-    add_column(&view, &tr("Threads").to_string_lossy(), Column::Threads, false);
+    add_column(&view, &tr("Process"), Column::Name, true);
+    add_column(&view, &tr("PID"), Column::Pid, false);
+    add_column(&view, &tr("User"), Column::User, false);
+    let cpu = add_column(&view, &tr("CPU %"), Column::Cpu, false);
+    add_column(&view, &tr("Memory"), Column::Mem, false);
+    add_column(&view, &tr("Threads"), Column::Threads, false);
     if sysstat_host_has_proc_state() {
-        add_column(&view, &tr("State").to_string_lossy(), Column::State, false);
+        add_column(&view, &tr("State"), Column::State, false);
     }
 
     let store = gio::ListStore::new::<SysmonProc>();

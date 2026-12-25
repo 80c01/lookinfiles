@@ -12,11 +12,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::rc::Rc;
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
 /// The number of workspaces (`app` the application)
 fn num_workspaces(app: App) -> i32 {
     app.num_workspaces.get()
@@ -95,7 +90,7 @@ pub fn workspace_menu_popup(
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let close: Rc<dyn Fn(App, i32)> = Rc::new(close);
     let c = close.clone();
-    add_item(&bx, &popover, &tr_text("Save as Bookmark…"), None, true, move || run_action(app, idx, true, &*c));
+    add_item(&bx, &popover, &tr("Save as Bookmark…"), None, true, move || run_action(app, idx, true, &*c));
     let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
     sep.set_margin_top(3);
     sep.set_margin_bottom(3);
@@ -103,7 +98,7 @@ pub fn workspace_menu_popup(
     add_item(
         &bx,
         &popover,
-        &tr_text("Close Workspace"),
+        &tr("Close Workspace"),
         (idx == current).then_some("Alt+-"),
         num_workspaces(app) > 1,
         move || run_action(app, idx, false, &*close),

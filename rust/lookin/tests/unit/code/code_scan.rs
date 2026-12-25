@@ -59,8 +59,8 @@ fn scan(text: &str, lang: CodeLang, only: Option<&str>) -> String {
         }
         s.push_str(&format!(
             "{}:{}@{}{}",
-            code_symbol_kind_name(sym.kind).to_str().unwrap(),
-            sym.name.to_str().unwrap(),
+            code_symbol_kind_name(sym.kind),
+            sym.name.as_str(),
             sym.line + 1,
             if sym.declaration { "!" } else { "" }
         ));
@@ -112,15 +112,15 @@ fn lang() {
 fn symbol() {
     let line = b"\tint\tfoo(void);\r\x0b";
     let mut sym = CodeSymbol::new(b"foo\0bar", SymbolKind::Function, true, 3, 4, line);
-    assert_eq!(sym.name.to_str(), Ok("foo"));
-    assert_eq!(sym.text.to_str(), Ok("int foo(void); \x0b"));
+    assert_eq!(sym.name, "foo");
+    assert_eq!(sym.text, "int foo(void); \x0b");
     assert!(sym.declaration);
-    sym.signature = Some(c"(void)".into());
+    sym.signature = Some("(void)".into());
     let copy = sym.clone();
-    assert_eq!(copy.signature.as_deref(), Some(c"(void)"));
+    assert_eq!(copy.signature.as_deref(), Some("(void)"));
     assert_eq!(copy.line, 3);
     let sym = CodeSymbol::new(b"x", SymbolKind::Variable, false, 0, 0, b"a \xff b\0");
-    assert_eq!(sym.text.to_str(), Ok("a \u{fffd} b"));
+    assert_eq!(sym.text, "a \u{fffd} b");
 }
 
 /// code_word_at(line, -1, index, lang): Some((start, end)) when on a word
@@ -462,7 +462,7 @@ fn symbol_text() {
     let syms = scan_text(src, CodeLang::C, None);
     assert_eq!(syms.len(), 1);
     let sym = &syms[0];
-    assert_eq!(sym.text.to_str(), Ok("static   int add(int a);"));
+    assert_eq!(sym.text, "static   int add(int a);");
     assert_eq!(sym.column, 14);
 }
 

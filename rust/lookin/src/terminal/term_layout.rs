@@ -50,7 +50,7 @@ fn describe_pane(w: &Widget, out: &mut Vec<u8>) {
     };
     let vertical = is_vertical(p);
     let frac = paned_frac(p, vertical);
-    let num = crate::glib::ascii_formatd(c"%.3f", crate::cmacros::clamp(frac, 0.05, 0.95));
+    let num = crate::glib::ascii_formatd("%.3f", crate::cmacros::clamp(frac, 0.05, 0.95));
     out.push(if vertical { b'V' } else { b'H' });
     out.push(b':');
     out.extend_from_slice(num.as_bytes());

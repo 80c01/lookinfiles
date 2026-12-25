@@ -21,9 +21,8 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCC
 use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 
-pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
+pub const MACHINE_WSL_ROW: &str = "machine_wsl";
 const WSL: &str = "machine_wsl";
 const WSL_DISTRO: &str = "wsl_distro";
 const LOCAL_MACHINE: &str = "local_machine";
@@ -129,9 +128,9 @@ fn append_distro_row(parent: &RowObj, d: &Distro) {
     row.set_glyph(if d.running { "computer-running" } else { "computer" });
     let state = if d.running { tr("running") } else { tr("stopped") };
     let mut text = if d.version > 0 {
-        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.to_bytes()].concat()
+        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.as_bytes()].concat()
     } else {
-        state.to_bytes().to_vec()
+        state.as_bytes().to_vec()
     };
     if d.is_default {
         text = g::printf_s(&tr("%s · default"), &text);

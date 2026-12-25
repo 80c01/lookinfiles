@@ -56,7 +56,7 @@ pub struct MailMessage {
 
 /// A date as "2026-11-02 08:00" in local time; None when unknown
 pub fn mail_view_format_date(t: Option<i64>) -> Option<Vec<u8>> {
-    glib::format_local_time(t?, c"%Y-%m-%d %H:%M")
+    glib::format_local_time(t?, "%Y-%m-%d %H:%M")
 }
 
 fn attachment_label(p: &MailPart) -> Vec<u8> {

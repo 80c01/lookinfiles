@@ -39,18 +39,18 @@ use gtk4::gio;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
 const CODE_NAV_HISTORY: u32 = 100;
 
 /// CodeNavMessageFunc
-pub type CodeNavMessageFunc = Option<fn(tab: &Tab, message: &CStr)>;
+pub type CodeNavMessageFunc = Option<fn(tab: &Tab, message: &str)>;
 /// CodeNavFoundFunc: answer of code_nav_find(): the best symbol named so
 /// (NULL when none), its documentation comment (or NULL) and the project
 /// root
-pub type CodeNavFoundFunc = Box<dyn FnOnce(App, &Tab, Option<&CodeMatch>, Option<&CStr>, Option<&CStr>)>;
+pub type CodeNavFoundFunc = Box<dyn FnOnce(App, &Tab, Option<&CodeMatch>, Option<&str>, Option<&[u8]>)>;
 
 struct CodeNav {
     jumps: JumpList,
@@ -81,11 +81,11 @@ struct Lookup {
 
 /// What it finds
 struct Answer {
-    root: Option<CString>,
+    root: Option<Vec<u8>>,
     matches: Vec<CodeMatch>,
     truncated: bool,
     local: Option<(i32, i32)>,
-    doc: Option<CString>, // code_nav_find(): documentation of the best match
+    doc: Option<String>, // code_nav_find(): documentation of the best match
 }
 
 impl Default for CodeNav {
@@ -109,7 +109,7 @@ fn nav(app: App) -> Rc<RefCell<CodeNav>> {
 }
 
 /// Say text to tab through message
-fn say(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
+fn say(message: CodeNavMessageFunc, tab: &Tab, text: &str) {
     if let Some(m) = message {
         m(tab, text);
     }
@@ -162,10 +162,10 @@ fn cursor_of(buffer: &gtk4::TextBuffer) -> (i32, i32) {
 }
 
 /// Path shown in messages: relative to the project root when inside it
-fn shown_path(path: &CStr, root: Option<&CStr>) -> CString {
-    let (p, r) = (path.to_bytes(), root.map_or(&[][..], CStr::to_bytes));
+fn shown_path(path: &CStr, root: Option<&[u8]>) -> String {
+    let (p, r) = (path.to_bytes(), root.unwrap_or_default());
     let n = r.len();
-    g::cstring(if n > 0 && p.starts_with(r) && p.get(n) == Some(&b'/') { &p[n + 1..] } else { p })
+    g::lossy(if n > 0 && p.starts_with(r) && p.get(n) == Some(&b'/') { &p[n + 1..] } else { p })
 }
 
 /// The canonical path of a tab's file
@@ -238,7 +238,7 @@ fn lookup_thread(lk: Lookup, cancel: &gio::Cancellable) -> Answer {
                 let lang = code_lang_from_name(best.path.as_bytes());
                 doc =
                     code_scan_doc_comment(&text, if lang != CodeLang::None { lang } else { lk.lang }, best.symbol.line)
-                        .map(|d| g::cstring(&d));
+                        .map(|d| g::lossy(&d));
             }
         }
     }
@@ -247,7 +247,7 @@ fn lookup_thread(lk: Lookup, cancel: &gio::Cancellable) -> Answer {
     } else {
         None
     };
-    Answer { root: root.map(|r| g::cstring(&r)), matches, truncated: files_truncated || find_truncated, local, doc }
+    Answer { root, matches, truncated: files_truncated || find_truncated, local, doc }
 }
 
 /// Ctrl+Click in the preview: the file opened at the place, then its
@@ -355,7 +355,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
             } else {
                 tr("Definition of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
             };
-            g::printf(&format, &[Arg::S(name.to_bytes()), Arg::S(path.to_bytes()), Arg::D(line)])
+            g::printf(&format, &[Arg::S(name.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)])
         } else if count > 1 {
             let format = if decl {
                 tr("Declaration of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
@@ -365,9 +365,9 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
             g::printf(
                 &format,
                 &[
-                    Arg::S(name.to_bytes()),
-                    Arg::S(kind.to_bytes()),
-                    Arg::S(path.to_bytes()),
+                    Arg::S(name.as_bytes()),
+                    Arg::S(kind.as_bytes()),
+                    Arg::S(path.as_bytes()),
                     Arg::D(line),
                     Arg::U(count),
                 ],
@@ -380,14 +380,14 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
             };
             g::printf(
                 &format,
-                &[Arg::S(name.to_bytes()), Arg::S(kind.to_bytes()), Arg::S(path.to_bytes()), Arg::D(line)],
+                &[Arg::S(name.as_bytes()), Arg::S(kind.as_bytes()), Arg::S(path.as_bytes()), Arg::D(line)],
             )
         };
         if dest.is_some() && a.truncated {
             // TRANSLATORS: appended to a "Definition of ..." message
             msg.extend_from_slice(tr(" (partial search)").as_bytes());
         }
-        say(k.message, dest.as_ref().unwrap_or(tab), &g::cstring(&msg));
+        say(k.message, dest.as_ref().unwrap_or(tab), &g::lossy(&msg));
         return;
     }
     let format = if on_symbol {
@@ -398,7 +398,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
         }
     } else if let Some((l, c)) = a.local {
         let dest = jump(app, Some(tab), &lk.origin, l, c);
-        let msg = g::cstring(&g::printf(
+        let msg = g::lossy(&g::printf(
             &tr("No definition of %s found: first use in this scope"),
             &[Arg::S(lk.name.as_bytes())],
         ));
@@ -409,14 +409,14 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
     } else {
         tr("No definition found for %s")
     };
-    let msg = g::cstring(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
+    let msg = g::lossy(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
     say(k.message, tab, &msg);
 }
 
 /// What the answer needs of the request
 struct LookupInfo {
     origin: Vec<u8>,
-    name: CString,
+    name: String,
     declaration: bool,
     at_cursor: bool,
     line: i32,
@@ -427,7 +427,7 @@ struct LookupInfo {
 fn run_lookup(
     app: App,
     tab: &Tab,
-    name: &CStr,
+    name: &str,
     declaration: bool,
     at_cursor: bool,
     line: i32,
@@ -472,7 +472,7 @@ fn run_lookup(
     let info = LookupInfo { origin: origin.clone(), name: name.to_owned(), declaration, at_cursor, line, column };
     let lk = Lookup {
         origin,
-        name: name.to_bytes().to_vec(),
+        name: name.as_bytes().to_vec(),
         lang: tab_lang(tab),
         declaration,
         at_cursor,
@@ -517,7 +517,7 @@ fn run_lookup(
 fn start_lookup(
     app: App,
     tab: &Tab,
-    name: &CStr,
+    name: &str,
     declaration: bool,
     at_cursor: bool,
     line: i32,
@@ -536,7 +536,7 @@ pub fn code_nav_find(app: App, tab: &Tab, name: &[u8], func: Option<CodeNavFound
         return false;
     }
     let (line, col) = cursor_of(&buffer);
-    run_lookup(app, tab, &g::cstring(name), false, false, line, col, None, func);
+    run_lookup(app, tab, &g::lossy(name), false, false, line, col, None, func);
     true
 }
 
@@ -544,7 +544,7 @@ pub fn code_nav_find(app: App, tab: &Tab, name: &[u8], func: Option<CodeNavFound
 /// cannot)
 struct ServerLookup {
     serial: u32,
-    name: CString,
+    name: String,
     declaration: bool,
     line: i32, // the word under the cursor
     start: i32,
@@ -580,8 +580,8 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
         start_lookup(app, tab, &sl.name, sl.declaration, true, sl.line, sl.start, sl.message);
         return;
     };
-    let root = code_index_project_root(&sl.origin).map(|r| g::cstring(&r));
-    let by = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| g::cstring(s.as_bytes()));
+    let root = code_index_project_root(&sl.origin);
+    let by = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
     let dest = jump(app, Some(tab), target.path.as_bytes(), target.line, target.column);
     let decl = sl.declaration;
     let path = shown_path(&target.path, root.as_deref());
@@ -592,7 +592,7 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
         } else {
             tr("Definition of %1$s is in %2$s:%3$d, which cannot be opened in an editor tab")
         };
-        g::printf(&format, &[Arg::S(name.to_bytes()), Arg::S(path.to_bytes()), Arg::D(target.line + 1)])
+        g::printf(&format, &[Arg::S(name.as_bytes()), Arg::S(path.as_bytes()), Arg::D(target.line + 1)])
     } else if count > 1 {
         // TRANSLATORS: the last %s is the language server, e.g. clangd
         let format = if decl {
@@ -603,11 +603,11 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
         g::printf(
             &format,
             &[
-                Arg::S(name.to_bytes()),
-                Arg::S(path.to_bytes()),
+                Arg::S(name.as_bytes()),
+                Arg::S(path.as_bytes()),
                 Arg::D(target.line + 1),
                 Arg::U(count),
-                Arg::S(by.to_bytes()),
+                Arg::S(by.as_bytes()),
             ],
         )
     } else {
@@ -616,10 +616,10 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
             if decl { tr("Declaration of %1$s: %2$s:%3$d (%4$s)") } else { tr("Definition of %1$s: %2$s:%3$d (%4$s)") };
         g::printf(
             &format,
-            &[Arg::S(name.to_bytes()), Arg::S(path.to_bytes()), Arg::D(target.line + 1), Arg::S(by.to_bytes())],
+            &[Arg::S(name.as_bytes()), Arg::S(path.as_bytes()), Arg::D(target.line + 1), Arg::S(by.as_bytes())],
         )
     };
-    say(sl.message, dest.as_ref().unwrap_or(tab), &g::cstring(&msg));
+    say(sl.message, dest.as_ref().unwrap_or(tab), &g::lossy(&msg));
 }
 
 /// Look up the definition (or declaration) of the identifier at the cursor
@@ -643,7 +643,7 @@ pub fn code_nav_goto_definition(app: App, tab: &Tab, declaration: bool, message:
         say(message, tab, &tr("No identifier under the cursor"));
         return false;
     };
-    let name = g::cstring(&text.as_bytes()[ws as usize..we as usize]);
+    let name = g::lossy(&text.as_bytes()[ws as usize..we as usize]);
     let line = it.line();
     // The language server first, when one serves this file
     let nav_cell = nav(app);
@@ -676,7 +676,7 @@ pub fn code_nav_goto_definition(app: App, tab: &Tab, declaration: bool, message:
 /// Same for a name typed by the user (Vim :tag)
 pub fn code_nav_goto_symbol(app: App, tab: &Tab, name: &[u8], declaration: bool, message: CodeNavMessageFunc) -> bool {
     let Some(buffer) = tab_buffer(tab) else { return false };
-    let clean = g::cstring(g::strip(name));
+    let clean = g::lossy(g::strip(name));
     if clean.is_empty() {
         say(message, tab, &tr("Argument required: the name to look up"));
         return false;
@@ -712,7 +712,7 @@ fn walk_history(app: App, tab: &Tab, back: bool, message: CodeNavMessageFunc) ->
             let dest = editor_tab_of_path(app, &loc.path);
             let base = g::basename(&loc.path);
             let format = if back { tr("Back to %1$s:%2$d") } else { tr("Forward to %1$s:%2$d") };
-            let msg = g::cstring(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));
+            let msg = g::lossy(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));
             if let Some(dest) = dest {
                 say(message, &dest, &msg);
             }

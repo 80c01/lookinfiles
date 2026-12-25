@@ -6,13 +6,12 @@
 use crate::gettext::tr;
 use crate::glib::{self, cstring};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::CString;
 
 /// Ok(the pattern has the groups file and line), Err(why it is no regular
 /// expression); g_regex_new() itself, as the pattern may be any bytes
 fn regex_groups(pattern: &[u8]) -> Result<bool, Vec<u8>> {
     let re = glib::Regex::compile(pattern, 0)?;
-    Ok(re.string_number(c"file") >= 0 && re.string_number(c"line") >= 0)
+    Ok(re.string_number("file") >= 0 && re.string_number("line") >= 0)
 }
 
 enum Value {
@@ -29,12 +28,12 @@ struct Parser<'a> {
     p: usize,
     line: i32,
     /// The first error: its line and what is wrong
-    error: Option<(i32, CString)>,
+    error: Option<(i32, String)>,
 }
 
 /// A printf of C with string arguments
-fn format(fmt: &CString, args: &[&[u8]]) -> CString {
-    cstring(&glib::printf_strs(fmt, args))
+fn format(fmt: &str, args: &[&[u8]]) -> String {
+    crate::glib::lossy(&glib::printf_strs(fmt, args))
 }
 
 /// g_string_append_unichar() of a code point below 0x10000
@@ -62,7 +61,7 @@ impl Parser<'_> {
     }
 
     /// Record the first error (message translated by the caller)
-    fn fail(&mut self, message: CString) -> bool {
+    fn fail(&mut self, message: String) -> bool {
         if self.error.is_none() {
             self.error = Some((self.line, message));
         }
@@ -425,7 +424,7 @@ pub fn task_config_parse(text: &[u8], dir: &[u8]) -> Result<Vec<TaskDef>, Vec<u8
     let Some(tables) = tables else {
         let (line, message) = ps.error.unwrap_or_default();
         // TRANSLATORS: %1$d is a line of .lookinfiles/tasks.toml, %2$s what is wrong there
-        return Err(glib::printf(&tr("line %1$d: %2$s"), &[glib::Arg::D(line), glib::Arg::S(message.to_bytes())]));
+        return Err(glib::printf(&tr("line %1$d: %2$s"), &[glib::Arg::D(line), glib::Arg::S(message.as_bytes())]));
     };
     let first_default = tables.iter().position(|t| t.is_default);
     let mut tasks: Vec<TaskDef> = first_default.map(|i| table_task(&tables[i], dir)).into_iter().collect();

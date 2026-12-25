@@ -73,7 +73,7 @@ fn u64_at(p: &[u8], i: usize) -> u64 {
 }
 
 /// "Not a valid ZIP archive: what"
-fn invalid(what: CString) -> ZipError {
+fn invalid(what: String) -> ZipError {
     io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("Not a valid ZIP archive: %s"), what.as_bytes()))
 }
 
@@ -195,7 +195,7 @@ impl ZipReader {
 
     fn from_stream(stream: ::gio::InputStream) -> Result<ZipReader, ZipError> {
         let mut zip = ZipReader { stream, archive_size: 0, entries: Vec::new(), by_name: HashMap::new() };
-        let not_seekable = || io_error(IOErrorEnum::NotSupported, tr("Stream is not seekable").to_bytes());
+        let not_seekable = || io_error(IOErrorEnum::NotSupported, tr("Stream is not seekable").as_bytes());
         let seekable =
             zip.stream.dynamic_cast_ref::<::gio::Seekable>().filter(|s| s.can_seek()).ok_or_else(not_seekable)?;
         seekable.seek(0, ::glib::SeekType::End, None::<&::gio::Cancellable>)?;
@@ -264,7 +264,7 @@ impl ZipReader {
 
     /// The bytes of an entry, when it holds at most max_size bytes
     pub fn read(&self, name: &[u8], max_size: usize) -> Result<Vec<u8>, ZipError> {
-        let with_name = |format: CString| glib::printf_s(&format, name);
+        let with_name = |format: String| glib::printf_s(&format, name);
         let Some(e) = self.lookup(name) else {
             return Err(io_error(IOErrorEnum::NotFound, &with_name(tr("No entry %s in the archive"))));
         };
@@ -317,7 +317,7 @@ impl ZipReader {
 /// Raw DEFLATE data -> exactly size bytes in out (out has a spare byte so
 /// that data longer than announced is detected)
 fn inflate_raw(input: &[u8], out: &mut [u8], size: usize, name: &[u8]) -> Result<(), ZipError> {
-    let damaged = |format: CString| io_error(IOErrorEnum::InvalidData, &glib::printf_s(&format, name));
+    let damaged = |format: String| io_error(IOErrorEnum::InvalidData, &glib::printf_s(&format, name));
     let conv = ::gio::ZlibDecompressor::new(::gio::ZlibCompressorFormat::Raw);
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
     loop {

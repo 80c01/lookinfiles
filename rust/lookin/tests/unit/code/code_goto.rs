@@ -20,7 +20,6 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -104,9 +103,9 @@ fn log_jump() {
     app.set_last_focused(None);
 }
 
-fn on_message(tab: &Tab, message: &CStr) {
+fn on_message(tab: &Tab, message: &str) {
     log_jump();
-    log_push(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap()));
+    log_push(&format!("message {}: {};", text(&tab.name).unwrap(), message));
 }
 
 struct World {

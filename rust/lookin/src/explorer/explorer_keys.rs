@@ -122,7 +122,7 @@ fn selected_is_text_file(app: App) -> bool {
 
 /// The selected folder, the selected file's folder, else the folder shown;
 /// None when it is no folder
-fn selected_folder(app: App) -> Option<std::ffi::CString> {
+fn selected_folder(app: App) -> Option<Vec<u8>> {
     let row = tree_nav_selected_row(app);
     let path = row.as_ref().map(|r| r.path_bytes()).unwrap_or_default();
     let path = if selected_is(&row, "dir") && !path.is_empty() {
@@ -132,20 +132,20 @@ fn selected_folder(app: App) -> Option<std::ffi::CString> {
     } else {
         app.base_dir.get()?
     };
-    vfs_file_test(&path, FILE_TEST_IS_DIR).then(|| crate::glib::cstring(&path))
+    vfs_file_test(&path, FILE_TEST_IS_DIR).then_some(path)
 }
 
 /// Shift+S: the disk usage of the selected folder
 fn show_disk_usage(app: App) {
     if let Some(path) = selected_folder(app) {
-        disk_usage_tab_show(app, path.to_bytes());
+        disk_usage_tab_show(app, &path);
     }
 }
 
 /// Shift+F: a deep search in the selected folder
 fn show_deep_search(app: App) {
     if let Some(path) = selected_folder(app) {
-        deep_search_tab_show(app, path.to_bytes());
+        deep_search_tab_show(app, &path);
     }
 }
 

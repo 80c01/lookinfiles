@@ -72,7 +72,7 @@ fn range_text(out: &MdOut, start: i32, end: i32) -> String {
 /// The text of the n-th span of tag (None: none)
 fn span_text(out: &MdOut, tag: &str, mut n: i32) -> Option<String> {
     for s in &out.spans {
-        if s.tag.to_str().ok() == Some(tag) {
+        if s.tag == tag {
             if n == 0 {
                 return Some(range_text(out, s.start, s.end));
             }

@@ -11,7 +11,6 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 const NO_BLOCK: u32 = u32::MAX;
 const MAX_DEPTH: usize = 128;
@@ -157,7 +156,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn fail_at(&self, pos: usize, what: &CStr) -> bool {
+    fn fail_at(&self, pos: usize, what: &str) -> bool {
         let mut error = self.error.borrow_mut();
         if error.is_none() {
             let (mut line, mut col): (u32, u32) = (1, 1);
@@ -169,7 +168,7 @@ impl<'a> Parser<'a> {
                     col += 1;
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             // The message was a C string
             *error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
         }

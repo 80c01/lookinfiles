@@ -67,7 +67,7 @@ fn add() {
         // Bob first: more commits
         assert_eq!(st.authors.len(), 2);
         let bob = &st.authors[0];
-        assert_eq!(bob.name.to_str(), Ok("Bob"));
+        assert_eq!(bob.name, "Bob");
         assert_eq!(bob.commits, 3);
         let ada = &st.authors[1];
         assert_eq!(ada.commits, 2);
@@ -115,7 +115,7 @@ fn read() {
         assert_eq!(s.commits, 3);
         assert_eq!(s.punch[0][1], 1);
         assert_eq!(s.punch[0][3], 1);
-        assert_eq!(s.authors[0].name.to_str(), Ok("Ada"));
+        assert_eq!(s.authors[0].name, "Ada");
         let cancel = gtk4::gio::Cancellable::new();
         gtk4::prelude::CancellableExt::cancel(&cancel);
         assert!(read_stats(&dir, Some(&cancel)).is_none());

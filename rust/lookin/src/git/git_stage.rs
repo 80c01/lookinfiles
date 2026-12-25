@@ -11,7 +11,6 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
-use std::ffi::{CStr, CString};
 
 /// A change made to the repository
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,17 +29,17 @@ fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Error {
 }
 
 /// libgit2's error, prefixed by what failed
-fn git_error(what: &CStr, e: &git2::Error) -> Error {
+fn git_error(what: &str, e: &git2::Error) -> Error {
     let m = e.message();
     if m.is_empty() {
-        io_error(gio::IOErrorEnum::Failed, what.to_bytes())
+        io_error(gio::IOErrorEnum::Failed, what.as_bytes())
     } else {
-        io_error(gio::IOErrorEnum::Failed, &[what.to_bytes(), b": ", m.as_bytes()].concat())
+        io_error(gio::IOErrorEnum::Failed, &[what.as_bytes(), b": ", m.as_bytes()].concat())
     }
 }
 
 fn open_repo(root: &[u8]) -> Result<git2::Repository, Error> {
-    git_lib_repo(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").to_bytes()))
+    git_lib_repo(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").as_bytes()))
 }
 
 /// vfs_is_remote() of root
@@ -110,7 +109,7 @@ fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u
         if !text.is_empty() {
             return Err(io_error(gio::IOErrorEnum::Failed, &text));
         }
-        return Err(io_error(gio::IOErrorEnum::Failed, tr("git failed on the remote machine").to_bytes()));
+        return Err(io_error(gio::IOErrorEnum::Failed, tr("git failed on the remote machine").as_bytes()));
     }
     Ok(text)
 }
@@ -196,8 +195,8 @@ pub fn git_stage_clean_message(text: &[u8]) -> Vec<u8> {
     git2::message_prettify(valid, git2::DEFAULT_COMMENT_CHAR).map(String::into_bytes).unwrap_or_default()
 }
 
-fn fail(message: CString) -> Result<Vec<u8>, Error> {
-    Err(io_error(gio::IOErrorEnum::Failed, message.to_bytes()))
+fn fail(message: String) -> Result<Vec<u8>, Error> {
+    Err(io_error(gio::IOErrorEnum::Failed, message.as_bytes()))
 }
 
 /// The commits of MERGE_HEAD
@@ -279,7 +278,7 @@ fn commit_local(root: &[u8], message: &[u8], amend: bool) -> Result<Vec<u8>, Err
 pub fn git_commit_staged(root: &[u8], message: &[u8], amend: bool) -> Result<Vec<u8>, Error> {
     let clean = git_stage_clean_message(message);
     if clean.is_empty() {
-        return Err(io_error(gio::IOErrorEnum::InvalidArgument, tr("Write a commit message").to_bytes()));
+        return Err(io_error(gio::IOErrorEnum::InvalidArgument, tr("Write a commit message").as_bytes()));
     }
     if is_remote(root) {
         let out = run_remote(root, &git_commit_remote_command(amend), Some(&clean))?;

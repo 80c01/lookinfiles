@@ -9,7 +9,6 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::CStr;
 
 const MAX_DEPTH: usize = 256;
 const INLINE_WIDTH: usize = 100;
@@ -89,7 +88,7 @@ impl<'a> Parser<'a> {
         idx
     }
 
-    fn fail(&mut self, what: &CStr) -> bool {
+    fn fail(&mut self, what: &str) -> bool {
         if self.error.is_none() {
             let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
@@ -100,7 +99,7 @@ impl<'a> Parser<'a> {
                     col += 1;
                 }
             }
-            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.to_bytes())];
+            let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             let message = glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args);
             // The message was a C string
             self.error = Some(glib::until_nul(&message).to_vec());
@@ -253,7 +252,7 @@ impl<'a> Parser<'a> {
         Some(idx)
     }
 
-    fn parse_section(&mut self, kind: XmlType, end: &[u8], unterminated: &CStr) -> Option<usize> {
+    fn parse_section(&mut self, kind: XmlType, end: &[u8], unterminated: &str) -> Option<usize> {
         let start = self.pos;
         if !self.skip_past(end) {
             if !self.at_cut() {
@@ -294,7 +293,7 @@ impl<'a> Parser<'a> {
                 None => &self.text[name_start..name_start + name_len],
             };
             let fmt = if current.is_some() { tr("expected </%s>") } else { tr("unexpected </%s>") };
-            let what = glib::cstring(&glib::printf_s(&fmt, raw_name));
+            let what = glib::lossy(&glib::printf_s(&fmt, raw_name));
             return self.fail(&what);
         }
         open.pop();
@@ -384,7 +383,7 @@ impl<'a> Parser<'a> {
             } else {
                 let current = &self.nodes[*open.last().unwrap()];
                 let name = &self.text[current.name_start..current.name_start + current.name_len];
-                let what = glib::cstring(&glib::printf_s(&tr("missing </%s>"), name));
+                let what = glib::lossy(&glib::printf_s(&tr("missing </%s>"), name));
                 ok = self.fail(&what);
             }
         }

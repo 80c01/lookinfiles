@@ -26,7 +26,6 @@ use lookin::widgets::dialog::{
     dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
 };
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "bookmark_dialog",
@@ -252,7 +251,7 @@ fn folders() -> Vec<String> {
     ["(top)", "Work", "Play"].iter().map(|s| s.to_string()).collect()
 }
 
-fn notebook_icon(i: usize) -> Option<&'static CStr> {
+fn notebook_icon(i: usize) -> Option<&'static str> {
     Some(NOTEBOOK_ICONS[i])
 }
 
@@ -260,7 +259,7 @@ fn notebook_icon(i: usize) -> Option<&'static CStr> {
 struct Out {
     name: Option<String>,
     target: Option<String>,
-    icon: Option<&'static CStr>,
+    icon: Option<&'static str>,
     folder: u32,
 }
 
@@ -308,7 +307,7 @@ fn link_dialog() {
         folders: &fs,
         folder: 1,
     };
-    let mut out = Out { name: None, target: None, icon: Some(c"unset"), folder: 99 };
+    let mut out = Out { name: None, target: None, icon: Some("unset"), folder: 99 };
     let resp = item_dialog(&w, &spec, &mut out);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(

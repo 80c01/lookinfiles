@@ -12,19 +12,18 @@ use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CStr;
 use std::io::Write;
 use std::sync::{Condvar, Mutex};
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
 const TAR_BLOCK: usize = 512;
-const LIST_COMMAND: &CStr =
-    c"cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
-const TAR_COMMAND: &CStr = c"cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
+const LIST_COMMAND: &str =
+    "cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
+const TAR_COMMAND: &str = "cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
 
 /// A GIOError of code with message
-fn io_error(code: gio::IOErrorEnum, message: &CStr) -> glib_rs::Error {
-    glib_rs::Error::new(code, &message.to_string_lossy())
+fn io_error(code: gio::IOErrorEnum, message: &str) -> glib_rs::Error {
+    glib_rs::Error::new(code, message)
 }
 
 fn parse_records(d: &[u8]) -> Vec<(&[u8], &[u8])> {
@@ -273,7 +272,7 @@ fn copy_files(
     cancel: Option<&gio::Cancellable>,
     copied: &mut u32,
 ) -> Result<(), glib_rs::Error> {
-    let mut p = vfs_spawn_process(top, TAR_COMMAND.to_bytes())?;
+    let mut p = vfs_spawn_process(top, TAR_COMMAND.as_bytes())?;
     let (stdin, stdout) = (p.try_stdin(), p.try_stdout());
     // The names to tar, written while its output is read (both pipes can fill)
     let feed = Feed(stdin);
@@ -283,7 +282,7 @@ fn copy_files(
         .expect("git-mirror-names thread");
     let res = match &stdout {
         Some(out) => git_mirror_extract(out, gitdir, cancel, copied),
-        None => Err(io_error(gio::IOErrorEnum::Failed, c"")),
+        None => Err(io_error(gio::IOErrorEnum::Failed, "")),
     };
     drop(stdout);
     if res.is_err() {
@@ -297,7 +296,7 @@ fn copy_files(
 
 /// The output of LIST_COMMAND run in top
 fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_rs::Error> {
-    let (out, status) = vfs_exec_output(top, LIST_COMMAND.to_bytes(), cancel)?;
+    let (out, status) = vfs_exec_output(top, LIST_COMMAND.as_bytes(), cancel)?;
     let data = out.to_vec();
     if status != 0 || data.is_empty() {
         return Err(io_error(gio::IOErrorEnum::NotFound, &tr("no Git repository there")));

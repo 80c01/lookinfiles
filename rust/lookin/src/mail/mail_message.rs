@@ -48,12 +48,12 @@ pub fn mail_to_utf8(data: &[u8], charset: Option<&[u8]>) -> Vec<u8> {
                 out = Some(data.to_vec());
             }
         }
-        Some(c) => out = glib::convert(data, c"UTF-8", &glib::cstring(c)),
+        Some(c) => out = glib::convert(data, "UTF-8", &glib::lossy(c)),
     }
     if out.is_none() && valid() {
         out = Some(data.to_vec());
     }
-    let out = out.or_else(|| glib::convert(data, c"UTF-8", c"WINDOWS-1252")).unwrap_or_else(|| glib::make_valid(data));
+    let out = out.or_else(|| glib::convert(data, "UTF-8", "WINDOWS-1252")).unwrap_or_else(|| glib::make_valid(data));
     glib::until_nul(&out).to_vec()
 }
 

@@ -307,7 +307,7 @@ fn term_accepts_tab(_target: &Notebook, _source: &Notebook, child: &Widget) -> b
 }
 
 fn is_term_notebook(nb: &Notebook) -> bool {
-    nb.group_name().is_some_and(|g| g.as_str().as_bytes() == TERM_TABS_GROUP.to_bytes())
+    nb.group_name().is_some_and(|g| g.as_str().as_bytes() == TERM_TABS_GROUP.as_bytes())
 }
 
 /// New empty terminal notebook (a pane of the panel; app the application's
@@ -315,8 +315,7 @@ fn is_term_notebook(nb: &Notebook) -> bool {
 pub(crate) fn notebook_new(app: App) -> Notebook {
     adopt();
     let nb = Notebook::new();
-    let plus: gtk4::Widget =
-        crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
+    let plus: gtk4::Widget = crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)"))).upcast();
     plus.set_widget_name("tab-new-btn");
     plus.set_focusable(false);
     if let Some(button) = plus.downcast_ref::<gtk4::Button>() {
@@ -333,7 +332,7 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
     nb.set_vexpand(true);
     nb.set_scrollable(true);
     nb.set_show_border(false);
-    nb.set_group_name(Some(TERM_TABS_GROUP.to_str().unwrap_or_default()));
+    nb.set_group_name(Some(TERM_TABS_GROUP));
     // After the default handler, as the C connected it
     nb.connect_local("switch-page", true, move |args| {
         let nb = args.first().and_then(|v| v.get::<Notebook>().ok());

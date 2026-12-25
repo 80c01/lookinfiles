@@ -62,7 +62,7 @@ fn style_tag(b: &TextBuffer, k: u32) -> TextTag {
 }
 
 fn tag_name(k: usize) -> &'static str {
-    CANVAS_TEXT_STYLE_TAGS[k].to_str().unwrap()
+    CANVAS_TEXT_STYLE_TAGS[k]
 }
 
 fn tags() {

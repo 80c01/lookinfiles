@@ -1,10 +1,10 @@
 //! sysstat_remote: the command run by the local sh (this machine is a
 //! Linux), and a made-up output.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::core::sysstat::{sysstat_sample_rates, SysSample};
 use lookin::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
-use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "sysstat_remote",
@@ -26,12 +26,11 @@ fn run_sh(cmd: &str) -> String {
 /// sysstat_remote_parse() of text: the sample, host, os and page size
 fn parse(text: &str, flags: i32) -> (Option<SysSample>, Option<String>, Option<String>, u64) {
     let (s, info) = sysstat_remote_parse(text.as_bytes(), flags);
-    let text = |t: Option<std::ffi::CString>| t.map(|t| t.into_string().unwrap());
-    (s, text(info.host), text(info.os), info.page_size)
+    (s, info.host, info.os, info.page_size)
 }
 
-fn st(s: &CStr) -> Option<&str> {
-    s.to_str().ok()
+fn st<T: AsUtf8 + ?Sized>(s: &T) -> Option<&str> {
+    s.as_utf8()
 }
 
 fn local_run() {
@@ -40,7 +39,7 @@ fn local_run() {
         return;
     }
     let flags = SYSSTAT_PROCS | SYSSTAT_MOUNTS;
-    let cmd = sysstat_remote_command(flags).into_string().unwrap();
+    let cmd = sysstat_remote_command(flags);
     let out = run_sh(&cmd);
     let (s, host, os, page) = parse(&out, flags);
     let r = s.expect("a sample");

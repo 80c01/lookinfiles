@@ -17,7 +17,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CString;
 use std::rc::Rc;
 
 const HISTOGRAM_KEY: &str = "lookin-histogram";
@@ -37,8 +36,8 @@ const SIZE_ROLE: usize = PAL_ICON_ORANGE;
 const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
 struct Bin {
-    label: Option<CString>,
-    tip: Option<CString>,
+    label: Option<String>,
+    tip: Option<String>,
     count: u64,
     size: u64,
 }
@@ -84,8 +83,8 @@ fn show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
 }
 
 /// The layout's text, none as empty
-fn set_text(layout: &gtk4::pango::Layout, text: Option<&CString>) {
-    layout.set_text(&text.map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy()));
+fn set_text(layout: &gtk4::pango::Layout, text: Option<&String>) {
+    layout.set_text(text.map_or("", |t| t.as_str()));
 }
 
 /// Text in one line, centred on x (cut to width) or from x when not
@@ -94,7 +93,7 @@ fn set_text(layout: &gtk4::pango::Layout, text: Option<&CString>) {
 fn draw_text(
     cr: &gtk4::cairo::Context,
     layout: &gtk4::pango::Layout,
-    text: Option<&CString>,
+    text: Option<&String>,
     x: f64,
     y: f64,
     width: f64,
@@ -111,7 +110,7 @@ fn draw_text(
     w as f64
 }
 
-fn legend_item(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout, x: f64, role: usize, name: &CString) -> f64 {
+fn legend_item(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout, x: f64, role: usize, name: &String) -> f64 {
     set_color(cr, role, 0.85);
     cr.rectangle(x, (LEGEND_H - SWATCH) / 2.0, SWATCH, SWATCH);
     let _ = cr.fill();
@@ -341,7 +340,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
                 None
             };
             let Some(tip) = bin.and_then(|bin| hg.bins.get(bin)?.tip.as_ref()) else { return false };
-            tooltip.set_text(Some(&tip.to_string_lossy()));
+            tooltip.set_text(Some(tip.as_str()));
             true
         });
     }
@@ -450,8 +449,8 @@ fn shared_of(chart: &gtk4::Widget) -> Option<(Shared, gtk4::DrawingArea)> {
 
 /// A group of histogram_show(): its label, tooltip, number and room
 pub struct HistogramGroup {
-    pub label: Option<CString>,
-    pub tip: Option<CString>,
+    pub label: Option<String>,
+    pub tip: Option<String>,
     pub count: u64,
     pub size: u64,
 }

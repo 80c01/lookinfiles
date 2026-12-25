@@ -17,11 +17,10 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 const DUNNET_BUF_KEY: &str = "dunnet-buffer-state";
-const DUNNET_BUFFER_NAME: &CStr = c"*dungeon*";
+const DUNNET_BUFFER_NAME: &str = "*dungeon*";
 
 struct DunnetBuffer {
     game: DunnetState,
@@ -58,7 +57,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
     db.game.reset();
     let mut initial = db.game.opening_text();
     initial.push(b'\n');
-    initial.extend_from_slice(db.game.prompt().to_bytes());
+    initial.extend_from_slice(db.game.prompt().as_bytes());
     buf.set_text(&text(crate::glib::until_nul(&initial)));
 
     let end = buf.end_iter();
@@ -73,7 +72,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
 pub fn editor_dunnet_open(app: App) -> Option<Tab> {
-    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EditorMode::Emacs);
+    let raw = open_buffer(app, DUNNET_BUFFER_NAME.as_bytes(), EditorMode::Emacs);
     let tab = raw.as_ref()?;
     let buf = buffer_of(tab)?;
 
@@ -106,7 +105,7 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
     }
 
     editor_modes_update_status(tab);
-    mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)");
+    mode_message(tab, "Dunnet by Ron Schnell (type 'help' for commands)");
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
@@ -149,7 +148,7 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
         buf.insert(&mut buf.end_iter(), &text(reply));
         buf.insert(&mut buf.end_iter(), "\n");
     }
-    buf.insert(&mut buf.end_iter(), &text(db.game.prompt().to_bytes()));
+    buf.insert(&mut buf.end_iter(), &text(db.game.prompt().as_bytes()));
 
     let end_it = buf.end_iter();
     buf.move_mark(mark, &end_it);

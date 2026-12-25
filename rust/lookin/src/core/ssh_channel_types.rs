@@ -196,13 +196,13 @@ unsafe extern "C" fn input_read_sync(
 ) -> isize {
     let core = in_core(stream);
     let is_stderr = gobj::input(stream).is_stderr.load(Ordering::Acquire);
-    if !check(!is_main_thread(), c"input_read_sync", c"!is_main_thread()") {
+    if !check(!is_main_thread(), "input_read_sync", "!is_main_thread()") {
         return -1;
     }
     if !check(
         g_main_context_is_owner((*core).driver.context) == 0,
-        c"input_read_sync",
-        c"!g_main_context_is_owner(self->core->driver.context)",
+        "input_read_sync",
+        "!g_main_context_is_owner(self->core->driver.context)",
     ) {
         return -1;
     }
@@ -299,13 +299,13 @@ unsafe extern "C" fn output_write_sync(
     error: *mut *mut GError,
 ) -> isize {
     let core = out_core(stream);
-    if !check(!is_main_thread(), c"output_write_sync", c"!is_main_thread()") {
+    if !check(!is_main_thread(), "output_write_sync", "!is_main_thread()") {
         return -1;
     }
     if !check(
         g_main_context_is_owner((*core).driver.context) == 0,
-        c"output_write_sync",
-        c"!g_main_context_is_owner(self->core->driver.context)",
+        "output_write_sync",
+        "!g_main_context_is_owner(self->core->driver.context)",
     ) {
         return -1;
     }
@@ -553,7 +553,7 @@ unsafe fn is_channel(ch: *mut SshChannel) -> bool {
 /// `ch` an SshChannel.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_get_stderr(ch: *mut SshChannel) -> *mut c_void {
-    if !check(is_channel(ch), c"ssh_channel_get_stderr", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_get_stderr", "SSH_IS_CHANNEL(ch)") {
         return null_mut();
     }
     gobj::channel(ch.cast()).err.load(Ordering::Acquire)
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn ssh_channel_get_stderr(ch: *mut SshChannel) -> *mut c_v
 /// `ch` an SshChannel.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_resize_pty(ch: *mut SshChannel, cols: c_int, rows: c_int) {
-    if !check(is_channel(ch), c"ssh_channel_resize_pty", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_resize_pty", "SSH_IS_CHANNEL(ch)") {
         return;
     }
     if cols <= 0 || rows <= 0 || core_is_stopped(ch_core(ch), null_mut()) {
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn ssh_channel_resize_pty(ch: *mut SshChannel, cols: c_int
 /// `ch` an SshChannel.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_force_close(ch: *mut SshChannel) {
-    if !check(is_channel(ch), c"ssh_channel_force_close", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_force_close", "SSH_IS_CHANNEL(ch)") {
         return;
     }
     let core = ch_core(ch);
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn ssh_channel_force_close(ch: *mut SshChannel) {
 /// `ch` an SshChannel; `status` NULL or a location.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_exit_status(ch: *mut SshChannel, status: *mut c_int) -> Gboolean {
-    if !check(is_channel(ch), c"ssh_channel_exit_status", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_exit_status", "SSH_IS_CHANNEL(ch)") {
         return 0;
     }
     let (has, code) = {
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn ssh_channel_wait_exit_async(
     done: AsyncReady,
     data: *mut c_void,
 ) {
-    if !check(is_channel(ch), c"ssh_channel_wait_exit_async", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_wait_exit_async", "SSH_IS_CHANNEL(ch)") {
         return;
     }
     let task = new_task(ch.cast(), cancel, done, data, ssh_channel_wait_exit_async as *const c_void);
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn ssh_channel_wait_exit_finish(
     result: *mut c_void,
     error: *mut *mut GError,
 ) -> c_int {
-    if !check(is_channel(ch), c"ssh_channel_wait_exit_finish", c"SSH_IS_CHANNEL(ch)") {
+    if !check(is_channel(ch), "ssh_channel_wait_exit_finish", "SSH_IS_CHANNEL(ch)") {
         return -1;
     }
     g_task_propagate_int(result, error) as c_int
@@ -665,16 +665,16 @@ pub unsafe extern "C" fn ssh_channel_wait_exit_sync(
     status: *mut c_int,
     error: *mut *mut GError,
 ) -> Gboolean {
-    if !check(is_channel(ch), c"ssh_channel_wait_exit_sync", c"SSH_IS_CHANNEL(ch)")
-        || !check(!is_main_thread(), c"ssh_channel_wait_exit_sync", c"!is_main_thread()")
+    if !check(is_channel(ch), "ssh_channel_wait_exit_sync", "SSH_IS_CHANNEL(ch)")
+        || !check(!is_main_thread(), "ssh_channel_wait_exit_sync", "!is_main_thread()")
     {
         return 0;
     }
     let core = ch_core(ch);
     if !check(
         g_main_context_is_owner((*core).driver.context) == 0,
-        c"ssh_channel_wait_exit_sync",
-        c"!g_main_context_is_owner(ch->core->driver.context)",
+        "ssh_channel_wait_exit_sync",
+        "!g_main_context_is_owner(ch->core->driver.context)",
     ) {
         return 0;
     }

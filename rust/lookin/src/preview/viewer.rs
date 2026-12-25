@@ -561,7 +561,7 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
     let lines = match type_ {
         "remote" | "remote_hint" => preview_summary_remote_lines(machine_copy(app, full).as_ref()),
         "container" => machine_containers_selected(app).as_ref().and_then(|(c, engine, machine)| {
-            preview_summary_container_info_lines(Some(engine.to_bytes()), machine.as_deref(), Some(c))
+            preview_summary_container_info_lines(Some(engine.as_bytes()), machine.as_deref(), Some(c))
         }),
         "container_hint" => return Some(Summary::Text([name, b"\n"].concat())),
         "wsl_distro" => preview_summary_wsl_lines(machine_wsl_find(full).as_ref()),

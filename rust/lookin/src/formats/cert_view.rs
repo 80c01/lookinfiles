@@ -8,7 +8,6 @@ use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
 use gtk4::gio::{self, prelude::InetAddressExt};
 use gtk4::glib::ChecksumType;
-use std::ffi::{CStr, CString};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
@@ -154,7 +153,7 @@ fn der_string(tag: u32, v: Der) -> Vec<u8> {
     }
     if tag == 0x14 {
         // T61String: treated as Latin-1
-        if let Some(s) = glib::convert(v.0, c"UTF-8", c"ISO-8859-1") {
+        if let Some(s) = glib::convert(v.0, "UTF-8", "ISO-8859-1") {
             return s;
         }
     }
@@ -320,7 +319,7 @@ fn parse_alt_names(names: &mut Vec<Vec<u8>>, mut value: Der) {
     }
 }
 
-fn key_usage_name(i: usize) -> CString {
+fn key_usage_name(i: usize) -> String {
     match i {
         0 => tr("Digital Signature"),
         1 => tr("Non Repudiation"),
@@ -356,7 +355,7 @@ fn parse_key_usage(mut value: Der) -> Option<Vec<u8>> {
     join_nonempty(names)
 }
 
-fn ext_key_usage_name(oid: &str) -> Option<CString> {
+fn ext_key_usage_name(oid: &str) -> Option<String> {
     Some(match oid {
         "1.3.6.1.5.5.7.3.1" => tr("TLS Web Server Authentication"),
         "1.3.6.1.5.5.7.3.2" => tr("TLS Web Client Authentication"),
@@ -374,7 +373,7 @@ fn parse_ext_key_usage(mut value: Der) -> Option<Vec<u8>> {
     let mut names = Vec::new();
     while let Some(oid) = seq.expect(TAG_OID) {
         let id = oid_string(oid);
-        names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), CString::into_bytes));
+        names.push(ext_key_usage_name(&id).map_or(id.into_bytes(), String::into_bytes));
     }
     join_nonempty(names)
 }
@@ -502,18 +501,18 @@ fn format_date(t: Option<i64>) -> Vec<u8> {
 }
 
 /// A "label  value" line (nothing for none)
-fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
+fn field(doc: &mut DocWriter, label: &str, value: Option<&[u8]>) {
     if let Some(value) = value {
-        doc.field(label.to_bytes(), value);
+        doc.field(label.as_bytes(), value);
     }
 }
 
-fn field_styled(doc: &mut DocWriter, label: &CStr, value: &[u8], style: PreviewStyle) {
-    doc.field_styled(label.to_bytes(), value, style);
+fn field_styled(doc: &mut DocWriter, label: &str, value: &[u8], style: PreviewStyle) {
+    doc.field_styled(label.as_bytes(), value, style);
 }
 
 /// A format taking one int
-fn printf_d(format: &CStr, n: i32) -> Vec<u8> {
+fn printf_d(format: &str, n: i32) -> Vec<u8> {
     glib::printf(format, &[glib::Arg::D(n)])
 }
 

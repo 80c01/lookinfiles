@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{CStr, CString};
 
 /// What is asked of a container
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,35 +37,35 @@ const SHELL: &[u8] = b"command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 /// A container of a listing
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Container {
-    pub id: CString,
-    pub name: CString,
-    pub image: CString,
-    pub state: CString,
-    pub status: CString,
-    pub created: CString,
-    pub ports: CString,
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub created: String,
+    pub ports: String,
     pub running: bool,
 }
 
 fn program(engine: Engine) -> &'static [u8] {
-    engine_program(engine).to_bytes()
+    engine_program(engine).as_bytes()
 }
 
 /// The program of engine: "docker" or "podman"
-pub fn engine_program(engine: Engine) -> &'static CStr {
+pub fn engine_program(engine: Engine) -> &'static str {
     if engine == Engine::Podman {
-        c"podman"
+        "podman"
     } else {
-        c"docker"
+        "docker"
     }
 }
 
 /// The name of engine: "Docker" or "Podman"
-pub fn engine_name(engine: Engine) -> &'static CStr {
+pub fn engine_name(engine: Engine) -> &'static str {
     if engine == Engine::Podman {
-        c"Podman"
+        "Podman"
     } else {
-        c"Docker"
+        "Docker"
     }
 }
 
@@ -105,18 +104,18 @@ pub fn parse(output: &[u8]) -> Vec<Container> {
         fields[3].make_ascii_lowercase();
         // Older engines leave .State empty: "Up ..." in the status
         let running = if fields[3].is_empty() { fields[4].starts_with(b"Up") } else { fields[3] == b"running" };
-        let [id, name, image, state, status, created, ports] = fields.map(|f| glib::cstring(&f));
+        let [id, name, image, state, status, created, ports] = fields.map(|f| glib::lossy(&f));
         out.push(Container { id, name, image, state, status, created, ports, running });
     }
     out.sort_by(|a, b| {
-        b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.to_bytes(), b.name.to_bytes()))
+        b.running.cmp(&a.running).then_with(|| glib::ascii_casecmp(a.name.as_bytes(), b.name.as_bytes()))
     });
     out
 }
 
 /// The container of id in containers
 pub fn find<'a>(containers: &'a [Container], id: &[u8]) -> Option<&'a Container> {
-    containers.iter().find(|c| c.id.to_bytes() == id)
+    containers.iter().find(|c| c.id.as_bytes() == id)
 }
 
 fn action_verb(action: ContainerAction) -> &'static [u8] {

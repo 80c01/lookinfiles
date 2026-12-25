@@ -22,7 +22,6 @@ use lookin::code::code_symbols::code_symbols_show;
 use lookin::core::app_types::{App, Tab};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -62,8 +61,8 @@ fn jumped(w: &World) -> String {
     format!("{line}:{index}")
 }
 
-fn on_message(tab: &Tab, message: &CStr) {
-    let s = format!("{}: {};", text(&tab.name).unwrap(), message.to_str().unwrap());
+fn on_message(tab: &Tab, message: &str) {
+    let s = format!("{}: {};", text(&tab.name).unwrap(), message);
     MESSAGES.with_borrow_mut(|m| m.push_str(&s));
 }
 

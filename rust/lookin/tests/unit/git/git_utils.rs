@@ -308,8 +308,8 @@ fn info(log: &Log, i: usize) -> &GitCommitInfo {
 }
 
 /// A string of a GitCommitInfo
-fn txt(s: &std::ffi::CString) -> &str {
-    s.to_str().unwrap()
+fn txt(s: &str) -> &str {
+    s
 }
 
 /// git_read_log() on dir: skip, max, words, path, all branches, more
@@ -369,7 +369,7 @@ fn read_log(fx: &Fixture) {
     assert_eq!(txt(&oldest.message), "First commit\n\nBody"); // whole, no trailing line break
     assert_eq!(txt(&oldest.date), "3 days ago");
     assert_eq!(newest.parents.len(), 1); // its parent: the oldest
-    assert_eq!(newest.parents[0], oldest.hash.to_bytes());
+    assert_eq!(newest.parents[0], oldest.hash.as_bytes());
     assert_eq!(oldest.parents.len(), 0); // a root
     unref(log);
 
@@ -608,7 +608,7 @@ fn relative_date() {
         (3000 * 86400, "8 years ago"),
     ];
     for (seconds, want) in CASES {
-        assert_eq!(git_relative_date(seconds).to_str(), Ok(want));
+        assert_eq!(git_relative_date(seconds), want);
     }
 }
 

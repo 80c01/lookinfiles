@@ -283,8 +283,8 @@ unsafe fn is_main_thread() -> bool {
     g_main_context_is_owner(g_main_context_default()) != 0
 }
 
-unsafe fn io_error(code: c_int, message: &CStr) -> *mut GError {
-    g_error_new_literal(g_io_error_quark(), code, message.as_ptr())
+unsafe fn io_error(code: c_int, message: &str) -> *mut GError {
+    g_error_new_literal(g_io_error_quark(), code, glib::cstring(message.as_bytes()).as_ptr())
 }
 
 unsafe fn make_closed_error(core: *const Core) -> *mut GError {
@@ -295,7 +295,7 @@ unsafe fn make_closed_error(core: *const Core) -> *mut GError {
     io_error(IO_ERROR_CLOSED, &tr("the SSH channel is closed"))
 }
 
-unsafe fn make_ssh_error(raw: *mut c_void, fallback: &CStr) -> *mut GError {
+unsafe fn make_ssh_error(raw: *mut c_void, fallback: &str) -> *mut GError {
     let mut msg: *const c_char = std::ptr::null();
     let mut code = IO_ERROR_FAILED;
     if !raw.is_null() {
@@ -313,7 +313,7 @@ unsafe fn make_ssh_error(raw: *mut c_void, fallback: &CStr) -> *mut GError {
         glib::g_free(valid.cast());
         return err;
     }
-    g_error_new_literal(g_io_error_quark(), code, fallback.as_ptr())
+    g_error_new_literal(g_io_error_quark(), code, glib::cstring(fallback.as_bytes()).as_ptr())
 }
 
 fn sync_waiter() -> SyncWaiter {
@@ -1107,9 +1107,8 @@ unsafe fn req_post(core: *mut Core, f: SourceFunc, r: *mut IoReq) {
     g_main_context_invoke_full((*core).driver.context, PRIORITY_DEFAULT, f, r.cast(), Some(req_free));
 }
 
-/// g_return_val_if_fail(): FALSE (and a critical message) when cond fails
 /// g_return_val_if_fail(): the warning when `cond` is false
-pub(crate) fn check(cond: bool, function: &CStr, expression: &CStr) -> bool {
+pub(crate) fn check(cond: bool, function: &str, expression: &str) -> bool {
     if !cond {
         glib::return_if_fail_warning(function, expression);
     }

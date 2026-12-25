@@ -395,8 +395,8 @@ fn open() {
     assert_eq!(text(&t.path).as_deref(), Some(a.as_str()));
     assert!(nb_of(&t) == notebook(app));
     assert_text(&buffer(&t), "one\ntwo"); // the final break kept apart
-    assert_eq!(t.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
-    assert_eq!(t.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
+    assert_eq!(t.final_break.get(), Some("\n"));
+    assert_eq!(t.line_ending.get(), Some("Unix (LF)"));
     assert!(!modified(&buffer(&t)));
     assert!(!t.is_buffer.get());
     assert_eq!(t.mode.get(), EditorMode::Notepad);
@@ -420,8 +420,8 @@ fn open() {
     // CRLF, no final break; an Org file in Org mode
     open_file(app, "dos.txt", &dos);
     let d = find_tab(app, &dos).expect("a tab");
-    assert_eq!(d.line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
-    assert_eq!(d.final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+    assert_eq!(d.line_ending.get(), Some("Windows (CRLF)"));
+    assert_eq!(d.final_break.get(), Some(""));
     assert_eq!(page_of(&notebook(app), &d), 2);
     app.default_editor_mode.set(EditorMode::Vim);
     open_file(app, "plan.org", &org);
@@ -597,8 +597,8 @@ fn buffers() {
     assert_eq!(text(&u1.name).as_deref(), Some("Untitled-1"));
     assert!(!u1.path.is_set());
     assert_eq!(u1.mode.get(), EditorMode::Emacs);
-    assert_eq!(u1.line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
-    assert_eq!(u1.final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+    assert_eq!(u1.line_ending.get(), Some("Unix (LF)"));
+    assert_eq!(u1.final_break.get(), Some("\n"));
     assert!(!u1.is_buffer.get());
     let u2 = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, Some(b".md")).expect("a tab");
     assert_eq!(text(&u2.name).as_deref(), Some("Untitled-1.md"));

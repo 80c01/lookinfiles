@@ -26,7 +26,6 @@ use crate::widgets::tab_drop;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
-use std::ffi::CStr;
 use std::rc::Rc;
 
 // PaneZone (pane_geometry.rs)
@@ -162,13 +161,13 @@ pub fn page_file(page: &Widget) -> Option<Vec<u8>> {
 }
 
 /// The key of the page in the saved layouts
-pub fn page_set_layout_key(page: &Widget, key: &'static CStr) {
+pub fn page_set_layout_key(page: &Widget, key: &'static str) {
     set_rust_data(page, PAGE_LAYOUT_KEY, Rc::new(key));
 }
 
 /// The key of page_set_layout_key()
-pub fn page_layout_key(page: &Widget) -> Option<&'static CStr> {
-    rust_data::<_, &'static CStr>(page, PAGE_LAYOUT_KEY).map(|k| *k)
+pub fn page_layout_key(page: &Widget) -> Option<&'static str> {
+    rust_data::<_, &'static str>(page, PAGE_LAYOUT_KEY).map(|k| *k)
 }
 
 /// The page moves like an editor tab: a terminal or a page marked movable
