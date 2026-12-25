@@ -13,8 +13,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::app_emit;
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
 use crate::git::git_changes_rows::{
@@ -38,7 +39,7 @@ use crate::theme::text_style::{view_monospace, view_text_padding, viewer_backgro
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -84,7 +85,7 @@ fn group_title(group: ChangeGroup) -> String {
     git_change_group_title(group).to_string_lossy().into_owned()
 }
 
-fn emit(app: App, event: i32) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -686,8 +687,8 @@ fn after_write(inner: &Rc<Inner>) {
     if inner.state.borrow().root.is_some() {
         start_read(inner);
     }
-    emit(inner.app, APP_EVENT_GIT_STATUS_CHANGED);
-    emit(inner.app, APP_EVENT_PREVIEW_STALE);
+    emit(inner.app, AppEvent::GitStatusChanged);
+    emit(inner.app, AppEvent::PreviewStale);
     let written = inner.written.borrow().clone();
     if let Some(written) = written {
         written();
@@ -812,7 +813,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
         dir = 1;
     }
     match nav_style(inner.app) {
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if mods.is_empty() && keyval == gdk::Key::h {
                 dir = -1;
             }
@@ -820,7 +821,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
                 dir = 1;
             }
         }
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             if mods == M::CONTROL_MASK && keyval.to_lower() == gdk::Key::b {
                 dir = -1;
             }

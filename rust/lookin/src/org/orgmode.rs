@@ -4,6 +4,7 @@
 //! checkbox, folding, links) written back to the file on disk.
 
 use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor::editor_open;
@@ -25,7 +26,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use TagVal::{D, I, S};
 
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
@@ -258,7 +258,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
     if on_todo {
         // Cycle TODO state
         orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
         return true;
     }
     if info.heading_level > 0 {
@@ -270,7 +270,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
         orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
         return true;
     }
     false
@@ -308,7 +308,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     if keyval == gdk::GDK_KEY_t as c_uint && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app, AppEvent::PreviewStale);
             return true;
         }
     }
@@ -317,7 +317,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app, AppEvent::PreviewStale);
             return true;
         }
     }

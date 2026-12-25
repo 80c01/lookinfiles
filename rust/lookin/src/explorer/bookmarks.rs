@@ -11,15 +11,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmark_dialog::{
     bookmark_default_name, bookmark_display_location, bookmark_item_dialog, bookmark_message, BookmarkDialogSpec,
 };
 use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::tree_nav::{
     block_selection_handler, cancel_dir_scan, explorer_view, tree_nav_reveal, tree_nav_reveal_quietly,
     tree_nav_select_first, tree_nav_selected_row, tree_nav_tree,
@@ -197,12 +197,12 @@ pub(crate) fn bm_with<R>(app: App, f: impl FnOnce(&mut Bookmarks) -> R) -> Optio
     Some(r)
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
-fn view_is(app: App, view: c_int) -> bool {
-    explorer_view(app) == Some(view)
+fn view_is(app: App, view: SidebarView) -> bool {
+    explorer_view(app) == view
 }
 
 /// The folder files are listed from, None when unset
@@ -365,7 +365,7 @@ fn bm_append_placeholder(parent: &RowObj, label: &CStr) {
 
 /// The view shows the bookmarks (with its tree)
 fn bm_view_shown(app: App) -> bool {
-    tree_nav_tree(app).is_some() && view_is(app, SIDEBAR_VIEW_BOOKMARKS)
+    tree_nav_tree(app).is_some() && view_is(app, SidebarView::Bookmarks)
 }
 
 /// The rows of the items under pos, under parent
@@ -465,7 +465,7 @@ fn bm_select_id(app: App, id: c_uint, prev_path: Option<&[u8]>) -> bool {
     if !tree_nav_reveal_quietly(app, &row) {
         return false;
     }
-    emit(app, APP_EVENT_PREVIEW_STALE);
+    emit(app, AppEvent::PreviewStale);
     true
 }
 
@@ -487,7 +487,7 @@ fn bm_selected_id(app: App) -> c_uint {
 /// Rebuild the bookmarks view synchronously and select the given item
 fn bm_refresh_select(app: App, select_id: c_uint) {
     let Some(tree) = tree_nav_tree(app).filter(|_| bm_view_shown(app)) else {
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         return;
     };
     // A pending directory scan would overwrite the bookmarks listing
@@ -506,7 +506,7 @@ fn bm_refresh_select(app: App, select_id: c_uint) {
     if !bm_select_id(app, select_id, prev_path.as_deref()) {
         tree_nav_select_first(app);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Rebuild the bookmarks view, the selection kept
@@ -815,7 +815,7 @@ pub fn bookmarks_add(app: App) {
 /// The folder a new internal link goes to: the folder of the selection in
 /// the bookmarks view, else the folder last used
 fn bm_default_parent(app: App) -> Option<Pos> {
-    if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
+    if view_is(app, SidebarView::Bookmarks) {
         Some(bm_context_folder(app))
     } else {
         bm_with(app, |b| b.find_by_id(b.last_folder_id)).flatten()
@@ -828,7 +828,7 @@ pub fn bookmarks_add_session(app: App, name: &[u8], target: &[u8]) {
     if !bookmarks_loaded(app) {
         return;
     }
-    let parent = if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
+    let parent = if view_is(app, SidebarView::Bookmarks) {
         bm_context_folder(app)
     } else {
         bm_with(app, |b| b.folder_pos(b.last_folder_id)).unwrap_or_default()
@@ -890,12 +890,12 @@ pub fn bookmarks_add_from_context(app: App) {
     if !bookmarks_loaded(app) {
         return;
     }
-    if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
+    if view_is(app, SidebarView::Bookmarks) {
         bookmarks_add(app);
         return;
     }
     let mut target = None;
-    if view_is(app, SIDEBAR_VIEW_FILES) {
+    if view_is(app, SidebarView::Files) {
         target = tree_nav_selected_row(app)
             .filter(|r| r.is("dir") || r.is("file"))
             .map(|r| r.path_bytes())
@@ -905,7 +905,7 @@ pub fn bookmarks_add_from_context(app: App) {
     bm_add_link(app, target.as_deref(), None);
 }
 
-/// APP_EVENT_ADD_BOOKMARK: add a bookmark to app->bookmark_add_target,
+/// AppEvent::AddBookmark: add a bookmark to app->bookmark_add_target,
 /// named app->bookmark_add_name in the dialog, or edit the one already
 /// linking there
 pub fn bookmarks_add_requested(app: App) {

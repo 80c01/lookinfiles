@@ -19,6 +19,7 @@ use crate::core::disk_stats::{
     disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent, disk_group_tip, disk_kind_name,
     disk_percent, disk_size_criteria, disk_size_texts, disk_stats_kinds, disk_stats_top_extensions,
 };
+use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr};
 use crate::git::git_filter::FilterMode;
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
@@ -219,7 +220,7 @@ fn show_kinds(ds: &DuStats, st: &DiskStats) {
     for &k in &order {
         let t = &kinds[k];
         if t.count > 0 {
-            tally_row(&g, row, &lossy(disk_kind_name(k as c_int).to_bytes()), t, st.size);
+            tally_row(&g, row, &lossy(disk_kind_name(FileFamily::ALL[k]).to_bytes()), t, st.size);
             row += 1;
         }
     }

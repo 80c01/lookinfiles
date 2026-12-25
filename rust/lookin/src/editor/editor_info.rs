@@ -11,10 +11,10 @@ use crate::code::code_nav::code_nav_backend_label;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::file_extension;
+use crate::core::view_modes::EditorMode;
 #[cfg(have_gsv)]
 use crate::editor::editor_defs::tab_buffer;
 use crate::editor::editor_defs::{tab_name, tab_path, tab_view};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -185,9 +185,9 @@ pub fn editor_info_update_line_diag(
         return;
     };
     let mode = tab.mode.get();
-    let pfx: String = if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+    let pfx: String = if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
         "Flymake: ".into()
-    } else if mode == EDITOR_MODE_VIM {
+    } else if mode == EditorMode::Vim {
         match sev {
             LSP_SEVERITY_ERROR => "E: ",
             LSP_SEVERITY_WARNING => "W: ",

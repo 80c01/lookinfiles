@@ -25,9 +25,12 @@ use crate::code::code_problems::{
     code_problems_workspace_hidden, code_problems_workspace_removed, code_problems_workspace_shown,
 };
 use crate::code::code_refs::{code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown};
-use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
 use crate::diskuse::disk_usage_tab::{
     disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed, disk_usage_tab_workspace_shown,
@@ -80,9 +83,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
 
-use crate::core::app_types::{
-    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME,
-};
 /// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 
@@ -172,8 +172,8 @@ fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
     w.base_dir.set(dir.or_else(|| app.base_dir.get()).as_deref());
     w.selected_path.clear();
     w.show_hidden.set(false);
-    w.sidebar_view.set(SIDEBAR_VIEW_FILES);
-    w.sort_mode.set(SORT_NAME);
+    w.sidebar_view.set(SidebarView::Files);
+    w.sort_mode.set(SortMode::Name);
     w.notebook_page.set(0);
     w.editors.borrow_mut().clear();
     w.editor_dedicated.set(false);
@@ -649,9 +649,9 @@ pub fn workspace_switch(app: App, idx: c_int) {
         }
     }
 
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 
-    let files_view = app.sidebar_view.get() == SIDEBAR_VIEW_FILES;
+    let files_view = app.sidebar_view.get() == SidebarView::Files;
     // Selecting a row below goes back to the Preview tab: the workspace's
     // editor tab is put back in front after it
     let page = match notebook_of(&app.notebook) {
@@ -671,7 +671,7 @@ pub fn workspace_switch(app: App, idx: c_int) {
         check_listing(app);
     } else if need_rescan || ws_changed {
         refresh_listing_with_path(app, target.as_deref());
-        if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+        if app.sidebar_view.get() != SidebarView::Files {
             // Bookmarks, notes and remote views are rebuilt at once, keeping the
             // row selected before the switch (or none): select this workspace's
             // row instead, which also refreshes the preview
@@ -725,7 +725,7 @@ pub fn workspace_show_panels(app: App) {
     let ws = ws_at(app, app.current_ws.get());
     app.switching_ws.set(true);
     show_ws_panels(app, ws);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     minimap_update_visibility(app);
     workspace_apply_positions(app);
     app.switching_ws.set(false);
@@ -799,8 +799,8 @@ pub fn workspace_restore_state(
     expanded: &[&[u8]],
     selected: Option<&[u8]>,
     show_hidden: bool,
-    sort_mode: c_int,
-    view: c_int,
+    sort_mode: SortMode,
+    view: SidebarView,
 ) {
     if idx < 0 || idx >= app.num_workspaces.get() {
         return;
@@ -813,10 +813,10 @@ pub fn workspace_restore_state(
     *ws.expanded_paths.borrow_mut() = expanded.iter().filter(|p| p.starts_with(dir)).map(|p| p.to_vec()).collect();
     ws.selected_path.set(selected);
     ws.show_hidden.set(show_hidden);
-    ws.sort_mode.set(if (0..SORT_COUNT).contains(&sort_mode) { sort_mode } else { SORT_NAME });
+    ws.sort_mode.set(sort_mode);
     // The games view needs its unlock, never restored
-    let known = view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE;
-    ws.sidebar_view.set(if known { view } else { SIDEBAR_VIEW_FILES });
+    let known = view == SidebarView::Bookmarks || view == SidebarView::Notes || view == SidebarView::Remote;
+    ws.sidebar_view.set(if known { view } else { SidebarView::Files });
     workspace_switch(app, idx); // lists the folder with that state
 }
 

@@ -24,7 +24,9 @@ use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
+use crate::core::file_types::FileKind;
 use crate::core::vfs::vfs_file_contents;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
 use crate::editor::editor_defs::{app_tabs, tab_alive, tab_buffer, tab_path, tab_path_or_name};
 use crate::gettext::tr;
@@ -43,8 +45,6 @@ use std::sync::{Arc, Mutex};
 const CODE_NAV_HISTORY: c_uint = 100;
 /// CODE_LANG_NONE
 const LANG_NONE: c_int = 0;
-use crate::core::app_types::EDITOR_MODE_ORGMODE;
-use crate::core::file_types::FILE_KIND_TEXT;
 
 /// CodeNavMessageFunc
 pub type CodeNavMessageFunc = Option<fn(tab: &Tab, message: &CStr)>;
@@ -123,7 +123,7 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
 
 /// The language of a tab's text (CODE_LANG_NONE: not code)
 fn tab_lang(tab: &Tab) -> c_int {
-    let Some(buffer) = tab_buffer(tab).filter(|_| tab.mode.get() != EDITOR_MODE_ORGMODE) else {
+    let Some(buffer) = tab_buffer(tab).filter(|_| tab.mode.get() != EditorMode::Orgmode) else {
         return LANG_NONE;
     };
     let name = tab_path_or_name(tab).unwrap_or_default();
@@ -270,7 +270,7 @@ fn on_preview_click(
     }
     // Only a source file shown as text (not rendered, not a summary)
     let Some(path) = preview_state::path(app) else { return };
-    if preview_state_kind(app) != FILE_KIND_TEXT || code_lang_from_name(&path) == LANG_NONE {
+    if preview_state_kind(app) != FileKind::Text || code_lang_from_name(&path) == LANG_NONE {
         return;
     }
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);

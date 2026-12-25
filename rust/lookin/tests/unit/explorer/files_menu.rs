@@ -25,12 +25,13 @@ use crate::support::{diff_tab_spy, setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi::GDK_BUTTON_SECONDARY;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, Entry, GestureClick, Label, Orientation, Popover, ScrolledWindow, Separator, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{
-    App, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE,
-};
-use lookin::core::file_types::FILE_KIND_TEXT;
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::App;
+use lookin::core::file_types::FileKind;
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
+use lookin::core::view_modes::EditorMode;
+use lookin::core::view_modes::SidebarView;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::file_list::on_tree_row_toggled;
@@ -223,7 +224,7 @@ fn setup() {
         win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
         win.present();
         terminal_spy::setup(app);
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
         bookmarks_init(app); // Bookmark…: its dialog
         let view = tree_view();
         app.tree_view.clear();
@@ -235,9 +236,9 @@ fn setup() {
             glib::ControlFlow::Continue
         });
     }
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SidebarView::Files);
     app().show_hidden.set(false);
-    app().default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app().default_editor_mode.set(EditorMode::Notepad);
     select_compare(None);
     LAUNCH_ERROR.set(0);
     show("");
@@ -336,7 +337,7 @@ fn selected_name() -> Option<String> {
     tree_nav_selected_row(app()).map(|row| row.name())
 }
 
-fn set_mode(mode: c_int) {
+fn set_mode(mode: EditorMode) {
     app().default_editor_mode.set(mode);
 }
 
@@ -366,7 +367,7 @@ fn menus() {
     // preview_state): a text
     let path = tree_nav_selected_row(app()).expect("a selection").path();
     preview_state::set_file(app(), Some(path.as_bytes()), Some(b"data.bin"));
-    preview_state::set_detected(app(), FILE_KIND_TEXT, None, None);
+    preview_state::set_detected(app(), FileKind::Text, None, None);
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
     assert_menu(Some("data.bin"), &shown);
     preview_state::set_file(app(), None, None);
@@ -398,10 +399,10 @@ fn menus() {
     assert_menu(Some("."), FOLDER_MENU);
     assert_eq!(selected_name().as_deref(), Some("."));
     // The side panel's key by the mode
-    set_mode(EDITOR_MODE_VIM);
+    set_mode(EditorMode::Vim);
     assert!(menu_at(Some("a.txt")).unwrap().contains("|Open in Side Panel (t)|"));
     popdown();
-    set_mode(EDITOR_MODE_ORGMODE);
+    set_mode(EditorMode::Orgmode);
     assert!(menu_at(Some("a.txt")).unwrap().contains("|Open in Side Panel (C-o)|"));
     popdown();
     // Compare with the file chosen, not itself
@@ -439,7 +440,7 @@ fn menus() {
     spin(50);
     assert_eq!(popovers().len(), 0);
     // Another view: no menu
-    app().sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app().sidebar_view.set(SidebarView::Remote);
     assert_eq!(menu_at(Some("r.txt")), None);
 }
 

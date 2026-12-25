@@ -33,9 +33,10 @@ pub use with_poppler::*;
 mod with_poppler {
     use super::*;
     use crate::code::code_outline_tree::CodeOutlineEntry;
-    use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
-    use crate::core::file_types::FILE_KIND_PDF;
-    use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+    use crate::core::app_events::app_emit;
+    use crate::core::app_events::AppEvent;
+    use crate::core::file_types::FileKind;
+    use crate::core::nav_keys::NavStyle;
     use crate::gettext::ntr;
     use crate::glib::{printf, printf_strs, Arg};
     use crate::gtk_glue::{rust_data, set_data_ptr, set_rust_data};
@@ -418,7 +419,7 @@ mod with_poppler {
 
     /// The pages shown in the preview, None when it shows something else
     fn shown_pages(app: App) -> Option<Rc<Pages>> {
-        pages_of(app).filter(|_| preview_state_kind(app) == FILE_KIND_PDF && !preview_state_raw(app))
+        pages_of(app).filter(|_| preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app))
     }
 
     /// Scroll to a height now, then again while the view is laid out, until
@@ -525,7 +526,7 @@ mod with_poppler {
             & (ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK);
         let is = |key: Key| key.into_glib() == keyval;
         let g = is(Key::g) || is(Key::G);
-        if meta_g || (g && mods == ModifierType::CONTROL_MASK && nav_style(app) != NAV_STYLE_EMACS) {
+        if meta_g || (g && mods == ModifierType::CONTROL_MASK && nav_style(app) != NavStyle::Emacs) {
             if !g {
                 return false;
             }
@@ -647,13 +648,13 @@ mod with_poppler {
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
     pub fn pdf_preview_refit(app: App) {
-        let shown = preview_state_kind(app) == FILE_KIND_PDF && !preview_state_raw(app);
+        let shown = preview_state_kind(app) == FileKind::Pdf && !preview_state_raw(app);
         if !shown || !app.text_view.is_set() {
             return;
         }
         let w = pdf_fit_width(app);
         if w != with_ui(|ui| ui.last_fit_w) && w > 700 {
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app, AppEvent::PreviewStale);
         }
     }
 

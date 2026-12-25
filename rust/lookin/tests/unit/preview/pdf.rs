@@ -24,9 +24,10 @@ use gtk4::cairo::{Context, FontSlant, FontWeight, Surface};
 use gtk4::gdk::Rectangle;
 use gtk4::prelude::*;
 use gtk4::{Adjustment, ScrolledWindow, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::core::file_types::{FILE_KIND_PDF, FILE_KIND_TEXT};
+use lookin::core::file_types::FileKind;
 use lookin::gtk_glue::get_data_ptr;
 use lookin::preview::pdf::{
     pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit, pdf_preview_show_point,
@@ -104,7 +105,7 @@ fn ps_surface(path: &str, w: f64, h: f64) -> Surface {
 thread_local! {
     /// The folder of the PostScript conversions' cache
     static CACHE: RefCell<String> = const { RefCell::new(String::new()) };
-    /// APP_EVENT_PREVIEW_STALE seen
+    /// AppEvent::PreviewStale seen
     static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -204,7 +205,7 @@ fn world_new() -> World {
     sw.set_child(Some(&view));
     let top = preview_full_wrap(app, preview_tagbar_wrap(app, sw.upcast_ref(), &view).upcast_ref());
     win.set_child(Some(&top));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     win.present();
     preview_tagbar_set_shown(app, true);
     STALE.set(0);
@@ -216,7 +217,7 @@ fn set_raw(w: &World, raw: bool) {
     preview_state_set_raw(w.app, raw as _);
 }
 
-fn set_kind(w: &World, kind: c_int) {
+fn set_kind(w: &World, kind: FileKind) {
     preview_state::set_detected(w.app, kind, None, None);
 }
 
@@ -225,7 +226,7 @@ fn show(w: &World, name: &str, raw: bool) {
     let path = in_dir(w, name);
     preview_full_reset(w.app, Some(std::path::Path::new(&path)));
     preview_state::set_file(w.app, Some(path.as_bytes()), Some(name.as_bytes()));
-    set_kind(w, FILE_KIND_PDF);
+    set_kind(w, FileKind::Pdf);
     set_raw(w, raw);
     render_pdf_preview(w.app, name.as_bytes(), path.as_bytes());
 }
@@ -497,11 +498,11 @@ mod poppler_cases {
         assert_eq!(point_align(&w, 1, 10.0), -1.0);
         assert!(!page_at(&w, pic.x() + 30, pic.y() + 50, &mut page, &mut px, &mut py));
         set_raw(&w, false);
-        set_kind(&w, FILE_KIND_TEXT);
+        set_kind(&w, FileKind::Text);
         assert!(!jump(&w, 1));
         assert!(!show_point(&w, 1, 10.0, 0.0));
         assert!(!page_at(&w, pic.x() + 30, pic.y() + 50, &mut page, &mut px, &mut py));
-        set_kind(&w, FILE_KIND_PDF);
+        set_kind(&w, FileKind::Pdf);
         world_free(w);
     }
 

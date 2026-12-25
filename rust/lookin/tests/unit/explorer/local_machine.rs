@@ -18,8 +18,10 @@ use crate::support::gui::markup_text;
 use crate::support::{setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::glib;
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
@@ -51,7 +53,6 @@ pub const SUITE: Suite = Suite {
 // explorer/local_machine.rs, core/app_types.rs
 use lookin::explorer::local_machine::{LOCAL_DISKS_ROW, LOCAL_MACHINE_ROW};
 const LOCAL_DISK_ROW: &CStr = c"disk";
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// The file put in the preview: its loss tells a reload
 const MARK: &[u8] = b"/lmtest-mark";
@@ -156,8 +157,8 @@ fn setup() {
     if APP.get().is_none() {
         let app = crate::support::app::app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+        app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
         let mut rm = RemoteMachine::new();
         rm.set_id(Some(b"rem_1"));
         rm.set_name(Some(b"m1"));
@@ -177,7 +178,7 @@ fn setup() {
     tree().root().remove_children();
     app.base_dir.set(None);
     app.current_remote_id.set(None);
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     app.num_workspaces.set(1);
     app.current_ws.set(0);
     app.workspaces[0].remote_id.set(None);
@@ -327,13 +328,13 @@ fn open() {
     app.base_dir.set(Some(b"/virtual/m1/src"));
     app.current_remote_id.set(Some(b"rem_1"));
     app.workspaces[0].remote_id.set(Some(b"rem_1"));
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     local_machine_open(app);
     cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
     assert!(!app.current_remote_id.is_set());
     assert!(!app.workspaces[0].remote_id.is_set());
-    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
     // A local folder shown: kept
     clear_calls();
     app.base_dir.set(Some(format!("{}/work", home_dir()).as_bytes()));
@@ -387,7 +388,7 @@ fn disks() {
     // Unmounted: the explorer leaves it first
     clear_calls();
     app.base_dir.set(Some(format!("{data}/sub").as_bytes()));
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
+    app.sidebar_view.set(SidebarView::Remote); // the Machines view: redrawn once it is gone
     local_machine_toggle_selected(app);
     cancel_listing_scans(app);
     wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
@@ -479,7 +480,7 @@ fn monitor() {
     assert_eq!(calls(), "[files]");
     // Not shown: no redraw
     clear_calls();
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SidebarView::Files);
     fake::emit(c"volume-removed", v.cast());
     spin(400);
     assert_eq!(calls(), "");

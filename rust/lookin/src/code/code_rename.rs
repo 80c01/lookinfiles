@@ -13,7 +13,8 @@ use crate::code::code_intel::{
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
-use crate::core::app_events::{emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
@@ -74,8 +75,8 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
     };
     notice(ctx.app, Some(summary.to_bytes()), false);
     report_msg(ctx, &summary);
-    emit(ctx.app, APP_EVENT_FILES_CHANGED);
-    emit(ctx.app, APP_EVENT_STATUS_CHANGED);
+    emit(ctx.app, AppEvent::FilesChanged);
+    emit(ctx.app, AppEvent::StatusChanged);
 }
 
 /// The edit of the server: applied, then the summary

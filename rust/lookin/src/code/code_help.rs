@@ -25,6 +25,7 @@ use crate::code::lsp_protocol::LspSignature;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gettext::tr;
 use crate::glib as g;
@@ -48,7 +49,6 @@ const CARD_MAX_WIDTH: c_int = 620;
 const CARD_MIN_WIDTH: c_int = 160;
 const CARD_MAX_HEIGHT: c_int = 320;
 const HELP_KEY: &str = "code-help";
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CardKind {
@@ -150,8 +150,7 @@ impl CodeHelp {
     }
 
     fn is_emacs(&self) -> bool {
-        let mode = self.tab().map_or(-1, |t| t.mode.get());
-        mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
+        self.tab().is_some_and(|t| matches!(t.mode.get(), EditorMode::Emacs | EditorMode::Orgmode))
     }
 
     /// Whether the tab is code the index knows

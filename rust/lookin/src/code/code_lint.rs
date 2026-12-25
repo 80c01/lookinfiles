@@ -4,6 +4,7 @@
 
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::file_types::file_kind_from_name;
+use crate::core::file_types::FileKind;
 use crate::formats::json_view::json_view_append;
 use crate::formats::toml_view::toml_view_append;
 use crate::formats::xml_view::xml_view_append;
@@ -13,20 +14,15 @@ use crate::preview::preview_doc::OwnedDoc;
 use std::ffi::{c_int, CStr};
 
 const MAX_BYTES: usize = 512 * 1024;
-// FileKind
-const KIND_JSON: c_int = 19;
-const KIND_XML: c_int = 20;
-const KIND_TOML: c_int = 21;
-const KIND_YAML: c_int = 22;
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
 
-fn source_name(kind: c_int) -> Option<&'static CStr> {
+fn source_name(kind: FileKind) -> Option<&'static CStr> {
     match kind {
-        KIND_JSON => Some(c"json"),
-        KIND_TOML => Some(c"toml"),
-        KIND_YAML => Some(c"yaml"),
-        KIND_XML => Some(c"xml"),
+        FileKind::Json => Some(c"json"),
+        FileKind::Toml => Some(c"toml"),
+        FileKind::Yaml => Some(c"yaml"),
+        FileKind::Xml => Some(c"xml"),
         _ => None,
     }
 }
@@ -143,28 +139,28 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
     // The error of the safe parsers ("line 3, column 7: missing >")
     let mut message: Option<Vec<u8>> = None;
     let ok = match file_kind_from_name(path) {
-        KIND_JSON => match json_view_append(&mut doc.writer(), t) {
+        FileKind::Json => match json_view_append(&mut doc.writer(), t) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_TOML => match toml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Toml => match toml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_YAML => match yaml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Yaml => match yaml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_XML => match xml_view_append(&mut doc.writer(), t, false, None) {
+        FileKind::Xml => match xml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());

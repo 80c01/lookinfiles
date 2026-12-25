@@ -17,9 +17,10 @@ use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Image, InputPurpose, Label, Orientation, TextBuffer, TextIter, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_notepad::{
     notepad_build_ui, notepad_handle_key, notepad_hide_find, notepad_hide_save_as, notepad_reset, notepad_show_find,
     notepad_show_save_as,
@@ -83,7 +84,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     app.window.set(Some(&win));
     let tab = tab_new(app, path);
     tab.name.set(Some(name.as_bytes()));
-    tab.mode.set(EDITOR_MODE_NOTEPAD);
+    tab.mode.set(EditorMode::Notepad);
     let st = Planted::new();
     st.plant(&tab);
     let buffer = TextBuffer::new(None);
@@ -831,8 +832,8 @@ fn keys() {
     message_is(w, "No previous location");
     events_are("");
     // F6: the panels; Ctrl+F6 not taken
-    app_events_subscribe(w.app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-    app_events_subscribe(w.app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+    app_events_subscribe(w.app, AppEvent::FocusNextPanel, Some(on_next_panel));
+    app_events_subscribe(w.app, AppEvent::FocusPrevPanel, Some(on_prev_panel));
     assert!(key(w, gd::GDK_KEY_F6, 0));
     assert!(key(w, gd::GDK_KEY_F6, gd::GDK_SHIFT_MASK));
     events_are("[next panel][prev panel]");

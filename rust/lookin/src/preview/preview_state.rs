@@ -6,17 +6,16 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
-
-use crate::core::file_types::FILE_KIND_TEXT;
 
 /// Private to this file (in the application's Ext)
 struct PreviewState {
     path: Option<Vec<u8>>,
     name: Option<Vec<u8>>,
-    kind: c_int,
+    kind: FileKind,
     content_type: Option<Vec<u8>>,
     encoding: Option<&'static CStr>,
     raw: bool,
@@ -32,7 +31,7 @@ impl Default for PreviewState {
         PreviewState {
             path: None,
             name: None,
-            kind: FILE_KIND_TEXT,
+            kind: FileKind::Text,
             content_type: None,
             encoding: None,
             raw: false,
@@ -107,8 +106,8 @@ pub fn preview_state_set_from_editor(app: App) {
 }
 
 /// Kind of the shown file, detected from its content (from its name until read)
-pub fn preview_state_kind(app: App) -> c_int {
-    with_state(app, |s| s.kind).unwrap_or(FILE_KIND_TEXT)
+pub fn preview_state_kind(app: App) -> FileKind {
+    with_state(app, |s| s.kind).unwrap_or(FileKind::Text)
 }
 
 /// GIO content type of the shown text, None until read
@@ -122,7 +121,7 @@ pub fn encoding(app: App) -> Option<&'static CStr> {
 }
 
 /// Set the three above; true when one of them changed
-pub fn set_detected(app: App, kind: c_int, encoding: Option<&'static CStr>, content_type: Option<&[u8]>) -> bool {
+pub fn set_detected(app: App, kind: FileKind, encoding: Option<&'static CStr>, content_type: Option<&[u8]>) -> bool {
     let s = state_get(app);
     let mut s = s.borrow_mut();
     if s.kind == kind && s.encoding == encoding && s.content_type.as_deref() == content_type {

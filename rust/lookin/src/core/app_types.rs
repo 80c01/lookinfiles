@@ -5,7 +5,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
+use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::Settings;
+use crate::core::view_modes::{EditorMode, SidebarView, SortMode};
 use gtk4::gio::Cancellable;
 use gtk4::glib::MainLoop;
 use gtk4::glib::Object;
@@ -31,27 +33,11 @@ pub const MINIMAP_WIDTH: c_int = 110;
 /// Text viewer padding in pixels for text/code preview
 pub const PREVIEW_TEXT_PADDING_X: c_int = 10;
 pub const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-pub const SIDEBAR_VIEW_FILES: c_int = 0;
-pub const SIDEBAR_VIEW_BOOKMARKS: c_int = 1;
-pub const SIDEBAR_VIEW_NOTES: c_int = 2;
-pub const SIDEBAR_VIEW_REMOTE: c_int = 3;
-
-/// App_types.h
-pub const SIDEBAR_VIEW_GAMES: c_int = 4;
-
-/// EditorMode
-pub const EDITOR_MODE_NOTEPAD: c_int = 0;
-pub const EDITOR_MODE_VIM: c_int = 1;
-pub const EDITOR_MODE_EMACS: c_int = 2;
-pub const EDITOR_MODE_ORGMODE: c_int = 3;
-pub use crate::explorer::dir_scan::{SORT_COUNT, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
 pub const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
 
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 
-/// EditorMode
-pub type EditorMode = c_int;
 /// GtkOrientation
 pub type Orientation = c_int;
 
@@ -98,8 +84,8 @@ pub struct VirtualLayout {
     pub expanded_paths: RefCell<HashSet<Vec<u8>>>,
     pub selected_path: Bytes,
     pub show_hidden: Cell<bool>,
-    pub sidebar_view: Cell<c_int>,
-    pub sort_mode: Cell<c_int>,
+    pub sidebar_view: Cell<SidebarView>,
+    pub sort_mode: Cell<SortMode>,
     pub notebook_page: Cell<c_int>,
     pub editors: RefCell<Vec<Tab>>,
     pub editor_panel: Held<Widget>,
@@ -129,7 +115,7 @@ pub struct VirtualLayout {
     pub ext: Ext,
 }
 
-/// A Deep Search asked by another tab (APP_EVENT_RUN_DEEP_SEARCH): the files
+/// A Deep Search asked by another tab (AppEvent::RunDeepSearch): the files
 /// below folder within the criteria given
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchRequest {
@@ -153,7 +139,7 @@ pub struct AppData {
     pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
-    pub sidebar_view: Cell<c_int>,
+    pub sidebar_view: Cell<SidebarView>,
     pub session_save_ws: Cell<c_int>,
     pub session_open_target: Bytes,
     pub deep_search_open_target: Bytes,
@@ -163,8 +149,8 @@ pub struct AppData {
     pub preview_request_path: Bytes,
     pub preview_request_line: Cell<c_int>,
     pub edit_request_path: Bytes,
-    pub sort_mode: Cell<c_int>,
-    pub nav_prefix: Cell<c_int>,
+    pub sort_mode: Cell<SortMode>,
+    pub nav_prefix: Cell<NavPrefix>,
     pub nav_recenter_step: Cell<c_int>,
     pub expanded_paths: ExpandedPaths,
 
@@ -247,7 +233,7 @@ impl Default for EditorTab {
             minimap: Default::default(),
             nb: Default::default(),
             app: Cell::new(None),
-            mode: Cell::new(0),
+            mode: Cell::new(EditorMode::Notepad),
             text_mode: Cell::new(false),
             status_bar: Default::default(),
             line_ending: Cell::new(None),
@@ -377,8 +363,8 @@ impl Default for VirtualLayout {
             expanded_paths: Default::default(),
             selected_path: Bytes::default(),
             show_hidden: Cell::new(false),
-            sidebar_view: Cell::new(0),
-            sort_mode: Cell::new(0),
+            sidebar_view: Cell::new(SidebarView::Files),
+            sort_mode: Cell::new(SortMode::Name),
             notebook_page: Cell::new(0),
             editors: Default::default(),
             editor_panel: Default::default(),
@@ -421,7 +407,7 @@ impl Default for AppData {
             selection_changed_id: RefCell::new(None),
             left_vbox: Default::default(),
             show_hidden: Cell::new(false),
-            sidebar_view: Cell::new(0),
+            sidebar_view: Cell::new(SidebarView::Files),
             session_save_ws: Cell::new(0),
             session_open_target: Bytes::default(),
             deep_search_open_target: Bytes::default(),
@@ -431,8 +417,8 @@ impl Default for AppData {
             preview_request_path: Bytes::default(),
             preview_request_line: Cell::new(0),
             edit_request_path: Bytes::default(),
-            sort_mode: Cell::new(0),
-            nav_prefix: Cell::new(0),
+            sort_mode: Cell::new(SortMode::Name),
+            nav_prefix: Cell::new(NavPrefix::None),
             nav_recenter_step: Cell::new(0),
             expanded_paths: Default::default(),
             dir_cancellable: Default::default(),
@@ -482,7 +468,7 @@ impl Default for AppData {
             game_mode_unlocked: Cell::new(false),
             game_mode_just_unlocked: Cell::new(false),
             current_remote_id: Bytes::default(),
-            default_editor_mode: Cell::new(0),
+            default_editor_mode: Cell::new(EditorMode::Notepad),
             settings: Cell::new(Settings::ZERO),
             editor_tagbar_width: Cell::new(0),
             ext: Ext::default(),

@@ -11,14 +11,14 @@
 use crate::core::app_events::notice;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::file_content_is_text;
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::explorer::nav_keys::{
-    nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT, TAB_PREV,
-};
 use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
 use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_mirror::git_mirror_head_blob;
@@ -112,7 +112,7 @@ struct DiffTab {
     closed: Cell<bool>,
     /// '[' or ']' for Vim [c / ]c
     pending_key: Cell<c_uint>,
-    nav_prefix: Cell<c_int>,
+    nav_prefix: Cell<NavPrefix>,
 }
 
 /// What a tab compares
@@ -631,13 +631,18 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
 
     // Panel/tab navigation keys from the global mode
     let style = nav_style(dt.app);
-    let mut next_pref = PREFIX_NONE;
+    let mut next_pref = NavPrefix::None;
     let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state.bits(), Some(&mut next_pref));
     dt.nav_prefix.set(next_pref);
-    if act == PENDING {
+    if act == NavAction::Pending {
         return glib::Propagation::Stop;
     }
-    if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
+    if act == NavAction::PanelNext
+        || act == NavAction::PanelPrev
+        || act == NavAction::TabClose
+        || act == NavAction::TabNext
+        || act == NavAction::TabPrev
+    {
         if let Some(root) = dt.root.upgrade() {
             focus_route::panel_action(dt.app, Some(root.upcast_ref()), act);
         }
@@ -899,7 +904,7 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
         cancellable: RefCell::new(None),
         closed: Cell::new(false),
         pending_key: Cell::new(0),
-        nav_prefix: Cell::new(PREFIX_NONE),
+        nav_prefix: Cell::new(NavPrefix::None),
     });
     let weak = Rc::downgrade(&dt);
 

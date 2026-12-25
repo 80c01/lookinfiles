@@ -26,10 +26,12 @@ use gtk4::{
     Entry, GestureClick, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextView, Viewport,
     Widget, Window, WrapMode,
 };
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_close_tab;
-use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
+use lookin::editor::editor_defs::tab_buffer;
 use lookin::editor::editor_emacs::*;
 use lookin::editor::editor_emacs_base::rectangle;
 use lookin::editor::editor_fold::editor_fold_release;
@@ -140,14 +142,14 @@ fn on_next_panel(_app: App) {
 
 fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next_panel));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files_changed));
     let win = Window::new();
     win.set_default_size(400, 300);
     app.window.set(Some(&win));
     let t = tab_new(app, None);
     t.name.set(name.map(str::as_bytes));
-    t.mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
+    t.mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EditorMode::Orgmode } else { EditorMode::Emacs });
     let st = Planted::new();
     st.plant(&t);
     let b = source_buffer(); // a split's view shares it
@@ -776,14 +778,14 @@ fn mx_case() {
     // major modes
     mx(w, "Org-Mode");
     events_are("");
-    assert_eq!(w.tab.mode.get(), EDITOR_MODE_ORGMODE); // the real editor_set_tab_mode()
+    assert_eq!(w.tab.mode.get(), EditorMode::Orgmode); // the real editor_set_tab_mode()
     assert!(!w.tab.text_mode.get());
     assert_eq!(echo(w), "Org-mode enabled");
     // the minibuffer closed by the new mode's bars (editor_set_tab_mode)
     assert_eq!(st.emacs_mini_mode, EMACS_MINI_NONE);
     mx(w, "text-mode");
     events_are("");
-    assert_eq!(w.tab.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(w.tab.mode.get(), EditorMode::Emacs);
     assert!(w.tab.text_mode.get());
     assert_eq!(echo(w), "Text mode enabled");
     w.tab.text_mode.set(false);
@@ -797,7 +799,7 @@ fn mx_case() {
     events_are("");
     let dungeon = made_view(w).expect("a new view");
     assert_eq!(text(&dungeon.name).as_deref(), Some("*dungeon*"));
-    assert_eq!(dungeon.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(dungeon.mode.get(), EditorMode::Emacs);
     assert!(dungeon.is_buffer.get());
     assert_eq!(dungeon.nb.get().as_ref(), Some(nb.upcast_ref()));
     editor_close_tab(w.app, &dungeon);

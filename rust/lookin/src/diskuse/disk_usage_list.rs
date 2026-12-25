@@ -8,9 +8,11 @@
 use crate::core::app_types::App;
 use crate::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::path_copy::copy_path;
 use crate::core::path_copy::PathCopy;
-use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, cstring};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -39,7 +41,6 @@ const COL_FILES: c_int = 3;
 const COL_DATE: c_int = 4;
 
 // NavPrefix, NavAction
-use crate::explorer::nav_keys::{NAV_BACKWARD, NAV_FORWARD, NAV_PREFIX_NONE};
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum RowKind {
@@ -334,16 +335,16 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
         go_up(dl);
         return glib::Propagation::Stop;
     }
-    let mut next = NAV_PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let style = app_nav_style(dl.app);
-    match nav_keys_lookup(style, NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), Some(&mut next)) {
-        NAV_FORWARD => {
+    match nav_keys_lookup(style, NavPrefix::None, keyval.into_glib(), state.bits(), Some(&mut next)) {
+        NavAction::Forward => {
             if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
                 activate_row(dl, &r);
             }
             glib::Propagation::Stop
         }
-        NAV_BACKWARD => {
+        NavAction::Backward => {
             go_up(dl);
             glib::Propagation::Stop
         }

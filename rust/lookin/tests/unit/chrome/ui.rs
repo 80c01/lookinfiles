@@ -18,9 +18,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Entry, Label, Orientation, Paned, Widget, Window};
 use lookin::chrome::ui::*;
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::widgets::dialog::{self, window_overlay_new};
 use lookin::workspace::session_store::session_default_path;
@@ -99,8 +98,8 @@ fn setup() -> App {
     win.set_default_size(800, 500);
     app.window.set(Some(&win));
     WIN.set(Some(win));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
     REBUILT.set(0);
     CHANGED.set(0);
     app

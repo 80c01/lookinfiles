@@ -7,10 +7,11 @@ use crate::support::app::{app_new, keep, label_page, new_tree, spin, viewer_box}
 use crate::support::gui::window;
 use crate::support::{setenv, tmp_dir};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_free_tabs;
-use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_notebooks::new_notebook as editor_notebook;
 use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
 use lookin::widgets::dialog::window_overlay_new;
@@ -118,7 +119,7 @@ pub fn setup(p: &Panels) -> App {
     app.base_dir.set(Some(dir().to_str().unwrap().as_bytes()));
     app.num_workspaces.set(p.workspaces);
     app.current_ws.set(p.current);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     let viewer = viewer_box(app);
     viewer.set_hexpand(true);
@@ -167,8 +168,8 @@ pub fn setup(p: &Panels) -> App {
         app.editor_notebook.set(Some(nb.upcast_ref()));
         editor.append(&nb);
     }
-    for e in 0..APP_EVENT_COUNT as c_int {
-        app_events_subscribe(app, e, Some(if e == APP_EVENT_CHROME_CHANGED { on_chrome } else { on_any_event }));
+    for e in AppEvent::ALL {
+        app_events_subscribe(app, e, Some(if e == AppEvent::ChromeChanged { on_chrome } else { on_any_event }));
     }
     for count in [&SHOWS, &SWITCHES, &CHROME, &PERIOD] {
         count.set(0);

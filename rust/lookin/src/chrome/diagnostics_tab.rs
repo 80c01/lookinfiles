@@ -8,7 +8,8 @@
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_name};
 use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
@@ -203,7 +204,7 @@ fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
     app.diagnostics_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -900,7 +901,7 @@ fn close_page(app: App) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a check still running is done
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -915,7 +916,7 @@ fn insert_page(app: App, tab: &DiagTab) {
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
     set_diag_page(app, Some(&page));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -932,7 +933,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -1054,8 +1055,8 @@ pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        emit(app, APP_EVENT_CHROME_CHANGED);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::ChromeChanged);
+        emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

@@ -21,8 +21,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::file_types::FileFamily;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
@@ -44,8 +46,7 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// FILE_FAMILY_CODE of file_types.rs
-const FILE_FAMILY_CODE: c_int = 5;
+/// FileFamily::Code of file_types.rs
 use lookin::search::deep_query::DEEP_KIND_FILES;
 
 struct World {
@@ -379,7 +380,7 @@ fn saved() {
     assert!(!read_saved(app, &mut s)); // no tab
     s.use_current_folder = true;
     s.name = Some(cstr("c"));
-    s.family = FILE_FAMILY_CODE;
+    s.family = Some(FileFamily::Code);
     s.extensions = Some(cstr("txt")); // a category wins
     s.content_opts.regex = true;
     s.content_opts.fuzzy = true; // not with a regex
@@ -400,7 +401,7 @@ fn saved() {
     assert_eq!(st(&back.folder), Some(w.dir.as_str()));
     assert!(!back.use_current_folder);
     assert_eq!(st(&back.name), Some("c"));
-    assert_eq!(back.family, FILE_FAMILY_CODE);
+    assert_eq!(back.family, Some(FileFamily::Code));
     assert!(back.extensions.is_none());
     assert!(back.content_opts.regex);
     assert!(!back.content_opts.fuzzy);
@@ -414,7 +415,7 @@ fn saved() {
     assert!(!has_class(field(&w, F_EXT), "ds-off"));
     set_field(&w, F_FOLDER, "");
     assert!(read_saved(app, &mut back));
-    assert_eq!(back.family, -1);
+    assert_eq!(back.family, None);
     assert_eq!(st(&back.extensions), Some("txt"));
     assert!(back.folder.is_none());
     assert!(back.use_current_folder);
@@ -498,7 +499,7 @@ fn close_and_workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let nb = &notebook(app);
     show(app, &w.dir);
     spin(30);

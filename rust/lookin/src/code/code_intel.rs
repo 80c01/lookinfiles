@@ -27,11 +27,13 @@ use crate::code::lsp_protocol::{
     lsp_parse_workspace_edit, LspCapabilities, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSignature,
     LspSymbol, LspTextEdit, LspWorkspaceEdit,
 };
-use crate::core::app_events::{emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_alive, tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
@@ -104,8 +106,6 @@ pub type CodeIntelResultFn = Box<dyn FnOnce(App, &Tab, Option<&JsonValue>, bool)
 const RESTART_DELAY_US: i64 = 60 * 1_000_000;
 const SYNC_DELAY_MS: u64 = 600;
 const SYNC_TIMER_KEY: &str = "code-intel-sync";
-/// EDITOR_MODE_ORGMODE
-const MODE_ORGMODE: c_int = 3;
 /// CODE_LANG_NONE
 const LANG_NONE: c_int = 0;
 // LspClientState
@@ -170,7 +170,7 @@ fn intel(app: App, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
 
 fn tab_lang(tab: &Tab) -> c_int {
     match tab_path(tab) {
-        Some(path) if tab.mode.get() != MODE_ORGMODE => code_lang_from_name(&path),
+        Some(path) if tab.mode.get() != EditorMode::Orgmode => code_lang_from_name(&path),
         _ => LANG_NONE,
     }
 }
@@ -317,7 +317,7 @@ fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
             remote_trace(|| "lsp: the project of a remote file is not on its machine".into());
         }
         // The status bar shows the server and its state
-        let on_state: crate::code::lsp_client::LspStateFunc = Box::new(move |_, _| emit(app, APP_EVENT_STATUS_CHANGED));
+        let on_state: crate::code::lsp_client::LspStateFunc = Box::new(move |_, _| emit(app, AppEvent::StatusChanged));
         let client = if remote_root {
             start_remote(&ci, &argv, &root, on_state)
         } else {
@@ -335,7 +335,7 @@ fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
         let failed_at = if client.is_none() { glib::monotonic_time() } else { 0 };
         let old = ci.borrow_mut().servers.insert(key.clone(), Server { client, name, failed_at });
         drop(old);
-        emit(app, APP_EVENT_STATUS_CHANGED);
+        emit(app, AppEvent::StatusChanged);
     }
     // emit may have shut the servers down: look again
     intel(app, false)?.borrow().servers.get(&key).and_then(|s| s.client.clone())

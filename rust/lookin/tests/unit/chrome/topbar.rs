@@ -17,10 +17,14 @@ use crate::support::{poll, setenv, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, Orientation, Popover, Widget, Window};
 use lookin::chrome::topbar::*;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::app_types::App;
 use lookin::core::countdown::TimerExpiry;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::EditorMode;
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -145,7 +149,7 @@ fn data_str(w: &Widget, key: &str) -> Option<String> {
 }
 
 /// dir listed, the top bar updated for it once its scan is done (main.c
-/// subscribes update_path_label() to APP_EVENT_CHROME_CHANGED)
+/// subscribes update_path_label() to AppEvent::ChromeChanged)
 fn go(dir: &str) {
     reload_directory(app(), dir.as_bytes());
     poll(|| data_str(&crumbs(), TOPBAR_BUILT_DIR).as_deref() == Some(dir));
@@ -187,11 +191,11 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(outer.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(update_path_label));
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(update_path_label));
+    app.sidebar_view.set(SidebarView::Files);
     WORLD.set(Some(World { app, win, bar, split }));
     go(&home());
     spin(50);
@@ -211,7 +215,7 @@ fn label() {
     }
     setup();
     go(&home());
-    app().sort_mode.set(2);
+    app().sort_mode.set(SortMode::Size);
     app().show_hidden.set(true);
     clear_events();
     update();
@@ -219,12 +223,12 @@ fn label() {
     assert_eq!(label_text(path_label()), want);
     assert!(!visible(path_label()));
     assert_eq!(events(), "[status][layout]");
-    app().sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-    app().sort_mode.set(0);
+    app().sidebar_view.set(SidebarView::Bookmarks);
+    app().sort_mode.set(SortMode::Name);
     app().show_hidden.set(false);
     update();
     assert!(label_text(path_label()).ends_with("[sort: name] [hidden: off] [view: bookmarks]"));
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SidebarView::Files);
     update();
 }
 
@@ -249,9 +253,9 @@ fn breadcrumbs() {
     click(home_crumb);
     assert_eq!(base_dir(), Some(home()));
     // From bookmarks: back to the files view, even on the same folder
-    app().sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app().sidebar_view.set(SidebarView::Bookmarks);
     click(last(crumbs()));
-    assert_eq!(app().sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(app().sidebar_view.get(), SidebarView::Files);
     // Outside home: from /, a deep one collapsed
     let outside = root().join("o1/o2/o3/o4/o5/o6");
     go(outside.to_str().unwrap());
@@ -320,19 +324,19 @@ fn mode() {
     let pop = popover_of(&mode).expect("the menu");
     assert_eq!(texts(&pop), "Global Mode Notepad Emacs Vim");
     assert!(has_class(nth::<Button>(&pop, 0), "menu-item-current"));
-    app.nav_prefix.set(3);
+    app.nav_prefix.set(NavPrefix::CtrlW);
     click(nth::<Button>(&pop, 2));
-    assert_eq!(app.default_editor_mode.get(), EDITOR_MODE_VIM);
-    assert_eq!(app.nav_prefix.get(), 0);
+    assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
+    assert_eq!(app.nav_prefix.get(), NavPrefix::None);
     drop(pop);
     spin(100); // unparented at idle once closed
     assert!(popover_of(&mode).is_none());
     assert_eq!(texts(&mode), "Vim");
     // Changed elsewhere: the pill follows
-    app.default_editor_mode.set(EDITOR_MODE_EMACS);
+    app.default_editor_mode.set(EditorMode::Emacs);
     update();
     assert_eq!(texts(&mode), "Emacs");
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     update();
 }
 

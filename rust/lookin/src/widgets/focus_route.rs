@@ -13,12 +13,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
 use gtk4 as gtk;
@@ -90,11 +92,11 @@ fn tab_view(tab: &Tab) -> Option<gtk::Widget> {
     tab.view.get()
 }
 
-fn set_nav_prefix(app: App, prefix: c_int) {
+fn set_nav_prefix(app: App, prefix: NavPrefix) {
     app.nav_prefix.set(prefix)
 }
 
-fn nav_prefix(app: App) -> c_int {
+fn nav_prefix(app: App) -> NavPrefix {
     app.nav_prefix.get()
 }
 
@@ -106,7 +108,7 @@ fn set_recenter_step(app: App, step: c_int) {
     app.nav_recenter_step.set(step)
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event)
 }
 
@@ -607,7 +609,7 @@ pub fn preview_back(app: App) -> bool {
 /// The focus moved: drop the prefix key, move the focus from a notebook's
 /// tab bar into its current page, record the pane
 pub fn focus_changed(app: App) {
-    set_nav_prefix(app, nav_keys::PREFIX_NONE);
+    set_nav_prefix(app, NavPrefix::None);
     set_recenter_step(app, 0);
     match window_focus(app) {
         None => {
@@ -630,15 +632,15 @@ pub fn focus_changed(app: App) {
 }
 
 /// A panel or tab key typed in widget
-pub fn panel_action(app: App, widget: Option<&gtk::Widget>, action: c_int) {
+pub fn panel_action(app: App, widget: Option<&gtk::Widget>, action: NavAction) {
     match action {
-        nav_keys::PANEL_NEXT => emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
-        nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::PanelNext => emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => emit(app, AppEvent::CloseTab),
+        NavAction::TabNext | NavAction::TabPrev => {
             let nb = widget.and_then(|w| w.ancestor(gtk::Notebook::static_type())).and_then(|w| w.downcast().ok());
             if let Some(nb) = nb {
-                step_tab(app, &nb, if action == nav_keys::TAB_NEXT { 1 } else { -1 }, true);
+                step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
             }
         }
         _ => {}
@@ -674,12 +676,12 @@ fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, stat
     if get(app).area != FocusArea::Page {
         return false;
     }
-    let mut next = nav_keys::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(nav_style(app), nav_prefix(app), keyval.into_glib(), state.bits(), Some(&mut next));
     set_nav_prefix(app, next);
     match action {
-        nav_keys::PENDING => true,
-        nav_keys::PANEL_NEXT | nav_keys::PANEL_PREV | nav_keys::TAB_CLOSE | nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::Pending => true,
+        NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {
             panel_action(app, ctrl.widget().as_ref(), action);
             true
         }
@@ -756,10 +758,10 @@ fn list_key(
     keyval: gdk::Key,
     state: gdk::ModifierType,
 ) -> bool {
-    let mut next = nav_keys::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(nav_style(app), nav_prefix(app), keyval.into_glib(), state.bits(), Some(&mut next));
     set_nav_prefix(app, next);
-    if action != nav_keys::RECENTER && action != nav_keys::PENDING && !is_modifier_key(keyval) {
+    if action != NavAction::Recenter && action != NavAction::Pending && !is_modifier_key(keyval) {
         set_recenter_step(app, 0);
     }
 
@@ -767,32 +769,32 @@ fn list_key(
     let cur = selection.selected();
     let none = cur == gtk::INVALID_LIST_POSITION || cur >= n;
     match action {
-        nav_keys::NONE | nav_keys::FORWARD | nav_keys::BACKWARD => false, // Enter activates, Left / Right are the list's
-        nav_keys::DOWN => {
+        NavAction::None | NavAction::Forward | NavAction::Backward => false, // Enter activates, Left / Right are the list's
+        NavAction::Down => {
             if n > 0 {
                 list_select(list, selection, if none { 0 } else { (cur + 1).min(n - 1) });
             }
             true
         }
-        nav_keys::UP => {
+        NavAction::Up => {
             if n > 0 {
                 list_select(list, selection, if none || cur == 0 { 0 } else { cur - 1 });
             }
             true
         }
-        nav_keys::FIRST => {
+        NavAction::First => {
             if n > 0 {
                 list_select(list, selection, 0);
             }
             true
         }
-        nav_keys::LAST => {
+        NavAction::Last => {
             if n > 0 {
                 list_select(list, selection, n - 1);
             }
             true
         }
-        nav_keys::PAGE_DOWN => {
+        NavAction::PageDown => {
             if n > 0 {
                 list_select(
                     list,
@@ -802,17 +804,17 @@ fn list_key(
             }
             true
         }
-        nav_keys::PAGE_UP => {
+        NavAction::PageUp => {
             let rows = list_page_rows(list, n);
             if n > 0 {
                 list_select(list, selection, if none || cur < rows { 0 } else { cur - rows });
             }
             true
         }
-        nav_keys::CENTER | nav_keys::TOP | nav_keys::BOTTOM => {
+        NavAction::Center | NavAction::Top | NavAction::Bottom => {
             let align = match action {
-                nav_keys::CENTER => 0.5,
-                nav_keys::TOP => 0.0,
+                NavAction::Center => 0.5,
+                NavAction::Top => 0.0,
                 _ => 1.0,
             };
             if !none {
@@ -820,7 +822,7 @@ fn list_key(
             }
             true
         }
-        nav_keys::RECENTER => {
+        NavAction::Recenter => {
             const ALIGN: [f64; 3] = [0.5, 0.0, 1.0];
             let step = recenter_step(app);
             if !none {
@@ -829,11 +831,11 @@ fn list_key(
             set_recenter_step(app, (step + 1) % 3);
             true
         }
-        nav_keys::PANEL_NEXT | nav_keys::PANEL_PREV | nav_keys::TAB_CLOSE | nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabClose | NavAction::TabNext | NavAction::TabPrev => {
             panel_action(app, Some(list), action);
             true
         }
-        nav_keys::SEARCH | nav_keys::SEARCH_BACKWARD => {
+        NavAction::Search | NavAction::SearchBackward => {
             if let Some(entry) = search_entry(list).filter(|e| e.get_visible()) {
                 entry.grab_focus();
                 if let Some(ed) = entry.dynamic_cast_ref::<gtk::Editable>() {
@@ -887,7 +889,7 @@ fn list_filter_key(
     let cancel = (mods.is_empty() && keyval == gdk::Key::Escape)
         || (mods == gdk::ModifierType::CONTROL_MASK
             && keyval.to_lower() == gdk::Key::g
-            && nav_style(app) == NAV_STYLE_EMACS);
+            && nav_style(app) == NavStyle::Emacs);
     if cancel {
         if !text_empty(entry) {
             if let Some(ed) = entry.dynamic_cast_ref::<gtk::Editable>() {

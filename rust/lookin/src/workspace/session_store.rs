@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_paths::app_config_path;
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::glib::{self, cstring, KeyFile};
 use crate::workspace::layout_store::SavedLayout;
 use std::ffi::{c_int, CStr, CString};
@@ -18,8 +20,8 @@ pub struct SessionWorkspace {
     pub expanded: Vec<CString>,
     pub selected: Option<CString>,
     pub show_hidden: bool,
-    pub sort_mode: c_int,
-    pub view: c_int,
+    pub sort_mode: SortMode,
+    pub view: SidebarView,
     pub tabs: Vec<CString>,
     pub remote_id: Option<CString>,
     pub preview_tabs: Option<CString>,
@@ -57,7 +59,7 @@ impl Session {
         expanded: &[&[u8]],
         selected: Option<&[u8]>,
         show_hidden: bool,
-        sort_mode: c_int,
+        sort_mode: SortMode,
         tabs: &[&[u8]],
     ) -> &mut SessionWorkspace {
         self.workspaces.push(SessionWorkspace {
@@ -115,12 +117,12 @@ pub fn session_load(path: &CStr) -> Option<Session> {
             &[],
             selected.as_deref(),
             kf.boolean(g, c"hidden").unwrap_or(false),
-            kf.integer(g, c"sort").unwrap_or(0),
+            kf.integer(g, c"sort").and_then(SortMode::from_index).unwrap_or(SortMode::Name),
             &[],
         );
         ws.expanded = get_list(&kf, g, c"expanded");
         ws.tabs = get_list(&kf, g, c"tabs");
-        ws.view = kf.integer(g, c"view").unwrap_or(0);
+        ws.view = kf.integer(g, c"view").and_then(SidebarView::from_index).unwrap_or(SidebarView::Files);
         ws.remote_id = get_string(&kf, g, c"remote");
         ws.preview_tabs = get_string(&kf, g, c"preview_tabs");
         ws.editor_tabs = get_string(&kf, g, c"editor_tabs");
@@ -155,9 +157,9 @@ pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::g
         kf.set_strings(g, c"expanded", &ws.expanded);
         set(c"selected", &ws.selected);
         kf.set_boolean(g, c"hidden", ws.show_hidden);
-        kf.set_integer(g, c"sort", ws.sort_mode);
-        if ws.view != 0 {
-            kf.set_integer(g, c"view", ws.view);
+        kf.set_integer(g, c"sort", ws.sort_mode as c_int);
+        if ws.view != SidebarView::Files {
+            kf.set_integer(g, c"view", ws.view as c_int);
         }
         kf.set_strings(g, c"tabs", &ws.tabs);
         set(c"remote", &ws.remote_id);

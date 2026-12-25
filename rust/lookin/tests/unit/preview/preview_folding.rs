@@ -13,7 +13,8 @@ use crate::support::{iterate, Suite};
 use gtk4::gdk::{ffi as gd, Rectangle, RGBA};
 use gtk4::prelude::*;
 use gtk4::{Label, ScrolledWindow, TextBuffer, TextTag, TextView, TextWindowType, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold, PREVIEW_FOLD_AUTO};
 use lookin::preview::preview_folding::*;
@@ -87,7 +88,7 @@ fn setup() -> Fixture {
     sw.set_child(Some(&text_view(app)));
     win.set_child(Some(&sw));
     win.present();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     STALE.set(0);
     spin();
     Fixture { app, win }

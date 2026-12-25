@@ -7,7 +7,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
+use crate::core::file_types::file_family_name;
+use crate::core::file_types::FileFamily;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
 use crate::glib::printf_s;
@@ -142,7 +143,7 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
     *q = DeepQuery::default();
     q.name = Some(field_text(&f.name));
     q.extensions = Some(field_text(&f.extensions));
-    q.family = (f.family.selected() as c_int).wrapping_sub(1); // 0: any
+    q.family = family_chosen(f);
     q.exclude = Some(field_text(&f.exclude));
     let content = field_text(&f.content);
     if !content.is_empty() {
@@ -232,9 +233,9 @@ pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<CString> {
 /// Fill the criteria widgets from s (without touching the folder)
 pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
     set_entry_opt(&f.name, &s.name);
-    let family = if s.family >= 0 && s.family < FILE_FAMILY_OTHER { (s.family + 1) as c_uint } else { 0 };
+    let family = s.family.filter(|&f| f != FileFamily::Other).map_or(0, |f| f as c_uint + 1);
     f.family.set_selected(family);
-    if s.family >= 0 {
+    if s.family.is_some() {
         set_entry(&f.extensions, b"");
     } else {
         set_entry_opt(&f.extensions, &s.extensions);
@@ -282,6 +283,12 @@ fn on_option_toggled(f: &Form, button: &gtk4::ToggleButton) {
 
 /// Extensions or a category, not both: a category empties and dims the
 /// extensions; a click in them (or typing) sets "Any category" back
+/// The category chosen, None for any
+pub(crate) fn family_chosen(f: &Form) -> Option<FileFamily> {
+    let row = f.family.selected() as usize;
+    row.checked_sub(1).and_then(|i| FileFamily::ALL.get(i)).copied()
+}
+
 fn on_family_changed(f: &Form) {
     if f.family.selected() > 0 {
         f.extensions.set_text("");
@@ -452,7 +459,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     bx.append(&between_label(&tr("or")));
     let any = tr("Any category").to_string_lossy().into_owned();
     let mut families = vec![any];
-    for f in 0..FILE_FAMILY_OTHER {
+    for f in FileFamily::ALL.into_iter().filter(|&f| f != FileFamily::Other) {
         families.push(file_family_name(f).to_string_lossy().into_owned());
     }
     let family = drop_down(&families.iter().map(String::as_str).collect::<Vec<_>>());

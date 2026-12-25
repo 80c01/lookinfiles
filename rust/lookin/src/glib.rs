@@ -3,6 +3,7 @@
 //! frees it with g_free().
 
 use ::glib::translate::ToGlibPtr;
+use std::ffi::c_int;
 use std::ffi::{c_char, c_void, CStr};
 
 pub type Gboolean = i32;
@@ -611,7 +612,7 @@ impl KeyFile {
         }
     }
 
-    pub fn set_integer(&self, group: &CStr, key: &CStr, value: std::ffi::c_int) {
+    pub fn set_integer(&self, group: &CStr, key: &CStr, value: c_int) {
         if let Some((group, key)) = key_names(group, key) {
             self.0.set_integer(group, key, value);
         }

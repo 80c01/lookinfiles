@@ -2,6 +2,7 @@
 
 use crate::support::Suite;
 use glib::DateTime;
+use lookin::core::file_types::FileFamily;
 use lookin::search::deep_query::*;
 use std::ffi::c_int;
 
@@ -25,8 +26,6 @@ pub const SUITE: Suite = Suite {
 const DEEP_KIND_ANY: c_int = 0;
 use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
-const FILE_FAMILY_IMAGES: c_int = 1;
-const FILE_FAMILY_VIDEOS: c_int = 2;
 
 fn size(text: &str, v: &mut i64) -> bool {
     match deep_query_parse_size(text.as_bytes()) {
@@ -210,8 +209,8 @@ fn extensions() {
 
 fn family() {
     let mut q = new_query();
-    assert_eq!(q.family, -1);
-    q.family = FILE_FAMILY_IMAGES;
+    assert_eq!(q.family, None);
+    q.family = Some(FileFamily::Images);
     assert!(m(&q, "IMG_0042.JPG", false, 0, 0));
     assert!(m(&q, "drawing.svg", false, 0, 0));
     assert!(!m(&q, "clip.mp4", false, 0, 0));
@@ -228,7 +227,7 @@ fn family() {
     assert!(why.is_some());
     assert!(DeepFilter::new(&q).is_none());
     clear(&mut q);
-    q.family = FILE_FAMILY_VIDEOS;
+    q.family = Some(FileFamily::Videos);
     assert!(m(&q, "clip.mkv", false, 0, 0));
     clear(&mut q);
 }

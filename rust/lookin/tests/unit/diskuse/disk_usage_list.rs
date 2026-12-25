@@ -22,8 +22,8 @@ use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
+use lookin::core::view_modes::EditorMode;
 use lookin::diskuse::disk_usage_list::*;
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use std::cell::RefCell;
 use std::ffi::{c_uint, CStr};
 use std::time::Duration;
@@ -261,12 +261,12 @@ fn rows() {
     assert!(key(view, gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "[selected a][activate a /r/a]");
     clear_calls();
-    app.default_editor_mode.set(EDITOR_MODE_VIM);
+    app.default_editor_mode.set(EditorMode::Vim);
     assert!(key(view, gdk::GDK_KEY_h, 0));
     assert!(key(view, gdk::GDK_KEY_l, 0));
     assert_eq!(calls(), "[up][activate a /r/a]");
     clear_calls();
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
 
     // Cleared
     clear(list);

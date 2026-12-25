@@ -18,6 +18,8 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_reveal, tree_nav_selected_row, tree_nav_tree};
@@ -40,7 +42,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // SidebarView (app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
 // AppResponse (dialog.h)
 use lookin::widgets::dialog::{APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
@@ -82,7 +83,7 @@ fn remove_tree(path: &std::path::Path) {
 fn world_new() -> World {
     remove_tree(&root());
     let app = crate::support::app::app_new();
-    app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    app.sidebar_view.set(SidebarView::Notes);
     let win = new_window(app);
     win.set_default_size(400, 600);
     crate::support::app::with_tree(app);
@@ -255,11 +256,11 @@ fn rows() {
 
     // Rows only for the Notes view
     let other = RowObj::new_root();
-    w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.app.sidebar_view.set(SidebarView::Files);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
     assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0));
-    w.app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    w.app.sidebar_view.set(SidebarView::Notes);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
     world_free(w);
@@ -383,10 +384,10 @@ fn keys() {
     }
     let w = world_new();
     let answering = start_answering(&w);
-    w.app.nav_prefix.set(2);
+    w.app.nav_prefix.set(NavPrefix::Z);
     set_answer(Some("  Ideas  "));
     assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-    assert_eq!(w.app.nav_prefix.get(), 0);
+    assert_eq!(w.app.nav_prefix.get(), NavPrefix::None);
     assert!(exists("Ideas"));
     assert_eq!(selected_name(&w).as_deref(), Some("Ideas"));
     // The same name again: a notice
@@ -404,13 +405,13 @@ fn keys() {
     assert_eq!(DIALOGS_SEEN.get(), 1);
     assert_eq!(mgr(&w).notebooks.len(), 2);
     // Left to others
-    w.app.nav_prefix.set(2);
+    w.app.nav_prefix.set(NavPrefix::Z);
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
     assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-    assert_eq!(w.app.nav_prefix.get(), 2);
+    assert_eq!(w.app.nav_prefix.get(), NavPrefix::Z);
     stop_answering(answering);
     world_free(w);
 }

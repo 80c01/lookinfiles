@@ -9,6 +9,7 @@ use crate::core::app_types::{App, EditorTab, Tab};
 use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{
     editor_close, editor_preview_paused, editor_set_mode, editor_set_preview_paused, editor_split_tab,
     editor_tab_updates_preview, editor_toggle_line_numbers,
@@ -113,9 +114,9 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
                 diff_tab_open_files(app, &selected, &path);
             }
         }
-        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EDITOR_MODE_NOTEPAD),
-        TAB_ACTION_MODE_EMACS => editor_set_mode(app, tab, EDITOR_MODE_EMACS),
-        TAB_ACTION_MODE_VIM => editor_set_mode(app, tab, EDITOR_MODE_VIM),
+        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EditorMode::Notepad),
+        TAB_ACTION_MODE_EMACS => editor_set_mode(app, tab, EditorMode::Emacs),
+        TAB_ACTION_MODE_VIM => editor_set_mode(app, tab, EditorMode::Vim),
         _ => {}
     }
 }
@@ -308,24 +309,24 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
 
     // The only place where a tab's mode changes: the current one is marked
     let mode = tab.mode.get();
-    let org = mode == EDITOR_MODE_ORGMODE;
+    let org = mode == EditorMode::Orgmode;
     let mode_lbl = gtk4::Label::new(Some(&trs("Tab Mode")));
     mode_lbl.add_css_class("dim-label");
     mode_lbl.set_xalign(0.0);
     mode_lbl.set_margin_start(8);
     mode_lbl.set_margin_bottom(2);
     m.bx.append(&mode_lbl);
-    m.mode_item("Notepad", mode == EDITOR_MODE_NOTEPAD, TAB_ACTION_MODE_NOTEPAD);
+    m.mode_item("Notepad", mode == EditorMode::Notepad, TAB_ACTION_MODE_NOTEPAD);
     m.mode_item(
         if org { "Emacs (Org-mode)" } else { "Emacs" },
-        mode == EDITOR_MODE_EMACS || org,
+        mode == EditorMode::Emacs || org,
         TAB_ACTION_MODE_EMACS,
     );
-    m.mode_item("Vim", mode == EDITOR_MODE_VIM, TAB_ACTION_MODE_VIM);
+    m.mode_item("Vim", mode == EditorMode::Vim, TAB_ACTION_MODE_VIM);
     separator(&m.bx);
 
-    let vim = mode == EDITOR_MODE_VIM;
-    let emacs = mode == EDITOR_MODE_EMACS || org;
+    let vim = mode == EditorMode::Vim;
+    let emacs = mode == EditorMode::Emacs || org;
     m.toggle_item(
         &trs("Line Numbers"),
         Some("Ctrl+Alt+N"),

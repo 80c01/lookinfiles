@@ -1,6 +1,6 @@
 //! Files opened in an editor tab at the request of modules that do not
 //! depend on the editor, through the event bus (editor/editor_request.rs,
-//! APP_EVENT_EDIT_PATH).
+//! AppEvent::EditPath).
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +10,7 @@ use crate::editor::editor::editor_goto;
 use crate::gettext::tr;
 use crate::glib::{basename, printf_strs};
 
-/// APP_EVENT_EDIT_PATH: open app->edit_request_path (taken) in an editor
+/// AppEvent::EditPath: open app->edit_request_path (taken) in an editor
 /// tab, or switch to its tab; a notice when it cannot be edited
 pub fn editor_edit_requested(app: App) {
     let path = app.edit_request_path.take();

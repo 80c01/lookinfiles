@@ -4,6 +4,7 @@
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_buffer;
+use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_edit::*;
 use crate::editor::editor_emacs_kill::{copy_region, kill, kill_region, yank, yank_pop};
@@ -11,7 +12,6 @@ use crate::editor::editor_emacs_move::*;
 use crate::editor::editor_emacs_rect::{self as rect, Cut};
 use crate::editor::editor_emacs_rect_mode::{rectangle_exchange, rectangle_toggle};
 use crate::editor::editor_emacs_shell::{ask_command, ask_region};
-use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
@@ -276,11 +276,11 @@ const COMMANDS: &[Command] = &[
     command("comment-line", &["M-;", "C-x C-;"], |t, a| comment_lines(t, n(a))),
     command("fill-paragraph", &["M-q"], |t, a| fill_paragraph(t, n(a))),
     command("set-fill-column", &["C-x f", "C-x F"], set_fill_column),
-    command("upcase-word", &["M-u"], |t, a| change_case(t, CASE_UPPER, n(a))),
-    command("downcase-word", &["M-l"], |t, a| change_case(t, CASE_LOWER, n(a))),
-    command("capitalize-word", &["M-c"], |t, a| change_case(t, CASE_CAPITALIZE, n(a))),
-    command("upcase-region", &["C-x C-u"], |t, _| region_case(t, CASE_UPPER)),
-    command("downcase-region", &["C-x C-l"], |t, _| region_case(t, CASE_LOWER)),
+    command("upcase-word", &["M-u"], |t, a| change_case(t, CaseChange::Upper, n(a))),
+    command("downcase-word", &["M-l"], |t, a| change_case(t, CaseChange::Lower, n(a))),
+    command("capitalize-word", &["M-c"], |t, a| change_case(t, CaseChange::Capitalize, n(a))),
+    command("upcase-region", &["C-x C-u"], |t, _| region_case(t, CaseChange::Upper)),
+    command("downcase-region", &["C-x C-l"], |t, _| region_case(t, CaseChange::Lower)),
     command("indent-rigidly", &["C-x TAB"], indent_rigidly),
     command("sort-lines", &[], |t, a| sort_lines(t, n(a))),
     command("reverse-region", &[], |t, a| reverse_lines(t, n(a))),

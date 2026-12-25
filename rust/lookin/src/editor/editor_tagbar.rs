@@ -12,12 +12,14 @@
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, EditorTab, Tab};
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavStyle;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_center_cursor;
-use crate::editor::editor_defs::{
-    tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
-};
+use crate::editor::editor_defs::tab_path;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::focus_route;
@@ -34,8 +36,6 @@ use std::time::Duration;
 const REFRESH_DELAY: Duration = Duration::from_millis(600); // pause in the edits before the outline is read again
 const CURSOR_DELAY: Duration = Duration::from_millis(80); // cursor moves are followed after this pause
 const TAGBAR_KEY: &str = "editor-tagbar";
-
-use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
 /// The tagbar of a tab: an Rc held by its GtkPaned (data TAGBAR_KEY, which
 /// owns it) and by the tab (its Ext, editor_tagbar_wrap() to
@@ -156,18 +156,18 @@ fn close_tagbar(tb: &Tagbar) {
 }
 
 /// The navigation keys of the tab's mode
-fn nav_style(tb: &Tagbar) -> c_int {
-    let mode = tb.tab().map_or(EDITOR_MODE_NOTEPAD, |t| t.mode.get());
-    if mode == EDITOR_MODE_VIM {
-        return NAV_STYLE_VIM;
+fn nav_style(tb: &Tagbar) -> NavStyle {
+    let mode = tb.tab().map_or(EditorMode::Notepad, |t| t.mode.get());
+    if mode == EditorMode::Vim {
+        return NavStyle::Vim;
     }
-    if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
-        return NAV_STYLE_EMACS;
+    if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
+        return NavStyle::Emacs;
     }
-    NAV_STYLE_NOTEPAD
+    NavStyle::Notepad
 }
 
-fn panel_action(tb: &Tagbar, action: c_int) {
+fn panel_action(tb: &Tagbar, action: NavAction) {
     let list = tb.pane().list().upcast::<Widget>();
     focus_route::panel_action(tb.app, Some(&list), action);
 }
@@ -258,7 +258,7 @@ fn callbacks(tb: &Rc<Tagbar>) -> OutlinePaneCallbacks {
         }
     });
     let w = weak.clone();
-    let style = Box::new(move || w.upgrade().map_or(NAV_STYLE_NOTEPAD, |tb| nav_style(&tb)));
+    let style = Box::new(move || w.upgrade().map_or(NavStyle::Notepad, |tb| nav_style(&tb)));
     let w = weak.clone();
     let action = Box::new(move |action| {
         if let Some(tb) = w.upgrade() {
@@ -530,7 +530,7 @@ fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     } else if let Some(view) = tab.view.get() {
         view.grab_focus();
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
 }
 
 /// Show the tagbar of tab, the focus in it, or hide it, the focus back in

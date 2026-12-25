@@ -50,7 +50,7 @@ fn field_label(text: &str) -> gtk4::Label {
     label
 }
 
-/// APP_EVENT_SAVE_SEARCH_BOOKMARK: ask for a name, bookmark folder and
+/// AppEvent::SaveSearchBookmark: ask for a name, bookmark folder and
 /// whether to use the explorer's current folder, save the criteria and add
 /// the bookmark.
 pub fn deep_search_bookmark_save(app: App) {
@@ -156,7 +156,7 @@ pub fn deep_search_bookmark_save(app: App) {
     }
 }
 
-/// APP_EVENT_OPEN_SEARCH_BOOKMARK: load app->deep_search_open_target
+/// AppEvent::OpenSearchBookmark: load app->deep_search_open_target
 /// (taken), fill the Deep Search tab and start the search.
 pub fn deep_search_bookmark_open(app: App) {
     let target = app.deep_search_open_target.take();

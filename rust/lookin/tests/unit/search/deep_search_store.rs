@@ -1,6 +1,7 @@
 //! deep_search_store: saved Deep Search criteria.
 
 use crate::support::{cstr, Suite};
+use lookin::core::file_types::FileFamily;
 use lookin::search::deep_search_store::*;
 use std::ffi::{c_int, CString};
 
@@ -20,8 +21,6 @@ pub const SUITE: Suite = Suite {
 const DEEP_KIND_ANY: c_int = 0;
 use lookin::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 // FileFamily (core/file_types.rs)
-const FILE_FAMILY_IMAGES: c_int = 1;
-const FILE_FAMILY_VIDEOS: c_int = 2;
 
 fn new_search() -> SavedDeepSearch {
     SavedDeepSearch::default()
@@ -77,7 +76,7 @@ fn round_trip_full() {
     assert_eq!(st(&loaded.folder), Some("/home/u/projects"));
     assert_eq!(st(&loaded.name), Some("*.c"));
     assert_eq!(st(&loaded.extensions), Some("c, h"));
-    assert_eq!(loaded.family, -1);
+    assert_eq!(loaded.family, None);
     assert_eq!(st(&loaded.content), Some("  TODO: fix  "));
     assert!(loaded.content_opts.match_case);
     assert!(loaded.content_opts.whole_word);
@@ -106,7 +105,7 @@ fn current_folder_and_category() {
     s.folder = dup("/ignored/when/current");
     s.use_current_folder = true;
     s.extensions = dup("jpg");
-    s.family = FILE_FAMILY_IMAGES;
+    s.family = Some(FileFamily::Images);
     s.content = dup("edvim");
     s.content_opts.fuzzy = true;
     s.kind = DEEP_KIND_FOLDERS;
@@ -116,7 +115,7 @@ fn current_folder_and_category() {
     let loaded = load(path).expect("saved search");
     assert!(loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);
-    assert_eq!(loaded.family, FILE_FAMILY_IMAGES);
+    assert_eq!(loaded.family, Some(FileFamily::Images));
     assert_eq!(st(&loaded.extensions), None);
     assert!(loaded.content_opts.fuzzy);
     assert!(!loaded.content_opts.regex);
@@ -130,14 +129,14 @@ fn current_folder_and_category() {
     let loaded = load(path).expect("saved search");
     assert!(!loaded.use_current_folder);
     assert_eq!(st(&loaded.folder), None);
-    assert_eq!(loaded.family, -1);
+    assert_eq!(loaded.family, None);
     assert_eq!(loaded.kind, DEEP_KIND_ANY);
     assert!(loaded.one_filesystem);
 
     // Mutual exclusions and bad files handled safely
     std::fs::write(path, "[DeepSearch]\ncategory=videos\nextensions=mp4\nregex=true\nfuzzy=true\n").unwrap();
     let loaded = load(path).expect("saved search");
-    assert_eq!(loaded.family, FILE_FAMILY_VIDEOS);
+    assert_eq!(loaded.family, Some(FileFamily::Videos));
     assert_eq!(st(&loaded.extensions), None);
     assert!(loaded.content_opts.regex);
     assert!(!loaded.content_opts.fuzzy);
@@ -193,7 +192,7 @@ fn default_name() {
     s.folder = dup("/home/u/Documents");
     assert_eq!(name_of(&s).as_deref(), Some("Documents"));
 
-    s.family = FILE_FAMILY_IMAGES;
+    s.family = Some(FileFamily::Images);
     assert_eq!(name_of(&s).as_deref(), Some("Images"));
 
     s.extensions = dup("pdf, docx");

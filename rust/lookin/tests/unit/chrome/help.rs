@@ -17,11 +17,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Label, Orientation, SearchEntry, Widget, Window};
 use lookin::chrome::help::{create_help_panel, toggle_help_panel};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use std::cell::Cell;
 use std::ffi::c_int;
 
@@ -59,12 +58,12 @@ fn settle() {
     spin(100);
 }
 
-fn world_new(mode: c_int) -> World {
+fn world_new(mode: EditorMode) -> World {
     let app = app_new();
     LAYOUT_EVENTS.set(0);
     REBUILT_EVENTS.set(0);
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     app.num_workspaces.set(1);
     app.workspaces[0].main_frac.set(0.3);
     app.default_editor_mode.set(mode);
@@ -141,7 +140,7 @@ fn sheet_case() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_VIM);
+    let w = &world_new(EditorMode::Vim);
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     // The header's title, after its icon
@@ -162,7 +161,7 @@ fn sheet_case() {
     let none = sheet(app);
     assert_eq!(none, "No shortcut holds every word of the filter\n");
     // Emacs: its keys, the title says so once shown again
-    app.default_editor_mode.set(EDITOR_MODE_ORGMODE);
+    app.default_editor_mode.set(EditorMode::Orgmode);
     toggle_help_panel(app);
     settle();
     assert!(visible(help(app)));
@@ -178,7 +177,7 @@ fn toggle() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_NOTEPAD);
+    let w = &world_new(EditorMode::Notepad);
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     assert!(!visible(help(app)));
@@ -222,7 +221,7 @@ fn vim_keys() {
     if no_display() {
         return;
     }
-    let w = &world_new(EDITOR_MODE_VIM);
+    let w = &world_new(EditorMode::Vim);
     let app = w.app;
     toggle_help_panel(app);
     settle();

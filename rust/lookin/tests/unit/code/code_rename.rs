@@ -15,7 +15,8 @@ use gtk4::prelude::*;
 use gtk4::{Entry, Label, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_rename::code_rename_start;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
@@ -81,7 +82,7 @@ struct World {
 fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&str>) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join(name));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
     let tab = buffer_tab(None, path.to_str().unwrap(), content);
     cursor_at_line(&tab, line, offset);
     list_set(&app.editors, std::slice::from_ref(&tab));

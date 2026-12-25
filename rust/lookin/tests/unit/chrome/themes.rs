@@ -16,6 +16,7 @@ use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk4::prelude::*;
 use gtk4::{glib, Button, Entry, Label, ListBox, ListBoxRow, SpinButton, Widget, Window};
 use lookin::chrome::themes::*;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::editor::editor::editor_set_open_hook;
@@ -156,9 +157,9 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(text.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     editor_set_open_hook(Some(open_hook));
     WORLD.set(Some((app, win)));
     glib::timeout_add_local(Duration::from_millis(10), || {

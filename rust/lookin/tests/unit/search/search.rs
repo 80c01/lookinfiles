@@ -18,7 +18,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::search::search::*;
@@ -47,7 +47,7 @@ struct Fixture {
 }
 
 /// Rows alpha, Beta, gamma, ALPHABET, delta; the text of the viewer
-fn setup(mode: c_int, text: &str) -> Fixture {
+fn setup(mode: EditorMode, text: &str) -> Fixture {
     setenv("LANGUAGE", "C");
     let app = app_new();
     app.default_editor_mode.set(mode);
@@ -147,7 +147,7 @@ fn show(f: &Fixture, from_viewer: bool, backward: bool) {
     show_search(f.app, from_viewer, backward);
 }
 
-fn set_mode(f: &Fixture, mode: c_int) {
+fn set_mode(f: &Fixture, mode: EditorMode) {
     f.app.default_editor_mode.set(mode);
     search_mode_changed(f.app);
 }
@@ -170,7 +170,7 @@ fn explorer_notepad() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_NOTEPAD, "");
+    let f = setup(EditorMode::Notepad, "");
     show(&f, false, false);
     assert!(visible(&f.bars[0]));
     assert!(!visible(&f.bars[1]));
@@ -229,7 +229,7 @@ fn explorer_emacs() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_EMACS, "");
+    let f = setup(EditorMode::Emacs, "");
     tree_nav_select(f.app, &f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
@@ -261,7 +261,7 @@ fn explorer_emacs() {
     assert_eq!(selected(&f).as_deref(), Some("delta")); // upward from Beta, wrapped
     assert_eq!(prompt(&f, 0), "Wrapped I-search backward: ");
     // Mode changed: the bar closes
-    set_mode(&f, EDITOR_MODE_VIM);
+    set_mode(&f, EditorMode::Vim);
     assert!(!visible(&f.bars[0]));
     teardown(f);
 }
@@ -270,7 +270,7 @@ fn viewer_emacs() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_EMACS, "one Two tWo three two");
+    let f = setup(EditorMode::Emacs, "one Two tWo three two");
     show(&f, false, false);
     show(&f, true, false); // one bar at a time
     assert!(!visible(&f.bars[0]));
@@ -322,7 +322,7 @@ fn viewer_vim() {
     if no_display() {
         return;
     }
-    let f = setup(EDITOR_MODE_VIM, "ab ab ab");
+    let f = setup(EditorMode::Vim, "ab ab ab");
     show(&f, true, false);
     assert_eq!(prompt(&f, 1), "/");
     assert!(has_class(&f.bars[1], "vim-commandline"));
@@ -346,7 +346,7 @@ fn viewer_vim() {
     entry(&f, 1).set_text("ab");
     assert_eq!(echo(&f, 1).as_deref(), Some("search hit TOP, continuing at BOTTOM"));
     // Notepad now: the look follows at the next opening
-    set_mode(&f, EDITOR_MODE_NOTEPAD);
+    set_mode(&f, EditorMode::Notepad);
     show(&f, true, false);
     assert_eq!(prompt(&f, 1), "Find:");
     assert!(!has_class(entry(&f, 1), "flat"));

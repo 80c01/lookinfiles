@@ -8,13 +8,11 @@ use crate::chrome::help::toggle_help_panel;
 use crate::chrome::user_guide::USER_GUIDE_HOME;
 use crate::chrome::user_guide::{self, USER_GUIDE_LINK_APP, USER_GUIDE_LINK_PAGE, USER_GUIDE_LINK_WEB};
 use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_search_page};
-use crate::core::app_events::APP_EVENT_SHOW_WELCOME;
-use crate::core::app_events::{
-    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
-    APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::explorer::nav_keys as nav;
+use crate::core::nav_keys as nav;
+use crate::core::nav_keys::{NavAction, NavPrefix};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_tab::git_tab_page;
@@ -37,7 +35,7 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-help-guide";
@@ -117,7 +115,7 @@ fn set_help_page(app: App, page: Option<&gtk::Widget>) {
     app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -417,7 +415,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
         }
         USER_GUIDE_LINK_APP => {
             if page.as_deref() == Some(ACTION_WELCOME) {
-                emit(hg.app, APP_EVENT_SHOW_WELCOME); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
+                emit(hg.app, AppEvent::ShowWelcome); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {
                 diagnostics_tab_show(hg.app, anchor.as_deref().map(crate::glib::until_nul));
             }
@@ -489,7 +487,7 @@ fn close_page(app: App) {
         nb.remove_page(num); // frees the state
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
 /// Navigation keys of the global mode scroll the page; their search key
@@ -502,7 +500,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     if games_check_help_key(app, keyval, state) {
         return Stop;
     }
-    let mut next = nav::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = {
         let action = nav::nav_keys_lookup(
             app_nav_style(app),
@@ -515,31 +513,31 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         action
     };
     match action {
-        nav::NONE => {}
-        nav::FORWARD | nav::BACKWARD => return Proceed,
-        nav::DOWN => scroll_by(hg, 1.0, 0.0),
-        nav::UP => scroll_by(hg, -1.0, 0.0),
-        nav::PAGE_DOWN => scroll_by(hg, 0.0, 1.0),
-        nav::PAGE_UP => scroll_by(hg, 0.0, -1.0),
-        nav::FIRST => scroll_end(hg, true),
-        nav::LAST => scroll_end(hg, false),
-        nav::PANEL_NEXT => emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav::PANEL_PREV => emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
-        nav::TAB_NEXT | nav::TAB_PREV => {
+        NavAction::None => {}
+        NavAction::Forward | NavAction::Backward => return Proceed,
+        NavAction::Down => scroll_by(hg, 1.0, 0.0),
+        NavAction::Up => scroll_by(hg, -1.0, 0.0),
+        NavAction::PageDown => scroll_by(hg, 0.0, 1.0),
+        NavAction::PageUp => scroll_by(hg, 0.0, -1.0),
+        NavAction::First => scroll_end(hg, true),
+        NavAction::Last => scroll_end(hg, false),
+        NavAction::PanelNext => emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => emit(app, AppEvent::CloseTab),
+        NavAction::TabNext | NavAction::TabPrev => {
             if let Some(nb) = notebook(app) {
-                focus_route::step_tab(app, &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
+                focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
             }
         }
-        nav::SEARCH | nav::SEARCH_BACKWARD => {
+        NavAction::Search | NavAction::SearchBackward => {
             hg.entry.grab_focus();
             hg.entry.select_region(0, -1);
         }
-        nav::SEARCH_NEXT => step_match(hg, 1),
-        nav::SEARCH_PREV => step_match(hg, -1),
+        NavAction::SearchNext => step_match(hg, 1),
+        NavAction::SearchPrev => step_match(hg, -1),
         _ => {} // prefixes, and keys the page has no use for
     }
-    if action != nav::NONE {
+    if action != NavAction::None {
         return Stop;
     }
 
@@ -607,7 +605,7 @@ fn insert_page(app: App, hg: &HelpGuide) {
     }
     nb.insert_page(&page, Some(&hg.label), u32::try_from(after + 1).ok());
     set_help_page(app, Some(&page));
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -624,7 +622,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
+    emit(app, AppEvent::ChromeChanged); // the Help button
     Some(page)
 }
 
@@ -820,8 +818,8 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        emit(app, APP_EVENT_CHROME_CHANGED);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::ChromeChanged);
+        emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(p)) = (notebook(app), hg.page.upgrade()) {
         nb.set_current_page(nb.page_num(&p));

@@ -13,9 +13,13 @@ use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
+use lookin::core::nav_keys::NavAction;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::EditorMode;
 use lookin::widgets::focus_route::FocusArea;
 use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
@@ -38,9 +42,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavAction, NavPrefix (nav_keys.rs)
-const NAV_DOWN: c_int = 3;
-use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE, NAV_TAB_NEXT};
-const NAV_PREFIX_G: c_int = 1;
 
 struct World {
     app: App,
@@ -95,9 +96,9 @@ fn new_list(n: usize) -> (gtk4::ListView, gtk4::SingleSelection) {
 fn world() -> World {
     EMITTED.with(|e| e.iter().for_each(|c| c.set(0)));
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
+    app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
 
     let (explorer, _) = new_list(5);
@@ -361,15 +362,15 @@ fn panel_action() {
         return;
     }
     let w = world();
-    focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
-    focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
-    focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
-    focus_route::panel_action(w.app, None, NAV_DOWN);
+    focus_route::panel_action(w.app, None, NavAction::PanelNext);
+    focus_route::panel_action(w.app, None, NavAction::PanelPrev);
+    focus_route::panel_action(w.app, None, NavAction::TabClose);
+    focus_route::panel_action(w.app, None, NavAction::Down);
     assert_eq!(emitted(0), 1);
     assert_eq!(emitted(1), 1);
     assert_eq!(emitted(2), 1);
     set_current(&w.editor_nb, 0);
-    focus_route::panel_action(w.app, Some(&view(&w, 0)), NAV_TAB_NEXT);
+    focus_route::panel_action(w.app, Some(&view(&w, 0)), NavAction::TabNext);
     assert_eq!(current(&w.editor_nb), 1);
     world_free(w);
 }
@@ -385,7 +386,7 @@ fn list_keys() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(0); // Notepad
+    w.app.default_editor_mode.set(EditorMode::Notepad); // Notepad
     assert!(capture_key(&w.list, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
     capture_key(&w.list, gdk::GDK_KEY_Down, 0);
@@ -426,7 +427,7 @@ fn list_keys() {
     world_free(w);
 }
 
-fn nav_prefix(w: &World) -> c_int {
+fn nav_prefix(w: &World) -> NavPrefix {
     w.app.nav_prefix.get()
 }
 
@@ -437,19 +438,19 @@ fn vim_prefix() {
     let w = world();
     set_current(&w.preview_nb, 1);
     spin(30);
-    w.app.default_editor_mode.set(1); // Vim
+    w.app.default_editor_mode.set(EditorMode::Vim); // Vim
     w.list.grab_focus();
     spin(10);
     capture_key(&w.list, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);
     assert_eq!(selected(&w), 99);
     assert!(capture_key(&w.list, gdk::GDK_KEY_g, 0));
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_G);
+    assert_eq!(nav_prefix(&w), NavPrefix::G);
     capture_key(&w.list, gdk::GDK_KEY_g, 0);
     assert_eq!(selected(&w), 0);
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
+    assert_eq!(nav_prefix(&w), NavPrefix::None);
     // The focus moving drops a prefix
     capture_key(&w.list, gdk::GDK_KEY_g, 0);
     w.explorer.grab_focus();
-    assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
+    assert_eq!(nav_prefix(&w), NavPrefix::None);
     world_free(w);
 }

@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stash_tags::{
@@ -21,7 +22,7 @@ use crate::glib::printf_strs;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Cell, Ref, RefCell};
@@ -441,8 +442,8 @@ fn copy_item(app: App, on: &gtk4::Widget, item: &Item, kind: Copy) {
 /// The key that copies the name in the current mode (shown in the menu)
 fn copy_key(app: App) -> &'static str {
     match nav_style(app) {
-        NAV_STYLE_VIM => "y",
-        NAV_STYLE_EMACS => "M-w",
+        NavStyle::Vim => "y",
+        NavStyle::Emacs => "M-w",
         _ => "Ctrl+C",
     }
 }
@@ -472,7 +473,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     }
 
     let copy = match nav_style(inner.app) {
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if none && keyval == gdk::Key::h {
                 dir = -1;
             }
@@ -481,7 +482,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
             }
             none && keyval == gdk::Key::y
         }
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             if mods == M::CONTROL_MASK && key == gdk::Key::b {
                 dir = -1;
             }

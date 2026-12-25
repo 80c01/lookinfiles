@@ -17,8 +17,8 @@ use super::disk_usage_views::{
     disk_usage_views_new, disk_usage_views_next, disk_usage_views_select, disk_usage_views_show,
 };
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, emit, notice};
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
 use crate::core::disk_stats::disk_format_files;
@@ -586,7 +586,7 @@ fn on_group_search(dt: &DiskUsageTab, mut request: DeepSearchRequest) {
     let Some(folder) = &request.folder else { return };
     request.exclude = excluded_patterns(dt, folder.to_bytes());
     dt.app.deep_search_request.replace(Some(request));
-    app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
+    app_emit(dt.app, AppEvent::RunDeepSearch);
     dt.app.deep_search_request.replace(None);
 }
 
@@ -662,7 +662,7 @@ fn close_page(app: App) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -675,7 +675,7 @@ fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
     }
     nb.insert_page(page, Some(label), Some((after + 1) as u32));
     app.disk_usage_page.set(Some(page));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab
@@ -692,7 +692,7 @@ fn detach_page(app: App) -> Option<gtk4::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -933,8 +933,8 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(page)) = (notebook(app), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

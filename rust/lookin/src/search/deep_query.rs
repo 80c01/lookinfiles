@@ -1,6 +1,7 @@
 //! The criteria of a deep search (search/deep_query.rs)
 
-use crate::core::file_types::{file_family_from_name, FILE_FAMILY_COUNT};
+use crate::core::file_types::file_family_from_name;
+use crate::core::file_types::FileFamily;
 use crate::core::path_globs::PathGlobs;
 use crate::gettext::tr;
 use crate::glib::{self, cstring};
@@ -37,7 +38,7 @@ pub struct DeepQuery {
     /// "c, h, md"
     pub extensions: Option<Vec<u8>>,
     /// A FileFamily, -1 for any
-    pub family: c_int,
+    pub family: Option<FileFamily>,
     /// Paths left out (path_globs)
     pub exclude: Option<Vec<u8>>,
     pub content: Option<Vec<u8>>,
@@ -61,7 +62,7 @@ impl Default for DeepQuery {
         DeepQuery {
             name: None,
             extensions: None,
-            family: -1,
+            family: None,
             exclude: None,
             content: None,
             content_opts: TextSearchOptions::default(),
@@ -257,7 +258,7 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
 /// Why the query cannot run (criteria in conflict, an invalid regular
 /// expression), None when it can
 pub fn deep_query_check(q: &DeepQuery) -> Option<Vec<u8>> {
-    if q.family >= 0 && !blank(q.extensions.as_deref()) {
+    if q.family.is_some() && !blank(q.extensions.as_deref()) {
         return Some(tr("Give extensions or a category, not both").into_bytes());
     }
     if q.min_size >= 0 && q.max_size >= 0 && q.min_size > q.max_size {
@@ -381,7 +382,7 @@ impl DeepFilter {
         let nm = glib::until_nul(name);
         let q = &self.q;
         // Criteria of files only: folders never pass them
-        let family = q.family >= 0 && q.family < FILE_FAMILY_COUNT;
+        let family = q.family.is_some();
         let files_only =
             q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
         if if is_dir { files_only } else { q.kind == KIND_FOLDERS } {
@@ -415,7 +416,7 @@ impl DeepFilter {
             }
         }
         if ok && family {
-            ok = file_family_from_name(nm) == q.family;
+            ok = Some(file_family_from_name(nm)) == q.family;
         }
         if ok {
             if let Some(exts) = &self.exts {

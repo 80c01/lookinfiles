@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
@@ -25,7 +26,6 @@ use std::rc::Rc;
 const LAUNCHER_KEY: &str = "lookin-launcher-tab";
 
 // EditorMode
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 /// _() of a string marked with N_()
 fn gettext_of(s: &CStr) -> String {
@@ -223,19 +223,19 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
             }
         }
         LaunchKind::Org => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_ORGMODE, None);
+            open_untitled(app, Some(&nb), EditorMode::Orgmode, None);
         }
         LaunchKind::Markdown => {
             open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
         }
         LaunchKind::Vim => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_VIM, None);
+            open_untitled(app, Some(&nb), EditorMode::Vim, None);
         }
         LaunchKind::Emacs => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_EMACS, None);
+            open_untitled(app, Some(&nb), EditorMode::Emacs, None);
         }
         LaunchKind::Notepad => {
-            open_untitled(app, Some(&nb), EDITOR_MODE_NOTEPAD, None);
+            open_untitled(app, Some(&nb), EditorMode::Notepad, None);
         }
     }
     // The new tab takes the place of this one

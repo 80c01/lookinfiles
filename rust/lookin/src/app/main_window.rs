@@ -16,19 +16,13 @@ use crate::chrome::ui;
 use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
-use crate::core::app_events::{
-    APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED,
-    APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-    APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION,
-    APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH,
-    APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME,
-    APP_EVENT_STATUS_CHANGED,
-};
 use crate::core::app_types::{App, AppData};
 use crate::core::profile;
 use crate::core::settings_store::Settings;
+use crate::core::view_modes::EditorMode;
+use crate::core::view_modes::SortMode;
 use crate::debug::debug_session::debug_init;
 use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed};
 use crate::editor::editor_modes::{editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git};
@@ -101,13 +95,13 @@ pub(crate) use crate::core::app_paths::APP_NAME;
 /// else the one of core/app_paths.h (rust/lookin/build.rs)
 pub(crate) const APP_VERSION: &str = env!("LOOKIN_APP_VERSION");
 
-use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SORT_NAME, TEXT_SCROLLBAR_CLEARANCE};
+use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 
 use crate::tasks::task_run::task_run_latex_saved;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_init;
 
-fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
+fn subscribe(app: App, event: AppEvent, handler: AppEventHandler) {
     app_events_subscribe(app, event, Some(handler));
 }
 
@@ -168,7 +162,7 @@ pub(crate) unsafe fn main_window_build(
     win_width: c_int,
     win_height: c_int,
     start_dir: &[u8],
-    default_editor_mode: c_int,
+    default_editor_mode: EditorMode,
     prefs: &Settings,
     argv0: Option<&[u8]>,
 ) -> MainWindow {
@@ -291,41 +285,41 @@ pub(crate) unsafe fn main_window_build(
     let app = AppData::new();
 
     // Event subscriptions: before any code can emit (see app_events.rs)
-    subscribe(app, APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
-    subscribe(app, APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
-    subscribe(app, APP_EVENT_STATUS_CHANGED, update_status_bar);
-    subscribe(app, APP_EVENT_PREVIEW_LOCATION, status_bar_show_location);
-    subscribe(app, APP_EVENT_PREVIEW_PATH, preview_show_requested);
-    subscribe(app, APP_EVENT_EDIT_PATH, editor_edit_requested);
-    subscribe(app, APP_EVENT_STATUS_CHANGED, editor_modes_refresh_bars);
-    subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, code_problems_refresh);
-    subscribe(app, APP_EVENT_CHROME_CHANGED, code_problems_folder_changed);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_modes_refresh_git);
-    subscribe(app, APP_EVENT_LAYOUT_CHANGED, workspace::workspace_save_current);
-    subscribe(app, APP_EVENT_LAYOUT_CHANGED, layout_history::layout_history_on_change);
-    subscribe(app, APP_EVENT_LAYOUT_REBUILT, workspace::workspace_apply_positions);
-    subscribe(app, APP_EVENT_LAYOUT_REBUILT, layout_history::layout_history_on_change);
-    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_listing);
-    subscribe(app, APP_EVENT_PREVIEW_STALE, viewer_reload_preview);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_git_status_in_place);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_diff_gutters);
-    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_diff_gutters);
-    subscribe(app, APP_EVENT_FILES_CHANGED, themes_on_files_changed);
-    subscribe(app, APP_EVENT_FILES_CHANGED, editor_watch_check_all);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_watch_check_all);
+    subscribe(app, AppEvent::ChromeChanged, topbar::update_path_label);
+    subscribe(app, AppEvent::ChromeChanged, deep_search_tab_sync_folder);
+    subscribe(app, AppEvent::StatusChanged, update_status_bar);
+    subscribe(app, AppEvent::PreviewLocation, status_bar_show_location);
+    subscribe(app, AppEvent::PreviewPath, preview_show_requested);
+    subscribe(app, AppEvent::EditPath, editor_edit_requested);
+    subscribe(app, AppEvent::StatusChanged, editor_modes_refresh_bars);
+    subscribe(app, AppEvent::DiagnosticsChanged, code_problems_refresh);
+    subscribe(app, AppEvent::ChromeChanged, code_problems_folder_changed);
+    subscribe(app, AppEvent::GitStatusChanged, editor_modes_refresh_git);
+    subscribe(app, AppEvent::LayoutChanged, workspace::workspace_save_current);
+    subscribe(app, AppEvent::LayoutChanged, layout_history::layout_history_on_change);
+    subscribe(app, AppEvent::LayoutRebuilt, workspace::workspace_apply_positions);
+    subscribe(app, AppEvent::LayoutRebuilt, layout_history::layout_history_on_change);
+    subscribe(app, AppEvent::FilesChanged, refresh_listing);
+    subscribe(app, AppEvent::PreviewStale, viewer_reload_preview);
+    subscribe(app, AppEvent::GitStatusChanged, refresh_git_status_in_place);
+    subscribe(app, AppEvent::GitStatusChanged, refresh_diff_gutters);
+    subscribe(app, AppEvent::FilesChanged, refresh_diff_gutters);
+    subscribe(app, AppEvent::FilesChanged, themes_on_files_changed);
+    subscribe(app, AppEvent::FilesChanged, editor_watch_check_all);
+    subscribe(app, AppEvent::GitStatusChanged, editor_watch_check_all);
     editor_modes_init_watch_hooks();
-    subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, ui::focus_next_panel);
-    subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, ui::focus_prev_panel);
-    subscribe(app, APP_EVENT_CLOSE_TAB, ui::close_shown_tab);
-    subscribe(app, APP_EVENT_QUIT, ui::ui_quit);
-    subscribe(app, APP_EVENT_LATEX_SAVED, task_run_latex_saved);
-    subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_save);
-    subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_open);
-    subscribe(app, APP_EVENT_SAVE_SEARCH_BOOKMARK, deep_search_bookmark_save);
-    subscribe(app, APP_EVENT_OPEN_SEARCH_BOOKMARK, deep_search_bookmark_open);
-    subscribe(app, APP_EVENT_SHOW_WELCOME, welcome_tab_show);
-    subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
-    subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
+    subscribe(app, AppEvent::FocusNextPanel, ui::focus_next_panel);
+    subscribe(app, AppEvent::FocusPrevPanel, ui::focus_prev_panel);
+    subscribe(app, AppEvent::CloseTab, ui::close_shown_tab);
+    subscribe(app, AppEvent::Quit, ui::ui_quit);
+    subscribe(app, AppEvent::LatexSaved, task_run_latex_saved);
+    subscribe(app, AppEvent::SaveWorkspaceBookmark, session_bookmark::session_bookmark_save);
+    subscribe(app, AppEvent::OpenWorkspaceBookmark, session_bookmark::session_bookmark_open);
+    subscribe(app, AppEvent::SaveSearchBookmark, deep_search_bookmark_save);
+    subscribe(app, AppEvent::OpenSearchBookmark, deep_search_bookmark_open);
+    subscribe(app, AppEvent::ShowWelcome, welcome_tab_show);
+    subscribe(app, AppEvent::RunDeepSearch, deep_search_request_run);
+    subscribe(app, AppEvent::AddBookmark, bookmarks_add_requested);
     app.window.set(Some(window.upcast_ref()));
     app.main_loop.set(Some(main_loop));
     app.buffer.set(Some(&text_view.buffer())); // held by the text view
@@ -377,7 +371,7 @@ pub(crate) unsafe fn main_window_build(
     files_menu_attach(app);
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
-    populate_tree(app, start_dir, false, SORT_NAME);
+    populate_tree(app, start_dir, false, SortMode::Name);
     profile::mark("tree");
     app.text_view.set(Some(text_view.upcast_ref()));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
@@ -391,7 +385,7 @@ pub(crate) unsafe fn main_window_build(
     new_tab_menu::attach(app, &notebook);
     new_tab_menu::attach(app, &editor_notebook);
     new_tab_menu_init();
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     profile::mark("top bar");
 
     app.notebook.set(Some(notebook.upcast_ref()));
@@ -524,7 +518,7 @@ pub(crate) unsafe fn main_window_build(
     focus_route::attach_notebook(app, &editor_notebook);
     app.editor_dedicated.set(false);
     ui::layout_build(app, gtk4::Orientation::Horizontal);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 
     // Overlay badge for pane resize dimensions feedback
     let overlay = gtk4::Overlay::new();
@@ -542,7 +536,7 @@ pub(crate) unsafe fn main_window_build(
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     outer_vbox.append(&top_row);
     outer_vbox.append(&workspace_hbox);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 
     // Dialogs are drawn over the window content, never in their own window
     let overlay = dialog::window_overlay_new(Some(outer_vbox.upcast_ref()));

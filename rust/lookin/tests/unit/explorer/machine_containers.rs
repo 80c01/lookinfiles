@@ -18,10 +18,12 @@ use crate::support::display::no_display;
 use crate::support::gui::markup_text;
 use crate::support::{setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_containers::{
@@ -55,7 +57,6 @@ pub const SUITE: Suite = Suite {
 
 const HOST: &str = "mctest-host";
 // SidebarView of app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 // RowObj types of explorer/local_machine.rs and explorer/machine_containers.rs
 const LOCAL_MACHINE_ROW: &str = "local_machine";
 const CONTAINERS_ROW: &str = "containers";
@@ -210,7 +211,7 @@ fn setup() {
         calls_clear();
         let app = app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
         let mut m = RemoteMachine::new();
         m.set_id(Some(b"rem_r"));
         m.set_name(Some(b"Server"));
@@ -241,7 +242,7 @@ fn setup() {
     machine_containers_forget(None);
     machine_containers_set_expanded(true);
     tree().root().remove_children();
-    app().sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app().sidebar_view.set(SidebarView::Remote);
     notice_clear(app());
     spin(50);
     calls_clear();
@@ -397,7 +398,7 @@ fn disconnected_meanwhile() {
                                         // Asked again when expanded: listed then
     assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
-    app().sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
+    app().sidebar_view.set(SidebarView::Files); // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
     assert_eq!(rebuild(true), ROWS);

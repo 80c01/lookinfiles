@@ -45,8 +45,8 @@ mod vte_cases {
     use gtk4::prelude::*;
     use gtk4::{glib, Notebook, Widget};
     use lookin::core::app_types::Tab;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::{add_view, open_untitled};
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks as nbs;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::terminal_add_tab;
@@ -68,7 +68,7 @@ mod vte_cases {
     }
 
     fn tab_in(nb: &Notebook) -> Tab {
-        open_untitled(app(), Some(nb), EDITOR_MODE_NOTEPAD, None).expect("a tab")
+        open_untitled(app(), Some(nb), EditorMode::Notepad, None).expect("a tab")
     }
 
     // The key is kept, not copied (a static string)

@@ -16,8 +16,10 @@ use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{ListView, Paned, ScrolledWindow, TextBuffer, TextTag, TextView, Window};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::nav_keys::NavPrefix;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
 use lookin::preview::preview_tagbar::*;
 use std::cell::{Cell, RefCell};
@@ -64,7 +66,7 @@ struct Fixture {
 fn setup(pref: bool) -> Fixture {
     LAYOUTS.set(0);
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app.settings_update(|s| s.preview_tagbar = pref);
     app.preview_cancellable.set(Some(Cancellable::new()));
     let win = Window::new();
@@ -247,9 +249,9 @@ fn keys() {
     assert_eq!(LAYOUTS.get(), 1);
     // Not with a modifier, not in a nav prefix
     assert!(!key(app, gd::GDK_KEY_o, gd::GDK_ALT_MASK));
-    app.nav_prefix.set(1);
+    app.nav_prefix.set(NavPrefix::G);
     assert!(!key(app, gd::GDK_KEY_o, 0));
-    app.nav_prefix.set(0);
+    app.nav_prefix.set(NavPrefix::None);
     assert!(!key(app, gd::GDK_KEY_x, 0));
     // Ctrl+K, Shift alone, Ctrl+O: hidden, saved
     assert!(key(app, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));

@@ -5,13 +5,16 @@
 #![forbid(unsafe_code)]
 
 use crate::chrome::help::toggle_help_panel;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-use crate::core::app_events::{
-    app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
-};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::vfs::vfs_file_test;
+use crate::core::view_modes::SidebarView;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::editor::editor::open_dedicated;
 use crate::explorer::archive_tree::archive_tree_is_archive;
@@ -23,7 +26,6 @@ use crate::explorer::file_list_nav::{
     go_forward_directory, go_to_parent_directory, reload_directory, rename_selected_in_tree, toggle_bookmarks_view,
     toggle_hidden_files, toggle_notes_view, trash_selected_in_tree, undo_last_file_move,
 };
-use crate::explorer::nav_keys::{self as nav, nav_keys_lookup};
 use crate::explorer::remote_menu::remote_handle_key;
 use crate::explorer::tree_nav::{
     bottom_selected_row, center_selected_row, explorer_view, page_down_rows, page_up_rows, select_first_row,
@@ -43,8 +45,6 @@ use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
 
-use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
-use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use gtk4::gdk::ffi::GDK_ALT_MASK;
@@ -101,7 +101,7 @@ fn is_container_row(row: &RowObj) -> bool {
 
 /// Files view (not bookmarks / notes / remote)
 fn is_files_view(app: App) -> bool {
-    explorer_view(app) == Some(SIDEBAR_VIEW_FILES)
+    explorer_view(app) == SidebarView::Files
 }
 
 /// The path of the file shown in the preview
@@ -189,20 +189,20 @@ fn step_preview_tab(app: App, step: c_int) {
     }
 }
 
-fn run_nav(app: App, action: c_int) {
+fn run_nav(app: App, action: NavAction) {
     match action {
-        nav::DOWN => select_next_row(app),
-        nav::UP => select_prev_row(app),
-        nav::FORWARD => step_forward(app),
-        nav::BACKWARD => step_backward(app),
-        nav::FIRST => select_first_row(app),
-        nav::LAST => select_last_row(app),
-        nav::PAGE_DOWN => page_down_rows(app),
-        nav::PAGE_UP => page_up_rows(app),
-        nav::CENTER => center_selected_row(app),
-        nav::TOP => top_selected_row(app),
-        nav::BOTTOM => bottom_selected_row(app),
-        nav::RECENTER => {
+        NavAction::Down => select_next_row(app),
+        NavAction::Up => select_prev_row(app),
+        NavAction::Forward => step_forward(app),
+        NavAction::Backward => step_backward(app),
+        NavAction::First => select_first_row(app),
+        NavAction::Last => select_last_row(app),
+        NavAction::PageDown => page_down_rows(app),
+        NavAction::PageUp => page_up_rows(app),
+        NavAction::Center => center_selected_row(app),
+        NavAction::Top => top_selected_row(app),
+        NavAction::Bottom => bottom_selected_row(app),
+        NavAction::Recenter => {
             // Emacs C-l: center, top, bottom in turn
             match app.nav_recenter_step.get() {
                 1 => top_selected_row(app),
@@ -211,25 +211,25 @@ fn run_nav(app: App, action: c_int) {
             }
             app.nav_recenter_step.set((app.nav_recenter_step.get() + 1) % 3);
         }
-        nav::SEARCH => show_search(app, false, false),
-        nav::SEARCH_BACKWARD => show_search(app, false, true),
-        nav::SEARCH_NEXT => do_search(app, 1),
-        nav::SEARCH_PREV => do_search(app, -1),
-        nav::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
-        nav::OPEN_DEDICATED => open_selected_dedicated(app, true),
-        nav::DISPLAY_DEDICATED => open_selected_dedicated(app, false),
+        NavAction::Search => show_search(app, false, false),
+        NavAction::SearchBackward => show_search(app, false, true),
+        NavAction::SearchNext => do_search(app, 1),
+        NavAction::SearchPrev => do_search(app, -1),
+        NavAction::PanelNext => app_emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => app_emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
+        NavAction::OpenDedicated => open_selected_dedicated(app, true),
+        NavAction::DisplayDedicated => open_selected_dedicated(app, false),
         // The tabs of the preview notebook; the explorer keeps the focus
-        nav::TAB_NEXT => {
+        NavAction::TabNext => {
             step_preview_tab(app, 1);
         }
-        nav::TAB_PREV => {
+        NavAction::TabPrev => {
             step_preview_tab(app, -1);
         }
-        _ => {} // NAV_PENDING, NAV_CANCEL
+        _ => {} // NavAction::Pending, NavAction::Cancel
     }
-    if action != nav::RECENTER {
+    if action != NavAction::Recenter {
         app.nav_recenter_step.set(0);
     }
 }
@@ -239,11 +239,11 @@ fn toggle_media(app: App) -> bool {
     if preview_state::name(app).is_none() || preview_state_raw(app) {
         return false;
     }
-    if preview_state_kind(app) == FILE_KIND_VIDEO {
+    if preview_state_kind(app) == FileKind::Video {
         video_preview_toggle_play(app);
         return true;
     }
-    if preview_state_kind(app) == FILE_KIND_AUDIO {
+    if preview_state_kind(app) == FileKind::Audio {
         audio_preview_toggle_play(app);
         return true;
     }
@@ -319,9 +319,9 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         }
         // Cycle the sort of the current view
         KEY_O => {
-            if app.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS {
+            if app.sidebar_view.get() == SidebarView::Bookmarks {
                 bookmarks_toggle_sort(app);
-            } else if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+            } else if app.sidebar_view.get() == SidebarView::Notes {
                 notes_toggle_sort(app);
             } else if is_files_view(app) {
                 cycle_sort_mode(app); // name -> date -> size -> ext
@@ -386,8 +386,8 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         }
         // r / F2: rename the selected file (Ctrl+R / r: edit the note)
         KEY_R | KEY_R_UPPER => {
-            if ctrl || app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-                if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+            if ctrl || app.sidebar_view.get() == SidebarView::Notes {
+                if app.sidebar_view.get() == SidebarView::Notes {
                     notes_edit_selected(app);
                 }
                 return true;
@@ -399,7 +399,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
             false
         }
         KEY_F2 => {
-            if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+            if app.sidebar_view.get() == SidebarView::Notes {
                 notes_edit_selected(app);
             } else if is_files_view(app) {
                 rename_selected_in_tree(app);
@@ -433,9 +433,9 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         KEY_M | KEY_M_UPPER => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, !preview_state_raw(app));
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                app_emit(app, AppEvent::LayoutChanged);
                 if preview_state::path(app).is_some() {
-                    app_emit(app, APP_EVENT_PREVIEW_STALE);
+                    app_emit(app, AppEvent::PreviewStale);
                 }
                 return true;
             }
@@ -463,7 +463,7 @@ pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> bool {
     }
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
-    if app.nav_prefix.get() == nav::PREFIX_NONE
+    if app.nav_prefix.get() == NavPrefix::None
         && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state)
     {
@@ -471,11 +471,11 @@ pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> bool {
     }
 
     let prefix = app.nav_prefix.get();
-    let mut next = nav::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
-    if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {
+    if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
         app.nav_prefix.set(next);
         run_nav(app, action);
         return true;
@@ -498,12 +498,12 @@ pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> bool {
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
     if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
-        app.nav_prefix.set(nav::PREFIX_NONE);
+        app.nav_prefix.set(NavPrefix::None);
         return true;
     }
 
     app.nav_prefix.set(next);
-    if action != nav::NONE {
+    if action != NavAction::None {
         run_nav(app, action);
         return true;
     }

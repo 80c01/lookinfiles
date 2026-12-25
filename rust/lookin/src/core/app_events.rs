@@ -11,70 +11,100 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void, CString};
 
 /// The number of events
-pub const APP_EVENT_COUNT: usize = 23;
+pub const EVENT_COUNT: usize = AppEvent::ALL.len();
 
 // The events (AppEvent), numbered from 0
-/// State shown in the top bar changed: directory, sort, hidden files,
-/// panel visibility, sidebar view, remote connection, editor docking
-pub const APP_EVENT_CHROME_CHANGED: c_int = 0;
-/// Selection, file info or editor mode shown in the status bar changed
-pub const APP_EVENT_STATUS_CHANGED: c_int = 1;
-/// Language server diagnostics changed for a file: refresh Problems panel
-pub const APP_EVENT_DIAGNOSTICS_CHANGED: c_int = 2;
-/// Panel visibility or split fractions changed: snapshot the current workspace
-pub const APP_EVENT_LAYOUT_CHANGED: c_int = 3;
-/// Panes were shown, hidden or rebuilt: re-apply the saved split positions
-pub const APP_EVENT_LAYOUT_REBUILT: c_int = 4;
-/// Files were created, renamed or saved on disk: refresh the explorer listing
-pub const APP_EVENT_FILES_CHANGED: c_int = 5;
-/// The file shown in the preview changed (saved, Org state toggled): re-render it
-pub const APP_EVENT_PREVIEW_STALE: c_int = 6;
-/// The repository state changed (.git updated): refresh the Git badges in the tree
-pub const APP_EVENT_GIT_STATUS_CHANGED: c_int = 7;
-/// A panel asked for the keyboard focus to go to the next / previous panel
-/// (Emacs C-x o, Vim Ctrl+W w / W, Notepad F6 / Shift+F6)
-pub const APP_EVENT_FOCUS_NEXT_PANEL: c_int = 8;
-pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
-/// A panel asked to close the focused editor tab, else the current one if
-/// it is on screen (Vim Ctrl+W c from the explorer, viewer or a list page)
-pub const APP_EVENT_CLOSE_TAB: c_int = 10;
-/// The bookmarks view or the workspace map asked to save workspace
-/// app.session_save_ws as a bookmark / the bookmarks view to open the
-/// saved workspace in app.session_open_target (taken by the handler)
-pub const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
-pub const APP_EVENT_OPEN_WORKSPACE_BOOKMARK: c_int = 12;
-/// Deep Search asked to save its criteria as a bookmark / the bookmarks
-/// view asked to run the saved search in app.deep_search_open_target
-/// (taken by the handler)
-pub const APP_EVENT_SAVE_SEARCH_BOOKMARK: c_int = 13;
-pub const APP_EVENT_OPEN_SEARCH_BOOKMARK: c_int = 14;
-/// The Disk Usage tab asked to list the files of a group in the Deep
-/// Search tab: app.deep_search_request (borrowed while it runs)
-pub const APP_EVENT_RUN_DEEP_SEARCH: c_int = 15;
-/// A browser tab asked to bookmark app.bookmark_add_target, named
-/// app.bookmark_add_name (both taken by the handler)
-pub const APP_EVENT_ADD_BOOKMARK: c_int = 16;
-/// The path of the value at the preview cursor changed (JSON): show it
-pub const APP_EVENT_PREVIEW_LOCATION: c_int = 17;
-/// A Deep Search result asked to be previewed: app.preview_request_path
-/// (taken by the handler) at app.preview_request_line, the Preview tab
-/// in front of its notebook
-pub const APP_EVENT_PREVIEW_PATH: c_int = 18;
-/// A file asked to be opened in an editor tab by a module that does not
-/// depend on the editor (the Repository view of the Git tab):
-/// app.edit_request_path (taken by the handler)
-pub const APP_EVENT_EDIT_PATH: c_int = 19;
-/// Ctrl+Q pressed where the window does not see it (a popover): quit,
-/// after confirming unsaved changes
-pub const APP_EVENT_QUIT: c_int = 20;
-/// A .tex file was saved while compiling on save is on:
-/// app.latex_saved_path (taken by the handler)
-pub const APP_EVENT_LATEX_SAVED: c_int = 21;
-/// A lookinfiles:welcome link of the user guide was followed: open the
-/// Welcome tab (which itself opens the guide)
-pub const APP_EVENT_SHOW_WELCOME: c_int = 22;
+/// What a module tells the rest of the window
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AppEvent {
+    ChromeChanged,
+    /// Selection, file info or editor mode shown in the status bar changed
+    StatusChanged,
+    /// Language server diagnostics changed for a file: refresh Problems panel
+    DiagnosticsChanged,
+    /// Panel visibility or split fractions changed: snapshot the current workspace
+    LayoutChanged,
+    /// Panes were shown, hidden or rebuilt: re-apply the saved split positions
+    LayoutRebuilt,
+    /// Files were created, renamed or saved on disk: refresh the explorer listing
+    FilesChanged,
+    /// The file shown in the preview changed (saved, Org state toggled): re-render it
+    PreviewStale,
+    /// The repository state changed (.git updated): refresh the Git badges in the tree
+    GitStatusChanged,
+    /// A panel asked for the keyboard focus to go to the next / previous panel
+    /// (Emacs C-x o, Vim Ctrl+W w / W, Notepad F6 / Shift+F6)
+    FocusNextPanel,
+    FocusPrevPanel,
+    /// A panel asked to close the focused editor tab, else the current one if
+    /// it is on screen (Vim Ctrl+W c from the explorer, viewer or a list page)
+    CloseTab,
+    /// The bookmarks view or the workspace map asked to save workspace
+    /// app.session_save_ws as a bookmark / the bookmarks view to open the
+    /// saved workspace in app.session_open_target (taken by the handler)
+    SaveWorkspaceBookmark,
+    OpenWorkspaceBookmark,
+    /// Deep Search asked to save its criteria as a bookmark / the bookmarks
+    /// view asked to run the saved search in app.deep_search_open_target
+    /// (taken by the handler)
+    SaveSearchBookmark,
+    OpenSearchBookmark,
+    /// The Disk Usage tab asked to list the files of a group in the Deep
+    /// Search tab: app.deep_search_request (borrowed while it runs)
+    RunDeepSearch,
+    /// A browser tab asked to bookmark app.bookmark_add_target, named
+    /// app.bookmark_add_name (both taken by the handler)
+    AddBookmark,
+    /// The path of the value at the preview cursor changed (JSON): show it
+    PreviewLocation,
+    /// A Deep Search result asked to be previewed: app.preview_request_path
+    /// (taken by the handler) at app.preview_request_line, the Preview tab
+    /// in front of its notebook
+    PreviewPath,
+    /// A file asked to be opened in an editor tab by a module that does not
+    /// depend on the editor (the Repository view of the Git tab):
+    /// app.edit_request_path (taken by the handler)
+    EditPath,
+    /// Ctrl+Q pressed where the window does not see it (a popover): quit,
+    /// after confirming unsaved changes
+    Quit,
+    /// A .tex file was saved while compiling on save is on:
+    /// app.latex_saved_path (taken by the handler)
+    LatexSaved,
+    /// A lookinfiles:welcome link of the user guide was followed: open the
+    /// Welcome tab (which itself opens the guide)
+    ShowWelcome,
+}
 
-const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
+impl AppEvent {
+    pub const ALL: [AppEvent; 23] = [
+        AppEvent::ChromeChanged,
+        AppEvent::StatusChanged,
+        AppEvent::DiagnosticsChanged,
+        AppEvent::LayoutChanged,
+        AppEvent::LayoutRebuilt,
+        AppEvent::FilesChanged,
+        AppEvent::PreviewStale,
+        AppEvent::GitStatusChanged,
+        AppEvent::FocusNextPanel,
+        AppEvent::FocusPrevPanel,
+        AppEvent::CloseTab,
+        AppEvent::SaveWorkspaceBookmark,
+        AppEvent::OpenWorkspaceBookmark,
+        AppEvent::SaveSearchBookmark,
+        AppEvent::OpenSearchBookmark,
+        AppEvent::RunDeepSearch,
+        AppEvent::AddBookmark,
+        AppEvent::PreviewLocation,
+        AppEvent::PreviewPath,
+        AppEvent::EditPath,
+        AppEvent::Quit,
+        AppEvent::LatexSaved,
+        AppEvent::ShowWelcome,
+    ];
+}
+
+const MAX_HANDLERS: usize = 4;
 
 /// AppEventHandler
 pub type AppEventHandler = fn(app: App);
@@ -82,8 +112,8 @@ pub type AppEventHandler = fn(app: App);
 /// The subscriptions and the app_notice() message (in app.ext)
 #[derive(Default)]
 struct AppEvents {
-    handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; APP_EVENT_COUNT],
-    count: [usize; APP_EVENT_COUNT],
+    handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; EVENT_COUNT],
+    count: [usize; EVENT_COUNT],
     notice: Option<CString>, // app_notice() message
     notice_undo: bool,       // the message offers Undo
     notice_serial: c_uint,   // bumped by each app_notice() (restarts its timeout)
@@ -105,25 +135,17 @@ pub fn app_events_exist(app: App) -> bool {
     app.ext.has::<RefCell<AppEvents>>()
 }
 
-fn valid(event: c_int) -> bool {
-    event >= 0 && (event as usize) < APP_EVENT_COUNT
-}
-
 /// Free the subscriptions and the message (main.c, at exit)
 pub fn app_events_free(app: App) {
     drop(app.ext.take::<RefCell<AppEvents>>());
 }
 
 /// Register handler for event (main.c only)
-pub fn app_events_subscribe(app: App, event: c_int, handler: Option<AppEventHandler>) {
+pub fn app_events_subscribe(app: App, event: AppEvent, handler: Option<AppEventHandler>) {
     let Some(handler) = handler else {
         glib::return_if_fail_warning(c"app_events_subscribe", c"handler != NULL");
         return;
     };
-    if !valid(event) {
-        glib::return_if_fail_warning(c"app_events_subscribe", c"event >= 0 && event < APP_EVENT_COUNT");
-        return;
-    }
     let e = event as usize;
     let full = with_events(app, true, |ev| {
         if ev.count[e] >= MAX_HANDLERS {
@@ -134,15 +156,12 @@ pub fn app_events_subscribe(app: App, event: c_int, handler: Option<AppEventHand
         false
     });
     if full == Some(true) {
-        glib::return_if_fail_warning(c"app_events_subscribe", c"ev->count[event] < APP_EVENT_MAX_HANDLERS");
+        glib::return_if_fail_warning(c"app_events_subscribe", c"ev->count[event] < MAX_HANDLERS");
     }
 }
 
 /// Run the handlers of event; nothing when nothing is subscribed
-pub fn app_emit(app: App, event: c_int) {
-    if !valid(event) {
-        return;
-    }
+pub fn app_emit(app: App, event: AppEvent) {
     let e = event as usize;
     // The handlers may subscribe or post notices: look the next handler up
     // again at each step, as the C does
@@ -164,28 +183,28 @@ pub fn notice(app: App, text: Option<&[u8]>, undo: bool) {
         ev.notice_undo = text.is_some() && undo;
         ev.notice_serial = ev.notice_serial.wrapping_add(1);
     });
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
 /// app_emit() for Rust callers
-pub fn emit(app: App, event: c_int) {
+pub fn emit(app: App, event: AppEvent) {
     app_emit(app, event)
 }
 
-/// Ask for path to be previewed at line (-1: none): APP_EVENT_PREVIEW_PATH
+/// Ask for path to be previewed at line (-1: none): AppEvent::PreviewPath
 /// with app.preview_request_path, cleared after when nothing took it
 pub fn emit_preview_path(app: App, path: &[u8], line: c_int) {
     app.preview_request_path.set(Some(path));
     app.preview_request_line.set(line);
-    app_emit(app, APP_EVENT_PREVIEW_PATH);
+    app_emit(app, AppEvent::PreviewPath);
     app.preview_request_path.clear();
 }
 
-/// Ask for path to be opened in an editor tab: APP_EVENT_EDIT_PATH with
+/// Ask for path to be opened in an editor tab: AppEvent::EditPath with
 /// app.edit_request_path, cleared after when nothing took it
 pub fn emit_edit_path(app: App, path: &[u8]) {
     app.edit_request_path.set(Some(path));
-    app_emit(app, APP_EVENT_EDIT_PATH);
+    app_emit(app, AppEvent::EditPath);
     app.edit_request_path.clear();
 }
 
@@ -201,10 +220,10 @@ pub fn notice_get(app: App) -> (Option<Vec<u8>>, bool, c_uint) {
         .unwrap_or((None, false, 0))
 }
 
-/// Showing or hiding a panel: snapshot the layout (APP_EVENT_LAYOUT_CHANGED)
+/// Showing or hiding a panel: snapshot the layout (AppEvent::LayoutChanged)
 /// and hold it
 pub fn app_layout_begin(app: App) {
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     app_layout_hold(app);
 }
 

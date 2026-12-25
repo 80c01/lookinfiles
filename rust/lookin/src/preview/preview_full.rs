@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::app_emit;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
@@ -123,7 +123,7 @@ fn on_load_clicked(pf: &PreviewFull) {
     *pf.wanted_path.borrow_mut() = Some(path);
     pf.label.set_text(&tr("Loading the whole file…").to_string_lossy());
     pf.button.set_sensitive(false);
-    app_emit(pf.app, APP_EVENT_PREVIEW_STALE);
+    app_emit(pf.app, AppEvent::PreviewStale);
 }
 
 /// Put the bar above content (the preview's text area); returns the box to

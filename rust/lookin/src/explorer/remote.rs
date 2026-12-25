@@ -10,8 +10,9 @@
 //! runs the interface meanwhile): here it is found again by its id, and a
 //! copy is used while it runs.
 
-use crate::core::app_events::APP_EVENT_CHROME_CHANGED;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::local_machine::{
@@ -56,8 +57,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use crate::core::app_types::SIDEBAR_VIEW_FILES;
-pub(crate) use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
 use crate::notes::notebook_icons::BOOKMARK_FOLDER_ICON_DEFAULT;
 use crate::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
@@ -67,11 +66,11 @@ const REMOTE_FOLDER: &str = "remote_folder";
 
 // ---- The application, machines and folders -----------
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
-fn view(app: App) -> c_int {
+fn view(app: App) -> SidebarView {
     app.sidebar_view.get()
 }
 
@@ -204,7 +203,7 @@ pub fn remote_rescan(app: App) {
 /// the given type ("remote" or "remote_folder") and id, else the first row
 pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
     let Some(tree) = tree_nav_tree(app) else { return };
-    if view(app) != SIDEBAR_VIEW_REMOTE {
+    if view(app) != SidebarView::Remote {
         return;
     }
     // A pending directory scan would overwrite the remote listing
@@ -232,11 +231,11 @@ pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
     if !row.is_some_and(|r| tree_nav_reveal(app, &r)) {
         tree_nav_select_first(app);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 fn refresh(app: App) {
-    if tree_nav_tree(app).is_none() || view(app) != SIDEBAR_VIEW_REMOTE {
+    if tree_nav_tree(app).is_none() || view(app) != SidebarView::Remote {
         return;
     }
     let sel = tree_nav_selected_row(app).map(|s| (s.type_name(), s.path_bytes()));
@@ -716,9 +715,9 @@ fn remote_show_message(app: App, title: &str, message: &str) {
 
 /// Switch to the files view, into the machine's folder
 fn open_files(app: App, mount_point: &[u8]) {
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app, SidebarView::Files);
     reload_directory(app, mount_point);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Connect the machine id; with open, also browse its files in the explorer
@@ -768,7 +767,7 @@ pub(crate) fn connect_machine(app: App, id: &[u8], open: bool) -> bool {
     if !open {
         // Stay in the Machines view, the machine now shown connected
         refresh(app);
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         return true;
     }
     set_current_remote(app, Some(&id));
@@ -806,7 +805,7 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
         }
     }
     refresh(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     true
 }
 

@@ -4,7 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use gtk4::glib;
@@ -29,7 +30,7 @@ fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(App, c_int)) {
     }
     if save {
         app.session_save_ws.set(idx);
-        app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+        app_emit(app, AppEvent::SaveWorkspaceBookmark);
     } else {
         close(app, idx);
     }

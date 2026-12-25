@@ -4,20 +4,20 @@
 
 use super::disk_scan::{disk_size_bounds, DiskStats, DiskTally};
 use super::file_types::{file_family_name, file_family_of_kind, file_kind_from_name};
+use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr, tr_static_cstr};
 use crate::glib;
 use std::ffi::{c_int, CStr};
 
-const KIND_OTHER: c_int = 7;
-const KIND_COUNT: usize = 8;
+const KIND_COUNT: usize = FileFamily::ALL.len();
 const AGE_COUNT: c_int = 6;
 const SIZE_HUGE: c_int = 9;
 const SIZE_COUNT: c_int = 10;
 
 /// Kind of the files with this lower-case extension ("" for none)
-pub fn disk_kind_of_extension(ext: &[u8]) -> c_int {
+pub fn disk_kind_of_extension(ext: &[u8]) -> FileFamily {
     if ext.is_empty() {
-        return KIND_OTHER;
+        return FileFamily::Other;
     }
     let mut name = b"x.".to_vec();
     name.extend_from_slice(ext);
@@ -25,7 +25,7 @@ pub fn disk_kind_of_extension(ext: &[u8]) -> c_int {
 }
 
 /// Translated name of a kind
-pub fn disk_kind_name(kind: c_int) -> &'static CStr {
+pub fn disk_kind_name(kind: FileFamily) -> &'static CStr {
     file_family_name(kind)
 }
 

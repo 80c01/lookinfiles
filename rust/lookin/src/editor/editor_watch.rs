@@ -7,16 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{
     app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_unsaved,
-    tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES,
+    tab_view, EDIT_MAX_BYTES,
 };
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
@@ -335,7 +337,7 @@ pub fn editor_watch_sync_view(tab: &Tab) {
         (b.conflict, b.removed)
     });
     // Purist per-mode: the top banner is shown only in Notepad mode
-    let Some((true, removed)) = state.filter(|_| tab.mode.get() == EDITOR_MODE_NOTEPAD) else {
+    let Some((true, removed)) = state.filter(|_| tab.mode.get() == EditorMode::Notepad) else {
         if let Some(wb) = rust_data::<_, WatchBanner>(&container, BANNER_KEY) {
             wb.bar.set_visible(false);
         }
@@ -367,7 +369,7 @@ fn mode_auto_reload(tab: &Tab) -> bool {
     if let Some(f) = WATCH_HOOKS.with(Cell::get).and_then(|h| h.auto_reload) {
         return f(tab);
     }
-    tab.mode.get() == EDITOR_MODE_NOTEPAD
+    tab.mode.get() == EditorMode::Notepad
 }
 
 fn mode_notify(tab: &Tab, msg: &str, is_error: bool) {
@@ -617,12 +619,12 @@ pub fn editor_watch_reload_tab(app: App, tab: &Tab, show_notice: bool) -> Result
     rearm_monitor(&bw, Some(&path));
     sync_banners_for_buffer(app, &buf);
 
-    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
     if show_notice {
         let mode = tab.mode.get();
-        let msg = if mode == EDITOR_MODE_VIM {
+        let msg = if mode == EditorMode::Vim {
             named(tr("\"%s\" reloaded (changed on disk)"), &name)
-        } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+        } else if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
             named(tr("Reverted buffer '%s'"), &name)
         } else {
             named(tr("Reloaded %s (changed on disk)"), &name)
@@ -643,14 +645,14 @@ fn report_external_conflict(tab: &Tab, bw: &Bw, cur: &EditorStamp, force_notify:
     };
     let name = name_of(tab);
     let mode = tab.mode.get();
-    if mode == EDITOR_MODE_VIM {
+    if mode == EditorMode::Vim {
         let msg = if removed {
             named(tr("W12: Warning: File \"%s\" no longer exists"), &name)
         } else {
             named(tr("W11: Warning: File \"%s\" has changed since editing started (use :e! to reload)"), &name)
         };
         mode_notify(tab, &msg, true);
-    } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+    } else if mode == EditorMode::Emacs || mode == EditorMode::Orgmode {
         let msg = if removed {
             named(tr("%s no longer exists on disk"), &name)
         } else {

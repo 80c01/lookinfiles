@@ -7,9 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path};
 use crate::core::app_types::App;
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -52,8 +51,8 @@ pub fn deep_search_show_preview_panel(app: App) {
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 }
 

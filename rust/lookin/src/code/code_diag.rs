@@ -3,8 +3,8 @@
 //! (code_lint) publishes for an open file, and those of the last build or
 //! test task, with byte columns. Underlined in the open tabs (text tags
 //! with palette roles), counted, listed (Problems tab) and stepped through.
-//! Each change emits APP_EVENT_STATUS_CHANGED and
-//! APP_EVENT_DIAGNOSTICS_CHANGED.
+//! Each change emits AppEvent::StatusChanged and
+//! AppEvent::DiagnosticsChanged.
 //!
 //! The order of the entries (equal ones too) stays the one of the C
 //! (stable sorts).
@@ -12,7 +12,8 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::LspDiagnostic;
-use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
@@ -431,8 +432,8 @@ pub fn code_diag_set_task(app: App, entries: &[CodeDiagEntry]) {
     for path in &touched {
         apply_diagnostics(app, path);
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
+    emit(app, AppEvent::DiagnosticsChanged);
 }
 
 /// The diagnostics of path (canonical) published by its server or checker,
@@ -445,8 +446,8 @@ pub fn code_diag_store(app: App, path: &[u8], buffer: Option<&TextBuffer>, diags
         Some(buffer) => code_diag_apply_buffer(app, buffer, path),
         None => apply_diagnostics(app, path),
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
+    emit(app, AppEvent::DiagnosticsChanged);
 }
 
 /// Drop the server's diagnostics of path (closed)
@@ -454,8 +455,8 @@ pub fn code_diag_forget(app: App, path: &[u8]) {
     let Some(cd) = tables(app, false) else { return };
     let removed = cd.borrow_mut().diagnostics.remove(path).is_some();
     if removed {
-        emit(app, APP_EVENT_STATUS_CHANGED);
-        emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+        emit(app, AppEvent::StatusChanged);
+        emit(app, AppEvent::DiagnosticsChanged);
     }
 }
 

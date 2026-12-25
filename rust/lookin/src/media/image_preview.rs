@@ -3,9 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
@@ -30,7 +31,6 @@ use std::ffi::{c_int, c_uint, CStr};
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
 pub const PREVIEW_ZOOM_MAX: f64 = 8.0;
-use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 use crate::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
 use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
 
@@ -63,7 +63,7 @@ fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
 /// The preview's state (preview_state), read
 struct State {
     path: Option<Vec<u8>>,
-    kind: c_int,
+    kind: FileKind,
     zoom: f64,
     slides: bool,
 }
@@ -269,7 +269,7 @@ pub fn image_preview_prefetch(app: App, paths: &[&[u8]]) {
 
 fn zoomable(app: App) -> bool {
     state(app).path.is_some()
-        && (state(app).kind == FILE_KIND_IMAGE || state(app).kind == FILE_KIND_PDF || state(app).slides)
+        && (state(app).kind == FileKind::Image || state(app).kind == FileKind::Pdf || state(app).slides)
 }
 
 fn set_zoom(app: App, zoom: f64) {
@@ -292,7 +292,7 @@ fn set_zoom(app: App, zoom: f64) {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
+    app_emit(app, AppEvent::PreviewStale);
 }
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
@@ -328,7 +328,7 @@ fn on_preview_scroll(app: App, controller: &gtk4::EventControllerScroll, dy: f64
 // --- Copy Image (preview context menu) ---
 
 fn on_copy_image(app: App) {
-    let Some(path) = state(app).path.filter(|_| state(app).kind == FILE_KIND_IMAGE) else { return };
+    let Some(path) = state(app).path.filter(|_| state(app).kind == FileKind::Image) else { return };
     let name = crate::glib::basename(&path).to_vec();
     // Worker: the whole image, upright, at its own size (capped)
     let work = gtk4::gio::spawn_blocking(move || image_decode_whole(&path));
@@ -347,7 +347,7 @@ fn on_copy_image(app: App) {
 
 /// Whether an image is previewed (the menu item shows only then)
 fn image_shown(app: App) -> bool {
-    state(app).path.is_some() && state(app).kind == FILE_KIND_IMAGE
+    state(app).path.is_some() && state(app).kind == FileKind::Image
 }
 
 /// "Copy Image" in the preview context menu (shown while an image is

@@ -25,12 +25,12 @@ use gtk4::{
     Adjustment, Align, Entry, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextIter,
     TextView, Widget, Window, WrapMode,
 };
-use lookin::core::app_events::{
-    app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{self, editor_close_tab, editor_set_open_hook};
-use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_VIM};
+use lookin::editor::editor_defs::tab_buffer;
 use lookin::editor::editor_modes_private::{mode_state_take, EditorModeState};
 use lookin::editor::editor_vim::*;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, editor_watch_retarget};
@@ -152,7 +152,7 @@ fn add_view(w: &World, window: bool) {
     let (t, st) = (&w.tab[i], &w.st[i]);
     t.name.set(Some(b"a.txt"));
     set_path(t, w.path);
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     st.plant(t);
     t.buffer.set(Some(&w.buffer));
     let view = TextView::with_buffer(&w.buffer);
@@ -198,9 +198,9 @@ fn holder(w: &World, i: usize) -> gtk4::Box {
 fn world_new(path: Option<&'static str>, text: &str) -> Rc<World> {
     let app = app_new();
     app.base_dir.set(Some(b"/base"));
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next_panel));
+    app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev_panel));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files_changed));
     let win = Window::new();
     app.window.set(Some(&win));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);

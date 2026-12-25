@@ -24,7 +24,7 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView, Window};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::test_hooks;
@@ -34,7 +34,6 @@ use lookin::vim::vim_engine::{
 use lookin::vim::vim_engine_visual::selection as vim_selection;
 use lookin::vim::vim_keys::KEY_ESC;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -162,7 +161,7 @@ fn engine(w: &World) -> &VimEngine {
     w.st.vim.as_ref().expect("a Vim engine")
 }
 
-fn world_init(mode: c_int, path: &str, text: &str) -> World {
+fn world_init(mode: EditorMode, path: &str, text: &str) -> World {
     let app = app_new();
     // "/p/": the project
     let path = PROJECT.with_borrow(|p| p.join(&path[3..]));
@@ -174,7 +173,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> World {
     tab.mode.set(mode);
     st.reset(&tab);
     st.plant(&tab);
-    if mode == EDITOR_MODE_VIM {
+    if mode == EditorMode::Vim {
         st.edit(|s| s.vim = Some(VimEngine::new(&buffer, None)));
     }
     let win = view_window(&tab, &buffer);
@@ -247,7 +246,7 @@ fn builtin() {
     if no_display() {
         return;
     }
-    let w = world_init(EDITOR_MODE_NOTEPAD, "/p/main.c", CODE);
+    let w = world_init(EditorMode::Notepad, "/p/main.c", CODE);
     // NULL refused
     // Nothing to shrink back to
     place(&w, 11, 11);
@@ -284,7 +283,7 @@ fn builtin() {
     assert!(!run(&w, false, 1));
     check_sel(&w, "20-21");
     // Org-mode: never
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EditorMode::Orgmode);
     assert!(!run(&w, true, 1));
     check_sel(&w, "20-21");
     world_clear(w);
@@ -301,7 +300,7 @@ fn server() {
     if no_display() {
         return;
     }
-    let mut w = world_init(EDITOR_MODE_NOTEPAD, "/p/main.c", CODE);
+    let mut w = world_init(EditorMode::Notepad, "/p/main.c", CODE);
     server_start(&w, CAPS_SELECTION);
     place(&w, 11, 11);
     // Asked; the selection waits for the answer
@@ -397,7 +396,7 @@ fn server() {
     w.win = view_window(&w.tab, &w.buffer);
     world_clear(w);
     // Asked at a byte index (a wide character before)
-    let w = world_init(EDITOR_MODE_NOTEPAD, "/p/main.c", "s = \"éé\" + f(ab)\n");
+    let w = world_init(EditorMode::Notepad, "/p/main.c", "s = \"éé\" + f(ab)\n");
     server_start(&w, CAPS_SELECTION);
     place(&w, 13, 13);
     assert!(run(&w, true, 1));
@@ -417,7 +416,7 @@ fn keys() {
     if no_display() {
         return;
     }
-    let w = world_init(EDITOR_MODE_NOTEPAD, "/p/main.c", CODE);
+    let w = world_init(EditorMode::Notepad, "/p/main.c", CODE);
     let as_ = gd::GDK_ALT_MASK | gd::GDK_SHIFT_MASK;
     let (right, left, up) = (gd::GDK_KEY_Right as u32, gd::GDK_KEY_Left as u32, gd::GDK_KEY_Up as u32);
     let (equal, minus) = (gd::GDK_KEY_equal as u32, gd::GDK_KEY_minus as u32);
@@ -442,7 +441,7 @@ fn keys() {
     check_sel(&w, "@11");
     check_calls("");
     // Emacs: C-= / C--
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     assert!(!claims(&w, right, as_));
     assert!(!claims(&w, equal, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
     assert!(!claims(&w, equal, gd::GDK_CONTROL_MASK | gd::GDK_ALT_MASK));
@@ -455,7 +454,7 @@ fn keys() {
     assert!(handle(&w, equal, gd::GDK_CONTROL_MASK));
     check_calls("[message No larger selection]");
     // Other modes: no key
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     assert!(!claims(&w, equal, gd::GDK_CONTROL_MASK));
     assert!(!claims(&w, right, as_));
     world_clear(w);
@@ -465,7 +464,7 @@ fn vim() {
     if no_display() {
         return;
     }
-    let w = world_init(EDITOR_MODE_VIM, "/p/main.c", CODE);
+    let w = world_init(EditorMode::Vim, "/p/main.c", CODE);
     place(&w, 11, 11);
     assert!(run(&w, true, 2));
     assert_eq!(vim_mode(engine(&w)), MODE_VISUAL);
@@ -488,16 +487,16 @@ fn vim() {
     check_sel(&w, "@11");
     assert!(!run(&w, false, 1));
     // Another mode, the engine kept: the buffer's selection, Vim untouched
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     assert!(run(&w, true, 1));
     assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
     let (a, b) = w.buffer.selection_bounds().expect("a selection");
     assert_eq!((a.offset(), b.offset()), (10, 12));
     // The engine kept in Visual mode: it holds the buffer's selection
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     place(&w, 11, 11);
     assert!(run(&w, true, 1));
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     const CURSOR_AFTER: [i32; 4] = [12, 12, 12, 11];
     for (i, &after) in CURSOR_AFTER.iter().enumerate() {
         assert!(run(&w, i < 2, 1)); // grow twice, shrink twice
@@ -505,7 +504,7 @@ fn vim() {
         assert_eq!(w.buffer.iter_at_mark(&w.buffer.get_insert()).offset(), after);
     }
     vim_feed(engine(&w), KEY_ESC);
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     place(&w, 11, 11);
     // A Vim tab without its engine: the buffer's selection
     let engine = vim_take(&w);

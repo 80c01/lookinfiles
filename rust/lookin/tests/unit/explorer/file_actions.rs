@@ -21,9 +21,10 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Widget, Window};
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::app_types::App;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
+use lookin::core::view_modes::SidebarView;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
@@ -223,7 +224,7 @@ fn world_new() -> World {
     win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
     win.present();
     WIN.set(Some(win));
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     app.base_dir.set(Some(at("w").as_bytes()));
     spin(40);
     World { app, tree }
@@ -414,10 +415,10 @@ fn rename() {
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(dialogs, "");
     select(&w, &row(&w, "file", "r/taken"));
-    w.app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    w.app.sidebar_view.set(SidebarView::Bookmarks);
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
-    w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.app.sidebar_view.set(SidebarView::Files);
     world_free(&w);
 }
 

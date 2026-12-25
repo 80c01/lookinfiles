@@ -25,17 +25,14 @@ use gtk4::{
     Window,
 };
 use lookin::chrome::help::create_help_panel;
-use lookin::core::app_events::{
-    app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
-};
-use lookin::core::app_types::{
-    App, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES,
-    SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
-use lookin::core::file_types::{
-    FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN, FILE_KIND_TEXT, FILE_KIND_VIDEO,
-};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::App;
+use lookin::core::file_types::FileKind;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::EditorMode;
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
@@ -43,7 +40,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
-use lookin::explorer::nav_keys::NAV_PREFIX_CTRL_W;
 use lookin::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
@@ -176,12 +172,12 @@ fn on_open(_app: App, name: Option<&[u8]>, _full: &[u8], dedicated: bool) -> boo
 }
 
 /// What the preview shows (the real preview_state): path named name, of kind
-fn shows(path: Option<&str>, name: Option<&str>, kind: c_int) {
+fn shows(path: Option<&str>, name: Option<&str>, kind: FileKind) {
     preview_state::set_file(app(), path.map(str::as_bytes), name.map(str::as_bytes));
     set_kind(kind);
 }
 
-fn set_kind(kind: c_int) {
+fn set_kind(kind: FileKind) {
     preview_state::set_detected(app(), kind, None, None);
 }
 
@@ -261,11 +257,11 @@ fn setup() {
         win.set_default_size(700, 600);
         win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
         win.present();
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+        app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+        app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
+        app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
+        app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
         bookmarks_init(app);
         notes_init(app);
         glib::timeout_add_local(Duration::from_millis(20), move || {
@@ -274,12 +270,12 @@ fn setup() {
         });
     }
     let app = app();
-    explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    explorer_set_view(app, SidebarView::Files);
     app.show_hidden.set(false);
-    app.sort_mode.set(0);
-    app.nav_prefix.set(0);
+    app.sort_mode.set(SortMode::Name);
+    app.nav_prefix.set(NavPrefix::None);
     app.nav_recenter_step.set(0);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     preview_state::preview_state_free(app); // nothing shown, rendered, zoom 1
     app.help_window.get().unwrap().set_visible(false);
     show("");
@@ -402,15 +398,15 @@ fn help_visible() -> bool {
     visible(app().help_window.get().unwrap())
 }
 
-fn set_mode(mode: c_int) {
+fn set_mode(mode: EditorMode) {
     app().default_editor_mode.set(mode);
 }
 
-fn nav_prefix() -> c_int {
+fn nav_prefix() -> NavPrefix {
     app().nav_prefix.get()
 }
 
-fn set_nav_prefix(p: c_int) {
+fn set_nav_prefix(p: NavPrefix) {
     app().nav_prefix.set(p);
 }
 
@@ -426,7 +422,7 @@ fn show_hidden() -> bool {
     app().show_hidden.get()
 }
 
-fn sidebar_view() -> c_int {
+fn sidebar_view() -> SidebarView {
     app().sidebar_view.get()
 }
 
@@ -469,14 +465,14 @@ fn navigation() {
     assert!(key(gdk::GDK_KEY_End, 0));
     assert_eq!(selected(), "song.mp3");
     // Vim: j, k, gg, G; t the dedicated editor (focus), C-w w the next panel
-    set_mode(EDITOR_MODE_VIM);
+    set_mode(EditorMode::Vim);
     assert!(key(gdk::GDK_KEY_k, 0));
     assert_eq!(selected(), "pic.png");
     assert!(key(gdk::GDK_KEY_g, 0));
-    assert_ne!(nav_prefix(), 0);
+    assert_ne!(nav_prefix(), NavPrefix::None);
     assert!(key(gdk::GDK_KEY_g, 0));
     assert_eq!(selected(), "other");
-    assert_eq!(nav_prefix(), 0);
+    assert_eq!(nav_prefix(), NavPrefix::None);
     assert!(key(gdk::GDK_KEY_G, SHIFT));
     assert_eq!(selected(), "song.mp3");
     assert!(key(gdk::GDK_KEY_k, 0));
@@ -516,7 +512,7 @@ fn navigation() {
     assert!(!visible(search_bar()));
     assert!(key(gdk::GDK_KEY_question, SHIFT));
     // Emacs: C-o the dedicated editor, the focus kept; C-l in turns; C-x o
-    set_mode(EDITOR_MODE_EMACS);
+    set_mode(EditorMode::Emacs);
     calls_clear();
     assert!(key(gdk::GDK_KEY_o, CTRL));
     assert_eq!(calls(), "[side f13.txt tree]");
@@ -539,7 +535,7 @@ fn navigation() {
     assert!(key(gdk::GDK_KEY_x, CTRL));
     assert!(key(gdk::GDK_KEY_q, 0)); // the key after C-x is the prefix's
     assert_eq!(calls(), "");
-    assert_eq!(nav_prefix(), 0);
+    assert_eq!(nav_prefix(), NavPrefix::None);
     assert!(key(gdk::GDK_KEY_x, CTRL));
     assert!(key(gdk::GDK_KEY_o, 0));
     assert_eq!(calls(), "[next panel]");
@@ -579,7 +575,7 @@ fn view_keys() {
     assert!(key(gdk::GDK_KEY_I, SHIFT));
     assert!(!show_hidden());
     assert!(key(gdk::GDK_KEY_o, 0));
-    assert_eq!(app().sort_mode.get(), 1);
+    assert_eq!(app().sort_mode.get(), SortMode::Date);
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
@@ -634,11 +630,11 @@ fn view_keys() {
     assert!(!key(gdk::GDK_KEY_e, 0));
     // The preview's kind when it shows the row
     let pic = at("pic.png");
-    shows(Some(&pic), Some("pic.png"), FILE_KIND_TEXT);
+    shows(Some(&pic), Some("pic.png"), FileKind::Text);
     calls_clear();
     assert!(key(gdk::GDK_KEY_e, 0));
     assert_eq!(calls(), "[editor pic.png]"); // no seek: no video shown
-    shows(None, None, FILE_KIND_TEXT);
+    shows(None, None, FileKind::Text);
     // Not a folder
     select_name("other");
     calls_clear();
@@ -713,34 +709,34 @@ fn view_keys() {
     assert!(key(gdk::GDK_KEY_f, 0));
     assert!(!FULLSCREEN.get());
     // Ctrl+F, Ctrl+Alt+F: never fullscreen, in any mode
-    for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, EDITOR_MODE_EMACS] {
+    for mode in [EditorMode::Notepad, EditorMode::Vim, EditorMode::Emacs] {
         set_mode(mode);
         key(gdk::GDK_KEY_f, CTRL);
-        set_nav_prefix(0);
+        set_nav_prefix(NavPrefix::None);
         assert!(!FULLSCREEN.get());
         assert!(!key(gdk::GDK_KEY_f, CTRL | ALT)); // no navigation key: let through
-        set_nav_prefix(0);
+        set_nav_prefix(NavPrefix::None);
         assert!(!FULLSCREEN.get());
     }
-    set_mode(EDITOR_MODE_NOTEPAD);
+    set_mode(EditorMode::Notepad);
     // The key after Vim's Ctrl+W is the prefix's: i does not show the hidden files
-    set_nav_prefix(NAV_PREFIX_CTRL_W);
+    set_nav_prefix(NavPrefix::CtrlW);
     assert!(key(gdk::GDK_KEY_i, 0));
     assert!(!show_hidden());
     // The view switched: Ctrl+A bookmarks, Ctrl+U notes
     assert!(key(gdk::GDK_KEY_a, CTRL));
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_BOOKMARKS);
+    assert_eq!(sidebar_view(), SidebarView::Bookmarks);
     assert!(key(gdk::GDK_KEY_a, CTRL));
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(sidebar_view(), SidebarView::Files);
     assert!(key(gdk::GDK_KEY_u, CTRL));
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_NOTES);
+    assert_eq!(sidebar_view(), SidebarView::Notes);
     // Not the files view: no file keys
     assert!(key(gdk::GDK_KEY_i, 0));
     assert!(!show_hidden());
     assert!(!key(gdk::GDK_KEY_H, SHIFT));
     assert!(!key(gdk::GDK_KEY_S, SHIFT));
     assert!(key(gdk::GDK_KEY_u, CTRL));
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(sidebar_view(), SidebarView::Files);
     assert!(!key(gdk::GDK_KEY_y, 0));
 }
 
@@ -769,7 +765,7 @@ fn preview_keys() {
     // between: the stream's own news, an error on this file, comes later);
     // not raw, not without a name
     let shown = at("movie.mp4");
-    shows(Some(&at("movie.mp4")), Some("movie.mp4"), FILE_KIND_VIDEO);
+    shows(Some(&at("movie.mp4")), Some("movie.mp4"), FileKind::Video);
     render_video_preview(app, b"movie.mp4", shown.as_bytes());
     assert!(press(gdk::GDK_KEY_space, 0));
     assert_plays(&media.video);
@@ -779,7 +775,7 @@ fn preview_keys() {
     assert_plays(&media.video);
     media.video.pause();
     assert_eq!(calls(), "");
-    set_kind(FILE_KIND_AUDIO);
+    set_kind(FileKind::Audio);
     // The audio player: no file loaded, nothing to play
     assert!(key(gdk::GDK_KEY_p, 0));
     assert!(!playing(&media.audio));
@@ -800,11 +796,11 @@ fn preview_keys() {
     preview_state::preview_state_set_raw(app, true);
     assert!(!key(gdk::GDK_KEY_p, 0));
     preview_state::preview_state_set_raw(app, false);
-    shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
+    shows(Some("/x/song.ogg"), None, FileKind::Audio); // no name
     assert!(!key(gdk::GDK_KEY_p, 0));
     assert!(key(gdk::GDK_KEY_space, 0)); // taken all the same
                                          // m: raw, on a renderable kind only, the preview rendered again
-    shows(Some("/x/b.md"), Some("b.md"), FILE_KIND_MARKDOWN);
+    shows(Some("/x/b.md"), Some("b.md"), FileKind::Markdown);
     calls_clear();
     assert!(key(gdk::GDK_KEY_m, 0));
     assert_eq!(calls(), "[layout][stale]");
@@ -813,28 +809,28 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_M, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
     assert!(!preview_state::preview_state_raw(app));
-    shows(Some("/x/b.md"), None, FILE_KIND_MARKDOWN); // no name
+    shows(Some("/x/b.md"), None, FileKind::Markdown); // no name
     assert!(!key(gdk::GDK_KEY_m, 0));
-    shows(Some("/x/b.bin"), Some("b.bin"), FILE_KIND_BINARY);
+    shows(Some("/x/b.bin"), Some("b.bin"), FileKind::Binary);
     assert!(!key(gdk::GDK_KEY_m, 0));
     assert!(!preview_state::preview_state_raw(app));
     // + on a picture: its zoom
-    set_kind(FILE_KIND_IMAGE);
+    set_kind(FileKind::Image);
     calls_clear();
-    set_nav_prefix(1);
+    set_nav_prefix(NavPrefix::G);
     assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "[stale]");
     assert_eq!(preview_state::preview_state_zoom(app), 1.25);
-    assert_eq!(nav_prefix(), 0);
+    assert_eq!(nav_prefix(), NavPrefix::None);
     assert!(!key(gdk::GDK_KEY_plus, CTRL));
     // After Vim's Ctrl+W, + is the prefix's: no zoom
-    set_mode(EDITOR_MODE_VIM);
-    set_nav_prefix(NAV_PREFIX_CTRL_W);
+    set_mode(EditorMode::Vim);
+    set_nav_prefix(NavPrefix::CtrlW);
     calls_clear();
     assert!(key(gdk::GDK_KEY_plus, 0));
     assert_eq!(calls(), "");
     assert_eq!(preview_state::preview_state_zoom(app), 1.25);
-    set_mode(EDITOR_MODE_NOTEPAD);
+    set_mode(EditorMode::Notepad);
     // Left on the video shown, the selected row's (sub/s.txt, a video for
     // the preview): a seek, taken by the real player with the file loaded
     // (seekable or not); without it, Left goes up to the folder
@@ -846,7 +842,7 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(), "s.txt");
     let nested = at("sub/s.txt");
-    shows(Some(&nested), Some("s.txt"), FILE_KIND_VIDEO);
+    shows(Some(&nested), Some("s.txt"), FileKind::Video);
     let media = media_begin();
     render_video_preview(app, b"s.txt", nested.as_bytes());
     calls_clear();
@@ -859,13 +855,13 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_Left, 0)); // folded again
     assert!(!sel_expanded());
     media_end(media);
-    shows(Some(&movie), Some("movie.mp4"), FILE_KIND_VIDEO);
+    shows(Some(&movie), Some("movie.mp4"), FileKind::Video);
     // Not the row shown, or a prefix pending: no seek
     select_name("a.txt");
     calls_clear();
     assert!(key(gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "");
-    shows(None, None, FILE_KIND_TEXT);
+    shows(None, None, FileKind::Text);
 }
 
 fn unlock_and_views() {
@@ -885,7 +881,7 @@ fn unlock_and_views() {
     assert!(!app.game_mode_just_unlocked.get());
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
-    explorer_set_view(app, SIDEBAR_VIEW_BOOKMARKS);
+    explorer_set_view(app, SidebarView::Bookmarks);
     calls_clear();
     assert!(key(gdk::GDK_KEY_a, 0));
     spin(60);
@@ -899,10 +895,10 @@ fn unlock_and_views() {
     spin(100);
     assert_eq!(base_dir(), shown);
     // The notes view: r edits the note, F2 too
-    explorer_set_view(app, SIDEBAR_VIEW_NOTES);
+    explorer_set_view(app, SidebarView::Notes);
     assert!(key(gdk::GDK_KEY_F2, 0));
     assert!(key(gdk::GDK_KEY_o, 0));
     // The machines view: t its terminal
-    explorer_set_view(app, SIDEBAR_VIEW_REMOTE);
+    explorer_set_view(app, SidebarView::Remote);
     assert!(key(gdk::GDK_KEY_F5, 0));
 }

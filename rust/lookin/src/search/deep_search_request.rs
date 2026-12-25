@@ -6,7 +6,7 @@ use crate::search::deep_search_tab::deep_search_tab_run_saved;
 
 use crate::search::deep_query::DEEP_KIND_FILES;
 
-/// APP_EVENT_RUN_DEEP_SEARCH: fill the Deep Search tab with the request
+/// AppEvent::RunDeepSearch: fill the Deep Search tab with the request
 /// (files only, hidden entries included) and start the search
 pub fn deep_search_request_run(app: App) {
     let Some(r) = app.deep_search_request.borrow().clone().filter(|r| r.folder.is_some()) else { return };

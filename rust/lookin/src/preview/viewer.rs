@@ -6,15 +6,18 @@
 
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
-use crate::core::app_events::{
-    app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::path_kind::PathKind;
 use crate::core::vfs::vfs_file_test;
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::{editor_open, editor_save_note, open_dedicated};
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
@@ -27,7 +30,6 @@ use crate::explorer::local_machine::{local_machine_disk, local_machine_is_curren
 use crate::explorer::machine_containers::machine_containers_selected;
 use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_machine};
 use crate::explorer::machine_wsl::machine_wsl_find;
-use crate::explorer::nav_keys::{self, nav_keys_lookup};
 use crate::explorer::remote_store::machine_copy;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_preview_summary;
@@ -72,10 +74,8 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 
-use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
 /// The preview's text view
@@ -114,30 +114,30 @@ fn step_tab(app: App, step: c_int) {
 }
 
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
-fn run_viewer_nav(app: App, action: c_int) {
+fn run_viewer_nav(app: App, action: NavAction) {
     match action {
-        nav_keys::DOWN => viewer_scroll_lines(app, 1),
-        nav_keys::UP => viewer_scroll_lines(app, -1),
-        nav_keys::FIRST => viewer_goto(app, true),
-        nav_keys::LAST => viewer_goto(app, false),
-        nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
-        nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
-        nav_keys::SEARCH => show_search(app, true, false),
-        nav_keys::SEARCH_BACKWARD => show_search(app, true, true),
-        nav_keys::SEARCH_NEXT => do_viewer_search(app, 1),
-        nav_keys::SEARCH_PREV => do_viewer_search(app, -1),
-        nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
-        nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
+        NavAction::Down => viewer_scroll_lines(app, 1),
+        NavAction::Up => viewer_scroll_lines(app, -1),
+        NavAction::First => viewer_goto(app, true),
+        NavAction::Last => viewer_goto(app, false),
+        NavAction::PageDown => viewer_scroll_page(app, 1),
+        NavAction::PageUp => viewer_scroll_page(app, -1),
+        NavAction::Search => show_search(app, true, false),
+        NavAction::SearchBackward => show_search(app, true, true),
+        NavAction::SearchNext => do_viewer_search(app, 1),
+        NavAction::SearchPrev => do_viewer_search(app, -1),
+        NavAction::PanelNext => app_emit(app, AppEvent::FocusNextPanel),
+        NavAction::PanelPrev => app_emit(app, AppEvent::FocusPrevPanel),
+        NavAction::TabClose => app_emit(app, AppEvent::CloseTab),
+        NavAction::OpenDedicated | NavAction::DisplayDedicated => {
             // The previewed file, in the dedicated editor panel
             if let (Some(name), Some(full)) = (preview_state::name(app), preview_state::path(app)) {
-                let keep = app.text_view.get().filter(|_| action == nav_keys::DISPLAY_DEDICATED);
+                let keep = app.text_view.get().filter(|_| action == NavAction::DisplayDedicated);
                 open_dedicated(app, Some(&name), Some(&full), keep.and_upcast());
             }
         }
-        nav_keys::TAB_NEXT => step_tab(app, 1),
-        nav_keys::TAB_PREV => step_tab(app, -1),
+        NavAction::TabNext => step_tab(app, 1),
+        NavAction::TabPrev => step_tab(app, -1),
         _ => {} // prefixes, cancel, row scrolling (explorer only)
     }
 }
@@ -147,12 +147,12 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
-    if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
-        if prefix == nav_keys::PREFIX_META_G && pdf_preview_key(app, keyval, state, true) {
-            app.nav_prefix.set(nav_keys::PREFIX_NONE);
+    if prefix == NavPrefix::CtrlX || prefix == NavPrefix::CtrlW || prefix == NavPrefix::MetaG {
+        if prefix == NavPrefix::MetaG && pdf_preview_key(app, keyval, state, true) {
+            app.nav_prefix.set(NavPrefix::None);
             return true;
         }
-        let mut next = nav_keys::PREFIX_NONE;
+        let mut next = NavPrefix::None;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         run_viewer_nav(app, action);
@@ -199,16 +199,16 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // Video preview: Left / Right seek 5 s
-    if app.nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
+    if app.nav_prefix.get() == NavPrefix::None && video_preview_seek_key(app, keyval, state) {
         return true;
     }
 
-    let mut next = nav_keys::PREFIX_NONE;
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
     app.nav_prefix.set(next);
     match action {
-        nav_keys::NONE => {}
-        nav_keys::FORWARD | nav_keys::BACKWARD => return false, // the text view's own Left / Right
+        NavAction::None => {}
+        NavAction::Forward | NavAction::Backward => return false, // the text view's own Left / Right
         _ => {
             run_viewer_nav(app, action);
             return true;
@@ -247,10 +247,10 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
             if preview_state::name(app).is_some() && !preview_state_raw(app) {
-                if preview_state_kind(app) == FILE_KIND_VIDEO {
+                if preview_state_kind(app) == FileKind::Video {
                     video_preview_toggle_play(app);
                     return true;
-                } else if preview_state_kind(app) == FILE_KIND_AUDIO {
+                } else if preview_state_kind(app) == FileKind::Audio {
                     audio_preview_toggle_play(app);
                     return true;
                 }
@@ -260,7 +260,7 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app, !preview_state_raw(app));
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                app_emit(app, AppEvent::LayoutChanged);
                 if let Some(path) = preview_state::path(app) {
                     load_file_content(app, &preview_state::name(app).unwrap_or_default(), &path);
                 }
@@ -312,7 +312,7 @@ fn reload_selected_row(app: App) {
     RELOADING_SELECTION.with(|r| r.set(false));
 }
 
-/// Re-render the file currently shown in the preview (APP_EVENT_PREVIEW_STALE)
+/// Re-render the file currently shown in the preview (AppEvent::PreviewStale)
 pub fn viewer_reload_preview(app: App) {
     let Some(path) = preview_state::path(app) else {
         // A folder: its overview again (git counts, theme); other rows
@@ -537,7 +537,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     }
     preview_state::set_file(app, None, None);
     watch_file(app, None);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
 /// This computer: its system, name, user and home folder
@@ -556,7 +556,7 @@ fn local_machine_lines(app: App) -> PreviewSummaryLines {
 /// The summary of a row without file content (games, remote machine,
 /// notebook, bookmark folder, notes trash...), None for other rows
 fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], canvas: bool) -> Option<Summary> {
-    if matches!(type_, "game" | "game_folder") || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
+    if matches!(type_, "game" | "game_folder") || app.sidebar_view.get() == SidebarView::Games {
         return Some(Summary::Text(games_preview_summary(row).as_bytes().to_vec()));
     }
     let lines = match type_ {
@@ -602,7 +602,7 @@ fn show_selected_row(app: App) {
     // their extracted copy (extracted in the background on first selection)
     let full = if archive_tree_is_entry(&selected) {
         let Some(cached) = archive_tree_resolve(app, &selected) else {
-            app_emit(app, APP_EVENT_STATUS_CHANGED);
+            app_emit(app, AppEvent::StatusChanged);
             return;
         };
         cached
@@ -642,7 +642,7 @@ fn show_selected_row(app: App) {
 
     // Placeholders, URL bookmarks and bookmarks to missing locations have no preview
     if matches!(type_, "-" | "buffer_create") || (bookmark && bm_kind != PathKind::Dir && bm_kind != PathKind::File) {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
         return;
     }
     if type_ == "dir" || (bookmark && bm_kind == PathKind::Dir) {
@@ -667,12 +667,12 @@ fn show_selected_row(app: App) {
         let kind = preview_state_kind(app);
         if preview_state::is_path(app, &full)
             && !app.file_dirty.get()
-            && (kind == FILE_KIND_VIDEO
-                || kind == FILE_KIND_AUDIO
+            && (kind == FileKind::Video
+                || kind == FileKind::Audio
                 || app.buffer.get().is_some_and(|b| b.char_count() > 0))
         {
             if !app.switching_ws.get() {
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                app_emit(app, AppEvent::LayoutChanged);
             }
             return;
         }
@@ -687,7 +687,7 @@ fn show_selected_row(app: App) {
     }
 
     if !app.switching_ws.get() {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
     }
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }

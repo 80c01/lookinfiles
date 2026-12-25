@@ -7,12 +7,12 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::PREVIEW_BYTES;
-use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
-use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
+use crate::core::file_types::FileKind;
 use crate::core::profile;
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
+use crate::core::view_modes::SortMode;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
@@ -31,9 +31,6 @@ use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 use crate::preview::dir_summary::{
     dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter, dir_summary_pad,
     dir_summary_strlen, DirSummary,
-};
-use crate::preview::dir_summary::{
-    DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME, DIR_SUMMARY_SORT_SIZE,
 };
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::OwnedDoc;
@@ -66,7 +63,7 @@ struct DirPreviewJob {
     name: Vec<u8>,
     full: Vec<u8>,
     show_hidden: bool,
-    sort: c_int,
+    sort: SortMode,
     /// filled by the worker thread
     summary: Option<DirSummary>,
     unreadable: bool,
@@ -97,15 +94,6 @@ struct SendJob(Box<DirPreviewJob>);
 // back: one thread at a time, nothing shared (as the GTask passed it)
 unsafe impl Send for SendJob {}
 
-fn summary_sort(sort_mode: c_int) -> c_int {
-    match sort_mode {
-        SORT_DATE => DIR_SUMMARY_SORT_DATE,
-        SORT_SIZE => DIR_SUMMARY_SORT_SIZE,
-        SORT_EXT => DIR_SUMMARY_SORT_EXT,
-        _ => DIR_SUMMARY_SORT_NAME,
-    }
-}
-
 /// dir joined with name (g_build_filename() of two parts)
 fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let mut path = dir.to_vec();
@@ -131,11 +119,11 @@ fn read_readme(job: &mut DirPreviewJob) {
     // the interface thread
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     match file_kind_from_name(readme.to_bytes()) {
-        FILE_KIND_MARKDOWN => {
+        FileKind::Markdown => {
             job.readme_md =
                 Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
         }
-        FILE_KIND_ORG => {
+        FileKind::Org => {
             let (md, lines) = org_render_parse(
                 &text,
                 Some(&path),
@@ -467,13 +455,13 @@ fn render_readme(app: App, job: &DirPreviewJob) {
         let truncated = job.readme_size > PREVIEW_BYTES as i64;
         // Not parsed: shown as plain text
         let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
-        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
+        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FileKind::Text };
         match (kind, job.readme_md.as_deref()) {
-            (FILE_KIND_MARKDOWN, Some(md)) => {
+            (FileKind::Markdown, Some(md)) => {
                 ensure_markdown_tags(&buffer);
                 md_out_show(&buffer, Some(&view_of(app)), md);
             }
-            (FILE_KIND_ORG, Some(md)) => {
+            (FileKind::Org, Some(md)) => {
                 orgmode_show(&buffer, Some(&view_of(app)), md, &job.readme_lines);
             }
             _ => {
@@ -504,7 +492,7 @@ fn dir_cache_lookup(key: &[u8]) -> Option<Rc<DirPreviewJob>> {
 }
 
 fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
-    let mut key = format!("{}:{}:", job.show_hidden as c_int, job.sort).into_bytes();
+    let mut key = format!("{}:{}:", job.show_hidden as c_int, job.sort as c_int).into_bytes();
     key.extend_from_slice(&job.full);
     key
 }
@@ -781,7 +769,7 @@ pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
         name: name.to_vec(),
         full: full.to_vec(),
         show_hidden: app.show_hidden.get(),
-        sort: summary_sort(app.sort_mode.get()),
+        sort: app.sort_mode.get(),
         summary: None,
         unreadable: false,
         branch: None,

@@ -8,7 +8,8 @@
 
 use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
@@ -48,7 +49,7 @@ pub use dialog::*;
 /// (`app` the application's data)
 pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     let raw = app;
-    app_emit(raw, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+    app_emit(raw, AppEvent::LayoutChanged); // store the live state in the workspace
     let ws = &app.workspaces[app.current_ws.get() as usize];
     let mut l = SavedLayout::new(name);
     let lr = &mut l;
@@ -228,7 +229,7 @@ pub fn layouts_apply(app: App, l: &SavedLayout) {
     arrange(app, l, None, None, None);
     workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
     save_tagbars(app, l);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
 }
 
 /// Apply only the panel visibility, orientation, split fractions and tagbars
@@ -330,7 +331,7 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
         }
     });
     if apply {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
     }
     apply
 }

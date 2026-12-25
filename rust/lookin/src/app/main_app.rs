@@ -24,6 +24,8 @@ use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
+use crate::core::view_modes::EditorMode;
+use crate::core::view_modes::SidebarView;
 use crate::debug::debug_session::debug_free;
 use crate::editor::editor::{
     editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers, editor_set_dedicated,
@@ -68,9 +70,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
-
-use crate::core::app_types::SIDEBAR_VIEW_NOTES;
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 
 use crate::tasks::task_run::task_run_free;
 #[cfg(have_vte)]
@@ -162,13 +161,13 @@ fn print_usage(to_stdout: bool) {
 }
 
 /// -e / --editor value: None if it is not a known editor mode
-fn parse_editor_mode(val: &[u8]) -> Option<c_int> {
+fn parse_editor_mode(val: &[u8]) -> Option<EditorMode> {
     if val.eq_ignore_ascii_case(b"notepad") {
-        Some(EDITOR_MODE_NOTEPAD)
+        Some(EditorMode::Notepad)
     } else if val.eq_ignore_ascii_case(b"vim") {
-        Some(EDITOR_MODE_VIM)
+        Some(EditorMode::Vim)
     } else if val.eq_ignore_ascii_case(b"emacs") {
-        Some(EDITOR_MODE_EMACS)
+        Some(EditorMode::Emacs)
     } else {
         None
     }
@@ -416,7 +415,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     if let Some(target) = target.filter(|_| target_is_note) {
         match notes_find_or_create(app, target) {
             Some(note_path) => {
-                if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+                if app.sidebar_view.get() != SidebarView::Notes {
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NoteType::Canvas {

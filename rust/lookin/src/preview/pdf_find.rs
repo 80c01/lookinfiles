@@ -8,7 +8,7 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
-use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::preview::pdf_pages::{Follower, Pages};
 use crate::preview::pdf_select::{select_range, Place};
@@ -164,7 +164,7 @@ impl Find {
             s.looking = None;
             s.at = Some(at);
             s.reveal = Some(at);
-            s.counting = (nav_style(self.app) == NAV_STYLE_EMACS).then_some(result);
+            s.counting = (nav_style(self.app) == NavStyle::Emacs).then_some(result);
             (s.marked, s.needle.len())
         };
         if marked {

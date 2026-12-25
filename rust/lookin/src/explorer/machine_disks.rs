@@ -5,11 +5,13 @@
 //! opening a disk in the explorer, through a mount of its own when it is
 //! outside the machine's remote directory, and a terminal in it.
 
-use crate::core::app_events::{notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::notice;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_session::remote_session_files_open;
@@ -32,7 +34,6 @@ const DISKS: &str = "remote_disks";
 const DISK: &str = "remote_disk";
 const REMOTE_DISKS_COMMAND: &[u8] =
     b"findmnt -P -b -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL 2>/dev/null || df -P -k 2>/dev/null";
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 /// Per machine id: its disks, why they could not be listed, whether a
 /// listing runs, whether its row is expanded and its Disks row collapsed
@@ -54,7 +55,7 @@ thread_local! {
     static MD: RefCell<Md> = RefCell::new(Md::default());
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -101,8 +102,8 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
             MD.with_borrow_mut(|md| md.errors.insert(id, message));
         }
     }
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == SidebarView::Remote {
+        emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
 
@@ -326,9 +327,9 @@ pub fn machine_disks_activate_selected(app: App) -> bool {
         return true;
     }
     if let Some(local) = selected_disk_local(app) {
-        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app, SidebarView::Files);
         reload_directory(app, &local);
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
     }
     true
 }
@@ -336,7 +337,7 @@ pub fn machine_disks_activate_selected(app: App) -> bool {
 /// t: a terminal in the disk
 pub fn machine_disks_terminal_selected(app: App) {
     if let Some(local) = selected_disk_local(app) {
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         terminal_open(app, false, Some(&local));
     }
 }

@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::support::{cstr, tmp_dir, Suite};
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::workspace::layout_store::SavedLayout;
 use lookin::workspace::session_store::*;
 use std::ffi::CString;
@@ -47,12 +49,12 @@ fn session_round_trip() {
         &[b"/w/src", b"/w/odd;name"],
         Some(b"/w/src/a.c"),
         true,
-        2,
+        SortMode::Size,
         &[b"/w/src/a.c", b"/w/README.md"],
     )
-    .view = 2;
-    ses.add_workspace(b"/home/u", &[], None, false, 0, &[]);
-    ses.add_workspace(b"/e", &[], Some(b""), false, 0, &[]).view = 1; // an empty selection is none
+    .view = SidebarView::Notes;
+    ses.add_workspace(b"/home/u", &[], None, false, SortMode::Name, &[]);
+    ses.add_workspace(b"/e", &[], Some(b""), false, SortMode::Name, &[]).view = SidebarView::Bookmarks; // an empty selection is none
     assert!(ses.workspaces[2].selected.is_none());
     ses.workspaces.pop();
     ses.current = 1;
@@ -67,12 +69,12 @@ fn session_round_trip() {
     assert_eq!(s(&w.expanded[1]), "/w/odd;name"); // separators survive
     assert_eq!(opt(&w.selected), Some("/w/src/a.c"));
     assert!(w.show_hidden);
-    assert_eq!(w.sort_mode, 2);
-    assert_eq!(w.view, 2);
+    assert_eq!(w.sort_mode, SortMode::Size);
+    assert_eq!(w.view, SidebarView::Notes);
     assert_eq!(w.tabs.len(), 2);
     assert_eq!(s(&w.tabs[0]), "/w/src/a.c");
     let w = &ses.workspaces[1];
-    assert_eq!(w.view, 0); // the files
+    assert_eq!(w.view, SidebarView::Files); // the files
     assert!(w.selected.is_none());
     assert!(w.expanded.is_empty());
     assert!(w.tabs.is_empty());
@@ -93,7 +95,7 @@ fn session_layout() {
     let p = c(&path);
     let mut ses = Session::new();
     let tabs: [&[u8]; 2] = [b"/w/a.c", b"/w/b.c"];
-    let w = ses.add_workspace(b"/w", &[], None, false, 0, &tabs);
+    let w = ses.add_workspace(b"/w", &[], None, false, SortMode::Name, &tabs);
     w.preview_tabs = Some(cstr("[1*]"));
     w.editor_tabs = Some(cstr("H:0.400([0*!],[0])"));
     let mut l = SavedLayout::new(b"Session");
@@ -102,7 +104,7 @@ fn session_layout() {
     l.main_frac = 0.3;
     l.terminals = cstr("H:0.500(T,T2)");
     w.panels = Some(l);
-    ses.add_workspace(b"/old", &[], None, false, 0, &tabs); // nothing more saved
+    ses.add_workspace(b"/old", &[], None, false, SortMode::Name, &tabs); // nothing more saved
     assert!(session_save(&ses, &p).is_ok());
 
     let ses = session_load(&p).expect("session");

@@ -35,12 +35,11 @@ mod vte {
     use crate::support::iterate;
     use crate::support::panels_app::{self, app, Panels, CHROME, SHOWS};
     use gtk4::{Notebook, Paned};
-    use lookin::core::app_events::{
-        app_emit, app_events_subscribe, app_layout_hold, app_layout_release, APP_EVENT_LAYOUT_CHANGED,
-    };
+    use lookin::core::app_events::AppEvent;
+    use lookin::core::app_events::{app_emit, app_events_subscribe, app_layout_hold, app_layout_release};
     use lookin::core::app_types::Tab;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::open_untitled;
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::move_tab;
     use lookin::terminal::terminal::terminal_workspace_shown;
     use lookin::workspace::editor_layout::editor_layout_apply;
@@ -50,7 +49,7 @@ mod vte {
 
     fn setup() {
         let app = panels_app::setup(&Panels::BASE);
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(layout_history_on_change));
     }
 
     fn teardown() {
@@ -63,7 +62,7 @@ mod vte {
     }
 
     fn tab_in(nb: &Notebook) -> Tab {
-        open_untitled(app(), Some(nb), EDITOR_MODE_NOTEPAD, None).expect("a tab")
+        open_untitled(app(), Some(nb), EditorMode::Notepad, None).expect("a tab")
     }
 
     /// Entries in a workspace's history (struct LayoutHistory starts with
@@ -112,7 +111,7 @@ mod vte {
         {
             let ws = &app.workspaces[app.current_ws.get() as usize];
             ws.files_vis.set(!ws.files_vis.get());
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app, AppEvent::LayoutChanged);
         }
     }
 
@@ -153,7 +152,7 @@ mod vte {
         wait_length(0, 2);
         assert_eq!(length(0), 2);
         assert_eq!(CHROME.get(), 2);
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
         spin(250);
         assert_eq!(length(0), 2);
         assert_eq!(CHROME.get(), 2);
@@ -164,12 +163,12 @@ mod vte {
         let enb: Notebook = to(app.editor_notebook.get().unwrap());
         let a = tab_in(&enb);
         let b = tab_in(&enb);
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
+        app_emit(app, AppEvent::LayoutChanged); // the tabs in the panel: a step
         wait_length(0, plain + 1);
         let before = length(0);
         assert_eq!(before, plain + 1);
         editor_layout_apply(app, b"H:0.500([0],[0])");
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
         wait_length(0, before + 1);
         assert_eq!(length(0), before + 1);
         assert!(is_split());
@@ -197,13 +196,13 @@ mod vte {
         settle_history();
         let without_c = length(0);
         let c = tab_in(left);
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
         wait_length(0, without_c + 1);
         settle_history();
         let with_c = length(0);
         assert_eq!(with_c, without_c + 1);
         move_tab(app, &c, &notebook_of(&b), -1, false);
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
         wait_length(0, with_c + 1);
         assert_eq!(length(0), with_c + 1);
         layout_history_back(app);

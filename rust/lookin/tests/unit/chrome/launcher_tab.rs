@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::{GestureClick, ListView, Orientation, SearchEntry, SingleSelection, StringObject, Widget, Window};
 use lookin::chrome::launcher_tab::*;
 use lookin::core::app_types::{App, VirtualLayout};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_notebooks::new_notebook;
 use lookin::preview::browser::browser_available;
 use lookin::widgets::dialog::window_overlay_new;
@@ -64,7 +64,7 @@ fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(2);
     app.current_ws.set(0);
-    app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Notepad);
     app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
     app.text_view.set(Some(text.upcast_ref()));
@@ -195,7 +195,7 @@ fn open() {
     assert!(launcher_at(app, 1).is_none());
     assert_eq!(app.editors.borrow().len(), 1);
     let tab = app.editors.borrow()[0].clone();
-    assert_eq!(tab.mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(tab.mode.get(), EditorMode::Vim);
     assert_eq!(nb.page_num(&tab.container.get().unwrap()), Some(1));
     assert_eq!(nb.current_page(), Some(1));
     // A click on Notepad, and on the web browser (left as it is without

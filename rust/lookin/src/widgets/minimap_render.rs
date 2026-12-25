@@ -10,6 +10,7 @@
 //! the C made, in the same order (the tests compare renders).
 
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::line_diff;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_rust_data};
 use crate::preview::pdf_page::PdfPage;
@@ -50,8 +51,6 @@ const RESIZE_SETTLE_US: i64 = 120 * 1000;
 /// Lines drawn per step of the idle fill, and the time one fill call may take
 const FILL_LINES: c_int = 32;
 const FILL_BUDGET_US: i64 = 4000;
-
-use crate::core::file_types::{FILE_KIND_PDF, FILE_KIND_PRESENTATION};
 
 /// The state of a render (fields in cells: no borrow is held across a call
 /// into GTK, which may come back here)
@@ -150,7 +149,7 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
         return true;
     }
     crate::gtk_glue::rust_data::<_, App>(view, "app").is_some_and(|app| {
-        !preview_state_raw(*app) && matches!(preview_state_kind(*app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
+        !preview_state_raw(*app) && matches!(preview_state_kind(*app), FileKind::Pdf | FileKind::Presentation)
     })
 }
 

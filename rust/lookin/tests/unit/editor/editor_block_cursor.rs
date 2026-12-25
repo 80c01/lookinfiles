@@ -16,10 +16,10 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Widget, Window};
 use lookin::core::app_types::{EditorTab, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_block_cursor::{
     emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set,
 };
-use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 
 pub const SUITE: Suite =
     Suite { name: "editor_block_cursor", display: true, cases: &[("block", block)], init: Some(init), ..Suite::BASE };
@@ -43,7 +43,7 @@ fn world_init(text: &str) -> World {
     tab.buffer.set(Some(&buffer));
     st.reset(&tab);
     st.plant(&tab);
-    tab.mode.set(EDITOR_MODE_EMACS);
+    tab.mode.set(EditorMode::Emacs);
     let view = TextView::with_buffer(&buffer);
     tab.view.set(Some(view.upcast_ref()));
     let scroll = ScrolledWindow::new();

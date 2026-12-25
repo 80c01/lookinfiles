@@ -27,7 +27,7 @@ use gtk4::glib::{self, ControlFlow};
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, ScrolledWindow, TextBuffer, TextIter, TextView, Window};
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
 use lookin::editor::editor_latex::{
     editor_latex_attach, editor_latex_env_command, editor_latex_handle_key, editor_latex_match_pair,
@@ -40,7 +40,7 @@ use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -164,7 +164,7 @@ fn mark(w: &Label, key: &CStr) {
     set_data_ptr(w, key, 1usize as *mut c_void);
 }
 
-fn world_new(text: &str, path: Option<&str>, mode: c_int) -> World {
+fn world_new(text: &str, path: Option<&str>, mode: EditorMode) -> World {
     let app = app_new();
     let main_win = Window::new();
     main_win.set_default_size(500, 300);
@@ -320,7 +320,7 @@ fn files() {
         (None, false),
     ];
     for (path, latex) in files {
-        let w = &world_new("x|", path, EDITOR_MODE_NOTEPAD);
+        let w = &world_new("x|", path, EditorMode::Notepad);
         assert_eq!(key(w, gd::GDK_KEY_b, CTL), latex);
         assert_text(w, if latex { "x\\textbf{|}" } else { "x|" });
         plain_set(buf(w), "\\begin{a}\\end{a}");
@@ -333,7 +333,7 @@ fn files() {
         world_free(w);
     }
     // No mode state, no buffer: nothing
-    let w = &world_new("x|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("x|", Some("/p/a.tex"), EditorMode::Notepad);
     mode_state_take(&w.tab);
     assert!(!key(w, gd::GDK_KEY_b, CTL));
     w.st.plant(&w.tab);
@@ -342,7 +342,7 @@ fn files() {
     w.tab.buffer.set(Some(&w.buffer));
     assert_text(w, "x|");
     // Org-mode: nothing
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EditorMode::Orgmode);
     assert!(!key(w, gd::GDK_KEY_b, CTL));
     assert!(!key(w, gd::GDK_KEY_Return, 0));
     world_free(w);
@@ -352,7 +352,7 @@ fn commands() {
     if no_display() {
         return;
     }
-    let w = &world_new("a |bold| c", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("a |bold| c", Some("/p/a.tex"), EditorMode::Notepad);
     assert!(key(w, gd::GDK_KEY_B, CTL)); // Caps Lock
     assert_text(w, "a \\textbf{bold}| c");
     // One undo step
@@ -381,7 +381,7 @@ fn env_command() {
     if no_display() {
         return;
     }
-    let w = &world_new("|", Some("/p/a.tex"), EDITOR_MODE_VIM);
+    let w = &world_new("|", Some("/p/a.tex"), EditorMode::Vim);
     let mut error = None;
     // Empty line: no break around
     assert!(env(w, Some(" figure "), Some(&mut error)));
@@ -428,7 +428,7 @@ fn enter() {
     if no_display() {
         return;
     }
-    let w = &world_new("  \\begin{itemize}|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("  \\begin{itemize}|", Some("/p/a.tex"), EditorMode::Notepad);
     assert!(key(w, gd::GDK_KEY_Return, 0));
     assert_text(w, "  \\begin{itemize}\n      |\n  \\end{itemize}");
     // Tabs indent with a tab
@@ -448,11 +448,11 @@ fn enter() {
     assert!(!key(w, gd::GDK_KEY_Return, ALT));
     assert_text(w, "\\begin{a}|");
     // Emacs
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     assert!(key(w, gd::GDK_KEY_Return, 0));
     assert_text(w, "\\begin{a}\n    |\n\\end{a}");
     // Vim: in Insert mode only
-    w.tab.mode.set(EDITOR_MODE_VIM);
+    w.tab.mode.set(EditorMode::Vim);
     set_text(buf(w), "\\begin{a}|");
     assert!(!key(w, gd::GDK_KEY_Return, 0));
     vim_feed(&w.vim, 'A' as u32); // Insert mode, at the line end
@@ -474,7 +474,7 @@ fn emacs() {
     if no_display() {
         return;
     }
-    let w = &world_new("  \\begin{a}\n  x\n    |", Some("/p/a.tex"), EDITOR_MODE_EMACS);
+    let w = &world_new("  \\begin{a}\n  x\n    |", Some("/p/a.tex"), EditorMode::Emacs);
     // C-c ]: on a blank line, the indentation replaced
     assert!(key(w, gd::GDK_KEY_c, CTL));
     events_are("[C-c-]");
@@ -566,7 +566,7 @@ fn emacs() {
 fn prime(w: &World) {
     assert!(env(w, Some("itemize"), None));
     let mode = w.tab.mode.get();
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     key(w, gd::GDK_KEY_c, CTL);
     key(w, gd::GDK_KEY_m, CTL);
     answer_prompt(Some("emph"));
@@ -579,7 +579,7 @@ fn emacs_prompts() {
     if no_display() {
         return;
     }
-    let w = &world_new("|", Some("/p/a.tex"), EDITOR_MODE_EMACS);
+    let w = &world_new("|", Some("/p/a.tex"), EditorMode::Emacs);
     prime(w);
     key(w, gd::GDK_KEY_c, CTL);
     assert!(key(w, gd::GDK_KEY_e, CTL));
@@ -671,7 +671,7 @@ fn notepad_dialogs() {
     if no_display() {
         return;
     }
-    let w = &world_new("|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("|", Some("/p/a.tex"), EditorMode::Notepad);
     prime(w);
     assert!(chord(w, gd::GDK_KEY_e, CTL, None, 0));
     assert!(!w.st.np_chord_k);
@@ -731,7 +731,7 @@ fn moves() {
         return;
     }
     //                           0          11      19         30
-    let w = &world_new("\\begin{a}\n\\begin{b}\nx|\n\\end{b}\n\\end{a}\n", Some("/p/a.tex"), EDITOR_MODE_EMACS);
+    let w = &world_new("\\begin{a}\n\\begin{b}\nx|\n\\end{b}\n\\end{a}\n", Some("/p/a.tex"), EditorMode::Emacs);
     // C-M-a: the \begin around; again: the outer one
     assert!(key(w, gd::GDK_KEY_a, CTL | ALT));
     assert_text(w, "\\begin{a}\n|\\begin{b}\nx\n\\end{b}\n\\end{a}\n");
@@ -761,7 +761,7 @@ fn moves() {
     assert!(!key(w, gd::GDK_KEY_a, CTL));
     assert!(!key(w, gd::GDK_KEY_e, ALT));
     // Notepad Ctrl+Shift+\ / |: the partner, else the \begin around
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
     set_text(buf(w), "\\begin{a}\nx\n\\e|nd{a}");
     assert!(key(w, gd::GDK_KEY_bar, CTL | SHF));
     assert_text(w, "|\\begin{a}\nx\n\\end{a}");
@@ -828,7 +828,7 @@ fn linked() {
     if no_display() {
         return;
     }
-    let w = &world_new("\\begin{ab}\nx\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\nx\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 9); // \begin{ab|}
     type_text(w, "c");
     assert_text(w, "\\begin{abc|}\nx\n\\end{abc}");
@@ -848,7 +848,7 @@ fn linked() {
     world_free(w);
 
     // From the \end; the cursor at the name's end stays linked
-    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_EMACS);
+    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EditorMode::Emacs);
     cursor_at(w, 18); // \end{ab|}
     type_text(w, "x");
     type_text(w, "y");
@@ -860,7 +860,7 @@ fn linked() {
     world_free(w);
 
     // An edit in the partner (not at the cursor) ends the link: not undone
-    let w = &world_new("\\begin{ab}\nxx\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\nxx\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 8);
     let mut it = iter_at(w, 21);
     insert(w, &mut it, "z");
@@ -873,7 +873,7 @@ fn linked() {
     world_free(w);
 
     // The name broken (a brace typed) ends the link
-    let w = &world_new("\\begin{ab}\nxx\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\nxx\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 8);
     type_text(w, "}");
     type_text(w, "d");
@@ -881,7 +881,7 @@ fn linked() {
     world_free(w);
 
     // A line without \begin or \end: no link; two names on one line
-    let w = &world_new("\\begin{a}\\end{a} \\begin{b} x\n\\end{b}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{a}\\end{a} \\begin{b} x\n\\end{b}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 25); // \begin{b|}
     type_text(w, "b");
     assert_text(w, "\\begin{a}\\end{a} \\begin{bb|} x\n\\end{bb}");
@@ -891,7 +891,7 @@ fn linked() {
     world_free(w);
 
     // The caller's iterator is valid after the partner changed
-    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 16); // \end{a|}
     let mut it = iter_at(w, 16);
     insert(w, &mut it, "bc");
@@ -908,14 +908,14 @@ fn linked() {
     world_free(w);
 
     // The { before the name deleted: the link ends
-    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 7); // \begin{|ab}
     backspace(w);
     type_text(w, "x");
     assert_text(w, "\\beginx|ab}\n\\end{ab}");
     world_free(w);
     // The } after it deleted: the link ends
-    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 9); // \begin{ab|}
     let mut a = iter_at(w, 9);
     let mut b = iter_at(w, 10);
@@ -925,7 +925,7 @@ fn linked() {
     world_free(w);
     // The cursor moved off the name (to a line without \begin / \end): an
     // edit in the name afterwards is not mirrored
-    let w = &world_new("\\begin{ab}\nx\n\\end{ab}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{ab}\nx\n\\end{ab}", Some("/p/a.tex"), EditorMode::Notepad);
     cursor_at(w, 8);
     cursor_at(w, 11);
     let mut it = iter_at(w, 8);
@@ -939,7 +939,7 @@ fn linked() {
     world_free(w);
 
     // Not LaTeX: no link
-    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.bib"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.bib"), EditorMode::Notepad);
     cursor_at(w, 8);
     type_text(w, "b");
     assert_text(w, "\\begin{ab|}\n\\end{a}");
@@ -950,7 +950,7 @@ fn linked_vim_and_views() {
     if no_display() {
         return;
     }
-    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EDITOR_MODE_VIM);
+    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EditorMode::Vim);
     // Vim's own undo replays edits: their partners come with them
     vim_feed_keys(&w.vim, b"lllllllaxy\x1b");
     assert_text(w, "\\begin{ax|y}\n\\end{axy}" /* Escape: back one */);
@@ -959,7 +959,7 @@ fn linked_vim_and_views() {
     world_free(w);
 
     // Two views of the buffer: each renames once
-    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
+    let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EditorMode::Notepad);
     let tab2 = tab_new(w.app, w.tab.path.get().map(|p| String::from_utf8(p).unwrap()).as_deref());
     tab2.mode.set(w.tab.mode.get());
     tab2.buffer.set(Some(&w.buffer));

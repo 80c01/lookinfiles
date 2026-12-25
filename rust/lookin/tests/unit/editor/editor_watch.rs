@@ -18,7 +18,7 @@ use gtk4::prelude::*;
 use gtk4::{Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
@@ -283,7 +283,7 @@ fn reload() {
     put("r.txt", b"alpha\nbeta\ngamma\n");
     let t = tab_new(&w, "r.txt", "alpha\nbeta\ngamma");
     let split = tab_on(&w, "r.txt", &buffer(&t));
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     editor_watch_record(&t);
     // Errors
     put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
@@ -324,7 +324,7 @@ fn reload() {
     // Latin-1, the cursor clamped to the shorter line then the last line
     put("r.txt", b"caf\xe9\nab\n");
     place(&t, 1, 4);
-    t.mode.set(EDITOR_MODE_EMACS);
+    t.mode.set(EditorMode::Emacs);
     assert!(reload_tab(w.app, &t, true));
     check_text(&t, "café\nab");
     assert_eq!(cursor(&t), 7);
@@ -338,7 +338,7 @@ fn reload() {
     calls_clear();
     put("r.txt", b"x\n");
     place(&t, 1, 1);
-    t.mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EditorMode::Orgmode);
     assert!(reload_tab(w.app, &t, true));
     assert_eq!(cursor(&t), 1);
     put("r.txt", b"x\n\nlong line\n");
@@ -350,7 +350,7 @@ fn reload() {
                  [r.txt: Reverted buffer 'r.txt' 0]",
     );
     // Notepad, without notice; without app: only this tab's fields
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EditorMode::Notepad);
     t.name.clear();
     put("r.txt", b"n\r\n");
     assert!(reload_tab(w.app, &t, true));
@@ -418,7 +418,7 @@ fn check() {
     assert_eq!(button(&t, 2).label().as_deref(), Some("Keep"));
     // Other modes: no banner; messages once, again when forced
     use_hooks(0);
-    t.mode.set(EDITOR_MODE_VIM);
+    t.mode.set(EditorMode::Vim);
     editor_watch_sync_view(&t);
     assert!(banner_text(&t, &mut shown).is_none());
     check_tab(w.app, &t, false); // this stamp reported already (in Notepad: no message)
@@ -430,12 +430,12 @@ fn check() {
     put("c.txt", b"c4\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: W11: Warning: File \"c.txt\" has changed since editing started (use :e! to reload) 1]");
-    t.mode.set(EDITOR_MODE_EMACS);
+    t.mode.set(EditorMode::Emacs);
     put("c.txt", b"c5\n");
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt changed on disk; type M-x revert-buffer to reload 0]");
     drop_file("c.txt");
-    t.mode.set(EDITOR_MODE_ORGMODE);
+    t.mode.set(EditorMode::Orgmode);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt no longer exists on disk 0]");
     // The hook's auto reload: a clean Emacs buffer reloaded, or not
@@ -449,7 +449,7 @@ fn check() {
     check_calls("[c.txt: Reverted buffer 'c.txt' 0]");
     // A reload failing: the conflict, the error
     put("c.txt", b"\x01\x00\xff");
-    t.mode.set(EDITOR_MODE_NOTEPAD);
+    t.mode.set(EditorMode::Notepad);
     check_tab(w.app, &t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(&t, &mut shown).as_deref(), Some("This file changed on disk."));
@@ -520,9 +520,9 @@ fn check_all() {
     let other = tab_new(&w, "u.txt", "u");
     passive.name.set(Some(b"passive"));
     passive.view_passive.set(true);
-    active.mode.set(EDITOR_MODE_VIM);
-    passive.mode.set(EDITOR_MODE_EMACS);
-    other.mode.set(EDITOR_MODE_EMACS);
+    active.mode.set(EditorMode::Vim);
+    passive.mode.set(EditorMode::Emacs);
+    other.mode.set(EditorMode::Emacs);
     editor_watch_check_all(w.app); // records
     put("s.txt", b"s2\n");
     editor_watch_check_all(w.app);

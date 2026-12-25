@@ -4,22 +4,20 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-use crate::core::app_events::{
-    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_paths::app_is_note;
-use crate::core::app_types::{App, EditorMode, EditorTab, Tab, VirtualLayout};
+use crate::core::app_types::{App, EditorTab, Tab, VirtualLayout};
 use crate::core::file_types::{
     file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable, file_kind_of_path,
     is_org_file,
 };
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{
     app_window, tab_alive, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view,
-    EditorMoveDirection, EDITOR_MODE_ORGMODE,
+    EditorMoveDirection,
 };
 use crate::editor::editor_modes::{
     editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status, editor_tab_file_text,
@@ -224,8 +222,8 @@ fn show_box(app: App, b: Option<gtk4::Widget>, dedicated: bool) {
             ws.editor_dedicated.set(true);
         }
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::LayoutRebuilt);
 }
 
 /// The panel a new tab goes to shows
@@ -487,13 +485,13 @@ fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
     set_last_focused(app, Some(tab));
     if let Some(b) = app.editor_box.get().filter(|_| app.editor_dedicated.get()) {
         b.set_visible(true);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let Some(ws) = current_ws(app) {
         ws.notebook_page.set(page as c_int);
     }
     viewer_minimap_update(app);
-    app_emit(app, APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
+    app_emit(app, AppEvent::ChromeChanged); // the split button shows with a tab
 }
 
 /// Open full (named name): a page of its own (the hook), else a tab
@@ -534,8 +532,8 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
         if let Some(v) = app.viewer_box.get().filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             v.set_visible(true);
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, AppEvent::ChromeChanged);
+            app_emit(app, AppEvent::LayoutRebuilt);
         }
         if let Some(nb) = preview_notebook(app) {
             nb.set_current_page(Some(0));
@@ -614,7 +612,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     // show it as one more, empty, line
     let final_break = text_encoding::final_break(text);
     let is_buffer = app_is_note(full);
-    let mode = if is_org_file(name.unwrap_or_default()) { EDITOR_MODE_ORGMODE } else { app.default_editor_mode.get() };
+    let mode = if is_org_file(name.unwrap_or_default()) { EditorMode::Orgmode } else { app.default_editor_mode.get() };
     {
         let t = &tab;
         t.path.set(Some(full));
@@ -867,7 +865,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
             editor_save_note(app, &t);
             app.file_dirty.set(false);
             if !editor_preview_paused(app, viewed.as_deref()) {
-                app_emit(app, APP_EVENT_PREVIEW_STALE);
+                app_emit(app, AppEvent::PreviewStale);
             }
             break;
         }
@@ -889,7 +887,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
         // The application outlives its main loop
         gtk4::glib::idle_add_local_once(move || {
             STATUS_PENDING.set(false);
-            app_emit(app, APP_EVENT_STATUS_CHANGED);
+            app_emit(app, AppEvent::StatusChanged);
         });
     }
     viewer_minimap_update(app);
@@ -993,7 +991,7 @@ pub fn editor_close(app: App, tab: &Tab) {
                 preview_state::set_file(app, Some(&closed_path), Some(crate::glib::basename(&closed_path)));
             }
             app.file_dirty.set(false);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app, AppEvent::PreviewStale);
         }
     }
 }
@@ -1187,7 +1185,7 @@ fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
 /// or to the preview notebook
 pub fn set_dedicated(app: App, dedicated: bool) {
     let Some(preview) = app.notebook.get() else { return };
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     // Each move makes the moved tab current: keep the current one instead
     let keep_page = dock_page_to_keep(app, dedicated);
     let keep = tabs(app).into_iter().filter(|t| keep_page.is_some() && t.container.get() == keep_page).last();
@@ -1211,7 +1209,7 @@ pub fn set_dedicated(app: App, dedicated: bool) {
     }
 
     update_panel_visibilities(app);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::LayoutRebuilt);
     viewer_minimap_update(app);
 
     match (&keep_nb, &keep_page) {
@@ -1267,8 +1265,8 @@ pub fn update_preview_after_save(app: App, tab: &Tab) {
         fs_watch::watch_file(app, path.as_deref());
     }
     app.file_dirty.set(false);
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::PreviewStale);
+    app_emit(app, AppEvent::StatusChanged);
     latex_build_saved(app, path.as_deref());
 }
 
@@ -1297,7 +1295,7 @@ fn save_current_impl(app: App, check_disk: bool) -> bool {
                 b.set_modified(false);
             }
             label_update(tab);
-            app_emit(app, APP_EVENT_FILES_CHANGED);
+            app_emit(app, AppEvent::FilesChanged);
             update_preview_after_save(app, tab);
             if let Some(v) = tab_view(tab) {
                 v.grab_focus();

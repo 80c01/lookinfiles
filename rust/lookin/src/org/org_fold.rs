@@ -5,7 +5,7 @@
 //! The state is an OrgFold in the application's Ext.
 
 use crate::core::app_events::app_emit;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::preview::preview_state;
@@ -27,7 +27,7 @@ fn fold_with<R>(app: App, f: impl FnOnce(&mut OrgFold) -> R) -> R {
 
 fn refresh_org_preview(app: App) -> bool {
     if is_org_file(&preview_state::path(app).unwrap_or_default()) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
         return true;
     }
     false

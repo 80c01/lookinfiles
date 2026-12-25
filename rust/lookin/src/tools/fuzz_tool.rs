@@ -12,11 +12,10 @@
 //! A process handles its inputs one after the other and writes each one in a
 //! file first: what a crash leaves there is the input that made it.
 
-use crate::core::file_types::FILE_KIND_TEXT;
+use crate::core::file_types::FileKind;
 use crate::formats::zip_reader::ZipReader;
 use crate::glib::path_bytes;
 use crate::preview::preview_formats::preview_format_build_file;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -217,7 +216,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 /// parsers the viewer calls elsewhere (mail, media, text)
 fn read_all(path: &Path, name: &str, data: &[u8]) {
     let full = path_bytes(path);
-    let mut kind: c_int = FILE_KIND_TEXT;
+    let mut kind = FileKind::Text;
     for raw in [false, true] {
         let _ = preview_format_build_file(&full, name.as_bytes(), TEXT_LIMIT, raw, None, Some(&mut kind));
     }

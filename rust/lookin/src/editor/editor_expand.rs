@@ -16,9 +16,8 @@ use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{
-    tab_app, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
-};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, tab_vim};
 use crate::gettext::tr_static_cstr;
@@ -257,7 +256,7 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
 pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: c_int) -> bool {
     let Some(t) = tab_of(tab) else { return false };
     let Some(x) = expand_of(&t, true) else { return false };
-    if tab.mode.get() == EDITOR_MODE_ORGMODE {
+    if tab.mode.get() == EditorMode::Orgmode {
         return false;
     }
     expand_run(&t, &x, grow_it, count.max(1))
@@ -343,13 +342,13 @@ pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifi
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    if mode == EDITOR_MODE_NOTEPAD {
+    if mode == EditorMode::Notepad {
         return alt
             && shift
             && !ctrl
             && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint);
     }
-    if mode == EDITOR_MODE_EMACS {
+    if mode == EditorMode::Emacs {
         return ctrl
             && !alt
             && !shift

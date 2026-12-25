@@ -4,8 +4,10 @@
 //! text built there, and the result put in the preview on the interface
 //! thread. Results are kept in a cache and shown again at once.
 
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{
     file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media, file_kind_label,
 };
@@ -34,7 +36,7 @@ use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_folding::{preview_folding_shown, preview_folding_state};
 use crate::preview::preview_formats::{
-    kind, preview_format_build, preview_format_has_builder, preview_format_has_raw_builder, preview_format_hex_dump,
+    preview_format_build, preview_format_has_builder, preview_format_has_raw_builder, preview_format_hex_dump,
     preview_format_reads_file, PreviewInput,
 };
 use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
@@ -60,9 +62,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
-use crate::core::file_types::{
-    FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_VIDEO, FILE_SNIFF_BYTES,
-};
+use crate::core::file_types::FILE_SNIFF_BYTES;
 
 /// The text encodings named here
 const UTF8: &CStr = c"UTF-8";
@@ -90,7 +90,7 @@ struct TextPreviewTaskData {
 
     // Results populated by the worker thread
     /// detected from the first bytes
-    kind: c_int,
+    kind: FileKind,
     /// GIO content type of text files (syntax highlighting)
     content_type: Option<CString>,
     fsize: i64,
@@ -168,7 +168,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     }
     // A table sorted or filtered: all of a local file, up to a limit (the
     // builders of these kinds read the file themselves)
-    let reads_itself = matches!(td.kind, kind::SPREADSHEET | kind::OLE | kind::DATABASE);
+    let reads_itself = matches!(td.kind, FileKind::Spreadsheet | FileKind::Ole | FileKind::Database);
     let (threshold, head_bytes) = if td.table.is_some() && !reads_itself && !vfs_is_remote(full) {
         (PREVIEW_TABLE_MAX_BYTES as i64, PREVIEW_TABLE_MAX_BYTES)
     } else {
@@ -189,7 +189,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     let structured = preview_format_has_builder(td.kind) && (!td.render_raw || preview_format_has_raw_builder(td.kind));
 
     if file_kind_is_media(td.kind) {
-        let player = td.kind == FILE_KIND_VIDEO || td.kind == FILE_KIND_AUDIO;
+        let player = td.kind == FileKind::Video || td.kind == FileKind::Audio;
         // remote: a copy to open
         match preview_source_local(full, player, Some(cancel)) {
             Ok(local) => td.local = local.map(|l| crate::glib::cstring(&l)),
@@ -328,13 +328,13 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     if !td.render_raw && td.doc.is_none() {
         let text = td.utf8_text.as_deref().unwrap_or_default();
         match td.kind {
-            FILE_KIND_MARKDOWN => {
+            FileKind::Markdown => {
                 td.md = Some(markdown_parse(text.to_bytes(), Some(full), td.preview, Some(name), td.fsize, true));
             }
-            FILE_KIND_HTML => {
+            FileKind::Html => {
                 td.md = Some(html_parse(text.to_bytes(), Some(full), td.preview, Some(name), td.fsize));
             }
-            FILE_KIND_ORG => {
+            FileKind::Org => {
                 let (md, lines) = org_render_parse(
                     text.to_bytes(),
                     Some(td.full.to_bytes()),
@@ -425,7 +425,7 @@ fn text_preview_display(td: &TextPreviewTaskData) -> (DisplayKind, usize) {
     if let Some(doc) = &td.doc {
         return (DisplayKind::Doc, doc.text().len());
     }
-    let rendered = !td.render_raw && matches!(td.kind, FILE_KIND_MARKDOWN | FILE_KIND_HTML | FILE_KIND_ORG);
+    let rendered = !td.render_raw && matches!(td.kind, FileKind::Markdown | FileKind::Html | FileKind::Org);
     (if rendered { DisplayKind::Rendered } else { DisplayKind::Text }, td.text_len())
 }
 
@@ -440,8 +440,8 @@ fn display_text_preview(app: App, td: &TextPreviewTaskData) {
 }
 
 /// A PDF or a picture: rendered by its own worker, under a new cancellable
-fn has_own_worker(kind: c_int) -> bool {
-    file_kind_is_media(kind) && kind != FILE_KIND_AUDIO && kind != FILE_KIND_VIDEO
+fn has_own_worker(kind: FileKind) -> bool {
+    file_kind_is_media(kind) && kind != FileKind::Audio && kind != FileKind::Video
 }
 
 /// The cancellable is still the current preview's
@@ -533,7 +533,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     preview_state_set_slides(app, doc.is_some_and(|d| d.paged) && !error);
 
     if preview_state::is_path(app, full) && preview_state::set_detected(app, td.kind, td.encoding, content_type) {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
     }
 
     if file_kind_is_media(td.kind) && !error {
@@ -566,9 +566,9 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         return;
     }
 
-    let is_md = td.kind == FILE_KIND_MARKDOWN && !td.render_raw;
-    let is_html = td.kind == FILE_KIND_HTML && !td.render_raw;
-    let is_org = td.kind == FILE_KIND_ORG && !td.render_raw;
+    let is_md = td.kind == FileKind::Markdown && !td.render_raw;
+    let is_html = td.kind == FileKind::Html && !td.render_raw;
+    let is_org = td.kind == FileKind::Org && !td.render_raw;
     let mut code = false;
     if is_md || is_html || is_org {
         viewer_language(Some(&buffer), None, None);
@@ -636,7 +636,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         whole: preview_full_wanted(app, Some(&full_path)),
         page: if render_raw { 0 } else { preview_state_page(app) },
         zoom: preview_state_zoom(app),
-        kind: 0,
+        kind: FileKind::Text,
         content_type: None,
         fsize: 0,
         raw_len: 0,

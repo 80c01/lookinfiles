@@ -3,10 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK,
-};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::{
@@ -14,7 +14,6 @@ use crate::explorer::bookmarks::{
     bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected, bookmarks_new_folder,
     bookmarks_toggle_collapse_expand, bookmarks_toggle_sort,
 };
-use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::{tr, tr_static_cstr};
@@ -74,7 +73,7 @@ pub fn bookmarks_activate_selected(app: App) {
     // A saved workspace opens in a new workspace (session_bookmark.rs)
     if session_target_id(&target).is_some() {
         app.session_open_target.set(Some(&target));
-        emit(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK);
+        emit(app, AppEvent::OpenWorkspaceBookmark);
         return;
     }
 
@@ -82,7 +81,7 @@ pub fn bookmarks_activate_selected(app: App) {
     // (deep_search_bookmark.rs)
     if deep_search_target_id(&target).is_some() {
         app.deep_search_open_target.set(Some(&target));
-        emit(app, APP_EVENT_OPEN_SEARCH_BOOKMARK);
+        emit(app, AppEvent::OpenSearchBookmark);
         return;
     }
 
@@ -123,13 +122,13 @@ pub fn bookmarks_activate_selected(app: App) {
         return;
     }
 
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app, SidebarView::Files);
     navigate_to_path(app, &target);
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
 pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+    if explorer_view(app) != SidebarView::Bookmarks {
         return false;
     }
     let ctrl = state & GDK_CONTROL_MASK != 0;
@@ -172,7 +171,7 @@ pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         }
         _ => return false,
     }
-    app.nav_prefix.set(0); // NAV_PREFIX_NONE
+    app.nav_prefix.set(NavPrefix::None);
     true
 }
 
@@ -193,13 +192,13 @@ fn run_menu_action(app: App, action: c_int) {
         BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
         BM_ACTION_SAVE_WORKSPACE => {
             app.session_save_ws.set(app.current_ws.get());
-            emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+            emit(app, AppEvent::SaveWorkspaceBookmark);
         }
         _ => {}
     }
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -254,7 +253,7 @@ fn bm_menu_separator(container: &gtk4::Box) {
 }
 
 fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) || !bookmarks_loaded(app) {
+    if explorer_view(app) != SidebarView::Bookmarks || !bookmarks_loaded(app) {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };

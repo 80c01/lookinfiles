@@ -11,18 +11,24 @@ use crate::code::code_complete::{code_complete_attach, code_complete_handle_key}
 use crate::code::code_help::{code_help_attach, code_help_on_key};
 use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
-use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_paths::app_is_note;
+use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::core::app_types::{App, EditorMode};
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::core::remote_path;
 use crate::core::text_encoding;
+use crate::core::view_modes::EditorMode;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
+use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_defs::{
     app_base_dir, app_tabs, app_window, tab_buffer, tab_container, tab_name, tab_path, tab_unsaved, tab_view,
 };
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_emacs::{
     emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key,
 };
@@ -50,7 +56,6 @@ use crate::editor::editor_watch::{
     editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
 };
 use crate::editor::file_save::file_save_text;
-use crate::explorer::nav_keys::{nav_keys_lookup, NOTEPAD, PREFIX_NONE, TAB_NEXT, TAB_PREV, VIM};
 use crate::gettext::{ntr, tr};
 use crate::glib::{
     basename, build_filename, dirname, path_is_absolute, printf, printf_strs, printf_u, unichar_isalnum,
@@ -70,10 +75,9 @@ use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 // Case changes (editor_modes.rs)
-pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
 
 fn is_emacs_like(mode: EditorMode) -> bool {
-    mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
+    mode == EditorMode::Emacs || mode == EditorMode::Orgmode
 }
 
 /// A C string of bytes (without NUL in them)
@@ -222,7 +226,7 @@ fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
             return buffer.iter_at_mark(&mark);
         }
     }
-    if tab.mode.get() == EDITOR_MODE_VIM {
+    if tab.mode.get() == EditorMode::Vim {
         if let Some(it) = vim_cursor(tab) {
             return it; // not the selection end in visual mode
         }
@@ -319,15 +323,15 @@ pub fn editor_save_tab_as(app: App, tab: &Tab, new_path: &[u8]) -> bool {
     editor_watch_retarget(tab);
 
     editor_tab_label_update(tab);
-    app_emit(app, APP_EVENT_FILES_CHANGED);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::FilesChanged);
+    app_emit(app, AppEvent::StatusChanged);
 
     let (line_count, char_count) = buffer.map_or((0, 0), |b| (b.line_count(), b.end_iter().offset()));
 
     editor_modes_update_status(tab);
     if is_emacs_like(tab.mode.get()) {
         emacs_echo(tab, &text_of(&[b"Wrote ", remote_path::display(app, &full_path).as_slice()].concat()));
-    } else if tab.mode.get() == EDITOR_MODE_VIM {
+    } else if tab.mode.get() == EditorMode::Vim {
         vim_echo(tab, &format!("\"{}\" {line_count}L, {char_count}B written", text_of(name)));
     } else {
         message_bytes(tab, &printf_strs(&tr("Saved to %s"), &[name]));
@@ -431,7 +435,7 @@ fn g_case(c: char, f: fn(u32) -> u32) -> char {
     char::from_u32(f(c as u32)).unwrap_or(c)
 }
 
-pub fn editor_mode_change_case(tab: &Tab, mode: c_int) {
+pub fn editor_mode_change_case(tab: &Tab, mode: CaseChange) {
     let Some(buffer) = tab_buffer(tab) else { return };
 
     let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
@@ -448,17 +452,17 @@ pub fn editor_mode_change_case(tab: &Tab, mode: c_int) {
     let mut first_word = true;
     for c in text.chars() {
         let mut c = c;
-        if mode == CASE_LOWER {
+        if mode == CaseChange::Lower {
             c = g_case(c, unichar_tolower);
-        } else if mode == CASE_UPPER {
+        } else if mode == CaseChange::Upper {
             c = g_case(c, unichar_toupper);
-        } else if mode == CASE_TOGGLE {
+        } else if mode == CaseChange::Toggle {
             if unichar_islower(c as u32) {
                 c = g_case(c, unichar_toupper);
             } else if unichar_isupper(c as u32) {
                 c = g_case(c, unichar_tolower);
             }
-        } else if mode == CASE_CAPITALIZE {
+        } else if mode == CaseChange::Capitalize {
             if unichar_isalpha(c as u32) {
                 c = if first_word { g_case(c, unichar_toupper) } else { g_case(c, unichar_tolower) };
                 first_word = false;
@@ -850,7 +854,7 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: c_int) {
     let Some((label, entry, mut shown)) = with_state(tab, |s| {
         let (free, label, entry) = if is_emacs_like(mode) {
             (nothing_pending(s) && s.emacs_mini_mode == EMACS_MINI_NONE, &s.emacs_mb_echo, None)
-        } else if mode == EDITOR_MODE_VIM {
+        } else if mode == EditorMode::Vim {
             (!s.vim_echo_sticky && !s.vim_ctrl_w, &s.vim_cl_echo, s.vim_cl_entry.clone())
         } else {
             (!s.np_chord_k, &s.np_status_label, None)
@@ -863,7 +867,7 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: c_int) {
     if entry.is_some_and(|e| e.get_visible()) {
         return; // the Vim command line
     }
-    let notepad = !is_emacs_like(mode) && mode != EDITOR_MODE_VIM;
+    let notepad = !is_emacs_like(mode) && mode != EditorMode::Vim;
     let clear = if notepad { tr("Ready").to_string_lossy().into_owned() } else { String::new() };
     editor_info_update_line_diag(app, tab, label.as_ref(), &clear, line_zero, Some(&mut shown));
     with_state(tab, |s| s.diag_shown = shown);
@@ -924,8 +928,8 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x
 
 fn can_auto_complete(tab: &Tab) -> bool {
     match tab.mode.get() {
-        EDITOR_MODE_ORGMODE => false,
-        EDITOR_MODE_VIM => vim_is_inserting(tab),
+        EditorMode::Orgmode => false,
+        EditorMode::Vim => vim_is_inserting(tab),
         _ => true,
     }
 }
@@ -1024,7 +1028,7 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
         return;
     };
     tab.mode.set(mode);
-    if mode == EDITOR_MODE_ORGMODE {
+    if mode == EditorMode::Orgmode {
         tab.text_mode.set(false);
     }
 
@@ -1033,7 +1037,7 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
     show_box(&np_box, false);
     show_box(&emacs_box, false);
     show_box(&vim_box, false);
-    if mode != EDITOR_MODE_VIM {
+    if mode != EditorMode::Vim {
         vim_deactivate(tab);
     }
 
@@ -1051,7 +1055,7 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
             view_monospace(v, true);
             v.set_overwrite(false);
         }
-    } else if mode == EDITOR_MODE_VIM {
+    } else if mode == EditorMode::Vim {
         show_box(&vim_box, true);
         if let Some(v) = &view {
             view_monospace(v, true);
@@ -1066,7 +1070,7 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
 
     editor_modes_update_status(tab);
     editor_watch_sync_view(tab);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
 /// The text written to tab's file (a Vim tab with 'fixeol' ends its last
@@ -1078,7 +1082,7 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
         until_nul(b.text(&start, &end, true).as_bytes()).to_vec()
     });
     let mut fb: &'static CStr = tab.final_break.get().unwrap_or(c"");
-    if fb.is_empty() && !text.is_empty() && tab.mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) {
+    if fb.is_empty() && !text.is_empty() && tab.mode.get() == EditorMode::Vim && vim_fixeol_enabled(tab) {
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(tab.line_ending.get().map(CStr::to_bytes));
         tab.final_break.set(Some(fb));
@@ -1095,7 +1099,7 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
 }
 
 fn watch_hook_auto_reload(tab: &Tab) -> bool {
-    if tab.mode.get() == EDITOR_MODE_VIM {
+    if tab.mode.get() == EditorMode::Vim {
         return vim_autoread_enabled(tab);
     }
     if is_emacs_like(tab.mode.get()) {
@@ -1105,7 +1109,7 @@ fn watch_hook_auto_reload(tab: &Tab) -> bool {
 }
 
 fn watch_hook_notify(tab: &Tab, msg: &str, is_error: bool) {
-    if tab.mode.get() == EDITOR_MODE_VIM {
+    if tab.mode.get() == EditorMode::Vim {
         if is_error {
             vim_echo_error(tab, msg);
         } else {
@@ -1190,11 +1194,11 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
     // Next / previous tab keys of the tab's mode that take no prefix (Vim and
     // Notepad Ctrl+PgDn / Ctrl+PgUp, Notepad Ctrl+Tab); gt and C-x <right>
     // go through the Vim engine and the Emacs C-x prefix
-    if tab.mode.get() == EDITOR_MODE_VIM || tab.mode.get() == EDITOR_MODE_NOTEPAD {
-        let style = if tab.mode.get() == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
-        let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, None);
-        if action == TAB_NEXT || action == TAB_PREV {
-            editor_modes_step_tab(tab, if action == TAB_NEXT { 1 } else { -1 });
+    if tab.mode.get() == EditorMode::Vim || tab.mode.get() == EditorMode::Notepad {
+        let style = if tab.mode.get() == EditorMode::Vim { NavStyle::Vim } else { NavStyle::Notepad };
+        let action = nav_keys_lookup(style, NavPrefix::None, keyval, state, None);
+        if action == NavAction::TabNext || action == NavAction::TabPrev {
+            editor_modes_step_tab(tab, if action == NavAction::TabNext { 1 } else { -1 });
             return true;
         }
     }
@@ -1203,16 +1207,16 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
         if orgmode_editor_handle_key(app, tab, keyval, state) {
             return true;
         }
-        if tab.mode.get() == EDITOR_MODE_VIM {
+        if tab.mode.get() == EditorMode::Vim {
             return vim_handle_key(tab, keyval, state);
         }
         return emacs_handle_key(tab, keyval, state);
     }
 
-    if tab.mode.get() == EDITOR_MODE_EMACS {
+    if tab.mode.get() == EditorMode::Emacs {
         return emacs_handle_key(tab, keyval, state);
     }
-    if tab.mode.get() == EDITOR_MODE_VIM {
+    if tab.mode.get() == EditorMode::Vim {
         return vim_handle_key(tab, keyval, state);
     }
     notepad_handle_key(tab, keyval, state)
@@ -1264,7 +1268,7 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
     if focus.is_none() || focus != tab.view.get() || mode_state(tab).is_none() {
         return false;
     }
-    (tab.mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state))
+    (tab.mode.get() == EditorMode::Vim && vim_claims_key(tab, keyval, state))
         || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
         || editor_fold_claims_key(tab, keyval, state)
         || editor_expand_claims_key(tab, keyval, state)
@@ -1292,7 +1296,7 @@ pub fn editor_modes_cancel_pending(tab: &Tab) {
         return;
     };
     argument_end(tab);
-    if tab.mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) {
+    if tab.mode.get() == EditorMode::Vim && vim_cancel_pending(tab) {
         had = false; // the Vim command line is cleared
     }
     if had {
@@ -1311,7 +1315,7 @@ pub fn message_str(tab: &Tab, msg: &str) {
     let mode = tab.mode.get();
     if is_emacs_like(mode) {
         emacs_echo(tab, msg);
-    } else if mode == EDITOR_MODE_VIM {
+    } else if mode == EditorMode::Vim {
         vim_echo(tab, msg);
     } else if let Some(label) = label {
         editor_info_clear_diag_classes(label.upcast_ref());

@@ -5,6 +5,7 @@
 
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
+use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::rectangle_rows;
 use crate::editor::editor_emacs_base::*;
@@ -13,7 +14,6 @@ use crate::editor::editor_emacs_move::{
     before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right,
 };
 use crate::editor::editor_lines::editor_lines_toggle_comment;
-use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_UPPER};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::text_fill::{fill, follow, is_break, is_item};
 use gtk4::prelude::*;
@@ -396,11 +396,11 @@ pub fn set_fill_column(tab: &Tab, arg: Option<c_int>) {
 }
 
 /// A text in another case
-fn cased(text: &str, case: c_int) -> String {
+fn cased(text: &str, case: CaseChange) -> String {
     let mut inside = false;
     text.chars()
         .map(|c| {
-            let upper = case == CASE_UPPER || case == CASE_CAPITALIZE && !inside;
+            let upper = case == CaseChange::Upper || case == CaseChange::Capitalize && !inside;
             inside = c.is_alphanumeric() || c == '\'' && in_prose();
             if upper {
                 c.to_uppercase().to_string()
@@ -413,7 +413,7 @@ fn cased(text: &str, case: c_int) -> String {
 
 /// M-u M-l M-c: the next n words, or those before; point goes after the next
 /// ones
-pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
+pub fn change_case(tab: &Tab, case: CaseChange, n: c_int) {
     let Some(b) = writable(tab) else { return };
     let p = point(&b);
     let to = moved(&p, n, word_right, word_left);
@@ -428,7 +428,7 @@ pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
 }
 
 /// C-x C-u / C-x C-l: the case of the region, or of its rectangle
-pub fn region_case(tab: &Tab, case: c_int) {
+pub fn region_case(tab: &Tab, case: CaseChange) {
     let Some(b) = writable(tab) else { return };
     let Some((s, e)) = region(tab) else { return no_region(tab) };
     let parts = rectangle_rows(tab).unwrap_or_else(|| vec![(s, e)]);

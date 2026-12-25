@@ -7,13 +7,12 @@
 use crate::core::app_types::App;
 use crate::core::path_kind::PathKind;
 use crate::core::path_kind::{path_kind_check, path_kind_lookup};
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_tree};
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::prelude::*;
-
-use crate::core::app_types::SIDEBAR_VIEW_BOOKMARKS;
 
 /// A URL target ("https://..."), not a path
 pub fn bookmark_target_is_uri(target: &[u8]) -> bool {
@@ -46,7 +45,7 @@ pub fn bookmark_icon_apply(row: &RowObj) {
 /// The kind of path read: relabel its rows when it changed
 fn on_checked(path: &[u8], old_kind: PathKind, new_kind: PathKind, app: App) {
     // (the application outlives the main loop)
-    if old_kind == new_kind || explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+    if old_kind == new_kind || explorer_view(app) != SidebarView::Bookmarks {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };

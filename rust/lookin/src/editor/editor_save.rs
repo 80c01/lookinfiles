@@ -5,7 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{App, Tab};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
@@ -44,7 +45,7 @@ fn written(app: App, tab: &Tab, edited: bool, result: Result<(), gtk4::glib::Err
         b.set_modified(false);
     }
     editor_tab_label_update(tab);
-    app_emit(app, APP_EVENT_FILES_CHANGED);
+    app_emit(app, AppEvent::FilesChanged);
     update_preview_after_save(app, tab);
     true
 }
@@ -162,7 +163,7 @@ pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
         saved += 1;
     }
     if saved > 0 {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
+        app_emit(app, AppEvent::FilesChanged);
     }
     saved
 }

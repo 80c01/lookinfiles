@@ -2,14 +2,15 @@
 //! its row, always first and outside the folders, with its disks below
 //! (disk_volumes); opening its files or a disk in the explorer, mounting,
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
-//! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
+//! (AppEvent::FilesChanged) when a disk comes or goes.
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_store::set_current_remote;
@@ -30,7 +31,6 @@ pub const LOCAL_DISKS_ROW: &CStr = c"machine_disks";
 const MACHINE: &str = "local_machine";
 const DISKS_ROW: &str = "machine_disks";
 const DISK_ROW: &str = "disk";
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 
 thread_local! {
     /// The disks listed by the last local_machine_append_row(), the volume
@@ -45,7 +45,7 @@ thread_local! {
     static CHANGED_IDLE: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -61,8 +61,8 @@ fn on_monitor_changed() {
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(200), || {
         CHANGED_IDLE.set(None);
         let Some(app) = APP.get() else { return };
-        if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-            emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+        if explorer_view(app) == SidebarView::Remote {
+            emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
         }
     });
     CHANGED_IDLE.set(Some(id));
@@ -232,9 +232,9 @@ fn local_folder(app: App) -> Vec<u8> {
 /// Make the current workspace local and show dir in the files view
 pub fn local_machine_open_dir(app: App, dir: &[u8]) {
     local_machine_make_current(app);
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app, SidebarView::Files);
     reload_directory(app, dir);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Make the current workspace local and show its files: the folder already
@@ -245,7 +245,7 @@ pub fn local_machine_open(app: App) {
 
 fn open_terminal_in(app: App, dir: &[u8]) {
     local_machine_make_current(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     terminal_open(app, false, Some(dir));
 }
 

@@ -14,6 +14,7 @@ use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::glib as g;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -40,8 +41,6 @@ const LANG_NONE: c_int = 0;
 const LANG_C: c_int = 1;
 /// CODE_SYM_VARIABLE
 const SYM_VARIABLE: c_int = 5;
-/// EDITOR_MODE_ORGMODE
-const MODE_ORGMODE: c_int = 3;
 
 /// CodeCompleteCanAutoFunc
 pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
@@ -620,7 +619,7 @@ pub fn code_complete_hide(tab: &Tab) {
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
 pub fn code_complete_trigger(_app: App, tab: &Tab) {
     let Some(cc) = comp_of(tab) else { return };
-    if tab_buffer(tab).is_none() || tab.mode.get() == MODE_ORGMODE {
+    if tab_buffer(tab).is_none() || tab.mode.get() == EditorMode::Orgmode {
         return;
     }
     start_completion(&cc, None, true);
@@ -695,7 +694,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
     if cc.applying.get() || passive || !cc.has_focus() {
         return;
     }
-    if mode == MODE_ORGMODE || !code_nav_is_code(&tab) {
+    if mode == EditorMode::Orgmode || !code_nav_is_code(&tab) {
         return;
     }
     if !cc.auto_allowed() {

@@ -8,7 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
 use crate::theme::fonts::fonts_family;
@@ -731,7 +732,7 @@ fn on_chess_key_press(tab: &ChessTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, AppEvent::CloseTab);
         return Stop;
     }
 

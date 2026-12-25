@@ -20,7 +20,8 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, PasswordEntry, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
@@ -362,7 +363,7 @@ fn setup(mux: bool) {
     if APP.get().is_none() {
         let app = app_new();
         APP.set(Some(app));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
         let win = new_window(app);
         win.set_default_size(600, 500);
         win.set_child(Some(&window_overlay_new(Some(Label::new(Some("x")).upcast_ref()))));

@@ -6,9 +6,9 @@
 
 use crate::support::Suite;
 use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
@@ -36,7 +36,7 @@ fn on_stale(_app: App) {
 
 fn new_app(path: Option<&str>) -> App {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     if path.is_some() {
         set_file(app, path.map(str::as_bytes), Some(b"x"));
     }

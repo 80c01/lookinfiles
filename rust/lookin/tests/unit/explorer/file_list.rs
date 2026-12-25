@@ -20,12 +20,12 @@ use crate::support::gui::{child as nth_child, markup_text, to, tooltip, visible}
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation};
-use lookin::core::app_events::{
-    app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    APP_EVENT_STATUS_CHANGED,
-};
-use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::App;
+use lookin::core::file_types::FileKind;
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
@@ -42,7 +42,6 @@ use lookin::explorer::file_list_nav::{
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -335,20 +334,20 @@ fn setup(dir: &str) {
         win.set_default_size(600, 900);
         win.set_child(Some(&bx));
         win.present();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+        app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+        app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     }
     let app = app();
     cancel_listing_scans(app);
     settle();
     app.expanded_paths.borrow_mut().clear();
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     app.show_hidden.set(false);
-    app.sort_mode.set(0);
+    app.sort_mode.set(SortMode::Name);
     app.base_dir.set(Some(at(dir).as_bytes())); // first: the git scan that follows reads it
-    populate_tree(app, at(dir).as_bytes(), false, 0);
+    populate_tree(app, at(dir).as_bytes(), false, SortMode::Name);
     settle();
     notice_clear(app);
     note_reload(app);
@@ -664,12 +663,12 @@ fn activate() {
     // as the preview knows it (the file's kind not read again)
     reset_calls();
     preview_state::set_file(app(), Some(at("d/f.txt").as_bytes()), Some(b"f.txt"));
-    preview_state::set_detected(app(), FILE_KIND_VIDEO, None, None);
+    preview_state::set_detected(app(), FileKind::Video, None, None);
     select(&find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
-    preview_state::set_detected(app(), FILE_KIND_TEXT, None, None);
+    preview_state::set_detected(app(), FileKind::Text, None, None);
     // An image: the viewer shown, the preview in front
     reset_calls();
     app().viewer_box.get().unwrap().set_visible(false);
@@ -691,7 +690,7 @@ fn activate() {
     assert_eq!(calls(), "");
 }
 
-fn sidebar_view() -> c_int {
+fn sidebar_view() -> SidebarView {
     app().sidebar_view.get()
 }
 
@@ -701,12 +700,12 @@ fn views() {
     }
     setup("d");
     call(toggle_bookmarks_view);
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_BOOKMARKS);
+    assert_eq!(sidebar_view(), SidebarView::Bookmarks);
     call(toggle_bookmarks_view); // again: back to the files
     settle();
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(sidebar_view(), SidebarView::Files);
     call(toggle_remote_view);
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_REMOTE);
+    assert_eq!(sidebar_view(), SidebarView::Remote);
     // Back to the files from a view other than the bookmarks: the first row
     // selected, then the listing read again selects the entry selected
     // before
@@ -718,11 +717,11 @@ fn views() {
     assert!(calls().contains("[selection a]"));
     call(toggle_remote_view);
     call(toggle_bookmarks_view); // from another view: that view
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_BOOKMARKS);
+    assert_eq!(sidebar_view(), SidebarView::Bookmarks);
     // The parent from another view: back to the files
     call(go_to_parent_directory);
     settle();
-    assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
+    assert_eq!(sidebar_view(), SidebarView::Files);
     assert_eq!(base_dir(), "/d");
 }
 

@@ -12,10 +12,12 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
 use crate::gtk_glue::set_rust_data;
 use crate::widgets::focus_route;
@@ -314,10 +316,10 @@ impl PreviewTagbar {
             self.app.settings_update(|s| s.preview_tagbar = self.wanted.get());
             save_setting(self.app);
         }
-        app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(self.app, AppEvent::LayoutChanged);
     }
 
-    fn panel_action(&self, action: c_int) {
+    fn panel_action(&self, action: NavAction) {
         let list = self.pane().list().upcast::<gtk4::Widget>();
         focus_route::panel_action(self.app, Some(&list), action);
     }
@@ -458,7 +460,7 @@ pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> bool 
         pt.chord_k.set(true);
         return true;
     }
-    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NAV_PREFIX_NONE {
+    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NavPrefix::None {
         pt.toggle(true);
         return true;
     }

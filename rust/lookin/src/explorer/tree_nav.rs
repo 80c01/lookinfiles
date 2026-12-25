@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use gtk4::prelude::{Cast, ObjectExt};
@@ -196,20 +197,19 @@ pub fn tree_nav_unblock_selection_handler(app: App) {
     block_selection_handler(app, false);
 }
 
-/// The view of the explorer panel (SIDEBAR_VIEW_...), None without the
-/// application
-pub fn explorer_view(app: App) -> Option<c_int> {
-    Some(app.sidebar_view.get())
+/// The view of the explorer panel
+pub fn explorer_view(app: App) -> SidebarView {
+    app.sidebar_view.get()
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
-pub fn explorer_set_view(app: App, view: c_int) -> bool {
+/// Switch the explorer panel to view; true when it changed
+pub fn explorer_set_view(app: App, view: SidebarView) -> bool {
     tree_nav_set_view(app, view)
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
-pub fn tree_nav_set_view(app: App, view: c_int) -> bool {
-    if explorer_view(app).is_none_or(|v| v == view) {
+/// Switch the explorer panel to view; true when it changed
+pub fn tree_nav_set_view(app: App, view: SidebarView) -> bool {
+    if explorer_view(app) == view {
         return false;
     }
     app.sidebar_view.set(view);

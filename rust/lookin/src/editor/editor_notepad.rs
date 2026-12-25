@@ -15,7 +15,8 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_test;
@@ -841,7 +842,7 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     }
     if keyval == key(gdk::GDK_KEY_F6) && !ctrl {
         // F6 / Shift+F6: next / previous panel
-        app_emit(app, if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
+        app_emit(app, if shift { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel });
         return true;
     }
     if keyval == key(gdk::GDK_KEY_F3) && !ctrl {

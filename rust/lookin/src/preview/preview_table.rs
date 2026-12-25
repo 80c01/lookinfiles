@@ -5,13 +5,14 @@
 //! one below the other), the filter of all of them, and for a table shown
 //! alone the column sorted by and its direction.
 //! The state is kept per file for the session; each change builds the preview
-//! again in its worker (APP_EVENT_PREVIEW_STALE, PreviewInput.table) and shows
+//! again in its worker (AppEvent::PreviewStale, PreviewInput.table) and shows
 //! it from its first row, at the same place sideways (a table sorted among
 //! others: where the view was).
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::preview::preview_doc::{PreviewColumn, PreviewDoc, TableSort, TableView};
@@ -201,7 +202,7 @@ fn change(app: App, to_top: bool, edit: impl FnOnce(&mut TableView)) {
     if same_sheet {
         t.fill_bar(); // (else once the sheet is there)
     }
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
+    app_emit(app, AppEvent::PreviewStale);
 }
 
 /// Put the bar above content (the preview's text area); returns the box to

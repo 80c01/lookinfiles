@@ -14,9 +14,11 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
@@ -39,9 +41,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// SIDEBAR_GAMES (the Games view of the sidebar, defined by the C test)
-const SIDEBAR_GAMES: c_int = 4;
-
 fn init() {
     setenv("LANGUAGE", "C");
 }
@@ -61,7 +60,7 @@ fn on_chrome(_app: App) {
 
 fn world_init() -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     crate::support::app::with_tree(app);
     let left = keep(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
     app.left_vbox.set(Some(left.upcast_ref()));
@@ -259,7 +258,7 @@ fn sequence() {
     assert!(app.game_mode_just_unlocked.get());
     assert!((&app.workspaces)[0].games_unlocked.get());
     assert!(!(&app.workspaces)[1].games_unlocked.get());
-    assert_eq!(app.sidebar_view.get(), SIDEBAR_GAMES);
+    assert_eq!(app.sidebar_view.get(), SidebarView::Games);
     assert!(!app.help_window.get().unwrap().get_visible());
     assert!(app.left_vbox.get().unwrap().get_visible());
     assert_eq!(notebook(app).current_page(), Some(0));
@@ -378,7 +377,7 @@ fn view() {
     // Not in the Games view: nothing
     games_refresh(app);
     assert_eq!(n_children(&tree.root()), 0);
-    app.sidebar_view.set(SIDEBAR_GAMES);
+    app.sidebar_view.set(SidebarView::Games);
     CHROME.set(0);
     games_refresh(app);
     assert_eq!(CHROME.get(), 1);

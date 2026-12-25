@@ -11,7 +11,7 @@ use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
 use crate::core::file_types::file_family_name;
-use crate::core::file_types::FILE_FAMILY_OTHER;
+use crate::core::file_types::FileFamily;
 use crate::core::remote_disks::Disk;
 use crate::core::wsl_distros::{self, Distro};
 use crate::explorer::explorer_row::RowObj;
@@ -438,8 +438,8 @@ pub fn preview_summary_search_lines(
     if let Some(name) = nonempty(p(&saved.name)) {
         add_field(&mut lines, &tr("Name"), name);
     }
-    if saved.family >= 0 && saved.family < FILE_FAMILY_OTHER {
-        add_field(&mut lines, &tr("Category"), file_family_name(saved.family).to_bytes());
+    if let Some(family) = saved.family.filter(|&f| f != FileFamily::Other) {
+        add_field(&mut lines, &tr("Category"), file_family_name(family).to_bytes());
     } else if let Some(ext) = nonempty(p(&saved.extensions)) {
         add_field(&mut lines, &tr("Extensions"), ext);
     }

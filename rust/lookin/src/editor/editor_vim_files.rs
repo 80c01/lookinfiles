@@ -5,7 +5,8 @@
 
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_nav::{code_nav_jump, code_nav_remember};
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
@@ -186,7 +187,7 @@ pub fn write(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], force: bool,
     if let Err(e) = file_save_text(&path, &text) {
         return Err([b"E212: Cannot open file for writing: ".as_slice(), &path, b": ", e.message().as_bytes()].concat());
     }
-    app_emit(app, APP_EVENT_FILES_CHANGED);
+    app_emit(app, AppEvent::FilesChanged);
     Ok(report(basename(&path), l2 - l1 + 1, text.len()))
 }
 
@@ -276,7 +277,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
         }
     }
     if others > 0 {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
+        app_emit(app, AppEvent::FilesChanged);
     }
     written += others;
     match error {

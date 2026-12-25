@@ -12,6 +12,7 @@ use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_progra
 use lookin::core::vfs::*;
 use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
 use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
+use lookin::core::view_modes::SortMode;
 use lookin::explorer::dir_scan::dir_scan_read;
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
@@ -44,8 +45,6 @@ pub const SUITE: Suite = Suite {
 const G_FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
-// DirScanSort (explorer/dir_scan.rs)
-const DIR_SCAN_SORT_NAME: c_int = 0;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<PathBuf> = OnceLock::new();
@@ -293,7 +292,7 @@ fn dir_scan() {
     mount(m, &remote);
 
     let mc = c(&mnt);
-    let node = dir_scan_read(mc.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    let node = dir_scan_read(mc.to_bytes(), false, SortMode::Name, None, None);
     assert!(!node.unreadable);
     assert_eq!(node.entries.len(), 3); // no .hidden
     assert_eq!(node.entries[0].name.to_str().ok(), Some("zdir")); // folders first
@@ -302,13 +301,13 @@ fn dir_scan() {
     assert_eq!(node.entries[1].size, 1);
 
     let missing = c(&mnt.join("missing"));
-    let node = dir_scan_read(missing.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    let node = dir_scan_read(missing.to_bytes(), false, SortMode::Name, None, None);
     assert!(node.unreadable);
 
     let _ = std::fs::remove_file(&sock); // no master (and a new connection): unreadable, never the local folder
     unmount(m);
     mount(m, &remote);
-    let node = dir_scan_read(mc.to_bytes(), false, DIR_SCAN_SORT_NAME, None, None);
+    let node = dir_scan_read(mc.to_bytes(), false, SortMode::Name, None, None);
     assert!(node.unreadable);
     unmount(m);
 }

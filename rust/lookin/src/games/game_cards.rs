@@ -10,7 +10,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::games::game_rand::game_rand;
@@ -907,7 +908,7 @@ fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, AppEvent::CloseTab);
         return Stop;
     }
 

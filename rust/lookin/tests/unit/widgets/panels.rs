@@ -12,9 +12,11 @@ use crate::support::gui::{children, click_of, first, label_text, press, release,
 use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::core::nav_keys::NavStyle;
+use lookin::core::view_modes::EditorMode;
 use lookin::widgets::panels::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
@@ -27,7 +29,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavStyle (nav_keys.rs)
-use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
 thread_local! {
     static EMITS: Cell<c_uint> = const { Cell::new(0) };
@@ -47,14 +48,14 @@ fn css(w: &impl IsA<Widget>, class: &str) -> bool {
 
 fn nav_style() {
     let app = crate::support::app::app_new();
-    app.default_editor_mode.set(EDITOR_MODE_VIM);
-    assert_eq!(app_nav_style(app), NAV_STYLE_VIM);
-    app.default_editor_mode.set(EDITOR_MODE_EMACS);
-    assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
-    app.default_editor_mode.set(EDITOR_MODE_ORGMODE);
-    assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
-    app.default_editor_mode.set(9);
-    assert_eq!(app_nav_style(app), NAV_STYLE_NOTEPAD);
+    app.default_editor_mode.set(EditorMode::Vim);
+    assert_eq!(app_nav_style(app), NavStyle::Vim);
+    app.default_editor_mode.set(EditorMode::Emacs);
+    assert_eq!(app_nav_style(app), NavStyle::Emacs);
+    app.default_editor_mode.set(EditorMode::Orgmode);
+    assert_eq!(app_nav_style(app), NavStyle::Emacs);
+    app.default_editor_mode.set(EditorMode::Notepad);
+    assert_eq!(app_nav_style(app), NavStyle::Notepad);
     assert_eq!(explorer_default_width(app), 0);
     assert!(!panels_resizing(app));
     panels_free(app);
@@ -206,7 +207,7 @@ fn drag() {
     }
     let app = crate::support::app::app_new();
     EMITS.with(|e| e.set(0));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app.num_workspaces.set(1);
     app.current_ws.set(0);
     let ws = &app.workspaces[0];

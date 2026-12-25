@@ -21,10 +21,8 @@ use crate::support::gui::{controllers, first, focus, is, parent, to, visible, wi
 use crate::support::{setenv, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{glib, graphene, Button, GestureDrag, Label, Notebook, Orientation, Paned, TextView, Widget, Window};
-use lookin::core::app_events::{
-    app_events_subscribe, app_layout_held, app_layout_release, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_LAYOUT_REBUILT,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout_release};
 use lookin::core::app_slots::Slot;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
@@ -155,9 +153,9 @@ fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(2);
     app.current_ws.set(0);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
     let vbox = || gtk4::Box::new(Orientation::Vertical, 0);
     let root = gtk4::Box::new(Orientation::Horizontal, 0);
     let (left, tree) = (vbox(), Button::with_label("tree"));

@@ -22,7 +22,7 @@ use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
+use lookin::core::view_modes::EditorMode;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::path::PathBuf;
@@ -277,12 +277,12 @@ fn signature() {
     assert_eq!(card(&w), "int add(int a, int b)  (1 of 2)");
 
     // Emacs: a message, the parameter in brackets
-    w.tab.mode.set(EDITOR_MODE_EMACS);
+    w.tab.mode.set(EditorMode::Emacs);
     log_clear();
     sig(&w);
     answer(SIGNATURE, 1, 2, 18, Some(SIG));
     assert_eq!(log(), "message int add(int a, [int b]);");
-    w.tab.mode.set(EDITOR_MODE_NOTEPAD);
+    w.tab.mode.set(EditorMode::Notepad);
 
     // No server: the index's signature, the argument in bold
     on_key(&w, gdk::GDK_KEY_Escape);

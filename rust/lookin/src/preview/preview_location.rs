@@ -1,11 +1,11 @@
 //! Path of the value at the cursor of a data preview (preview/preview_location.rs):
 //! PreviewDoc.paths ("$.servers[2].host" in JSON), followed as the cursor
-//! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
+//! moves: the preview bar shows it (AppEvent::PreviewLocation when it
 //! changes), y and Copy Path in the right-click menu copy it.
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
 use crate::gettext::tr;
@@ -79,7 +79,7 @@ fn set_current(app: App, l: &Location, path: Option<CString>) {
         }
         l.current = path;
     }
-    app_emit(app, APP_EVENT_PREVIEW_LOCATION);
+    app_emit(app, AppEvent::PreviewLocation);
 }
 
 fn update_current(app: App) {

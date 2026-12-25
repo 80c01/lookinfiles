@@ -11,11 +11,9 @@
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_open;
-use crate::editor::editor_defs::{
-    app_window, tab_buffer, tab_name, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
-    EDITOR_MODE_VIM,
-};
+use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path, tab_view};
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_modes_private::{
@@ -61,24 +59,24 @@ fn echo_bytes(tab: &Tab, msg: &[u8]) {
 pub fn orgmode_editor_is_org(tab: &Tab) -> bool {
     {
         tab.buffer.is_set()
-            && (tab.mode.get() == EDITOR_MODE_ORGMODE
+            && (tab.mode.get() == EditorMode::Orgmode
                 || (!tab.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
     }
 }
 
-fn tab_mode(tab: &Tab) -> c_int {
+fn tab_mode(tab: &Tab) -> EditorMode {
     tab.mode.get()
 }
 
 fn emacs_like(tab: &Tab) -> bool {
-    matches!(tab_mode(tab), EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE)
+    matches!(tab_mode(tab), EditorMode::Emacs | EditorMode::Orgmode)
 }
 
 /// Show a message in the bar of the tab's mode
 fn org_echo_str(tab: &Tab, msg: &str) {
     match tab_mode(tab) {
-        EDITOR_MODE_VIM => vim_echo(tab, msg),
-        EDITOR_MODE_NOTEPAD => {
+        EditorMode::Vim => vim_echo(tab, msg),
+        EditorMode::Notepad => {
             if let Some(Some(l)) = with_state(tab, |s| s.np_status_label.clone()) {
                 l.set_text(msg);
             }
@@ -1510,7 +1508,7 @@ pub fn orgmode_editor_handle_key(_app: App, tab: &Tab, keyval: c_uint, state: c_
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let can_insert = !(tab.mode.get() == EDITOR_MODE_VIM && !vim_is_inserting(tab));
+    let can_insert = !(tab.mode.get() == EditorMode::Vim && !vim_is_inserting(tab));
 
     if org_prefix(tab) != ORG_PREFIX_NONE {
         return handle_prefix(tab, keyval, state);

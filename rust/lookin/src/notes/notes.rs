@@ -8,8 +8,10 @@
 
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::core::app_events::app_emit;
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::explorer_row::RowObj;
@@ -32,7 +34,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_double, c_int, c_uint, CStr, CString};
 
-use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
 const NOTE_ACTION_OPEN: c_int = 1;
@@ -195,7 +196,7 @@ fn esc(s: &CStr) -> String {
 /// The notebooks with their notes, then the trash, below root (the Notes
 /// view only)
 pub fn notes_append_rows(root: &RowObj, app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(mgr) = notes_snapshot(app) else { return };
@@ -259,7 +260,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
 }
 
 pub fn notes_reexpand(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -281,7 +282,7 @@ pub fn notes_reexpand(app: App) {
 /// Expand / collapse of a notebook or the trash (remembered); false for
 /// other rows
 pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES || notes_mgr_with(app, |_| ()).is_none() {
+    if app.sidebar_view.get() != SidebarView::Notes || notes_mgr_with(app, |_| ()).is_none() {
         return false;
     }
 
@@ -315,7 +316,7 @@ pub(crate) fn notes_select_path(app: App, path: &CStr) {
 }
 
 pub fn notes_refresh(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -331,11 +332,11 @@ pub fn notes_refresh(app: App) {
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
     if row.is_some_and(|row| tree_nav_reveal_quietly(app, &row)) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
     } else {
         select_first_row(app);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -354,7 +355,7 @@ pub(crate) enum Selected {
 
 /// The selected row of the Notes view
 pub(crate) fn notes_selected(app: App) -> Selected {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return Selected::None;
     }
     let Some(row) = tree_nav_selected_row(app) else { return Selected::None };
@@ -413,7 +414,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
 /* ------------------------------------------------------------------------- */
 
 pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return false;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
@@ -465,7 +466,7 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
         _ => return false,
     }
 
-    app.nav_prefix.set(0); // NAV_PREFIX_NONE
+    app.nav_prefix.set(NavPrefix::None);
     true
 }
 
@@ -529,7 +530,7 @@ fn note_menu_separator(bx: &gtk4::Box) {
 }
 
 fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.sidebar_view.get() != SidebarView::Notes {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);

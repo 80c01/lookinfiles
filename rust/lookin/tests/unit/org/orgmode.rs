@@ -15,11 +15,11 @@ use gtk4::gdk::ffi::{
 };
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::gtk_glue::{rust_data, set_rust_data};
 use lookin::org::org_render::OrgLineInfo;
 
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key,
@@ -236,7 +236,7 @@ fn keys() {
     }
     let path = write_org("* TODO a\n- [ ] x\n* b");
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let buffer = gtk4::TextBuffer::new(None);
     app.buffer.set(Some(&buffer));
     let file = path.to_str().unwrap().as_bytes();

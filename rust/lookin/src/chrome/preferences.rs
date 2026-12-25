@@ -7,15 +7,18 @@
 
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, AppData};
 use crate::core::countdown::TimerExpiry;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::settings_store::EditorKeys;
 use crate::core::settings_store::PanelRule;
 use crate::core::settings_store::PlaceRule;
 use crate::core::settings_store::SshChoice;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
 use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static_cstr};
@@ -30,9 +33,6 @@ use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
-
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
 use crate::core::settings_store::{
@@ -102,18 +102,18 @@ fn s(text: &'static CStr) -> &'static str {
     text.to_str().unwrap_or_default()
 }
 
-pub fn preferences_editor_mode(editor: EditorKeys) -> c_int {
+pub fn preferences_editor_mode(editor: EditorKeys) -> EditorMode {
     match editor {
-        EditorKeys::Vim => EDITOR_MODE_VIM,
-        EditorKeys::Emacs => EDITOR_MODE_EMACS,
-        EditorKeys::Notepad => EDITOR_MODE_NOTEPAD,
+        EditorKeys::Vim => EditorMode::Vim,
+        EditorKeys::Emacs => EditorMode::Emacs,
+        EditorKeys::Notepad => EditorMode::Notepad,
     }
 }
 
-fn settings_editor_of(mode: c_int) -> EditorKeys {
+fn settings_editor_of(mode: EditorMode) -> EditorKeys {
     match mode {
-        EDITOR_MODE_VIM => EditorKeys::Vim,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => EditorKeys::Emacs,
+        EditorMode::Vim => EditorKeys::Vim,
+        EditorMode::Emacs | EditorMode::Orgmode => EditorKeys::Emacs,
         _ => EditorKeys::Notepad,
     }
 }
@@ -556,16 +556,16 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
 }
 
 /// The global mode and the mode of new editor tabs become mode
-fn apply_editor_mode(app: App, mode: c_int) {
+fn apply_editor_mode(app: App, mode: EditorMode) {
     if mode == app.default_editor_mode.get() {
         return;
     }
     // Same as picking the global mode in the top bar
     app.default_editor_mode.set(mode);
-    app.nav_prefix.set(NAV_PREFIX_NONE);
+    app.nav_prefix.set(NavPrefix::None);
     app.nav_recenter_step.set(0);
     search_mode_changed(app);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// Save the choices and apply those that apply at once

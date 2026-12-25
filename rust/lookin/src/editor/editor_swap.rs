@@ -5,7 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{emit, layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, layout_begin};
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
@@ -52,8 +53,8 @@ pub fn editor_swap_flip(app: App) {
         ws.editor_first.set(!ws.editor_first.get());
     }
     editor_swap_place(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, AppEvent::ChromeChanged);
+    emit(app, AppEvent::LayoutRebuilt);
 }
 
 /// editor_swap_flip() under its older name

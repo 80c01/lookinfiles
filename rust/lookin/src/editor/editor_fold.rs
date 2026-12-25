@@ -14,9 +14,8 @@ use crate::code::fold_ranges::{
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{
-    app_tabs, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
-};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
@@ -148,7 +147,7 @@ fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
 }
 
 fn folds_of(tab: &Tab) -> Option<F> {
-    if tab.mode.get() == EDITOR_MODE_ORGMODE {
+    if tab.mode.get() == EditorMode::Orgmode {
         return None;
     }
     folds_of_buffer(&tab_buffer(tab)?)
@@ -886,10 +885,10 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool 
     if ctrl && is_letter(keyval, gdk::GDK_KEY_q as c_uint) {
         return false; // Ctrl+Q always quits
     }
-    if mode == EDITOR_MODE_EMACS {
+    if mode == EditorMode::Emacs {
         return prefix_of(tab) != PREFIX_NONE;
     }
-    mode == EDITOR_MODE_NOTEPAD
+    mode == EditorMode::Notepad
         && chord_waits(tab)
         && ctrl
         && (keyval == gdk::GDK_KEY_0 as c_uint
@@ -912,8 +911,8 @@ pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool 
         return false;
     }
     match mode {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state),
-        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state),
+        EditorMode::Notepad => notepad_key(tab, keyval, state),
+        EditorMode::Emacs => emacs_key(tab, keyval, state),
         _ => false,
     }
 }

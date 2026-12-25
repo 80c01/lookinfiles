@@ -6,8 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{emit, notice};
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::core::wsl_distros;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
@@ -25,7 +27,6 @@ pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
 const WSL: &str = "machine_wsl";
 const WSL_DISTRO: &str = "wsl_distro";
 const LOCAL_MACHINE: &str = "local_machine";
-use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 pub use crate::core::wsl_distros::Distro;
 
@@ -44,8 +45,8 @@ thread_local! {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == SidebarView::Remote {
+        emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
 
@@ -242,7 +243,7 @@ pub fn machine_wsl_terminal_selected(app: App) {
     let argv = [b"wsl.exe".as_slice(), b"-d", &d.name, b"--cd", b"~"].map(<[u8]>::to_vec);
     set_running(&d.name);
     local_machine_make_current(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     terminal_open_command(app, &argv, None);
 }
 

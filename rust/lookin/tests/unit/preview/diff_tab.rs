@@ -27,7 +27,8 @@ use gtk4::{
     Adjustment, Button, Entry, Label, Notebook, Orientation, Popover, ScrolledWindow, Stack, TextView, ToggleButton,
     Widget, Window,
 };
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab, VirtualLayout};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::preview::diff_tab::{
@@ -152,7 +153,7 @@ fn world() -> World {
     bx.append(&other);
     win.set_child(Some(&bx));
     win.present();
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     clear_opened();
     World { app, win, other }
 }

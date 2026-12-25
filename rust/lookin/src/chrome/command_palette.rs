@@ -15,14 +15,16 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::APP_EVENT_QUIT;
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
+use crate::core::view_modes::EditorMode;
 use crate::debug::debug_session::{
     debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint,
 };
 use crate::editor::editor::{editor_close_current, editor_current_tab, editor_toggle_line_numbers};
+use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::editor_fold_run;
 use crate::editor::editor_lines::{
@@ -50,14 +52,12 @@ use std::rc::{Rc, Weak};
 
 const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
-use crate::core::app_types::EDITOR_MODE_NOTEPAD;
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // EditorFoldAction
 use crate::editor::editor_fold::{
     EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_OPEN, EDITOR_FOLD_OPEN_EVERYTHING,
 };
 // ChangeCase
-use crate::editor::editor_modes::{CASE_LOWER, CASE_UPPER};
 
 /// A command: run on the app, and on the current editor tab when it needs
 /// one
@@ -192,10 +192,10 @@ fn c_unindent(_a: App, t: &Tab) {
     editor_mode_indent_selection(t, true);
 }
 fn c_upper(_a: App, t: &Tab) {
-    editor_mode_change_case(t, CASE_UPPER);
+    editor_mode_change_case(t, CaseChange::Upper);
 }
 fn c_lower(_a: App, t: &Tab) {
-    editor_mode_change_case(t, CASE_LOWER);
+    editor_mode_change_case(t, CaseChange::Lower);
 }
 fn c_wrap(_a: App, t: &Tab) {
     editor_mode_toggle_wrap(t);
@@ -257,7 +257,7 @@ fn c_themes(a: App) {
     preferences_show(a, Some("appearance"));
 }
 fn c_quit(a: App) {
-    app_emit(a, APP_EVENT_QUIT);
+    app_emit(a, AppEvent::Quit);
 }
 
 macro_rules! func {
@@ -529,7 +529,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     }
     // Keys: those of Notepad mode, and of the window (an editor command in
     // Vim or Emacs mode has keys of its own: see the help)
-    let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EDITOR_MODE_NOTEPAD);
+    let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EditorMode::Notepad);
     let keys = match c.keys {
         Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
         _ => "",

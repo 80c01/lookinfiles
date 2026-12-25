@@ -17,8 +17,11 @@ use crate::support::{cstr, setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gio::IOErrorEnum;
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use lookin::core::view_modes::SidebarView;
+use lookin::core::view_modes::SortMode;
 use lookin::widgets::dialog::window_overlay_new;
 use lookin::workspace::session::{session_open_workspace, session_restore, session_save_now, session_save_workspace};
 use lookin::workspace::session_store::session_default_path;
@@ -99,8 +102,8 @@ fn ws_state(i: usize) -> String {
         ws.expanded_paths.borrow().len(),
         base_name(text(&ws.selected_path)),
         i32::from(ws.show_hidden.get()),
-        ws.sort_mode.get(),
-        ws.sidebar_view.get()
+        ws.sort_mode.get() as i32,
+        ws.sidebar_view.get() as i32
     )
 }
 
@@ -151,7 +154,7 @@ fn setup(n: c_int) {
     for ws in &app.workspaces[..n as usize] {
         init_workspace(ws);
     }
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
     CHANGED.set(0);
     let _ = std::fs::remove_file(default_path());
 }
@@ -187,7 +190,7 @@ fn save_now() {
     }
     a.selected_path.set(Some(&bytes("a/one.txt")));
     a.show_hidden.set(true);
-    a.sort_mode.set(2);
+    a.sort_mode.set(SortMode::Size);
     a.remote_id.set(Some(b"nowhere")); // no such machine: dropped
     a.files_vis.set(false);
     a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
@@ -195,7 +198,7 @@ fn save_now() {
     let b = &app.workspaces[2];
     b.base_dir.set(Some(&bytes("b")));
     b.selected_path.set(Some(&bytes("b/two.c")));
-    b.sidebar_view.set(1); // bookmarks: no selection kept
+    b.sidebar_view.set(SidebarView::Bookmarks); // bookmarks: no selection kept
     app.current_ws.set(2);
     session_save_now(app);
     let text = session_text().expect("the session saved");

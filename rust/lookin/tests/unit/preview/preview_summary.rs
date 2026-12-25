@@ -5,6 +5,7 @@ use crate::support::{cstr, Suite};
 use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
+use lookin::core::file_types::FileFamily;
 use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::Distro;
 use lookin::explorer::explorer_row::RowObj;
@@ -37,8 +38,7 @@ pub const SUITE: Suite = Suite {
 // DiskVolumeKind (core/disk_volumes.rs)
 const DISK_VOLUME_FIXED: c_int = 1;
 const DISK_VOLUME_REMOVABLE: c_int = 2;
-/// FILE_FAMILY_CODE (core/file_types.rs)
-const FILE_FAMILY_CODE: c_int = 5;
+/// FileFamily::Code (core/file_types.rs)
 use lookin::search::deep_query::DEEP_KIND_FILES;
 
 /// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
@@ -351,7 +351,7 @@ fn saved_search() {
     let mut s = SavedDeepSearch::default();
     s.use_current_folder = true;
     s.name = dup("*.c");
-    s.family = FILE_FAMILY_CODE;
+    s.family = Some(FileFamily::Code);
     s.content = dup("TODO");
     s.content_opts.match_case = true;
     s.content_opts.regex = true;

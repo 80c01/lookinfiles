@@ -12,7 +12,8 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use lookin::games::game_cards::game_cards_create_tab;
@@ -72,7 +73,7 @@ fn world_init(game: Option<&str>) -> World {
 /// deal: solitaire_deal of the application's settings
 fn world_init_deal(game: Option<&str>, deal: c_int) -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     app.settings_update(|s| s.solitaire_deal = deal);
     game_srand(11);
     let tab = game_cards_create_tab(app, game);

@@ -29,7 +29,7 @@ use lookin::code::code_intel::{
 };
 use lookin::code::lsp_actions::LspCodeAction;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
+use lookin::core::view_modes::EditorMode;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
@@ -196,7 +196,7 @@ fn none() {
     // Org-mode: no server even when one is configured
     fake_lsp::serve(Some("c"));
     code_intel_shutdown(w.app);
-    w.tab.mode.set(EDITOR_MODE_ORGMODE);
+    w.tab.mode.set(EditorMode::Orgmode);
     assert!(!provides(&w, CODE_INTEL_START, None));
     world_free(w);
 }

@@ -29,7 +29,7 @@ use gtk4::gdk::ModifierType;
 use gtk4::prelude::*;
 use gtk4::{Adjustment, Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window};
 use lookin::core::app_types::{App, Tab};
-use lookin::core::file_types::FILE_KIND_PDF;
+use lookin::core::file_types::FileKind;
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
 use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
@@ -269,7 +269,7 @@ fn setup() {
     wait_for(Duration::from_secs(5), || tab_view(1).visible_rect().height() != 0);
     // The PDF previewed, its ten pages shown
     set_file("doc.pdf", "doc.pdf");
-    preview_state::set_detected(app, FILE_KIND_PDF, None, None);
+    preview_state::set_detected(app, FileKind::Pdf, None, None);
     render_pdf_preview(app, b"doc.pdf", in_dir("doc.pdf").as_bytes());
     #[cfg(have_poppler)]
     {

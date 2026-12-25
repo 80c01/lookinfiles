@@ -7,12 +7,14 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::jupyter::ipynb_outline::{ipynb_outline_headings, ipynb_outline_same};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
-use crate::widgets::panels::{nav_style, NAV_STYLE_NOTEPAD};
+use crate::widgets::panels::nav_style;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -124,7 +126,7 @@ fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
     tb.scroll_source.replace(Some(id));
 }
 
-fn panel_action(tb: &IpynbTagbar, action: c_int) {
+fn panel_action(tb: &IpynbTagbar, action: NavAction) {
     if let (Some(t), Some(p)) = (tb.tab(), tb.pane()) {
         let list = p.list().upcast::<gtk4::Widget>();
         focus_route::panel_action(t.app(), Some(&list), action);
@@ -160,7 +162,7 @@ fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
             }
         })),
         // The cells have no editing mode: the keys of the global mode
-        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(t.app())))),
+        nav_style: Some(Box::new(move || tab(&w5).map_or(NavStyle::Notepad, |t| nav_style(t.app())))),
         panel_action: Some(Box::new(move |action| {
             if let Some(tb) = w6.upgrade() {
                 panel_action(&tb, action);

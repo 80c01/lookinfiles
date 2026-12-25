@@ -7,7 +7,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::file_types::{file_extension, file_kind_from_name, FILE_KIND_IMAGE};
+use crate::core::file_types::FileKind;
+use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::explorer::archive_tree::archive_tree_is_entry;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
@@ -20,7 +21,7 @@ fn prefetchable(row: &RowObj) -> bool {
     let name = row.name_bytes();
     row.is("file")
         && !row.path_is("")
-        && file_kind_from_name(&name) == FILE_KIND_IMAGE
+        && file_kind_from_name(&name) == FileKind::Image
         && !file_extension(&name).eq_ignore_ascii_case(b"gif")
         && !archive_tree_is_entry(row)
 }

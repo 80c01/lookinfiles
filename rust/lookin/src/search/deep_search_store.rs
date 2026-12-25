@@ -4,6 +4,7 @@
 
 use crate::core::app_paths::app_config_path;
 use crate::core::file_types::file_family_name;
+use crate::core::file_types::FileFamily;
 use crate::gettext::tr;
 use crate::glib::{self, cstring, path_bytes, path_from_bytes, KeyFile};
 use std::ffi::{c_int, CStr, CString};
@@ -11,9 +12,8 @@ use std::ffi::{c_int, CStr, CString};
 const GROUP: &CStr = c"DeepSearch";
 const SEARCH_ID_MAX: usize = 32;
 const TARGET_PREFIX: &[u8] = b"lookinfiles-search://";
-/// Stable config names of FileFamily (FILE_FAMILY_DOCUMENTS .. FILE_FAMILY_PROGRAMS)
+/// Stable config names of FileFamily (FileFamily::Documents .. FileFamily::Programs)
 const FAMILY_KEYS: [&CStr; 7] = [c"documents", c"images", c"videos", c"audio", c"archives", c"code", c"programs"];
-const FAMILY_OTHER: c_int = 7;
 // DeepKind
 const KIND_ANY: c_int = 0;
 const KIND_FILES: c_int = 1;
@@ -28,7 +28,7 @@ pub struct SavedDeepSearch {
     pub use_current_folder: bool,
     pub name: Option<CString>,
     pub extensions: Option<CString>,
-    pub family: c_int,
+    pub family: Option<FileFamily>,
     pub content: Option<CString>,
     pub content_opts: TextSearchOptions,
     pub kind: c_int,
@@ -50,7 +50,7 @@ impl Default for SavedDeepSearch {
             use_current_folder: false,
             name: None,
             extensions: None,
-            family: -1,
+            family: None,
             content: None,
             content_opts: TextSearchOptions::default(),
             kind: KIND_ANY,
@@ -122,8 +122,8 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
     s.name = get_nonempty(&kf, c"name");
     s.family = get_nonempty(&kf, c"category")
         .and_then(|c| FAMILY_KEYS.iter().position(|k| *k == c.as_c_str()))
-        .map_or(-1, |i| i as c_int);
-    if s.family < 0 {
+        .map(|i| FileFamily::ALL[i]);
+    if s.family.is_none() {
         s.extensions = get_nonempty(&kf, c"extensions");
     }
     s.content = get_nonempty(&kf, c"content");
@@ -162,8 +162,8 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
         set_nonempty(c"folder", &s.folder);
     }
     set_nonempty(c"name", &s.name);
-    if (0..FAMILY_OTHER).contains(&s.family) {
-        kf.set_string(GROUP, c"category", FAMILY_KEYS[s.family as usize]);
+    if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
+        kf.set_string(GROUP, c"category", FAMILY_KEYS[family as usize]);
     } else {
         set_nonempty(c"extensions", &s.extensions);
     }
@@ -210,8 +210,8 @@ pub fn saved_deep_search_default_name(s: Option<&SavedDeepSearch>) -> Vec<u8> {
         if let Some(v) = text(&s.name).or_else(|| text(&s.content)).or_else(|| text(&s.extensions)) {
             return v;
         }
-        if (0..FAMILY_OTHER).contains(&s.family) {
-            return file_family_name(s.family).to_bytes().to_vec();
+        if let Some(family) = s.family.filter(|&f| f != FileFamily::Other) {
+            return file_family_name(family).to_bytes().to_vec();
         }
         if !s.use_current_folder {
             if let Some(folder) = text(&s.folder) {

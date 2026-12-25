@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
 use crate::formats::archive_listing::{
     archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR,
@@ -20,44 +21,6 @@ use std::ffi::{c_int, c_uint, CStr};
 
 #[path = "preview_formats_docs.rs"]
 mod docs;
-
-/// FileKind (core/file_types.rs)
-pub(crate) mod kind {
-    use std::ffi::c_int;
-    pub const BINARY: c_int = 8;
-    pub const EXECUTABLE: c_int = 9;
-    pub const DOCUMENT: c_int = 10;
-    pub const SPREADSHEET: c_int = 11;
-    pub const PRESENTATION: c_int = 12;
-    pub const EBOOK: c_int = 13;
-    pub const ARCHIVE: c_int = 14;
-    pub const FONT: c_int = 15;
-    pub const DATABASE: c_int = 16;
-    pub const CERTIFICATE: c_int = 17;
-    pub const CSV: c_int = 18;
-    pub const JSON: c_int = 19;
-    pub const XML: c_int = 20;
-    pub const TOML: c_int = 21;
-    pub const YAML: c_int = 22;
-    pub const NOTEBOOK: c_int = 23;
-    pub const DIFF: c_int = 24;
-    pub const LOG: c_int = 25;
-    pub const CALENDAR: c_int = 26;
-    pub const CONTACT: c_int = 27;
-    pub const DESKTOP: c_int = 28;
-    pub const MANPAGE: c_int = 29;
-    pub const RTF: c_int = 30;
-    pub const OLE: c_int = 31;
-    pub const MAIL: c_int = 32;
-    pub const TRANSLATION: c_int = 33;
-    pub const CLASS: c_int = 34;
-    pub const WASM: c_int = 35;
-    pub const TORRENT: c_int = 36;
-    pub const PYC: c_int = 37;
-    pub const TFM: c_int = 38;
-    pub const PCAP: c_int = 39;
-    pub const PARQUET: c_int = 40;
-}
 
 /// PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN
 const DOC_TEXT: c_int = 0;
@@ -83,7 +46,7 @@ pub struct PreviewInput<'a> {
     /// In bytes, -1 when unknown
     pub size: i64,
     /// FileKind
-    pub kind: c_int,
+    pub kind: FileKind,
     /// Its first bytes (up to FILE_SNIFF_BYTES)
     pub head: &'a [u8],
     /// Its text, valid UTF-8, when it was read as text
@@ -130,7 +93,7 @@ pub(crate) struct Input<'a> {
     pub(crate) path: Option<&'a [u8]>,
     pub(crate) name: &'a [u8],
     pub(crate) size: i64,
-    pub(crate) kind: c_int,
+    pub(crate) kind: FileKind,
     pub(crate) head: &'a [u8],
     /// Its text when it was read as text
     pub(crate) text: Option<&'a [u8]>,
@@ -338,24 +301,24 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
 // --- JSON, XML, TOML, YAML ---
 
 /// The data formats: summary line, truncation note, then the text (folds and paths)
-fn data_builder_for(kind: c_int) -> Option<DataBuild> {
+fn data_builder_for(kind: FileKind) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build as DataBuild),
-        kind::XML => Some(xml_view::xml_view_build as DataBuild),
-        kind::TOML => Some(toml_view::toml_view_build as DataBuild),
-        kind::YAML => Some(yaml_view::yaml_view_build as DataBuild),
+        FileKind::Json => Some(json_view::json_view_build as DataBuild),
+        FileKind::Xml => Some(xml_view::xml_view_build as DataBuild),
+        FileKind::Toml => Some(toml_view::toml_view_build as DataBuild),
+        FileKind::Yaml => Some(yaml_view::yaml_view_build as DataBuild),
         _ => None,
     }
 }
 
 /// The tree of the formats that show one (data_tree.rs); their text view
 /// above is then their raw view (m)
-fn data_tree_builder_for(kind: c_int) -> Option<DataBuild> {
+fn data_tree_builder_for(kind: FileKind) -> Option<DataBuild> {
     match kind {
-        kind::JSON => Some(json_view::json_view_build_tree as DataBuild),
-        kind::XML => Some(xml_view::xml_view_build_tree as DataBuild),
-        kind::YAML => Some(yaml_view::yaml_view_build_tree as DataBuild),
-        kind::TOML => Some(toml_view::toml_view_build_tree as DataBuild),
+        FileKind::Json => Some(json_view::json_view_build_tree as DataBuild),
+        FileKind::Xml => Some(xml_view::xml_view_build_tree as DataBuild),
+        FileKind::Yaml => Some(yaml_view::yaml_view_build_tree as DataBuild),
+        FileKind::Toml => Some(toml_view::toml_view_build_tree as DataBuild),
         _ => None,
     }
 }
@@ -434,7 +397,7 @@ fn append_inner_content(
     let sniff = len.min(SNIFF_BYTES);
     let text = len > 0 && file_content_is_text(&content[..sniff]);
     let kind = file_kind_detect(&name, &content[..sniff]);
-    if text && kind != kind::ARCHIVE && file_kind_is_text(kind) && preview_format_has_builder(kind) {
+    if text && kind != FileKind::Archive && file_kind_is_text(kind) && preview_format_has_builder(kind) {
         // (up to a NUL, as the C string it was)
         let utf8 = glib::make_valid(content);
         let utf8 = glib::until_nul(&utf8);
@@ -466,7 +429,7 @@ fn append_inner_content(
         doc.append(content);
         doc.append(b"\n");
     } else {
-        let hex = preview_format_hex_dump(b"", kind::BINARY, -1, &content[..len.min(4096)], None);
+        let hex = preview_format_hex_dump(b"", FileKind::Binary, -1, &content[..len.min(4096)], None);
         // Skip the header line of the hex dump
         let dump = hex.text();
         let body = dump.windows(2).position(|w| w == b"\n\n").map_or(dump, |i| &dump[i + 2..]);
@@ -695,56 +658,56 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
 
 // --- Registry ---
 
-fn builder_for(kind: c_int) -> Option<BuildFn> {
+fn builder_for(kind: FileKind) -> Option<BuildFn> {
     Some(match kind {
-        kind::EXECUTABLE => docs::build_elf,
-        kind::DOCUMENT => docs::build_document,
-        kind::CSV => build_csv,
-        kind::DIFF => build_diff,
-        kind::ARCHIVE => build_archive,
-        kind::CERTIFICATE => docs::build_certificate,
-        kind::CALENDAR => build_calendar,
-        kind::CONTACT => build_contacts,
-        kind::DESKTOP => build_desktop,
-        kind::LOG => build_log,
-        kind::FONT => docs::build_font,
-        kind::MANPAGE => docs::build_manpage,
-        kind::NOTEBOOK => docs::build_notebook,
-        kind::SPREADSHEET => docs::build_spreadsheet,
-        kind::PRESENTATION => docs::build_presentation,
-        kind::EBOOK => docs::build_ebook,
-        kind::RTF => docs::build_rtf,
-        kind::OLE => docs::build_ole,
-        kind::MAIL => docs::build_mail,
-        kind::DATABASE => docs::build_database,
-        kind::TRANSLATION => docs::build_translation,
-        kind::CLASS => docs::build_class,
-        kind::WASM => docs::build_wasm,
-        kind::TORRENT => docs::build_torrent,
-        kind::PYC => docs::build_pyc,
-        kind::TFM => docs::build_tfm,
-        kind::PCAP => docs::build_pcap,
-        kind::PARQUET => docs::build_parquet,
+        FileKind::Executable => docs::build_elf,
+        FileKind::Document => docs::build_document,
+        FileKind::Csv => build_csv,
+        FileKind::Diff => build_diff,
+        FileKind::Archive => build_archive,
+        FileKind::Certificate => docs::build_certificate,
+        FileKind::Calendar => build_calendar,
+        FileKind::Contact => build_contacts,
+        FileKind::Desktop => build_desktop,
+        FileKind::Log => build_log,
+        FileKind::Font => docs::build_font,
+        FileKind::Manpage => docs::build_manpage,
+        FileKind::Notebook => docs::build_notebook,
+        FileKind::Spreadsheet => docs::build_spreadsheet,
+        FileKind::Presentation => docs::build_presentation,
+        FileKind::Ebook => docs::build_ebook,
+        FileKind::Rtf => docs::build_rtf,
+        FileKind::Ole => docs::build_ole,
+        FileKind::Mail => docs::build_mail,
+        FileKind::Database => docs::build_database,
+        FileKind::Translation => docs::build_translation,
+        FileKind::Class => docs::build_class,
+        FileKind::Wasm => docs::build_wasm,
+        FileKind::Torrent => docs::build_torrent,
+        FileKind::Pyc => docs::build_pyc,
+        FileKind::Tfm => docs::build_tfm,
+        FileKind::Pcap => docs::build_pcap,
+        FileKind::Parquet => docs::build_parquet,
         _ => return None,
     })
 }
 
 /// true if kind has a structured preview
-pub fn preview_format_has_builder(kind: c_int) -> bool {
+pub fn preview_format_has_builder(kind: FileKind) -> bool {
     builder_for(kind).is_some() || data_builder_for(kind).is_some()
 }
 
 /// true if kind has a preview of its source (raw), not only rendered
-pub fn preview_format_has_raw_builder(kind: c_int) -> bool {
+pub fn preview_format_has_raw_builder(kind: FileKind) -> bool {
     // Word and OpenDocument text: pages / text
-    data_tree_builder_for(kind).is_some() || kind == kind::DOCUMENT || kind == kind::OLE
+    data_tree_builder_for(kind).is_some() || kind == FileKind::Document || kind == FileKind::Ole
 }
 
 /// true if the builder of input reads the whole file at input.path (not
 /// only its text)
 pub fn preview_format_reads_file(input: &PreviewInput) -> bool {
     let cut = input.text.is_none() || input.text_truncated;
-    input.kind == kind::MAIL || (cut && matches!(input.kind, kind::LOG | kind::RTF | kind::NOTEBOOK))
+    input.kind == FileKind::Mail || (cut && matches!(input.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook))
 }
 
 /// preview_format_build() of an Input
@@ -774,7 +737,7 @@ pub fn preview_format_build_file(
     text_limit: usize,
     raw: bool,
     cancellable: Option<&gio::Cancellable>,
-    kind: Option<&mut c_int>,
+    kind: Option<&mut FileKind>,
 ) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
     let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable).map_err(Some)?;
     let size = std::fs::metadata(glib::path_from_bytes(path)).map_or(-1, |m| m.len() as i64);
@@ -821,14 +784,14 @@ pub fn preview_format_build_file(
 
 /// The hex dump of data, the first bytes of a file named name of a kind and
 /// size, with the reason it has no other preview
-pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8], reason: Option<&[u8]>) -> OwnedDoc {
+pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u8], reason: Option<&[u8]>) -> OwnedDoc {
     let len = data.len();
     let mut out = mono_doc(false);
     let mut doc = out.writer();
     let size_str = size_text(size);
     let label = file_kind_label(kind);
     let mut header = match label {
-        Some(label) if kind != kind::BINARY => {
+        Some(label) if kind != FileKind::Binary => {
             // TRANSLATORS: %s is a file kind, e.g. "Archive"
             let label = ctr("file kind", label.to_str().unwrap_or_default());
             glib::printf_s(&tr("[ %s file ]"), label.to_bytes())
@@ -841,8 +804,11 @@ pub fn preview_format_hex_dump(name: &[u8], kind: c_int, size: i64, data: &[u8],
     header.extend_from_slice(&size_str);
     header.extend_from_slice(b")\n");
     if let Some(reason) = reason {
-        let format =
-            if kind == kind::BINARY { tr("Cannot show the file: %s.\n") } else { tr("Cannot show the content: %s.\n") };
+        let format = if kind == FileKind::Binary {
+            tr("Cannot show the file: %s.\n")
+        } else {
+            tr("Cannot show the content: %s.\n")
+        };
         header.extend_from_slice(&glib::printf_s(&format, reason));
     }
     if size >= 0 && (len as i64) < size {

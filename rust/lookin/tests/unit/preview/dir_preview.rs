@@ -18,7 +18,7 @@ use crate::support::{set_mtime, setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
 use lookin::core::app_types::{App, PREVIEW_BYTES};
-use lookin::explorer::dir_scan::{SORT_DATE, SORT_NAME, SORT_SIZE};
+use lookin::core::view_modes::SortMode;
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
@@ -150,7 +150,7 @@ fn set_hidden(w: &World, on: bool) {
     w.app.show_hidden.set(on as _);
 }
 
-fn set_sort(w: &World, mode: c_int) {
+fn set_sort(w: &World, mode: SortMode) {
     w.app.sort_mode.set(mode);
 }
 
@@ -204,7 +204,7 @@ fn overview() {
     // Hidden entries shown, sorted by size: b.txt (5) before a.c (7)? by
     // size the biggest first
     set_hidden(&w, true);
-    set_sort(&w, SORT_SIZE);
+    set_sort(&w, SortMode::Size);
     show(&w, &top);
     wait_job(&w);
     let t = text_of(&w);
@@ -414,7 +414,7 @@ fn cache() {
     spin(100);
     assert_eq!(v.value(), v.lower());
     // Another sort: another overview (not the cached one)
-    set_sort(&w, SORT_DATE);
+    set_sort(&w, SortMode::Date);
     clear(&w);
     show(&w, &d);
     assert_eq!(text_of(&w), "");
@@ -422,7 +422,7 @@ fn cache() {
     // A second folder at once: the first never drawn
     let d2 = make(&w, "second", None, 0);
     make(&w, "second/zzz.txt", Some("z"), OLD);
-    set_sort(&w, SORT_NAME);
+    set_sort(&w, SortMode::Name);
     let d3 = make(&w, "third", None, 0);
     make(&w, "third/yyy.txt", Some("y"), OLD);
     show(&w, &d3);

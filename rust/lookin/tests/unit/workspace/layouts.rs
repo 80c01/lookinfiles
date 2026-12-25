@@ -43,11 +43,12 @@ mod vte {
     use gtk4::ffi as g;
     use gtk4::prelude::*;
     use gtk4::{Notebook, Widget};
-    use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+    use lookin::core::app_events::app_events_subscribe;
+    use lookin::core::app_events::AppEvent;
     use lookin::core::app_types::{App, Tab};
     use lookin::core::settings_store::settings_store_path;
+    use lookin::core::view_modes::EditorMode;
     use lookin::editor::editor::open_untitled;
-    use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::terminal::terminal::workspace_box;
     use lookin::widgets::dialog::{dismiss_top, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
@@ -67,7 +68,7 @@ mod vte {
     fn setup() {
         let _ = std::fs::remove_dir_all(dir().join("lookinfiles"));
         let app = panels_app::setup(&Panels { current: 1, dedicated: false, tree: true, ..Panels::BASE });
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_changed));
         CHANGED.set(0);
     }
 
@@ -148,8 +149,8 @@ mod vte {
         }
         setup();
         let app = app();
-        let a: Tab = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, None).expect("a tab");
-        let b: Tab = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, None).expect("a tab");
+        let a: Tab = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, None).expect("a tab");
+        let b: Tab = open_untitled(app, Some(&notebook(app)), EditorMode::Notepad, None).expect("a tab");
         let mut l = SavedLayout::new(b"X");
         let lf = &mut l;
         lf.files_vis = true;

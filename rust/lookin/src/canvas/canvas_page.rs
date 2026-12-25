@@ -22,7 +22,8 @@ use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::{canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
-use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -526,7 +527,7 @@ pub fn canvas_page_save_now(p: &CanvasPage) -> bool {
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
     if row_is(p.app, &dir) {
-        app_emit(p.app, APP_EVENT_PREVIEW_STALE);
+        app_emit(p.app, AppEvent::PreviewStale);
     }
     true
 }

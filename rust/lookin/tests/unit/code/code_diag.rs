@@ -15,6 +15,7 @@ use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::code::code_diag::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{App, Tab};
 use std::cell::RefCell;
@@ -121,8 +122,8 @@ fn store() {
     }
     let app = app_new();
     log_clear();
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::DiagnosticsChanged, Some(on_diags));
     let tab = buffer_tab(None, "/p/a.c", TEXT);
     let buf = &buffer(&tab);
     list_set(&app.editors, std::slice::from_ref(&tab));

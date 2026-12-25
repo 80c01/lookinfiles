@@ -1,7 +1,7 @@
 //! workspace_menu: the popover built on the map (items, the Alt+- hint on
 //! the current workspace only, Close Workspace insensitive with one
 //! workspace), nothing for an index out of range, Save as Bookmark…
-//! emitting APP_EVENT_SAVE_WORKSPACE_BOOKMARK with session_save_ws set,
+//! emitting AppEvent::SaveWorkspaceBookmark with session_save_ws set,
 //! Close Workspace calling close after the popover is gone (not when the
 //! workspace went meanwhile), the popover unparented once closed. Needs a
 //! display: skipped without one.
@@ -12,7 +12,8 @@ use crate::support::gui::{all_of, click, find, first, has_class, is, label_text,
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, Button};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::workspace::workspace_menu::workspace_menu_popup;
 use std::cell::Cell;
@@ -81,7 +82,7 @@ fn setup(workspaces: c_int, current: c_int) -> Fixture {
     app.num_workspaces.set(workspaces);
     app.current_ws.set(current);
     app.session_save_ws.set(-1);
-    app_events_subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
+    app_events_subscribe(app, AppEvent::SaveWorkspaceBookmark, Some(on_save));
     let map = gtk4::DrawingArea::new();
     map.set_size_request(200, 30);
     Fixture { app, win: window(&map), map }

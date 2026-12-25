@@ -12,7 +12,8 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_chess::game_chess_create_tab;
 use std::ffi::{c_int, c_uint};
@@ -51,7 +52,7 @@ struct World {
 
 fn world_init() -> World {
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     let tab = game_chess_create_tab(app);
     let area = crate::support::game_tab::focus_of(&tab);
     let header = first(&tab);

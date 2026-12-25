@@ -6,10 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(have_vte)]
-use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -31,9 +31,6 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::{c_int, CStr};
 
-// SidebarView (app_types.rs)
-use crate::core::app_types::SIDEBAR_VIEW_FILES;
-
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
@@ -52,7 +49,7 @@ fn counts(app: App) -> (c_int, c_int) {
 }
 
 /// app_emit() of event
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -112,7 +109,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         let tree = if l.term_vis { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
             term_layout_apply(app, l.terminals.to_bytes(), None);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, AppEvent::LayoutRebuilt);
         }
     }
 }
@@ -132,7 +129,7 @@ fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
     let selected_path = ws.selected_path.get();
     let expanded = set_keys(&ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
-    let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
+    let selected = if ws.sidebar_view.get() == SidebarView::Files { selected_path } else { None };
     let tab_list: Vec<&[u8]> = tab_list.iter().map(Vec::as_slice).collect();
     let sw = s.add_workspace(
         &base_dir,
@@ -200,7 +197,7 @@ pub fn session_save_now(app: App) {
     if counts(app).0 <= 0 {
         return;
     }
-    emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
+    emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     let (num, current) = counts(app);
     for i in 0..num {
@@ -223,7 +220,7 @@ pub fn session_save_workspace(app: App, idx: c_int, path: &CStr) -> Result<(), O
     if idx < 0 || idx >= counts(app).0 {
         return Err(None);
     }
-    emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
+    emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     if !capture_workspace(app, &mut s, idx) {
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &tr_text("This workspace has no folder"))));

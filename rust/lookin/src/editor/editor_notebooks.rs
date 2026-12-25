@@ -4,10 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
@@ -396,8 +394,8 @@ pub fn update_panel_visibilities(app: App) {
     if let Some(p) = app.editor_paned.get() {
         p.set_visible(shown(&app.viewer_box) || dedicated);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::LayoutRebuilt);
 }
 
 pub fn editor_update_panel_visibilities(app: App) {
@@ -783,7 +781,7 @@ fn add_movable_page(app: App, nb: &Notebook, child: &Widget, label: Option<&Widg
 /// Add child, a movable page, to nb
 pub fn add_page_to(app: App, nb: &Notebook, child: &Widget, label: Option<&Widget>) {
     if !is_preview(app, nb) {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, AppEvent::LayoutChanged);
     }
     add_movable_page(app, nb, child, label);
 }
@@ -793,7 +791,7 @@ pub fn panel_add_page(app: App, child: &Widget, label: Option<&Widget>) {
     if editor_box(app).is_none() {
         return;
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     add_movable_page(app, &editor_panel_notebook(app), child, label);
 }
 
@@ -816,8 +814,8 @@ pub fn add_like_file(app: App, child: &Widget, label: Option<&Widget>) {
     if let Some(v) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         v.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 }
 
@@ -895,7 +893,7 @@ pub fn move_page_direction(app: App, child: &Widget, dir: EditorMoveDirection) -
     if !in_preview && !editor_box(app).is_some_and(|b| cur_nb.is_ancestor(&b)) {
         return false; // a terminal of the terminal panel
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     let to_preview = editor_swap_preview_side(app);
     if in_preview {
         // As for an editor tab: to the editor panel, except towards the preview's side

@@ -14,6 +14,7 @@ use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::path_kind::PathKind;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::search::deep_search_store::deep_search_target_make;
@@ -33,7 +34,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathKind (core/path_kind.rs), SidebarView (core/app_types.rs)
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -161,7 +161,7 @@ fn check() {
     let other = c_path(root().join("notes.md"));
     let app = app_new();
     let tree = new_tree(app);
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     let win = window(tree.widget());
     let top = tree.root();
     let group = top.append_container("folder", "g", "g", "").expect("a container");
@@ -209,13 +209,13 @@ fn check() {
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
     assert_eq!(link.label(), "again");
     // Another link selected: relabelled, not selected again
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     tree.select(&to_other);
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();

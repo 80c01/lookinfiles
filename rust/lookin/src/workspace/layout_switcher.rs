@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::settings_store::PanelRule;
 use crate::core::settings_store::PlaceRule;
@@ -116,7 +117,7 @@ fn select_next(s: &Switcher) {
 }
 
 /// Keys pressed in the popover do not reach the window: Alt+L selects the
-/// next layout, Ctrl+Q quits (APP_EVENT_QUIT)
+/// next layout, Ctrl+Q quits (AppEvent::Quit)
 fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
     if mods == gdk::ModifierType::ALT_MASK && (keyval == gdk::Key::l || keyval == gdk::Key::L) {
@@ -125,7 +126,7 @@ fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> g
     }
     if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
         s.popover.popdown();
-        app_emit(s.app, APP_EVENT_QUIT);
+        app_emit(s.app, AppEvent::Quit);
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed

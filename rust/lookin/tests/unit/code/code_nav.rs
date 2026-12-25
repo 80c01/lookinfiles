@@ -23,8 +23,8 @@ use lookin::code::code_nav::{
     code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember, CodeNavFoundFunc,
 };
 use lookin::core::app_types::{App, Tab};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::path::PathBuf;
@@ -289,10 +289,10 @@ fn is_code() {
         code_nav_backend_label(&tab()).as_deref(),
         Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] })
     );
-    tab().mode.set(EDITOR_MODE_ORGMODE);
+    tab().mode.set(EditorMode::Orgmode);
     assert!(!is_code_of(&tab()));
     assert!(code_nav_backend_label(&tab()).is_none());
-    tab().mode.set(EDITOR_MODE_NOTEPAD);
+    tab().mode.set(EditorMode::Notepad);
     set_path(Some("run")); // no extension: the #! line
     buffer_text("echo hi\n");
     assert!(!is_code_of(&tab()));

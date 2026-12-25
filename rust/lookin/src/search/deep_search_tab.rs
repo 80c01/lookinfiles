@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_SAVE_SEARCH_BOOKMARK};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
@@ -29,6 +30,7 @@ use crate::search::deep_search_preview::{
     deep_search_page_notebook, deep_search_show_preview_panel, DeepSearchPreview,
 };
 use crate::search::deep_search_store::SavedDeepSearch;
+use crate::search::deep_search_tab_form::family_chosen;
 use crate::search::deep_search_tab_form::{
     apply_form, base_dir, build_form, clear_errors, dup_nonempty, field_text, folder_path, on_page_key, read_form,
     set_entry, show_error, sync_use_current, Form, OPT_CASE, OPT_FUZZY, OPT_REGEX, OPT_WORD,
@@ -470,7 +472,7 @@ fn close_page(app: App) {
     remove_page(app, &closed); // closed is kept alive here
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a search still running is done
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// The focus in the results (the name field without any), once the panels
@@ -507,7 +509,7 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
 
 /// The tab menu's Save as Bookmark…
 fn on_menu_bookmark(app: App) {
-    glib::idle_add_local_once(move || app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK));
+    glib::idle_add_local_once(move || app_emit(app, AppEvent::SaveSearchBookmark));
 }
 
 /// Put the page in the preview notebook: after the result pages and the
@@ -522,7 +524,7 @@ fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
     nb.set_tab_reorderable(page, true);
     nb.set_tab_detachable(page, true);
     set_app_page(app, Some(page));
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
 }
 
 /// The page of the workspace left (or None): taken out of the preview
@@ -541,7 +543,7 @@ fn detach_page(app: App) -> Option<gtk4::Widget> {
     if let Some(nb) = nb.filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&page));
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -623,7 +625,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         let stop =
             header_button(&bar, c"process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab, stop_search);
         header_button(&bar, c"bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
-            app_emit(dt.app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
+            app_emit(dt.app, AppEvent::SaveSearchBookmark)
         });
         let beside =
             header_button(&bar, c"view-dual", &tr("Show the Preview on the Right"), None, tab, on_beside_clicked);
@@ -802,8 +804,8 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     o.folder = folder_path(dt.app, f).map(|p| crate::glib::cstring(&p));
     o.use_current_folder = o.folder.is_none();
     o.name = dup_nonempty(&field_text(&f.name), false);
-    o.family = (f.family.selected() as c_int).wrapping_sub(1);
-    if o.family < 0 {
+    o.family = family_chosen(f);
+    if o.family.is_none() {
         o.extensions = dup_nonempty(&field_text(&f.extensions), true);
     }
     o.content = dup_nonempty(&field_text(&f.content), false);
@@ -882,7 +884,7 @@ pub fn deep_search_tab_workspace_shown(app: App, ws: &VirtualLayout) {
             if deep_search_page_notebook(&page).is_some() {
                 // Back with the editor panel or the terminal panes
                 set_app_page(app, Some(&page));
-                app_emit(app, APP_EVENT_CHROME_CHANGED);
+                app_emit(app, AppEvent::ChromeChanged);
             } else {
                 insert_page(app, &dt, &page);
             }

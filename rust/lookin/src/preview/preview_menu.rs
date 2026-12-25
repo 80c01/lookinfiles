@@ -8,9 +8,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
-use crate::explorer::nav_keys::NAV_STYLE_EMACS;
 use crate::gettext::tr;
 use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
@@ -139,7 +139,7 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
     }
     if pdf_preview_shown(app) {
         menu.separator();
-        let key = if nav_style(app) == NAV_STYLE_EMACS { "M-g g" } else { "Ctrl+G" };
+        let key = if nav_style(app) == NavStyle::Emacs { "M-g g" } else { "Ctrl+G" };
         menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
     }
     let tagbar = preview_tagbar_available(app);

@@ -14,10 +14,15 @@ use crate::chrome::welcome_tab::welcome_tab_close_shown;
 use crate::code::code_problems::code_problems_close_shown;
 use crate::code::code_refs::code_refs_close_shown;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::{
-    app_emit, notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
+use crate::core::nav_keys::nav_keys_lookup;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
+use crate::core::view_modes::EditorMode;
+use crate::core::view_modes::SidebarView;
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
@@ -33,7 +38,6 @@ use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_swap::editor_swap_active;
 use crate::editor::editor_tagbar::editor_tagbar_list;
 use crate::explorer::file_list_nav::toggle_remote_view;
-use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::games::games::games_tab_close_shown;
 use crate::gettext::tr;
 use crate::jupyter::ipynb_save::ipynb_tab_confirm_quit;
@@ -68,11 +72,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
 
 use crate::chrome::preferences::PREFERENCES_APPEARANCE;
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_NOTES};
-use crate::explorer::nav_keys::{
-    NAV_NONE, NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_CTRL_W, NAV_PREFIX_NONE, NAV_QUICK_OPEN, NAV_STYLE_VIM,
-    NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV, NAV_WORKSPACE_SYMBOLS,
-};
 
 const CONTROL: u32 = gdk::GDK_CONTROL_MASK;
 const ALT: u32 = gdk::GDK_ALT_MASK;
@@ -95,7 +94,7 @@ fn on_window_notify_focus_widget(app: App) {
     }
     // The editor mode shown in the status bar follows the focused panel
     if update_active_panel_highlight(app) {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
     }
 }
 
@@ -177,12 +176,12 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
     }
 }
 
-/// APP_EVENT_FOCUS_NEXT_PANEL subscriber
+/// AppEvent::FocusNextPanel subscriber
 pub fn focus_next_panel(app: App) {
     focus_adjacent_panel(1, app);
 }
 
-/// APP_EVENT_FOCUS_PREV_PANEL subscriber
+/// AppEvent::FocusPrevPanel subscriber
 pub fn focus_prev_panel(app: App) {
     focus_adjacent_panel(-1, app);
 }
@@ -256,7 +255,7 @@ pub fn ui_confirm_quit(app: App) -> bool {
     true
 }
 
-/// Ctrl+Q: ui_confirm_quit(), then leave the main loop (APP_EVENT_QUIT subscriber)
+/// Ctrl+Q: ui_confirm_quit(), then leave the main loop (AppEvent::Quit subscriber)
 pub fn ui_quit(app: App) {
     if ui_confirm_quit(app) {
         if let Some(main_loop) = app.main_loop.get().filter(|l| l.is_running()) {
@@ -298,28 +297,30 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // The focus in an editor tab (or on its tab) of a mode with its own keys
     let cur_mode = info.tab.take().filter(|_| info.area == FocusArea::Editor).map(|t| t.mode.get());
-    let is_modal_tab = matches!(cur_mode, Some(EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE | EDITOR_MODE_VIM));
+    let is_modal_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode | EditorMode::Vim));
 
     // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
     // (select forward / backward) and M-l (downcase word)
-    let is_emacs_tab = matches!(cur_mode, Some(EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE));
+    let is_emacs_tab = matches!(cur_mode, Some(EditorMode::Emacs | EditorMode::Orgmode));
 
     // Vim Ctrl+W window commands (c, w, W, h, l...) in a page whose focused
     // widget has no navigation keys of its own (a text view such as the
     // Build output or the Debug console, a field, a button, an empty list):
     // taken here, so that Ctrl+W waits for its second key instead of
     // closing the tab at once, and that key never reaches the widget
-    if info.area == FocusArea::Page && !info.nav_keys && app_nav_style(app) == NAV_STYLE_VIM {
+    if info.area == FocusArea::Page && !info.nav_keys && app_nav_style(app) == NavStyle::Vim {
         let ctrl_w =
             state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]);
-        if ctrl_w || app.nav_prefix.get() == NAV_PREFIX_CTRL_W {
-            let mut next = NAV_PREFIX_NONE;
-            let action = nav_keys_lookup(NAV_STYLE_VIM, app.nav_prefix.get(), keyval, state, Some(&mut next));
+        if ctrl_w || app.nav_prefix.get() == NavPrefix::CtrlW {
+            let mut next = NavPrefix::None;
+            let action = nav_keys_lookup(NavStyle::Vim, app.nav_prefix.get(), keyval, state, Some(&mut next));
             app.nav_prefix.set(next);
             match action {
-                NAV_PANEL_NEXT | NAV_PANEL_PREV | NAV_TAB_CLOSE | NAV_TAB_NEXT | NAV_TAB_PREV => {
-                    focus_route::panel_action(app, info.focus.as_ref(), action)
-                }
+                NavAction::PanelNext
+                | NavAction::PanelPrev
+                | NavAction::TabClose
+                | NavAction::TabNext
+                | NavAction::TabPrev => focus_route::panel_action(app, info.focus.as_ref(), action),
                 _ => {}
             }
             return true;
@@ -374,7 +375,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && state & ALT == 0
         && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
     {
-        if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+        if app.sidebar_view.get() == SidebarView::Notes {
             project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
         } else {
             project_search_show(app);
@@ -383,18 +384,19 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN
+    if info.nav_keys
+        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NavAction::QuickOpen
     {
-        app.nav_prefix.set(NAV_PREFIX_NONE);
+        app.nav_prefix.set(NavPrefix::None);
         quick_open_show(app);
         return true;
     }
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys
-        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
+        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NavAction::WorkspaceSymbols
     {
-        app.nav_prefix.set(NAV_PREFIX_NONE);
+        app.nav_prefix.set(NavPrefix::None);
         code_workspace_symbols_show(app, None, None);
         return true;
     }
@@ -402,7 +404,9 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) != NAV_NONE {
+    if info.nav_keys
+        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) != NavAction::None
+    {
         return false;
     }
 
@@ -629,7 +633,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
         || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
     {
-        if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+        if app.sidebar_view.get() == SidebarView::Notes {
             notes_edit_selected(app);
             return true;
         }
@@ -648,7 +652,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 /// Restore saved split proportion once new paned is laid out
 ///
 pub fn layout_position_idle(app: App) -> bool {
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::LayoutRebuilt);
     false
 }
 
@@ -669,7 +673,7 @@ fn right_paned(app: App) -> Option<gtk4::Paned> {
 pub fn layout_build(app: App, orientation: gtk4::Orientation) {
     if let Some(paned) = right_paned(app) {
         paned.set_orientation(orientation);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::LayoutRebuilt);
         return;
     }
 
@@ -702,12 +706,12 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
     }
 
     // Restore saved split proportions
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::LayoutRebuilt);
 }
 
 /// Ctrl+Shift+L: stack terminal pane under viewer or place it beside it
 pub fn layout_toggle(app: App) {
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     let next_orient = if right_paned(app).is_some_and(|p| p.orientation() == gtk4::Orientation::Horizontal) {
         gtk4::Orientation::Vertical
     } else {

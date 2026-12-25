@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::EditorMode;
 use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -21,7 +23,6 @@ const PAGE_KEY: &str = "lookin-welcome-tab";
 use crate::core::app_paths::APP_NAME;
 
 // EditorMode
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
 /// _() of a string marked with N_()
 fn gettext_of(s: &CStr) -> String {
@@ -98,7 +99,7 @@ fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
     app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -107,10 +108,10 @@ fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
 }
 
 /// The keys listed for the global mode (Org-mode: Emacs)
-fn keys_index(mode: c_int) -> usize {
+fn keys_index(mode: EditorMode) -> usize {
     match mode {
-        EDITOR_MODE_VIM => KEYS_VIM,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => KEYS_EMACS,
+        EditorMode::Vim => KEYS_VIM,
+        EditorMode::Emacs | EditorMode::Orgmode => KEYS_EMACS,
         _ => KEYS_NOTEPAD,
     }
 }
@@ -181,7 +182,7 @@ fn close_page(app: App) {
         nb.remove_page(num);
     }
     focus_route::return_focus(app, focus_back, &closed);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Put the page in the notebook, right after the Git tab
@@ -194,7 +195,7 @@ fn insert_page(app: App, st: &WelcomeTab) {
     };
     nb.insert_page(&page, Some(&st.label), Some((after + 1) as u32));
     set_welcome_page(app, Some(&page));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
@@ -211,7 +212,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -383,8 +384,8 @@ pub fn welcome_tab_show(app: App) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));

@@ -6,7 +6,7 @@
 
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
-use crate::core::file_types::FILE_KIND_VIDEO;
+use crate::core::file_types::FileKind;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, preview_stack, raw_header, raw_show};
@@ -264,7 +264,7 @@ pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModi
     let (raw, kind) = (preview_state_raw(app), preview_state_kind(app));
     if v.current_path.borrow().is_none()
         || raw
-        || kind != FILE_KIND_VIDEO
+        || kind != FileKind::Video
         || (!left && !right)
         || (state & plain.bits()) != 0
     {

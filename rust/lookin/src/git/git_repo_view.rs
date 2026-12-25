@@ -4,7 +4,7 @@
 //! behind, and the whole configuration with a filter and the level of each
 //! entry (git_repo_info; secrets masked). Read only; buttons open
 //! .git/config and the global config in an editor tab
-//! (APP_EVENT_EDIT_PATH). Read on a worker thread each time the view comes
+//! (AppEvent::EditPath). Read on a worker thread each time the view comes
 //! on screen, and on a reload while shown.
 
 #![forbid(unsafe_code)]

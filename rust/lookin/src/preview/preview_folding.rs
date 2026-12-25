@@ -4,13 +4,13 @@
 //! opens the block at the cursor (the enclosing one from a line of values),
 //! Shift+Tab cycles the level: the outer members only, two levels,
 //! everything open. Each change builds the preview again with the new state
-//! (APP_EVENT_PREVIEW_STALE) and keeps the cursor on the block, at the same
+//! (AppEvent::PreviewStale) and keeps the cursor on the block, at the same
 //! height in the view.
 
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::app_emit;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
@@ -289,7 +289,7 @@ fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
             f.shown_fold().toggle(id);
             keep_focus(&buffer, &view, &mut f, start);
         }
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
     }
 }
 
@@ -347,7 +347,7 @@ pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifie
         fold.set_level(level);
         keep_focus(&buffer, &view, &mut f, offset);
     }
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
+    app_emit(app, AppEvent::PreviewStale);
     true
 }
 

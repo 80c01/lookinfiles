@@ -9,11 +9,14 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
+use crate::core::nav_keys::NavStyle;
 use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::SidebarView;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::editor::editor::open_dedicated;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
@@ -40,9 +43,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
 
-use crate::core::app_types::SIDEBAR_VIEW_FILES;
-use crate::core::file_types::FILE_KIND_BINARY;
-use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -184,8 +184,8 @@ fn menu_separator(m: &Menu) {
 /// Key of "open in the side panel" in the global mode (Vim t, Emacs C-o)
 fn side_panel_key(app: App) -> Option<&'static str> {
     match app_nav_style(app) {
-        NAV_STYLE_VIM => Some("t"),
-        NAV_STYLE_EMACS => Some("C-o"),
+        NavStyle::Vim => Some("t"),
+        NavStyle::Emacs => Some("C-o"),
         _ => None,
     }
 }
@@ -206,7 +206,7 @@ fn in_remote_repository(app: App, path: &[u8]) -> bool {
 }
 
 /// The kind of the file of row: the preview's when it shows it
-fn kind_of(app: App, row: &RowObj) -> c_int {
+fn kind_of(app: App, row: &RowObj) -> FileKind {
     let path = row.path_bytes();
     if preview_state::is_path(app, &path) {
         preview_state_kind(app)
@@ -220,7 +220,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     let app = m.app;
     let path = crate::glib::cstring(&row.path_bytes());
     let is_dir = row.is("dir");
-    let kind = if is_dir { FILE_KIND_BINARY } else { kind_of(app, row) };
+    let kind = if is_dir { FileKind::Binary } else { kind_of(app, row) };
     let text = file_kind_is_text(kind);
     // e opens text files in the editor only: not shown for media or binaries
     menu_item(m, &tr_text("Open"), Some(if !is_dir && text { "Enter / e" } else { "Enter" }), Action::Open);
@@ -277,7 +277,7 @@ fn fill_folder_menu(m: &Menu, base_dir: &CStr) {
 }
 
 fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if app.sidebar_view.get() != SidebarView::Files {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);

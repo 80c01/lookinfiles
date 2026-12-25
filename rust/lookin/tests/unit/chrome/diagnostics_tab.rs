@@ -17,7 +17,8 @@ use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, DropDown, Label, ListView, Notebook, SingleSelection, StringObject, Widget, Window};
 use lookin::chrome::diagnostics_tab::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::core::ssh_session::ssh_session_control_path;
 use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
@@ -162,7 +163,7 @@ struct World {
 fn world_new() -> World {
     let app = app_new();
     app.base_dir.set(Some(dir().join("proj").as_os_str().as_encoded_bytes()));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     let viewer = viewer_box(app);
     let nb = notebook(app);
     let page = |text: &str| Label::new(Some(text));

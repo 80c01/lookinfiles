@@ -4,7 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
@@ -267,7 +268,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
                     set_path(t, &path);
                     t.dirty.set(false);
                     t.set_status(&tr_text("Saved"), false);
-                    app_emit(t.app(), APP_EVENT_FILES_CHANGED);
+                    app_emit(t.app(), AppEvent::FilesChanged);
                     return true;
                 }
                 Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),

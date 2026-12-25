@@ -5,9 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App, SIDEBAR_VIEW_FILES};
+use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
 use crate::explorer::file_moves::{
     expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename, file_moves_trash,
@@ -166,7 +167,7 @@ fn is_valid_name(name: &[u8]) -> bool {
 /// Selected file or directory row of the files view (not the base
 /// directory); returns its path
 fn selected_entry_path(app: App) -> Option<Vec<u8>> {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_FILES) {
+    if explorer_view(app) != SidebarView::Files {
         return None;
     }
     let row = tree_nav_selected_row(app)?;

@@ -17,9 +17,8 @@ use crate::support::media_test_files::media_test_init;
 use crate::support::{iterate, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{MediaControls, MediaFile, Stack, TextBuffer, Video};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
@@ -121,8 +120,8 @@ fn setup() -> Fixture {
     app.preview_stack.set(Some(stack.upcast_ref()));
     audio_preview_init(app);
     video_preview_init(app);
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     clear();
     Fixture { app, buffer: view.buffer(), stack }
 }

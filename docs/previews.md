@@ -167,7 +167,7 @@ file or by the page in front:
    tab comes in front, whatever page was shown, editor tab of that very
    file included.
 2. **A refresh selects a row again** (saving, a directory rescan, the file
-   system watcher, `APP_EVENT_PREVIEW_STALE`, the explorer getting the focus
+   system watcher, `AppEvent::PreviewStale`, the explorer getting the focus
    back, a workspace switch): the page in front stays. Such code paths must
    say so: block the selection handler (`tree_nav_block_selection_handler()`),
    use `reveal_row_quietly()`, or re-render through `viewer_reload_preview()`
@@ -177,7 +177,7 @@ file or by the page in front:
    (focused); a video opens its own tab; the file picker shows the preview.
 4. **A Deep Search result** moved to while the Deep Search tab is out of
    the preview notebook (beside the preview) is previewed like a selected
-   row, the Preview tab in front (`APP_EVENT_PREVIEW_PATH`,
+   row, the Preview tab in front (`AppEvent::PreviewPath`,
    `preview_show_path()`); in the preview
    notebook, only `Space` previews it. The explorer keeps its selection,
    shown again when it gets the focus.
@@ -344,7 +344,7 @@ dump (13.7 % before the preview work). Most of the rest are TeX font metrics
 
 - **Old Office files** (`.doc`, `.xls`, `.ppt`): OLE2 compound files read by
   `ole_reader` (FAT, DIFAT, mini stream; loops and out-of-range sectors
-  rejected). One `FILE_KIND_OLE`; the format comes from the stream names
+  rejected). One `FileKind::Ole`; the format comes from the stream names
   (`WordDocument`, `Workbook` / `Book`, `PowerPoint Document`), the
   extension only breaks ties. The property sets (`ole_props`) give the
   summary card. Encrypted files show the card and "Encrypted"; a parse

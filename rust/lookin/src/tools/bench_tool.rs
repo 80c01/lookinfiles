@@ -16,7 +16,8 @@
 //! by name), BENCH_ROWS_MS (rows of the listing), BENCH_ROW_BYTES (heap per
 //! row, listing included), BENCH_SLIDES_MS (preview of the presentation).
 
-use crate::explorer::dir_scan::{dir_scan_read, DirScanNode, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
+use crate::core::view_modes::SortMode;
+use crate::explorer::dir_scan::{dir_scan_read, DirScanNode};
 use crate::explorer::explorer_row::RowObj;
 use crate::glib;
 use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
@@ -87,7 +88,7 @@ fn make_corpus(dir: &Path, n: u32) -> bool {
 }
 
 /// Median of RUNS listings of dir in sort order, in ms, and the entries
-fn time_scan(dir: &CStr, sort: i32) -> (f64, u32) {
+fn time_scan(dir: &CStr, sort: SortMode) -> (f64, u32) {
     let mut t = [0.0; RUNS];
     let mut entries = 0;
     for slot in &mut t {
@@ -127,7 +128,8 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
         return 1;
     }
     let cdir = CString::new(crate::glib::path_bytes(dir)).unwrap_or_default();
-    let sorts = [(SORT_NAME, "name"), (SORT_DATE, "date"), (SORT_SIZE, "size"), (SORT_EXT, "extension")];
+    let sorts =
+        [(SortMode::Name, "name"), (SortMode::Date, "date"), (SortMode::Size, "size"), (SortMode::Ext, "extension")];
     let mut scan_name_ms = 0.0;
     for (s, (sort, name)) in sorts.iter().enumerate() {
         let (t, entries) = time_scan(&cdir, *sort);
@@ -138,7 +140,7 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
     }
 
     let heap0 = heap_bytes();
-    let node = dir_scan_read(cdir.to_bytes(), false, SORT_NAME, None, None);
+    let node = dir_scan_read(cdir.to_bytes(), false, SortMode::Name, None, None);
     let heap_listing = heap_bytes();
     let root = RowObj::new_root();
     let start = Instant::now();

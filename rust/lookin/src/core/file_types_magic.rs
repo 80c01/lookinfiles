@@ -4,13 +4,14 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::core::file_types::FileKind;
 
 /// Magic numbers that cannot be mistaken for text
-fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_int {
+fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> FileKind {
     let h = |off: usize, lit: &[u8]| has(head, off, lit);
     let len = head.len();
     let ci = |needle: &[u8]| find_ci(head, needle).is_some();
-    let name_media_av = by_name == AUDIO || by_name == VIDEO;
+    let name_media_av = by_name == FileKind::Audio || by_name == FileKind::Video;
 
     if h(0, b"\x89PNG\r\n\x1a\n")
         || h(0, b"\xFF\xD8\xFF")
@@ -21,116 +22,118 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
         || h(0, b"MM\0*")
         || ((h(0, b"\0\0\x01\0") || h(0, b"\0\0\x02\0")) && len >= 6 && (head[4] | head[5]) != 0) // ICO, CUR
         || h(0, b"icns")
-        || (h(0, b"\x1F\x8B") && by_name == IMAGE) // svgz
+        || (h(0, b"\x1F\x8B") && by_name == FileKind::Image) // svgz
         || (h(4, b"ftyp") && (h(8, b"avif") || h(8, b"avis") || h(8, b"heic") || h(8, b"mif1")))
         || h(0, b"\xFF\x0A")
         || h(0, b"\0\0\0\x0CJXL ")
     {
-        return IMAGE;
+        return FileKind::Image;
     }
-    if h(0, b"FUJIFILMCCD-RAW") || h(0, b"IIRO") || (h(0, b"IIU\0") && by_name == IMAGE) {
-        return IMAGE; // camera RAW photos
+    if h(0, b"FUJIFILMCCD-RAW") || h(0, b"IIRO") || (h(0, b"IIU\0") && by_name == FileKind::Image) {
+        return FileKind::Image; // camera RAW photos
     }
     if h(0, b"\x7FELF") {
-        return EXECUTABLE;
+        return FileKind::Executable;
     }
     if h(0, b"%PDF-") || head_is_ps(head) || head_is_dvi_of(name, head) {
-        return PDF; // PostScript and DVI are converted to PDF
+        return FileKind::Pdf; // PostScript and DVI are converted to PDF
     }
     // ZIP: an office document or e-book if the name says so, or if its
     // first entries (local file names are not compressed) show the parts
     if h(0, b"PK\x03\x04") || h(0, b"PK\x05\x06") {
-        if matches!(by_name, DOCUMENT | SPREADSHEET | PRESENTATION | EBOOK) {
+        if matches!(by_name, FileKind::Document | FileKind::Spreadsheet | FileKind::Presentation | FileKind::Ebook) {
             return by_name;
         }
         if ci(b"application/epub+zip") {
-            return EBOOK;
+            return FileKind::Ebook;
         }
         if ci(b"application/vnd.oasis.opendocument.text") {
-            return DOCUMENT;
+            return FileKind::Document;
         }
         if ci(b"application/vnd.oasis.opendocument.spreadsheet") {
-            return SPREADSHEET;
+            return FileKind::Spreadsheet;
         }
         if ci(b"application/vnd.oasis.opendocument.presentation") {
-            return PRESENTATION;
+            return FileKind::Presentation;
         }
         let ooxml = ci(b"[Content_Types].xml");
         if ci(b"word/document.xml") || (ooxml && ci(b"word/")) {
-            return DOCUMENT;
+            return FileKind::Document;
         }
         if ci(b"xl/workbook.xml") || (ooxml && ci(b"xl/")) {
-            return SPREADSHEET;
+            return FileKind::Spreadsheet;
         }
         if ci(b"ppt/presentation.xml") || (ooxml && ci(b"ppt/")) {
-            return PRESENTATION;
+            return FileKind::Presentation;
         }
-        return ARCHIVE;
+        return FileKind::Archive;
     }
     if h(0, b"SQLite format 3") {
-        return DATABASE;
+        return FileKind::Database;
     }
     if h(0, b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
-        return OLE; // compound file: the preview reads its streams
+        return FileKind::Ole; // compound file: the preview reads its streams
     }
     if h(0, b"\x78\x9F\x3E\x22") {
-        return MAIL; // TNEF winmail.dat
+        return FileKind::Mail; // TNEF winmail.dat
     }
     if h(0, b"!BDN") || h(0, b"\xCF\xAD\x12\xFE") {
-        return MAIL; // Outlook PST / OST, Outlook Express DBX
+        return FileKind::Mail; // Outlook PST / OST, Outlook Express DBX
     }
     if h(0, b"\xDE\x12\x04\x95") || h(0, b"\x95\x04\x12\xDE") {
-        return TRANSLATION; // gettext .mo
+        return FileKind::Translation; // gettext .mo
     }
-    if h(0, b"\xCA\xFE\xBA\xBE") && (by_name == CLASS || (len >= 8 && head[4] == 0 && head[6] == 0 && head[7] >= 45)) {
-        return CLASS; // Java bytecode
+    if h(0, b"\xCA\xFE\xBA\xBE")
+        && (by_name == FileKind::Class || (len >= 8 && head[4] == 0 && head[6] == 0 && head[7] >= 45))
+    {
+        return FileKind::Class; // Java bytecode
     }
-    if h(0, b"\0asm") && (by_name == WASM || len >= 8) {
-        return WASM; // WebAssembly binary
+    if h(0, b"\0asm") && (by_name == FileKind::Wasm || len >= 8) {
+        return FileKind::Wasm; // WebAssembly binary
     }
-    if h(0, b"d") && (by_name == TORRENT || ci(b"8:announce") || ci(b"4:info")) {
-        return TORRENT; // BitTorrent metainfo
+    if h(0, b"d") && (by_name == FileKind::Torrent || ci(b"8:announce") || ci(b"4:info")) {
+        return FileKind::Torrent; // BitTorrent metainfo
     }
     if h(0, b"\xA1\xB2\xC3\xD4") || h(0, b"\xD4\xC3\xB2\xA1") || h(0, b"\xA1\xB2\x3C\x4D") || h(0, b"\x4D\x3C\xB2\xA1")
     {
-        return PCAP; // libpcap capture
+        return FileKind::Pcap; // libpcap capture
     }
-    if h(0, b"\x0A\x0D\x0D\x0A") && (by_name == PCAP || len >= 12) {
-        return PCAP; // pcapng capture
+    if h(0, b"\x0A\x0D\x0D\x0A") && (by_name == FileKind::Pcap || len >= 12) {
+        return FileKind::Pcap; // pcapng capture
     }
-    if h(0, b"PAR1") || (h(0, b"PARE") && by_name == PARQUET) {
-        return PARQUET; // Apache Parquet (the footer is encrypted with PARE)
+    if h(0, b"PAR1") || (h(0, b"PARE") && by_name == FileKind::Parquet) {
+        return FileKind::Parquet; // Apache Parquet (the footer is encrypted with PARE)
     }
     if len >= 4 && head[2] == b'\r' && head[3] == b'\n' {
         let pym = u16::from(head[0]) | (u16::from(head[1]) << 8);
-        if by_name == PYC || (3000..=4000).contains(&pym) || pym == 62211 {
-            return PYC; // Python bytecode
+        if by_name == FileKind::Pyc || (3000..=4000).contains(&pym) || pym == 62211 {
+            return FileKind::Pyc; // Python bytecode
         }
     }
-    if h(0, b"\x80\x01") && (by_name == TFM || len >= 6) {
-        return TFM; // PostScript Type 1 binary font (.pfb)
+    if h(0, b"\x80\x01") && (by_name == FileKind::Tfm || len >= 6) {
+        return FileKind::Tfm; // PostScript Type 1 binary font (.pfb)
     }
-    if h(0, b"\xF7\xCA") && (by_name == TFM || len >= 11) {
-        return TFM; // TeX virtual font (.vf)
+    if h(0, b"\xF7\xCA") && (by_name == FileKind::Tfm || len >= 11) {
+        return FileKind::Tfm; // TeX virtual font (.vf)
     }
-    if by_name == TFM && len >= 24 {
+    if by_name == FileKind::Tfm && len >= 24 {
         let word = |i: usize| (i32::from(head[i]) << 8) | i32::from(head[i + 1]);
         let (lf, lh, bc, ec) = (word(0), word(2), word(4), word(6));
         if lf >= 6 + lh && ec + 1 >= bc {
-            return TFM; // TeX font metric (.tfm)
+            return FileKind::Tfm; // TeX font metric (.tfm)
         }
     }
     if h(0, b"OTTO")
         || h(0, b"ttcf")
         || h(0, b"wOFF")
         || h(0, b"wOF2")
-        || ((h(0, b"\0\x01\0\0") || h(0, b"true")) && by_name == FONT)
+        || ((h(0, b"\0\x01\0\0") || h(0, b"true")) && by_name == FileKind::Font)
     {
-        return FONT;
+        return FileKind::Font;
     }
     if h(0, b"\x1F\x8B") {
         // gzip: a compressed manual page, image (svgz, above) or anything else
-        return if by_name == MANPAGE { MANPAGE } else { ARCHIVE };
+        return if by_name == FileKind::Manpage { FileKind::Manpage } else { FileKind::Archive };
     }
     if h(257, b"ustar")
         || h(0, b"\xFD7zXZ")
@@ -144,7 +147,7 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
         || h(0, b"\x04\x22\x4D\x18")
         || (h(0, b"BZh") && len > 3 && (b'1'..=b'9').contains(&head[3]))
     {
-        return ARCHIVE;
+        return FileKind::Archive;
     }
     if h(0, b"fLaC")
         || h(0, b"ID3")
@@ -153,10 +156,10 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
         || (h(0, b"FORM") && (h(8, b"AIFF") || h(8, b"AIFC")))
         || (h(4, b"ftyp") && (h(8, b"M4A ") || h(8, b"M4B ") || h(8, b"M4P ") || h(8, b"F4A ")))
     {
-        return AUDIO;
+        return FileKind::Audio;
     }
     if (h(0, b"RIFF") && h(8, b"AVI ")) || h(0, b"FLV\x01") || h(0, b"\0\0\x01\xBA") || h(0, b"\0\0\x01\xB3") {
-        return VIDEO;
+        return FileKind::Video;
     }
     // Containers that hold audio or video: trust the name if it says which
     let ogg = h(0, b"OggS");
@@ -165,32 +168,32 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: c_int) -> c_in
             return by_name;
         }
         if ogg {
-            return if ci(b"theora") || ci(b"\x01video") { VIDEO } else { AUDIO };
+            return if ci(b"theora") || ci(b"\x01video") { FileKind::Video } else { FileKind::Audio };
         }
-        return VIDEO;
+        return FileKind::Video;
     }
-    TEXT // no match
+    FileKind::Text // no match
 }
 
 /// Weak signatures, only checked on content that is not text
-fn detect_weak_magic(head: &[u8], by_name: c_int) -> c_int {
+fn detect_weak_magic(head: &[u8], by_name: FileKind) -> FileKind {
     let len = head.len();
     // DER certificate: an ASN.1 SEQUENCE, known by its name
-    if by_name == CERTIFICATE && head[0] == 0x30 {
-        return CERTIFICATE;
+    if by_name == FileKind::Certificate && head[0] == 0x30 {
+        return FileKind::Certificate;
     }
     // MPEG transport stream: a sync byte every 188 bytes
     if len > 376 && head[0] == 0x47 && head[188] == 0x47 && head[376] == 0x47 {
-        return VIDEO;
+        return FileKind::Video;
     }
     // MPEG audio frame or AAC ADTS header
     if len >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0 {
-        return AUDIO;
+        return FileKind::Audio;
     }
     if has(head, 0, b"BM") && len >= 14 {
-        return IMAGE;
+        return FileKind::Image;
     }
-    BINARY
+    FileKind::Binary
 }
 
 /// g_strstr_len(head + i, len - i, needle): the first match, a NUL ends
@@ -234,11 +237,11 @@ fn is_svg_document(head: &[u8], mut i: usize) -> bool {
 }
 
 /// Text images: SVG (any name), XPM / XBM / ASCII PNM (when the name says image)
-fn is_text_image(head: &[u8], start: usize, by_name: c_int) -> bool {
+fn is_text_image(head: &[u8], start: usize, by_name: FileKind) -> bool {
     if is_svg_document(head, start) {
         return true;
     }
-    if by_name != IMAGE {
+    if by_name != FileKind::Image {
         return false;
     }
     has(head, start, b"/* XPM */")
@@ -319,43 +322,54 @@ fn looks_like_message(head: &[u8], start: usize) -> bool {
 }
 
 /// Text formats recognized by their content (start: the first non-blank byte)
-fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: c_int) -> c_int {
+fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: FileKind) -> FileKind {
     let h = |off: usize, lit: &[u8]| has(head, off, lit);
     let len = head.len();
     // A name that already says which text format wins over content guesses
-    if matches!(by_name, MARKDOWN | ORG | HTML | CSV | JSON | LOG | XML | TOML | YAML) {
+    if matches!(
+        by_name,
+        FileKind::Markdown
+            | FileKind::Org
+            | FileKind::Html
+            | FileKind::Csv
+            | FileKind::Json
+            | FileKind::Log
+            | FileKind::Xml
+            | FileKind::Toml
+            | FileKind::Yaml
+    ) {
         return by_name;
     }
     // An XML declaration: any name (HTML and SVG are recognised before)
     if h(start, b"<?xml") && start + 5 < len && is_space(head[start + 5]) {
-        return XML;
+        return FileKind::Xml;
     }
     // A YAML directive: any name
     if h(start, b"%YAML ") {
-        return YAML;
+        return FileKind::Yaml;
     }
     if h(start, b"-----BEGIN ") {
-        return CERTIFICATE;
+        return FileKind::Certificate;
     }
     if h(start, b"{\\rtf") {
-        return RTF;
+        return FileKind::Rtf;
     }
     let rest = &head[start..];
     if rest.len() >= 15 && rest[..15].eq_ignore_ascii_case(b"BEGIN:VCALENDAR") {
-        return CALENDAR;
+        return FileKind::Calendar;
     }
     if rest.len() >= 11 && rest[..11].eq_ignore_ascii_case(b"BEGIN:VCARD") {
-        return CONTACT;
+        return FileKind::Contact;
     }
-    if by_name == DESKTOP || h(start, b"[Desktop Entry]") {
-        return if h(start, b"[") || h(start, b"#") { DESKTOP } else { TEXT };
+    if by_name == FileKind::Desktop || h(start, b"[Desktop Entry]") {
+        return if h(start, b"[") || h(start, b"#") { FileKind::Desktop } else { FileKind::Text };
     }
-    if by_name == NOTEBOOK && h(start, b"{") {
-        return NOTEBOOK;
+    if by_name == FileKind::Notebook && h(start, b"{") {
+        return FileKind::Notebook;
     }
     // Manual page: roff requests (a manN name, or a .TH title line)
-    if (by_name == MANPAGE && (h(start, b".") || h(start, b"'\\\""))) || has_line_prefix(head, b".TH ") {
-        return MANPAGE;
+    if (by_name == FileKind::Manpage && (h(start, b".") || h(start, b"'\\\""))) || has_line_prefix(head, b".TH ") {
+        return FileKind::Manpage;
     }
     // Unified diff, git diff / format-patch, svn diff
     if h(start, b"diff --git ")
@@ -364,37 +378,37 @@ fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: c
         || (h(start, b"--- ") && has_line_prefix(head, b"+++ "))
         || (h(start, b"Index: ") && has_line_prefix(head, b"===="))
     {
-        return DIFF;
+        return FileKind::Diff;
     }
-    if by_name == MAIL || looks_like_message(head, start) {
-        return MAIL;
+    if by_name == FileKind::Mail || looks_like_message(head, start) {
+        return FileKind::Mail;
     }
     // JSON without a JSON name: only for names without an extension
-    if by_name == TEXT && ext_of(name.unwrap_or_default()).is_empty() {
+    if by_name == FileKind::Text && ext_of(name.unwrap_or_default()).is_empty() {
         let next = next_non_blank(head, start + 1);
         if (h(start, b"{") && (next == b'"' || next == b'}'))
             || (h(start, b"[") && matches!(next, b'{' | b'[' | b'"' | b']'))
         {
-            return JSON;
+            return FileKind::Json;
         }
     }
-    TEXT
+    FileKind::Text
 }
 
-pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> c_int {
+pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
     let by_name = kind_from_name(name);
     let head = match head {
         Some(h) if !h.is_empty() => h,
         // Empty file: nothing to show but text
-        _ => return if is_text_kind(by_name) { by_name } else { TEXT },
+        _ => return if is_text_kind(by_name) { by_name } else { FileKind::Text },
     };
     let magic = detect_binary_magic(name, head, by_name);
-    if magic != TEXT {
+    if magic != FileKind::Text {
         return magic;
     }
     if !looks_like_text(head) {
         let weak = detect_weak_magic(head, by_name);
-        if weak == BINARY && (is_media(by_name) || by_name == ARCHIVE) {
+        if weak == FileKind::Binary && (is_media(by_name) || by_name == FileKind::Archive) {
             return by_name; // a format without a signature at its start (TGA, WMA, ISO...)
         }
         return weak;
@@ -402,7 +416,7 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> c_int {
 
     let start = skip_blank(head);
     if is_text_image(head, start, by_name) {
-        return IMAGE;
+        return FileKind::Image;
     }
     let rest = &head[start..];
     let ci_prefix = |needle: &[u8]| rest.len() >= needle.len() && rest[..needle.len()].eq_ignore_ascii_case(needle);
@@ -411,16 +425,26 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> c_int {
             || ci_prefix(b"<html")
             || (has(head, start, b"<?xml") && find_ci(head, b"<html").is_some()))
     {
-        return HTML;
+        return FileKind::Html;
     }
     let text_kind = detect_text_format(name, head, start, by_name);
-    if text_kind != TEXT {
+    if text_kind != FileKind::Text {
         return text_kind;
     }
     // Markdown, Org, HTML fragments and the other text formats below are
     // only known by their name
     match by_name {
-        MARKDOWN | ORG | HTML | CSV | JSON | XML | TOML | YAML | DIFF | LOG | TRANSLATION => by_name,
-        _ => TEXT,
+        FileKind::Markdown
+        | FileKind::Org
+        | FileKind::Html
+        | FileKind::Csv
+        | FileKind::Json
+        | FileKind::Xml
+        | FileKind::Toml
+        | FileKind::Yaml
+        | FileKind::Diff
+        | FileKind::Log
+        | FileKind::Translation => by_name,
+        _ => FileKind::Text,
     }
 }

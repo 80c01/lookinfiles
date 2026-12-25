@@ -9,6 +9,7 @@
 
 use crate::core::disk_scan::{DiskFolder, DiskTree, NodeId};
 use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
+use crate::core::file_types::FileFamily;
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -37,13 +38,6 @@ const MIN_LABEL_H: f64 = 15.0;
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 // DiskKind
-const KIND_DOCUMENTS: c_int = 0;
-const KIND_IMAGES: c_int = 1;
-const KIND_VIDEOS: c_int = 2;
-const KIND_AUDIO: c_int = 3;
-const KIND_ARCHIVES: c_int = 4;
-const KIND_CODE: c_int = 5;
-const KIND_PROGRAMS: c_int = 6;
 
 /// What a click on the map asks
 #[derive(Clone, Default)]
@@ -85,7 +79,7 @@ struct Tile {
     /// TileKind::Other: all the files of parent not listed, and no more
     others: bool,
     /// TileKind::File
-    file_kind: c_int,
+    file_kind: FileFamily,
     /// TileKind::Dir: its content is drawn inside
     nested: bool,
 }
@@ -109,7 +103,7 @@ struct MapState {
     map: RefCell<Map>,
 }
 
-fn kind_of_name(bytes: &[u8]) -> c_int {
+fn kind_of_name(bytes: &[u8]) -> FileFamily {
     let mut ext = [0u8; 16];
     if let Some(dot) = bytes.iter().rposition(|&b| b == b'.') {
         let rest = &bytes[dot + 1..];
@@ -161,7 +155,7 @@ fn lay_out(
             size: e.size,
             count: e.count,
             others: e.count == others,
-            file_kind: e.file.as_deref().map_or(0, kind_of_name),
+            file_kind: e.file.as_deref().map_or(FileFamily::Documents, kind_of_name),
             nested,
         });
         if let Some(dir) = e.dir.filter(|_| nested) {
@@ -186,16 +180,16 @@ fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
     });
 }
 
-fn kind_role(kind: c_int) -> usize {
+fn kind_role(kind: FileFamily) -> usize {
     match kind {
-        KIND_DOCUMENTS => PAL_ICON_BLUE,
-        KIND_IMAGES => PAL_ICON_PURPLE,
-        KIND_VIDEOS => PAL_ICON_PINK,
-        KIND_AUDIO => PAL_ICON_ORANGE,
-        KIND_ARCHIVES => PAL_ICON_YELLOW,
-        KIND_CODE => PAL_ICON_GREEN,
-        KIND_PROGRAMS => PAL_ICON_RED,
-        _ => PAL_ICON_GREY,
+        FileFamily::Documents => PAL_ICON_BLUE,
+        FileFamily::Images => PAL_ICON_PURPLE,
+        FileFamily::Videos => PAL_ICON_PINK,
+        FileFamily::Audio => PAL_ICON_ORANGE,
+        FileFamily::Archives => PAL_ICON_YELLOW,
+        FileFamily::Code => PAL_ICON_GREEN,
+        FileFamily::Programs => PAL_ICON_RED,
+        FileFamily::Other => PAL_ICON_GREY,
     }
 }
 

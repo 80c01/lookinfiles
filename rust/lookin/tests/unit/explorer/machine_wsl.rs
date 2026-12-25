@@ -10,10 +10,10 @@ use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_wsl::*;
@@ -33,11 +33,10 @@ fn init() {
 }
 
 // RowObj types (explorer/local_machine.rs, explorer/machine_wsl.rs) and
-// SIDEBAR_VIEW_REMOTE (core/app_types.rs)
+// SidebarView::Remote (core/app_types.rs)
 use lookin::explorer::local_machine::LOCAL_MACHINE_ROW;
 use lookin::explorer::machine_wsl::MACHINE_WSL_ROW;
 const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
-use lookin::core::app_types::SIDEBAR_VIEW_REMOTE;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -87,11 +86,11 @@ fn select(tree: &ExplorerTreeObj, row: &RowObj) {
 fn fixture_new() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_event));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_event));
     let tree = new_tree(app);
     let win = window(gtk4::ScrolledWindow::builder().child(&tree.widget()).build());
-    app.sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    app.sidebar_view.set(SidebarView::Remote);
     let root = tree.root();
     let local = append(&root, LOCAL_MACHINE_ROW, "host", "", true);
     let wsl = append(&local, MACHINE_WSL_ROW, "WSL", "", true);

@@ -12,9 +12,12 @@
 #![forbid(unsafe_code)]
 
 use crate::cmacros::clamp;
-use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::nav_keys::NavStyle;
+use crate::core::view_modes::EditorMode;
 use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::widgets::split_ratio::{
@@ -27,9 +30,7 @@ use std::ffi::c_int;
 use std::rc::Rc;
 
 // NavStyle (nav_keys.rs)
-pub use crate::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 // EditorMode (app_types.rs)
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 // GtkOrientation
 const HORIZONTAL: c_int = 0;
 const VERTICAL: c_int = 1;
@@ -117,7 +118,7 @@ fn layout_busy(app: App) -> bool {
 }
 
 fn emit_layout_changed(app: App) {
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED)
+    app_emit(app, AppEvent::LayoutChanged)
 }
 
 /// The workspace shown, or None outside the range
@@ -130,16 +131,16 @@ fn current_layout(app: App) -> Option<&'static VirtualLayout> {
 }
 
 /// NavStyle of the global mode
-pub fn nav_style(app: App) -> c_int {
+pub fn nav_style(app: App) -> NavStyle {
     match app.default_editor_mode.get() {
-        EDITOR_MODE_VIM => NAV_STYLE_VIM,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => NAV_STYLE_EMACS,
-        _ => NAV_STYLE_NOTEPAD,
+        EditorMode::Vim => NavStyle::Vim,
+        EditorMode::Emacs | EditorMode::Orgmode => NavStyle::Emacs,
+        EditorMode::Notepad => NavStyle::Notepad,
     }
 }
 
 /// NavStyle of the global mode: nav_style()
-pub fn app_nav_style(app: App) -> c_int {
+pub fn app_nav_style(app: App) -> NavStyle {
     nav_style(app)
 }
 

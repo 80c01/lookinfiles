@@ -7,6 +7,7 @@
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
+use crate::core::view_modes::EditorMode;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -211,7 +212,7 @@ pub fn with_state<T>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> Op
 
 /// The Vim engine of a tab in Vim mode
 pub fn tab_vim(tab: &Tab) -> Option<std::rc::Rc<VimEngine>> {
-    if tab.mode.get() != crate::editor::editor_defs::EDITOR_MODE_VIM {
+    if tab.mode.get() != EditorMode::Vim {
         return None;
     }
     with_state(tab, |s| s.vim.clone()).flatten()

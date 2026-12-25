@@ -13,9 +13,14 @@ use crate::code::code_nav::{
 };
 use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
-use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::{App, Tab};
+use crate::core::nav_keys;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
 use crate::editor::editor_defs::{
@@ -41,7 +46,6 @@ use crate::editor::editor_vim_files::{
 use crate::editor::editor_vim_rc;
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::editor::line_comment::{syntax, toggle_text};
-use crate::explorer::nav_keys;
 use crate::glib::until_nul;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
@@ -1566,22 +1570,22 @@ fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
             return true;
         }
     }
-    let mut next: c_int = nav_keys::PREFIX_NONE;
-    let action = nav_keys::nav_keys_lookup(nav_keys::VIM, nav_keys::PREFIX_CTRL_W, keyval, state, Some(&mut next));
-    if action == nav_keys::PENDING {
+    let mut next = NavPrefix::None;
+    let action = nav_keys::nav_keys_lookup(NavStyle::Vim, NavPrefix::CtrlW, keyval, state, Some(&mut next));
+    if action == NavAction::Pending {
         return true; // a modifier pressed alone
     }
     set_ctrl_w(tab, false);
     set_echo(tab, "", false);
-    if action == nav_keys::PANEL_NEXT {
+    if action == NavAction::PanelNext {
         if let Some(app) = tab.app.get() {
-            app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
+            app_emit(app, AppEvent::FocusNextPanel);
         }
-    } else if action == nav_keys::PANEL_PREV {
+    } else if action == NavAction::PanelPrev {
         if let Some(app) = tab.app.get() {
-            app_emit(app, APP_EVENT_FOCUS_PREV_PANEL);
+            app_emit(app, AppEvent::FocusPrevPanel);
         }
-    } else if action == nav_keys::TAB_CLOSE {
+    } else if action == NavAction::TabClose {
         defer_close(tab);
     }
     true

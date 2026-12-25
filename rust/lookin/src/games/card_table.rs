@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::set_rust_data;
 use crate::theme::fonts::{fonts_family, FONT_UI};
@@ -388,7 +389,7 @@ impl<G: TableGame> CardTab<G> {
         use glib::Propagation::{Proceed, Stop};
         if state.contains(gdk::ModifierType::CONTROL_MASK) {
             if key == Key::w || key == Key::W {
-                app_emit(self.app, APP_EVENT_CLOSE_TAB);
+                app_emit(self.app, AppEvent::CloseTab);
                 return Stop;
             }
             return Proceed; // Ctrl+Q and the others

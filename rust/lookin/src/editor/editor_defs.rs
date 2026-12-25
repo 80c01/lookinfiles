@@ -12,8 +12,6 @@ use std::ffi::c_int;
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 
-pub use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-
 /// EditorMoveDirection
 pub type EditorMoveDirection = c_int;
 pub const EDITOR_MOVE_RIGHT: EditorMoveDirection = 0;
@@ -46,10 +44,14 @@ pub const TAB_ACTION_COMPARE_SELECT: c_int = 21;
 pub const TAB_ACTION_COMPARE_WITH: c_int = 22;
 pub const TAB_ACTION_PAGE_EXTRA: c_int = 23;
 
-pub const CASE_LOWER: c_int = 0;
-pub const CASE_UPPER: c_int = 1;
-pub const CASE_TOGGLE: c_int = 2;
-pub const CASE_CAPITALIZE: c_int = 3;
+/// A change of the case of a text
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CaseChange {
+    Lower,
+    Upper,
+    Toggle,
+    Capitalize,
+}
 
 /// The name of a tab (its file's base name, a buffer's name)
 pub fn tab_name(tab: &EditorTab) -> Option<Vec<u8>> {

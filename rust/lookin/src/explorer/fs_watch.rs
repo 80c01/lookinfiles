@@ -6,8 +6,7 @@
 //!
 //! Written with gio-rs; its state is in the application's Ext.
 
-use crate::core::app_events::APP_EVENT_FILES_CHANGED;
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
@@ -53,7 +52,7 @@ fn watch_get(app: App) -> Rc<RefCell<FsWatch>> {
     app.ext.get_or_init::<RefCell<FsWatch>>()
 }
 
-fn emit(app: App, event: i32) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -93,9 +92,9 @@ fn deferred_refresh(app: App) {
         arm_git_ref_monitors(app);
     }
     if dir_changed {
-        emit(app, APP_EVENT_FILES_CHANGED); // rescans git badges too
+        emit(app, AppEvent::FilesChanged); // rescans git badges too
     } else if git_changed {
-        emit(app, APP_EVENT_GIT_STATUS_CHANGED);
+        emit(app, AppEvent::GitStatusChanged);
     }
     if git_changed {
         git_tab_reload(app); // .git changed: commits may have been added
@@ -113,7 +112,7 @@ fn deferred_refresh(app: App) {
             keep_preview = editor_has(app, &shown, false);
         }
         if !keep_preview {
-            emit(app, APP_EVENT_PREVIEW_STALE);
+            emit(app, AppEvent::PreviewStale);
         }
     }
 }

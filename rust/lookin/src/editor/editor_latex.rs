@@ -8,9 +8,8 @@
 
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::{EditorTab, Tab};
-use crate::editor::editor_defs::{
-    app_window, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM,
-};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes::mode_message;
@@ -628,9 +627,9 @@ pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool
     }
 
     match tab.mode.get() {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state),
-        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(tab) && is_enter(keyval, state) && close_on_enter(tab),
+        EditorMode::Notepad => notepad_key(tab, keyval, state),
+        EditorMode::Emacs => emacs_key(tab, keyval, state),
+        EditorMode::Vim => vim_is_inserting(tab) && is_enter(keyval, state) && close_on_enter(tab),
         _ => false,
     }
 }

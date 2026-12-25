@@ -14,9 +14,10 @@ use crate::support::gui::{all_of, buffer_text as text_of, click_of, last, pixbuf
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, pango, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
-use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF, FILE_KIND_TEXT};
+use lookin::core::file_types::FileKind;
 use lookin::media::image_preview::*;
 use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap};
 use lookin::preview::preview_doc_view::preview_doc_kept_top;
@@ -37,8 +38,6 @@ pub const SUITE: Suite = Suite {
 fn init() {
     setenv("LANGUAGE", "C");
 }
-
-const FILE_KIND_DOCUMENT: c_int = 10;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -91,7 +90,7 @@ fn world_new() -> World {
     preview_busy_attach(app, &wrap);
     app.text_view.set(Some(view.upcast_ref()));
     app.buffer.set(Some(&keep(view.buffer())));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     win.present();
     let dir = tmp_dir("test-image-preview-XXXXXX");
     let w = World { win, view, app, notice: last(&wrap), busy: gio::Cancellable::new(), dir };
@@ -164,7 +163,7 @@ fn set_file(app: App, path: &str) {
     preview_state::set_file(app, Some(path.as_bytes()), Some(path.as_bytes()));
 }
 
-fn detected(app: App, kind: c_int) {
+fn detected(app: App, kind: FileKind) {
     preview_state::set_detected(app, kind, None, None);
 }
 
@@ -176,7 +175,7 @@ fn render() {
     let app = w.app;
     let png = write_png(&w, "p.png", 40, 20);
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     let buffer = w.view.buffer();
     // A viewer search left its match at "p" (offset 2)
     search_init(app);
@@ -267,15 +266,15 @@ fn zoom_keys() {
     let w = world_new();
     let app = w.app;
     // Nothing previewed, or not a picture: the keys are not used
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     assert!(!key(app, gdk::ffi::GDK_KEY_plus));
     set_file(app, "/x.txt");
-    detected(app, FILE_KIND_TEXT);
+    detected(app, FileKind::Text);
     assert!(!key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), "");
 
     set_file(app, "/x.png");
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     assert!(!key(app, gdk::ffi::GDK_KEY_m));
     assert!(key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), " zoom 1.2500 stale");
@@ -311,12 +310,12 @@ fn zoom_keys() {
     clear_calls();
 
     // A PDF zooms too; slides up to 3, their top kept
-    detected(app, FILE_KIND_PDF);
+    detected(app, FileKind::Pdf);
     set_zoom(app, 1.0);
     assert!(key(app, gdk::ffi::GDK_KEY_plus));
     assert_eq!(calls(), " zoom 1.2500 stale");
     clear_calls();
-    detected(app, FILE_KIND_DOCUMENT);
+    detected(app, FileKind::Document);
     preview_state_set_slides(app, true);
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
@@ -352,19 +351,19 @@ fn copy_menu() {
     // (the path is a picture's, so an enabled action would copy it)
     let png = write_png(&w, "c.png", 12, 7);
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     copy_image(&w);
     spin(300);
     assert_eq!(notice(app), None);
-    detected(app, FILE_KIND_TEXT);
+    detected(app, FileKind::Text);
     press();
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     copy_image(&w);
     spin(300);
     assert_eq!(notice(app), None);
     // A picture: copied to the clipboard
     set_file(app, &png);
-    detected(app, FILE_KIND_IMAGE);
+    detected(app, FileKind::Image);
     press();
     let serial0 = notice_serial(app);
     copy_image(&w);

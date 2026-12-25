@@ -7,12 +7,14 @@
 
 use crate::code::code_complete::code_complete_detach;
 use crate::code::code_help::code_help_detach;
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::core::view_modes::EditorMode;
+use crate::editor::editor_defs::tab_view;
 use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_modes_private::{tab_keep_handler, tab_release_handlers};
@@ -108,7 +110,7 @@ fn on_editor_focus_enter(tab: &Tab) {
         editor_view_activate(tab);
         app.set_last_focused(Some(tab));
         update_active_panel_highlight(app);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
         editor_modes_update_status(tab);
         editor_watch_check_tab(app, tab, false);
     }
@@ -512,11 +514,11 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     tab.status_bar.set(Some(status_bar.upcast_ref()));
     status_bar.add_css_class("editor-statusbar");
     let mode = tab.mode.get();
-    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EDITOR_MODE_ORGMODE {
+    let text = if is_org_file(tab.name.get().as_deref().unwrap_or_default()) || mode == EditorMode::Orgmode {
         tr("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
-    } else if mode == EDITOR_MODE_VIM {
+    } else if mode == EditorMode::Vim {
         c"VIM -- NORMAL --".to_owned()
-    } else if mode == EDITOR_MODE_EMACS {
+    } else if mode == EditorMode::Emacs {
         tr("Emacs mode")
     } else {
         tr("Notepad mode")

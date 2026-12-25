@@ -6,11 +6,13 @@
 //! or after an action; starting, stopping, restarting a container and a
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::remote_store::{machine_copy, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
@@ -33,7 +35,6 @@ const LOCAL_MACHINE: &str = "local_machine";
 /// CONTAINER_ENGINE_COUNT, CONTAINER_START / STOP / RESTART,
 /// CONTAINERS_MISSING (containers.rs)
 const ENGINE_COUNT: c_int = 2;
-use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 use crate::core::containers::{CONTAINERS_MISSING, CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 
@@ -94,8 +95,8 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 
 fn redraw() {
     let Some(app) = APP.get() else { return };
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == SidebarView::Remote {
+        app_emit(app, AppEvent::FilesChanged); // rebuilds the Machines view
     }
 }
 

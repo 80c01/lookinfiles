@@ -15,6 +15,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::code::code_outline_tree::*;
+use lookin::core::nav_keys::NavStyle;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
@@ -35,7 +36,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // NavStyle (nav_keys.rs)
-use lookin::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 // CodeSymbolKind (code_symbol.rs)
 const CODE_SYM_FUNCTION: c_int = 0;
 const CODE_SYM_METHOD: c_int = 1;
@@ -45,7 +45,7 @@ const CODE_SYM_TYPE: c_int = 3;
 struct Shared {
     width: Cell<c_int>,
     cursor: Cell<c_int>,
-    style: Cell<c_int>,
+    style: Cell<NavStyle>,
     calls: RefCell<String>,
 }
 
@@ -72,7 +72,7 @@ fn callbacks(sh: &Rc<Shared>) -> OutlinePaneCallbacks {
         escape: Some(Box::new(move || c.calls.borrow_mut().push_str("escape;"))),
         close: Some(Box::new(move || d.calls.borrow_mut().push_str("close;"))),
         nav_style: Some(Box::new(move || e.style.get())),
-        panel_action: Some(Box::new(move |action| f.calls.borrow_mut().push_str(&format!("panel {action};")))),
+        panel_action: Some(Box::new(move |action| f.calls.borrow_mut().push_str(&format!("panel {};", action as i32)))),
         sort_changed: Some(Box::new(move || g.calls.borrow_mut().push_str("sort;"))),
     }
 }
@@ -110,7 +110,7 @@ fn world() -> World {
     let shared = Rc::new(Shared {
         width: Cell::new(0),
         cursor: Cell::new(-1),
-        style: Cell::new(NAV_STYLE_VIM),
+        style: Cell::new(NavStyle::Vim),
         calls: RefCell::new(String::new()),
     });
     let (s1, s2) = (shared.clone(), shared.clone());
@@ -361,7 +361,7 @@ fn search() {
     let w = world();
     let bar = &bar(&w);
     // Notepad: Ctrl+F, the match, F3 to the next one with the wrap
-    w.style.set(NAV_STYLE_NOTEPAD);
+    w.style.set(NavStyle::Notepad);
     focus(&w);
     list_key(&w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK);
     assert!(visible(bar));
@@ -383,7 +383,7 @@ fn search() {
     assert!(!visible(bar));
     assert_eq!(selected_name(&w), "-");
     // Vim: / then n, N (the other way); E486 for nothing
-    w.style.set(NAV_STYLE_VIM);
+    w.style.set(NavStyle::Vim);
     list_key(&w, gdk::GDK_KEY_slash, 0);
     assert_eq!(bar_prompt(&w), "/");
     type_in_bar(&w, "ma");
@@ -404,7 +404,7 @@ fn search() {
     assert_eq!(bar_echo(&w), "E486: Pattern not found: qq");
     press(bar_entry(&w), gdk::GDK_KEY_Escape, 0);
     // Emacs: C-s, the failing and wrapped prompts, C-g back
-    w.style.set(NAV_STYLE_EMACS);
+    w.style.set(NavStyle::Emacs);
     list_key(&w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK);
     assert_eq!(bar_prompt(&w), "I-search: ");
     type_in_bar(&w, "xyz");

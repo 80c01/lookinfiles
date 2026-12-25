@@ -9,8 +9,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::SidebarView;
 use crate::gettext::tr;
 use crate::git::git_changes::{
     git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written, git_changes_widget, GitChanges,
@@ -192,7 +193,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
 
     // No Git tab in the Bookmarks, Notes or Remote view
     let Some(view) = Some(app.sidebar_view.get()) else { return };
-    if view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE {
+    if view == SidebarView::Bookmarks || view == SidebarView::Notes || view == SidebarView::Remote {
         g.page.set_visible(false);
         return;
     }

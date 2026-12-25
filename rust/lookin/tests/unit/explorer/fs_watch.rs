@@ -12,10 +12,8 @@
 use crate::support::app::app_new;
 use crate::support::editor::{list_push, tab_new};
 use crate::support::{iterate, setenv, tmp_dir, Suite};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_GIT_STATUS_CHANGED,
-    APP_EVENT_PREVIEW_STALE,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::*;
 use lookin::preview::preview_state;
@@ -111,9 +109,9 @@ fn assert_events(want: &str) {
 
 fn new_app() -> App {
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::FilesChanged, Some(on_files));
+    app_events_subscribe(app, AppEvent::GitStatusChanged, Some(on_git));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     app
 }
 

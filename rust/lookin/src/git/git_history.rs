@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};
@@ -24,7 +25,7 @@ use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -581,8 +582,8 @@ fn copy_commit(app: App, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
 /// The key that copies the hash in the current mode (shown in the menu)
 fn copy_hash_key(app: App) -> &'static str {
     match nav_style(app) {
-        NAV_STYLE_VIM => "y",
-        NAV_STYLE_EMACS => "M-w",
+        NavStyle::Vim => "y",
+        NavStyle::Emacs => "M-w",
         _ => "Ctrl+C",
     }
 }
@@ -600,8 +601,8 @@ fn on_list_copy_key(
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     let key = keyval.to_lower();
     let copy = match nav_style(inner.app) {
-        NAV_STYLE_VIM => mods.is_empty() && keyval == gdk::Key::y,
-        NAV_STYLE_EMACS => mods == M::ALT_MASK && key == gdk::Key::w,
+        NavStyle::Vim => mods.is_empty() && keyval == gdk::Key::y,
+        NavStyle::Emacs => mods == M::ALT_MASK && key == gdk::Key::w,
         _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
     };
     if !copy {

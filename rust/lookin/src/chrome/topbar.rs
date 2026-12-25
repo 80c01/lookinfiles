@@ -10,25 +10,24 @@ use crate::chrome::help_guide::{help_guide_close_shown, help_guide_is_open, help
 use crate::chrome::sidebar::sidebar_header_update;
 use crate::chrome::status_bar::create_topbar_notice;
 use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
-use crate::core::app_events::{
-    app_emit, app_layout_begin, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
-use crate::core::app_types::{
-    EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SORT_COUNT,
-};
 use crate::core::countdown::TimerExpiry;
+use crate::core::nav_keys::NavPrefix;
 use crate::core::remote_path;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::EditorMode;
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::core::wsl_distros;
 use crate::editor::editor::{editor_current_tab, editor_toggle_dedicated};
 use crate::editor::editor_notebooks::editor_has_dockable_tabs;
 use crate::editor::editor_swap::editor_swap_toggle;
 use crate::explorer::file_list_nav::{go_back_directory, go_forward_directory, go_history_directory, reload_directory};
 use crate::explorer::nav_history::{nav_history_can_go, nav_history_folders};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::explorer::remote_store::active_machine;
 use crate::explorer::tree_nav::explorer_set_view;
 use crate::gettext::{tr, tr_static_cstr};
@@ -67,7 +66,7 @@ struct Bar {
     layout_back_btn: Option<gtk::Button>, // layout history arrows around the layouts button
     layout_fwd_btn: Option<gtk::Button>,
     mode_btn: Option<gtk::Button>,  // global mode pill
-    mode_state: c_int,              // the mode its content shows, + 1
+    mode_state: Option<EditorMode>, // the mode its content shows
     files_btn: Option<gtk::Button>, // panel pills
     preview_btn: Option<gtk::Button>,
     term_btn: Option<gtk::Button>,
@@ -110,7 +109,7 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -199,10 +198,10 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
     }
     #[cfg(not(windows))]
     let _ = btn;
-    let bookmarks = app.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS;
+    let bookmarks = app.sidebar_view.get() == SidebarView::Bookmarks;
     if bookmarks || current.as_deref() != Some(target) {
         if bookmarks {
-            explorer_set_view(app, SIDEBAR_VIEW_FILES);
+            explorer_set_view(app, SidebarView::Files);
         }
         reload_directory(app, target);
     }
@@ -224,7 +223,7 @@ pub fn toggle_files_pill(app: App) {
     layout_begin(app);
     set_visible(&app.left_vbox, !cur);
     update_path_label(app);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, AppEvent::LayoutRebuilt);
     if !cur {
         grab(&app.tree_view);
     } else if preview_vis {
@@ -251,7 +250,7 @@ pub fn toggle_preview_pill(app: App) {
     layout_begin(app);
     set_visible(&app.viewer_box, !cur);
     update_path_label(app);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, AppEvent::LayoutRebuilt);
     if !cur {
         minimap_update_visibility(app);
         grab(&app.text_view);
@@ -275,7 +274,7 @@ fn on_term_pill_clicked(app: App) {
         layout_begin(app);
         set_visible(&app.term_scroll, false);
         update_path_label(app);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
         if files_vis {
             grab(&app.tree_view);
         } else if preview_vis {
@@ -298,7 +297,7 @@ fn on_term_pill_clicked(app: App) {
             }
         }
         update_path_label(app);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
 }
 
@@ -483,22 +482,22 @@ fn layout_controls_new(app: App, layouts_btn: &gtk::Widget) -> gtk::Box {
     b
 }
 
-fn mode_name(mode: c_int) -> &'static CStr {
+fn mode_name(mode: EditorMode) -> &'static CStr {
     match mode {
-        EDITOR_MODE_VIM => c"Vim",
-        EDITOR_MODE_EMACS => c"Emacs",
+        EditorMode::Vim => c"Vim",
+        EditorMode::Emacs => c"Emacs",
         _ => c"Notepad",
     }
 }
 
 /// The global mode only: an editor tab's own mode is set from its tab menu
-fn set_global_mode(app: App, mode: c_int) {
+fn set_global_mode(app: App, mode: EditorMode) {
     if mode == app.default_editor_mode.get() {
         return;
     }
     {
         app.default_editor_mode.set(mode);
-        app.nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
+        app.nav_prefix.set(NavPrefix::None); // a prefix of the old mode (g, C-x)
         app.nav_recenter_step.set(0);
         search_mode_changed(app);
     }
@@ -513,7 +512,7 @@ fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
     title.add_css_class("dim-label");
     title.set_margin_bottom(2);
     b.append(&title);
-    for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_EMACS, EDITOR_MODE_VIM] {
+    for mode in [EditorMode::Notepad, EditorMode::Emacs, EditorMode::Vim] {
         let item = gtk::Button::with_label(s(mode_name(mode)));
         item.set_has_frame(false);
         if mode == app.default_editor_mode.get() {
@@ -546,7 +545,7 @@ fn mode_button_new(app: App) -> gtk::Button {
     let b2 = btn.clone();
     bar_edit(app, |t| {
         t.mode_btn = Some(b2);
-        t.mode_state = mode + 1;
+        t.mode_state = Some(mode);
     });
     btn
 }
@@ -704,10 +703,10 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
 }
 
 /// The state shown again: the hidden state label, the breadcrumbs, the
-/// arrows, the pills (APP_EVENT_CHROME_CHANGED); the event handler's C
+/// arrows, the pills (AppEvent::ChromeChanged); the event handler's C
 /// signature, `app` the application
 pub fn update_path_label(app: App) {
-    const SORT_NAMES: [&str; SORT_COUNT as usize] = ["name", "date", "size", "ext"];
+    const SORT_NAMES: [&str; SortMode::ALL.len()] = ["name", "date", "size", "ext"];
     let t = bar_of(app);
     let base = base_dir(app);
     let a = app;
@@ -718,7 +717,7 @@ pub fn update_path_label(app: App) {
             base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
             SORT_NAMES.get(a.sort_mode.get() as usize).copied().unwrap_or("name"),
             if a.show_hidden.get() { "on" } else { "off" },
-            if a.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" }
+            if a.sidebar_view.get() == SidebarView::Bookmarks { "bookmarks" } else { "files" }
         );
         label.set_text(&text);
     }
@@ -742,9 +741,9 @@ pub fn update_path_label(app: App) {
     if let Some(mode_btn) = &t.mode_btn {
         // Rebuilt only when the mode changes (stored as mode + 1)
         let mode = app.default_editor_mode.get();
-        if t.mode_state != mode + 1 {
+        if t.mode_state != Some(mode) {
             icon_button_content(mode_btn, c"input-keyboard", Some(mode_name(mode)));
-            bar_edit(app, |t| t.mode_state = mode + 1);
+            bar_edit(app, |t| t.mode_state = Some(mode));
         }
     }
 
@@ -819,8 +818,8 @@ pub fn update_path_label(app: App) {
         git_tab_update(app, app.base_dir.get().as_deref());
     }
 
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_LAYOUT_CHANGED);
+    emit(app, AppEvent::StatusChanged);
+    emit(app, AppEvent::LayoutChanged);
 }
 
 /// The top bar's row (`app` the application); the three widgets are put in it

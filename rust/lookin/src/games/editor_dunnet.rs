@@ -7,7 +7,7 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::core::app_types::EDITOR_MODE_EMACS;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{editor_set_tab_mode, open_buffer};
 use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
@@ -73,7 +73,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
 pub fn editor_dunnet_open(app: App) -> Option<Tab> {
-    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EDITOR_MODE_EMACS);
+    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EditorMode::Emacs);
     let tab = raw.as_ref()?;
     let buf = buffer_of(tab)?;
 
@@ -82,8 +82,8 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
         color_column::set(&view, 0);
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
-    if tab.mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS);
+    if tab.mode.get() != EditorMode::Emacs {
+        editor_set_tab_mode(app, tab, EditorMode::Emacs);
     }
 
     match dunnet_buffer_get(tab) {

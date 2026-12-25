@@ -22,8 +22,11 @@ use crate::support::{assert_expected_messages, expect_message, setenv, tmp_dir, 
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, DropDown, Entry, Window};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_OPEN_WORKSPACE_BOOKMARK};
-use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_types::App;
+use lookin::core::nav_keys::NavPrefix;
+use lookin::core::view_modes::SidebarView;
 use lookin::explorer::bookmarks::{
     bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context, bookmarks_add_requested, bookmarks_add_session,
     bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_folder_names, bookmarks_free,
@@ -270,8 +273,8 @@ fn setup(xml: Option<&str>) {
         win.set_child(Some(&window_overlay_new(Some(scroll.upcast_ref()))));
         win.present();
         app.window.set(Some(&win));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
+        app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+        app_events_subscribe(app, AppEvent::OpenWorkspaceBookmark, Some(on_open_ws));
         glib::timeout_add_local(Duration::from_millis(20), move || {
             answer(&win);
             glib::ControlFlow::Continue
@@ -283,7 +286,7 @@ fn setup(xml: Option<&str>) {
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
     app.base_dir.set(Some(ROOT.with_borrow(String::clone).as_bytes()));
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     bookmarks_init(app);
     bookmarks_refresh(app);
     spin(50);
@@ -374,10 +377,10 @@ fn add() {
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
     set_expanded(&find_label("Shut"), false);
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     bookmarks_refresh(app);
     assert_rows(
         " Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
@@ -396,13 +399,13 @@ fn add() {
     );
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     bookmarks_add_from_context(app);
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     bookmarks_refresh(app);
     assert!(has_label("Yours"));
     assert!(!has_label("Mine"));
-    // The request of APP_EVENT_ADD_BOOKMARK: cancelled
+    // The request of AppEvent::AddBookmark: cancelled
     set_script("c");
     app.bookmark_add_target.set(Some(b"https://new.example/"));
     app.bookmark_add_name.set(Some(b"New"));
@@ -510,20 +513,20 @@ fn keys_and_activate() {
     }
     setup_sample();
     let app = app();
-    app.nav_prefix.set(2);
+    app.nav_prefix.set(NavPrefix::Z);
     assert!(!handle_key(gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(gdk::GDK_KEY_K, gdk::GDK_ALT_MASK));
     assert!(!handle_key(gdk::GDK_KEY_x, 0));
-    assert_eq!(app.nav_prefix.get(), 2);
+    assert_eq!(app.nav_prefix.get(), NavPrefix::Z);
     select_label("notes.txt");
     assert!(handle_key(gdk::GDK_KEY_K, 0));
-    assert_eq!(app.nav_prefix.get(), 0);
+    assert_eq!(app.nav_prefix.get(), NavPrefix::None);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } notes.txt<~/notes.txt> Shut/(1) Saved<Saved workspace>");
     set_script("c");
     assert!(handle_key(gdk::GDK_KEY_Delete, 0));
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     assert!(!handle_key(gdk::GDK_KEY_K, 0));
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     // Enter: a folder expanded, a saved workspace opened, a web page in the
     // browser
     calls_clear();
@@ -554,7 +557,7 @@ fn keys_and_activate() {
     let _ = std::fs::write(at("notes.txt"), "n");
     select_label("notes.txt");
     bookmarks_activate_selected(app);
-    assert_eq!(app.sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    assert_eq!(app.sidebar_view.get(), SidebarView::Files);
     assert_eq!(crate::support::text(&app.base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
     spin(300);
     cancel_listing_scans(app);

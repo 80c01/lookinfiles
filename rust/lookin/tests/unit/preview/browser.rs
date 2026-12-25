@@ -27,11 +27,8 @@ use gtk4::prelude::*;
 #[cfg(have_webkit)]
 use gtk4::Widget;
 use gtk4::{Entry, Label, Notebook, Orientation, Window};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED,
-    APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::browser::{
     browser_available, browser_close_shown, browser_new_tab_in, browser_open, browser_open_in,
@@ -137,13 +134,13 @@ fn setup() -> Fixture {
     bx.append(&nb2);
     let other = Entry::new();
     bx.append(&other);
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::FocusNextPanel, Some(on_next));
+    app_events_subscribe(app, AppEvent::FocusPrevPanel, Some(on_prev));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::AddBookmark, Some(on_bookmark));
     win.present();
     while !other.is_mapped() {
         iterate(true);

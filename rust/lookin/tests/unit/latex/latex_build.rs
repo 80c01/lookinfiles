@@ -1,8 +1,8 @@
 //! latex_build: a saved .tex file asks for a compilation
-//! (APP_EVENT_LATEX_SAVED with latex_saved_path) only when compiling on
+//! (AppEvent::LatexSaved with latex_saved_path) only when compiling on
 //! save is on, not for other files; a built PDF shown in the preview as a
 //! selected file (raw off, zoom 1, from the editor, the status updated) or
-//! reloaded when it is shown already (APP_EVENT_PREVIEW_STALE); a selected
+//! reloaded when it is shown already (AppEvent::PreviewStale); a selected
 //! tab's PDF found in a worker (the main document of a chapter) and shown,
 //! not when it was not built, when another tab was selected meanwhile, when
 //! shown already, when freed meanwhile, when another tab's search came at
@@ -20,9 +20,8 @@ use glib::subclass::signal::SignalId;
 use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, Window};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, Tab};
 use lookin::explorer::fs_watch::watch_file;
 use lookin::latex::latex_build::*;
@@ -127,9 +126,9 @@ fn setup() -> App {
     let app = app_new();
     APP.set(Some(app));
     app.settings_update(|s| s.latex_on_save = true);
-    app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, AppEvent::LatexSaved, Some(on_saved));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
     if TABS.with_borrow(Vec::is_empty) {
         TABS.set(vec![tab_new(None, None), tab_new(None, None)]);
     }

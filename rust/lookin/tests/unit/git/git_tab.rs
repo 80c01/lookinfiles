@@ -11,13 +11,13 @@ use crate::support::gui::{key, nth, window};
 use crate::support::{wait_for, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
+use lookin::core::view_modes::SidebarView;
 use lookin::git::git_tab::*;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite { name: "git_tab", display: true, cases: &[("tab", tab)], ..Suite::BASE };
 
 // core/app_types.rs
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 
 fn visible_child(stack: &gtk4::Stack) -> String {
     stack.visible_child_name().unwrap().into()
@@ -84,10 +84,10 @@ fn tab() {
     assert!(!page.get_visible());
     git_tab_update(app, Some(root_b));
     assert!(page.get_visible());
-    app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app.sidebar_view.set(SidebarView::Bookmarks);
     git_tab_reload(app);
     assert!(!page.get_visible());
-    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.sidebar_view.set(SidebarView::Files);
     git_tab_reload(app);
     assert!(page.get_visible());
     git_tab_cleanup(app);

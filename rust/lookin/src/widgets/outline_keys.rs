@@ -9,14 +9,17 @@ use super::outline_pane::{
     call_close, queue_collapse_button, row_of, select_pos, selected_item, set_row_expanded, toggle_collapse_all,
     toggle_sort, Inner, OutlineItem,
 };
-use crate::explorer::nav_keys::{self, nav_keys_lookup, nav_keys_search_lookup};
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
+use crate::core::nav_keys::SearchKey;
+use crate::core::nav_keys::{nav_keys_lookup, nav_keys_search_lookup};
 use crate::gettext::tr;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib::{self, translate::IntoGlib};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,7 +149,7 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
     let term = p.search_entry.text();
     let empty = term.is_empty();
     match p.search_style.get() {
-        nav_keys::EMACS => {
+        NavStyle::Emacs => {
             let failing = !empty && result == SearchResult::Failed;
             let wrapped = !empty && result == SearchResult::Wrapped;
             let prompt = format!(
@@ -158,7 +161,7 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
             p.search_prompt.set_text(&prompt);
             set_echo(p, None, None);
         }
-        nav_keys::VIM => {
+        NavStyle::Vim => {
             p.search_prompt.set_text("/");
             if !empty && result == SearchResult::Failed {
                 set_echo(p, Some(&format!("E486: Pattern not found: {term}")), Some("vim-message-error"));
@@ -189,7 +192,7 @@ pub(super) fn search_report(p: &Inner, result: SearchResult) {
     }
 }
 
-pub(super) fn search_open(p: &Inner, style: c_int, backward: bool) {
+pub(super) fn search_open(p: &Inner, style: NavStyle, backward: bool) {
     p.search_style.set(style);
     p.search_backward.set(backward);
     let origin = selected_item(p);
@@ -197,15 +200,15 @@ pub(super) fn search_open(p: &Inner, style: c_int, backward: bool) {
     remove_classes(&p.search_bar, &BAR_CLASSES);
     remove_classes(&p.search_prompt, &PROMPT_CLASSES);
     remove_classes(&p.search_entry, &ENTRY_CLASSES);
-    p.search_prompt.set_margin_end(if style == nav_keys::NOTEPAD { 6 } else { 0 });
+    p.search_prompt.set_margin_end(if style == NavStyle::Notepad { 6 } else { 0 });
     match style {
-        nav_keys::EMACS => {
+        NavStyle::Emacs => {
             p.search_bar.add_css_class("emacs-minibuffer");
             p.search_prompt.add_css_class("emacs-minibuffer-prompt");
             p.search_entry.add_css_class("emacs-minibuffer-entry");
             p.search_entry.add_css_class("flat");
         }
-        nav_keys::VIM => {
+        NavStyle::Vim => {
             p.search_bar.add_css_class("vim-commandline");
             p.search_prompt.add_css_class("vim-commandline-prompt");
             p.search_entry.add_css_class("vim-commandline-entry");
@@ -273,8 +276,8 @@ pub(super) fn on_search_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
     }
     let key = nav_keys_search_lookup(p.search_style.get(), keyval, state);
     match key {
-        nav_keys::NAV_SEARCH_KEY_NEXT | nav_keys::NAV_SEARCH_KEY_PREV => {
-            p.search_backward.set(key == nav_keys::NAV_SEARCH_KEY_PREV);
+        SearchKey::Next | SearchKey::Prev => {
+            p.search_backward.set(key == SearchKey::Prev);
             let term = p.search_entry.text().to_string();
             if term.is_empty() {
                 // on_search_changed() searches it
@@ -289,11 +292,11 @@ pub(super) fn on_search_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
             }
             true
         }
-        nav_keys::NAV_SEARCH_KEY_ACCEPT => {
+        SearchKey::Accept => {
             search_close(p, false);
             true
         }
-        nav_keys::NAV_SEARCH_KEY_CANCEL => {
+        SearchKey::Cancel => {
             search_close(p, true);
             true
         }
@@ -303,9 +306,9 @@ pub(super) fn on_search_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
 
 /// Vim n / N, Notepad F3 / Shift+F3 in the list: the last text again (Vim
 /// N the other way)
-pub(super) fn search_again(p: &Rc<Inner>, style: c_int, next: bool) {
+pub(super) fn search_again(p: &Rc<Inner>, style: NavStyle, next: bool) {
     let mut direction = if next { 1 } else { -1 };
-    if style == nav_keys::VIM && p.search_backward.get() {
+    if style == NavStyle::Vim && p.search_backward.get() {
         direction = -direction;
     }
     let term = p.search_term.borrow().clone();
@@ -345,7 +348,7 @@ fn scroll_selected(p: &Inner, where_: f64) {
 
 /// Next / previous row, first / last, a page down / up; forward opens the
 /// row (or steps into it), backward closes it (or goes to its parent)
-fn move_by(p: &Rc<Inner>, action: c_int) {
+fn move_by(p: &Rc<Inner>, action: NavAction) {
     let n = p.selection.n_items();
     let cur = p.selection.selected();
     let none = cur == gtk::INVALID_LIST_POSITION || cur >= n;
@@ -353,23 +356,23 @@ fn move_by(p: &Rc<Inner>, action: c_int) {
         return;
     }
     match action {
-        nav_keys::DOWN => select_pos(p, if none { 0 } else { (cur + 1).min(n - 1) }, true),
-        nav_keys::UP => select_pos(p, if none || cur == 0 { 0 } else { cur - 1 }, true),
-        nav_keys::FIRST => select_pos(p, 0, true),
-        nav_keys::LAST => select_pos(p, n - 1, true),
-        nav_keys::PAGE_DOWN => select_pos(p, if none { 0 } else { (cur + page_rows(p, n)).min(n - 1) }, true),
-        nav_keys::PAGE_UP => {
+        NavAction::Down => select_pos(p, if none { 0 } else { (cur + 1).min(n - 1) }, true),
+        NavAction::Up => select_pos(p, if none || cur == 0 { 0 } else { cur - 1 }, true),
+        NavAction::First => select_pos(p, 0, true),
+        NavAction::Last => select_pos(p, n - 1, true),
+        NavAction::PageDown => select_pos(p, if none { 0 } else { (cur + page_rows(p, n)).min(n - 1) }, true),
+        NavAction::PageUp => {
             let rows = page_rows(p, n);
             select_pos(p, if none || cur < rows { 0 } else { cur - rows }, true);
         }
-        nav_keys::FORWARD | nav_keys::BACKWARD => {
+        NavAction::Forward | NavAction::Backward => {
             if none {
                 return;
             }
             let Some(row) = p.row_at(cur) else { return };
             let expandable = row.is_expandable();
             let expanded = row.is_expanded();
-            if action == nav_keys::FORWARD {
+            if action == NavAction::Forward {
                 if expandable && !expanded {
                     set_row_expanded(p, &row, true);
                 } else if expanded && cur + 1 < n {
@@ -382,10 +385,10 @@ fn move_by(p: &Rc<Inner>, action: c_int) {
             }
             queue_collapse_button(p);
         }
-        nav_keys::CENTER => scroll_selected(p, 0.5),
-        nav_keys::TOP => scroll_selected(p, 0.0),
-        nav_keys::BOTTOM => scroll_selected(p, 1.0),
-        nav_keys::RECENTER => {
+        NavAction::Center => scroll_selected(p, 0.5),
+        NavAction::Top => scroll_selected(p, 0.0),
+        NavAction::Bottom => scroll_selected(p, 1.0),
+        NavAction::Recenter => {
             const WHERE: [f64; 3] = [0.5, 0.0, 1.0];
             let step = p.recenter_step.get();
             scroll_selected(p, WHERE[step]);
@@ -399,7 +402,7 @@ fn move_by(p: &Rc<Inner>, action: c_int) {
 
 /// A prefix typed before the focus left does not carry over
 pub(super) fn on_list_focus_enter(p: &Inner) {
-    p.prefix.set(nav_keys::PREFIX_NONE);
+    p.prefix.set(NavPrefix::None);
     p.recenter_step.set(0);
 }
 
@@ -411,39 +414,39 @@ pub(super) fn on_list_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
         return false;
     }
     let cb = p.callbacks();
-    let style = cb.as_ref().and_then(|cb| cb.nav_style.as_ref()).map_or(nav_keys::NOTEPAD, |f| f());
-    let mut next = nav_keys::PREFIX_NONE;
+    let style = cb.as_ref().and_then(|cb| cb.nav_style.as_ref()).map_or(NavStyle::Notepad, |f| f());
+    let mut next = NavPrefix::None;
     let action = nav_keys_lookup(style, p.prefix.get(), keyval, state, Some(&mut next));
     p.prefix.set(next);
-    if action != nav_keys::RECENTER && action != nav_keys::PENDING {
+    if action != NavAction::Recenter && action != NavAction::Pending {
         p.recenter_step.set(0);
     }
     match action {
-        nav_keys::NONE => {}
-        nav_keys::DOWN
-        | nav_keys::UP
-        | nav_keys::FORWARD
-        | nav_keys::BACKWARD
-        | nav_keys::FIRST
-        | nav_keys::LAST
-        | nav_keys::PAGE_DOWN
-        | nav_keys::PAGE_UP
-        | nav_keys::CENTER
-        | nav_keys::TOP
-        | nav_keys::BOTTOM
-        | nav_keys::RECENTER => {
+        NavAction::None => {}
+        NavAction::Down
+        | NavAction::Up
+        | NavAction::Forward
+        | NavAction::Backward
+        | NavAction::First
+        | NavAction::Last
+        | NavAction::PageDown
+        | NavAction::PageUp
+        | NavAction::Center
+        | NavAction::Top
+        | NavAction::Bottom
+        | NavAction::Recenter => {
             move_by(p, action);
             return true;
         }
-        nav_keys::SEARCH | nav_keys::SEARCH_BACKWARD => {
-            search_open(p, style, action == nav_keys::SEARCH_BACKWARD);
+        NavAction::Search | NavAction::SearchBackward => {
+            search_open(p, style, action == NavAction::SearchBackward);
             return true;
         }
-        nav_keys::SEARCH_NEXT | nav_keys::SEARCH_PREV => {
-            search_again(p, style, action == nav_keys::SEARCH_NEXT);
+        NavAction::SearchNext | NavAction::SearchPrev => {
+            search_again(p, style, action == NavAction::SearchNext);
             return true;
         }
-        nav_keys::PANEL_NEXT | nav_keys::PANEL_PREV | nav_keys::TAB_NEXT | nav_keys::TAB_PREV | nav_keys::TAB_CLOSE => {
+        NavAction::PanelNext | NavAction::PanelPrev | NavAction::TabNext | NavAction::TabPrev | NavAction::TabClose => {
             if let Some(f) = cb.as_ref().and_then(|cb| cb.panel_action.as_ref()) {
                 f(action);
             }

@@ -5,9 +5,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{
     block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view,
@@ -35,8 +36,6 @@ use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-use crate::core::app_types::SIDEBAR_VIEW_GAMES;
-
 /// Longest pause allowed between two keys of the secret sequence
 const SEQUENCE_KEY_TIMEOUT_US: i64 = 1000 * 1000;
 /// Longest time allowed to type the whole secret sequence
@@ -55,7 +54,7 @@ fn history_reset() {
     HISTORY.with(|h| h.borrow_mut().clear());
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -165,13 +164,13 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     // The keyboard shortcuts cheat sheet closed if open
     if let Some(help) = help_window.filter(|h| h.get_visible()) {
         help.set_visible(false);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The explorer panel shown
     if let Some(left) = left_vbox.filter(|l| !l.get_visible()) {
         left.set_visible(true);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
@@ -180,8 +179,8 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     // The sidebar on the Games view
-    tree_nav_set_view(app, SIDEBAR_VIEW_GAMES);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    tree_nav_set_view(app, SidebarView::Games);
+    emit(app, AppEvent::ChromeChanged);
     games_refresh(app);
 
     if let Some(tree_view) = app.tree_view.get() {
@@ -555,7 +554,7 @@ pub fn games_append_rows(root: &RowObj) {
 
 /// The Games view filled again, the selection kept when it still is there
 pub fn games_refresh(app: App) {
-    if app.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
+    if app.sidebar_view.get() != SidebarView::Games {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -571,7 +570,7 @@ pub fn games_refresh(app: App) {
     if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
         tree_nav_select_first(app);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// The preview summary card of a game's row

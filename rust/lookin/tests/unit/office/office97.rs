@@ -10,6 +10,7 @@ use crate::support::slide::{
 };
 use crate::support::utf8::utf8;
 use crate::support::{cstr, tmp_dir, Suite};
+use lookin::core::file_types::FileKind;
 use lookin::office::office97::office97_preview;
 use lookin::office::ole_props::{
     ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties,
@@ -73,8 +74,6 @@ const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
 const OFFICE97_MAX_DRAWN: c_uint = 20;
 // FileKind of core/file_types.rs
-use lookin::core::file_types::FILE_KIND_TEXT;
-const FILE_KIND_OLE: c_int = 31;
 
 // --- Property sets ---
 
@@ -266,7 +265,7 @@ fn build_file(
     path: &str,
     name: &str,
     raw: bool,
-    kind: Option<&mut c_int>,
+    kind: Option<&mut FileKind>,
     err: &mut Option<glib::Error>,
 ) -> Option<Doc> {
     match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
@@ -286,11 +285,11 @@ fn fixture_path(name: &str) -> String {
 fn fixture(name: &str) -> Option<Doc> {
     let path = fixture_path(name);
     let mut err = None;
-    let mut kind = FILE_KIND_TEXT;
+    let mut kind = FileKind::Text;
     // Word documents: their text view (m), which the tests read
     let doc = build_file(&path, name, name.ends_with(".doc"), Some(&mut kind), &mut err);
     assert!(err.is_none());
-    assert_eq!(kind, FILE_KIND_OLE);
+    assert_eq!(kind, FileKind::Ole);
     doc
 }
 

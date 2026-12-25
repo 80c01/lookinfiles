@@ -7,9 +7,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::nav_keys::nav_keys_search_lookup;
+use crate::core::nav_keys::NavStyle;
+use crate::core::nav_keys::SearchKey;
 use crate::editor::editor_modes::editor_modes_load_css;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::nav_keys::nav_keys_search_lookup;
 use crate::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
 use crate::theme::icons::icon_button;
@@ -24,12 +26,6 @@ use std::rc::{Rc, Weak};
 
 /// matches counted for the Emacs [n/total]
 const SEARCH_MAX_COUNT: c_int = 1000;
-
-use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
-
-use crate::explorer::nav_keys::{
-    NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT, NAV_SEARCH_KEY_PREV,
-};
 
 /// Search bar of the explorer or the preview, drawn like the search of an
 /// editor tab in the global mode: Notepad find bar, Emacs I-search
@@ -338,7 +334,7 @@ fn place_echo(sb: &AppSearchBar, own_row: bool) {
 fn style_bar(app: App, sb: &AppSearchBar) {
     // SAFETY: the application's data
     let style = nav_style(app);
-    let notepad = style == NAV_STYLE_NOTEPAD;
+    let notepad = style == NavStyle::Notepad;
     place_echo(sb, notepad);
     remove_classes(&sb.bar, &BAR_CLASSES);
     remove_classes(&sb.prompt, &PROMPT_CLASSES);
@@ -353,13 +349,13 @@ fn style_bar(app: App, sb: &AppSearchBar) {
     }
     set_echo(sb, None, None);
     match style {
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             sb.bar.add_css_class("emacs-minibuffer");
             sb.prompt.add_css_class("emacs-minibuffer-prompt");
             sb.entry.add_css_class("emacs-minibuffer-entry");
             set_emacs_prompt(app, sb, false, false);
         }
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             sb.bar.add_css_class("vim-commandline");
             sb.prompt.add_css_class("vim-commandline-prompt");
             sb.entry.add_css_class("vim-commandline-entry");
@@ -382,7 +378,7 @@ fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
     let empty = term.is_empty();
     // SAFETY: the application's data
     match nav_style(app) {
-        NAV_STYLE_EMACS => {
+        NavStyle::Emacs => {
             let failing = !empty && result == SearchResult::Failed;
             set_emacs_prompt(app, &sb, failing, !empty && result == SearchResult::Wrapped);
             let more = if total >= SEARCH_MAX_COUNT { "+" } else { "" };
@@ -398,7 +394,7 @@ fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
                 );
             set_echo(&sb, msg.as_ref().map(|m| m.as_bytes()), Some("emacs-minibuffer-echo"));
         }
-        NAV_STYLE_VIM => {
+        NavStyle::Vim => {
             if !empty && result == SearchResult::Failed {
                 let msg = format!("E486: Pattern not found: {term}");
                 set_echo(&sb, Some(msg.as_bytes()), Some("vim-message-error"));
@@ -623,7 +619,7 @@ pub fn do_viewer_search(app: App, direction: c_int) {
         s.viewer_match.set(match_);
     }
     if s.in_viewer.get() && bar_open(app) {
-        if nav_style(app) == NAV_STYLE_EMACS {
+        if nav_style(app) == NavStyle::Emacs {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
         let result = if match_ < 0 {
@@ -766,10 +762,10 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
 fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
     match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
-        NAV_SEARCH_KEY_NEXT => search_again(app, 1),
-        NAV_SEARCH_KEY_PREV => search_again(app, -1),
-        NAV_SEARCH_KEY_ACCEPT => hide_search(app),
-        NAV_SEARCH_KEY_CANCEL => cancel_search(app),
+        SearchKey::Next => search_again(app, 1),
+        SearchKey::Prev => search_again(app, -1),
+        SearchKey::Accept => hide_search(app),
+        SearchKey::Cancel => cancel_search(app),
         _ => return Propagation::Proceed,
     }
     Propagation::Stop

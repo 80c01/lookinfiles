@@ -15,7 +15,8 @@ use gtk4::prelude::*;
 use gtk4::{glib, Button, CheckButton, DropDown, Label, Orientation, SpinButton, Stack, TextView, Widget, Window};
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::countdown::TimerExpiry;
 use lookin::core::settings_store::EditorKeys;
@@ -24,8 +25,8 @@ use lookin::core::settings_store::PlaceRule;
 use lookin::core::settings_store::SshChoice;
 use lookin::core::settings_store::*;
 use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
+use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
 use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
@@ -144,7 +145,7 @@ fn setup() {
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     win.present();
     app.window.set(Some(&win));
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
     editor_set_open_hook(Some(open_hook));
     WORLD.set(Some((app, win)));
     glib::timeout_add_local(Duration::from_millis(10), || {
@@ -154,9 +155,9 @@ fn setup() {
 }
 
 fn modes() {
-    assert_eq!(preferences_editor_mode(EditorKeys::Notepad), EDITOR_MODE_NOTEPAD);
-    assert_eq!(preferences_editor_mode(EditorKeys::Vim), EDITOR_MODE_VIM);
-    assert_eq!(preferences_editor_mode(EditorKeys::Emacs), EDITOR_MODE_EMACS);
+    assert_eq!(preferences_editor_mode(EditorKeys::Notepad), EditorMode::Notepad);
+    assert_eq!(preferences_editor_mode(EditorKeys::Vim), EditorMode::Vim);
+    assert_eq!(preferences_editor_mode(EditorKeys::Emacs), EditorMode::Emacs);
     let mut s = Settings::default();
     s.width = 1234;
     s.minimap = false;
@@ -239,7 +240,7 @@ fn dialog() {
     CHROME.set(0);
     run(Some(PREFERENCES_APPEARANCE), Some(set_fields), APP_RESPONSE_OK);
     let app = world().0;
-    assert_eq!(app.default_editor_mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(app.default_editor_mode.get(), EditorMode::Vim);
     assert_eq!(app.settings.get().color_column, 100);
     assert_eq!(app.settings.get().timer_minutes, 25);
     assert_eq!(app.settings.get().timer_expiry, TimerExpiry::CountOn);

@@ -4,13 +4,15 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, notice, notice_get};
 use crate::core::app_types::App;
-use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_peek};
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
@@ -26,7 +28,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -100,7 +102,7 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -163,8 +165,8 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
             if base_dir(app).as_deref() == Some(dir) {
                 reload_directory(app, dir);
             }
-            emit(app, APP_EVENT_GIT_STATUS_CHANGED);
-            emit(app, APP_EVENT_STATUS_CHANGED);
+            emit(app, AppEvent::GitStatusChanged);
+            emit(app, AppEvent::StatusChanged);
         }
         Err(err) => {
             let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, &err]);
@@ -276,7 +278,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
                 && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
             {
                 popover.popdown();
-                emit(app, APP_EVENT_QUIT);
+                emit(app, AppEvent::Quit);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -493,7 +495,7 @@ fn show_location(app: App, b: &Bars) {
 }
 
 /// Preview bar: the path of the value at the preview cursor
-/// (APP_EVENT_PREVIEW_LOCATION); the event handler's C signature, `app`
+/// (AppEvent::PreviewLocation); the event handler's C signature, `app`
 /// the application
 pub fn status_bar_show_location(app: App) {
     if let Some(b) = bars_of(app) {
@@ -503,7 +505,7 @@ pub fn status_bar_show_location(app: App) {
 
 /// Human-readable type / language of an explorer entry, like VS Code's
 /// language mode
-fn status_type_label(name: &[u8], type_: &[u8], kind: c_int, content_type: Option<&str>) -> String {
+fn status_type_label(name: &[u8], type_: &[u8], kind: FileKind, content_type: Option<&str>) -> String {
     let fixed = match type_ {
         b"dir" => Some(tr_static_cstr("Folder")),
         b"bookmark" => Some(tr_static_cstr("Bookmark")),
@@ -546,21 +548,21 @@ fn status_type_label(name: &[u8], type_: &[u8], kind: c_int, content_type: Optio
     s(tr_static_cstr("Plain Text")).to_owned()
 }
 
-fn sort_label(mode: c_int) -> &'static str {
+fn sort_label(mode: SortMode) -> &'static str {
     match mode {
-        1 => s(tr_static_cstr("⇅ Date")),
-        2 => s(tr_static_cstr("⇅ Size")),
-        3 => s(tr_static_cstr("⇅ Ext")),
-        _ => s(tr_static_cstr("⇅ Name")),
+        SortMode::Date => s(tr_static_cstr("⇅ Date")),
+        SortMode::Size => s(tr_static_cstr("⇅ Size")),
+        SortMode::Ext => s(tr_static_cstr("⇅ Ext")),
+        SortMode::Name => s(tr_static_cstr("⇅ Name")),
     }
 }
 
-fn sort_tip(mode: c_int) -> &'static CStr {
+fn sort_tip(mode: SortMode) -> &'static CStr {
     match mode {
-        1 => tr_static_cstr("Sorted by Date (Newest First)"),
-        2 => tr_static_cstr("Sorted by Size (Largest First)"),
-        3 => tr_static_cstr("Sorted by Extension"),
-        _ => tr_static_cstr("Sorted by Name"),
+        SortMode::Date => tr_static_cstr("Sorted by Date (Newest First)"),
+        SortMode::Size => tr_static_cstr("Sorted by Size (Largest First)"),
+        SortMode::Ext => tr_static_cstr("Sorted by Extension"),
+        SortMode::Name => tr_static_cstr("Sorted by Name"),
     }
 }
 
@@ -647,7 +649,7 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
     Some((m.len() as i64, mtime))
 }
 
-/// Refresh the explorer and preview bars (APP_EVENT_STATUS_CHANGED); the event
+/// Refresh the explorer and preview bars (AppEvent::StatusChanged); the event
 /// handler's C signature
 pub fn update_status_bar(app: App) {
     let Some(b) = bars_of(app) else { return };
@@ -655,13 +657,13 @@ pub fn update_status_bar(app: App) {
 
     // The branch only makes sense for the files view (like the Git tab)
     let (sidebar_view, sort_mode) = (app.sidebar_view.get(), app.sort_mode.get());
-    let files_view = sidebar_view == SIDEBAR_VIEW_FILES;
+    let files_view = sidebar_view == SidebarView::Files;
     if let Some(branch) = &b.branch {
         update_branch(app, branch, files_view);
     }
 
     if let Some(sort) = &b.sort {
-        let mode = sort_mode.clamp(0, SORT_COUNT - 1);
+        let mode = sort_mode;
         sort.set_text(sort_label(mode));
         sort.set_tooltip_text(Some(&lossy(&printf_s(&tr("%s — Click to Change (o)"), sort_tip(mode).to_bytes()))));
         sort.set_visible(files_view);

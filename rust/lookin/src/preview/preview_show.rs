@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
@@ -47,11 +48,11 @@ pub fn preview_show_path(app: App, path: &[u8], line: c_int) {
     // Not the explorer's selection: it comes back when the explorer has the
     // focus again (viewer_explorer_focused())
     preview_state_set_from_editor(app);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
+    app_emit(app, AppEvent::StatusChanged);
 }
 
-/// APP_EVENT_PREVIEW_PATH: preview app->preview_request_path (taken) at
+/// AppEvent::PreviewPath: preview app->preview_request_path (taken) at
 /// app->preview_request_line, the Preview tab in front of its notebook
 pub fn preview_show_requested(app: App) {
     let Some(path) = app.preview_request_path.take() else { return };

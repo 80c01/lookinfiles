@@ -120,7 +120,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 
 ## Step 4: layer 1 (foundation): 96.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 158 modules of layer 1 (docs/architecture.md) since the end of step 3 (8712 then, 336 now). 142 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 159 modules of layer 1 (docs/architecture.md) since the end of step 3 (8709 then, 336 now). 143 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -148,6 +148,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | core/line_diff.rs | 3 | 0 | 8 | 0 | safe |
 | core/memory_trim.rs | 3 | 1 | 0 | 0 | in progress |
 | core/module_path.rs | 1 | 0 | 5 | 0 | safe |
+| core/nav_keys.rs | 0 | 0 | 0 | 0 | safe |
 | core/path_globs.rs | 3 | 0 | 5 | 0 | safe |
 | core/path_kind.rs | 4 | 0 | 5 | 0 | safe |
 | core/proc_query.rs | 6 | 0 | 10 | 0 | safe |
@@ -171,13 +172,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | core/vfs.rs | 62 | 0 | 206 | 0 | safe |
 | core/vfs_cache.rs | 6 | 0 | 43 | 0 | safe |
 | core/vfs_watch.rs | 16 | 0 | 47 | 0 | safe |
+| core/view_modes.rs | 0 | 0 | 0 | 0 | safe |
 | core/wsl_distros.rs | 10 | 0 | 25 | 0 | safe |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |
 | editor/editor_stamp.rs | 4 | 0 | 8 | 0 | safe |
 | editor/file_save.rs | 3 | 0 | 23 | 0 | safe |
 | explorer/dir_scan.rs | 26 | 0 | 100 | 0 | safe |
 | explorer/explorer_row.rs | 38 | 0 | 54 | 0 | safe |
-| explorer/nav_keys.rs | 1 | 0 | 2 | 0 | safe |
 | explorer/remote_mounts.rs | 11 | 0 | 16 | 0 | safe |
 | explorer/trash_restore.rs | 16 | 0 | 50 | 0 | safe |
 | formats/archive_extract.rs | 5 | 5 | 23 | 23 |  |

@@ -19,7 +19,7 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_events::APP_EVENT_RUN_DEEP_SEARCH;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
@@ -86,9 +86,9 @@ fn write_file(dir: &Path, name: &str, size: usize) {
 fn world_new(viewer_hidden: bool) -> World {
     clear_calls();
     let app = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-    app_events_subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
+    app_events_subscribe(app, AppEvent::ChromeChanged, Some(on_chrome));
+    app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
+    app_events_subscribe(app, AppEvent::RunDeepSearch, Some(on_search));
     let win = new_window(app);
     win.set_default_size(1000, 700);
     let viewer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

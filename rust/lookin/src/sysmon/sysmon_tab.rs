@@ -13,7 +13,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_exec_async, SshReply};
@@ -145,7 +146,7 @@ fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
     app.sysmon_page.set(page);
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -716,7 +717,7 @@ fn close_page(app: App) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state (a reading still running is then dropped)
-    emit(app, APP_EVENT_CHROME_CHANGED); // the top bar chart
+    emit(app, AppEvent::ChromeChanged); // the top bar chart
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -729,7 +730,7 @@ fn insert_page(app: App, tab: &Tab) {
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
     set_sysmon_page(app, Some(page.upcast_ref()));
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
 }
 
 /// Take the page out of the notebook with its tab
@@ -745,7 +746,7 @@ fn detach_page(app: App) -> Option<gtk::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     Some(page)
 }
 
@@ -968,8 +969,8 @@ pub fn sysmon_tab_show(app: App) {
     if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

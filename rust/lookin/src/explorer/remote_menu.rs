@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::local_machine::{
     local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
     local_machine_terminal_selected, local_machine_toggle_selected,
@@ -24,7 +25,7 @@ use crate::explorer::machine_wsl::{
 use crate::explorer::remote::{
     connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected, remote_disconnect_machine,
     remote_edit_dialog, remote_get_selected, remote_get_selected_folder, remote_new_folder_dialog,
-    remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand, SIDEBAR_VIEW_REMOTE,
+    remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand,
 };
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree, tree_nav_view};
 use crate::gettext::tr;
@@ -157,7 +158,7 @@ pub fn remote_open_terminal_selected(app: App) {
 // ---- Keys and context menu ----------------------------------------------
 
 pub fn remote_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
+    if explorer_view(app) != SidebarView::Remote {
         return false;
     }
     let ctrl = state & GDK_CONTROL_MASK != 0;
@@ -352,7 +353,7 @@ fn menu_entries(app: App) -> Vec<Entry> {
 }
 
 fn on_remote_right_click(app: App, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
+    if explorer_view(app) != SidebarView::Remote {
         return;
     }
     if let Some(row) = tree_nav_tree(app).and_then(|t| t.row_at(x, y)) {

@@ -18,7 +18,9 @@ use crate::code::code_outline_tree::{
     code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
 };
 use crate::code::code_symbol::code_symbol_kind_name;
-use crate::explorer::nav_keys;
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -149,9 +151,9 @@ pub struct OutlinePaneCallbacks {
     /// Hide the tagbar (q, the close button)
     pub close: Option<Box<dyn Fn()>>,
     /// The NavStyle whose keys the list takes
-    pub nav_style: Option<Box<dyn Fn() -> c_int>>,
+    pub nav_style: Option<Box<dyn Fn() -> NavStyle>>,
     /// A panel key of the mode (NavAction: next / previous panel or tab...)
-    pub panel_action: Option<Box<dyn Fn(c_int)>>,
+    pub panel_action: Option<Box<dyn Fn(NavAction)>>,
     /// The sort changed (s, the sort button)
     pub sort_changed: Option<Box<dyn Fn()>>,
 }
@@ -178,13 +180,13 @@ pub(super) struct Inner {
     sort: Cell<c_int>,
     collapsed: RefCell<HashSet<String>>,   // keys of the rows the user collapsed
     placing: Cell<bool>,                   // the paned position is being set by the code
-    pub(super) prefix: Cell<c_int>,        // Vim g / z / Ctrl+W, Emacs C-x typed in the list
+    pub(super) prefix: Cell<NavPrefix>,    // Vim g / z / Ctrl+W, Emacs C-x typed in the list
     pub(super) recenter_step: Cell<usize>, // Emacs C-l: center, top, bottom in turn
     pub(super) search_bar: gtk::Box,       // at the bottom, shown while searching
     pub(super) search_prompt: gtk::Label,
     pub(super) search_entry: gtk::Entry,
     pub(super) search_echo: gtk::Label,
-    pub(super) search_style: Cell<c_int>, // of the open search
+    pub(super) search_style: Cell<NavStyle>, // of the open search
     pub(super) search_backward: Cell<bool>,
     pub(super) search_setting: Cell<bool>, // the entry text is being set by the code
     pub(super) search_term: RefCell<Option<String>>, // last text searched
@@ -765,13 +767,13 @@ impl OutlinePane {
             sort: Cell::new(BY_KIND),
             collapsed: RefCell::new(HashSet::new()),
             placing: Cell::new(false),
-            prefix: Cell::new(nav_keys::PREFIX_NONE),
+            prefix: Cell::new(NavPrefix::None),
             recenter_step: Cell::new(0),
             search_bar,
             search_prompt,
             search_entry,
             search_echo,
-            search_style: Cell::new(nav_keys::NOTEPAD),
+            search_style: Cell::new(NavStyle::Notepad),
             search_backward: Cell::new(false),
             search_setting: Cell::new(false),
             search_term: RefCell::new(None),

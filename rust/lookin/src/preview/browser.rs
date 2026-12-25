@@ -6,11 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::APP_EVENT_ADD_BOOKMARK;
-use crate::core::app_events::{
-    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
-    APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::{page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
@@ -208,8 +205,8 @@ fn show_preview_panel(app: App) {
         }
         app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
 }
 
@@ -244,7 +241,7 @@ fn insert_page(app: App, bt: &BrowserTab, nb: Option<&gtk4::Notebook>, position:
         nb.insert_page(&page, Some(&bt.label), position);
         nb.set_tab_reorderable(&page, true);
         nb.set_tab_detachable(&page, true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
+        app_emit(app, AppEvent::ChromeChanged); // the split button shows with a tab
     }
 }
 
@@ -383,7 +380,7 @@ fn on_menu_bookmark(page: &gtk4::Widget) {
     glib::idle_add_local_once(move || {
         app.bookmark_add_target.set(Some(&uri));
         app.bookmark_add_name.set(title.as_deref());
-        app_emit(app, APP_EVENT_ADD_BOOKMARK);
+        app_emit(app, AppEvent::AddBookmark);
     });
 }
 
@@ -432,10 +429,7 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
         return glib::Propagation::Stop;
     }
     if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
-        app_emit(
-            app,
-            if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL },
-        );
+        app_emit(app, if mods.contains(M::SHIFT_MASK) { AppEvent::FocusPrevPanel } else { AppEvent::FocusNextPanel });
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed

@@ -4,11 +4,12 @@
 #![forbid(unsafe_code)]
 
 use crate::chrome::user_guide_search::user_guide_matches_all;
-use crate::core::app_events::{
-    app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_hold};
 use crate::core::app_types::App;
-use crate::explorer::nav_keys::{nav_keys_lookup, nav_style_name, SEARCH, SEARCH_BACKWARD};
+use crate::core::nav_keys::NavAction;
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::{nav_keys_lookup, nav_style_name};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -21,17 +22,15 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
-
 /// _() of a string marked with N_()
 fn gettext_of(s: &CStr) -> String {
     tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
 }
 
 // Modes in which an entry is shown (global mode, nav_keys.rs); 0 = every mode
-const NP: c_uint = 1 << 0; // NAV_STYLE_NOTEPAD
-const VI: c_uint = 1 << 1; // NAV_STYLE_VIM
-const EM: c_uint = 1 << 2; // NAV_STYLE_EMACS
+const NP: c_uint = 1 << 0; // NavStyle::Notepad
+const VI: c_uint = 1 << 1; // NavStyle::Vim
+const EM: c_uint = 1 << 2; // NavStyle::Emacs
 
 /// Cheat sheet entry: section header, key column, description, modes.
 /// Sections and descriptions are translated; keys only when they hold words
@@ -551,7 +550,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
     let mut current_section: Option<&CStr> = None;
     let mut row: c_int = 0;
     for entry in KEY_HELP.iter() {
-        if entry.modes != 0 && (entry.modes & (1u32 << style)) == 0 {
+        if entry.modes != 0 && (entry.modes & (1u32 << style as u32)) == 0 {
             continue;
         }
         let key = ctr("key", &entry.key.to_string_lossy()).to_string_lossy().into_owned();
@@ -617,7 +616,7 @@ pub fn toggle_help_panel(app: App) {
             }
         }
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, AppEvent::LayoutChanged);
     let vis = panel.get_visible();
     if !vis {
         let handler = st.filter_changed.borrow();
@@ -633,8 +632,8 @@ pub fn toggle_help_panel(app: App) {
     }
     app_layout_hold(app);
     panel.set_visible(!vis);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, AppEvent::ChromeChanged);
+    app_emit(app, AppEvent::LayoutRebuilt);
     if vis {
         if app.left_vbox.get().is_none_or(|l| l.get_visible()) {
             if let Some(tree) = app.tree_view.get() {
@@ -668,8 +667,8 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
         }
         return false; // typed into the field
     }
-    let action = nav_keys_lookup(nav_style(app), NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), None);
-    if action == SEARCH || action == SEARCH_BACKWARD {
+    let action = nav_keys_lookup(nav_style(app), NavPrefix::None, keyval.into_glib(), state.bits(), None);
+    if action == NavAction::Search || action == NavAction::SearchBackward {
         st.filter.grab_focus();
         st.filter.select_region(0, -1);
         return true;

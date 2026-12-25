@@ -7,6 +7,7 @@
 //! tab_drop.rs); a drop near a page edge splits that notebook.
 
 use super::*;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::widgets::pane_geometry::PaneZone;
@@ -234,8 +235,8 @@ fn term_panel_closed(app: App) {
             preview_vis = true;
         }
     }
-    emit(app, APP_EVENT_CHROME_CHANGED);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, AppEvent::ChromeChanged);
+    emit(app, AppEvent::LayoutRebuilt);
     if !move_focus {
         return;
     }
@@ -378,7 +379,7 @@ fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZo
     set_focus(app, &child);
     child.grab_focus();
     if layout_changed {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 
@@ -392,7 +393,7 @@ fn on_term_tab_drag_done(app: App, source: &Notebook) {
         if source.parent().is_some() && source.n_pages() == 0 {
             term_remove_leaf(source.upcast_ref());
             term_close_panel_if_empty(app); // the application outlives its main loop
-            emit(app, APP_EVENT_LAYOUT_CHANGED);
+            emit(app, AppEvent::LayoutChanged);
         }
     });
 }
@@ -512,7 +513,7 @@ pub(crate) fn term_spawn_pane_in(app: App, new_row: bool, cwd: Option<&[u8]>) ->
     }
     set_focus(app, &vte);
     if new_row {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
     Some(vte)
 }
@@ -573,7 +574,7 @@ fn term_close_pane(app: App, term_w: &Widget) {
         }
     } else {
         panes[0].grab_focus();
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 

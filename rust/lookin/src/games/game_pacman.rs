@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::set_rust_data;
 use crate::theme::palette::{
@@ -566,7 +567,7 @@ fn on_pac_key_press(game: &RefCell<PacGame>, keyval: gdk::Key, state: gdk::Modif
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
         let app = g.app;
         drop(g);
-        app_emit(app, APP_EVENT_CLOSE_TAB);
+        app_emit(app, AppEvent::CloseTab);
         return Stop;
     }
 

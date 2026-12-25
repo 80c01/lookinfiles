@@ -10,15 +10,18 @@ use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::Tab;
+use crate::core::nav_keys;
+use crate::core::nav_keys::NavAction;
 use crate::core::vfs::vfs_file_test;
+use crate::core::view_modes::EditorMode;
 use crate::editor::editor::{
     editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers,
 };
 use crate::editor::editor_defs::{
-    tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS,
-    EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
+    tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
 };
 use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
@@ -58,7 +61,6 @@ use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_watch::{
     editor_watch_check_tab, editor_watch_disk_changed, editor_watch_is_saving, editor_watch_reload_tab,
 };
-use crate::explorer::nav_keys;
 use crate::games::editor_dunnet::{editor_dunnet_handle_key, editor_dunnet_is_dungeon, editor_dunnet_open};
 use crate::search::quick_open::quick_open_show;
 use gtk4::ffi as gtk;
@@ -250,7 +252,7 @@ fn run_mx(tab: &Tab, text: &str) {
         // Major modes: Org-mode, or plain Emacs editing even for a .org file
         let org = cmd.starts_with('o');
         tab.text_mode.set(!org);
-        editor_set_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
+        editor_set_mode(app, tab, if org { EditorMode::Orgmode } else { EditorMode::Emacs });
         orgmode_editor_reset_visibility(tab);
         emacs_echo(tab, if org { "Org-mode enabled" } else { "Text mode enabled" });
     } else if editor_mx_is_code(cmd.as_bytes()) {
@@ -793,18 +795,18 @@ fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: boo
     }
     let action = nav_keys::nav_keys_ctrl_x(keyval, state);
     match action {
-        nav_keys::PANEL_NEXT => {
+        NavAction::PanelNext => {
             // other-window: the next panel
-            app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
+            app_emit(app, AppEvent::FocusNextPanel);
             return true;
         }
-        nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
+        NavAction::TabNext | NavAction::TabPrev => {
             // next-buffer / previous-buffer: the tabs of the notebook
             emacs_echo(tab, "");
-            editor_modes_step_tab(tab, if action == nav_keys::TAB_NEXT { 1 } else { -1 });
+            editor_modes_step_tab(tab, if action == NavAction::TabNext { 1 } else { -1 });
             return true;
         }
-        nav_keys::QUICK_OPEN => {
+        NavAction::QuickOpen => {
             // find-file: a file of the project
             quick_open_show(app);
             return true;

@@ -16,7 +16,7 @@ use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
-use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
+use lookin::core::view_modes::EditorMode;
 use lookin::games::editor_dunnet::*;
 use std::ffi::c_int;
 
@@ -113,7 +113,7 @@ fn open() {
     let tab = editor_dunnet_open(w.app).expect("a tab");
     assert!(editor_dunnet_is_dungeon(&tab));
     assert_eq!(crate::support::text(&tab.name).as_deref(), Some("*dungeon*"));
-    assert_eq!(tab.mode.get(), EDITOR_MODE_EMACS);
+    assert_eq!(tab.mode.get(), EditorMode::Emacs);
     assert_eq!(to::<gtk4::TextView>(tab.view.get().unwrap()).wrap_mode(), gtk4::WrapMode::WordChar);
     let text = all_text(&tab);
     assert!(text.starts_with("Dead end\n"));

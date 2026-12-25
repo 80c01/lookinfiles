@@ -7,10 +7,12 @@
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
 
 use crate::code::code_index::{code_index_all_files, code_index_project_root};
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
+use crate::core::view_modes::SidebarView;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
@@ -38,7 +40,6 @@ const RESPONSE_SHOW: c_int = 1;
 const RESPONSE_EDIT: c_int = 2;
 const MAX_SHOWN: usize = 200;
 // AppResponse of dialog.h
-use crate::core::app_types::SIDEBAR_VIEW_FILES;
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
@@ -283,8 +284,8 @@ fn focus_preview_tab(app: App) {
         if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, AppEvent::ChromeChanged);
+            app_emit(app, AppEvent::LayoutRebuilt);
         }
     }
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
@@ -317,7 +318,7 @@ fn choose(p: &Picker, edit: bool) {
     }
     if is_folder {
         // A recent folder becomes the explorer's folder
-        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app, SidebarView::Files);
         reload_directory(app, &path);
         if let Some(tree) = app.tree_view.get() {
             tree.grab_focus();

@@ -12,14 +12,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::file_types::FileKind;
 use crate::core::file_types::{
     file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text, file_kind_label,
-    file_kind_of_path, BINARY, PARQUET, SNIFF_BYTES,
+    file_kind_of_path, SNIFF_BYTES,
 };
 use crate::glib::path_bytes;
 use crate::preview::preview_formats::{preview_format_build_file, preview_format_has_builder};
 use std::collections::HashMap;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -30,9 +31,6 @@ const TEXT_LIMIT: usize = 512 * 1024;
 /// Budgets in milliseconds (docs/previews.md): text formats, binary / rendered formats
 const BUDGET_TEXT_MS: f64 = 50.0;
 const BUDGET_BINARY_MS: f64 = 150.0;
-
-/// The last FileKind
-const KIND_LAST: c_int = PARQUET;
 
 /// Files of the directories, recursively (hidden entries skipped, links not
 /// followed), at most max
@@ -66,12 +64,12 @@ fn c_name(path: &Path) -> CString {
 }
 
 /// The label of a kind
-fn label(kind: c_int) -> String {
+fn label(kind: FileKind) -> String {
     file_kind_label(kind).map_or_else(|| "Text".into(), |l| l.to_string_lossy().into_owned())
 }
 
 fn run_bench(files: &[PathBuf]) -> i32 {
-    let mut times: Vec<Vec<f64>> = vec![Vec::new(); KIND_LAST as usize + 1];
+    let mut times: Vec<Vec<f64>> = vec![Vec::new(); FileKind::ALL.len()];
     let mut status = 0;
     println!("{:<14} {:>9}  file", "kind", "ms");
     for path in files {
@@ -102,7 +100,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
         if !t.is_empty() {
             t.sort_by(f64::total_cmp);
             let p95 = ((t.len() - 1) as f64 * 0.95) as usize;
-            println!("{:<14} {:>6} {:>9.1} {:>9.1}", label(kind as c_int), t.len(), t[p95], t[t.len() - 1]);
+            println!("{:<14} {:>6} {:>9.1} {:>9.1}", label(FileKind::ALL[kind]), t.len(), t[p95], t[t.len() - 1]);
         }
     }
     println!("\nbench-preview: {}", if status == 0 { "OK" } else { "FAIL (over budget)" });
@@ -110,8 +108,8 @@ fn run_bench(files: &[PathBuf]) -> i32 {
 }
 
 /// Fidelity level a kind reaches today (see docs/previews.md, "Fidelity ladder")
-fn kind_level(kind: c_int, text: bool) -> u32 {
-    if kind == BINARY {
+fn kind_level(kind: FileKind, text: bool) -> u32 {
+    if kind == FileKind::Binary {
         return 0;
     }
     if text || file_kind_is_media(kind) || preview_format_has_builder(kind) {
@@ -121,7 +119,7 @@ fn kind_level(kind: c_int, text: bool) -> u32 {
 }
 
 fn run_coverage(files: &[PathBuf]) -> i32 {
-    let mut per_kind = vec![0u32; KIND_LAST as usize + 1];
+    let mut per_kind = vec![0u32; FileKind::ALL.len()];
     let mut l0 = 0u32;
     let mut l0_ext: HashMap<String, u32> = HashMap::new();
     for path in files {
@@ -147,7 +145,7 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
     println!("{:<14} {:>8}", "kind", "files");
     for (kind, &n) in per_kind.iter().enumerate() {
         if n > 0 {
-            let kind = kind as c_int;
+            let kind = FileKind::ALL[kind];
             let none = kind_level(kind, file_kind_is_text(kind)) == 0;
             println!("{:<14} {:>8}{}", label(kind), n, if none { "  (no builder yet)" } else { "" });
         }

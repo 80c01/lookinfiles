@@ -7,6 +7,8 @@ use gtk4::glib;
 use gtk4::glib::prelude::*;
 use lookin::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use lookin::core::app_types::{AppData, EditorTab, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use lookin::core::view_modes::EditorMode;
+use lookin::core::view_modes::SortMode;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -254,7 +256,7 @@ fn editor_tab() {
     let tab = &*t;
     assert!(!tab.path.is_set() && tab.app.get().is_none() && tab.buffer.ptr().is_null());
     assert!(tab.line_ending.get().is_none());
-    assert_eq!(tab.mode.get(), 0);
+    assert_eq!(tab.mode.get(), EditorMode::Notepad);
     assert!(!tab.is_buffer.get());
     tab.ext.get_or_init::<Counter>().0.set(1);
     let weak = Rc::downgrade(&tab.ext.get::<Counter>().unwrap());
@@ -281,7 +283,7 @@ fn filled_layout() -> (VirtualLayout, Rc<Cell<u32>>) {
     ws.main_frac.set(0.25);
     ws.base_dir.set(Some(b"/base"));
     ws.expanded_paths.borrow_mut().insert(b"/base/a".to_vec());
-    ws.sort_mode.set(2);
+    ws.sort_mode.set(SortMode::Size);
     ws.games_unlocked.set(true);
     ws.ext.get_or_init::<Dropped>().0.set(Some(count.clone()));
     (ws, count)
@@ -296,7 +298,7 @@ fn layout_reset() {
     assert_eq!(ws.main_frac.get(), 0.0);
     assert!(!ws.base_dir.is_set());
     assert!(ws.expanded_paths.borrow().is_empty());
-    assert_eq!(ws.sort_mode.get(), 0);
+    assert_eq!(ws.sort_mode.get(), SortMode::Name);
     assert!(!ws.games_unlocked.get());
     assert!(!ws.ext.has::<Dropped>());
     assert_eq!(count.get(), 1);

@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open;
@@ -114,7 +114,7 @@ fn app_window(app: App) -> Option<gtk::Window> {
     app.window.get()
 }
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
 
@@ -225,9 +225,9 @@ pub fn themes_refresh(app: App, dark: bool) {
         queue_draw_tree(window.upcast_ref());
     }
     // Rows and previews written with colours: rebuilt
-    emit(app, APP_EVENT_GIT_STATUS_CHANGED);
-    emit(app, APP_EVENT_FILES_CHANGED);
-    emit(app, APP_EVENT_PREVIEW_STALE);
+    emit(app, AppEvent::GitStatusChanged);
+    emit(app, AppEvent::FilesChanged);
+    emit(app, AppEvent::PreviewStale);
 }
 
 fn save_choice(name: &[u8]) {
@@ -370,7 +370,7 @@ fn show_theme_error(app: App) {
     }
 }
 
-/// APP_EVENT_FILES_CHANGED: the theme shown applied again when its file
+/// AppEvent::FilesChanged: the theme shown applied again when its file
 /// changed, or its error shown
 ///
 /// The event handler's C signature; `app` is the application.

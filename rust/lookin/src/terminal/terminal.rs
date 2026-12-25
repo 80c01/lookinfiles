@@ -8,7 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_begin};
 use crate::core::app_types::App;
 use gtk4::prelude::*;
 
@@ -36,9 +37,9 @@ fn open_terminal(app: App, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Wi
         }
     }
     let vte = vte_panel::term_spawn_pane_in(app, new_row, cwd);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     if !was_term_vis {
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::LayoutRebuilt);
     }
     vte
 }
@@ -115,8 +116,8 @@ pub fn terminal_open(app: App, new_row: bool, cwd: Option<&[u8]>) {
         if let Some(ts) = app.term_scroll.get() {
             ts.set_visible(!was_term_vis);
         }
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::LayoutRebuilt);
         if let Some(tv) = app.tree_view.get() {
             tv.grab_focus();
         }

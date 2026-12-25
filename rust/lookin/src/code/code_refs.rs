@@ -19,6 +19,8 @@ use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::core::app_types::SearchArea;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::nav_keys::NavPrefix;
+use crate::core::nav_keys::NavStyle;
 use crate::core::remote_path;
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
@@ -41,8 +43,6 @@ use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
-
-use crate::widgets::panels::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
 // ---------------------------------------------------------------------------
 // One row: a file header or an occurrence
@@ -311,12 +311,12 @@ impl RefsPage {
 }
 
 /// The back key of the global mode: Vim Ctrl-O, Emacs M-, Notepad Ctrl+Alt+-
-fn is_back_key(style: c_int, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+fn is_back_key(style: NavStyle, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     use gdk::ModifierType as M;
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     match style {
-        NAV_STYLE_VIM => mods == M::CONTROL_MASK && (keyval == gdk::Key::o || keyval == gdk::Key::O),
-        NAV_STYLE_EMACS => mods == M::ALT_MASK && keyval == gdk::Key::comma,
+        NavStyle::Vim => mods == M::CONTROL_MASK && (keyval == gdk::Key::o || keyval == gdk::Key::O),
+        NavStyle::Emacs => mods == M::ALT_MASK && keyval == gdk::Key::comma,
         _ => mods == (M::CONTROL_MASK | M::ALT_MASK) && (keyval == gdk::Key::minus || keyval == gdk::Key::KP_Subtract),
     }
 }
@@ -453,7 +453,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
             let Some(origin) = origin.filter(|_| is_back_key(back, keyval, state)) else {
                 return glib::Propagation::Proceed;
             };
-            rp.app.nav_prefix.set(NAV_PREFIX_NONE);
+            rp.app.nav_prefix.set(NavPrefix::None);
             editor_goto(rp.app, origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
             glib::Propagation::Stop
         }

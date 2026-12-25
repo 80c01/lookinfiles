@@ -18,7 +18,7 @@ use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, Widget};
 use lookin::core::app_types::App;
-use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_VIDEO};
+use lookin::core::file_types::FileKind;
 use lookin::media::video::{
     render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
     video_preview_seek_key, video_preview_stop, video_preview_toggle_play,
@@ -138,7 +138,7 @@ fn playing(f: &Fixture) -> bool {
     stream_of(f).is_playing()
 }
 
-fn detected(f: &Fixture, kind: c_int) {
+fn detected(f: &Fixture, kind: FileKind) {
     set_detected(f.app, kind, None, None);
 }
 
@@ -158,7 +158,7 @@ fn page() {
     assert!(!video.is_autoplay());
     assert!(!video.is_loop());
     // No file: nothing to seek
-    detected(&f, FILE_KIND_VIDEO as c_int);
+    detected(&f, FileKind::Video);
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
 
     let notes = path_of("notes.mkv");
@@ -223,7 +223,7 @@ fn raw() {
     let text = buffer_text(&f);
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     // No seek in the raw view
-    detected(&f, FILE_KIND_VIDEO as c_int);
+    detected(&f, FileKind::Video);
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
     preview_state_set_raw(f.app, false);
     render(f.app, "notes.mkv", &notes);
@@ -293,7 +293,7 @@ fn play() {
     assert!(poll_until(&f, not_seeking));
 
     // The seek keys: 5 s, held to the end and the start
-    detected(&f, FILE_KIND_VIDEO as c_int);
+    detected(&f, FileKind::Video);
     assert!(seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
     assert!(poll_until(&f, not_seeking));
     assert_eq!(s.timestamp(), 4000000);
@@ -306,7 +306,7 @@ fn play() {
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, gdk::ffi::GDK_SHIFT_MASK));
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, gdk::ffi::GDK_SUPER_MASK));
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Up, 0));
-    detected(&f, FILE_KIND_IMAGE as c_int);
+    detected(&f, FileKind::Image);
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
 
     // Not a video: the warning, hidden with the next file
@@ -315,7 +315,7 @@ fn play() {
     assert!(label_of(&f, "video-status").starts_with("Media playback warning: "));
     assert!(label_of(&f, "video-status").ends_with(" (press 'm' to inspect raw file details)"));
     // A seek key on it (cannot seek): taken all the same
-    detected(&f, FILE_KIND_VIDEO as c_int);
+    detected(&f, FileKind::Video);
     assert!(seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
     render(f.app, "clip.mkv", &path_of("clip.mkv"));
     assert!(!visible(part(&f, "video-status")));

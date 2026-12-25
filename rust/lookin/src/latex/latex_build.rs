@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
@@ -38,20 +38,20 @@ fn is_tex(path: &[u8]) -> bool {
 
 /// The file at path was saved from an editor tab: when it is a .tex file
 /// and compiling on save is on, app->latex_saved_path = path and
-/// APP_EVENT_LATEX_SAVED (task_run compiles it)
+/// AppEvent::LatexSaved (task_run compiles it)
 pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
     if !path.is_some_and(is_tex) || !app.settings.get().latex_on_save {
         return;
     }
     app.latex_saved_path.set(path);
-    app_emit(app, APP_EVENT_LATEX_SAVED);
+    app_emit(app, AppEvent::LatexSaved);
 }
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
 /// when shown already), at the place of the editor's cursor
 pub fn latex_build_show_built(app: App, pdf: &[u8]) {
     if preview_state::is_path(app, pdf) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app, AppEvent::PreviewStale);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
@@ -63,7 +63,7 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
         preview_state::set_file(app, Some(pdf), Some(name));
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
         watch_file(app, Some(pdf));
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app, AppEvent::StatusChanged);
     }
     latex_sync_after_build(app);
 }

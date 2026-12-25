@@ -7,7 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::AppEvent;
+use crate::core::app_events::{app_emit, app_layout_held};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{
@@ -122,7 +123,7 @@ fn settle_later(app: App, st: &LayoutHistoryState) {
 fn notify_chrome(app: App) {
     let st = state_get(app);
     let prev = st.busy.replace(true);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
@@ -130,7 +131,7 @@ fn notify_chrome(app: App) {
 
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let st = state_get(app);
-    let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
+    let prev = st.busy.replace(true); // layouts_capture() emits AppEvent::LayoutChanged
     let e = Rc::new(LayoutEntry {
         panels: Box::new(layouts_capture(app, b"")),
         editor: editor_layout_snapshot(app),
@@ -221,7 +222,7 @@ pub fn layout_history_free(app: App) {
     drop(app.ext.take::<LayoutHistoryState>());
 }
 
-/// APP_EVENT_LAYOUT_CHANGED / APP_EVENT_LAYOUT_REBUILT subscriber
+/// AppEvent::LayoutChanged / AppEvent::LayoutRebuilt subscriber
 pub fn layout_history_on_change(app: App) {
     let Some(st) = state_of(app) else {
         return;
@@ -307,7 +308,7 @@ fn step(app: App, back: bool) {
     editor_remove_empty_notebooks(app);
     layouts_apply_panels(app, Some(&target.panels));
     editor_tagbar_states_restore(app, &target.tagbars);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, AppEvent::ChromeChanged);
     if let Some(st) = state_of(app) {
         st.busy.set(false);
     }

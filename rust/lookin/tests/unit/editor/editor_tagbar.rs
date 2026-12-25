@@ -30,7 +30,8 @@ use gtk4::{
     TextView, Widget, Window,
 };
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::{App, Tab as EditorTab};
 use lookin::editor::editor_tagbar::{
     editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release,
@@ -157,7 +158,7 @@ fn world_init(pref: bool) -> World {
     fake_lsp::auto("textDocument/documentSymbol", Some("[]"));
     SYMBOLS_SEEN.set(0);
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
     app.settings_update(|s| s.tagbar = pref);
     app.editor_tagbar_width.set(200);
     let bx = gtk4::Box::new(Orientation::Vertical, 0);

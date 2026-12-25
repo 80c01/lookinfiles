@@ -3,10 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_emit;
+use crate::core::app_events::AppEvent;
 use crate::core::app_slots::Held;
 use crate::core::app_types::App;
 use crate::core::remote_path;
+use crate::core::view_modes::SidebarView;
 use crate::explorer::bookmarks::{
     bookmarks_add, bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
     bookmarks_toggle_collapse_expand,
@@ -34,12 +36,8 @@ use gtk4::gio;
 use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
-
-use crate::core::app_types::{
-    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
 
 /// Private to this file: the header's widgets updated by
 /// sidebar_header_update() (in the application's Ext, see HeaderSlot)
@@ -72,21 +70,21 @@ fn grab_tree(app: App) {
     }
 }
 
-fn view_is(app: App, view: c_int) -> bool {
+fn view_is(app: App, view: SidebarView) -> bool {
     app.sidebar_view.get() == view
 }
 
 fn on_files_clicked(app: App) {
-    if explorer_set_view(app, SIDEBAR_VIEW_FILES) {
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_FILES_CHANGED);
+    if explorer_set_view(app, SidebarView::Files) {
+        app_emit(app, AppEvent::ChromeChanged);
+        app_emit(app, AppEvent::FilesChanged);
     } else {
         grab_tree(app);
     }
 }
 
 /// A view switch: to view (toggle), or the focus in it when shown
-fn switch_to(app: App, view: c_int, toggle: impl Fn(App)) {
+fn switch_to(app: App, view: SidebarView, toggle: impl Fn(App)) {
     if !view_is(app, view) {
         toggle(app);
     } else {
@@ -277,27 +275,27 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
 
     let files_btn = action_button(&title_row, c"folder", &t(tr("Explorer (Ctrl+A)")), app, on_files_clicked);
     let bm_btn = action_button(&title_row, c"user-bookmarks", &t(tr("Bookmarks (Ctrl+A)")), app, |app| {
-        switch_to(app, SIDEBAR_VIEW_BOOKMARKS, toggle_bookmarks_view)
+        switch_to(app, SidebarView::Bookmarks, toggle_bookmarks_view)
     });
     let buf_btn = action_button(&title_row, c"text-x-generic", &t(tr("Notes (Ctrl+U)")), app, |app| {
-        switch_to(app, SIDEBAR_VIEW_NOTES, toggle_notes_view)
+        switch_to(app, SidebarView::Notes, toggle_notes_view)
     });
     let remote_btn = action_button(&title_row, c"network-server", &t(tr("Machines (Ctrl+Shift+R)")), app, |app| {
-        switch_to(app, SIDEBAR_VIEW_REMOTE, toggle_remote_view)
+        switch_to(app, SidebarView::Remote, toggle_remote_view)
     });
     let games_btn = action_button(&title_row, c"applications-games", &t(tr("Games (Game Mode)")), app, |app| {
-        switch_to(app, SIDEBAR_VIEW_GAMES, toggle_games_view)
+        switch_to(app, SidebarView::Games, toggle_games_view)
     });
     games_btn.set_visible(app.game_mode_unlocked.get());
 
     let active = "sidebar-icon-active";
-    if view_is(app, SIDEBAR_VIEW_GAMES) {
+    if view_is(app, SidebarView::Games) {
         games_btn.add_css_class(active);
-    } else if view_is(app, SIDEBAR_VIEW_REMOTE) {
+    } else if view_is(app, SidebarView::Remote) {
         remote_btn.add_css_class(active);
-    } else if view_is(app, SIDEBAR_VIEW_NOTES) {
+    } else if view_is(app, SidebarView::Notes) {
         buf_btn.add_css_class(active);
-    } else if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
+    } else if view_is(app, SidebarView::Bookmarks) {
         bm_btn.add_css_class(active);
     } else {
         files_btn.add_css_class(active);
@@ -318,7 +316,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     files_hidden_btn.connect_clicked(move |_| toggle_hidden_files(app));
     files_toolbar.append(&files_hidden_btn);
     files_toolbar.append(&collapse_button_new(&cb, toggle_collapse_expand_files));
-    files_toolbar.set_visible(app.sidebar_view.get() == SIDEBAR_VIEW_FILES);
+    files_toolbar.set_visible(app.sidebar_view.get() == SidebarView::Files);
     header.append(&files_toolbar);
 
     // 2. Bookmarks Toolbar: mini action icons
@@ -329,7 +327,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     action_button(&bm_toolbar, c"document-edit", &t(tr("Edit Selected (F2 / r)")), app, bookmarks_edit_selected);
     action_button(&bm_toolbar, c"user-trash", &t(tr("Delete Selected (d / Delete)")), app, bookmarks_delete_selected);
     bm_toolbar.append(&collapse_button_new(&cb, bookmarks_toggle_collapse_expand));
-    bm_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_BOOKMARKS));
+    bm_toolbar.set_visible(view_is(app, SidebarView::Bookmarks));
     header.append(&bm_toolbar);
 
     // 3. Buffers Toolbar: mini action icons
@@ -346,7 +344,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
         notes_delete_selected,
     );
     buf_toolbar.append(&collapse_button_new(&cb, notes_toggle_collapse_expand));
-    buf_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_NOTES));
+    buf_toolbar.set_visible(view_is(app, SidebarView::Notes));
     header.append(&buf_toolbar);
 
     // 4. Remote SSH Toolbar: mini action icons
@@ -378,7 +376,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     );
     action_button(&remote_toolbar, c"view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, remote_rescan);
     remote_toolbar.append(&collapse_button_new(&cb, remote_toggle_collapse_expand));
-    remote_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_REMOTE));
+    remote_toolbar.set_visible(view_is(app, SidebarView::Remote));
     header.append(&remote_toolbar);
 
     // 5. Games Toolbar
@@ -386,7 +384,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     action_button(&games_toolbar, c"media-playback-start", &t(tr("Play Selected Game (Enter)")), app, |app| {
         activate_selected_entry(app);
     });
-    games_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_GAMES));
+    games_toolbar.set_visible(view_is(app, SidebarView::Games));
     header.append(&games_toolbar);
 
     let h = Rc::new(SidebarHeader {
@@ -459,11 +457,11 @@ fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
 pub fn sidebar_header_update(app: App) -> bool {
     let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return false };
     let view = app.sidebar_view.get();
-    let files = view == SIDEBAR_VIEW_FILES;
-    let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
-    let notes = view == SIDEBAR_VIEW_NOTES;
-    let remote = view == SIDEBAR_VIEW_REMOTE;
-    let games = view == SIDEBAR_VIEW_GAMES;
+    let files = view == SidebarView::Files;
+    let bookmarks = view == SidebarView::Bookmarks;
+    let notes = view == SidebarView::Notes;
+    let remote = view == SidebarView::Remote;
+    let games = view == SidebarView::Games;
 
     let title = if notes {
         tr("NOTES")

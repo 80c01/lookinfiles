@@ -102,7 +102,7 @@ fn run() {
     assert!(sv.name.is_none());
     assert!(sv.content.is_none());
     assert!(sv.depth.is_none());
-    assert_eq!(sv.family, -1);
+    assert_eq!(sv.family, None);
     assert_eq!(sv.kind, DEEP_KIND_FILES);
     assert!(sv.hidden);
     assert!(sv.one_filesystem);

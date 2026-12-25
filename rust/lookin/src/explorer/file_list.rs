@@ -7,13 +7,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_events::{
-    APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE,
-    APP_EVENT_STATUS_CHANGED,
-};
+use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
+use crate::core::view_modes::SidebarView;
+use crate::core::view_modes::SortMode;
 use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
 use crate::explorer::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
 use crate::explorer::dir_scan::{
@@ -44,12 +43,9 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_uint;
 use std::rc::Rc;
 
-pub(crate) use crate::core::app_types::{
-    SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
-};
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
 const MERGE_MAX_CHANGES: c_uint = 64;
@@ -57,7 +53,7 @@ const MERGE_MAX_CHANGES: c_uint = 64;
 /// the UI thread
 const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
 
-fn emit(app: App, event: c_int) {
+fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
@@ -65,7 +61,7 @@ fn sync_monitors(app: App) {
     sync_directory_monitors(app);
 }
 
-fn view(app: App) -> c_int {
+fn view(app: App) -> SidebarView {
     app.sidebar_view.get()
 }
 
@@ -181,7 +177,7 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     let wanted = GIT_SCAN_CANCELLABLE.with_borrow(|c| c.as_ref() == Some(cancellable));
     if cancellable.is_cancelled()
         || !wanted
-        || view(app) != SIDEBAR_VIEW_FILES
+        || view(app) != SidebarView::Files
         || base_dir(app).as_deref() != Some(scanned_dir)
     {
         return;
@@ -198,12 +194,12 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
         if let Some(tree) = tree_nav_tree(app) {
             update_tree_git_statuses_recursive(app, &tree.root());
         }
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         if tree_nav_selected_row(app).is_some_and(|sel| sel.is("dir")) {
-            emit(app, APP_EVENT_PREVIEW_STALE);
+            emit(app, AppEvent::PreviewStale);
         }
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, AppEvent::StatusChanged);
 }
 
 /// The running git status scan's result dropped
@@ -220,7 +216,7 @@ pub fn cancel_git_status_scan(_app: App) {
 
 /// Read the git status badges of app.base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: App) {
-    if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SidebarView::Files {
         cancel_git_scan();
         return;
     }
@@ -253,16 +249,16 @@ pub fn refresh_git_status_in_place(app: App) {
 // ---- Views --------------------------------------------------------------
 
 /// Show view in the explorer panel, or the files again when it is shown
-pub(crate) fn toggle_sidebar_view(app: App, view_asked: c_int) {
+pub(crate) fn toggle_sidebar_view(app: App, view_asked: SidebarView) {
     if let Some(vbox) = app.left_vbox.get().filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
-        emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, AppEvent::LayoutRebuilt);
     }
-    tree_nav_set_view(app, if view(app) == view_asked { SIDEBAR_VIEW_FILES } else { view_asked });
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    tree_nav_set_view(app, if view(app) == view_asked { SidebarView::Files } else { view_asked });
+    emit(app, AppEvent::ChromeChanged);
     refresh_listing(app);
     // Back to the files: the scan restores the selection
-    if view(app) != SIDEBAR_VIEW_FILES || view_asked != SIDEBAR_VIEW_BOOKMARKS {
+    if view(app) != SidebarView::Files || view_asked != SidebarView::Bookmarks {
         tree_nav_select_first(app);
     }
 }
@@ -348,7 +344,7 @@ fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Op
             None => append_dots(&row),
         }
     } else {
-        let is_buf = view(app) == SIDEBAR_VIEW_NOTES;
+        let is_buf = view(app) == SidebarView::Notes;
         let as_archive = !is_buf && archive_extract_can_browse(name);
         row = parent.new_child(as_archive, if is_buf { "buffer" } else { "file" }, name, name, &can_full)?;
         row.set_icon_name(name);
@@ -375,11 +371,11 @@ fn insert_entry_row(parent: &RowObj, position: c_uint, app: App, node: &DirScanN
 fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>) {
     let top = parent.is_root();
     if top {
-        if view(app) == SIDEBAR_VIEW_NOTES {
+        if view(app) == SidebarView::Notes {
             notes_append_rows(parent, app);
             return;
         }
-        if view(app) == SIDEBAR_VIEW_BOOKMARKS {
+        if view(app) == SidebarView::Bookmarks {
             bookmarks_append_rows(parent, app);
             return;
         }
@@ -401,7 +397,7 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
 }
 
 /// Read one directory level into parent's children
-fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, sort_mode: c_int) {
+fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
     let exp = expanded_paths(app);
     let start = profile::start();
     let mut node = dir_scan_read(dirname, show_hidden, sort_mode, exp.as_ref(), None);
@@ -419,7 +415,7 @@ fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, 
 
 /// Fill the tree with a directory listing, synchronously (start-up); the
 /// git badges follow from a worker thread
-pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: c_int) {
+pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: SortMode) {
     let Some(tree) = tree_nav_tree(app) else { return };
     tree.clear();
     populate_level(&tree.root(), app, dirname, show_hidden, sort_mode);
@@ -543,7 +539,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
 fn rows_list_dir(app: App, tree: &ExplorerTreeObj, dirname: &[u8]) -> bool {
     let Some(first) = tree.root().child(0) else { return false };
     let path = first.path_bytes();
-    if first.is("-") || path.is_empty() || view(app) != SIDEBAR_VIEW_FILES {
+    if first.is("-") || path.is_empty() || view(app) != SidebarView::Files {
         return false;
     }
     let parent = if row_is_self(&first) { path } else { g::dirname(&path) };
@@ -580,7 +576,7 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
     let Some(tree) = tree_nav_tree(app) else { return };
     let Some(node) = node
         .as_ref()
-        .filter(|_| !row.loaded() && view(app) == SIDEBAR_VIEW_FILES && tree.contains(&row) && tree.is_expanded(&row))
+        .filter(|_| !row.loaded() && view(app) == SidebarView::Files && tree.contains(&row) && tree.is_expanded(&row))
     else {
         return;
     };
@@ -635,7 +631,7 @@ pub fn on_tree_row_toggled(app: App, row: &RowObj, expanded: bool) {
         on_dir_collapsed(app, row);
     }
     if !app.switching_ws.get() && !app.dir_scan_pending.get() && !batch_expanding() {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, AppEvent::LayoutChanged);
     }
 }
 
@@ -660,7 +656,7 @@ struct DirScan {
 fn dir_scan_worker(
     dirname: &[u8],
     show_hidden: bool,
-    sort_mode: c_int,
+    sort_mode: SortMode,
     mut expanded: PathSet,
     expand_all: bool,
     cancellable: &gio::Cancellable,
@@ -682,7 +678,7 @@ fn dir_scan_worker(
 /// The rows under parent already show node: same entries in the same order,
 /// same expanded folders (any doubt counts as a difference)
 fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>) -> bool {
-    if parent.is_root() && view(app) != SIDEBAR_VIEW_FILES {
+    if parent.is_root() && view(app) != SidebarView::Files {
         return false;
     }
     let Some(node) = node.filter(|n| !n.unreadable) else { return false };
@@ -764,7 +760,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
             return;
         }
         restore_selection(app, &tree, &scan);
-        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, AppEvent::ChromeChanged);
         start_async_git_scan(app);
         return;
     }
@@ -798,7 +794,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     set_batch_expanding(false);
     sync_monitors(app);
     if scan.expand_all && !app.switching_ws.get() {
-        emit(app, APP_EVENT_LAYOUT_CHANGED); // the workspace keeps the expansion
+        emit(app, AppEvent::LayoutChanged); // the workspace keeps the expansion
     }
     block_selection_handler(app, false);
     let sel = if merged { tree_nav_selected_row(app) } else { None };
@@ -812,7 +808,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         }
     }
 
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, AppEvent::ChromeChanged);
     git_tab_update(app, app.base_dir.get().as_deref());
     // Rows got the badges known so far (kept from the previous scan: they
     // are keyed by full path, so another repository's never match); git

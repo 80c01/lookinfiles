@@ -2,14 +2,15 @@
 //! games (game_pacman, game_fighter, game_tetris, game_space) each built
 //! it: the tab in a window, its header's score and status labels, the key
 //! controller of its drawing area, the game's timer held (fired by
-//! fire()), APP_EVENT_CLOSE_TAB counted. The card and chess games use
+//! fire()), AppEvent::CloseTab counted. The card and chess games use
 //! the counter, the keys, the render and the label helpers on a world of
 //! their own.
 
 use super::gui;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, EventControllerKey, Label, Widget, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_rand::game_srand;
 use std::cell::Cell;
@@ -23,12 +24,12 @@ thread_local! {
     static CLOSED: Cell<i32> = const { Cell::new(0) };
 }
 
-/// The APP_EVENT_CLOSE_TAB handler counting closed()
+/// The AppEvent::CloseTab handler counting closed()
 pub fn on_close(_app: App) {
     CLOSED.set(CLOSED.get() + 1);
 }
 
-/// The tabs closed by APP_EVENT_CLOSE_TAB (`closed` of the C tests)
+/// The tabs closed by AppEvent::CloseTab (`closed` of the C tests)
 pub fn closed() -> i32 {
     CLOSED.get()
 }
@@ -64,7 +65,7 @@ fn set_ready_time(source: &glib::Source, time: i64) {
 /// The tab of create in a window, its timer held
 pub fn world_init(create: impl FnOnce(App) -> Widget) -> World {
     let app = super::app::app_new();
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     game_srand(7);
     let tab = create(app);
     let area = focus_of(&tab);

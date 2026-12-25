@@ -18,12 +18,11 @@ use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
-use lookin::core::app_events::{
-    app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
-};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::{App, PREVIEW_BYTES, PREVIEW_THRESHOLD};
-use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
-use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use lookin::core::file_types::FileKind;
+use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -116,9 +115,9 @@ fn world_new() -> World {
     bx.append(&nb);
     win.set_child(Some(&bx));
     win.present();
-    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
+    app_events_subscribe(app, AppEvent::StatusChanged, Some(on_status));
+    app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+    app_events_subscribe(app, AppEvent::CloseTab, Some(on_close_tab));
     let tree = tree_nav_tree(app).expect("a tree");
     let id = tree.connect_selection_changed(move |t| on_selection_changed(app, t));
     app.selection_changed_id.replace(Some(id));
@@ -193,7 +192,7 @@ fn has_tag(w: &World, text: &str, tag: &str) -> bool {
     tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
 }
 
-fn kind(w: &World) -> c_int {
+fn kind(w: &World) -> FileKind {
     preview_state_kind(w.app)
 }
 
@@ -230,7 +229,7 @@ fn files() {
     let a = make(&w, "a.txt", b"hello\nworld\n");
     load(&w, &a);
     assert_text(&w, "hello\nworld");
-    assert_eq!(kind(&w), FILE_KIND_TEXT);
+    assert_eq!(kind(&w), FileKind::Text);
     assert_eq!(encoding(&w).as_deref(), Some("UTF-8"));
     assert!(monospace(&w));
     assert_eq!(wrap_mode(&w), WrapMode::None);
@@ -242,7 +241,7 @@ fn files() {
     assert!(!t.contains("# Title"));
     assert!(!t.contains("*text*"));
     assert!(has_tag(&w, "Title", "md_h1"));
-    assert_eq!(kind(&w), FILE_KIND_MARKDOWN);
+    assert_eq!(kind(&w), FileKind::Markdown);
     assert!(!monospace(&w));
     assert_eq!(wrap_mode(&w), WrapMode::WordChar);
     set_raw(&w, true);
@@ -411,12 +410,12 @@ fn keys() {
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0);
     // Vim keys: Ctrl+W c closes the tab
-    w.app.default_editor_mode.set(EDITOR_MODE_VIM);
+    w.app.default_editor_mode.set(EditorMode::Vim);
     clear_events();
     assert!(key(&w, gd::GDK_KEY_w, gd::GDK_CONTROL_MASK));
     assert!(key(&w, gd::GDK_KEY_c, 0));
     assert_eq!(events(), "[close]");
-    w.app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+    w.app.default_editor_mode.set(EditorMode::Notepad);
     // Left / Right: the text view's own
     assert!(!key(&w, gd::GDK_KEY_Left, 0));
     // An unknown key: not the viewer's

@@ -5,18 +5,12 @@
 
 use crate::core::file_types::ext_of;
 use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
+use crate::core::view_modes::SortMode;
 use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::CancellableExt;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::{c_int, c_uint, CStr, CString};
-
-/// Sort orders of the explorer (AppData sort_mode)
-pub const SORT_NAME: c_int = 0;
-pub const SORT_DATE: c_int = 1;
-pub const SORT_SIZE: c_int = 2;
-pub const SORT_EXT: c_int = 3;
-pub const SORT_COUNT: c_int = 4;
 
 /// DIR_SCAN_SELF
 const SELF: &CStr = c".";
@@ -89,16 +83,16 @@ fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> c_int {
     }
 }
 
-/// The order of two entries in a listing sorted by sort (SORT_*): folders
+/// The order of two entries in a listing sorted by sort: folders
 /// first, then by the sort, then by name; < 0 when a comes first
-pub fn dir_scan_compare(a: &DirScanEntry, b: &DirScanEntry, sort: c_int) -> c_int {
+pub fn dir_scan_compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> c_int {
     if a.is_dir != b.is_dir {
         return if a.is_dir { -1 } else { 1 };
     }
     let res = match sort {
-        SORT_DATE => sign(b.mtime.cmp(&a.mtime)),
-        SORT_SIZE => sign(b.size.cmp(&a.size)),
-        SORT_EXT => compare_ext(a, b),
+        SortMode::Date => sign(b.mtime.cmp(&a.mtime)),
+        SortMode::Size => sign(b.size.cmp(&a.size)),
+        SortMode::Ext => compare_ext(a, b),
         _ => 0,
     };
     if res != 0 {
@@ -213,12 +207,12 @@ fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&g
     true
 }
 
-/// The listing of dirname (made canonical), sorted by sort (SORT_*), with
+/// The listing of dirname (made canonical), sorted by sort, with
 /// the levels of the folders in expanded read too; partial when cancelled
 pub fn dir_scan_read(
     dirname: &[u8],
     show_hidden: bool,
-    sort: c_int,
+    sort: SortMode,
     expanded: Option<&PathSet>,
     cancellable: Option<&gio::Cancellable>,
 ) -> DirScanNode {
@@ -240,7 +234,7 @@ pub fn dir_scan_read(
     // Keys made once: a comparison is then a strcmp (no collation per call)
     for e in &mut n.entries {
         e.name_key = Some(glib::utf8_collate_key(e.name.to_bytes()));
-        if sort == SORT_EXT {
+        if sort == SortMode::Ext {
             e.ext_key = Some(ext_key_of(e.name.to_bytes()));
         }
     }
@@ -287,7 +281,7 @@ pub type DirScanReady = Box<dyn FnOnce(Option<DirScanNode>)>;
 pub fn dir_scan_read_async(
     dirname: &[u8],
     show_hidden: bool,
-    sort: c_int,
+    sort: SortMode,
     expanded: Option<PathSet>,
     ready: DirScanReady,
 ) {

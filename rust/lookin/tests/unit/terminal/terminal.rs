@@ -47,9 +47,8 @@ mod t {
         EventControllerKey, Label, Notebook, Orientation, PackType, Paned, PropagationPhase, ScrolledWindow, TextView,
         Widget, Window,
     };
-    use lookin::core::app_events::{
-        app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-    };
+    use lookin::core::app_events::AppEvent;
+    use lookin::core::app_events::{app_events_free, app_events_subscribe};
     use lookin::core::app_types::{App, VirtualLayout};
     use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
     use lookin::terminal::terminal::*;
@@ -152,8 +151,8 @@ mod t {
         let app = app_new();
         APP.set(Some(app));
         app.base_dir.set(Some(d.to_str().unwrap().as_bytes()));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
+        app_events_subscribe(app, AppEvent::LayoutRebuilt, Some(on_rebuilt));
         LAYOUT_CHANGES.set(0);
         REBUILDS.set(0);
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);

@@ -13,7 +13,8 @@ use crate::support::gui::{all_of, click, find, first, is, last, next, same, sens
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, Widget, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::AppEvent;
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_full::FullUnit;
@@ -54,7 +55,7 @@ struct Fixture {
 fn setup() -> Fixture {
     STALE.set(0);
     let app = app_new();
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     let win = Window::new();
     let content = Label::new(Some("preview"));
     let wrap = preview_full_wrap(app, content.upcast_ref());
