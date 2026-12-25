@@ -6,6 +6,7 @@ use crate::support::preview_doc::Doc;
 use crate::support::Suite;
 use lookin::office::doc_reader::doc_reader_preview;
 use lookin::office::ole_reader::OleReader;
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
 
@@ -34,7 +35,6 @@ const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 const PREVIEW_STYLE_OUTLINE1: c_int = 42;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
 
 const FC0: u32 = 2048;
 
@@ -304,7 +304,7 @@ fn styles_chain() {
     assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Title").unwrap()), Some("1.600"));
     assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Title").is_some());
     let layout = layout_of(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title").unwrap());
-    assert_eq!(layout.align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(layout.align, Align::Center);
     assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "Far").is_none());
     assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "Near").is_some());
 }

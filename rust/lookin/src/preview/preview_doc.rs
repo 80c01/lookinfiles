@@ -59,8 +59,24 @@ pub const FOLD_OPEN: c_int = c_int::MAX;
 pub const FOLD_MARK_OPEN: &str = "\u{25be}";
 pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
 
-/// PreviewAlign: LEFT .. JUSTIFY
-const ALIGN_JUSTIFY: c_int = 3;
+/// The alignment of a paragraph
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+impl Align {
+    pub const ALL: [Align; 4] = [Align::Left, Align::Center, Align::Right, Align::Justify];
+
+    /// The alignment written as i, None when there is none
+    fn from_index(i: c_int) -> Option<Align> {
+        usize::try_from(i).ok().and_then(|i| Self::ALL.get(i)).copied()
+    }
+}
 
 /// A style on the characters start..end; arg: its argument (a font, a
 /// colour, a paragraph layout) for the styles that take one
@@ -100,10 +116,10 @@ pub struct PreviewPathPoint {
     pub path: Vec<u8>,
 }
 
-/// A paragraph layout (PreviewAlign, margins and spacing in pixels)
+/// A paragraph layout (alignment, margins and spacing in pixels)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PreviewParagraph {
-    pub align: c_int,
+    pub align: Align,
     pub left: c_int,
     pub right: c_int,
     pub indent: c_int,
@@ -303,7 +319,7 @@ impl PreviewDoc {
 
     /// A paragraph layout on start..end
     pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, p: &PreviewParagraph) {
-        let arg = format!("{} {} {} {} {} {}", p.align, p.left, p.right, p.indent, p.above, p.below);
+        let arg = format!("{} {} {} {} {} {}", p.align as i32, p.left, p.right, p.indent, p.above, p.below);
         self.add_arg_span(start, end, STYLE_PARAGRAPH, arg.as_bytes());
     }
 
@@ -528,7 +544,7 @@ pub fn paragraph_parse(arg: &[u8]) -> Option<PreviewParagraph> {
         rest = &rest[used..];
     }
     let [align, left, right, indent, above, below] = v;
-    (0..=ALIGN_JUSTIFY).contains(&align).then_some(PreviewParagraph { align, left, right, indent, above, below })
+    Align::from_index(align).map(|align| PreviewParagraph { align, left, right, indent, above, below })
 }
 
 // ---------------------------------------------------------------------------

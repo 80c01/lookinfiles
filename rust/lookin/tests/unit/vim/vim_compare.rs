@@ -5,8 +5,9 @@
 use crate::support::vim_typing::type_keys;
 use crate::support::Suite;
 use gtk4::prelude::*;
-use lookin::vim::vim_engine::{self as engine, VimEngine, VIM_MODE_INSERT, VIM_MODE_REPLACE};
+use lookin::vim::vim_engine::{self as engine, VimEngine};
 use lookin::vim::vim_engine_state::{reg_get, reg_store};
+use lookin::vim::vim_host::VimMode;
 
 pub const SUITE: Suite = Suite { name: "vim_compare", display: false, cases: &[("cases", cases)], ..Suite::BASE };
 
@@ -42,10 +43,10 @@ fn play(start: &str, keys: &str) -> String {
     buf.set_text(&text);
     buf.place_cursor(&buf.iter_at_offset(at as i32));
     let e = VimEngine::new(&buf, None);
-    reg_store(&e, b'"' as u32, Some(b""), 0); // as the tool sets it
+    reg_store(&e, b'"' as u32, Some(b""), lookin::vim::vim_shared::RegType::Char); // as the tool sets it
     type_keys(&e, &unescape(keys).0);
     engine::cancel_pending(&e);
-    if matches!(engine::mode(&e), VIM_MODE_INSERT | VIM_MODE_REPLACE) {
+    if matches!(engine::mode(&e), VimMode::Insert | VimMode::Replace) {
         engine::reset(&e);
     }
     let mode = ["n", "i", "R", "v", "V", "^V", "c", "no"][engine::mode(&e) as usize];

@@ -1,6 +1,7 @@
 //! preview_doc (styled preview documents, tables).
 
 use crate::support::Suite;
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::{
     self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage, PreviewParagraph,
     PreviewSpan,
@@ -46,7 +47,6 @@ const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 // PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (preview/preview_doc.rs)
 use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_DOC_IMAGE_CHAR (preview/preview_doc.rs)
@@ -302,13 +302,13 @@ fn parse_paragraph(arg: Option<&[u8]>, back: &mut PreviewParagraph) -> bool {
 fn paragraph_span() {
     let mut doc = Doc::new();
     doc.append(PREVIEW_STYLE_PLAIN, "Centred\n");
-    let p = PreviewParagraph { align: PREVIEW_ALIGN_CENTER, left: 24, right: 0, indent: -12, above: 6, below: 8 };
+    let p = PreviewParagraph { align: Align::Center, left: 24, right: 0, indent: -12, above: 6, below: 8 };
     doc.0.writer().add_paragraph_span(0, 8, &p);
     let span = &doc.spans()[0];
     assert_eq!(span.style, PREVIEW_STYLE_PARAGRAPH);
-    let mut back = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
+    let mut back = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
     assert!(parse_paragraph(span.arg.as_deref(), &mut back));
-    assert_eq!(back.align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(back.align, Align::Center);
     assert_eq!(back.left, 24);
     assert_eq!(back.indent, -12);
     assert_eq!(back.below, 8);

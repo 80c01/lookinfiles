@@ -15,6 +15,7 @@ use gtk4::glib::Bytes;
 use gtk4::prelude::*;
 use gtk4::{Justification, ScrolledWindow, TextBuffer, TextTag, TextView, Window, WrapMode};
 use lookin::gtk_glue::get_data_ptr;
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
 use lookin::preview::preview_doc_view::*;
 use lookin::theme::palette::{palette_color, ROLES};
@@ -42,9 +43,8 @@ const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 const PREVIEW_STYLE_OUTLINE6: c_int = 47;
-use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
 use gtk4::pango::ffi::PANGO_SCALE;
+use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {
@@ -256,7 +256,7 @@ fn args() {
     arg_span(&mut doc, 5, 6, PREVIEW_STYLE_COLOR, "#000080");
     arg_span(&mut doc, 6, 7, PREVIEW_STYLE_COLOR, "#zz"); // malformed
     arg_span(&mut doc, 7, 8, PREVIEW_STYLE_HIGHLIGHT, "#ffff00");
-    let para = PreviewParagraph { align: PREVIEW_ALIGN_RIGHT, left: 10, right: -5, indent: 7, above: 3, below: -1 };
+    let para = PreviewParagraph { align: Align::Right, left: 10, right: -5, indent: 7, above: 3, below: -1 };
     doc.add_paragraph_span(8, 9, &para);
     arg_span(&mut doc, 9, 10, PREVIEW_STYLE_PARAGRAPH, "9 0 0 0 0 0"); // malformed
     arg_span(&mut doc, 10, 11, PREVIEW_STYLE_BOLD, "1 20 10 5 2 2"); // takes no argument

@@ -23,46 +23,50 @@ use std::ffi::{c_double, c_int, c_uint, CStr};
 const MAX_STREAMS_LISTED: u32 = 200;
 
 // Office97Format
-const OFFICE97_UNKNOWN: c_int = 0;
-const OFFICE97_WORD: c_int = 1;
-const OFFICE97_EXCEL: c_int = 2;
-const OFFICE97_EXCEL5: c_int = 3;
-const OFFICE97_POWERPOINT: c_int = 4;
-const OFFICE97_OUTLOOK_MSG: c_int = 5;
+/// The format of a compound file
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OleKind {
+    Unknown,
+    Word,
+    Excel,
+    Excel5,
+    Powerpoint,
+    OutlookMsg,
+}
 
 // OleEntryType
 use crate::office::ole_reader::{OLE_ENTRY_STORAGE, OLE_ENTRY_STREAM};
 
 /// The format from the stream names
-pub fn office97_format(ole: &OleReader) -> c_int {
+pub fn office97_format(ole: &OleReader) -> OleKind {
     if ole.has(b"WordDocument") {
-        return OFFICE97_WORD;
+        return OleKind::Word;
     }
     if ole.has(b"Workbook") {
-        return OFFICE97_EXCEL;
+        return OleKind::Excel;
     }
     if ole.has(b"Book") {
-        return OFFICE97_EXCEL5;
+        return OleKind::Excel5;
     }
     if ole.has(b"PowerPoint Document") {
-        return OFFICE97_POWERPOINT;
+        return OleKind::Powerpoint;
     }
     for i in 0..ole.n_entries() {
         if ole.info(i).is_some_and(|info| info.depth == 0 && info.name.to_bytes().starts_with(b"__substg1.0_")) {
-            return OFFICE97_OUTLOOK_MSG;
+            return OleKind::OutlookMsg;
         }
     }
-    OFFICE97_UNKNOWN
+    OleKind::Unknown
 }
 
 /// "Word 97-2003 document", "Compound file"...
-pub fn office97_format_label(format: c_int) -> Vec<u8> {
+pub fn office97_format_label(format: OleKind) -> Vec<u8> {
     match format {
-        OFFICE97_WORD => tr("Word 97-2003 document"),
-        OFFICE97_EXCEL => tr("Excel 97-2003 workbook"),
-        OFFICE97_EXCEL5 => tr("Excel 5.0/95 workbook"),
-        OFFICE97_POWERPOINT => tr("PowerPoint 97-2003 presentation"),
-        OFFICE97_OUTLOOK_MSG => tr("Outlook message"),
+        OleKind::Word => tr("Word 97-2003 document"),
+        OleKind::Excel => tr("Excel 97-2003 workbook"),
+        OleKind::Excel5 => tr("Excel 5.0/95 workbook"),
+        OleKind::Powerpoint => tr("PowerPoint 97-2003 presentation"),
+        OleKind::OutlookMsg => tr("Outlook message"),
         _ => tr("Compound file"),
     }
     .into_bytes()
@@ -164,7 +168,7 @@ fn summary_because(ole: &mut OleReader, name: &[u8], size: i64, failure: Failure
 }
 
 /// The subtitle of the properties with the size after it
-fn subtitle_with_size(props: Option<&OleProperties>, format: c_int, size: i64) -> Vec<u8> {
+fn subtitle_with_size(props: Option<&OleProperties>, format: OleKind, size: i64) -> Vec<u8> {
     let subtitle = ole_properties_subtitle(props, &office97_format_label(format));
     if size >= 0 {
         dot_join(&subtitle, &glib::format_size(size as u64))
@@ -196,7 +200,7 @@ pub fn office97_preview(
 ) -> Result<Option<OwnedDoc>, ::glib::Error> {
     let mut reader = OleReader::open(path)?;
     let ole = &mut reader;
-    if raw && office97_format(ole) != OFFICE97_WORD {
+    if raw && office97_format(ole) != OleKind::Word {
         return Ok(None); // the hex dump
     }
     // Encrypted documents: only their properties can be read
@@ -206,14 +210,14 @@ pub fn office97_preview(
     }
     let format = office97_format(ole);
     let doc = match format {
-        OFFICE97_OUTLOOK_MSG => {
+        OleKind::OutlookMsg => {
             let subtitle = glib::printf_s(&tr("Outlook message · %s"), &size_text(size));
             match outlook_message(ole, &subtitle) {
                 Ok(doc) => doc,
                 Err(e) => summary_because(ole, name, size, Failure::Error(e), &tr("The message cannot be read: %s.")),
             }
         }
-        OFFICE97_WORD => {
+        OleKind::Word => {
             let props = ole_properties_read(ole);
             let subtitle = subtitle_with_size(props.as_ref(), format, size);
             let title = props.as_ref().and_then(|p| p.title.as_deref()).map(glib::until_nul).unwrap_or(name).to_vec();
@@ -228,7 +232,7 @@ pub fn office97_preview(
                 ),
             }
         }
-        OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
+        OleKind::Excel | OleKind::Excel5 => {
             let book = match xls_reader_read(ole, &SheetRequest::for_view(table, cancel)) {
                 Ok(book) => book,
                 Err(e) => {
@@ -263,7 +267,7 @@ pub fn office97_preview(
             spreadsheet_append_sheets(&mut doc, &book, table);
             out
         }
-        OFFICE97_POWERPOINT => {
+        OleKind::Powerpoint => {
             let deck = match ppt_reader_read(ole) {
                 Ok(deck) => deck,
                 Err(e) => {

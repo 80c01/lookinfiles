@@ -13,6 +13,9 @@ use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
 use super::vim_text::{find_prev_char, get_char, next, push_char};
 use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, strip, until_nul};
+use crate::vim::vim_engine::RegOp;
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_engine::VimMode;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use std::cmp::Ordering;
@@ -192,9 +195,9 @@ fn ex_registers(e: &VimEngine, filter: &[u8]) {
             continue;
         }
         let shown = display_text(&text, 70);
-        let t = if ty == REG_LINE {
+        let t = if ty == RegType::Line {
             b'l'
-        } else if ty == REG_BLOCK {
+        } else if ty == RegType::Block {
             b'b'
         } else {
             b'c'
@@ -626,7 +629,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                 }
             } else {
                 let text = lines_with_newline(e, l1, l2);
-                reg_set(e, reg, &text, REG_LINE, REG_YANK);
+                reg_set(e, reg, &text, RegType::Line, RegOp::Yank);
                 if n > 2 {
                     message(e, false, &vim_cat!(n.to_string(), b" lines yanked"));
                 }
@@ -758,7 +761,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         },
     }
     end_user_action(e);
-    if e.mode.get() == MODE_NORMAL {
+    if e.mode.get() == VimMode::Normal {
         let it = cursor(e);
         let mut c2 = it;
         clamp_normal(&mut c2);

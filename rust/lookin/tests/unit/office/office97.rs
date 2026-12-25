@@ -5,8 +5,7 @@
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
-    SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR,
+    opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_NO_COLOR,
 };
 use crate::support::utf8::utf8;
 use crate::support::{cstr, tmp_dir, Suite};
@@ -17,6 +16,9 @@ use lookin::office::ole_props::{
 };
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_doc::TableView;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
@@ -67,8 +69,6 @@ const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 const PREVIEW_STYLE_OUTLINE1: c_int = 42;
 const PREVIEW_STYLE_OUTLINE2: c_int = 43;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
 const PREVIEW_DOC_TEXT: c_int = 0;
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
@@ -536,14 +536,14 @@ fn word97_formatting() {
     assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_FAMILY, "Title")), Some("Liberation Serif"));
     assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Title").is_some()); // Heading 1 style: the tagbar lists it
     assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Red").is_none());
-    assert_eq!(layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title")).align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title")).align, Align::Center);
     // Direct formatting
     assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Red").is_none());
     assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Red").is_none());
     assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_COLOR, "Red")), Some("#ff0000"));
     assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_HIGHLIGHT, " marked")), Some("#ffff00"));
     let l = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Red marked"));
-    assert_eq!(l.align, PREVIEW_ALIGN_RIGHT);
+    assert_eq!(l.align, Align::Right);
     assert_eq!(l.left, 48);
     assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Header line").is_some());
 }
@@ -995,7 +995,7 @@ fn ppt_synthetic() {
     assert_eq!(opt_text(para_of(body, 0).bullet.as_ref()).as_deref(), Some("\u{2022}"));
     assert_eq!(text(&run_of(body, 1, 0).text), "Food € drinks");
     let s2 = &deck.slides[1];
-    assert_eq!(para_of(shape_of(s2, 0), 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(para_of(shape_of(s2, 0), 0).align, Align::Center);
     drop(deck);
     let stream = ppt_stream(true);
     let doc = presentation_preview(&stream);
@@ -1126,8 +1126,8 @@ fn ppt_drawing() {
     assert_eq!(rect.h, 144.0);
     assert_eq!(rect.fill, 0x00A000);
     assert_eq!(rect.line, SLIDE_NO_COLOR);
-    assert_eq!(rect.anchor, SLIDE_ANCHOR_MIDDLE);
-    assert_eq!(para_of(rect, 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(rect.anchor, Anchor::Middle);
+    assert_eq!(para_of(rect, 0).align, Align::Center);
     let r = run_of(rect, 0, 0);
     assert_eq!(text(&r.text), "Hello");
     assert!(r.bold);
@@ -1135,7 +1135,7 @@ fn ppt_drawing() {
     assert_eq!(r.color, 0x008000);
     // The group child, mapped from its child space; flipped
     let ell = shape_of(slide, 1);
-    assert_eq!(ell.geometry, SLIDE_GEOM_ELLIPSE);
+    assert_eq!(ell.geometry, Geom::Ellipse);
     assert_eq!(ell.x, 144.0 + 72.0);
     assert_eq!(ell.y, 288.0);
     assert_eq!(ell.w, 72.0);

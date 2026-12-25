@@ -8,6 +8,7 @@
 use crate::formats::png_encode::{png_encode_xrgb32, PNG_ENCODE_FAST};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
@@ -19,16 +20,14 @@ use std::ffi::{c_int, c_uint, CStr};
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
 
-/// SlideAlign
-pub const SLIDE_ALIGN_LEFT: c_int = 0;
-pub const SLIDE_ALIGN_CENTER: c_int = 1;
-pub const SLIDE_ALIGN_RIGHT: c_int = 2;
-pub const SLIDE_ALIGN_JUSTIFY: c_int = 3;
-
-/// SlideAnchor
-pub const SLIDE_ANCHOR_TOP: c_int = 0;
-pub const SLIDE_ANCHOR_MIDDLE: c_int = 1;
-pub const SLIDE_ANCHOR_BOTTOM: c_int = 2;
+/// Where a text is in the height of its shape
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Anchor {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
 
 const RENDER_WIDTH: f64 = 960.0; // pixels of a slide picture
 const DEFAULT_FONT: &CStr = c"sans"; // fallback family of Pango
@@ -36,35 +35,37 @@ const ROUND_RECT_RATIO: f64 = 0.1667;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
 
-const ALIGN_CENTER: c_int = 1; // SlideAlign
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const ANCHOR_MIDDLE: c_int = 1; // SlideAnchor
-const ANCHOR_BOTTOM: c_int = 2;
-
 // SlideGeometry
-const GEOM_RECT: c_int = 0;
-const GEOM_ROUND_RECT: c_int = 1;
-const GEOM_ELLIPSE: c_int = 2;
-const GEOM_LINE: c_int = 3;
-const GEOM_TRIANGLE: c_int = 4;
-const GEOM_RIGHT_TRIANGLE: c_int = 5;
-const GEOM_DIAMOND: c_int = 6;
-const GEOM_PARALLELOGRAM: c_int = 7;
-const GEOM_HEXAGON: c_int = 8;
-const GEOM_RIGHT_ARROW: c_int = 9;
-const GEOM_LEFT_ARROW: c_int = 10;
-const GEOM_UP_ARROW: c_int = 11;
-const GEOM_DOWN_ARROW: c_int = 12;
-const GEOM_CHEVRON: c_int = 13;
-const GEOM_PENTAGON: c_int = 14;
-const GEOM_PATH: c_int = 15;
+/// The outline of a shape
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Geom {
+    Rect,
+    RoundRect,
+    Ellipse,
+    Line,
+    Triangle,
+    RightTriangle,
+    Diamond,
+    Parallelogram,
+    Hexagon,
+    RightArrow,
+    LeftArrow,
+    UpArrow,
+    DownArrow,
+    Chevron,
+    Pentagon,
+    Path,
+}
 
 // SlidePathOp
-const PATH_MOVE: c_int = 0;
-const PATH_LINE: c_int = 1;
-const PATH_CURVE: c_int = 2;
-const PATH_CLOSE: c_int = 3;
+/// A step of a free outline
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathOp {
+    Move,
+    Line,
+    Curve,
+    Close,
+}
 
 const STYLE_DIM: c_int = 2; // PreviewStyle
 const STYLE_SECTION: c_int = 3;
@@ -75,7 +76,7 @@ const PANGO_SCALE: f64 = pango::SCALE as f64;
 /// A step of a custom outline (SlidePathOp and its points)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SlidePathStep {
-    pub op: c_int,
+    pub op: PathOp,
     pub x: [f64; 3],
     pub y: [f64; 3],
 }
@@ -98,8 +99,8 @@ pub struct SlideRun {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideParagraph {
     pub runs: Vec<SlideRun>,
-    pub align: c_int, // SlideAlign
-    pub left: f64,    // points
+    pub align: Align,
+    pub left: f64, // points
     pub indent: f64,
     pub space_before: f64,
     pub space_after: f64,
@@ -119,7 +120,7 @@ pub struct SlideCell {
     pub col_span: c_uint,
     pub row_span: c_uint,
     pub merged: bool, // covered by a spanning cell
-    pub anchor: c_int,
+    pub anchor: Anchor,
 }
 
 /// A table: rows x cols cells, row by row
@@ -143,8 +144,8 @@ pub struct SlideShape {
     pub rotation: f64, // degrees, clockwise
     pub flip_h: bool,
     pub flip_v: bool,
-    pub geometry: c_int,
-    pub path: Option<Vec<SlidePathStep>>, // GEOM_PATH, in a path_w x path_h box
+    pub geometry: Geom,
+    pub path: Option<Vec<SlidePathStep>>, // Geom::Path, in a path_w x path_h box
     pub path_w: f64,
     pub path_h: f64,
     pub fill: u32,
@@ -163,7 +164,7 @@ pub struct SlideShape {
     pub picture_tile_w: f64,
     pub picture_tile_h: f64,
     pub paragraphs: Vec<SlideParagraph>,
-    pub anchor: c_int,
+    pub anchor: Anchor,
     pub inset_left: f64,
     pub inset_top: f64,
     pub inset_right: f64,
@@ -271,7 +272,7 @@ impl SlideShape {
             rotation: 0.0,
             flip_h: false,
             flip_v: false,
-            geometry: GEOM_RECT,
+            geometry: Geom::Rect,
             path: None,
             path_w: 0.0,
             path_h: 0.0,
@@ -291,7 +292,7 @@ impl SlideShape {
             picture_tile_w: 0.0,
             picture_tile_h: 0.0,
             paragraphs: Vec::new(),
-            anchor: SLIDE_ANCHOR_TOP,
+            anchor: Anchor::Top,
             inset_left: 7.2,
             inset_top: 3.6,
             inset_right: 7.2,
@@ -327,7 +328,7 @@ impl SlideParagraph {
     pub fn new() -> SlideParagraph {
         SlideParagraph {
             runs: Vec::new(),
-            align: SLIDE_ALIGN_LEFT,
+            align: Align::Left,
             left: 0.0,
             indent: 0.0,
             space_before: 0.0,
@@ -364,7 +365,7 @@ impl SlideTable {
             col_span: 1,
             row_span: 1,
             merged: false,
-            anchor: SLIDE_ANCHOR_TOP,
+            anchor: Anchor::Top,
         };
         let n = rows as usize * cols as usize;
         SlideTable {
@@ -562,7 +563,7 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
     use std::f64::consts::PI;
     let m = cmin(w, h);
     match s.geometry {
-        GEOM_ROUND_RECT => {
+        Geom::RoundRect => {
             let r = m * ROUND_RECT_RATIO;
             cr.new_sub_path();
             cr.arc(w - r, r, r, -PI / 2.0, 0.0);
@@ -571,7 +572,7 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
             cr.arc(r, r, r, PI, 3.0 * PI / 2.0);
             cr.close_path();
         }
-        GEOM_ELLIPSE => {
+        Geom::Ellipse => {
             if w > 0.0 && h > 0.0 {
                 let _ = cr.save();
                 cr.translate(w / 2.0, h / 2.0);
@@ -581,21 +582,21 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
                 let _ = cr.restore();
             }
         }
-        GEOM_LINE => {
+        Geom::Line => {
             cr.move_to(0.0, 0.0);
             cr.line_to(w, h);
         }
-        GEOM_TRIANGLE => polygon(cr, &[(w / 2.0, 0.0), (w, h), (0.0, h)]),
-        GEOM_RIGHT_TRIANGLE => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
-        GEOM_DIAMOND => polygon(cr, &[(w / 2.0, 0.0), (w, h / 2.0), (w / 2.0, h), (0.0, h / 2.0)]),
-        GEOM_PARALLELOGRAM => polygon(cr, &[(m * 0.25, 0.0), (w, 0.0), (w - m * 0.25, h), (0.0, h)]),
-        GEOM_HEXAGON => polygon(
+        Geom::Triangle => polygon(cr, &[(w / 2.0, 0.0), (w, h), (0.0, h)]),
+        Geom::RightTriangle => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
+        Geom::Diamond => polygon(cr, &[(w / 2.0, 0.0), (w, h / 2.0), (w / 2.0, h), (0.0, h / 2.0)]),
+        Geom::Parallelogram => polygon(cr, &[(m * 0.25, 0.0), (w, 0.0), (w - m * 0.25, h), (0.0, h)]),
+        Geom::Hexagon => polygon(
             cr,
             &[(m * 0.25, 0.0), (w - m * 0.25, 0.0), (w, h / 2.0), (w - m * 0.25, h), (m * 0.25, h), (0.0, h / 2.0)],
         ),
-        GEOM_RIGHT_ARROW | GEOM_LEFT_ARROW => {
+        Geom::RightArrow | Geom::LeftArrow => {
             let (head, t) = (cmin(m * 0.5, w), h * 0.25);
-            let right = s.geometry == GEOM_RIGHT_ARROW;
+            let right = s.geometry == Geom::RightArrow;
             let pts = [
                 (0.0, t),
                 (w - head, t),
@@ -608,29 +609,29 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
             let pts: Vec<_> = pts.iter().map(|&(x, y)| (if right { x } else { w - x }, y)).collect();
             polygon(cr, &pts);
         }
-        GEOM_UP_ARROW | GEOM_DOWN_ARROW => {
+        Geom::UpArrow | Geom::DownArrow => {
             let (head, t) = (cmin(m * 0.5, h), w * 0.25);
-            let down = s.geometry == GEOM_DOWN_ARROW;
+            let down = s.geometry == Geom::DownArrow;
             let pts = [(t, h), (t, head), (0.0, head), (w / 2.0, 0.0), (w, head), (w - t, head), (w - t, h)];
             let pts: Vec<_> = pts.iter().map(|&(x, y)| (x, if down { h - y } else { y })).collect();
             polygon(cr, &pts);
         }
-        GEOM_CHEVRON | GEOM_PENTAGON => {
+        Geom::Chevron | Geom::Pentagon => {
             let tip = cmin(m * 0.5, w);
             let mut pts = vec![(0.0, 0.0), (w - tip, 0.0), (w, h / 2.0), (w - tip, h), (0.0, h)];
-            if s.geometry == GEOM_CHEVRON {
+            if s.geometry == Geom::Chevron {
                 pts.push((tip, h / 2.0));
             }
             polygon(cr, &pts);
         }
-        GEOM_PATH => {
+        Geom::Path => {
             if let Some(path) = s.path.as_ref().filter(|_| s.path_w > 0.0 && s.path_h > 0.0) {
                 let (sx, sy) = (w / s.path_w, h / s.path_h);
                 for st in path {
                     match st.op {
-                        PATH_MOVE => cr.move_to(st.x[0] * sx, st.y[0] * sy),
-                        PATH_LINE => cr.line_to(st.x[0] * sx, st.y[0] * sy),
-                        PATH_CURVE => cr.curve_to(
+                        PathOp::Move => cr.move_to(st.x[0] * sx, st.y[0] * sy),
+                        PathOp::Line => cr.line_to(st.x[0] * sx, st.y[0] * sy),
+                        PathOp::Curve => cr.curve_to(
                             st.x[0] * sx,
                             st.y[0] * sy,
                             st.x[1] * sx,
@@ -638,22 +639,21 @@ fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
                             st.x[2] * sx,
                             st.y[2] * sy,
                         ),
-                        PATH_CLOSE => cr.close_path(),
-                        _ => {}
+                        PathOp::Close => cr.close_path(),
                     }
                 }
             }
         }
-        _ => cr.rectangle(0.0, 0.0, w, h), // GEOM_RECT and unknown ones
+        _ => cr.rectangle(0.0, 0.0, w, h), // Geom::Rect and unknown ones
     }
 }
 
 // ---- Text ----
 
-fn pango_align(a: c_int) -> pango::Alignment {
+fn pango_align(a: Align) -> pango::Alignment {
     match a {
-        ALIGN_CENTER => pango::Alignment::Center,
-        ALIGN_RIGHT => pango::Alignment::Right,
+        Align::Center => pango::Alignment::Center,
+        Align::Right => pango::Alignment::Right,
         _ => pango::Alignment::Left,
     }
 }
@@ -766,7 +766,7 @@ fn paragraph_layout(
         layout.set_wrap(pango::WrapMode::WordChar);
     }
     layout.set_alignment(pango_align(p.align));
-    layout.set_justify(p.align == ALIGN_JUSTIFY);
+    layout.set_justify(p.align == Align::Justify);
     layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as c_int);
     if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.01 {
         layout.set_line_spacing(p.line_spacing as f32);
@@ -813,7 +813,7 @@ fn draw_paragraphs(
     y: f64,
     w: f64,
     h: f64,
-    anchor: c_int,
+    anchor: Anchor,
     scale: f64,
     font_scale: f64,
     wrap: bool,
@@ -830,8 +830,8 @@ fn draw_paragraphs(
         layouts.push((layout, off));
     }
     let top = match anchor {
-        ANCHOR_MIDDLE => y + (h - total) / 2.0,
-        ANCHOR_BOTTOM => y + h - total,
+        Anchor::Middle => y + (h - total) / 2.0,
+        Anchor::Bottom => y + h - total,
         _ => y,
     };
     let mut cy = top;
@@ -845,8 +845,8 @@ fn draw_paragraphs(
             // Unwrapped text is aligned in the box by hand
             let room = w - off - lw as f64;
             lx += match p.align {
-                ALIGN_CENTER => room / 2.0,
-                ALIGN_RIGHT => room,
+                Align::Center => room / 2.0,
+                Align::Right => room,
                 _ => 0.0,
             };
         }
@@ -949,7 +949,7 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
         let (r, g, b) = rgb_parts(s.shadow);
         cr.set_source_rgba(r, g, b, clamp(s.shadow_opacity, 0.0, 1.0));
         geometry_path(cr, s, w, h);
-        if has_fill && s.geometry != GEOM_LINE {
+        if has_fill && s.geometry != Geom::Line {
             let _ = cr.fill();
         } else {
             cr.set_line_width(cmax(s.line_width * scale, 1.0));
@@ -960,14 +960,14 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
     if let Some(picture) = &s.picture {
         // A picture fills the geometry: clipped to anything but a rectangle
         let _ = cr.save();
-        if s.geometry != GEOM_RECT && s.geometry != GEOM_LINE {
+        if s.geometry != Geom::Rect && s.geometry != Geom::Line {
             geometry_path(cr, s, w, h);
             cr.clip();
         }
         draw_picture(cr, picture, 0.0, 0.0, w, h, s.picture_tile_w * scale, s.picture_tile_h * scale, s.fill_opacity);
         let _ = cr.restore();
     }
-    if s.fill != NO_COLOR && s.geometry != GEOM_LINE && s.fill_opacity > 0.0 {
+    if s.fill != NO_COLOR && s.geometry != Geom::Line && s.fill_opacity > 0.0 {
         if s.fill_end != NO_COLOR {
             set_gradient(cr, s.fill, s.fill_end, s.gradient_angle, 0.0, 0.0, w, h);
         } else {

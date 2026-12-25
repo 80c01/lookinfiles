@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use crate::preview::preview_doc::{DocWriter, OwnedDoc, PreviewParagraph};
+use crate::preview::preview_doc::{Align, DocWriter, OwnedDoc, PreviewParagraph};
 use std::ffi::{c_int, c_uint};
 
 const PX_PER_PT: f64 = 4.0 / 3.0; // 96 dpi
@@ -37,10 +37,7 @@ const STYLE_SCALE: c_int = 38;
 const STYLE_COLOR: c_int = 39;
 const STYLE_HIGHLIGHT: c_int = 40;
 const STYLE_OUTLINE1: c_int = 42;
-// PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
+
 // DocBlockKind
 
 /// The character format of a run of text
@@ -87,7 +84,7 @@ impl Default for DocRun {
 /// The layout of a paragraph, in points
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DocPara {
-    pub align: c_int,
+    pub align: Align,
     pub left: f64,
     pub right: f64,
     pub first: f64,
@@ -99,7 +96,7 @@ pub struct DocPara {
 impl DocPara {
     /// Left aligned, no indent, no space
     pub fn plain() -> DocPara {
-        DocPara { align: ALIGN_LEFT, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, outline: 0 }
+        DocPara { align: Align::Left, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, outline: 0 }
     }
 }
 
@@ -574,7 +571,7 @@ fn emit_paragraph(e: &mut Emit, p: &DocParagraph) {
         above: px(pp.before, 0, MAX_SPACE_PX),
         below: px(pp.after, 0, MAX_SPACE_PX),
     };
-    if layout.align != ALIGN_LEFT
+    if layout.align != Align::Left
         || layout.left != 0
         || layout.right != 0
         || layout.indent != 0
@@ -595,7 +592,7 @@ fn emit_rule(doc: &mut DocWriter) {
     let start = doc.offset();
     doc.append_styled(STYLE_GRID, "────────────────────────".as_bytes());
     doc.append(b"\n");
-    let layout = PreviewParagraph { align: ALIGN_CENTER, left: 0, right: 0, indent: 0, above: 8, below: 8 };
+    let layout = PreviewParagraph { align: Align::Center, left: 0, right: 0, indent: 0, above: 8, below: 8 };
     let end = doc.offset();
     doc.add_paragraph_span(start, end, &layout);
 }
@@ -777,8 +774,8 @@ fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: c_int, header: boo
     let pad = (width - used).max(0);
     let align = cl.map(|cl| cl.para.layout.align);
     let before = match align {
-        Some(ALIGN_CENTER) => pad / 2,
-        Some(ALIGN_RIGHT) => pad,
+        Some(Align::Center) => pad / 2,
+        Some(Align::Right) => pad,
         _ => 0,
     };
     e.doc.append(" ".repeat((before + 1).max(0) as usize).as_bytes());
@@ -871,7 +868,7 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
     emit_border(e.doc, &widths, "└", "┴", "┘");
     let end = e.doc.offset();
     e.doc.add_span(table_start, end, STYLE_TABLE);
-    let layout = PreviewParagraph { align: ALIGN_LEFT, left: 0, right: 0, indent: 0, above: 0, below: 0 };
+    let layout = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
     e.doc.add_paragraph_span(table_start, end, &layout);
 }
 

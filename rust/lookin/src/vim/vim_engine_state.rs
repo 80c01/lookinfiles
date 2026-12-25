@@ -12,6 +12,9 @@ use super::vim_shared::{file_mark_slot, FileMark, Reg};
 use super::vim_text::{push_char, strlen, It};
 use crate::glib::unichar_tolower;
 use crate::glib::until_nul;
+use crate::vim::vim_engine::RegOp;
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_parse::CmdKind;
 use crate::vim_cat;
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -241,7 +244,7 @@ pub fn jump_older(e: &VimEngine, count: c_int, older: bool) {
 // Registers
 // ---------------------------------------------------------------------------
 
-pub fn reg_store(e: &VimEngine, name: u32, text: Option<&[u8]>, ty: c_int) {
+pub fn reg_store(e: &VimEngine, name: u32, text: Option<&[u8]>, ty: RegType) {
     if name >= 128 {
         return;
     }
@@ -258,7 +261,7 @@ pub fn shift_numbered(e: &VimEngine) {
     }
 }
 
-pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c_int) {
+pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: RegType, kind: RegOp) {
     if name == b'_' as u32 {
         return;
     }
@@ -269,16 +272,16 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
         let r = e.shared.regs.borrow()[lower as usize].clone();
         if let Some(rt) = &r.text {
             let joined;
-            if ty == REG_LINE && r.ty != REG_LINE {
+            if ty == RegType::Line && r.ty != RegType::Line {
                 joined = vim_cat!(rt.b(), b"\n", text);
-            } else if r.ty == REG_LINE && ty != REG_LINE {
+            } else if r.ty == RegType::Line && ty != RegType::Line {
                 joined = vim_cat!(rt.b(), text, b"\n");
-                ty = REG_LINE;
+                ty = RegType::Line;
             } else {
                 joined = vim_cat!(rt.b(), text);
             }
-            if r.ty == REG_LINE {
-                ty = REG_LINE;
+            if r.ty == RegType::Line {
+                ty = RegType::Line;
             }
             reg_store(e, lower, Some(&joined), ty);
         } else {
@@ -295,9 +298,9 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
     reg_store(e, b'"' as u32, Some(&text), ty);
     let text = e.shared.regs.borrow()[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     if !explicit_reg {
-        if kind == REG_YANK {
+        if kind == RegOp::Yank {
             reg_store(e, b'0' as u32, Some(&text), ty);
-        } else if ty == REG_LINE || text.contains(&b'\n') {
+        } else if ty == RegType::Line || text.contains(&b'\n') {
             shift_numbered(e);
             reg_store(e, b'1' as u32, Some(&text), ty);
         } else {
@@ -313,7 +316,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
 }
 
 /// The text and type of a register (None: empty or unknown)
-pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
+pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, RegType)> {
     if name == 0 {
         name = b'"' as u32;
     }
@@ -321,16 +324,16 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
         name = unichar_tolower(name);
     }
     if name == b'%' as u32 {
-        return host_file_name(e).map(|f| (f, REG_CHAR));
+        return host_file_name(e).map(|f| (f, RegType::Char));
     }
     if name == b'#' as u32 {
-        return e.shared.alternate(host_file_name(e).as_deref()).map(|f| (f, REG_CHAR));
+        return e.shared.alternate(host_file_name(e).as_deref()).map(|f| (f, RegType::Char));
     }
     if name == b'/' as u32 {
-        return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), RegType::Char));
     }
     if name == b':' as u32 {
-        return e.shared.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), RegType::Char));
     }
     if name >= 128 {
         return None;
@@ -341,7 +344,7 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
 
 /// A register's text and whether it is linewise (None: empty or unknown)
 pub fn register(e: &VimEngine, name: u32) -> Option<(Vec<u8>, bool)> {
-    reg_get(e, name).map(|(t, ty)| (t, ty == REG_LINE))
+    reg_get(e, name).map(|(t, ty)| (t, ty == RegType::Line))
 }
 
 /// The system clipboard now holds text ("+ and "* follow it)
@@ -350,7 +353,7 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
     if e.shared.clip_own.borrow().as_deref() == Some(text) {
         return;
     }
-    let ty = if text.ends_with(b"\n") { REG_LINE } else { REG_CHAR };
+    let ty = if text.ends_with(b"\n") { RegType::Line } else { RegType::Char };
     reg_store(e, b'+' as u32, Some(text), ty);
     reg_store(e, b'*' as u32, Some(text), ty);
     if e.opt.get().unnamedplus {
@@ -458,15 +461,15 @@ pub fn start_recording_dot(e: &VimEngine, cmd: &VimCmd, extra: Option<&[u8]>) {
             push_char(s, c);
         }
     };
-    if cmd.kind == CMD_OPERATOR || cmd.kind == CMD_OPERATOR_LINES {
+    if cmd.kind == CmdKind::Operator || cmd.kind == CmdKind::OperatorLines {
         add(&mut s, cmd.op[0]);
         add(&mut s, cmd.op[1]);
         add(&mut s, cmd.force);
-        if cmd.kind == CMD_OPERATOR_LINES {
+        if cmd.kind == CmdKind::OperatorLines {
             push_char(&mut s, if cmd.op[1] != 0 { cmd.op[1] } else { cmd.op[0] });
         }
     }
-    if cmd.kind != CMD_OPERATOR_LINES {
+    if cmd.kind != CmdKind::OperatorLines {
         add(&mut s, cmd.key[0]);
         add(&mut s, cmd.key[1]);
         add(&mut s, cmd.arg);

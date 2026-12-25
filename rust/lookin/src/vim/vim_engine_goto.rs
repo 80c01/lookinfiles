@@ -8,6 +8,7 @@ use super::vim_engine_ex::{compile, highlight_search};
 use super::vim_motion::clamp_normal;
 use super::vim_regex::match_offsets;
 use super::vim_text::It;
+use crate::vim::vim_engine::RegType;
 use std::ffi::c_int;
 
 /// The match of the last search at the cursor, else the next one (forward)
@@ -44,7 +45,7 @@ pub fn match_range(e: &VimEngine, forward: bool) -> Option<VimRange> {
         last.back();
     }
     Some(VimRange {
-        ty: REG_CHAR,
+        ty: RegType::Char,
         start: s.off(),
         end: t.off(),
         cursor: s.off(),

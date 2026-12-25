@@ -19,6 +19,11 @@ use super::vim_parse::VimCmd;
 use super::vim_text::{get_char, next, push_char, start_of, strlen, It};
 use crate::glib::{ascii_strtoll, ascii_strtoull, until_nul};
 use crate::glib::{unichar_isspace, unichar_tolower};
+use crate::vim::vim_engine::RegOp;
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_engine::ScrollCursor;
+use crate::vim::vim_engine::VimMode;
+use crate::vim::vim_parse::CmdKind;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use gtk4::prelude::*;
@@ -43,7 +48,7 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
     }
     let cur = cursor(e);
     let ts = e.opt.get().tabstop;
-    if ty == REG_LINE {
+    if ty == RegType::Line {
         let mut all = Vec::new();
         for _ in 0..count {
             all.extend_from_slice(&text);
@@ -67,7 +72,7 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
         if nl > 2 {
             message(e, false, &vim_cat!(nl.to_string(), b" more lines"));
         }
-    } else if ty == REG_BLOCK {
+    } else if ty == RegType::Block {
         let rows: Vec<&[u8]> = text.split(|&c| c == b'\n').collect();
         let mut vc = vcol(&cur, ts);
         if !before && !cur.ends_line() {
@@ -150,14 +155,14 @@ pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: 
     exit_visual(e);
     let (mut s, mut t) = range_iters(e, &vr);
     // The replaced text goes to the unnamed register (not with P)
-    if vr.ty == REG_LINE {
+    if vr.ty == RegType::Line {
         if !keep_register {
-            yank_range(e, &vr, 0, REG_DELETE);
+            yank_range(e, &vr, 0, RegOp::Delete);
         }
         let line = vr.line1;
         let at_end = vr.line2 >= last_line(e);
         delete_lines(e, vr.line1, vr.line2, b'_' as u32, false);
-        let lines = if ty == REG_LINE { text.clone() } else { vim_cat!(text, b"\n") };
+        let lines = if ty == RegType::Line { text.clone() } else { vim_cat!(text, b"\n") };
         let mut all = Vec::new();
         for _ in 0..count.max(1) {
             all.extend_from_slice(&lines);
@@ -170,18 +175,18 @@ pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: 
             put_lines(e, if at_end && line > last_line(e) { last_line(e) } else { line - 1 }, &all);
         }
         set_cursor_line(e, line, true);
-    } else if vr.ty == REG_BLOCK {
+    } else if vr.ty == RegType::Block {
         if !keep_register {
-            yank_range(e, &vr, 0, REG_DELETE);
+            yank_range(e, &vr, 0, RegOp::Delete);
         }
         delete_block(e, &vr);
-        if ty == REG_LINE {
+        if ty == RegType::Line {
             // Lines go below the block
             let it = iter_line(e, vr.line2);
             place_cursor(e, &it);
             reg_store(e, 1, Some(&text), ty);
             put_register(e, 1, count, false, false);
-            reg_store(e, 1, None, REG_CHAR);
+            reg_store(e, 1, None, RegType::Char);
             return;
         }
         let mut it = iter_line(e, vr.line1);
@@ -190,14 +195,14 @@ pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: 
         // Put through a scratch slot so the unnamed register keeps the deleted block
         reg_store(e, 1, Some(&text), ty);
         put_register(e, 1, count, true, false);
-        reg_store(e, 1, None, REG_CHAR);
+        reg_store(e, 1, None, RegType::Char);
     } else {
         if !keep_register {
-            yank_range(e, &vr, 0, REG_DELETE);
+            yank_range(e, &vr, 0, RegOp::Delete);
         }
         delete(e, &mut s, &mut t);
         place_cursor(e, &s);
-        if ty == REG_LINE {
+        if ty == RegType::Line {
             insert_text(e, &mut s, &vim_cat!(b"\n", text));
             set_cursor_line(e, vr.line1 + 1, true);
         } else {
@@ -358,7 +363,7 @@ pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
         scroll = -count.max(1).min(first); // not past the first line
         target = line.min(last + scroll - if last < last_line(e) { scroll_margin(e, first, last) } else { 0 });
     }
-    host(e).scroll(SCROLL_LINES, scroll);
+    host(e).scroll(ScrollCursor::Lines, scroll);
     if !known && (kk == ctrl(b'e') || kk == ctrl(b'y')) {
         return;
     }
@@ -563,7 +568,7 @@ fn exec_dot(e: &VimEngine, count: c_int) {
         let m = e.shared.dot_vis_mode.get();
         enter_visual(e, m);
         let mut end = cur;
-        if m == MODE_VISUAL && e.shared.dot_vis_lines.get() == 0 {
+        if m == VimMode::Visual && e.shared.dot_vis_lines.get() == 0 {
             let mut i = 1;
             while i < e.shared.dot_vis_cols.get() && !end.ends_line() {
                 end.fwd();
@@ -572,11 +577,11 @@ fn exec_dot(e: &VimEngine, count: c_int) {
         } else {
             let line = (cur.line() + e.shared.dot_vis_lines.get()).min(last_line(e));
             end = iter_line(e, line);
-            if m == MODE_VISUAL {
+            if m == VimMode::Visual {
                 let mut le = end;
                 line_end(&mut le);
                 end.set_line_off(e.shared.dot_vis_cols.get().min(le.line_off()));
-            } else if m == MODE_VISUAL_BLOCK {
+            } else if m == VimMode::VisualBlock {
                 set_vcol(
                     &mut end,
                     vcol(&cur, e.opt.get().tabstop) + e.shared.dot_vis_cols.get() - 1,
@@ -716,13 +721,13 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 if let Some(m) = get_mark(e, b'^' as u32) {
                     place_cursor(e, &m);
                 }
-                start_insert(e, k(b'i'), count, MODE_INSERT);
+                start_insert(e, k(b'i'), count, VimMode::Insert);
                 start_recording_dot(e, cmd, None);
             }
             'I' => {
                 cur.set_line_off(0);
                 place_cursor(e, &cur);
-                start_insert(e, k(b'I'), count, MODE_INSERT);
+                start_insert(e, k(b'I'), count, VimMode::Insert);
                 start_recording_dot(e, cmd, None);
             }
             '&' => substitute_repeat(e, 0, last_line(e), true, true),
@@ -749,11 +754,11 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     }
     if kk == k(b'z') {
         let how = if k1 == k(b'z') || k1 == k(b'.') {
-            SCROLL_CURSOR_CENTER
+            ScrollCursor::CursorCenter
         } else if k1 == k(b't') || k1 == KEY_CR {
-            SCROLL_CURSOR_TOP
+            ScrollCursor::CursorTop
         } else {
-            SCROLL_CURSOR_BOTTOM
+            ScrollCursor::CursorBottom
         };
         if count > 0 {
             set_cursor_line(e, count - 1, false);
@@ -787,7 +792,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
         _ if b"xXsSCDY".iter().any(|&c| kk == k(c)) => {
             // Shortcuts: x = dl, X = dh, s = cl, S = cc, C = c$, D = d$, Y = yy
             let mut c = *cmd;
-            c.kind = CMD_OPERATOR;
+            c.kind = CmdKind::Operator;
             c.key[1] = 0;
             c.arg = 0;
             match kk as u8 {
@@ -796,21 +801,21 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 b's' => (c.op[0], c.key[0]) = (k(b'c'), k(b'l')),
                 b'C' => (c.op[0], c.key[0]) = (k(b'c'), k(b'$')),
                 b'D' => (c.op[0], c.key[0]) = (k(b'd'), k(b'$')),
-                b'S' => (c.op[0], c.kind) = (k(b'c'), CMD_OPERATOR_LINES),
-                _ => (c.op[0], c.kind) = (k(b'y'), CMD_OPERATOR_LINES),
+                b'S' => (c.op[0], c.kind) = (k(b'c'), CmdKind::OperatorLines),
+                _ => (c.op[0], c.kind) = (k(b'y'), CmdKind::OperatorLines),
             }
             c.op[1] = 0;
             if (kk == k(b'x') || kk == k(b's')) && cur.ends_line() {
                 // Empty line: x has nothing to delete, s just inserts
                 if kk == k(b's') {
-                    start_insert(e, k(b's'), 1, MODE_INSERT);
+                    start_insert(e, k(b's'), 1, VimMode::Insert);
                     start_recording_dot(e, cmd, None);
                 } else {
                     beep(e);
                 }
                 return;
             }
-            if c.kind == CMD_OPERATOR_LINES {
+            if c.kind == CmdKind::OperatorLines {
                 if !exec_operator_lines(e, &c) {
                     return;
                 }
@@ -842,7 +847,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
             }
         }
         _ if kk == k(b'R') => {
-            start_insert(e, k(b'R'), count, MODE_REPLACE);
+            start_insert(e, k(b'R'), count, VimMode::Replace);
             start_recording_dot(e, cmd, None);
         }
         _ if kk == k(b'~') => {
@@ -875,18 +880,18 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 first_nonblank(&mut p);
             }
             place_cursor(e, &p);
-            start_insert(e, kk, count, MODE_INSERT);
+            start_insert(e, kk, count, VimMode::Insert);
             start_recording_dot(e, cmd, None);
         }
         _ if kk == k(b'o') || kk == k(b'O') => {
             begin_change(e);
             open_line(e, kk == k(b'o'));
-            start_insert(e, kk, count, MODE_INSERT);
+            start_insert(e, kk, count, VimMode::Insert);
             start_recording_dot(e, cmd, None);
         }
-        _ if kk == k(b'v') => enter_visual(e, MODE_VISUAL),
-        _ if kk == k(b'V') => enter_visual(e, MODE_VISUAL_LINE),
-        _ if kk == ctrl(b'v') => enter_visual(e, MODE_VISUAL_BLOCK),
+        _ if kk == k(b'v') => enter_visual(e, VimMode::Visual),
+        _ if kk == k(b'V') => enter_visual(e, VimMode::VisualLine),
+        _ if kk == ctrl(b'v') => enter_visual(e, VimMode::VisualBlock),
         _ if kk == k(b':') => {
             if count > 0 {
                 let range = if count == 1 { b".".to_vec() } else { vim_cat!(b".,.+", (count - 1).to_string()) };
@@ -905,9 +910,9 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                     keys.pop(); // recorded before it was known not to start a mapping
                 }
                 if r >= k(b'A') && r <= k(b'Z') {
-                    reg_set(e, r, &keys, REG_CHAR, REG_YANK);
+                    reg_set(e, r, &keys, RegType::Char, RegOp::Yank);
                 } else {
-                    reg_store(e, r, Some(&keys), REG_CHAR);
+                    reg_store(e, r, Some(&keys), RegType::Char);
                 }
                 state_changed(e);
                 return;

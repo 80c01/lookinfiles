@@ -3,6 +3,7 @@
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
 use lookin::office::doc_writer::{doc_writer_page, DocBuilder, DocPara, DocRun};
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::{
     paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan, STYLE_BOLD, STYLE_DIM, STYLE_ITALIC, STYLE_OUTLINE1,
     STYLE_PARAGRAPH,
@@ -29,8 +30,6 @@ const PREVIEW_STYLE_SCALE: c_int = 38;
 const PREVIEW_STYLE_COLOR: c_int = 39;
 const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
 const PREVIEW_STYLE_OUTLINE6: c_int = STYLE_OUTLINE1 + 5;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
@@ -71,7 +70,7 @@ fn arg(s: &PreviewSpan) -> Option<&str> {
 }
 
 fn parse_paragraph(s: &PreviewSpan) -> (bool, PreviewParagraph) {
-    let mut layout = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
+    let mut layout = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
     let parsed = paragraph_parse(s.arg.as_deref().unwrap_or_default());
     let ok = parsed.is_some();
     layout = parsed.unwrap_or(layout);
@@ -86,7 +85,7 @@ fn runs_and_paragraphs() {
     run.color = 0x1F3864;
     text(w, "Big title", &run);
     let mut para = para_init();
-    para.align = PREVIEW_ALIGN_CENTER;
+    para.align = Align::Center;
     para.after = 12.0;
     para.outline = 8; // listed as level 6
     end_paragraph(w, Some(&para), None);
@@ -129,7 +128,7 @@ fn runs_and_paragraphs() {
     let s = span_on(&doc, STYLE_PARAGRAPH, "Big title\n").unwrap();
     let (ok, layout) = parse_paragraph(s);
     assert!(ok);
-    assert_eq!(layout.align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(layout.align, Align::Center);
     assert_eq!(layout.below, 16);
 
     // The default font on every run, the run's own font where it has one
@@ -174,7 +173,7 @@ fn table() {
     let w = &mut new_writer(None, 0.0);
     let run = run_init();
     let mut right = para_init();
-    right.align = PREVIEW_ALIGN_RIGHT;
+    right.align = Align::Right;
     table_start(w);
     row_start(w, true);
     cell_start(w, 1);

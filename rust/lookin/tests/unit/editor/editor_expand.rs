@@ -28,10 +28,9 @@ use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{
-    cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine, MODE_NORMAL, MODE_VISUAL,
-};
+use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine};
 use lookin::vim::vim_engine_visual::selection as vim_selection;
+use lookin::vim::vim_host::VimMode;
 use lookin::vim::vim_keys::KEY_ESC;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -467,12 +466,12 @@ fn vim() {
     let w = world_init(EditorMode::Vim, "/p/main.c", CODE);
     place(&w, 11, 11);
     assert!(run(&w, true, 2));
-    assert_eq!(vim_mode(engine(&w)), MODE_VISUAL);
+    assert_eq!(vim_mode(engine(&w)), VimMode::Visual);
     check_sel(&w, "10-16");
     assert!(run(&w, false, 1));
     check_sel(&w, "10-12");
     assert!(run(&w, false, 1));
-    assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
+    assert_eq!(vim_mode(engine(&w)), VimMode::Normal);
     check_sel(&w, "@11");
     // Up to the whole text and back, each step
     let mut grown = 0;
@@ -489,7 +488,7 @@ fn vim() {
     // Another mode, the engine kept: the buffer's selection, Vim untouched
     w.tab.mode.set(EditorMode::Notepad);
     assert!(run(&w, true, 1));
-    assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
+    assert_eq!(vim_mode(engine(&w)), VimMode::Normal);
     let (a, b) = w.buffer.selection_bounds().expect("a selection");
     assert_eq!((a.offset(), b.offset()), (10, 12));
     // The engine kept in Visual mode: it holds the buffer's selection

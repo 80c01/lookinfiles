@@ -8,8 +8,10 @@
 
 use crate::glib;
 use crate::office::pptx_theme::{pptx_body_merge, pptx_ls_merge, pptx_tint};
+use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 use crate::preview::preview_doc::symbol_text;
+use crate::preview::preview_doc::Align;
 use std::ffi::{c_int, c_uint};
 
 const MAX_TABLE_CELLS: u32 = 4096;
@@ -31,7 +33,6 @@ pub const KIND_BODY: c_int = 1;
 pub const KIND_OTHER: c_int = 2;
 
 // SlideAlign, SlideAnchor
-use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_ANCHOR_TOP};
 
 /// The colour scheme and fonts of a theme
 #[derive(Clone, Debug)]
@@ -47,7 +48,7 @@ pub struct LevelStyle {
     pub set: c_uint,
     pub marl: f64,
     pub indent: f64,
-    pub align: c_int,
+    pub align: Align,
     pub size: f64,
     pub bold: bool,
     pub italic: bool,
@@ -83,7 +84,7 @@ pub struct RawPara {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BodyProps {
     pub set: c_uint,
-    pub anchor: c_int,
+    pub anchor: Anchor,
     pub left: f64,
     pub top: f64,
     pub right: f64,
@@ -99,7 +100,7 @@ pub struct RawCell {
     pub col_span: c_uint,
     pub row_span: c_uint,
     pub merged: bool,
-    pub anchor: c_int,
+    pub anchor: Anchor,
 }
 
 /// A shape of a tree with what its slide inherits
@@ -247,7 +248,7 @@ fn default_style(
     }
     // Title slide: centred title and subtitle, no bullet
     if matches!(ph_type, Some(b"ctrTitle" | b"subTitle")) {
-        out.align = SLIDE_ALIGN_CENTER;
+        out.align = Align::Center;
         out.bullet = None;
         out.marl = 0.0;
         out.indent = 0.0;
@@ -493,7 +494,7 @@ fn build_shape(
     let kind = kind_of(s);
     let mut body = BodyProps {
         set: 0,
-        anchor: if kind == KIND_TITLE { SLIDE_ANCHOR_MIDDLE } else { SLIDE_ANCHOR_TOP },
+        anchor: if kind == KIND_TITLE { Anchor::Middle } else { Anchor::Top },
         left: 7.2,
         top: 3.6,
         right: 7.2,
@@ -502,7 +503,7 @@ fn build_shape(
         font_scale: 1.0,
     };
     if s.ph_type.as_deref() == Some(b"ctrTitle") {
-        body.anchor = SLIDE_ANCHOR_BOTTOM;
+        body.anchor = Anchor::Bottom;
     }
     if let Some(mp) = mp {
         pptx_body_merge(&mut body, &mp.body);
@@ -537,12 +538,12 @@ fn build_shape(
     }
     if let (Some(label), true) = (s.label, out.table.is_none()) {
         let mut para = SlideParagraph::new();
-        para.align = SLIDE_ALIGN_CENTER;
+        para.align = Align::Center;
         let run = para.add_run(label);
         run.color = theme.colors[C_ACCENT3];
         run.font = Some(theme.minor.clone());
         out.paragraphs.push(para);
-        out.anchor = SLIDE_ANCHOR_MIDDLE;
+        out.anchor = Anchor::Middle;
         out.line = theme.colors[C_ACCENT3];
     }
     out

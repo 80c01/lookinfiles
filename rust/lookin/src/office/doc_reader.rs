@@ -10,8 +10,9 @@ use crate::glib;
 use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 const WORD_MAX_STREAM: usize = 64 * 1024 * 1024;
 const TABLE_MAX_STREAM: usize = 32 * 1024 * 1024;
@@ -24,10 +25,6 @@ const LINE_BREAK: u32 = 0x2028;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 // PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
@@ -707,10 +704,10 @@ impl<'a> Out<'a> {
         self.ensure_structure(p.in_table);
         let mut para = DocPara::plain();
         para.align = match p.jc {
-            1 => ALIGN_CENTER,
-            2 => ALIGN_RIGHT,
-            3 | 4 => ALIGN_JUSTIFY,
-            _ => ALIGN_LEFT,
+            1 => Align::Center,
+            2 => Align::Right,
+            3 | 4 => Align::Justify,
+            _ => Align::Left,
         };
         para.left = twips(p.left);
         para.right = twips(p.right);

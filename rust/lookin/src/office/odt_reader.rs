@@ -16,6 +16,7 @@ use crate::office::odp_styles::{
     odp_node_parse, odp_node_text, odp_styles_font, odp_styles_list, odp_styles_page_margins, odp_styles_page_size,
     OdpCascade, OdpList, OdpNode, OdpStyles, LIST_LEVELS,
 };
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
 use std::ffi::{c_int, c_uint};
 
@@ -29,10 +30,6 @@ const DEFAULT_LABEL_WIDTH: f64 = 18.0; // list labels without a width
 const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 // PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 
 /// A text document read
 pub struct OdtDocument {
@@ -208,12 +205,12 @@ fn write_inline<'s>(ctx: &mut Ctx<'s, '_>, node: &OdpNode, c: &OdpCascade<'s>, l
 
 // ---- Paragraphs and lists ----
 
-fn parse_align(a: Option<&[u8]>) -> c_int {
+fn parse_align(a: Option<&[u8]>) -> Align {
     match a {
-        Some(b"center") => ALIGN_CENTER,
-        Some(b"end" | b"right") => ALIGN_RIGHT,
-        Some(b"justify") => ALIGN_JUSTIFY,
-        _ => ALIGN_LEFT,
+        Some(b"center") => Align::Center,
+        Some(b"end" | b"right") => Align::Right,
+        Some(b"justify") => Align::Justify,
+        _ => Align::Left,
     }
 }
 
@@ -577,9 +574,9 @@ mod tests {
 
     #[test]
     fn aligns() {
-        assert_eq!(parse_align(Some(b"end")), ALIGN_RIGHT);
-        assert_eq!(parse_align(Some(b"start")), ALIGN_LEFT);
-        assert_eq!(parse_align(None), ALIGN_LEFT);
+        assert_eq!(parse_align(Some(b"end")), Align::Right);
+        assert_eq!(parse_align(Some(b"start")), Align::Left);
+        assert_eq!(parse_align(None), Align::Left);
         assert!(symbol_font(Some(b"opensymbol")));
         assert!(!symbol_font(None));
     }

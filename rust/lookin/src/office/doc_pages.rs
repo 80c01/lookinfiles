@@ -12,6 +12,7 @@ use super::doc_writer::{
 };
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
@@ -37,9 +38,6 @@ const LINK_COLOR: u32 = 0x0563C1; // Word's hyperlink colour
 const MISSING_COLOR: u32 = 0x808080; // name of a picture that cannot be shown
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
 
-const ALIGN_CENTER: c_int = 1; // PreviewAlign
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 const STYLE_DIM: c_int = 2;
 
 const PANGO_SCALE: f64 = pango::SCALE as f64;
@@ -288,12 +286,12 @@ fn paragraph_layout(
         layout.set_wrap(wrap);
         layout.set_indent((first * PANGO_SCALE) as c_int);
         let align = match pp.align {
-            ALIGN_CENTER => pango::Alignment::Center,
-            ALIGN_RIGHT => pango::Alignment::Right,
+            Align::Center => pango::Alignment::Center,
+            Align::Right => pango::Alignment::Right,
             _ => pango::Alignment::Left,
         };
         layout.set_alignment(align);
-        layout.set_justify(pp.align == ALIGN_JUSTIFY);
+        layout.set_justify(pp.align == Align::Justify);
     }
     (layout, x_off, pictures)
 }

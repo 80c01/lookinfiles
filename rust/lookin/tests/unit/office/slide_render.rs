@@ -2,12 +2,13 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    shape_text, text, Slide, SlideDeck, SlideParagraph, SlideShape, SlideTable, SLIDE_ANCHOR_BOTTOM,
-    SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR,
+    shape_text, text, Slide, SlideDeck, SlideParagraph, SlideShape, SlideTable, SLIDE_NO_COLOR,
 };
 use crate::support::Suite;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::prelude::PixbufLoaderExt;
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::{slide_deck_preview, slide_render_pixels, slide_render_png};
 use lookin::preview::preview_doc::PreviewImage;
 use std::ffi::c_int;
@@ -78,7 +79,7 @@ fn draw() {
     slide.background = 0x102030;
     slide.shapes.push(shape_box(0.0, 0.0, 360.0, 405.0, 0xC00000));
     let mut round = shape_box(400.0, 50.0, 200.0, 100.0, 0x00A000);
-    round.geometry = SLIDE_GEOM_ELLIPSE;
+    round.geometry = Geom::Ellipse;
     slide.shapes.push(round);
     let mut text_box = shape_box(400.0, 250.0, 300.0, 100.0, SLIDE_NO_COLOR);
     let mut p = paragraph(b"Hello", Some(40.0), Some(0xFFFFFF));
@@ -143,7 +144,7 @@ fn effects() {
     slide.shapes.push(tiles);
     let mut oval = shape_box(70.0, 30.0, 30.0, 30.0, SLIDE_NO_COLOR);
     oval.picture = Some(stripes(2));
-    oval.geometry = SLIDE_GEOM_ELLIPSE;
+    oval.geometry = Geom::Ellipse;
     slide.shapes.push(oval);
     // Text made smaller to stay in its box
     let mut words = shape_box(0.0, 55.0, 100.0, 28.0, SLIDE_NO_COLOR);
@@ -289,7 +290,7 @@ fn pixels() {
     let mut deck = SlideDeck::new(100.0, 50.0);
     let mut slide = Slide::new();
     let mut low = shape_box(0.0, 0.0, 100.0, 50.0, SLIDE_NO_COLOR);
-    low.anchor = SLIDE_ANCHOR_BOTTOM;
+    low.anchor = Anchor::Bottom;
     low.paragraphs.push(paragraph(b"Low", Some(10.0), None));
     slide.shapes.push(low);
     deck.slides.push(slide);

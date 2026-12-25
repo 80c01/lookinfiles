@@ -14,6 +14,10 @@ use super::vim_motion::{clamp_normal, line_end, set_vcol, vcol, vcol_end};
 use super::vim_motion_textobj::{paragraph_lines, textobj};
 use super::vim_parse::VimCmd;
 use super::vim_text::{at_mark, end_of, push_char, It};
+use crate::vim::vim_engine::RegType;
+use crate::vim::vim_engine::ScrollCursor;
+use crate::vim::vim_engine::VimMode;
+use crate::vim::vim_parse::CmdKind;
 use gtk4::prelude::*;
 use std::ffi::c_int;
 
@@ -61,7 +65,7 @@ pub fn visual_bounds(e: &VimEngine) -> (It, It) {
     let a = visual_anchor(e);
     let c = cursor(e);
     let (mut start, mut end) = if a <= c { (a, c) } else { (c, a) };
-    if e.mode.get() == MODE_VISUAL_LINE || e.mode.get() == MODE_VISUAL_BLOCK {
+    if e.mode.get() == VimMode::VisualLine || e.mode.get() == VimMode::VisualBlock {
         start.set_line_off(0);
         if !end.fwd_line() {
             end = end_of(&e.buf);
@@ -91,7 +95,7 @@ pub fn update_visual(e: &VimEngine) {
         if !cur.same(&bound) {
             place_cursor(e, &cur);
         }
-        if e.mode.get() == MODE_VISUAL_BLOCK {
+        if e.mode.get() == VimMode::VisualBlock {
             let (l1, l2, c1, c2) = block_cols(e);
             for l in l1..=l2 {
                 if let Some((a, b)) = block_line_span(e, l, c1, c2) {
@@ -106,7 +110,7 @@ pub fn update_visual(e: &VimEngine) {
     e.updating_visual.set(false);
 }
 
-pub fn enter_visual(e: &VimEngine, mode: c_int) {
+pub fn enter_visual(e: &VimEngine, mode: VimMode) {
     let it = cursor(e);
     if !is_visual(e.mode.get()) {
         set_field_mark(e, &e.vis_anchor, &it);
@@ -124,7 +128,7 @@ pub fn exit_visual(e: &VimEngine) {
     let a = visual_anchor(e);
     let c = cursor(e);
     let (s, mut t) = visual_bounds(e);
-    if e.mode.get() == MODE_VISUAL {
+    if e.mode.get() == VimMode::Visual {
         if t > s {
             t.back();
         }
@@ -132,7 +136,7 @@ pub fn exit_visual(e: &VimEngine) {
         set_mark(e, b'>' as u32, &t);
     } else {
         let (mut first, mut last) = if a <= c { (a, c) } else { (c, a) };
-        if e.mode.get() == MODE_VISUAL_LINE {
+        if e.mode.get() == VimMode::VisualLine {
             first.set_line_off(0);
             line_end(&mut last);
             clamp_normal(&mut last);
@@ -144,12 +148,12 @@ pub fn exit_visual(e: &VimEngine) {
     e.last_vis_eol.set(e.vis_eol.get());
     e.last_vis_anchor_off.set(a.off());
     e.last_vis_cursor_off.set(c.off());
-    set_mode(e, MODE_NORMAL);
+    set_mode(e, VimMode::Normal);
     update_visual(e);
 }
 
 pub fn reselect_visual(e: &VimEngine) {
-    if e.last_vis_mode.get() == MODE_NORMAL {
+    if e.last_vis_mode.get() == VimMode::Normal {
         beep(e);
         return;
     }
@@ -176,9 +180,9 @@ pub fn reselect_visual(e: &VimEngine) {
 /// The selection as an operator range
 pub fn visual_range(e: &VimEngine) -> VimRange {
     let mut r = VimRange::default();
-    if e.mode.get() == MODE_VISUAL_BLOCK {
+    if e.mode.get() == VimMode::VisualBlock {
         (r.line1, r.line2, r.vcol1, r.vcol2) = block_cols(e);
-        r.ty = REG_BLOCK;
+        r.ty = RegType::Block;
         let s = iter_line(e, r.line1);
         let mut t = iter_line(e, r.line2);
         line_end(&mut t);
@@ -189,14 +193,14 @@ pub fn visual_range(e: &VimEngine) -> VimRange {
         r.start = s.off();
         r.end = t.off();
         r.cursor = r.start;
-        r.ty = if e.mode.get() == MODE_VISUAL_LINE { REG_LINE } else { REG_CHAR };
+        r.ty = if e.mode.get() == VimMode::VisualLine { RegType::Line } else { RegType::Char };
         r.line1 = s.line();
         let mut last = t;
         if last > s {
             last.back();
         }
         r.line2 = last.line();
-        if r.ty == REG_LINE {
+        if r.ty == RegType::Line {
             r.line2 = visual_anchor(e).line().max(cursor_line(e));
         }
     }
@@ -207,7 +211,7 @@ pub fn visual_range(e: &VimEngine) -> VimRange {
 // Visual mode commands
 // ---------------------------------------------------------------------------
 
-fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: c_int) {
+fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: VimMode) {
     let mut s = Vec::new();
     for k in [cmd.key[0], cmd.key[1], cmd.arg] {
         if k != 0 {
@@ -216,13 +220,13 @@ fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: c_int) {
     }
     e.shared.dot_vis_mode.set(mode);
     e.shared.dot_vis_lines.set(r.line2 - r.line1);
-    e.shared.dot_vis_cols.set(if mode == MODE_VISUAL_BLOCK {
+    e.shared.dot_vis_cols.set(if mode == VimMode::VisualBlock {
         if r.vcol2 == VIM_MAXCOL {
             1
         } else {
             r.vcol2 - r.vcol1 + 1
         }
-    } else if mode == MODE_VISUAL && r.line1 == r.line2 {
+    } else if mode == VimMode::Visual && r.line1 == r.line2 {
         r.end - r.start
     } else {
         iter_at(e, r.end).line_off()
@@ -255,9 +259,9 @@ pub fn select(e: &VimEngine, start: &It, end: &It) {
     let mut t = *end;
     t.back(); // Visual mode includes the cursor
     if !is_visual(e.mode.get()) {
-        enter_visual(e, MODE_VISUAL);
-    } else if e.mode.get() != MODE_VISUAL {
-        set_mode(e, MODE_VISUAL);
+        enter_visual(e, VimMode::Visual);
+    } else if e.mode.get() != VimMode::Visual {
+        set_mode(e, VimMode::Visual);
     }
     set_field_mark(e, &e.vis_anchor, &s);
     place_cursor(e, &t);
@@ -275,7 +279,7 @@ pub fn select_match(e: &VimEngine, forward: bool) {
     let (from, to) = if forward { (s, t) } else { (t, s) };
     if !visual {
         place_cursor(e, &from);
-        enter_visual(e, MODE_VISUAL);
+        enter_visual(e, VimMode::Visual);
     }
     place_cursor(e, &to);
     update_visual(e);
@@ -302,9 +306,9 @@ fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
     }
     // ip takes lines, brackets and tags characters; a block of words stays one
     if cmd.key[1] == b'p' as u32 {
-        set_mode(e, MODE_VISUAL_LINE);
-    } else if e.mode.get() != MODE_VISUAL_BLOCK || !b"wW\"'`".iter().any(|&c| cmd.key[1] == c as u32) {
-        set_mode(e, MODE_VISUAL);
+        set_mode(e, VimMode::VisualLine);
+    } else if e.mode.get() != VimMode::VisualBlock || !b"wW\"'`".iter().any(|&c| cmd.key[1] == c as u32) {
+        set_mode(e, VimMode::Visual);
     }
     set_field_mark(e, &e.vis_anchor, &s);
     if t > s && !(cmd.key[1] == b'p' as u32 && t.starts_line() && t.line() == last) {
@@ -342,7 +346,7 @@ fn visual_block_insert(e: &VimEngine, append: bool, to_eol: bool) {
         }
     }
     place_cursor(e, &it);
-    start_insert(e, if append { b'A' as u32 } else { b'I' as u32 }, 1, MODE_INSERT);
+    start_insert(e, if append { b'A' as u32 } else { b'I' as u32 }, 1, VimMode::Insert);
 }
 
 const fn k(c: u8) -> u32 {
@@ -350,7 +354,7 @@ const fn k(c: u8) -> u32 {
 }
 
 pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
-    if cmd.kind == CMD_MOTION {
+    if cmd.kind == CmdKind::Motion {
         if cmd.key[0] == k(b'/') || cmd.key[0] == k(b'?') {
             open_cmdline_for(e, cmd.key[0], cmd.count, None);
             return;
@@ -360,13 +364,13 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
             beep(e);
             return;
         };
-        if e.mode.get() == MODE_VISUAL_BLOCK && !m.want_eol && !m.keep_want {
+        if e.mode.get() == VimMode::VisualBlock && !m.want_eol && !m.keep_want {
             e.vis_eol.set(false);
         }
         move_cursor(e, &m);
         return;
     }
-    if cmd.kind == CMD_TEXTOBJ {
+    if cmd.kind == CmdKind::Textobj {
         visual_text_object(e, cmd);
         return;
     }
@@ -380,11 +384,11 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     }
     if kk == k(b'v') || kk == k(b'V') || kk == ctrl(b'v') {
         let want = if kk == k(b'v') {
-            MODE_VISUAL
+            VimMode::Visual
         } else if kk == k(b'V') {
-            MODE_VISUAL_LINE
+            VimMode::VisualLine
         } else {
-            MODE_VISUAL_BLOCK
+            VimMode::VisualBlock
         };
         if want == mode {
             exit_visual(e);
@@ -396,7 +400,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     if kk == k(b'o') || kk == k(b'O') {
         let a = visual_anchor(e);
         let c = cursor(e);
-        if kk == k(b'O') && mode == MODE_VISUAL_BLOCK {
+        if kk == k(b'O') && mode == VimMode::VisualBlock {
             let ts = e.opt.get().tabstop;
             let (va, vc) = (vcol(&a, ts), vcol(&c, ts));
             let (mut na, mut nc) = (a, c);
@@ -432,11 +436,11 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     }
     if kk == k(b'z') {
         let how = if k1 == k(b't') {
-            SCROLL_CURSOR_TOP
+            ScrollCursor::CursorTop
         } else if k1 == k(b'b') {
-            SCROLL_CURSOR_BOTTOM
+            ScrollCursor::CursorBottom
         } else {
-            SCROLL_CURSOR_CENTER
+            ScrollCursor::CursorCenter
         };
         host(e).scroll(how, 0);
         return;
@@ -446,10 +450,10 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         return;
     }
     if kk == k(b'I') || kk == k(b'A') {
-        if mode != MODE_VISUAL_BLOCK {
+        if mode != VimMode::VisualBlock {
             // Insert at the start / append after the end of the selection
             let (s, mut t) = visual_bounds(e);
-            if mode == MODE_VISUAL_LINE {
+            if mode == VimMode::VisualLine {
                 t = iter_line(e, visual_range(e).line2);
                 line_end(&mut t);
             } else if t.starts_line() && t.line() > s.line() {
@@ -459,7 +463,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
             exit_visual(e);
             let it = iter_at(e, at);
             place_cursor(e, &it);
-            start_insert(e, kk, 1, MODE_INSERT);
+            start_insert(e, kk, 1, VimMode::Insert);
             return;
         }
         let r = visual_range(e);
@@ -471,19 +475,19 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     // Commands acting on the selection
     let mut r = visual_range(e);
     let mut op = *cmd;
-    op.kind = CMD_VISUAL_OP;
+    op.kind = CmdKind::VisualOp;
     op.op = [0, 0];
     let mut change = true;
     match char::from_u32(kk).unwrap_or('\0') {
         'd' | 'x' => op.op[0] = k(b'd'),
         'X' | 'D' => {
             op.op[0] = k(b'd');
-            if mode == MODE_VISUAL_BLOCK {
+            if mode == VimMode::VisualBlock {
                 if kk == k(b'D') {
                     r.vcol2 = VIM_MAXCOL;
                 }
             } else {
-                r.ty = REG_LINE;
+                r.ty = RegType::Line;
             }
         }
         'y' => {
@@ -493,17 +497,17 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         'Y' => {
             op.op[0] = k(b'y');
             change = false;
-            if mode != MODE_VISUAL_BLOCK {
-                r.ty = REG_LINE;
+            if mode != VimMode::VisualBlock {
+                r.ty = RegType::Line;
             }
         }
         'c' | 's' => op.op[0] = k(b'c'),
         'C' | 'S' | 'R' => {
             op.op[0] = k(b'c');
-            if mode == MODE_VISUAL_BLOCK && kk == k(b'C') {
+            if mode == VimMode::VisualBlock && kk == k(b'C') {
                 r.vcol2 = VIM_MAXCOL;
             } else {
-                r.ty = REG_LINE;
+                r.ty = RegType::Line;
             }
         }
         '<' | '>' | '=' => op.op[0] = kk,
@@ -521,7 +525,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         }
         _ => {}
     }
-    if r.ty == REG_LINE && mode != MODE_VISUAL_LINE {
+    if r.ty == RegType::Line && mode != VimMode::VisualLine {
         let (s, t) = range_iters(e, &r);
         r.start = s.off();
         r.end = t.off();
@@ -538,7 +542,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     if kk == k(b'r') {
         exit_visual(e);
         let rch = utf8(cmd.arg);
-        if r.ty == REG_BLOCK {
+        if r.ty == RegType::Block {
             for l in r.line1..=r.line2 {
                 let Some((mut a, mut b)) = block_line_span(e, l, r.vcol1, r.vcol2) else { continue };
                 let na = b.off() - a.off();
@@ -566,7 +570,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
             insert_text(e, &mut s, &rep);
         }
         let mut it = iter_at(e, r.start);
-        if r.ty == REG_BLOCK {
+        if r.ty == RegType::Block {
             it = iter_line(e, r.line1);
             set_vcol(&mut it, r.vcol1, e.opt.get().tabstop);
         }
@@ -615,7 +619,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         let delta = if kk == ctrl(b'a') { 1 } else { -1 } * n as i64;
         for l in r.line1..=r.line2 {
             let mut p = iter_line(e, l);
-            if l == r.line1 && r.ty == REG_CHAR {
+            if l == r.line1 && r.ty == RegType::Char {
                 p = iter_at(e, r.start);
             }
             let mut le = p;
@@ -631,7 +635,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
 
 /// The ! operator: the command line opens with the lines as a range
 pub fn open_filter(e: &VimEngine, cmd: &VimCmd, l1: c_int, l2: c_int) {
-    if cmd.kind == CMD_VISUAL_OP {
+    if cmd.kind == CmdKind::VisualOp {
         cmdline_open(e, b':' as u32, Some(b"'<,'>!"));
         return;
     }

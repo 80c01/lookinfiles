@@ -9,6 +9,7 @@ use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::doc_writer::{DocPara, DocRun};
+use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::{color_parse, symbol_text};
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
@@ -43,10 +44,6 @@ const PP_PAGE_BREAK: c_uint = 1 << 8;
 const PP_OUTLINE: c_uint = 1 << 9;
 
 // PreviewAlign
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
 
 /// Run properties: the set ones are flagged in set (RP_*)
 #[derive(Clone, Debug)]
@@ -89,7 +86,7 @@ impl Default for DocxRunProps {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DocxParaProps {
     pub set: c_uint,
-    pub align: c_int,
+    pub align: Align,
     pub left: f64,
     pub right: f64,
     pub first: f64,
@@ -374,10 +371,10 @@ fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
     match name {
         b"w:jc" if val.is_some() => {
             p.align = match val.unwrap_or_default() {
-                b"center" => ALIGN_CENTER,
-                b"right" | b"end" => ALIGN_RIGHT,
-                b"both" | b"distribute" | b"justify" => ALIGN_JUSTIFY,
-                _ => ALIGN_LEFT,
+                b"center" => Align::Center,
+                b"right" | b"end" => Align::Right,
+                b"both" | b"distribute" | b"justify" => Align::Justify,
+                _ => Align::Left,
             };
             p.set |= PP_ALIGN;
         }

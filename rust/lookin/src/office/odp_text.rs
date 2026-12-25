@@ -11,7 +11,9 @@ use crate::office::odp_styles::{
     odp_first_family, odp_length, odp_list_label, odp_percent, odp_styles_font, odp_styles_list,
     odp_styles_template_part, OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS,
 };
+use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{SlideParagraph, SlideRun, SlideTable};
+use crate::preview::preview_doc::Align;
 use std::ffi::{c_int, c_uint};
 
 const DEFAULT_SIZE: f64 = 18.0;
@@ -22,13 +24,6 @@ const MAX_REPEAT: c_int = 256;
 use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // SlideAlign, SlideAnchor
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_JUSTIFY: c_int = 3;
-const ANCHOR_TOP: c_int = 0;
-const ANCHOR_MIDDLE: c_int = 1;
-const ANCHOR_BOTTOM: c_int = 2;
 
 /// What the text of a shape needs from its slide
 #[derive(Clone, Copy)]
@@ -190,12 +185,12 @@ struct ListState<'a> {
     counters: [c_int; LIST_LEVELS],
 }
 
-fn parse_align(a: Option<&[u8]>) -> c_int {
+fn parse_align(a: Option<&[u8]>) -> Align {
     match a {
-        Some(b"center") => ALIGN_CENTER,
-        Some(b"end") | Some(b"right") => ALIGN_RIGHT,
-        Some(b"justify") => ALIGN_JUSTIFY,
-        _ => ALIGN_LEFT,
+        Some(b"center") => Align::Center,
+        Some(b"end") | Some(b"right") => Align::Right,
+        Some(b"justify") => Align::Justify,
+        _ => Align::Left,
     }
 }
 
@@ -520,11 +515,11 @@ pub fn odp_text_table(ctx: &OdpTextContext, table: &OdpNode, width: f64, height:
                     valign = odp_cascade_get(&cc, b"style:vertical-align");
                 }
                 cell.anchor = if valign == Some(b"middle") {
-                    ANCHOR_MIDDLE
+                    Anchor::Middle
                 } else if valign == Some(b"bottom") {
-                    ANCHOR_BOTTOM
+                    Anchor::Bottom
                 } else {
-                    ANCHOR_TOP
+                    Anchor::Top
                 };
                 if !border_seen {
                     let mut border = odp_cascade_get(&cc, b"fo:border");

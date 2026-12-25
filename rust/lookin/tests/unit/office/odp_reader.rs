@@ -3,8 +3,7 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    opt_text, shape_text, text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
-    SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH, SLIDE_NO_COLOR, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
+    opt_text, shape_text, text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_NO_COLOR,
 };
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
@@ -22,6 +21,10 @@ use lookin::office::odp_styles::{
     OdpListLevel, OdpNode, OdpStyles,
 };
 use lookin::office::slide_render::slide_render_png;
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
+use lookin::office::slide_render::PathOp;
+use lookin::preview::preview_doc::Align;
 use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
@@ -46,9 +49,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // office/slide_render.rs
-const SLIDE_GEOM_LINE: c_int = 3;
-const SLIDE_PATH_MOVE: c_int = 0;
-const SLIDE_PATH_LINE: c_int = 1;
 /// ODP_MAX_DRAWN of office/odp_reader.rs
 const ODP_MAX_DRAWN: c_uint = 20;
 const ODP_CASCADE_MAX: usize = 48;
@@ -684,13 +684,13 @@ fn svg_path() {
     assert!(steps.0.is_some());
     assert_eq!(steps.len(), 6);
     let st = &steps.all()[2];
-    assert_eq!(st.op, SLIDE_PATH_LINE);
+    assert_eq!(st.op, PathOp::Line);
     assert_eq!(st.x[0], 30.0);
     assert_eq!(st.y[0], 10.0);
     let st = &steps.all()[4];
-    assert_eq!(st.op, SLIDE_PATH_CURVE);
+    assert_eq!(st.op, PathOp::Curve);
     assert_eq!(st.x[2], 28.0);
-    assert_eq!(steps.all()[5].op, SLIDE_PATH_CLOSE);
+    assert_eq!(steps.all()[5].op, PathOp::Close);
     drop(steps);
 
     // An arc ends where it says, numbers without separators
@@ -718,7 +718,7 @@ fn svg_path_edges() {
     // Relative move: the pairs after it are relative lines
     let steps = svg("m10 10 20 0 0 20z", 0.0, 0.0);
     assert_eq!(steps.len(), 4);
-    assert_eq!(steps.step(2).op, SLIDE_PATH_LINE);
+    assert_eq!(steps.step(2).op, PathOp::Line);
     assert_eq!(steps.step(2).x[0], 30.0);
     assert_eq!(steps.step(2).y[0], 30.0);
     drop(steps);
@@ -741,7 +741,7 @@ fn svg_path_edges() {
     // A zero radius arc is a line; glued arc flags ("11")
     let steps = svg("M0 0 A0 5 0 0 1 10 0", 0.0, 0.0);
     assert_eq!(steps.len(), 2);
-    assert_eq!(steps.step(1).op, SLIDE_PATH_LINE);
+    assert_eq!(steps.step(1).op, PathOp::Line);
     drop(steps);
     let steps = svg("M0 0a5 5 0 1110 0", 0.0, 0.0);
     assert_eq!(steps.len(), 3);
@@ -854,13 +854,13 @@ fn enhanced_edges() {
     e.set_path("M 0 0 B 0 0 20 20 20 10 10 0");
     let steps = e.steps();
     assert_eq!(steps.len(), 3);
-    assert_eq!(steps.step(1).op, SLIDE_PATH_MOVE);
+    assert_eq!(steps.step(1).op, PathOp::Move);
     drop(steps);
     // N starts a new subpath; F and S are ignored; an unknown command ends
     e.set_path("M 0 0 L 5 5 N F L 9 9 1 1 S");
     let steps = e.steps();
     assert_eq!(steps.len(), 4);
-    assert_eq!(steps.step(2).op, SLIDE_PATH_MOVE);
+    assert_eq!(steps.step(2).op, PathOp::Move);
     assert_eq!(steps.step(3).x[0], 1.0);
     drop(steps);
     e.set_path("M 0 0 L 1 1 K 5 5 L 2 2");
@@ -979,7 +979,7 @@ fn deck() {
     assert_eq!(square.line, SLIDE_NO_COLOR);
     near(square.w, 72.0, 1e-9);
     let dots = shape(1);
-    assert_eq!(dots.geometry, SLIDE_GEOM_ELLIPSE);
+    assert_eq!(dots.geometry, Geom::Ellipse);
     assert!(dots.picture.is_some());
     near(dots.picture_tile_w, 7.2, 1e-9);
     assert_eq!(dots.shadow, 0x808080);
@@ -990,9 +990,9 @@ fn deck() {
 
     // Title: presentation style, span, automatic colour on the dark page
     let title = shape_with_text(sl, "Deep").unwrap();
-    assert_eq!(title.anchor, SLIDE_ANCHOR_MIDDLE);
+    assert_eq!(title.anchor, Anchor::Middle);
     assert!(title.shrink_to_fit);
-    assert_eq!(para(title, 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(para(title, 0).align, Align::Center);
     assert_eq!(text(&run(title, 0, 0).text), "Deep ");
     assert_eq!(run(title, 0, 0).size, 40.0);
     assert!(run(title, 0, 0).bold);
@@ -1024,7 +1024,7 @@ fn deck() {
     let turned = shape_with_text(sl, "Turned").unwrap();
     near(turned.rotation, 90.0, 1e-6);
     near(turned.x + turned.w / 2.0, 9.0 * 72.0 / 2.54, 1e-6);
-    assert_eq!(turned.geometry, SLIDE_GEOM_PATH);
+    assert_eq!(turned.geometry, Geom::Path);
     assert_eq!(turned.path.as_ref().expect("a path")[0].x[0], 5400.0);
     assert_eq!(turned.fill, 0x000080);
     assert!(turned.line_dashed);
@@ -1032,11 +1032,11 @@ fn deck() {
 
     // Open path and line: not filled; the line keeps its direction
     let curve = shape(7);
-    assert_eq!(curve.geometry, SLIDE_GEOM_PATH);
+    assert_eq!(curve.geometry, Geom::Path);
     assert_eq!(curve.fill, SLIDE_NO_COLOR);
     assert_eq!(curve.line, 0x3465A4);
     let line = shape(8);
-    assert_eq!(line.geometry, SLIDE_GEOM_LINE);
+    assert_eq!(line.geometry, Geom::Line);
     assert!(line.flip_h && line.flip_v);
     assert_eq!(line.fill, SLIDE_NO_COLOR);
 

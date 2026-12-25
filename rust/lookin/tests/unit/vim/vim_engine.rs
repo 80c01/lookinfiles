@@ -10,6 +10,7 @@ use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
 use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
 use lookin::vim::vim_engine_state::{clipboard_changed, register};
 use lookin::vim::vim_engine_visual::{select as engine_select, selection};
+use lookin::vim::vim_host::VimMode;
 use lookin::vim::vim_keys::{
     ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB,
 };
@@ -52,7 +53,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // VimMode of vim/vim_engine.rs
-use lookin::vim::vim_engine::{VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING};
 
 /// VIM_KEY_IS_SPECIAL() of vim/vim_keys.rs
 fn is_special(k: u32) -> bool {
@@ -456,7 +456,7 @@ fn cmdline_history_completion() {
     assert!(matches(&f.e, "zzz", &mut at).is_none());
     assert!(matches(&f.e, "e foo", &mut at).is_none());
     cmdline_cancel(&f.e);
-    assert_eq!(engine::mode(&f.e), VIM_MODE_NORMAL);
+    assert_eq!(engine::mode(&f.e), VimMode::Normal);
 }
 
 fn modes_and_labels() {
@@ -473,7 +473,7 @@ fn modes_and_labels() {
     fx_type(&f, "<Esc>R");
     assert_eq!(mode_label(&f.e), Some("-- REPLACE --"));
     fx_type(&f, "<Esc>2d");
-    assert_eq!(engine::mode(&f.e), VIM_MODE_OPERATOR_PENDING);
+    assert_eq!(engine::mode(&f.e), VimMode::OperatorPending);
     assert_eq!(engine::pending_keys(&f.e), b"2d");
     fx_type(&f, "<Esc>qa");
     assert_eq!(f.e.shared.rec_reg.get(), 'a' as u32);

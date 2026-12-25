@@ -2,13 +2,13 @@
 //! drawings, text styles, persist directory) read as slides.
 
 use crate::support::ole_builder::{ob_put32, OleBuilder};
-use crate::support::slide::{
-    opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE,
-    SLIDE_NO_COLOR,
-};
+use crate::support::slide::{opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_NO_COLOR};
 use crate::support::Suite;
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::{ppt_reader_read, PptReadError};
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
+use lookin::preview::preview_doc::Align;
 
 pub const SUITE: Suite = Suite {
     name: "ppt_reader",
@@ -16,8 +16,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("persist_master", persist_master), ("shapes", shapes), ("text_styles", text_styles), ("errors", errors)],
     ..Suite::BASE
 };
-
-use lookin::office::slide_render::SLIDE_ALIGN_RIGHT;
 
 /// A stream of records being written (the C's GByteArray, with the marks
 /// of the open drawing, a static there)
@@ -283,7 +281,7 @@ fn persist_master() {
     assert_eq!(n_shapes(first), 1); // the default title box
     let title = shape_of(first, 0);
     assert_eq!(run_of(title, 0, 0).size, 60.0);
-    assert_eq!(para_of(title, 0).align, SLIDE_ALIGN_RIGHT);
+    assert_eq!(para_of(title, 0).align, Align::Right);
     assert_eq!(st(run_of(title, 0, 0).font.as_ref()).as_deref(), Some("Georgia"));
     let second = &deck.slides[1];
     assert_eq!(n_shapes(second), 2); // the master's object, not its prompt
@@ -376,7 +374,7 @@ fn shapes() {
     let slide = &deck.slides[0];
     assert_eq!(n_shapes(slide), 3);
     let e = shape_of(slide, 0);
-    assert_eq!(e.geometry, SLIDE_GEOM_ELLIPSE);
+    assert_eq!(e.geometry, Geom::Ellipse);
     assert_eq!(e.x, 110.0);
     assert_eq!(e.y, 120.0);
     assert_eq!(e.w, 50.0);
@@ -389,7 +387,7 @@ fn shapes() {
     assert_eq!(lo.fill, SLIDE_NO_COLOR);
     assert_eq!(lo.line, SLIDE_NO_COLOR);
     assert_eq!(lo.inset_left, 1.0);
-    assert_eq!(lo.anchor, SLIDE_ANCHOR_MIDDLE);
+    assert_eq!(lo.anchor, Anchor::Middle);
     assert!(lo.no_wrap);
     let pic = shape_of(slide, 2);
     let bmp: &[u8] = pic.picture.as_ref().expect("a picture");

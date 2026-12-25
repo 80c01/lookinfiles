@@ -7,7 +7,14 @@
 #![forbid(unsafe_code)]
 
 use crate::gtk_glue::{pango_cairo_context, pango_cairo_show_layout};
+use crate::markup::tex_math::BoxStyle;
+use crate::markup::tex_math::FracStyle;
+use crate::markup::tex_math::NodeKind;
+use crate::markup::tex_math::TableStyle;
 use crate::markup::tex_math::{tex_math_parse, tex_node_class, TexNode};
+use crate::markup::tex_symbols::Accent;
+use crate::markup::tex_symbols::Limits;
+use crate::markup::tex_symbols::MathClass;
 use crate::theme::fonts::{fonts_family, MATH_FAMILY};
 use crate::theme::palette::{rgb, PAL_FG_TEXT};
 use gtk4::cairo;
@@ -22,50 +29,9 @@ use std::ffi::{c_int, c_uint};
 use crate::theme::fonts::FONT_CODE;
 const PANGO_SCALE: f64 = gtk4::pango::SCALE as f64;
 
-// TexKind
-const ROW: c_int = 0;
-const ATOM: c_int = 1;
-const FRAC: c_int = 2;
-const SQRT: c_int = 3;
-const SCRIPTS: c_int = 4;
-const FENCED: c_int = 5;
-const ACCENT: c_int = 6;
-const TABLE: c_int = 7;
-const SPACE: c_int = 8;
-const BOX: c_int = 9;
-// TexClass
-const ORD: c_int = 0;
-const OP: c_int = 1;
-const BIN: c_int = 2;
-const REL: c_int = 3;
-const OPEN: c_int = 4;
-const CLOSE: c_int = 5;
-const PUNCT: c_int = 6;
-// TexFont
 const FONT_ITALIC: c_uint = 1;
 const FONT_BOLD: c_uint = 2;
 const FONT_MONO: c_uint = 4;
-// TexLimits
-const LIMITS_DISPLAY: c_int = 1;
-const LIMITS_ALWAYS: c_int = 2;
-// TexFracStyle
-const FRAC_DISPLAY: c_int = 1;
-const FRAC_TEXT: c_int = 2;
-const FRAC_NO_BAR: c_int = 3;
-// TexAccent
-const ACCENT_GLYPH: c_int = 0;
-const ACCENT_WIDE: c_int = 1;
-const ACCENT_OVERLINE: c_int = 2;
-const ACCENT_UNDERLINE: c_int = 3;
-const ACCENT_VEC: c_int = 4;
-const ACCENT_RIGHTARROW: c_int = 5;
-const ACCENT_LEFTARROW: c_int = 6;
-const ACCENT_OVERBRACE: c_int = 7;
-const ACCENT_UNDERBRACE: c_int = 8;
-// TexBoxStyle
-const BOX_PHANTOM: c_int = 1;
-// TexTableStyle
-const TABLE_ALIGNED: c_int = 1;
 
 // --- Boxes: drawing operations around a baseline (y = 0, down positive) ---
 
@@ -310,7 +276,7 @@ fn atom_box(c: &Ctx, n: &TexNode) -> MBox {
 // --- Rows ---
 
 /// Space between two classes in mu (1/18 em); negative: not in scripts
-fn mu_space(l: c_int, r: c_int) -> i32 {
+fn mu_space(l: MathClass, r: MathClass) -> i32 {
     const TABLE: [[i8; 8]; 8] = [
         //  ORD  OP  BIN  REL OPEN CLOSE PUNCT INNER
         [0, 3, -4, -5, 0, 0, 0, -3],     // ORD
@@ -322,7 +288,7 @@ fn mu_space(l: c_int, r: c_int) -> i32 {
         [-3, -3, 0, -3, -3, -3, -3, -3], // PUNCT
         [-3, 3, -4, -5, -3, 0, -3, -3],  // INNER
     ];
-    TABLE[(l & 7) as usize][(r & 7) as usize] as i32
+    TABLE[l as usize][r as usize] as i32
 }
 
 /// A row; after_ord: as if an ordinary atom came before (an aligned
@@ -330,48 +296,54 @@ fn mu_space(l: c_int, r: c_int) -> i32 {
 fn row_box(c: &Ctx, list: &[Box<TexNode>], after_ord: bool) -> MBox {
     let mut b = MBox::default();
     let n = list.len();
-    let mut cls = vec![0 as c_int; n + 1];
+    let mut cls = vec![MathClass::Ord; n + 1];
     // Classes, binary operators without operands made ordinary
-    let mut prev: c_int = if after_ord { ORD } else { -1 };
+    let mut prev = after_ord.then_some(MathClass::Ord);
     for i in 0..n {
         let item = &list[i];
-        if item.kind == SPACE {
-            cls[i] = ORD;
+        if item.kind == NodeKind::Space {
+            cls[i] = MathClass::Ord;
             continue;
         }
         cls[i] = tex_node_class(Some(&list[i]));
-        if cls[i] == BIN && (prev < 0 || prev == BIN || prev == OP || prev == REL || prev == OPEN || prev == PUNCT) {
-            cls[i] = ORD;
+        if cls[i] == MathClass::Bin
+            && prev.is_none_or(|p| {
+                matches!(p, MathClass::Bin | MathClass::Op | MathClass::Rel | MathClass::Open | MathClass::Punct)
+            })
+        {
+            cls[i] = MathClass::Ord;
         }
-        if (cls[i] == REL || cls[i] == CLOSE || cls[i] == PUNCT) && prev == BIN {
+        if (cls[i] == MathClass::Rel || cls[i] == MathClass::Close || cls[i] == MathClass::Punct)
+            && prev == Some(MathClass::Bin)
+        {
             // the previous binary operator had no right operand
             for j in (0..i).rev() {
-                if list[j].kind == SPACE {
+                if list[j].kind == NodeKind::Space {
                     continue;
                 }
-                cls[j] = ORD;
+                cls[j] = MathClass::Ord;
                 break;
             }
         }
-        prev = cls[i];
+        prev = Some(cls[i]);
     }
     // A binary operator at the end has no right operand
     for j in (0..n).rev() {
-        if list[j].kind == SPACE {
+        if list[j].kind == NodeKind::Space {
             continue;
         }
-        if cls[j] == BIN {
-            cls[j] = ORD;
+        if cls[j] == MathClass::Bin {
+            cls[j] = MathClass::Ord;
         }
         break;
     }
 
     let mut x = 0.0;
     let mu = c.size() / 18.0;
-    prev = if after_ord { ORD } else { -1 };
+    prev = after_ord.then_some(MathClass::Ord);
     for i in 0..n {
         let item = &list[i];
-        if item.kind != SPACE && prev >= 0 {
+        if let Some(prev) = prev.filter(|_| item.kind != NodeKind::Space) {
             let mut space = mu_space(prev, cls[i]);
             if space < 0 {
                 space = if c.level > 0 { 0 } else { -space };
@@ -384,8 +356,8 @@ fn row_box(c: &Ctx, list: &[Box<TexNode>], after_ord: bool) -> MBox {
         b.desc = fmax(b.desc, child.desc);
         b.put(child, x, 0.0);
         x += w;
-        if item.kind != SPACE {
-            prev = cls[i];
+        if item.kind != NodeKind::Space {
+            prev = Some(cls[i]);
         }
     }
     b.w = fmax(x, 0.0);
@@ -395,7 +367,7 @@ fn row_box(c: &Ctx, list: &[Box<TexNode>], after_ord: bool) -> MBox {
 // --- Structures ---
 
 fn frac_box(c: &Ctx, n: &TexNode) -> MBox {
-    let display = n.style == FRAC_DISPLAY || (n.style != FRAC_TEXT && c.display);
+    let display = n.frac == FracStyle::Display || (n.frac != FracStyle::Text && c.display);
     let mut child = c.clone();
     child.stretch = 0.0;
     if display {
@@ -411,7 +383,7 @@ fn frac_box(c: &Ctx, n: &TexNode) -> MBox {
     let mut num_shift;
     let mut den_shift;
     let mut b = MBox::default();
-    if n.style == FRAC_NO_BAR {
+    if n.frac == FracStyle::NoBar {
         num_shift = fmax(if display { 0.68 * s } else { 0.44 * s }, num.desc + 0.1 * s);
         den_shift = fmax(if display { 0.69 * s } else { 0.35 * s }, den.asc);
         let clearance = if display { 7.0 * t } else { 3.0 * t };
@@ -489,7 +461,7 @@ fn scripts_box(c: &Ctx, n: &TexNode) -> MBox {
     let sc = c.script();
     let sup = if n.over.is_none() { None } else { Some(layout_node(&sc, n.over.as_deref())) };
     let sub = if n.under.is_none() { None } else { Some(layout_node(&sc, n.under.as_deref())) };
-    let limits = n.limits == LIMITS_ALWAYS || (n.limits == LIMITS_DISPLAY && c.display);
+    let limits = n.limits == Limits::Always || (n.limits == Limits::Display && c.display);
     let mut b = MBox::default();
     if limits {
         let gap = 0.15 * s;
@@ -514,7 +486,7 @@ fn scripts_box(c: &Ctx, n: &TexNode) -> MBox {
         return b;
     }
     let integral = match n.body.as_deref() {
-        Some(body) => body.kind == ATOM && body.big != 0 && is_integral(body.text.as_deref()),
+        Some(body) => body.kind == NodeKind::Atom && body.big != 0 && is_integral(body.text.as_deref()),
         None => false,
     };
     let sup_x = base.w;
@@ -551,10 +523,10 @@ fn scripts_box(c: &Ctx, n: &TexNode) -> MBox {
 /// true when a row of n (not inside a nested group) has a \middle
 fn has_middle(n: Option<&TexNode>) -> bool {
     let Some(n) = n else { return false };
-    if n.kind != ROW {
-        return n.kind == ATOM && n.delim != 0 && n.big == 0;
+    if n.kind != NodeKind::Row {
+        return n.kind == NodeKind::Atom && n.delim != 0 && n.big == 0;
     }
-    n.items.iter().any(|item| item.kind == ATOM && item.delim != 0 && item.big == 0)
+    n.items.iter().any(|item| item.kind == NodeKind::Atom && item.delim != 0 && item.big == 0)
 }
 
 fn fenced_box(c: &Ctx, n: &TexNode) -> MBox {
@@ -611,20 +583,20 @@ fn accent_box(c: &Ctx, n: &TexNode) -> MBox {
     let (s, t) = (c.size(), c.rule());
     let body = layout_node(c, n.body.as_deref());
     let italic = match n.body.as_deref() {
-        Some(bn) => bn.kind == ATOM && bn.font & FONT_ITALIC != 0,
+        Some(bn) => bn.kind == NodeKind::Atom && bn.font & FONT_ITALIC != 0,
         None => false,
     };
     let skew = if italic { 0.06 * s } else { 0.0 };
     let top = fmax(body.asc, 0.45 * s);
     let w = body.w;
     let mut b = MBox { ops: Vec::new(), w, asc: body.asc, desc: body.desc };
-    match n.style {
-        ACCENT_GLYPH | ACCENT_WIDE => {
+    match n.accent {
+        Accent::Glyph | Accent::Wide => {
             let text = n.text.as_deref().unwrap_or("ˆ".as_bytes());
             let l = text_layout(c, text, 0, s);
             let ink = layout_ink(&l);
             let iw = fmax(ink.right - ink.left, 1.0);
-            let sx = if n.style == ACCENT_WIDE { fmax(1.0, w * 0.9 / iw) } else { 1.0 };
+            let sx = if n.accent == Accent::Wide { fmax(1.0, w * 0.9 / iw) } else { 1.0 };
             let sy = fmin(1.0 + (sx - 1.0) * 0.15, 1.6);
             let mut op = Op::text(l, ink.baseline);
             op.sx = sx;
@@ -634,27 +606,27 @@ fn accent_box(c: &Ctx, n: &TexNode) -> MBox {
             b.asc = fmax(b.asc, -(op.y + sy * ink.top));
             b.ops.push(op);
         }
-        ACCENT_OVERLINE => {
+        Accent::Overline => {
             let y = -(body.asc + 0.1 * s + t / 2.0);
             b.line(0.02 * s + skew, y, w - 0.02 * s + skew, y, t);
             b.asc = -y + t;
         }
-        ACCENT_UNDERLINE => {
+        Accent::Underline => {
             let y = body.desc + 0.1 * s + t / 2.0;
             b.line(0.0, y, w, y, t);
             b.desc = y + t;
         }
-        ACCENT_VEC => {
+        Accent::Vec => {
             let len = clamp(w, 0.35 * s, 0.5 * s);
             let x1 = (w - len) / 2.0 + skew;
             let y = -(top + 0.14 * s);
             arrow(&mut b, x1, x1 + len, y, s, t);
             b.asc = -y + 0.1 * s;
         }
-        ACCENT_RIGHTARROW | ACCENT_LEFTARROW => {
+        Accent::Rightarrow | Accent::Leftarrow => {
             let y = -(body.asc + 0.16 * s);
             let len = fmax(w, 0.5 * s);
-            if n.style == ACCENT_RIGHTARROW {
+            if n.accent == Accent::Rightarrow {
                 arrow(&mut b, 0.0, len, y, s, t);
             } else {
                 arrow(&mut b, len, 0.0, y, s, t);
@@ -662,19 +634,18 @@ fn accent_box(c: &Ctx, n: &TexNode) -> MBox {
             b.w = fmax(w, len);
             b.asc = -y + 0.1 * s;
         }
-        ACCENT_OVERBRACE => {
+        Accent::Overbrace => {
             let d = 0.2 * s;
             let y = -(body.asc + 0.08 * s);
             brace(&mut b, w, y, d, s, 1.2 * t);
             b.asc = -y + d + t;
         }
-        ACCENT_UNDERBRACE => {
+        Accent::Underbrace => {
             let d = 0.2 * s;
             let y = body.desc + 0.08 * s;
             brace(&mut b, w, y, -d, s, 1.2 * t);
             b.desc = y + d + t;
         }
-        _ => {}
     }
     b.put(body, 0.0, 0.0);
     b
@@ -683,7 +654,7 @@ fn accent_box(c: &Ctx, n: &TexNode) -> MBox {
 fn table_box(c: &Ctx, n: &TexNode) -> MBox {
     let mut cell_ctx = c.clone();
     cell_ctx.stretch = 0.0;
-    cell_ctx.display = n.style == TABLE_ALIGNED;
+    cell_ctx.display = n.table == TableStyle::Aligned;
     let s = c.size();
     let aligns: &[u8] = match n.text.as_deref() {
         Some(t) if !t.is_empty() => t,
@@ -712,7 +683,7 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
         row_desc[r] = if compact { 0.2 * s } else { 0.3 * s };
         for (k, cell) in row.iter().enumerate() {
             let cn: &TexNode = cell;
-            let bx = if pairs && k % 2 == 1 && cn.kind == ROW {
+            let bx = if pairs && k % 2 == 1 && cn.kind == NodeKind::Row {
                 row_box(&cell_ctx, &cn.items, true)
             } else {
                 layout_node(&cell_ctx, Some(cn))
@@ -725,7 +696,7 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
     }
     let row_gap = if compact {
         0.05 * s
-    } else if n.style == TABLE_ALIGNED {
+    } else if n.table == TableStyle::Aligned {
         0.3 * s
     } else {
         0.2 * s
@@ -744,7 +715,7 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
                 } else {
                     n.em * s
                 }
-            } else if n.style == TABLE_ALIGNED && n_aligns > 1 {
+            } else if n.table == TableStyle::Aligned && n_aligns > 1 {
                 0.3 * s
             } else {
                 n.em * s
@@ -785,7 +756,7 @@ fn framed_box(c: &Ctx, n: &TexNode) -> MBox {
     let (s, t) = (c.size(), c.rule());
     let body = layout_node(c, n.body.as_deref());
     let mut b = MBox::default();
-    if n.style == BOX_PHANTOM {
+    if n.boxed == BoxStyle::Phantom {
         b.w = body.w;
         b.asc = body.asc;
         b.desc = body.desc;
@@ -808,17 +779,16 @@ fn framed_box(c: &Ctx, n: &TexNode) -> MBox {
 fn layout_node(c: &Ctx, n: Option<&TexNode>) -> MBox {
     let Some(n) = n else { return MBox::default() };
     match n.kind {
-        ROW => row_box(c, &n.items, false),
-        ATOM => atom_box(c, n),
-        FRAC => frac_box(c, n),
-        SQRT => sqrt_box(c, n),
-        SCRIPTS => scripts_box(c, n),
-        FENCED => fenced_box(c, n),
-        ACCENT => accent_box(c, n),
-        TABLE => table_box(c, n),
-        SPACE => MBox { w: n.em * c.size(), ..MBox::default() },
-        BOX => framed_box(c, n),
-        _ => MBox::default(),
+        NodeKind::Row => row_box(c, &n.items, false),
+        NodeKind::Atom => atom_box(c, n),
+        NodeKind::Frac => frac_box(c, n),
+        NodeKind::Sqrt => sqrt_box(c, n),
+        NodeKind::Scripts => scripts_box(c, n),
+        NodeKind::Fenced => fenced_box(c, n),
+        NodeKind::Accent => accent_box(c, n),
+        NodeKind::Table => table_box(c, n),
+        NodeKind::Space => MBox { w: n.em * c.size(), ..MBox::default() },
+        NodeKind::Box => framed_box(c, n),
     }
 }
 

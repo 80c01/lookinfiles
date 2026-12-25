@@ -8,7 +8,6 @@ use super::vim_engine_ex_cmds::{ex_chain, ex_line};
 use super::vim_engine_expr::insert_value;
 use super::vim_engine_visual::update_visual;
 use super::vim_ex::{split_pattern, split_search, Addr, Cmd, SearchOffset, COMMAND_NAMES};
-use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
 use super::vim_keys::{ctrl, is_ctrl, to_display, KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
 use super::vim_regex::{
@@ -17,6 +16,9 @@ use super::vim_regex::{
 };
 use super::vim_text::{gstring, push_char, It};
 use crate::glib::{atoi, until_nul, utf8_strlen};
+use crate::vim::vim_engine::ScrollCursor;
+use crate::vim::vim_engine::VimMode;
+use crate::vim::vim_ex::AddrKind;
 use crate::vim_cat;
 use gtk4::glib::{Regex, RegexMatchFlags};
 use gtk4::prelude::*;
@@ -257,11 +259,11 @@ pub fn cmdline_open(e: &VimEngine, prompt: u32, text: Option<&[u8]>) {
     let cur = cursor(e);
     e.cl_prompt.set(prompt);
     e.cl_count.set(0);
-    e.cl_return_mode.set(if e.mode.get() == MODE_CMDLINE { MODE_NORMAL } else { e.mode.get() });
+    e.cl_return_mode.set(if e.mode.get() == VimMode::Cmdline { VimMode::Normal } else { e.mode.get() });
     e.cl_origin.set(cur.off());
     e.hist_pos.set(history(e, prompt).borrow().len() as c_int);
     *e.cl_prefill.borrow_mut() = Some(text.clone());
-    e.mode.set(MODE_CMDLINE);
+    e.mode.set(VimMode::Cmdline);
     // Set before the host runs (it may read it)
     e.cl_internal.set(false);
     if e.replaying.get() > 0 || !host(e).cmdline_open(prompt, &text) {
@@ -305,7 +307,7 @@ fn record_cmdline(e: &VimEngine, text: &[u8], end_key: u32) {
 
 /// The host's command line was submitted (Enter)
 pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
-    if e.mode.get() != MODE_CMDLINE {
+    if e.mode.get() != VimMode::Cmdline {
         return;
     }
     let text = until_nul(text).to_vec();
@@ -368,7 +370,7 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
 
 /// The host's command line was cancelled (Esc)
 pub fn cmdline_cancel(e: &VimEngine) {
-    if e.mode.get() != MODE_CMDLINE {
+    if e.mode.get() != VimMode::Cmdline {
         return;
     }
     if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 && !e.cl_internal.get() {
@@ -387,7 +389,7 @@ pub fn cmdline_cancel(e: &VimEngine) {
 
 /// The host's command line text changed (incremental search)
 pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
-    if e.mode.get() != MODE_CMDLINE || (e.cl_prompt.get() != b'/' as u32 && e.cl_prompt.get() != b'?' as u32) {
+    if e.mode.get() != VimMode::Cmdline || (e.cl_prompt.get() != b'/' as u32 && e.cl_prompt.get() != b'?' as u32) {
         return;
     }
     if !e.opt.get().incsearch {
@@ -517,10 +519,10 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
     let last = last_line(e);
     let l;
     match a.kind {
-        ADDR_NUMBER => l = a.number.wrapping_sub(1),
-        ADDR_CURRENT | ADDR_NONE => l = base,
-        ADDR_LAST => l = last,
-        ADDR_MARK => match get_mark(e, a.mark) {
+        AddrKind::Number => l = a.number.wrapping_sub(1),
+        AddrKind::Current | AddrKind::None => l = base,
+        AddrKind::Last => l = last,
+        AddrKind::Mark => match get_mark(e, a.mark) {
             Some(it) => l = it.line(),
             None => return Err(b"E20: Mark not set".to_vec()),
         },
@@ -536,7 +538,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
                     None => return Err(b"E35: No previous regular expression".to_vec()),
                 },
             };
-            let fwd = a.kind == ADDR_SEARCH_FWD || a.kind == ADDR_SEARCH_NEXT;
+            let fwd = a.kind == AddrKind::SearchFwd || a.kind == AddrKind::SearchNext;
             let Some(re) = compile(e, &pat, true) else {
                 return Err(vim_cat!(b"E486: Pattern not found: ", pat));
             };
@@ -762,7 +764,7 @@ pub fn confirm_key(e: &VimEngine, key: u32) -> bool {
             return true;
         }
         _ if key == ctrl(b'e') || key == ctrl(b'y') => {
-            host(e).scroll(SCROLL_LINES, if key == ctrl(b'e') { 1 } else { -1 });
+            host(e).scroll(ScrollCursor::Lines, if key == ctrl(b'e') { 1 } else { -1 });
             return true;
         }
         _ => return !is_ctrl(key) || key == ctrl(b'w'), // asked again by the text still shown

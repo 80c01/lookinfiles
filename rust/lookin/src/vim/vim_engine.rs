@@ -23,16 +23,18 @@ use super::vim_engine_surround::exec_surround;
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
 use super::vim_ex::join_search;
 use super::vim_host::NoHost;
-pub use super::vim_host::VimHost;
+pub use super::vim_host::{ScrollCursor, VimHost, VimMode};
 use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
-pub use super::vim_shared::VimOptions;
 use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
+pub use super::vim_shared::{RegType, VimOptions};
 pub use super::vim_text::Z;
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
 use crate::glib::until_nul;
 use crate::theme::text_tags::{text_tag_create, TagVal};
+use crate::vim::vim_parse::CmdKind;
+use crate::vim::vim_parse::ParseState;
 use crate::vim::vim_text::push_n;
 use gtk4::glib::clone;
 use gtk4::prelude::*;
@@ -40,55 +42,14 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
 
-/// VimMode
-pub const VIM_MODE_NORMAL: c_int = 0;
-pub const VIM_MODE_INSERT: c_int = 1;
-pub const VIM_MODE_REPLACE: c_int = 2;
-pub const VIM_MODE_VISUAL: c_int = 3;
-pub const VIM_MODE_VISUAL_LINE: c_int = 4;
-pub const VIM_MODE_VISUAL_BLOCK: c_int = 5;
-pub const VIM_MODE_CMDLINE: c_int = 6;
-pub const VIM_MODE_OPERATOR_PENDING: c_int = 7;
-
-/// VimScroll
-pub const VIM_SCROLL_CURSOR_CENTER: c_int = 0;
-pub const VIM_SCROLL_CURSOR_TOP: c_int = 1;
-pub const VIM_SCROLL_CURSOR_BOTTOM: c_int = 2;
-pub const VIM_SCROLL_LINES: c_int = 3;
-
-pub const MODE_NORMAL: c_int = 0;
-pub const MODE_INSERT: c_int = 1;
-pub const MODE_REPLACE: c_int = 2;
-pub const MODE_VISUAL: c_int = 3;
-pub const MODE_VISUAL_LINE: c_int = 4;
-pub const MODE_VISUAL_BLOCK: c_int = 5;
-pub const MODE_CMDLINE: c_int = 6;
-pub const MODE_OPERATOR_PENDING: c_int = 7;
-
-pub const SCROLL_CURSOR_CENTER: c_int = 0;
-pub const SCROLL_CURSOR_TOP: c_int = 1;
-pub const SCROLL_CURSOR_BOTTOM: c_int = 2;
-pub const SCROLL_LINES: c_int = 3;
-
-pub const CMD_MOTION: c_int = 0;
-pub const CMD_OPERATOR: c_int = 1;
-pub const CMD_OPERATOR_LINES: c_int = 2;
-pub const CMD_VISUAL_OP: c_int = 3;
-pub const CMD_TEXTOBJ: c_int = 4;
-pub const CMD_SIMPLE: c_int = 5;
-pub const CMD_SURROUND: c_int = 6;
-
-const PARSE_INCOMPLETE: c_int = 0;
-const PARSE_INVALID: c_int = 1;
-
 pub const VIM_MAXCOL: c_int = c_int::MAX;
 
-pub const REG_CHAR: c_int = 0;
-pub const REG_LINE: c_int = 1;
-pub const REG_BLOCK: c_int = 2;
-
-pub const REG_YANK: c_int = 0;
-pub const REG_DELETE: c_int = 1;
+/// What fills a register
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegOp {
+    Yank,
+    Delete,
+}
 
 /// One buffer change, for the engine's own undo list
 pub struct UndoOp {
@@ -131,7 +92,7 @@ pub struct Confirm {
 pub struct VimRange {
     pub start: c_int, // char offsets, [start, end)
     pub end: c_int,
-    pub ty: c_int, // charwise, linewise (whole lines) or blockwise
+    pub ty: RegType, // charwise, linewise (whole lines) or blockwise
     pub line1: c_int,
     pub line2: c_int, // lines (block and linewise)
     pub vcol1: c_int,
@@ -150,17 +111,17 @@ pub struct VimEngine {
     pub source_error: RefCell<Option<Vec<u8>>>,
     pub id: u32,               // its number among the engines
     pub shared: Rc<VimShared>, // registers, macros, searches... of all the files
-    pub mode: Cell<c_int>,
+    pub mode: Cell<VimMode>,
 
     pub pending: RefCell<Vec<u32>>, // keys of the command being typed
 
     // Command line
-    pub cl_prompt: Cell<u32>,        // ':' '/' '?' (0: closed)
-    pub cl_internal: Cell<bool>,     // typed through feed() (replay)
-    pub cl_text: RefCell<Vec<u8>>,   // internal command line text
-    pub cl_left: Cell<c_int>,        // its cursor, in characters from the end
-    pub cl_return_mode: Cell<c_int>, // mode under the command line
-    pub cl_has_op: Cell<bool>,       // operator waiting for a / ? motion
+    pub cl_prompt: Cell<u32>,          // ':' '/' '?' (0: closed)
+    pub cl_internal: Cell<bool>,       // typed through feed() (replay)
+    pub cl_text: RefCell<Vec<u8>>,     // internal command line text
+    pub cl_left: Cell<c_int>,          // its cursor, in characters from the end
+    pub cl_return_mode: Cell<VimMode>, // mode under the command line
+    pub cl_has_op: Cell<bool>,         // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
     pub cl_filter: Cell<Option<VimCmd>>, // the ! operator that opened it
     pub cl_count: Cell<c_int>,           // [count]/ (0: none)
@@ -172,7 +133,7 @@ pub struct VimEngine {
     // Visual mode
     pub vis_anchor: RefCell<Option<gtk4::TextMark>>,
     pub vis_eol: Cell<bool>, // $ in Visual block mode
-    pub last_vis_mode: Cell<c_int>,
+    pub last_vis_mode: Cell<VimMode>,
     pub last_vis_eol: Cell<bool>,
     pub last_vis_cursor_off: Cell<c_int>, // offsets for gv (marks '< '> hold the range)
     pub last_vis_anchor_off: Cell<c_int>,
@@ -264,12 +225,12 @@ pub fn is_blank_char(c: u32) -> bool {
     c == b' ' as u32 || c == b'\t' as u32
 }
 
-pub fn is_insert(m: c_int) -> bool {
-    m == MODE_INSERT || m == MODE_REPLACE
+pub fn is_insert(m: VimMode) -> bool {
+    m == VimMode::Insert || m == VimMode::Replace
 }
 
-pub fn is_visual(m: c_int) -> bool {
-    m == MODE_VISUAL || m == MODE_VISUAL_LINE || m == MODE_VISUAL_BLOCK
+pub fn is_visual(m: VimMode) -> bool {
+    m == VimMode::Visual || m == VimMode::VisualLine || m == VimMode::VisualBlock
 }
 
 pub fn count1(cmd: &VimCmd) -> c_int {
@@ -603,13 +564,13 @@ impl VimEngine {
             sourcing: Cell::new(false),
             source_error: RefCell::new(None),
             host: RefCell::new(host),
-            mode: Cell::new(MODE_NORMAL),
+            mode: Cell::new(VimMode::Normal),
             pending: RefCell::new(Vec::new()),
             cl_prompt: Cell::new(0),
             cl_internal: Cell::new(false),
             cl_text: RefCell::new(Vec::new()),
             cl_left: Cell::new(0),
-            cl_return_mode: Cell::new(MODE_NORMAL),
+            cl_return_mode: Cell::new(VimMode::Normal),
             cl_has_op: Cell::new(false),
             cl_op: Cell::new(VimCmd::default()),
             cl_filter: Cell::new(None),
@@ -620,7 +581,7 @@ impl VimEngine {
             global_depth: Cell::new(0),
             vis_anchor: RefCell::new(None),
             vis_eol: Cell::new(false),
-            last_vis_mode: Cell::new(MODE_NORMAL),
+            last_vis_mode: Cell::new(VimMode::Normal),
             last_vis_eol: Cell::new(false),
             last_vis_cursor_off: Cell::new(0),
             last_vis_anchor_off: Cell::new(0),
@@ -776,12 +737,12 @@ impl Drop for VimEngine {
 }
 
 /// The mode (Operator-pending while an operator waits for its motion)
-pub fn mode(e: &VimEngine) -> c_int {
-    if e.mode.get() == MODE_NORMAL
+pub fn mode(e: &VimEngine) -> VimMode {
+    if e.mode.get() == VimMode::Normal
         && !e.pending.borrow().is_empty()
         && e.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32))
     {
-        return MODE_OPERATOR_PENDING;
+        return VimMode::OperatorPending;
     }
     e.mode.get()
 }
@@ -789,18 +750,18 @@ pub fn mode(e: &VimEngine) -> c_int {
 /// The mode as the status line shows it
 pub fn mode_label(e: &VimEngine) -> &'static str {
     match e.mode.get() {
-        MODE_INSERT => {
+        VimMode::Insert => {
             if e.ins_ctrl_o.get() {
                 "-- (insert) --"
             } else {
                 "-- INSERT --"
             }
         }
-        MODE_REPLACE => "-- REPLACE --",
-        MODE_VISUAL => "-- VISUAL --",
-        MODE_VISUAL_LINE => "-- VISUAL LINE --",
-        MODE_VISUAL_BLOCK => "-- VISUAL BLOCK --",
-        MODE_CMDLINE => "COMMAND",
+        VimMode::Replace => "-- REPLACE --",
+        VimMode::Visual => "-- VISUAL --",
+        VimMode::VisualLine => "-- VISUAL LINE --",
+        VimMode::VisualBlock => "-- VISUAL BLOCK --",
+        VimMode::Cmdline => "COMMAND",
         _ => {
             if e.ins_ctrl_o.get() {
                 "-- (insert) --"
@@ -824,7 +785,7 @@ pub fn pending_keys(e: &VimEngine) -> Vec<u8> {
 // Feeding keys
 // ---------------------------------------------------------------------------
 
-pub fn set_mode(e: &VimEngine, mode: c_int) {
+pub fn set_mode(e: &VimEngine, mode: VimMode) {
     if e.mode.get() == mode {
         return;
     }
@@ -842,12 +803,12 @@ fn sync_mouse_selection(e: &VimEngine) {
     }
     let bound = at_mark(&e.buf, &e.buf.selection_bound());
     if ins.same(&bound) {
-        if e.mode.get() == MODE_NORMAL {
+        if e.mode.get() == VimMode::Normal {
             clamp_cursor(e);
         }
         return;
     }
-    if e.mode.get() != MODE_NORMAL && !is_visual(e.mode.get()) {
+    if e.mode.get() != VimMode::Normal && !is_visual(e.mode.get()) {
         return;
     }
     let mut cur = ins;
@@ -858,7 +819,7 @@ fn sync_mouse_selection(e: &VimEngine) {
     place_cursor(e, &bound);
     e.updating_visual.set(false);
     if !is_visual(e.mode.get()) {
-        enter_visual(e, MODE_VISUAL);
+        enter_visual(e, VimMode::Visual);
     } else {
         set_field_mark(e, &e.vis_anchor, &bound);
     }
@@ -869,13 +830,13 @@ fn sync_mouse_selection(e: &VimEngine) {
 /// Common end of a key: undo step, cursor, highlight. resume_insert: a
 /// Normal command ran, so a pending Ctrl-O goes back to Insert mode.
 fn finish_key(e: &VimEngine, resume_insert: bool) {
-    if !is_insert(e.mode.get()) && e.mode.get() != MODE_CMDLINE && !confirm_pending(e) {
+    if !is_insert(e.mode.get()) && e.mode.get() != VimMode::Cmdline && !confirm_pending(e) {
         end_change(e);
     }
-    if e.mode.get() == MODE_NORMAL && !e.ins_ctrl_o.get() {
+    if e.mode.get() == VimMode::Normal && !e.ins_ctrl_o.get() {
         clamp_cursor(e);
     }
-    if resume_insert && e.ins_ctrl_o.get() && e.mode.get() == MODE_NORMAL {
+    if resume_insert && e.ins_ctrl_o.get() && e.mode.get() == VimMode::Normal {
         e.ins_ctrl_o.set(false);
         if e.want_eol.get() {
             // <C-o>$ goes after the last character
@@ -883,7 +844,7 @@ fn finish_key(e: &VimEngine, resume_insert: bool) {
             line_end(&mut it);
             place_cursor(e, &it);
         }
-        start_insert(e, b'i' as u32, 1, MODE_INSERT);
+        start_insert(e, b'i' as u32, 1, VimMode::Insert);
         *e.dot_pending.borrow_mut() = Some(b"i".to_vec());
     }
     refresh_highlight(e);
@@ -931,7 +892,7 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
         exec_visual(e, cmd);
     } else {
         match cmd.kind {
-            CMD_MOTION => 'motion: {
+            CmdKind::Motion => 'motion: {
                 if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
                     open_cmdline_for(e, cmd.key[0], cmd.count, None);
                     break 'motion;
@@ -961,7 +922,7 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
                     None => beep(e),
                 }
             }
-            CMD_OPERATOR => {
+            CmdKind::Operator => {
                 if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
                     open_cmdline_for(e, cmd.key[0], cmd.count, Some(cmd));
                 } else {
@@ -971,12 +932,12 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
                     }
                 }
             }
-            CMD_OPERATOR_LINES => {
+            CmdKind::OperatorLines => {
                 if exec_operator_lines(e, cmd) && !keeps_dot(cmd) {
                     start_recording_dot(e, cmd, None);
                 }
             }
-            CMD_SIMPLE => exec_simple(e, cmd),
+            CmdKind::Simple => exec_simple(e, cmd),
             _ => {}
         }
     }
@@ -1021,7 +982,7 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
         }
         confirm_end(e); // its matches moved: the key is a plain one
     }
-    if e.mode.get() == MODE_CMDLINE {
+    if e.mode.get() == VimMode::Cmdline {
         if !e.cl_internal.get() {
             return true;
         }
@@ -1060,19 +1021,19 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
     e.pending.borrow_mut().push(key);
     let mut cmd = VimCmd::default();
     let st = parse(&e.pending.borrow(), is_visual(e.mode.get()), e.shared.rec_reg.get() != 0, &mut cmd);
-    if st == PARSE_INCOMPLETE {
+    if st == ParseState::Incomplete {
         state_changed(e);
         return true;
     }
     let keys = e.pending.take();
     let npending = keys.len();
-    if st == PARSE_INVALID {
+    if st == ParseState::Invalid {
         state_changed(e);
         // A lone key Vim does not use (Ctrl+S...) goes to the application
         return !(npending == 1 && is_ctrl(key));
     }
     e.beeped.set(false);
-    if cmd.kind == CMD_SURROUND {
+    if cmd.kind == CmdKind::Surround {
         begin_change(e);
         exec_surround(e, &cmd, &keys);
         after_command(e);
@@ -1141,7 +1102,7 @@ pub fn reset(e: &VimEngine) {
     confirm_end(e);
     drop_held(e);
     e.pending.borrow_mut().clear();
-    if e.mode.get() == MODE_CMDLINE {
+    if e.mode.get() == VimMode::Cmdline {
         cmdline_cancel(e);
     }
     if is_insert(e.mode.get()) {
@@ -1152,7 +1113,7 @@ pub fn reset(e: &VimEngine) {
     }
     e.ins_ctrl_o.set(false);
     end_change(e);
-    set_mode(e, MODE_NORMAL);
+    set_mode(e, VimMode::Normal);
     clamp_cursor(e);
     state_changed(e);
 }

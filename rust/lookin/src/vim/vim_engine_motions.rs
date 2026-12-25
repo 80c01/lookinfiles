@@ -13,6 +13,7 @@ use super::vim_motion::{
 use super::vim_parse::VimCmd;
 use super::vim_regex::{compile, search_at};
 use super::vim_text::{end_of, get_char, start_of, It};
+use crate::vim::vim_engine::VimMode;
 use std::ffi::c_int;
 
 /// Motion of a command: where it goes and how operators take it
@@ -502,7 +503,7 @@ pub fn move_cursor(e: &VimEngine, m: &Motion) {
         push_jump(e);
     }
     let mut pos = m.pos;
-    if e.mode.get() == MODE_NORMAL || (is_visual(e.mode.get()) && !m.want_eol) {
+    if e.mode.get() == VimMode::Normal || (is_visual(e.mode.get()) && !m.want_eol) {
         clamp_normal(&mut pos);
     }
     set_cursor(e, &pos);
@@ -510,7 +511,7 @@ pub fn move_cursor(e: &VimEngine, m: &Motion) {
         e.curswant.set(vcol(&pos, e.opt.get().tabstop));
         e.want_eol.set(m.want_eol);
     }
-    if e.mode.get() == MODE_VISUAL_BLOCK {
+    if e.mode.get() == VimMode::VisualBlock {
         e.vis_eol.set(m.want_eol || (m.keep_want && e.want_eol.get()));
         update_visual(e);
     }

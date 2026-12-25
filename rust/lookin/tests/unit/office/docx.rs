@@ -10,6 +10,7 @@ use lookin::office::docx_styles::{
     docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD,
     RP_SIZE as DOCX_RP_SIZE,
 };
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
 
@@ -58,10 +59,6 @@ const PREVIEW_STYLE_OUTLINE1: c_int = 42;
 const PREVIEW_STYLE_OUTLINE2: c_int = 43;
 const PREVIEW_STYLE_OUTLINE3: c_int = 44;
 const PREVIEW_STYLE_OUTLINE6: c_int = 47;
-const PREVIEW_ALIGN_LEFT: c_int = 0;
-const PREVIEW_ALIGN_CENTER: c_int = 1;
-const PREVIEW_ALIGN_RIGHT: c_int = 2;
-const PREVIEW_ALIGN_JUSTIFY: c_int = 3;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 macro_rules! w_ns {
@@ -304,7 +301,7 @@ fn title_header_footer() {
     assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Confidential").is_some());
     assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Page 1").is_some());
     assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Body").is_none());
-    assert_eq!(layout(&doc, "Confidential").align, PREVIEW_ALIGN_RIGHT);
+    assert_eq!(layout(&doc, "Confidential").align, Align::Right);
 }
 
 fn headings() {
@@ -368,13 +365,13 @@ fn fonts_colours_layout() {
     assert_eq!(span_arg(&doc, PREVIEW_STYLE_COLOR, "Accent title"), Some("#1f3864"));
     assert_eq!(span_arg(&doc, PREVIEW_STYLE_SCALE, "Accent title"), Some("2.000"));
     let l = layout(&doc, "Accent title");
-    assert_eq!(l.align, PREVIEW_ALIGN_CENTER);
+    assert_eq!(l.align, Align::Center);
     assert_eq!(l.above, 16);
     assert_eq!(l.below, 0);
     // Based on it: inherits the colour, overrides the alignment
     assert_eq!(span_arg(&doc, PREVIEW_STYLE_COLOR, "A quote"), Some("#1f3864"));
     assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "A quote").is_some());
-    assert_eq!(layout(&doc, "A quote").align, PREVIEW_ALIGN_LEFT);
+    assert_eq!(layout(&doc, "A quote").align, Align::Left);
     // Default style and document defaults: theme minor font, 8 pt after
     assert_eq!(span_arg(&doc, PREVIEW_STYLE_FAMILY, "Normal text"), Some("Carlito"));
     assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Normal text").is_none());
@@ -387,7 +384,7 @@ fn fonts_colours_layout() {
     assert_eq!(span_arg(&doc, PREVIEW_STYLE_HIGHLIGHT, " shaded"), Some("#00b0f0"));
     assert!(span_on(&doc, PREVIEW_STYLE_COLOR, " shaded").is_none());
     let l = layout(&doc, "red");
-    assert_eq!(l.align, PREVIEW_ALIGN_JUSTIFY);
+    assert_eq!(l.align, Align::Justify);
     assert_eq!(l.left, 96);
     assert_eq!(l.indent, -48);
     assert_eq!(l.above, 8);

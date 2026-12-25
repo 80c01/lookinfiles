@@ -4,6 +4,29 @@
 
 use std::ffi::c_int;
 
+/// How the view scrolls around the cursor
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ScrollCursor {
+    CursorCenter,
+    CursorTop,
+    CursorBottom,
+    Lines,
+}
+
+/// The mode of the Vim engine
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum VimMode {
+    #[default]
+    Normal,
+    Insert,
+    Replace,
+    Visual,
+    VisualLine,
+    VisualBlock,
+    Cmdline,
+    OperatorPending,
+}
+
 /// What the engine asks of its host (the editor tab). Each method has a
 /// default: the host does not do it. The engine calls them while it runs,
 /// so a host may call back into the engine.
@@ -33,8 +56,8 @@ pub trait VimHost {
     fn write_lines(&self, _l1: c_int, _l2: c_int, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
         Err(b"E492: Not an editor command".to_vec())
     }
-    /// Scroll the view (VIM_SCROLL_*; lines for VIM_SCROLL_LINES)
-    fn scroll(&self, _how: c_int, _lines: c_int) {}
+    /// Scroll the view (VIM_SCROLL_*; lines for ScrollCursor::Lines)
+    fn scroll(&self, _how: ScrollCursor, _lines: c_int) {}
     /// The first and last lines on screen (None: unknown)
     fn visible_lines(&self) -> Option<(c_int, c_int)> {
         None

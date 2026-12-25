@@ -6,15 +6,25 @@
 use super::vim_ex::SearchOffset;
 use super::vim_map::Maps;
 use super::vim_text::Z;
+use crate::vim::vim_host::VimMode;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
+
+/// What a register holds
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegType {
+    #[default]
+    Char,
+    Line,
+    Block,
+}
 
 /// A register: text (None: empty) and type
 #[derive(Clone, Default)]
 pub struct Reg {
     pub text: Option<Z>,
-    pub ty: c_int,
+    pub ty: RegType,
 }
 
 /// The engine's options (:set)
@@ -134,7 +144,7 @@ pub struct VimShared {
     pub dot_count: Cell<c_int>,
     pub dot_reg: Cell<u32>,
     pub dot_visual: Cell<bool>,
-    pub dot_vis_mode: Cell<c_int>,
+    pub dot_vis_mode: Cell<VimMode>,
     pub dot_vis_lines: Cell<c_int>, // lines - 1
     pub dot_vis_cols: Cell<c_int>,  // chars (single line) / end column / block width
 
@@ -190,7 +200,7 @@ impl VimShared {
             dot_count: Cell::new(0),
             dot_reg: Cell::new(0),
             dot_visual: Cell::new(false),
-            dot_vis_mode: Cell::new(0),
+            dot_vis_mode: Cell::new(VimMode::default()),
             dot_vis_lines: Cell::new(0),
             dot_vis_cols: Cell::new(0),
             rec_reg: Cell::new(0),

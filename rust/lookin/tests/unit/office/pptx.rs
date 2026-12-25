@@ -1,11 +1,7 @@
 //! pptx and pptx_shapes: presentations as slides.
 
 use crate::support::preview_doc::Doc;
-use crate::support::slide::{
-    opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
-    SLIDE_ALIGN_JUSTIFY, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH,
-    SLIDE_GEOM_PENTAGON, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
-};
+use crate::support::slide::{opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape};
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
 use lookin::formats::zip_reader::ZipReader;
@@ -13,6 +9,10 @@ use lookin::office::pptx::{pptx_file_preview, pptx_read_deck};
 use lookin::office::pptx_build::{PShape, PptxTheme, PptxTree, C_ACCENT1, C_DK1, MAX_LEVELS};
 use lookin::office::pptx_shapes::pptx_tree_read;
 use lookin::office::pptx_theme::{pptx_theme_font, pptx_theme_read, pptx_tint, LS_LINE};
+use lookin::office::slide_render::Anchor;
+use lookin::office::slide_render::Geom;
+use lookin::office::slide_render::PathOp;
+use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewImage;
 use std::ffi::{c_int, c_uint};
 
@@ -93,7 +93,7 @@ fn minimal() {
     assert_eq!(opt_text(s1.title.as_ref()).as_deref(), Some("Lookin roadmap"));
     let title = shape_with_text(s1, "Lookin roadmap").unwrap();
     assert_eq!(first_run(title, 0).size, 54.0);
-    assert_eq!(para(title, 0).align, SLIDE_ALIGN_CENTER);
+    assert_eq!(para(title, 0).align, Align::Center);
     let sub = shape_with_text(s1, "Autumn 2026").unwrap();
     assert!(para(sub, 0).bullet.is_none());
 
@@ -130,7 +130,7 @@ fn inheritance() {
     let title = shape_with_text(s1, "Previews that look right").unwrap();
     assert_eq!(title.x, 72.0);
     assert_eq!(title.w, 816.0);
-    assert_eq!(title.anchor, SLIDE_ANCHOR_BOTTOM);
+    assert_eq!(title.anchor, Anchor::Bottom);
     let r = first_run(title, 0);
     assert_eq!(r.size, 54.0);
     assert!(r.bold); // master title style
@@ -167,13 +167,13 @@ fn inheritance() {
     let circle = shape_with_text(s2, "3\u{d7}").unwrap();
     assert_eq!(circle.x, 500.0);
     assert_eq!(circle.w, 90.0);
-    assert_eq!(circle.geometry, SLIDE_GEOM_ELLIPSE);
+    assert_eq!(circle.geometry, Geom::Ellipse);
     assert_eq!(circle.fill, 0x4FB0A5);
     assert_eq!(circle.line, 0x285853); // accent5, shade 50%
     assert_eq!(first_run(circle, 0).color, 0xFFFFFF);
     let mut star = false;
     for sh in shapes(s2) {
-        if sh.geometry == SLIDE_GEOM_PATH {
+        if sh.geometry == Geom::Path {
             star = true;
             assert_eq!(sh.rotation, 15.0);
             assert_eq!(sh.path.as_ref().map(Vec::len), Some(11));
@@ -329,24 +329,24 @@ fn tree_shapes() {
     near(sh.h, 10.0);
     assert_eq!(sh.rotation, 90.0);
     assert!(sh.flip_v && !sh.flip_h);
-    assert_eq!(sh.geometry, SLIDE_GEOM_PENTAGON);
+    assert_eq!(sh.geometry, Geom::Pentagon);
     assert_eq!(sh.fill, 0x203864); // accent1 at half its luminance
     assert!(a.fill_set);
 
     let c = tree.shape(1);
     assert!(!c.fill_set); // hslClr is skipped
     let csh = &c.shape;
-    assert_eq!(csh.geometry, SLIDE_GEOM_PATH);
+    assert_eq!(csh.geometry, Geom::Path);
     assert_eq!(csh.path_w, 100.0);
     let path = csh.path.as_deref().expect("a path");
     assert_eq!(path.len(), 4);
     let (c1, c2) = (&path[1], &path[2]);
-    assert_eq!(c1.op, SLIDE_PATH_CURVE);
+    assert_eq!(c1.op, PathOp::Curve);
     assert_eq!(c1.x[1], 2.0);
     assert_eq!(c1.x[2], 3.0); // the next curve's first point completes it
     assert_eq!(c2.x[0], 4.0);
     assert_eq!(c2.x[2], 6.0);
-    assert_eq!(path[3].op, SLIDE_PATH_CLOSE);
+    assert_eq!(path[3].op, PathOp::Close);
 }
 
 fn tree_text_tables() {
@@ -378,7 +378,7 @@ fn tree_text_tables() {
     assert!(b.is_ph);
     assert_eq!(s(b.ph_type.as_deref()), Some("body"));
     assert_eq!(b.ph_idx, 0); // "x" reads as 0
-    assert_eq!(b.body.anchor, SLIDE_ANCHOR_MIDDLE);
+    assert_eq!(b.body.anchor, Anchor::Middle);
     assert_eq!(b.body.left, 1.0);
     assert!(b.body.no_wrap);
     assert_eq!(b.body.font_scale, 0.8);
@@ -387,7 +387,7 @@ fn tree_text_tables() {
     assert_eq!(b.lst[1].size, 20.0);
     let p = &b.paras[0];
     assert_eq!(p.lvl, MAX_LEVELS as c_int - 1);
-    assert_eq!(p.ppr.align, SLIDE_ALIGN_JUSTIFY);
+    assert_eq!(p.ppr.align, Align::Justify);
     assert_eq!(p.ppr.before, -0.5);
     assert!(p.ppr.set & LS_LINE == 0); // points do not set the line spacing
     assert_eq!(p.runs.len(), 3);
@@ -410,6 +410,6 @@ fn tree_text_tables() {
     assert_eq!(cell.col_span, 64);
     assert_eq!(cell.row_span, 1);
     assert!(cell.merged);
-    assert_eq!(cell.anchor, SLIDE_ANCHOR_BOTTOM);
+    assert_eq!(cell.anchor, Anchor::Bottom);
     assert_eq!(cell.fill, 0x00FF00);
 }

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use crate::office::slide_render::PathOp;
 pub use crate::office::slide_render::SlidePathStep;
 use std::f64::consts::PI;
 use std::ffi::c_int;
@@ -14,11 +15,6 @@ const MAX_STEPS: usize = 100000;
 const MAX_EXPR_DEPTH: c_int = 64;
 const MAX_MODIFIERS: usize = 32;
 const KAPPA: f64 = 0.5522847498;
-
-const PATH_MOVE: c_int = 0;
-const PATH_LINE: c_int = 1;
-const PATH_CURVE: c_int = 2;
-const PATH_CLOSE: c_int = 3;
 
 /// A custom shape geometry (draw:enhanced-geometry)
 #[derive(Clone, Debug, Default)]
@@ -112,7 +108,7 @@ impl Pen {
         Pen { ox, oy, ..Default::default() }
     }
 
-    fn add(&mut self, op: c_int, xs: &[f64], ys: &[f64]) {
+    fn add(&mut self, op: PathOp, xs: &[f64], ys: &[f64]) {
         if self.steps.len() >= MAX_STEPS {
             return;
         }
@@ -125,7 +121,7 @@ impl Pen {
     }
 
     fn move_to(&mut self, x: f64, y: f64) {
-        self.add(PATH_MOVE, &[x], &[y]);
+        self.add(PathOp::Move, &[x], &[y]);
         self.x = x;
         self.start_x = x;
         self.y = y;
@@ -138,7 +134,7 @@ impl Pen {
             self.move_to(x, y);
             return;
         }
-        self.add(PATH_LINE, &[x], &[y]);
+        self.add(PathOp::Line, &[x], &[y]);
         self.x = x;
         self.y = y;
     }
@@ -147,14 +143,14 @@ impl Pen {
         if !self.has_point {
             self.move_to(x1, y1);
         }
-        self.add(PATH_CURVE, &[x1, x2, x], &[y1, y2, y]);
+        self.add(PathOp::Curve, &[x1, x2, x], &[y1, y2, y]);
         self.x = x;
         self.y = y;
     }
 
     fn close(&mut self) {
         if self.has_point {
-            self.add(PATH_CLOSE, &[], &[]);
+            self.add(PathOp::Close, &[], &[]);
             self.x = self.start_x;
             self.y = self.start_y;
         }
@@ -202,7 +198,7 @@ impl Pen {
     }
 
     fn result(self) -> Option<Vec<SlidePathStep>> {
-        Some(self.steps).filter(|steps| !steps.iter().all(|s| s.op == PATH_MOVE))
+        Some(self.steps).filter(|steps| !steps.iter().all(|s| s.op == PathOp::Move))
     }
 }
 

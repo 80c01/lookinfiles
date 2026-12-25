@@ -53,6 +53,8 @@ use crate::vim::vim_engine::{self as engine, VimHost};
 use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
 use crate::vim::vim_engine_map::map_timeout;
 use crate::vim::vim_engine_state::{clipboard_changed, register};
+use crate::vim::vim_host::ScrollCursor;
+use crate::vim::vim_host::VimMode;
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
 use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
@@ -66,15 +68,8 @@ use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 // VimMode (vim_engine.rs)
-use crate::vim::vim_engine::{
-    VIM_MODE_CMDLINE, VIM_MODE_INSERT, VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING, VIM_MODE_REPLACE, VIM_MODE_VISUAL,
-    VIM_MODE_VISUAL_BLOCK, VIM_MODE_VISUAL_LINE,
-};
 
 // VimScroll (vim_engine.rs)
-use crate::vim::vim_engine::{
-    VIM_SCROLL_CURSOR_BOTTOM, VIM_SCROLL_CURSOR_CENTER, VIM_SCROLL_CURSOR_TOP, VIM_SCROLL_LINES,
-};
 
 /// The views of a split file share one engine (one undo history,
 /// registers, mode, like Vim's windows on a buffer): kept on the buffer
@@ -166,29 +161,29 @@ pub fn vim_cursor(tab: &Tab) -> Option<gtk4::TextIter> {
 pub fn vim_is_inserting(tab: &Tab) -> bool {
     let Some(e) = engine(tab) else { return false };
     let m = engine::mode(&e);
-    m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE
+    m == VimMode::Insert || m == VimMode::Replace
 }
 
 // ---------------------------------------------------------------------------
 // Status line
 // ---------------------------------------------------------------------------
 
-fn badge_text(m: c_int, label: &str) -> &'static CStr {
+fn badge_text(m: VimMode, label: &str) -> &'static CStr {
     let insert_label = label.contains("(insert)");
     match m {
-        VIM_MODE_INSERT => {
+        VimMode::Insert => {
             if insert_label {
                 c"(INSERT)"
             } else {
                 c"INSERT"
             }
         }
-        VIM_MODE_REPLACE => c"REPLACE",
-        VIM_MODE_VISUAL => c"VISUAL",
-        VIM_MODE_VISUAL_LINE => c"V-LINE",
-        VIM_MODE_VISUAL_BLOCK => c"V-BLOCK",
-        VIM_MODE_CMDLINE => c"COMMAND",
-        VIM_MODE_OPERATOR_PENDING => c"O-PENDING",
+        VimMode::Replace => c"REPLACE",
+        VimMode::Visual => c"VISUAL",
+        VimMode::VisualLine => c"V-LINE",
+        VimMode::VisualBlock => c"V-BLOCK",
+        VimMode::Cmdline => c"COMMAND",
+        VimMode::OperatorPending => c"O-PENDING",
         _ => {
             if insert_label {
                 c"(INSERT)"
@@ -199,12 +194,12 @@ fn badge_text(m: c_int, label: &str) -> &'static CStr {
     }
 }
 
-fn badge_class(m: c_int) -> &'static CStr {
+fn badge_class(m: VimMode) -> &'static CStr {
     match m {
-        VIM_MODE_INSERT => c"vim-mode-insert",
-        VIM_MODE_REPLACE => c"vim-mode-replace",
-        VIM_MODE_VISUAL | VIM_MODE_VISUAL_LINE | VIM_MODE_VISUAL_BLOCK => c"vim-mode-visual",
-        VIM_MODE_CMDLINE => c"vim-mode-command",
+        VimMode::Insert => c"vim-mode-insert",
+        VimMode::Replace => c"vim-mode-replace",
+        VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock => c"vim-mode-visual",
+        VimMode::Cmdline => c"vim-mode-command",
         _ => c"vim-mode-normal",
     }
 }
@@ -358,23 +353,23 @@ fn on_state_changed(tab: &Tab) {
     showcmd.set_max_width_chars(if rec != 0 { 2 * SHOWCMD_CHARS } else { SHOWCMD_CHARS });
 
     let view = tab_view(tab);
-    if m != VIM_MODE_CMDLINE && cl_entry(tab).is_some_and(|w| WidgetExt::is_visible(&w)) {
+    if m != VimMode::Cmdline && cl_entry(tab).is_some_and(|w| WidgetExt::is_visible(&w)) {
         hide_cmdline(tab);
         if let Some(v) = &view {
             v.grab_focus();
         }
     }
-    let inserting = m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE;
+    let inserting = m == VimMode::Insert || m == VimMode::Replace;
     if get(tab, |s| s.emacs_block_on) == inserting {
         emacs_block_cursor_set(tab, !inserting);
     }
     if let Some(v) = &view {
-        v.set_overwrite(m == VIM_MODE_REPLACE);
+        v.set_overwrite(m == VimMode::Replace);
     }
     // After zt, zz or zb the cursor is on screen; their scroll may still wait
     // for the text to be measured, and this one would replace it
     let placed = get(tab, |s| std::mem::replace(&mut s.vim_cursor_placed, false));
-    if m != VIM_MODE_CMDLINE && !placed {
+    if m != VimMode::Cmdline && !placed {
         if let (Some(v), Some(b)) = (&view, tab_buffer(tab)) {
             v.scroll_mark_onscreen(&b.get_insert());
             keep_margin(tab, v, &b, e.opt.get().scrolloff);
@@ -725,7 +720,7 @@ fn line_height(tab: &Tab) -> c_int {
     }
 }
 
-fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
+fn on_scroll(tab: &Tab, how: ScrollCursor, lines: c_int) {
     // zt and zb leave the lines of 'scrolloff'
     let margin = tab_view(tab).map_or(0.0, |v| {
         let (page, line) = (v.visible_rect().height(), line_height(tab));
@@ -737,19 +732,18 @@ fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
         }
     });
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
-    with_state(tab, |st| st.vim_cursor_placed = how != VIM_SCROLL_LINES);
+    with_state(tab, |st| st.vim_cursor_placed = how != ScrollCursor::Lines);
     let cursor_at = |yalign: f64| view.scroll_to_mark(&b.get_insert(), 0.0, true, 0.0, yalign);
     match how {
-        VIM_SCROLL_CURSOR_CENTER => cursor_at(0.5),
-        VIM_SCROLL_CURSOR_TOP => cursor_at(margin),
-        VIM_SCROLL_CURSOR_BOTTOM => cursor_at(1.0 - margin),
-        VIM_SCROLL_LINES => {
+        ScrollCursor::CursorCenter => cursor_at(0.5),
+        ScrollCursor::CursorTop => cursor_at(margin),
+        ScrollCursor::CursorBottom => cursor_at(1.0 - margin),
+        ScrollCursor::Lines => {
             let Some(adj) = tab_scroll(tab).map(|s| s.vadjustment()) else { return };
             let value = adj.value() + lines as f64 * line_height(tab) as f64;
             let max = adj.upper() - adj.page_size();
             adj.set_value(value.clamp(0.0, max.max(0.0)));
         }
-        _ => {}
     }
 }
 
@@ -892,7 +886,7 @@ fn clip_watch_remove(tab: &Tab) {
 
 fn cmdline_done(tab: &Tab, submit: bool) {
     let Some(e) = engine(tab) else { return };
-    if engine::mode(&e) != VIM_MODE_CMDLINE {
+    if engine::mode(&e) != VimMode::Cmdline {
         return;
     }
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
@@ -1288,7 +1282,7 @@ impl VimHost for TabHost {
     fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
         self.tab().map_or(Ok(()), |tab| write_lines(&tab, Some((l1, l2)), name, bang))
     }
-    fn scroll(&self, how: c_int, lines: c_int) {
+    fn scroll(&self, how: ScrollCursor, lines: c_int) {
         if let Some(tab) = self.tab() {
             on_scroll(&tab, how, lines);
         }
@@ -1607,7 +1601,7 @@ pub fn vim_cancel_pending(tab: &Tab) -> bool {
 
 /// Normal mode, no command being typed, no question of :s///c
 fn engine_idle(e: &VimEngine) -> bool {
-    engine::mode(e) == VIM_MODE_NORMAL && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
+    engine::mode(e) == VimMode::Normal && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
 }
 
 /// A key pressed in tab's view, in Vim mode: whether the engine took it
