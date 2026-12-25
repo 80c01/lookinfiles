@@ -50,11 +50,11 @@ fn calls() -> String {
 }
 
 fn act_again(_app: App) {
-    CALLS.with(|c| c.borrow_mut().push_str(&"[again 1]".to_string()));
+    CALLS.with(|c| c.borrow_mut().push_str("[again 1]"));
 }
 
 fn act_stop(_app: App) {
-    CALLS.with(|c| c.borrow_mut().push_str(&"[stop 1]".to_string()));
+    CALLS.with(|c| c.borrow_mut().push_str("[stop 1]"));
 }
 
 fn button(page: &Widget, k: usize) -> gtk4::Button {

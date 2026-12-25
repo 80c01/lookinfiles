@@ -248,7 +248,7 @@ pub fn git_space_compute(scan: &DiskScan, cancel: Option<&gio::Cancellable>) -> 
     s.ignored.count = scan.tree().root().n_files.saturating_sub(count);
     let mut all = Vec::new();
     find_ignored(&c, DiskTree::ROOT, b"", &mut all);
-    all.sort_by(|a, b| b.size.cmp(&a.size));
+    all.sort_by_key(|a| std::cmp::Reverse(a.size));
     all.truncate(TOP);
     c.space.ignored_top = all;
     Some(c.space)

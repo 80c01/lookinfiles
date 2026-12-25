@@ -79,7 +79,7 @@ fn page() {
     let app = app_new();
     app.base_dir.set(Some(b"/p"));
     let tab = text_tab(None, "/q/open.c", "int x;\nint y\nint z\n");
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     let viewer = keep(viewer_box(app));
     let nb = &notebook(app);
     label_page(nb, "preview", "preview");

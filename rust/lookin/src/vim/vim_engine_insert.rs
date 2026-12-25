@@ -71,7 +71,7 @@ fn complete_word(e: &VimEngine, next: bool) {
         // Words after the cursor first, then from the start (like Vim)
         let mut before: Vec<Vec<u8>> = Vec::new();
         let mut after: Vec<Vec<u8>> = Vec::new();
-        let cur_byte = offset_to_index(&text, e.compl_start.get() as usize);
+        let cur_byte = offset_to_index(text, e.compl_start.get() as usize);
         let re = gtk4::glib::Regex::new("[\\w]+", gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT).ok().flatten();
         let mi = re.as_ref().and_then(|re| re.match_(subject.as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).ok());
         while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
@@ -126,7 +126,7 @@ fn replicate_block_insert(e: &VimEngine) {
     e.blk_active.set(false);
     let s = field_mark_iter(e, &e.ins_start);
     let cur = cursor(e);
-    if cur.cmp(&s) <= 0 || cur.line() != s.line() {
+    if cur <= s || cur.line() != s.line() {
         return;
     }
     let text = s.slice(&cur);
@@ -194,7 +194,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     }
     let s = field_mark_iter(e, &e.ins_start);
     let mut cur = cursor(e);
-    if cur.cmp(&s) > 0 {
+    if cur > s {
         let text = s.slice(&cur);
         reg_store(e, b'.' as u32, Some(&text), REG_CHAR);
         set_mark(e, b'[' as u32, &s);
@@ -385,7 +385,7 @@ pub fn insert_newline(e: &VimEngine, indent: bool) {
 fn wrap_typed(e: &VimEngine, k: u32) {
     let o = e.opt.get();
     let cur = cursor(e);
-    if o.textwidth <= 0 || vcol(&cur, o.tabstop) + 1 <= o.textwidth {
+    if o.textwidth <= 0 || vcol(&cur, o.tabstop) < o.textwidth {
         return;
     }
     let line = cur.line();
@@ -439,7 +439,7 @@ fn replace_backspace(e: &VimEngine) {
 /// Ctrl-W and Ctrl-U: delete from s, first only what this Insert typed
 fn delete_typed(e: &VimEngine, mut s: It) {
     let mut cur = cursor(e);
-    if let Some(start) = opt_mark_iter(e, &e.ins_start).filter(|i| i.cmp(&cur) < 0 && i.cmp(&s) > 0) {
+    if let Some(start) = opt_mark_iter(e, &e.ins_start).filter(|i| *i < cur && *i > s) {
         s = start;
     }
     if e.mode.get() == MODE_REPLACE {
@@ -618,7 +618,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             first_nonblank(&mut nb);
             if cur.starts_line() {
                 s.back(); // joins the lines, like Backspace
-            } else if cur.cmp(&nb) > 0 {
+            } else if cur > nb {
                 s = nb;
             } else {
                 s.set_line_off(0);
@@ -638,7 +638,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             let mut nc = iter_at(e, (end.off() - from_end).max(0));
             let mut nb = end;
             first_nonblank(&mut nb);
-            if (nc.line() != line || nc.cmp(&nb) < 0) && (nc.cmp(&nb) < 0 || nc.line() != line) {
+            if (nc.line() != line || nc < nb) && (nc < nb || nc.line() != line) {
                 nc = nb;
             }
             place_cursor(e, &nc);

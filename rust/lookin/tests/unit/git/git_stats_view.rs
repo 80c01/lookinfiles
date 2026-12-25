@@ -14,7 +14,7 @@ use lookin::git::git_stats_view::*;
 pub const SUITE: Suite = Suite { name: "git_stats_view", display: true, cases: &[("view", view)], ..Suite::BASE };
 
 fn set_root(v: &GitStatsView, root: &std::path::Path, reload: bool) {
-    git_stats_view_set_root(&v, Some(root.to_str().unwrap().as_bytes()), reload);
+    git_stats_view_set_root(v, Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {

@@ -205,7 +205,7 @@ fn write_node(out: &mut Vec<u8>, n: &Node, level: usize) {
     out.push(if object { b'{' } else { b'[' });
     for (i, c) in n.children.iter().enumerate() {
         out.extend_from_slice(if i == 0 { b"\n" } else { b",\n" });
-        out.extend(std::iter::repeat(b' ').take(level + 1));
+        out.extend(std::iter::repeat_n(b' ', level + 1));
         if object {
             write_string(out, c.key.as_deref().unwrap_or_default());
             out.extend_from_slice(b": ");
@@ -213,7 +213,7 @@ fn write_node(out: &mut Vec<u8>, n: &Node, level: usize) {
         write_node(out, c, level + 1);
     }
     out.push(b'\n');
-    out.extend(std::iter::repeat(b' ').take(level));
+    out.extend(std::iter::repeat_n(b' ', level));
     out.push(if object { b'}' } else { b']' });
 }
 
@@ -441,7 +441,7 @@ fn ensure_code_members(cell: &mut Node) {
     if cell.get(b"execution_count").is_none() {
         cell.set(b"execution_count", node_new(NodeType::Raw, Some(b"null")));
     }
-    if cell.get(b"outputs").map_or(true, |o| o.kind != NodeType::Array) {
+    if cell.get(b"outputs").is_none_or(|o| o.kind != NodeType::Array) {
         cell.set(b"outputs", node_new(NodeType::Array, None));
     }
 }
@@ -503,7 +503,7 @@ impl IpynbDoc {
         }
         let member: &[u8] = if flag == FLAG_SOURCE_HIDDEN { b"source_hidden" } else { b"outputs_hidden" };
         if on {
-            if meta.get(b"jupyter").map_or(true, |j| !j.is_object()) {
+            if meta.get(b"jupyter").is_none_or(|j| !j.is_object()) {
                 meta.set(b"jupyter", node_new(NodeType::Object, None));
             }
             meta.get_mut(b"jupyter").expect("just set").set(member, node_new(NodeType::Raw, Some(b"true")));
@@ -675,7 +675,7 @@ impl IpynbDoc {
         }
         let into = self.cell_mut(first).expect("in range");
         if let Some(pictures) = pictures {
-            if into.get(b"attachments").map_or(true, |t| !t.is_object()) {
+            if into.get(b"attachments").is_none_or(|t| !t.is_object()) {
                 into.set(b"attachments", node_new(NodeType::Object, None));
             }
             let to = into.get_mut(b"attachments").expect("just set");
@@ -801,7 +801,7 @@ impl IpynbDoc {
     /// given (None, or not an object: left as they are); true when the
     /// notebook changed
     pub fn set_kernel_info(&mut self, kernelspec: Option<&[u8]>, language_info: Option<&[u8]>) -> bool {
-        if self.root.get(b"metadata").map_or(true, |m| !m.is_object()) {
+        if self.root.get(b"metadata").is_none_or(|m| !m.is_object()) {
             self.root.set(b"metadata", node_new(NodeType::Object, None));
         }
         let meta = self.root.get_mut(b"metadata").expect("just set");

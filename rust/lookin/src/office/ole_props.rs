@@ -161,7 +161,7 @@ fn set_string(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
 
 /// FILETIME (100 ns since 1601) as Unix time; -1 when zero or absurd
 fn filetime(p: &[u8], i: usize) -> i64 {
-    let ft = u32_at(p, i) as u64 | (u32_at(p, i + 4) as u64) << 32;
+    let ft = u32_at(p, i) as u64 | ((u32_at(p, i + 4) as u64) << 32);
     if ft == 0 {
         return -1;
     }

@@ -69,7 +69,7 @@ pub fn strength(hand: &[Card]) -> i32 {
 pub fn choose_bid(hand: &[Card], players: usize) -> Option<Contract> {
     let limits = [[52, 59, 76, 90], [42, 49, 65, 78], [34, 41, 56, 70]][players - 3];
     let n = strength(hand);
-    Contract::ALL.into_iter().zip(limits).filter(|&(_, limit)| n >= limit).map(|(c, _)| c).last()
+    Contract::ALL.into_iter().zip(limits).filter(|&(_, limit)| n >= limit).map(|(c, _)| c).next_back()
 }
 
 /// A king not held, in the suit where it helps most

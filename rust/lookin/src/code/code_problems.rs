@@ -431,7 +431,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     let label: gtk4::Widget = icon_label(c"dialog-warning", Some(tr_static_cstr("Problems"))).upcast();
 
     let pp = Rc::new_cyclic(|weak: &Weak<ProblemsPage>| ProblemsPage {
-        app: app,
+        app,
         page: page.upcast_ref::<gtk4::Widget>().downgrade(),
         label: label.clone(),
         summary,

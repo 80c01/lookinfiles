@@ -64,7 +64,7 @@ fn info_new() -> EditorInfo {
 }
 
 fn get(app: App, t: &Tab, info: &mut EditorInfo) {
-    *info = editor_info_get(app, &t);
+    *info = editor_info_get(app, t);
 }
 
 fn clear(info: &mut EditorInfo) {
@@ -72,7 +72,7 @@ fn clear(info: &mut EditorInfo) {
 }
 
 fn forget(t: &Tab) {
-    editor_info_forget(&t);
+    editor_info_forget(t);
 }
 
 fn s(v: &Option<Vec<u8>>) -> Option<&str> {

@@ -155,7 +155,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     nb.append_page(&container, Some(&tab_label));
     nb.append_page(&Label::new(Some("third")), None::<&Widget>);
     t.nb.set(Some(nb.upcast_ref()));
-    list_set(&app.editors, &[t.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&t));
     editor_modes_init_watch_hooks();
     editor_modes_init_tab(app, &t);
     win.present();
@@ -894,9 +894,9 @@ fn keys() {
     t.nb.set(Some(w.nb.upcast_ref()));
     w.nb.set_current_page(Some(1));
     // Without a state
-    let saved = mode_state_take(&*t).expect("a state");
+    let saved = mode_state_take(&t).expect("a state");
     assert!(!key(&w, gd::GDK_KEY_u, ctrl));
-    mode_state_put(&*t, saved);
+    mode_state_put(&t, saved);
     world_free(w);
 }
 
@@ -945,9 +945,9 @@ fn claims_cancel() {
     w.app.set_last_focused(None);
     assert!(!claims(&w, gd::GDK_KEY_Right, alt));
     w.app.set_last_focused(Some(&t));
-    let taken = mode_state_take(&*t).expect("a state");
+    let taken = mode_state_take(&t).expect("a state");
     assert!(!claims(&w, gd::GDK_KEY_Right, alt));
-    mode_state_put(&*t, taken);
+    mode_state_put(&t, taken);
     w.app.window.clear();
     assert!(!claims(&w, gd::GDK_KEY_Right, alt));
     w.app.window.set(Some(&w.win));

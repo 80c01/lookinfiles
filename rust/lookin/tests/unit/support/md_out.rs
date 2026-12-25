@@ -50,7 +50,7 @@ impl Out {
     }
 
     /// The text from character offset a on
-    pub fn from_char(&self, a: i32) -> &str {
+    pub fn after_char(&self, a: i32) -> &str {
         let t = self.text();
         let at = t.char_indices().nth(a as usize).map_or(t.len(), |(i, _)| i);
         &t[at..]

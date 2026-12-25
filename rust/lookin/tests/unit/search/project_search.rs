@@ -211,7 +211,7 @@ fn search() {
     tab.buffer.set(Some(&buffer));
     let select = |from, to| buffer.select_range(&buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
     select(4, 8);
-    crate::support::editor::list_set(&w.app.editors, &[tab.clone()]);
+    crate::support::editor::list_set(&w.app.editors, std::slice::from_ref(&tab));
     w.app.set_last_focused(Some(&tab));
     let d = &show(&w);
     assert_eq!(entry_n(d, 0).text(), "beta");

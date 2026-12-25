@@ -195,11 +195,11 @@ fn child(row: &RowObj, i: u32) -> RowObj {
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn set_expanded(row: &RowObj, expanded: bool) {
-    tree().set_expanded(&row, expanded);
+    tree().set_expanded(row, expanded);
 }
 
 fn root_row() -> RowObj {
@@ -210,7 +210,7 @@ fn root_row() -> RowObj {
 /// badge "[M]")
 fn rows_text(s: &mut String, parent: &RowObj) {
     for i in 0..n_children(parent) {
-        let c = child(&parent, i);
+        let c = child(parent, i);
         let dir = c.is("dir");
         s.push_str(&format!(" {}{}", c.label(), if dir { "/" } else { "" }));
         if !c.badge().is_empty() {
@@ -270,7 +270,7 @@ fn make_tree() {
     write_file("d/a/sub/s.c", "int s;\n");
     let _ = std::fs::create_dir_all(at("d/b"));
     write_file("d/locked/l.txt", "l\n");
-    let _ = std::fs::set_permissions(at("d/locked"), std::os::unix::fs::PermissionsExt::from_mode(0));
+    let _ = std::fs::set_permissions(at("d/locked"), std::os::unix::fs::PermissionsExt::from_mode(0o0));
     write_file("d/f.txt", "text\n");
     write_file("d/.hid.txt", "h\n");
     write_file("d/z.zip", "PK\x03\x04");
@@ -455,7 +455,7 @@ fn hidden_and_sort() {
 }
 
 fn select(row: &RowObj) {
-    tree_nav_select(app(), &row);
+    tree_nav_select(app(), row);
 }
 
 fn unlink(r: &str) {

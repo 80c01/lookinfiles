@@ -59,13 +59,13 @@ fn check_theme(t: &ImageTheme) {
         assert_eq!(&norm[..7], t.color(i).as_bytes());
     }
     for role in ["fg", "fg_text", "fg_strong"] {
-        assert!(contrast_of(color(t, role), color(&t, "bg_view")) >= 7.0);
+        assert!(contrast_of(color(t, role), color(t, "bg_view")) >= 7.0);
     }
-    assert!(contrast_of(color(&t, "fg_muted"), color(&t, "bg_view")) >= 4.5);
-    assert!(contrast_of(color(&t, "syn_keyword"), color(&t, "bg_view")) >= 4.5);
-    assert!(contrast_of(color(&t, "syn_string"), color(&t, "bg_view")) >= 4.5);
-    assert!(contrast_of(color(&t, "accent_fg"), color(&t, "bg_view")) >= 4.5);
-    assert!(contrast_of(color(&t, "accent_text"), color(&t, "accent")) >= 3.0);
+    assert!(contrast_of(color(t, "fg_muted"), color(t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(t, "syn_keyword"), color(t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(t, "syn_string"), color(t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(t, "accent_fg"), color(t, "bg_view")) >= 4.5);
+    assert!(contrast_of(color(t, "accent_text"), color(t, "accent")) >= 3.0);
 }
 
 fn contrast() {

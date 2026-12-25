@@ -19,7 +19,7 @@
 use crate::support::app::{app_new, label_page, new_notebook, notebook, notice, spin, text_view};
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, cursor, is_tab, list_tabs, same_tabs, tab_new, view};
-use crate::support::gui::{all_of, buffer_text, focus_in, parent, prop, to, visible, window};
+use crate::support::gui::{all_of, buffer_text, focus_in, parent, to, visible, window};
 use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
@@ -325,7 +325,7 @@ fn text_of(b: &TextBuffer) -> String {
 
 #[track_caller]
 fn assert_text(b: &TextBuffer, expected: &str) {
-    assert_eq!(text_of(&b), expected);
+    assert_eq!(text_of(b), expected);
 }
 
 fn page_of(nb: &Notebook, t: &Tab) -> c_int {
@@ -451,7 +451,7 @@ fn open() {
     slot(&app.viewer_box).set_visible(false);
     events_clear();
     open_file(app, "pic.png", &png);
-    assert!(visible(&slot(&app.viewer_box)));
+    assert!(visible(slot(&app.viewer_box)));
     assert_eq!(cur_page(&notebook(app)), 0);
     assert_eq!(app.editors.borrow().len(), 3);
     assert!(events_now().contains("[chrome][rebuilt]"));
@@ -546,7 +546,7 @@ fn hook_and_dedicated() {
     let tb = open_dedicated(app, "b.txt", Some(&b), None).expect("a tab");
     assert!(nb_of(&tb) != notebook(app));
     assert!(nb_of(&tb).is_ancestor(&slot(&app.editor_box)));
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     assert!(is_tab(app.last_focused(), &tb));
     assert!(open_dedicated(app, "b.txt", None, None).is_none());
     let gone = path_in("gone.txt");
@@ -611,7 +611,7 @@ fn buffers() {
     events_clear();
     let u4 = untitled(app, Some(&own), EDITOR_MODE_NOTEPAD).expect("a tab");
     assert!(is_tab(app.last_focused(), &u4));
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     assert!(events_now().contains("[rebuilt]"));
     app.editor_dedicated.set(false);
     slot(&app.editor_box).set_visible(false);
@@ -683,7 +683,7 @@ fn buffers() {
     app.workspaces[0].editor_dedicated.set(false);
     slot(&app.editor_box).set_visible(false);
     assert!(open_buffer(app, b"*new*", EDITOR_MODE_EMACS).is_some());
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     assert!(app.workspaces[0].editor_dedicated.get());
     app.editor_dedicated.set(false);
     slot(&app.editor_box).set_visible(false);
@@ -965,13 +965,13 @@ fn close() {
     editor_close_page(app, -1);
     // The panel left empty: hidden
     open_dedicated(app, "b.txt", Some(&b), None);
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     app.file_dirty.set(true); // (the preview shows b.txt: made stale)
     events_clear();
     editor_close_tab(app, &find_tab(app, &b).expect("a tab"));
     assert!(!app.file_dirty.get());
     assert!(events_now().contains("[stale]"));
-    assert!(!visible(&slot(&app.editor_box)));
+    assert!(!visible(slot(&app.editor_box)));
     assert!(slot(&app.editor_box).first_child().is_none());
     ANSWER.set(-1);
     QUIET_STATUS.set(false);
@@ -1165,6 +1165,7 @@ fn modes_and_language() {
     assert_eq!(t.mode.get(), EDITOR_MODE_VIM);
     #[cfg(have_gsv)]
     {
+        use crate::support::gui::prop;
         let b = buffer(&t);
         let language = || prop::<Option<glib::Object>>(&b, "language").map(|l| prop::<String>(&l, "id"));
         assert_eq!(language().as_deref(), Some("c"));

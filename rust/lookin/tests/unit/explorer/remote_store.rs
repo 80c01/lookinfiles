@@ -79,7 +79,7 @@ fn new_app() -> App {
 
 fn free_app(app: App) {
     remote_free(app);
-    (*app).current_remote_id.clear();
+    app.current_remote_id.clear();
 }
 
 fn s(v: Option<Vec<u8>>) -> Option<String> {

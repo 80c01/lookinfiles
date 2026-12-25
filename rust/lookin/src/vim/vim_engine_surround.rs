@@ -46,7 +46,7 @@ fn find_pair(e: &VimEngine, key: u32) -> Option<[(It, It); 2]> {
         textobj(object, around, 1, &mut s, &mut t, &mut lines).then_some((s, t))
     };
     let (mut open, mut close);
-    if [b'"', b'\'', b'`'].iter().any(|&q| object == q as u32) {
+    if b"\"'`".iter().any(|&q| object == q as u32) {
         let (s, t) = find(false)?;
         (open, close) = ((s, s), (t, t));
         open.0.back();
@@ -60,15 +60,15 @@ fn find_pair(e: &VimEngine, key: u32) -> Option<[(It, It); 2]> {
         open.1.fwd();
         close.0.back();
         // Not the next pair of the line: the one around the cursor
-        if s.cmp(&cur) > 0 {
+        if s > cur {
             return None;
         }
         // The opening bracket stands for the blanks inside too
         if "([{<".contains(char::from_u32(key)?) {
-            while open.1.cmp(&close.0) < 0 && is_blank_char(open.1.ch()) {
+            while open.1 < close.0 && is_blank_char(open.1.ch()) {
                 open.1.fwd();
             }
-            while close.0.cmp(&open.1) > 0 {
+            while close.0 > open.1 {
                 let mut p = close.0;
                 p.back();
                 if !is_blank_char(p.ch()) {
@@ -130,7 +130,7 @@ fn add_pair(e: &VimEngine, r: &VimRange, (open, close): (&str, &str)) {
     }
     let (s, mut t) = (iter_at(e, r.start), iter_at(e, r.end));
     // The blanks at the end stay out (ysaw)
-    while t.cmp(&s) > 0 {
+    while t > s {
         let mut p = t;
         p.back();
         if !is_blank_char(p.ch()) && p.ch() != b'\n' as u32 {

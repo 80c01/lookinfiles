@@ -589,7 +589,7 @@ fn expanded() {
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn owns(app: App) -> bool {

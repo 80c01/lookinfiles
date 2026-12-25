@@ -75,7 +75,7 @@ fn world_new(content: &str) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
     let tab = text_tab(None, path.to_str().unwrap(), content);
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     let win = Window::new();
     win.set_default_size(600, 400);
     win.set_child(Some(&overlay(&tab)));

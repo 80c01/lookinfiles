@@ -145,7 +145,7 @@ fn cell_menu() {
     assert_calls("status(Modified,0) rebuild(2)");
     assert_eq!(t.anchor.get(), 0);
     assert_eq!(n_cells(&t), n + 1);
-    assert_eq!(t.doc.borrow().cell_type(2), IPYNB_CELL_CODE as i32);
+    assert_eq!(t.doc.borrow().cell_type(2), { IPYNB_CELL_CODE });
     choose(&t, 2, "Insert Code Cell Below");
     assert_calls("status(Modified,0) rebuild(3)");
     assert_eq!(n_cells(&t), n + 2);

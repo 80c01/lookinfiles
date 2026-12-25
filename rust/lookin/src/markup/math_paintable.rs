@@ -719,11 +719,8 @@ fn table_box(c: &Ctx, n: &TexNode) -> MBox {
         x += col_w[k];
     }
 
-    let mut b = MBox::default();
-    b.w = x;
     let top = -c.axis() - height / 2.0;
-    b.asc = -top;
-    b.desc = height / 2.0 - c.axis();
+    let mut b = MBox { w: x, asc: -top, desc: height / 2.0 - c.axis(), ..Default::default() };
     let mut y = top;
     for r in 0..rows {
         y += row_asc[r];
@@ -836,7 +833,7 @@ mod imp {
             let cr = snapshot.append_cairo(&bounds);
             cr.scale(width / w as f64, height / h as f64);
             cr.translate(ox, oy);
-            let (r, g, b) = rgb(PAL_FG_TEXT as usize);
+            let (r, g, b) = rgb(PAL_FG_TEXT);
             cr.set_source_rgb(r, g, b);
             cr.set_line_cap(cairo::LineCap::Round);
             for op in self.ops.borrow().iter() {

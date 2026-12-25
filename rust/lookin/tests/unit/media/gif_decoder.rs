@@ -63,7 +63,7 @@ fn free(gif: GifDecoder) {
 }
 
 fn canvas(gif: &GifDecoder) -> &[u8] {
-    let n = (width(&gif) * height(&gif) * 4) as usize;
+    let n = (width(gif) * height(gif) * 4) as usize;
     let c = gif.canvas();
     assert_eq!(c.len(), n);
     c

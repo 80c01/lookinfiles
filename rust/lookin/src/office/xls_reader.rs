@@ -46,7 +46,7 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
 }
 
 fn f64_at(p: &[u8], i: usize) -> f64 {
-    f64::from_bits(u32_at(p, i) as u64 | (u32_at(p, i + 4) as u64) << 32)
+    f64::from_bits(u32_at(p, i) as u64 | ((u32_at(p, i + 4) as u64) << 32))
 }
 
 struct Book<'a> {

@@ -396,13 +396,13 @@ fn render_html_table(ctx: &mut Ctx, p: usize) -> usize {
                 let pad = (col_widths[c] - clen).max(0) as usize;
                 if tc.is_some_and(|tc| tc.is_num) && !is_hdr {
                     row_str.push(b' ');
-                    row_str.extend(std::iter::repeat(b' ').take(pad));
+                    row_str.extend(std::iter::repeat_n(b' ', pad));
                     row_str.extend_from_slice(&display_text);
                     row_str.extend_from_slice(" │".as_bytes());
                 } else {
                     row_str.push(b' ');
                     row_str.extend_from_slice(&display_text);
-                    row_str.extend(std::iter::repeat(b' ').take(pad));
+                    row_str.extend(std::iter::repeat_n(b' ', pad));
                     row_str.extend_from_slice(" │".as_bytes());
                 }
             }

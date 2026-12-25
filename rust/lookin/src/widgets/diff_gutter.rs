@@ -48,8 +48,6 @@ pub const DIFF_GUTTER_FOLD_NONE: c_uint = 0;
 pub const DIFF_GUTTER_FOLD_OPEN: c_uint = 1;
 pub const DIFF_GUTTER_FOLD_CLOSED: c_uint = 2;
 
-/// The marks or the fold state of a 0-based line of a view
-
 /// The marks (or fold state) of a 0-based line of a view
 pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> c_uint>;
 /// A click on a 0-based line of a view

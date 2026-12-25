@@ -443,7 +443,7 @@ unsafe fn record_exit_status(core: *const Core, status: c_int) {
 }
 
 unsafe fn flush_exit_waiters(core: *mut Core, err: *const GError) {
-    if (*core).exit_waiters.as_ref().map_or(true, Vec::is_empty) {
+    if (*core).exit_waiters.as_ref().is_none_or(Vec::is_empty) {
         return;
     }
     let (has, status) = {
@@ -453,7 +453,7 @@ unsafe fn flush_exit_waiters(core: *mut Core, err: *const GError) {
     if !has && err.is_null() && !(*core).remote_closed && !(*core).dead {
         return;
     }
-    let list = std::mem::replace(&mut (*core).exit_waiters, Some(Vec::new())).unwrap_or_default();
+    let list = (*core).exit_waiters.replace(Vec::new()).unwrap_or_default();
     for ew in list {
         if has {
             req_finish(ew, status as isize, null_mut());

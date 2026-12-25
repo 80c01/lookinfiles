@@ -223,7 +223,7 @@ impl Parser<'_> {
                     close = self.text[cl + 1..len].iter().position(|&b| b == quote).map(|k| cl + 1 + k);
                 }
                 match close {
-                    Some(cl) if nl.map_or(true, |nl| nl >= cl) => self.pos = cl + 1,
+                    Some(cl) if nl.is_none_or(|nl| nl >= cl) => self.pos = cl + 1,
                     _ => return self.fail(&tr("unterminated string")),
                 }
             } else {

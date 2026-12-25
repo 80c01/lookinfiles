@@ -140,12 +140,12 @@ impl Table {
             out.push(b'|');
             for c in 0..self.ncols {
                 if row.is_none() {
-                    out.extend(std::iter::repeat(b'-').take((widths[c] + 2).max(0) as usize));
+                    out.extend(std::iter::repeat_n(b'-', (widths[c] + 2).max(0) as usize));
                     out.push(if c == self.ncols - 1 { b'|' } else { b'+' });
                     continue;
                 }
                 let s = self.cell(r, c);
-                let pad = std::iter::repeat(b' ').take((widths[c] - width(s)).max(0) as usize);
+                let pad = std::iter::repeat_n(b' ', (widths[c] - width(s)).max(0) as usize);
                 out.push(b' ');
                 if right[c] {
                     out.extend(pad.clone());

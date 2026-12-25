@@ -202,7 +202,7 @@ fn first_after_sort(w: &World, want: &str) -> String {
 }
 
 fn sort_by(w: &World, i: c_uint, order: gtk4::SortType) {
-    view(&w).sort_by_column(Some(&column(w, i)), order);
+    view(w).sort_by_column(Some(&column(w, i)), order);
 }
 
 fn sort_and_keys() {

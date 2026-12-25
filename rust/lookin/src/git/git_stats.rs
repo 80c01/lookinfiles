@@ -25,6 +25,7 @@ pub struct GitAuthorStats {
 
 /// The commits of a repository, counted in several ways
 #[derive(Clone, Debug)]
+#[derive(Default)]
 pub struct GitStats {
     pub commits: c_uint,
     /// Unix times of the first and the last commit
@@ -44,21 +45,6 @@ pub struct GitStats {
     by_author: HashMap<Vec<u8>, usize>,
 }
 
-impl Default for GitStats {
-    fn default() -> Self {
-        GitStats {
-            commits: 0,
-            first: 0,
-            last: 0,
-            punch: [[0; 24]; 7],
-            first_month: 0,
-            months: Vec::new(),
-            days: HashMap::new(),
-            authors: Vec::new(),
-            by_author: HashMap::new(),
-        }
-    }
-}
 
 /// New empty statistics
 pub fn git_stats_new() -> GitStats {

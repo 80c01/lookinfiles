@@ -132,7 +132,7 @@ fn folder_new() -> (PathBuf, bool) {
         let l = root.join("locked");
         let _ = std::fs::create_dir(&l);
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&l, std::fs::Permissions::from_mode(0));
+        let _ = std::fs::set_permissions(&l, std::fs::Permissions::from_mode(0o0));
     }
     (root, locked)
 }

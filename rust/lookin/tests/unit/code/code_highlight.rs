@@ -52,7 +52,7 @@ impl World {
         let app = app_new();
         let path = PROJECT.with_borrow(|p| p.join(name));
         let tab = text_tab(None, path.to_str().unwrap(), text);
-        list_set(&app.editors, &[tab.clone()]);
+        list_set(&app.editors, std::slice::from_ref(&tab));
         let win = window(view(&tab));
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");

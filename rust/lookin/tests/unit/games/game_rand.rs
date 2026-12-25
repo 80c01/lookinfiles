@@ -15,11 +15,11 @@ pub const SUITE: Suite = Suite {
 /// The first five draws of seed, and the 100000th after them
 fn check(seed: u32, first: [i32; 5], last: i32) {
     let mut g = GameRand::new(seed);
-    let got: Vec<i32> = (0..5).map(|_| g.next()).collect();
+    let got: Vec<i32> = (0..5).map(|_| g.rand()).collect();
     assert_eq!(got, first, "seed {seed}");
     let mut x = 0;
     for _ in 0..100000 {
-        x = g.next();
+        x = g.rand();
     }
     assert_eq!(x, last, "seed {seed}");
 }

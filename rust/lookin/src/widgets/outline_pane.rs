@@ -290,10 +290,7 @@ fn follow_cursor(p: &Inner) {
         return;
     }
     let Some(entries) = p.entries.borrow().clone() else { return };
-    let line = match p.callbacks().and_then(|cb| cb.cursor_line.as_ref().map(|f| f())) {
-        Some(l) => l,
-        None => -1,
-    };
+    let line = p.callbacks().and_then(|cb| cb.cursor_line.as_ref().map(|f| f())).unwrap_or(-1);
     let mut entry = code_outline_entry_at_line(&entries, line);
     // Several entries on one line: the one gone to, not the last one
     let jumped = p.jumped.get();

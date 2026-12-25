@@ -174,13 +174,13 @@ fn rows() {
     assert_eq!(folder.glyph(), "folder");
     assert!(folder.badge().ends_with(">5 games</span>"));
     assert!(folder.is_container());
-    assert_eq!(n_children(&folder), 5);
-    assert_eq!(child(&folder, 0).label(), "Blackjack (21)");
-    assert_eq!(child(&folder, 1).path(), "game:cards_solitaire");
-    assert_eq!(child(&folder, 2).label(), "Memory Match");
-    assert_eq!(child(&folder, 3).path(), "game:cards_tarot");
-    assert_eq!(child(&folder, 4).path(), "game:cards_belote");
-    assert!(child(&folder, 2).badge().ends_with(">Cards</span>"));
+    assert_eq!(n_children(folder), 5);
+    assert_eq!(child(folder, 0).label(), "Blackjack (21)");
+    assert_eq!(child(folder, 1).path(), "game:cards_solitaire");
+    assert_eq!(child(folder, 2).label(), "Memory Match");
+    assert_eq!(child(folder, 3).path(), "game:cards_tarot");
+    assert_eq!(child(folder, 4).path(), "game:cards_belote");
+    assert!(child(folder, 2).badge().ends_with(">Cards</span>"));
 }
 
 fn append(root: &RowObj, t: &'static str, name: &str, label: &str, path: &str) -> RowObj {

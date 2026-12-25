@@ -55,6 +55,9 @@ pub fn path_from_bytes(b: &[u8]) -> std::path::PathBuf {
 /// library has none), for API newer than the oldest library the program
 /// supports. dll: the library's Windows file name; on Unix any loaded
 /// library is searched
+///
+/// # Safety
+/// The pointer is called with the signature the library documents.
 pub unsafe fn library_symbol(dll: &CStr, name: &CStr) -> *mut c_void {
     #[cfg(unix)]
     {
@@ -705,6 +708,10 @@ pub fn regex_escape(text: &[u8]) -> Vec<u8> {
 /// GRegexCompileFlags G_REGEX_OPTIMIZE
 pub const REGEX_OPTIMIZE: std::ffi::c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as std::ffi::c_int;
 
+/// Matching failed part way (the text too long for the pattern's steps...)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchError;
+
 /// A GRegex (PCRE2, as the C code matched)
 pub struct Regex(*mut c_void);
 
@@ -759,7 +766,7 @@ impl Regex {
     /// Each non-empty match of the whole of text (NUL bytes included), its
     /// start and end handed to f until f returns false; Err when matching
     /// failed part way (the matches after that point are lost)
-    pub fn each_match(&self, text: &[u8], mut f: impl FnMut(usize, usize) -> bool) -> Result<(), ()> {
+    pub fn each_match(&self, text: &[u8], mut f: impl FnMut(usize, usize) -> bool) -> Result<(), MatchError> {
         let mut info: *mut c_void = std::ptr::null_mut();
         let mut err: *mut c_void = std::ptr::null_mut();
         // SAFETY: text holds len bytes, kept while info lives; the error,
@@ -780,7 +787,7 @@ impl Regex {
             g_match_info_free(info);
             if !err.is_null() {
                 g_error_free(err);
-                return Err(());
+                return Err(MatchError);
             }
         }
         Ok(())
@@ -839,6 +846,12 @@ pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
 pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
     let args: Vec<Arg> = args.iter().map(|a| Arg::S(a)).collect();
     printf(format, &args)
+}
+
+/// Bytes in lower case hexadecimal, two digits each
+pub fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    bytes.iter().flat_map(|b| [DIGITS[(b >> 4) as usize] as char, DIGITS[(b & 15) as usize] as char]).collect()
 }
 
 /// g_format_size(): "1.2 MB"

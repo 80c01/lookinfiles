@@ -79,14 +79,14 @@ fn snappy_decompress(input: &[u8], out: &mut [u8]) -> bool {
                 return false;
             }
             len = ((tag >> 2) & 7) as usize + 4;
-            off = ((tag >> 5) as usize) << 8 | input[ip] as usize;
+            off = (((tag >> 5) as usize) << 8) | input[ip] as usize;
             ip += 1;
         } else if tag & 3 == 2 {
             if left < 2 {
                 return false;
             }
             len = (tag >> 2) as usize + 1;
-            off = input[ip] as usize | (input[ip + 1] as usize) << 8;
+            off = input[ip] as usize | ((input[ip + 1] as usize) << 8);
             ip += 2;
         } else {
             if left < 4 {
@@ -144,7 +144,7 @@ fn lz4_block(input: &[u8], out: &mut [u8]) -> Option<usize> {
         if end - ip < 2 {
             return None;
         }
-        let off = input[ip] as usize | (input[ip + 1] as usize) << 8;
+        let off = input[ip] as usize | ((input[ip + 1] as usize) << 8);
         ip += 2;
         let mut matched = (token & 15) as usize;
         if matched == 15 {

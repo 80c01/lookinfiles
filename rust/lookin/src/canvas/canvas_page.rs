@@ -52,7 +52,7 @@ fn items(p: &CanvasPage) -> Vec<CanvasItemRef> {
 /// A new page (no widgets yet: canvas_view.rs builds them)
 pub fn canvas_page_new(app: App) -> Rc<CanvasPage> {
     Rc::new_cyclic(|this| CanvasPage {
-        app: app,
+        app,
         this: this.clone(),
         ui: OnceCell::new(),
         dir: RefCell::new(None),

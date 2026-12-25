@@ -181,7 +181,7 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
         bar.set_visible(shown);
     }
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
-    list_set(&app.editors, &[t.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&t));
     win.present();
     events_clear();
     let w = Rc::new(World { app, tab: t, st, win, bx, _tab_label: tab_label, dir: RefCell::new(None) });
@@ -506,7 +506,7 @@ fn on_answer(tab: &Tab, text: Option<&str>, d: Option<&str>) {
     assert!(w.st.emacs_prompt_data.is_none());
     events_push(&format!("[answer {} '{}' {}]", tab_id(Some(tab)), text.unwrap_or("(null)"), d.unwrap_or("-")));
     if d == Some("again") {
-        emacs_prompt(&tab, "Next: ", "", answer_cb(), Some("next".into()));
+        emacs_prompt(tab, "Next: ", "", answer_cb(), Some("next".into()));
     }
 }
 
@@ -2039,9 +2039,9 @@ fn query_replace() {
         let mark = before.replace('|', "").find('^').map(|m| m as c_int);
         let w = &world_new(Some("a.txt"), &before.replace(['|', '^'], ""));
         cursor_at(w, mark.unwrap_or(point));
-        if mark.is_some() {
+        if let Some(mark) = mark {
             assert!(key(w, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
-            let by = point - mark.unwrap();
+            let by = point - mark;
             for _ in 0..by.abs() {
                 key(w, if by > 0 { gd::GDK_KEY_f } else { gd::GDK_KEY_b }, gd::GDK_CONTROL_MASK);
             }

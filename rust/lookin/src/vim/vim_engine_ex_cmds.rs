@@ -12,6 +12,7 @@ use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
 use super::vim_text::{find_prev_char, get_char, next, push_char};
+use crate::vim::vim_text::push_n;
 use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, strip, until_nul};
 use crate::vim_cat;
 use std::cmp::Ordering;
@@ -123,9 +124,7 @@ fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
             let ch = get_char(&text, i);
             if ch == b'\t' as u32 && (et || leading) {
                 let w = old_ts - (v % old_ts);
-                for _ in 0..w {
-                    expanded.push(b' ');
-                }
+                push_n(&mut expanded, b' ', w);
                 v += w;
             } else {
                 if ch != b' ' as u32 && ch != b'\t' as u32 {
@@ -141,16 +140,10 @@ fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
         }
         let mut out = Vec::new();
         if !et {
-            for _ in 0..indent / new_ts {
-                out.push(b'\t');
-            }
-            for _ in 0..indent % new_ts {
-                out.push(b' ');
-            }
+            push_n(&mut out, b'\t', indent / new_ts);
+            push_n(&mut out, b' ', indent % new_ts);
         } else {
-            for _ in 0..indent {
-                out.push(b' ');
-            }
+            push_n(&mut out, b' ', indent);
         }
         let body = until_nul(&expanded);
         let mut skipped = 0;

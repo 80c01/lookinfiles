@@ -453,7 +453,7 @@ fn on_goto_confirm(np: Np) {
     let bytes = text.as_bytes();
     let (line, used) = crate::glib::ascii_strtoll(bytes);
     let rest = &bytes[used..];
-    let blank = rest.iter().position(|&c| !crate::glib::is_space(c)).is_none();
+    let blank = !rest.iter().any(|&c| !crate::glib::is_space(c));
     if used == 0 || !blank || line < 1 {
         np.status(&tr_text("Type a line number"));
         return;

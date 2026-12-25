@@ -200,7 +200,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     };
     if let Some(paintable) = paintable {
         buffer.insert_paintable(&mut iter, &paintable);
-        let mut start_img = iter.clone();
+        let mut start_img = iter;
         start_img.backward_char();
         buffer.apply_tag_by_name("img_center", &start_img, &iter);
     }

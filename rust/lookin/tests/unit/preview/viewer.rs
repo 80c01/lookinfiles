@@ -434,7 +434,7 @@ fn select(w: &World, row: &RowObj) -> bool {
 
 /// Select row, then wait for the explorer's frame and the preview's job
 fn select_row_now(w: &World, row: &RowObj) {
-    assert!(select(w, &row));
+    assert!(select(w, row));
     spin(300); // the explorer's frame (50 ms at most), under load too
     wait_job(w);
 }

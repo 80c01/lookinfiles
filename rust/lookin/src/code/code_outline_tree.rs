@@ -82,7 +82,7 @@ fn is_unichar_space(c: char) -> bool {
 
 /// Sort entries by line, then column (stable)
 pub fn code_outline_sort(entries: &mut [CodeOutlineEntry]) {
-    entries.sort_by(|x, y| (x.line, x.column).cmp(&(y.line, y.column)));
+    entries.sort_by_key(|x| (x.line, x.column));
 }
 
 // --- Markdown headings

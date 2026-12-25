@@ -268,7 +268,7 @@ mod vte {
         spin(30);
         assert!(header(list, 0).is_none());
         assert!(header(list, 1).is_none());
-        assert!(header(list, 2).is_some_and(|h| is::<gtk4::Separator>(h)));
+        assert!(header(list, 2).is_some_and(is::<gtk4::Separator>));
         // The first row never gets one, -1 removes them
         layouts_list_separate_at(list, 0);
         spin(30);
@@ -322,6 +322,7 @@ mod vte {
     }
 
     fn run_dialog(answers: &[Answer]) {
+        #[allow(clippy::unnecessary_to_owned)] // the source keeps them
         let mut answers = answers.to_vec().into_iter();
         TITLES.with_borrow_mut(String::clear);
         while_ticking(20, move || drive(&mut answers), || layouts_show_dialog(app()));

@@ -218,7 +218,7 @@ fn build(ob: OleBuilder) -> Vec<u8> {
 /// The preview of a file (None: the hex dump, or an error)
 fn preview_file(path: &str, name: &str, size: i64, raw: bool) -> Result<Option<Doc>, glib::Error> {
     let doc = office97_preview(&cstr(path), name.as_bytes(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw, None, None)?;
-    Ok(doc.map(|d| Doc::from(d)))
+    Ok(doc.map(Doc::from))
 }
 
 fn unknown_compound_file() {
@@ -575,7 +575,7 @@ fn word_fixture_pages() {
     assert!(doc.get().paged);
     assert!(doc.text().starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
     assert!(doc.text().contains("Page 1 of "));
-    assert!(doc.get().images.len() >= 1);
+    assert!(!doc.get().images.is_empty());
     drop(doc);
     // Other compound files have no text view: the viewer shows their bytes
     let xls = fixture_path("budget.xls");

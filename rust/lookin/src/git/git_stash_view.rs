@@ -464,8 +464,8 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     if none && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
         dir = 1;
     }
-    let copy;
-    match nav_style(inner.app) {
+    
+    let copy = match nav_style(inner.app) {
         NAV_STYLE_VIM => {
             if none && keyval == gdk::Key::h {
                 dir = -1;
@@ -473,7 +473,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
             if none && keyval == gdk::Key::l {
                 dir = 1;
             }
-            copy = none && keyval == gdk::Key::y;
+            none && keyval == gdk::Key::y
         }
         NAV_STYLE_EMACS => {
             if mods == M::CONTROL_MASK && key == gdk::Key::b {
@@ -482,10 +482,10 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
             if mods == M::CONTROL_MASK && key == gdk::Key::f {
                 dir = 1;
             }
-            copy = mods == M::ALT_MASK && key == gdk::Key::w;
+            mods == M::ALT_MASK && key == gdk::Key::w
         }
-        _ => copy = mods == M::CONTROL_MASK && key == gdk::Key::c,
-    }
+        _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
+    };
     if copy {
         if let Some(b) = selected_entry(inner) {
             copy_item(inner.app, list, &item_ref(&b), Copy::Name);
@@ -791,7 +791,7 @@ pub fn git_stash_view_new(app: App) -> GitStashView {
     paned.set_position(220);
 
     let inner = Rc::new(Inner {
-        app: app,
+        app,
         widget: paned.clone(),
         groups,
         tree,

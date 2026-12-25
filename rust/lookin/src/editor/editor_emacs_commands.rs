@@ -250,7 +250,7 @@ const COMMANDS: &[Command] = &[
     command("transpose-chars", &["C-t"], |t, a| transpose_chars(t, n(a))),
     command("transpose-words", &["M-t"], |t, a| transpose_words(t, n(a))),
     command("transpose-lines", &["C-x C-t"], |t, a| transpose_lines(t, n(a))),
-    command("delete-indentation", &["M-^"], |t, a| join_line(t, a)),
+    command("delete-indentation", &["M-^"], join_line),
     command("delete-horizontal-space", &["M-\\"], |t, a| delete_blanks(t, n(a))),
     command("just-one-space", &["M-SPC"], |t, a| one_space(t, n(a))),
     command("delete-blank-lines", &["C-x C-o"], |t, a| delete_blank_lines(t, n(a))),

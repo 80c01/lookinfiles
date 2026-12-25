@@ -41,11 +41,11 @@ fn built() {
     }
     let w = new_world();
     let header = &first(&w.tab);
-    assert_eq!(markup(&first(&header)), "<b>STREET FIGHTER</b>");
+    assert_eq!(markup(&first(header)), "<b>STREET FIGHTER</b>");
     assert_eq!(label(&w.score), "Round 1   Timer: 99   Rounds: 0 - 0");
     assert_eq!(label(&w.status), "FIGHT!");
     let pause = &next(&w.status);
-    let rematch = &next(&pause);
+    let rematch = &next(pause);
     assert_eq!(button_label(pause), "Pause (P)");
     assert_eq!(button_label(rematch), "Rematch (R)");
     assert!(!rematch.is_focusable());

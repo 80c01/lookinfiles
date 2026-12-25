@@ -60,3 +60,6 @@ webview2 = []
 libarchive = []
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 libssh = []
+
+[lints]
+workspace = true

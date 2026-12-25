@@ -40,7 +40,7 @@ pub fn text_line(line: &[u8], column: i32, length: i32) -> Option<(Vec<u8>, i32,
     // A '>' before any '<' ends a tag begun on the previous line
     let lt = line.iter().position(|&c| c == b'<');
     let gt = line.iter().position(|&c| c == b'>');
-    let mut in_tag = gt.is_some_and(|g| lt.map_or(true, |l| g < l));
+    let mut in_tag = gt.is_some_and(|g| lt.is_none_or(|l| g < l));
     let mut out = Vec::with_capacity(line.len());
     let (mut new_from, mut new_to) = (-1i64, -1i64);
     let mut p = 0usize;

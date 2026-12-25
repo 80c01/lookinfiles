@@ -639,7 +639,7 @@ fn python_problem(t: &IpynbTab, python: &str) -> Option<String> {
 /// The Pythons found (ipynb_python::found(), '~' for home): all of them for
 /// no text, those going on from a path typed, else those holding the text
 fn found_pythons(found: &[Vec<u8>], text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
-    let needle = glib::casefold(&String::from_utf8_lossy(text));
+    let needle = glib::casefold(String::from_utf8_lossy(text));
     found
         .iter()
         .filter(|python| {
@@ -648,7 +648,7 @@ fn found_pythons(found: &[Vec<u8>], text: &[u8], is_path: bool) -> Vec<Vec<u8>> 
             } else if is_path {
                 python.starts_with(text) && python.as_slice() != text
             } else {
-                glib::casefold(&String::from_utf8_lossy(python)).contains(needle.as_str())
+                glib::casefold(String::from_utf8_lossy(python)).contains(needle.as_str())
             }
         })
         .cloned()

@@ -81,8 +81,8 @@ fn len(doc: &CanvasDoc) -> u32 {
 
 fn n_blocks(t: &PageTest) -> u32 {
     let doc = page_test_doc(t);
-    let n = len(&doc);
-    n
+    
+    len(&doc)
 }
 
 fn clipboard(t: &PageTest) -> Clipboard {
@@ -119,7 +119,7 @@ fn copy() {
     let data = clip_blocks(clip);
     let head = format!("{}\n", dir_str(&t));
     assert!(data.starts_with(&head));
-    let doc = CanvasDoc::parse(data[head.len()..].as_bytes()).expect("blocks");
+    let doc = CanvasDoc::parse(&data.as_bytes()[head.len()..]).expect("blocks");
     assert_eq!(len(&doc), 2);
     assert_eq!(block(&doc, 0).kind, CANVAS_BLOCK_SHAPE);
     assert_eq!(block(&doc, 0).x, 100);
@@ -275,7 +275,7 @@ fn other_note() {
     assert_eq!(img.y, 300);
     assert_eq!(Some(img.src.as_str()), Some("media/0001.png"));
     assert_eq!(block(&doc, 4).x, 300);
-    let copied = t.dir.join(Some(img.src.as_str()).unwrap());
+    let copied = t.dir.join(img.src.as_str());
     assert!(copied.is_file());
     page_test_close(t);
 }
@@ -307,7 +307,7 @@ fn picture_text() {
     assert_eq!(img.y, 80);
     assert_eq!(img.w, 60);
     assert_eq!(img.h, 40);
-    assert!(t.dir.join(Some(img.src.as_str()).unwrap()).is_file());
+    assert!(t.dir.join(img.src.as_str()).is_file());
     // paste_at: the picture too
     assert!(canvas_clip_paste_at(p, 5, 6));
     page_test_run(300);

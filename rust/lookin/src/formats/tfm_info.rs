@@ -174,7 +174,7 @@ fn extract_ps_key(text: &[u8], key: &[u8]) -> Option<Vec<u8>> {
     if let [b'(', rest @ ..] = p {
         let end = rest.iter().position(|&c| c == b')')?;
         let nl = rest.iter().position(|&c| c == b'\n');
-        return (nl.map_or(true, |nl| end < nl)).then(|| rest[..end].to_vec());
+        return nl.is_none_or(|nl| end < nl).then(|| rest[..end].to_vec());
     }
     if let [b'/', rest @ ..] = p {
         p = rest;

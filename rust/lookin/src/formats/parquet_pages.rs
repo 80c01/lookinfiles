@@ -70,7 +70,7 @@ fn le32(p: &[u8]) -> u32 {
 }
 
 fn le64(p: &[u8]) -> u64 {
-    le32(p) as u64 | (le32(&p[4..]) as u64) << 32
+    le32(p) as u64 | ((le32(&p[4..]) as u64) << 32)
 }
 
 /// "corrupt page"
@@ -594,7 +594,7 @@ fn format_bytes(node: &ParquetNode, b: &[u8]) -> Vec<u8> {
     match node.logical {
         L_DECIMAL => return format_be_decimal(b, node.scale),
         L_UUID if b.len() == 16 => {
-            let h = |r: std::ops::Range<usize>| b[r].iter().map(|x| format!("{x:02x}")).collect::<String>();
+            let h = |r: std::ops::Range<usize>| crate::glib::hex(&b[r]);
             return format!("{}-{}-{}-{}-{}", h(0..4), h(4..6), h(6..8), h(8..10), h(10..16)).into_bytes();
         }
         L_FLOAT16 if b.len() == 2 => {

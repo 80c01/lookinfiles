@@ -426,7 +426,7 @@ fn gzip_name(head: &[u8]) -> Option<Vec<u8>> {
         if pos + 2 > len {
             return None;
         }
-        pos += 2 + (head[pos] as usize | (head[pos + 1] as usize) << 8);
+        pos += 2 + (head[pos] as usize | ((head[pos + 1] as usize) << 8));
     }
     if pos >= len {
         return None;

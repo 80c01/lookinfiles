@@ -482,10 +482,17 @@ check:
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin --no-run > $(BUILD_DIR).log 2>&1; rc=$$?; \
 	if [ $$rc -ne 0 ] || grep -q "^warning:" $(BUILD_DIR).log; then cat $(BUILD_DIR).log; rm -f $(BUILD_DIR).log; \
 	echo "check: the tests do not build without warnings"; exit 1; fi; rm -f $(BUILD_DIR).log
+	+@$(MAKE) --no-print-directory clippy
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
 	@python3 tools/unsafe_ratchet.py
 	@python3 tools/check_tr_keywords.py
+
+# The lints of clippy (their list: rust/Cargo.toml), any one an error
+clippy:
+	+@if $(CARGO) clippy --version >/dev/null 2>&1; then \
+	$(CARGO_ENV) $(CARGO) clippy $(filter-out --release,$(CARGO_FLAGS)) --workspace --all-targets -q -- -D warnings && echo "Clippy OK."; \
+	else echo "clippy: not installed, skipped (rustup component add clippy, or the rust-clippy package)"; fi
 
 # Rewrites tools/unsafe_baseline.tsv once the unsafe code went down (docs/rust.md)
 unsafe-baseline:
@@ -569,4 +576,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check clippy unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

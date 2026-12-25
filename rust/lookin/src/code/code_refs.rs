@@ -623,7 +623,7 @@ fn set_search(rp: &RefsPage, query: &[u8], refs: &[CodeReference], root: Option<
     // Why the search stopped early first: the header is ellipsized
     if let Some(note) = note {
         all.push(b' ');
-        all.extend_from_slice(&colored(PAL_WARNING, &[&"· ".as_bytes()[..], note].concat()));
+        all.extend_from_slice(&colored(PAL_WARNING, &["· ".as_bytes(), note].concat()));
     }
     let hint = if n > 0 { g::printf(&tr("%s; Enter opens"), &[Arg::S(how)]) } else { how.to_vec() };
     all.push(b' ');

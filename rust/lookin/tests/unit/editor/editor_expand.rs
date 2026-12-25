@@ -107,7 +107,7 @@ fn reply(older: bool, json: Option<&str>) {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    ANSWERED.set(ANSWERED.get() | 1u32 << index);
+    ANSWERED.set(ANSWERED.get() | (1u32 << index));
     fake_lsp::reply(fake_lsp::find(SELECTION, index as u32).unwrap().0, json);
     fake_lsp::barrier();
 }
@@ -165,7 +165,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> World {
     // "/p/": the project
     let path = PROJECT.with_borrow(|p| p.join(&path[3..]));
     let (tab, st) = (tab_new(app, path.to_str()), Planted::new());
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     let buffer = TextBuffer::new(None);
     buffer.set_text(text);
     tab.buffer.set(Some(&buffer));

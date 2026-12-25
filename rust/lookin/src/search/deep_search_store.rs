@@ -115,8 +115,7 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
         return None;
     }
     let get_bool = |key: &CStr, fallback: bool| kf.boolean(GROUP, key).unwrap_or(fallback);
-    let mut s = SavedDeepSearch::default();
-    s.use_current_folder = get_bool(c"use_current_folder", false);
+    let mut s = SavedDeepSearch { use_current_folder: get_bool(c"use_current_folder", false), ..Default::default() };
     if !s.use_current_folder {
         s.folder = get_nonempty(&kf, c"folder");
     }

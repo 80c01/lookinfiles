@@ -306,7 +306,8 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
                     names.push((CStr::from_ptr(name).to_owned(), a));
                     count += 1;
                 }
-                let out = if count == 0 {
+                
+                if count == 0 {
                     status(id, SFTP_EOF)
                 } else {
                     let mut b = sftp_packet_begin(SFTP_NAME);
@@ -318,8 +319,7 @@ unsafe fn serve_one(s: &Server, kind: u8, id: u32, r: &mut SftpReader, handles: 
                         sftp_put_attrs(&mut b, Some(a));
                     }
                     sftp_packet_finish(b)
-                };
-                out
+                }
             }
             SFTP_LSTAT | SFTP_STAT => {
                 let path = get_str(r);

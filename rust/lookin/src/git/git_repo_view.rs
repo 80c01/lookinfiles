@@ -385,7 +385,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     scroll.set_child(Some(&bx));
     focus_route::mark_focus(&scroll);
 
-    let v = Rc::new(Inner { app: app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
+    let v = Rc::new(Inner { app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
                             state: RefCell::new(State::default()) });
     let weak = Rc::downgrade(&v);
     v.filter.connect_search_changed(move |_| {

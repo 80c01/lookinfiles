@@ -51,6 +51,7 @@ struct Scope {
 
 /// A workspace's search (in its Ext), kept for its next
 /// search: any case, every file by default
+#[derive(Default)]
 struct WsSearch {
     query: Option<Vec<u8>>,
     opts: TextSearchOptions,
@@ -59,11 +60,6 @@ struct WsSearch {
     page: Option<gtk4::Widget>,        // its Search page while the workspace is hidden
 }
 
-impl Default for WsSearch {
-    fn default() -> Self {
-        WsSearch { query: None, opts: TextSearchOptions::default(), scope: Scope::default(), running: None, page: None }
-    }
-}
 
 /// The search of a workspace (in its Ext)
 type WsSearchRef = Rc<RefCell<WsSearch>>;
@@ -221,11 +217,11 @@ fn stop_note(s: &Found) -> Option<Vec<u8>> {
     } else if s.stats.stop == TEXT_SEARCH_MAX_BYTES_HIT {
         let f = ntr("stopped after %1$u MB read, %2$u file searched", "stopped after %1$u MB read, %2$u files searched",
                     s.stats.searched as u64);
-        add_note(&mut n, &printf_u(&f, &[(TEXT_SEARCH_MAX_BYTES / (1024 * 1024)) as u32, s.stats.searched]));
+        add_note(&mut n, &printf_u(&f, &[(TEXT_SEARCH_MAX_BYTES / (1024 * 1024)), s.stats.searched]));
     }
     if s.stats.skipped_large > 0 {
         let f = ntr("%1$u file over %2$u MB skipped", "%1$u files over %2$u MB skipped", s.stats.skipped_large as u64);
-        add_note(&mut n, &printf_u(&f, &[s.stats.skipped_large, (TEXT_SEARCH_MAX_FILE_BYTES / (1024 * 1024)) as u32]));
+        add_note(&mut n, &printf_u(&f, &[s.stats.skipped_large, (TEXT_SEARCH_MAX_FILE_BYTES / (1024 * 1024))]));
     }
     if s.stats.too_complex > 0 {
         let f = ntr("expression too complex in %u file, matches may be missing",
@@ -548,7 +544,7 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     bx.append(&note);
     drop(last);
 
-    let p = Rc::new(Prompt { app: app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
+    let p = Rc::new(Prompt { app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
                              ignored, search, root, area });
     let weak: Weak<Prompt> = Rc::downgrade(&p);
     for b in &options {

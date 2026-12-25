@@ -713,7 +713,7 @@ unsafe fn serve_connection(srv: &SshTestServer, client_fd: c_int) {
             if rc == SSH_ERROR || ssh_is_connected(s) == 0 {
                 break;
             }
-            let n = (&*std::ptr::addr_of!((*ud).chans)).len();
+            let n = (*std::ptr::addr_of!((*ud).chans)).len();
             for i in 0..n {
                 let chans = &mut *std::ptr::addr_of_mut!((*ud).chans);
                 let c: *mut SrvChan = &mut *chans[i];

@@ -187,11 +187,11 @@ fn root_row() -> RowObj {
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn set_expanded(row: &RowObj, expanded: bool) {
-    tree().set_expanded(&row, expanded);
+    tree().set_expanded(row, expanded);
 }
 
 /// The rows: " name" (a folder "name/", its count "(2)", expanded "+{...}",

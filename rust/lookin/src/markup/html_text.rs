@@ -157,7 +157,7 @@ pub fn attr(tag: &[u8], attr: &[u8]) -> Option<Vec<u8>> {
 /// limit - needle.len() (limit: an offset; None: the end)
 pub fn find_case(haystack: &[u8], needle: &[u8], limit: Option<isize>) -> Option<usize> {
     let mut h = 0;
-    while h < haystack.len() && limit.map_or(true, |l| (h + needle.len()) as isize <= l) {
+    while h < haystack.len() && limit.is_none_or(|l| (h + needle.len()) as isize <= l) {
         if haystack[h..].len() >= needle.len() && haystack[h..h + needle.len()].eq_ignore_ascii_case(needle) {
             return Some(h);
         }

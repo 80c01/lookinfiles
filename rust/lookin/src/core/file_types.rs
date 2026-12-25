@@ -301,10 +301,10 @@ fn kind_from_name(n: Option<&[u8]>) -> c_int {
     }
     const TOML_NAMES: &[&[u8]] = &[b"Cargo.lock", b"poetry.lock", b"uv.lock", b"pdm.lock", b"Pipfile"];
     const YAML_NAMES: &[&[u8]] = &[b".clang-format", b".clang-tidy", b".yamllint"];
-    if TOML_NAMES.contains(&&base[..]) {
+    if TOML_NAMES.contains(&base) {
         return TOML;
     }
-    if YAML_NAMES.contains(&&base[..]) {
+    if YAML_NAMES.contains(&base) {
         return YAML;
     }
     let ext = ext_of(name);

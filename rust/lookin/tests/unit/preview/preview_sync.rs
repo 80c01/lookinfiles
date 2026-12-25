@@ -67,7 +67,7 @@ fn setup(editor: bool) -> Fixture {
         let eview = TextView::with_buffer(&ebuf);
         tab.view.set(Some(eview.upcast_ref()));
         bx.append(&scrolled(&eview));
-        list_set(&app.editors, &[tab.clone()]);
+        list_set(&app.editors, std::slice::from_ref(&tab));
     }
     win.present();
     assert!(wait_for(Duration::from_secs(5), || view.is_mapped()));

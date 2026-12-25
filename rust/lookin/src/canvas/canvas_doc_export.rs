@@ -46,7 +46,7 @@ fn append_md_segment(out: &mut Vec<u8>, seg: &[u8], styles: u32) {
     while p < seg.len() {
         let nl = seg[p..].iter().position(|&c| c == b'\n').map(|i| p + i);
         let line_end = nl.unwrap_or(seg.len());
-        let line_start = out.last().map_or(true, |&c| c == b'\n');
+        let line_start = out.last().is_none_or(|&c| c == b'\n');
         append_md_line(out, &seg[p..line_end], styles, line_start);
         let Some(nl) = nl else {
             break;

@@ -352,7 +352,7 @@ fn colors() {
     assert!(!color_parse("#12345", &mut rgb));
     assert!(!color_parse("#1234567", &mut rgb));
     assert!(!color_parse("auto", &mut rgb));
-    assert_eq!(pd::color_format(0x0a0B0c), "#0a0b0c");
+    assert_eq!(pd::color_format(0x0a0b0c), "#0a0b0c");
     assert!((pd::color_contrast(0x000000, 0xFFFFFF) - 21.0).abs() <= 0.01);
     assert!((pd::color_contrast(0x777777, 0x777777) - 1.0).abs() <= 0.01);
 

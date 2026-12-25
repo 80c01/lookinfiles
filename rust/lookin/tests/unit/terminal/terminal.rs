@@ -351,7 +351,7 @@ mod t {
         // The last one: the panel closes, the preview gets the focus
         REBUILDS.set(0);
         feed(&a, "exit 1\r");
-        assert!(wait_for(|| no_terminal()));
+        assert!(wait_for(no_terminal));
         assert!(!panel().get_visible());
         assert_eq!(REBUILDS.get(), 1);
         assert!(preview().has_focus());
@@ -361,7 +361,7 @@ mod t {
         let a = last_pane();
         assert!(wait_for(|| spawned(&a)));
         feed(&a, "exit 0\r");
-        assert!(wait_for(|| no_terminal()));
+        assert!(wait_for(no_terminal));
         assert!(app.viewer_box.get().unwrap().get_visible());
         teardown();
     }
@@ -376,7 +376,7 @@ mod t {
         let sub_path = dir().join("sub");
                 terminal_open_command(app, &argv(&["sh", "-c", "pwd > \"$SHELL_LOG\""]), Some(sub_path.to_str().unwrap().as_bytes()));
         assert!(wait_for(|| shell_log().exists()));
-        assert!(wait_for(|| no_terminal()));
+        assert!(wait_for(no_terminal));
         assert_eq!(log_text(&shell_log()), format!("{}\n", sub_path.display()));
         // A missing one: kept open with the error, closed by Enter
         terminal_open_command(app, &argv(&["no-such-program-here"]), None);

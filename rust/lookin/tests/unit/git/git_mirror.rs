@@ -16,7 +16,7 @@ pub const SUITE: Suite = Suite {
 };
 
 fn listing() {
-    let out = b"41 1795343863.2 HEAD\0120 1795343800 refs/heads/main\0bad\x009 1 cut";
+    let out = b"41 1795343863.2 HEAD\x00120 1795343800 refs/heads/main\0bad\x009 1 cut";
     let l = git_mirror_parse_listing(out);
     assert_eq!(l.len(), 2);
     assert_eq!(l.get(&b"HEAD"[..]).map(Vec::as_slice), Some(&b"41 1795343863.2"[..]));

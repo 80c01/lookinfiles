@@ -396,7 +396,7 @@ fn copy_paste() {
     assert_eq!(doc.key(0), key);
     assert_ne!(doc.key(1), key);
     assert_ne!(doc.key(2), doc.key(1));
-    let ids = glib::Regex::split_simple("\"id\": \"", &doc.json(), glib::RegexCompileFlags::empty(), glib::RegexMatchFlags::empty())
+    let ids = glib::Regex::split_simple("\"id\": \"", doc.json(), glib::RegexCompileFlags::empty(), glib::RegexMatchFlags::empty())
         .iter()
         .map(|s| s.to_string())
         .collect::<Vec<_>>();

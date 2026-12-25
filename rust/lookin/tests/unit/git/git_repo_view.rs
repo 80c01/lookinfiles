@@ -59,7 +59,7 @@ fn filter(w: &Widget, text: &str) {
 }
 
 fn set_root(v: &GitRepoView, root: &std::path::Path, reload: bool) {
-    git_repo_view_set_root(&v, Some(root.to_str().unwrap().as_bytes()), reload);
+    git_repo_view_set_root(v, Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -101,7 +101,7 @@ fn view() {
 
     // Edit .git/config: asked through the event bus
     let edit = &nth::<gtk4::Button>(w, 0);
-    click(&edit);
+    click(edit);
     let asked = ASKED.with_borrow(Clone::clone);
     assert!(asked.is_some());
     assert!(asked.unwrap().ends_with(".git/config"));

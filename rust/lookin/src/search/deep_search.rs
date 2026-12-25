@@ -443,7 +443,7 @@ fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, b
         mtime: e.mtime,
         ..DeepHit::default()
     };
-    if s.query.content.as_deref().map_or(true, |c| c.is_empty()) || !r.filter.has_content() {
+    if s.query.content.as_deref().is_none_or(|c| c.is_empty()) || !r.filter.has_content() {
         return add_hit(r, hit);
     }
     if e.type_ != b'f' {

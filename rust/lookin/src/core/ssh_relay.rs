@@ -360,10 +360,10 @@ pub unsafe fn ssh_relay_argv(link: *mut SshLink, tty: bool) -> Option<Vec<Vec<u8
             _ => return None,
         }
     };
-    let Some(prog) = relay_program_for(&main_prog, tty) else { return None };
-    let Some(dir) = relay_dir() else { return None };
+    let prog = relay_program_for(&main_prog, tty)?;
+    let dir = relay_dir()?;
     let secret = new_secret();
-    let Some((id, path)) = write_ticket_file(&dir, &secret) else { return None };
+    let (id, path) = write_ticket_file(&dir, &secret)?;
 
     let t = Ticket { id: id.clone(), secret, path: Some(path), link: ssh_link_ref(link), tty, expires_us: now_us() + ttl_ms as i64 * 1000 };
     {

@@ -229,7 +229,7 @@ impl Tarot {
         let mut t = Tarot {
             players,
             phase: Phase::Over,
-            dealer: rand.next() as usize % players,
+            dealer: rand.rand() as usize % players,
             turn: 0,
             hands: Default::default(),
             dog: Vec::new(),
@@ -264,7 +264,7 @@ impl Tarot {
         loop {
             let mut deck: Vec<Card> = (0..DECK as u8).collect();
             for i in (1..DECK).rev() {
-                deck.swap(i, self.rand.next() as usize % (i + 1));
+                deck.swap(i, self.rand.rand() as usize % (i + 1));
             }
             if self.deal(&deck) {
                 return;

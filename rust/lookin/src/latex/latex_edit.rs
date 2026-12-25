@@ -206,7 +206,7 @@ pub fn env_to_close(text: &[u8], offset: usize) -> Option<Vec<u8>> {
             break;
         }
         // The last \begin of the line before offset, open, then arguments only
-        if t.tok.begin && t.partner.is_none() && only_arguments(text, t.tok.end, offset) && toks.get(i + 1).map_or(true, |n| n.tok.start >= offset) {
+        if t.tok.begin && t.partner.is_none() && only_arguments(text, t.tok.end, offset) && toks.get(i + 1).is_none_or(|n| n.tok.start >= offset) {
             let n = name(text, &t.tok);
             // g_strndup() stops at a NUL byte
             let n = &n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())];

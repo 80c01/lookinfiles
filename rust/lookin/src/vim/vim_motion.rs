@@ -58,7 +58,7 @@ pub fn vcol(iter: &It, mut tabstop: c_int) -> c_int {
     let mut p = *iter;
     p.set_line_off(0);
     let mut v = 0;
-    while p.cmp(iter) < 0 {
+    while p < *iter {
         v += char_width(p.ch(), v, tabstop);
         p.fwd();
     }

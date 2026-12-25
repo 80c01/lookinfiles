@@ -64,7 +64,7 @@ fn cursor_iter(buffer: &TextBuffer) -> TextIter {
 
 /// The end of the line of iter (iter itself when it ends the line)
 fn line_end_of(iter: &TextIter) -> TextIter {
-    let mut end = iter.clone();
+    let mut end = *iter;
     if !end.ends_line() {
         end.forward_to_line_end();
     }
@@ -157,7 +157,7 @@ pub fn canvas_text_active_styles(buffer: &TextBuffer, pending: c_uint) -> c_uint
             if !s.has_tag(&tag) {
                 continue;
             }
-            let mut t = s.clone();
+            let mut t = s;
             if !t.forward_to_tag_toggle(Some(&tag)) || t >= e {
                 styles |= 1 << k;
             }
@@ -184,7 +184,7 @@ pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut c_uint
     };
     let Some(tag) = canvas_text_style_tag(buffer, k) else { return };
     let mut all = true;
-    let mut i = s.clone();
+    let mut i = s;
     while i < e {
         if !i.has_tag(&tag) {
             all = false;
@@ -248,7 +248,7 @@ fn line_indent_level(buffer: &TextBuffer, line_iter: &TextIter) -> c_int {
 pub fn canvas_text_indent(buffer: &TextBuffer, step: c_int) {
     let (s, e) = buffer.selection_bounds().unwrap_or_else(|| {
         let s = cursor_iter(buffer);
-        (s.clone(), s)
+        (s, s)
     });
     let start_line = s.line();
     let end_line = e.line();
@@ -282,9 +282,9 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// Replace the character after the bracket at byte offset at of the line
 /// with what (one character)
 fn set_box_char(buffer: &TextBuffer, line_start: &TextIter, at: usize, what: &str) {
-    let mut c1 = line_start.clone();
+    let mut c1 = *line_start;
     c1.forward_chars(at as c_int + 1);
-    let mut c2 = c1.clone();
+    let mut c2 = c1;
     c2.forward_char();
     buffer.delete(&mut c1, &mut c2);
     buffer.insert(&mut c1, what);
@@ -328,7 +328,7 @@ fn iter_at_location(view: &TextView, x: c_int, y: c_int) -> TextIter {
 pub fn canvas_text_click_checkbox(view: &TextView, x: f64, y: f64) -> bool {
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
     let iter = iter_at_location(view, bx, by);
-    let mut line_start = iter.clone();
+    let mut line_start = iter;
     line_start.set_line_offset(0);
     let line_end = line_end_of(&line_start);
     let line = iter_text(&line_start, &line_end);
@@ -363,7 +363,7 @@ fn insert_at_cursor(buffer: &TextBuffer, text: &[u8]) {
 pub fn canvas_text_handle_enter(view: &TextView) -> bool {
     let buffer = view.buffer();
     let mut iter = cursor_iter(&buffer);
-    let mut line_start = iter.clone();
+    let mut line_start = iter;
     line_start.set_line_offset(0);
 
     let line = iter_text(&line_start, &iter);

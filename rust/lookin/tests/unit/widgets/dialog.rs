@@ -168,7 +168,7 @@ fn escape() {
     let keys = (0..controllers.n_items())
         .filter_map(|i| controllers.item(i))
         .filter_map(|c| c.downcast::<gtk4::EventControllerKey>().ok())
-        .last()
+        .next_back()
         .expect("a key controller");
     let handled: bool = keys.emit_by_name("key-pressed", &[&gtk4::gdk::Key::a.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
     assert!(!handled);

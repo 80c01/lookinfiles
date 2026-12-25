@@ -192,8 +192,8 @@ pub fn cleanup() {
 
 /// Start the server of tab and wait until it is ready
 pub fn ready(app: App, tab: &Tab) {
-    assert!(code_intel_provides(app, &tab, CODE_INTEL_START, None));
-    spin_until(|| code_intel_provides(app, &tab, CODE_INTEL_READY, None));
+    assert!(code_intel_provides(app, tab, CODE_INTEL_START, None));
+    spin_until(|| code_intel_provides(app, tab, CODE_INTEL_READY, None));
 }
 
 /// The fake server serves the languages of keys from now on (lsp.ini keys,

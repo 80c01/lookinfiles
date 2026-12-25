@@ -163,8 +163,8 @@ fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
     add(tr_text("On disk"), size(st.disk));
     add(tr_text("Files"), st.n_files.to_string());
     add(tr_text("Folders"), st.n_dirs.to_string());
-    if st.n_files > 0 {
-        add(tr_text("Average file"), size(st.size / st.n_files));
+    if let Some(average) = st.size.checked_div(st.n_files) {
+        add(tr_text("Average file"), size(average));
     }
     if st.n_empty_files > 0 {
         add(tr_text("Empty files"), st.n_empty_files.to_string());

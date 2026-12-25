@@ -189,7 +189,7 @@ fn on_message(tab: &Tab, message: &CStr) {
 
 fn on_found(t: &Tab, m: Option<&lookin::code::code_index::CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>,
             data: usize) {
-    assert!(std::rc::Rc::ptr_eq(&t, &tab()));
+    assert!(std::rc::Rc::ptr_eq(t, &tab()));
     log_push(&format!("found {} ", data as i32));
     if let Some(m) = m {
         log_rooted(m.path.to_str().unwrap());
@@ -258,7 +258,7 @@ fn buffer_text(text: &str) {
 }
 
 fn is_code_of(t: &Tab) -> bool {
-    code_nav_is_code(&t)
+    code_nav_is_code(t)
 }
 
 fn goto_definition(declaration: bool) -> bool {

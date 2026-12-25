@@ -941,7 +941,7 @@ pub fn git_history_new(app: App) -> GitHistory {
     paned.set_position(220);
 
     let inner = Rc::new(Inner {
-        app: app,
+        app,
         widget: paned.clone(),
         store,
         selection: selection.clone(),

@@ -658,7 +658,7 @@ fn save() {
     w.tab.path.set(path.to_str().map(str::as_bytes));
     w.tab.final_break.set(Some(c"\n"));
     w.tab.line_ending.set(Some(c"Unix (LF)"));
-    list_set(&w.app.editors, &[w.tab.clone()]);
+    list_set(&w.app.editors, std::slice::from_ref(&w.tab));
     set_contents(&path, "older text
 ");
     editor_watch_record(&w.tab); // as opened from it: no conflict

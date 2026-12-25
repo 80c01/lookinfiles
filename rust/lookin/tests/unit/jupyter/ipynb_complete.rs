@@ -106,8 +106,8 @@ fn insert(t: &IpynbTab, index: u32, text: &str) {
 
 /// The list's popover on the tab's root, or None
 fn list_popover(t: &IpynbTab) -> Option<Popover> {
-    let popovers = children(root(t)).into_iter().filter_map(|c| c.downcast::<Popover>().ok());
-    popovers.filter(|p| has_class(p, "ipynb-complete")).next()
+    let mut popovers = children(root(t)).into_iter().filter_map(|c| c.downcast::<Popover>().ok());
+    popovers.find(|p| has_class(p, "ipynb-complete"))
 }
 
 fn list_shown(t: &IpynbTab) -> bool {

@@ -147,7 +147,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     append(&ed_nb, &page, Some(&label));
     t.container.set(Some(page.upcast_ref()));
     t.nb.set(Some(ed_nb.upcast_ref()));
-    list_set(&app.editors, &[t.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&t));
     win.set_child(Some(&root));
     win.present();
     wait_ms(50);

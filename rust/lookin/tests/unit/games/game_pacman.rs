@@ -54,12 +54,12 @@ fn built() {
     }
     let w = new_world();
     let header = &first(&w.tab);
-    let title = &first(&header);
+    let title = &first(header);
     assert_eq!(markup(title), "<b>PAC-MAN</b>");
     assert_eq!(label(&w.score), "Score: 0   High: 1000   Lives: 3");
     assert_eq!(label(&w.status), "");
     let pause = &next(&w.status);
-    let restart = &next(&pause);
+    let restart = &next(pause);
     assert_eq!(button_label(pause), "Pause (P)");
     assert_eq!(button_label(restart), "Restart (R)");
     assert!(!pause.is_focusable());

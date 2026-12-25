@@ -57,6 +57,19 @@ functions on raw pointers, GLib memory); new code may be idiomatic Rust.
   `GSubprocessFlags` bit silences a pipe without any error. A constant of
   the project is defined once, in its module, and used from there.
 
+## Lints and checks
+
+- `make check` runs `make clippy`: every default lint of clippy is an error,
+  except the few listed in `rust/Cargo.toml` (`[workspace.lints.clippy]`),
+  each with its reason. Fix the code rather than add an `#[allow]`; one that
+  is needed says why.
+- `tools/rust_msrv_check.sh` checks the code (about 20 seconds once warm)
+  with the latest stable Rust, the minimum version, no build option, all of
+  them, and the program for Windows. Run it after a change under
+  `#[cfg(...)]` or to a C type: `c_long` and `c_ulong` have 32 bits there.
+  It needs `rustup toolchain install stable 1.83`, `rustup target add
+  --toolchain stable x86_64-pc-windows-gnu` and `x86_64-w64-mingw32-gcc`.
+
 ## Shared state: ownership and borrows
 
 The whole application runs on the GTK thread and shares these values

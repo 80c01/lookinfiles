@@ -129,7 +129,7 @@ fn world_new(file: &str) -> World {
     let project = PROJECT.with_borrow(PathBuf::clone);
     app.base_dir.set(project.to_str().map(str::as_bytes));
     let tab = buffer_tab(None, project.join(file).to_str().unwrap(), "");
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     // The preview notebook: where editor_open_at opens a file
     let nb = new_notebook(app);
     label_page(&nb, "preview", "preview");
@@ -149,7 +149,7 @@ fn world_free(w: World) {
     list_remove(&w.app.editors, &w.tab);
     let tabs = w.app.editors.borrow().clone();
     editor_free_tabs(w.app, tabs, 1);
-    list_set(&w.app.editors, &[w.tab.clone()]);
+    list_set(&w.app.editors, std::slice::from_ref(&w.tab));
     w.win.destroy();
     spin(20);
     w.app.editors.borrow_mut().clear();

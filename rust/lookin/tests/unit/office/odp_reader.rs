@@ -679,7 +679,7 @@ fn viewbox(v: Option<&str>, b: &mut [f64; 4]) -> bool {
 
 fn svg_path() {
     let steps = svg("M10 20 h30 v10 l-5 5 c1 1 2 2 3 3 z", 10.0, 20.0);
-    assert!(!steps.0.is_none());
+    assert!(steps.0.is_some());
     assert_eq!(steps.len(), 6);
     let st = &steps.all()[2];
     assert_eq!(st.op, SLIDE_PATH_LINE);

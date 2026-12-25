@@ -316,7 +316,7 @@ fn page_data() {
     }
     let p = &label_new("p").upcast::<Widget>();
     assert!(!page_is_movable(p));
-    page_set_movable(&p);
+    page_set_movable(p);
     assert!(page_is_movable(p));
     assert!(page_file(p).is_none());
     page_set_file(p, Some(b"/a/b.c"));
@@ -353,7 +353,7 @@ fn notebooks() {
     assert!(nb.hexpands() && nb.vexpands());
     assert!(nb.is_scrollable());
     assert_eq!(nb.group_name().as_deref(), Some("editor-tabs"));
-    assert_eq!(HOOKED.take(), [nb.clone()]);
+    assert_eq!(HOOKED.take(), std::slice::from_ref(&nb));
     assert!(!get_data_ptr(&nb, c"tab-drop").is_null());
     assert!(!get_data_ptr(&notebook(app), c"tab-drop").is_null());
     editor_set_notebook_hook(None);
@@ -492,7 +492,7 @@ fn cleanup() {
     let app = w.app;
     // Ignored: the preview, no parent
     cleanup_notebook(app, notebook(app).upcast_ref());
-    assert!(parent(&notebook(app)) == slot(&app.viewer_box));
+    assert!(parent(notebook(app)) == slot(&app.viewer_box));
     let loose = Notebook::new();
     cleanup_notebook(app, loose.upcast_ref());
     // In the box: removed, editor_notebook cleared
@@ -545,31 +545,31 @@ fn visibility() {
     let app = w.app;
     // Nothing in the panel: hidden
     editor_update_panel_visibilities(app);
-    assert!(!visible(&slot(&app.editor_box)));
+    assert!(!visible(slot(&app.editor_box)));
     assert!(!app.editor_dedicated.get());
     assert!(!app.workspaces[0].editor_dedicated.get());
-    assert!(visible(&slot(&app.editor_paned))); // the preview shows
+    assert!(visible(slot(&app.editor_paned))); // the preview shows
     assert_log("chrome;rebuilt;");
     // A tab there: shown
     let nb = panel_notebook(app);
     let t = tab_new(app, "t", &nb);
     editor_update_panel_visibilities(app);
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     assert!(app.editor_dedicated.get());
     assert!(app.workspaces[0].editor_dedicated.get());
     assert!(!app.workspaces[1].editor_dedicated.get());
     // a tab of the preview does not count
     t.nb.set(app.notebook.get().as_ref());
     editor_update_panel_visibilities(app);
-    assert!(visible(&slot(&app.editor_box))); // its page is still there
+    assert!(visible(slot(&app.editor_box))); // its page is still there
     nb.remove_page(Some(0));
     t.nb.clear();
     editor_update_panel_visibilities(app);
-    assert!(!visible(&slot(&app.editor_box)));
+    assert!(!visible(slot(&app.editor_box)));
     // A page other than a tab keeps it
     page_in("term", &nb);
     editor_update_panel_visibilities(app);
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     nb.remove_page(Some(0));
     // A tab in a notebook outside the box counts
     t.nb.set(Some(w.term_nb.upcast_ref()));
@@ -591,14 +591,14 @@ fn visibility() {
     log_clear();
     GtkWindowExt::set_focus(&w.win, None::<&Widget>);
     editor_update_panel_visibilities(app);
-    assert!(visible(&slot(&app.left_vbox)));
+    assert!(visible(slot(&app.left_vbox)));
     assert!(app.workspaces[0].files_vis.get());
     assert!(!app.workspaces[1].files_vis.get());
     assert_ne!(app_layout_held(app), 0);
     assert!(focused(&w, &slot(&app.tree_view)));
     app_layout_release(app);
     spin(20);
-    assert!(!visible(&slot(&app.editor_paned))); // neither preview nor panel
+    assert!(!visible(slot(&app.editor_paned))); // neither preview nor panel
     assert_log("chrome;rebuilt;");
     // Not while a workspace switches; not when another panel shows
     let cases: [(bool, bool, bool, bool); 4] =
@@ -611,10 +611,10 @@ fn visibility() {
         slot(&app.viewer_box).set_visible(viewer);
         slot(&app.term_scroll).set_visible(terms);
         editor_update_panel_visibilities(app);
-        assert_eq!(visible(&slot(&app.left_vbox)), left);
+        assert_eq!(visible(slot(&app.left_vbox)), left);
         assert!(!app.workspaces[0].files_vis.get());
         assert_eq!(app_layout_held(app), 0);
-        assert_eq!(visible(&slot(&app.editor_paned)), viewer);
+        assert_eq!(visible(slot(&app.editor_paned)), viewer);
     }
     app.switching_ws.set(false);
     // Without the boxes: no crash; the explorer box alone
@@ -625,7 +625,7 @@ fn visibility() {
     app.term_scroll.clear();
     app.tree_view.clear();
     editor_update_panel_visibilities(app);
-    assert!(visible(&slot(&app.left_vbox)));
+    assert!(visible(slot(&app.left_vbox)));
     app.viewer_box.set(Some(&viewer));
     app.term_scroll.set(Some(&terms));
     app.tree_view.set(Some(&tree));
@@ -736,7 +736,7 @@ fn move_tab() {
     // The preview left empty of tabs is never removed
     move_tab_to(app, &t, &notebook(app), -1, true);
     move_tab_to(app, &t, &c, 1, true);
-    assert!(parent(&notebook(app)) == slot(&app.viewer_box));
+    assert!(parent(notebook(app)) == slot(&app.viewer_box));
     assert_pages(&c, "v t* u");
     // Its notebook wrong: found in the preview
     set_current(&c, 0);
@@ -775,10 +775,10 @@ fn dedicated() {
     app.set_last_focused(Some(&t));
     editor_move_tab_dedicated(app, None);
     assert!(app.editor_notebook.is_set());
-    assert!(parent(&panel_nb(app)) == slot(&app.editor_box));
+    assert!(parent(panel_nb(app)) == slot(&app.editor_box));
     assert_pages(&panel_nb(app), "t*");
     assert_pages(&notebook(app), "preview* u");
-    assert!(visible(&slot(&app.editor_box)));
+    assert!(visible(slot(&app.editor_box)));
     // The panel's first notebook when editor_notebook is unset
     let first = panel_nb(app);
     app.editor_notebook.clear();
@@ -791,7 +791,7 @@ fn dedicated() {
     editor_move_tab_dedicated(app, Some(&t));
     assert_pages(&notebook(app), "preview u t*");
     assert_eq!(n_notebooks(app), 0);
-    assert!(!visible(&slot(&app.editor_box)));
+    assert!(!visible(slot(&app.editor_box)));
     // No notebook at all: nothing
     t.nb.clear();
     let preview = notebook(app);
@@ -920,11 +920,11 @@ fn pages() {
     let gp = page_new("g");
     add_like(app, &gp, "g");
     assert_pages(&notebook(app), "preview p g*");
-    assert!(visible(&slot(&app.viewer_box)));
+    assert!(visible(slot(&app.viewer_box)));
     assert_ne!(app_layout_held(app), 0);
     app_layout_release(app);
     assert!(log_now().ends_with("layout;chrome;rebuilt;"));
-    assert!(visible(&slot(&app.editor_box))); // the panel's pages shown again
+    assert!(visible(slot(&app.editor_box))); // the panel's pages shown again
     slot(&app.editor_box).set_visible(false);
     log_clear();
     add_like(app, &page_new("h"), "h");
@@ -966,7 +966,7 @@ fn pages() {
     notebook(app).remove_page(Some(2));
     notebook(app).remove_page(Some(1));
     take_out_page(app, &notebook(app).nth_page(Some(0)).unwrap());
-    assert!(parent(&notebook(app)) == slot(&app.viewer_box)); // the preview stays
+    assert!(parent(notebook(app)) == slot(&app.viewer_box)); // the preview stays
     world_free(&w);
 }
 
@@ -987,7 +987,7 @@ fn other_pages() {
     page_in("a", &notebook(app));
     page_in("b", &notebook(app));
     assert_ne!(editor_has_dockable_tabs(app), 0);
-    list_set(&app.editors, &[t.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&t));
     page_set_movable(&slot(&t.container)); // still a tab: never taken
     // To the panel: the pages but the tabs; the preview on its first page
     set_current(&notebook(app), 2);
@@ -1069,7 +1069,7 @@ fn page_directions() {
     assert!(move_page_direction(app, &p, EDITOR_MOVE_LEFT));
     assert_pages(&notebook(app), "preview t fixed p*");
     assert_eq!(n_notebooks(app), 0);
-    assert!(!visible(&slot(&app.editor_box)));
+    assert!(!visible(slot(&app.editor_box)));
     // Two pages: splits, then to the neighbours
     assert!(move_page_direction(app, &p, EDITOR_MOVE_DOWN));
     let a = panel_nb(app);

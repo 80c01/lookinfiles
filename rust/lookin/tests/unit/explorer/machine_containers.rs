@@ -418,7 +418,7 @@ fn listed_once() {
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn owns_selected() -> bool {
@@ -430,7 +430,7 @@ fn selected_machine_row() -> Option<RowObj> {
 }
 
 fn is_expanded(row: &RowObj) -> bool {
-    tree().is_expanded(&row)
+    tree().is_expanded(row)
 }
 
 fn call(f: fn(App)) {

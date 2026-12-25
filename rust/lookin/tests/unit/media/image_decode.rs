@@ -90,7 +90,7 @@ fn size(raw: bool, zoom: f64, box_w: c_int, box_h: c_int) -> ImageDecodeSize {
     ImageDecodeSize { render_raw: raw, zoom, box_w, box_h }
 }
 
-fn start(path: &PathBuf, name: &str, size: &ImageDecodeSize, cancellable: Option<&gtk4::gio::Cancellable>,
+fn start(path: &std::path::Path, name: &str, size: &ImageDecodeSize, cancellable: Option<&gtk4::gio::Cancellable>,
          rq: &mut Request) {
     let guard = Destroyed(rq.0.clone());
     image_decode_async(path.to_str().unwrap().as_bytes(), name.as_bytes(), size, cancellable, move |d| {
@@ -100,7 +100,7 @@ fn start(path: &PathBuf, name: &str, size: &ImageDecodeSize, cancellable: Option
     });
 }
 
-fn decode(path: &PathBuf, size: ImageDecodeSize, rq: &mut Request) {
+fn decode(path: &std::path::Path, size: ImageDecodeSize, rq: &mut Request) {
     let name = path.file_name().unwrap().to_str().unwrap().to_owned();
     start(path, &name, &size, None, rq);
     wait_for(rq);
@@ -178,7 +178,7 @@ fn tex_w(t: &gtk4::gdk::Texture) -> c_int {
     t.width()
 }
 
-fn whole(path: &PathBuf) -> Option<gtk4::gdk::Texture> {
+fn whole(path: &std::path::Path) -> Option<gtk4::gdk::Texture> {
     image_decode_whole(path.to_str().unwrap().as_bytes())
 }
 
@@ -193,7 +193,7 @@ fn png() {
     assert_eq!(rq.got().fmt_upper.as_deref(), Some("PNG"));
     assert_eq!(rq.got().orig_w, 40);
     assert_eq!(rq.got().target_w, 40);
-    assert_eq!(rq.got().is_fitted, false);
+    assert!(!rq.got().is_fitted);
     assert!(rq.got().details.is_empty());
     assert_eq!(tex_w(rq.got().texture.as_ref().unwrap()), 40);
     assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 2, 2), 'r');
@@ -210,11 +210,11 @@ fn png() {
     rq.clear();
     // A narrow box (100 and less) is taken as 700 wide: 40 x 20 is as it is
     decode(&path, size(false, 1.0, 60, 150), &mut rq);
-    assert_eq!(rq.got().is_fitted, false);
+    assert!(!rq.got().is_fitted);
     rq.clear();
     // A small box (100 and less): fitted to 700 x 500, so 1:1 here
     decode(&path, size(false, 1.0, 100, 100), &mut rq);
-    assert_eq!(rq.got().is_fitted, false);
+    assert!(!rq.got().is_fitted);
     rq.clear();
     // Zoomed twice: decoded whole and kept, then scaled from it
     decode(&path, size(true, 2.0, 60, 150), &mut rq);

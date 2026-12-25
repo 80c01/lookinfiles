@@ -22,7 +22,7 @@ fn number() {
     // One comma: digit group or decimal mark
     assert_eq!(n("1,250", b','), Some(1250.0));
     assert_eq!(n("1,250", b';'), Some(1.25));
-    assert_eq!(n("3,14", b'\t'), Some(3.14));
+    assert_eq!(n("3,25", b'\t'), Some(3.25));
     assert_eq!(n("1 250,50", b';'), Some(1250.5));
     assert_eq!(n("2026-09-14", b','), None);
     assert_eq!(n("", b','), None);

@@ -5,6 +5,8 @@
 //! exercises real subprocess spawning, ticket file handling, framing, flow
 //! control, real PTY raw mode/resize, and exit status propagation.
 
+#![allow(clippy::missing_transmute_annotations, clippy::while_immutable_condition)] // set by the C callbacks
+
 use crate::support::Suite;
 
 #[cfg(have_libssh)]

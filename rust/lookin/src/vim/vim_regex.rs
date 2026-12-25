@@ -284,9 +284,7 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
             _ => append_literal(&mut out, c),
         }
     }
-    for _ in 0..open_lookahead {
-        out.push(b')');
-    }
+    out.resize(out.len() + open_lookahead, b')');
     out
 }
 

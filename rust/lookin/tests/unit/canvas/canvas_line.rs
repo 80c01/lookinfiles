@@ -199,8 +199,8 @@ fn handles() {
 /// The middle of segment i of the line as it is
 fn middle_of(x: &CanvasItemRef, i: u32) -> (f64, f64) {
     let pts = get_points(x);
-    let m = curve_mid(&pts, i);
-    m
+    
+    curve_mid(&pts, i)
 }
 
 fn insert(x: Option<&CanvasItemRef>, seg: u32) -> c_int {

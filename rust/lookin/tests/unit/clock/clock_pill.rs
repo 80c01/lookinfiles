@@ -189,7 +189,7 @@ fn popover() {
     assert_eq!(text_of(t1), "15:00");
     assert!(popover_of(t1).is_none());
     // The clock opens timer 1's page too; Off hides the timer
-    click(&child(pill, 0));
+    click(child(pill, 0));
     spin(50);
     let popover = popover_of(&child(pill, 0));
     let page = &visible_page(popover);
@@ -199,7 +199,7 @@ fn popover() {
     spin(50);
     assert!(!visible(t1));
     // A time of day: wrong, then right
-    click(&child(pill, 0));
+    click(child(pill, 0));
     spin(50);
     let popover = popover_of(&child(pill, 0));
     let page = &visible_page(popover);

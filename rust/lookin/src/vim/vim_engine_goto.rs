@@ -20,7 +20,7 @@ pub fn match_near(e: &VimEngine, forward: bool, past: bool) -> Option<(It, It)> 
     let re = compile(e, &pat, false)?;
     let at = cursor(e).off();
     let extra = c_int::from(past);
-    let all = match_offsets(&gbuf(e), &re);
+    let all = match_offsets(gbuf(e), &re);
     let wrap = e.opt.get().wrapscan != 0;
     let found = if forward {
         all.iter().find(|m| m.1 > at + extra).or(all.first().filter(|_| wrap))
@@ -40,7 +40,7 @@ pub fn match_near(e: &VimEngine, forward: bool, past: bool) -> Option<(It, It)> 
 pub fn match_range(e: &VimEngine, forward: bool) -> Option<VimRange> {
     let (s, t) = match_near(e, forward, false)?;
     let mut last = t;
-    if t.cmp(&s) > 0 {
+    if t > s {
         last.back();
     }
     Some(VimRange { ty: REG_CHAR, start: s.off(), end: t.off(), cursor: s.off(), line1: s.line(), line2: last.line(), ..VimRange::default() })

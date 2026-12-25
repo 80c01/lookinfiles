@@ -86,12 +86,12 @@ fn busy(row: &RowObj) -> bool {
 
 fn wait_listed(row: &RowObj) {
     for _ in 0..500 {
-        if !busy(&row) {
+        if !busy(row) {
             break;
         }
         wait_ms(10);
     }
-    assert!(!busy(&row));
+    assert!(!busy(row));
     wait_ms(20);
 }
 
@@ -155,7 +155,7 @@ fn child(row: &RowObj, i: u32) -> RowObj {
 /// The rows under row: "type label [path after '!/'] *loaded ~glyph"
 fn dump(out: &mut String, row: &RowObj, depth: usize) {
     for i in 0..n_children(row) {
-        let c = child(&row, i);
+        let c = child(row, i);
         let (path, ty, label, glyph, loaded) = (c.path(), c.type_name(), c.label(), c.glyph(), c.loaded());
         out.push_str(&format!("{:w$}{} '{}'", "", ty, label, w = depth * 2));
         if let Some(bang) = path.find("!/") {
@@ -174,12 +174,12 @@ fn dump(out: &mut String, row: &RowObj, depth: usize) {
 
 fn rows(row: &RowObj) -> String {
     let mut out = String::new();
-    dump(&mut out, &row, 0);
+    dump(&mut out, row, 0);
     out
 }
 
 fn assert_rows(row: &RowObj, want: &str) {
-    assert_eq!(rows(&row), want);
+    assert_eq!(rows(row), want);
 }
 
 fn find(row: &RowObj, name: &str) -> RowObj {
@@ -237,11 +237,11 @@ fn toggled(row: &RowObj, expanded: bool) -> bool {
 }
 
 fn expand(row: &RowObj, expanded: bool) {
-    tree().set_expanded(&row, expanded);
+    tree().set_expanded(row, expanded);
 }
 
 fn select(row: &RowObj) -> bool {
-    tree().select(&row)
+    tree().select(row)
 }
 
 fn loaded(row: &RowObj) -> bool {
@@ -412,7 +412,7 @@ fn resolve_row(row: &RowObj) -> Option<String> {
 
 /// Resolved once extracted (NULL while in flight)
 fn resolved(row: &RowObj) -> bool {
-    resolve_row(&row).is_some()
+    resolve_row(row).is_some()
 }
 
 fn resolve() {

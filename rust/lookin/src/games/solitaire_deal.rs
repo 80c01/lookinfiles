@@ -105,7 +105,7 @@ impl Table {
             cards.by_ref().take(i + 1).for_each(|c| col.push(c));
             col.down = i;
         }
-        Table { columns, foundations: [0; 4], stock: cards.fold(0, |set, c| set | 1 << c) }
+        Table { columns, foundations: [0; 4], stock: cards.fold(0, |set, c| set | (1 << c)) }
     }
 
     pub fn column_len(&self, i: usize) -> usize {
@@ -185,7 +185,7 @@ impl Table {
         })
     }
 
-    fn from_stock(&self) -> impl Iterator<Item = Move> + '_ {
+    fn stock_moves(&self) -> impl Iterator<Item = Move> + '_ {
         self.stock_cards().flat_map(move |c| self.targets(c).map(move |to| Move::Column { from: Source::Stock(c), count: 1, to }))
     }
 
@@ -204,7 +204,7 @@ impl Table {
                 }
             }
         }
-        moves.extend(self.from_stock());
+        moves.extend(self.stock_moves());
         moves.extend(self.ups().map(|(from, _)| Move::Foundation(from)));
         let mut runs: Vec<Move> = self.runs().collect();
         runs.sort_by_key(|m| match m {
@@ -263,12 +263,12 @@ fn simple_play(deck: &Deck, rand: &mut GameRand) -> bool {
             moves.extend(table.runs().filter(|m| matches!(m, Move::Column { from: Source::Column(i), .. } if table.columns[*i].down > 0)));
         }
         if moves.is_empty() {
-            moves.extend(table.from_stock());
+            moves.extend(table.stock_moves());
         }
         if moves.is_empty() {
             return table.won();
         }
-        table.play(moves[rand.next() as usize % moves.len()]);
+        table.play(moves[rand.rand() as usize % moves.len()]);
     }
 }
 
@@ -292,7 +292,7 @@ pub fn level_of(simple_wins: u32) -> Option<Level> {
 pub fn shuffled(rand: &mut GameRand) -> Deck {
     let mut deck: Deck = std::array::from_fn(|i| i as u8);
     for i in (1..deck.len()).rev() {
-        deck.swap(i, rand.next() as usize % (i + 1));
+        deck.swap(i, rand.rand() as usize % (i + 1));
     }
     deck
 }

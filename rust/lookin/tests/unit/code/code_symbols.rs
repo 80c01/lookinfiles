@@ -77,7 +77,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
     let app = app_new();
     let tab = buffer_tab(None, path, content);
     cursor_at_line(&tab, cursor_line, 0);
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     let win = keep(Window::new());
     win.set_default_size(800, 600);
     win.set_child(Some(&window_overlay_new(Some(Label::new(Some("editor")).upcast_ref()))));

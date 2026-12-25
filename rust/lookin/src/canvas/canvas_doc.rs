@@ -378,7 +378,7 @@ pub fn canvas_doc_angle(a: f64) -> f64 {
         a += 360.0;
     }
     // Almost straight (or 360 after rounding): straight
-    if a < 0.05 || a > 359.95 {
+    if !(0.05..=359.95).contains(&a) {
         0.0
     } else {
         a

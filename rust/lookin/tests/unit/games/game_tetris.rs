@@ -46,13 +46,13 @@ fn built() {
     }
     let w = new_world();
     let header = &first(&w.tab);
-    let title = &first(&header);
+    let title = &first(header);
     assert_eq!(markup(title), "<b>TETRIS</b>");
     assert!(to::<gtk4::Label>(&title).uses_markup());
     assert_eq!(label(&w.score), "Score: 0   High: 5000   Lines: 0   Level: 1");
     assert_eq!(label(&w.status), "");
     let pause = &next(&w.status);
-    let restart = &next(&pause);
+    let restart = &next(pause);
     assert_eq!(button_label(pause), "Pause (P)");
     assert_eq!(button_label(restart), "Restart (R)");
     assert!(!pause.is_focusable());
@@ -140,7 +140,7 @@ fn drops() {
     press(&w, gdk::GDK_KEY_space, 0);
     gtk4::prelude::GtkWindowExt::set_focus(&w.win, None::<&gtk4::Widget>);
     let restart = &last(first(&w.tab));
-    click(&restart);
+    click(restart);
     fire(&w, 1);
     assert_eq!(score_of(&w), 0);
     assert!(board_focused(&w));

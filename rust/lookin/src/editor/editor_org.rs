@@ -662,8 +662,7 @@ fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
         }
         return;
     }
-    let mut ts = OrgTimestamp::default();
-    ts.active = (data.first() != Some(&b'[')) as Gboolean;
+    let mut ts = OrgTimestamp { active: (data.first() != Some(&b'[')) as Gboolean, ..Default::default() };
     let Some(now) = crate::test_hooks::now_local() else { return };
     let ok = org_time::org_timestamp_read(Some(text), &now, &mut ts);
     if ok && with_time && ts.has_time == FALSE {
@@ -1075,7 +1074,7 @@ fn run_simple(tab: &Tab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
 
 /// The item at line has a checkbox
 fn item_has_checkbox(lines: &[Vec<u8>], item: c_int) -> bool {
-    item >= 0 && org_list::org_item_parse(org_doc::org_line(&lines, item)).is_some_and(|it| it.checkbox != 0)
+    item >= 0 && org_list::org_item_parse(org_doc::org_line(lines, item)).is_some_and(|it| it.checkbox != 0)
 }
 
 /// C-c C-c: what makes sense on the cursor line

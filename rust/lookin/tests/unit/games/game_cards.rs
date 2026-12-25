@@ -127,7 +127,7 @@ fn built() {
         assert!(w.label.hexpands());
         let sol = sol_bar(&w);
         let sw = &next(next(&w.label));
-        let new_game = &next(&sw);
+        let new_game = &next(sw);
         assert_eq!(sol.restart.label().as_deref(), Some("Restart"));
         assert_eq!(sol.undo.label().as_deref(), Some("Undo (U)"));
         assert_eq!((sol.levels.selected(), sol.levels.model().map(|m| m.n_items())), (0, Some(4)));

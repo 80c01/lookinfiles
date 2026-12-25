@@ -380,7 +380,7 @@ impl ZorkGame {
         }
         // Take / Get
         else if lower.starts_with("take ") || lower.starts_with("get ") {
-            let target = if lower.starts_with("take ") { &lower[5..] } else { &lower[4..] };
+            let target = lower.strip_prefix("take ").unwrap_or_else(|| &lower[4..]);
             let mut found = false;
             for i in 0..MAX_ITEMS {
                 // An item without a name matches nothing (strstr(NULL) in the C)

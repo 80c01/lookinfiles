@@ -154,7 +154,7 @@ fn content() {
     assert_eq!(a.matches, 1);
     assert_eq!(a.line, 0);
     assert_eq!(a.column, 4);
-    assert_eq!(a.text.as_ref().map(|t| s(t)), Some("int needle;"));
+    assert_eq!(a.text.as_ref().map(s), Some("int needle;"));
     let m = &list[2];
     assert!(s(&m.path).ends_with("/src/main.c"));
     assert_eq!(m.matches, 2);

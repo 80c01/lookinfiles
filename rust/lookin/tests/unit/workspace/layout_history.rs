@@ -194,7 +194,7 @@ mod vte {
         let left = &notebook_of(&a);
         settle_history();
         let without_c = length(0);
-        let c = tab_in(&left);
+        let c = tab_in(left);
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         wait_length(0, without_c + 1);
         settle_history();

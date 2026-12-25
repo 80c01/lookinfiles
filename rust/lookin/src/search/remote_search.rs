@@ -157,7 +157,7 @@ pub fn remote_search_parse_lines(root: &[u8], d: &[u8], query: &[u8], opts: &Tex
         if last_rel != Some(rel) {
             last_rel = Some(rel);
             last_full = glib::build_filename(root, rel);
-            last_kept = keep.as_mut().map_or(true, |k| k(rel));
+            last_kept = keep.as_mut().is_none_or(|k| k(rel));
             if last_kept {
                 stats.searched += 1;
             }

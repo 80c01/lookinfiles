@@ -106,7 +106,7 @@ fn switch() {
     let views = &disk_usage_views_new(DiskUsageWheelHandlers::default(), None);
     let win = window(views);
     assert!(views.has_css_class("du-views"));
-    let switcher = &first(&views);
+    let switcher = &first(views);
     assert!(switcher.has_css_class("linked"));
     assert!(switcher.has_css_class("du-switcher"));
     assert_eq!(label(button(views, 0)), "Treemap");

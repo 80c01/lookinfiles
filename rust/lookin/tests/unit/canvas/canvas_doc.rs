@@ -93,7 +93,7 @@ fn xml_round_trip() {
     assert_eq!(back.blocks.len(), 2);
     let bt = &back.blocks[0];
     assert_eq!(bt.kind, CANVAS_BLOCK_TEXT);
-    assert_eq!(Some(bt.text.as_str()), Some((&doc.blocks[0]).text.as_str()));
+    assert_eq!(Some(bt.text.as_str()), Some(doc.blocks[0].text.as_str()));
     assert_eq!(bt.x, 40);
     assert_eq!(bt.w, 320);
     assert_eq!(bt.h, 0);
@@ -375,9 +375,9 @@ fn ids_and_bindings() {
     assert!(back.blocks[1].locked);
     assert!(!ba.locked);
     assert_eq!(ba.group, 4);
-    assert_eq!((&back.blocks[0]).group, 0);
+    assert_eq!(back.blocks[0].group, 0);
     assert!(xml.contains("<shape id=\"2\" locked=\"1\" group=\"4\" angle=\"30.0\" type=\"rect\""));
-    approx((&back.blocks[1]).angle, 30.0, 1e-9);
+    approx(back.blocks[1].angle, 30.0, 1e-9);
     approx(ba.angle, 0.0, 1e-9);
     approx(canvas_doc_angle(-90.0), 270.0, 1e-9);
     approx(canvas_doc_angle(359.99), 0.0, 1e-9);
@@ -392,7 +392,7 @@ fn ids_and_bindings() {
         "</canvas>"
     );
     let odd = parse(page).expect("no error");
-    let (i0, i1, i2) = ((&odd.blocks[0]).id, (&odd.blocks[1]).id, (&odd.blocks[2]).id);
+    let (i0, i1, i2) = (odd.blocks[0].id, odd.blocks[1].id, odd.blocks[2].id);
     assert_eq!(i0, 7);
     assert!(i1 > 0);
     assert!(i2 > 0);
@@ -410,8 +410,8 @@ fn shape_label() {
     let xml = doc.to_xml();
     assert!(xml.contains("label=\"Plan &amp; build&#10;&lt;v2&gt;\"/>"));
     let back = parse(&xml).expect("no error");
-    assert_eq!(Some((&back.blocks[0]).text.as_str()), Some("Plan & build\n<v2>"));
-    assert!((&back.blocks[1]).text.is_empty());
+    assert_eq!(Some(back.blocks[0].text.as_str()), Some("Plan & build\n<v2>"));
+    assert!(back.blocks[1].text.is_empty());
     assert_eq!(xml, back.to_xml());
 
     // Markdown: the label; a shape without one is left out

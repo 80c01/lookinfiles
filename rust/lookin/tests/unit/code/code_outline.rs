@@ -109,7 +109,7 @@ fn world_new(name: &str, text: &str) -> World {
     let app = app_new();
     let path = PROJECT.with_borrow(|p| p.join(name));
     let tab = buffer_tab(None, path.to_str().unwrap(), text);
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     ANSWERS.with_borrow_mut(String::clear);
     DESTROYED.set(0);
     World { app, tab }
@@ -125,7 +125,7 @@ fn collect(w: &World, cancellable: Option<&Cancellable>) {
 }
 
 fn supported(tab: &Tab) -> bool {
-    code_outline_supported(&tab)
+    code_outline_supported(tab)
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";

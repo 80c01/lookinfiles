@@ -62,7 +62,7 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
         })
         .collect();
     // The last first (a stable sort, as g_array_sort())
-    list.sort_by(|a, b| (b.0, b.1, b.2, b.3).cmp(&(a.0, a.1, a.2, a.3)));
+    list.sort_by_key(|a| std::cmp::Reverse((a.0, a.1, a.2, a.3)));
 
     let lines = buf.line_count();
     buf.begin_user_action();

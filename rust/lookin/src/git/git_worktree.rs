@@ -46,14 +46,14 @@ const STATUS_CONFLICTED: u32 = 0x8000;
 
 /// The title of a group of changes, translated
 pub fn git_change_group_title(group: c_int) -> &'static CStr {
-    let title = match group {
+    
+    (match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
         GIT_CHANGE_STAGED => tr_static_cstr("Staged"),
         GIT_CHANGE_UNSTAGED => tr_static_cstr("Changes"),
         GIT_CHANGE_UNTRACKED => tr_static_cstr("Untracked"),
         _ => c"",
-    };
-    title
+    }) as _
 }
 
 fn status_letter(status: Delta) -> u8 {

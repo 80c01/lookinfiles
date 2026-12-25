@@ -140,8 +140,8 @@ fn open() {
     }
     let title = &find_class(&page(app), "sysmon-card-title");
     assert_eq!(label_text(title), "CPU");
-    let card = &parent(parent(parent(&title)));
-    let next = &next(&card); // the memory card's flow box child
+    let card = &parent(parent(parent(title)));
+    let next = &next(card); // the memory card's flow box child
     assert_eq!(label_text(find_class(next, "sysmon-card-title")), "Memory");
     assert!(has_text(&page(app), " cores, busiest at ") || has_text(&page(app), " core, busiest at "));
     // The swap bar: its colour class depends on the machine's swap use
@@ -179,11 +179,11 @@ fn close() {
     assert_eq!(n.n_pages(), 3);
     // The close button: the header's last child
     show(app);
-    let header = &first(&page(app));
+    let header = &first(page(app));
     assert!(header.has_css_class("sysmon-header"));
-    let button = &last(&header);
+    let button = &last(header);
     assert_eq!(tooltip(button).as_deref(), Some("Close System Monitor"));
-    click(&button);
+    click(button);
     spin(30);
     assert!(!is_open(app));
     // A middle click on the tab's label

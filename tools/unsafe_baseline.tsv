@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	1014	2244	307	0	0	11
+# total	1014	2243	307	0	0	11
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -14,7 +14,7 @@ rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_slots.rs	0	2	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
 rust/lookin/src/core/disk_volumes.rs	1	2	0	0	0	0
-rust/lookin/src/core/i18n.rs	3	19	0	0	0	0
+rust/lookin/src/core/i18n.rs	2	18	0	0	0	0
 rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/profile.rs	1	0	0	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	4	6	0	0	0	0
@@ -49,7 +49,7 @@ rust/lookin/src/gdk.rs	3	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	1	0	0	0	0	0
 rust/lookin/src/glib.rs	67	231	11	0	0	0
-rust/lookin/src/gtk_glue.rs	23	24	5	0	0	1
+rust/lookin/src/gtk_glue.rs	24	24	5	0	0	1
 rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
 rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0

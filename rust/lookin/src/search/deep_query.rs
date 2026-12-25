@@ -74,7 +74,7 @@ impl Default for DeepQuery {
 
 /// A text not given or only spaces
 fn blank(s: Option<&[u8]>) -> bool {
-    s.map_or(true, |b| glib::until_nul(b).iter().all(|&c| glib::is_space(c)))
+    s.is_none_or(|b| glib::until_nul(b).iter().all(|&c| glib::is_space(c)))
 }
 
 /// g_ascii_strdown() then g_strstrip()
@@ -112,7 +112,7 @@ pub fn deep_query_parse_size(text: &[u8]) -> Option<i64> {
     if rest.get(i) == Some(&b'b') {
         i += 1;
     }
-    (i == rest.len() && v * scale < 9.0e18).then(|| (v * scale + 0.5) as i64)
+    (i == rest.len() && v * scale < 9.0e18).then_some((v * scale + 0.5) as i64)
 }
 
 /// Units of a time ago: seconds, 0 for months, -1 for years

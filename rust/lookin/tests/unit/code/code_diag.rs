@@ -68,17 +68,17 @@ fn known(app: App, path: &str) -> bool {
 }
 
 fn at(app: App, tab: &Tab, line: i32, index: i32) -> Option<String> {
-    code_diag_at(app, &tab, line, index).map(|s| String::from_utf8(s).unwrap())
+    code_diag_at(app, tab, line, index).map(|s| String::from_utf8(s).unwrap())
 }
 
 fn on_line(app: App, tab: &Tab, line: i32, sev: &mut c_int) -> Option<String> {
-    let (text, severity) = code_diag_line(app, &tab, line).unzip();
+    let (text, severity) = code_diag_line(app, tab, line).unzip();
     *sev = severity.unwrap_or(LSP_SEVERITY_ERROR);
     text.map(|s| String::from_utf8(s).unwrap())
 }
 
 fn step(app: App, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
-    match code_diag_step(app, &tab, line, index, forward) {
+    match code_diag_step(app, tab, line, index, forward) {
         Some((sl, sc, _)) => {
             (*l, *c) = (sl, sc);
             true
@@ -88,7 +88,7 @@ fn step(app: App, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, 
 }
 
 fn count(app: App, tab: &Tab, errors: &mut c_uint, warnings: &mut c_uint) {
-    (*errors, *warnings) = code_diag_count(app, &tab);
+    (*errors, *warnings) = code_diag_count(app, tab);
 }
 
 fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
@@ -109,7 +109,7 @@ fn store() {
     app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
     let tab = buffer_tab(None, "/p/a.c", TEXT);
     let buf = &buffer(&tab);
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
 
     assert!(!known(app, "/p/a.c"));
     assert!(code_diag_file(app, b"/p/a.c").is_empty());

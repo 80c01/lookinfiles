@@ -179,11 +179,7 @@ fn cpu_idle(t: &SysCpuTimes) -> u64 {
 /// The ticks from prev to cur
 pub fn sysstat_cpu_elapsed(prev: &SysCpuTimes, cur: &SysCpuTimes) -> u64 {
     let (a, b) = (cpu_total(prev), cpu_total(cur));
-    if b > a {
-        b - a
-    } else {
-        0
-    }
+    b.saturating_sub(a)
 }
 
 /// The busy share of the ticks from prev to cur, in percent
@@ -193,7 +189,7 @@ pub fn sysstat_cpu_percent(prev: &SysCpuTimes, cur: &SysCpuTimes) -> c_double {
         return 0.0;
     }
     let (i0, i1) = (cpu_idle(prev), cpu_idle(cur));
-    let idle = if i1 > i0 { i1 - i0 } else { 0 }.min(elapsed);
+    let idle = i1.saturating_sub(i0).min(elapsed);
     100.0 * (elapsed - idle) as f64 / elapsed as f64
 }
 
@@ -396,7 +392,7 @@ pub fn sysstat_mount_fill(mount: &mut SysMount) -> bool {
         mount.total = (st.blocks() as u64).wrapping_mul(unit);
         mount.avail = (st.blocks_available() as u64).wrapping_mul(unit);
         let free_bytes = (st.blocks_free() as u64).wrapping_mul(unit);
-        mount.used = if mount.total > free_bytes { mount.total - free_bytes } else { 0 };
+        mount.used = mount.total.saturating_sub(free_bytes);
         true
     }
     #[cfg(not(unix))]

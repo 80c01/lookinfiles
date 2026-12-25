@@ -3,6 +3,8 @@
 //! keep-alive, connection loss, SFTP, exec and spawn over the link, against
 //! the in-process libssh server (support/ssh_test_server.rs).
 
+#![allow(clippy::missing_transmute_annotations, clippy::while_immutable_condition)] // set by the C callbacks
+
 use crate::support::Suite;
 
 #[cfg(have_libssh)]

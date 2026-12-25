@@ -69,7 +69,7 @@ impl WinShow {
         if self.launched < 52 && self.wait == 0 {
             let (foundation, rank) = (self.launched % 4, 13 - (self.launched / 4) as i32);
             let (x, y) = place.foundations[foundation];
-            let mut random = |from: i32, to: i32| f64::from(from + self.rand.next() % (to - from)) / STEPS;
+            let mut random = |from: i32, to: i32| f64::from(from + self.rand.rand() % (to - from)) / STEPS;
             let speed = random(160, 480);
             let dy = -random(0, 260);
             // More to the left: the foundations are at the right

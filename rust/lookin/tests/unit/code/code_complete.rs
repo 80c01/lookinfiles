@@ -63,7 +63,7 @@ fn world_new(content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
     let tab = text_tab(None, path.to_str().unwrap(), content);
     buffer(&tab).place_cursor(&buffer(&tab).end_iter());
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     let win = window(overlay(&tab));
     let view = view(&tab);
     view.grab_focus();

@@ -371,7 +371,7 @@ fn preview_bar_case() {
     let tab = EditorTab::new_tab();
     tab.path.set(Some(full.as_bytes()));
     tab.name.set(Some(b"tab-name"));
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     preview_state::set_file(app, Some(full.as_bytes()), None);
     update();
     assert_eq!(text(pv(0)), "tab-name");

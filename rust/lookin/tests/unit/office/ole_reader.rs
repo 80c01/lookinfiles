@@ -91,7 +91,7 @@ fn damaged() {
     // Sector of 1Table: the last of the file; its FAT entry is in sector 0
     // (offset 512 + 4 * sector)
     let total = (len / 512 - 1) as u32;
-    let first = total - (10000 + 511) / 512;
+    let first = total - 10000_u32.div_ceil(512);
     let looped = patched(raw, 512 + 4 * (first as usize + 1), first);
     let mut ole = open_bytes(&looped).unwrap();
     assert_io_error(ole.read(b"1Table", 1 << 20), IOErrorEnum::InvalidData);

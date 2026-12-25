@@ -142,6 +142,7 @@ fn write_line(conn: &gio::SocketConnection, line: &[u8]) {
 }
 
 /// Answer a request: None says no
+#[allow(clippy::boxed_local)] // the request is handed over as it was given
 pub fn ssh_askpass_reply(req: Box<Request>, answer: Option<&CStr>) {
     match answer {
         None => write_line(&req.conn, b"NO"),
@@ -223,7 +224,7 @@ fn new_token() -> CString {
             *b = gtk4::glib::random_int_range(0, 256) as u8;
         }
     }
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = glib::hex(&bytes);
     glib::cstring(hex.as_bytes())
 }
 

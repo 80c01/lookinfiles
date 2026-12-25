@@ -347,7 +347,7 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
             }
             next_h += 1;
         }
-        let win_start = if start > DIFF_UNIFIED_CTX { start - DIFF_UNIFIED_CTX } else { 0 };
+        let win_start = start.saturating_sub(DIFF_UNIFIED_CTX);
         let win_end = n.min(end.wrapping_add(DIFF_UNIFIED_CTX));
 
         let (mut l_first, mut r_first) = (0, 0);

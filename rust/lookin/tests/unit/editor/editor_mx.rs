@@ -33,11 +33,11 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
 }
 
 fn run_ex(tab: &Tab, name: Option<&str>) -> bool {
-    editor_mx_run_ex(&tab, name.unwrap_or_default().as_bytes())
+    editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes())
 }
 
 fn run_code(tab: &Tab, cmd: Option<&str>) {
-    editor_mx_run_code(&tab, cmd.unwrap_or_default().as_bytes());
+    editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {
@@ -143,7 +143,7 @@ fn text_file() {
 }
 
 fn shown(tab: &Tab) -> i32 {
-    editor_tagbar_shown(&tab)
+    editor_tagbar_shown(tab)
 }
 
 fn tagbar() {

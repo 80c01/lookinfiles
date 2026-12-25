@@ -23,7 +23,7 @@ fn bar_tip(bar: &gtk4::DrawingArea, x: i32) -> bool {
 }
 
 fn set_root(v: &GitCodeView, root: Option<&std::path::Path>, reload: bool) {
-    git_code_view_set_root(&v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
+    git_code_view_set_root(v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {

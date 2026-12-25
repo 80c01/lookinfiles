@@ -124,7 +124,7 @@ fn read_scheme(d: &[u8], out: &mut [u32; 8]) {
         if (i + 1) * 4 > d.len() {
             break;
         }
-        *v = (d[4 * i] as u32) << 16 | (d[4 * i + 1] as u32) << 8 | d[4 * i + 2] as u32;
+        *v = ((d[4 * i] as u32) << 16) | ((d[4 * i + 1] as u32) << 8) | d[4 * i + 2] as u32;
     }
 }
 
@@ -322,7 +322,7 @@ struct DrawCtx<'a, 'b> {
 }
 
 fn bgr(v: u32) -> u32 {
-    (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16) & 0xFF
+    ((v & 0xFF) << 16) | (v & 0xFF00) | (v >> 16) & 0xFF
 }
 
 impl DrawCtx<'_, '_> {

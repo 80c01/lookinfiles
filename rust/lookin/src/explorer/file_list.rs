@@ -503,8 +503,8 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
             parent.remove_at(j);
         }
     }
-    let mut pos: c_uint = 0;
-    for i in 0..n_new {
+    // Each child of the scan makes one row
+    for (pos, i) in (0..).zip(0..n_new) {
         let child_node = node.child(i);
         match parent.child(pos).filter(|row| index.get(&row.name_bytes()[..]) == Some(&i)) {
             Some(row) => {
@@ -527,7 +527,6 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
                 }
             }
         }
-        pos += 1;
     }
 }
 

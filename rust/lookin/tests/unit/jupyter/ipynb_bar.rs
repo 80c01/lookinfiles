@@ -109,11 +109,11 @@ fn buttons() {
     t.current.set(2);
     click(bar, "Insert Code Cell Below (Alt+Enter)");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), IPYNB_CELL_CODE as i32);
+    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_CODE });
     t.current.set(2);
     click(bar, "Insert Markdown Cell Below");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), IPYNB_CELL_MARKDOWN as i32);
+    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_MARKDOWN });
     assert_eq!(t.doc.borrow().n_cells(), 6);
     t.doc.borrow_mut().remove_cell(3); // as it was
     t.doc.borrow_mut().remove_cell(3);

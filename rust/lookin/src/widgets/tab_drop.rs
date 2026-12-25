@@ -350,7 +350,7 @@ fn poll_stop(td: &TabDrop) {
 /// While a tab is dragged over nb, its pages ignore the pointer: a text
 /// view would otherwise scroll when the drag nears its edges
 fn set_pages_targetable(td: &TabDrop, targetable: bool) {
-    if td.pages_untargetable.get() == !targetable {
+    if td.pages_untargetable.get() != targetable {
         return;
     }
     td.pages_untargetable.set(!targetable);

@@ -26,7 +26,7 @@ pub const SUITE: Suite = Suite {
 };
 
 thread_local! {
-    static TMP_HOME: RefCell<String> = RefCell::new(String::new());
+    static TMP_HOME: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn tmp_home() -> String {

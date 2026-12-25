@@ -224,11 +224,11 @@ fn move_type() {
     assert_sources(&t, "b|c|d|a");
     // The type: only the cells of another type, made Markdown still edited
     t.anchor.set(0);
-    ipynb_select_set_type(&t, 0, IPYNB_CELL_CODE as i32);
+    ipynb_select_set_type(&t, 0, IPYNB_CELL_CODE);
     assert_calls("");
-    ipynb_select_set_type(&t, 0, IPYNB_CELL_MARKDOWN as i32);
+    ipynb_select_set_type(&t, 0, IPYNB_CELL_MARKDOWN);
     assert_calls("status(Modified,0) rebuild(0)");
-    assert_eq!(t.doc.borrow().cell_type(0), IPYNB_CELL_MARKDOWN as i32);
+    assert_eq!(t.doc.borrow().cell_type(0), { IPYNB_CELL_MARKDOWN });
     assert!(t.editing.contains(key(&t, 0)));
     done(&t, &win);
 }

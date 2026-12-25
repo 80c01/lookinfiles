@@ -80,7 +80,7 @@ fn insert(tab: &Tab, text: &str) {
 }
 
 fn key(tab: &Tab, keyval: c_int, state: u32) -> bool {
-    editor_dunnet_handle_key(&tab, keyval as u32, state) != 0
+    editor_dunnet_handle_key(tab, keyval as u32, state) != 0
 }
 
 fn run_command(tab: &Tab, cmd: &str) {

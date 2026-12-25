@@ -199,7 +199,7 @@ pub fn mail_dir_preview(path: &[u8], name: &[u8], max_messages: u32, cancellable
     let total = items.len() as u32;
     let unread = items.iter().filter(|it| it.unread).count() as u32;
     // The newest messages, shown oldest first (newest last, like a mail client)
-    items.sort_by(|x, y| y.mtime.cmp(&x.mtime));
+    items.sort_by_key(|x| std::cmp::Reverse(x.mtime));
     items.truncate(max_messages as usize);
     for it in items.iter_mut() {
         if cancellable.is_some_and(|c| c.is_cancelled()) {
@@ -210,7 +210,7 @@ pub fn mail_dir_preview(path: &[u8], name: &[u8], max_messages: u32, cancellable
     for it in items.iter_mut() {
         it.mtime = it.date; // sort by the message dates read
     }
-    items.sort_by(|x, y| x.mtime.cmp(&y.mtime));
+    items.sort_by_key(|x| x.mtime);
 
     let mut owned = OwnedDoc::new();
     let mut doc = owned.writer();

@@ -103,7 +103,7 @@ impl View {
     fn try_deal(&self, rand: &mut GameRand, may: &[u32; PLAYERS]) -> Option<[u32; PLAYERS]> {
         let mut cards = self.unseen.clone();
         for i in (1..cards.len()).rev() {
-            cards.swap(i, rand.next() as usize % (i + 1));
+            cards.swap(i, rand.rand() as usize % (i + 1));
         }
         // Those with the least choice first
         cards.sort_by_key(|&c| (0..PLAYERS).filter(|&s| self.room[s] > 0 && may[s] & bit(c) != 0).count());
@@ -115,7 +115,7 @@ impl View {
             if total == 0 {
                 return None;
             }
-            let mut at = rand.next() as usize % total;
+            let mut at = rand.rand() as usize % total;
             let seat = (0..PLAYERS).find(|&s| {
                 let n = places(s);
                 let here = at < n;

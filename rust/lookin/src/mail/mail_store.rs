@@ -24,7 +24,7 @@ fn u32le(p: &[u8]) -> u32 {
 }
 
 fn u64le(p: &[u8]) -> u64 {
-    u32le(p) as u64 | (u32le(&p[4..]) as u64) << 32
+    u32le(p) as u64 | ((u32le(&p[4..]) as u64) << 32)
 }
 
 fn looks_like(h: &[u8]) -> bool {

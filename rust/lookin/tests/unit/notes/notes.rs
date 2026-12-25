@@ -285,7 +285,7 @@ fn order() {
     for n in ["B", "a", "C"] {
         find_or_create(w.app, Some(n));
     }
-    { notes_refresh(w.app) };
+    notes_refresh(w.app);
     assert_eq!(titles(&w, "General"), "Welcome Note,B,a,C");
     select_rel(&w, "General/B.md");
     reorder(&w, 1);
@@ -340,12 +340,12 @@ fn trash() {
     assert!(named == t.trashed_at || named + 1 == t.trashed_at);
     let trash = &child(&top(&w), 1);
     assert_eq!(trash.label(), "Trash");
-    let tr = &child(&trash, 0);
+    let tr = &child(trash, 0);
     assert_eq!(tr.type_name(), "trash_note");
     assert_eq!(tr.badge(), "<span foreground=\"#6e7681\" size=\"small\">from General</span>");
 
     // Restored where it was, then trashed again and the trash emptied
-    assert!(tree_nav_reveal(w.app, &tr));
+    assert!(tree_nav_reveal(w.app, tr));
     notes_restore_selected(w.app);
     assert!(exists("General/Gone.md"));
     assert!(mgr(&w).trash.is_empty());

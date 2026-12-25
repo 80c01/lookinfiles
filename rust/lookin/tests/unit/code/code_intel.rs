@@ -176,7 +176,7 @@ fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) 
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
-    code_intel_request_with(app, &tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
+    code_intel_request_with(app, tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
 }
 
 fn none() {

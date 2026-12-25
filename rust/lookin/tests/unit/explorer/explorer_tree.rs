@@ -199,8 +199,8 @@ fn widgets() {
     assert!(!visible(&badge));
     // No git class for an unknown letter
     let w = row_widget(&view, &plain);
-    assert!(!has_class(&label_of(&w, "row-name"), "git-added"));
-    assert!(visible(&label_of(&w, "row-badge")));
+    assert!(!has_class(label_of(&w, "row-name"), "git-added"));
+    assert!(visible(label_of(&w, "row-badge")));
 
     // row_at: the row in the middle of its widget
     let at = row_widget(&view, &bm).compute_point(&view, &gtk4::graphene::Point::new(10.0, 5.0)).unwrap();

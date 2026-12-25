@@ -187,7 +187,7 @@ pub fn tab(json: Option<&str>) -> (Rc<IpynbTab>, Window) {
         Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
         None => {
             let mut d = IpynbDoc::new();
-            d.insert_cell(0, IPYNB_CELL_CODE as i32);
+            d.insert_cell(0, IPYNB_CELL_CODE);
             d
         }
     });

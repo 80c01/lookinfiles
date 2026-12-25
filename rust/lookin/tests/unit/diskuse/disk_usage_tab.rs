@@ -133,11 +133,11 @@ fn header_button(page: &Widget, k: usize) -> Widget {
 }
 
 fn title_of(page: &Widget) -> Widget {
-    next(first(first(&page)))
+    next(first(first(page)))
 }
 
 fn progress_of(page: &Widget) -> Widget {
-    next(first(&page))
+    next(first(page))
 }
 
 fn status_of(page: &Widget) -> String {

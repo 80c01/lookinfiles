@@ -130,7 +130,7 @@ fn point_button(arrow: &gtk4::Button, folded: bool) {
 /// The level of each cell and which cells are hidden (n_cells of each)
 fn section_state(t: &IpynbTab) -> (Vec<c_uint>, Vec<bool>) {
     let doc = t.doc.borrow();
-    let n = doc.n_cells() as usize;
+    let n = doc.n_cells();
     let levels: Vec<c_uint> = (0..n as c_uint).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
     let collapsed: Vec<i32> =
         (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) as i32).collect();

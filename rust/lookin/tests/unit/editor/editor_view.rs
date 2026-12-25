@@ -574,7 +574,7 @@ fn cursor_in_page(t: &Tab) -> f64 {
 }
 
 fn watch(t: &Tab, follow: bool) {
-    editor_view_watch_scroll(&t, follow);
+    editor_view_watch_scroll(t, follow);
 }
 
 fn watch_scroll() {

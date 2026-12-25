@@ -322,8 +322,7 @@ fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c
             let handler = clock.connect_local("layout", true, move |_| {
                 let _ = &guard; // dropped with the closure
                 {
-                    let Some(s) = sync_of(app) else { return None };
-                    let s = &*s;
+                    let s = sync_of(app)?;
                     if let Some(mark) = buffer(app).mark(SYNC_MARK) {
                         place_view(&text_view(app), &mark, s.settle_align.get(), s.settle_delta.get());
                     }

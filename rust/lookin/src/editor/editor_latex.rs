@@ -424,7 +424,7 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
 }
 
 fn on_emacs_answer(tab: &Tab, text: Option<&str>, data: Option<&str>) {
-    take_answer(&tab, text.unwrap_or_default().as_bytes(), data == Some("env"));
+    take_answer(tab, text.unwrap_or_default().as_bytes(), data == Some("env"));
 }
 
 fn emacs_ask(tab: &Tab, env: bool) {

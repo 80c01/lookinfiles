@@ -110,7 +110,7 @@ fn workspace() {
 
     let app = app_new();
     let tab = buffer_tab(None, open_path.to_str().unwrap(), "in the tab\n");
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
 
     // Only the open tab: done at once
     let mut e = LspWorkspaceEdit::default();

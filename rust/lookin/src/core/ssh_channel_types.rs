@@ -152,7 +152,11 @@ pub struct SshChannel {
 /// (same C signature, with void pointers for the objects)
 macro_rules! vfunc {
     ($f:expr) => {
-        std::mem::transmute::<*const (), _>($f as *const ())
+        {
+            #[allow(clippy::missing_transmute_annotations)] // the type of the slot it fills
+            let f = std::mem::transmute::<*const (), _>($f as *const ());
+            f
+        }
     };
 }
 

@@ -190,7 +190,7 @@ fn place(t: &Tab, line: i32, col: i32) {
 }
 
 fn changed(t: &Tab, removed: Option<&mut bool>) -> bool {
-    editor_watch_disk_changed(&t, removed)
+    editor_watch_disk_changed(t, removed)
 }
 
 fn set_text(t: &Tab, text: &str) {
@@ -263,14 +263,14 @@ fn disk_changed() {
 
 /// editor_watch_reload_tab(): its result and its error (owned)
 fn reload_err(app: App, t: &Tab, notice: bool) -> (bool, Option<String>) {
-    match editor_watch_reload_tab(app, &t, notice) {
+    match editor_watch_reload_tab(app, t, notice) {
         Ok(()) => (true, None),
         Err(e) => (false, Some(e)),
     }
 }
 
 fn reload_tab(app: App, t: &Tab, notice: bool) -> bool {
-    editor_watch_reload_tab(app, &t, notice).is_ok()
+    editor_watch_reload_tab(app, t, notice).is_ok()
 }
 
 fn reload() {
@@ -374,7 +374,7 @@ fn notice_default() {
 }
 
 fn check_tab(app: App, t: &Tab, force: bool) {
-    editor_watch_check_tab(app, &t, force);
+    editor_watch_check_tab(app, t, force);
 }
 
 fn check() {
@@ -567,7 +567,7 @@ fn answer_source(w: &World) -> glib::SourceId {
 }
 
 fn before(app: App, t: &Tab) -> c_int {
-    editor_watch_before_save(app, &t)
+    editor_watch_before_save(app, t)
 }
 
 fn before_save() {

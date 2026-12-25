@@ -134,7 +134,7 @@ mod vte {
     fn key(keyval: i32, mods: u32) -> bool {
         // by any of them (the popover has its own)
         let keys = controllers::<gtk4::EventControllerKey>(popover().unwrap());
-        keys.iter().fold(false, |handled, k| key_to(k, keyval, mods) || handled)
+        keys.iter().filter(|k| key_to(k, keyval, mods)).count() > 0
     }
 
     fn close_switcher() {

@@ -33,7 +33,7 @@ fn attr<'a>(attrs: Attrs<'a>, key: &[u8]) -> Option<&'a [u8]> {
 }
 
 fn attr_on(attrs: Attrs) -> bool {
-    attr(attrs, b"w:val").map_or(true, |v| !(v == b"0" || v == b"false" || v == b"off"))
+    attr(attrs, b"w:val").is_none_or(|v| !(v == b"0" || v == b"false" || v == b"off"))
 }
 
 // ---- Relationships (_rels/<part>.rels) ----

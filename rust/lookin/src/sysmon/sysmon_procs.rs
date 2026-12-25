@@ -428,7 +428,7 @@ fn in_order(sorted: &gio::ListModel, sorter: &gtk::Sorter, pos: c_uint, item: &g
 /// Replace item by itself in the store: the models above place it again
 fn replace_itself(store: &gio::ListStore, item: &SysmonProc) {
     if let Some(pos) = store.find(item) {
-        store.splice(pos, 1, &[item.clone()]);
+        store.splice(pos, 1, std::slice::from_ref(item));
     }
 }
 

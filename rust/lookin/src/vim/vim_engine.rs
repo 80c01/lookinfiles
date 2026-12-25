@@ -21,6 +21,7 @@ use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
+use crate::vim::vim_text::push_n;
 use crate::glib::until_nul;
 pub use super::vim_engine_state::*;
 pub use super::vim_text::Z;
@@ -541,14 +542,10 @@ fn make_indent(e: &VimEngine, mut width: c_int) -> Vec<u8> {
         width = 0;
     }
     if e.opt.get().expandtab == 0 && e.opt.get().tabstop > 0 {
-        for _ in 0..width / e.opt.get().tabstop {
-            s.push(b'\t');
-        }
+        push_n(&mut s, b'\t', width / e.opt.get().tabstop);
         width %= e.opt.get().tabstop;
     }
-    for _ in 0..width {
-        s.push(b' ');
-    }
+    push_n(&mut s, b' ', width);
     s
 }
 
@@ -827,7 +824,7 @@ fn sync_mouse_selection(e: &VimEngine) {
         return;
     }
     let mut cur = ins;
-    if ins.cmp(&bound) > 0 {
+    if ins > bound {
         cur.back();
     }
     e.updating_visual.set(true);

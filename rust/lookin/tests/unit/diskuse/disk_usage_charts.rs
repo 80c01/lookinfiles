@@ -121,7 +121,7 @@ fn notes() {
     assert!(charts.has_css_class("du-charts"));
     assert!(visible(note));
     assert_eq!(label_text(note), "The charts come once the folder is read");
-    assert!(!visible(next(&note)));
+    assert!(!visible(next(note)));
     let (tree, id) = tree_new();
     let n = tree.folder(id);
     tree.edit(id, |n| n.n_files = 0);
@@ -131,7 +131,7 @@ fn notes() {
     tree.edit(id, |n| n.n_files = 5);
     show(charts, Some(&n), true);
     assert!(!visible(note));
-    assert!(visible(next(&note)));
+    assert!(visible(next(note)));
     let sizes = &histogram(charts, 0);
     let ages = &histogram(charts, 1);
     assert!(sizes.has_css_class("du-histogram"));

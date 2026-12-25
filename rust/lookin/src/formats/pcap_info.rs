@@ -196,7 +196,7 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
     if d.src.is_none() && cap_len >= 12 && linktype == 1 {
         let mac = |p: &[u8]| format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", p[0], p[1], p[2], p[3], p[4], p[5]).into_bytes();
         d.src = Some(mac(&pkt[6..]));
-        d.dst = Some(mac(&pkt[..]));
+        d.dst = Some(mac(pkt));
         d.proto = c"Ethernet";
     }
     d

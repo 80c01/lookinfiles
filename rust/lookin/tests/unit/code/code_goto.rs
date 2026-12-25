@@ -126,7 +126,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     let tab = buffer_tab(None, path.to_str().unwrap(), text);
     cursor_at_line(&tab, line, offset);
     log_clear();
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     fake_lsp::reset();
     fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
     World { app, tab }

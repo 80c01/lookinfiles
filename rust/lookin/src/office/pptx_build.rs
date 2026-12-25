@@ -220,9 +220,11 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
 
 /// Built-in look of a level: the Office master
 fn default_style(kind: c_int, ph_type: Option<&[u8]>, lvl: c_int, theme: &PptxTheme, master: Option<&PptxTree>) -> LevelStyle {
-    let mut out = LevelStyle::default();
-    out.color = theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)];
-    out.font = Some(if kind == KIND_TITLE { theme.major.clone() } else { theme.minor.clone() });
+    let mut out = LevelStyle {
+        color: theme.colors[master.map_or(C_DK1, |m| m.clr_map[0] as usize)],
+        font: Some(if kind == KIND_TITLE { theme.major.clone() } else { theme.minor.clone() }),
+        ..Default::default()
+    };
     if kind == KIND_TITLE {
         out.size = 44.0;
         out.line = 0.9;
@@ -509,7 +511,7 @@ pub fn pptx_build_slide(tree: &PptxTree, layout: Option<&PptxTree>, master: Opti
         slide.background = theme.colors[master_r.map_or(C_LT1, |m| m.clr_map[1] as usize)];
     }
     let show_layout = tree.show_master_sp;
-    let show_master = show_layout && layout_r.is_none_or_shown();
+    let show_master = show_layout && layout_r.shows_master();
     if let (Some(m), true) = (master_r, show_master) {
         add_tree_shapes(&mut slide, m, master_r, theme, width, height);
     }
@@ -568,13 +570,13 @@ pub fn pptx_build_slide(tree: &PptxTree, layout: Option<&PptxTree>, master: Opti
 }
 
 trait LayoutShown {
-    fn is_none_or_shown(self) -> bool;
+    fn shows_master(self) -> bool;
 }
 
 impl LayoutShown for Option<&PptxTree> {
-    /// No layout, or one that shows the master's shapes (Option::is_none_or is past the MSRV)
-    fn is_none_or_shown(self) -> bool {
-        self.map_or(true, |l| l.show_master_sp)
+    /// No layout, or one that shows the master's shapes
+    fn shows_master(self) -> bool {
+        self.is_none_or(|l| l.show_master_sp)
     }
 }
 

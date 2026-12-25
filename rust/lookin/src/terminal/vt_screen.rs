@@ -224,7 +224,7 @@ impl VtScreen {
         let (top, bottom) = (top as usize, bottom as usize);
         let fill = line_new(self.cols, self.blank_cell());
         let gone: Vec<Line> = self.lines.splice(top..top + n, std::iter::empty()).collect();
-        self.lines.splice(bottom + 1 - n..bottom + 1 - n, std::iter::repeat(fill).take(n));
+        self.lines.splice(bottom + 1 - n..bottom + 1 - n, std::iter::repeat_n(fill, n));
         if keep && top == 0 && !self.alt {
             for l in gone {
                 self.sb_push(l);
@@ -237,7 +237,7 @@ impl VtScreen {
         let (top, bottom) = (top as usize, bottom as usize);
         let fill = line_new(self.cols, self.blank_cell());
         self.lines.drain(bottom + 1 - n..=bottom);
-        self.lines.splice(top..top, std::iter::repeat(fill).take(n));
+        self.lines.splice(top..top, std::iter::repeat_n(fill, n));
     }
 
     fn linefeed(&mut self) {

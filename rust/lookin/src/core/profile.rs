@@ -364,7 +364,7 @@ fn write_thread_groups() {
             None => groups.push((name, ticks)),
         }
     }
-    groups.sort_by(|a, b| b.1.cmp(&a.1)); // stable, as g_array_sort()
+    groups.sort_by_key(|a| std::cmp::Reverse(a.1)); // stable, as g_array_sort()
     let mut line = b"threads".to_vec();
     for (group, ticks) in groups.iter().take(8) {
         line.push(b' ');

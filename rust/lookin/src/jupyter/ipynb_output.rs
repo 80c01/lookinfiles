@@ -26,7 +26,7 @@ const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 
 // IpynbOutputKind (ipynb_doc.rs)
 use crate::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
-                                IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
+                                IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH};
 
 pub use crate::jupyter::ipynb_doc_outputs::IpynbOutput;
 
@@ -267,6 +267,6 @@ pub fn ipynb_output_new(o: &IpynbOutput, context: &gtk4::Widget, doc_path: Optio
         IPYNB_OUTPUT_HTML => output_html(text, doc_path),
         IPYNB_OUTPUT_MARKDOWN => output_rich(text, false, doc_path),
         IPYNB_OUTPUT_ERROR => output_label(text, true),
-        IPYNB_OUTPUT_TEXT | _ => output_label(text, false),
+        _ => output_label(text, false),
     }
 }

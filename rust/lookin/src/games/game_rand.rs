@@ -58,7 +58,7 @@ impl GameRand {
     }
 
     /// rand(): 0 to 2147483647
-    pub fn next(&mut self) -> i32 {
+    pub fn rand(&mut self) -> i32 {
         (self.step() >> 1) as i32
     }
 }
@@ -69,7 +69,7 @@ thread_local! {
 
 /// rand() of the games
 pub fn game_rand() -> i32 {
-    RAND.with(|r| r.borrow_mut().next())
+    RAND.with(|r| r.borrow_mut().rand())
 }
 
 /// srand() of the games: the sequence restarted from seed

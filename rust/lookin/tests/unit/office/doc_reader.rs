@@ -77,7 +77,7 @@ fn fkp_page(page: &mut [u8], runs: &[Run], papx: bool, end: u32) {
         if papx {
             // cb (words), istd, then the sprms
             page[at] = 0;
-            page[at + 1] = ((len + 2 + 1) / 2) as u8;
+            page[at + 1] = (len + 2).div_ceil(2) as u8;
             ob_put16(&mut page[at + 2..], r.istd as u32);
             page[at + 4..at + 4 + len].copy_from_slice(r.grpprl);
             at += 4 + len;

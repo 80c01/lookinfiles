@@ -589,7 +589,7 @@ impl TableView {
             return String::new();
         }
         let sheet = self.sheet.map_or_else(String::new, |s| s.to_string());
-        let sorts: String = self.sorts.iter().map(|(t, s)| format!("{t}:{}{},", s.column, if s.descending { "d" } else { "a" })).collect();
+        let sorts: String = self.sorts.iter().map(|(t, s)| format!("{t}:{}{},", s.column, if s.descending { "d" } else { "a" })).collect::<Vec<_>>().concat();
         format!("{sheet}/{sorts}/{}/{}", self.filter.trim().len(), self.filter.trim())
     }
 }

@@ -41,7 +41,7 @@ pub struct GifDecoder {
 }
 
 fn read_u16(d: &[u8], p: usize) -> c_uint {
-    d[p] as c_uint | (d[p + 1] as c_uint) << 8
+    d[p] as c_uint | ((d[p + 1] as c_uint) << 8)
 }
 
 /// Position after a chain of data sub-blocks starting at pos (len if the

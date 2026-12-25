@@ -105,7 +105,7 @@ fn status(w: &World) -> String {
 }
 
 fn clicked(b: &Widget) {
-    click(&b);
+    click(b);
 }
 
 fn two_players(w: &World) {
@@ -119,7 +119,7 @@ fn built() {
     }
     let w = world_init();
     let header = &first(&w.tab);
-    assert_eq!(markup(&first(&header)), "<b>CHESS</b>");
+    assert_eq!(markup(&first(header)), "<b>CHESS</b>");
     assert_eq!(status(&w), "White to move");
     assert_eq!(button_label(&w.mode), "Mode: vs AI");
     assert_eq!(button_label(&w.restart), "New Game (R)");

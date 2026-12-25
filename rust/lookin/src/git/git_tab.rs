@@ -317,7 +317,7 @@ pub fn git_tab_init(app: App) {
     tab_box.append(&stack);
 
     let g = Rc::new(GitTab {
-        app: app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
+        app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
         state: RefCell::new(State::default()),
     });
     let old = app.ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));

@@ -46,7 +46,7 @@ fn has_prefix(s: &[u8], i: usize, prefix: &[u8]) -> bool {
 
 fn ascii_ncase_eq(s: &[u8], i: usize, prefix: &[u8]) -> bool {
     // g_ascii_strncasecmp(s + i, prefix, n) == 0
-    (0..prefix.len()).all(|k| at(s, i + k).to_ascii_lowercase() == prefix[k].to_ascii_lowercase())
+    (0..prefix.len()).all(|k| at(s, i + k).eq_ignore_ascii_case(&prefix[k]))
 }
 
 fn is_space(c: u8) -> bool {
@@ -262,7 +262,7 @@ fn html_attr(s: &[u8], tag: usize, len: usize, name: &[u8]) -> Option<Vec<u8>> {
         let end;
         if q == b'"' || q == b'\'' {
             let limit = end_tag.min(s.len());
-            end = if v + 1 <= limit { s[v + 1..limit].iter().position(|&c| c == q).map(|k| v + 1 + k) } else { None };
+            end = if v < limit { s[v + 1..limit].iter().position(|&c| c == q).map(|k| v + 1 + k) } else { None };
             v += 1;
         } else {
             let mut e = v;
@@ -382,7 +382,8 @@ fn find_math(s: &[u8], p: usize) -> Option<(Vec<u8>, usize, bool)> {
         close = find_close(s, start, if at(s, p + 1) == b'(' { b"\\)" } else { b"\\]" });
         close_len = 2;
         display = at(s, p + 1) == b'[';
-    } else if let Some(env) = env {
+    } else {
+        let env = env?;
         let mut end_tag = b"\\end{".to_vec();
         end_tag.extend_from_slice(env);
         end_tag.push(b'}');
@@ -390,8 +391,6 @@ fn find_math(s: &[u8], p: usize) -> Option<(Vec<u8>, usize, bool)> {
         close = find(s, p, &end_tag).map(|f| f + end_tag.len());
         close_len = 0;
         display = true;
-    } else {
-        return None;
     }
     let close = close?;
     if close < start {

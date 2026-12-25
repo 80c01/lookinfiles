@@ -456,7 +456,7 @@ fn heading_build(h: &OrgHeading) -> Vec<u8> {
         if out.last() == Some(&b' ') {
             pad = (pad - 1).max(0);
         }
-        out.extend(std::iter::repeat(b' ').take(pad as usize));
+        out.extend(std::iter::repeat_n(b' ', pad as usize));
         out.extend_from_slice(tags);
     }
     out
@@ -578,7 +578,7 @@ fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Opt
         let t = h.title.unwrap_or_default();
         let exact = title == Some(&t[..]);
         // g_ascii_strcasecmp() with a NULL title fails as equal
-        let loose = !exact && title.map_or(true, |s| s.eq_ignore_ascii_case(&t));
+        let loose = !exact && title.is_none_or(|s| s.eq_ignore_ascii_case(&t));
         if exact {
             return i;
         }

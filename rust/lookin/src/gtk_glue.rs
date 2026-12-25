@@ -31,13 +31,17 @@ pub fn adopt() {
 }
 
 /// g_object_set_data(): a raw pointer C reads with g_object_get_data()
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the pointer is stored, not followed
 pub fn set_data_ptr<O: IsA<gtk4::glib::Object>>(object: &O, key: &CStr, data: *mut c_void) {
     // SAFETY: a live object, a C string key
     unsafe { gtk4::glib::gobject_ffi::g_object_set_data(object.as_ref().to_glib_none().0, key.as_ptr(), data) }
 }
 
 /// g_object_set_data_full(): the same, freed by destroy with the object
-pub fn set_data_full<O: IsA<gtk4::glib::Object>>(
+///
+/// # Safety
+/// destroy takes data, once.
+pub unsafe fn set_data_full<O: IsA<gtk4::glib::Object>>(
     object: &O,
     key: &CStr,
     data: *mut c_void,
@@ -78,12 +82,11 @@ pub fn paned_frac_data<O: IsA<gtk4::glib::Object>>(paned: &O) -> Option<f64> {
 /// Keep frac on paned for paned_frac_data()
 pub fn set_paned_frac_data<O: IsA<gtk4::glib::Object>>(paned: &O, frac: f64) {
     // SAFETY: a new block of a double, freed by g_free() with the object
-    let data = unsafe {
+    unsafe {
         let p: *mut f64 = gtk4::glib::ffi::g_malloc(std::mem::size_of::<f64>()).cast();
         *p = frac;
-        p
-    };
-    set_data_full(paned, c"term-paned-frac", data.cast(), Some(gtk4::glib::ffi::g_free));
+        set_data_full(paned, c"term-paned-frac", p.cast(), Some(gtk4::glib::ffi::g_free));
+    }
 }
 
 /// Disconnect a handler that may be gone already (its object disposed)

@@ -150,11 +150,8 @@ pub fn app_emit(app: App, event: c_int) {
     // The handlers may subscribe or post notices: look the next handler up
     // again at each step, as the C does
     let mut i = 0;
-    loop {
-        // The handler is copied out: the borrow ends before it runs
-        let Some(h) = with_events(app, false, |ev| (i < ev.count[e]).then(|| ev.handlers[e][i])).flatten() else {
-            break;
-        };
+    // The handler is copied out: the borrow ends before it runs
+    while let Some(h) = with_events(app, false, |ev| (i < ev.count[e]).then(|| ev.handlers[e][i])).flatten() {
         if let Some(h) = h {
             h(app)
         }

@@ -254,11 +254,9 @@ pub fn session_restore(app: App) -> bool {
     }
     if current != counts(app).1 {
         add_or_switch(app, Some(current));
-    } else {
-        if let (Some(tree_view), Some(left_vbox)) = (app.tree_view.get(), app.left_vbox.get()) {
-            if left_vbox.get_visible() {
-                tree_view.grab_focus(); // the tabs took it
-            }
+    } else if let (Some(tree_view), Some(left_vbox)) = (app.tree_view.get(), app.left_vbox.get()) {
+        if left_vbox.get_visible() {
+            tree_view.grab_focus(); // the tabs took it
         }
     }
     true

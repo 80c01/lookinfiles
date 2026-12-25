@@ -61,9 +61,8 @@ fn remote_processors(dir: &[u8]) -> c_uint {
 
 /// The search, on a worker thread
 fn find_thread(job: &FindJob) -> Found {
-    let mut found = Found::default();
     // A .tex file: the tasks of its document first
-    found.tex_root = job.start_file.as_deref().and_then(task_latex_root);
+    let mut found = Found { tex_root: job.start_file.as_deref().and_then(task_latex_root), ..Default::default() };
     let root = found.tex_root.as_deref().map(cstring);
     let latex = task_latex_tasks(root.as_deref());
     if !job.quiet {
@@ -223,7 +222,7 @@ fn stop_action(app: App) {
 }
 
 fn ensure_actions() {
-    task_page_set_actions(Some(|app| run_last(app)), Some(|app| stop_action(app)));
+    task_page_set_actions(Some(run_last), Some(stop_action));
 }
 
 /// The focus is in the Build page

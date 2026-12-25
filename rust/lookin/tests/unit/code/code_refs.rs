@@ -162,7 +162,7 @@ fn world_new(server: bool) -> World {
     let tab = text_tab(None, r.join("a.c").to_str().unwrap(), "int count;\nint f(void) { return count + 1; }\n");
     buffer(&tab).set_modified(true); // not saved: its text is searched
     cursor_at_line(&tab, 1, 23);
-    list_set(&app.editors, &[tab.clone()]);
+    list_set(&app.editors, std::slice::from_ref(&tab));
     THE_APP.set(Some(app));
     let viewer = keep(viewer_box(app));
     let nb = notebook(app);

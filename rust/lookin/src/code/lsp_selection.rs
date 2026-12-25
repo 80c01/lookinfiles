@@ -34,7 +34,7 @@ fn whole(v: Option<&JsonValue>, key: &[u8]) -> c_int {
 
 /// The chain of ranges of an answer, smallest first; None when there is none
 pub fn lsp_selection_parse(result: Option<&JsonValue>) -> Option<Vec<LspSelection>> {
-    let Some(result) = result.filter(|r| r.kind() == jv::ARRAY && !r.is_empty()) else { return None };
+    let result = result.filter(|r| r.kind() == jv::ARRAY && !r.is_empty())?;
     let mut out = Vec::new();
     let mut sel = result.item(0);
     let mut depth = 0;

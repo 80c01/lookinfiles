@@ -157,7 +157,7 @@ fn highlight() {
     assert!(highlighted(app));
     assert!(css(&nb_a, "notebook-focused"));
     assert!(!css(&nb_b, "notebook-focused"));
-    crate::support::editor::list_set(&app.editors, &[tab.clone()]);
+    crate::support::editor::list_set(&app.editors, std::slice::from_ref(&tab));
     app.set_last_focused(Some(&tab));
     assert!(!highlighted(app));
     assert!(css(&nb_b, "notebook-focused"));

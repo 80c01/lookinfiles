@@ -296,17 +296,17 @@ impl Parser {
             return self.parse_container(depth);
         }
         let start = self.pos;
-        let kind;
-        if c == b'"' || c == b'\'' {
+        
+        let kind = if c == b'"' || c == b'\'' {
             if !self.scan_string() {
                 return None;
             }
-            kind = Kind::String;
+            Kind::String
         } else if c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.') {
             while self.at(self.pos).is_some_and(is_word_char) {
                 self.pos += 1;
             }
-            kind = Kind::Number;
+            Kind::Number
         } else if c.is_ascii_alphabetic() {
             while self.at(self.pos).is_some_and(|c| c.is_ascii_alphabetic()) {
                 self.pos += 1;
@@ -320,11 +320,11 @@ impl Parser {
                 self.fail(&tr("unexpected word"));
                 return None;
             }
-            kind = Kind::Keyword;
+            Kind::Keyword
         } else {
             self.fail(&tr("unexpected character"));
             return None;
-        }
+        };
         if self.at_cut() {
             return None; // a number may go on after the cut
         }

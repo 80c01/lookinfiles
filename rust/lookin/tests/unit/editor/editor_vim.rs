@@ -446,16 +446,16 @@ fn ex(w: &World, cmd: &str) {
 }
 
 fn vecho(t: &Tab, msg: Option<&str>) {
-    vim_echo(&t, msg.unwrap_or_default());
+    vim_echo(t, msg.unwrap_or_default());
 }
 
 fn vecho_error(t: &Tab, msg: &str) {
-    vim_echo_error(&t, msg);
+    vim_echo_error(t, msg);
 }
 
 /// The tab hosting the engine of t's buffer
 fn host(t: &Tab) -> Tab {
-    vim_host_tab(&t).expect("a tab")
+    vim_host_tab(t).expect("a tab")
 }
 
 /// The engine of the tab number i is e

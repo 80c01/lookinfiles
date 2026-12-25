@@ -279,7 +279,7 @@ fn available(t: &Tab) -> bool {
 }
 
 fn toggle(app: App, t: &EditorTab, with_message: bool) {
-    editor_tagbar_toggle(app, &t, if with_message { Some(message) } else { None });
+    editor_tagbar_toggle(app, t, if with_message { Some(message) } else { None });
 }
 
 fn move_to_ws1(w: &World, t: &Tab) {

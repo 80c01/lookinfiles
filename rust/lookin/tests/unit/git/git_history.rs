@@ -24,11 +24,11 @@ fn filter(w: &Widget, text: &str) {
 }
 
 fn set_root(h: &GitHistory, root: Option<&std::path::Path>, reload: bool) {
-    git_history_set_root(&h, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
+    git_history_set_root(h, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
 fn set_path(h: &GitHistory, path: &str) {
-    git_history_set_path(&h, Some(path.as_bytes()));
+    git_history_set_path(h, Some(path.as_bytes()));
 }
 
 fn view() {
