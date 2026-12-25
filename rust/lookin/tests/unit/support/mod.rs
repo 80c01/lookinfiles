@@ -208,6 +208,36 @@ pub unsafe fn strv(p: *mut *mut c_char) -> Vec<String> {
     out
 }
 
+/// In the subprocess of trap_subprocess()
+pub fn subprocess() -> bool {
+    // SAFETY: no precondition
+    unsafe { glib::ffi::g_test_subprocess() != 0 }
+}
+
+/// The current case run again in a subprocess (subprocess() is true there),
+/// for the trap_assert() after it; seconds at most, 0 for no limit
+pub fn trap_subprocess(seconds: u64) {
+    // SAFETY: NULL for the current case
+    unsafe { glib::ffi::g_test_trap_subprocess(std::ptr::null(), seconds * 1_000_000, glib::ffi::G_TEST_SUBPROCESS_DEFAULT) };
+}
+
+// What trap_assert() checks (gtestutils.h: the g_test_trap_assert_*() macros)
+pub const TRAP_PASSED: u64 = 0;
+pub const TRAP_FAILED: u64 = 1;
+pub const TRAP_STDOUT: u64 = 2;
+pub const TRAP_STDOUT_UNMATCHED: u64 = 3;
+pub const TRAP_STDERR: u64 = 4;
+
+/// The last subprocess ended as what says, or its output matches pattern
+#[track_caller]
+pub fn trap_assert(what: u64, pattern: Option<&str>) {
+    let at = std::panic::Location::caller();
+    let (file, pattern) = (cstr(at.file()), pattern.map(cstr));
+    let pattern = pattern.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
+    // SAFETY: C strings, NULL for no pattern
+    unsafe { glib::ffi::g_test_trap_assertions(std::ptr::null(), file.as_ptr(), at.line() as i32, c"".as_ptr(), what, pattern) };
+}
+
 /// `g_test_expect_message(domain, level, pattern)`: the next message logged
 /// matching it is expected (not fatal), checked by
 /// `assert_expected_messages()`

@@ -6,20 +6,18 @@
 //! the counter, the keys, the render and the label helpers on a world of
 //! their own.
 
-use lookin::core::app_types::App;
-use super::display;
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkEventController, GtkWidget};
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
+use super::gui;
+use gtk4::prelude::*;
+use gtk4::{glib, Button, EventControllerKey, Label, Widget, Window};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_types::App;
 use lookin::games::game_rand::game_srand;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub use super::app::spin;
 
 thread_local! {
     static CLOSED: Cell<i32> = const { Cell::new(0) };
@@ -41,163 +39,97 @@ pub fn set_closed(n: i32) {
 
 pub struct World {
     pub app: App,
-    pub win: *mut GtkWidget,
-    pub tab: *mut GtkWidget,
-    pub area: *mut GtkWidget,
-    pub score: *mut GtkWidget,
-    pub status: *mut GtkWidget,
-    pub keys: *mut GtkEventController,
-    pub timer: *mut gffi::GSource,
+    pub win: Window,
+    pub tab: Widget,
+    pub area: Widget,
+    pub score: Widget,
+    pub status: Widget,
+    pub keys: EventControllerKey,
+    pub timer: Rc<glib::Source>,
 }
 
-pub fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !super::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+/// The widget of a game tab that takes the focus
+#[track_caller]
+pub fn focus_of(tab: &Widget) -> Widget {
+    lookin::widgets::focus_route::page_focus(tab).expect("a widget taking the focus")
 }
 
-/// The widget of the game tab that takes the focus (NULL: none)
-///
-/// # Safety
-/// `tab` is a live widget.
-pub unsafe fn page_focus_raw(tab: *mut GtkWidget) -> *mut GtkWidget {
-    use gtk4::prelude::ObjectType;
-    let tab = gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(tab);
-    lookin::widgets::focus_route::page_focus(&tab).map_or(null_mut(), |w| w.as_ptr())
+/// When source is dispatched next: 0 at once, -1 never
+fn set_ready_time(source: &glib::Source, time: i64) {
+    use glib::translate::ToGlibPtr;
+    // SAFETY: a live source (glib-rs has no such call)
+    unsafe { glib::ffi::g_source_set_ready_time(source.to_glib_none().0, time) };
 }
 
-/// world_init(): the tab of create (its game data under data_key)
-pub fn world_init(create: impl FnOnce(App) -> gtk4::Widget, data_key: &CStr) -> World {
-    // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
-    // widgets and its timer
-    unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
-        game_srand(7);
-        let tab = crate::support::raw_slots::to_c(create(app));
-        let area = page_focus_raw(tab);
-        let header = g::gtk_widget_get_first_child(tab);
-        let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
-        let status = g::gtk_widget_get_next_sibling(score);
-        let mut keys = null_mut();
-        let list = g::gtk_widget_observe_controllers(area);
-        for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i).cast::<GtkEventController>();
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                keys = c;
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(list.cast());
-        // The game's timer, held: fired by fire(); its id under
-        // "game-timer", else the game data its user data
-        let id = gobject::g_object_get_data(tab.cast(), c"game-timer".as_ptr()) as usize as u32;
-        let timer = if id != 0 {
-            gffi::g_main_context_find_source_by_id(null_mut(), id)
-        } else {
-            gffi::g_main_context_find_source_by_user_data(null_mut(), gobject::g_object_get_data(tab.cast(), data_key.as_ptr()))
-        };
-        assert!(!timer.is_null());
-        gffi::g_source_set_ready_time(timer, -1);
-        g::gtk_widget_set_size_request(tab, 600, 500);
-        let win = display::window(tab);
-        World { app, win, tab, area, score, status, keys, timer }
-    }
+/// The tab of create in a window, its timer held
+pub fn world_init(create: impl FnOnce(App) -> Widget) -> World {
+    let app = super::app::app_new();
+    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    game_srand(7);
+    let tab = create(app);
+    let area = focus_of(&tab);
+    let score = gui::child(gui::first(&tab), 1);
+    let status = gui::next(&score);
+    let keys = gui::controller(&area);
+    // The game's timer, held: fired by fire()
+    let timer = lookin::gtk_glue::rust_data::<_, glib::Source>(&tab, "game-timer").expect("the timer");
+    set_ready_time(&timer, -1);
+    tab.set_size_request(600, 500);
+    let win = gui::window(&tab);
+    World { app, win, tab, area, score, status, keys, timer }
 }
 
 pub fn world_free(w: &World) {
-    // SAFETY: the world's window and AppData, not used after
-    unsafe {
-        g::gtk_window_destroy(w.win.cast());
-        spin(30);
-        app_events_free(w.app);
-    }
+    w.win.destroy();
+    spin(30);
+    app_events_free(w.app);
 }
 
 /// The timer fired n times
 pub fn fire(w: &World, n: i32) {
     for _ in 0..n {
-        // SAFETY: the game's timer, alive while the tab is
-        unsafe {
-            gffi::g_source_set_ready_time(w.timer, 0);
-            let end = Instant::now() + Duration::from_secs(2);
-            while gffi::g_source_get_ready_time(w.timer) == 0 && Instant::now() < end {
-                super::iterate(false);
-            }
-            gffi::g_source_set_ready_time(w.timer, -1);
-        }
+        set_ready_time(&w.timer, 0);
+        super::wait_for(Duration::from_secs(2), || w.timer.ready_time() != 0);
+        set_ready_time(&w.timer, -1);
     }
 }
 
 pub fn press(w: &World, keyval: c_int, state: c_uint) -> bool {
-    key_press(w.keys, keyval, state)
-}
-
-/// key-pressed sent to keys: whether it was handled
-pub fn key_press(keys: *mut GtkEventController, keyval: c_int, state: c_uint) -> bool {
-    let mut done: gffi::gboolean = 0;
-    // SAFETY: a key controller; key-pressed (guint, guint, GdkModifierType)
-    // returns a gboolean
-    unsafe { gobject::g_signal_emit_by_name(keys.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, state, &mut done) };
-    done != 0
+    gui::key_to(&w.keys, keyval, state)
 }
 
 /// (key-released has no return value)
 pub fn release(w: &World, keyval: c_int, state: c_uint) {
-    // SAFETY: the area's key controller; key-released (guint, guint,
-    // GdkModifierType)
-    unsafe { gobject::g_signal_emit_by_name(w.keys.cast(), c"key-released".as_ptr(), keyval as c_uint, 0 as c_uint, state) };
+    let state = gtk4::gdk::ModifierType::from_bits_truncate(state);
+    w.keys.emit_by_name::<()>("key-released", &[&(keyval as c_uint), &0u32, &state]);
+}
+
+/// The focus of the window is on the board
+pub fn board_focused(w: &World) -> bool {
+    gtk4::prelude::GtkWindowExt::focus(&w.win).as_ref() == Some(&w.area)
 }
 
 /// What the drawing area draws, as a checksum
-pub fn render(area: *mut GtkWidget) -> String {
-    // SAFETY: a mapped widget; the snapshot objects freed here
-    unsafe {
-        let end = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_get_width(area) <= 0 && Instant::now() < end {
-            super::iterate(false);
-        }
-        let (width, height) = (g::gtk_widget_get_width(area), g::gtk_widget_get_height(area));
-        let mut surface = gtk4::cairo::ImageSurface::create(gtk4::cairo::Format::ARgb32, width, height).expect("surface");
-        let snapshot = g::gtk_snapshot_new();
-        let paintable = g::gtk_widget_paintable_new(area);
-        gdk::gdk_paintable_snapshot(paintable.cast(), snapshot.cast(), width as f64, height as f64);
-        let node = g::gtk_snapshot_free_to_node(snapshot);
-        if !node.is_null() {
-            let cr = gtk4::cairo::Context::new(&surface).expect("cairo context");
-            gtk4::gsk::ffi::gsk_render_node_draw(node, cr.to_raw_none());
-            drop(cr);
-            gtk4::gsk::ffi::gsk_render_node_unref(node);
-        }
-        surface.flush();
-        let stride = surface.stride() as usize;
-        let sum = {
-            let data = surface.data().expect("surface data");
-            let bytes = &data[..stride * height as usize];
-            super::owned(gffi::g_compute_checksum_for_data(gffi::G_CHECKSUM_MD5, bytes.as_ptr(), bytes.len())).unwrap()
-        };
-        gobject::g_object_unref(paintable.cast());
-        sum
-    }
+pub fn render(area: &Widget) -> String {
+    super::wait_for(Duration::from_secs(2), || area.width() > 0);
+    let mut surface = gui::draw(area);
+    let bytes = surface.data().expect("surface data");
+    glib::compute_checksum_for_data(glib::ChecksumType::Md5, &bytes[..]).expect("a checksum").into()
 }
 
 /// The text of a label
-pub fn label(w: *mut GtkWidget) -> &'static str {
-    // SAFETY: a live label
-    unsafe { super::borrowed(g::gtk_label_get_text(w.cast())) }.unwrap()
+pub fn label(w: &Widget) -> String {
+    gui::to::<Label>(w).text().into()
 }
 
 /// The markup of a label
-pub fn markup(w: *mut GtkWidget) -> &'static str {
-    // SAFETY: a live label
-    unsafe { super::borrowed(g::gtk_label_get_label(w.cast())) }.unwrap()
+pub fn markup(w: &Widget) -> String {
+    let label = gui::to::<Label>(w);
+    assert!(label.uses_markup());
+    label.label().into()
 }
 
 /// The label of a button
-pub fn button_label(w: *mut GtkWidget) -> &'static str {
-    // SAFETY: a live button
-    unsafe { super::borrowed(g::gtk_button_get_label(w.cast())) }.unwrap()
+pub fn button_label(w: &Widget) -> String {
+    gui::to::<Button>(w).label().expect("a label").into()
 }

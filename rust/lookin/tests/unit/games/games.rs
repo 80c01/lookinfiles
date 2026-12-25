@@ -6,27 +6,23 @@
 //! activation, the selection kept by a refresh, the game tabs kept with
 //! their workspace. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice_get;
+use crate::support::app::{keep, new_notebook, notebook, notice, spin};
+use crate::support::game_tab::focus_of;
+use crate::support::gui::{click_of, controllers, key_of, label_text, last, release, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::App;
-use gtk4::glib::object::ObjectType as _;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkNotebook, GtkWidget};
+use crate::support::display::no_display;
+use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::VirtualLayout;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
-use glib::translate::{from_glib_none, FromGlib};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::ffi::{c_int, c_uint};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "games",
@@ -52,7 +48,7 @@ fn init() {
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
+    win: gtk4::Window,
 }
 
 thread_local! {
@@ -63,94 +59,71 @@ fn on_chrome(_app: App) {
     CHROME.set(CHROME.get() + 1);
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 fn world_init() -> World {
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        crate::support::app::with_tree(app);
-        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        let scrolled = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(scrolled, 200, 300);
-        g::gtk_scrolled_window_set_child(scrolled.cast(), (*app).tree_view.ptr());
-        g::gtk_box_append((*app).left_vbox.ptr().cast(), scrolled);
-        crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_notebook_append_page(nb, g::gtk_label_new(c"guide".as_ptr()), g::gtk_label_new(c"Guide".as_ptr()));
-        g::gtk_widget_set_hexpand((*app).notebook.ptr(), 1);
-        (*app).help_window.set_ptr(g::gtk_label_new(c"help".as_ptr()));
-        (*app).num_workspaces.set(2);
-        (*app).current_ws.set(0);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
-        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
-        g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
-        g::gtk_widget_set_size_request(bx, 800, 500);
-        let win = display::window(bx);
-        World { app, win }
-    }
+    let app = crate::support::app::app_new();
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    crate::support::app::with_tree(app);
+    let left = keep(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
+    app.left_vbox.set(Some(left.upcast_ref()));
+    let scrolled = gtk4::ScrolledWindow::new();
+    scrolled.set_size_request(200, 300);
+    scrolled.set_child(Some(&app.tree_view.get().unwrap()));
+    left.append(&scrolled);
+    let nb = new_notebook(app);
+    nb.append_page(&gtk4::Label::new(Some("preview")), Some(&gtk4::Label::new(Some("Preview"))));
+    nb.append_page(&gtk4::Label::new(Some("guide")), Some(&gtk4::Label::new(Some("Guide"))));
+    notebook(app).set_hexpand(true);
+    let help = keep(gtk4::Label::new(Some("help")));
+    app.help_window.set(Some(help.upcast_ref()));
+    app.num_workspaces.set(2);
+    app.current_ws.set(0);
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    bx.append(&left);
+    bx.append(&notebook(app));
+    bx.append(&help);
+    bx.set_size_request(800, 500);
+    let win = window(&bx);
+    World { app, win }
 }
 
 fn world_free(w: &World) {
     let app = w.app;
-    // SAFETY: the world's AppData and window, not used after
-    unsafe {
-        for i in 0..(*app).num_workspaces.get() as usize {
-            let ws = &app.workspaces[i];
-            ws.game_pages.clear();
-        }
-        g::gtk_window_destroy(w.win.cast());
+    for i in 0..app.num_workspaces.get() as usize {
+        let ws = &app.workspaces[i];
+        ws.game_pages.clear();
     }
+    w.win.destroy();
     spin(30);
-    // SAFETY: as above
-    unsafe {
-        gobject::g_object_unref((*app).tree.ptr().cast());
-        app_events_free(app);
-    }
+    app_events_free(app);
 }
 
-fn nb_of(w: &World) -> *mut GtkNotebook {
-    (*w.app).notebook.ptr().cast()
-}
-
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string living while the case checks it
-    unsafe { borrowed(p) }
+fn nb_of(w: &World) -> gtk4::Notebook {
+    notebook(w.app)
 }
 
 /// The game id of a tab (a page of the world or kept aside)
-fn id_of(page: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a live page
-    games_tab_id(&unsafe { from_glib_none::<_, gtk4::Widget>(page) })
+fn id_of(page: impl AsRef<Widget>) -> Option<String> {
+    games_tab_id(page.as_ref())
 }
 
-fn page_id(w: &World, i: c_int) -> Option<String> {
-    // SAFETY: the world's notebook
-    id_of(unsafe { g::gtk_notebook_get_nth_page(nb_of(w), i) })
+fn page_id(w: &World, i: u32) -> Option<String> {
+    id_of(page(w, i))
 }
 
-fn tab_title(w: &World, i: c_int) -> Option<&'static str> {
-    let nb = nb_of(w);
-    // SAFETY: the world's notebook; the header's last child, a label
-    unsafe {
-        let header = g::gtk_notebook_get_tab_label(nb, g::gtk_notebook_get_nth_page(nb, i));
-        text(g::gtk_label_get_text(g::gtk_widget_get_last_child(header).cast()))
-    }
+fn page(w: &World, i: u32) -> Widget {
+    nb_of(w).nth_page(Some(i)).expect("a page")
+}
+
+fn tab_title(w: &World, i: u32) -> String {
+    label_text(last(header_of(w, i)))
+}
+
+fn header_of(w: &World, i: u32) -> Widget {
+    nb_of(w).tab_label(&page(w, i)).expect("a header")
 }
 
 fn help_key(app: App, keyval: c_int, state: c_uint) -> bool {
-    // SAFETY: a key value and modifier bits of GDK
-    let keyval = unsafe { gtk4::gdk::Key::from_glib(keyval as c_uint) };
+    let keyval = key_of(keyval);
     games_check_help_key(app, keyval, gtk4::gdk::ModifierType::from_bits_truncate(state))
 }
 
@@ -186,7 +159,7 @@ fn rows() {
     for (i, p) in PATHS.iter().enumerate() {
         assert_eq!(child(&root, i as c_uint).path(), *p);
     }
-    let pacman = child(&root, 0);
+    let pacman = &child(&root, 0);
     assert_eq!(pacman.type_name(), "game");
     assert_eq!(pacman.name(), "pacman");
     assert_eq!(pacman.label(), "Pac-Man");
@@ -195,7 +168,7 @@ fn rows() {
     assert!(pacman.badge().ends_with("\">Arcade</span>"));
     assert!(child(&root, 3).badge().ends_with(">Fighting</span>"));
     assert_eq!(child(&root, 6).label(), "Zork: The Great Underground Empire");
-    let folder = child(&root, 5);
+    let folder = &child(&root, 5);
     assert_eq!(folder.type_name(), "game_folder");
     assert_eq!(folder.label(), "Card Games");
     assert_eq!(folder.glyph(), "folder");
@@ -272,39 +245,36 @@ fn sequence() {
     }
     let w = world_init();
     let app = w.app;
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        games_init(app);
-        // Ten keys: nothing yet
-        assert!(!keys(app, &SEQ_AB[..10]));
-        // A modifier alone keeps the sequence; the last key ends it
-        assert!(!help_key(app, gdk::GDK_KEY_Shift_L, 0));
-        g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1);
-        g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
-        CHROME.set(0);
-        assert!(help_key(app, gdk::GDK_KEY_KP_Enter, 0));
-        assert!((*app).game_mode_unlocked.get());
-        assert!((*app).game_mode_just_unlocked.get());
-        assert!((&(*app).workspaces)[0].games_unlocked.get());
-        assert!(!(&(*app).workspaces)[1].games_unlocked.get());
-        assert_eq!((*app).sidebar_view.get(), SIDEBAR_GAMES);
-        assert!(g::gtk_widget_get_visible((*app).help_window.ptr()) == 0);
-        assert!(g::gtk_widget_get_visible((*app).left_vbox.ptr()) != 0);
-        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
-        assert_eq!(CHROME.get(), 2); // the view changed, the rows refreshed
-        let sel = tree_nav_tree(app).expect("a tree").selected();
-        assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:pacman"));
-        assert_eq!(text(app_notice_get(app, null_mut(), null_mut())), Some("★ Game Mode Unlocked! Select a game to play ★"));
-        let focus = g::gtk_window_get_focus(w.win.cast());
-        assert!(focus == (*app).tree_view.ptr() || g::gtk_widget_is_ancestor(focus, (*app).tree_view.ptr()) != 0);
-        // Matched: the history starts again (the last key does not count twice)
-        assert!(!help_key(app, gdk::GDK_KEY_Return, 0));
-        // B A ending, keys of the keypad and vim
-        games_init(app);
-        assert!(!(*app).game_mode_unlocked.get());
-        assert!(keys(app, &SEQ_BA));
-        assert!((*app).game_mode_unlocked.get());
-    }
+    games_init(app);
+    // Ten keys: nothing yet
+    assert!(!keys(app, &SEQ_AB[..10]));
+    // A modifier alone keeps the sequence; the last key ends it
+    assert!(!help_key(app, gdk::GDK_KEY_Shift_L, 0));
+    notebook(app).set_current_page(Some(1));
+    app.left_vbox.get().unwrap().set_visible(false);
+    CHROME.set(0);
+    assert!(help_key(app, gdk::GDK_KEY_KP_Enter, 0));
+    assert!(app.game_mode_unlocked.get());
+    assert!(app.game_mode_just_unlocked.get());
+    assert!((&app.workspaces)[0].games_unlocked.get());
+    assert!(!(&app.workspaces)[1].games_unlocked.get());
+    assert_eq!(app.sidebar_view.get(), SIDEBAR_GAMES);
+    assert!(!app.help_window.get().unwrap().get_visible());
+    assert!(app.left_vbox.get().unwrap().get_visible());
+    assert_eq!(notebook(app).current_page(), Some(0));
+    assert_eq!(CHROME.get(), 2); // the view changed, the rows refreshed
+    let sel = tree_nav_tree(app).expect("a tree").selected();
+    assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:pacman"));
+    assert_eq!(notice(app).as_deref(), Some("★ Game Mode Unlocked! Select a game to play ★"));
+    let (focus, view) = (focus(&w).unwrap(), app.tree_view.get().unwrap());
+    assert!(focus == view || focus.is_ancestor(&view));
+    // Matched: the history starts again (the last key does not count twice)
+    assert!(!help_key(app, gdk::GDK_KEY_Return, 0));
+    // B A ending, keys of the keypad and vim
+    games_init(app);
+    assert!(!app.game_mode_unlocked.get());
+    assert!(keys(app, &SEQ_BA));
+    assert!(app.game_mode_unlocked.get());
     // Ctrl, Alt, Super or another key reset the sequence
     for reset in [gdk::GDK_CONTROL_MASK, gdk::GDK_ALT_MASK, gdk::GDK_SUPER_MASK] {
         keys(app, &SEQ_AB[..10]);
@@ -335,9 +305,12 @@ fn launch_game(app: App, id: Option<&str>) {
     }
 }
 
-fn n_pages(nb: *mut GtkNotebook) -> c_int {
-    // SAFETY: a notebook
-    unsafe { g::gtk_notebook_get_n_pages(nb) }
+fn focus(w: &World) -> Option<Widget> {
+    gtk4::prelude::GtkWindowExt::focus(&w.win)
+}
+
+fn n_pages(nb: &gtk4::Notebook) -> u32 {
+    nb.n_pages()
 }
 
 fn launch() {
@@ -346,7 +319,7 @@ fn launch() {
     }
     let w = world_init();
     let app = w.app;
-    let nb = nb_of(&w);
+    let nb = &nb_of(&w);
     launch_game(app, None);
     launch_game(app, Some("game:unknown"));
     launch_game(app, Some("game_folder:cards"));
@@ -354,54 +327,43 @@ fn launch() {
     launch_game(app, Some("game:chess"));
     launch_game(app, Some("game:cards_solitaire"));
     assert_eq!(n_pages(nb), 4);
-    // SAFETY (the calls below): the world's AppData and widgets
-    unsafe {
-        assert_eq!(g::gtk_notebook_get_current_page(nb), 3);
-        assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
-        assert_eq!(tab_title(&w, 2), Some("Chess"));
-        assert_eq!(tab_title(&w, 3), Some("Solitaire"));
-        let chess = g::gtk_notebook_get_nth_page(nb, 2);
-        assert!(games_tab_id(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(chess)).is_some());
-        let page: gtk4::Widget = gtk4::glib::translate::from_glib_none(chess.cast::<g::GtkWidget>());
-        let of = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&page, "app-data");
-        assert!(of.is_some_and(|a| std::ptr::eq(*a, app)));
-        spin(30);
-        let sol_area = crate::support::game_tab::page_focus_raw(g::gtk_notebook_get_nth_page(nb, 3));
-        assert!(g::gtk_window_get_focus(w.win.cast()).cast() == sol_area);
-        // Again: its tab shown, focused, no new tab
-        launch_game(app, Some("game:chess"));
-        assert_eq!(n_pages(nb), 4);
-        assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
-        spin(30);
-        assert!(g::gtk_window_get_focus(w.win.cast()).cast() == crate::support::game_tab::page_focus_raw(chess));
-        // Closing the tab shown: only a game's
-        assert!(games_tab_close_shown(app));
-        assert_eq!(n_pages(nb), 3);
-        assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_solitaire"));
-        g::gtk_notebook_set_current_page(nb, 0);
-        assert!(!games_tab_close_shown(app));
-        assert_eq!(n_pages(nb), 3);
-        // By page; another widget: nothing
-        let other = g::gtk_label_new(c"other".as_ptr());
-        gobject::g_object_ref_sink(other.cast());
-        games_close_tab(app, &from_glib_none::<_, gtk4::Widget>(other));
-        assert_eq!(n_pages(nb), 3);
-        gobject::g_object_unref(other.cast());
-        games_close_tab(app, &from_glib_none::<_, gtk4::Widget>(g::gtk_notebook_get_nth_page(nb, 2)));
-        assert_eq!(n_pages(nb), 2);
-        // A middle click on the tab's header
-        launch_game(app, Some("game:zork"));
-        assert_eq!(tab_title(&w, 2), Some("Zork"));
-        let header = g::gtk_notebook_get_tab_label(nb, g::gtk_notebook_get_nth_page(nb, 2));
-        let list = g::gtk_widget_observe_controllers(header);
-        assert_eq!(gio::g_list_model_get_n_items(list), 1);
-        let click = gio::g_list_model_get_item(list, 0);
-        assert_eq!(g::gtk_gesture_single_get_button(click.cast()), gdk::GDK_BUTTON_MIDDLE as c_uint);
-        gobject::g_signal_emit_by_name(click.cast(), c"released".as_ptr(), 1 as c_int, 5.0f64, 5.0f64);
-        gobject::g_object_unref(click.cast());
-        gobject::g_object_unref(list.cast());
-        assert_eq!(n_pages(nb), 2);
-    }
+    assert_eq!(nb.current_page(), Some(3));
+    assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
+    assert_eq!(tab_title(&w, 2), "Chess");
+    assert_eq!(tab_title(&w, 3), "Solitaire");
+    let chess = page(&w, 2);
+    assert!(games_tab_id(&chess).is_some());
+    let of = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&chess, "app-data");
+    assert!(of.is_some_and(|a| std::ptr::eq(*a, app)));
+    spin(30);
+    let sol_area = focus_of(&page(&w, 3));
+    assert!(focus(&w) == Some(sol_area));
+    // Again: its tab shown, focused, no new tab
+    launch_game(app, Some("game:chess"));
+    assert_eq!(n_pages(nb), 4);
+    assert_eq!(nb.current_page(), Some(2));
+    spin(30);
+    assert!(focus(&w) == Some(focus_of(&chess)));
+    // Closing the tab shown: only a game's
+    assert!(games_tab_close_shown(app));
+    assert_eq!(n_pages(nb), 3);
+    assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_solitaire"));
+    nb.set_current_page(Some(0));
+    assert!(!games_tab_close_shown(app));
+    assert_eq!(n_pages(nb), 3);
+    // By page; another widget: nothing
+    let other = gtk4::Label::new(Some("other"));
+    games_close_tab(app, other.upcast_ref());
+    assert_eq!(n_pages(nb), 3);
+    games_close_tab(app, &page(&w, 2));
+    assert_eq!(n_pages(nb), 2);
+    // A middle click on the tab's header
+    launch_game(app, Some("game:zork"));
+    assert_eq!(tab_title(&w, 2), "Zork");
+    let header = header_of(&w, 2);
+    assert_eq!(controllers::<gtk4::EventController>(&header).len(), 1);
+    release(&click_of(&header, gdk::GDK_BUTTON_MIDDLE as c_int), 1, 5.0, 5.0);
+    assert_eq!(n_pages(nb), 2);
     world_free(&w);
 }
 
@@ -415,7 +377,7 @@ fn view() {
     // Not in the Games view: nothing
     games_refresh(app);
     assert_eq!(n_children(&tree.root()), 0);
-    (*app).sidebar_view.set(SIDEBAR_GAMES);
+    app.sidebar_view.set(SIDEBAR_GAMES);
     CHROME.set(0);
     games_refresh(app);
     assert_eq!(CHROME.get(), 1);
@@ -429,7 +391,7 @@ fn view() {
     assert!(tree.is_expanded(&folder));
     games_activate_selected(app);
     assert!(!tree.is_expanded(&folder));
-    assert_eq!(n_pages(nb_of(&w)), 2);
+    assert_eq!(n_pages(&nb_of(&w)), 2);
     // A game in the folder: selected, kept by a refresh, launched
     games_activate_selected(app);
     assert!(tree.select(&folder.child(2).expect("a child")));
@@ -438,7 +400,7 @@ fn view() {
     assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:cards_memory"));
     games_activate_selected(app);
     assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_memory"));
-    assert_eq!(tab_title(&w, 2), Some("Memory Match"));
+    assert_eq!(tab_title(&w, 2), "Memory Match");
     world_free(&w);
 }
 
@@ -452,35 +414,32 @@ fn workspaces() {
     }
     let w = world_init();
     let app = w.app;
-    let nb = nb_of(&w);
+    let nb = &nb_of(&w);
     launch_game(app, Some("game:chess"));
     launch_game(app, Some("game:zork"));
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        let header = g::gtk_notebook_get_tab_label(nb, g::gtk_notebook_get_nth_page(nb, 2));
-        // Hidden: the game tabs kept with the workspace, in order
-        games_workspace_hidden(app, ws(app, 0));
-        assert_eq!(n_pages(nb), 2);
-        let kept = (*ws(app, 0)).game_pages.snapshot();
-        assert_eq!(kept.len(), 2);
-        assert_eq!(id_of(kept[0].as_ptr().cast()).as_deref(), Some("game:chess"));
-        assert_eq!(id_of(kept[1].as_ptr().cast()).as_deref(), Some("game:zork"));
-        // Shown: back, with their headers
-        games_workspace_shown(app, ws(app, 0));
-        assert!((*ws(app, 0)).game_pages.is_empty());
-        assert_eq!(n_pages(nb), 4);
-        assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
-        assert_eq!(page_id(&w, 3).as_deref(), Some("game:zork"));
-        assert!(g::gtk_notebook_get_tab_label(nb, g::gtk_notebook_get_nth_page(nb, 2)) == header);
-        games_workspace_shown(app, ws(app, 1));
-        assert_eq!(n_pages(nb), 4);
-        // Another workspace removed: the tabs shown stay
-        games_workspace_removed(app, ws(app, 1));
-        assert_eq!(n_pages(nb), 4);
-        // The current one removed: its game tabs go
-        games_workspace_removed(app, ws(app, 0));
-        assert_eq!(n_pages(nb), 2);
-        assert!((*ws(app, 0)).game_pages.is_empty());
-    }
+    let header = header_of(&w, 2);
+    // Hidden: the game tabs kept with the workspace, in order
+    games_workspace_hidden(app, ws(app, 0));
+    assert_eq!(n_pages(nb), 2);
+    let kept = ws(app, 0).game_pages.snapshot();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(id_of(&kept[0]).as_deref(), Some("game:chess"));
+    assert_eq!(id_of(&kept[1]).as_deref(), Some("game:zork"));
+    // Shown: back, with their headers
+    games_workspace_shown(app, ws(app, 0));
+    assert!(ws(app, 0).game_pages.is_empty());
+    assert_eq!(n_pages(nb), 4);
+    assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
+    assert_eq!(page_id(&w, 3).as_deref(), Some("game:zork"));
+    assert!(header_of(&w, 2) == header);
+    games_workspace_shown(app, ws(app, 1));
+    assert_eq!(n_pages(nb), 4);
+    // Another workspace removed: the tabs shown stay
+    games_workspace_removed(app, ws(app, 1));
+    assert_eq!(n_pages(nb), 4);
+    // The current one removed: its game tabs go
+    games_workspace_removed(app, ws(app, 0));
+    assert_eq!(n_pages(nb), 2);
+    assert!(ws(app, 0).game_pages.is_empty());
     world_free(&w);
 }

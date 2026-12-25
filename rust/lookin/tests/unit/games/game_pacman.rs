@@ -5,14 +5,13 @@
 //! button, the keys left to others (Ctrl+Q, unknown keys) and Ctrl+W
 //! closing the tab. Needs a display: skipped without one.
 
+use crate::support::gui::{click, first, last, next};
+use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::game_tab::*;
 use crate::support::{setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
 use lookin::games::game_pacman::game_pacman_create_tab;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "game_pacman",
@@ -27,7 +26,7 @@ fn init() {
 }
 
 fn new_world() -> World {
-    world_init(game_pacman_create_tab, c"pac-data")
+    world_init(game_pacman_create_tab)
 }
 
 /// atoi()
@@ -37,14 +36,14 @@ fn atoi(s: &str) -> i32 {
 }
 
 fn lives_of(w: &World) -> i32 {
-    let text = label(w.score);
+    let text = label(&w.score);
     let at = text.find("Lives: ");
     assert!(at.is_some());
     atoi(&text[at.unwrap() + 7..])
 }
 
 fn score_of(w: &World) -> i32 {
-    let text = label(w.score);
+    let text = label(&w.score);
     assert!(text.starts_with("Score: "));
     atoi(&text[7..])
 }
@@ -54,22 +53,19 @@ fn built() {
         return;
     }
     let w = new_world();
-    // SAFETY (the calls of the case): the tab's widgets
-    unsafe {
-        let header = g::gtk_widget_get_first_child(w.tab);
-        let title = g::gtk_widget_get_first_child(header);
-        assert_eq!(markup(title), "<b>PAC-MAN</b>");
-        assert_eq!(label(w.score), "Score: 0   High: 1000   Lives: 3");
-        assert_eq!(label(w.status), "");
-        let pause = g::gtk_widget_get_next_sibling(w.status);
-        let restart = g::gtk_widget_get_next_sibling(pause);
-        assert_eq!(button_label(pause), "Pause (P)");
-        assert_eq!(button_label(restart), "Restart (R)");
-        assert!(g::gtk_widget_get_focusable(pause) == 0);
-        assert!(g::gtk_widget_get_focusable(w.area) != 0);
-        let footer = g::gtk_widget_get_last_child(w.tab);
-        assert_eq!(label(footer), "Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab");
-    }
+    let header = &first(&w.tab);
+    let title = &first(&header);
+    assert_eq!(markup(title), "<b>PAC-MAN</b>");
+    assert_eq!(label(&w.score), "Score: 0   High: 1000   Lives: 3");
+    assert_eq!(label(&w.status), "");
+    let pause = &next(&w.status);
+    let restart = &next(&pause);
+    assert_eq!(button_label(pause), "Pause (P)");
+    assert_eq!(button_label(restart), "Restart (R)");
+    assert!(!pause.is_focusable());
+    assert!(w.area.is_focusable());
+    let footer = &last(&w.tab);
+    assert_eq!(label(footer), "Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab");
     world_free(&w);
 }
 
@@ -78,25 +74,23 @@ fn tick() {
         return;
     }
     let w = new_world();
-    let before = render(w.area);
+    let before = render(&w.area);
     fire(&w, 1);
     spin(20);
-    let after = render(w.area);
+    let after = render(&w.area);
     assert_ne!(before, after); // the ghosts and the mouth moved
     assert!(press(&w, gdk::GDK_KEY_space, 0)); // pause
     fire(&w, 3);
     spin(20);
-    let paused = render(w.area);
+    let paused = render(&w.area);
     assert_eq!(paused, after);
     assert!(press(&w, gdk::GDK_KEY_P, 0));
-    // SAFETY: the tab
-    unsafe { g::gtk_widget_set_visible(w.tab, 0) };
+    w.tab.set_visible(false);
     spin(20);
     fire(&w, 3);
-    // SAFETY: the tab
-    unsafe { g::gtk_widget_set_visible(w.tab, 1) };
+    w.tab.set_visible(true);
     spin(50);
-    let shown = render(w.area);
+    let shown = render(&w.area);
     assert_eq!(shown, paused);
     world_free(&w);
 }
@@ -120,20 +114,17 @@ fn eat() {
         i += 1;
     }
     assert_eq!(lives_of(&w), 0);
-    assert_eq!(label(w.status), "GAME OVER - Press R to Restart");
+    assert_eq!(label(&w.status), "GAME OVER - Press R to Restart");
     // R: a new game at the next tick
     assert!(press(&w, gdk::GDK_KEY_r, 0));
     fire(&w, 1);
     assert_eq!(lives_of(&w), 3);
     assert_eq!(score_of(&w), 0);
-    assert_eq!(label(w.status), "");
+    assert_eq!(label(&w.status), "");
     // The button too, focusing the board
-    // SAFETY: the window and the tab's restart button
-    unsafe {
-        g::gtk_window_set_focus(w.win.cast(), null_mut());
-        gobject::g_signal_emit_by_name(g::gtk_widget_get_last_child(g::gtk_widget_get_first_child(w.tab)).cast(), c"clicked".as_ptr());
-        assert!(g::gtk_window_get_focus(w.win.cast()) == w.area);
-    }
+    gtk4::prelude::GtkWindowExt::set_focus(&w.win, None::<&gtk4::Widget>);
+    click(last(first(&w.tab)));
+    assert!(board_focused(&w));
     world_free(&w);
 }
 

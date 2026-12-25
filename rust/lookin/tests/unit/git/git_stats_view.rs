@@ -4,11 +4,11 @@
 //! drawing), an empty repository, a folder that is no repository, nothing
 //! read while hidden, a reload. Needs a display and git.
 
-use crate::support::display::{self, no_display};
+use crate::support::gui::{nth, render, window};
+use gtk4::prelude::*;
+use crate::support::display::no_display;
 use crate::support::git_view as gv;
 use crate::support::Suite;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
 use lookin::git::git_stats_view::*;
 
 pub const SUITE: Suite = Suite { name: "git_stats_view", display: true, cases: &[("view", view)], ..Suite::BASE };
@@ -28,11 +28,10 @@ fn view() {
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
     let v = git_stats_view_new();
-    let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_stats_view_widget(&v)).cast();
-    // SAFETY: live widgets
-    let win = unsafe {
-        g::gtk_widget_set_size_request(w, 700, 500);
-        display::window(w)
+    let w = &git_stats_view_widget(&v);
+    let win = {
+        w.set_size_request(700, 500);
+        window(w)
     };
     assert!(gv::has_label(w, "|The Last Twelve Months|"));
     assert!(gv::has_label(w, "|By Day of the Week and Hour (Author's Time)|"));
@@ -59,12 +58,9 @@ fn view() {
     assert!(gv::has_label(w, "|Ann Lee|2|8 %|"));
 
     for i in 0..3 {
-        // SAFETY: GTK's type
-        let chart = gv::nth(w, unsafe { g::gtk_drawing_area_get_type() }, i);
-        assert!(!chart.is_null());
-        // SAFETY: a mapped chart
-        let mut s = unsafe { display::render(chart) };
-        assert!(display::painted(&mut s) > 0);
+        let chart = nth::<gtk4::DrawingArea>(w, i);
+        let mut s = render(chart);
+        assert!(crate::support::display::painted(&mut s) > 0);
     }
 
     set_root(&v, &empty, false);
@@ -76,18 +72,15 @@ fn view() {
     assert!(gv::wait_label(w, "The history of this repository cannot be read."));
 
     // Hidden: nothing read until shown
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_visible(w, 0) };
+    w.set_visible(false);
     set_root(&v, &root, false);
     gv::spin(300);
     assert!(!gv::has_label(w, "24 commits"));
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_visible(w, 1) };
+    w.set_visible(true);
     assert!(gv::wait_label(w, "24 commits by 23 authors"));
 
     git_stats_view_cancel(&v);
-    // SAFETY: the window of the case
-    unsafe { g::gtk_window_destroy(win.cast()) };
+    win.destroy();
     gv::spin(50);
     gv::done();
 }

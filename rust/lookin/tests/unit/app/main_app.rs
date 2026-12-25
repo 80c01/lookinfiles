@@ -13,13 +13,13 @@ use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite, subprocess, trap_assert, trap_subprocess, TRAP_FAILED, TRAP_PASSED, TRAP_STDERR, TRAP_STDOUT, TRAP_STDOUT_UNMATCHED};
 use glib::ffi as gffi;
 use lookin::app::main_app::lookin_main;
 use lookin::core::app_events::{app_emit, APP_EVENT_QUIT};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int};
+use std::ptr::null_mut;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -28,30 +28,6 @@ pub const SUITE: Suite = Suite {
     cases: &[("cli", cli), ("missing_value", missing_value), ("folder", folder), ("file", file), ("note", note)],
     ..Suite::BASE
 };
-
-// g_test_trap_assert_*() (gtestutils.h): g_test_trap_assertions() flags
-const TRAP_PASSED: u64 = 0;
-const TRAP_FAILED: u64 = 1;
-const TRAP_STDOUT: u64 = 2;
-const TRAP_STDOUT_UNMATCHED: u64 = 3;
-const TRAP_STDERR: u64 = 4;
-
-fn trap_assert(flags: u64, pattern: Option<&CStr>, line: u32) {
-    // SAFETY: C strings, NULL for no pattern
-    unsafe {
-        gffi::g_test_trap_assertions(null(), c"main_app.rs".as_ptr(), line as c_int, c"main_app".as_ptr(), flags, pattern.map_or(null(), |p| p.as_ptr()))
-    };
-}
-
-fn trap_subprocess(seconds: u64) {
-    // SAFETY: NULL for the current case
-    unsafe { gffi::g_test_trap_subprocess(null(), seconds * 1_000_000, gffi::G_TEST_SUBPROCESS_DEFAULT) };
-}
-
-fn subprocess() -> bool {
-    // SAFETY: no precondition
-    unsafe { gffi::g_test_subprocess() != 0 }
-}
 
 /// g_print("%s", s): through stdio, as lookin_main() prints
 fn print(s: &str) {
@@ -90,20 +66,18 @@ fn cli() {
         return;
     }
     trap_subprocess(30);
-    trap_assert(TRAP_PASSED, None, line!());
+    trap_assert(TRAP_PASSED, None);
     trap_assert(
         TRAP_STDOUT,
         Some(
-            c"LookinFiles *\nversion 0\n*Usage: lookinfiles [options] [<file>|<folder>]\n*  -s, --size WIDTHxHEIGHT          window size (e.g. 1920x1080)\nhelp 0\nunknown 2\ntwo 2\nnote 2\neditor 2\nafter-dashes 2\n",
+            "LookinFiles *\nversion 0\n*Usage: lookinfiles [options] [<file>|<folder>]\n*  -s, --size WIDTHxHEIGHT          window size (e.g. 1920x1080)\nhelp 0\nunknown 2\ntwo 2\nnote 2\neditor 2\nafter-dashes 2\n",
         ),
-        line!(),
     );
     trap_assert(
         TRAP_STDERR,
         Some(
-            c"*lookinfiles: unknown option '--zzz'\nUsage: lookinfiles*lookinfiles: only one file or folder can be given\n*lookinfiles: option '-n' needs a note name\n*lookinfiles: unknown editor 'ed' (expected emacs, vim or notepad)\n*lookinfiles: only one file or folder can be given\n*",
+            "*lookinfiles: unknown option '--zzz'\nUsage: lookinfiles*lookinfiles: only one file or folder can be given\n*lookinfiles: option '-n' needs a note name\n*lookinfiles: unknown editor 'ed' (expected emacs, vim or notepad)\n*lookinfiles: only one file or folder can be given\n*",
         ),
-        line!(),
     );
 }
 
@@ -115,9 +89,9 @@ fn missing_value() {
         return;
     }
     trap_subprocess(30);
-    trap_assert(TRAP_FAILED, None, line!());
-    trap_assert(TRAP_STDOUT_UNMATCHED, Some(c"*not reached*"), line!());
-    trap_assert(TRAP_STDERR, Some(c"lookinfiles: option '-s' requires an argument\nUsage: *"), line!());
+    trap_assert(TRAP_FAILED, None);
+    trap_assert(TRAP_STDOUT_UNMATCHED, Some("*not reached*"));
+    trap_assert(TRAP_STDERR, Some("lookinfiles: option '-s' requires an argument\nUsage: *"));
 }
 
 /// The folders of a run: HOME and XDG_* under root, a work folder with files
@@ -238,13 +212,12 @@ fn folder() {
         return;
     }
     trap_subprocess(120);
-    trap_assert(TRAP_PASSED, None, line!());
+    trap_assert(TRAP_PASSED, None);
     trap_assert(
         TRAP_STDOUT,
         Some(
-            c"config before 0\ntitle LookinFiles *\nsize *x620\nbase 1 start 1\npanels 1 1 0 0\nnames file-tree left-sidebar editor-paned preview-stack\nwelcome 1\nwired 1 1 1\nbuffer 1\nprgname lookinfiles app LookinFiles theme Default:dark\nconfig while running 1\nrc 0 config after 1\n",
+            "config before 0\ntitle LookinFiles *\nsize *x620\nbase 1 start 1\npanels 1 1 0 0\nnames file-tree left-sidebar editor-paned preview-stack\nwelcome 1\nwired 1 1 1\nbuffer 1\nprgname lookinfiles app LookinFiles theme Default:dark\nconfig while running 1\nrc 0 config after 1\n",
         ),
-        line!(),
     );
 }
 
@@ -275,8 +248,8 @@ fn file() {
         return;
     }
     trap_subprocess(120);
-    trap_assert(TRAP_PASSED, None, line!());
-    trap_assert(TRAP_STDOUT, Some(c"dedicated 1 panels 0 0 1\neditor tabs 1\nwelcome 0\nrc 0\n"), line!());
+    trap_assert(TRAP_PASSED, None);
+    trap_assert(TRAP_STDOUT, Some("dedicated 1 panels 0 0 1\neditor tabs 1\nwelcome 0\nrc 0\n"));
 }
 
 fn check_note_run(app: App) {
@@ -297,6 +270,6 @@ fn note() {
         return;
     }
     trap_subprocess(120);
-    trap_assert(TRAP_PASSED, None, line!());
-    trap_assert(TRAP_STDOUT, Some(c"view 2 dedicated 1\nrc 0\n"), line!());
+    trap_assert(TRAP_PASSED, None);
+    trap_assert(TRAP_STDOUT, Some("view 2 dedicated 1\nrc 0\n"));
 }

@@ -135,8 +135,17 @@ pub fn sensitive(w: impl AsRef<Widget>) -> bool {
 
 /// query-tooltip at a point: the widget has something to show there
 pub fn tooltip_at(w: impl AsRef<Widget>, x: i32, y: i32) -> bool {
+    query_tooltip(w.as_ref(), x, y, false)
+}
+
+/// As tooltip_at(), asked from the keyboard
+pub fn keyboard_tooltip_at(w: impl AsRef<Widget>, x: i32, y: i32) -> bool {
+    query_tooltip(w.as_ref(), x, y, true)
+}
+
+fn query_tooltip(w: &Widget, x: i32, y: i32, keyboard: bool) -> bool {
     let tip = gtk4::glib::Object::with_type(gtk4::Tooltip::static_type());
-    w.as_ref().emit_by_name("query-tooltip", &[&x, &y, &false, &tip])
+    w.emit_by_name("query-tooltip", &[&x, &y, &keyboard, &tip])
 }
 
 // --- Events ---
@@ -169,6 +178,12 @@ pub fn controller<T: IsA<EventController> + IsA<gtk4::glib::Object>>(w: impl AsR
 #[track_caller]
 pub fn click_of(w: impl AsRef<Widget>, button: i32) -> GestureClick {
     controllers::<GestureClick>(w).into_iter().rfind(|c| button == 0 || c.button() == button as u32).expect("a click gesture")
+}
+
+/// The key of a GDK_KEY_* number
+pub fn key_of(keyval: i32) -> gdk::Key {
+    // SAFETY: any number is a key value
+    unsafe { gtk4::glib::translate::from_glib(keyval as u32) }
 }
 
 /// key-pressed on a key controller: the key was handled
@@ -228,6 +243,12 @@ pub fn render(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
     });
     super::wait_for(Duration::from_secs(1), || frames.get() >= 2);
     id.remove();
+    draw(w)
+}
+
+/// What w draws now, without waiting for a frame
+pub fn draw(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
+    let w = w.as_ref();
     let (width, height) = (w.width().max(1), w.height().max(1));
     let snapshot = gtk4::Snapshot::new();
     gtk4::WidgetPaintable::new(Some(w)).snapshot(&snapshot, width as f64, height as f64);

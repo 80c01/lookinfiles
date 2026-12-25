@@ -2,13 +2,11 @@
 //! libgit2 (no git program needed); the changes are checked with
 //! git_worktree.
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
-use glib::ffi as gffi;
+use crate::support::{cstr, subprocess, tmp_dir, trap_assert, trap_subprocess, Suite, TRAP_PASSED};
 use lookin::git::git_stage::*;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
 use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "git_stage",
@@ -63,10 +61,7 @@ impl Fixture {
 /// The setup; identity: the user named in the repository's configuration
 /// (the C test's data NULL)
 fn fixture_setup(identity: bool) -> Fixture {
-    let tmp = tmp_dir("git_stage_test_XXXXXX");
-    let t = cstr(tmp.to_str().unwrap());
-    // SAFETY: a C string; the path owned
-    let dir = PathBuf::from(unsafe { owned(gffi::g_canonicalize_filename(t.as_ptr(), null())) }.unwrap());
+    let dir = tmp_dir("git_stage_test_XXXXXX");
     let repo = git2::Repository::init(&dir).unwrap();
     if identity {
         let cfg = repo.config().unwrap();
@@ -332,17 +327,12 @@ fn clean_message() {
 
 /// The first libgit2 call of a process (libgit2 not set up yet)
 fn clean_message_first() {
-    // SAFETY: no precondition
-    if unsafe { gffi::g_test_subprocess() } != 0 {
+    if subprocess() {
         assert_eq!(clean(Some("subject\n")).as_deref(), Some("subject\n"));
         return;
     }
-    // SAFETY: NULL for the current case; C strings, NULL for no pattern
-    unsafe {
-        gffi::g_test_trap_subprocess(null(), 0, gffi::G_TEST_SUBPROCESS_DEFAULT);
-        // g_test_trap_assert_passed()
-        gffi::g_test_trap_assertions(null(), c"git_stage.rs".as_ptr(), line!() as c_int, c"clean_message_first".as_ptr(), 0, null());
-    }
+    trap_subprocess(0);
+    trap_assert(TRAP_PASSED, None);
 }
 
 fn remote_commands() {

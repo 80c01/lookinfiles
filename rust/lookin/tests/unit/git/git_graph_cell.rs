@@ -2,10 +2,11 @@
 //! cell drawing nothing without a row and something with one, the row copied
 //! (freed by the caller at once), NULL clearing it. Needs a display.
 
-use crate::support::display::{self, no_display};
+use crate::support::gui::{render, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
 use lookin::git::git_graph::{GitGraph, GitGraphRow};
 use lookin::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 
@@ -33,49 +34,38 @@ fn column_width() {
     assert_eq!(git_graph_cell_column_width(u32::MAX), 14 * 12 + 12);
 }
 
-fn painted(cell: *mut GtkWidget) -> usize {
-    // SAFETY: cell is mapped
-    let mut s = unsafe { display::render(cell) };
-    display::painted(&mut s)
-}
-
-fn set_row(cell: *mut GtkWidget, row: Option<&GitGraphRow>) {
-    // SAFETY: a live cell, borrowed for the call; the row is copied
-    let cell: glib::translate::Borrowed<gtk4::Widget> = unsafe { glib::translate::from_glib_borrow(cell) };
-    git_graph_cell_set_row(&cell, row);
+fn painted(cell: &impl AsRef<Widget>) -> usize {
+    let mut s = render(cell);
+    crate::support::display::painted(&mut s)
 }
 
 fn draw() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; the widgets live until the window goes
-    unsafe {
-        let cell_obj = git_graph_cell_new();
-        let cell: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&cell_obj));
-        g::gtk_widget_set_size_request(cell, 60, 24);
-        assert!(g::gtk_widget_get_hexpand(cell) != 0);
-        assert!(g::gtk_widget_get_vexpand(cell) != 0);
-        let win = display::window(cell);
-        assert_eq!(painted(cell), 0);
+    let cell = &git_graph_cell_new();
+    cell.set_size_request(60, 24);
+    assert!(cell.hexpands());
+    assert!(cell.vexpands());
+    let win = window(cell);
+    assert_eq!(painted(cell), 0);
 
-        // A merge: two parents, the second opening a lane on the right
-        let mut gr = GitGraph::new();
-        let row = gr.add(b"aaaa", &[b"bbbb", b"cccc"]);
-        assert!(!row.lines.is_empty());
-        set_row(cell, Some(&row));
-        drop(row); // copied
-        let dot_and_lines = painted(cell);
-        assert!(dot_and_lines > 0);
+    // A merge: two parents, the second opening a lane on the right
+    let mut gr = GitGraph::new();
+    let row = gr.add(b"aaaa", &[b"bbbb", b"cccc"]);
+    assert!(!row.lines.is_empty());
+    git_graph_cell_set_row(cell.upcast_ref(), Some(&row));
+    drop(row); // copied
+    let dot_and_lines = painted(cell);
+    assert!(dot_and_lines > 0);
 
-        // A dot alone draws less
-        set_row(cell, Some(&GitGraphRow::default()));
-        let alone = painted(cell);
-        assert!(alone > 0);
-        assert!(alone < dot_and_lines);
+    // A dot alone draws less
+    git_graph_cell_set_row(cell.upcast_ref(), Some(&GitGraphRow::default()));
+    let alone = painted(cell);
+    assert!(alone > 0);
+    assert!(alone < dot_and_lines);
 
-        set_row(cell, None);
-        assert_eq!(painted(cell), 0);
-        g::gtk_window_destroy(win.cast());
-    }
+    git_graph_cell_set_row(cell.upcast_ref(), None);
+    assert_eq!(painted(cell), 0);
+    win.destroy();
 }
