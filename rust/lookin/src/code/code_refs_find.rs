@@ -20,11 +20,10 @@ use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
 use crate::gettext::tr;
-use crate::glib::{canonicalize_filename, cstring, make_valid, printf, utf8_valid, Arg};
+use crate::glib::{canonicalize_filename, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 fn buffer_text(b: &TextBuffer) -> Vec<u8> {
@@ -45,7 +44,7 @@ fn say(message: CodeNavMessageFunc, tab: &Tab, text: &str) {
 
 /// What the worker of a lookup finds
 struct Found {
-    root: Option<CString>,
+    root: Option<Vec<u8>>,
     refs: Vec<CodeReference>,
     truncated: bool,
 }
@@ -55,7 +54,7 @@ fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts
     let root = code_index_project_root(origin);
     let (files, t1) = code_index_project_files(root.as_deref(), code_lang_family(lang), None);
     let (refs, t2) = code_index_references(name, lang, Some(origin), Some(texts), &files, None);
-    Found { root: root.map(|r| cstring(&r)), refs, truncated: t1 || t2 }
+    Found { root, refs, truncated: t1 || t2 }
 }
 
 /// Look name up in the project files in a worker (the unsaved buffers as
@@ -99,8 +98,8 @@ fn start_index_lookup(app: App, tab: &Tab, name: &str, message: CodeNavMessageFu
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
-fn read_line(app: App, path: &CStr, line: i32) -> Option<Vec<u8>> {
-    let buffer = editor_tab_of_path(app, path.to_bytes()).and_then(|t| tab_buffer(&t))?;
+fn read_line(app: App, path: &[u8], line: i32) -> Option<Vec<u8>> {
+    let buffer = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t))?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -113,13 +112,13 @@ fn read_line(app: App, path: &CStr, line: i32) -> Option<Vec<u8>> {
 }
 
 /// The lines of path (over SFTP for a remote file; none when unreadable)
-fn file_lines(path: &CStr) -> Vec<Vec<u8>> {
-    let data = vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).unwrap_or_default();
+fn file_lines(path: &[u8]) -> Vec<Vec<u8>> {
+    let data = vfs_file_contents(path, 64 * 1024 * 1024).unwrap_or_default();
     crate::glib::until_nul(&data).split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
 }
 
 fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
-    let (xp, yp) = (x.path.as_bytes(), y.path.as_bytes());
+    let (xp, yp) = (&x.path, &y.path);
     let xo = xp == origin;
     let yo = yp == origin;
     if xo != yo {
@@ -141,9 +140,9 @@ fn show_locations(
     let mut refs = Vec::new();
     let mut files: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
     for loc in locations {
-        let path = cstring(&canonicalize_filename(loc.path.as_bytes(), None));
+        let path = canonicalize_filename(&loc.path, None);
         let mut text = read_line(app, &path, loc.line).unwrap_or_else(|| {
-            let lines = files.entry(path.as_bytes().to_vec()).or_insert_with(|| file_lines(&path));
+            let lines = files.entry(path.to_vec()).or_insert_with(|| file_lines(&path));
             usize::try_from(loc.line).ok().and_then(|l| lines.get(l)).cloned().unwrap_or_default()
         });
         for c in text.iter_mut() {
@@ -165,7 +164,7 @@ fn show_locations(
     let origin = canonicalize_filename(&tab_path(tab).unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
-    let root = code_index_project_root(&origin).map(|r| cstring(&r));
+    let root = code_index_project_root(&origin);
     let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
     show_references(app, Some(tab), message, name, &refs, root.as_deref(), &source, false, implementations);
 }

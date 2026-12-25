@@ -552,8 +552,8 @@ impl KeyFile {
     }
 
     /// g_key_file_load_from_file()
-    pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
-        self.0.load_from_file(path_from_bytes(path.to_bytes()), key_file_flags(flags)).is_ok()
+    pub fn load(&self, path: &[u8], flags: std::ffi::c_int) -> bool {
+        self.0.load_from_file(path_from_bytes(path), key_file_flags(flags)).is_ok()
     }
 
     /// g_key_file_get_string_list(): None when missing
@@ -563,8 +563,9 @@ impl KeyFile {
     }
 
     /// g_key_file_set_string_list() of items, bytes that may not be UTF-8
-    pub fn set_strings(&self, group: &str, key: &str, items: &[std::ffi::CString]) {
+    pub fn set_strings(&self, group: &str, key: &str, items: &[Vec<u8>]) {
         let (group, key) = (cstring(group.as_bytes()), cstring(key.as_bytes()));
+        let items: Vec<std::ffi::CString> = items.iter().map(|i| cstring(i)).collect();
         let ptrs: Vec<*const c_char> = items.iter().map(|i| i.as_ptr()).collect();
         // SAFETY: ptrs holds items.len() C strings, alive meanwhile
         unsafe {
@@ -624,9 +625,9 @@ impl KeyFile {
     }
 
     /// Creates the file's folder (0700), then g_key_file_save_to_file()
-    pub fn save_to(&self, path: &CStr) -> Result<(), ::glib::Error> {
-        ::glib::mkdir_with_parents(path_from_bytes(&dirname(path.to_bytes())), 0o700);
-        self.0.save_to_file(path_from_bytes(path.to_bytes()))
+    pub fn save_to(&self, path: &[u8]) -> Result<(), ::glib::Error> {
+        ::glib::mkdir_with_parents(path_from_bytes(&dirname(path)), 0o700);
+        self.0.save_to_file(path_from_bytes(path))
     }
 
     /// g_key_file_load_from_data() of data (cut at a NUL)

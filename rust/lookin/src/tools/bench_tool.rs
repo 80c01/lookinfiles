@@ -105,8 +105,8 @@ fn time_scan(dir: &CStr, sort: SortMode) -> (f64, u32) {
 fn make_rows(root: &RowObj, node: &DirScanNode) {
     let mut rows = Vec::with_capacity(node.entries.len());
     for e in &node.entries {
-        let name = e.name.to_bytes();
-        let full = glib::build_filename(node.dirname.to_bytes(), name);
+        let name = &e.name;
+        let full = glib::build_filename(&node.dirname, name);
         let kind = if e.is_dir { "dir" } else { "file" };
         let Some(row) = root.new_child(e.is_dir, kind, name, name, &full) else { continue };
         if e.is_dir {

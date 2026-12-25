@@ -8,7 +8,7 @@
 use crate::support::app::spin;
 use crate::support::display::no_display;
 use crate::support::gui::{click, emit, has_label, key, nth};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
@@ -36,15 +36,16 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-fn on_run(_app: App, def: &TaskDef, project: &std::ffi::CStr) {
-    let (label, dir, project) = (def.label.to_str().ok(), def.dir.to_str().ok(), project.to_str().ok());
+fn on_run(_app: App, def: &TaskDef, project: &[u8]) {
+    let (label, dir, project) =
+        (std::str::from_utf8(&def.label).ok(), std::str::from_utf8(&def.dir).ok(), std::str::from_utf8(project).ok());
     let s = format!("[run 1 {} {} {}]", label.unwrap(), dir.unwrap(), project.unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
 fn task(label: &str, detail: Option<&str>, dir: &str) -> TaskDef {
     let mut def = TaskDef::new(label.as_bytes(), &["make", label], dir.as_bytes());
-    def.detail = detail.map(cstr);
+    def.detail = detail.map(Vec::from);
     def
 }
 
@@ -91,7 +92,7 @@ fn selected(sel: &gtk4::SingleSelection) -> u32 {
 }
 
 fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
-    task_picker_show(w.app, &cstr(project), &w.tasks, chosen, on_run);
+    task_picker_show(w.app, project.as_bytes(), &w.tasks, chosen, on_run);
 }
 
 fn is_open(w: &World) -> bool {

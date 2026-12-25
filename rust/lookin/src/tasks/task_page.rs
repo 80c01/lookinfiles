@@ -13,7 +13,7 @@ use crate::editor::editor_notebooks::{notebook_of_page, page_set_layout_key, pag
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
 use crate::git::git_tab::git_tab_page;
-use crate::glib::{cstring, path_bytes, printf, printf_s, printf_u, Arg};
+use crate::glib::{path_bytes, printf, printf_s, printf_u, Arg};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::tasks::task_parse::Message;
 use crate::tasks::task_parse::MessageKind;
@@ -498,8 +498,8 @@ pub fn task_page_begin(app: App, label: Option<&[u8]>, dir: &[u8], front: bool) 
     bp.errors.set(0);
     bp.warnings.set(0);
     bp.running.set(true);
-    *bp.task_label.borrow_mut() = label.map(|l| cstring(l).into_bytes());
-    *bp.dir.borrow_mut() = Some(cstring(dir).into_bytes());
+    *bp.task_label.borrow_mut() = label.map(|l| l.to_vec());
+    *bp.dir.borrow_mut() = Some(dir.to_vec());
     bp.stop.set_sensitive(true);
     running_header(&bp);
     if front {
@@ -554,7 +554,7 @@ fn shown_file(bp: &BuildPage, path: &[u8]) -> Vec<u8> {
 /// A message read in the output
 pub fn task_page_add_message(page: &Widget, m: &Message) {
     let Some(bp) = page_state(page) else { return };
-    let path = m.file.as_deref().map(|f| cstring(f).into_bytes());
+    let path = m.file.as_deref().map(|f| f.to_vec());
     let shown = path.as_deref().map(|p| shown_file(&bp, p));
     let data = MsgData {
         kind: m.kind,
@@ -562,7 +562,7 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
         shown,
         line: m.line,
         column: m.column,
-        text: cstring(&m.text).into_bytes(),
+        text: m.text.clone(),
         output_line: m.output_line,
     };
     bp.store.append(&glib::BoxedAnyObject::new(data));

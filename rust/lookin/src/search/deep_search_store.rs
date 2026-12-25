@@ -6,9 +6,8 @@ use crate::core::app_paths::app_config_path;
 use crate::core::file_types::file_family_name;
 use crate::core::file_types::FileFamily;
 use crate::gettext::tr;
-use crate::glib::{self, cstring, path_bytes, path_from_bytes, KeyFile};
+use crate::glib::{self, path_bytes, path_from_bytes, KeyFile};
 use crate::search::deep_query::EntryFilter;
-use std::ffi::CString;
 
 const GROUP: &str = "DeepSearch";
 const SEARCH_ID_MAX: usize = 32;
@@ -21,7 +20,7 @@ pub use crate::search::deep_query::TextSearchOptions;
 /// Saved criteria of a Deep Search; a text field is None when unset
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedDeepSearch {
-    pub folder: Option<CString>,
+    pub folder: Option<Vec<u8>>,
     pub use_current_folder: bool,
     pub name: Option<String>,
     pub extensions: Option<String>,
@@ -108,13 +107,13 @@ fn get_nonempty(kf: &KeyFile, key: &str) -> Option<String> {
 /// The saved search of a file (None: missing or not one)
 pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
     let kf = KeyFile::new();
-    if !kf.load(&cstring(path), 0) || !kf.has_group(GROUP) {
+    if !kf.load(path, 0) || !kf.has_group(GROUP) {
         return None;
     }
     let get_bool = |key: &str, fallback: bool| kf.boolean(GROUP, key).unwrap_or(fallback);
     let mut s = SavedDeepSearch { use_current_folder: get_bool("use_current_folder", false), ..Default::default() };
     if !s.use_current_folder {
-        s.folder = kf.string(GROUP, "folder").filter(|v| !v.is_empty()).map(|v| glib::cstring(&v));
+        s.folder = kf.string(GROUP, "folder").filter(|v| !v.is_empty());
     }
     s.name = get_nonempty(&kf, "name");
     s.family = get_nonempty(&kf, "category")
@@ -157,7 +156,7 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
     kf.set_boolean(GROUP, "use_current_folder", s.use_current_folder);
     if !s.use_current_folder {
         if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {
-            kf.set_string(GROUP, "folder", folder.to_bytes());
+            kf.set_string(GROUP, "folder", folder);
         }
     }
     set_nonempty("name", &s.name);
@@ -199,7 +198,7 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
     if !s.one_filesystem {
         kf.set_boolean(GROUP, "one_filesystem", false);
     }
-    kf.save_to(&cstring(path)).map_err(Some)
+    kf.save_to(path).map_err(Some)
 }
 
 /// The name a bookmark of the search gets by default
@@ -214,7 +213,7 @@ pub fn saved_deep_search_default_name(s: Option<&SavedDeepSearch>) -> Vec<u8> {
         }
         if !s.use_current_folder {
             if let Some(folder) = s.folder.as_ref().filter(|f| !f.is_empty()) {
-                return glib::basename(folder.to_bytes()).to_vec();
+                return glib::basename(folder).to_vec();
             }
         }
     }

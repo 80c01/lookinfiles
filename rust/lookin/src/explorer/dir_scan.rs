@@ -10,7 +10,6 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::CancellableExt;
 use std::collections::{HashSet, VecDeque};
-use std::ffi::{CStr, CString};
 
 /// DIR_SCAN_SELF
 const SELF: &str = ".";
@@ -21,7 +20,7 @@ pub type PathSet = HashSet<Vec<u8>>;
 /// An entry of a listing
 #[derive(Clone, Debug)]
 pub struct DirScanEntry {
-    pub name: CString,
+    pub name: Vec<u8>,
     pub is_dir: bool,
     pub mtime: i64,
     pub size: i64, // 0 for folders
@@ -33,14 +32,14 @@ pub struct DirScanEntry {
 
 impl DirScanEntry {
     pub fn new(name: &[u8], is_dir: bool, mtime: i64, size: i64) -> DirScanEntry {
-        DirScanEntry { name: glib::cstring(name), is_dir, mtime, size, name_key: None, ext_key: None }
+        DirScanEntry { name: name.to_vec(), is_dir, mtime, size, name_key: None, ext_key: None }
     }
 }
 
 /// A listing: its entries sorted, with the levels of its expanded folders
 #[derive(Debug)]
 pub struct DirScanNode {
-    pub dirname: CString,
+    pub dirname: Vec<u8>,
     /// the folder cannot be read: no entries
     pub unreadable: bool,
     pub entries: Vec<DirScanEntry>,
@@ -72,14 +71,14 @@ fn sign(o: std::cmp::Ordering) -> i32 {
 fn compare_ext(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
     match (&a.ext_key, &b.ext_key) {
         (Some(x), Some(y)) => sign(x.cmp(y)),
-        _ => sign(ext_key_of(a.name.to_bytes()).cmp(&ext_key_of(b.name.to_bytes()))),
+        _ => sign(ext_key_of(&a.name).cmp(&ext_key_of(&b.name))),
     }
 }
 
 fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
     match (&a.name_key, &b.name_key) {
         (Some(x), Some(y)) => sign(x.cmp(y)),
-        _ => glib::utf8_collate(a.name.to_bytes(), b.name.to_bytes()),
+        _ => glib::utf8_collate(&a.name, &b.name),
     }
 }
 
@@ -140,16 +139,16 @@ struct RemoteEntry {
 }
 
 /// vfs_is_remote()
-fn is_remote(path: &CStr) -> bool {
-    vfs_is_remote(path.to_bytes())
+fn is_remote(path: &[u8]) -> bool {
+    vfs_is_remote(path)
 }
 
 /// vfs_list_entries() of a remote folder: its entries, or the error
 fn remote_list(
-    path: &CStr,
+    path: &[u8],
     cancellable: Option<&gio::Cancellable>,
 ) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
-    Ok(vfs_list_entries(path.to_bytes(), cancellable)?
+    Ok(vfs_list_entries(path, cancellable)?
         .into_iter()
         .map(|v| RemoteEntry { name: v.name, is_dir: v.is_dir, is_link: v.is_link, mtime: v.mtime, size: v.size })
         .collect())
@@ -158,7 +157,7 @@ fn remote_list(
 /// The entries of node.dirname read from the disk (or the mount); false
 /// when cancelled
 fn read_local(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&gio::Cancellable>) -> bool {
-    let Some(names) = dir_names(node.dirname.to_bytes()) else {
+    let Some(names) = dir_names(&node.dirname) else {
         node.unreadable = true;
         return true;
     };
@@ -169,7 +168,7 @@ fn read_local(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&gi
         if !show_hidden && name.first() == Some(&b'.') {
             continue;
         }
-        let meta = stat(&glib::build_filename(node.dirname.to_bytes(), &name));
+        let meta = stat(&glib::build_filename(&node.dirname, &name));
         let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
         let size = match &meta {
             Some(m) if !is_dir => m.len() as i64,
@@ -197,7 +196,7 @@ fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&g
                 gtk4::glib::g_log!(
                     gtk4::glib::LogLevel::Debug,
                     "SFTP listing of {}: {}",
-                    node.dirname.to_string_lossy(),
+                    String::from_utf8_lossy(&node.dirname),
                     e.message()
                 );
             }
@@ -217,7 +216,7 @@ pub fn dir_scan_read(
     cancellable: Option<&gio::Cancellable>,
 ) -> DirScanNode {
     // Canonical once here: an entry's path is then dirname/name as it is
-    let dirname = glib::cstring(&glib::canonicalize_filename(dirname, None));
+    let dirname = glib::canonicalize_filename(dirname, None);
     let mut n = DirScanNode { dirname, unreadable: false, entries: Vec::new(), children: Vec::new() };
     let mut read = false;
     if is_remote(&n.dirname) {
@@ -233,21 +232,21 @@ pub fn dir_scan_read(
 
     // Keys made once: a comparison is then a strcmp (no collation per call)
     for e in &mut n.entries {
-        e.name_key = Some(glib::utf8_collate_key(e.name.to_bytes()));
+        e.name_key = Some(glib::utf8_collate_key(&e.name));
         if sort == SortMode::Ext {
-            e.ext_key = Some(ext_key_of(e.name.to_bytes()));
+            e.ext_key = Some(ext_key_of(&e.name));
         }
     }
     // stable, as g_array_sort_with_data()
     n.entries.sort_by(|a, b| dir_scan_compare(a, b, sort).cmp(&0));
 
-    let dirname = n.dirname.to_bytes();
+    let dirname = &n.dirname;
     let children = n
         .entries
         .iter()
         .map(|e| {
             let set = expanded.filter(|_| e.is_dir)?;
-            let full = glib::build_filename(dirname, e.name.to_bytes());
+            let full = glib::build_filename(dirname, &e.name);
             set.contains(&full).then(|| dir_scan_read(&full, show_hidden, sort, expanded, cancellable))
         })
         .collect();
@@ -262,10 +261,10 @@ pub fn dir_scan_is_self(name: &[u8]) -> bool {
 
 /// A "." entry first in node (once), for the folder itself
 pub fn dir_scan_add_self(node: &mut DirScanNode) {
-    if node.unreadable || node.entries.first().is_some_and(|e| dir_scan_is_self(e.name.to_bytes())) {
+    if node.unreadable || node.entries.first().is_some_and(|e| dir_scan_is_self(&e.name)) {
         return;
     }
-    let mtime = stat(node.dirname.to_bytes()).as_ref().map_or(0, mtime_seconds);
+    let mtime = stat(&node.dirname).as_ref().map_or(0, mtime_seconds);
     let mut e = DirScanEntry::new(SELF.as_bytes(), true, mtime, 0);
     e.name_key = Some(glib::utf8_collate_key(SELF.as_bytes()));
     node.entries.insert(0, e);
@@ -308,7 +307,7 @@ pub fn dir_scan_collect_expand_all(
         if rows >= max_rows || cancelled(cancellable) {
             continue;
         }
-        let c = glib::cstring(&dirname);
+        let c = dirname.clone();
         if is_remote(&c) {
             let Ok(remote) = remote_list(&c, cancellable) else {
                 continue;

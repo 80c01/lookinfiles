@@ -6,11 +6,10 @@
 
 use crate::core::app_paths::app_config_path;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, KeyFile};
+use crate::glib::{self, KeyFile};
 use crate::workspace::tab_tree::{
     tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string,
 };
-use std::ffi::{CStr, CString};
 
 /// In editor_splits, the tab entry that marks a pane holding files
 pub const LAYOUT_EDITOR_FILES: u32 = 0;
@@ -44,7 +43,7 @@ pub struct SavedLayout {
     pub editor_frac: f64,
     pub terminals: String,
     pub editor_splits: String,
-    pub tool_tabs: CString,
+    pub tool_tabs: Vec<u8>,
     pub tagbars: bool,
     pub editor_tagbar: bool,
     pub preview_tagbar: bool,
@@ -101,7 +100,7 @@ impl SavedLayout {
             editor_frac: 0.50,
             terminals: String::default(),
             editor_splits: String::default(),
-            tool_tabs: CString::default(),
+            tool_tabs: Vec::new(),
             tagbars: false,
             editor_tagbar: false,
             preview_tagbar: false,
@@ -185,7 +184,7 @@ impl SavedLayout {
         let splits = kf.string(group, "EditorSplits").unwrap_or_default();
         l.editor_splits = crate::glib::lossy(&tab_tree_to_string(tab_tree_parse(glib::until_nul(&splits)).as_ref()));
         let tools = kf.string(group, "ToolTabs").unwrap_or_default();
-        l.tool_tabs = cstring(&layout_store_tool_tabs_normalize(&tools));
+        l.tool_tabs = layout_store_tool_tabs_normalize(&tools);
         l.tagbars = kf.has_key(group, "EditorTagbar") || kf.has_key(group, "PreviewTagbar");
         l.editor_tagbar = read_bool(kf, group, "EditorTagbar", false);
         l.preview_tagbar = read_bool(kf, group, "PreviewTagbar", false);
@@ -216,7 +215,7 @@ impl SavedLayout {
             kf.set_string(group, "EditorSplits", l.editor_splits.as_bytes());
         }
         if !l.tool_tabs.is_empty() {
-            kf.set_string(group, "ToolTabs", l.tool_tabs.as_bytes());
+            kf.set_string(group, "ToolTabs", &l.tool_tabs);
         }
         if l.tagbars {
             kf.set_boolean(group, "EditorTagbar", l.editor_tagbar);
@@ -268,8 +267,8 @@ impl SavedLayout {
 }
 
 /// layouts.ini in the configuration folder
-pub fn layout_store_default_path() -> CString {
-    cstring(&glib::path_bytes(&app_config_path().join("layouts.ini")))
+pub fn layout_store_default_path() -> Vec<u8> {
+    glib::path_bytes(&app_config_path().join("layouts.ini")).into_owned()
 }
 
 fn read_frac(kf: &KeyFile, group: &str, key: &str, fallback: f64) -> f64 {
@@ -281,7 +280,7 @@ fn read_bool(kf: &KeyFile, group: &str, key: &str, fallback: bool) -> bool {
 }
 
 /// The key file at path, or None
-fn open_store(path: &CStr) -> Option<KeyFile> {
+fn open_store(path: &[u8]) -> Option<KeyFile> {
     let kf = KeyFile::new();
     kf.load(path, 0).then_some(kf)
 }
@@ -292,7 +291,7 @@ pub fn layout_store_find(layouts: &[SavedLayout], name: &[u8]) -> Option<usize> 
 }
 
 /// The named layouts of the file at path (none when it does not load)
-pub fn layout_store_load(path: &CStr) -> Vec<SavedLayout> {
+pub fn layout_store_load(path: &[u8]) -> Vec<SavedLayout> {
     let mut layouts = Vec::new();
     let Some(kf) = open_store(path) else { return layouts };
     for g in kf.groups() {
@@ -527,7 +526,7 @@ pub fn layout_store_tool_tab_place(text: &[u8], key: &[u8]) -> Option<i32> {
 }
 
 /// The default layout of the file at path (built in when it has none)
-pub fn layout_store_load_default(path: &CStr) -> SavedLayout {
+pub fn layout_store_load_default(path: &[u8]) -> SavedLayout {
     match open_store(path) {
         Some(kf) if kf.has_group(DEFAULT_GROUP) => SavedLayout::read(&kf, DEFAULT_GROUP, b"Default"),
         _ => layout_store_builtin_default(),
@@ -536,13 +535,13 @@ pub fn layout_store_load_default(path: &CStr) -> SavedLayout {
 
 /// Fractions with 3 decimals ("0.700", not "0.69999999999999996")
 fn set_frac(kf: &KeyFile, group: &str, key: &str, value: f64) {
-    kf.set_value(group, key, cstring(glib::ascii_formatd("%.3f", value).as_bytes()).as_bytes());
+    kf.set_value(group, key, glib::ascii_formatd("%.3f", value).as_bytes());
 }
 
 /// Save the named layouts, and the default one when customized, to the
 /// file at path (its folder made); the error of GLib when it fails
 pub fn layout_store_save(
-    path: &CStr,
+    path: &[u8],
     layouts: &[SavedLayout],
     default_layout: Option<&SavedLayout>,
 ) -> Result<(), Option<gtk4::glib::Error>> {

@@ -25,7 +25,6 @@ use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::CStr;
 
 struct Goto {
     serial: u32,
@@ -69,8 +68,8 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
     };
     // Byte columns; the word under the cursor is not a destination
     locs.retain_mut(|loc: &mut LspLocation| {
-        loc.column = code_intel_byte_index(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
-        !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin
+        loc.column = code_intel_byte_index(app, &loc.path, loc.line, loc.column, utf8);
+        !(crate::glib::canonicalize_filename(&loc.path, None) == g.origin
             && loc.line == g.line
             && loc.column >= g.start
             && loc.column <= g.end)
@@ -85,10 +84,10 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
         None
     } else {
         let loc = &locs[0];
-        let dest = code_nav_jump(app, Some(tab), loc.path.to_bytes(), loc.line, loc.column);
+        let dest = code_nav_jump(app, Some(tab), &loc.path, loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
         let server = code_intel_server_label(app, tab);
-        let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
+        let path = shown_path(&loc.path, root.as_deref()).to_vec();
         let text = if let Some(dest) = dest {
             // TRANSLATORS: the last %s is the language server, e.g. clangd
             let format = if g.type_ {
@@ -166,9 +165,9 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
     };
     let (word_line, word_start) = (g.line, g.start);
     let method: &str = if type_ { "textDocument/typeDefinition" } else { "textDocument/implementation" };
-    let params = |path: &CStr, utf8: bool| {
-        let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
-        Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
+    let params = |path: &[u8], utf8: bool| {
+        let column = code_intel_server_column(app, path, word_line, word_start, utf8);
+        Some(lsp_params_position(path, word_line, column, -1))
     };
     let func =
         Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));

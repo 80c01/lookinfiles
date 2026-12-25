@@ -239,7 +239,7 @@ impl Inner {
         for i in 0..n {
             let Some(b) = item_of(self.selection.item(i)) else { continue };
             let (file, same) = match &*item_ref(&b) {
-                Item::File(ch) => (true, ch.group == sel_group && sel_path.as_deref() == Some(ch.path.to_bytes())),
+                Item::File(ch) => (true, ch.group == sel_group && sel_path.as_deref() == Some(&ch.path)),
                 Item::Group { .. } => (false, false),
             };
             if same {
@@ -348,9 +348,9 @@ fn show_file_header(inner: &Inner, ch: &GitChange) {
     let text = match &ch.old_path {
         // TRANSLATORS: above the patch of a renamed file: old name, new name, group
         // ("Staged")
-        Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old.to_bytes(), ch.path.to_bytes(), group]),
+        Some(old) => printf_strs(&tr("%s → %s  •  %s"), &[old, &ch.path, group]),
         // TRANSLATORS: above the patch of a file: its path, its group ("Staged")
-        None => printf_strs(&tr("%s  •  %s"), &[ch.path.to_bytes(), group]),
+        None => printf_strs(&tr("%s  •  %s"), &[&ch.path, group]),
     };
     inner.header_label.set_text(&lossy(&text));
 }
@@ -390,7 +390,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     };
     {
         let mut st = inner.state.borrow_mut();
-        st.selected_path = Some(ch.path.to_bytes().to_vec());
+        st.selected_path = Some(ch.path.to_vec());
         st.selected_group = ch.group;
     }
     show_file_header(inner, &ch);
@@ -398,7 +398,7 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     let c = gio::Cancellable::new();
     inner.state.borrow_mut().patch_cancellable = Some(c.clone());
     let weak = Rc::downgrade(inner);
-    let (path, group) = (ch.path.to_bytes().to_vec(), ch.group);
+    let (path, group) = (ch.path.to_vec(), ch.group);
     glib::MainContext::default().spawn_local(async move {
         let patch = gio::spawn_blocking(move || {
             change_patch(&root, &path, group).map(|text| git_diff_text_cut(&text, GIT_DIFF_MAX_LINES))
@@ -556,7 +556,7 @@ fn on_activate(inner: &Inner, position: u32) {
     let Some(b) = row.item().and_downcast::<glib::BoxedAnyObject>() else { return };
     let path = match &*item_ref(&b) {
         Item::Group { .. } => None,
-        Item::File(ch) => Some((ch.status, ch.path.to_bytes().to_vec())),
+        Item::File(ch) => Some((ch.status, ch.path.to_vec())),
     };
     let Some((status, path)) = path else {
         fold(&row, None);
@@ -597,9 +597,9 @@ fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: GitWrite) {
             }
         }
         Item::File(ch) => {
-            paths.push(ch.path.to_bytes().to_vec());
+            paths.push(ch.path.to_vec());
             if let Some(old) = &ch.old_path {
-                paths.push(old.to_bytes().to_vec());
+                paths.push(old.to_vec());
             }
         }
     }

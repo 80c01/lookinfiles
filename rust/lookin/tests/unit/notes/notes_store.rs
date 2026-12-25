@@ -1,10 +1,10 @@
 //! notes_store: notebooks on disk and notes.xml
 
+use crate::support::utf8::AsUtf8;
 use crate::support::{assert_expected_messages, expect_message, tmp_dir, Suite};
 use glib::ffi as gffi;
 use lookin::notes::note_types::NoteType;
 use lookin::notes::notes_store::*;
-use std::ffi::CStr;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -30,8 +30,8 @@ fn write_file(dir: &Path, name: &str, text: &str) {
     std::fs::write(dir.join(name), text).unwrap();
 }
 
-fn text(c: &CStr) -> Option<&str> {
-    c.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(c: &T) -> Option<&str> {
+    c.as_utf8()
 }
 
 fn load(root: &Path) -> Box<NotesManager> {
@@ -99,7 +99,7 @@ fn save_load() {
     }
     assert_eq!(text(&alpha.notes[0].filename), Some("two.txt"));
     alpha.expanded = false;
-    alpha.notes[0].title = c"Second <&> note".to_owned();
+    alpha.notes[0].title = b"Second <&> note".to_vec();
     mgr.sort_mode = 2;
     mgr.next_note_id = 7;
     mgr.trash_expanded = true;

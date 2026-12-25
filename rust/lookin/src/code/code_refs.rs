@@ -41,7 +41,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
@@ -51,7 +50,7 @@ use std::rc::Rc;
 #[derive(Default)]
 struct Row {
     header: bool, // file row
-    path: CString,
+    path: Vec<u8>,
     shown: Vec<u8>,            // path shown (relative to the project; SearchArea: the detail)
     title: Option<Vec<u8>>,    // header: bold name (None: the file name)
     icon_name: Option<String>, // header: file name of its type icon (None: the file's)
@@ -188,7 +187,7 @@ fn continuation(b: u8) -> bool {
 /// The markup of a row
 fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     if it.header {
-        let base = g::basename(it.path.as_bytes()).to_vec();
+        let base = g::basename(&it.path).to_vec();
         let icon_name = it.icon_name.clone().unwrap_or_else(|| g::lossy(&base));
         if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
             file_type_image_update(image, &icon_name, false);
@@ -274,7 +273,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 
 impl RefsPage {
     /// An occurrence: the area's way first, else in an editor tab
-    fn open_at(&self, path: &CStr, line: i32, column: i32) {
+    fn open_at(&self, path: &[u8], line: i32, column: i32) {
         let open = self.area.borrow().as_ref().and_then(|a| a.open.clone());
         if let Some(open) = open {
             if open(path, line, column) {
@@ -282,7 +281,7 @@ impl RefsPage {
             }
         }
         // The jump starts where the lookup did: back (Ctrl-O...) returns there
-        if editor_goto(self.app, path.to_bytes(), line, column).is_some() {
+        if editor_goto(self.app, path, line, column).is_some() {
             if let Some(origin) = self.origin.borrow().as_ref() {
                 code_nav_remember(self.app, origin, self.origin_line.get(), self.origin_column.get());
             }
@@ -502,14 +501,14 @@ fn fill_page(
     rp.store.remove_all();
     *rp.area.borrow_mut() = area.clone();
     let mut files = 0;
-    let mut header_path: Option<&CStr> = None;
+    let mut header_path: Option<&[u8]> = None;
     for (i, r) in list.iter().enumerate() {
-        if header_path != Some(r.path.as_c_str()) {
+        if header_path != Some(&r.path) {
             // Count first: rows are drawn as soon as they are added
             let count = list[i..].iter().take_while(|x| x.path == r.path).count() as u32;
             let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
             if !describe(area.as_ref(), &r.path, &mut d) {
-                let path = r.path.as_bytes();
+                let path = &r.path;
                 let root = root.unwrap_or_default();
                 let n = root.len();
                 let rel = n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/');
@@ -533,7 +532,7 @@ fn fill_page(
 
 /// The area's title, detail and icon of a file header; false when it has
 /// none for it
-fn describe(area: Option<&SearchArea>, path: &CStr, d: &mut Row) -> bool {
+fn describe(area: Option<&SearchArea>, path: &[u8], d: &mut Row) -> bool {
     let Some(describe) = area.and_then(|a| a.describe.as_ref()) else { return false };
     let Some(f) = describe(path) else { return false };
     d.title = Some(f.title);
@@ -569,7 +568,7 @@ pub(crate) fn show_references(
     message: CodeNavMessageFunc,
     name: &str,
     refs: &[CodeReference],
-    root: Option<&CStr>,
+    root: Option<&[u8]>,
     source: &str,
     truncated: bool,
     implementations: bool,
@@ -585,7 +584,7 @@ pub(crate) fn show_references(
         rp.origin_line.set(it.line());
         rp.origin_column.set(it.line_index());
     }
-    let files = fill_page(&rp, refs, root.map(CStr::to_bytes), name.len(), None);
+    let files = fill_page(&rp, refs, root, name.len(), None);
     let n = refs.len() as u32;
     let b = bold(name);
     let (mut sentence, hint);

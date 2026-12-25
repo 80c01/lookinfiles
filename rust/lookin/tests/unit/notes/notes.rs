@@ -331,10 +331,10 @@ fn trash() {
     assert!(!exists("General/Gone.md"));
     assert_eq!(trash_len(&w), 1);
     let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
-    assert_eq!(t.title.to_str().ok(), Some("Gone"));
-    assert_eq!(t.original_nb.to_str().ok(), Some("General"));
+    assert_eq!(std::str::from_utf8(&t.title).ok(), Some("Gone"));
+    assert_eq!(std::str::from_utf8(&t.original_nb).ok(), Some("General"));
     // named with the time (read again for trashed_at: a second may pass)
-    let filename = t.filename.to_str().unwrap();
+    let filename = std::str::from_utf8(&t.filename).unwrap();
     assert!(filename.ends_with("_Gone.md"));
     let named: i64 = filename.split('_').next().unwrap().parse().unwrap();
     assert!(named == t.trashed_at || named + 1 == t.trashed_at);

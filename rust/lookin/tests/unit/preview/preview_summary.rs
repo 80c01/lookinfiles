@@ -124,7 +124,7 @@ fn disk() {
     let mut v = DiskVolume {
         id: "".into(),
         name: "USB KEY".into(),
-        path: Some(c"/media/ann/USB KEY".into()),
+        path: Some(b"/media/ann/USB KEY".into()),
         device: Some("/dev/sdb1".into()),
         kind: VolumeKind::Removable,
         can_mount: false,

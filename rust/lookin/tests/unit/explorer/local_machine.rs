@@ -310,7 +310,7 @@ fn selection() {
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
     assert!(local_machine_owns_selected(app()));
     assert_eq!(
-        local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()),
+        local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| std::str::from_utf8(p).ok()),
         Some(data.as_str())
     );
     tree().unselect_all();

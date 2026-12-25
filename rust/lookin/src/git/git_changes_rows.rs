@@ -153,7 +153,7 @@ pub fn show_file_row(labels: &[gtk4::Label; 5], ch: &GitChange) {
         w.set_visible(true);
     }
     name.remove_css_class("git-group");
-    let path = ch.path.to_bytes();
+    let path = &ch.path;
     name.set_tooltip_text(Some(&lossy(path)));
     status.set_text(&char::from(ch.status).to_string());
     status.add_css_class(status_class(ch.status));
@@ -161,7 +161,7 @@ pub fn show_file_row(labels: &[gtk4::Label; 5], ch: &GitChange) {
     let folder = crate::glib::dirname(path);
     let where_ = match &ch.old_path {
         // TRANSLATORS: after the name of a renamed file in the Changes view
-        Some(old) => lossy(&printf(&tr("renamed from %s"), &[Arg::S(old.to_bytes())])),
+        Some(old) => lossy(&printf(&tr("renamed from %s"), &[Arg::S(old)])),
         None if folder == b"." => String::new(),
         None => lossy(&folder),
     };

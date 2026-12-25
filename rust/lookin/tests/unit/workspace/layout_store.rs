@@ -1,12 +1,11 @@
 //! layout_store: the saved layouts file and the terminal pane trees.
 
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, numeric_locale, skip, tmp_dir, Suite};
+use crate::support::{numeric_locale, skip, tmp_dir, Suite};
 use lookin::glib::KeyFile;
 use lookin::widgets::split_ratio::SIDE_MAX_SHARE;
 use lookin::workspace::layout_store::*;
 use lookin::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count};
-use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -98,11 +97,11 @@ fn find<'a>(layouts: &'a [SavedLayout], name: &str) -> Option<&'a SavedLayout> {
 }
 
 fn save(path: &Path, layouts: &[SavedLayout], default: Option<&SavedLayout>) -> bool {
-    layout_store_save(&cstr(path.to_str().unwrap()), layouts, default).is_ok()
+    layout_store_save(path.to_str().unwrap().as_bytes(), layouts, default).is_ok()
 }
 
 fn load(path: &str) -> Vec<SavedLayout> {
-    layout_store_load(&cstr(path))
+    layout_store_load(path.as_bytes())
 }
 
 fn summary_of(l: &SavedLayout) -> String {
@@ -164,7 +163,7 @@ fn save_load() {
 fn default() {
     let dir = tmp_dir("layouts-XXXXXX");
     let path = dir.join("layouts.ini");
-    let p = cstr(path.to_str().unwrap());
+    let p: Vec<u8> = path.to_str().unwrap().into();
     let mut named = Vec::new();
     layout_store_put(&mut named, new("Work"));
 
@@ -244,13 +243,13 @@ fn tool_tabs() {
     assert!(!l.is_customized());
     write(&kf, "N", &l);
     assert!(!kf.has_key("N", "ToolTabs"));
-    l.tool_tabs = CString::new(t.clone()).unwrap();
+    l.tool_tabs = t.clone();
     assert!(l.is_customized());
     write(&kf, "G", &l);
     let back = read(&kf, "G", "Tools");
-    assert_eq!(back.tool_tabs.to_bytes(), &t[..]);
+    assert_eq!(&back.tool_tabs, &t[..]);
     let copy = back.clone();
-    assert_eq!(copy.tool_tabs.to_bytes(), &t[..]);
+    assert_eq!(&copy.tool_tabs, &t[..]);
     kf.set_string("G", "ToolTabs", b"zz");
     let back = read(&kf, "G", "Tools");
     assert_eq!(s(&back.tool_tabs), "");

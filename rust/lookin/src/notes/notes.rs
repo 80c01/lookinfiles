@@ -32,7 +32,7 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SY
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_double, CStr, CString};
+use std::ffi::c_double;
 
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
@@ -114,7 +114,7 @@ pub fn notes_mgr_replace(app: App, mgr: Option<Box<NotesManager>>) -> Option<Box
 
 /// The trash directory of the notes, created if missing
 pub(crate) fn notes_trash_dir() -> Vec<u8> {
-    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH.to_bytes());
+    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH);
     mkdir_with_parents(&trash);
     trash
 }
@@ -179,7 +179,7 @@ pub fn notes_free(app: App) {
 /// A notebook row shows the icon its user chose
 fn apply_notebook_icon(row: &RowObj, nb: &NotebookItem) {
     row.set_glyph(nb.icon.as_bytes());
-    row.set_label(nb.name.to_bytes());
+    row.set_label(&nb.name);
 }
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
@@ -207,8 +207,8 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
 
     // 1. Notebooks
     for nb in &mgr.notebooks {
-        let name = nb.name.to_bytes();
-        let Some(nb_row) = root.append_container("notebook", name, name, nb.path.to_bytes()) else { return };
+        let name = &nb.name;
+        let Some(nb_row) = root.append_container("notebook", name, name, &nb.path) else { return };
         apply_notebook_icon(&nb_row, nb);
         if nb.notes.is_empty() {
             nb_row.append("-", "", tr_static("  (empty)").as_bytes(), "");
@@ -216,8 +216,8 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
             nb_row.set_badge(count_badge(nb.notes.len()));
         }
         for note in &nb.notes {
-            let title = note.title.to_bytes();
-            let Some(row) = nb_row.append("note", title, title, note.path.to_bytes()) else { return };
+            let title = &note.title;
+            let Some(row) = nb_row.append("note", title, title, &note.path) else { return };
             apply_note_icon(&row, note.type_);
             let badge = note_type_badge(note.type_);
             let badge_role = if note.type_ == NoteType::Org {
@@ -253,11 +253,11 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
         let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>");
         let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as i32)), 1).replacen(
             "%s",
-            &esc(&tnote.original_nb.to_string_lossy()),
+            &esc(&String::from_utf8_lossy(&tnote.original_nb)),
             1,
         );
-        let title = tnote.title.to_bytes();
-        let Some(row) = trash_row.append("trash_note", title, title, tnote.path.to_bytes()) else { return };
+        let title = &tnote.title;
+        let Some(row) = trash_row.append("trash_note", title, title, &tnote.path) else { return };
         apply_note_icon(&row, tnote.type_);
         row.set_badge(origin_badge);
     }
@@ -273,7 +273,7 @@ pub fn notes_reexpand(app: App) {
     for row in tree.root().children() {
         let expanded = if row.is("notebook") {
             let name = row.name_bytes();
-            mgr.notebooks.iter().any(|nb| nb.name.to_bytes() == name && nb.expanded)
+            mgr.notebooks.iter().any(|nb| nb.name == name && nb.expanded)
         } else {
             row.is("trash") && mgr.trash_expanded
         };
@@ -293,7 +293,7 @@ pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool 
     if row.is("notebook") {
         let name = row.name_bytes();
         let nb = notes_mgr_with(app, |m| {
-            let nb = m.notebooks.iter_mut().find(|nb| nb.name.to_bytes() == name)?;
+            let nb = m.notebooks.iter_mut().find(|nb| nb.name == name)?;
             nb.expanded = expanded;
             Some((**nb).clone())
         })
@@ -313,8 +313,8 @@ pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool 
 }
 
 /// Select the row of a note or notebook by path, showing it if needed
-pub(crate) fn notes_select_path(app: App, path: &CStr) {
-    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path.to_bytes())) {
+pub(crate) fn notes_select_path(app: App, path: &[u8]) {
+    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path)) {
         tree_nav_reveal(app, &row);
     }
 }
@@ -351,10 +351,10 @@ pub fn notes_refresh(app: App) {
 /// their paths (they may change while a dialog is open)
 pub(crate) enum Selected {
     None,
-    Notebook(CString),
-    Note { nb: CString, path: CString },
+    Notebook(Vec<u8>),
+    Note { nb: Vec<u8>, path: Vec<u8> },
     Trash,
-    TrashNote(CString),
+    TrashNote(Vec<u8>),
 }
 
 /// The selected row of the Notes view
@@ -366,11 +366,11 @@ pub(crate) fn notes_selected(app: App) -> Selected {
     let (name, path) = (row.name_bytes(), row.path_bytes());
     notes_mgr_with(app, |mgr| {
         if row.is("notebook") {
-            let nb = mgr.notebooks.iter().find(|nb| nb.name.to_bytes() == name || nb.path.to_bytes() == path);
+            let nb = mgr.notebooks.iter().find(|nb| nb.name == name || nb.path == path);
             nb.map_or(Selected::None, |nb| Selected::Notebook(nb.path.clone()))
         } else if row.is("note") {
             for nb in &mgr.notebooks {
-                if let Some(note) = nb.notes.iter().find(|note| note.path.to_bytes() == path) {
+                if let Some(note) = nb.notes.iter().find(|note| note.path == path) {
                     return Selected::Note { nb: nb.path.clone(), path: note.path.clone() };
                 }
             }
@@ -378,7 +378,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
         } else if row.is("trash") {
             Selected::Trash
         } else if row.is("trash_note") {
-            let t = mgr.trash.iter().find(|t| t.path.to_bytes() == path);
+            let t = mgr.trash.iter().find(|t| t.path == path);
             t.map_or(Selected::None, |t| Selected::TrashNote(t.path.clone()))
         } else {
             Selected::None
@@ -388,8 +388,7 @@ pub(crate) fn notes_selected(app: App) -> Selected {
 }
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
-pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CStr, new_name: Option<&CStr>) {
-    let (old_path, new_path, new_name) = (old_path.to_bytes(), new_path.to_bytes(), new_name.map(CStr::to_bytes));
+pub(crate) fn notes_update_open_editors(app: App, old_path: &[u8], new_path: &[u8], new_name: Option<&[u8]>) {
     for w in 0..app.num_workspaces.get().max(0) as usize {
         for tab in &app.workspace_tabs(w) {
             let Some(path) = tab.path.get() else { continue };

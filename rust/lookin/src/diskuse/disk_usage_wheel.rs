@@ -26,7 +26,6 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const WHEEL_KEY: &str = "lookin-disk-usage-wheel";
@@ -45,11 +44,11 @@ const PANGO_SCALE: f64 = pango::SCALE as f64;
 #[derive(Clone, Default)]
 pub struct DiskUsageWheelHandlers {
     /// A click: name of the entry of the folder shown that holds the point
-    pub selected: Option<Rc<dyn Fn(&CStr)>>,
+    pub selected: Option<Rc<dyn Fn(&[u8])>>,
     /// A double click on a folder (any depth)
     pub open: Option<Rc<dyn Fn(&DiskFolder)>>,
     /// A double click on a file: its full path
-    pub reveal: Option<Rc<dyn Fn(&CStr)>>,
+    pub reveal: Option<Rc<dyn Fn(&[u8])>>,
     /// A click in the hole: the parent folder
     pub up: Option<Rc<dyn Fn()>>,
 }
@@ -75,9 +74,9 @@ struct Arc {
     /// the folder holding it
     parent: NodeId,
     /// entry name, None for ArcKind::Other
-    name: Option<Rc<CStr>>,
+    name: Option<Rc<[u8]>>,
     /// name of the entry of the folder shown holding it
-    top: Option<Rc<CStr>>,
+    top: Option<Rc<[u8]>>,
     /// index of the entry of the folder shown holding it
     colour: usize,
     size: u64,
@@ -91,7 +90,7 @@ struct Wheel {
     /// folder drawn
     folder: Option<DiskFolder>,
     /// entry outlined
-    selected: Option<CString>,
+    selected: Option<Vec<u8>>,
     /// parents before their content
     arcs: Vec<Arc>,
     /// arcs laid out for node
@@ -117,7 +116,7 @@ fn lay_out(
     parent: NodeId,
     (a0, a1): (f64, f64),
     ring: u32,
-    top: Option<(&Rc<CStr>, usize)>,
+    top: Option<(&Rc<[u8]>, usize)>,
 ) {
     if ring >= RINGS || a1 - a0 < MIN_ANGLE {
         return;
@@ -138,8 +137,8 @@ fn lay_out(
         if to - from < MIN_ANGLE {
             continue;
         }
-        let name: Option<Rc<CStr>> =
-            e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(crate::glib::cstring(n)));
+        let name: Option<Rc<[u8]>> =
+            e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(n.to_vec()));
         let (top, colour) = match top {
             Some((top, colour)) => (Some(top.clone()), colour),
             None => (name.clone(), i % COLOURS.len()),
@@ -263,12 +262,12 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, 
             continue;
         }
         let (x, y) = (f.cx + mid_r * mid_a.sin(), f.cy - mid_r * mid_a.cos());
-        draw_centred(cr, &layout, &name.to_string_lossy(), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
+        draw_centred(cr, &layout, &String::from_utf8_lossy(name), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
     }
     // The entry selected in the breakdown
     if let Some(selected) = &w.selected {
         for a in &w.arcs {
-            if a.ring != 0 || a.name.as_deref() != Some(selected.as_c_str()) {
+            if a.ring != 0 || a.name.as_deref() != Some(selected) {
                 continue;
             }
             arc_path(cr, &f, a);
@@ -302,7 +301,7 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
 fn arc_path_name(folder: &DiskFolder, a: &Arc) -> Option<Vec<u8>> {
     match a.dir {
         Some(dir) => Some(folder.at(dir).path()),
-        None => a.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(a.parent).path(), n.to_bytes())),
+        None => a.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(a.parent).path(), n)),
     }
 }
 
@@ -356,7 +355,7 @@ fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureCli
     if let (Some(dir), Some(open)) = (a.dir, &h.open) {
         open(&folder.at(dir));
     } else if let (ArcKind::File, Some(reveal)) = (a.kind, &h.reveal) {
-        reveal(&crate::glib::cstring(&arc_path_name(&folder, &a).unwrap_or_default()));
+        reveal(&arc_path_name(&folder, &a).unwrap_or_default());
     }
 }
 
@@ -412,14 +411,14 @@ pub fn disk_usage_wheel_show(wheel: &gtk4::Widget, folder: Option<&DiskFolder>) 
 }
 
 /// Outline the entry of the folder shown named name (None: none)
-pub fn disk_usage_wheel_select(wheel: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_wheel_select(wheel: &gtk4::Widget, name: Option<&[u8]>) {
     let Some(st) = rust_data::<_, WheelState>(wheel, WHEEL_KEY) else { return };
     {
         let mut w = st.wheel.borrow_mut();
         if w.selected.as_deref() == name {
             return;
         }
-        w.selected = name.map(CStr::to_owned);
+        w.selected = name.map(<[u8]>::to_vec);
     }
     if let Some(area) = st.area.upgrade() {
         area.queue_draw();

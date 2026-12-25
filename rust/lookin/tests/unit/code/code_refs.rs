@@ -35,7 +35,6 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{page_is_movable, page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -302,16 +301,16 @@ fn index() {
     world_free(w);
 }
 
-fn area_describe(path: &CStr) -> Option<AreaFile> {
-    if !path.to_bytes().ends_with(b".h") {
+fn area_describe(path: &[u8]) -> Option<AreaFile> {
+    if !path.ends_with(b".h") {
         return None;
     }
     Some(AreaFile { title: b"Header".to_vec(), detail: b"in notes".to_vec(), icon: b"x.h".to_vec() })
 }
 
-fn area_open(path: &CStr, line: i32, column: i32) -> bool {
+fn area_open(path: &[u8], line: i32, column: i32) -> bool {
     log_push("area open ");
-    log_rooted(path.to_str().ok());
+    log_rooted(std::str::from_utf8(path).ok());
     log_push(&format!(" {line}:{column};"));
     true
 }
@@ -322,7 +321,7 @@ fn area() -> SearchArea {
 
 fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> CodeReference {
     CodeReference {
-        path: cstr(PathBuf::from(root()).join(name).to_str().unwrap()),
+        path: Vec::from(PathBuf::from(root()).join(name).to_str().unwrap()),
         line,
         column,
         length,

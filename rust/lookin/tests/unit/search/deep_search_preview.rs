@@ -10,7 +10,7 @@
 use crate::support::app::{self, app_new, label_page, spin, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::{focus_in, window};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -72,7 +72,7 @@ struct World {
 }
 
 fn hit(path: &str) -> DeepHit {
-    DeepHit { path: cstr(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
+    DeepHit { path: Vec::from(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
 }
 
 fn world_new() -> World {
@@ -141,7 +141,7 @@ fn put_in(w: &World, nb: &gtk4::Notebook) {
 }
 
 fn result(dp: &DeepSearchPreview, path: &str, line: i32, asked: bool) {
-    dp.result(&cstr(path), line, asked);
+    dp.result(path.as_bytes(), line, asked);
 }
 
 fn notebook() {

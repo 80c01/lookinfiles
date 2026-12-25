@@ -1,5 +1,6 @@
 //! git_worktree_remote: the changes read from git's output.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::GitChange;
@@ -22,12 +23,12 @@ fn item(a: &[GitChange], i: usize) -> &GitChange {
     &a[i]
 }
 
-fn text(p: &std::ffi::CStr) -> Option<&str> {
-    p.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
 fn old(c: &GitChange) -> Option<&str> {
-    c.old_path.as_deref().and_then(|p| p.to_str().ok())
+    c.old_path.as_deref().and_then(|p| std::str::from_utf8(p).ok())
 }
 
 fn parse() {

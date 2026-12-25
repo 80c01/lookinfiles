@@ -22,7 +22,6 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // DsColumn
@@ -78,7 +77,7 @@ impl DsRow {
     }
 
     fn path(&self) -> &[u8] {
-        self.hit().path.to_bytes()
+        &self.hit().path
     }
 }
 
@@ -89,11 +88,11 @@ fn row_of(obj: &glib::Object) -> &DsRow {
 /// What the list's owner does with a result
 pub struct Handlers {
     /// Show it in the explorer
-    pub reveal: Box<dyn Fn(&CStr)>,
+    pub reveal: Box<dyn Fn(&[u8])>,
     /// Open a file in an editor tab at line and column (0-based)
-    pub open: Box<dyn Fn(&CStr, i32, i32)>,
+    pub open: Box<dyn Fn(&[u8], i32, i32)>,
     /// Preview it at line (-1: no line); asked by Space, else selected
-    pub preview: Box<dyn Fn(&CStr, i32, bool)>,
+    pub preview: Box<dyn Fn(&[u8], i32, bool)>,
 }
 
 struct Inner {
@@ -116,7 +115,7 @@ struct Inner {
 pub struct DeepSearchList(Rc<Inner>);
 
 fn row_new(hit: DeepHit, root: &[u8]) -> DsRow {
-    let path = hit.path.to_bytes();
+    let path = &hit.path;
     let name = match path.iter().rposition(|&c| c == b'/') {
         Some(i) if i + 1 < path.len() => i + 1,
         _ => 0,
@@ -148,7 +147,7 @@ fn cell_text(r: &RowData, col: Column) -> String {
     match col {
         Column::Folder => {
             if r.folder_len > 0 {
-                lossy(&h.path.to_bytes()[r.folder..r.folder + r.folder_len])
+                lossy(&h.path[r.folder..r.folder + r.folder_len])
             } else {
                 ".".into()
             }
@@ -162,7 +161,7 @@ fn cell_text(r: &RowData, col: Column) -> String {
         Column::Line => match &h.text {
             None => String::new(),
             Some(text) => {
-                let t = text.to_bytes();
+                let t = &text;
                 let start = t.iter().position(|&c| c != b' ').unwrap_or(t.len()); // the indentation
                 format!("{}: {}", h.line.wrapping_add(1), lossy(&t[start..]))
             }
@@ -201,7 +200,7 @@ fn compare(a: &DsRow, b: &DsRow, col: Column) -> std::cmp::Ordering {
         Column::Size => ha.size.cmp(&hb.size),
         Column::Date => ha.mtime.cmp(&hb.mtime),
         Column::Matches => ha.matches.cmp(&hb.matches),
-        Column::Line => ha.text.as_deref().map(CStr::to_bytes).cmp(&hb.text.as_deref().map(CStr::to_bytes)),
+        Column::Line => ha.text.as_deref().cmp(&hb.text.as_deref()),
     };
     c.then_with(|| a.path().cmp(b.path())) // a stable order
 }
@@ -259,7 +258,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        copy_path(self.app, r.hit().path.to_bytes(), PathCopy::Absolute);
+        copy_path(self.app, &r.hit().path, PathCopy::Absolute);
     }
 }
 
@@ -392,11 +391,10 @@ fn bind_cell(item: &gtk4::ListItem, col: Column) {
     if col == Column::Name {
         let image = child.first_child().and_downcast::<gtk4::Image>().expect("the name's image");
         let label = image.next_sibling().and_downcast::<gtk4::Label>().expect("the name's label");
-        let name = CStr::from_bytes_with_nul(&d.hit.path.to_bytes_with_nul()[d.name..]).unwrap_or_default();
-        let name = name.to_string_lossy();
+        let name = String::from_utf8_lossy(&d.hit.path[d.name..]);
         file_type_image_update(&image, &name, d.hit.is_dir);
         label.set_text(&name);
-        label.set_tooltip_text(Some(&d.hit.path.to_string_lossy()));
+        label.set_tooltip_text(Some(&String::from_utf8_lossy(&d.hit.path)));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
         let text = cell_text(d, col);
         label.set_text(&text);

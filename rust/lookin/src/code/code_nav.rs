@@ -39,7 +39,6 @@ use gtk4::gio;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
@@ -162,8 +161,8 @@ fn cursor_of(buffer: &gtk4::TextBuffer) -> (i32, i32) {
 }
 
 /// Path shown in messages: relative to the project root when inside it
-fn shown_path(path: &CStr, root: Option<&[u8]>) -> String {
-    let (p, r) = (path.to_bytes(), root.unwrap_or_default());
+fn shown_path(path: &[u8], root: Option<&[u8]>) -> String {
+    let (p, r) = (&path, root.unwrap_or_default());
     let n = r.len();
     g::lossy(if n > 0 && p.starts_with(r) && p.get(n) == Some(&b'/') { &p[n + 1..] } else { p })
 }
@@ -209,11 +208,11 @@ fn tags_for(tags: &TagsIndexes, root: Option<&[u8]>) -> Option<Arc<CodeTagsIndex
 
 /// The text of a file: its open buffer, else read (over SFTP for a remote
 /// file)
-fn file_text<'a>(texts: &'a CodeTexts, path: &CStr) -> Option<std::borrow::Cow<'a, [u8]>> {
-    if let Some(t) = texts.get(path.to_bytes()) {
+fn file_text<'a>(texts: &'a CodeTexts, path: &[u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
+    if let Some(t) = texts.get(path) {
         return Some(g::until_nul(t).into());
     }
-    vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).ok().map(Into::into)
+    vfs_file_contents(path, 64 * 1024 * 1024).ok().map(Into::into)
 }
 
 /// The worker of a lookup
@@ -235,7 +234,7 @@ fn lookup_thread(lk: Lookup, cancel: &gio::Cancellable) -> Answer {
         if let Some(best) = matches.first() {
             // Documentation comment of the best match, from its buffer or file
             if let Some(text) = file_text(&lk.texts, &best.path) {
-                let lang = code_lang_from_name(best.path.as_bytes());
+                let lang = code_lang_from_name(&best.path);
                 doc =
                     code_scan_doc_comment(&text, if lang != CodeLang::None { lang } else { lk.lang }, best.symbol.line)
                         .map(|d| g::lossy(&d));
@@ -328,11 +327,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
     let mut count: u32 = 0;
     let mut on_symbol = false;
     for m in &a.matches {
-        if lk.at_cursor
-            && m.path.as_bytes() == &lk.origin[..]
-            && m.symbol.line == lk.line
-            && m.symbol.column == lk.column
-        {
+        if lk.at_cursor && m.path == lk.origin[..] && m.symbol.line == lk.line && m.symbol.column == lk.column {
             on_symbol = true;
             continue;
         }
@@ -344,7 +339,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
 
     if let Some(target) = target {
         let sym = &target.symbol;
-        let dest = jump(app, Some(tab), target.path.as_bytes(), sym.line, sym.column);
+        let dest = jump(app, Some(tab), &target.path, sym.line, sym.column);
         let decl = sym.declaration;
         let path = shown_path(&target.path, root);
         let kind = code_symbol_kind_name(sym.kind);
@@ -563,7 +558,7 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
     let mut target: Option<&LspLocation> = None;
     let mut count: u32 = 0;
     for loc in locations.unwrap_or_default() {
-        let here = g::canonicalize_filename(loc.path.as_bytes(), None) == sl.origin
+        let here = g::canonicalize_filename(&loc.path, None) == sl.origin
             && loc.line == sl.line
             && loc.column >= sl.start
             && loc.column <= sl.end;
@@ -582,7 +577,7 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
     };
     let root = code_index_project_root(&sl.origin);
     let by = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| s.to_string());
-    let dest = jump(app, Some(tab), target.path.as_bytes(), target.line, target.column);
+    let dest = jump(app, Some(tab), &target.path, target.line, target.column);
     let decl = sl.declaration;
     let path = shown_path(&target.path, root.as_deref());
     let name = &sl.name;

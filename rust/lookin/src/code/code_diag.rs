@@ -19,20 +19,19 @@ use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path};
-use crate::glib::{canonicalize_filename, cstring};
+use crate::glib::canonicalize_filename;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::ffi::CString;
 use std::rc::Rc;
 
 /// CodeDiagEntry: one diagnostic entry in a snapshot of all known
 /// diagnostics
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeDiagEntry {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub diag: LspDiagnostic,
 }
 
@@ -221,7 +220,7 @@ fn order(c: i32) -> std::cmp::Ordering {
 }
 
 fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> i32 {
-    match da.path.as_bytes().cmp(db.path.as_bytes()) {
+    match da.path.cmp(&db.path) {
         std::cmp::Ordering::Less => return -1,
         std::cmp::Ordering::Greater => return 1,
         std::cmp::Ordering::Equal => {}
@@ -237,7 +236,7 @@ pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
     let mut out = Vec::new();
     for path in paths {
         for d in file_of(&cd, path) {
-            out.push(CodeDiagEntry { path: cstring(path), diag: d });
+            out.push(CodeDiagEntry { path: path.to_vec(), diag: d });
         }
     }
     out.sort_by(|a, b| order(cmp_diag_entry(a, b)));
@@ -406,7 +405,7 @@ pub fn code_diag_set_task(app: App, entries: &[CodeDiagEntry]) {
     let old = std::mem::take(&mut cd.borrow_mut().task_diagnostics);
     let mut touched: BTreeSet<Vec<u8>> = old.into_keys().collect();
     for e in entries {
-        let canon = canonicalize_filename(e.path.to_bytes(), None);
+        let canon = canonicalize_filename(&e.path, None);
         let column = task_column_to_byte(app, &canon, e.diag.line, e.diag.column);
         cd.borrow_mut().task_diagnostics.entry(canon.clone()).or_default().push(LspDiagnostic {
             line: e.diag.line,

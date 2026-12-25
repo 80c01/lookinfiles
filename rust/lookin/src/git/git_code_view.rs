@@ -330,7 +330,7 @@ fn start_read(v: &Rc<Inner>) {
         s.cancellable = Some(cancel.clone());
         (
             s.root.clone().unwrap_or_default(),
-            s.stats.as_ref().and_then(|st| st.tree.as_ref()).map(|t| t.as_bytes().to_vec()),
+            s.stats.as_ref().and_then(|st| st.tree.as_ref()).map(|t| t.to_vec()),
             s.stats.is_none(),
         )
     };

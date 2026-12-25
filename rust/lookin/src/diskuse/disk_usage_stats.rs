@@ -23,14 +23,12 @@ use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr};
 use crate::git::git_filter::FilterMode;
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
-use crate::glib::cstring;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogram_show, HistogramGroup};
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const STATS_KEY: &str = "lookin-disk-usage-stats";
@@ -48,11 +46,11 @@ const KIND_COUNT: usize = 8;
 struct DuStats {
     /// the sections, rebuilt for each scan
     bx: gtk4::Box,
-    reveal: Option<Rc<dyn Fn(&CStr)>>,
+    reveal: Option<Rc<dyn Fn(&[u8])>>,
     filter: Option<Rc<dyn Fn(FilterMode)>>,
     search: Option<DiskUsageSearchFn>,
     /// folder of the scan shown, None when its groups cannot be searched
-    root: RefCell<Option<CString>>,
+    root: RefCell<Option<Vec<u8>>>,
     /// its files by size
     sizes: Cell<[DiskTally; SIZE_COUNT]>,
 }
@@ -346,20 +344,20 @@ fn basename(path: &[u8]) -> &[u8] {
 
 /// A path of the folder analysed (root) as a flat button, its size beside
 /// it in column 1 of row; a click shows it in the explorer
-fn path_row(ds: &Stats, grid: &gtk4::Grid, row: i32, path: &CStr, dir: bool, size: u64, root: &[u8]) {
+fn path_row(ds: &Stats, grid: &gtk4::Grid, row: i32, path: &[u8], dir: bool, size: u64, root: &[u8]) {
     let button = gtk4::Button::new();
     button.set_has_frame(false);
     button.add_css_class("du-file");
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let icon = file_type_image();
-    file_type_image_update(&icon, &crate::glib::lossy(basename(path.to_bytes())), dir);
+    file_type_image_update(&icon, &crate::glib::lossy(basename(path)), dir);
     bx.append(&icon);
-    let name = label_new(&lossy(inside(path.to_bytes(), root)), None, 0.0);
+    let name = label_new(&lossy(inside(path, root)), None, 0.0);
     name.set_hexpand(true);
     bx.append(&name);
     button.set_child(Some(&bx));
     // TRANSLATORS: tooltip of a file of the largest files: its path
-    let tip = tr("Show in Explorer: %s").replacen("%s", &lossy(path.to_bytes()), 1);
+    let tip = tr("Show in Explorer: %s").replacen("%s", &lossy(path), 1);
     button.set_tooltip_text(Some(&tip));
     let weak = Rc::downgrade(ds);
     let path = path.to_owned();
@@ -380,7 +378,7 @@ fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
     }
     let g = section(ds, &tr("Largest Files"));
     for (i, f) in st.largest.iter().take(TOP_FILES).enumerate() {
-        path_row(ds, &g, i as i32, &cstring(&f.path), false, f.size, root);
+        path_row(ds, &g, i as i32, &f.path.clone(), false, f.size, root);
     }
 }
 
@@ -429,7 +427,7 @@ fn show_git(ds: &Stats, git: &GitSpace, st: &DiskStats) {
     if git.inside {
         // TRANSLATORS: the top of the git work tree holding the folder analysed
         let top = git.top_shown.as_ref().unwrap_or(&git.top);
-        fact(&g, row, &tr("Repository"), &lossy(top.to_bytes()));
+        fact(&g, row, &tr("Repository"), &lossy(top));
         row += 1;
     }
     // TRANSLATORS: files of the git index
@@ -499,7 +497,7 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
     let (st, root) = (scan.stats(), scan.root_path());
     // A git filter cannot be repeated by the Deep Search: its groups stay put
     let searchable = mode == FilterMode::None && ds.search.is_some();
-    ds.root.replace(searchable.then(|| cstring(root)));
+    ds.root.replace(searchable.then(|| root.to_vec()));
     ds.sizes.set(st.sizes);
     show_overview(&ds, st, root);
     if let Some(git) = git {
@@ -525,7 +523,7 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
 /// filter(mode): count the files of mode only; search: a group of files
 /// clicked (disk_usage_charts.rs)
 pub fn disk_usage_stats_new(
-    reveal: Option<Rc<dyn Fn(&CStr)>>,
+    reveal: Option<Rc<dyn Fn(&[u8])>>,
     filter: Option<Rc<dyn Fn(FilterMode)>>,
     search: Option<DiskUsageSearchFn>,
 ) -> gtk4::Widget {

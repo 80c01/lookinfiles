@@ -41,13 +41,12 @@ use crate::editor::editor_defs::{app_tabs, tab_alive, tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
-use crate::glib::{canonicalize_filename, cstring};
+use crate::glib::canonicalize_filename;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -439,7 +438,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: &Weak<
         Func::Locations(f) => {
             let mut locs = answered.then(|| lsp_parse_locations(result));
             for loc in locs.iter_mut().flatten() {
-                loc.column = to_byte(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
+                loc.column = to_byte(app, &loc.path, loc.line, loc.column, utf8);
             }
             f(app, tab, locs.as_deref());
         }
@@ -455,7 +454,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: &Weak<
             let mut syms = answered.then(|| lsp_parse_symbols(result));
             let path = tab_canon();
             for s in syms.iter_mut().flatten() {
-                let p = s.path.as_ref().map_or(&path[..], |p| p.to_bytes());
+                let p = s.path.as_ref().map_or(&path[..], |p| p);
                 s.column = to_byte(app, p, s.line, s.column, utf8);
             }
             f(app, tab, syms.as_deref());
@@ -780,14 +779,14 @@ pub fn code_intel_request_with(
     when: IntelState,
     provider: Option<&str>,
     method: &str,
-    params: impl FnOnce(&CStr, bool) -> Option<Vec<u8>>,
+    params: impl FnOnce(&[u8], bool) -> Option<Vec<u8>>,
     func: CodeIntelResultFn,
 ) -> i64 {
     if !code_intel_provides(app, tab, when, provider) {
         return 0;
     }
     let Some(s) = usable_server(app, tab, when) else { return 0 };
-    let path = cstring(&canonical(&tab_path(tab).unwrap_or_default()));
+    let path = canonical(&tab_path(tab).unwrap_or_default());
     let Some(json) = params(&path, utf8_positions(&s)) else { return 0 };
     send_to(app, tab, &s, method, &json, Func::Result(func))
 }

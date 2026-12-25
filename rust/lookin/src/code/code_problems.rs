@@ -34,7 +34,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashSet;
-use std::ffi::CString;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "code-problems-page";
@@ -43,7 +42,7 @@ const PAGE_KEY: &str = "code-problems-page";
 #[derive(Default)]
 struct Prob {
     header: bool,
-    path: CString,
+    path: Vec<u8>,
     shown: String,          // relative path for header
     message: String,        // single-line diagnostic text
     source: Option<String>, // e.g. "clang"
@@ -163,9 +162,7 @@ impl ProblemsPage {
             return true;
         }
         let has = |text: &[u8]| g::utf8_strdown(text).windows(needle.len()).any(|w| w == &needle[..]);
-        has(e.diag.message.as_bytes())
-            || has(e.path.to_bytes())
-            || e.diag.source.as_ref().is_some_and(|s| has(s.as_bytes()))
+        has(e.diag.message.as_bytes()) || has(&e.path) || e.diag.source.as_ref().is_some_and(|s| has(s.as_bytes()))
     }
 }
 
@@ -238,7 +235,7 @@ fn populate(pp: &ProblemsPage) {
     pp.base_dir.replace(base_dir.clone());
 
     for e in &all {
-        if !in_workspace(base.as_deref(), &open, e.path.to_bytes()) {
+        if !in_workspace(base.as_deref(), &open, &e.path) {
             continue;
         }
         total += 1;
@@ -256,14 +253,14 @@ fn populate(pp: &ProblemsPage) {
 
     pp.store.remove_all();
     let mut rows: Vec<glib::BoxedAnyObject> = Vec::new();
-    let mut cur_path: Option<&CString> = None;
+    let mut cur_path: Option<&Vec<u8>> = None;
     for (i, &e) in kept.iter().enumerate() {
         if cur_path != Some(&e.path) {
             let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as u32;
             rows.push(glib::BoxedAnyObject::new(Prob {
                 header: true,
                 path: e.path.clone(),
-                shown: rel_path_for(base_dir.as_deref(), e.path.to_bytes()),
+                shown: rel_path_for(base_dir.as_deref(), &e.path),
                 count,
                 ..Default::default()
             }));
@@ -508,7 +505,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
                 }
                 (it.path.clone(), it.line, it.column)
             };
-            editor_goto(p.app, path.to_bytes(), line, column);
+            editor_goto(p.app, &path, line, column);
         }
     ));
     focus_route::attach_list(app, &list, &selection);

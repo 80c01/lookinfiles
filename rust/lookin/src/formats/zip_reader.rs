@@ -8,7 +8,6 @@ use crate::glib::{self, io_error};
 use ::gio::prelude::*;
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
 
 const EOCD_SIZE: usize = 22; // end of central directory record
 const EOCD_MAX_COMMENT: usize = 0xFFFF;
@@ -26,7 +25,7 @@ const FLAG_ENCRYPTED: u16 = 0x0001;
 pub type ZipError = ::glib::Error;
 
 struct Entry {
-    name: CString,
+    name: Vec<u8>,
     flags: u16,
     method: u16,
     comp_size: u64,
@@ -50,7 +49,7 @@ pub struct ZipReader {
 /// An entry of the archive
 #[derive(Clone, Copy, Debug)]
 pub struct ZipEntry<'a> {
-    pub name: &'a CStr,
+    pub name: &'a [u8],
     pub size: u64,
     pub compressed_size: u64,
     pub method: u16,
@@ -171,7 +170,7 @@ impl ZipReader {
             }
             let name = glib::make_valid(&h[CENTRAL_HEADER_SIZE..CENTRAL_HEADER_SIZE + name_len]);
             let mut e = Entry {
-                name: glib::cstring(&name),
+                name: name.clone(),
                 flags: u16_at(h, 8),
                 method: u16_at(h, 10),
                 comp_size: u32_at(h, 20) as u64,
@@ -221,8 +220,8 @@ impl ZipReader {
     }
 
     /// The name of entry i
-    pub fn name(&self, i: u32) -> Option<&CStr> {
-        self.entries.get(i as usize).map(|e| e.name.as_c_str())
+    pub fn name(&self, i: u32) -> Option<&[u8]> {
+        self.entries.get(i as usize).map(|e| e.name.as_slice())
     }
 
     /// Entry i
@@ -247,7 +246,7 @@ impl ZipReader {
             compressed_size: e.comp_size,
             method: e.method,
             encrypted: e.flags & FLAG_ENCRYPTED != 0,
-            is_dir: e.name.to_bytes().ends_with(b"/"),
+            is_dir: e.name.ends_with(b"/"),
             mtime,
         })
     }

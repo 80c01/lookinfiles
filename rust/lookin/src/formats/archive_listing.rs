@@ -225,7 +225,7 @@ fn list_zip(path: &[u8], max_entries: u32) -> Result<ArchiveListing, Error> {
     for i in 0..zip.n_entries() {
         let Some(e) = zip.info(i) else { break };
         let kind = if e.is_dir { EntryKind::Dir } else { EntryKind::File };
-        let path = e.name.to_bytes().to_vec();
+        let path = e.name.to_vec();
         l.add(
             max_entries,
             ArchiveEntry {

@@ -54,7 +54,7 @@ fn activate(chart: &gtk4::DrawingArea, n: i32) -> bool {
 }
 
 fn hit(size: u64, mtime: i64, dir: bool) -> DeepHit {
-    DeepHit { path: c"/x".to_owned(), size, mtime, is_dir: dir, ..DeepHit::default() }
+    DeepHit { path: b"/x".to_vec(), size, mtime, is_dir: dir, ..DeepHit::default() }
 }
 
 struct World {

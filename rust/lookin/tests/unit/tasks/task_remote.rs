@@ -89,9 +89,9 @@ fn command_line() {
     let mut def = new_def("make -j4", &["make", "-j4", "it's"], "/mnt/m");
     assert_eq!(line_of(&def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec 'make' '-j4' 'it'\\''s'");
 
-    def.env = vec![c"CC=clang".into()];
+    def.env = vec![b"CC=clang".into()];
     def.shell = true;
-    def.detail = Some(c"./run.sh && echo ok".into());
+    def.detail = Some(b"./run.sh && echo ok".into());
     assert_eq!(
         line_of(&def),
         "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'"

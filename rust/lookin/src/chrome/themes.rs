@@ -44,7 +44,6 @@ use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
@@ -68,7 +67,7 @@ pub const THEMES_RESPONSE_FROM_IMAGE: i32 = 4;
 struct Current {
     name: Option<String>,
     dark: bool,
-    path: Option<CString>,
+    path: Option<Vec<u8>>,
     mtime: Option<i64>,
     family: [String; FONT_COUNT],
     size: [i32; FONT_COUNT],
@@ -102,7 +101,7 @@ fn current_dark() -> bool {
     CURRENT.with_borrow(|c| c.dark)
 }
 
-fn current_path() -> Option<CString> {
+fn current_path() -> Option<Vec<u8>> {
     CURRENT.with_borrow(|c| c.path.clone())
 }
 
@@ -125,8 +124,8 @@ fn printerr(text: &str) {
 }
 
 /// Modification time of a file, None without one
-fn file_mtime(path: Option<&CStr>) -> Option<i64> {
-    std::fs::metadata(crate::glib::path_from_bytes(path?.to_bytes()))
+fn file_mtime(path: Option<&[u8]>) -> Option<i64> {
+    std::fs::metadata(crate::glib::path_from_bytes(path?))
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -381,8 +380,8 @@ pub fn themes_on_files_changed(app: App) {
     }
     let mtime = file_mtime(Some(&path));
     CURRENT.with_borrow_mut(|c| c.mtime = mtime);
-    let read = glib::file_get_contents(crate::glib::path_from_bytes(path.to_bytes()))
-        .and_then(|text| theme_parse(&text, Some(path.to_bytes())));
+    let read =
+        glib::file_get_contents(crate::glib::path_from_bytes(&path)).and_then(|text| theme_parse(&text, Some(&path)));
     // The file may rename its theme
     let error = match read {
         Ok(t) => match themes_apply(app, t.name.as_bytes(), true) {
@@ -392,7 +391,7 @@ pub fn themes_on_files_changed(app: App) {
         Err(e) => e,
     };
     // Shown once the save is over (the path read again: a failed apply keeps it)
-    let path = current_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let path = current_path().map(|p| String::from_utf8_lossy(&p).into_owned()).unwrap_or_default();
     THEME_ERROR.replace(Some(format!("{path}\n\n{}", error.message())));
     glib::idle_add_local_once(move || {
         show_theme_error(app);
@@ -409,7 +408,7 @@ struct PageState {
     original_fonts: FontChoice,
     fonts: FontChoice, // the user's fonts being edited
     family_timer: Option<glib::SourceId>,
-    to_edit: Option<CString>, // theme file opened in a tab once the dialog is gone
+    to_edit: Option<Vec<u8>>, // theme file opened in a tab once the dialog is gone
 }
 
 struct Page {
@@ -470,7 +469,7 @@ fn theme_row(themes: &[Theme], t: &Theme, in_use: bool) -> gtk::Box {
     name.add_css_class("layout-name");
     let origin = match &t.path {
         None => s(tr_static("built-in")).to_owned(),
-        Some(p) => lossy(&printf_s(&tr("your theme, %s"), crate::glib::basename(p.to_bytes()))),
+        Some(p) => lossy(&printf_s(&tr("your theme, %s"), crate::glib::basename(p))),
     };
     let kind = if dark { s(tr_static("Dark")) } else { s(tr_static("Light")) };
     let use_text = if in_use { s(tr_static(" · in use")) } else { "" };
@@ -491,7 +490,7 @@ fn row_name(p: &Page, row: Option<&gtk::ListBoxRow>) -> Option<String> {
 }
 
 /// The name and file of the theme selected (None: a built-in theme)
-fn selected_theme(p: &Page) -> Option<(String, Option<CString>)> {
+fn selected_theme(p: &Page) -> Option<(String, Option<Vec<u8>>)> {
     let name = row_name(p, p.list.selected_row().as_ref())?;
     let st = p.st.borrow();
     theme_store_find(&st.themes, name.as_bytes()).map(|t| (t.name.clone(), t.path.clone()))
@@ -810,12 +809,9 @@ impl ThemesPage {
             THEMES_RESPONSE_FROM_IMAGE => save_from_image(p),
             THEMES_RESPONSE_DELETE => {
                 if let Some((name, path)) = &user_file {
-                    let msg = printf_strs(
-                        &tr("Delete the theme “%1$s” and its file %2$s?"),
-                        &[name.as_bytes(), path.as_bytes()],
-                    );
+                    let msg = printf_strs(&tr("Delete the theme “%1$s” and its file %2$s?"), &[name.as_bytes(), path]);
                     if confirm(p.app, s(tr_static("Delete Theme")), &lossy(&msg), s(tr_static("_Delete"))) {
-                        let _ = std::fs::remove_file(crate::glib::path_from_bytes(path.as_bytes()));
+                        let _ = std::fs::remove_file(crate::glib::path_from_bytes(path));
                         fill_list(p, THEME_DEFAULT_NAME.as_bytes());
                         on_row_selected(p, p.list.selected_row().as_ref());
                     }
@@ -866,7 +862,7 @@ impl ThemesPage {
             id.remove();
         }
         if let Some(path) = to_edit {
-            editor_open(p.app, crate::glib::basename(path.as_bytes()), path.as_bytes());
+            editor_open(p.app, crate::glib::basename(&path), &path);
         }
     }
 }

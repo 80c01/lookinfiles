@@ -14,7 +14,7 @@ use crate::core::nav_keys::NavPrefix;
 use crate::core::path_copy::copy_path;
 use crate::core::path_copy::PathCopy;
 use crate::gettext::{ntr, tr};
-use crate::glib::{build_filename, cstring};
+use crate::glib::build_filename;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::focus_route::attach_list;
@@ -28,7 +28,6 @@ use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 const LIST_KEY: &str = "lookin-disk-usage-list";
@@ -60,9 +59,9 @@ enum RowKind {
 pub struct RowData {
     kind: RowKind,
     /// shown name
-    name: CString,
+    name: Vec<u8>,
     /// full path, None for RowKind::Other
-    path: Option<CString>,
+    path: Option<Vec<u8>>,
     size: u64,
     /// size of the folder shown: the share
     total: u64,
@@ -107,15 +106,15 @@ impl DuRow {
 pub struct DiskUsageListFns {
     /// Enter or a double click: the folder (None for a file, or while the
     /// tree is read) and the full path
-    pub activate: Option<Box<dyn Fn(Option<&DiskFolder>, Option<&CStr>)>>,
+    pub activate: Option<Box<dyn Fn(Option<&DiskFolder>, Option<&[u8]>)>>,
     /// Backspace, Alt+Up, Left: the parent folder
     pub up: Option<Box<dyn Fn()>>,
     /// Show in Explorer
-    pub reveal: Option<Box<dyn Fn(Option<&CStr>)>>,
+    pub reveal: Option<Box<dyn Fn(Option<&[u8]>)>>,
     /// Exclude from the Calculation (None: not in the menu)
-    pub exclude: Option<Box<dyn Fn(Option<&CStr>)>>,
+    pub exclude: Option<Box<dyn Fn(Option<&[u8]>)>>,
     /// The selection changed: the name of the row, None for none
-    pub selected: Option<Box<dyn Fn(Option<&CStr>)>>,
+    pub selected: Option<Box<dyn Fn(Option<&[u8]>)>>,
 }
 
 struct DuList {
@@ -163,8 +162,8 @@ fn cell_text(r: &RowData, col: Column) -> String {
     }
 }
 
-fn lossy(s: &CStr) -> String {
-    s.to_string_lossy().into_owned()
+fn lossy(s: &[u8]) -> String {
+    String::from_utf8_lossy(s).into_owned()
 }
 
 fn setup(dl: &Weak<DuList>, item: &gtk4::ListItem, col: Column) {
@@ -223,7 +222,7 @@ fn bind(item: &gtk4::ListItem, col: Column) {
         else {
             return;
         };
-        let icon_name = if r.kind == RowKind::Other { "".into() } else { r.name.to_string_lossy() };
+        let icon_name = if r.kind == RowKind::Other { "".into() } else { String::from_utf8_lossy(&r.name) };
         file_type_image_update(&image, &icon_name, r.kind == RowKind::Dir);
         if r.unreadable {
             // TRANSLATORS: a folder that could not be read
@@ -251,8 +250,8 @@ fn bind(item: &gtk4::ListItem, col: Column) {
 }
 
 /// The names in the order of g_utf8_collate()
-fn collate(a: &CStr, b: &CStr) -> Ordering {
-    glib::GString::from(a.to_string_lossy().as_ref()).as_gstr().collate(b.to_string_lossy().as_ref())
+fn collate(a: &[u8], b: &[u8]) -> Ordering {
+    glib::GString::from(String::from_utf8_lossy(a).as_ref()).as_gstr().collate(String::from_utf8_lossy(b).as_ref())
 }
 
 fn compare_column(a: &RowData, b: &RowData, col: Column) -> Ordering {
@@ -369,9 +368,7 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
                 reveal(path.as_deref());
             }
         }
-        MenuAction::CopyPath => {
-            copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PathCopy::Absolute)
-        }
+        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p), PathCopy::Absolute),
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {
                 exclude(path.as_deref());
@@ -547,8 +544,8 @@ fn row_new(data: RowData) -> DuRow {
 fn folder_row(n: &DiskNode, folder: Option<DiskFolder>, parent_path: &[u8], total: u64) -> DuRow {
     row_new(RowData {
         kind: RowKind::Dir,
-        name: cstring(&n.name),
-        path: Some(cstring(&build_filename(parent_path, &n.name))),
+        name: n.name.clone(),
+        path: Some(build_filename(parent_path, &n.name)),
         size: n.size,
         total,
         files: n.n_files,
@@ -566,7 +563,7 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     let name = format.as_str().replacen("%s", &count.to_string(), 1);
     row_new(RowData {
         kind: RowKind::Other,
-        name: cstring(name.as_bytes()),
+        name: name.as_bytes().to_vec(),
         size,
         total,
         files: count,
@@ -575,12 +572,12 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
 }
 
 /// Select the row named select (else the first)
-fn select_name(dl: &DuList, select: Option<&CStr>) {
+fn select_name(dl: &DuList, select: Option<&[u8]>) {
     let n = dl.selection.n_items();
     let mut pos = 0;
     if let Some(select) = select {
-        if let Some(i) = (0..n)
-            .find(|&i| dl.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name.as_c_str() == select))
+        if let Some(i) =
+            (0..n).find(|&i| dl.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name == select))
         {
             pos = i;
         }
@@ -592,13 +589,13 @@ fn select_name(dl: &DuList, select: Option<&CStr>) {
 }
 
 /// Put the rows in the list, the one named select selected (else the first)
-fn set_rows(dl: &DuList, rows: Vec<DuRow>, select: Option<&CStr>) {
+fn set_rows(dl: &DuList, rows: Vec<DuRow>, select: Option<&[u8]>) {
     dl.store.splice(0, dl.store.n_items(), &rows);
     select_name(dl, select);
 }
 
 /// Select the row named name (scrolled to)
-pub fn disk_usage_list_select(list: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_list_select(list: &gtk4::Widget, name: Option<&[u8]>) {
     if let (Some(dl), Some(name)) = (state(list), name) {
         select_name(&dl, Some(name));
     }
@@ -606,7 +603,7 @@ pub fn disk_usage_list_select(list: &gtk4::Widget, name: Option<&CStr>) {
 
 /// Show the folders and files of folder (the whole tree is read); select is
 /// the name of the row to select, None for the first
-pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, select: Option<&CStr>) {
+pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, select: Option<&[u8]>) {
     let Some(dl) = state(list) else { return };
     dl.shown_top.set(0);
     dl.shown_files.set(false);
@@ -616,8 +613,8 @@ pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, sel
         let files = n.files.iter().map(|f| {
             row_new(RowData {
                 kind: RowKind::File,
-                name: cstring(&f.name),
-                path: Some(cstring(&build_filename(&path, &f.name))),
+                name: f.name.clone(),
+                path: Some(build_filename(&path, &f.name)),
                 size: f.size,
                 total: n.size,
                 mtime: f.mtime,
@@ -632,14 +629,14 @@ pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, sel
 }
 
 /// While the scan runs: the folders of the root done so far and its files
-pub fn disk_usage_list_show_progress(list: &gtk4::Widget, root: &CStr, snap: &DiskScanSnapshot) {
+pub fn disk_usage_list_show_progress(list: &gtk4::Widget, root: &[u8], snap: &DiskScanSnapshot) {
     let Some(dl) = state(list) else { return };
     let files = snap.top_total > 0 || snap.root_files_count > 0;
     if snap.top.len() == dl.shown_top.get() && files == dl.shown_files.get() {
         return; // nothing new
     }
     let selected = selected_row(&dl).map(|r| r.data().name.clone());
-    let mut rows: Vec<DuRow> = snap.top.iter().map(|n| folder_row(n, None, root.to_bytes(), snap.size)).collect();
+    let mut rows: Vec<DuRow> = snap.top.iter().map(|n| folder_row(n, None, root, snap.size)).collect();
     if snap.root_files_count > 0 {
         rows.push(other_row(snap.root_files_count, snap.root_files_size, snap.size, true));
     }
@@ -657,6 +654,6 @@ pub fn disk_usage_list_clear(list: &gtk4::Widget) {
 }
 
 /// Name of the selected row, None if none
-pub fn disk_usage_list_selected_name(list: &gtk4::Widget) -> Option<CString> {
+pub fn disk_usage_list_selected_name(list: &gtk4::Widget) -> Option<Vec<u8>> {
     state(list).and_then(|dl| selected_row(&dl)).map(|r| r.data().name.clone())
 }

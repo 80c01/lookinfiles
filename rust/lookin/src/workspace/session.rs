@@ -29,7 +29,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::CStr;
 
 /// The keys of a set of strings (NULL: none), sorted
 fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
@@ -134,26 +133,26 @@ fn capture_workspace(app: App, s: &mut Session, i: i32) -> bool {
         ws.sort_mode.get(),
         &tab_list,
     );
-    sw.remote_id = remote_id.map(|id| g::cstring(&id));
+    sw.remote_id = remote_id;
     sw.view = ws.sidebar_view.get();
-    sw.preview_tabs = preview_tabs.map(|v| g::cstring(&v));
-    sw.editor_tabs = editor_tabs.map(|v| g::cstring(&v));
+    sw.preview_tabs = preview_tabs;
+    sw.editor_tabs = editor_tabs;
     sw.panels = Some(capture_panels(ws, terms));
     true
 }
 
-fn is_dir(path: &CStr) -> bool {
-    path_from_bytes(path.to_bytes()).is_dir()
+fn is_dir(path: &[u8]) -> bool {
+    path_from_bytes(path).is_dir()
 }
 
 /// Give the current workspace what sw describes; false when its folder is
 /// gone, or a remote machine no longer mounted (nothing is changed)
 fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
-    let selected = sw.selected.as_deref().map(CStr::to_bytes).filter(|s| path_from_bytes(s).exists());
-    let expanded: Vec<&[u8]> = sw.expanded.iter().map(|e| e.to_bytes()).collect();
+    let selected = sw.selected.as_deref().filter(|s| path_from_bytes(s).exists());
+    let expanded: Vec<&[u8]> = sw.expanded.iter().map(Vec::as_slice).collect();
     if let Some(id) = &sw.remote_id {
         // The machine's folder is empty while it is not connected: connect first
-        if !remote_connect_machine(app, id.to_bytes()) {
+        if !remote_connect_machine(app, id) {
             return false;
         }
     }
@@ -161,26 +160,12 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         return false;
     }
     let current = app.current_ws.get();
-    workspace_restore_state(
-        app,
-        current,
-        sw.dir.to_bytes(),
-        &expanded,
-        selected,
-        sw.show_hidden,
-        sw.sort_mode,
-        sw.view,
-    );
+    workspace_restore_state(app, current, &sw.dir, &expanded, selected, sw.show_hidden, sw.sort_mode, sw.view);
     if let Some(id) = &sw.remote_id {
-        app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
+        app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id));
     }
-    let tabs: Vec<&[u8]> = sw.tabs.iter().map(|t| t.to_bytes()).collect();
-    editor_session_restore(
-        app,
-        &tabs,
-        sw.preview_tabs.as_deref().map(CStr::to_bytes),
-        sw.editor_tabs.as_deref().map(CStr::to_bytes),
-    );
+    let tabs: Vec<&[u8]> = sw.tabs.iter().map(Vec::as_slice).collect();
+    editor_session_restore(app, &tabs, sw.preview_tabs.as_deref(), sw.editor_tabs.as_deref());
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }
@@ -204,14 +189,14 @@ pub fn session_save_now(app: App) {
     if !s.workspaces.is_empty() {
         if let Err(err) = session_save(&s, &path) {
             let msg = err.as_ref().map_or("?", |e| e.message());
-            glib::g_printerr!("[ Could not save the session to {}: {} ]\n", path.to_string_lossy(), msg);
+            glib::g_printerr!("[ Could not save the session to {}: {} ]\n", String::from_utf8_lossy(&path), msg);
         }
     }
 }
 
 /// Save workspace idx to path (a workspace bookmark); Err(None) for an index
 /// out of range or no application
-pub fn session_save_workspace(app: App, idx: i32, path: &CStr) -> Result<(), Option<glib::Error>> {
+pub fn session_save_workspace(app: App, idx: i32, path: &[u8]) -> Result<(), Option<glib::Error>> {
     if idx < 0 || idx >= counts(app).0 {
         return Err(None);
     }
@@ -227,7 +212,7 @@ pub fn session_save_workspace(app: App, idx: i32, path: &CStr) -> Result<(), Opt
 /// (nothing opened) when the file is unreadable, its folder is gone or all
 /// workspaces are in use; Err(None) without the application or when a remote
 /// machine could not be connected
-pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::Error>> {
+pub fn session_open_workspace(app: App, path: &[u8]) -> Result<(), Option<glib::Error>> {
     let Some(s) = session_load(path) else {
         let msg = tr("The saved workspace is missing or unreadable");
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &msg)));
@@ -235,7 +220,7 @@ pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::
     // session_load() never returns an empty one
     let sw: &SessionWorkspace = &s.workspaces[0];
     if sw.remote_id.is_none() && !is_dir(&sw.dir) {
-        let msg = g::printf_strs(&tr("Folder not found: %s"), &[sw.dir.to_bytes()]);
+        let msg = g::printf_strs(&tr("Folder not found: %s"), &[&sw.dir]);
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &String::from_utf8_lossy(&msg))));
     }
     if counts(app).0 >= MAX_VIRTUAL_LAYOUTS as i32 {

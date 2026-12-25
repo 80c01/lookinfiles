@@ -778,12 +778,10 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     let mut items = diagnostics_items(true);
     add_transport_item(&mut items, transport);
     add_lang_servers(&mut items, &config_ini());
-    let command = crate::glib::cstring(&diagnostics_remote_command(&items));
+    let command = diagnostics_remote_command(&items);
     let generation = tab.st.borrow().generation;
     let job = RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport };
-    ssh_exec_async(&rm.target(), command.to_bytes(), b"", Some(&tab.cancel), move |reply| {
-        on_remote_checked(job, reply)
-    });
+    ssh_exec_async(&rm.target(), &command, b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
 }
 
 fn run_checks(tab: &Rc<DiagTab>) {

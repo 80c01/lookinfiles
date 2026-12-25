@@ -16,7 +16,6 @@ use crate::widgets::focus_route;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 const PREVIEW_WAIT_MS: u32 = 50; // the result moved to is previewed after the list's next frame
@@ -27,7 +26,7 @@ struct Inner {
     list: DeepSearchList,
     shown_in: RefCell<Option<glib::WeakRef<gtk4::Notebook>>>, // notebook the page was last shown in
     wait: RefCell<Option<FrameWait>>,                         // the result moved to, previewed after the next frame
-    pending: RefCell<Option<(CString, i32)>>,                 // its path and line
+    pending: RefCell<Option<(Vec<u8>, i32)>>,                 // its path and line
     map_handler: RefCell<Option<glib::SignalHandlerId>>,
 }
 
@@ -75,8 +74,8 @@ impl Inner {
     }
 
     /// Through the event bus: the preview module is not a dependency of search
-    fn preview_now(&self, path: &CStr, line: i32) {
-        emit_preview_path(self.app, path.to_bytes(), line);
+    fn preview_now(&self, path: &[u8], line: i32) {
+        emit_preview_path(self.app, path, line);
     }
 
     fn run_pending(&self) {
@@ -163,7 +162,7 @@ impl DeepSearchPreview {
 
     /// A result selected (asked false) or Space on it (asked true): see
     /// deep_search_list::Handlers::preview
-    pub fn result(&self, path: &CStr, line: i32, asked: bool) {
+    pub fn result(&self, path: &[u8], line: i32, asked: bool) {
         let dp = &self.0;
         let view = dp.list.view();
         if asked {

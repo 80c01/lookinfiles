@@ -284,7 +284,7 @@ fn recent() {
     nav_history_file_opened(a, None);
     let recent = nav_history_recent(a);
     let b = dir_path("b");
-    let first = |l: &[std::ffi::CString]| l.first().map(|s| s.to_str().unwrap().to_owned());
+    let first = |l: &[Vec<u8>]| l.first().map(|s| String::from_utf8(s.clone()).unwrap());
     assert_eq!(first(&recent.folders), Some(b.clone()));
     assert_eq!(recent.files.len(), 1);
     assert_eq!(first(&recent.files), Some(file.clone()));

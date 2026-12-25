@@ -7,7 +7,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
-use crate::glib::{basename, cstring};
+use crate::glib::basename;
 use crate::latex::latex_sync::latex_sync_after_build;
 use crate::preview::preview_state::{
     self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
@@ -18,7 +18,6 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
 
 /// The state of an application (in its Ext, made on first use)
 #[derive(Default)]
@@ -70,10 +69,10 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
 
 /// The PDF of the main document of the .tex file saved, when it was built
 /// (in a worker)
-fn find_pdf(saved: &CStr) -> Option<CString> {
-    let root = task_latex_root(saved.to_bytes())?;
+fn find_pdf(saved: &[u8]) -> Option<Vec<u8>> {
+    let root = task_latex_root(saved)?;
     let pdf = task_latex_output(&root, b".pdf");
-    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as i32).then(|| cstring(&pdf))
+    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as i32).then(|| pdf.clone())
 }
 
 /// The tab of the .tex file at path was selected: show the PDF of its main
@@ -82,7 +81,7 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
     if !is_tex(path) {
         return;
     }
-    let saved = cstring(path);
+    let saved = path.to_vec();
     let ext = &app.ext;
     if let Some(old) = ext.with_mut(|st: &mut LatexBuild| st.finding.take()) {
         old.cancel();
@@ -100,13 +99,13 @@ pub fn latex_build_show_pdf(app: App, path: &[u8]) {
         // Still the selected tab
         let tab = app.last_focused();
         let Some(pdf) = pdf else { return };
-        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.to_bytes())) {
+        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(&saved)) {
             return;
         }
-        if preview_state::is_path(app, pdf.to_bytes()) {
+        if preview_state::is_path(app, &pdf) {
             return;
         }
-        latex_build_show_built(app, pdf.to_bytes());
+        latex_build_show_built(app, &pdf);
     });
 }
 

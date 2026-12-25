@@ -11,7 +11,7 @@ use crate::support::app::{app_new, label_page, notebook, notice, spin, viewer_bo
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, emit, find, label_text, nth, sensitive, window};
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::glib;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
@@ -77,7 +77,7 @@ fn world_new(with_tab: bool) -> World {
     bookmarks_init(app);
     if with_tab {
         app.deep_search_request.replace(Some(DeepSearchRequest {
-            folder: Some(cstr(&dir)),
+            folder: Some(dir.clone().into()),
             extensions: Some(String::from("c, h")),
             min_size: Some(String::from("1024")),
             ..Default::default()

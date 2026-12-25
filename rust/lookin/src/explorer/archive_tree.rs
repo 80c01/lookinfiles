@@ -18,7 +18,6 @@ use crate::glib as g;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 
 /// Entries kept in the tree, and the largest entry extracted for a preview
 const MAX_ENTRIES: u32 = 20000;
@@ -72,11 +71,11 @@ fn archive_of(row: &RowObj) -> Option<RowObj> {
 // ---- Listing ----------------------------------------------------------
 
 struct ArcNode {
-    name: CString,
+    name: Vec<u8>,
     /// entry name as stored (files), None for folders
-    orig: Option<CString>,
+    orig: Option<Vec<u8>>,
     /// path from the archive root, no '/' at the ends
-    clean: CString,
+    clean: Vec<u8>,
     is_dir: bool,
     /// folders only
     kids: Vec<Box<ArcNode>>,
@@ -85,9 +84,9 @@ struct ArcNode {
 impl ArcNode {
     fn new(name: &[u8], clean: &[u8], orig: Option<&[u8]>, is_dir: bool) -> Box<ArcNode> {
         Box::new(ArcNode {
-            name: g::cstring(name),
-            clean: g::cstring(clean),
-            orig: orig.map(g::cstring),
+            name: name.to_vec(),
+            clean: clean.to_vec(),
+            orig: orig.map(<[u8]>::to_vec),
             is_dir,
             kids: Vec::new(),
         })
@@ -102,7 +101,7 @@ fn arc_node_sort(n: &mut ArcNode) {
         if x.is_dir != y.is_dir {
             return if x.is_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
         }
-        g::utf8_collate(&g::casefold(x.name.to_bytes()), &g::casefold(y.name.to_bytes())).cmp(&0)
+        g::utf8_collate(&g::casefold(&x.name), &g::casefold(&y.name)).cmp(&0)
     });
     for k in &mut n.kids {
         arc_node_sort(k);
@@ -216,9 +215,9 @@ fn entry_path(archive: &[u8], entry: &[u8]) -> Vec<u8> {
 
 fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
     for k in &node.kids {
-        let name = k.name.to_bytes();
+        let name = &k.name;
         if k.is_dir {
-            let path = entry_path(archive, k.clean.to_bytes());
+            let path = entry_path(archive, &k.clean);
             let Some(row) = parent.append_container("arc_dir", name, name, &path) else { continue };
             row.set_glyph(b"folder");
             row.set_loaded(true);
@@ -227,7 +226,7 @@ fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
                 append_note(&row, tr("  (empty)").as_bytes());
             }
         } else {
-            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o.to_bytes()));
+            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o));
             if let Some(row) = parent.append("arc_file", name, name, &path) {
                 row.set_icon_name(name);
             }

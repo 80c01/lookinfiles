@@ -23,7 +23,7 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
-use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
+use crate::glib::{build_filename, canonicalize_filename, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
@@ -32,7 +32,6 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const RESPONSE_GO: i32 = 1;
@@ -143,7 +142,7 @@ impl WsPicker {
             let declaration = tr("declaration");
             let detail =
                 if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(str::as_bytes) };
-            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), m.path.as_bytes(), s.line, s.column);
+            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), &m.path, s.line, s.column);
         }
         self.kinds.set_counts(counts);
         self.update_note(source, truncated);
@@ -156,7 +155,7 @@ impl WsPicker {
             if it.path.is_empty() {
                 return;
             }
-            (cstring(&it.path), it.line, it.column)
+            (it.path.clone(), it.line, it.column)
         };
         let (app, tab) = (self.app, self.tab.upgrade());
         // The picker's dialog destroyed (the picker with it), then the jump
@@ -164,7 +163,7 @@ impl WsPicker {
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        code_nav_jump(app, tab.as_ref(), path.to_bytes(), line, col);
+        code_nav_jump(app, tab.as_ref(), &path, line, col);
     }
 }
 
@@ -295,7 +294,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
         }
         taken += 1;
         let tab_path = tab_path(tab);
-        let path = s.path.as_deref().map(CStr::to_bytes).or(tab_path.as_deref()).unwrap_or_default();
+        let path = s.path.as_deref().or(tab_path.as_deref()).unwrap_or_default();
         let detail = match (&s.detail, &s.container) {
             (Some(d), Some(c)) => Some(printf(&tr("%1$s · in %2$s"), &[Arg::S(d.as_bytes()), Arg::S(c.as_bytes())])),
             (None, Some(c)) => Some(printf(&tr("in %s"), &[Arg::S(c.as_bytes())])),

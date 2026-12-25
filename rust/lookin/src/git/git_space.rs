@@ -7,11 +7,10 @@ use crate::core::vfs::vfs_is_remote;
 use crate::git::git_remote::{git_remote_list_files_by_kind, git_remote_top};
 use crate::git::git_utils::FileTracking;
 use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 
 /// GIT_SPACE_TOP
 const TOP: usize = 10;
@@ -20,7 +19,7 @@ const TOP: usize = 10;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitSpaceEntry {
     /// Full path
-    pub path: CString,
+    pub path: Vec<u8>,
     pub size: u64,
     pub count: u64,
     pub dir: bool,
@@ -30,9 +29,9 @@ pub struct GitSpaceEntry {
 #[derive(Default)]
 pub struct GitSpace {
     /// The top of the work tree
-    pub top: CString,
+    pub top: Vec<u8>,
     /// The top as shown (a remote machine's: machine:path), None: top
-    pub top_shown: Option<CString>,
+    pub top_shown: Option<Vec<u8>>,
     /// The folder scanned is below the top
     pub inside: bool,
     pub tracked: DiskTally,
@@ -104,8 +103,8 @@ fn keep_largest(top: &mut Vec<GitSpaceEntry>, e: GitSpaceEntry) {
 }
 
 /// root/rel, as g_build_filename() joins them
-fn build(root: &[u8], rel: &[u8]) -> CString {
-    cstring(&glib::build_filename(root, rel))
+fn build(root: &[u8], rel: &[u8]) -> Vec<u8> {
+    glib::build_filename(root, rel)
 }
 
 fn cancelled(c: &Ctx) -> bool {
@@ -136,7 +135,7 @@ fn file_found(c: &mut Ctx, rel: &[u8], kind: FileTracking) -> bool {
         return true; // excluded, another filesystem...
     }
     let full = build(c.scan.root_path(), r);
-    let Some(st) = scan_lstat(c.scan, full.to_bytes()) else { return true };
+    let Some(st) = scan_lstat(c.scan, &full) else { return true };
     let sp = &mut c.space;
     if st.kind == DiskKind::Dir {
         // a submodule or a repository of its own
@@ -224,7 +223,7 @@ pub fn git_space_compute(scan: &DiskScan, cancel: Option<&gio::Cancellable>) -> 
         scan,
         prefix: path_prefix(&top, &canon),
         cancel,
-        space: GitSpace { inside: canon != top, top: cstring(&top), ..GitSpace::default() },
+        space: GitSpace { inside: canon != top, top: top.clone(), ..GitSpace::default() },
         dirs: HashMap::new(),
         listed: HashSet::new(),
         holders: HashSet::new(),

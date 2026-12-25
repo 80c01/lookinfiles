@@ -12,14 +12,11 @@ use crate::code::code_symbol::{
 };
 use crate::code::code_tags::CodeTagsIndex;
 use crate::git::git_utils::{find_git_root, list_files_by_kind};
-use crate::glib::{
-    build_filename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, until_nul, utf8_valid,
-};
+use crate::glib::{build_filename, canonicalize_filename, dirname, make_valid, path_from_bytes, until_nul, utf8_valid};
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 
 pub const CODE_INDEX_MAX_FILES: u32 = 20000;
 
@@ -37,7 +34,7 @@ pub type CodeFiles = (Vec<Vec<u8>>, bool);
 /// A definition found: its file and symbol
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CodeMatch {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub symbol: CodeSymbol,
 }
 
@@ -57,7 +54,7 @@ pub struct CodeQuery<'a> {
 /// name's) and line text (valid UTF-8)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeReference {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub line: i32,
     pub column: i32,
     pub length: i32,
@@ -274,7 +271,7 @@ fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> i32 {
 
 fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: i32) {
     let tier = if symbol.declaration == q.declaration { 0 } else { 1 };
-    ranked.push(Ranked { m: CodeMatch { path: cstring(path), symbol }, tier, locality });
+    ranked.push(Ranked { m: CodeMatch { path: path.to_vec(), symbol }, tier, locality });
 }
 
 /// Scan one file (or its open buffer) for the name; false when the byte
@@ -328,7 +325,7 @@ pub fn code_index_find(
             // ctags: indexed files from the index, open buffers and the rest scanned
             let listed: HashSet<&[u8]> = paths.iter().copied().collect();
             for h in tags.lookup(q.name) {
-                let path = h.path.as_bytes();
+                let path = &h.path;
                 if in_texts(path) {
                     continue;
                 }
@@ -415,7 +412,7 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mu
         }
         let ll = text[line_start..].iter().position(|&c| c == b'\n').unwrap_or(end - line_start);
         out.push(CodeReference {
-            path: cstring(path),
+            path: path.to_vec(),
             line,
             column: (hit - line_start) as i32,
             length: 0,
@@ -428,7 +425,7 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mu
 }
 
 fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> Ordering {
-    let (xp, yp) = (x.path.as_bytes(), y.path.as_bytes());
+    let (xp, yp) = (&x.path, &y.path);
     let xo = origin == Some(xp);
     let yo = origin == Some(yp);
     yo.cmp(&xo).then(xp.cmp(yp)).then(x.line.cmp(&y.line)).then(x.column.cmp(&y.column))
@@ -541,7 +538,7 @@ fn add_search_hit(
     if !code_symbol_kind_in(kind, kinds) {
         return;
     }
-    ranked.push(SearchRanked { m: CodeMatch { path: cstring(path), symbol: sym }, rank });
+    ranked.push(SearchRanked { m: CodeMatch { path: path.to_vec(), symbol: sym }, rank });
 }
 
 /// The symbols whose name holds query (case ignored), exact matches first,
@@ -591,10 +588,10 @@ pub fn code_index_search_symbols(
                     }
                 }
                 for h in hits {
-                    if in_texts(h.path.as_bytes()) {
+                    if in_texts(&h.path) {
                         continue;
                     }
-                    add_search_hit(&mut ranked, h.path.as_bytes(), h.symbol, &q_low, kinds, None);
+                    add_search_hit(&mut ranked, &h.path, h.symbol, &q_low, kinds, None);
                 }
             }
         }

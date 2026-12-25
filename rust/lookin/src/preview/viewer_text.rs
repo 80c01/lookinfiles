@@ -58,7 +58,6 @@ use crate::theme::text_style::{code_file, view_monospace, view_text_padding, vie
 use crate::widgets::{color_column, diff_gutter};
 use gtk4::gio::prelude::CancellableExt;
 use gtk4::prelude::*;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -78,9 +77,9 @@ type Fold = Option<PreviewFold>;
 
 struct TextPreviewTaskData {
     name: String,
-    full: CString,
+    full: Vec<u8>,
     /// a remote file's local copy, for the readers that open a path
-    local: Option<CString>,
+    local: Option<Vec<u8>>,
     render_raw: bool,
     /// read to the end, whatever the size (Load Whole File)
     whole: bool,
@@ -158,7 +157,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     }
     let name = td.name.as_bytes();
     td.kind = file_kind_from_name(name);
-    let full = td.full.to_bytes();
+    let full = &td.full;
     let stamp = preview_source_stamp(full); // over SFTP for a remote file
     td.has_stamp = stamp.is_some();
     td.stamp = stamp.unwrap_or(td.stamp);
@@ -193,7 +192,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         let player = td.kind == FileKind::Video || td.kind == FileKind::Audio;
         // remote: a copy to open
         match preview_source_local(full, player, Some(cancel)) {
-            Ok(local) => td.local = local.map(|l| crate::glib::cstring(&l)),
+            Ok(local) => td.local = local,
             Err(err) => {
                 let format = tr("[ Cannot copy %1$s from the remote machine: %2$s ]");
                 td.error_msg = Some(crate::glib::lossy(&printf_strs(&format, &[name, err.message().as_bytes()])));
@@ -211,7 +210,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         if structured {
             // remote: a copy to open
             match preview_source_local(full, false, Some(cancel)) {
-                Ok(local) => td.local = local.map(|l| crate::glib::cstring(&l)),
+                Ok(local) => td.local = local,
                 Err(e) => err = Some(e),
             }
             if err.is_none() {
@@ -314,7 +313,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         let mut local = None;
         if preview_format_reads_file(&input) {
             // remote: a copy to open
-            local = preview_source_local(full, false, Some(cancel)).ok().flatten().map(|l| crate::glib::cstring(&l));
+            local = preview_source_local(full, false, Some(cancel)).ok().flatten();
             if let Some(l) = &local {
                 input.path = l;
             }
@@ -338,7 +337,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
             FileKind::Org => {
                 let (md, lines) = org_render_parse(
                     text.as_bytes(),
-                    Some(td.full.to_bytes()),
+                    Some(&td.full),
                     td.preview,
                     Some(td.name.as_bytes()),
                     td.fsize,
@@ -366,7 +365,7 @@ thread_local! {
 
 /// Cache key: the file and the settings the worker built the preview with
 fn preview_cache_key(
-    full: &CStr,
+    full: &[u8],
     render_raw: bool,
     page: u32,
     whole: bool,
@@ -380,7 +379,7 @@ fn preview_cache_key(
     key.extend_from_slice(format!(":{zoom:.3}:").as_bytes());
     key.extend_from_slice(table.as_ref().map(TableView::signature).unwrap_or_default().as_bytes());
     key.push(b':');
-    key.extend_from_slice(full.to_bytes());
+    key.extend_from_slice(full);
     key
 }
 
@@ -511,14 +510,14 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
     }
     // Git change bars, for whole files only (a truncated preview has a header)
     if !td.preview {
-        diff_gutter::set_file(view, Some(td.full.to_bytes()));
+        diff_gutter::set_file(view, Some(&td.full));
     } else {
-        text_chunks_start(app, td.full.to_bytes(), td.raw_len as i64, td.fsize, first_line, code);
+        text_chunks_start(app, &td.full, td.raw_len as i64, td.fsize, first_line, code);
     }
 }
 
 fn show_text_preview(app: App, td: &TextPreviewTaskData) {
-    let (doc, name, full) = (td.doc_ref(), td.name.as_bytes(), td.full.to_bytes());
+    let (doc, name, full) = (td.doc_ref(), td.name.as_bytes(), &td.full);
     let content_type = td.content_type.as_ref().map(|c| c.as_bytes());
     preview_state_set_page(app, preview_state_page(app), doc.map_or(0, |d| d.pages));
     // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
@@ -538,8 +537,8 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     }
 
     if file_kind_is_media(td.kind) && !error {
-        preview_table_shown(app, None, td.full.to_bytes());
-        preview_media_show(app, td.kind, name, td.local.as_deref().unwrap_or(&td.full).to_bytes());
+        preview_table_shown(app, None, &td.full);
+        preview_media_show(app, td.kind, name, td.local.as_deref().unwrap_or(&td.full));
         return;
     }
     preview_media_leave_players(app);
@@ -548,7 +547,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     search_forget_viewer_match(app);
     preview_folding_shown(app, None, None);
     preview_location_shown(app, None, None);
-    preview_table_shown(app, if error { None } else { doc }, td.full.to_bytes());
+    preview_table_shown(app, if error { None } else { doc }, &td.full);
     let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get().and_downcast::<gtk4::TextView>()) else {
         return;
     };
@@ -631,7 +630,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
     let mut td = Box::new(TextPreviewTaskData {
         name: crate::glib::lossy(name),
-        full: crate::glib::cstring(full),
+        full: full.to_vec(),
         local: None,
         render_raw,
         whole: preview_full_wanted(app, Some(&full_path)),

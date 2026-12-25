@@ -80,7 +80,7 @@ fn fixture_teardown(fx: Fixture) {
 fn in_group(fx: &Fixture, path: &str, group: ChangeGroup) -> i32 {
     let r = fx.root();
     let (changes, _) = git_read_changes(r.to_bytes(), 0, None).expect("the changes");
-    changes.iter().filter(|c: &&GitChange| c.group == group && c.path.to_str() == Ok(path)).count() as i32
+    changes.iter().filter(|c: &&GitChange| c.group == group && std::str::from_utf8(&c.path) == Ok(path)).count() as i32
 }
 
 fn n_changes(fx: &Fixture) -> Option<u32> {

@@ -19,7 +19,6 @@ use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
 use gtk4::prelude::{CancellableExt, FileExt, InputStreamExtManual};
-use std::ffi::CStr;
 
 #[path = "preview_formats_docs.rs"]
 mod docs;
@@ -36,7 +35,7 @@ const MAX_TEXT: usize = 256 * 1024;
 /// What a structured preview is built from
 pub struct PreviewInput<'a> {
     /// The file to read (a local copy of a remote file)
-    pub path: &'a CStr,
+    pub path: &'a [u8],
     pub name: &'a str,
     /// In bytes, -1 when unknown
     pub size: i64,
@@ -65,7 +64,7 @@ impl PreviewInput<'_> {
     /// The input of the builders
     fn input(&self) -> Input<'_> {
         Input {
-            path: Some(self.path.to_bytes()),
+            path: Some(self.path),
             name: self.name.as_bytes(),
             size: self.size,
             kind: self.kind,
@@ -742,7 +741,7 @@ pub fn preview_format_build_file(
         Ok((_, Some(e))) | Err(e) => Err(Some(e)),
     };
     let mut len = read(&mut data[..SNIFF_BYTES])?;
-    let (path, name) = (glib::cstring(path), glib::lossy(name));
+    let (path, name) = (path.to_vec(), glib::lossy(name));
     let (found, is_text) = (file_kind_detect(name.as_bytes(), &data[..len]), file_content_is_text(&data[..len]));
     if let Some(kind) = kind {
         *kind = found;

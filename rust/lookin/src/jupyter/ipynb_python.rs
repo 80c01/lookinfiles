@@ -76,7 +76,9 @@ fn is_executable(p: &std::path::Path, meta: Option<&std::fs::Metadata>) -> bool 
     if meta.is_none() {
         return false;
     }
-    let Some(ext) = p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())) else { return false };
+    let Some(ext) = p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())) else {
+        return false;
+    };
     let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".exe;.cmd;.bat;.com".into()).to_lowercase();
     exts.split(';').any(|e| e == ext)
 }
@@ -380,7 +382,7 @@ pub fn chosen(file: &[u8], dir: &[u8]) -> Option<Vec<u8>> {
 
 fn load_choices(file: &[u8]) -> glib::KeyFile {
     let kf = glib::KeyFile::new();
-    kf.load(&glib::cstring(file), glib::KEY_FILE_KEEP_COMMENTS); // missing: none
+    kf.load(file, glib::KEY_FILE_KEEP_COMMENTS); // missing: none
     kf
 }
 
@@ -405,5 +407,5 @@ pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Opti
         Some(p) => kf.set_string(group, KEY_PYTHON, p),
         None => kf.remove_group(group),
     }
-    kf.save_to(&glib::cstring(file)).map_err(Some)
+    kf.save_to(file).map_err(Some)
 }

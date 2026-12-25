@@ -301,7 +301,7 @@ pub fn preview_summary_disk_lines(v: Option<&DiskVolume>) -> Option<PreviewSumma
     add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(v.kind).as_bytes());
     add_field(&mut lines, &tr("Status"), if v.path.is_none() { tr("Not mounted") } else { tr("Mounted") }.as_bytes());
     if let Some(path) = &v.path {
-        add_field(&mut lines, &tr("Mount Folder"), path.to_bytes());
+        add_field(&mut lines, &tr("Mount Folder"), path);
     }
     if let Some(device) = v.device.as_ref().filter(|d| !d.is_empty()) {
         add_field(&mut lines, &tr("Device"), device.as_bytes());
@@ -431,7 +431,7 @@ pub fn preview_summary_search_lines(
     let mut lines = Vec::new();
     add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name.unwrap_or_default()), "edit-find");
     let current = tr("Current folder");
-    let folder = nonempty(saved.folder.as_ref().map(|f| f.to_bytes())).filter(|_| !saved.use_current_folder);
+    let folder = nonempty(saved.folder.as_deref()).filter(|_| !saved.use_current_folder);
     add_field(&mut lines, &tr("Folder"), folder.unwrap_or(current.as_bytes()));
     if let Some(name) = nonempty(p(&saved.name)) {
         add_field(&mut lines, &tr("Name"), name);

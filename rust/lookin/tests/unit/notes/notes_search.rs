@@ -28,27 +28,27 @@ fn describe() {
     let mut nb = NotebookItem::new(b"Work", Some(b"book"), b"/n/Work");
     nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NoteType::Markdown));
     nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NoteType::Canvas));
-    let mut mgr = Box::new(NotesManager { root: c"/n".to_owned(), ..NotesManager::default() });
+    let mut mgr = Box::new(NotesManager { root: b"/n".to_vec(), ..NotesManager::default() });
     mgr.notebooks.push(nb);
     {
         let app = crate::support::app::app_new();
         assert!(notes_mgr_replace(app, Some(mgr)).is_none());
         let a = notes_search_area(app);
         let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
-        let f = desc(c"/n/Work/Plan.md").expect("a note");
+        let f = desc(b"/n/Work/Plan.md").expect("a note");
         assert_eq!(f.title, b"Plan <1>");
         assert_eq!(f.detail, b"Work");
         assert_eq!(f.icon, b"Plan.md");
-        let f = desc(c"/n/Work/Board.canvas").expect("a note");
+        let f = desc(b"/n/Work/Board.canvas").expect("a note");
         assert_eq!(f.icon, b"/n/Work/Board.canvas"); // no file name: the path
-        assert!(desc(c"/n/Work").is_none());
-        assert!(desc(c"/elsewhere.md").is_none());
-        assert!(!open(c"/elsewhere.md", 3, 0));
+        assert!(desc(b"/n/Work").is_none());
+        assert!(desc(b"/elsewhere.md").is_none());
+        assert!(!open(b"/elsewhere.md", 3, 0));
         // a Canvas note opens in its view (none here: no editor notebook)
-        assert!(open(c"/n/Work/Board.canvas/page.xml", 3, 0));
+        assert!(open(b"/n/Work/Board.canvas/page.xml", 3, 0));
         let m = notes_mgr_replace(app, None).expect("the manager");
-        assert!(desc(c"/n/Work/Plan.md").is_none());
-        assert!(!open(c"/n/Work/Plan.md", 3, 0));
+        assert!(desc(b"/n/Work/Plan.md").is_none());
+        assert!(!open(b"/n/Work/Plan.md", 3, 0));
         drop(m);
     }
 }

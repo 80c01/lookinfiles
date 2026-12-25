@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::tasks::task_def::TaskDef;
 
 /// Ok(the pattern has the groups file and line), Err(why it is no regular
@@ -341,15 +341,15 @@ fn table_task(t: &TaskTable, dir: &[u8]) -> TaskDef {
     };
     let mut d = TaskDef::new(t.name.as_deref().unwrap_or_default(), &argv, &cwd);
     if let Some(cmd) = &t.command {
-        d.detail = Some(cstring(cmd));
+        d.detail = Some(cmd.to_vec());
         d.shell = true;
     } else {
-        d.detail = Some(cstring(&t.args.as_deref().unwrap_or_default().join(&b' ')));
+        d.detail = Some(t.args.as_deref().unwrap_or_default().join(&b' '));
     }
     if let Some(env) = &t.env {
-        d.env = env.iter().map(|e| cstring(e)).collect();
+        d.env = env.iter().map(|e| e.to_vec()).collect();
     }
-    d.matcher = t.matcher.as_deref().map(cstring);
+    d.matcher = t.matcher.as_deref().map(<[u8]>::to_vec);
     d
 }
 

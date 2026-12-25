@@ -87,7 +87,7 @@ fn search_group(c: &Charts, size: bool, group: u32) {
     if tallies.get(group as usize).is_none_or(|t| t.count == 0) {
         return;
     }
-    let folder = Some(crate::glib::cstring(&folder.path()));
+    let folder = Some(folder.path());
     let (a, b) = if size { disk_size_criteria(group as i32) } else { disk_age_criteria(group as i32) };
     search(if size {
         DeepSearchRequest { folder, min_size: a, max_size: b, ..Default::default() }

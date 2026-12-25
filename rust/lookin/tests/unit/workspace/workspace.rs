@@ -10,7 +10,7 @@
 
 use crate::support::app::{app_new, with_workspaces};
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, text, tmp_dir, Suite};
+use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
@@ -183,13 +183,13 @@ fn default_layout_and_preview() {
         return;
     }
     // A default layout without the explorer, terminal below
-    let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
+    let path = PathBuf::from(String::from_utf8(layout_store_default_path()).unwrap());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut l = layout_store_builtin_default();
     l.files_vis = false;
     l.stacked = true;
     l.right_frac = 0.4;
-    assert!(layout_store_save(&cstr(path.to_str().unwrap()), &[], Some(&l)).is_ok());
+    assert!(layout_store_save(path.to_str().unwrap().as_bytes(), &[], Some(&l)).is_ok());
     let app = new_app();
     workspace_apply_default_layout(app);
     assert!(!app.workspaces[0].files_vis.get());

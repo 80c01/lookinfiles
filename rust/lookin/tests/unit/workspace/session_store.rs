@@ -3,12 +3,11 @@
 #![forbid(unsafe_code)]
 
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::core::view_modes::SidebarView;
 use lookin::core::view_modes::SortMode;
 use lookin::workspace::layout_store::SavedLayout;
 use lookin::workspace::session_store::*;
-use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -26,16 +25,16 @@ pub const SUITE: Suite = Suite {
 /// RECENT_MAX (session_store.rs)
 const RECENT_MAX: usize = 30;
 
-fn c(p: &Path) -> CString {
-    cstr(p.to_str().unwrap())
+fn c(p: &Path) -> Vec<u8> {
+    p.to_str().unwrap().into()
 }
 
 fn s<T: AsUtf8 + ?Sized>(c: &T) -> &str {
     c.as_utf8().unwrap()
 }
 
-fn opt(c: &Option<CString>) -> Option<&str> {
-    c.as_ref().map(s)
+fn opt<T: AsUtf8>(c: &Option<T>) -> Option<&str> {
+    c.as_ref().and_then(AsUtf8::as_utf8)
 }
 
 fn session_round_trip() {
@@ -97,8 +96,8 @@ fn session_layout() {
     let mut ses = Session::new();
     let tabs: [&[u8]; 2] = [b"/w/a.c", b"/w/b.c"];
     let w = ses.add_workspace(b"/w", &[], None, false, SortMode::Name, &tabs);
-    w.preview_tabs = Some(cstr("[1*]"));
-    w.editor_tabs = Some(cstr("H:0.400([0*!],[0])"));
+    w.preview_tabs = Some(Vec::from("[1*]"));
+    w.editor_tabs = Some(Vec::from("H:0.400([0*!],[0])"));
     let mut l = SavedLayout::new(b"Session");
     l.files_vis = false;
     l.term_vis = true;
@@ -148,7 +147,7 @@ fn snapshot_target() {
     assert_eq!(id.len(), 16);
     let made = session_target_make(&id).expect("a generated id is always valid");
     assert_eq!(session_target_id(&made), Some(&id[..]));
-    let path = session_snapshot_path(&id).expect("snapshot path").into_string().unwrap();
+    let path = String::from_utf8(session_snapshot_path(&id).expect("snapshot path")).unwrap();
     assert!(path.ends_with(".ini"));
     assert!(path.contains("/sessions/"));
     assert!(session_snapshot_path(b"a/b").is_none());
@@ -180,7 +179,7 @@ fn recent() {
     assert_eq!(back.files.len(), RECENT_MAX);
     assert_eq!(s(&back.files[0]), format!("/f{}", RECENT_MAX + 4));
 
-    let r = recent_list_load(c"/nonexistent/recent.ini");
+    let r = recent_list_load(b"/nonexistent/recent.ini");
     assert!(r.folders.is_empty());
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_dir(&dir).unwrap();

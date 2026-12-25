@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_paths::app_config_path;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::theme::fonts::FontRole;
 use crate::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size, fonts_valid_family};
 use crate::theme::palette::{
@@ -14,7 +14,6 @@ use crate::theme::palette::{
 use gtk4::gio;
 use gtk4::glib::{Error, KeyFile, KeyFileFlags};
 use std::collections::HashMap;
-use std::ffi::CString;
 use std::sync::Mutex;
 
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
@@ -201,7 +200,7 @@ pub struct Theme {
     /// "default" or a set name; None: inherited
     pub icon_set: Option<String>,
     /// None for a built-in theme
-    pub path: Option<CString>,
+    pub path: Option<Vec<u8>>,
     /// Role name -> "#rrggbb"
     pub colors: HashMap<Vec<u8>, Vec<u8>>,
     pub font_family: [Option<String>; FONT_COUNT],
@@ -360,7 +359,7 @@ pub fn theme_parse(text: &[u8], path: Option<&[u8]>) -> Result<Theme, Error> {
     if let Err(e) = kf.load_from_bytes(&bytes, KeyFileFlags::NONE) {
         return Err(fail(&[&b"not a theme file: "[..], e.message().as_bytes()].concat()));
     }
-    let mut t = Theme { dark: true, path: path.map(cstring), ..Theme::default() };
+    let mut t = Theme { dark: true, path: path.map(<[u8]>::to_vec), ..Theme::default() };
     for g in kf.groups().iter() {
         if !matches!(g.as_bytes(), b"Theme" | b"Colors" | b"Fonts") {
             return Err(fail(&[&b"["[..], g.as_bytes(), b"]: unknown group (Theme, Colors, Fonts)"].concat()));

@@ -29,12 +29,12 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark, TextTag};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const FOLD_KEY: &str = "editor-fold";
-const PREFIX_KEY: &CStr = c"editor-fold-prefix";
+const PREFIX_KEY: &std::ffi::CStr = c"editor-fold-prefix";
 const FOLD_DELAY_MS: u64 = 600;
 const FOLD_FIRST_DELAY_MS: u64 = 200; // the tab's server is started by then
 /// A server that has not answered by then (starting, indexing) is not waited for
@@ -437,7 +437,7 @@ fn on_timer(f: &F) {
         IntelState::Running,
         Some("foldingRangeProvider"),
         "textDocument/foldingRange",
-        |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
+        |path, _utf8| Some(lsp_fold_params(path)),
         Box::new(move |_app, _tab: &Tab, result, _utf8| on_server_ranges(job, result)),
     );
     f.request.set(request);

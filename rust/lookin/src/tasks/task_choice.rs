@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::tasks::task_def::TaskDef;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ pub fn task_choice_load(path: &Path) -> HashMap<Vec<u8>, TaskDef> {
         let argv: Vec<&[u8]> = argv.iter().map(|a| a.as_bytes()).collect();
         let mut def = TaskDef::new(label.as_bytes(), &argv, dir.as_bytes());
         if let Ok(env) = kf.string_list(g, "env") {
-            def.env = env.iter().map(|e| cstring(e.as_bytes())).collect();
+            def.env = env.iter().map(|e| e.as_bytes().to_vec()).collect();
         }
         chosen.insert(g.as_bytes().to_vec(), def);
     }
@@ -54,12 +54,12 @@ pub fn task_choice_save(path: &Path, chosen: &HashMap<Vec<u8>, TaskDef>) -> Resu
             continue;
         }
         let group = crate::glib::lossy(key);
-        kf.set_string(&group, "label", def.label.as_bytes());
-        kf.set_string(&group, "dir", def.dir.as_bytes());
+        kf.set_string(&group, "label", &def.label);
+        kf.set_string(&group, "dir", &def.dir);
         kf.set_strings(&group, "argv", &def.argv);
         if !def.env.is_empty() {
             kf.set_strings(&group, "env", &def.env);
         }
     }
-    kf.save_to(&cstring(&glib::path_bytes(path)))
+    kf.save_to(&glib::path_bytes(path))
 }

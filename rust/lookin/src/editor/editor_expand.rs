@@ -315,8 +315,8 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
         Some("selectionRangeProvider"),
         "textDocument/selectionRange",
         |path, utf8| {
-            let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
-            Some(lsp_selection_params(path.to_bytes(), line, column))
+            let column = code_intel_server_column(app, path, line, index, utf8);
+            Some(lsp_selection_params(path, line, column))
         },
         Box::new(move |app, tab: &Tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)),
     );

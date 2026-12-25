@@ -162,7 +162,7 @@ fn save() {
     let id = saved_id(&xml).expect("a saved workspace");
     assert_eq!(id.len(), 16);
     let s = session_load(&session_snapshot_path(id.as_bytes()).unwrap()).expect("the saved session");
-    assert_eq!(s.workspaces[0].dir.to_str().ok(), dir.to_str());
+    assert_eq!(std::str::from_utf8(&s.workspaces[0].dir).ok(), dir.to_str());
 
     // Left blank: the folder's name
     TYPED.set(Some("  "));
@@ -234,7 +234,7 @@ fn open_failures() {
 
     // A saved workspace whose folder exists, all workspaces in use
     let path = session_snapshot_path(b"00ff").expect("snapshot path");
-    std::fs::create_dir_all(Path::new(path.to_str().unwrap()).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(Path::new(std::str::from_utf8(&path).unwrap()).parent().unwrap()).unwrap();
     let mut s = Session::new();
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, SortMode::Name, &[]);
     assert!(session_save(&s, &path).is_ok());

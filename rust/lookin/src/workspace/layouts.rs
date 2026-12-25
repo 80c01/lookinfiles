@@ -67,7 +67,7 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
         lr.terminals = crate::glib::lossy(&term_layout_capture(raw));
     }
     lr.editor_splits = crate::glib::lossy(&editor_layout_capture(raw));
-    lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
+    lr.tool_tabs = editor_layout_capture_tools(raw);
     lr.tagbars = true;
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
     lr.editor_tagbar_as_is = true;
@@ -170,7 +170,7 @@ fn tool_close(app: App, i: usize) {
 /// focus; arrange() moves them); opened gets them
 fn open_tools(app: App, l: &SavedLayout, mut opened: Option<&mut Vec<usize>>) {
     for (i, key) in TOOL_TABS.iter().enumerate() {
-        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some()
+        if layout_store_tool_tab_place(&l.tool_tabs, key.as_bytes()).is_some()
             && !tool_is_open(app, i)
             && tool_open(app, i)
         {
@@ -208,9 +208,9 @@ fn arrange(
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
-        editor_layout_apply_spare(app, l.editor_splits.as_bytes(), editor_spare, l.tool_tabs.to_bytes());
+        editor_layout_apply_spare(app, l.editor_splits.as_bytes(), editor_spare, &l.tool_tabs);
     }
-    editor_layout_place_tools(app, l.tool_tabs.to_bytes());
+    editor_layout_place_tools(app, &l.tool_tabs);
     #[cfg(have_vte)]
     {
         let tree = if l.term_vis { term_layout_parse(l.terminals.as_bytes()) } else { None };

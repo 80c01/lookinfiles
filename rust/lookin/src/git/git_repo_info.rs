@@ -5,10 +5,9 @@
 
 use crate::gettext::ctr_static;
 use crate::git::git_lib::git_lib_repo;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use git2::ConfigLevel;
 use std::collections::HashMap;
-use std::ffi::CString;
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -77,9 +76,9 @@ pub struct GitRepoInfo {
     /// By level, each file in its order
     pub config: Vec<GitConfigItem>,
     /// The repository's config file
-    pub repo_config: CString,
+    pub repo_config: Vec<u8>,
     /// The global config file in use, None if none
-    pub global_config: Option<CString>,
+    pub global_config: Option<Vec<u8>>,
 }
 
 /// The title of a SettingLevel ("Global"), a static string
@@ -264,9 +263,9 @@ fn read_branches(repo: &git2::Repository) -> Vec<GitBranchState> {
 }
 
 /// The global config file in use: ~/.gitconfig, else the XDG one
-fn global_config_path() -> Option<CString> {
+fn global_config_path() -> Option<Vec<u8>> {
     let path = git2::Config::find_global().or_else(|_| git2::Config::find_xdg()).ok()?;
-    Some(cstring(&glib::path_bytes(&path)))
+    Some(glib::path_bytes(&path).into_owned())
 }
 
 /// What the work tree at root is set up with; None if root is no work tree
@@ -288,6 +287,6 @@ fn read_info(repo: &git2::Repository, info: &mut GitRepoInfo) {
     info.remotes = read_remotes(repo);
     info.branches = read_branches(repo);
     let dir = glib::path_bytes(repo.path());
-    info.repo_config = cstring(&glib::build_filename(&dir, b"config"));
+    info.repo_config = glib::build_filename(&dir, b"config");
     info.global_config = global_config_path();
 }

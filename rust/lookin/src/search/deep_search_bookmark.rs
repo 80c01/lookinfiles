@@ -10,7 +10,7 @@ use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
 use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
 use crate::gettext::tr;
-use crate::glib::{cstring, printf_s};
+use crate::glib::printf_s;
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_new_id, deep_search_store_path, deep_search_store_save,
     deep_search_target_id, deep_search_target_make, saved_deep_search_default_name,
@@ -102,7 +102,7 @@ pub fn deep_search_bookmark_save(app: App) {
     bx.append(&hint);
 
     // bookmark_display_location() of saved folder, or None
-    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
+    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f)));
     update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
     cur_check.connect_toggled(gtk4::glib::clone!(
         #[weak]
@@ -130,13 +130,13 @@ pub fn deep_search_bookmark_save(app: App) {
         }
         let id = deep_search_store_new_id();
         let path = deep_search_store_path(id.as_bytes());
-        let target = deep_search_target_make(id.as_bytes()).map(|t| cstring(&t));
+        let target = deep_search_target_make(id.as_bytes());
         let saved_ok = match (&path, &target) {
             (Some(path), Some(_)) => deep_search_store_save(saved, path),
             _ => Err(None),
         };
         if let (Ok(()), Some(target)) = (&saved_ok, &target) {
-            bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
+            bookmarks_add_fixed_at(app, &name, target, folder_idx);
             // TRANSLATORS: %s is the bookmark name
             notice(app, Some(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name)), false);
         } else {

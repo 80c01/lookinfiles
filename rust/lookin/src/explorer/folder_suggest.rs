@@ -59,7 +59,7 @@ fn add_recent_matching(folders: &[&[u8]], text: &[u8], out: &mut Vec<Vec<u8>>) {
 
 fn add_recent(app: App, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
     let recent = nav_history_recent(app);
-    let folders: Vec<&[u8]> = recent.folders.iter().map(|f| f.to_bytes()).collect();
+    let folders: Vec<&[u8]> = recent.folders.iter().map(Vec::as_slice).collect();
     let mut out = Vec::new();
     if is_path {
         add_recent_below(&folders, text, &mut out);

@@ -10,7 +10,7 @@
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, buffer_tab, list_set, tag_ranges};
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::code::code_diag::*;
@@ -107,7 +107,7 @@ fn count(app: App, tab: &Tab, errors: &mut u32, warnings: &mut u32) {
 }
 
 fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
-    CodeDiagEntry { path: cstr(path), diag: d }
+    CodeDiagEntry { path: Vec::from(path), diag: d }
 }
 
 fn ld(line: i32, column: i32, severity: Severity, message: &str, source: Option<&str>) -> LspDiagnostic {
@@ -200,7 +200,15 @@ fn store() {
     let all = code_diag_all(app);
     let s: String = all
         .iter()
-        .map(|x| format!("{} {}:{} {};", x.path.to_str().unwrap(), x.diag.line, x.diag.column, x.diag.message.as_str()))
+        .map(|x| {
+            format!(
+                "{} {}:{} {};",
+                std::str::from_utf8(&x.path).unwrap(),
+                x.diag.line,
+                x.diag.column,
+                x.diag.message.as_str()
+            )
+        })
         .collect();
     assert_eq!(
         s,

@@ -472,7 +472,7 @@ fn delete() {
     }
     setup_sample();
     let app = app();
-    let snapshot = session_snapshot_path(b"0123abcd").unwrap().into_string().unwrap();
+    let snapshot = String::from_utf8(session_snapshot_path(b"0123abcd").unwrap()).unwrap();
     let dir = std::path::Path::new(&snapshot).parent().unwrap().to_path_buf();
     // (the C ignored the results)
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);

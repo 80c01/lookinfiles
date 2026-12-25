@@ -55,7 +55,7 @@ fn read(
 }
 
 fn name_at(node: &DirScanNode, i: usize) -> Option<&str> {
-    node.entries[i].name.to_str().ok()
+    std::str::from_utf8(&node.entries[i].name).ok()
 }
 
 fn sorted_folders_first() {
@@ -116,7 +116,7 @@ fn sort_keys() {
     put(&dir, "A.c", Some("x"));
     let odd = format!("{dir}/./");
     let node = read(&odd, false, SortMode::Ext, None, None);
-    assert_eq!(node.dirname.to_str().ok(), Some(dir.as_str())); // canonical
+    assert_eq!(std::str::from_utf8(&node.dirname).ok(), Some(dir.as_str())); // canonical
     assert_eq!(node.entries.len(), 4);
     assert_eq!(name_at(&node, 0), Some("A.c"));
     assert_eq!(name_at(&node, 1), Some("c.c"));
@@ -199,7 +199,7 @@ fn add_self() {
     dir_scan_add_self(&mut node); // once only
     assert_eq!(node.entries.len(), 3);
     assert_eq!(node.children.len(), 3);
-    assert!(dir_scan_is_self(node.entries[0].name.to_bytes()));
+    assert!(dir_scan_is_self(&node.entries[0].name));
     assert!(node.entries[0].is_dir);
     assert!(node.children[0].is_none());
     assert_eq!(name_at(&node, 1), Some("adir"));

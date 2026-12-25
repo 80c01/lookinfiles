@@ -9,7 +9,6 @@ use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::ffi::CString;
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -45,7 +44,7 @@ pub struct GitCodeStats {
     /// Index in languages by name ("" for no language)
     by_name: HashMap<&'static str, usize>,
     /// The SHA of the tree counted, None without commits
-    pub tree: Option<CString>,
+    pub tree: Option<Vec<u8>>,
 }
 
 type Table = &'static [(&'static str, &'static str)];
@@ -691,7 +690,7 @@ fn read_tree(
     if unless_tree.map(glib::until_nul) == Some(id.as_bytes()) {
         return GitCodeRead::Unchanged;
     }
-    s.tree = Some(glib::cstring(id.as_bytes()));
+    s.tree = Some(id.as_bytes().to_vec());
     let mut w = Walk { repo, stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
     uses_linguist(&mut w, tree);
     if let Ok(odb) = repo.odb() {

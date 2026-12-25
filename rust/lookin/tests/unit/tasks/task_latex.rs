@@ -1,10 +1,10 @@
 //! task_latex: the LaTeX tasks of a .tex file.
 
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::utf8::AsUtf8;
+use crate::support::{tmp_dir, Suite};
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_latex::{task_latex_output, task_latex_root, task_latex_tasks};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -68,18 +68,17 @@ fn task(tasks: &[TaskDef], i: usize) -> &TaskDef {
     &tasks[i]
 }
 
-fn text(p: &CStr) -> Option<&str> {
-    p.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
 fn arg(def: &TaskDef, i: usize) -> Option<&str> {
-    def.argv.get(i).and_then(|a| a.to_str().ok())
+    def.argv.get(i).and_then(|a| std::str::from_utf8(a).ok())
 }
 
 fn tasks() {
     let main_tex = put("x/main.tex", "\\documentclass{article}\n\\usepackage{fontspec}\n");
-    let m = cstr(&main_tex);
-    let tasks = task_latex_tasks(Some(&m));
+    let tasks = task_latex_tasks(Some(main_tex.as_bytes()));
     let len = tasks.len();
     if glib::find_program_in_path("latexmk").is_some() {
         assert_eq!(len, 2);
@@ -87,7 +86,7 @@ fn tasks() {
         assert_eq!(text(&build.label), Some("latexmk main.tex"));
         assert_eq!(arg(build, 0), Some("latexmk"));
         assert_eq!(arg(build, 1), Some("-pdfxe")); // fontspec needs XeLaTeX
-        assert!(build.argv.iter().any(|a| a.as_c_str() == c"-synctex=1"));
+        assert!(build.argv.iter().any(|a| a == b"-synctex=1"));
         assert_eq!(build.tex_root.as_deref().and_then(text), Some(main_tex.as_str()));
         let dir = std::path::Path::new(&main_tex).parent().unwrap().to_str().unwrap().to_string();
         assert_eq!(text(&build.dir), Some(dir.as_str()));

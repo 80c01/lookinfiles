@@ -13,7 +13,7 @@
 use crate::support::app::{app_new, keep as hold, new_notebook, with_tree};
 use crate::support::display::no_display;
 use crate::support::gui::{focus, window};
-use crate::support::{cstr, setenv, text, tmp_dir, Suite};
+use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gio::IOErrorEnum;
 use gtk4::prelude::*;
@@ -127,7 +127,7 @@ fn win() -> gtk4::Window {
 }
 
 fn default_path() -> PathBuf {
-    PathBuf::from(session_default_path().into_string().unwrap())
+    PathBuf::from(String::from_utf8(session_default_path()).unwrap())
 }
 
 fn setup(n: i32) {
@@ -271,7 +271,7 @@ fn save_workspace() {
     }
     setup(2);
     let app = app();
-    let out = cstr(path_in("saved.ini").to_str().unwrap());
+    let out: Vec<u8> = path_in("saved.ini").to_str().unwrap().into();
     let mut err: Option<glib::Error> = None;
     assert!(!keep(&mut err, session_save_workspace(app, -1, &out)));
     assert!(!keep(&mut err, session_save_workspace(app, 2, &out)));
@@ -305,8 +305,8 @@ fn write_file(rel: &str, fmt: &str) {
 /// session_open_workspace(), its error kept in err; a path None is
 /// refused as the C refused NULL
 fn open(app: App, path: Option<&Path>, err: &mut Option<glib::Error>) -> bool {
-    let Some(p) = path.map(|p| cstr(p.to_str().unwrap())) else { return false };
-    keep(err, session_open_workspace(app, &p))
+    let Some(p) = path.map(|p| p.to_str().unwrap()) else { return false };
+    keep(err, session_open_workspace(app, p.as_bytes()))
 }
 
 fn open_workspace() {

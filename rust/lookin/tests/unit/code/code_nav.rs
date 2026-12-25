@@ -196,7 +196,7 @@ fn on_found(
     assert!(std::rc::Rc::ptr_eq(t, &tab()));
     log_push(&format!("found {} ", data as i32));
     if let Some(m) = m {
-        log_rooted(m.path.to_str().unwrap());
+        log_rooted(std::str::from_utf8(&m.path).unwrap());
         let s = &m.symbol;
         log_push(&format!(":{} {} decl {}", s.line, s.name.as_str(), s.declaration as i32));
     } else {

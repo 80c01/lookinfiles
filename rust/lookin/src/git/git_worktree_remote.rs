@@ -7,7 +7,7 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
 use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::GitChange;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
@@ -78,7 +78,7 @@ fn change_new(
     counts: &HashMap<&[u8], (i32, i32)>,
 ) -> GitChange {
     let (added, removed) = counts.get(path).copied().unwrap_or((0, 0));
-    GitChange { path: cstring(path), old_path: old.map(cstring), group, status, added, removed }
+    GitChange { path: path.to_vec(), old_path: old.map(<[u8]>::to_vec), group, status, added, removed }
 }
 
 /// The changes in the output of COMMAND, as git_read_changes() lists them

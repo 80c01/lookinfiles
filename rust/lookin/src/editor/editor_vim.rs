@@ -1271,8 +1271,8 @@ impl VimHost for TabHost {
         true
     }
     fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
-        let (n, a) = (crate::glib::cstring(name), crate::glib::cstring(args));
-        let (handled, err) = on_ex_command(&self.tab()?, n.to_bytes(), bang, a.to_bytes());
+        let (n, a) = (name.to_vec(), args.to_vec());
+        let (handled, err) = on_ex_command(&self.tab()?, &n, bang, &a);
         Some((handled, err.filter(|_| want_err)))
     }
     fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {

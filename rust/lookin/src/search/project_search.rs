@@ -125,8 +125,8 @@ impl Filter {
 /// without the markup
 fn only_xml_text(refs: &mut Vec<CodeReference>, name: &[u8]) {
     refs.retain_mut(|r| {
-        let path = r.path.as_bytes();
-        let base = path.iter().rposition(|&c| c == b'/').map_or(path, |k| &path[k + 1..]);
+        let path = &r.path;
+        let base = path.iter().rposition(|&c| c == b'/').map_or(&path[..], |k| &path[k + 1..]);
         if base != name {
             return true;
         }
@@ -188,11 +188,10 @@ fn globs(list: &[u8]) -> Option<PathGlobs> {
 
 /// The matches as references
 fn refs_array(matches: Vec<TextMatch>) -> Vec<CodeReference> {
-    use crate::glib::cstring;
     matches
         .into_iter()
         .map(|m| CodeReference {
-            path: cstring(&m.path),
+            path: m.path.clone(),
             line: m.line,
             column: m.column,
             length: m.length,

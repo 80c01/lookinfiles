@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
 use crate::tasks::task_def::TaskDef;
 
@@ -38,8 +38,8 @@ fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
 
 /// Files are read through vfs: a remote machine's over SFTP, others here
 fn has_file(dir: &[u8], name: &[u8]) -> bool {
-    let path = cstring(&build(dir, name));
-    vfs_file_test(path.to_bytes(), FILE_TEST_IS_REGULAR)
+    let path = build(dir, name);
+    vfs_file_test(&path, FILE_TEST_IS_REGULAR)
 }
 
 /// The text of dir/name up to its first NUL, at most MAX_FILE_BYTES

@@ -11,7 +11,6 @@ use crate::tasks::task_def::TaskDef;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -67,8 +66,8 @@ struct Shared {
 }
 
 /// A quoted argument for the shell
-fn quote(arg: &CStr) -> Vec<u8> {
-    ssh_session_quote(arg.to_bytes())
+fn quote(arg: &[u8]) -> Vec<u8> {
+    ssh_session_quote(arg)
 }
 
 /// The shell command running def on its machine: its process id first,
@@ -207,9 +206,9 @@ fn take_output(t: &Shared, first: &mut Vec<u8>, first_done: &mut bool, buf: &[u8
 /// task's own on the machine; else why not
 fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Vec<u8>> {
     let no_place = || tr("the folder is not on a remote machine").as_bytes().to_vec();
-    let mount = vfs_mount_of(def.dir.to_bytes()).ok_or_else(no_place)?;
+    let mount = vfs_mount_of(&def.dir).ok_or_else(no_place)?;
     let root = vfs_remote_dir(&mount).map_err(|e| e.message().as_bytes().to_vec())?;
-    let dir = vfs_remote_dir(def.dir.to_bytes()).map_err(|e| e.message().as_bytes().to_vec())?;
+    let dir = vfs_remote_dir(&def.dir).map_err(|e| e.message().as_bytes().to_vec())?;
     Ok((mount, root, dir))
 }
 
@@ -223,7 +222,7 @@ fn remote_thread(t: &Shared) {
     if t.cancelled.load(Ordering::SeqCst) {
         return post(t, Event::Done(-1, None));
     }
-    let mut process = match vfs_spawn_process(def.dir.to_bytes(), &task_remote_command_line(def)) {
+    let mut process = match vfs_spawn_process(&def.dir, &task_remote_command_line(def)) {
         Ok(p) => p,
         Err(e) => return post(t, Event::Done(-1, Some(e.message().as_bytes().to_vec()))),
     };
@@ -299,7 +298,7 @@ impl TaskRemote {
         }
         // The children first: once their parent is gone they cannot be found
         let sig = if kill_now { "KILL" } else { "TERM" };
-        let dir = t.def.dir.to_bytes().to_vec();
+        let dir = t.def.dir.clone();
         let command = format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true");
         let job = move || {
             let _ = vfs_exec_bytes(&dir, command.as_bytes(), None, None);

@@ -297,11 +297,11 @@ fn append_dots(parent: &RowObj) {
 /// Canonical path of entry i (node.dirname is canonical, a name has no
 /// '/'; the "." entry is the directory itself)
 fn entry_path(node: &DirScanNode, i: usize) -> Vec<u8> {
-    let name = node.entries[i].name.to_bytes();
+    let name = &node.entries[i].name;
     if dir_scan_is_self(name) {
-        return node.dirname.to_bytes().to_vec();
+        return node.dirname.to_vec();
     }
-    g::build_filename(node.dirname.to_bytes(), name)
+    g::build_filename(&node.dirname, name)
 }
 
 /// The "." row of the top level, standing for the directory shown
@@ -321,7 +321,7 @@ fn add_self_entry(node: &mut DirScanNode, show_hidden: bool) {
 /// its expanded levels below it
 fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
     let e = &node.entries[i];
-    let name = e.name.to_bytes();
+    let name = &e.name;
     let child_node = node.child(i);
     let can_full = entry_path(node, i);
     let git_badge = git_badge(app, &can_full);
@@ -382,7 +382,7 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     let Some(node) = node else { return };
     if node.unreadable {
         let label = if top { tr("(cannot read directory)") } else { tr("  (cannot read directory)") };
-        append_placeholder(parent, b"(cannot read directory)", label.as_bytes(), node.dirname.to_bytes());
+        append_placeholder(parent, b"(cannot read directory)", label.as_bytes(), &node.dirname);
         return;
     }
     if node.entries.is_empty() && !top {
@@ -446,9 +446,7 @@ struct MergeResult {
 /// The row shows entry i of node (same kind, name and path)
 fn row_shows_entry(row: &RowObj, node: &DirScanNode, i: usize) -> bool {
     let e = &node.entries[i];
-    row.is(if e.is_dir { "dir" } else { "file" })
-        && row.name_bytes() == e.name.to_bytes()
-        && row.path_is(entry_path(node, i))
+    row.is(if e.is_dir { "dir" } else { "file" }) && row.name_bytes() == e.name && row.path_is(entry_path(node, i))
 }
 
 fn rebuild_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&DirScanNode>, out: &mut MergeResult) {
@@ -477,7 +475,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
     // name -> entry index (a name twice: the last one, as the C's table)
     let mut index: HashMap<&[u8], usize> = HashMap::new();
     for (i, e) in node.entries.iter().enumerate() {
-        index.insert(e.name.to_bytes(), i);
+        index.insert(&e.name, i);
     }
     // Plan: which rows stay (in the entries' order)
     let mut kept: Vec<Option<usize>> = Vec::with_capacity(n_old as usize); // entry index of each row

@@ -16,7 +16,7 @@ use crate::support::gui::{
     all_of, ancestor, child, children, click, click_of, has_class, is, key, label_text, parent, press, render, to,
     tooltip, visible,
 };
-use crate::support::{cstr, setenv, wait_for, Suite};
+use crate::support::{setenv, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
@@ -25,7 +25,6 @@ use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use lookin::core::view_modes::EditorMode;
 use lookin::diskuse::disk_usage_list::*;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -94,7 +93,7 @@ fn cell_label(w: &Widget, t: &str) -> Widget {
 }
 
 fn selected_name(list: &Widget) -> Option<String> {
-    disk_usage_list_selected_name(list).map(|s| s.into_string().unwrap())
+    disk_usage_list_selected_name(list).map(|s| String::from_utf8(s).unwrap())
 }
 
 /// The column view of a list (held by the list)
@@ -148,14 +147,18 @@ fn show_window(win: &gtk4::Window, list: &Widget) {
 }
 
 /// A handler logging its call: "[what path]"
-fn log(what: &'static str) -> Option<Box<dyn Fn(Option<&CStr>)>> {
-    Some(Box::new(move |s| push(&format!("[{what} {}]", s.map_or("(null)", |s| s.to_str().unwrap())))))
+fn log(what: &'static str) -> Option<Box<dyn Fn(Option<&[u8]>)>> {
+    Some(Box::new(move |s| push(&format!("[{what} {}]", s.map_or("(null)", |s| std::str::from_utf8(s).unwrap())))))
 }
 
 fn handlers(selected: bool, up_reveal: bool, exclude: bool) -> DiskUsageListFns {
     let mut h = DiskUsageListFns::default();
     h.activate = Some(Box::new(|folder, path| {
-        push(&format!("[activate {} {}]", folder.map_or("-".to_string(), name_of), path.unwrap().to_str().unwrap()));
+        push(&format!(
+            "[activate {} {}]",
+            folder.map_or("-".to_string(), name_of),
+            std::str::from_utf8(path.unwrap()).unwrap()
+        ));
     }));
     if up_reveal {
         h.up = Some(Box::new(|| push("[up]")));
@@ -171,16 +174,15 @@ fn handlers(selected: bool, up_reveal: bool, exclude: bool) -> DiskUsageListFns 
 }
 
 fn show_folder(list: &Widget, folder: &DiskFolder, select: Option<&str>) {
-    disk_usage_list_show_folder(list, folder, select.map(cstr).as_deref());
+    disk_usage_list_show_folder(list, folder, select.map(str::as_bytes));
 }
 
 fn select(list: &Widget, name: Option<&str>) {
-    let s = name.map(cstr);
-    disk_usage_list_select(list, s.as_deref());
+    disk_usage_list_select(list, name.map(str::as_bytes));
 }
 
 fn show_progress(list: &Widget, snap: &DiskScanSnapshot) {
-    disk_usage_list_show_progress(list, c"/r", snap);
+    disk_usage_list_show_progress(list, b"/r", snap);
 }
 
 fn activate(view: &Widget, pos: u32) {

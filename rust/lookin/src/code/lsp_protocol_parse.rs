@@ -9,7 +9,6 @@ use crate::code::lsp_protocol::Severity;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of};
 use std::collections::HashSet;
-use std::ffi::CString;
 
 // LspSeverity
 
@@ -209,7 +208,7 @@ pub fn lsp_parse_capabilities(result: J) -> LspCapabilities {
 /// A place in a file
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspLocation {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub line: i32,
     pub column: i32,
 }
@@ -238,7 +237,7 @@ fn add_location(out: &mut Vec<LspLocation>, item: J) {
         range = member(item, "targetRange");
     }
     if let (Some(path), Some((line, column))) = (uri_path(uri), read_position(range)) {
-        out.push(LspLocation { path: glib::cstring(&path), line, column });
+        out.push(LspLocation { path: path.clone(), line, column });
     }
 }
 
@@ -403,7 +402,7 @@ pub struct LspSymbol {
     pub detail: Option<String>,
     pub container: Option<String>,
     /// Of a workspace symbol (SymbolInformation)
-    pub path: Option<CString>,
+    pub path: Option<Vec<u8>>,
     pub kind: SymbolKind,
     pub line: i32,
     pub column: i32,
@@ -418,7 +417,7 @@ fn add_symbols(out: &mut Vec<LspSymbol>, list: J, container: Option<&String>) {
         let location = member(item, "location");
         let (path, position, container) = if !location.is_null() {
             // SymbolInformation
-            let path = uri_path(dup_member(location, "uri")).map(|p| glib::cstring(&p));
+            let path = uri_path(dup_member(location, "uri"));
             (path, read_position(member(location, "range")), member_c(item, "containerName"))
         } else {
             let mut range = member(item, "selectionRange");
@@ -617,7 +616,7 @@ pub struct LspTextEdit {
 /// The edits of one file
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspFileEdits {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub edits: Vec<LspTextEdit>,
 }
 
@@ -672,7 +671,7 @@ fn append_edits_for_path(ws: &mut LspWorkspaceEdit, path: &[u8], arr: J) {
     if len(arr) == 0 {
         return;
     }
-    let path = glib::cstring(path);
+    let path = path.to_vec();
     let index = match ws.files.iter().position(|f| f.path == path) {
         Some(i) => i,
         None => {

@@ -24,7 +24,6 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -213,9 +212,9 @@ fn on_timer(h: &H) {
     let tab = &tab;
     let mut request = 0;
     if code_intel_provides(app, tab, IntelState::Ready, Some(PROVIDER)) {
-        let params = |path: &CStr, utf8: bool| {
-            let column = code_intel_server_column(app, path.to_bytes(), line, ws, utf8);
-            Some(lsp_params_position(path.to_bytes(), line, column, -1))
+        let params = |path: &[u8], utf8: bool| {
+            let column = code_intel_server_column(app, path, line, ws, utf8);
+            Some(lsp_params_position(path, line, column, -1))
         };
         let weak = Rc::downgrade(h);
         let looked_up = word.clone();

@@ -94,7 +94,7 @@ fn len(changes: &Changes) -> usize {
 
 /// The change of path in group, None if there is none
 fn find<'a>(changes: &'a Changes, path: &str, group: ChangeGroup) -> Option<&'a GitChange> {
-    changes.as_ref().unwrap().iter().find(|c| c.group == group && c.path.to_str() == Ok(path))
+    changes.as_ref().unwrap().iter().find(|c| c.group == group && std::str::from_utf8(&c.path) == Ok(path))
 }
 
 fn unref(changes: Changes) {
@@ -201,8 +201,8 @@ fn rename() {
     assert_eq!(len(&changes), 1);
     let c = change(&changes, 0);
     assert_eq!(c.status as u8, b'R');
-    assert_eq!(c.path.to_str(), Ok("renamed.txt"));
-    assert_eq!(c.old_path.as_deref().map(|p| p.to_str().unwrap()), Some("old.txt"));
+    assert_eq!(c.path, b"renamed.txt");
+    assert_eq!(c.old_path.as_deref().map(|p| std::str::from_utf8(p).unwrap()), Some("old.txt"));
     unref(changes);
     assert_eq!(count(&fx, None), Some(1)); // a rename is one change
 

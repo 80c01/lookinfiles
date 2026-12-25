@@ -200,7 +200,7 @@ fn read() {
     assert_eq!(c.nonblank, 3);
 
     // The same tree again: not read
-    let again = stats_read(d, s.tree.as_ref().map(|t| t.to_bytes()), &mut unchanged, None);
+    let again = stats_read(d, s.tree.as_deref(), &mut unchanged, None);
     assert!(again.is_none());
     assert!(unchanged);
 

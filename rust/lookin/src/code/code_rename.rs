@@ -19,7 +19,7 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstring, printf, strip, Arg};
+use crate::glib::{printf, strip, Arg};
 use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -97,7 +97,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
     };
-    let name = cstring(&next);
+    let name = next.clone();
     let ctx = Rc::new(RefCell::new(Some(ctx)));
     let answered = ctx.clone();
     let answer = Box::new(move |app, _tab: &Tab, edit: Option<&LspWorkspaceEdit>| {
@@ -110,7 +110,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         &tab,
         ctx.borrow().as_ref().map_or(0, |c| c.line),
         ctx.borrow().as_ref().map_or(0, |c| c.col),
-        name.as_bytes(),
+        &name,
         answer,
     ) {
         if let Some(ctx) = ctx.take() {

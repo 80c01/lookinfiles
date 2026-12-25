@@ -167,7 +167,7 @@ fn index_with(program: &CStr) {
     };
     let (ms, _) = code_index_find(&q, Some(&files), None);
     assert_eq!(ms.len(), 2);
-    assert_eq!(ms[0].path.to_str().ok(), a.to_str());
+    assert_eq!(std::str::from_utf8(&ms[0].path).ok(), a.to_str());
     assert!(!ms[0].symbol.declaration);
     let mut texts = CodeTexts::new();
     texts.insert(a_c.to_bytes().to_vec(), b"\n\nint total(int n) { return 0; }\n".to_vec());

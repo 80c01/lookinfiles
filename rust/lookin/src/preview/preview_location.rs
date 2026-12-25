@@ -15,7 +15,6 @@ use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::CString;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -24,16 +23,16 @@ struct PreviewLocation {
     shown_path: Option<Vec<u8>>,
     /// Path points of the preview on screen: where each starts, its path
     /// (sorted by start, as the document has them)
-    shown: Option<Vec<(i32, CString)>>,
+    shown: Option<Vec<(i32, Vec<u8>)>>,
     /// Path at the cursor
-    current: Option<CString>,
+    current: Option<Vec<u8>>,
     /// Buffer whose cursor is followed, and its handler
     tracked: Option<(gtk4::glib::WeakRef<gtk4::TextBuffer>, gtk4::glib::SignalHandlerId)>,
 }
 
 impl PreviewLocation {
     /// The path of the last point starting at offset or before
-    fn path_at(&self, offset: i32) -> Option<&CString> {
+    fn path_at(&self, offset: i32) -> Option<&Vec<u8>> {
         let points = self.shown.as_ref()?;
         let after = points.partition_point(|(start, _)| *start <= offset);
         after.checked_sub(1).map(|i| &points[i].1)
@@ -71,7 +70,7 @@ pub fn preview_location_made(app: App) -> bool {
 ///
 /// # Safety
 /// `app` the application's data, its state l.
-fn set_current(app: App, l: &Location, path: Option<CString>) {
+fn set_current(app: App, l: &Location, path: Option<Vec<u8>>) {
     {
         let mut l = l.borrow_mut();
         if path == l.current {
@@ -94,8 +93,8 @@ fn update_current(app: App) {
 }
 
 /// The path points of a document
-fn doc_paths(doc: &PreviewDoc) -> Vec<(i32, CString)> {
-    doc.paths.iter().map(|p| (p.start, crate::glib::cstring(&p.path))).collect()
+fn doc_paths(doc: &PreviewDoc) -> Vec<(i32, Vec<u8>)> {
+    doc.paths.iter().map(|p| (p.start, p.path.clone())).collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (None:
@@ -135,7 +134,7 @@ pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
     if l.shown.is_none() || l.shown_path != previewed {
         return None;
     }
-    l.current.as_ref().map(|c| c.to_bytes().to_vec())
+    l.current.as_ref().map(|c| c.to_vec())
 }
 
 /// Copy the path at the cursor to the clipboard (with a notice); false if

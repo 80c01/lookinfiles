@@ -6,7 +6,7 @@ use crate::support::ole_builder::OleBuilder;
 use crate::support::preview_doc::Doc;
 use crate::support::tnef_builder::tnef_build;
 use crate::support::utf8::utf8;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
@@ -358,9 +358,8 @@ fn detection() {
 fn mailbox_page(name: &str, page: u32) -> Doc {
     let path = mail_path(name);
     let size = std::fs::metadata(&path).expect("stat").len() as i64;
-    let p = cstr(&path);
     let input = PreviewInput {
-        path: &p,
+        path: path.as_bytes(),
         name,
         size,
         kind: FileKind::Mail,

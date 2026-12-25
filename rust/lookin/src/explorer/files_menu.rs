@@ -40,7 +40,6 @@ use crate::terminal::terminal::terminal_open;
 use crate::widgets::panels::app_nav_style;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const GDK_BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
@@ -86,29 +85,29 @@ fn open_default_app(app: App, path: &[u8]) {
 }
 
 /// The name of path, for the side panel's tab
-fn side_name(path: &CStr) -> CString {
-    crate::glib::cstring(crate::glib::basename(path.to_bytes()))
+fn side_name(path: &[u8]) -> Vec<u8> {
+    crate::glib::basename(path).to_vec()
 }
 
 /// The file: URI of path
-fn file_uri(path: &CStr) -> Option<CString> {
-    let uri = glib::filename_to_uri(crate::glib::path_from_bytes(path.to_bytes()), None).ok()?;
-    Some(crate::glib::cstring(uri.as_bytes()))
+fn file_uri(path: &[u8]) -> Option<Vec<u8>> {
+    let uri = glib::filename_to_uri(crate::glib::path_from_bytes(path), None).ok()?;
+    Some(uri.as_bytes().to_vec())
 }
 
 /// Run a menu action on path (after the popover is gone: actions may open
 /// modal dialogs)
-fn run_action(app: App, action: Action, path_c: &CStr) {
-    let path = path_c.to_bytes();
+fn run_action(app: App, action: Action, path_c: &[u8]) {
+    let path = &path_c;
     match action {
         Action::Open => activate_selected_entry(app),
         Action::OpenSide => {
-            open_dedicated(app, Some(side_name(path_c).to_bytes()), Some(path), None);
+            open_dedicated(app, Some(&side_name(path_c)), Some(path), None);
         }
         Action::OpenDefaultApp => open_default_app(app, path),
         Action::OpenBrowser => {
             if let Some(uri) = file_uri(path_c) {
-                browser_open(app, Some(uri.to_bytes()));
+                browser_open(app, Some(&uri));
             }
         }
         Action::Rename => rename_selected_in_tree(app),
@@ -140,7 +139,7 @@ struct Menu {
     bx: gtk4::Box,
     popover: gtk4::Popover,
     app: App,
-    path: Rc<CString>,
+    path: Rc<Vec<u8>>,
 }
 
 fn menu_item(m: &Menu, text: &str, hint: Option<&str>, action: Action) {
@@ -187,9 +186,9 @@ fn side_panel_key(app: App) -> Option<&'static str> {
 }
 
 /// Copy Name, Copy Git Relative Path (in a git repository) and Copy Path
-fn copy_items(m: &Menu, path: &CStr) {
+fn copy_items(m: &Menu, path: &[u8]) {
     menu_item(m, &tr("Copy Name"), None, Action::CopyName);
-    if has_relative(path.to_bytes()) {
+    if has_relative(path) {
         menu_item(m, &tr("Copy Git Relative Path"), None, Action::CopyRelative);
     }
     menu_item(m, &tr("Copy Path"), None, Action::CopyPath);
@@ -214,7 +213,7 @@ fn kind_of(app: App, row: &RowObj) -> FileKind {
 /// The menu of row, a file or a folder of the files view
 fn fill_entry_menu(m: &Menu, row: &RowObj) {
     let app = m.app;
-    let path = crate::glib::cstring(&row.path_bytes());
+    let path = row.path_bytes();
     let is_dir = row.is("dir");
     let kind = if is_dir { FileKind::Binary } else { kind_of(app, row) };
     let text = file_kind_is_text(kind);
@@ -244,15 +243,15 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr("Select for Compare"), None, Action::CompareSelect);
-        if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| s != path.to_bytes()) {
+        if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| s != &path) {
             let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), crate::glib::basename(&sel));
             menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }
-        if in_repo(app, path.to_bytes()) {
+        if in_repo(app, &path) {
             menu_item(m, &tr("Compare with HEAD"), None, Action::CompareHead);
         }
     }
-    if in_repo(app, path.to_bytes()) {
+    if in_repo(app, &path) {
         menu_separator(m);
         menu_item(m, &tr("Git History"), None, Action::GitHistory);
     }
@@ -260,7 +259,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
     menu_item(m, &tr("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
 }
 
-fn fill_folder_menu(m: &Menu, base_dir: &CStr) {
+fn fill_folder_menu(m: &Menu, base_dir: &[u8]) {
     menu_item(m, &tr("New File…"), Some("a"), Action::NewFile);
     menu_item(m, &tr("New Folder…"), Some("Shift+A"), Action::NewFolder);
     menu_separator(m);
@@ -278,7 +277,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let base_dir = app.base_dir.cstring().unwrap_or_default();
+    let base_dir = app.base_dir.get().unwrap_or_default();
     let tree = tree_nav_tree(app);
     let row = tree
         .as_ref()
@@ -288,7 +287,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     let row = match (row, &tree) {
         (Some(row), _) => {
             tree_nav_select(app, &row);
-            Some(row).filter(|r| r.path_bytes() != base_dir.to_bytes())
+            Some(row).filter(|r| r.path_bytes() != base_dir)
         }
         (None, Some(tree)) => {
             tree.unselect_all();
@@ -304,7 +303,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     popover.set_position(gtk4::PositionType::Bottom);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
-    let path = row.as_ref().map_or_else(|| base_dir.clone(), |r| crate::glib::cstring(&r.path_bytes()));
+    let path = row.as_ref().map_or_else(|| base_dir.clone(), |r| r.path_bytes());
     let m = Menu { bx: gtk4::Box::new(gtk4::Orientation::Vertical, 0), popover, app, path: Rc::new(path) };
     match &row {
         Some(row) => fill_entry_menu(&m, row),

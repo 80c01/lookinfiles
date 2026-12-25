@@ -10,7 +10,7 @@ use crate::code::code_symbol::SymbolKind;
 use crate::formats::json_view::JsonValue;
 use crate::glib::{self, StrHashOrder};
 use gtk4::gio;
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::OsStr;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const CACHE_HEADER: &[u8] = b"LOOKIN-TAGS 1";
@@ -21,7 +21,7 @@ pub use super::code_symbol::CodeSymbol;
 /// A symbol found by the index, with its file
 #[derive(Clone, Debug)]
 pub struct CodeTagsHit {
-    pub path: CString,
+    pub path: Vec<u8>,
     pub symbol: CodeSymbol,
 }
 
@@ -323,7 +323,7 @@ impl<T> Ordered<T> {
 
 /// The tags of a file, with its size and time when tagged
 struct TagFile {
-    path: Arc<CStr>,
+    path: Arc<[u8]>,
     mtime: i64,
     size: i64,
     symbols: Vec<Arc<CodeSymbol>>,
@@ -331,13 +331,13 @@ struct TagFile {
 
 impl TagFile {
     fn new(path: &[u8], mtime: i64, size: i64) -> TagFile {
-        TagFile { path: Arc::from(glib::cstring(path).as_c_str()), mtime, size, symbols: Vec::new() }
+        TagFile { path: Arc::from(path), mtime, size, symbols: Vec::new() }
     }
 }
 
 /// A symbol under its name, with its file
 struct TagRef {
-    path: Arc<CStr>,
+    path: Arc<[u8]>,
     symbol: Arc<CodeSymbol>,
 }
 
@@ -556,7 +556,7 @@ impl CodeTagsIndex {
                 continue;
             }
             for r in refs {
-                if skip(r.path.to_bytes()) {
+                if skip(&r.path) {
                     continue;
                 }
                 if let Some(c) = counts.get_mut(r.symbol.kind as usize) {

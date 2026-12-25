@@ -118,7 +118,7 @@ fn code_actions() {
     let semi = &items[1];
     let files = &semi.edit.as_ref().unwrap().files;
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0].path.to_str(), Ok("/w/a.c"));
+    assert_eq!(files[0].path, b"/w/a.c");
     assert!(semi.command.is_none());
     let run = &items[2];
     assert_eq!(text(&run.command), Some("run"));
@@ -141,7 +141,7 @@ fn apply_edit() {
     ));
     let edit = lsp_parse_apply_edit(Some(&v)).unwrap();
     let fe = &edit.files[0];
-    assert_eq!(fe.path.to_str(), Ok("/w/b.c"));
+    assert_eq!(fe.path, b"/w/b.c");
     assert_eq!(fe.edits[0].new_text, "#include <x.h>\n");
     assert!(lsp_parse_apply_edit(None).is_none());
 }

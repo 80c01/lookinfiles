@@ -32,7 +32,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -127,7 +126,7 @@ fn on_locations(n: usize) -> CodeIntelLocationsFunc {
     Box::new(move |_app, _tab, locs| {
         calls_push(&format!("[locations {n}"));
         for l in locs.unwrap_or_default() {
-            let path = l.path.to_str().unwrap();
+            let path = std::str::from_utf8(&l.path).unwrap();
             calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], l.line, l.column));
         }
         calls_push("]");
@@ -166,9 +165,10 @@ fn provides(w: &World, when: IntelState, provider: Option<&str>) -> bool {
 fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) -> i64 {
     let destroy = std::rc::Rc::new(Destroy(n));
     let for_params = destroy.clone();
-    let params = move |path: &CStr, _utf8| {
-        (for_params.0 != 0)
-            .then(|| format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", path.to_str().unwrap()).into_bytes())
+    let params = move |path: &[u8], _utf8| {
+        (for_params.0 != 0).then(|| {
+            format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", std::str::from_utf8(path).unwrap()).into_bytes()
+        })
     };
     let answer = Box::new(move |_app, _tab: &Tab, result: Option<&JsonValue>, utf8: bool| {
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());

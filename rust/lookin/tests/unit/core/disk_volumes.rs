@@ -1,7 +1,7 @@
 //! disk_volumes: the kind of a disk guessed, the order of the list, the
 //! volumes of this machine.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::disk_volumes::{
     disk_volume_compare, disk_volume_glyph, disk_volume_kind_guess, disk_volume_kind_name, disk_volumes_find,
@@ -25,7 +25,7 @@ fn make(name: &str, path: Option<&str>, kind: VolumeKind) -> DiskVolume {
     DiskVolume {
         id: path.unwrap_or(name).into(),
         name: String::from(name),
-        path: path.map(cstr),
+        path: path.map(Vec::from),
         device: None,
         kind,
         can_mount: false,
@@ -84,11 +84,11 @@ fn list() {
     {
         assert!(!list.is_empty());
         let root = &list[0];
-        assert_eq!(root.path.as_deref(), Some(c"/"));
+        assert_eq!(root.path.as_deref(), Some(&b"/"[..]));
         assert_eq!(root.kind, VolumeKind::System);
     }
     for v in &list {
-        assert!(v.path.is_none() == v.mount.is_none() || v.path.as_deref() == Some(c"/"));
+        assert!(v.path.is_none() == v.mount.is_none() || v.path.as_deref() == Some(b"/"));
         assert!(!disk_volume_glyph(v.kind).is_empty());
         assert!(!disk_volume_kind_name(v.kind).is_empty());
     }

@@ -157,7 +157,7 @@ mod vte {
         lf.editor_dedicated = true;
         lf.editor_splits = c("H:0.300([0],[0])");
         lf.terminals = c("H:0.500(T,T)");
-        lf.tool_tabs = crate::support::cstr("problems=e1");
+        lf.tool_tabs = Vec::from("problems=e1");
         lf.tagbars = true;
         lf.preview_tagbar = true;
         lf.editor_tagbar = true; // shown: the preference becomes TRUE
@@ -202,7 +202,7 @@ mod vte {
             l.term_vis = true;
             l.files_vis = false;
             l.terminals = c("T3");
-            l.tool_tabs = crate::support::cstr("build=p;problems=p");
+            l.tool_tabs = Vec::from("build=p;problems=p");
             layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
@@ -338,7 +338,7 @@ mod vte {
         setup();
         let app = app();
         {
-            let path = layout_store_default_path().into_string().unwrap();
+            let path = String::from_utf8(layout_store_default_path()).unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
             app.workspaces[1].term_vis.set(true); // not the built-in default
                                                   // Save Current… on the default's row: "Default" suggested,

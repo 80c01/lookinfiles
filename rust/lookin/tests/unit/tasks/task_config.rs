@@ -1,9 +1,9 @@
 //! task_config: the tasks of .lookinfiles/tasks.toml.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::tasks::task_config::task_config_parse;
 use lookin::tasks::task_def::TaskDef;
-use std::ffi::{CStr, CString};
 
 pub const SUITE: Suite =
     Suite { name: "task_config", display: false, cases: &[("tasks", tasks), ("errors", errors)], ..Suite::BASE };
@@ -13,16 +13,16 @@ fn task(tasks: &[TaskDef], i: u32) -> &TaskDef {
     &tasks[i as usize]
 }
 
-fn text(p: &CStr) -> Option<&str> {
-    p.to_str().ok()
+fn text<T: AsUtf8 + ?Sized>(p: &T) -> Option<&str> {
+    p.as_utf8()
 }
 
-fn opt(p: &Option<CString>) -> Option<&str> {
-    p.as_deref().and_then(|p| p.to_str().ok())
+fn opt<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
+    p.as_ref().and_then(AsUtf8::as_utf8)
 }
 
-fn nth(v: &[CString], i: usize) -> Option<&str> {
-    v.get(i).and_then(|a| a.to_str().ok())
+fn nth(v: &[Vec<u8>], i: usize) -> Option<&str> {
+    v.get(i).and_then(|a| std::str::from_utf8(a).ok())
 }
 
 fn parse(text: &str, error: &mut Option<String>) -> Option<Vec<TaskDef>> {

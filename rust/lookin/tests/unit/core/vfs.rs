@@ -295,9 +295,9 @@ fn dir_scan() {
     let node = dir_scan_read(mc.to_bytes(), false, SortMode::Name, None, None);
     assert!(!node.unreadable);
     assert_eq!(node.entries.len(), 3); // no .hidden
-    assert_eq!(node.entries[0].name.to_str().ok(), Some("zdir")); // folders first
+    assert_eq!(std::str::from_utf8(&node.entries[0].name).ok(), Some("zdir")); // folders first
     assert!(node.entries[0].is_dir);
-    assert_eq!(node.entries[1].name.to_str().ok(), Some("a.txt"));
+    assert_eq!(std::str::from_utf8(&node.entries[1].name).ok(), Some("a.txt"));
     assert_eq!(node.entries[1].size, 1);
 
     let missing = c(&mnt.join("missing"));

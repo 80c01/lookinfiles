@@ -1,11 +1,11 @@
 //! deep_search: a deep search below a folder.
 
+use crate::support::utf8::AsUtf8;
 use crate::support::Suite;
 use lookin::search::deep_query::DeepQuery;
 use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search::SearchEnd;
 use lookin::search::deep_search::*;
-use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -76,8 +76,8 @@ fn new_search(root: &str, q: &DeepQuery) -> Option<DeepSearch> {
     DeepSearch::new(root.as_bytes(), q)
 }
 
-fn s(p: &CString) -> &str {
-    p.to_str().unwrap()
+fn s<T: AsUtf8 + ?Sized>(p: &T) -> &str {
+    p.as_utf8().unwrap()
 }
 
 /// The entries found, relative and in order, joined by spaces ("src/" for a folder)

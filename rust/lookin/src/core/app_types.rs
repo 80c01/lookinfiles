@@ -14,7 +14,6 @@ use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 /// The expanded directories of the explorer (a workspace keeps its own;
@@ -119,7 +118,7 @@ pub struct VirtualLayout {
 /// below folder within the criteria given
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchRequest {
-    pub folder: Option<CString>,
+    pub folder: Option<Vec<u8>>,
     pub extensions: Option<String>,
     pub min_size: Option<String>,
     pub max_size: Option<String>,
@@ -538,9 +537,9 @@ pub struct AreaFile {
 }
 
 /// How a file of an area shows (None: as a file)
-pub type AreaDescribe = std::rc::Rc<dyn Fn(&CStr) -> Option<AreaFile>>;
+pub type AreaDescribe = std::rc::Rc<dyn Fn(&[u8]) -> Option<AreaFile>>;
 /// Open a file of an area at a line and byte column (false: as a file)
-pub type AreaOpen = std::rc::Rc<dyn Fn(&CStr, i32, i32) -> bool>;
+pub type AreaOpen = std::rc::Rc<dyn Fn(&[u8], i32, i32) -> bool>;
 
 /// A folder searched in its own way (the notes)
 #[derive(Clone)]

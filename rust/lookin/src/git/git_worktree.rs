@@ -9,7 +9,6 @@ use crate::glib;
 use git2::Delta;
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::CString;
 
 pub const GIT_CHANGE_GROUPS: usize = 3;
 
@@ -29,9 +28,9 @@ const MAX_SIZE: i64 = 4 * 1024 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitChange {
     /// From the work tree root, '/' separators
-    pub path: CString,
+    pub path: Vec<u8>,
     /// Renamed from
-    pub old_path: Option<CString>,
+    pub old_path: Option<Vec<u8>>,
     pub group: ChangeGroup,
     /// 'M', 'A', 'D', 'R', 'T', 'U', '!'
     pub status: u8,
@@ -120,10 +119,10 @@ fn change_of(diff: &git2::Diff, d: &git2::DiffDelta, i: usize, group: ChangeGrou
     let path = delta_path(d);
     let mut old_path = None;
     if d.status() == Delta::Renamed && d.old_file().path_bytes() != path {
-        old_path = d.old_file().path_bytes().map(glib::cstring);
+        old_path = d.old_file().path_bytes().map(<[u8]>::to_vec);
     }
     let mut c = GitChange {
-        path: glib::cstring(path.unwrap_or_default()),
+        path: path.unwrap_or_default().to_vec(),
         old_path,
         group,
         status: status_letter(d.status()),

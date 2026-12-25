@@ -20,8 +20,8 @@ use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_
 use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
 use crate::glib::{
-    basename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, path_is_absolute, printf_s,
-    printf_strs, printf_su,
+    basename, canonicalize_filename, dirname, make_valid, path_from_bytes, path_is_absolute, printf_s, printf_strs,
+    printf_su,
 };
 use crate::latex::latex_build::latex_build_show_built;
 use crate::latex::latex_log;
@@ -43,7 +43,6 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -231,7 +230,7 @@ fn page_present(page: Option<&Widget>) {
 
 /// The Build page emptied for def, shown in front when front
 fn page_begin(app: App, def: &TaskDef, front: bool) -> Option<Widget> {
-    task_page_begin(app, Some(def.label.to_bytes()), def.dir.to_bytes(), front)
+    task_page_begin(app, Some(&def.label), &def.dir, front)
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +275,7 @@ fn message_here(r: &Run, m: &Message) -> Message {
     let (Some(remote), Some(file)) = (remote.as_ref(), m.file.as_deref()) else { return m.clone() };
     let mut out = Message { file: remote.local_path(file), ..m.clone() };
     if out.file.is_none() {
-        let mut text = cstring(file).into_bytes();
+        let mut text = file.to_vec();
         if m.line > 0 {
             text.extend_from_slice(format!(":{}", m.line).as_bytes());
         }
@@ -333,7 +332,7 @@ fn take_line(r: &Run, line: &[u8], shown: &mut Vec<u8>) {
 fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
     let mut entries = Vec::new();
     let def = &r.def;
-    let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a.to_bytes()) };
+    let program = if def.shell { &b"sh"[..] } else { def.argv.first().map_or(&b""[..], |a| a) };
     let source = crate::glib::lossy(basename(program));
     for msg in msgs {
         let here = if local { None } else { Some(message_here(r, msg)) };
@@ -354,7 +353,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
             message: crate::glib::lossy(&m.text),
             source: Some(source.clone()),
         };
-        entries.push(CodeDiagEntry { path: cstring(file), diag });
+        entries.push(CodeDiagEntry { path: file.to_vec(), diag });
     }
     code_diag_set_task(r.app, &entries);
 }
@@ -403,7 +402,7 @@ fn finish_run(r: &Rc<Run>) {
         }
     }
 
-    let label = def.label.to_bytes();
+    let label = &def.label;
     let msg = if stopped {
         printf_s(&tr("%s stopped"), label)
     } else if errors > 0 && !success {
@@ -462,9 +461,9 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
     // Errors first, then warnings and bad boxes, each in log order
     for k in [LatexMessageKind::Error, LatexMessageKind::Warning, LatexMessageKind::Badbox] {
         for lm in log.iter().filter(|m| m.kind == k) {
-            let lm_file = lm.file.as_deref().map(|f| cstring(f).into_bytes());
-            let mut text = cstring(&lm.text).into_bytes();
-            if let Some(context) = lm.context.as_deref().map(|c| cstring(c).into_bytes()).filter(|c| !c.is_empty()) {
+            let lm_file = lm.file.as_deref().map(|f| f.to_vec());
+            let mut text = lm.text.clone();
+            if let Some(context) = lm.context.as_deref().map(|c| c.to_vec()).filter(|c| !c.is_empty()) {
                 text.extend_from_slice(" — ".as_bytes());
                 text.extend_from_slice(&context);
             }
@@ -507,7 +506,7 @@ fn maybe_finish(r: &Rc<Run>) {
     }
     if let Some(root) = r.def.tex_root.as_ref().filter(|_| !r.stopped.get() && !r.log_read.get()) {
         // Its messages are in the .log (warnings, bad boxes too), read in a worker
-        let root = root.to_bytes().to_vec();
+        let root = root.clone();
         let worker_root = root.clone();
         let handle = gio::spawn_blocking(move || read_log(&worker_root));
         let r = r.clone();
@@ -636,14 +635,14 @@ fn drop_current(app: App, quiet: bool) {
 fn new_parser(def: &TaskDef, dir: Option<&[u8]>) -> TaskParser {
     let mut parser = TaskParser::new(dir);
     if let Some(matcher) = &def.matcher {
-        parser.add_matcher(matcher.to_bytes()); // checked when read
+        parser.add_matcher(matcher); // checked when read
     }
     parser
 }
 
 /// A run that did not start: its page says why
 fn not_started(page: Option<Widget>, why: &[u8]) {
-    let m = Message { text: cstring(why).into_bytes(), ..Message::default() };
+    let m = Message { text: why.to_vec(), ..Message::default() };
     page_add_message(page.as_ref(), &m);
     page_finish(page.as_ref(), false, -1, false, 0, 1, 0);
 }
@@ -656,7 +655,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
         input: RefCell::new(None),
         remote: RefCell::new(None),
         cancellable: gio::Cancellable::new(),
-        parser: RefCell::new(new_parser(def, Some(def.dir.to_bytes()))),
+        parser: RefCell::new(new_parser(def, Some(&def.dir))),
         page,
         partial: RefCell::new(Vec::new()),
         last_line: RefCell::new(None),
@@ -678,7 +677,7 @@ fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
 
 /// def run here (page: its Build page), or None when it did not start
 fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>> {
-    let argv0 = def.argv.first().map_or(&b""[..], |a| a.to_bytes());
+    let argv0 = def.argv.first().map_or(&b""[..], |a| a);
     let Some(program) = (!argv0.is_empty()).then(|| glib::find_program_in_path(path_from_bytes(argv0))).flatten()
     else {
         let msg = printf_s(&tr("%s: program not found (install it or add it to PATH)"), argv0);
@@ -688,14 +687,14 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
     };
 
     let mut argv: Vec<std::ffi::OsString> = vec![program.into_os_string()];
-    argv.extend(def.argv.iter().skip(1).map(|a| path_from_bytes(a.to_bytes()).into_os_string()));
+    argv.extend(def.argv.iter().skip(1).map(|a| path_from_bytes(a).into_os_string()));
     let argv: Vec<&std::ffi::OsStr> = argv.iter().map(|a| a.as_os_str()).collect();
     let launcher = gio::SubprocessLauncher::new(
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_MERGE,
     );
-    launcher.set_cwd(path_from_bytes(def.dir.to_bytes()));
+    launcher.set_cwd(path_from_bytes(&def.dir));
     for e in &def.env {
-        let e = e.to_bytes();
+        let e = &e;
         if let Some(eq) = e.iter().position(|&c| c == b'=') {
             launcher.setenv(path_from_bytes(&e[..eq]), path_from_bytes(&e[eq + 1..]), true);
         }
@@ -710,10 +709,7 @@ fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>>
         Ok(p) => p,
         Err(error) => {
             not_started(page, error.message().as_bytes());
-            notice(
-                app,
-                &printf_strs(&tr("%1$s did not start: %2$s"), &[def.label.to_bytes(), error.message().as_bytes()]),
-            );
+            notice(app, &printf_strs(&tr("%1$s did not start: %2$s"), &[&def.label, error.message().as_bytes()]));
             return None;
         }
     };
@@ -781,11 +777,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());
-    let r = if vfs_is_remote(def.dir.to_bytes()) {
-        Some(start_remote(app, def, page))
-    } else {
-        start_local(app, def, page)
-    };
+    let r = if vfs_is_remote(&def.dir) { Some(start_remote(app, def, page)) } else { start_local(app, def, page) };
     let Some(r) = r else {
         tell_pending(app, TaskOutcome::Failed);
         return;
@@ -801,7 +793,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     }
 
     let unsaved = unsaved_under(app, project);
-    let label = def.label.to_bytes();
+    let label = &def.label;
     let msg = if unsaved > 0 {
         printf_su(
             &ntr("Running %1$s… (%2$u unsaved file)", "Running %1$s… (%2$u unsaved files)", unsaved as u64),

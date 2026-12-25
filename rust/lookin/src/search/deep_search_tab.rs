@@ -43,7 +43,6 @@ use gtk4::gio;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -334,7 +333,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
         old.cancel();
     }
     let search = DeepSearch::new(&root, &q).map(Arc::new);
-    dt.results().reset(search.as_ref().map(|s| s.root().to_bytes()), q.content.is_some());
+    dt.results().reset(search.as_ref().map(|s| s.root()), q.content.is_some());
     dt.charts.reset();
     dt.ranged.set(false);
     drop(q);
@@ -387,15 +386,15 @@ fn dt_weak(dt: &DeepSearchTab) -> Weak<DeepSearchTab> {
 
 // Results
 
-fn on_reveal(app: App, path: &CStr) {
-    reveal_path_in_tree(app, path.to_bytes());
+fn on_reveal(app: App, path: &[u8]) {
+    reveal_path_in_tree(app, path);
     if let Some(tree) = app.tree_view.get() {
         tree.grab_focus();
     }
 }
 
-fn on_open(app: App, path: &CStr, line: i32, column: i32) {
-    if editor_goto(app, path.to_bytes(), line, column).is_none() {
+fn on_open(app: App, path: &[u8], line: i32, column: i32) {
+    if editor_goto(app, path, line, column).is_none() {
         on_reveal(app, path);
     }
 }
@@ -801,7 +800,7 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     }
     let mut out = SavedDeepSearch::default();
     let o = &mut out;
-    o.folder = folder_path(dt.app, f).map(|p| crate::glib::cstring(&p));
+    o.folder = folder_path(dt.app, f);
     o.use_current_folder = o.folder.is_none();
     o.name = dup_nonempty(&field_text(&f.name), false);
     o.family = family_chosen(f);
@@ -831,7 +830,7 @@ pub fn deep_search_tab_run_saved(app: App, saved: &SavedDeepSearch) {
     let s = saved;
     clear_results(&dt);
     let folder: Vec<u8> = if let Some(f) = s.folder.as_deref().filter(|f| !s.use_current_folder && !f.is_empty()) {
-        f.to_bytes().to_vec()
+        f.to_vec()
     } else {
         base_dir(app).unwrap_or_default()
     };

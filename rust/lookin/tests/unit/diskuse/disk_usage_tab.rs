@@ -66,7 +66,7 @@ fn on_rebuilt(app: App) {
 fn on_search(app: App) {
     let r = app.deep_search_request.borrow().clone().expect("a request");
     let exclude = r.exclude.as_ref().map_or("-", |e| e.as_str());
-    let s = format!("[search {} exclude {exclude}]", r.folder.as_ref().unwrap().to_str().unwrap());
+    let s = format!("[search {} exclude {exclude}]", std::str::from_utf8(r.folder.as_ref().unwrap()).unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
@@ -201,7 +201,7 @@ fn column_view(page: &Widget) -> gtk4::ColumnView {
 }
 
 fn selected_name(view: &gtk4::ColumnView) -> Option<String> {
-    disk_usage_list_selected_name(&parent(view)).map(|s| s.into_string().unwrap())
+    disk_usage_list_selected_name(&parent(view)).map(|s| String::from_utf8(s).unwrap())
 }
 
 /// Select the row named name of the breakdown

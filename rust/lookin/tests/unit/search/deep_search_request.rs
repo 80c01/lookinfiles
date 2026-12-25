@@ -8,7 +8,7 @@ use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
 use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::DeepSearchRequest;
@@ -73,7 +73,7 @@ fn run() {
     let w = world_new();
     let app = w.app;
     app.viewer_box.get().unwrap().set_visible(false);
-    let dir = cstr(w.dir.to_str().unwrap());
+    let dir: Vec<u8> = w.dir.to_str().unwrap().into();
     let r = DeepSearchRequest {
         folder: Some(dir.clone()),
         extensions: Some(String::from("c, h")),

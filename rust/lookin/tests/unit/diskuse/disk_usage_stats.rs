@@ -12,7 +12,7 @@
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, controller, find_label, key_to, label_text, next, nth, tooltip, window};
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
@@ -23,7 +23,6 @@ use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_filter::FilterMode;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -79,7 +78,7 @@ fn on_search(r: DeepSearchRequest) {
 /// The panel (floating, as from C), its clicks logged
 fn stats_new(searchable: bool) -> Widget {
     disk_usage_stats_new(
-        Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
+        Some(Rc::new(|path: &[u8]| call(format!("[reveal {}]", std::str::from_utf8(path).unwrap())))),
         Some(Rc::new(|mode: FilterMode| call(format!("[filter {}]", mode as i32)))),
         if searchable { Some(Rc::new(on_search)) } else { None },
     )
@@ -272,15 +271,15 @@ fn git() {
     let win = window(stats);
 
     let mut git = GitSpace {
-        top: cstr("/repo"),
-        top_shown: Some(cstr("machine:/repo")),
+        top: Vec::from("/repo"),
+        top_shown: Some(Vec::from("machine:/repo")),
         inside: true,
         tracked: DiskTally { size: 3100, count: 2 },
         untracked: DiskTally { size: 0, count: 0 },
         ignored: DiskTally { size: 200000, count: 1 },
         history: DiskTally { size: 5000, count: 9 },
         nested: DiskTally { size: 0, count: 0 },
-        ignored_top: vec![GitSpaceEntry { path: cstr(&format!("{r}/sub")), size: 200000, count: 1, dir: true }],
+        ignored_top: vec![GitSpaceEntry { path: format!("{r}/sub").into(), size: 200000, count: 1, dir: true }],
         tracked_top: Vec::new(),
     };
     show(stats, Some(&scan), Some(&git), FilterMode::None);

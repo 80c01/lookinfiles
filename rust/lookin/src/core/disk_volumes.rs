@@ -2,10 +2,10 @@
 //! (core/disk_volumes.rs)
 
 use crate::gettext::tr;
-use crate::glib::{self, cstring};
+use crate::glib::{self};
 use gtk4::gio;
 use gtk4::gio::prelude::*;
-use std::ffi::{c_char, CString};
+use std::ffi::c_char;
 
 // DiskVolumeKind
 /// The kind of a volume
@@ -26,7 +26,7 @@ pub struct DiskVolume {
     pub id: Vec<u8>,
     pub name: String,
     /// where it is mounted, None when it is not
-    pub path: Option<CString>,
+    pub path: Option<Vec<u8>>,
     pub device: Option<String>,
     pub kind: VolumeKind,
     pub can_mount: bool,
@@ -146,17 +146,17 @@ fn add_mount(out: &mut Vec<DiskVolume>, mount: &gio::Mount) {
     }
     // Without a local path the explorer cannot browse it; "/" is added apart
     let Some(path) = mount.root().path() else { return };
-    let path = cstring(&glib::path_bytes(&path));
-    if disk_volumes_find(out, path.to_bytes()).is_some() {
+    let path = glib::path_bytes(&path).into_owned();
+    if disk_volumes_find(out, &path).is_some() {
         return;
     }
-    let mut v = DiskVolume::new(path.to_bytes().to_vec(), gcstring(mount.name()));
+    let mut v = DiskVolume::new(path.clone(), gcstring(mount.name()));
     v.mount = Some(mount.clone());
     v.volume = mount.volume();
     v.device = v.volume.as_ref().and_then(|vol| vol.identifier(VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)).map(gcstring);
     v.can_unmount = mount.can_unmount();
     v.can_eject = mount.can_eject();
-    v.kind = guess(&mount.icon(), mount.drive(), Some(path.to_bytes()));
+    v.kind = guess(&mount.icon(), mount.drive(), Some(&path));
     v.path = Some(path);
     out.push(v);
 }
@@ -190,7 +190,7 @@ pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume
     #[cfg(not(windows))]
     {
         let mut root = DiskVolume::new("/".into(), tr("File System"));
-        root.path = Some(c"/".into());
+        root.path = Some(b"/".to_vec());
         root.kind = VolumeKind::System;
         out.push(root);
     }

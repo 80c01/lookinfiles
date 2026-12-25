@@ -492,7 +492,7 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&str>, root: Option
     md.push(b'*');
     md.extend_from_slice(&what);
     md.extend_from_slice("* · ".as_bytes());
-    md.extend_from_slice(shown_path(m.path.as_bytes(), root));
+    md.extend_from_slice(shown_path(&m.path, root));
     md.extend_from_slice(format!(":{}", sym.line + 1).as_bytes());
     h.show_card(kind, &md, false);
 }

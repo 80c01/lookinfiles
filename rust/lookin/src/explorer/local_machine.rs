@@ -23,7 +23,6 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const LOCAL_MACHINE_ROW: &str = "local_machine";
@@ -95,7 +94,7 @@ fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
     let Some(row) = parent.append(DISK_ROW, v.name.as_bytes(), v.name.as_bytes(), &v.id) else { return };
     row.set_glyph(disk_volume_glyph(v.kind).as_bytes());
     let badge = match &v.path {
-        Some(path) if path.to_bytes() != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path.to_bytes())),
+        Some(path) if path != v.name.as_bytes() => Some(span(PAL_FG_SUBTLE as i32, path)),
         Some(_) => None,
         None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
     };
@@ -306,7 +305,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
     // The explorer would keep the disk busy: leave it first
     let base = app.base_dir.get();
     let base = base.as_deref();
-    if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
+    if path_under(base, v.path.as_deref().unwrap_or_default()) {
         reload_directory(app, &g::path_bytes(&glib::home_dir()));
     }
     let op = gio::MountOperation::new();
@@ -333,7 +332,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
 
 fn open_disk(app: App, v: &DiskVolume) {
     match &v.path {
-        Some(path) => local_machine_open_dir(app, path.to_bytes()),
+        Some(path) => local_machine_open_dir(app, path),
         None => mount_disk(v),
     }
 }
@@ -366,7 +365,7 @@ pub fn local_machine_terminal_selected(app: App) {
     match local_machine_selected_disk(app) {
         Some(v) => {
             if let Some(path) = &v.path {
-                open_terminal_in(app, path.to_bytes());
+                open_terminal_in(app, path);
             }
         }
         None => local_machine_open_terminal(app),

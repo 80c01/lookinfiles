@@ -17,7 +17,7 @@ use crate::support::gui::{
     self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window,
 };
 use crate::support::utf8::AsUtf8;
-use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::{iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -418,7 +418,7 @@ fn saved() {
     assert!(back.folder.is_none());
     assert!(back.use_current_folder);
     // The explorer's folder asked: the folder saved left aside
-    let sub = cstr(&format!("{}/sub", w.dir));
+    let sub = format!("{}/sub", w.dir).into_bytes();
     s = SavedDeepSearch::default();
     s.use_current_folder = true;
     s.folder = Some(sub);

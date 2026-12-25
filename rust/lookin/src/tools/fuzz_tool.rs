@@ -175,7 +175,7 @@ impl Seed {
         let data = std::fs::read(path).ok().filter(|d| !d.is_empty())?;
         let zip = data.starts_with(b"PK").then(|| ZipReader::from_bytes(&::glib::Bytes::from(&data)).ok()).flatten();
         let parts = zip.map_or(Vec::new(), |z| {
-            let names = (0..z.n_entries()).filter_map(|i| z.name(i)).map(|n| n.to_bytes().to_vec());
+            let names = (0..z.n_entries()).filter_map(|i| z.name(i)).map(|n| n.to_vec());
             names.filter_map(|n| z.read(&n, PART_MAX).ok().map(|d| (n, d))).collect()
         });
         let name = path.file_name()?.to_string_lossy().into_owned();

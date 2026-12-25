@@ -416,7 +416,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     let weak = Rc::downgrade(&v);
     edit_repo.connect_clicked(move |_| {
         let Some(v) = weak.upgrade() else { return };
-        let path = v.state.borrow().info.as_ref().map(|i| i.repo_config.as_bytes().to_vec());
+        let path = v.state.borrow().info.as_ref().map(|i| i.repo_config.to_vec());
         if let Some(path) = path {
             edit_file(&v, &path);
         }
@@ -424,7 +424,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     let weak = Rc::downgrade(&v);
     v.edit_global.connect_clicked(move |_| {
         let Some(v) = weak.upgrade() else { return };
-        let path = v.state.borrow().info.as_ref().and_then(|i| i.global_config.as_ref()).map(|p| p.to_bytes().to_vec());
+        let path = v.state.borrow().info.as_ref().and_then(|i| i.global_config.as_ref()).map(|p| p.to_vec());
         if let Some(path) = path {
             edit_file(&v, &path);
         }

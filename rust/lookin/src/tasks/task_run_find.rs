@@ -76,7 +76,7 @@ fn remote_processors(dir: &[u8]) -> u32 {
 fn find_thread(job: &FindJob) -> Found {
     // A .tex file: the tasks of its document first
     let mut found = Found { tex_root: job.start_file.as_deref().and_then(task_latex_root), ..Default::default() };
-    let root = found.tex_root.as_deref().map(cstring);
+    let root = found.tex_root.as_deref().map(<[u8]>::to_vec);
     let latex = task_latex_tasks(root.as_deref());
     if !job.quiet {
         if let Some(project) = task_detect_project_dir(&job.start) {
@@ -126,12 +126,8 @@ fn found(app: App, job: &FindJob, f: Found) {
     if job.quiet {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
-        let running = run_state(app)
-            .borrow()
-            .current
-            .as_ref()
-            .filter(|c| c.def.tex_root.is_none())
-            .map(|c| c.def.label.to_bytes().to_vec());
+        let running =
+            run_state(app).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none()).map(|c| c.def.label.clone());
         if let Some(label) = running {
             notice(app, &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
             return;
@@ -164,8 +160,8 @@ fn found(app: App, job: &FindJob, f: Found) {
     }
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();
     if job.choose {
-        let run = |app: App, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
-        task_picker_show(app, &crate::glib::cstring(&project), tasks, chosen.as_ref(), run);
+        let run = |app: App, def: &TaskDef, project: &[u8]| run_chosen(app, def, project);
+        task_picker_show(app, &project.clone(), tasks, chosen.as_ref(), run);
         return;
     }
     // The task chosen last in this project when it is still there, else the

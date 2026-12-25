@@ -10,7 +10,7 @@
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, capture_key, to, window};
-use crate::support::{cstr, local_noon, setenv, Suite};
+use crate::support::{local_noon, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::search::deep_search::DeepHit;
@@ -44,12 +44,18 @@ fn world_new() -> World {
     let calls: Calls = Rc::default();
     let (c1, c2, c3) = (calls.clone(), calls.clone(), calls.clone());
     let h = Handlers {
-        reveal: Box::new(move |path| c1.borrow_mut().push_str(&format!("[reveal {}]", path.to_str().unwrap()))),
+        reveal: Box::new(move |path| {
+            c1.borrow_mut().push_str(&format!("[reveal {}]", std::str::from_utf8(path).unwrap()))
+        }),
         open: Box::new(move |path, line, column| {
-            c2.borrow_mut().push_str(&format!("[open {} {line} {column}]", path.to_str().unwrap()))
+            c2.borrow_mut().push_str(&format!("[open {} {line} {column}]", std::str::from_utf8(path).unwrap()))
         }),
         preview: Box::new(move |path, line, asked| {
-            c3.borrow_mut().push_str(&format!("[preview {} {line} {}]", path.to_str().unwrap(), asked as i32))
+            c3.borrow_mut().push_str(&format!(
+                "[preview {} {line} {}]",
+                std::str::from_utf8(path).unwrap(),
+                asked as i32
+            ))
         }),
     };
     let app = app_new();
@@ -67,11 +73,11 @@ fn world_free(w: World) {
 
 fn hit(path: &str, size: u64, mtime: i64, matches: u32, text: Option<&str>, line: i32) -> DeepHit {
     DeepHit {
-        path: cstr(path),
+        path: Vec::from(path),
         size,
         mtime,
         matches,
-        text: text.map(cstr),
+        text: text.map(Vec::from),
         line,
         column: 4,
         length: 2,

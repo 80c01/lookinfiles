@@ -14,7 +14,6 @@ use crate::core::disk_scan::DiskFolder;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
-use std::ffi::CStr;
 use std::rc::Rc;
 
 const VIEWS_KEY: &str = "lookin-disk-usage-views";
@@ -103,7 +102,7 @@ pub fn disk_usage_views_show(views: &gtk4::Widget, folder: Option<&DiskFolder>, 
 }
 
 /// Outline the entry of the folder shown named name (None: none)
-pub fn disk_usage_views_select(views: &gtk4::Widget, name: Option<&CStr>) {
+pub fn disk_usage_views_select(views: &gtk4::Widget, name: Option<&[u8]>) {
     let Some(v) = rust_data::<_, Views>(views, VIEWS_KEY) else { return };
     disk_usage_map_select(&v.map, name);
     disk_usage_wheel_select(&v.wheel, name);

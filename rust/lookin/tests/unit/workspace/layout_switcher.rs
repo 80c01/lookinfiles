@@ -149,7 +149,7 @@ mod vte {
     }
 
     fn write_layouts(contents: Option<&str>) {
-        let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
+        let path = PathBuf::from(String::from_utf8(layout_store_default_path()).unwrap());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         match contents {
             Some(c) => std::fs::write(&path, c).unwrap(),

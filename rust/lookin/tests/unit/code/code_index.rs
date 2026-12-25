@@ -71,7 +71,7 @@ fn list_of(root: &str, files: &[Vec<u8>]) -> String {
 fn matches_of(root: &str, m: &[CodeMatch]) -> String {
     let mut s = String::new();
     for cm in m {
-        let rel = rel_path(root, cm.path.to_str().unwrap());
+        let rel = rel_path(root, std::str::from_utf8(&cm.path).unwrap());
         if !s.is_empty() {
             s.push(' ');
         }
@@ -211,7 +211,7 @@ fn references() {
     assert!(!truncated);
     let mut s = String::new();
     for r in &refs {
-        let rel = rel_path(&root, r.path.to_str().unwrap());
+        let rel = rel_path(&root, std::str::from_utf8(&r.path).unwrap());
         s.push_str(&format!("{rel}:{}:{} ", r.line + 1, r.column));
     }
     // The origin first, then by path

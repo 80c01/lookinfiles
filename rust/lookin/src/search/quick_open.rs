@@ -33,7 +33,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::c_char;
 use std::rc::{Rc, Weak};
 
 const RESPONSE_SHOW: i32 = 1;
@@ -54,9 +54,9 @@ struct Picker {
     selection: gtk4::SingleSelection,
     cancellable: gio::Cancellable,
     root: RefCell<Option<Vec<u8>>>,
-    files: RefCell<Option<Vec<CString>>>, // relative paths (recent: absolute), None while loading
+    files: RefCell<Option<Vec<Vec<u8>>>>, // relative paths (recent: absolute), None while loading
     truncated: Cell<bool>,
-    query: RefCell<CString>,
+    query: RefCell<Vec<u8>>,
     recent_mode: Cell<bool>,                             // Alt+R: recent folders and files
     folders: RefCell<Option<HashSet<Vec<u8>>>>,          // recent mode: the entries that are folders
     recent_rank: RefCell<Option<HashMap<Vec<u8>, i32>>>, // project mode: relative path -> 1 + rank in the recent files
@@ -69,10 +69,6 @@ impl Drop for Picker {
 }
 
 /// A C string of bytes taken from a C string (no NUL inside)
-fn cs(b: &[u8]) -> CString {
-    CString::new(b).unwrap_or_default()
-}
-
 fn update_note(p: &Picker, matches: u32) {
     let text: Vec<u8> = match &*p.files.borrow() {
         None => tr("Listing the project files…").into_bytes(),
@@ -94,7 +90,8 @@ fn update_note(p: &Picker, matches: u32) {
 
 /// gtk_string_list_splice() of byte strings (file names, not always UTF-8,
 /// kept as they are, as the C did)
-fn splice_bytes(list: &gtk4::StringList, position: u32, removed: u32, added: &[&CStr]) {
+fn splice_bytes(list: &gtk4::StringList, position: u32, removed: u32, added: &[&[u8]]) {
+    let added: Vec<_> = added.iter().map(|a| crate::glib::cstring(a)).collect();
     let mut ptrs: Vec<*const c_char> = added.iter().map(|a| a.as_ptr()).collect();
     ptrs.push(std::ptr::null());
     // SAFETY: a string list; a NULL-ended vector of C strings, copied
@@ -111,11 +108,11 @@ fn refilter(p: &Picker) {
             return;
         };
         let query = p.query.borrow();
-        let empty = query.as_bytes().is_empty();
+        let empty = query.is_empty();
         let ranks = p.recent_rank.borrow();
         let mut scored: Vec<(i32, usize)> = Vec::new();
         for (i, path) in files.iter().enumerate() {
-            let mut score = fuzzy_match_score(query.as_bytes(), path.as_bytes());
+            let mut score = fuzzy_match_score(&query, path);
             if score < 0 {
                 continue;
             }
@@ -124,7 +121,7 @@ fn refilter(p: &Picker) {
             } else if empty {
                 if let Some(ranks) = &*ranks {
                     // Nothing typed: the recently opened files first
-                    let rank = ranks.get(path.as_bytes()).copied().unwrap_or(0);
+                    let rank = ranks.get(path).copied().unwrap_or(0);
                     if rank > 0 {
                         score = i32::MAX / 2 - rank;
                     }
@@ -136,12 +133,12 @@ fn refilter(p: &Picker) {
         scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
         let n = scored.len().min(MAX_SHOWN);
         let shown: Vec<usize> = scored[..n].iter().map(|&(_, i)| i).collect();
-        let paths: Vec<CString> = shown.iter().map(|&i| files[i].clone()).collect();
+        let paths: Vec<Vec<u8>> = shown.iter().map(|&i| files[i].clone()).collect();
         p.shown_files.replace(shown);
         (paths, scored.len())
     };
     // No borrow held: the list binds its rows now
-    let refs: Vec<&CStr> = paths.iter().map(CString::as_c_str).collect();
+    let refs: Vec<&[u8]> = paths.iter().map(Vec::as_slice).collect();
     splice_bytes(&p.shown, 0, p.shown.n_items(), &refs);
     if !paths.is_empty() {
         p.selection.set_selected(0);
@@ -151,7 +148,7 @@ fn refilter(p: &Picker) {
 }
 
 /// The file shown at position (relative, recent: absolute)
-fn shown_file(p: &Picker, position: u32) -> Option<CString> {
+fn shown_file(p: &Picker, position: u32) -> Option<Vec<u8>> {
     let i = *p.shown_files.borrow().get(position as usize)?;
     p.files.borrow().as_ref()?.get(i).cloned()
 }
@@ -159,7 +156,7 @@ fn shown_file(p: &Picker, position: u32) -> Option<CString> {
 // Listing the project in a worker
 
 /// The files of root, relative to it, and whether the list was cut
-fn list_files(root_opt: Option<&[u8]>, cancel: &gio::Cancellable) -> (Vec<CString>, bool) {
+fn list_files(root_opt: Option<&[u8]>, cancel: &gio::Cancellable) -> (Vec<Vec<u8>>, bool) {
     let root = root_opt.unwrap_or_default();
     // A remote machine's files: listed there (git ls-files or find)
     let (abs, truncated) = if vfs_is_remote(root) {
@@ -175,12 +172,12 @@ fn list_files(root_opt: Option<&[u8]>, cancel: &gio::Cancellable) -> (Vec<CStrin
     for path in &abs {
         let path = crate::glib::until_nul(path);
         let under = path.len() > n && path.starts_with(root) && path[n] == b'/';
-        files.push(cs(if under { &path[n + 1..] } else { path }));
+        files.push(if under { path[n + 1..].to_vec() } else { path.to_vec() });
     }
     (files, truncated)
 }
 
-fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
+fn listing_done(p: &Picker, files: Vec<Vec<u8>>, truncated: bool) {
     p.files.replace(Some(files));
     p.truncated.set(truncated);
     // Recent files of this project, by rank
@@ -189,7 +186,7 @@ fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
     let root = p.root.borrow().clone().unwrap_or_default();
     let n = root.len();
     for (i, path) in recent.files.iter().enumerate() {
-        let path = path.to_bytes();
+        let path = &path;
         if path.len() > n && path.starts_with(&root) && path[n] == b'/' {
             ranks.insert(path[n + 1..].to_vec(), i as i32 + 1);
         }
@@ -244,9 +241,9 @@ fn on_setup(item: &gtk4::ListItem) {
 /// one.
 fn on_bind(p: &Picker, item: &gtk4::ListItem) {
     let Some(rel_c) = shown_file(p, item.position()) else { return };
-    let rel = rel_c.as_bytes();
+    let rel = &rel_c;
     let query = p.query.borrow().clone();
-    let pos = if !query.as_bytes().is_empty() { fuzzy_match_positions(query.as_bytes(), rel) } else { None };
+    let pos = if !query.is_empty() { fuzzy_match_positions(&query, rel) } else { None };
     let base = rel.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
     let len = rel.len();
 
@@ -300,13 +297,11 @@ fn choose(p: &Picker, edit: bool) {
     let Some(rel) = shown_file(p, pos) else { return };
     let root = p.root.borrow().clone();
     let path = match root {
-        Some(root) if !crate::glib::path_is_absolute(rel.as_bytes()) => {
-            crate::glib::build_filename(&root, rel.as_bytes())
-        }
-        _ => rel.as_bytes().to_vec(),
+        Some(root) if !crate::glib::path_is_absolute(&rel) => crate::glib::build_filename(&root, &rel),
+        _ => rel.to_vec(),
     };
     let app = p.app;
-    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
+    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(&rel));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
         notice(app, Some(&printf_s(&tr("“%s” no longer exists"), &path)), false);
@@ -446,7 +441,7 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         root: RefCell::new(None),
         files: RefCell::new(None),
         truncated: Cell::new(false),
-        query: RefCell::new(CString::default()),
+        query: RefCell::new(Vec::new()),
         recent_mode: Cell::new(false),
         folders: RefCell::new(None),
         recent_rank: RefCell::new(None),
@@ -457,7 +452,7 @@ fn picker_new(app: App, title: &str, placeholder: &str) -> Rc<Picker> {
         weak,
         move |entry| {
             let Some(p) = weak.upgrade() else { return };
-            p.query.replace(cs(entry.text().as_bytes()));
+            p.query.replace(entry.text().as_bytes().to_vec());
             refilter(&p);
         }
     ));
@@ -555,11 +550,10 @@ pub fn quick_open_show_recent(app: App) {
     let recent: RecentList = nav_history_recent(app);
     let base = app_base_dir(app);
     for dir in &recent.folders {
-        let dir = dir.to_bytes();
-        if Some(dir) == base.as_deref() {
+        if Some(dir) == base.as_ref() {
             continue; // the folder shown
         }
-        files.push(cs(dir));
+        files.push(dir.clone());
         folders.insert(dir.to_vec());
     }
     for f in &recent.files {

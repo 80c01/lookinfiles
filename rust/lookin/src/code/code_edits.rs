@@ -16,7 +16,6 @@ use crate::editor::editor_defs::tab_buffer;
 use crate::editor::file_save::file_save_text;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use std::ffi::CStr;
 
 /// Called once the edits are applied: how many edits, in how many files,
 /// and the files that could not be read or written
@@ -78,8 +77,8 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
 
 /// The contents of a file (vfs: remote files too), up to a NUL byte as the
 /// C code read them
-fn read_file(path: &CStr) -> Option<Vec<u8>> {
-    let content = vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).ok()?;
+fn read_file(path: &[u8]) -> Option<Vec<u8>> {
+    let content = vfs_file_contents(path, 64 * 1024 * 1024).ok()?;
     Some(crate::glib::until_nul(&content).to_vec())
 }
 
@@ -95,7 +94,7 @@ fn write_files(files: &[LspFileEdits], utf8: bool) -> (u32, u32, u32) {
             failed += 1;
             continue;
         };
-        if file_save_text(fe.path.as_bytes(), &updated).is_ok() {
+        if file_save_text(&fe.path, &updated).is_ok() {
             done += 1;
             edits += fe.edits.len() as u32;
         } else {
@@ -114,7 +113,7 @@ pub fn code_edits_apply(app: App, edit: &LspWorkspaceEdit, utf8: bool, done: Opt
         if fe.edits.is_empty() {
             continue;
         }
-        if let Some(buf) = editor_tab_of_path(app, fe.path.to_bytes()).and_then(|t| tab_buffer(&t)) {
+        if let Some(buf) = editor_tab_of_path(app, &fe.path).and_then(|t| tab_buffer(&t)) {
             edits += code_edits_apply_buffer(&buf, &fe.edits, utf8);
             done_files += 1;
         } else {
