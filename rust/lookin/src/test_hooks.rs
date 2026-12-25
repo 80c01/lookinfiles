@@ -9,7 +9,6 @@
 //! `test_hooks::VOLUME_MONITOR_GET.set(Some(fake))`.
 
 use gtk4::prelude::{EventControllerExt, GtkWindowExt, IsA};
-use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -117,28 +116,16 @@ pub fn launch_uri(uri: &str, parent: Option<&gtk4::Window>) {
     }
 }
 
-extern "C" {
-    #[link_name = "g_date_time_new_now_local"]
-    fn real_g_date_time_new_now_local() -> *mut crate::glib::GDateTime;
-}
+/// The local time now: editor_org's dates and clocks; the test of
+/// editor_org gives a fixed time
+pub static NOW_LOCAL: Hook<fn() -> gtk4::glib::DateTime> = Hook::new();
 
-/// The local time now (a new GDateTime): editor_org's dates and clocks;
-/// the test of editor_org gives a fixed time
-pub static DATE_TIME_NEW_NOW_LOCAL: Hook<unsafe fn() -> *mut c_void> = Hook::new();
-
-/// # Safety
-/// As g_date_time_new_now_local()
-pub unsafe fn g_date_time_new_now_local() -> *mut c_void {
-    match DATE_TIME_NEW_NOW_LOCAL.get() {
-        Some(f) => unsafe { f() },
-        None => unsafe { real_g_date_time_new_now_local().cast() },
-    }
-}
-
-/// g_date_time_new_now_local() through its hook, as a DateTime
+/// g_date_time_new_now_local() through its hook
 pub fn now_local() -> Option<gtk4::glib::DateTime> {
-    // SAFETY: a new GDateTime or NULL, handed over
-    unsafe { gtk4::glib::translate::from_glib_full(g_date_time_new_now_local().cast::<gtk4::glib::ffi::GDateTime>()) }
+    match NOW_LOCAL.get() {
+        Some(f) => Some(f()),
+        None => gtk4::glib::DateTime::now_local().ok(),
+    }
 }
 
 /// The modifiers of the event a controller handles: latex_sync's Ctrl+Click

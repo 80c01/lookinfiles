@@ -10,7 +10,7 @@ thread_local! {
     static MESSAGES: gtk4::Label = gtk4::Label::new(None);
 }
 
-/// The message label the suites share (Planted::show_messages())
+/// The message label the suites share (Planted::reset())
 pub fn message_label() -> gtk4::Label {
     MESSAGES.with(Clone::clone)
 }
@@ -34,6 +34,11 @@ impl Planted {
     /// Make it the mode state of tab
     pub fn plant(&self, tab: &EditorTab) {
         mode_state_put(tab, self.0.clone());
+    }
+
+    /// The state itself, shared
+    pub fn state(&self) -> ModeState {
+        self.0.clone()
     }
 
     /// Change it

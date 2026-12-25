@@ -48,14 +48,14 @@ pub fn set_data_full<O: IsA<gtk4::glib::Object>>(
 }
 
 /// Disconnect the handlers of object whose data is data: those GTK connects
-/// for a widget on the object it shows (a text view on its buffer)
-pub fn disconnect_handlers_of(object: &impl IsA<gtk4::glib::Object>, data: &impl IsA<gtk4::glib::Object>) {
+/// for a widget on the object it shows (a text view on its buffer); how many
+pub fn disconnect_handlers_of(object: &impl IsA<gtk4::glib::Object>, data: &impl IsA<gtk4::glib::Object>) -> u32 {
     use gtk4::glib::gobject_ffi as gobject;
     let data: *mut gobject::GObject = data.as_ref().to_glib_none().0;
     // SAFETY: a live object; data is only compared with the handlers' own
     unsafe {
         gobject::g_signal_handlers_disconnect_matched(object.as_ref().to_glib_none().0, gobject::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                      std::ptr::null_mut(), std::ptr::null_mut(), data.cast());
+                                                      std::ptr::null_mut(), std::ptr::null_mut(), data.cast())
     }
 }
 

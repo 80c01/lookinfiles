@@ -235,15 +235,15 @@ pub fn set_prop(o: &impl IsA<gtk4::glib::Object>, name: &str, value: impl ToValu
     o.set_property_from_value(name, &value.to_value());
 }
 
-/// Run f with the handlers of o for a detailed signal ("notify", "title")
-/// blocked
+/// Run f with the handlers of o for a signal and its detail ("notify",
+/// "title"; "": none) blocked
 pub fn blocked(o: &impl IsA<gtk4::glib::Object>, signal: &str, detail: &str, f: impl FnOnce()) {
     use gtk4::glib::gobject_ffi::{g_signal_handlers_block_matched, g_signal_handlers_unblock_matched};
     use gtk4::glib::gobject_ffi::{G_SIGNAL_MATCH_DETAIL, G_SIGNAL_MATCH_ID};
     use gtk4::glib::translate::IntoGlib;
     use std::ptr::null_mut;
     let id = gtk4::glib::subclass::signal::SignalId::lookup(signal, o.as_ref().type_()).expect("a signal").into_glib();
-    let detail = gtk4::glib::Quark::from_str(detail).into_glib();
+    let detail = if detail.is_empty() { 0 } else { gtk4::glib::Quark::from_str(detail).into_glib() };
     let (o, mask) = (o.as_ref().as_ptr(), G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DETAIL);
     // SAFETY: a live object; its handlers blocked, then unblocked as many times
     unsafe { g_signal_handlers_block_matched(o, mask, id, detail, null_mut(), null_mut(), null_mut()) };
