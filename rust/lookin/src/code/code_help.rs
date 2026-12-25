@@ -20,6 +20,7 @@ use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel
 use crate::code::code_lint::code_lint_source_name;
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
 use crate::code::lsp_protocol::LspSignature;
 use crate::core::app_types::App;
@@ -158,7 +159,7 @@ impl CodeHelp {
         self.tab().is_some_and(|t| code_nav_is_code(&t))
     }
 
-    fn lang(&self) -> c_int {
+    fn lang(&self) -> CodeLang {
         code_lang_from_name(&self.tab().and_then(|t| tab_path(&t)).unwrap_or_default())
     }
 

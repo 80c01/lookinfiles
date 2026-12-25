@@ -51,10 +51,13 @@ const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const DIFF_TAB_MAX_CHARS: c_int = 24;
 use crate::core::file_types::FILE_SNIFF_BYTES;
 
-/// DiffSourceKind
-const DIFF_SRC_FILES: c_int = 0;
-const DIFF_SRC_HEAD: c_int = 1;
-const DIFF_SRC_TEXTS: c_int = 2;
+/// What a comparison compares
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum SourceKind {
+    Files,
+    Head,
+    Texts,
+}
 
 // GDK key values (gdkkeysyms.h)
 const KEY_C: c_uint = gdk::ffi::GDK_KEY_c as c_uint;
@@ -117,7 +120,7 @@ struct DiffTab {
 
 /// What a tab compares
 struct DiffSource {
-    kind: c_int,
+    kind: SourceKind,
     left_label: String,
     right_label: String,
     left_path: Option<Vec<u8>>,
@@ -341,7 +344,7 @@ fn update_headers(dt: &DiffTab) {
         src.right_path.as_ref().or(src.left_path.as_ref())
     };
     dt.edit_btn.set_visible(edit_target.is_some());
-    dt.refresh_btn.set_visible(src.kind != DIFF_SRC_TEXTS);
+    dt.refresh_btn.set_visible(src.kind != SourceKind::Texts);
 }
 
 /// The stats of a diff with changes, as Pango markup
@@ -404,7 +407,7 @@ fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
 
 /// What the worker thread reads and compares (its own copies)
 struct DiffJob {
-    src_kind: c_int,
+    src_kind: SourceKind,
     left_path: Option<Vec<u8>>,
     right_path: Option<Vec<u8>>,
     left_text: Option<Vec<u8>>,
@@ -463,7 +466,7 @@ fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<Sid
         return None;
     }
     let right_path = job.right_path.unwrap_or_default();
-    let (l, r) = if job.src_kind == DIFF_SRC_FILES {
+    let (l, r) = if job.src_kind == SourceKind::Files {
         let l = match read_text_file(&job.left_path.unwrap_or_default()) {
             Ok(l) => l,
             Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
@@ -475,7 +478,7 @@ fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<Sid
             Ok(r) => (l, r),
             Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
         }
-    } else if job.src_kind == DIFF_SRC_HEAD {
+    } else if job.src_kind == SourceKind::Head {
         // A remote machine's file: from the copy of its repository's .git
         let l = if vfs_is_remote(&right_path) {
             git_mirror_head_blob(&right_path, Some(cancel))
@@ -619,7 +622,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
 
     if !ctrl_m && !alt_m && !shift_m {
-        if keyval == KEY_F5 && dt.src.kind != DIFF_SRC_TEXTS {
+        if keyval == KEY_F5 && dt.src.kind != SourceKind::Texts {
             start_diff_load(dt);
             return glib::Propagation::Stop;
         }
@@ -992,7 +995,7 @@ pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
     title.extend_from_slice(" ↔ ".as_bytes());
     title.extend_from_slice(rbase);
     let src = DiffSource {
-        kind: DIFF_SRC_FILES,
+        kind: SourceKind::Files,
         left_label: String::from_utf8_lossy(lpath).into_owned(),
         right_label: String::from_utf8_lossy(rpath).into_owned(),
         lang_hint: Some(crate::glib::cstring(rbase)),
@@ -1020,7 +1023,7 @@ pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
         text(printf_s(&tr("%s (Working Tree)"), base))
     };
     let src = DiffSource {
-        kind: DIFF_SRC_HEAD,
+        kind: SourceKind::Head,
         left_label: llabel,
         right_label: rlabel,
         lang_hint: Some(crate::glib::cstring(base)),
@@ -1047,7 +1050,7 @@ pub fn diff_tab_open_two_texts(
         return;
     }
     let src = DiffSource {
-        kind: DIFF_SRC_TEXTS,
+        kind: SourceKind::Texts,
         left_label: left_label.to_string(),
         right_label: right_label.to_string(),
         left_path: path.map(<[u8]>::to_vec),

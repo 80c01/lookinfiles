@@ -11,6 +11,7 @@ use crate::code::code_index::{
 };
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::App;
@@ -50,7 +51,7 @@ struct Found {
 }
 
 /// Every whole-word occurrence of name in the project of the origin file
-fn find_in_project(name: &[u8], origin: &[u8], lang: c_int, texts: &CodeTexts) -> Found {
+fn find_in_project(name: &[u8], origin: &[u8], lang: CodeLang, texts: &CodeTexts) -> Found {
     let root = code_index_project_root(origin);
     let (files, t1) = code_index_project_files(root.as_deref(), code_lang_family(lang), None);
     let (refs, t2) = code_index_references(name, lang, Some(origin), Some(texts), &files, None);

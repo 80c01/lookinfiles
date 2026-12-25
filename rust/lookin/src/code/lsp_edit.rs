@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_symbol::code_is_word_char;
+use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 use crate::glib;
 use std::collections::HashSet;
@@ -69,7 +70,7 @@ pub fn lsp_edit_apply(text: &[u8], edits: &[LspTextEdit], utf8_positions: bool) 
 /// The identifiers of text matching prefix (up to a NUL): those starting
 /// with it, then those starting with it in any case, then those holding it;
 /// at most limit
-pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: c_int, prefix: &[u8], limit: c_uint) -> Vec<Vec<u8>> {
+pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: CodeLang, prefix: &[u8], limit: c_uint) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let len = text.len();
     if len == 0 || limit == 0 {

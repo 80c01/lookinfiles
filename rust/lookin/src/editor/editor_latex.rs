@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
+use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::{EditorTab, Tab};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
@@ -99,7 +100,7 @@ static LAST_COMMAND: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(N
 
 fn is_latex(tab: &Tab) -> bool {
     let Some(path) = tab_path(tab) else { return false };
-    if code_lang_from_name(&path) != LANG_LATEX {
+    if code_lang_from_name(&path) != CodeLang::Latex {
         return false;
     }
     let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);

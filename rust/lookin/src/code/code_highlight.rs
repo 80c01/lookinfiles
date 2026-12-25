@@ -11,6 +11,7 @@ use crate::code::code_intel::{
     CODE_INTEL_READY,
 };
 use crate::code::code_nav::code_nav_is_code;
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
@@ -91,7 +92,7 @@ fn ensure_tag(buf: &TextBuffer) {
 }
 
 /// Every whole word equal to word; whether one was marked
-fn highlight_words(buf: &TextBuffer, lang: c_int, word: &str) -> bool {
+fn highlight_words(buf: &TextBuffer, lang: CodeLang, word: &str) -> bool {
     ensure_tag(buf);
     let mut shown = false;
     let mut from = buf.start_iter();
@@ -121,7 +122,7 @@ fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
 }
 
 /// The language of the file of tab
-fn lang_of(tab: &Tab) -> c_int {
+fn lang_of(tab: &Tab) -> CodeLang {
     code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 

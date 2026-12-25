@@ -2,23 +2,11 @@
 //! (code/code_outline_tree.rs)
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::SymbolKind;
 use crate::gettext::tr;
 use crate::glib;
 use std::ffi::{c_int, CString};
 
-// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
 // CodeOutlineSort
 const BY_LINE: c_int = 1;
 
@@ -28,7 +16,7 @@ pub struct CodeOutlineEntry {
     pub name: String,
     pub detail: Option<String>,
     pub container: Option<String>,
-    pub kind: c_int,
+    pub kind: SymbolKind,
     pub level: c_int,
     pub declaration: bool,
     pub line: c_int,
@@ -46,7 +34,7 @@ impl CodeOutlineEntry {
         name: &str,
         detail: Option<&str>,
         container: Option<&str>,
-        kind: c_int,
+        kind: SymbolKind,
         line: c_int,
         column: c_int,
     ) -> CodeOutlineEntry {
@@ -82,7 +70,7 @@ impl CodeOutlineEntry {
         if name.is_empty() {
             return None;
         }
-        let mut e = CodeOutlineEntry::new(&name, None, None, SYM_MODULE, line, 0);
+        let mut e = CodeOutlineEntry::new(&name, None, None, SymbolKind::Module, line, 0);
         e.level = level;
         Some(e)
     }
@@ -228,7 +216,7 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
         &String::from_utf8_lossy(&name),
         None,
         None,
-        SYM_MODULE,
+        SymbolKind::Module,
         line,
         (start - line_start) as c_int,
     );
@@ -297,42 +285,41 @@ pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeOutlineNode {
     pub entry: c_int,
-    pub group: c_int,
+    pub group: SymbolKind,
     pub children: Vec<CodeOutlineNode>,
 }
 
 /// Order of the groups
-const GROUP_ORDER: [c_int; 12] = [
-    SYM_MODULE,
-    SYM_CLASS,
-    SYM_TYPE,
-    SYM_FUNCTION,
-    SYM_METHOD,
-    SYM_MACRO,
-    SYM_CONSTANT,
-    SYM_VARIABLE,
-    SYM_FIELD,
-    SYM_TARGET,
-    SYM_LABEL,
-    SYM_REFERENCE,
+const GROUP_ORDER: [SymbolKind; 12] = [
+    SymbolKind::Module,
+    SymbolKind::Class,
+    SymbolKind::Type,
+    SymbolKind::Function,
+    SymbolKind::Method,
+    SymbolKind::Macro,
+    SymbolKind::Constant,
+    SymbolKind::Variable,
+    SymbolKind::Field,
+    SymbolKind::Target,
+    SymbolKind::Label,
+    SymbolKind::Reference,
 ];
 
 /// The title of a group of symbols of a kind
-pub fn code_outline_group_label(kind: c_int) -> CString {
+pub fn code_outline_group_label(kind: SymbolKind) -> CString {
     match kind {
-        SYM_FUNCTION => tr("Functions"),
-        SYM_METHOD => tr("Methods"),
-        SYM_MACRO => tr("Macros"),
-        SYM_TYPE => tr("Types"),
-        SYM_CLASS => tr("Classes"),
-        SYM_VARIABLE => tr("Variables"),
-        SYM_CONSTANT => tr("Constants"),
-        SYM_FIELD => tr("Fields"),
-        SYM_MODULE => tr("Modules"),
-        SYM_TARGET => tr("Targets"),
-        SYM_LABEL => tr("Labels"),
-        SYM_REFERENCE => tr("Bibliography"),
-        _ => tr("Symbols"),
+        SymbolKind::Function => tr("Functions"),
+        SymbolKind::Method => tr("Methods"),
+        SymbolKind::Macro => tr("Macros"),
+        SymbolKind::Type => tr("Types"),
+        SymbolKind::Class => tr("Classes"),
+        SymbolKind::Variable => tr("Variables"),
+        SymbolKind::Constant => tr("Constants"),
+        SymbolKind::Field => tr("Fields"),
+        SymbolKind::Module => tr("Modules"),
+        SymbolKind::Target => tr("Targets"),
+        SymbolKind::Label => tr("Labels"),
+        SymbolKind::Reference => tr("Bibliography"),
     }
 }
 
@@ -368,7 +355,7 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutl
     let mut built: Vec<Option<CodeOutlineNode>> = vec![None; list.len()];
     for i in (0..list.len()).rev() {
         let kids = children[i].iter().filter_map(|&c| built[c].take()).collect();
-        built[i] = Some(CodeOutlineNode { entry: i as c_int, group: 0, children: kids });
+        built[i] = Some(CodeOutlineNode { entry: i as c_int, group: SymbolKind::default(), children: kids });
     }
     let mut take = |i: usize| built[i].take().unwrap_or_default();
     let mut roots = Vec::new();

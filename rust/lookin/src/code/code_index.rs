@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_scan::code_scan_text;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{
     code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in, code_text_has_word, CodeSymbol,
 };
@@ -25,9 +27,6 @@ const MAX_FILES: c_uint = 20000;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_REFERENCES: c_uint = 5000;
-/// CODE_SYM_N_KINDS
-const SYM_N_KINDS: usize = 12;
-const LANG_NONE: c_int = 0;
 
 /// The texts of the open buffers: canonical path -> text
 pub type CodeTexts = HashMap<Vec<u8>, Vec<u8>>;
@@ -46,7 +45,7 @@ pub struct CodeMatch {
 #[derive(Clone, Copy, Default)]
 pub struct CodeQuery<'a> {
     pub name: &'a [u8],
-    pub lang: c_int,
+    pub lang: CodeLang,
     pub declaration: bool,
     /// The file asked from, canonical
     pub origin_path: Option<&'a [u8]>,
@@ -87,8 +86,8 @@ pub fn code_index_project_root(path: &[u8]) -> Option<Vec<u8>> {
 
 /// Which files are listed
 struct Listing<'a> {
-    /// CODE_LANG_NONE: every file
-    family: c_int,
+    /// CodeLang::None: every file
+    family: CodeLang,
     /// Also the files git ignores, hidden and build folders
     ignored: bool,
     keep: Option<&'a dyn Fn(&[u8]) -> bool>,
@@ -96,9 +95,9 @@ struct Listing<'a> {
 }
 
 fn kept(l: &Listing, rel: &[u8]) -> bool {
-    if l.family != LANG_NONE {
+    if l.family != CodeLang::None {
         let lang = code_lang_from_name(rel);
-        if lang == LANG_NONE || code_lang_family(lang) != l.family {
+        if lang == CodeLang::None || code_lang_family(lang) != l.family {
             return false;
         }
     }
@@ -176,7 +175,7 @@ fn walk(root: &[u8], dir: &[u8], depth: c_int, l: &Listing, out: &mut Out) -> bo
     true
 }
 
-/// Files of l.family (CODE_LANG_NONE: all) under root
+/// Files of l.family (CodeLang::None: all) under root
 fn list_files(root: &[u8], l: &Listing, cancellable: Option<&Cancellable>) -> CodeFiles {
     let mut out = Out { files: Vec::new(), truncated: false, cancellable };
     let root = until_nul(root);
@@ -193,10 +192,10 @@ fn list_files(root: &[u8], l: &Listing, cancellable: Option<&Cancellable>) -> Co
 }
 
 /// The source files of a language family under root (none for
-/// CODE_LANG_NONE)
-pub fn code_index_project_files(root: Option<&[u8]>, family: c_int, cancellable: Option<&Cancellable>) -> CodeFiles {
+/// CodeLang::None)
+pub fn code_index_project_files(root: Option<&[u8]>, family: CodeLang, cancellable: Option<&Cancellable>) -> CodeFiles {
     match root {
-        Some(root) if family != LANG_NONE => {
+        Some(root) if family != CodeLang::None => {
             let l = Listing { family, ignored: false, keep: None, max_files: MAX_FILES };
             list_files(root, &l, cancellable)
         }
@@ -219,7 +218,7 @@ pub fn code_index_some_files(
     cancellable: Option<&Cancellable>,
 ) -> CodeFiles {
     let Some(root) = root else { return (Vec::new(), false) };
-    let l = Listing { family: LANG_NONE, ignored, keep, max_files };
+    let l = Listing { family: CodeLang::None, ignored, keep, max_files };
     list_files(root, &l, cancellable)
 }
 
@@ -295,7 +294,7 @@ fn scan_file(
     };
     *budget -= (*budget).min(text.len());
     let mut lang = code_lang_from_name(path);
-    if lang == LANG_NONE {
+    if lang == CodeLang::None {
         lang = q.lang;
     }
     let locality = locality_of(q, path, origin_dir);
@@ -373,7 +372,7 @@ pub fn code_index_find(
 
 // --- References ---
 
-fn word_byte(lang: c_int, b: u8) -> bool {
+fn word_byte(lang: CodeLang, b: u8) -> bool {
     b >= 0x80 || code_is_word_char(lang, b as u32)
 }
 
@@ -385,7 +384,7 @@ fn reference_text(line: &[u8]) -> CString {
 }
 
 /// Occurrences of name in one text; false when the limit is reached
-fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: c_int, out: &mut Vec<CodeReference>) -> bool {
+fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mut Vec<CodeReference>) -> bool {
     let n = name.len();
     let end = text.len();
     let mut line: c_int = 0;
@@ -440,7 +439,7 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> 
 /// and column; and whether the search stopped at a limit
 pub fn code_index_references(
     name: &[u8],
-    lang: c_int,
+    lang: CodeLang,
     origin_path: Option<&[u8]>,
     texts: Option<&CodeTexts>,
     files: &[Vec<u8>],
@@ -470,7 +469,7 @@ pub fn code_index_references(
         };
         budget -= budget.min(text.len());
         let file_lang = code_lang_from_name(path);
-        let l = if file_lang != LANG_NONE { file_lang } else { lang };
+        let l = if file_lang != CodeLang::None { file_lang } else { lang };
         let go_on = !code_text_has_word(&text, name, l) || references_in(path, &text, name, l, &mut refs);
         if !go_on {
             truncated = true;
@@ -534,11 +533,11 @@ fn add_search_hit(
     sym: CodeSymbol,
     q_low: &[u8],
     kinds: c_uint,
-    counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+    counts: Option<&mut [c_uint; SymbolKind::COUNT]>,
 ) {
     let rank = match_query_rank(Some(sym.name.as_bytes()), q_low);
     let kind = sym.kind;
-    if let Some(counts) = counts.filter(|_| rank >= 0 && (kind as c_uint as usize) < SYM_N_KINDS) {
+    if let Some(counts) = counts.filter(|_| rank >= 0) {
         counts[kind as usize] += 1;
     }
     if rank < 0 || !code_symbol_kind_in(kind, kinds) {
@@ -555,17 +554,17 @@ fn add_search_hit(
 pub fn code_index_search_symbols(
     query: &[u8],
     kinds: c_uint,
-    lang: c_int,
+    lang: CodeLang,
     tags: Option<&CodeTagsIndex>,
     texts: Option<&CodeTexts>,
     files: Option<&[Vec<u8>]>,
     limit: c_uint,
     cancellable: Option<&Cancellable>,
-    mut kind_counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+    mut kind_counts: Option<&mut [c_uint; SymbolKind::COUNT]>,
 ) -> (Vec<CodeMatch>, bool) {
     let mut truncated = false;
     if let Some(k) = kind_counts.as_deref_mut() {
-        *k = [0; SYM_N_KINDS];
+        *k = [0; SymbolKind::COUNT];
     }
     if limit == 0 {
         return (Vec::new(), false);
@@ -582,7 +581,7 @@ pub fn code_index_search_symbols(
         if tags.update(&paths, cancellable) {
             // ctags search by prefix (an empty prefix retrieves all up to the
             // cap); the counts cover every match, the hits only the cap
-            let mut tag_counts = [0 as c_uint; SYM_N_KINDS];
+            let mut tag_counts = [0 as c_uint; SymbolKind::COUNT];
             let skip = |path: &std::ffi::CStr| in_texts(path.to_bytes());
             let matching = tags.count(prefix, &skip, &mut tag_counts);
             let hits = tags.search(prefix, kinds, limit.wrapping_mul(4));
@@ -605,7 +604,7 @@ pub fn code_index_search_symbols(
 
     let mut scan = |path: &[u8], text: &[u8], ranked: &mut Vec<SearchRanked>| {
         let mut fl = code_lang_from_name(path);
-        if fl == LANG_NONE {
+        if fl == CodeLang::None {
             fl = lang;
         }
         for sym in code_scan_text(text, fl, None) {

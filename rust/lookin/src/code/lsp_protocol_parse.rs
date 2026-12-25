@@ -4,21 +4,11 @@
 #![forbid(unsafe_code)]
 
 use super::{lsp_column_to_byte, lsp_uri_to_path, member_string};
+use crate::code::code_symbol::SymbolKind;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of};
 use std::collections::HashSet;
 use std::ffi::{c_int, c_uint, CStr, CString};
-
-// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
 
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
@@ -393,17 +383,17 @@ pub fn lsp_parse_signature_help(result: J) -> Option<LspSignature> {
     Some(sig)
 }
 
-/// The CodeSymbolKind of an LSP SymbolKind
-pub fn lsp_symbol_kind(kind: c_int) -> c_int {
+/// The SymbolKind of an LSP SymbolKind
+pub fn lsp_symbol_kind(kind: c_int) -> SymbolKind {
     match kind {
-        2..=4 => SYM_MODULE,      // module, namespace, package
-        5 | 11 => SYM_CLASS,      // class, interface
-        6 | 9 => SYM_METHOD,      // method, constructor
-        7 | 8 => SYM_FIELD,       // property, field
-        10 | 23 | 26 => SYM_TYPE, // enum, struct, type parameter
-        12 => SYM_FUNCTION,       // function
-        14 | 22 => SYM_CONSTANT,  // constant, enum member
-        _ => SYM_VARIABLE,        // variable and the rest
+        2..=4 => SymbolKind::Module,      // module, namespace, package
+        5 | 11 => SymbolKind::Class,      // class, interface
+        6 | 9 => SymbolKind::Method,      // method, constructor
+        7 | 8 => SymbolKind::Field,       // property, field
+        10 | 23 | 26 => SymbolKind::Type, // enum, struct, type parameter
+        12 => SymbolKind::Function,       // function
+        14 | 22 => SymbolKind::Constant,  // constant, enum member
+        _ => SymbolKind::Variable,        // variable and the rest
     }
 }
 
@@ -415,7 +405,7 @@ pub struct LspSymbol {
     pub container: Option<CString>,
     /// Of a workspace symbol (SymbolInformation)
     pub path: Option<CString>,
-    pub kind: c_int,
+    pub kind: SymbolKind,
     pub line: c_int,
     pub column: c_int,
 }
@@ -515,19 +505,19 @@ fn read_range(range: J) -> Option<[c_int; 4]> {
     Some(v.map(|p| int_of(p)))
 }
 
-/// CodeSymbolKind of an LSP CompletionItemKind
-fn completion_kind(k: c_int) -> c_int {
+/// SymbolKind of an LSP CompletionItemKind
+fn completion_kind(k: c_int) -> SymbolKind {
     match k {
-        2 | 4 => SYM_METHOD,          // Method, Constructor
-        3 => SYM_FUNCTION,            // Function
-        5 | 10 => SYM_FIELD,          // Field, Property
-        6 => SYM_VARIABLE,            // Variable
-        7 => SYM_CLASS,               // Class
-        8 | 13 | 22 | 25 => SYM_TYPE, // Interface, Enum, Struct, TypeParameter
-        9 => SYM_MODULE,              // Module
-        20 | 21 => SYM_CONSTANT,      // EnumMember, Constant
-        14 | 15 => SYM_MACRO,         // Keyword, Snippet
-        _ => SYM_VARIABLE,
+        2 | 4 => SymbolKind::Method,          // Method, Constructor
+        3 => SymbolKind::Function,            // Function
+        5 | 10 => SymbolKind::Field,          // Field, Property
+        6 => SymbolKind::Variable,            // Variable
+        7 => SymbolKind::Class,               // Class
+        8 | 13 | 22 | 25 => SymbolKind::Type, // Interface, Enum, Struct, TypeParameter
+        9 => SymbolKind::Module,              // Module
+        20 | 21 => SymbolKind::Constant,      // EnumMember, Constant
+        14 | 15 => SymbolKind::Macro,         // Keyword, Snippet
+        _ => SymbolKind::Variable,
     }
 }
 
@@ -540,7 +530,7 @@ pub struct LspCompletionItem {
     pub insert_text: Option<CString>,
     pub filter_text: Option<CString>,
     pub sort_text: Option<CString>,
-    pub kind: c_int,
+    pub kind: SymbolKind,
     pub has_edit: bool,
     pub edit_start_line: c_int,
     pub edit_start_col: c_int,

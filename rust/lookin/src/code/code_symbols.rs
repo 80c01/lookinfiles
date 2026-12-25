@@ -11,6 +11,7 @@ use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc}
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
@@ -29,8 +30,6 @@ use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 const RESPONSE_GO: c_int = 1;
-/// CODE_SYM_N_KINDS
-const N_KINDS: usize = 12;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
@@ -47,7 +46,7 @@ struct Item {
     name: String,
     detail: Option<String>, // signature / type / container
     kind: String,           // "function", "heading"...
-    kind_id: c_int,
+    kind_id: SymbolKind,
     heading: bool, // Markdown heading: not a kind of the drop-down
     line: c_int,
     column: c_int,
@@ -92,11 +91,11 @@ impl Picker {
     /// How many symbols of each kind match the filter text, in the drop-down
     fn update_counts(&self) {
         let Some(kinds) = &self.kinds else { return };
-        let mut counts = [0 as c_uint; N_KINDS];
+        let mut counts = [0 as c_uint; SymbolKind::COUNT];
         let needle = self.needle.borrow();
         for obj in items(&self.store) {
             let it = item_of(&obj);
-            if !it.heading && (it.kind_id as c_uint as usize) < N_KINDS && name_matches(&needle, &it) {
+            if !it.heading && name_matches(&needle, &it) {
                 counts[it.kind_id as usize] += 1;
             }
         }

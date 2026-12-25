@@ -4,6 +4,7 @@
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_symbol::CodeSymbol;
+use crate::code::code_symbol::SymbolKind;
 use crate::glib;
 use std::ffi::c_int;
 
@@ -11,11 +12,6 @@ use std::ffi::c_int;
 const GROUP_MAX: usize = 4096;
 /// Heading level of a beamer frame (below \subparagraph)
 const FRAME_LEVEL: c_int = 8;
-// CodeSymbolKind
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
 
 struct Scan<'a> {
     t: &'a [u8],
@@ -181,7 +177,7 @@ impl Scan<'_> {
         (stop > start && !self.t[start..stop].contains(&b'#')).then_some((start, stop))
     }
 
-    fn add_symbol(&mut self, place: Place, stop: usize, kind: c_int) {
+    fn add_symbol(&mut self, place: Place, stop: usize, kind: SymbolKind) {
         let Some((start, stop)) = self.trimmed(place.at, stop) else { return };
         let name = &self.t[start..stop];
         if name.contains(&b'\n') {
@@ -268,23 +264,23 @@ impl Scan<'_> {
             }
         } else if name == b"label" {
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_LABEL);
+                self.add_symbol(place, stop, SymbolKind::Label);
             }
         } else if name == b"bibitem" {
             self.skip_spaces(true);
             self.skip_optional(b'[', b']');
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_REFERENCE);
+                self.add_symbol(place, stop, SymbolKind::Reference);
             }
         } else if MACRO_DEFS.contains(&name) {
             self.skip_star();
             if let Some((place, stop)) = self.read_csname() {
-                self.add_symbol(place, stop, SYM_MACRO);
+                self.add_symbol(place, stop, SymbolKind::Macro);
             }
         } else if ENV_DEFS.contains(&name) {
             self.skip_star();
             if let Some((place, stop)) = self.read_group(true) {
-                self.add_symbol(place, stop, SYM_TYPE);
+                self.add_symbol(place, stop, SymbolKind::Type);
             }
         } else if name == b"begin" {
             let Some((place, stop)) = self.read_group(true) else { return };
@@ -344,7 +340,7 @@ impl Scan<'_> {
             q += 1;
         }
         if q > self.p {
-            self.add_symbol(place, q, SYM_REFERENCE);
+            self.add_symbol(place, q, SymbolKind::Reference);
         }
         self.move_to(q);
     }

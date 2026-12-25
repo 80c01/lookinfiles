@@ -8,6 +8,7 @@
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
+use crate::code::code_symbol::CodeLang;
 use crate::core::app_types::App;
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
@@ -18,7 +19,7 @@ use std::rc::Rc;
 
 /// The symbols of text (lang), at their lines moved by first_line, sorted;
 /// None when the preview was cancelled before the scan
-fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
+fn scan(text: &[u8], lang: CodeLang, first_line: c_int, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
     if cancel.is_cancelled() {
         return None;
     }

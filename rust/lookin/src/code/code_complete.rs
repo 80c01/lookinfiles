@@ -8,6 +8,8 @@
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
@@ -36,11 +38,6 @@ const COMPLETE_KEY: &str = "code-complete-state";
 const AUTO_DELAY_MS: u64 = 150;
 const TRIGGER_DELAY_MS: u64 = 40;
 const MAX_COMP_ITEMS: c_uint = 60;
-/// CODE_LANG_NONE, CODE_LANG_C
-const LANG_NONE: c_int = 0;
-const LANG_C: c_int = 1;
-/// CODE_SYM_VARIABLE
-const SYM_VARIABLE: c_int = 5;
 
 /// CodeCompleteCanAutoFunc
 pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
@@ -55,7 +52,7 @@ struct Item {
     insert_text: Option<CString>,
     filter_text: Option<CString>,
     sort_text: Option<CString>,
-    kind: c_int,
+    kind: SymbolKind,
     has_edit: bool,
     edit_start_line: c_int,
     edit_start_col: c_int,
@@ -126,21 +123,20 @@ fn comp_of(tab: &Tab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
-fn kind_short(k: c_int) -> &'static CStr {
+fn kind_short(k: SymbolKind) -> &'static CStr {
     match k {
-        0 => c"fn",
-        1 => c"mtd",
-        2 => c"mac",
-        3 => c"typ",
-        4 => c"cls",
-        5 => c"var",
-        6 => c"cst",
-        7 => c"fld",
-        8 => c"mod",
-        9 => c"tgt",
-        10 => c"lbl",
-        11 => c"bib",
-        _ => c"sym",
+        SymbolKind::Function => c"fn",
+        SymbolKind::Method => c"mtd",
+        SymbolKind::Macro => c"mac",
+        SymbolKind::Type => c"typ",
+        SymbolKind::Class => c"cls",
+        SymbolKind::Variable => c"var",
+        SymbolKind::Constant => c"cst",
+        SymbolKind::Field => c"fld",
+        SymbolKind::Module => c"mod",
+        SymbolKind::Target => c"tgt",
+        SymbolKind::Label => c"lbl",
+        SymbolKind::Reference => c"bib",
     }
 }
 
@@ -203,10 +199,10 @@ impl CodeComplete {
         self.view().is_some_and(|v| v.has_focus())
     }
 
-    fn lang(&self) -> c_int {
-        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(LANG_C, |p| code_lang_from_name(&p));
-        if lang == LANG_NONE {
-            LANG_C
+    fn lang(&self) -> CodeLang {
+        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(CodeLang::C, |p| code_lang_from_name(&p));
+        if lang == CodeLang::None {
+            CodeLang::C
         } else {
             lang
         }
@@ -522,7 +518,9 @@ fn show_buffer_fallback(cc: &C, prefix: &[u8]) {
     cc.incomplete.set(false);
     let items = words
         .iter()
-        .map(|w| glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SYM_VARIABLE, ..Default::default() }))
+        .map(|w| {
+            glib::BoxedAnyObject::new(Item { label: g::cstring(w), kind: SymbolKind::Variable, ..Default::default() })
+        })
         .collect();
     cc.all_items.replace(items);
     refilter_and_present(cc, prefix);

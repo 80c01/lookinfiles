@@ -2,7 +2,7 @@
 //! rejected) and the identifiers of a buffer for completion.
 
 use crate::support::{cstr, Suite};
-use lookin::code::code_symbol::LANG_C;
+use lookin::code::code_symbol::CodeLang;
 use lookin::code::lsp_edit::{lsp_edit_apply, lsp_edit_buffer_identifiers};
 use lookin::code::lsp_protocol::LspTextEdit;
 use std::ffi::c_int;
@@ -55,7 +55,7 @@ fn buffer_identifiers() {
         "    return calc_total + 42;\n",
         "}\n"
     );
-    let hits = lsp_edit_buffer_identifiers(src.as_bytes(), LANG_C, b"calc", 10);
+    let hits = lsp_edit_buffer_identifiers(src.as_bytes(), CodeLang::C, b"calc", 10);
     let words: Vec<&str> = hits.iter().map(|w| std::str::from_utf8(w).unwrap()).collect();
     // Exact match "calc" excluded; exact-case prefix first, then ci-prefix, then substring
     assert_eq!(words.len(), 3);

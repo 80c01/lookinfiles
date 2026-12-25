@@ -8,6 +8,7 @@
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
 use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::code::fold_ranges::{
     fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name, FoldRange,
 };
@@ -38,8 +39,6 @@ const FOLD_FIRST_DELAY_MS: u64 = 200; // the tab's server is started by then
 const SERVER_WAIT_MS: u64 = 2500;
 /// Larger texts are not scanned
 const FOLD_MAX_CHARS: c_int = 4 * 1024 * 1024;
-/// CODE_LANG_LATEX (code_symbol.rs)
-const CODE_LANG_LATEX: c_int = crate::code::code_symbol::LANG_LATEX;
 
 /// EditorFoldAction
 pub const EDITOR_FOLD_TOGGLE: c_int = 0;
@@ -756,7 +755,7 @@ fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
 fn latex_owns_c_c(tab: &Tab) -> bool {
     let Some(p) = tab_path(tab) else { return false };
     let p = &p[..];
-    if code_lang_from_name(p) != CODE_LANG_LATEX {
+    if code_lang_from_name(p) != CodeLang::Latex {
         return false;
     }
     match p.iter().rposition(|&c| c == b'.') {

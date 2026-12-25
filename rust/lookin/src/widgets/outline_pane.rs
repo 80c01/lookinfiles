@@ -18,6 +18,7 @@ use crate::code::code_outline_tree::{
     code_outline_entry_at_line, code_outline_group_label, code_outline_tree, CodeOutlineEntry, CodeOutlineNode,
 };
 use crate::code::code_symbol::code_symbol_kind_name;
+use crate::code::code_symbol::SymbolKind;
 use crate::core::nav_keys::NavAction;
 use crate::core::nav_keys::NavPrefix;
 use crate::core::nav_keys::NavStyle;
@@ -42,20 +43,6 @@ const MIN_WIDTH: c_int = 120;
 const BY_KIND: c_int = 0;
 const BY_LINE: c_int = 1;
 
-/// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
-const SYM_LABEL: c_int = 10;
-const SYM_REFERENCE: c_int = 11;
-
 // --- One row: a group of symbols or an entry -------------------------------
 
 #[derive(Default)]
@@ -64,8 +51,8 @@ pub(super) struct ItemData {
     pub detail: Option<String>,
     pub key: String, // path of names, to keep a row collapsed across refreshes
     pub group: bool,
-    pub kind: c_int,  // of the symbol, or of a group's symbols
-    pub level: c_int, // heading level, 0 for a symbol
+    pub kind: SymbolKind, // of the symbol, or of a group's symbols
+    pub level: c_int,     // heading level, 0 for a symbol
     pub declaration: bool,
     pub entry: c_int,                     // index in the entries, -1 for a group
     pub children: Option<gio::ListStore>, // OutlineItem
@@ -459,12 +446,11 @@ fn name_class(d: &ItemData) -> &'static str {
         return "tagbar-strong";
     }
     match d.kind {
-        SYM_FUNCTION | SYM_METHOD => "tagbar-function",
-        SYM_TYPE | SYM_CLASS => "tagbar-type",
-        SYM_MACRO | SYM_LABEL | SYM_CONSTANT => "tagbar-constant",
-        SYM_VARIABLE | SYM_FIELD => "tagbar-variable",
-        SYM_MODULE | SYM_REFERENCE | SYM_TARGET => "tagbar-keyword",
-        _ => "tagbar-plain",
+        SymbolKind::Function | SymbolKind::Method => "tagbar-function",
+        SymbolKind::Type | SymbolKind::Class => "tagbar-type",
+        SymbolKind::Macro | SymbolKind::Label | SymbolKind::Constant => "tagbar-constant",
+        SymbolKind::Variable | SymbolKind::Field => "tagbar-variable",
+        SymbolKind::Module | SymbolKind::Reference | SymbolKind::Target => "tagbar-keyword",
     }
 }
 

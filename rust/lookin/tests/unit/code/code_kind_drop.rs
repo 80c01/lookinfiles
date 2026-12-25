@@ -9,6 +9,7 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ModifierType;
 use gtk4::prelude::*;
 use lookin::code::code_kind_drop::*;
+use lookin::code::code_symbol::SymbolKind;
 use std::cell::Cell;
 use std::ffi::c_uint;
 use std::rc::Rc;
@@ -22,16 +23,11 @@ pub const SUITE: Suite = Suite {
 };
 
 // CodeSymbolKind (code/code_symbol.rs)
-const CODE_SYM_FUNCTION: usize = 0;
-const CODE_SYM_METHOD: usize = 1;
-const CODE_SYM_MACRO: usize = 2;
-const CODE_SYM_FIELD: usize = 7;
-const CODE_SYM_REFERENCE: usize = 11;
-const CODE_SYM_N_KINDS: usize = CODE_SYM_REFERENCE + 1;
+const CODE_SYM_N_KINDS: usize = SymbolKind::COUNT;
 const CODE_SYM_KINDS_ALL: c_uint = 0;
 
-const fn kind_bit(kind: usize) -> c_uint {
-    1 << kind
+const fn kind_bit(kind: SymbolKind) -> c_uint {
+    1 << kind as u32
 }
 
 fn init() {
@@ -81,13 +77,13 @@ fn rows() {
     assert!(!w.gets_focus_on_click());
     // Row 3: macros
     assert_eq!(selected(&kd), 3);
-    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_MACRO));
+    assert_eq!(kd.kinds(), kind_bit(SymbolKind::Macro));
     select(&kd, 0);
     assert_eq!(kd.kinds(), CODE_SYM_KINDS_ALL);
     assert_eq!(remembered.get(), 0);
     assert_eq!(calls.get(), 1);
     select(&kd, 12);
-    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_REFERENCE));
+    assert_eq!(kd.kinds(), kind_bit(SymbolKind::Reference));
     assert_eq!(remembered.get(), 12);
 
     // Past the last row: every kind; no remembered row, no callback
@@ -96,7 +92,7 @@ fn rows() {
     assert_eq!(selected(&kd), 0);
     let kd = new(None, None);
     select(&kd, 2);
-    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_METHOD));
+    assert_eq!(kd.kinds(), kind_bit(SymbolKind::Method));
 
     let hint = code_kind_drop_hint_new();
     assert_eq!(hint.text(), "Alt+K / Alt+Shift+K: next / previous kind");
@@ -112,9 +108,9 @@ fn counts() {
     let calls = Rc::new(Cell::new(0));
     let kd = new(Some(&remembered), Some(&calls));
     let mut counts = [0; CODE_SYM_N_KINDS];
-    counts[CODE_SYM_FUNCTION] = 12;
-    counts[CODE_SYM_MACRO] = 3;
-    counts[CODE_SYM_FIELD] = 1;
+    counts[SymbolKind::Function as usize] = 12;
+    counts[SymbolKind::Macro as usize] = 3;
+    counts[SymbolKind::Field as usize] = 1;
     kd.set_counts(&counts);
     assert_eq!(row_text(&kd, 0), "All kinds (16)");
     assert_eq!(row_text(&kd, 1), "Functions (12)");
@@ -149,8 +145,8 @@ fn keys() {
     assert_eq!(calls.get(), 3);
     // Counted: past the kinds without matches
     let mut counts = [0; CODE_SYM_N_KINDS];
-    counts[CODE_SYM_MACRO] = 2;
-    counts[CODE_SYM_FIELD] = 5;
+    counts[SymbolKind::Macro as usize] = 2;
+    counts[SymbolKind::Field as usize] = 5;
     kd.set_counts(&counts);
     assert!(key(kd, k, ALT));
     assert_eq!(selected(kd), 0);

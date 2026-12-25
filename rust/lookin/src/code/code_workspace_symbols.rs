@@ -14,6 +14,8 @@ use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_i
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_scan::code_scan_preferred;
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
@@ -36,10 +38,6 @@ use std::rc::{Rc, Weak};
 const RESPONSE_GO: c_int = 1;
 const DEBOUNCE_MS: u64 = 120;
 const MAX_RESULTS: c_uint = 200;
-/// CODE_SYM_N_KINDS
-const N_KINDS: usize = 12;
-/// CODE_LANG_NONE
-const LANG_NONE: c_int = 0;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
@@ -67,7 +65,7 @@ struct WsPicker {
     app: App,
     tab: Weak<EditorTab>,
     root: Vec<u8>,
-    lang: c_int,
+    lang: CodeLang,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     entry: gtk4::SearchEntry,
     kinds: CodeKindDrop,
@@ -138,7 +136,13 @@ impl WsPicker {
     }
 
     /// The worker's matches in the list
-    fn show_matches(&self, matches: &[CodeMatch], counts: &[c_uint; N_KINDS], source: &[u8], truncated: bool) {
+    fn show_matches(
+        &self,
+        matches: &[CodeMatch],
+        counts: &[c_uint; SymbolKind::COUNT],
+        source: &[u8],
+        truncated: bool,
+    ) {
         self.store.remove_all();
         for m in matches {
             let s = &m.symbol;
@@ -181,7 +185,7 @@ impl Drop for WsPicker {
 /// What the worker finds
 struct Found {
     matches: Vec<CodeMatch>,
-    counts: [c_uint; N_KINDS],
+    counts: [c_uint; SymbolKind::COUNT],
     tags: bool,
     truncated: bool,
 }
@@ -190,7 +194,7 @@ struct SearchJob {
     root: Vec<u8>,
     query: Vec<u8>,
     kinds: c_uint,
-    lang: c_int,
+    lang: CodeLang,
     texts: CodeTexts, // open buffer snapshots
     cache_path: Vec<u8>,
 }
@@ -200,14 +204,14 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
         return None;
     }
     let family = code_lang_family(j.lang);
-    let (files, files_truncated) = if family != LANG_NONE {
+    let (files, files_truncated) = if family != CodeLang::None {
         code_index_project_files(Some(&j.root), family, Some(cancel))
     } else {
         code_index_all_files(Some(&j.root), Some(cancel))
     };
     let prog = code_tags_program();
     let tags = (prog.is_some() && !code_scan_preferred(j.lang)).then(|| CodeTagsIndex::new(prog, Some(&j.cache_path)));
-    let mut counts = [0; N_KINDS];
+    let mut counts = [0; SymbolKind::COUNT];
     let (matches, scan_trunc) = code_index_search_symbols(
         &j.query,
         j.kinds,
@@ -279,11 +283,9 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
         return;
     };
     p.store.remove_all();
-    let mut counts = [0 as c_uint; N_KINDS];
+    let mut counts = [0 as c_uint; SymbolKind::COUNT];
     for s in syms {
-        if (s.kind as c_uint as usize) < N_KINDS {
-            counts[s.kind as usize] += 1;
-        }
+        counts[s.kind as usize] += 1;
     }
     p.kinds.set_counts(&counts);
     let kinds = p.kinds.kinds();
@@ -462,7 +464,7 @@ pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNav
             app,
             tab: tab.map_or_else(Weak::new, Rc::downgrade),
             root,
-            lang: tab.and_then(|t| tab_path(t)).map_or(LANG_NONE, |p| code_lang_from_name(&p)),
+            lang: tab.and_then(|t| tab_path(t)).map_or(CodeLang::None, |p| code_lang_from_name(&p)),
             dialog: dialog.downgrade(),
             entry: entry.clone(),
             kinds,

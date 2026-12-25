@@ -1,8 +1,8 @@
 //! lsp_protocol: framing, requests, results and position conversions of
 //! the Language Server Protocol.
 
-use crate::support::code_types::{CODE_SYM_FIELD, CODE_SYM_FUNCTION, CODE_SYM_METHOD, CODE_SYM_VARIABLE};
 use crate::support::Suite;
+use lookin::code::code_symbol::SymbolKind;
 use lookin::code::lsp_protocol::*;
 use std::ffi::{CStr, CString};
 
@@ -241,10 +241,10 @@ fn symbols() {
     assert_eq!(sy.name.to_str(), Ok("add"));
     assert_eq!(text(&sy.container), Some("Shop"));
     assert_eq!(text(&sy.detail), Some("(int)"));
-    assert_eq!(sy.kind, CODE_SYM_METHOD);
+    assert_eq!(sy.kind, SymbolKind::Method);
     assert_eq!(sy.line, 2);
     assert_eq!(sy.column, 8);
-    assert_eq!(syms[2].kind, CODE_SYM_FUNCTION);
+    assert_eq!(syms[2].kind, SymbolKind::Function);
     let m = parse(concat!(
         "{\"id\":1,\"result\":[{\"name\":\"x\",\"kind\":13,\"containerName\":\"m\",\"location\":{\"uri\":\"file:///p/a.py\",",
         "\"range\":{\"start\":{\"line\":3,\"character\":1}}}}]}"
@@ -253,7 +253,7 @@ fn symbols() {
     let sy = &syms[0];
     assert_path(sy.path.as_deref().unwrap(), "/p/a.py");
     assert_eq!(text(&sy.container), Some("m"));
-    assert_eq!(sy.kind, CODE_SYM_VARIABLE);
+    assert_eq!(sy.kind, SymbolKind::Variable);
 }
 
 fn diagnostics() {
@@ -307,7 +307,7 @@ fn completions() {
     assert_eq!(cl.items.len(), 1);
     let it = &cl.items[0];
     assert_eq!(it.label.to_str(), Ok("alpha"));
-    assert_eq!(it.kind, CODE_SYM_FUNCTION);
+    assert_eq!(it.kind, SymbolKind::Function);
     assert_eq!(text(&it.detail), Some("int alpha(void)"));
     assert_eq!(text(&it.documentation), Some("docs"));
     assert!(it.has_edit);
@@ -320,7 +320,7 @@ fn completions() {
     let cl = lsp_parse_completions(m.result());
     assert!(!cl.incomplete);
     assert_eq!(cl.items.len(), 1);
-    assert_eq!(cl.items[0].kind, CODE_SYM_FIELD);
+    assert_eq!(cl.items[0].kind, SymbolKind::Field);
 }
 
 fn rename() {

@@ -6,6 +6,7 @@
 //! keep their order.
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::SymbolKind;
 use crate::formats::json_view::JsonValue;
 use crate::glib::{self, StrHashOrder};
 use gtk4::gio;
@@ -13,18 +14,6 @@ use std::ffi::{c_int, c_uint, CStr, CString, OsStr};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const CACHE_HEADER: &[u8] = b"LOOKIN-TAGS 1";
-/// CODE_SYM_N_KINDS
-const SYM_N_KINDS: c_uint = 12;
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
-const SYM_TARGET: c_int = 9;
 
 use super::code_symbol::code_symbol_kind_in;
 pub use super::code_symbol::CodeSymbol;
@@ -73,7 +62,7 @@ pub fn code_tags_program() -> Option<&'static CStr> {
 
 /// Kind of a ctags kind name and whether it is a declaration; None for
 /// kinds that are not symbols
-fn map_kind(kind: Option<&[u8]>) -> Option<(c_int, bool)> {
+fn map_kind(kind: Option<&[u8]>) -> Option<(SymbolKind, bool)> {
     const SKIP: [&[u8]; 22] = [
         b"header",
         b"label",
@@ -98,54 +87,54 @@ fn map_kind(kind: Option<&[u8]>) -> Option<(c_int, bool)> {
         b"condition",
         b"key",
     ];
-    const MAP: [(&[u8], c_int, bool); 41] = [
-        (b"function", SYM_FUNCTION, false),
-        (b"func", SYM_FUNCTION, false),
-        (b"subroutine", SYM_FUNCTION, false),
-        (b"procedure", SYM_FUNCTION, false),
-        (b"prototype", SYM_FUNCTION, true),
-        (b"subroutineDeclaration", SYM_FUNCTION, true),
-        (b"method", SYM_METHOD, false),
-        (b"singletonMethod", SYM_METHOD, false),
-        (b"accessor", SYM_METHOD, false),
-        (b"methodSpec", SYM_METHOD, true),
-        (b"macro", SYM_MACRO, false),
-        (b"define", SYM_MACRO, false),
-        (b"typedef", SYM_TYPE, false),
-        (b"struct", SYM_TYPE, false),
-        (b"union", SYM_TYPE, false),
-        (b"enum", SYM_TYPE, false),
-        (b"type", SYM_TYPE, false),
-        (b"alias", SYM_TYPE, false),
-        (b"typealias", SYM_TYPE, false),
-        (b"trait", SYM_TYPE, false),
-        (b"talias", SYM_TYPE, false),
-        (b"class", SYM_CLASS, false),
-        (b"interface", SYM_CLASS, false),
-        (b"object", SYM_CLASS, false),
-        (b"protocol", SYM_CLASS, false),
-        (b"record", SYM_CLASS, false),
-        (b"enumerator", SYM_CONSTANT, false),
-        (b"enumConstant", SYM_CONSTANT, false),
-        (b"constant", SYM_CONSTANT, false),
-        (b"const", SYM_CONSTANT, false),
-        (b"member", SYM_FIELD, false),
-        (b"field", SYM_FIELD, false),
-        (b"property", SYM_FIELD, false),
-        (b"attribute", SYM_FIELD, false),
-        (b"variable", SYM_VARIABLE, false),
-        (b"var", SYM_VARIABLE, false),
-        (b"externvar", SYM_VARIABLE, true),
-        (b"namespace", SYM_MODULE, false),
-        (b"module", SYM_MODULE, false),
-        (b"package", SYM_MODULE, false),
-        (b"target", SYM_TARGET, false),
+    const MAP: [(&[u8], SymbolKind, bool); 41] = [
+        (b"function", SymbolKind::Function, false),
+        (b"func", SymbolKind::Function, false),
+        (b"subroutine", SymbolKind::Function, false),
+        (b"procedure", SymbolKind::Function, false),
+        (b"prototype", SymbolKind::Function, true),
+        (b"subroutineDeclaration", SymbolKind::Function, true),
+        (b"method", SymbolKind::Method, false),
+        (b"singletonMethod", SymbolKind::Method, false),
+        (b"accessor", SymbolKind::Method, false),
+        (b"methodSpec", SymbolKind::Method, true),
+        (b"macro", SymbolKind::Macro, false),
+        (b"define", SymbolKind::Macro, false),
+        (b"typedef", SymbolKind::Type, false),
+        (b"struct", SymbolKind::Type, false),
+        (b"union", SymbolKind::Type, false),
+        (b"enum", SymbolKind::Type, false),
+        (b"type", SymbolKind::Type, false),
+        (b"alias", SymbolKind::Type, false),
+        (b"typealias", SymbolKind::Type, false),
+        (b"trait", SymbolKind::Type, false),
+        (b"talias", SymbolKind::Type, false),
+        (b"class", SymbolKind::Class, false),
+        (b"interface", SymbolKind::Class, false),
+        (b"object", SymbolKind::Class, false),
+        (b"protocol", SymbolKind::Class, false),
+        (b"record", SymbolKind::Class, false),
+        (b"enumerator", SymbolKind::Constant, false),
+        (b"enumConstant", SymbolKind::Constant, false),
+        (b"constant", SymbolKind::Constant, false),
+        (b"const", SymbolKind::Constant, false),
+        (b"member", SymbolKind::Field, false),
+        (b"field", SymbolKind::Field, false),
+        (b"property", SymbolKind::Field, false),
+        (b"attribute", SymbolKind::Field, false),
+        (b"variable", SymbolKind::Variable, false),
+        (b"var", SymbolKind::Variable, false),
+        (b"externvar", SymbolKind::Variable, true),
+        (b"namespace", SymbolKind::Module, false),
+        (b"module", SymbolKind::Module, false),
+        (b"package", SymbolKind::Module, false),
+        (b"target", SymbolKind::Target, false),
     ];
     let kind = kind?;
     if SKIP.contains(&kind) {
         return None;
     }
-    Some(MAP.iter().find(|m| m.0 == kind).map_or((SYM_VARIABLE, false), |m| (m.1, m.2)))
+    Some(MAP.iter().find(|m| m.0 == kind).map_or((SymbolKind::Variable, false), |m| (m.1, m.2)))
 }
 
 /// The source line from a ctags pattern "/^line$/"
@@ -404,7 +393,8 @@ fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
             let Some(file) = current.as_deref().and_then(|c| inner.files.get_mut(c)) else {
                 continue;
             };
-            let mut sym = CodeSymbol::new(f[5], atoi(f[1]), atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
+            let Some(kind) = SymbolKind::from_index(atoi(f[1])) else { continue };
+            let mut sym = CodeSymbol::new(f[5], kind, atoi(f[2]) != 0, atoi(f[3]), atoi(f[4]), f[6]);
             if !f[7].is_empty() {
                 sym.signature = Some(glib::cstring(f[7]));
             }
@@ -437,7 +427,7 @@ fn save_cache(index: &CodeTagsIndex, inner: &Inner) {
         out.push(b'\n');
         for s in &f.symbols {
             out.extend_from_slice(
-                format!("S\t{}\t{}\t{}\t{}\t", s.kind, s.declaration as u8, s.line, s.column).as_bytes(),
+                format!("S\t{}\t{}\t{}\t{}\t", s.kind as i32, s.declaration as u8, s.line, s.column).as_bytes(),
             );
             // %s: a field stops at a NUL
             for (k, field) in [Some(&s.name), Some(&s.text), s.signature.as_ref()].into_iter().enumerate() {
@@ -556,7 +546,7 @@ impl CodeTagsIndex {
 
     /// The number of symbols whose name starts with prefix (ASCII case
     /// ignored), those of the files skip accepts left out; counts
-    /// (CODE_SYM_N_KINDS entries) gets the numbers by kind added
+    /// (by SymbolKind) gets the numbers by kind added
     pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&CStr) -> bool, counts: &mut [c_uint]) -> c_uint {
         let mut total = 0;
         let mut inner = self.lock();
@@ -569,11 +559,8 @@ impl CodeTagsIndex {
                 if skip(&r.path) {
                     continue;
                 }
-                let kind = r.symbol.kind as c_uint;
-                if kind < SYM_N_KINDS {
-                    if let Some(c) = counts.get_mut(kind as usize) {
-                        *c += 1;
-                    }
+                if let Some(c) = counts.get_mut(r.symbol.kind as usize) {
+                    *c += 1;
                 }
                 total += 1;
             }

@@ -1,52 +1,57 @@
 //! Language server commands (code/lsp_config.rs)
 #![forbid(unsafe_code)]
 
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::*;
 use crate::glib::{self, path_bytes, path_from_bytes};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// A language's key in lsp.ini and its candidate command lines, best first
 struct ServerDefaults {
-    lang: c_int,
+    lang: CodeLang,
     key: &'static CStr,
     defaults: &'static [&'static str],
 }
 
 const SERVERS: [ServerDefaults; 22] = [
-    ServerDefaults { lang: LANG_C, key: c"c", defaults: &["clangd"] },
-    ServerDefaults { lang: LANG_CPP, key: c"cpp", defaults: &["clangd"] },
-    ServerDefaults { lang: LANG_OBJC, key: c"objective-c", defaults: &["clangd"] },
-    ServerDefaults { lang: LANG_JAVA, key: c"java", defaults: &["jdtls"] },
-    ServerDefaults { lang: LANG_CSHARP, key: c"csharp", defaults: &["csharp-ls", "OmniSharp -lsp"] },
+    ServerDefaults { lang: CodeLang::C, key: c"c", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Cpp, key: c"cpp", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Objc, key: c"objective-c", defaults: &["clangd"] },
+    ServerDefaults { lang: CodeLang::Java, key: c"java", defaults: &["jdtls"] },
+    ServerDefaults { lang: CodeLang::Csharp, key: c"csharp", defaults: &["csharp-ls", "OmniSharp -lsp"] },
     ServerDefaults {
-        lang: LANG_PYTHON,
+        lang: CodeLang::Python,
         key: c"python",
         defaults: &["pylsp", "pyright-langserver --stdio", "jedi-language-server"],
     },
-    ServerDefaults { lang: LANG_SHELL, key: c"shellscript", defaults: &["bash-language-server start"] },
-    ServerDefaults { lang: LANG_JS, key: c"javascript", defaults: &["typescript-language-server --stdio"] },
-    ServerDefaults { lang: LANG_GO, key: c"go", defaults: &["gopls"] },
-    ServerDefaults { lang: LANG_RUST, key: c"rust", defaults: &["rust-analyzer"] },
-    ServerDefaults { lang: LANG_LUA, key: c"lua", defaults: &["lua-language-server"] },
-    ServerDefaults { lang: LANG_RUBY, key: c"ruby", defaults: &["solargraph stdio", "ruby-lsp"] },
-    ServerDefaults { lang: LANG_PHP, key: c"php", defaults: &["intelephense --stdio", "phpactor language-server"] },
-    ServerDefaults { lang: LANG_PERL, key: c"perl", defaults: &["pls"] },
-    ServerDefaults { lang: LANG_KOTLIN, key: c"kotlin", defaults: &["kotlin-language-server"] },
-    ServerDefaults { lang: LANG_SWIFT, key: c"swift", defaults: &["sourcekit-lsp"] },
-    ServerDefaults { lang: LANG_SCALA, key: c"scala", defaults: &["metals"] },
-    ServerDefaults { lang: LANG_DART, key: c"dart", defaults: &["dart language-server"] },
-    ServerDefaults { lang: LANG_HASKELL, key: c"haskell", defaults: &["haskell-language-server-wrapper --lsp"] },
-    ServerDefaults { lang: LANG_ELIXIR, key: c"elixir", defaults: &["elixir-ls"] },
-    ServerDefaults { lang: LANG_ERLANG, key: c"erlang", defaults: &["erlang_ls"] },
-    ServerDefaults { lang: LANG_LATEX, key: c"latex", defaults: &["texlab"] },
+    ServerDefaults { lang: CodeLang::Shell, key: c"shellscript", defaults: &["bash-language-server start"] },
+    ServerDefaults { lang: CodeLang::Js, key: c"javascript", defaults: &["typescript-language-server --stdio"] },
+    ServerDefaults { lang: CodeLang::Go, key: c"go", defaults: &["gopls"] },
+    ServerDefaults { lang: CodeLang::Rust, key: c"rust", defaults: &["rust-analyzer"] },
+    ServerDefaults { lang: CodeLang::Lua, key: c"lua", defaults: &["lua-language-server"] },
+    ServerDefaults { lang: CodeLang::Ruby, key: c"ruby", defaults: &["solargraph stdio", "ruby-lsp"] },
+    ServerDefaults {
+        lang: CodeLang::Php,
+        key: c"php",
+        defaults: &["intelephense --stdio", "phpactor language-server"],
+    },
+    ServerDefaults { lang: CodeLang::Perl, key: c"perl", defaults: &["pls"] },
+    ServerDefaults { lang: CodeLang::Kotlin, key: c"kotlin", defaults: &["kotlin-language-server"] },
+    ServerDefaults { lang: CodeLang::Swift, key: c"swift", defaults: &["sourcekit-lsp"] },
+    ServerDefaults { lang: CodeLang::Scala, key: c"scala", defaults: &["metals"] },
+    ServerDefaults { lang: CodeLang::Dart, key: c"dart", defaults: &["dart language-server"] },
+    ServerDefaults { lang: CodeLang::Haskell, key: c"haskell", defaults: &["haskell-language-server-wrapper --lsp"] },
+    ServerDefaults { lang: CodeLang::Elixir, key: c"elixir", defaults: &["elixir-ls"] },
+    ServerDefaults { lang: CodeLang::Erlang, key: c"erlang", defaults: &["erlang_ls"] },
+    ServerDefaults { lang: CodeLang::Latex, key: c"latex", defaults: &["texlab"] },
 ];
 
-fn defaults_of(lang: c_int) -> Option<&'static ServerDefaults> {
+fn defaults_of(lang: CodeLang) -> Option<&'static ServerDefaults> {
     SERVERS.iter().find(|d| d.lang == lang)
 }
 
 /// The key of lang in lsp.ini ("c", "python"...), None without a server
-pub fn lsp_config_key(lang: c_int) -> Option<&'static CStr> {
+pub fn lsp_config_key(lang: CodeLang) -> Option<&'static CStr> {
     defaults_of(lang).map(|d| d.key)
 }
 
@@ -80,9 +85,9 @@ fn configured(config_path: Option<&[u8]>, key: &CStr) -> Option<Vec<u8>> {
 }
 
 /// The configured line for lang (C++ and Objective-C fall back to "c")
-fn configured_line(d: &ServerDefaults, lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
+fn configured_line(d: &ServerDefaults, lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
     configured(config_path, d.key).or_else(|| {
-        let c_family = code_lang_family(lang) == LANG_C && lang != LANG_C;
+        let c_family = code_lang_family(lang) == CodeLang::C && lang != CodeLang::C;
         if c_family {
             configured(config_path, c"c")
         } else {
@@ -94,7 +99,7 @@ fn configured_line(d: &ServerDefaults, lang: c_int, config_path: Option<&[u8]>) 
 /// The command lines to try for lang, best first (for a remote machine):
 /// the configured one, else the defaults; None when there is no server or
 /// it is disabled
-pub fn lsp_config_command_lines(lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+pub fn lsp_config_command_lines(lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
     let d = defaults_of(lang)?;
     match configured_line(d, lang, config_path) {
         Some(line) if line.is_empty() => None,
@@ -105,7 +110,7 @@ pub fn lsp_config_command_lines(lang: c_int, config_path: Option<&[u8]>) -> Opti
 
 /// The argv of the server of lang: the configured command line, else the
 /// first default installed, its program as a full path; None when none is
-pub fn lsp_config_command(lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+pub fn lsp_config_command(lang: CodeLang, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
     let d = defaults_of(lang)?;
     match configured_line(d, lang, config_path) {
         Some(line) if line.is_empty() => None,

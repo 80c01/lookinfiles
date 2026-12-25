@@ -14,6 +14,7 @@ use crate::code::code_edits::code_edits_apply;
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_lint::{code_lint_check, code_lint_source_name};
 use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_actions::{
     lsp_params_code_action, lsp_params_execute_command, lsp_params_formatting, lsp_params_range_formatting,
     lsp_parse_apply_edit, lsp_parse_code_action, lsp_parse_code_actions, lsp_parse_text_edits, LspCodeAction,
@@ -106,8 +107,6 @@ pub type CodeIntelResultFn = Box<dyn FnOnce(App, &Tab, Option<&JsonValue>, bool)
 const RESTART_DELAY_US: i64 = 60 * 1_000_000;
 const SYNC_DELAY_MS: u64 = 600;
 const SYNC_TIMER_KEY: &str = "code-intel-sync";
-/// CODE_LANG_NONE
-const LANG_NONE: c_int = 0;
 // LspClientState
 const CLIENT_STARTING: c_int = 0;
 const CLIENT_READY: c_int = 1;
@@ -137,10 +136,10 @@ type Command = Option<Vec<Vec<u8>>>;
 
 #[derive(Default)]
 struct CodeIntel {
-    servers: HashMap<Vec<u8>, Server>,        // "root\ncommand" -> Server
-    commands: HashMap<c_int, Command>,        // CodeLang -> argv
-    remote_commands: HashMap<c_int, Command>, // CodeLang -> command lines tried on a remote machine
-    remote_roots: HashMap<Vec<u8>, Vec<u8>>,  // a machine's folder seen here -> its absolute path there
+    servers: HashMap<Vec<u8>, Server>,           // "root\ncommand" -> Server
+    commands: HashMap<CodeLang, Command>,        // CodeLang -> argv
+    remote_commands: HashMap<CodeLang, Command>, // CodeLang -> command lines tried on a remote machine
+    remote_roots: HashMap<Vec<u8>, Vec<u8>>,     // a machine's folder seen here -> its absolute path there
 }
 
 enum Func {
@@ -168,10 +167,10 @@ fn intel(app: App, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
     }
 }
 
-fn tab_lang(tab: &Tab) -> c_int {
+fn tab_lang(tab: &Tab) -> CodeLang {
     match tab_path(tab) {
         Some(path) if tab.mode.get() != EditorMode::Orgmode => code_lang_from_name(&path),
-        _ => LANG_NONE,
+        _ => CodeLang::None,
     }
 }
 
@@ -190,9 +189,9 @@ fn lsp_ini() -> Vec<u8> {
 
 /// The value of lang in table (looked up once per session with read)
 fn cached(
-    table: &mut HashMap<c_int, Command>,
-    lang: c_int,
-    read: fn(c_int, Option<&[u8]>) -> Option<Vec<Vec<u8>>>,
+    table: &mut HashMap<CodeLang, Command>,
+    lang: CodeLang,
+    read: fn(CodeLang, Option<&[u8]>) -> Option<Vec<Vec<u8>>>,
 ) -> Command {
     table.entry(lang).or_insert_with(|| read(lang, Some(&lsp_ini()))).clone()
 }
@@ -201,7 +200,7 @@ fn cached(
 /// a remote machine
 fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
     let lang = tab_lang(tab);
-    if lang == LANG_NONE {
+    if lang == CodeLang::None {
         return None;
     }
     let mut ci = ci.borrow_mut();
@@ -289,7 +288,7 @@ fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
     let Some(ServerKey { key, argv, root }) = server_key(&ci, tab) else {
         if start && vfs_is_remote(&tab_path(tab).unwrap_or_default()) {
             let lang = tab_lang(tab);
-            remote_trace(|| format!("lsp: no server for this remote file (language {lang})"));
+            remote_trace(|| format!("lsp: no server for this remote file (language {lang:?})"));
         }
         return None;
     };

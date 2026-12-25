@@ -1,9 +1,9 @@
 //! code_outline_tree: Markdown headings, the outline tree (nesting,
 //! groups) and the entry at a line.
 
-use crate::support::code_types::*;
 use crate::support::Suite;
 use lookin::code::code_outline_tree::*;
+use lookin::code::code_symbol::SymbolKind;
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -94,7 +94,7 @@ fn entry_new(
     name: &str,
     detail: Option<&str>,
     container: Option<&str>,
-    kind: c_int,
+    kind: SymbolKind,
     line: c_int,
     column: c_int,
 ) -> CodeOutlineEntry {
@@ -108,13 +108,13 @@ fn add(a: &mut Vec<CodeOutlineEntry>, e: CodeOutlineEntry) {
 fn sample_symbols() -> Vec<CodeOutlineEntry> {
     let mut e = Vec::new();
     let e = &mut e;
-    add(e, entry_new("main", Some("int main()"), None, CODE_SYM_FUNCTION, 40, 4));
-    add(e, entry_new("Point", None, None, CODE_SYM_TYPE, 2, 7));
-    add(e, entry_new("x", Some("int"), Some("Point"), CODE_SYM_FIELD, 3, 8));
-    add(e, entry_new("y", Some("int"), Some("Point"), CODE_SYM_FIELD, 4, 8));
-    add(e, entry_new("MAX", None, None, CODE_SYM_MACRO, 0, 8));
-    add(e, entry_new("helper", None, None, CODE_SYM_FUNCTION, 10, 5));
-    add(e, entry_new("orphan", None, Some("Missing"), CODE_SYM_FIELD, 12, 0));
+    add(e, entry_new("main", Some("int main()"), None, SymbolKind::Function, 40, 4));
+    add(e, entry_new("Point", None, None, SymbolKind::Type, 2, 7));
+    add(e, entry_new("x", Some("int"), Some("Point"), SymbolKind::Field, 3, 8));
+    add(e, entry_new("y", Some("int"), Some("Point"), SymbolKind::Field, 4, 8));
+    add(e, entry_new("MAX", None, None, SymbolKind::Macro, 0, 8));
+    add(e, entry_new("helper", None, None, SymbolKind::Function, 10, 5));
+    add(e, entry_new("orphan", None, Some("Missing"), SymbolKind::Field, 12, 0));
     code_outline_sort(e);
     std::mem::take(e)
 }
@@ -145,7 +145,7 @@ fn entry_at_line() {
     assert_eq!(at_line(&e, 20), 5);
     assert_eq!(at_line(&e, 99), 6);
     let mut late = Vec::new();
-    add(&mut late, entry_new("f", None, None, CODE_SYM_FUNCTION, 5, 0));
+    add(&mut late, entry_new("f", None, None, SymbolKind::Function, 5, 0));
     assert_eq!(at_line(&late, 2), -1);
 }
 

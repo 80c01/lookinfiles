@@ -1,17 +1,16 @@
 //! code_index: project files and the definition lookup of the built-in
 //! code index, on temporary projects.
 
-use crate::support::code_types::{
-    kind_bit, CODE_LANG_C, CODE_LANG_PYTHON, CODE_SYM_FUNCTION, CODE_SYM_KINDS_ALL, CODE_SYM_MACRO, CODE_SYM_N_KINDS,
-    CODE_SYM_TYPE,
-};
+use crate::support::code_types::{kind_bit, CODE_SYM_KINDS_ALL, CODE_SYM_N_KINDS};
 use crate::support::{set_contents, tmp_dir, Suite};
 use gtk4::gio::prelude::*;
 use lookin::code::code_index::{
     code_index_all_files, code_index_find, code_index_project_files, code_index_project_root, code_index_references,
     code_index_search_symbols, CodeMatch, CodeQuery, CodeTexts,
 };
-use std::ffi::{c_int, c_uint};
+use lookin::code::code_symbol::CodeLang;
+use lookin::code::code_symbol::SymbolKind;
+use std::ffi::c_uint;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -83,7 +82,7 @@ fn matches_of(root: &str, m: &[CodeMatch]) -> String {
     s
 }
 
-fn project_files(root: &str, lang: c_int, truncated: Option<&mut bool>) -> Vec<Vec<u8>> {
+fn project_files(root: &str, lang: CodeLang, truncated: Option<&mut bool>) -> Vec<Vec<u8>> {
     let (files, cut) = code_index_project_files(Some(root.as_bytes()), lang, None);
     if let Some(t) = truncated {
         *t = cut;
@@ -110,11 +109,11 @@ fn project_root() {
 fn walk_files() {
     let root = make_project();
     let mut truncated = true;
-    let files = project_files(&root, CODE_LANG_C, Some(&mut truncated));
+    let files = project_files(&root, CodeLang::C, Some(&mut truncated));
     // Hidden and build directories are skipped, Python is another family
     assert_eq!(list_of(&root, &files), "include/shop.h src/extra/other.c src/main.c src/shop.c");
     assert!(!truncated);
-    let files = project_files(&root, CODE_LANG_PYTHON, None);
+    let files = project_files(&root, CodeLang::Python, None);
     assert_eq!(list_of(&root, &files), "tools/gen.py");
     // Every language (quick open, text search), still without hidden and build directories
     let (files, _) = code_index_all_files(Some(root.as_bytes()), None);
@@ -129,7 +128,7 @@ fn git_files() {
     let project = root_of(&format!("{root}/src/main.c")).unwrap();
     let canon = String::from_utf8(lookin::glib::canonicalize_filename(root.as_bytes(), None)).unwrap();
     assert_eq!(project, canon);
-    let files = project_files(&project, CODE_LANG_C, None);
+    let files = project_files(&project, CodeLang::C, None);
     // Untracked files are listed, ignored ones are not; build/ is listed
     // (not ignored by this repository)
     assert_eq!(list_of(&project, &files), ".cache/hidden.c build/generated.c include/shop.h src/main.c src/shop.c");
@@ -139,7 +138,7 @@ fn git_files() {
 fn query<'a>(name: &'a str, origin: Option<&'a str>, texts: Option<&'a CodeTexts>) -> CodeQuery<'a> {
     CodeQuery {
         name: name.as_bytes(),
-        lang: CODE_LANG_C,
+        lang: CodeLang::C,
         declaration: false,
         origin_path: origin.map(str::as_bytes),
         texts,
@@ -149,7 +148,7 @@ fn query<'a>(name: &'a str, origin: Option<&'a str>, texts: Option<&'a CodeTexts
 
 fn find_ranking() {
     let root = make_project();
-    let files = project_files(&root, CODE_LANG_C, None);
+    let files = project_files(&root, CodeLang::C, None);
     let origin = format!("{root}/src/main.c");
     let mut q = query("shop_total", Some(&origin), None);
     let m = find(&q, &files);
@@ -168,7 +167,7 @@ fn find_ranking() {
 
 fn find_open_buffers() {
     let root = make_project();
-    let files = project_files(&root, CODE_LANG_C, None);
+    let files = project_files(&root, CodeLang::C, None);
     let origin = format!("{root}/src/main.c");
     let shop = format!("{root}/src/shop.c");
     let fresh = format!("{root}/notes/draft.c");
@@ -195,7 +194,7 @@ fn find_open_buffers() {
 
 fn find_cancelled() {
     let root = make_project();
-    let files = project_files(&root, CODE_LANG_C, None);
+    let files = project_files(&root, CodeLang::C, None);
     let q = query("shop_total", None, None);
     let c = gtk4::gio::Cancellable::new();
     c.cancel();
@@ -206,10 +205,10 @@ fn find_cancelled() {
 
 fn references() {
     let root = make_project();
-    let files = project_files(&root, CODE_LANG_C, None);
+    let files = project_files(&root, CodeLang::C, None);
     let origin = format!("{root}/src/main.c");
     let (refs, truncated) =
-        code_index_references(b"shop_total", CODE_LANG_C, Some(origin.as_bytes()), None, &files, None);
+        code_index_references(b"shop_total", CodeLang::C, Some(origin.as_bytes()), None, &files, None);
     assert!(!truncated);
     let mut s = String::new();
     for r in &refs {
@@ -222,7 +221,7 @@ fn references() {
     // Whole words only; open buffers instead of files
     let mut texts = CodeTexts::new();
     texts.insert(origin.clone().into_bytes(), b"int shop_total_x;\nshop_total();\tshop_total;\n".to_vec());
-    let (refs, _) = code_index_references(b"shop_total", CODE_LANG_C, Some(origin.as_bytes()), Some(&texts), &[], None);
+    let (refs, _) = code_index_references(b"shop_total", CodeLang::C, Some(origin.as_bytes()), Some(&texts), &[], None);
     assert_eq!(refs.len(), 2);
     let first = &refs[1];
     assert_eq!(first.line, 1);
@@ -238,20 +237,20 @@ fn search(
     limit: c_uint,
     counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>,
 ) -> Vec<CodeMatch> {
-    code_index_search_symbols(q.as_bytes(), kinds, CODE_LANG_C, None, None, Some(files), limit, None, counts).0
+    code_index_search_symbols(q.as_bytes(), kinds, CodeLang::C, None, None, Some(files), limit, None, counts).0
 }
 
 fn symbol_name(m: &CodeMatch) -> String {
     m.symbol.name.to_str().unwrap().to_string()
 }
 
-fn symbol_kind(m: &CodeMatch) -> c_int {
+fn symbol_kind(m: &CodeMatch) -> SymbolKind {
     m.symbol.kind
 }
 
 fn search_symbols() {
     let root = make_project();
-    let files = project_files(&root, CODE_LANG_C, None);
+    let files = project_files(&root, CodeLang::C, None);
     let hits = search("shop", CODE_SYM_KINDS_ALL, &files, 50, None);
     assert!(hits.len() >= 2);
     // Exact/prefix definitions appear before declarations
@@ -267,21 +266,21 @@ fn search_symbols() {
 
     // Counts per kind: every match, whatever the kinds asked for and the limit
     let mut counts = [0; CODE_SYM_N_KINDS];
-    let hits = search("shop", kind_bit(CODE_SYM_MACRO), &files, 1, Some(&mut counts));
+    let hits = search("shop", kind_bit(SymbolKind::Macro), &files, 1, Some(&mut counts));
     assert_eq!(hits.len(), 1);
     assert_eq!(symbol_name(&hits[0]), "SHOP_H");
-    assert_eq!(counts[CODE_SYM_MACRO as usize], 1); // SHOP_H (any case)
-    assert!(counts[CODE_SYM_FUNCTION as usize] >= 2); // shop_total, not in the result
-    assert!(counts[CODE_SYM_TYPE as usize] >= 1); // Shop
-                                                  // Kinds: only those asked for, the limit counted after the filter
-    let hits = search("", kind_bit(CODE_SYM_MACRO), &files, 50, None);
+    assert_eq!(counts[SymbolKind::Macro as usize], 1); // SHOP_H (any case)
+    assert!(counts[SymbolKind::Function as usize] >= 2); // shop_total, not in the result
+    assert!(counts[SymbolKind::Type as usize] >= 1); // Shop
+                                                     // Kinds: only those asked for, the limit counted after the filter
+    let hits = search("", kind_bit(SymbolKind::Macro), &files, 50, None);
     assert!(!hits.is_empty());
     for m in &hits {
-        assert_eq!(symbol_kind(m), CODE_SYM_MACRO);
+        assert_eq!(symbol_kind(m), SymbolKind::Macro);
     }
-    let hits = search("shop", kind_bit(CODE_SYM_FUNCTION) | kind_bit(CODE_SYM_MACRO), &files, 50, None);
+    let hits = search("shop", kind_bit(SymbolKind::Function) | kind_bit(SymbolKind::Macro), &files, 50, None);
     for m in &hits {
-        assert!(symbol_kind(m) == CODE_SYM_FUNCTION || symbol_kind(m) == CODE_SYM_MACRO);
+        assert!(symbol_kind(m) == SymbolKind::Function || symbol_kind(m) == SymbolKind::Macro);
     }
 
     // Limit honoured

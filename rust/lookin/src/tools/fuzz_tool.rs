@@ -238,7 +238,7 @@ fn read_all(path: &Path, name: &str, data: &[u8]) {
 
 /// The parsers of text (valid UTF-8, as the callers give it)
 fn read_text(text: &[u8]) {
-    for lang in 0..=crate::code::code_symbol::CODE_LANG_LAST {
+    for lang in crate::code::code_symbol::CodeLang::ALL {
         let _ = crate::code::code_scan::code_scan_text(text, lang, None);
     }
     let _ = crate::code::code_scan_tex::code_outline_tex(text);

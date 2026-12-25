@@ -16,6 +16,7 @@ use crate::code::code_index::{
 };
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
+use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::{
     code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_word_at,
 };
@@ -43,8 +44,6 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
 const CODE_NAV_HISTORY: c_uint = 100;
-/// CODE_LANG_NONE
-const LANG_NONE: c_int = 0;
 
 /// CodeNavMessageFunc
 pub type CodeNavMessageFunc = Option<fn(tab: &Tab, message: &CStr)>;
@@ -69,7 +68,7 @@ type TagsIndexes = Arc<Mutex<HashMap<Vec<u8>, Arc<CodeTagsIndex>>>>;
 struct Lookup {
     origin: Vec<u8>, // canonical path of the origin file
     name: Vec<u8>,
-    lang: c_int,
+    lang: CodeLang,
     declaration: bool,
     at_cursor: bool, // the name is the word under the cursor
     line: c_int,     // cursor: line and byte index of the word start
@@ -121,14 +120,14 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
     buffer.text(&s, &e, true).as_bytes().to_vec()
 }
 
-/// The language of a tab's text (CODE_LANG_NONE: not code)
-fn tab_lang(tab: &Tab) -> c_int {
+/// The language of a tab's text (CodeLang::None: not code)
+fn tab_lang(tab: &Tab) -> CodeLang {
     let Some(buffer) = tab_buffer(tab).filter(|_| tab.mode.get() != EditorMode::Orgmode) else {
-        return LANG_NONE;
+        return CodeLang::None;
     };
     let name = tab_path_or_name(tab).unwrap_or_default();
     let lang = code_lang_from_name(&name);
-    if lang != LANG_NONE {
+    if lang != CodeLang::None {
         return lang;
     }
     // Scripts without extension: the #! line
@@ -153,7 +152,7 @@ pub fn code_nav_backend_label(tab: &Tab) -> Option<Vec<u8>> {
 
 /// Whether the tab shows source code of a language the index knows
 pub fn code_nav_is_code(tab: &Tab) -> bool {
-    tab_path(tab).is_some() && tab_lang(tab) != LANG_NONE
+    tab_path(tab).is_some() && tab_lang(tab) != CodeLang::None
 }
 
 /// Cursor of a buffer: line and byte index
@@ -237,8 +236,9 @@ fn lookup_thread(lk: Lookup, cancel: &gio::Cancellable) -> Answer {
             // Documentation comment of the best match, from its buffer or file
             if let Some(text) = file_text(&lk.texts, &best.path) {
                 let lang = code_lang_from_name(best.path.as_bytes());
-                doc = code_scan_doc_comment(&text, if lang != LANG_NONE { lang } else { lk.lang }, best.symbol.line)
-                    .map(|d| g::cstring(&d));
+                doc =
+                    code_scan_doc_comment(&text, if lang != CodeLang::None { lang } else { lk.lang }, best.symbol.line)
+                        .map(|d| g::cstring(&d));
             }
         }
     }
@@ -270,7 +270,7 @@ fn on_preview_click(
     }
     // Only a source file shown as text (not rendered, not a summary)
     let Some(path) = preview_state::path(app) else { return };
-    if preview_state_kind(app) != FileKind::Text || code_lang_from_name(&path) == LANG_NONE {
+    if preview_state_kind(app) != FileKind::Text || code_lang_from_name(&path) == CodeLang::None {
         return;
     }
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);

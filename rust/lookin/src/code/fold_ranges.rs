@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use std::ffi::c_int;
 
 /// At most this many ranges are kept (the outermost first)
@@ -18,25 +19,6 @@ const STYLE_BRACES: c_int = 1;
 const STYLE_BRACES_HASH: c_int = 2;
 const STYLE_MARKDOWN: c_int = 3;
 const STYLE_LATEX: c_int = 4;
-
-// CodeLang (code_symbol.rs)
-const LANG_C: c_int = 1;
-const LANG_CPP: c_int = 2;
-const LANG_JAVA: c_int = 3;
-const LANG_CSHARP: c_int = 4;
-const LANG_JS: c_int = 7;
-const LANG_GO: c_int = 8;
-const LANG_RUST: c_int = 9;
-const LANG_OBJC: c_int = 13;
-const LANG_PHP: c_int = 14;
-const LANG_PERL: c_int = 15;
-const LANG_KOTLIN: c_int = 16;
-const LANG_SWIFT: c_int = 17;
-const LANG_SCALA: c_int = 18;
-const LANG_DART: c_int = 19;
-const LANG_R: c_int = 24;
-const LANG_TCL: c_int = 25;
-const LANG_LATEX: c_int = 26;
 
 /// FoldRange
 #[repr(C)]
@@ -66,10 +48,21 @@ pub fn fold_style_for_name(name: Option<&[u8]>) -> c_int {
         }
     }
     match code_lang_from_name(n) {
-        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_JS | LANG_GO | LANG_RUST | LANG_OBJC | LANG_PHP
-        | LANG_KOTLIN | LANG_SWIFT | LANG_SCALA | LANG_DART => STYLE_BRACES,
-        LANG_PERL | LANG_R | LANG_TCL => STYLE_BRACES_HASH,
-        LANG_LATEX => STYLE_LATEX,
+        CodeLang::C
+        | CodeLang::Cpp
+        | CodeLang::Java
+        | CodeLang::Csharp
+        | CodeLang::Js
+        | CodeLang::Go
+        | CodeLang::Rust
+        | CodeLang::Objc
+        | CodeLang::Php
+        | CodeLang::Kotlin
+        | CodeLang::Swift
+        | CodeLang::Scala
+        | CodeLang::Dart => STYLE_BRACES,
+        CodeLang::Perl | CodeLang::R | CodeLang::Tcl => STYLE_BRACES_HASH,
+        CodeLang::Latex => STYLE_LATEX,
         _ => STYLE_INDENT,
     }
 }

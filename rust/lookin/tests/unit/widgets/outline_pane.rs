@@ -15,6 +15,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::code::code_outline_tree::*;
+use lookin::code::code_symbol::SymbolKind;
 use lookin::core::nav_keys::NavStyle;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
@@ -37,9 +38,6 @@ pub const SUITE: Suite = Suite {
 
 // NavStyle (nav_keys.rs)
 // CodeSymbolKind (code_symbol.rs)
-const CODE_SYM_FUNCTION: c_int = 0;
-const CODE_SYM_METHOD: c_int = 1;
-const CODE_SYM_TYPE: c_int = 3;
 
 /// What the callbacks see and record
 struct Shared {
@@ -81,7 +79,7 @@ fn entry_new(
     name: &str,
     detail: Option<&str>,
     container: Option<&str>,
-    kind: c_int,
+    kind: SymbolKind,
     line: c_int,
     column: c_int,
 ) -> CodeOutlineEntry {
@@ -97,11 +95,11 @@ fn add(a: &mut Vec<CodeOutlineEntry>, e: CodeOutlineEntry) {
 fn symbols() -> Rc<Vec<CodeOutlineEntry>> {
     let mut a = Vec::new();
     let a = &mut a;
-    add(a, entry_new("parse", Some("int (void)"), None, CODE_SYM_FUNCTION, 0, 0));
-    add(a, entry_new("Parser", None, None, CODE_SYM_TYPE, 2, 0));
-    add(a, entry_new("read", None, Some("Parser"), CODE_SYM_METHOD, 4, 0));
-    add(a, entry_new("main", None, None, CODE_SYM_FUNCTION, 8, 0));
-    add(a, entry_new("draw", None, None, CODE_SYM_FUNCTION, 8, 10));
+    add(a, entry_new("parse", Some("int (void)"), None, SymbolKind::Function, 0, 0));
+    add(a, entry_new("Parser", None, None, SymbolKind::Type, 2, 0));
+    add(a, entry_new("read", None, Some("Parser"), SymbolKind::Method, 4, 0));
+    add(a, entry_new("main", None, None, SymbolKind::Function, 8, 0));
+    add(a, entry_new("draw", None, None, SymbolKind::Function, 8, 10));
     code_outline_sort(a);
     Rc::new(std::mem::take(a))
 }

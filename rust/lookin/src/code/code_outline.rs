@@ -12,6 +12,7 @@ use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, C
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
 use crate::code::code_symbol::code_lang_from_name;
+use crate::code::code_symbol::CodeLang;
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
@@ -22,14 +23,10 @@ use crate::gettext::tr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::rc::Weak;
 use std::time::Duration;
-
-/// CODE_LANG_NONE, CODE_LANG_LATEX
-const LANG_NONE: c_int = 0;
-const LANG_LATEX: c_int = 26;
 
 /// A server that has not answered by then (starting, indexing, hung) is
 /// not waited for: the built-in scanner answers instead
@@ -96,10 +93,10 @@ fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
 // ---------------------------------------------------------------------------
 
 /// The outline of text: its Markdown headings, or its symbols of lang
-fn scan(text: &[u8], markdown: bool, lang: c_int) -> Vec<CodeOutlineEntry> {
+fn scan(text: &[u8], markdown: bool, lang: CodeLang) -> Vec<CodeOutlineEntry> {
     let mut entries = if markdown {
         code_outline_markdown(text)
-    } else if lang == LANG_LATEX {
+    } else if lang == CodeLang::Latex {
         code_outline_tex(text)
     } else {
         code_scan_text(text, lang, None)
@@ -136,7 +133,7 @@ fn start_scan(r: Req, check_tab: bool) {
     let (s, e) = buffer.bounds();
     let text = buffer.text(&s, &e, true).as_bytes().to_vec();
     let markdown = is_markdown(tab);
-    let lang = if markdown { LANG_NONE } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
+    let lang = if markdown { CodeLang::None } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
     // The worker only scans the copy of the text
     glib::MainContext::default().spawn_local(async move {
         let entries = gio::spawn_blocking(move || scan(&text, markdown, lang)).await;

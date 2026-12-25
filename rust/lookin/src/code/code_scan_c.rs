@@ -6,25 +6,10 @@
 #![forbid(unsafe_code)]
 
 use super::code_symbol::{code_text_has_word, CodeSymbol};
+use crate::code::code_symbol::CodeLang;
+use crate::code::code_symbol::SymbolKind;
 use std::cell::RefCell;
 use std::ffi::c_int;
-
-// CodeLang
-const LANG_C: c_int = 1;
-const LANG_CPP: c_int = 2;
-const LANG_JAVA: c_int = 3;
-const LANG_CSHARP: c_int = 4;
-
-// CodeSymbolKind
-const SYM_FUNCTION: c_int = 0;
-const SYM_METHOD: c_int = 1;
-const SYM_MACRO: c_int = 2;
-const SYM_TYPE: c_int = 3;
-const SYM_CLASS: c_int = 4;
-const SYM_VARIABLE: c_int = 5;
-const SYM_CONSTANT: c_int = 6;
-const SYM_FIELD: c_int = 7;
-const SYM_MODULE: c_int = 8;
 
 #[derive(Clone, Copy, PartialEq)]
 enum BlkKind {
@@ -43,7 +28,7 @@ struct Blk {
 
 struct CScan<'a> {
     text: &'a [u8],
-    lang: c_int,
+    lang: CodeLang,
     only: Option<&'a [u8]>,
     out: RefCell<&'a mut Vec<CodeSymbol>>,
     lines: Vec<usize>, // byte offset of each line start
@@ -225,7 +210,7 @@ impl CScan<'_> {
         self.lines.partition_point(|&start| start <= off).max(1) - 1
     }
 
-    fn emit_at(&self, off: usize, n: usize, kind: c_int, decl: bool) {
+    fn emit_at(&self, off: usize, n: usize, kind: SymbolKind, decl: bool) {
         let name = &self.text[off..off + n];
         if self.only.is_some_and(|only| only != name) {
             return;
@@ -238,7 +223,7 @@ impl CScan<'_> {
     }
 
     /// A name found at acc index i (identifiers are copied contiguously)
-    fn emit(&self, i: usize, n: usize, kind: c_int, decl: bool) {
+    fn emit(&self, i: usize, n: usize, kind: SymbolKind, decl: bool) {
         if n > 0 {
             self.emit_at(self.apos[i], n, kind, decl);
         }
@@ -466,9 +451,9 @@ fn function_name(s: &[u8], b: usize, e: usize) -> Option<(usize, usize, bool)> {
 /// struct / union / enum / class / interface / record keyword at depth 0:
 /// the index after the last one (0 when none), its kind, whether an enum,
 /// and the index after the last '(' at depth 0
-fn aggregate_keyword(angles: bool, lang: c_int, s: &[u8], b: usize, e: usize) -> (usize, c_int, bool, usize) {
+fn aggregate_keyword(angles: bool, lang: CodeLang, s: &[u8], b: usize, e: usize) -> (usize, SymbolKind, bool, usize) {
     let mut d = Depth::default();
-    let (mut after, mut kind, mut is_enum, mut last_paren) = (0, SYM_TYPE, false, 0);
+    let (mut after, mut kind, mut is_enum, mut last_paren) = (0, SymbolKind::Type, false, 0);
     let mut i = b;
     while i < e {
         if s[i] == b'(' && d.depth == 0 && d.angle == 0 {
@@ -484,17 +469,17 @@ fn aggregate_keyword(angles: bool, lang: c_int, s: &[u8], b: usize, e: usize) ->
         let enum_tag = is_enum && after > 0 && skip_spaces(s, after, e) == i;
         if w == b"struct" || w == b"union" {
             if !enum_tag {
-                kind = SYM_TYPE;
+                kind = SymbolKind::Type;
                 is_enum = false;
             }
             after = i + len;
         } else if w == b"enum" {
-            kind = SYM_TYPE;
+            kind = SymbolKind::Type;
             is_enum = true;
             after = i + len;
         } else if w == b"class" || w == b"interface" || w == b"record" {
             if !enum_tag {
-                kind = if lang == LANG_C { SYM_TYPE } else { SYM_CLASS };
+                kind = if lang == CodeLang::C { SymbolKind::Type } else { SymbolKind::Class };
                 is_enum = false;
             }
             after = i + len;
@@ -616,9 +601,9 @@ fn cut_initializers(s: &[u8], b: usize, e: usize) -> usize {
 impl CScan<'_> {
     /// Names of a declaration list "type a = 1, *b[2], c": each part's
     /// name. need_type: the first part must have a type before its name.
-    fn emit_names(&self, b: usize, e: usize, kind: c_int, decl: bool, need_type: bool) {
+    fn emit_names(&self, b: usize, e: usize, kind: SymbolKind, decl: bool, need_type: bool) {
         let s = &self.acc[..];
-        let bitfields = kind == SYM_FIELD && (self.lang == LANG_C || self.lang == LANG_CPP);
+        let bitfields = kind == SymbolKind::Field && (self.lang == CodeLang::C || self.lang == CodeLang::Cpp);
         let mut part = b;
         let mut d = Depth::default();
         for i in b..=e {
@@ -669,13 +654,13 @@ impl CScan<'_> {
             e -= 1;
         }
         let in_struct = self.ctx_kind() == BlkKind::Struct;
-        let var_kind = if in_struct { SYM_FIELD } else { SYM_VARIABLE };
+        let var_kind = if in_struct { SymbolKind::Field } else { SymbolKind::Variable };
         const BODY: (BlkKind, bool) = (BlkKind::Body, false);
 
         if after_close {
             // "} Name, *PName;" after a struct / enum body
             if b < e {
-                self.emit_names(b, e, if self.after_close_typedef { SYM_TYPE } else { var_kind }, false, false);
+                self.emit_names(b, e, if self.after_close_typedef { SymbolKind::Type } else { var_kind }, false, false);
             }
             return BODY;
         }
@@ -707,14 +692,14 @@ impl CScan<'_> {
             // using Name = type; (using namespace std; declares nothing)
             if let Some(eq) = top_assign(angles, s, b, e) {
                 if let Some((at, n)) = last_name(angles, s, b + flen, eq) {
-                    self.emit(at, n, SYM_TYPE, false);
+                    self.emit(at, n, SymbolKind::Type, false);
                 }
             }
             return BODY;
         }
         if first == b"namespace" {
             if let Some((at, n)) = aggregate_name(s, b + flen, e) {
-                self.emit(at, n, SYM_MODULE, false);
+                self.emit(at, n, SymbolKind::Module, false);
             }
             return (BlkKind::Scope, false);
         }
@@ -762,20 +747,20 @@ impl CScan<'_> {
 
         if is_typedef && !brace {
             match function_name(s, b, e).filter(|_| has_before_nul(s, b, b'(')) {
-                Some((at, n, _)) => self.emit(at, n, SYM_TYPE, false),
-                None => self.emit_names(b + b"typedef".len(), e, SYM_TYPE, false, true),
+                Some((at, n, _)) => self.emit(at, n, SymbolKind::Type, false),
+                None => self.emit_names(b + b"typedef".len(), e, SymbolKind::Type, false, true),
             }
             return BODY;
         }
 
         if s[b..e].contains(&b'(') {
-            let fe = if self.lang == LANG_CPP { cut_initializers(s, b, e) } else { e };
+            let fe = if self.lang == CodeLang::Cpp { cut_initializers(s, b, e) } else { e };
             if let Some((at, n, pointer)) = function_name(s, b, fe) {
                 if pointer {
                     self.emit(at, n, var_kind, is_extern);
                 } else {
                     let method = in_struct || (at >= 2 && s[at - 1] == b':' && s[at - 2] == b':');
-                    self.emit(at, n, if method { SYM_METHOD } else { SYM_FUNCTION }, !brace);
+                    self.emit(at, n, if method { SymbolKind::Method } else { SymbolKind::Function }, !brace);
                 }
                 return BODY;
             }
@@ -785,7 +770,7 @@ impl CScan<'_> {
             // C# property: public int Count { get; set; }
             if in_struct && count_tokens(angles, s, b, e) >= 2 {
                 if let Some((at, n)) = last_name(angles, s, b, e) {
-                    self.emit(at, n, SYM_FIELD, false);
+                    self.emit(at, n, SymbolKind::Field, false);
                 }
             }
             return BODY;
@@ -832,7 +817,7 @@ impl CScan<'_> {
         }
         let len = ident_len(s, i, e);
         if len > 0 && !is_keyword(&s[i..i + len]) {
-            self.emit(i, len, SYM_CONSTANT, false);
+            self.emit(i, len, SymbolKind::Constant, false);
         }
         self.acc_clear();
     }
@@ -848,7 +833,7 @@ impl CScan<'_> {
         }
         self.blocks.pop();
         // Java and C# bodies are never followed by declarator names
-        let names_follow = self.lang == LANG_C || self.lang == LANG_CPP;
+        let names_follow = self.lang == CodeLang::C || self.lang == CodeLang::Cpp;
         self.after_close = names_follow && (top.kind == BlkKind::Struct || top.kind == BlkKind::Enum);
         self.after_close_typedef = top.is_typedef;
         self.acc_clear();
@@ -863,7 +848,7 @@ impl CScan<'_> {
         let t = self.text;
         let len = t.len();
         let q = t[i];
-        if q == b'"' && self.lang == LANG_CPP && i > 0 && t[i - 1] == b'R' {
+        if q == b'"' && self.lang == CodeLang::Cpp && i > 0 && t[i - 1] == b'R' {
             // Raw string R"delim( ... )delim"
             let mut open = i + 1;
             while open < len && t[open] != b'(' && t[open] != b'\n' && open - i <= 17 {
@@ -881,7 +866,7 @@ impl CScan<'_> {
                 return len - 1;
             }
         }
-        if q == b'"' && self.lang == LANG_CSHARP && i > 0 && t[i - 1] == b'@' {
+        if q == b'"' && self.lang == CodeLang::Csharp && i > 0 && t[i - 1] == b'@' {
             // Verbatim string: no escapes, "" is a quote
             let mut j = i + 1;
             while j < len {
@@ -900,7 +885,7 @@ impl CScan<'_> {
             && i + 2 < len
             && t[i + 1] == b'"'
             && t[i + 2] == b'"'
-            && (self.lang == LANG_JAVA || self.lang == LANG_CSHARP)
+            && (self.lang == CodeLang::Java || self.lang == CodeLang::Csharp)
         {
             // Text block """ ... """
             let mut j = i + 3;
@@ -966,14 +951,14 @@ impl CScan<'_> {
             }
         } else if word == b"define"
             && !pp.skipping
-            && (self.lang == LANG_C || self.lang == LANG_CPP || self.lang == LANG_CSHARP)
+            && (self.lang == CodeLang::C || self.lang == CodeLang::Cpp || self.lang == CodeLang::Csharp)
         {
             while j < len && (t[j] == b' ' || t[j] == b'\t') {
                 j += 1;
             }
             let n = t[j..].iter().take_while(|&&c| id_char(c)).count();
             if n > 0 && id_start(t[j]) {
-                self.emit_at(j, n, SYM_MACRO, false);
+                self.emit_at(j, n, SymbolKind::Macro, false);
             }
         }
         // To the end of the line, with \ continuations and comments
@@ -1062,7 +1047,7 @@ fn scan(sc: &mut CScan) {
         } else {
             line_blank = false;
             let separator = c == b'\''
-                && lang == LANG_CPP
+                && lang == CodeLang::Cpp
                 && i > 0
                 && text[i - 1].is_ascii_hexdigit()
                 && i + 1 < len
@@ -1162,7 +1147,7 @@ fn statement_char(sc: &mut CScan, ctx: BlkKind, c: u8, i: usize) {
 
 /// Append the symbols of text to out: all of them, or only those named
 /// only_name
-pub fn code_scan_c(text: &[u8], lang: c_int, only_name: Option<&[u8]>, out: &mut Vec<CodeSymbol>) {
+pub fn code_scan_c(text: &[u8], lang: CodeLang, only_name: Option<&[u8]>, out: &mut Vec<CodeSymbol>) {
     if only_name.is_some_and(|only| !code_text_has_word(text, only, lang)) {
         return;
     }
@@ -1180,7 +1165,7 @@ pub fn code_scan_c(text: &[u8], lang: c_int, only_name: Option<&[u8]>, out: &mut
         paren: 0,
         after_close: false,
         after_close_typedef: false,
-        angles: lang == LANG_CPP || lang == LANG_JAVA || lang == LANG_CSHARP,
+        angles: lang == CodeLang::Cpp || lang == CodeLang::Java || lang == CodeLang::Csharp,
     };
     scan(&mut sc);
 }
