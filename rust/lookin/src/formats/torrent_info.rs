@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
@@ -145,14 +146,16 @@ pub struct TorrentInfo {
     pub files: Vec<(Vec<u8>, u64)>,
 }
 
-fn parse(data: &[u8]) -> Result<TorrentInfo, String> {
+fn parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
     if data.len() < 10 {
-        return Err(tr("file too small for torrent"));
+        return Err(tr("file too small for torrent").into());
     }
     let Some(Value::Dict(d)) = (Reader { data, pos: 0 }).value(0) else {
-        return Err(tr("invalid bencode root dictionary"));
+        return Err(tr("invalid bencode root dictionary").into());
     };
-    let Some(Value::Dict(info)) = d.get(&b"info"[..]) else { return Err(tr("torrent missing 'info' dictionary")) };
+    let Some(Value::Dict(info)) = d.get(&b"info"[..]) else {
+        return Err(tr("torrent missing 'info' dictionary").into());
+    };
 
     let mut trackers = Vec::new();
     let ann = get_str(&d, b"announce");
@@ -214,12 +217,12 @@ fn parse(data: &[u8]) -> Result<TorrentInfo, String> {
 }
 
 /// The torrent's metainfo, or why it cannot be read
-pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, Vec<u8>> {
-    parse(data).map_err(String::into_bytes)
+pub fn torrent_info_parse(data: &[u8]) -> Result<TorrentInfo, ParseError> {
+    parse(data)
 }
 
 /// The preview of a torrent, or why it cannot be read
-pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = torrent_info_parse(data)?;
     doc.set_layout(true, false);
     doc.field(tr("Name").as_bytes(), &i.name);

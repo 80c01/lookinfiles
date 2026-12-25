@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 
@@ -680,7 +681,7 @@ fn parse_key_values(r: &mut TReader, m: &mut ParquetMeta) {
 }
 
 /// The footer of a Parquet file (its FileMetaData), or the error message
-pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, Vec<u8>> {
+pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, ParseError> {
     let mut r = TReader { d, p: 0, bad: false, depth: 0 };
     let mut m = ParquetMeta::default();
     let (mut have_schema, mut have_keys) = (false, false);
@@ -730,7 +731,7 @@ pub fn parquet_meta_parse(d: &[u8]) -> Result<ParquetMeta, Vec<u8>> {
         }
     }
     if r.bad || !have_schema || !build_leaves(&mut m) {
-        return Err(tr("invalid Parquet footer").into_bytes());
+        return Err(tr("invalid Parquet footer").into());
     }
     // Chunks are matched to leaves by position: a row group that does not
     // have one per leaf is unusable

@@ -98,7 +98,7 @@ fn woff() {
 }
 
 fn not_a_font() {
-    assert_eq!(font_info_parse(b"hello world, not a font").err().as_deref(), Some(&b"not a font file"[..]));
+    assert_eq!(font_info_parse(b"hello world, not a font").err().unwrap().message(), "not a font file");
     // WOFF2: only the format is known
     let w2 = font_info_parse(b"wOF2\0\x01\0\0\0\0\0\0").expect("a font");
     assert_eq!(format(&w2), "WOFF2");

@@ -2,6 +2,7 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::cert_view::{cert_view_append, x509_parse};
 
 pub const SUITE: Suite = Suite {
@@ -21,7 +22,7 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(std::path::Path::new("tests/fixtures/preview").join(name)).unwrap()
 }
 
-fn append(doc: &mut Doc, data: &[u8], now: i64) -> Result<(), Vec<u8>> {
+fn append(doc: &mut Doc, data: &[u8], now: i64) -> Result<(), ParseError> {
     cert_view_append(&mut doc.writer(), data, now)
 }
 
@@ -90,10 +91,10 @@ fn chain_and_keys() {
 
 fn not_a_certificate() {
     let mut doc = Doc::new();
-    assert_eq!(append(&mut doc, b"hello\n", 0), Err(b"no certificate or key found".to_vec()));
+    assert_eq!(append(&mut doc, b"hello\n", 0), Err("no certificate or key found".to_string().into()));
     let mut damaged = Doc::new();
     let pem = b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
-    assert_eq!(append(&mut damaged, pem, 0), Err(b"not a valid X.509 certificate".to_vec()));
+    assert_eq!(append(&mut damaged, pem, 0), Err("not a valid X.509 certificate".to_string().into()));
     assert!(damaged.text().contains("Damaged certificate"));
 }
 

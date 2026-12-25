@@ -2,6 +2,7 @@
 
 use crate::support::preview_doc::{fold_id, Doc, Fold};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::json_view::{
     json_view_append, json_view_append_folded, json_view_build_tree, JsonValue, JsonViewInfo, ARRAY, OBJECT,
 };
@@ -35,7 +36,7 @@ const JSON_VIEW_MAX_LINES: usize = 10000;
 
 /// The result of a view: true when it worked, the info and the error kept
 fn done(
-    result: Result<JsonViewInfo, Vec<u8>>,
+    result: Result<JsonViewInfo, ParseError>,
     info: Option<&mut JsonViewInfo>,
     error: Option<&mut Option<String>>,
 ) -> bool {
@@ -48,7 +49,7 @@ fn done(
         }
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -166,7 +167,7 @@ fn deep_and_long() {
 }
 
 fn parse(text: &[u8]) -> Result<Box<JsonValue>, String> {
-    JsonValue::parse(text).map_err(|m| String::from_utf8(m).unwrap())
+    JsonValue::parse(text).map_err(|m| m.message().to_string())
 }
 
 fn string(v: Option<Vec<u8>>) -> Option<String> {

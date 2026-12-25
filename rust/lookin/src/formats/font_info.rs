@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::prelude::*;
@@ -168,10 +169,10 @@ struct Parsed {
     weight: u32,
 }
 
-fn parse(data: &[u8]) -> Result<Parsed, String> {
+fn parse(data: &[u8]) -> Result<Parsed, ParseError> {
     let len = data.len();
     if len < 12 {
-        return Err(tr("not a font file"));
+        return Err(tr("not a font file").into());
     }
     let mut info = Parsed { n_fonts: 1, ..Default::default() };
     let mut base = 0usize;
@@ -197,9 +198,9 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
         b"true" => info.format = b"TrueType".to_vec(),
         _ if flavor == 0x00010000 => info.format = b"TrueType".to_vec(),
         b"OTTO" => info.format = b"OpenType (CFF)".to_vec(),
-        _ => return Err(tr("not a font file")),
+        _ => return Err(tr("not a font file").into()),
     }
-    let Some(name) = find_table(data, base, woff, b"name") else { return Err(tr("font without a name table")) };
+    let Some(name) = find_table(data, base, woff, b"name") else { return Err(tr("font without a name table").into()) };
     let get = |id| get_name(&name, id);
     let mut version = get(5);
     if let Some(v) = &mut version {
@@ -228,8 +229,8 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
 }
 
 /// The details of a font in memory, or why there are none
-pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, Vec<u8>> {
-    let p = parse(bytes).map_err(String::into_bytes)?;
+pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, ParseError> {
+    let p = parse(bytes)?;
     let [family, style, full_name, version, designer, manufacturer, copyright, license, license_url] = p.names;
     Ok(FontInfo {
         format: p.format,
@@ -256,7 +257,7 @@ pub fn font_info_read_file(file: &gtk4::gio::File) -> Result<FontInfo, gtk4::gli
         return Err(invalid(tr("font file too large")));
     }
     let (data, _) = file.load_contents(gtk4::gio::Cancellable::NONE)?;
-    font_info_parse(&data).map_err(|m| invalid(crate::glib::lossy(&m)))
+    Ok(font_info_parse(&data)?)
 }
 
 /// The name of an OS/2 weight class ("Semi Bold"), None for 0

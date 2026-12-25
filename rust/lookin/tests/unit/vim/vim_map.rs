@@ -6,6 +6,7 @@ use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost};
 use lookin::vim::vim_engine_ex_cmds::ex_line;
 use lookin::vim::vim_engine_map::{map_timeout, source};
 use lookin::vim::vim_engine_state::register;
+use lookin::vim::vim_error::VimError;
 use lookin::vim::vim_map::{map_command, MapKind, Maps, MAP_INSERT, MAP_NORMAL, MAP_PENDING, MAP_VISUAL};
 use lookin::vim::vim_shared::VimShared;
 use std::cell::{Cell, RefCell};
@@ -122,7 +123,7 @@ impl VimHost for Wait {
     fn message(&self, text: &[u8], _error: bool) {
         self.messages.borrow_mut().push_str(&String::from_utf8_lossy(text));
     }
-    fn ex_command(&self, name: &[u8], _bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+    fn ex_command(&self, name: &[u8], _bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<VimError>)> {
         self.line.borrow_mut().push_str(&format!(
             "{} {};",
             String::from_utf8_lossy(name),

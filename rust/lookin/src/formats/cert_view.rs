@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::DocWriter;
@@ -612,7 +613,7 @@ fn is_certificate(label: &[u8]) -> bool {
 
 /// The certificates and keys of PEM or DER data, `now` (a Unix time)
 /// telling whether they are valid; or the error
-pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<(), Vec<u8>> {
+pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<(), ParseError> {
     let blocks = if data.len() > 1 && data[0] == 0x30 && (0x81..=0x84).contains(&data[1]) {
         // DER certificate (a SEQUENCE longer than 127 bytes)
         vec![PemBlock { label: b"CERTIFICATE".to_vec(), der: data.to_vec() }]
@@ -620,7 +621,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         pem_blocks(data)
     };
     if blocks.is_empty() {
-        return Err(tr("no certificate or key found").into_bytes());
+        return Err(tr("no certificate or key found").into());
     }
 
     let n_certs = blocks.iter().filter(|b| is_certificate(&b.label)).count() as u32;
@@ -696,7 +697,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         any = true;
     }
     if !any {
-        return Err(tr("not a valid X.509 certificate").into_bytes());
+        return Err(tr("not a valid X.509 certificate").into());
     }
     Ok(())
 }

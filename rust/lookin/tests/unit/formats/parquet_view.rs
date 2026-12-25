@@ -247,7 +247,7 @@ fn meta() {
     assert!(chunk(meta.group(0), 1).encodings & (1u32 << PARQUET_RLE_DICTIONARY) != 0);
     assert_eq!(m.keys.len(), 2);
 
-    assert_eq!(parquet_meta_parse(b"\x15\x04").err().as_deref(), Some(&b"invalid Parquet footer"[..]));
+    assert_eq!(parquet_meta_parse(b"\x15\x04").err().unwrap().message(), "invalid Parquet footer");
     assert!(meta_parse(&[]).is_none());
 }
 

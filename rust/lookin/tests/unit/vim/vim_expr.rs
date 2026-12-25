@@ -68,7 +68,7 @@ fn errors() {
         ("99999999999999999999", "E1510: Value too large"),
         ("repeat('ab', 999999999)", "E1510: Value too large"),
     ] {
-        assert_eq!(eval(text, &lookup), Err(want.to_string()), "{text}");
+        assert_eq!(eval(text, &lookup), Err(want.into()), "{text}");
     }
     assert!(eval(&"(".repeat(100_000), &lookup).is_err());
 }

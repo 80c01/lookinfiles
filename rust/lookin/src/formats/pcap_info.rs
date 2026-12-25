@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
 use crate::preview::preview_doc::{DocTable, DocWriter};
@@ -207,8 +208,8 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
     d
 }
 
-fn fail(message: String) -> Result<PcapInfo, Vec<u8>> {
-    Err(message.into_bytes())
+fn fail(message: String) -> Result<PcapInfo, ParseError> {
+    Err(message.into())
 }
 
 fn new_info(format: Vec<u8>, linktype: u32) -> PcapInfo {
@@ -271,7 +272,7 @@ impl Counter {
     }
 }
 
-fn parse_classic_pcap(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
+fn parse_classic_pcap(data: &[u8]) -> Result<PcapInfo, ParseError> {
     let len = data.len();
     if len < 24 {
         return fail(tr("file too small for PCAP header"));
@@ -319,7 +320,7 @@ fn parse_classic_pcap(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
     Ok(info)
 }
 
-fn parse_pcapng(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
+fn parse_pcapng(data: &[u8]) -> Result<PcapInfo, ParseError> {
     let len = data.len();
     if len < 32 || r32(data, false) != PCAPNG_BLOCK_SHB {
         return fail(tr("not a valid pcapng file"));
@@ -367,7 +368,7 @@ fn parse_pcapng(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
 }
 
 /// The capture's summary and first packets, or why it cannot be read
-pub fn pcap_info_parse(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
+pub fn pcap_info_parse(data: &[u8]) -> Result<PcapInfo, ParseError> {
     if data.len() < 24 {
         return fail(tr("file too small for packet capture"));
     }
@@ -379,7 +380,7 @@ pub fn pcap_info_parse(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
 }
 
 /// The preview of a capture, or why it cannot be read
-pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = pcap_info_parse(data)?;
     doc.set_layout(true, false);
     doc.field(tr("Format").as_bytes(), &i.format);

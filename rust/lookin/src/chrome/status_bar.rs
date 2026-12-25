@@ -18,7 +18,9 @@ use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{ctr, ntr, tr, tr_static};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
 use crate::git::git_state::git_state_in;
-use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branches, git_read_branch, GitBranchInfo};
+use crate::git::git_utils::{
+    find_git_root, git_checkout_branch, git_list_branches, git_read_branch, CheckoutError, GitBranchInfo,
+};
 use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
 use crate::preview::preview_location::preview_location_current;
@@ -155,7 +157,7 @@ fn undo_button_new(app: App) -> gtk::Button {
 }
 
 /// The checkout's end, on the main thread
-fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Vec<u8>>) {
+fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), CheckoutError>) {
     match result {
         Ok(()) => {
             notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
@@ -168,7 +170,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
             emit(app, AppEvent::StatusChanged);
         }
         Err(err) => {
-            let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, &err]);
+            let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, err.to_string().as_bytes()]);
             notice(app, Some(&msg), false);
         }
     }
@@ -186,7 +188,7 @@ fn start_branch_switch(app: App, dir: Vec<u8>, branch: Vec<u8>) {
             }
         })
         .await
-        .unwrap_or_else(|_| Err(b"unknown error".to_vec()));
+        .unwrap_or(Err(CheckoutError::Unknown));
         on_branch_switched(app, &dir, &branch, result);
     });
 }

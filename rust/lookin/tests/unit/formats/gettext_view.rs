@@ -38,7 +38,7 @@ fn po() {
     assert!(doc.text_str().contains("3 translated, 1 fuzzy, 1 untranslated"));
     assert!(doc.text_str().contains("File [menu]"));
     assert!(doc.text_str().contains("Aperçu (fuzzy)"));
-    assert_eq!(gettext_parse_po(b"# nothing\n").err().as_deref(), Some(&b"no messages"[..]));
+    assert_eq!(gettext_parse_po(b"# nothing\n").err().unwrap().message(), "no messages");
 }
 
 fn mo() {
@@ -50,7 +50,7 @@ fn mo() {
     assert_eq!(s(&c.messages[0].translation), "%d fichier");
     assert_eq!(utf8(&c.messages[2].context), Some("menu"));
     assert_eq!(field(&c, "Plural-Forms").as_deref(), Some("nplurals=2; plural=(n > 1);"));
-    assert_eq!(gettext_parse_mo(b"nope").err().as_deref(), Some(&b"not a gettext catalog"[..]));
+    assert_eq!(gettext_parse_mo(b"nope").err().unwrap().message(), "not a gettext catalog");
     // Truncated tables stop early
     let cut = gettext_parse_mo(&data[..40]).expect("a catalog");
     assert_eq!(cut.messages.len(), 0);

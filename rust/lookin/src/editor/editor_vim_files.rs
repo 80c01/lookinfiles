@@ -19,11 +19,12 @@ use crate::editor::editor_view::editor_view_twin;
 use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
 use crate::glib::{basename, dirname, path_bytes, path_from_bytes};
+use crate::vim::vim_error::VimError;
 use gtk4::prelude::*;
 use std::rc::Rc;
 
 /// An ex command's error message (E32...); empty: the failure was shown
-pub type ExError = Vec<u8>;
+pub type ExError = VimError;
 
 /// What to say of a file written (empty: already said)
 type Written = Result<String, ExError>;
@@ -41,7 +42,7 @@ fn report(name: &[u8], lines: i32, bytes: usize) -> String {
 /// The file a command names (editor_named_path())
 fn named_path(app: App, tab: &Tab, name: &[u8]) -> Result<Vec<u8>, ExError> {
     editor_named_path(app, tab, name)
-        .ok_or_else(|| b"E212: Cannot open file for writing: outside the folder opened on the remote machine".to_vec())
+        .ok_or_else(|| "E212: Cannot open file for writing: outside the folder opened on the remote machine".into())
 }
 
 /// The file a text names: from the folder of the tab's file, the folders
@@ -107,32 +108,32 @@ pub fn open_named(tab: &Tab, name: &[u8], line: Option<i32>) -> bool {
 fn check_new(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
     let exists = || vfs::vfs_file_test(path, glib::ffi::G_FILE_TEST_EXISTS as i32);
     if !force && tab_path(tab).as_deref() != Some(path) && exists() {
-        return Err(b"E13: File exists (add ! to override)".to_vec());
+        return Err("E13: File exists (add ! to override)".into());
     }
     Ok(())
 }
 
 /// :saveas: the tab now edits the file name
 pub fn save_as(tab: &Tab, name: &[u8], force: bool) -> Result<(), ExError> {
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     let path = named_path(app, tab, name)?;
     check_new(tab, &path, force)?;
     if !editor_save_tab_as(app, tab, &path) {
-        return Err(Vec::new()); // it said why
+        return Err(ExError::default()); // it said why
     }
     Ok(())
 }
 
 /// The tab's own file
 fn save_own(app: App, tab: &Tab, force: bool) -> Written {
-    let Some(file) = tab_path(tab) else { return Err(b"E32: No file name".to_vec()) };
+    let Some(file) = tab_path(tab) else { return Err("E32: No file name".into()) };
     if !force && editor_watch_disk_changed(tab, None) {
-        return Err(b"WARNING: The file has been changed since reading it!!! (use :w! to override)".to_vec());
+        return Err("WARNING: The file has been changed since reading it!!! (use :w! to override)".into());
     }
     app.set_last_focused(Some(tab));
     editor_save_current_force(app);
     if tab_is_modified(tab) {
-        return Err([b"E212: Cannot open file for writing: ".as_slice(), &file].concat());
+        return Err([b"E212: Cannot open file for writing: ".as_slice(), &file].concat().into());
     }
     let Some(b) = tab_buffer(tab) else { return Ok(String::new()) };
     let (s, t) = b.bounds();
@@ -160,16 +161,16 @@ fn lines_text(tab: &Tab, l1: i32, l2: i32, fixeol: bool) -> Vec<u8> {
 /// :w: the lines (None: all) into the file name (empty: the tab's own). The
 /// tab keeps its file and its unsaved state when another one is written.
 pub fn write(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], force: bool, fixeol: bool) -> Written {
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     if name.starts_with(b"!") || name.starts_with(b">>") {
-        return Err(b"E492: :wq !command and :w >>file are not supported".to_vec());
+        return Err("E492: :wq !command and :w >>file are not supported".into());
     }
     let path = if name.is_empty() { tab_path(tab) } else { Some(named_path(app, tab, name)?) };
     let own = name.is_empty() || path == tab_path(tab);
     if own {
         if lines.is_some() {
             // The file would lose the other lines, still in the tab
-            return Err(b"E140: Part of the text: name another file to write it to".to_vec());
+            return Err("E140: Part of the text: name another file to write it to".into());
         }
         return save_own(app, tab, force);
     }
@@ -182,7 +183,9 @@ pub fn write(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], force: bool, fix
     let (l1, l2) = lines.unwrap_or((0, last));
     let text = lines_text(tab, l1, l2, fixeol);
     if let Err(e) = file_save_text(&path, &text) {
-        return Err([b"E212: Cannot open file for writing: ".as_slice(), &path, b": ", e.message().as_bytes()].concat());
+        return Err([b"E212: Cannot open file for writing: ".as_slice(), &path, b": ", e.message().as_bytes()]
+            .concat()
+            .into());
     }
     app_emit(app, AppEvent::FilesChanged);
     Ok(report(basename(&path), l2 - l1 + 1, text.len()))
@@ -203,10 +206,10 @@ pub fn defer_close(tab: &Tab) {
 
 pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     let twin = editor_view_twin(app, tab).is_some();
     if !twin && !force && tab_unsaved(tab) {
-        return Err(b"E37: No write since last change (add ! to override)".to_vec());
+        return Err("E37: No write since last change (add ! to override)".into());
     }
     if force && !twin {
         if let Some(b) = tab_buffer(tab) {
@@ -231,15 +234,17 @@ fn shown_name(tab: &Tab) -> Vec<u8> {
 /// preview moves to it
 fn save_other(tab: &Tab, force: bool) -> Result<(), ExError> {
     let Some(file) = tab_path(tab) else {
-        return Err([b"E141: No file name for buffer ".as_slice(), &shown_name(tab)].concat());
+        return Err([b"E141: No file name for buffer ".as_slice(), &shown_name(tab)].concat().into());
     };
     if !force && editor_watch_disk_changed(tab, None) {
-        return Err(
-            [b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"].concat()
-        );
+        return Err([b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"]
+            .concat()
+            .into());
     }
     if let Err(e) = tab_write(tab, &file) {
-        return Err([b"E212: Cannot open file for writing: ".as_slice(), &file, b": ", e.message().as_bytes()].concat());
+        return Err([b"E212: Cannot open file for writing: ".as_slice(), &file, b": ", e.message().as_bytes()]
+            .concat()
+            .into());
     }
     if let Some(b) = tab_buffer(tab) {
         b.set_modified(false);
@@ -251,7 +256,7 @@ fn save_other(tab: &Tab, force: bool) -> Result<(), ExError> {
 /// :wall: every changed file of the workspace's tabs; one that cannot be
 /// written does not stop the others (the first error)
 pub fn write_all(tab: &Tab, force: bool) -> Written {
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     let mut error = None;
     let mut written = 0;
     let own = tab_unsaved(tab);
@@ -286,14 +291,15 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
 /// :qall: every editor tab of the workspace closes, or none when one has
 /// unsaved changes (force: they are dropped)
 pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(ExError::default()) };
     if let Some(t) = unsaved(app).first().filter(|_| !force) {
         return Err([
             b"E162: No write since last change for buffer \"".as_slice(),
             &shown_name(t),
             b"\" (add ! to override)",
         ]
-        .concat());
+        .concat()
+        .into());
     }
     let open = app.editors.borrow().clone();
     for t in &open {

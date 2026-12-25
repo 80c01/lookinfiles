@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::OutlineRows;
@@ -37,7 +38,7 @@ struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
     /// The first error: "line 3, column 7: expected ="
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     /// The end of the cut text was reached inside a value
     at_cut: bool,
     cut: bool,
@@ -100,8 +101,7 @@ impl Parser<'_> {
                 }
             }
             let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
-            // The message was a C string
-            self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
+            self.error = Some(glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args).into());
         }
         false
     }
@@ -654,7 +654,7 @@ pub fn toml_view_append(
     text: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<TomlViewInfo, Vec<u8>> {
+) -> Result<TomlViewInfo, ParseError> {
     let (mut p, ok) = parse_text(text, cut, None);
     if !ok {
         return Err(p.error.unwrap_or_default());
@@ -694,7 +694,7 @@ pub fn toml_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = toml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, info.n_tables, info.n_keys, note, &body);
@@ -709,7 +709,7 @@ pub fn toml_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
     if !ok {
         return Err(p.error.take().unwrap_or_default());

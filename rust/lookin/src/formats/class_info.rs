@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::DocWriter;
@@ -216,8 +217,8 @@ fn member_flags(flags: u16) -> Vec<u8> {
     names.iter().filter(|(bit, _)| flags & bit != 0).flat_map(|(_, n)| n.bytes()).collect()
 }
 
-fn fail(message: String) -> Result<ClassInfo, Vec<u8>> {
-    Err(message.into_bytes())
+fn fail(message: String) -> Result<ClassInfo, ParseError> {
+    Err(message.into())
 }
 
 /// The constant pool, None when it is corrupted
@@ -270,14 +271,14 @@ fn read_pool(r: &mut Reader, count: u16) -> Option<Vec<CpEntry>> {
 }
 
 /// The class file data, or why it cannot be read
-pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
+pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, ParseError> {
     if data.len() < 10 {
         return fail(tr("file too small for Java class"));
     }
     let mut r = Reader { data, pos: 0 };
     let magic = r.u32().unwrap_or(0);
     if magic != JAVA_CLASS_MAGIC {
-        return Err(glib::printf_u(&tr("not a Java class (bad magic 0x%08X)"), &[magic]));
+        return Err(glib::printf_u(&tr("not a Java class (bad magic 0x%08X)"), &[magic]).into());
     }
     let (Some(minor), Some(major)) = (r.u16(), r.u16()) else { return fail(tr("truncated class header")) };
     let cp_count = r.u16().unwrap_or(0);
@@ -354,7 +355,7 @@ pub fn class_info_parse(data: &[u8]) -> Result<ClassInfo, Vec<u8>> {
 }
 
 /// The preview of a class file, or why it cannot be read
-pub fn class_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn class_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = class_info_parse(data)?;
     doc.set_layout(true, false);
     let (major, minor) = (i.major as u32, i.minor as u32);

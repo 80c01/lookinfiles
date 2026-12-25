@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use super::mail_view::{MailMessage, MailPart};
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::mail::mail_message::{mail_message_parse, mail_to_utf8};
@@ -195,12 +196,12 @@ fn replace(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
 }
 
 /// The message of an Outlook .msg compound file, or why it cannot be read
-pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage, Vec<u8>> {
+pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage, ParseError> {
     let subject = prop_string(ole, b"", 0x0037);
     let klass = prop_string(ole, b"", 0x001A);
     let body = prop(ole, b"", 0x1000, PT_UNICODE).or_else(|| prop(ole, b"", 0x1000, PT_STRING8));
     if subject.is_none() && klass.is_none() && body.is_none() {
-        return Err(tr("no message properties").into_bytes());
+        return Err(tr("no message properties").into());
     }
     // The transport headers, when the message came by SMTP: a whole header block
     let headers = prop_string(ole, b"", 0x007D);

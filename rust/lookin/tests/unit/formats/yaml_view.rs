@@ -2,6 +2,7 @@
 
 use crate::support::preview_doc::{Doc, Fold};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::yaml_view::{yaml_view_append, yaml_view_build, yaml_view_build_tree, YamlViewInfo};
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{DocWriter, PreviewFold};
@@ -45,7 +46,7 @@ fn append(
         }
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -248,7 +249,7 @@ fn auto_level() {
     assert!(!doc.fold_find("items[7]").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 fn build_with(
     f: BuildFn,
@@ -262,7 +263,7 @@ fn build_with(
         Ok(()) => true,
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }

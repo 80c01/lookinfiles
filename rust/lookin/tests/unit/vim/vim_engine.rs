@@ -10,6 +10,7 @@ use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
 use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
 use lookin::vim::vim_engine_state::{clipboard_changed, register};
 use lookin::vim::vim_engine_visual::{select as engine_select, selection};
+use lookin::vim::vim_error::VimError;
 use lookin::vim::vim_host::VimMode;
 use lookin::vim::vim_keys::{
     ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB,
@@ -76,15 +77,15 @@ impl VimHost for Host {
     fn message(&self, text: &[u8], error: bool) {
         self.messages.borrow_mut().push_str(&format!("{}{}\n", if error { "E:" } else { "" }, text_of(text)));
     }
-    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<VimError>)> {
         let (name, args) = (text_of(name), text_of(args));
         self.ex.borrow_mut().push_str(&format!("{}{} {};", name, if bang { "!" } else { "" }, args));
         Some((name != "set" || args == "number", None))
     }
-    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), VimError> {
         self.ex.borrow_mut().push_str(&format!("write{} {l1}-{l2} {};", if bang { "!" } else { "" }, text_of(name)));
         if name.is_empty() {
-            Err(b"E140".to_vec())
+            Err("E140".into())
         } else {
             Ok(())
         }

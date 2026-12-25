@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocTable, DocWriter};
@@ -214,13 +215,13 @@ pub fn header_field(header: Option<&[u8]>, field: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A .mo catalog, or why it cannot be read
-pub fn gettext_parse_mo(data: &[u8]) -> Result<Catalog, Vec<u8>> {
-    parse_mo(data).ok_or_else(|| tr("not a gettext catalog").into_bytes())
+pub fn gettext_parse_mo(data: &[u8]) -> Result<Catalog, ParseError> {
+    parse_mo(data).ok_or_else(|| ParseError::from(tr("not a gettext catalog")))
 }
 
 /// A .po catalog, or why it cannot be read
-pub fn gettext_parse_po(text: &[u8]) -> Result<Catalog, Vec<u8>> {
-    parse_po(text).ok_or_else(|| tr("no messages").into_bytes())
+pub fn gettext_parse_po(text: &[u8]) -> Result<Catalog, ParseError> {
+    parse_po(text).ok_or_else(|| ParseError::from(tr("no messages")))
 }
 
 /// The header fields, the counts, then the first messages of a catalog

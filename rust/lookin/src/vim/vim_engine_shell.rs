@@ -5,11 +5,12 @@
 
 use super::vim_engine::*;
 use super::vim_engine_ops::delete_lines;
+use super::vim_error::VimError;
 use super::vim_motion::line_end;
 use crate::core::shell_command::{output_shown, output_text, shell_command};
 use crate::glib::until_nul;
 
-fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, VimError> {
     let fname = host_file_name(e);
     let mut s = Vec::new();
     let mut i = 0;
@@ -21,7 +22,7 @@ fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> 
         } else if c == b'%' {
             match &fname {
                 Some(f) if !f.is_empty() => s.extend_from_slice(f),
-                _ => return Err(b"E499: Empty file name for '%'".to_vec()),
+                _ => return Err("E499: Empty file name for '%'".into()),
             }
         } else {
             s.push(c);
@@ -79,7 +80,7 @@ pub fn run_shell(e: &VimEngine, arg: &[u8], input: Option<&[u8]>) -> Option<Vec<
     let cmd = match expand_file_wildcards(e, &arg) {
         Ok(c) => c,
         Err(err) => {
-            message(e, true, &err);
+            message(e, true, err.message().as_bytes());
             return None;
         }
     };

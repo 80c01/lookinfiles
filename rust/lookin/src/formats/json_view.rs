@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
@@ -79,7 +80,7 @@ struct Parser {
     /// May go one past the end after a backslash ending the text, as in C
     pos: usize,
     /// The first error ("line 3, column 7: missing }")
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     /// The text stops before the end of the file
     cut: bool,
     /// Parsing reached the end of the cut text
@@ -115,8 +116,7 @@ impl Parser {
                 }
             }
             let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
-            // The message was a C string
-            self.error = Some(glib::until_nul(&glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args)).to_vec());
+            self.error = Some(glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args).into());
         }
         false
     }
@@ -338,7 +338,7 @@ impl Parser {
 
 /// The values of a document (several for JSON Lines), or the error when it
 /// is not JSON; the flag: the cut text ended inside a value
-fn parse_document(text: &[u8], cut: bool) -> Result<(Vec<Box<JsonValue>>, bool), Vec<u8>> {
+fn parse_document(text: &[u8], cut: bool) -> Result<(Vec<Box<JsonValue>>, bool), ParseError> {
     let mut p = Parser::new(text, cut);
     let mut values = Vec::new();
     let mut ok = true;
@@ -636,7 +636,7 @@ fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
 
 /// The coloured JSON of text, every block open unless it is long; what
 /// was found, or the error ("line 3, column 7: missing }")
-pub fn json_view_append(doc: &mut DocWriter, text: &[u8]) -> Result<JsonViewInfo, Vec<u8>> {
+pub fn json_view_append(doc: &mut DocWriter, text: &[u8]) -> Result<JsonViewInfo, ParseError> {
     json_view_append_folded(doc, text, false, None)
 }
 
@@ -647,7 +647,7 @@ pub fn json_view_append_folded(
     text: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<JsonViewInfo, Vec<u8>> {
+) -> Result<JsonViewInfo, ParseError> {
     let (values, at_end) = parse_document(text, cut)?;
     let mut result = document_info(&values, at_end);
     result.level = resolve_level(&values, fold);
@@ -722,7 +722,7 @@ pub fn json_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = json_view_append_folded(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -767,7 +767,7 @@ pub fn json_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let (values, at_end) = parse_document(text, cut)?;
     let info = document_info(&values, at_end);
     let mut tree = DataTree::new();
@@ -889,7 +889,7 @@ pub const KEYWORD: i32 = Kind::Keyword as i32;
 impl JsonValue {
     /// One JSON value (JSON5 accepted: comments, single quotes, bare
     /// names), or the error ("line 3, column 7: missing }")
-    pub fn parse(text: &[u8]) -> Result<Box<JsonValue>, Vec<u8>> {
+    pub fn parse(text: &[u8]) -> Result<Box<JsonValue>, ParseError> {
         let mut p = Parser::new(text, false);
         let Some(node) = p.parse_value(0) else {
             return Err(p.error.unwrap_or_default());

@@ -8,6 +8,7 @@ use super::vim_engine_ex::{ex_global, ex_substitute, highlight_search, parse_cou
 use super::vim_engine_map::ex_map;
 use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, shift_lines};
 use super::vim_engine_shell::{dirname, ex_filter, path_bytes, path_is_absolute, path_of, run_shell, write_to_command};
+use super::vim_error::VimError;
 use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
@@ -38,10 +39,10 @@ fn reg_and_count(args: &[u8]) -> (u32, i32) {
     (reg, parse_count(&args[p..]))
 }
 
-fn target_line(e: &VimEngine, args: &[u8]) -> Result<i32, Vec<u8>> {
+fn target_line(e: &VimEngine, args: &[u8]) -> Result<i32, VimError> {
     let t = ex_parse(args)?;
     if t.naddr == 0 {
-        return Err(b"E14: Invalid address".to_vec());
+        return Err("E14: Invalid address".into());
     }
     resolve_range(e, &t).map(|(_, l2)| l2)
 }
@@ -355,7 +356,7 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
             let (handled, err) = r.unwrap_or((false, None));
             if !handled {
                 match err {
-                    Some(err) => message(e, true, &err),
+                    Some(err) => message(e, true, err.message().as_bytes()),
                     None => message(e, true, &vim_cat!(b"E518: Unknown option: ", w)),
                 }
                 break;
@@ -542,7 +543,7 @@ fn run_chain(e: &VimEngine, line: &[u8]) {
         let c = match ex_parse(&line) {
             Ok(c) => c,
             Err(err) => {
-                message(e, true, &err[..]);
+                message(e, true, err.message().as_bytes());
                 return;
             }
         };
@@ -584,7 +585,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         match resolve_range(e, c) {
             Ok((a, b)) => (l1, l2) = (a, b),
             Err(err) => {
-                message(e, true, &err);
+                message(e, true, err.message().as_bytes());
                 return;
             }
         }
@@ -649,7 +650,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
         b"read" => ex_read(e, c, l2),
         b"move" | b"copy" => match target_line(e, &c.args) {
-            Err(err) => message(e, true, &err),
+            Err(err) => message(e, true, err.message().as_bytes()),
             Ok(t) if t > last => message(e, true, b"E16: Invalid range"),
             Ok(t) if name[0] == b'm' && t >= l1 && t < l2 => {
                 message(e, true, b"E134: Cannot move a range of lines into itself")
@@ -747,7 +748,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
         b"write" if part => {
             if let Err(err) = host(e).write_lines(l1, l2, &c.args, c.bang) {
-                host_error(e, &err);
+                host_error(e, err.message().as_bytes());
             }
         }
         b"update" | b"saveas" | b"wq" | b"xit" if part => {
@@ -755,7 +756,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
         _ => match host_ex(e, name, c.bang, &c.args, true) {
             Some((true, None)) => {}
-            Some((_, Some(err))) => host_error(e, &err),
+            Some((_, Some(err))) => host_error(e, err.message().as_bytes()),
             _ => message(e, true, b"E492: Not an editor command"),
         },
     }

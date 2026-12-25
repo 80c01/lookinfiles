@@ -6,6 +6,7 @@
 
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
+use crate::core::parse_error::ParseError;
 use crate::formats::archive_listing::{
     archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, EntryKind,
 };
@@ -138,6 +139,16 @@ impl From<gtk4::glib::Error> for BuildError {
     }
 }
 
+impl From<ParseError> for BuildError {
+    fn from(e: ParseError) -> Self {
+        if e.message().is_empty() {
+            Self::NoPreview
+        } else {
+            Self::Failed(e.into())
+        }
+    }
+}
+
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
@@ -244,7 +255,7 @@ pub(crate) fn titled_body(input: &Input, label: &[u8], body: &OwnedDoc) -> Owned
 type BuildFn = fn(&Input, Option<&gio::Cancellable>) -> Built;
 /// A data builder: the document of text (cut: not read to its end) with its
 /// fold state and note, or the error
-type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 // --- CSV / TSV ---
 
@@ -371,9 +382,7 @@ fn build_data(input: &Input) -> Built {
     let result = build(&mut doc.writer(), input.text_bytes(), input.text_truncated, input.fold, note.as_deref());
     match result {
         Ok(()) => Ok(doc),
-        // Empty: no error was recorded
-        Err(message) if message.is_empty() => Err(BuildError::NoPreview),
-        Err(message) => Err(invalid(&message)),
+        Err(e) => Err(e.into()),
     }
 }
 

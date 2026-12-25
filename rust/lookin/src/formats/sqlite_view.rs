@@ -78,6 +78,7 @@ pub use sqlite::real_text as sqlite_real_text;
 /// The SQLite library (rusqlite), behind the small interface the preview uses
 #[cfg(have_sqlite)]
 mod sqlite {
+    use crate::core::parse_error::ParseError;
     use gtk4::gio;
     use gtk4::prelude::CancellableExt;
     use rusqlite::types::ValueRef;
@@ -98,10 +99,10 @@ mod sqlite {
     }
 
     /// The message of an SQLite error, as sqlite3_errmsg() gives it
-    fn message(e: &rusqlite::Error) -> Vec<u8> {
+    fn message(e: &rusqlite::Error) -> ParseError {
         match e {
-            rusqlite::Error::SqliteFailure(_, Some(m)) => m.clone().into_bytes(),
-            other => other.to_string().into_bytes(),
+            rusqlite::Error::SqliteFailure(_, Some(m)) => m.clone().into(),
+            other => other.to_string().into(),
         }
     }
 
@@ -121,7 +122,7 @@ mod sqlite {
     pub enum Stop {
         /// The deadline passed (or cancelled)
         Late,
-        Error(Vec<u8>),
+        Error(ParseError),
     }
 
     impl Stop {
@@ -141,10 +142,10 @@ mod sqlite {
     impl Db {
         /// Opens a database URI read-only, or says why it cannot (None: no
         /// message); its queries stop too when cancel is cancelled
-        pub fn open(uri: &str, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<Vec<u8>>> {
+        pub fn open(uri: &str, cancel: Option<&gio::Cancellable>) -> Result<Db, Option<ParseError>> {
             let conn = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
                 .map_err(|e| match e {
-                    rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into_bytes()),
+                    rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into()),
                     _ => None,
                 })?;
             let deadline = Arc::new(AtomicI64::new(0));
@@ -165,7 +166,7 @@ mod sqlite {
         }
 
         /// A statement of SQL (up to a NUL), or the error message
-        pub fn prepare(&self, sql: &[u8]) -> Result<Statement<'_>, Vec<u8>> {
+        pub fn prepare(&self, sql: &[u8]) -> Result<Statement<'_>, ParseError> {
             let sql = String::from_utf8_lossy(crate::glib::until_nul(sql));
             self.conn.prepare(&sql).map(|st| Statement { st }).map_err(|e| message(&e))
         }
@@ -270,6 +271,7 @@ mod sqlite {
 #[cfg(have_sqlite)]
 mod database {
     use super::sqlite::{monotonic_time, Db, Row, Stop, SQLITE_BLOB, SQLITE_NULL};
+    use crate::core::parse_error::ParseError;
     use crate::formats::table_order::{matches_text, shown_rows, FirstRows, RowOrder, SortKey, SHOWN_ROWS};
     use crate::gettext::tr;
     use crate::glib;
@@ -377,7 +379,7 @@ mod database {
         view: Option<&TableView>,
         limit: usize,
         whole_deadline: i64,
-    ) -> Result<TableRows, Vec<u8>> {
+    ) -> Result<TableRows, ParseError> {
         let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
         let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as i32);
         let mut sql = [&b"SELECT * FROM "[..], &quote_ident(table)].concat();
@@ -429,7 +431,7 @@ mod database {
                     doc.note(tr("The rest of the table is neither sorted nor filtered.").as_bytes());
                 }
             }
-            Some(Stop::Error(message)) => doc.note(message),
+            Some(Stop::Error(e)) => doc.note(e.message().as_bytes()),
             None => {}
         }
         if t.rows.is_empty() && !filtered {
@@ -511,7 +513,7 @@ mod database {
             Err(message) => {
                 return Err(glib::io_error(
                     IOErrorEnum::Failed,
-                    &message.unwrap_or_else(|| tr("cannot open").into_bytes()),
+                    message.unwrap_or_else(|| tr("cannot open").into()).message().as_bytes(),
                 ))
             }
         };
@@ -519,12 +521,12 @@ mod database {
 
         let mut st = db
             .prepare(b"SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
-            .map_err(|message| glib::io_error(IOErrorEnum::InvalidData, &message))?;
+            ?;
         let mut items = Vec::new();
         let read = st.each_row(|row| items.push(SchemaItem { kind: row.text(0), name: row.text(1), sql: row.text(2) }));
         drop(st);
         if let (true, Err(Stop::Error(message))) = (items.is_empty(), read) {
-            return Err(glib::io_error(IOErrorEnum::InvalidData, &message));
+            return Err(message.into());
         }
 
         if items.is_empty() {
@@ -560,7 +562,7 @@ mod database {
             }
             match rows {
                 Ok(rows) => append_rows(doc, &rows, i, view, limit),
-                Err(message) => doc.note(&message),
+                Err(e) => doc.note(e.message().as_bytes()),
             }
         }
         if filtered && !any {

@@ -135,6 +135,7 @@ pub mod core {
     pub mod memory_trim;
     pub mod module_path;
     pub mod nav_keys;
+    pub mod parse_error;
     pub mod path_copy;
     pub mod path_globs;
     pub mod path_kind;
@@ -628,6 +629,7 @@ pub mod vim {
     pub mod vim_engine_state;
     pub mod vim_engine_surround;
     pub mod vim_engine_visual;
+    pub mod vim_error;
     pub mod vim_ex;
     pub mod vim_expr;
     pub mod vim_host;

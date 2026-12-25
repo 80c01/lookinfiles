@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
@@ -49,7 +50,7 @@ struct Parser<'a> {
     text: &'a [u8],
     pos: usize,
     /// The first error: "line 3, column 7: missing >"
-    error: Option<Vec<u8>>,
+    error: Option<ParseError>,
     cut: bool,
     at_cut: bool,
     n_elements: u32,
@@ -101,8 +102,7 @@ impl<'a> Parser<'a> {
             }
             let args = [glib::Arg::U(line), glib::Arg::U(col), glib::Arg::S(what.as_bytes())];
             let message = glib::printf(&tr("line %1$u, column %2$u: %3$s"), &args);
-            // The message was a C string
-            self.error = Some(glib::until_nul(&message).to_vec());
+            self.error = Some(message.into());
         }
         false
     }
@@ -751,7 +751,7 @@ pub fn xml_view_append(
     bytes: &[u8],
     cut: bool,
     fold: Option<&PreviewFold>,
-) -> Result<XmlViewInfo, Vec<u8>> {
+) -> Result<XmlViewInfo, ParseError> {
     let mut p = Parser::new(bytes, cut);
     let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 
@@ -796,7 +796,7 @@ pub fn xml_view_build(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut body = OwnedDoc::new();
     let info = xml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -925,7 +925,7 @@ pub fn xml_view_build_tree(
     cut: bool,
     fold: Option<&PreviewFold>,
     note: Option<&[u8]>,
-) -> Result<(), Vec<u8>> {
+) -> Result<(), ParseError> {
     let mut p = Parser::new(bytes, cut);
     let Some(top) = p.parse_document() else { return Err(p.error.unwrap_or_default()) };
 

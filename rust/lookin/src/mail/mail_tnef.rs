@@ -6,6 +6,7 @@
 
 use super::mail_msg::{mail_msg_guess_type, mail_msg_message_new, mail_msg_part_new, mail_msg_rtf_part, utf16le};
 use super::mail_view::{MailMessage, MailPart};
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::mail::mail_message::mail_to_utf8;
@@ -269,9 +270,9 @@ fn add_part(msg: &mut MailMessage, part: MailPart) {
 }
 
 /// The message of a TNEF stream, or why it cannot be read
-pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, Vec<u8>> {
+pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, ParseError> {
     if !looks_like(data) {
-        return Err(tr("not a TNEF stream").into_bytes());
+        return Err(tr("not a TNEF stream").into());
     }
     let len = data.len();
     let mut charset: Vec<u8> = b"windows-1252".to_vec();

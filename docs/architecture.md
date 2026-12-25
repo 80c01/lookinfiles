@@ -161,6 +161,8 @@ Layers, from bottom to top
   broad families for people (`FileFamily`: documents, images, videos,
   audio, archives, text and code, programs, other; `file_family_from_name()`),
   shared by the Disk Usage statistics and the deep search.
+- `parse_error` — why a content cannot be read: the error of the readers of
+  formats (a translated message; empty: not of the format).
 - `text_encoding` — text encodings of previewed files: byte order marks
   (UTF-8, UTF-16, UTF-32), UTF-16 without a mark, UTF-8, and Windows-1252
   for legacy 8-bit text (`text_encoding_detect()`), and the text converted
@@ -711,6 +713,7 @@ Layers, from bottom to top
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
+- `vim_error`: why a Vim command failed (`E20: Mark not set`).
 - `vim_host`: what the Vim engine asks of its editor tab.
 - `vim_engine_shell`: `:!cmd`, filters, `:w !cmd` and `:r !cmd` of the Vim engine.
 - `vim_expr`: the expressions of `Ctrl+R =`; `vim_engine_expr` types their value.

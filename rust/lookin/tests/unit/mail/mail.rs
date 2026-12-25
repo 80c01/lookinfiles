@@ -9,6 +9,7 @@ use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
+use lookin::core::parse_error::ParseError;
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::MailDir;
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
@@ -529,7 +530,7 @@ fn ole_of(b: &glib::Bytes) -> Option<OleReader> {
     OleReader::from_bytes(b).ok()
 }
 
-fn msg_read(ole: &mut OleReader) -> Result<Msg, Vec<u8>> {
+fn msg_read(ole: &mut OleReader) -> Result<Msg, ParseError> {
     mail_msg_read(ole, 1 << 20)
 }
 
@@ -645,7 +646,7 @@ fn msg_damaged() {
 
 // --- TNEF winmail.dat ---
 
-fn tnef_read(d: &[u8], max_part: usize) -> Result<Msg, Vec<u8>> {
+fn tnef_read(d: &[u8], max_part: usize) -> Result<Msg, ParseError> {
     mail_tnef_read(d, max_part)
 }
 

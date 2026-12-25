@@ -182,7 +182,7 @@ pub fn ex_map(e: &VimEngine, name: &[u8], bang: bool, args: &[u8]) -> bool {
     match done {
         Ok(Some(list)) if !e.sourcing.get() => message(e, false, &list),
         Ok(_) => {}
-        Err(err) => message(e, true, &err),
+        Err(err) => message(e, true, err.message().as_bytes()),
     }
     true
 }

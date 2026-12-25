@@ -179,8 +179,7 @@ fn subtitle_with_size(props: Option<&OleProperties>, format: OleKind, size: i64)
 
 /// The Outlook message of a compound file as mail_view shows it
 fn outlook_message(ole: &mut OleReader, subtitle: &[u8]) -> Result<OwnedDoc, ::glib::Error> {
-    let msg = mail_msg_read(ole, MAIL_VIEW_MAX_PART)
-        .map_err(|message| glib::io_error(::gio::IOErrorEnum::InvalidData, &message))?;
+    let msg = mail_msg_read(ole, MAIL_VIEW_MAX_PART)?;
     Ok(mail_view_message(&msg, Some(subtitle)))
 }
 

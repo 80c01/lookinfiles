@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocTable, DocWriter};
@@ -82,8 +83,8 @@ fn new_info(format: &'static str) -> TfmInfo {
     }
 }
 
-fn fail(message: String) -> Result<TfmInfo, Vec<u8>> {
-    Err(message.into_bytes())
+fn fail(message: String) -> Result<TfmInfo, ParseError> {
+    Err(message.into())
 }
 
 /// g_strndup() then g_utf8_make_valid() of all its b.len() bytes, as the C
@@ -96,7 +97,7 @@ fn text_of(b: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn parse_tfm(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
+fn parse_tfm(data: &[u8]) -> Result<TfmInfo, ParseError> {
     let len = data.len();
     if len < 24 {
         return fail(tr("file too short for TFM"));
@@ -152,7 +153,7 @@ fn parse_tfm(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
     Ok(info)
 }
 
-fn parse_vf(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
+fn parse_vf(data: &[u8]) -> Result<TfmInfo, ParseError> {
     let len = data.len();
     if len < 11 || data[0] != 0xF7 || data[1] != 202 {
         return fail(tr("not a TeX virtual font"));
@@ -190,7 +191,7 @@ fn extract_ps_key(text: &[u8], key: &[u8]) -> Option<Vec<u8>> {
     (end > 0).then(|| p[..end].to_vec())
 }
 
-fn parse_pfb(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
+fn parse_pfb(data: &[u8]) -> Result<TfmInfo, ParseError> {
     let len = data.len();
     if len < 16 || data[0] != 0x80 || data[1] != 0x01 {
         return fail(tr("not a PostScript Type 1 binary font"));
@@ -210,7 +211,7 @@ fn parse_pfb(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
 }
 
 /// The font's metrics, or why they cannot be read
-pub fn tfm_info_parse(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
+pub fn tfm_info_parse(data: &[u8]) -> Result<TfmInfo, ParseError> {
     if data.len() < 6 {
         return fail(tr("data too short"));
     }
@@ -222,7 +223,7 @@ pub fn tfm_info_parse(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
 }
 
 /// The preview of a font metric file, or why it cannot be read
-pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = tfm_info_parse(data)?;
     doc.set_layout(true, false);
 

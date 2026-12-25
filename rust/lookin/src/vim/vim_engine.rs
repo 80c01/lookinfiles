@@ -21,6 +21,7 @@ use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, 
 pub use super::vim_engine_state::*;
 use super::vim_engine_surround::exec_surround;
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
+use super::vim_error::VimError;
 use super::vim_ex::join_search;
 use super::vim_host::NoHost;
 pub use super::vim_host::{ScrollCursor, VimHost, VimMode};
@@ -362,7 +363,13 @@ pub fn scroll_margin(e: &VimEngine, first: i32, last: i32) -> i32 {
 
 /// host.ex_command(name, bang, args, error): None when the host has none;
 /// Some((handled, error message))
-pub fn host_ex(e: &VimEngine, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+pub fn host_ex(
+    e: &VimEngine,
+    name: &[u8],
+    bang: bool,
+    args: &[u8],
+    want_err: bool,
+) -> Option<(bool, Option<VimError>)> {
     host(e).ex_command(until_nul(name), bang, until_nul(args), want_err)
 }
 

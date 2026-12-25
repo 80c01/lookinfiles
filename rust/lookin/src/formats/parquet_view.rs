@@ -251,7 +251,7 @@ fn append(doc: &mut DocWriter, src: &mut Source) -> Result<(), Error> {
     if !src.read(size - 8 - footer_len as u64, &mut footer) {
         return Err(invalid(tr("invalid Parquet footer")));
     }
-    let meta = parquet_meta_parse(&footer).map_err(|m| io_error(IOErrorEnum::InvalidData, &m))?;
+    let meta = parquet_meta_parse(&footer)?;
     drop(footer);
     append_summary(doc, &meta);
     append_rows(doc, &meta, src);

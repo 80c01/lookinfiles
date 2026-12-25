@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib::{self, markup_escape};
 
@@ -496,9 +497,9 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
 
 /// The HTML of an RTF document (its text cut past max_text bytes), or why
 /// it cannot be read
-pub fn rtf_to_html(rtf: &[u8], max_text: usize) -> Result<Vec<u8>, Vec<u8>> {
+pub fn rtf_to_html(rtf: &[u8], max_text: usize) -> Result<Vec<u8>, ParseError> {
     if rtf.len() < 5 || !rtf.starts_with(b"{\\rtf") {
-        return Err(tr("not an RTF document").into_bytes());
+        return Err(tr("not an RTF document").into());
     }
     Ok(convert(rtf, max_text))
 }

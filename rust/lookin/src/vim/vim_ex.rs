@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_error::VimError;
 use super::vim_map::map_command;
 
 /// The base of an address of a command line
@@ -387,7 +388,7 @@ fn split_bar(cmd: &mut Cmd) {
         return;
     }
     if cmd.name == b"substitute" {
-        let rest = split_pattern(&cmd.args, true).map_or_else(|flags| flags.len(), |(_, _, rest)| rest.len());
+        let rest = split_pattern(&cmd.args, true).map_or(cmd.args.len(), |(_, _, rest)| rest.len());
         let from = cmd.args.len() - rest;
         if let Some(bar) = cmd.args[from..].iter().position(|&c| c == b'|') {
             cmd.next = Some(cmd.args[from + bar + 1..].to_vec());
@@ -415,7 +416,7 @@ fn split_bar(cmd: &mut Cmd) {
 }
 
 /// Parse the first command of a line, or the error message
-pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
+pub fn parse(line: &[u8]) -> Result<Cmd, VimError> {
     let mut cmd = Cmd::default();
     let s = line;
     // Leading colons and blanks are ignored (":::s" is ":s")
@@ -510,7 +511,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     let Some(full) = full else {
         let mut e = b"E492: Not an editor command: ".to_vec();
         e.extend_from_slice(&s[skip_blanks(s, 0)..]);
-        return Err(e);
+        return Err(e.into());
     };
     cmd.name = full;
     cmd.typed = typed;
@@ -531,12 +532,12 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
 }
 
 /// A :s / :g argument "/pat/rep/flags": pattern, replacement and rest;
-/// Err(rest) when no delimiter starts the text
+/// None when no delimiter starts the text
 #[allow(clippy::type_complexity)]
-pub fn split_pattern(args: &[u8], with_replacement: bool) -> Result<(Vec<u8>, Option<Vec<u8>>, Vec<u8>), Vec<u8>> {
-    let Some(&delim) = args.first() else { return Err(Vec::new()) };
+pub fn split_pattern(args: &[u8], with_replacement: bool) -> Option<(Vec<u8>, Option<Vec<u8>>, Vec<u8>)> {
+    let &delim = args.first()?;
     if delim.is_ascii_alphanumeric() || matches!(delim, b' ' | b'\\' | b'"' | b'|') {
-        return Err(args.to_vec());
+        return None;
     }
     let (pat, p) = read_delimited(args, 1, delim);
     // The replacement keeps its backslashes (\1, \r, \&...) except before delim
@@ -546,5 +547,5 @@ pub fn split_pattern(args: &[u8], with_replacement: bool) -> Result<(Vec<u8>, Op
     } else {
         (None, p)
     };
-    Ok((pat, rep, args[p..].to_vec()))
+    Some((pat, rep, args[p..].to_vec()))
 }

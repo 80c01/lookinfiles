@@ -163,7 +163,7 @@ fn class_invalid() {
 
     let bad_magic = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3D, 0x00, 0x00];
     let error = class_info_parse(&bad_magic).unwrap_err();
-    assert!(text(&error).contains("0x00000000"));
+    assert!(error.message().contains("0x00000000"));
 
     let truncated = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00];
     assert!(class_info_parse(&truncated).is_err());

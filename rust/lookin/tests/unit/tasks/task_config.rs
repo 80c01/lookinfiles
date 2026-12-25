@@ -29,7 +29,7 @@ fn parse(text: &str, error: &mut Option<String>) -> Option<Vec<TaskDef>> {
     match task_config_parse(text.as_bytes(), b"/proj") {
         Ok(tasks) => Some(tasks),
         Err(message) => {
-            *error = Some(String::from_utf8(message).unwrap());
+            *error = Some(message.message().to_string());
             None
         }
     }

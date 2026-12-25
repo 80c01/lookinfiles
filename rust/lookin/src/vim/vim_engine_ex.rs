@@ -7,6 +7,7 @@ use super::vim_engine::*;
 use super::vim_engine_ex_cmds::{ex_chain, ex_line};
 use super::vim_engine_expr::insert_value;
 use super::vim_engine_visual::update_visual;
+use super::vim_error::VimError;
 use super::vim_ex::{split_pattern, split_search, Addr, Cmd, SearchOffset, COMMAND_NAMES};
 use super::vim_keys::{ctrl, is_ctrl, to_display, KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
@@ -514,7 +515,7 @@ pub fn cmdline_matches(text: &[u8]) -> Option<(Vec<Vec<u8>>, usize)> {
 // Ex ranges
 // ---------------------------------------------------------------------------
 
-fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, Vec<u8>> {
+fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, VimError> {
     let last = last_line(e);
     let l;
     match a.kind {
@@ -523,7 +524,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, Vec<u8>> {
         AddrKind::Last => l = last,
         AddrKind::Mark => match get_mark(e, a.mark) {
             Some(it) => l = it.line(),
-            None => return Err(b"E20: Mark not set".to_vec()),
+            None => return Err("E20: Mark not set".into()),
         },
         _ => {
             let pat = match &a.pattern {
@@ -534,12 +535,12 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, Vec<u8>> {
                 }
                 None => match e.shared.last_pat.borrow().as_ref() {
                     Some(z) => z.b().to_vec(),
-                    None => return Err(b"E35: No previous regular expression".to_vec()),
+                    None => return Err("E35: No previous regular expression".into()),
                 },
             };
             let fwd = a.kind == AddrKind::SearchFwd || a.kind == AddrKind::SearchNext;
             let Some(re) = compile(e, &pat, true) else {
-                return Err(vim_cat!(b"E486: Pattern not found: ", pat));
+                return Err(vim_cat!(b"E486: Pattern not found: ", pat).into());
             };
             let mut from = iter_line(e, base);
             if fwd {
@@ -549,7 +550,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, Vec<u8>> {
             let found = regex_search(gbuf(e), &re, &from, fwd, e.opt.get().wrapscan, &mut wrapped);
             match found {
                 Some((ms, _)) => l = ms.line(),
-                None => return Err(vim_cat!(b"E486: Pattern not found: ", pat)),
+                None => return Err(vim_cat!(b"E486: Pattern not found: ", pat).into()),
             }
         }
     }
@@ -557,7 +558,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: i32) -> Result<i32, Vec<u8>> {
 }
 
 /// Lines of the range (0-based); default: the current line
-pub fn resolve_range(e: &VimEngine, c: &Cmd) -> Result<(i32, i32), Vec<u8>> {
+pub fn resolve_range(e: &VimEngine, c: &Cmd) -> Result<(i32, i32), VimError> {
     let cur = cursor_line(e);
     if c.naddr == 0 {
         return Ok((cur, cur));
@@ -840,7 +841,7 @@ pub fn parse_count(s: &[u8]) -> i32 {
 pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: i32, l2: i32) {
     let name = c.name.as_slice();
     let (pattern, rep, rest): (Vec<u8>, Vec<u8>, Vec<u8>);
-    let split = if name == b"substitute" { split_pattern(&c.args, true).ok() } else { None };
+    let split = if name == b"substitute" { split_pattern(&c.args, true) } else { None };
     if let Some((p, r, rs)) = split {
         let p = if p.is_empty() {
             e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
@@ -914,7 +915,7 @@ pub fn ex_global(e: &VimEngine, c: &Cmd, l1: i32, l2: i32, invert: bool) {
         message(e, true, b"E147: Cannot do :global recursive");
         return;
     }
-    let Ok((pattern, _, rest)) = split_pattern(&c.args, false) else {
+    let Some((pattern, _, rest)) = split_pattern(&c.args, false) else {
         message(e, true, b"E476: Invalid command");
         return;
     };

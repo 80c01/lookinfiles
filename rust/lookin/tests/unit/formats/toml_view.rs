@@ -2,6 +2,7 @@
 
 use crate::support::preview_doc::{fold_id, Doc, Fold};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::toml_view::{toml_view_append, toml_view_build, toml_view_build_tree, TomlViewInfo};
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{DocWriter, PreviewFold};
@@ -38,7 +39,7 @@ fn append(
             }
             (true, None)
         }
-        Err(m) => (false, Some(String::from_utf8(m).unwrap())),
+        Err(m) => (false, Some(m.message().to_string())),
     }
 }
 
@@ -195,13 +196,13 @@ fn auto_level() {
     assert!(!doc.fold_find("t7").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 /// toml_view_build() / toml_view_build_tree(): (ok, error set)
 fn build_with(f: BuildFn, doc: &mut Doc, text: &[u8], cut: bool, note: Option<&str>) -> (bool, bool) {
     match f(&mut doc.writer(), text, cut, None, note.map(str::as_bytes)) {
         Ok(()) => (true, false),
-        Err(m) => (false, !m.is_empty()),
+        Err(m) => (false, !m.message().is_empty()),
     }
 }
 

@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_error::VimError;
+
 /// How the view scrolls around the cursor
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScrollCursor {
@@ -46,13 +48,13 @@ pub trait VimHost {
     /// An Ex command the engine does not know: None when the host has no
     /// commands, else Some((handled, error message if want_err; empty: the
     /// host showed it))
-    fn ex_command(&self, _name: &[u8], _bang: bool, _args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+    fn ex_command(&self, _name: &[u8], _bang: bool, _args: &[u8], _want_err: bool) -> Option<(bool, Option<VimError>)> {
         None
     }
     /// Write the lines l1 to l2 (from 0), a part of the text, into the file
     /// name (empty: none given); the error message
-    fn write_lines(&self, _l1: i32, _l2: i32, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
-        Err(b"E492: Not an editor command".to_vec())
+    fn write_lines(&self, _l1: i32, _l2: i32, _name: &[u8], _bang: bool) -> Result<(), VimError> {
+        Err("E492: Not an editor command".into())
     }
     /// Scroll the view (VIM_SCROLL_*; lines for ScrollCursor::Lines)
     fn scroll(&self, _how: ScrollCursor, _lines: i32) {}

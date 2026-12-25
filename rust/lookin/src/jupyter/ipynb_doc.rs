@@ -328,8 +328,7 @@ impl IpynbDoc {
     /// The notebook in text (nbformat 4); Err: not JSON, or not a notebook
     /// the tab can edit
     pub fn parse(text: &[u8]) -> Result<Box<IpynbDoc>, gtk4::glib::Error> {
-        let json =
-            JsonValue::parse(text).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
+        let json = JsonValue::parse(text)?;
         let format = json.get(b"nbformat").map_or(0.0, JsonValue::number);
         let cells = json.get(b"cells");
         if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
@@ -763,7 +762,7 @@ fn split_member(obj: &mut Node, key: &[u8]) {
 
 /// The JSON object in json as a tree
 fn object_parse(json: &[u8]) -> Result<Node, gtk4::glib::Error> {
-    let v = JsonValue::parse(json).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
+    let v = JsonValue::parse(json)?;
     if v.kind() != JSON_OBJECT {
         return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a JSON object"));
     }

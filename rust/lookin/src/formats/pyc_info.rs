@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::parse_error::ParseError;
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
@@ -372,12 +373,12 @@ fn le32(d: &[u8]) -> u32 {
 }
 
 /// The contents of a .pyc file, or why it cannot be read
-pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, Vec<u8>> {
+pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, ParseError> {
     if data.len() < 16 {
-        return Err(tr("file too small for Python bytecode").into_bytes());
+        return Err(tr("file too small for Python bytecode").into());
     }
     if data[2] != b'\r' || data[3] != b'\n' {
-        return Err(tr("invalid .pyc magic delimiter").into_bytes());
+        return Err(tr("invalid .pyc magic delimiter").into());
     }
     let magic = u16::from_le_bytes([data[0], data[1]]);
     let (mut flags, mut hash_based, mut check_hash, mut source_mtime, mut source_size) =
@@ -446,7 +447,7 @@ fn line_of(doc: &mut DocWriter, text: &[u8]) {
 }
 
 /// The preview of a .pyc file, or why it cannot be read
-pub fn pyc_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> {
+pub fn pyc_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), ParseError> {
     let i = pyc_info_parse(data)?;
     doc.set_layout(true, false);
 

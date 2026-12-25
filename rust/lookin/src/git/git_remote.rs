@@ -6,8 +6,8 @@
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
 use crate::git::git_state::{git_state_make, GitState};
-use crate::git::git_utils::FileTracking;
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
+use crate::git::git_utils::{CheckoutError, FileTracking};
 use crate::glib::{self};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
@@ -107,7 +107,7 @@ pub fn git_remote_list_branches(dir: &[u8], cancel: Option<&gio::Cancellable>) -
 
 /// Check out branch (a remote one, "origin/x": the local x, made to track
 /// it when new) in the repository dir is in; the error message if it fails
-pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
+pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutError> {
     let b = glib::until_nul(branch);
     // "origin/x": the local x (git makes it track origin/x when it is new)
     let slash = b.iter().position(|&c| c == b'/');
@@ -123,14 +123,14 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
         [&b"git checkout "[..], &q_local, b" 2>&1"].concat()
     };
     match exec(dir, &cmd, None) {
-        Err(e) => Err(e.message().as_bytes().to_vec()),
+        Err(e) => Err(CheckoutError::Git(e.message().to_owned())),
         Ok((_, 0)) => Ok(()),
         Ok((out, _)) => {
             let text = glib::make_valid(&out);
             let text = glib::strip(&text);
             // git's last word (error: ...)
             let last = text.iter().rposition(|&c| c == b'\n').map_or(text, |i| &text[i + 1..]);
-            Err(last.to_vec())
+            Err(CheckoutError::Git(glib::lossy(last)))
         }
     }
 }

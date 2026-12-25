@@ -556,7 +556,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"Env" => {
             return match editor_latex_env_command(tab, args) {
                 Ok(()) => (true, None),
-                Err(msg) => (false, Some(msg.as_bytes().to_vec())),
+                Err(msg) => (false, Some(msg.into())),
             };
         }
         b"tag" => {
@@ -578,7 +578,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"saveas" => {
             if args.is_empty() {
-                return (true, Some(b"E471: Argument required".to_vec()));
+                return (true, Some("E471: Argument required".into()));
             }
             return done(save_as(tab, args, bang));
         }
@@ -594,7 +594,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"split" | b"vsplit" => {
             if !args.is_empty() {
-                return (true, Some(b"E488: Trailing characters (the split view shows this file)".to_vec()));
+                return (true, Some("E488: Trailing characters (the split view shows this file)".into()));
             }
             defer_split(tab, if name[0] == b'v' { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
         }
@@ -603,16 +603,16 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"checktime" => editor_watch_check_tab(app, tab, true),
         b"edit" if args == b"#" => {
             let Some(path) = VIM_SHARED.with(|s| s.alternate(tab_path(tab).as_deref())) else {
-                return (true, Some(b"E23: No alternate file".to_vec()));
+                return (true, Some("E23: No alternate file".into()));
             };
             open_named(tab, &path, None);
         }
         b"edit" if args.is_empty() => {
             if !bang && tab_is_modified(tab) {
-                return (true, Some(b"E37: No write since last change (add ! to override)".to_vec()));
+                return (true, Some("E37: No write since last change (add ! to override)".into()));
             }
             if let Err(e) = editor_watch_reload_tab(app, tab, false) {
-                return (true, Some(e.into_bytes()));
+                return (true, Some(e.into()));
             }
             let name = tab_name(tab).map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default();
             vim_echo(tab, &format!("\"{name}\" reloaded"));
@@ -1270,12 +1270,12 @@ impl VimHost for TabHost {
         }
         true
     }
-    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<ExError>)> {
         let (n, a) = (name.to_vec(), args.to_vec());
         let (handled, err) = on_ex_command(&self.tab()?, &n, bang, &a);
         Some((handled, err.filter(|_| want_err)))
     }
-    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), ExError> {
         self.tab().map_or(Ok(()), |tab| write_lines(&tab, Some((l1, l2)), name, bang))
     }
     fn scroll(&self, how: ScrollCursor, lines: i32) {
@@ -1445,7 +1445,7 @@ pub fn vim_activate(tab: &Tab) {
         engine::reset(&e);
         if started {
             if let Err(err) = editor_vim_rc::start(&e) {
-                set_echo(tab, &String::from_utf8_lossy(&err), true);
+                set_echo(tab, err.message(), true);
             }
         }
     }
@@ -1552,7 +1552,7 @@ fn handle_window_command(tab: &Tab, keyval: u32, state: u32) -> bool {
                 only_view(tab);
             } else if k == key(gdk::GDK_KEY_q) {
                 if let Err(err) = close_tab(tab, false) {
-                    set_echo(tab, &String::from_utf8_lossy(&err), true);
+                    set_echo(tab, err.message(), true);
                 }
             } else {
                 defer_split(tab, if k == key(gdk::GDK_KEY_v) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });

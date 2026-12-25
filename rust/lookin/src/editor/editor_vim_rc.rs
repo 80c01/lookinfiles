@@ -23,9 +23,9 @@ fn vimrc_path() -> PathBuf {
 /// Run a file; the error to show
 fn run(e: &VimEngine, path: &PathBuf) -> Result<(), ExError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let text = std::fs::read(path).map_err(|_| format!("E484: Can't open file {}", path.display()).into_bytes())?;
+    let text = std::fs::read(path).map_err(|_| format!("E484: Can't open file {}", path.display()))?;
     match source(e, &text) {
-        Some((line, err)) => Err(format!("{name}, line {line}: {}", String::from_utf8_lossy(&err)).into_bytes()),
+        Some((line, err)) => Err(format!("{name}, line {line}: {}", String::from_utf8_lossy(&err)).into()),
         None => Ok(()),
     }
 }

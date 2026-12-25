@@ -141,28 +141,28 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
         FileKind::Json => match json_view_append(&mut doc.writer(), t) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
         FileKind::Toml => match toml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
         FileKind::Yaml => match yaml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },
         FileKind::Xml => match xml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
-                message = Some(m).filter(|m| !m.is_empty());
+                message = Some(m.message().as_bytes().to_vec()).filter(|m| !m.is_empty());
                 0
             }
         },

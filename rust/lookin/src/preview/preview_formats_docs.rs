@@ -9,6 +9,7 @@ use super::{
     get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body,
     BuildError, Built, Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
+use crate::core::parse_error::ParseError;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::{
     cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info,
@@ -46,10 +47,7 @@ pub(super) fn build_certificate(input: &Input, _cancellable: Option<&gio::Cancel
         None => Cow::Owned(get_contents(input.path_bytes())?),
     };
     let mut body = OwnedDoc::new();
-    let result = cert_view::cert_view_append(&mut body.writer(), &data, gtk4::glib::real_time() / 1_000_000);
-    if let Err(message) = result {
-        return Err(invalid(&message));
-    }
+    cert_view::cert_view_append(&mut body.writer(), &data, gtk4::glib::real_time() / 1_000_000)?;
     Ok(titled_body(input, if input.text.is_none() { b"DER" } else { b"PEM" }, &body))
 }
 
@@ -65,7 +63,7 @@ pub(super) fn build_translation(input: &Input, _cancellable: Option<&gio::Cancel
             gettext_view::gettext_parse_mo(&get_contents(input.path_bytes())?)
         }
     };
-    let catalog = catalog.map_err(|message| invalid(&message))?;
+    let catalog = catalog?;
     let mut doc = new_mono();
     let mut w = doc.writer();
     let size = size_text(input.size);
@@ -205,7 +203,7 @@ fn whole_text<'a>(input: &Input<'a>) -> Result<Cow<'a, [u8]>, BuildError> {
 
 pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let data = whole_text(input)?;
-    let html = rtf::rtf_to_html(&data, MAX_TEXT).map_err(|message| invalid(&message))?;
+    let html = rtf::rtf_to_html(&data, MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
 
@@ -254,7 +252,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
 
 pub(super) fn build_notebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let data = whole_text(input)?;
-    let (md, info) = notebook::notebook_to_markdown(&data).map_err(|message| invalid(&message))?;
+    let (md, info) = notebook::notebook_to_markdown(&data)?;
     let format = ntr(
         "Jupyter notebook · %1$u cell (%2$u code)",
         "Jupyter notebook · %1$u cells (%2$u code)",
@@ -314,7 +312,7 @@ pub(super) fn build_manpage(input: &Input, _cancellable: Option<&gio::Cancellabl
 // --- ELF executables, libraries, objects ---
 
 pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let info = elf_info::elf_info_read_file(input.path_bytes()).map_err(|why| invalid(&why))?;
+    let info = elf_info::elf_info_read_file(input.path_bytes())?;
     let mut doc = new_mono();
     let mut w = doc.writer();
     w.set_label_width(ELF_INFO_LABEL_WIDTH as i32);
@@ -555,7 +553,7 @@ pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellab
 // --- Binary formats read whole ---
 
 /// A parser that writes the preview of a file's bytes, or says why it cannot
-type AppendSafe = fn(&mut DocWriter, &[u8]) -> Result<(), Vec<u8>>;
+type AppendSafe = fn(&mut DocWriter, &[u8]) -> Result<(), ParseError>;
 
 fn build_binary_doc(input: &Input, label: String, max_size: usize, append: AppendSafe) -> Built {
     if input.size > max_size as i64 {
@@ -565,7 +563,7 @@ fn build_binary_doc(input: &Input, label: String, max_size: usize, append: Appen
     let mut body = OwnedDoc::new();
     let result = append(&mut body.writer(), &data);
     drop(data);
-    result.map_err(|message| invalid(&message))?;
+    result?;
     Ok(titled_body(input, label.as_bytes(), &body))
 }
 

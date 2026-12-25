@@ -2,6 +2,7 @@
 
 use crate::support::preview_doc::{fold_id, DocRead};
 use crate::support::Suite;
+use lookin::core::parse_error::ParseError;
 use lookin::formats::xml_view::{xml_view_append, xml_view_build, xml_view_build_tree, XmlViewInfo};
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{DocWriter, OwnedDoc, OwnedFold, PreviewFold};
@@ -47,7 +48,7 @@ fn append(
         }
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }
@@ -239,7 +240,7 @@ fn auto_level() {
     assert!(doc.fold_find(b"/list/item[7]/b").unwrap().folded);
 }
 
-type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
+type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), ParseError>;
 
 fn build_with(
     f: BuildFn,
@@ -253,7 +254,7 @@ fn build_with(
         Ok(()) => true,
         Err(m) => {
             if let Some(e) = error {
-                *e = Some(String::from_utf8(m).unwrap());
+                *e = Some(m.message().to_string());
             }
             false
         }

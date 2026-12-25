@@ -784,8 +784,8 @@ impl Regex {
         (!re.is_null()).then(|| Regex(re))
     }
 
-    /// g_regex_new(), Err(GLib's message) when the pattern does not compile
-    pub fn compile(pattern: &[u8], flags: std::ffi::c_int) -> Result<Regex, Vec<u8>> {
+    /// g_regex_new(), Err(GLib's error) when the pattern does not compile
+    pub fn compile(pattern: &[u8], flags: std::ffi::c_int) -> Result<Regex, gtk4::glib::Error> {
         let p = cstring(pattern);
         let mut err: *mut gtk4::glib::ffi::GError = std::ptr::null_mut();
         // SAFETY: a C string; GLib returns a new regex, or NULL and a new error
@@ -794,11 +794,10 @@ impl Regex {
             return Ok(Regex(re));
         }
         if err.is_null() {
-            return Err(Vec::new());
+            return Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidArgument, ""));
         }
         // SAFETY: the error GLib set, ours
-        let err: gtk4::glib::Error = unsafe { gtk4::glib::translate::from_glib_full(err) };
-        Err(err.message().as_bytes().to_vec())
+        Err(unsafe { gtk4::glib::translate::from_glib_full(err) })
     }
 
     /// The number of the named group, -1 when there is none

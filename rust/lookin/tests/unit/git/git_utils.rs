@@ -665,7 +665,7 @@ fn checkout(dir: Option<&str>, branch: &str, err: &mut Option<String>) -> bool {
             true
         }
         Err(e) => {
-            *err = Some(String::from_utf8(e).unwrap());
+            *err = Some(e.to_string());
             false
         }
     }

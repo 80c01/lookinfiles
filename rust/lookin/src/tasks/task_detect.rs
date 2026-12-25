@@ -430,7 +430,7 @@ fn add_config(tasks: &mut Tasks, dir: &[u8], problem: &mut Option<Vec<u8>>) {
     let Some(text) = read_path(&path) else { return };
     match task_config_parse(&text, dir) {
         Ok(own) => tasks.list.extend(own),
-        Err(message) => *problem = Some(cat(&[&path, b": ", &message])),
+        Err(e) => *problem = Some(cat(&[&path, b": ", e.message().as_bytes()])),
     }
 }
 

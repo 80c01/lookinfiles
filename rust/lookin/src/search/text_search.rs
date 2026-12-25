@@ -98,9 +98,9 @@ fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
     cancellable.is_some_and(|c| c.is_cancelled())
 }
 
-/// The regular expression of a search: Err(GLib's message) when it does
+/// The regular expression of a search: Err(GLib's error) when it does
 /// not compile
-fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, Vec<u8>> {
+fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, gtk4::glib::Error> {
     let body = if opts.regex { query.to_vec() } else { glib::regex_escape(query) };
     let pattern = if opts.whole_word { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
     let mut flags = REGEX_MULTILINE | REGEX_NEWLINE_ANYCRLF | REGEX_OPTIMIZE;
@@ -418,7 +418,7 @@ pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u
     if opts.fuzzy || !opts.regex {
         return None;
     }
-    compile(query, opts, false).err().filter(|e| !e.is_empty())
+    compile(query, opts, false).err().map(|e| e.message().as_bytes().to_vec()).filter(|e| !e.is_empty())
 }
 
 /// The options as shown ("any case, whole word"...)

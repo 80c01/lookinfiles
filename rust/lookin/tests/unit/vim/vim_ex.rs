@@ -30,7 +30,7 @@ fn so(v: &Option<Vec<u8>>) -> Option<&str> {
 fn parse_ok(line: &str) -> Cmd {
     match parse(line.as_bytes()) {
         Ok(c) => c,
-        Err(err) => panic!("parse failed: {line} ({})", String::from_utf8_lossy(&err)),
+        Err(err) => panic!("parse failed: {line} ({})", err.message()),
     }
 }
 
@@ -98,7 +98,7 @@ fn names() {
         assert_eq!(s(&c.name), Some(name), "{line}");
     }
     let err = parse(b"frobnicate").unwrap_err();
-    assert!(String::from_utf8_lossy(&err).contains("E492"));
+    assert!(err.message().contains("E492"));
 }
 
 fn bang_args() {
@@ -196,8 +196,8 @@ fn bar() {
 fn split(text: &str, want_rep: bool, with_rep: bool) -> (bool, Option<String>, Option<String>, Option<String>) {
     let st = |v: Vec<u8>| String::from_utf8(v).ok();
     match split_pat(text.as_bytes(), with_rep) {
-        Ok((pat, rep, rest)) => (true, st(pat), rep.filter(|_| want_rep).and_then(st), st(rest)),
-        Err(rest) => (false, None, None, st(rest)),
+        Some((pat, rep, rest)) => (true, st(pat), rep.filter(|_| want_rep).and_then(st), st(rest)),
+        None => (false, None, None, None),
     }
 }
 

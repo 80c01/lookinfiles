@@ -467,23 +467,50 @@ fn list_branches(repo: &Repository) -> Vec<GitBranchInfo> {
     branches
 }
 
-/// The message of a libgit2 error, or fallback when it has none
-fn error_text(e: Option<&git2::Error>, fallback: &[u8]) -> Vec<u8> {
-    match e.map(git2::Error::message).filter(|m| !m.is_empty()) {
-        Some(m) => m.as_bytes().to_vec(),
-        None => fallback.to_vec(),
+/// Why a branch could not be checked out
+#[derive(Debug)]
+pub enum CheckoutError {
+    /// No branch name was given
+    NoName,
+    NotInRepository,
+    /// libgit2 cannot open the repository
+    CannotOpen,
+    BranchNotFound,
+    /// What git says
+    Git(String),
+    /// The work was given up
+    Unknown,
+}
+
+impl std::fmt::Display for CheckoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoName => "Invalid argument",
+            Self::NotInRepository => "Not in a Git repository",
+            Self::CannotOpen => "Failed to open repository",
+            Self::BranchNotFound => "Branch not found",
+            Self::Git(message) => message,
+            Self::Unknown => "unknown error",
+        })
     }
+}
+
+impl std::error::Error for CheckoutError {}
+
+/// The error of libgit2, or fallback when it has no message
+fn git_error(e: &git2::Error, fallback: &str) -> CheckoutError {
+    CheckoutError::Git(if e.message().is_empty() { fallback } else { e.message() }.to_owned())
 }
 
 /// Check out branch_name (a remote-tracking one: a local branch made on it)
 /// in the repository dir is in; Err: why not
-pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), Vec<u8>> {
+pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), CheckoutError> {
     let name = glib::until_nul(branch_name);
     if name.is_empty() {
-        return Err(b"Invalid argument".to_vec());
+        return Err(CheckoutError::NoName);
     }
-    let Some(root) = find_git_root(dir) else { return Err(b"Not in a Git repository".to_vec()) };
-    let Some(repo) = git_lib_repo(&root) else { return Err(b"Failed to open repository".to_vec()) };
+    let Some(root) = find_git_root(dir) else { return Err(CheckoutError::NotInRepository) };
+    let Some(repo) = git_lib_repo(&root) else { return Err(CheckoutError::CannotOpen) };
     checkout(&repo, name)
 }
 
@@ -492,9 +519,9 @@ fn keep<'r>(r: Result<git2::Branch<'r>, git2::Error>, last: &mut Option<git2::Er
     r.map_err(|e| *last = Some(e)).ok()
 }
 
-fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
+fn checkout(repo: &Repository, name: &[u8]) -> Result<(), CheckoutError> {
     // git2 takes branch names as &str: a name that is not UTF-8 is found nowhere
-    let utf8 = std::str::from_utf8(name).map_err(|_| b"Branch not found".to_vec())?;
+    let utf8 = std::str::from_utf8(name).map_err(|_| CheckoutError::BranchNotFound)?;
     // The last libgit2 error, as git_error_last() would give it
     let mut last: Option<git2::Error> = None;
 
@@ -519,15 +546,16 @@ fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
             }
         }
     }
-    let Some(branch_ref) = branch_ref else { return Err(error_text(last.as_ref(), b"Branch not found")) };
+    let Some(branch_ref) = branch_ref else {
+        return Err(last.map_or(CheckoutError::BranchNotFound, |e| git_error(&e, "Branch not found")));
+    };
 
-    let treeish =
-        branch_ref.get().peel(ObjectType::Commit).map_err(|e| error_text(Some(&e), b"Failed to resolve commit"))?;
+    let treeish = branch_ref.get().peel(ObjectType::Commit).map_err(|e| git_error(&e, "Failed to resolve commit"))?;
     let mut opts = git2::build::CheckoutBuilder::new();
     opts.safe();
-    repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| error_text(Some(&e), b"Conflict prevents checkout"))?;
+    repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| git_error(&e, "Conflict prevents checkout"))?;
     let refname = branch_ref.get().name_bytes();
-    repo.set_head_bytes(refname).map_err(|e| error_text(Some(&e), b"Failed to set HEAD"))
+    repo.set_head_bytes(refname).map_err(|e| git_error(&e, "Failed to set HEAD"))
 }
 
 /// How far HEAD is ahead of and behind its upstream in the repository dir
