@@ -32,12 +32,29 @@ version: raise both together.
 
 ## Writing a module
 
-The code keeps the shape of the C it was ported from (`unsafe extern "C"`
-functions on raw pointers, GLib memory); new code may be idiomatic Rust.
+Write idiomatic Rust: slices, `Option`, `Result` and enums in the signatures,
+raw pointers only in the few functions that call a C library.
 
-- A panic aborts (`panic = "abort"`): check the inputs as the C code did
-  (NULL pointers, invalid UTF-8, negative sizes).
-- Memory: a string or block freed with `g_free()` is allocated with
+- A panic aborts (`panic = "abort"`): check the inputs (invalid UTF-8,
+  negative sizes, an index past the end) rather than `unwrap()`; an
+  `expect()` says why it cannot fail.
+- Text is `&str` / `String`. A path, a file name or the content of a file is
+  bytes, `&[u8]` / `Vec<u8>`: a name may not be UTF-8, and it may be the one
+  of a file on a remote machine, which `std::path::Path` cannot hold on
+  Windows. `glib::path_from_bytes()` gives the `Path` where a local file is
+  opened, `glib::lossy()` the text to show.
+- `CString` / `CStr` stay at the call of the C function, made there with
+  `glib::cstring()` (it cuts at a NUL). A secret of ssh is the exception.
+- An index, a date or a match that may be missing is an `Option`, never -1;
+  a choice is an enum, never a number.
+- What fails returns a `Result` with an error that says why:
+  `glib::Error` for a file or GIO, `ParseError` (`core/parse_error.rs`) for a
+  reader of a format, `BuildError` for a preview, `VimError`,
+  `WorkspaceError`, `CheckoutError`. A new domain gets its own type, with
+  `Display` and `std::error::Error`; never an `Option` of an error.
+- A function takes what it uses (`&app.notebook`, a `&Tab`), not the whole
+  `App`, unless it calls out to other modules with it.
+- Memory given to C and freed there with `g_free()` is allocated with
   `glib::strdup()` / `g_malloc()`; never hand it a `Box` or a `CString`.
 - User-visible strings are translated with `gettext::tr("...")`
   (docs/translations.md). A translated format with numbers goes through
@@ -102,8 +119,8 @@ The whole application runs on the GTK thread and shares these values
 
 ## Unsafe code
 
-The port kept the C shape, so most of the code is `unsafe`. Its share goes
-down module by module, and `make check` keeps it from growing:
+What is left of `unsafe` is mostly the boundary with the C libraries
+(libssh, the terminal, the web engines). `make check` keeps it from growing:
 `tools/unsafe_ratchet.py` counts, in each `.rs` file, the `unsafe` keywords,
 raw pointer types, `extern "C" fn`, `static mut`, statics in a
 `MainThreadCell` (removed: a global state is a `Mutex`, or a `thread_local!`
