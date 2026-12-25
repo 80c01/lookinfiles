@@ -195,7 +195,7 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
     if !s.one_filesystem {
         kf.set_boolean(GROUP, c"one_filesystem", false);
     }
-    kf.save_to(&cstring(path))
+    kf.save_to(&cstring(path)).map_err(Some)
 }
 
 /// The name a bookmark of the search gets by default

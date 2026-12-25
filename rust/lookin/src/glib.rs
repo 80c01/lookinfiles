@@ -2,6 +2,7 @@
 //! link GLib already): memory handed to C is allocated by GLib, so that C
 //! frees it with g_free().
 
+use ::glib::translate::ToGlibPtr;
 use std::ffi::{c_char, c_void, CStr};
 
 pub type Gboolean = i32;
@@ -35,65 +36,6 @@ pub unsafe fn cstr<'a>(p: *const c_char) -> Option<&'a [u8]> {
         None
     } else {
         Some(std::ffi::CStr::from_ptr(p).to_bytes())
-    }
-}
-
-/// GDateTime (opaque)
-#[repr(C)]
-pub struct GDateTime {
-    _private: [u8; 0],
-}
-
-extern "C" {
-    fn g_date_time_new_from_unix_local(t: i64) -> *mut GDateTime;
-    fn g_date_time_new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> *mut GDateTime;
-    fn g_date_time_add_days(dt: *mut GDateTime, days: i32) -> *mut GDateTime;
-    fn g_date_time_get_ymd(dt: *mut GDateTime, y: *mut i32, m: *mut i32, d: *mut i32);
-    fn g_date_time_to_unix(dt: *mut GDateTime) -> i64;
-    fn g_date_time_unref(dt: *mut GDateTime);
-}
-
-/// A GDateTime owned by Rust: unreferenced when dropped
-pub struct DateTime(*mut GDateTime);
-
-impl DateTime {
-    /// The local time of t (Unix seconds), None out of range
-    pub fn from_unix_local(t: i64) -> Option<DateTime> {
-        // SAFETY: GLib returns a new reference or NULL
-        let p = unsafe { g_date_time_new_from_unix_local(t) };
-        (!p.is_null()).then_some(DateTime(p))
-    }
-
-    /// Local midnight... or any local time; None when it does not exist
-    pub fn new_local(y: i32, m: i32, d: i32, h: i32, min: i32, s: f64) -> Option<DateTime> {
-        // SAFETY: as above
-        let p = unsafe { g_date_time_new_local(y, m, d, h, min, s) };
-        (!p.is_null()).then_some(DateTime(p))
-    }
-
-    pub fn add_days(&self, days: i32) -> Option<DateTime> {
-        // SAFETY: self.0 is a valid GDateTime
-        let p = unsafe { g_date_time_add_days(self.0, days) };
-        (!p.is_null()).then_some(DateTime(p))
-    }
-
-    pub fn ymd(&self) -> (i32, i32, i32) {
-        let (mut y, mut m, mut d) = (0, 0, 0);
-        // SAFETY: self.0 is valid, the pointers are to locals
-        unsafe { g_date_time_get_ymd(self.0, &mut y, &mut m, &mut d) };
-        (y, m, d)
-    }
-
-    pub fn to_unix(&self) -> i64 {
-        // SAFETY: self.0 is valid
-        unsafe { g_date_time_to_unix(self.0) }
-    }
-}
-
-impl Drop for DateTime {
-    fn drop(&mut self) {
-        // SAFETY: we own one reference
-        unsafe { g_date_time_unref(self.0) }
     }
 }
 
@@ -145,11 +87,6 @@ pub fn path_bytes(p: &std::path::Path) -> std::borrow::Cow<'_, [u8]> {
     }
 }
 
-extern "C" {
-    pub fn g_get_user_runtime_dir() -> *const c_char;
-    pub fn g_utf8_casefold(s: *const c_char, len: isize) -> *mut c_char;
-}
-
 /// Takes a GLib string (freed here) as bytes
 ///
 /// # Safety
@@ -162,8 +99,7 @@ pub unsafe fn take(p: *mut c_char) -> Option<Vec<u8>> {
 
 /// g_utf8_casefold() of s (GLib's case folding, not Rust's lowercase)
 pub fn casefold(s: &[u8]) -> Vec<u8> {
-    // SAFETY: the pointer and length describe s; GLib returns a new string
-    unsafe { take(g_utf8_casefold(s.as_ptr().cast(), s.len() as isize)).unwrap_or_default() }
+    ::glib::casefold(String::from_utf8_lossy(until_nul(s))).as_bytes().to_vec()
 }
 
 /// g_utf8_collate() of a and b (each cut at a NUL)
@@ -257,7 +193,6 @@ pub fn ascii_strtoll(s: &[u8]) -> (i64, usize) {
 
 extern "C" {
     pub fn g_get_home_dir() -> *const c_char;
-    pub fn g_uri_escape_string(s: *const c_char, reserved: *const c_char, allow_utf8: Gboolean) -> *mut c_char;
 }
 
 /// A C string of bytes (cut at a NUL byte, which C strings cannot hold)
@@ -278,7 +213,6 @@ pub fn basename(path: &[u8]) -> &[u8] {
 }
 
 extern "C" {
-    pub fn g_utf8_validate(s: *const c_char, max_len: isize, end: *mut *const c_char) -> Gboolean;
     pub fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
     pub fn g_convert(s: *const c_char, len: isize, to: *const c_char, from: *const c_char, read: *mut usize, written: *mut usize, error: *mut *mut c_void) -> *mut c_char;
     pub fn g_convert_with_fallback(
@@ -316,36 +250,19 @@ pub fn utf8_strlen(b: &[u8]) -> usize {
     unsafe { g_utf8_strlen(b.as_ptr().cast(), b.len() as isize) as usize }
 }
 
-/// GPtrArray (the public part of its structure)
-#[repr(C)]
-pub struct GPtrArray {
-    pub pdata: *mut *mut c_void,
-    pub len: u32,
-}
-
 pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
 
-extern "C" {
-    pub fn g_shell_quote(s: *const c_char) -> *mut c_char;
-    pub fn g_utf16_to_utf8(s: *const u16, len: std::ffi::c_long, read: *mut std::ffi::c_long, written: *mut std::ffi::c_long, error: *mut *mut c_void) -> *mut c_char;
-}
-
-/// The items of a GPtrArray of T
-///
-/// # Safety
-/// `a` is NULL or a GPtrArray of T pointers that outlives the result.
-pub unsafe fn ptr_array_items<'a, T>(a: *const GPtrArray) -> &'a [*mut T] {
-    match a.as_ref() {
-        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.pdata as *const *mut T, a.len as usize),
-        _ => &[],
-    }
-}
-
-/// g_shell_quote() of bytes
+/// g_shell_quote() of bytes (cut at a NUL)
 pub fn shell_quote(s: &[u8]) -> Vec<u8> {
-    let c = cstring(s);
-    // SAFETY: a C string; GLib returns a new string
-    unsafe { take(g_shell_quote(c.as_ptr())).unwrap_or_default() }
+    let mut out = vec![b'\''];
+    for &c in until_nul(s) {
+        match c {
+            b'\'' => out.extend_from_slice(b"'\\''"),
+            c => out.push(c),
+        }
+    }
+    out.push(b'\'');
+    out
 }
 
 /// A NULL-terminated vector of new strings (g_strfreev())
@@ -383,10 +300,23 @@ pub fn ascii_casecmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
     a.iter().map(u8::to_ascii_lowercase).cmp(b.iter().map(u8::to_ascii_lowercase))
 }
 
-/// g_utf8_make_valid() of bytes
+/// g_utf8_make_valid() of bytes: U+FFFD for each byte that is not UTF-8
+/// (a NUL is not)
 pub fn make_valid(b: &[u8]) -> Vec<u8> {
-    // SAFETY: b holds b.len() bytes; GLib returns a new string
-    unsafe { take(g_utf8_make_valid(b.as_ptr().cast(), b.len() as isize)).unwrap_or_default() }
+    const REPLACEMENT: &[u8] = "\u{FFFD}".as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    for chunk in b.utf8_chunks() {
+        for (i, part) in chunk.valid().as_bytes().split(|&c| c == 0).enumerate() {
+            if i > 0 {
+                out.extend_from_slice(REPLACEMENT);
+            }
+            out.extend_from_slice(part);
+        }
+        for _ in chunk.invalid() {
+            out.extend_from_slice(REPLACEMENT);
+        }
+    }
+    out
 }
 
 /// GHashTable (opaque)
@@ -454,7 +384,6 @@ extern "C" {
     /// g_strfreev() as a GDestroyNotify
     #[link_name = "g_strfreev"]
     pub fn g_strfreev_notify(v: *mut c_void);
-    pub fn g_strdup(s: *const c_char) -> *mut c_char;
 }
 
 /// atoi() as glibc does it: strtol() (saturated to the long range) cast to int
@@ -483,8 +412,7 @@ pub fn until_nul(s: &[u8]) -> &[u8] {
 
 /// Valid UTF-8 (by GLib's rules: no NUL byte)
 pub fn utf8_valid(s: &[u8]) -> bool {
-    // SAFETY: s holds s.len() bytes
-    s.is_empty() || unsafe { g_utf8_validate(s.as_ptr().cast(), s.len() as isize, std::ptr::null_mut()) != 0 }
+    std::str::from_utf8(s).is_ok() && !s.contains(&0)
 }
 
 /// g_ascii_strtoull(): the value and the bytes read (0 when no digit)
@@ -579,255 +507,135 @@ pub fn strtol(s: &[u8]) -> (std::ffi::c_long, usize) {
 }
 
 extern "C" {
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: std::ffi::c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_has_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_get_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> std::ffi::c_int;
-    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
-    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
-    fn g_key_file_set_integer(kf: *mut c_void, group: *const c_char, key: *const c_char, value: std::ffi::c_int);
-    fn g_key_file_get_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
-    fn g_key_file_set_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, list: *const *const c_char, length: usize);
-    fn g_key_file_remove_key(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
     pub fn g_mkdir_with_parents(pathname: *const c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
 }
 
 /// G_KEY_FILE_KEEP_COMMENTS
 pub const KEY_FILE_KEEP_COMMENTS: std::ffi::c_int = gtk4::glib::ffi::G_KEY_FILE_KEEP_COMMENTS as std::ffi::c_int;
 
-/// A GKeyFile, freed when dropped
-pub struct KeyFile(*mut c_void);
+/// A GKeyFile. The names of groups and keys are UTF-8 (another one is
+/// missing)
+#[derive(Default)]
+pub struct KeyFile(::glib::KeyFile);
+
+/// The names of a group and a key
+fn key_names<'a>(group: &'a CStr, key: &'a CStr) -> Option<(&'a str, &'a str)> {
+    Some((group.to_str().ok()?, key.to_str().ok()?))
+}
+
+fn key_file_flags(flags: std::ffi::c_int) -> ::glib::KeyFileFlags {
+    ::glib::KeyFileFlags::from_bits_truncate(flags as _)
+}
 
 impl KeyFile {
     pub fn new() -> Self {
-        // SAFETY: a new key file, owned
-        KeyFile(unsafe { g_key_file_new() })
+        Self::default()
     }
 
     /// g_key_file_load_from_file()
     pub fn load(&self, path: &CStr, flags: std::ffi::c_int) -> bool {
-        // SAFETY: a C string path
-        unsafe { g_key_file_load_from_file(self.0, path.as_ptr(), flags, std::ptr::null_mut()) != 0 }
-    }
-
-    /// The GKeyFile, for the C functions that take one
-    pub fn as_ptr(&self) -> *mut c_void {
-        self.0
+        self.0.load_from_file(path_from_bytes(path.to_bytes()), key_file_flags(flags)).is_ok()
     }
 
     /// g_key_file_get_string_list(): None when missing
     pub fn string_list(&self, group: &CStr, key: &CStr) -> Option<Vec<Vec<u8>>> {
-        // SAFETY: C strings; the list is copied, then freed
-        unsafe {
-            let v = g_key_file_get_string_list(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut(), std::ptr::null_mut());
-            if v.is_null() {
-                return None;
-            }
-            let items = strv_items(v);
-            g_strfreev_notify(v.cast());
-            Some(items)
-        }
+        let (group, key) = key_names(group, key)?;
+        let items = self.0.string_list(group, key).ok()?;
+        Some(items.iter().map(|s| s.as_str().as_bytes().to_vec()).collect())
     }
 
-    /// g_key_file_set_string_list() of n C strings at list
-    ///
-    /// # Safety
-    /// `list` holds n C strings.
-    unsafe fn set_string_list(&self, group: &CStr, key: &CStr, list: *const *const c_char, n: usize) {
-        g_key_file_set_string_list(self.0, group.as_ptr(), key.as_ptr(), list, n)
-    }
-
-    /// g_key_file_set_string_list() of items
+    /// g_key_file_set_string_list() of items, bytes that may not be UTF-8
     pub fn set_strings(&self, group: &CStr, key: &CStr, items: &[std::ffi::CString]) {
         let ptrs: Vec<*const c_char> = items.iter().map(|i| i.as_ptr()).collect();
         // SAFETY: ptrs holds items.len() C strings, alive meanwhile
-        unsafe { self.set_string_list(group, key, ptrs.as_ptr(), ptrs.len()) }
+        unsafe { ::glib::ffi::g_key_file_set_string_list(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), ptrs.as_ptr(), ptrs.len()) }
     }
 
     pub fn has_key(&self, group: &CStr, key: &CStr) -> bool {
-        // SAFETY: C strings
-        unsafe { g_key_file_has_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) != 0 }
+        key_names(group, key).is_some_and(|(group, key)| self.0.has_key(group, key).unwrap_or(false))
     }
 
     /// g_key_file_get_string(): None when missing or invalid
     pub fn string(&self, group: &CStr, key: &CStr) -> Option<Vec<u8>> {
-        // SAFETY: C strings; the value is copied, then freed
-        unsafe { take(g_key_file_get_string(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut())) }
+        let (group, key) = key_names(group, key)?;
+        Some(self.0.string(group, key).ok()?.as_bytes().to_vec())
     }
 
     /// g_key_file_get_boolean(): None when missing or invalid
     pub fn boolean(&self, group: &CStr, key: &CStr) -> Option<bool> {
-        let mut err: *mut c_void = std::ptr::null_mut();
-        // SAFETY: C strings; the error is freed
-        unsafe {
-            let v = g_key_file_get_boolean(self.0, group.as_ptr(), key.as_ptr(), &mut err);
-            if err.is_null() {
-                Some(v != 0)
-            } else {
-                g_error_free(err);
-                None
-            }
-        }
+        let (group, key) = key_names(group, key)?;
+        self.0.boolean(group, key).ok()
     }
 
     /// g_key_file_get_integer(): None when missing or invalid
     pub fn integer(&self, group: &CStr, key: &CStr) -> Option<std::ffi::c_int> {
-        let mut err: *mut c_void = std::ptr::null_mut();
-        // SAFETY: C strings; the error is freed
-        unsafe {
-            let v = g_key_file_get_integer(self.0, group.as_ptr(), key.as_ptr(), &mut err);
-            if err.is_null() {
-                Some(v)
-            } else {
-                g_error_free(err);
-                None
-            }
-        }
+        let (group, key) = key_names(group, key)?;
+        self.0.integer(group, key).ok()
     }
 
+    /// g_key_file_set_string() of bytes that may not be UTF-8 (a file name)
     pub fn set_string(&self, group: &CStr, key: &CStr, value: &CStr) {
         // SAFETY: C strings
-        unsafe { g_key_file_set_string(self.0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+        unsafe { ::glib::ffi::g_key_file_set_string(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
     }
 
     pub fn set_boolean(&self, group: &CStr, key: &CStr, value: bool) {
-        // SAFETY: C strings
-        unsafe { g_key_file_set_boolean(self.0, group.as_ptr(), key.as_ptr(), value as Gboolean) }
+        if let Some((group, key)) = key_names(group, key) {
+            self.0.set_boolean(group, key, value);
+        }
     }
 
     pub fn set_integer(&self, group: &CStr, key: &CStr, value: std::ffi::c_int) {
-        // SAFETY: C strings
-        unsafe { g_key_file_set_integer(self.0, group.as_ptr(), key.as_ptr(), value) }
+        if let Some((group, key)) = key_names(group, key) {
+            self.0.set_integer(group, key, value);
+        }
     }
 
     pub fn remove_key(&self, group: &CStr, key: &CStr) {
-        // SAFETY: C strings
-        unsafe { g_key_file_remove_key(self.0, group.as_ptr(), key.as_ptr(), std::ptr::null_mut()) };
+        if let Some((group, key)) = key_names(group, key) {
+            let _ = self.0.remove_key(group, key);
+        }
     }
 
     /// g_key_file_remove_group() (none: nothing)
     pub fn remove_group(&self, group: &CStr) {
-        extern "C" {
-            fn g_key_file_remove_group(kf: *mut c_void, group: *const c_char, error: *mut *mut c_void) -> Gboolean;
+        if let Ok(group) = group.to_str() {
+            let _ = self.0.remove_group(group);
         }
-        // SAFETY: a C string
-        unsafe { g_key_file_remove_group(self.0, group.as_ptr(), std::ptr::null_mut()) };
     }
 
     /// Creates the file's folder (0700), then g_key_file_save_to_file()
-    ///
-    /// # Safety
-    /// `error` is NULL or a GError location.
-    pub unsafe fn save(&self, path: &CStr, error: *mut *mut c_void) -> Gboolean {
-        let dir = g_path_get_dirname(path.as_ptr());
-        g_mkdir_with_parents(dir, 0o700);
-        g_free(dir.cast());
-        g_key_file_save_to_file(self.0, path.as_ptr(), error)
-    }
-
-    /// save(), the error of GLib when it fails (None: no detail)
-    pub fn save_to(&self, path: &CStr) -> Result<(), Option<::glib::Error>> {
-        let mut error: *mut ::glib::ffi::GError = std::ptr::null_mut();
-        // SAFETY: a GError location; the error is taken when set
-        unsafe {
-            if self.save(path, (&mut error as *mut *mut ::glib::ffi::GError).cast()) != 0 {
-                return Ok(());
-            }
-            Err((!error.is_null()).then(|| ::glib::translate::from_glib_full(error)))
-        }
+    pub fn save_to(&self, path: &CStr) -> Result<(), ::glib::Error> {
+        ::glib::mkdir_with_parents(path_from_bytes(&dirname(path.to_bytes())), 0o700);
+        self.0.save_to_file(path_from_bytes(path.to_bytes()))
     }
 
     /// g_key_file_load_from_data() of data (cut at a NUL)
     pub fn load_data(&self, data: &[u8], flags: std::ffi::c_int) -> bool {
-        extern "C" {
-            fn g_key_file_load_from_data(kf: *mut c_void, data: *const c_char, length: usize, flags: std::ffi::c_int,
-                                         error: *mut *mut c_void) -> Gboolean;
-        }
-        let data = until_nul(data);
-        // SAFETY: data holds data.len() bytes
-        unsafe { g_key_file_load_from_data(self.0, data.as_ptr().cast(), data.len(), flags, std::ptr::null_mut()) != 0 }
+        self.0.load_from_bytes(&::glib::Bytes::from(until_nul(data)), key_file_flags(flags)).is_ok()
     }
 
     /// g_key_file_get_double(): None when missing or invalid
     pub fn double(&self, group: &CStr, key: &CStr) -> Option<f64> {
-        extern "C" {
-            fn g_key_file_get_double(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> f64;
-        }
-        let mut err: *mut c_void = std::ptr::null_mut();
-        // SAFETY: C strings; the error is freed
-        unsafe {
-            let v = g_key_file_get_double(self.0, group.as_ptr(), key.as_ptr(), &mut err);
-            if err.is_null() {
-                Some(v)
-            } else {
-                g_error_free(err);
-                None
-            }
-        }
+        let (group, key) = key_names(group, key)?;
+        self.0.double(group, key).ok()
     }
 
     /// g_key_file_set_value(): the value as it is, not escaped
     pub fn set_value(&self, group: &CStr, key: &CStr, value: &CStr) {
-        extern "C" {
-            fn g_key_file_set_value(kf: *mut c_void, group: *const c_char, key: *const c_char, value: *const c_char);
-        }
         // SAFETY: C strings
-        unsafe { g_key_file_set_value(self.0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
+        unsafe { ::glib::ffi::g_key_file_set_value(self.0.to_glib_none().0, group.as_ptr(), key.as_ptr(), value.as_ptr()) }
     }
 
     /// g_key_file_get_groups(): the names of the groups, in order
     pub fn groups(&self) -> Vec<Vec<u8>> {
-        extern "C" {
-            fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-        }
-        // SAFETY: the vector is copied, then freed
-        unsafe {
-            let v = g_key_file_get_groups(self.0, std::ptr::null_mut());
-            let items = strv_items(v);
-            g_strfreev_notify(v.cast());
-            items
-        }
+        self.0.groups().iter().map(|g| g.as_str().as_bytes().to_vec()).collect()
     }
 
     /// g_key_file_has_group()
     pub fn has_group(&self, group: &CStr) -> bool {
-        extern "C" {
-            fn g_key_file_has_group(kf: *mut c_void, group: *const c_char) -> Gboolean;
-        }
-        // SAFETY: a C string
-        unsafe { g_key_file_has_group(self.0, group.as_ptr()) != 0 }
+        group.to_str().is_ok_and(|group| self.0.has_group(group))
     }
-}
-
-impl Default for KeyFile {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Drop for KeyFile {
-    fn drop(&mut self) {
-        // SAFETY: owned
-        unsafe { g_key_file_free(self.0) }
-    }
-}
-
-/// The strings of a NULL-terminated vector (NULL: none)
-///
-/// # Safety
-/// `v` is NULL or a NULL-terminated vector of C strings.
-unsafe fn strv_items(v: *const *mut c_char) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut p = v;
-    while !p.is_null() && !(*p).is_null() {
-        out.push(cstr(*p).unwrap_or_default().to_vec());
-        p = p.add(1);
-    }
-    out
 }
 
 /// GMarkupParser: the callbacks of a GMarkup parse
@@ -1035,29 +843,14 @@ pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
 
 /// g_format_size(): "1.2 MB"
 pub fn format_size(size: u64) -> Vec<u8> {
-    extern "C" {
-        fn g_format_size(size: u64) -> *mut c_char;
-    }
-    // SAFETY: GLib returns a new string
-    unsafe { take(g_format_size(size)) }.unwrap_or_default()
+    ::glib::format_size(size).as_bytes().to_vec()
 }
 
 /// A Unix time as local time in a g_date_time_format() format; None when
 /// out of range
 pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> {
-    extern "C" {
-        fn g_date_time_format(datetime: *mut GDateTime, format: *const c_char) -> *mut c_char;
-    }
-    // SAFETY: the date is checked, formatted then freed
-    unsafe {
-        let dt = g_date_time_new_from_unix_local(unix);
-        if dt.is_null() {
-            return None;
-        }
-        let text = take(g_date_time_format(dt, format.as_ptr()));
-        g_date_time_unref(dt);
-        text
-    }
+    let text = ::glib::DateTime::from_unix_local(unix).ok()?.format(format.to_str().ok()?).ok()?;
+    Some(text.as_bytes().to_vec())
 }
 
 /// printf() of a format taking doubles (the locale's decimal separator)
@@ -1187,31 +980,53 @@ pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
 
 /// g_markup_escape_text() of text, as C reads the result (up to a NUL)
 pub fn markup_escape(text: &[u8]) -> Vec<u8> {
-    extern "C" {
-        fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
+    let text = until_nul(text);
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let c = text[i];
+        i += 1;
+        match c {
+            b'&' => out.extend_from_slice(b"&amp;"),
+            b'<' => out.extend_from_slice(b"&lt;"),
+            b'>' => out.extend_from_slice(b"&gt;"),
+            b'\'' => out.extend_from_slice(b"&apos;"),
+            b'"' => out.extend_from_slice(b"&quot;"),
+            0x01..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f | 0x7f => out.extend_from_slice(format!("&#x{c:x};").as_bytes()),
+            // The control characters U+0080..U+009F, but U+0085
+            0xc2 if matches!(text.get(i), Some(0x80..=0x84 | 0x86..=0x9f)) => {
+                out.extend_from_slice(format!("&#x{:x};", text[i]).as_bytes());
+                i += 1;
+            }
+            c => out.push(c),
+        }
     }
-    // SAFETY: text holds text.len() bytes; GLib returns a new string
-    unsafe { take(g_markup_escape_text(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
+    out
 }
 
 /// g_base64_encode() of data
 pub fn base64_encode(data: &[u8]) -> Vec<u8> {
-    extern "C" {
-        fn g_base64_encode(data: *const u8, len: usize) -> *mut c_char;
-    }
-    // SAFETY: data holds data.len() bytes; GLib returns a new string
-    unsafe { take(g_base64_encode(data.as_ptr(), data.len())) }.unwrap_or_default()
+    ::glib::base64_encode(data).as_bytes().to_vec()
 }
 
 /// g_unichar_to_utf8() of any value (up to 6 bytes, as GLib writes them)
 pub fn unichar_to_utf8(c: u32) -> Vec<u8> {
-    extern "C" {
-        fn g_unichar_to_utf8(c: u32, out: *mut c_char) -> std::ffi::c_int;
+    let (first, len) = match c {
+        0..=0x7f => (0, 1),
+        0x80..=0x7ff => (0xc0, 2),
+        0x800..=0xffff => (0xe0, 3),
+        0x10000..=0x1fffff => (0xf0, 4),
+        0x200000..=0x3ffffff => (0xf8, 5),
+        _ => (0xfc, 6),
+    };
+    let mut out = vec![0; len];
+    let mut rest = c;
+    for b in out[1..].iter_mut().rev() {
+        *b = (rest & 0x3f) as u8 | 0x80;
+        rest >>= 6;
     }
-    let mut buf = [0 as c_char; 8];
-    // SAFETY: buf holds the 6 bytes at most of a character
-    let n = unsafe { g_unichar_to_utf8(c, buf.as_mut_ptr()) } as usize;
-    buf[..n].iter().map(|&b| b as u8).collect()
+    out[0] = rest as u8 | first;
+    out
 }
 
 /// g_convert() of text from a charset to another, as C reads the result
@@ -1225,8 +1040,8 @@ pub fn convert(text: &[u8], to: &CStr, from: &CStr) -> Option<Vec<u8>> {
 /// g_utf16_to_utf8() of UTF-16 units, as C reads the result (up to a
 /// NUL); None when they are not valid UTF-16
 pub fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
-    // SAFETY: units.len() units; GLib returns a new string or NULL
-    unsafe { take(g_utf16_to_utf8(units.as_ptr(), units.len() as std::ffi::c_long, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) }
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16(&units[..end]).ok().map(String::into_bytes)
 }
 
 /// A GIOError of a code and a message (lossy UTF-8)
@@ -1362,89 +1177,6 @@ pub fn markup_parse(xml: &[u8], flags: std::ffi::c_int, handler: &mut dyn Markup
     }
 }
 
-// --- GDate (the Org timestamps) ---
-
-extern "C" {
-    fn g_date_new() -> *mut c_void;
-    fn g_date_free(d: *mut c_void);
-    fn g_date_set_dmy(d: *mut c_void, day: u8, month: std::ffi::c_int, year: u16);
-    fn g_date_valid_dmy(day: u8, month: std::ffi::c_int, year: u16) -> Gboolean;
-    fn g_date_get_year(d: *const c_void) -> u16;
-    fn g_date_get_month(d: *const c_void) -> std::ffi::c_int;
-    fn g_date_get_day(d: *const c_void) -> u8;
-    fn g_date_get_julian(d: *const c_void) -> u32;
-    fn g_date_get_weekday(d: *const c_void) -> std::ffi::c_int;
-    fn g_date_add_days(d: *mut c_void, n: u32);
-    fn g_date_subtract_days(d: *mut c_void, n: u32);
-    fn g_date_add_months(d: *mut c_void, n: u32);
-    fn g_date_subtract_months(d: *mut c_void, n: u32);
-}
-
-/// A GDate of GLib (its calendar rules and checks), freed when dropped
-pub struct GDate(*mut c_void);
-
-impl GDate {
-    /// g_date_set_dmy() on a new GDate (invalid values leave it invalid)
-    pub fn new_dmy(day: u8, month: std::ffi::c_int, year: u16) -> GDate {
-        // SAFETY: a new GDate, set from plain values
-        unsafe {
-            let d = g_date_new();
-            g_date_set_dmy(d, day, month, year);
-            GDate(d)
-        }
-    }
-
-    /// g_date_valid_dmy()
-    pub fn valid_dmy(day: u8, month: std::ffi::c_int, year: u16) -> bool {
-        // SAFETY: plain values
-        unsafe { g_date_valid_dmy(day, month, year) != 0 }
-    }
-
-    /// (year, month, day)
-    pub fn dmy(&self) -> (u16, std::ffi::c_int, u8) {
-        // SAFETY: self.0 is a GDate
-        unsafe { (g_date_get_year(self.0), g_date_get_month(self.0), g_date_get_day(self.0)) }
-    }
-
-    pub fn julian(&self) -> u32 {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_get_julian(self.0) }
-    }
-
-    /// 1 (Monday) to 7, 0 for an invalid date
-    pub fn weekday(&self) -> std::ffi::c_int {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_get_weekday(self.0) }
-    }
-
-    pub fn add_days(&mut self, n: u32) {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_add_days(self.0, n) }
-    }
-
-    pub fn subtract_days(&mut self, n: u32) {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_subtract_days(self.0, n) }
-    }
-
-    pub fn add_months(&mut self, n: u32) {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_add_months(self.0, n) }
-    }
-
-    pub fn subtract_months(&mut self, n: u32) {
-        // SAFETY: self.0 is a GDate
-        unsafe { g_date_subtract_months(self.0, n) }
-    }
-}
-
-impl Drop for GDate {
-    fn drop(&mut self) {
-        // SAFETY: a GDate of g_date_new()
-        unsafe { g_date_free(self.0) }
-    }
-}
-
 // --- File names of the Markdown parser ---
 
 /// g_filename_from_uri() of uri (cut at a NUL); None when it is no file: URI
@@ -1459,12 +1191,9 @@ pub fn filename_from_uri(uri: &[u8]) -> Option<Vec<u8>> {
 
 /// g_path_is_absolute() of path (cut at a NUL)
 pub fn path_is_absolute(path: &[u8]) -> bool {
-    extern "C" {
-        fn g_path_is_absolute(path: *const c_char) -> Gboolean;
-    }
-    let c = cstring(path);
-    // SAFETY: a C string
-    unsafe { g_path_is_absolute(c.as_ptr()) != 0 }
+    let sep = |c: Option<&u8>| matches!(c, Some(b'/')) || (cfg!(windows) && matches!(c, Some(b'\\')));
+    let drive = || cfg!(windows) && path.first().is_some_and(u8::is_ascii_alphabetic) && path.get(1) == Some(&b':') && sep(path.get(2));
+    sep(path.first()) || drive()
 }
 
 /// g_build_filename() of two parts (each cut at a NUL)
@@ -1496,12 +1225,23 @@ pub fn strerror(code: std::ffi::c_int) -> Vec<u8> {
 /// g_uri_unescape_string() of s (cut at a NUL); None when an escape is
 /// invalid or gives a NUL
 pub fn uri_unescape(s: &[u8]) -> Option<Vec<u8>> {
-    extern "C" {
-        fn g_uri_unescape_string(s: *const c_char, illegal: *const c_char) -> *mut c_char;
+    let s = until_nul(s);
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] != b'%' {
+            out.push(s[i]);
+            i += 1;
+            continue;
+        }
+        let hex = |at: usize| s.get(at).and_then(|&c| (c as char).to_digit(16));
+        match (hex(i + 1)? << 4) | hex(i + 2)? {
+            0 => return None,
+            c => out.push(c as u8),
+        }
+        i += 3;
     }
-    let c = cstring(s);
-    // SAFETY: a C string; GLib returns a new string or NULL
-    unsafe { take(g_uri_unescape_string(c.as_ptr(), std::ptr::null())) }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -1526,6 +1266,38 @@ mod tests {
         // More arguments than GLib's own binding would take
         let many: Vec<Arg> = (0..8).map(Arg::U).collect();
         assert_eq!(printf(c"%u%u%u%u%u%u%u%u", &many), b"01234567");
+    }
+
+    /// What GLib's own functions give for the same bytes
+    #[test]
+    fn text_as_glib_writes_it() {
+        assert_eq!(make_valid(b"a\xe2\x82b\0"), "a\u{FFFD}\u{FFFD}b\u{FFFD}".as_bytes());
+        assert!(utf8_valid("\u{e9}".as_bytes()) && !utf8_valid(b"a\0") && !utf8_valid(b"\xed\xa0\x80"));
+        assert_eq!(markup_escape(b"<a b='\"'>&\x01\t\x7f\xc2\x80\xc2\x85"), b"&lt;a b=&apos;&quot;&apos;&gt;&amp;&#x1;\t&#x7f;&#x80;\xc2\x85");
+        assert_eq!(shell_quote(b"it's\0x"), b"'it'\\''s'");
+        assert_eq!(uri_unescape(b"a%20%c3%A9+"), Some("a \u{e9}+".into()));
+        assert!(uri_unescape(b"%0").is_none() && uri_unescape(b"%00").is_none() && uri_unescape(b"%zz").is_none());
+        assert_eq!(utf16_to_utf8(&[0x41, 0xd83d, 0xde00, 0, 0xd83d]), Some("A\u{1F600}".into()));
+        assert_eq!(utf16_to_utf8(&[0x41, 0xd83d]), None);
+        assert_eq!(unichar_to_utf8(0x20ac), "\u{20ac}".as_bytes());
+        assert_eq!(unichar_to_utf8(0x7fffffff), [0xfd, 0xbf, 0xbf, 0xbf, 0xbf, 0xbf]);
+        assert!(path_is_absolute(b"/a") && !path_is_absolute(b"a/") && !path_is_absolute(b""));
+    }
+
+    /// A file name that is not UTF-8 is kept as it is, and read as missing
+    #[test]
+    fn key_file_values() {
+        let kf = KeyFile::new();
+        assert!(kf.load_data(b"[A]\nn=3\nx=1.5\non=true\nl=a;b;\ns= t\n[B]\n\0junk", 0));
+        assert_eq!((kf.integer(c"A", c"n"), kf.double(c"A", c"x"), kf.boolean(c"A", c"on")), (Some(3), Some(1.5), Some(true)));
+        assert_eq!((kf.integer(c"A", c"on"), kf.boolean(c"A", c"none"), kf.string(c"C", c"s")), (None, None, None));
+        assert_eq!(kf.string_list(c"A", c"l"), Some(vec![b"a".to_vec(), b"b".to_vec()]));
+        assert_eq!(kf.groups(), [b"A", b"B"]);
+        kf.set_string(c"B", c"path", c"\xff");
+        assert!(kf.has_key(c"B", c"path") && kf.string(c"B", c"path").is_none());
+        kf.remove_group(c"B");
+        kf.remove_group(c"B");
+        assert!(!kf.has_group(c"B") && kf.has_group(c"A"));
     }
 }
 
@@ -1613,10 +1385,23 @@ pub fn utf8_strup(text: &[u8]) -> Vec<u8> {
     unsafe { take(g_utf8_strup(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
 }
 
+// SAFETY: GLib's own functions, that take any value and only read its tables
+unsafe extern "C" {
+    safe fn g_unichar_ispunct(c: u32) -> Gboolean;
+    safe fn g_unichar_iswide(c: u32) -> Gboolean;
+    safe fn g_unichar_iszerowidth(c: u32) -> Gboolean;
+    safe fn g_unichar_isalnum(c: u32) -> Gboolean;
+    safe fn g_unichar_isspace(c: u32) -> Gboolean;
+    safe fn g_unichar_tolower(c: u32) -> u32;
+    safe fn g_unichar_toupper(c: u32) -> u32;
+    safe fn g_unichar_islower(c: u32) -> Gboolean;
+    safe fn g_unichar_isupper(c: u32) -> Gboolean;
+    safe fn g_unichar_isalpha(c: u32) -> Gboolean;
+}
+
 /// g_unichar_ispunct(): punctuation or a symbol
 pub fn unichar_ispunct(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_ispunct(c) != 0 }
+    g_unichar_ispunct(c) != 0
 }
 
 /// g_path_skip_root(): where the root of an absolute path ends (None: a
@@ -1635,56 +1420,47 @@ pub fn path_root_end(path: &[u8]) -> Option<usize> {
 
 /// g_unichar_iswide(): a character two columns wide
 pub fn unichar_iswide(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_iswide(c) != 0 }
+    g_unichar_iswide(c) != 0
 }
 
 /// g_unichar_iszerowidth(): a character with no width
 pub fn unichar_iszerowidth(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_iszerowidth(c) != 0 }
+    g_unichar_iszerowidth(c) != 0
 }
 
 /// g_unichar_isalnum(): a letter or a digit (the general categories L* and N*)
 pub fn unichar_isalnum(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_isalnum(c) != 0 }
+    g_unichar_isalnum(c) != 0
 }
 
 /// g_unichar_isspace(): a space, tab, line break...
 pub fn unichar_isspace(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_isspace(c) != 0 }
+    g_unichar_isspace(c) != 0
 }
 
 /// g_unichar_tolower()
 pub fn unichar_tolower(c: u32) -> u32 {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_tolower(c) }
+    g_unichar_tolower(c)
 }
 
 /// g_unichar_toupper()
 pub fn unichar_toupper(c: u32) -> u32 {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_toupper(c) }
+    g_unichar_toupper(c)
 }
 
 /// g_unichar_islower()
 pub fn unichar_islower(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_islower(c) != 0 }
+    g_unichar_islower(c) != 0
 }
 
 /// g_unichar_isupper()
 pub fn unichar_isupper(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_isupper(c) != 0 }
+    g_unichar_isupper(c) != 0
 }
 
 /// g_unichar_isalpha(): a letter
 pub fn unichar_isalpha(c: u32) -> bool {
-    // SAFETY: a plain call
-    unsafe { ::glib::ffi::g_unichar_isalpha(c) != 0 }
+    g_unichar_isalpha(c) != 0
 }
 
 /// g_utf8_get_char_validated() of the start of s (its length the maximum):

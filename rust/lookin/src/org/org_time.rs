@@ -3,7 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{self, GDate, Gboolean};
+use crate::glib::{self, Gboolean};
+use gtk4::glib::translate::IntoGlib;
+use gtk4::glib::{Date, DateMonth};
 use std::ffi::c_int;
 
 /// The current time a timestamp is made from
@@ -54,30 +56,49 @@ pub struct OrgTimestamp {
     pub off_repeat: c_int,
 }
 
-/// The GDate of ts (GLib truncates the fields to its types)
-fn date_of(ts: &OrgTimestamp) -> GDate {
-    GDate::new_dmy(ts.day as u8, ts.month, ts.year as u16)
+const MONTHS: [DateMonth; 12] = [
+    DateMonth::January,
+    DateMonth::February,
+    DateMonth::March,
+    DateMonth::April,
+    DateMonth::May,
+    DateMonth::June,
+    DateMonth::July,
+    DateMonth::August,
+    DateMonth::September,
+    DateMonth::October,
+    DateMonth::November,
+    DateMonth::December,
+];
+
+/// The date of ts (the fields truncated to GDate's types), None when it is
+/// not valid
+fn date_of(ts: &OrgTimestamp) -> Option<Date> {
+    let month = *MONTHS.get(usize::try_from(ts.month).ok()?.checked_sub(1)?)?;
+    Date::from_dmy(ts.day as u8, month, ts.year as u16).ok()
 }
 
-fn store(d: &GDate, ts: &mut OrgTimestamp) {
-    let (y, m, day) = d.dmy();
-    ts.year = y as c_int;
-    ts.month = m;
-    ts.day = day as c_int;
+fn store(d: &Date, ts: &mut OrgTimestamp) {
+    ts.year = d.year() as c_int;
+    ts.month = d.month().into_glib();
+    ts.day = d.day() as c_int;
 }
 
 fn valid_dmy(day: c_int, month: c_int, year: c_int) -> bool {
-    GDate::valid_dmy(day as u8, month, year as u16)
+    date_of(&OrgTimestamp { year, month, day, ..Default::default() }).is_some()
+}
+
+/// The weekday of ts from 0 (Monday), None for an invalid date
+fn weekday_of(ts: &OrgTimestamp) -> Option<c_int> {
+    Some(date_of(ts)?.weekday().into_glib() - 1)
 }
 
 /// The English day name of a date, "???" when it is invalid
 pub fn org_day_name(year: c_int, month: c_int, day: c_int) -> &'static [u8] {
-    if !valid_dmy(day, month, year) {
-        return b"???";
+    match weekday_of(&OrgTimestamp { year, month, day, ..Default::default() }) {
+        Some(d) => DAY_NAMES[d as usize].to_bytes(),
+        None => b"???",
     }
-    let d = date_of(&OrgTimestamp { year, month, day, ..Default::default() });
-    // A valid GDate: its weekday is 1..7
-    DAY_NAMES[(d.weekday() - 1) as usize].to_bytes()
 }
 
 /// Read exactly n digits at s[*i] (*i moved past those read, also on failure)
@@ -327,23 +348,19 @@ pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
 }
 
 fn add_days(ts: &mut OrgTimestamp, n: c_int) {
-    let mut d = date_of(ts);
-    if n >= 0 {
-        d.add_days(n as u32);
-    } else {
-        d.subtract_days(n.wrapping_neg() as u32);
+    let Some(mut d) = date_of(ts) else { return };
+    let moved = if n >= 0 { d.add_days(n as u32) } else { d.subtract_days(n.unsigned_abs()) };
+    if moved.is_ok() {
+        store(&d, ts);
     }
-    store(&d, ts);
 }
 
 fn add_months(ts: &mut OrgTimestamp, n: c_int) {
-    let mut d = date_of(ts);
-    if n >= 0 {
-        d.add_months(n as u32);
-    } else {
-        d.subtract_months(n.wrapping_neg() as u32);
+    let Some(mut d) = date_of(ts) else { return };
+    let moved = if n >= 0 { d.add_months(n as u32) } else { d.subtract_months(n.unsigned_abs()) };
+    if moved.is_ok() {
+        store(&d, ts);
     }
-    store(&d, ts);
 }
 
 /// Add minutes to the start time (and the end time), carrying into days
@@ -407,7 +424,7 @@ fn add_interval(ts: &mut OrgTimestamp, n: c_int, unit: u8) {
 
 /// Comparable key of a timestamp (minutes since year 0, roughly ordered)
 fn ts_key(ts: &OrgTimestamp) -> i64 {
-    let days = date_of(ts).julian() as i64;
+    let days = date_of(ts).map_or(0, |d| d.julian()) as i64;
     days * 24 * 60 + if ts.has_time != 0 { (ts.hour * 60 + ts.minute) as i64 } else { 0 }
 }
 
@@ -487,7 +504,7 @@ fn read(s: &[u8], now: &Now, ts: &mut OrgTimestamp, active: Gboolean) -> bool {
     for (d, name) in DAY_NAMES.iter().enumerate() {
         let low = name.to_bytes().to_ascii_lowercase();
         if s.starts_with(&low) && len <= 9 && s[len - 1].is_ascii_alphabetic() {
-            let today = date_of(ts).weekday() - 1;
+            let today = weekday_of(ts).unwrap_or(0);
             let delta = (d as c_int - today + 7) % 7;
             add_days(ts, if delta == 0 { 7 } else { delta });
             return true;

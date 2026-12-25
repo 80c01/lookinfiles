@@ -59,5 +59,4 @@ pub fn task_choice_save(path: &Path, chosen: &HashMap<Vec<u8>, TaskDef>) -> Resu
         }
     }
     kf.save_to(&cstring(&glib::path_bytes(path)))
-      .map_err(|e| e.unwrap_or_else(|| gtk4::glib::Error::new(gtk4::glib::FileError::Failed, "")))
 }

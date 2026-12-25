@@ -51,10 +51,10 @@ pub fn detect(d: &[u8]) -> &'static CStr {
     if let Some(e) = utf16_without_bom(d) {
         return e;
     }
-    let mut end: *const c_char = std::ptr::null();
-    // SAFETY: d holds d.len() bytes
-    let valid = unsafe { glib::g_utf8_validate(d.as_ptr().cast(), d.len() as isize, &mut end) } != 0;
-    if valid || end as usize - d.as_ptr() as usize + 4 > d.len() {
+    // Where the valid text ends (GLib's rules: a NUL is not valid)
+    let text = glib::until_nul(d);
+    let end = std::str::from_utf8(text).map_or_else(|e| e.valid_up_to(), str::len);
+    if end + 4 > d.len() {
         UTF8 // valid, or only the last character is cut
     } else {
         c"Windows-1252"
@@ -69,8 +69,7 @@ fn utf8_of(p: *mut c_char) -> GString {
 
 /// g_utf8_make_valid() of d
 fn make_valid(d: &[u8]) -> GString {
-    // SAFETY: d holds d.len() bytes
-    utf8_of(unsafe { glib::g_utf8_make_valid(d.as_ptr().cast(), d.len() as isize) })
+    GString::from(String::from_utf8_lossy(&glib::make_valid(d)).into_owned())
 }
 
 /// d converted to UTF-8 from the encoding from (fallback: "?" for the
