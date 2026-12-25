@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	3718	4358	369	0	0	19
+# total	3525	4279	364	0	0	18
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -203,18 +203,7 @@ rust/lookin/tests/unit/jupyter/ipynb_tab.rs	34	29	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	8	2	0	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	17	5	0	0	0	0
-rust/lookin/tests/unit/media/animation.rs	8	10	4	0	0	1
-rust/lookin/tests/unit/media/audio.rs	17	3	0	0	0	0
-rust/lookin/tests/unit/media/gif_decoder.rs	4	0	0	0	0	0
-rust/lookin/tests/unit/media/image_decode.rs	4	4	0	0	0	0
-rust/lookin/tests/unit/media/image_preview.rs	18	9	0	0	0	0
-rust/lookin/tests/unit/media/image_utils.rs	11	17	0	0	0	0
-rust/lookin/tests/unit/media/inline_animation.rs	4	5	0	0	0	0
-rust/lookin/tests/unit/media/jpeg_decode.rs	13	14	3	0	0	0
-rust/lookin/tests/unit/media/media_player.rs	17	5	0	0	0	0
-rust/lookin/tests/unit/media/track_menu.rs	22	2	0	0	0	0
-rust/lookin/tests/unit/media/video.rs	19	3	0	0	0	0
-rust/lookin/tests/unit/media/video_tab.rs	63	17	1	0	0	0
+rust/lookin/tests/unit/media/jpeg_decode.rs	7	10	3	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	44	10	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	62	15	0	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	24	12	0	0	0	0

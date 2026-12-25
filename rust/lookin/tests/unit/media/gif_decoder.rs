@@ -2,7 +2,7 @@
 //! /gif/<case>).
 
 use crate::support::gif_writer::{gif_begin, gif_frame, put_byte, PALETTE};
-use crate::support::{owned, Suite};
+use crate::support::Suite;
 use lookin::media::gif_decoder::*;
 
 pub const SUITE: Suite = Suite {
@@ -211,11 +211,10 @@ fn truncated() {
 
 /// Garbage after a valid header never crashes
 fn garbage() {
-    // SAFETY: a GRand freed at the end (the C's sequence: seed 42)
-    let rand = unsafe { glib::ffi::g_rand_new_with_seed(42) };
-    let range = |a: i32, b: i32| {
-        // SAFETY: the live GRand
-        unsafe { glib::ffi::g_rand_int_range(rand, a, b) }
+    let mut seed = 42u64; // the same sequence each time (a linear congruential one)
+    let mut range = |a: i32, b: i32| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        a + ((seed >> 33) % (b - a) as u64) as i32
     };
     for _round in 0..300 {
         let mut a = gif_begin(16, 16, -1);
@@ -233,8 +232,6 @@ fn garbage() {
         assert!(guard < 1000);
         free(gif);
     }
-    // SAFETY: the GRand made above
-    unsafe { glib::ffi::g_rand_free(rand) };
 }
 
 /// Compressed, interlaced, optimized (sub-rectangle and transparent) frames
@@ -263,10 +260,7 @@ fn imagemagick_fixture() {
                 p[..3].fill(0);
             }
         }
-        // SAFETY: the frame bytes; the sum is g_malloc'd
-        let sum = unsafe {
-            owned(glib::ffi::g_compute_checksum_for_data(glib::ffi::G_CHECKSUM_SHA256, frame.as_ptr(), frame.len()))
-        };
+        let sum = glib::compute_checksum_for_data(glib::ChecksumType::Sha256, &frame);
         assert_eq!(sum.as_deref(), Some(expected));
     }
     assert!(!next(&mut gif, None));

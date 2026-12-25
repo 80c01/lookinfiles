@@ -158,6 +158,17 @@ pub fn wait_for(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
     true
 }
 
+/// wait_for() 10 seconds, resting while there is nothing to do
+pub fn poll(mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !done() && Instant::now() < end {
+        if !iterate(false) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    done()
+}
+
 /// Noon of a day, local time, in seconds since 1970
 pub fn local_noon(y: i32, m: i32, d: i32) -> i64 {
     gtk4::glib::DateTime::from_local(y, m, d, 12, 0, 0.0).expect("a date").to_unix()

@@ -297,3 +297,31 @@ pub fn tags_at(b: &impl IsA<gtk4::TextBuffer>, offset: i32) -> Vec<String> {
 pub fn strings(model: &impl IsA<gtk4::gio::ListModel>) -> Vec<String> {
     (0..model.n_items()).map(|i| model.item(i).and_downcast::<gtk4::StringObject>().expect("a string").string().into()).collect()
 }
+
+/// The texture p draws at w x h (scaled or not)
+pub fn texture_drawn(p: &impl IsA<gdk::Paintable>, w: f64, h: f64) -> gdk::Texture {
+    let snapshot = gtk4::Snapshot::new();
+    p.snapshot(&snapshot, w, h);
+    let node = snapshot.to_node().expect("something drawn");
+    match node.downcast_ref::<gtk4::gsk::TextureScaleNode>() {
+        Some(scaled) => scaled.texture(),
+        None => node.downcast_ref::<gtk4::gsk::TextureNode>().expect("a texture").texture(),
+    }
+}
+
+/// The pixel at x, y of a texture: blue, green, red, alpha
+pub fn texture_pixel(t: &gdk::Texture, x: usize, y: usize) -> [u8; 4] {
+    let stride = t.width() as usize * 4;
+    let mut data = vec![0u8; stride * t.height() as usize];
+    t.download(&mut data, stride);
+    let at = y * stride + x * 4;
+    [data[at], data[at + 1], data[at + 2], data[at + 3]]
+}
+
+/// A new pixbuf of one colour (0xRRGGBBAA)
+pub fn pixbuf(w: i32, h: i32, alpha: bool, rgba: u32) -> gtk4::gdk_pixbuf::Pixbuf {
+    use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
+    let pix = Pixbuf::new(Colorspace::Rgb, alpha, 8, w, h).expect("a pixbuf");
+    pix.fill(rgba);
+    pix
+}

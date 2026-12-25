@@ -7,17 +7,15 @@
 //! again, a prefetch, image_decode_whole().
 
 use crate::support::gif_writer::{gif_begin, gif_finish, gif_frame};
-use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::media::image_decode::*;
+use crate::support::gui::{pixbuf, texture_pixel};
+use crate::support::{iterate, setenv, tmp_dir, Suite};
+use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::prelude::*;
+use lookin::media::image_decode::*;
 use std::cell::RefCell;
-use std::rc::Rc;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -117,36 +115,14 @@ fn write_file(name: &str, data: &[u8]) -> PathBuf {
 }
 
 /// w x h, left half red, right half blue
-fn halves(w: c_int, h: c_int) -> *mut pixbuf::GdkPixbuf {
-    // SAFETY: a new pixbuf, its pixels written within its rows
-    unsafe {
-        let pix = pixbuf::gdk_pixbuf_new(pixbuf::GDK_COLORSPACE_RGB, 0, 8, w, h);
-        let rs = pixbuf::gdk_pixbuf_get_rowstride(pix) as usize;
-        let px = pixbuf::gdk_pixbuf_get_pixels(pix);
-        for y in 0..h as usize {
-            for x in 0..w as usize {
-                let p = px.add(y * rs + x * 3);
-                let left = (x as c_int) < w / 2;
-                *p = if left { 255 } else { 0 };
-                *p.add(1) = 0;
-                *p.add(2) = if left { 0 } else { 255 };
-            }
-        }
-        pix
-    }
+fn halves(w: c_int, h: c_int) -> Pixbuf {
+    let pix = pixbuf(w, h, false, 0xff0000ff);
+    pixbuf(w - w / 2, h, false, 0x0000ffff).copy_area(0, 0, w - w / 2, h, &pix, w / 2, 0);
+    pix
 }
 
-fn saved(pix: *mut pixbuf::GdkPixbuf, ty: &str) -> Vec<u8> {
-    let t = cstr(ty);
-    let mut buf: *mut u8 = null_mut();
-    let mut len: usize = 0;
-    // SAFETY: a live pixbuf; the buffer copied then freed
-    unsafe {
-        assert!(pixbuf::gdk_pixbuf_save_to_buffer(pix, &mut buf, &mut len, t.as_ptr(), null_mut(), null::<c_char>()) != 0);
-        let v = std::slice::from_raw_parts(buf, len).to_vec();
-        glib::g_free(buf.cast());
-        v
-    }
+fn saved(pix: &Pixbuf, ty: &str) -> Vec<u8> {
+    pix.save_to_bufferv(ty, &[]).unwrap()
 }
 
 fn put16(a: &mut Vec<u8>, v: u32) {
@@ -191,18 +167,10 @@ fn tiff(orientation: u32, jpeg_len: usize) -> Vec<u8> {
 
 /// The pixel at x, y of a texture: 'r', 'b' or '?'
 fn color_at(t: &gtk4::gdk::Texture, x: usize, y: usize) -> char {
-    {
-        let w = t.width() as usize;
-        let mut px = vec![0u8; w * t.height() as usize * 4];
-        t.download(&mut px, w * 4);
-        let p = &px[(y * w + x) * 4..]; // BGRA
-        if p[2] > 200 && p[0] < 60 {
-            'r'
-        } else if p[0] > 200 && p[2] < 60 {
-            'b'
-        } else {
-            '?'
-        }
+    match texture_pixel(t, x, y) {
+        [b, _, r, _] if r > 200 && b < 60 => 'r',
+        [b, _, r, _] if b > 200 && r < 60 => 'b',
+        _ => '?',
     }
 }
 
@@ -210,18 +178,13 @@ fn tex_w(t: &gtk4::gdk::Texture) -> c_int {
     t.width()
 }
 
-fn unref<T>(p: *mut T) {
-    // SAFETY: a reference of the test's
-    unsafe { gobject::g_object_unref(p.cast()) }
-}
-
 fn whole(path: &PathBuf) -> Option<gtk4::gdk::Texture> {
     image_decode_whole(path.to_str().unwrap().as_bytes())
 }
 
 fn png() {
-    let mut pix = halves(40, 20);
-    let a = saved(pix, "png");
+    let pix = halves(40, 20);
+    let a = saved(&pix, "png");
     let path = write_file("a.png", &a);
     let mut rq = Request::new();
     // Smaller than the box: as it is
@@ -238,7 +201,7 @@ fn png() {
     // 400 x 200 in a box of 240 x 170: at most 200 x 50 (the box less 40
     // and 120), so a quarter: 100 x 50
     let big_pix = halves(400, 200);
-    let big_png = saved(big_pix, "png");
+    let big_png = saved(&big_pix, "png");
     let big = write_file("big.png", &big_png);
     decode(&big, size(false, 1.0, 240, 170), &mut rq);
     assert!(rq.got().is_fitted);
@@ -249,7 +212,6 @@ fn png() {
     decode(&path, size(false, 1.0, 60, 150), &mut rq);
     assert_eq!(rq.got().is_fitted, false);
     rq.clear();
-    unref(big_pix);
     // A small box (100 and less): fitted to 700 x 500, so 1:1 here
     decode(&path, size(false, 1.0, 100, 100), &mut rq);
     assert_eq!(rq.got().is_fitted, false);
@@ -264,24 +226,19 @@ fn png() {
     assert_eq!(rq.got().target_w, 20);
     rq.clear();
     // Rewritten: blue on the left now, the cache sees the change
-    unref(pix);
-    pix = halves(40, 20);
-    // SAFETY: a live pixbuf
-    let flipped = unsafe { pixbuf::gdk_pixbuf_flip(pix, 1) };
-    let b = saved(flipped, "png");
+    let flipped = halves(40, 20).flip(true).unwrap();
+    let b = saved(&flipped, "png");
     write_file("a.png", &b);
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
     assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 2, 2), 'b');
     rq.clear();
-    unref(flipped);
-    unref(pix);
 }
 
 fn orientation() {
     // A JPEG of 40 x 20, red on the left, orientation 6 (turn clockwise):
     // 20 x 40 upright, red on top
     let pix = halves(40, 20);
-    let jpeg = saved(pix, "jpeg");
+    let jpeg = saved(&pix, "jpeg");
     let t = tiff(6, 0);
     let mut a = jpeg[..2].to_vec();
     a.extend_from_slice(&[0xFF, 0xE1, ((t.len() + 8) >> 8) as u8, (t.len() + 8) as u8]);
@@ -322,7 +279,6 @@ fn orientation() {
     rq.clear();
     w = whole(&raw_path).expect("a texture");
     assert_eq!(w.height(), 40);
-    unref(pix);
 }
 
 fn errors() {
@@ -371,12 +327,11 @@ fn requests() {
 
     // A prefetch, then the same image asked for
     let pix = halves(30, 10);
-    let a = saved(pix, "png");
+    let a = saved(&pix, "png");
     let png = write_file("b.png", &a);
     image_decode_prefetch(&[png.to_str().unwrap().as_bytes()], &sz);
     decode(&png, size(false, 1.0, 800, 600), &mut first);
     assert_eq!(first.got().target_w, 30);
     first.clear();
     image_decode_prefetch(&[], &sz);
-    unref(pix);
 }
