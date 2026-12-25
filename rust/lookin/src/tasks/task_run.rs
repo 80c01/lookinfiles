@@ -35,7 +35,7 @@ use crate::tasks::task_page::{
 use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
-use crate::widgets::focus_route::{self, FOCUS_AREA_EDITOR};
+use crate::widgets::focus_route::{self};
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};

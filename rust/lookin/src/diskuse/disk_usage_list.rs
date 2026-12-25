@@ -8,7 +8,8 @@
 use crate::core::app_types::App;
 use crate::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
-use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::copy_path;
+use crate::core::path_copy::PathCopy;
 use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, cstring};
@@ -370,7 +371,7 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
             }
         }
         MenuAction::CopyPath => {
-            copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE)
+            copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PathCopy::Absolute)
         }
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {

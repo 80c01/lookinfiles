@@ -24,6 +24,7 @@ use crate::markup::md_show::md_out_show;
 use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
+use crate::preview::preview_busy::DisplayKind;
 use crate::preview::preview_busy::{
     preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then, preview_busy_start, preview_busy_stop,
 };
@@ -62,7 +63,6 @@ use crate::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
 use crate::core::file_types::{
     FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_VIDEO, FILE_SNIFF_BYTES,
 };
-use crate::preview::preview_busy::{PREVIEW_DISPLAY_DOC, PREVIEW_DISPLAY_RENDERED, PREVIEW_DISPLAY_TEXT};
 
 /// The text encodings named here
 const UTF8: &CStr = c"UTF-8";
@@ -418,15 +418,15 @@ fn preview_timing(text: &str) {
 }
 
 /// What showing td puts in the buffer, and how many bytes
-fn text_preview_display(td: &TextPreviewTaskData) -> (c_int, usize) {
+fn text_preview_display(td: &TextPreviewTaskData) -> (DisplayKind, usize) {
     if td.error_msg.is_some() || file_kind_is_media(td.kind) {
-        return (PREVIEW_DISPLAY_TEXT, 0);
+        return (DisplayKind::Text, 0);
     }
     if let Some(doc) = &td.doc {
-        return (PREVIEW_DISPLAY_DOC, doc.text().len());
+        return (DisplayKind::Doc, doc.text().len());
     }
     let rendered = !td.render_raw && matches!(td.kind, FILE_KIND_MARKDOWN | FILE_KIND_HTML | FILE_KIND_ORG);
-    (if rendered { PREVIEW_DISPLAY_RENDERED } else { PREVIEW_DISPLAY_TEXT }, td.text_len())
+    (if rendered { DisplayKind::Rendered } else { DisplayKind::Text }, td.text_len())
 }
 
 /// Show td, timed for the next predictions of the display cost

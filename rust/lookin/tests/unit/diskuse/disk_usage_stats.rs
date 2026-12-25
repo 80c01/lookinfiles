@@ -19,6 +19,7 @@ use lookin::core::app_types::DeepSearchRequest;
 use lookin::core::disk_scan::{DiskScan, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use lookin::diskuse::disk_usage_stats::*;
+use lookin::git::git_filter::FilterMode;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};
@@ -38,7 +39,6 @@ const DISK_AGE_DAY: c_int = 0;
 const DISK_SIZE_EMPTY: c_int = 0;
 const DISK_SIZE_1M: c_int = 5;
 // GitFilterMode (git_filter.rs)
-use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -77,7 +77,7 @@ fn on_search(r: DeepSearchRequest) {
 fn stats_new(searchable: bool) -> Widget {
     disk_usage_stats_new(
         Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
-        Some(Rc::new(|mode: c_int| call(format!("[filter {mode}]")))),
+        Some(Rc::new(|mode: FilterMode| call(format!("[filter {}]", mode as i32)))),
         if searchable { Some(Rc::new(on_search)) } else { None },
     )
 }
@@ -147,7 +147,7 @@ fn format_size(n: u64) -> String {
     glib::format_size(n).into()
 }
 
-fn show(stats: &Widget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: c_int) {
+fn show(stats: &Widget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: FilterMode) {
     disk_usage_stats_show(stats, scan, git, mode);
 }
 
@@ -174,7 +174,7 @@ fn scan() {
     let stats = &stats_new(true);
     let win = window(stats);
     assert_labels(stats, None, "The statistics come once the folder is read|");
-    show(stats, Some(&scan), None, GIT_FILTER_NONE);
+    show(stats, Some(&scan), None, FilterMode::None);
     assert_labels(
         stats,
         Some("du-section"),
@@ -240,17 +240,17 @@ fn scan() {
 
     // Without a search handler: no group to click
     let plain = &stats_new(false);
-    show(plain, Some(&scan), None, GIT_FILTER_NONE);
+    show(plain, Some(&scan), None, FilterMode::None);
     assert!(button(plain, ".c").is_none());
     assert!(button(plain, "Less than a day").is_none());
     assert!(button(plain, "sub/x.mp4").is_some());
 
     // Back to the note
-    show(stats, None, None, GIT_FILTER_NONE);
+    show(stats, None, None, FilterMode::None);
     assert_labels(stats, None, "The statistics come once the folder is read|");
     // A call on another widget
     let label = &gtk4::Label::new(Some("x")).upcast::<Widget>();
-    show(label, Some(&scan), None, GIT_FILTER_NONE);
+    show(label, Some(&scan), None, FilterMode::None);
     assert_eq!(label_text(label), "x");
     win.destroy();
     folder_free(&root);
@@ -280,7 +280,7 @@ fn git() {
         ignored_top: vec![GitSpaceEntry { path: cstr(&format!("{r}/sub")), size: 200000, count: 1, dir: true }],
         tracked_top: Vec::new(),
     };
-    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), FilterMode::None);
     let sections = labels(stats, Some("du-section"));
     assert!(sections.starts_with("Overview|Git Repository|By Kind|"));
     assert!(sections.contains("|Largest Files|Largest Ignored Entries|"));
@@ -303,24 +303,24 @@ fn git() {
     // Untracked files: a row; outside the tree: no top
     git.untracked = DiskTally { size: 0, count: 4 };
     git.inside = false;
-    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), FilterMode::None);
     assert!(button(stats, "Untracked").is_some());
     assert!(find_label(stats, "Repository").is_none());
     // No top as shown: the top
     git.inside = true;
     git.top_shown = None;
-    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), FilterMode::None);
     assert_eq!(fact(stats, "Repository"), "/repo");
 
     // A tree read with a filter: its groups cannot be searched
-    show(stats, Some(&scan), None, GIT_FILTER_REPO);
+    show(stats, Some(&scan), None, FilterMode::Repo);
     assert_eq!(fact(stats, "Counted"), "The repository files (tracked and untracked)");
     assert!(button(stats, ".c").is_none());
     assert!(button(stats, "Less than a day").is_none());
     assert!(!nth::<gtk4::DrawingArea>(stats, 0).is_focusable());
     click(stats, "Count All Files");
     assert_eq!(tooltip(button(stats, "Count All Files").unwrap()).as_deref(), Some("Count All Files Again"));
-    show(stats, Some(&scan), None, GIT_FILTER_IGNORED);
+    show(stats, Some(&scan), None, FilterMode::Ignored);
     assert_eq!(fact(stats, "Counted"), "The ignored files");
     assert_eq!(calls(), "[filter 0]");
     win.destroy();

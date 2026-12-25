@@ -30,9 +30,15 @@ const SIZE_COUNT: usize = 10;
 const SIZE_TINY: c_int = 1;
 const SIZE_HUGE: c_int = 9;
 
-/// DiskFilterVerdict
-const FILTER_SKIP: c_int = 1;
-const FILTER_ALL: c_int = 2;
+/// What a filter says of an entry of the scan
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Counted (a folder: what is in it goes through the filter)
+    Keep,
+    Skip,
+    /// A folder counted with all it holds
+    All,
+}
 
 const SEP: u8 = std::path::MAIN_SEPARATOR as u8;
 
@@ -140,7 +146,7 @@ impl DiskProgress {
 
 /// The verdict on an entry: its path below the root, whether it is a folder
 /// (0 kept, 1 skipped, 2 kept with all it holds)
-pub type DiskScanFilter = Box<dyn Fn(&[u8], bool) -> c_int + Send>;
+pub type DiskScanFilter = Box<dyn Fn(&[u8], bool) -> Verdict + Send>;
 
 /// A scan: made, set up, run once, then read
 pub struct DiskScan {
@@ -546,10 +552,10 @@ impl DiskScan {
             let mut all = !filtered;
             if let Some(filter) = self.filter.as_ref().filter(|_| filtered) {
                 let verdict = filter(self.rel(), st.kind == DiskKind::Dir);
-                if verdict == FILTER_SKIP {
+                if verdict == Verdict::Skip {
                     continue;
                 }
-                all = verdict == FILTER_ALL;
+                all = verdict == Verdict::All;
             }
             match st.kind {
                 DiskKind::Symlink => self.stats.n_symlinks += 1,

@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::glib::{self, cstring, markup_escape, MarkupFlow, MarkupHandler};
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_filename, note_type_from_str, note_type_has_note_ext, note_type_to_str};
-use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_TEXT};
 use crate::notes::notebook_icons::notebook_icon_normalize;
 use std::ffi::{c_int, CStr, CString};
 use std::path::Path;
@@ -21,11 +21,11 @@ pub struct NoteItem {
     pub filename: CString,
     pub title: CString,
     pub path: CString,
-    pub type_: c_int,
+    pub type_: NoteType,
 }
 
 impl NoteItem {
-    pub fn new(filename: &[u8], title: &[u8], path: &[u8], type_: c_int) -> Box<NoteItem> {
+    pub fn new(filename: &[u8], title: &[u8], path: &[u8], type_: NoteType) -> Box<NoteItem> {
         Box::new(NoteItem { filename: cstring(filename), title: cstring(title), path: cstring(path), type_ })
     }
 }
@@ -62,7 +62,7 @@ pub struct TrashNoteItem {
     pub path: CString,
     pub original_nb: CString,
     pub trashed_at: i64,
-    pub type_: c_int,
+    pub type_: NoteType,
 }
 
 impl TrashNoteItem {
@@ -72,7 +72,7 @@ impl TrashNoteItem {
         path: &[u8],
         original_nb: &[u8],
         trashed_at: i64,
-        type_: c_int,
+        type_: NoteType,
     ) -> Box<TrashNoteItem> {
         Box::new(TrashNoteItem {
             filename: cstring(filename),
@@ -345,7 +345,7 @@ fn reconcile_with_disk(mgr: &mut NotesManager) {
             }
             let fpath = build(&full_dir, &fname);
             // Notes are files, and Canvas directories
-            if !is_dir(&fpath) || note_type_from_filename(&fname) == NOTE_TYPE_CANVAS {
+            if !is_dir(&fpath) || note_type_from_filename(&fname) == NoteType::Canvas {
                 let found = target.notes.iter().any(|note| note.filename.to_bytes() == fname);
                 if !found {
                     // Strip extension for display title if present
@@ -368,7 +368,7 @@ fn reconcile_with_disk(mgr: &mut NotesManager) {
         let mut gen = NotebookItem::new(GENERAL, Some(ICON_DEFAULT), &gen_path);
         let note_path = build(&gen_path, b"Welcome Note.txt");
         let _ = std::fs::write(path(&note_path), WELCOME);
-        gen.notes.push(NoteItem::new(b"Welcome Note.txt", b"Welcome Note", &note_path, NOTE_TYPE_TEXT));
+        gen.notes.push(NoteItem::new(b"Welcome Note.txt", b"Welcome Note", &note_path, NoteType::Text));
         mgr.notebooks.push(gen);
     }
 }

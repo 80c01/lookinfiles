@@ -11,10 +11,16 @@ const HALF_SECOND: i64 = SECOND / 2;
 const WARNING_SECONDS: i64 = 60;
 const BLINK_SECONDS: i64 = 10;
 
-/// CountdownExpiry
-pub const RESTART: c_int = 0;
-pub const STOP: c_int = 1;
-pub const OVERTIME: c_int = 2;
+/// What a timer does at its end
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimerExpiry {
+    #[default]
+    Restart,
+    /// It stays at 0:00
+    Stop,
+    /// It counts on below 0:00
+    CountOn,
+}
 
 /// A countdown (times in microseconds)
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,7 +30,7 @@ pub struct Countdown {
     pub left: i64,
     pub paused: bool,
     pub cycle: u32,
-    pub expiry: c_int,
+    pub expiry: TimerExpiry,
 }
 
 impl Countdown {
@@ -34,7 +40,7 @@ impl Countdown {
         self.left = self.duration;
         self.paused = false;
         self.cycle = 1;
-        self.expiry = RESTART;
+        self.expiry = TimerExpiry::Restart;
     }
 
     pub fn left(&mut self, now: i64) -> i64 {
@@ -42,10 +48,10 @@ impl Countdown {
             return self.left;
         }
         if now >= self.deadline {
-            if self.expiry == STOP {
+            if self.expiry == TimerExpiry::Stop {
                 return 0;
             }
-            if self.expiry == OVERTIME {
+            if self.expiry == TimerExpiry::CountOn {
                 return self.deadline - now;
             }
             let ended = (now - self.deadline) / self.duration + 1;
@@ -57,26 +63,26 @@ impl Countdown {
         self.deadline - now
     }
 
-    pub fn set_expiry(&mut self, expiry: c_int, now: i64) {
+    pub fn set_expiry(&mut self, expiry: TimerExpiry, now: i64) {
         let at_zero = self.left(now) <= 0;
-        if expiry == RESTART && at_zero {
+        if expiry == TimerExpiry::Restart && at_zero {
             self.deadline = now + self.duration;
             self.left = self.duration;
             self.cycle += (self.cycle < u32::MAX) as u32;
-        } else if expiry == STOP && at_zero {
+        } else if expiry == TimerExpiry::Stop && at_zero {
             self.left = 0; // paused in overtime
         }
         self.expiry = expiry;
     }
 
-    /// Stopped at 0 (STOP)
+    /// Stopped at 0 (TimerExpiry::Stop)
     pub fn expired(&mut self, now: i64) -> bool {
-        self.expiry == STOP && self.left(now) <= 0
+        self.expiry == TimerExpiry::Stop && self.left(now) <= 0
     }
 
-    /// Counting on below 0 (OVERTIME)
+    /// Counting on below 0 (TimerExpiry::CountOn)
     pub fn overtime(&mut self, now: i64) -> bool {
-        self.expiry == OVERTIME && self.left(now) <= 0
+        self.expiry == TimerExpiry::CountOn && self.left(now) <= 0
     }
 
     pub fn pause(&mut self, now: i64) {

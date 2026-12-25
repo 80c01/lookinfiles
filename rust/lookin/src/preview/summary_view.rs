@@ -8,11 +8,9 @@
 #![forbid(unsafe_code)]
 
 use crate::markup::html_tags::{tag_make, TagVal};
+use crate::preview::preview_summary::PreviewSummaryLine;
+use crate::preview::preview_summary::SummaryLine;
 use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
-use crate::preview::preview_summary::{
-    PreviewSummaryLine, PREVIEW_SUMMARY_FIELD, PREVIEW_SUMMARY_HEADING, PREVIEW_SUMMARY_ITEM, PREVIEW_SUMMARY_KEY,
-    PREVIEW_SUMMARY_NOTE, PREVIEW_SUMMARY_TEXT, PREVIEW_SUMMARY_TITLE,
-};
 use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{glyph_paintable_new, text_insert_file_icon_at, text_insert_glyph_at};
 use gtk4::pango;
@@ -24,13 +22,13 @@ const COLUMN_GAP: &str = "    ";
 /// Items and keys under their heading
 const INDENT: &str = "  ";
 
-const TITLE: c_int = PREVIEW_SUMMARY_TITLE;
-const FIELD: c_int = PREVIEW_SUMMARY_FIELD;
-const HEADING: c_int = PREVIEW_SUMMARY_HEADING;
-const ITEM: c_int = PREVIEW_SUMMARY_ITEM;
-const KEY: c_int = PREVIEW_SUMMARY_KEY;
-const NOTE: c_int = PREVIEW_SUMMARY_NOTE;
-const TEXT: c_int = PREVIEW_SUMMARY_TEXT;
+const TITLE: SummaryLine = SummaryLine::Title;
+const FIELD: SummaryLine = SummaryLine::Field;
+const HEADING: SummaryLine = SummaryLine::Heading;
+const ITEM: SummaryLine = SummaryLine::Item;
+const KEY: SummaryLine = SummaryLine::Key;
+const NOTE: SummaryLine = SummaryLine::Note;
+const TEXT: SummaryLine = SummaryLine::Text;
 
 fn ensure_tags(buffer: &gtk4::TextBuffer) {
     use TagVal::{D, I, S};
@@ -195,7 +193,6 @@ pub fn summary_view_render(view: &gtk4::TextView, lines: Option<&[PreviewSummary
                 insert(b, it, nl, &["sum_dim"]);
             }
             TEXT => insert(b, it, &line.text, &[]),
-            _ => {}
         }
         previous = line.kind;
     }

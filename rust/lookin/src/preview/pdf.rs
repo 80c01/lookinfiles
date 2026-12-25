@@ -46,7 +46,8 @@ mod with_poppler {
     use crate::preview::pdf_select::{copy_selection, select_attach, selection};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
     use crate::preview::preview_busy::preview_busy_stop;
-    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted, PREVIEW_FULL_PAGES};
+    use crate::preview::preview_full::FullUnit;
+    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted};
     use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
     use crate::preview::preview_tagbar::preview_tagbar_set_outline;
     use crate::search::search::search_forget_viewer_match;
@@ -300,7 +301,7 @@ mod with_poppler {
                 Some(crate::glib::path_from_bytes(&task.full).as_path()),
                 shown,
                 task.total_pages as i64,
-                PREVIEW_FULL_PAGES,
+                FullUnit::Pages,
             );
         }
 

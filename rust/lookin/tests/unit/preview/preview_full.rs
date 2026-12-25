@@ -16,10 +16,10 @@ use gtk4::{Button, Label, Widget, Window};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
 use lookin::core::app_types::App;
 use lookin::preview::preview_doc::PreviewDoc;
+use lookin::preview::preview_full::FullUnit;
 use lookin::preview::preview_full::*;
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -83,7 +83,7 @@ fn update(app: App, path: Option<&str>, shown: i64, total: i64) {
     preview_full_update(app, path.map(Path::new), shown, total);
 }
 
-fn update_count(app: App, path: &str, shown: i64, total: i64, kind: c_int) {
+fn update_count(app: App, path: &str, shown: i64, total: i64, kind: FullUnit) {
     preview_full_update_count(app, Some(Path::new(path)), shown, total, kind);
 }
 
@@ -156,13 +156,13 @@ fn bar() {
     assert!(visible(&f.bar));
     assert_eq!(f.label.text(), "Partial preview: 1.0\u{a0}kB of 2.0\u{a0}MB shown");
     // Pages and slides, by the total
-    update_count(app, "/a", 0, 1 + 1, PREVIEW_FULL_PAGES);
+    update_count(app, "/a", 0, 1 + 1, FullUnit::Pages);
     assert_eq!(f.label.text(), "Partial preview: 0 of 2 pages shown");
-    update_count(app, "/a", 1, 3, PREVIEW_FULL_PAGES);
+    update_count(app, "/a", 1, 3, FullUnit::Pages);
     assert_eq!(f.label.text(), "Partial preview: 1 of 3 pages shown");
-    update_count(app, "/a", 0, 1, PREVIEW_FULL_SLIDES);
+    update_count(app, "/a", 0, 1, FullUnit::Slides);
     assert_eq!(f.label.text(), "Partial preview: 0 of 1 slide drawn");
-    update_count(app, "/a", 3, 7, PREVIEW_FULL_SLIDES);
+    update_count(app, "/a", 3, 7, FullUnit::Slides);
     assert_eq!(f.label.text(), "Partial preview: 3 of 7 slides drawn");
     // update_shown: slides while some are not drawn, else the bytes
     let mut doc = PreviewDoc::new();
@@ -225,17 +225,17 @@ fn confirm() {
     assert!(wanted(app, Some("/big")));
     assert_eq!(STALE.get(), 1);
     // Another file shown while it asks: dropped
-    update_count(app, "/doc", 1, 101, PREVIEW_FULL_PAGES);
+    update_count(app, "/doc", 1, 101, FullUnit::Pages);
     click_answer(&f, 2);
     assert!(dialog_text().contains("This document has 101 pages."));
     assert!(!wanted(app, Some("/doc")));
     assert!(!wanted(app, Some("/other")));
     assert_eq!(STALE.get(), 1);
     // 100 pages: no question; 101 slides: one
-    update_count(app, "/doc", 1, 100, PREVIEW_FULL_PAGES);
+    update_count(app, "/doc", 1, 100, FullUnit::Pages);
     click_direct(&f);
     assert!(wanted(app, Some("/doc")));
-    update_count(app, "/s", 1, 101, PREVIEW_FULL_SLIDES);
+    update_count(app, "/s", 1, 101, FullUnit::Slides);
     click_answer(&f, 0);
     assert!(dialog_text().contains("This presentation has 101 slides."));
     assert!(wanted(app, Some("/s")));
@@ -250,7 +250,7 @@ fn none() {
     }
     let app = app_new();
     update(app, Some("/a"), 1, 2);
-    update_count(app, "/a", 1, 2, PREVIEW_FULL_PAGES);
+    update_count(app, "/a", 1, 2, FullUnit::Pages);
     preview_full_update_shown(app, Some(Path::new("/a")), None, 1, 2);
     reset(app, "/a");
     assert!(!wanted(app, Some("/a")));

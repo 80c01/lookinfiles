@@ -2,9 +2,7 @@
 
 use crate::support::Suite;
 use glib::TimeZone;
-use lookin::core::countdown::{
-    self as cd, Countdown, OVERTIME as COUNTDOWN_OVERTIME, RESTART as COUNTDOWN_RESTART, SECOND, STOP as COUNTDOWN_STOP,
-};
+use lookin::core::countdown::{self as cd, Countdown, TimerExpiry, SECOND};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -45,7 +43,7 @@ fn expired(c: &mut Countdown, now: i64) -> bool {
 fn is_overtime(c: &mut Countdown, now: i64) -> bool {
     c.overtime(now)
 }
-fn set_expiry(c: &mut Countdown, expiry: c_int, now: i64) {
+fn set_expiry(c: &mut Countdown, expiry: TimerExpiry, now: i64) {
     c.set_expiry(expiry, now);
 }
 fn pause_at(c: &mut Countdown, now: i64) {
@@ -78,7 +76,7 @@ fn count_and_restart() {
 fn stop_on_expiry() {
     let mut c = new();
     start(&mut c, 60 * S, T0);
-    set_expiry(&mut c, COUNTDOWN_STOP, T0);
+    set_expiry(&mut c, TimerExpiry::Stop, T0);
     assert_eq!(left(&mut c, T0 + 59 * S), S);
     assert!(!expired(&mut c, T0 + 59 * S));
     // Expired: stays at 0, steady reverse colours
@@ -89,21 +87,21 @@ fn stop_on_expiry() {
     assert!(inv(0, true));
     assert_eq!(format(0, c.duration).as_deref(), Some("0:00"));
     // Back to restart: a new cycle from now
-    set_expiry(&mut c, COUNTDOWN_RESTART, T0 + 4000 * S);
+    set_expiry(&mut c, TimerExpiry::Restart, T0 + 4000 * S);
     assert_eq!(left(&mut c, T0 + 4010 * S), 50 * S);
     assert_eq!(c.cycle, 2);
     // Switched to stop while running: only the expiry changes
-    set_expiry(&mut c, COUNTDOWN_STOP, T0 + 4010 * S);
+    set_expiry(&mut c, TimerExpiry::Stop, T0 + 4010 * S);
     assert_eq!(left(&mut c, T0 + 4020 * S), 40 * S);
     // A new start restarts on expiry again
     start(&mut c, 60 * S, T0);
-    assert_eq!(c.expiry, COUNTDOWN_RESTART);
+    assert_eq!(c.expiry, TimerExpiry::Restart);
 }
 
 fn overtime() {
     let mut c = new();
     start(&mut c, 60 * S, T0);
-    set_expiry(&mut c, COUNTDOWN_OVERTIME, T0);
+    set_expiry(&mut c, TimerExpiry::CountOn, T0);
     assert_eq!(left(&mut c, T0 + 59 * S), S);
     assert!(!is_overtime(&mut c, T0 + 59 * S));
     // Expired: counts on below 0, steady reverse colours
@@ -130,18 +128,18 @@ fn overtime() {
     resume(&mut c, T0 + 500 * S);
     assert_eq!(left(&mut c, T0 + 510 * S), -75 * S);
     // Switched to stop: 0; back to overtime: the time since the deadline
-    set_expiry(&mut c, COUNTDOWN_STOP, T0 + 510 * S);
+    set_expiry(&mut c, TimerExpiry::Stop, T0 + 510 * S);
     assert_eq!(left(&mut c, T0 + 520 * S), 0);
-    set_expiry(&mut c, COUNTDOWN_OVERTIME, T0 + 520 * S);
+    set_expiry(&mut c, TimerExpiry::CountOn, T0 + 520 * S);
     assert_eq!(left(&mut c, T0 + 520 * S), -85 * S);
     // Paused in overtime, switched to stop: 0
     pause_at(&mut c, T0 + 520 * S);
-    set_expiry(&mut c, COUNTDOWN_STOP, T0 + 530 * S);
+    set_expiry(&mut c, TimerExpiry::Stop, T0 + 530 * S);
     assert_eq!(left(&mut c, T0 + 540 * S), 0);
     // Switched to restart: a new cycle from now
     resume(&mut c, T0 + 540 * S);
-    set_expiry(&mut c, COUNTDOWN_OVERTIME, T0 + 540 * S);
-    set_expiry(&mut c, COUNTDOWN_RESTART, T0 + 540 * S);
+    set_expiry(&mut c, TimerExpiry::CountOn, T0 + 540 * S);
+    set_expiry(&mut c, TimerExpiry::Restart, T0 + 540 * S);
     assert_eq!(left(&mut c, T0 + 550 * S), 50 * S);
     assert_eq!(c.cycle, 2);
 }

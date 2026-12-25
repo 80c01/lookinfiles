@@ -9,6 +9,7 @@ use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::Distro;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::remote_store::RemoteMachine;
+use lookin::preview::preview_summary::SummaryLine;
 use lookin::preview::preview_summary::*;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use std::ffi::{c_int, c_long};
@@ -251,15 +252,15 @@ fn lines() {
     let lines = preview_summary_container_lines(&nb).unwrap();
     let items = &lines;
     let title = &items[0];
-    assert_eq!(title.kind, PREVIEW_SUMMARY_TITLE);
+    assert_eq!(title.kind, SummaryLine::Title);
     assert_eq!(cstr_of(&title.glyph), Some("notebook"));
     let field = &items[1];
-    assert_eq!(field.kind, PREVIEW_SUMMARY_FIELD);
+    assert_eq!(field.kind, SummaryLine::Field);
     assert_eq!(str_of(Some(&field.text)), Some("Notes"));
     assert_eq!(str_of(field.detail.as_deref()), Some("1"));
     let mut seen_item = false;
     for (i, line) in items.iter().enumerate() {
-        if line.kind == PREVIEW_SUMMARY_ITEM {
+        if line.kind == SummaryLine::Item {
             assert_eq!(str_of(Some(&line.text)), Some("plan"));
             assert_eq!(str_of(line.detail.as_deref()), Some("Markdown"));
             assert!(line.glyph.is_none());
@@ -273,7 +274,7 @@ fn lines() {
     // An empty notebook has no Notes heading, only a note
     let empty = add_row(&root, "notebook", "Empty", "/notes/Empty", "");
     for line in preview_summary_container_lines(&empty).unwrap() {
-        assert!(!(line.kind == PREVIEW_SUMMARY_HEADING && str_of(Some(&line.text)) == Some("Notes")));
+        assert!(!(line.kind == SummaryLine::Heading && str_of(Some(&line.text)) == Some("Notes")));
     }
     assert!(preview_summary_container_lines(&n).is_none());
 }

@@ -13,10 +13,8 @@ use crate::support::{setenv, Suite};
 use gtk4::pango::Underline;
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Window};
-use lookin::formats::side_diff::{
-    side_diff_compute, SideDiffDoc, SideDiffSpan, SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED,
-    SIDE_DIFF_REMOVED,
-};
+use lookin::formats::side_diff::SideDiff;
+use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffSpan};
 use lookin::preview::diff_tab_render::{
     diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
 };
@@ -94,17 +92,17 @@ fn split() {
         assert_eq!(line_text(l, line).as_bytes(), &rw.left_text);
         assert_eq!(line_text(r, line).as_bytes(), &rw.right_text);
         match rw.kind {
-            SIDE_DIFF_EQUAL => {
+            SideDiff::Equal => {
                 assert!(!has_tag(l, line, 0, "diff-removed"));
                 assert!(!has_tag(r, line, 0, "diff-added"));
                 assert!(!has_tag(l, line, 0, "diff-filler"));
             }
-            SIDE_DIFF_ADDED => {
+            SideDiff::Added => {
                 seen_add = true;
                 assert!(has_tag(l, line, 0, "diff-filler"));
                 assert!(has_tag(r, line, 0, "diff-added"));
             }
-            SIDE_DIFF_REMOVED => {
+            SideDiff::Removed => {
                 seen_rem = true;
                 assert!(has_tag(l, line, 0, "diff-removed"));
                 assert!(has_tag(r, line, 0, "diff-filler"));
@@ -126,7 +124,7 @@ fn split() {
     assert!(lookup(r, "diff-subtle").is_some());
 
     // Spans: one valid on a multi-byte line, the others skipped
-    for rw in doc.rows.iter_mut().filter(|r| r.kind == SIDE_DIFF_MODIFIED) {
+    for rw in doc.rows.iter_mut().filter(|r| r.kind == SideDiff::Modified) {
         rw.left_text = "éé abc".as_bytes().to_vec();
         // "a" (bytes 5 to 6, characters 3 to 4); empty, reversed, past
         // the line's 8 bytes

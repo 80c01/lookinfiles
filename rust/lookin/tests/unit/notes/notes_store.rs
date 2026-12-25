@@ -2,6 +2,7 @@
 
 use crate::support::{assert_expected_messages, expect_message, tmp_dir, Suite};
 use glib::ffi as gffi;
+use lookin::notes::note_types::NoteType;
 use lookin::notes::notes_store::*;
 use std::ffi::CStr;
 use std::path::Path;
@@ -23,7 +24,6 @@ pub const SUITE: Suite = Suite {
 /// NOTES_STORE_MANIFEST (notes_store.rs)
 const NOTES_STORE_MANIFEST: &str = "notes.xml";
 // NoteType (note_types.rs)
-use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_TEXT};
 
 fn write_file(dir: &Path, name: &str, text: &str) {
     std::fs::create_dir_all(dir).unwrap();
@@ -72,7 +72,7 @@ fn reconcile() {
     assert_eq!(nb.notes.len(), 1);
     assert_eq!(text(&nb.notes[0].filename), Some("Plan.md"));
     assert_eq!(text(&nb.notes[0].title), Some("Plan"));
-    assert_eq!(nb.notes[0].type_, NOTE_TYPE_MARKDOWN);
+    assert_eq!(nb.notes[0].type_, NoteType::Markdown);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -114,7 +114,7 @@ fn save_load() {
         old_path.to_str().unwrap().as_bytes(),
         b"Beta",
         42,
-        NOTE_TYPE_MARKDOWN,
+        NoteType::Markdown,
     ));
     let gone_path = Path::new(&trash).join("gone.txt");
     mgr.trash.push(TrashNoteItem::new(
@@ -123,7 +123,7 @@ fn save_load() {
         gone_path.to_str().unwrap().as_bytes(),
         b"Beta",
         43,
-        NOTE_TYPE_TEXT,
+        NoteType::Text,
     ));
     assert!(notes_store_save(&mgr).is_ok());
     drop(mgr);
@@ -146,7 +146,7 @@ fn save_load() {
     assert_eq!(text(&t.filename), Some("old.md"));
     assert_eq!(text(&t.original_nb), Some("Beta"));
     assert_eq!(t.trashed_at, 42);
-    assert_eq!(t.type_, NOTE_TYPE_MARKDOWN);
+    assert_eq!(t.type_, NoteType::Markdown);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -185,8 +185,8 @@ fn malformed_manifest() {
 /// A note found by its path, a file of a Canvas note by its folder
 fn find_path() {
     let mut work = NotebookItem::new(b"Work", None, b"/n/Work");
-    work.notes.push(NoteItem::new(b"Plan.md", b"Plan", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
-    work.notes.push(NoteItem::new(b"Board.canvas", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
+    work.notes.push(NoteItem::new(b"Plan.md", b"Plan", b"/n/Work/Plan.md", NoteType::Markdown));
+    work.notes.push(NoteItem::new(b"Board.canvas", b"Board", b"/n/Work/Board.canvas", NoteType::Canvas));
     let mut mgr = NotesManager::default();
     mgr.notebooks.push(work);
 

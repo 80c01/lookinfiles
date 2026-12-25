@@ -10,6 +10,7 @@
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
+use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
@@ -41,7 +42,6 @@ use std::rc::Rc;
 
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
 use crate::core::file_types::FILE_KIND_BINARY;
-use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
@@ -113,9 +113,9 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
         }
         Action::Rename => rename_selected_in_tree(app),
         Action::Trash => trash_selected_in_tree(app),
-        Action::CopyName => copy_path(app, path, PATH_COPY_NAME),
-        Action::CopyRelative => copy_path(app, path, PATH_COPY_RELATIVE),
-        Action::CopyPath => copy_path(app, path, PATH_COPY_ABSOLUTE),
+        Action::CopyName => copy_path(app, path, PathCopy::Name),
+        Action::CopyRelative => copy_path(app, path, PathCopy::Relative),
+        Action::CopyPath => copy_path(app, path, PathCopy::Absolute),
         Action::Bookmark => bookmarks_add_from_context(app),
         Action::Terminal => terminal_open(app, false, Some(path)),
         Action::DiskUsage => disk_usage_tab_show(app, path),

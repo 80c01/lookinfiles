@@ -13,7 +13,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -32,10 +32,13 @@ const LEARN_FRAME_WAIT_MS: u32 = 2000;
 
 const BUSY_KEY: &str = "preview-busy";
 
-/// PreviewDisplay of the header
-pub const PREVIEW_DISPLAY_TEXT: c_int = 0;
-pub const PREVIEW_DISPLAY_DOC: c_int = 1;
-pub const PREVIEW_DISPLAY_RENDERED: c_int = 2;
+/// What the preview is about to display
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DisplayKind {
+    Text,
+    Doc,
+    Rendered,
+}
 
 /// What changes while previews come and go
 #[derive(Default)]
@@ -105,7 +108,7 @@ thread_local! {
     static US_PER_KB: [Cell<f64>; 3] = const { [Cell::new(100.0), Cell::new(500.0), Cell::new(2000.0)] };
 }
 
-fn us_per_kb(kind: c_int) -> f64 {
+fn us_per_kb(kind: DisplayKind) -> f64 {
     US_PER_KB.with(|t| t[kind as usize].get())
 }
 
@@ -265,19 +268,16 @@ pub fn preview_busy_stop(app: App) {
 
 /// true if displaying bytes of this kind is expected to freeze the window a
 /// while (from the cost of the displays measured so far)
-pub fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> bool {
-    if !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
-        return false; // the C read out of its table
-    }
+pub fn preview_busy_expect_slow(kind: DisplayKind, bytes: usize) -> bool {
     us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US
 }
 
 /// A display of bytes of this kind started at start_us (monotonic) has just
 /// filled the preview: its cost, up to its frame on screen, is learnt once
 /// that frame is painted
-pub fn preview_busy_learn(app: App, kind: c_int, bytes: usize, start_us: i64) {
+pub fn preview_busy_learn(app: App, kind: DisplayKind, bytes: usize, start_us: i64) {
     let Some(pb) = busy_of(app) else { return };
-    if bytes < LEARN_MIN_BYTES || !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
+    if bytes < LEARN_MIN_BYTES {
         return;
     }
     // A newer display: the frame now also draws it

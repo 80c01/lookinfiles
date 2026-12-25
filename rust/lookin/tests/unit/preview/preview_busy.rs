@@ -15,9 +15,9 @@ use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{Align, Label, Overlay, Spinner, Widget, Window};
 use lookin::core::app_types::App;
+use lookin::preview::preview_busy::DisplayKind;
 use lookin::preview::preview_busy::*;
 use std::cell::Cell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_busy",
@@ -94,7 +94,7 @@ fn built() {
     let c = Cancellable::new();
     start(none, Some("x"), Some(&c));
     preview_busy_stop(none);
-    preview_busy_learn(none, PREVIEW_DISPLAY_TEXT, 100000, 0);
+    preview_busy_learn(none, DisplayKind::Text, 100000, 0);
     teardown(f);
 }
 
@@ -244,19 +244,19 @@ fn show_then() {
     teardown(f);
 }
 
-fn slow(kind: c_int, bytes: usize) -> bool {
+fn slow(kind: DisplayKind, bytes: usize) -> bool {
     preview_busy_expect_slow(kind, bytes)
 }
 
 fn expect_slow() {
     // The start costs: 100, 500, 2000 µs per KB, slow above 100 ms
-    assert!(!slow(PREVIEW_DISPLAY_TEXT, 0));
-    assert!(!slow(PREVIEW_DISPLAY_TEXT, 1000 * 1024));
-    assert!(slow(PREVIEW_DISPLAY_TEXT, 1001 * 1024));
-    assert!(!slow(PREVIEW_DISPLAY_DOC, 200 * 1024));
-    assert!(slow(PREVIEW_DISPLAY_DOC, 201 * 1024));
-    assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
-    assert!(slow(PREVIEW_DISPLAY_RENDERED, 51 * 1024));
+    assert!(!slow(DisplayKind::Text, 0));
+    assert!(!slow(DisplayKind::Text, 1000 * 1024));
+    assert!(slow(DisplayKind::Text, 1001 * 1024));
+    assert!(!slow(DisplayKind::Doc, 200 * 1024));
+    assert!(slow(DisplayKind::Doc, 201 * 1024));
+    assert!(!slow(DisplayKind::Rendered, 50 * 1024));
+    assert!(slow(DisplayKind::Rendered, 51 * 1024));
 }
 
 fn learn() {
@@ -268,26 +268,26 @@ fn learn() {
     let hidden = setup(true);
     hidden.win.set_visible(false);
     assert!(!hidden.content.is_mapped());
-    preview_busy_learn(hidden.app, PREVIEW_DISPLAY_RENDERED, 4096, glib::monotonic_time() - 10_000_000);
+    preview_busy_learn(hidden.app, DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
     spin(2300);
-    assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
+    assert!(!slow(DisplayKind::Rendered, 50 * 1024));
     teardown(hidden);
     let f = setup(true);
     // Too small to say anything: nothing learnt
-    preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4095, glib::monotonic_time() - 10_000_000);
+    preview_busy_learn(f.app, DisplayKind::Rendered, 4095, glib::monotonic_time() - 10_000_000);
     spin(100);
-    assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
+    assert!(!slow(DisplayKind::Rendered, 50 * 1024));
     // A display of 4 KB that took 10 s: the cost becomes (2000 + 2.5 s) / 2 per KB
     f.content.queue_draw();
-    preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4096, glib::monotonic_time() - 10_000_000);
-    poll(|| slow(PREVIEW_DISPLAY_RENDERED, 1024));
-    assert!(slow(PREVIEW_DISPLAY_RENDERED, 1024));
-    assert!(!slow(PREVIEW_DISPLAY_RENDERED, 0));
+    preview_busy_learn(f.app, DisplayKind::Rendered, 4096, glib::monotonic_time() - 10_000_000);
+    poll(|| slow(DisplayKind::Rendered, 1024));
+    assert!(slow(DisplayKind::Rendered, 1024));
+    assert!(!slow(DisplayKind::Rendered, 0));
     // Half the measure (about 1.25 s per KB, not 2.5 s): 60 bytes are not slow
-    assert!(!slow(PREVIEW_DISPLAY_RENDERED, 60));
-    assert!(slow(PREVIEW_DISPLAY_RENDERED, 100));
+    assert!(!slow(DisplayKind::Rendered, 60));
+    assert!(slow(DisplayKind::Rendered, 100));
     // The other kinds keep theirs
-    assert!(!slow(PREVIEW_DISPLAY_DOC, 200 * 1024));
-    assert!(!slow(PREVIEW_DISPLAY_TEXT, 1000 * 1024));
+    assert!(!slow(DisplayKind::Doc, 200 * 1024));
+    assert!(!slow(DisplayKind::Text, 1000 * 1024));
     teardown(f);
 }

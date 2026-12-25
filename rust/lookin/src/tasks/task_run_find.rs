@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::app_types::App;
+use crate::widgets::focus_route::FocusArea;
 
 /// What a search for the project's tasks found
 #[derive(Default)]
@@ -184,7 +185,7 @@ fn found(app: App, job: &FindJob, f: Found) {
 /// the explorer's; and the tab's file when it is a .tex file
 fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let info = focus_route::get(app);
-    if let Some(tab) = info.tab.filter(|t| info.area == FOCUS_AREA_EDITOR && !t.is_buffer.get()) {
+    if let Some(tab) = info.tab.filter(|t| info.area == FocusArea::Editor && !t.is_buffer.get()) {
         if let Some(path) = tab.path.get().as_deref() {
             let tex = path.ends_with(b".tex").then(|| path.to_vec());
             return (Some(dirname(path)), tex);

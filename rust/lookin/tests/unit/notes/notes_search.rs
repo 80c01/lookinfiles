@@ -4,6 +4,7 @@
 //! file of a Canvas note opened, no manager.
 
 use crate::support::Suite;
+use lookin::notes::note_types::NoteType;
 use lookin::notes::notes::notes_mgr_replace;
 use lookin::notes::notes_search::notes_search_area;
 use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
@@ -12,7 +13,6 @@ pub const SUITE: Suite =
     Suite { name: "notes_search", display: false, cases: &[("area", area), ("describe", describe)], ..Suite::BASE };
 
 // NOTE_TYPE_* (notes/note_types.rs)
-use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};
 
 fn area() {
     let a = notes_search_area(crate::support::app::app_new());
@@ -26,8 +26,8 @@ fn describe() {
     let a0 = notes_search_area(crate::support::app::app_new());
     assert!(a0.describe.is_some());
     let mut nb = NotebookItem::new(b"Work", Some(b"book"), b"/n/Work");
-    nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
-    nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
+    nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NoteType::Markdown));
+    nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NoteType::Canvas));
     let mut mgr = Box::new(NotesManager { root: c"/n".to_owned(), ..NotesManager::default() });
     mgr.notebooks.push(nb);
     {

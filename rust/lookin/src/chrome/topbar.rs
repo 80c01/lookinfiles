@@ -18,6 +18,7 @@ use crate::core::app_types::App;
 use crate::core::app_types::{
     EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SORT_COUNT,
 };
+use crate::core::countdown::TimerExpiry;
 use crate::core::remote_path;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
@@ -950,7 +951,7 @@ pub fn topbar_set_timer(app: App, minutes: c_int) {
 }
 
 /// What the timer does when it ends (`app` the application)
-pub fn topbar_set_timer_expiry(app: App, expiry: c_int) {
+pub fn topbar_set_timer_expiry(app: App, expiry: TimerExpiry) {
     if let Some(clock) = clock_of(app) {
         clock_pill_set_expiry(&clock, expiry);
     }

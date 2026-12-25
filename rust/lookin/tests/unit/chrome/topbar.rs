@@ -19,7 +19,7 @@ use gtk4::{Button, Label, Orientation, Popover, Widget, Window};
 use lookin::chrome::topbar::*;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use lookin::core::settings_store::SETTINGS_EXPIRY_STOP;
+use lookin::core::countdown::TimerExpiry;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
@@ -386,7 +386,7 @@ fn free() {
     setup();
     let app = app();
     topbar_set_timer(app, 5);
-    topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
+    topbar_set_timer_expiry(app, TimerExpiry::Stop);
     topbar_set_clock(app, &app.settings.get());
     assert!(topbar_has_state(app));
     topbar_free(app);

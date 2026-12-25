@@ -8,7 +8,8 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::path_copy::{copy_path, has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
+use crate::core::path_copy::PathCopy;
+use crate::core::path_copy::{copy_path, has_relative};
 use crate::explorer::nav_keys::NAV_STYLE_EMACS;
 use crate::gettext::tr;
 use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
@@ -43,9 +44,9 @@ fn run(app: App, action: Action) {
         Action::CopyValuePath => {
             preview_location_copy(app);
         }
-        Action::CopyName => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_NAME),
-        Action::CopyRelative => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_RELATIVE),
-        Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_ABSOLUTE),
+        Action::CopyName => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Name),
+        Action::CopyRelative => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Relative),
+        Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PathCopy::Absolute),
         Action::GoToPage => pdf_preview_goto(app),
         Action::Tagbar => preview_tagbar_toggle(app),
         Action::Minimap => minimap_viewer_set_enabled(app, !minimap_viewer_enabled(app)),

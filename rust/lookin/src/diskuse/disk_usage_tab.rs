@@ -25,6 +25,7 @@ use crate::core::disk_stats::disk_format_files;
 use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ntr, tr};
+use crate::git::git_filter::FilterMode;
 use crate::git::git_filter::{git_filter_apply, GitFilter};
 use crate::git::git_space::{git_space_compute, GitSpace};
 use crate::git::git_tab::git_tab_page;
@@ -55,7 +56,6 @@ const STATS_MIN_WIDTH: c_int = 200;
 const BREAKDOWN_MIN_WIDTH: c_int = 270;
 
 // GitFilterMode
-use crate::git::git_filter::{GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 /// One reading of the tree: made here, run by a worker thread, given back
 struct ScanJob {
@@ -63,7 +63,7 @@ struct ScanJob {
     /// the room of its work tree, None outside one or filtered
     git: Option<GitSpace>,
     /// the files to read
-    mode: c_int,
+    mode: FilterMode,
     /// read through the filter of mode, else every file
     filtered: bool,
     /// a filter asked outside a work tree: every file read
@@ -105,9 +105,9 @@ struct DiskUsageTab {
     /// the room of its work tree, None outside one
     git: RefCell<Option<GitSpace>>,
     /// the files asked (a git row of the statistics)
-    filter: Cell<c_int>,
+    filter: Cell<FilterMode>,
     /// the files the tree read holds
-    scan_mode: Cell<c_int>,
+    scan_mode: Cell<FilterMode>,
     /// the progress of the scan being read
     running: RefCell<Option<Arc<DiskProgress>>>,
     /// the reading running keeps the tree read shown
@@ -315,9 +315,9 @@ fn show_summary(dt: &DiskUsageTab) {
         text.push_str(" · ");
         text.push_str(&part);
     }
-    if dt.scan_mode.get() != GIT_FILTER_NONE {
+    if dt.scan_mode.get() != FilterMode::None {
         text.push_str(" · ");
-        let what = if dt.scan_mode.get() == GIT_FILTER_REPO {
+        let what = if dt.scan_mode.get() == FilterMode::Repo {
             tr_text("repository files only")
         } else {
             tr_text("ignored files only")
@@ -343,7 +343,7 @@ fn show_stats(dt: &DiskUsageTab) {
 fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&CStr>) {
     dt.shown.replace(Some(folder.clone()));
     disk_usage_list_show_folder(&dt.w.list, folder, select);
-    disk_usage_views_show(&dt.w.views, Some(folder), dt.scan_mode.get() == GIT_FILTER_NONE);
+    disk_usage_views_show(&dt.w.views, Some(folder), dt.scan_mode.get() == FilterMode::None);
     let selected = disk_usage_list_selected_name(&dt.w.list);
     disk_usage_views_select(&dt.w.views, selected.as_deref());
     // machine:path, not the local folder
@@ -353,7 +353,7 @@ fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&CStr>) {
 
 /// The worker: the filter, the tree, the room of its work tree
 fn scan_thread(job: &mut ScanJob, cancel: &gio::Cancellable) {
-    if job.mode != GIT_FILTER_NONE {
+    if job.mode != FilterMode::None {
         if let Some(filter) = GitFilter::new(job.scan.root_path(), job.mode, Some(cancel)) {
             git_filter_apply(filter, &mut job.scan);
             job.filtered = true;
@@ -380,7 +380,7 @@ fn adopt_scan(dt: &DiskUsageTab, job: ScanJob) -> Rc<RefCell<DiskScan>> {
     let scan = Rc::new(RefCell::new(job.scan));
     dt.scan.replace(Some(scan.clone()));
     adopt_git(dt, job.git);
-    dt.scan_mode.set(if job.filtered { job.mode } else { GIT_FILTER_NONE });
+    dt.scan_mode.set(if job.filtered { job.mode } else { FilterMode::None });
     dt.elapsed.set(glib::monotonic_time() - dt.started.get());
     scan
 }
@@ -395,7 +395,7 @@ fn scan_done(dt: &DiskUsageTab, job: ScanJob) {
     }
     dt.w.progress.set_visible(false);
     if job.dropped {
-        dt.filter.set(GIT_FILTER_NONE); // not a work tree (any more)
+        dt.filter.set(FilterMode::None); // not a work tree (any more)
     }
     let quiet = dt.quiet.replace(false) && dt.scan.borrow().is_some();
     if quiet && job.scan.cancelled() {
@@ -435,7 +435,7 @@ fn start_scan(dt: &Tab, quiet: bool) {
     dt.quiet.set(quiet && dt.scan.borrow().is_some());
     if !dt.quiet.get() {
         disk_usage_list_clear(&dt.w.list);
-        disk_usage_stats_show(&dt.w.stats, None, None, GIT_FILTER_NONE);
+        disk_usage_stats_show(&dt.w.stats, None, None, FilterMode::None);
         disk_usage_views_show(&dt.w.views, None, false);
         dt.shown.replace(None);
         dt.scan.replace(None);
@@ -599,8 +599,8 @@ fn on_include_clicked(dt: &Tab) {
 }
 
 /// A row of the git statistics clicked: read the files of mode only
-/// (GIT_FILTER_NONE: every file)
-fn on_stats_filter(dt: &Tab, mode: c_int) {
+/// (FilterMode::None: every file)
+fn on_stats_filter(dt: &Tab, mode: FilterMode) {
     if mode == dt.filter.get() {
         return;
     }
@@ -840,7 +840,7 @@ fn ensure_page(app: App) -> Option<Tab> {
             split.set_size_request(BREAKDOWN_MIN_WIDTH, -1);
             let stats = disk_usage_stats_new(
                 Some(reveal_fn),
-                Some(Rc::new(weak_fn!(me, |dt, mode: c_int| on_stats_filter(dt, mode)))),
+                Some(Rc::new(weak_fn!(me, |dt, mode: FilterMode| on_stats_filter(dt, mode)))),
                 Some(search),
             );
             stats.set_size_request(STATS_MIN_WIDTH, -1);
@@ -900,8 +900,8 @@ fn ensure_page(app: App) -> Option<Tab> {
                 root: RefCell::new(CString::default()),
                 scan: RefCell::new(None),
                 git: RefCell::new(None),
-                filter: Cell::new(GIT_FILTER_NONE),
-                scan_mode: Cell::new(GIT_FILTER_NONE),
+                filter: Cell::new(FilterMode::None),
+                scan_mode: Cell::new(FilterMode::None),
                 running: RefCell::new(None),
                 quiet: Cell::new(false),
                 excluded: RefCell::new(Vec::new()),
@@ -925,7 +925,7 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
     if dt.root.borrow().to_bytes() != path {
         // another folder
         dt.excluded.borrow_mut().clear();
-        dt.filter.set(GIT_FILTER_NONE);
+        dt.filter.set(FilterMode::None);
     }
     dt.root.replace(crate::glib::cstring(path));
     start_scan(&dt, false);

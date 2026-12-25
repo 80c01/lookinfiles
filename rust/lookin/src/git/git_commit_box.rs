@@ -7,6 +7,7 @@
 
 use crate::gettext::{ntr, tr};
 use crate::git::git_stage::git_write_async;
+use crate::git::git_stage::GitWrite;
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
@@ -16,7 +17,6 @@ use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 
 // GitWriteOp
-use crate::git::git_stage::{GIT_WRITE_AMEND, GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE};
 
 /// After a commit: its short hash
 pub type GitCommittedFunc = Box<dyn Fn(&[u8])>;
@@ -187,7 +187,7 @@ fn commit(b: &Rc<Inner>) {
     let weak: Weak<Inner> = Rc::downgrade(b);
     git_write_async(
         &root,
-        if amending(b) { GIT_WRITE_AMEND } else { GIT_WRITE_COMMIT },
+        if amending(b) { GitWrite::Amend } else { GitWrite::Commit },
         &[],
         Some(message.as_bytes()),
         Some(&cancel),
@@ -225,7 +225,7 @@ fn on_amend_toggled(b: &Rc<Inner>) {
         let cancel = gio::Cancellable::new();
         b.state.borrow_mut().cancel = Some(cancel.clone());
         let weak: Weak<Inner> = Rc::downgrade(b);
-        git_write_async(&root, GIT_WRITE_HEAD_MESSAGE, &[], None, Some(&cancel), move |result| {
+        git_write_async(&root, GitWrite::HeadMessage, &[], None, Some(&cancel), move |result| {
             if cancelled(&result) {
                 return;
             }

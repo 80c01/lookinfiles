@@ -7,22 +7,19 @@ use crate::glib;
 use crate::mainloop;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_int;
 
-/// PathKind
-pub const PATH_KIND_UNKNOWN: c_int = 0;
-pub const PATH_KIND_DIR: c_int = 1;
-pub const PATH_KIND_FILE: c_int = 2;
-pub const PATH_KIND_MISSING: c_int = 3;
-
-const UNKNOWN: c_int = 0;
-const DIR: c_int = 1;
-const FILE: c_int = 2;
-const MISSING: c_int = 3;
+/// What is at a path
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathKind {
+    Unknown,
+    Dir,
+    File,
+    Missing,
+}
 
 #[derive(Default)]
 struct Tables {
-    kinds: HashMap<Vec<u8>, c_int>,
+    kinds: HashMap<Vec<u8>, PathKind>,
     running: HashSet<Vec<u8>>,
 }
 
@@ -31,23 +28,23 @@ thread_local! {
 }
 
 /// One stat, following symlinks
-fn kind_of(path: &[u8]) -> c_int {
+fn kind_of(path: &[u8]) -> PathKind {
     match std::fs::metadata(glib::path_from_bytes(path)) {
-        Ok(m) if m.is_dir() => DIR,
-        Ok(_) => FILE,
-        Err(_) => MISSING,
+        Ok(m) if m.is_dir() => PathKind::Dir,
+        Ok(_) => PathKind::File,
+        Err(_) => PathKind::Missing,
     }
 }
 
-/// The kind of path read last, PATH_KIND_UNKNOWN when never read
-pub fn path_kind_lookup(path: &[u8]) -> c_int {
-    TABLES.with(|t| t.borrow().kinds.get(path).copied().unwrap_or(UNKNOWN))
+/// The kind of path read last, PathKind::Unknown when never read
+pub fn path_kind_lookup(path: &[u8]) -> PathKind {
+    TABLES.with(|t| t.borrow().kinds.get(path).copied().unwrap_or(PathKind::Unknown))
 }
 
 /// Read the kind of path in a worker thread, then done(path, old kind, new
 /// kind) on this thread; false (done dropped) for an empty path or one
 /// being read
-pub fn path_kind_check(path: &[u8], done: impl FnOnce(&[u8], c_int, c_int) + 'static) -> bool {
+pub fn path_kind_check(path: &[u8], done: impl FnOnce(&[u8], PathKind, PathKind) + 'static) -> bool {
     if path.is_empty() {
         return false;
     }
@@ -62,7 +59,7 @@ pub fn path_kind_check(path: &[u8], done: impl FnOnce(&[u8], c_int, c_int) + 'st
             let old = TABLES.with(|t| {
                 let mut t = t.borrow_mut();
                 t.running.remove(&path);
-                t.kinds.insert(path.clone(), kind).unwrap_or(UNKNOWN)
+                t.kinds.insert(path.clone(), kind).unwrap_or(PathKind::Unknown)
             });
             done(&path, old, kind);
         },

@@ -13,6 +13,7 @@ use crate::core::app_events::{
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
+use crate::core::path_kind::PathKind;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::{editor_open, editor_save_note, open_dedicated};
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
@@ -38,6 +39,7 @@ use crate::media::image_utils::{image_from_data_uri, image_from_file};
 use crate::media::inline_animation::inline_image;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::note_types::note_type_from_filename;
+use crate::notes::note_types::NoteType;
 use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
@@ -74,9 +76,7 @@ use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use crate::core::app_types::SIDEBAR_VIEW_GAMES;
-use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_UNKNOWN};
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 /// The preview's text view
 fn text_view_of(app: App) -> gtk4::TextView {
@@ -624,15 +624,15 @@ fn show_selected_row(app: App) {
             | "local_machine"
             | "disk"
     );
-    let canvas = note_type_from_filename(&full) == NOTE_TYPE_CANVAS;
+    let canvas = note_type_from_filename(&full) == NoteType::Canvas;
     let mut summary = row_summary(app, &selected, type_, &name, &full, canvas);
     // A bookmark's target is never read here (a slow mount would freeze the
     // window): its kind comes from bookmark_icon_check(), which selects the
     // row again once known
     let bookmark = type_ == "bookmark";
-    let bm_kind = if bookmark { path_kind_lookup(&full) } else { PATH_KIND_UNKNOWN };
+    let bm_kind = if bookmark { path_kind_lookup(&full) } else { PathKind::Unknown };
     let has_lines = matches!(summary, Some(Summary::Lines(_))); // a saved search
-    if bookmark && bm_kind == PATH_KIND_UNKNOWN && !has_lines && !bookmark_target_is_uri(&full) {
+    if bookmark && bm_kind == PathKind::Unknown && !has_lines && !bookmark_target_is_uri(&full) {
         summary = Some(Summary::Text(printf_strs(&tr("%s\n%s\n\n(waiting for the file system…)\n"), &[&name, &full])));
     }
     if no_content || summary.is_some() {
@@ -641,11 +641,11 @@ fn show_selected_row(app: App) {
     }
 
     // Placeholders, URL bookmarks and bookmarks to missing locations have no preview
-    if matches!(type_, "-" | "buffer_create") || (bookmark && bm_kind != PATH_KIND_DIR && bm_kind != PATH_KIND_FILE) {
+    if matches!(type_, "-" | "buffer_create") || (bookmark && bm_kind != PathKind::Dir && bm_kind != PathKind::File) {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
         return;
     }
-    if type_ == "dir" || (bookmark && bm_kind == PATH_KIND_DIR) {
+    if type_ == "dir" || (bookmark && bm_kind == PathKind::Dir) {
         preview_media_leave_players(app);
         dir_preview_show(app, &name, &full);
         preview_state::set_file(app, None, None);

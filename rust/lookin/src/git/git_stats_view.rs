@@ -12,9 +12,8 @@ use crate::git::git_code_view::{
     git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget, GitCodeView,
 };
 use crate::git::git_stats::{git_stats_read, GitStats};
-use crate::git::git_stats_charts::{
-    git_stats_chart_new, git_stats_chart_set, GitStatsChart, GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH,
-};
+use crate::git::git_stats_charts::GitChart;
+use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
@@ -242,10 +241,10 @@ pub fn git_stats_view_new() -> GitStatsView {
     summary.add_css_class("git-stats-summary");
     bx.append(&summary);
 
-    let charts = [GIT_CHART_CALENDAR, GIT_CHART_PUNCH, GIT_CHART_MONTHS].map(git_stats_chart_new);
-    add_section(&bx, &tr_text("The Last Twelve Months"), &charts[GIT_CHART_CALENDAR as usize]);
-    add_section(&bx, &tr_text("By Day of the Week and Hour (Author's Time)"), &charts[GIT_CHART_PUNCH as usize]);
-    add_section(&bx, &tr_text("By Month"), &charts[GIT_CHART_MONTHS as usize]);
+    let charts = [GitChart::Calendar, GitChart::Punch, GitChart::Months].map(git_stats_chart_new);
+    add_section(&bx, &tr_text("The Last Twelve Months"), &charts[GitChart::Calendar as usize]);
+    add_section(&bx, &tr_text("By Day of the Week and Hour (Author's Time)"), &charts[GitChart::Punch as usize]);
+    add_section(&bx, &tr_text("By Month"), &charts[GitChart::Months as usize]);
 
     let authors = gtk4::Grid::new();
     authors.set_column_spacing(16);

@@ -16,6 +16,7 @@ use gtk4::Widget;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
+use lookin::widgets::focus_route::FocusArea;
 use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
@@ -197,17 +198,17 @@ fn get() {
     }
     let w = world();
     w.explorer.grab_focus();
-    assert_eq!(focus_route::get(w.app).area, FOCUS_AREA_EXPLORER);
+    assert_eq!(focus_route::get(w.app).area, FocusArea::Explorer);
 
     text_view(&w).grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_PREVIEW);
+    assert_eq!(info.area, FocusArea::Preview);
     assert!(info.nav_keys);
     assert!(info.notebook.as_ref() == Some(&w.preview_nb));
 
     view(&w, 1).grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_EDITOR);
+    assert_eq!(info.area, FocusArea::Editor);
     assert!(crate::support::editor::is_tab(&info.tab, &tab(&w, 1)));
     assert!(info.page.as_ref() == Some(&container(&w, 1)));
     assert!(!info.nav_keys);
@@ -217,7 +218,7 @@ fn get() {
     // A terminal page: none of the areas, its mark dropped
     w.term.grab_focus();
     let info = focus_route::get(w.app);
-    assert_eq!(info.area, FOCUS_AREA_NONE);
+    assert_eq!(info.area, FocusArea::None);
     assert!(!info.nav_keys);
     world_free(w);
 }

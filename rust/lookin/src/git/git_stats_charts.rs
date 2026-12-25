@@ -23,9 +23,14 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 
 // GitChartKind
-pub const GIT_CHART_CALENDAR: c_int = 0;
-pub const GIT_CHART_PUNCH: c_int = 1;
-pub const GIT_CHART_MONTHS: c_int = 2;
+/// A chart of the Git statistics
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GitChart {
+    #[default]
+    Calendar,
+    Punch,
+    Months,
+}
 
 const WEEKS: c_int = 53;
 /// row of the month / hour labels
@@ -52,10 +57,10 @@ struct Bar {
 /// The state of a chart
 #[derive(Default)]
 struct Chart {
-    kind: c_int,
+    kind: GitChart,
     /// a copy of the statistics shown (None: an empty chart)
     stats: Option<GitStats>,
-    /// GIT_CHART_MONTHS
+    /// GitChart::Months
     bars: Vec<Bar>,
     /// day number of today, here
     today: c_int,
@@ -397,10 +402,9 @@ fn on_draw(chart: &GitStatsChart, cr: &cairo::Context, width: c_int) {
     let layout = chart.create_pango_layout(None);
     let c = chart.imp().chart.borrow();
     match c.kind {
-        GIT_CHART_CALENDAR => draw_calendar(&c, cr, width, &layout),
-        GIT_CHART_PUNCH => draw_punch(&c, cr, width, &layout),
-        GIT_CHART_MONTHS => draw_months(&c, cr, width, &layout),
-        _ => {}
+        GitChart::Calendar => draw_calendar(&c, cr, width, &layout),
+        GitChart::Punch => draw_punch(&c, cr, width, &layout),
+        GitChart::Months => draw_months(&c, cr, width, &layout),
     }
 }
 
@@ -413,8 +417,8 @@ fn on_query_tooltip(chart: &GitStatsChart, x: c_int, y: c_int, keyboard: bool, t
     let tip = {
         let c = chart.imp().chart.borrow();
         match c.kind {
-            GIT_CHART_CALENDAR => calendar_tip(&c, width, &layout, x, y),
-            GIT_CHART_PUNCH => punch_tip(&c, width, &layout, x, y),
+            GitChart::Calendar => calendar_tip(&c, width, &layout, x, y),
+            GitChart::Punch => punch_tip(&c, width, &layout, x, y),
             _ => months_tip(&c, width, x, y),
         }
     };
@@ -428,14 +432,14 @@ fn on_query_tooltip(chart: &GitStatsChart, x: c_int, y: c_int, keyboard: bool, t
 }
 
 /// A chart of kind (GitChartKind)
-pub fn git_stats_chart_new(kind: c_int) -> GitStatsChart {
+pub fn git_stats_chart_new(kind: GitChart) -> GitStatsChart {
     let chart: GitStatsChart = glib::Object::new();
     chart.imp().chart.replace(Chart { kind, today: today_here(), ..Chart::default() });
     chart.add_css_class("git-chart");
     chart.set_hexpand(true);
     let height = match kind {
-        GIT_CHART_CALENDAR => (TOP_H + 7.0 * CAL_MAX_CELL) as c_int,
-        GIT_CHART_PUNCH => (TOP_H + 7.0 * PUNCH_ROW) as c_int,
+        GitChart::Calendar => (TOP_H + 7.0 * CAL_MAX_CELL) as c_int,
+        GitChart::Punch => (TOP_H + 7.0 * PUNCH_ROW) as c_int,
         _ => (MONTHS_H + MONTHS_LABEL_H) as c_int,
     };
     chart.set_content_height(height);
@@ -459,7 +463,7 @@ pub fn git_stats_chart_set(chart: &gtk4::Widget, stats: Option<&GitStats>) {
         let mut c = chart.imp().chart.borrow_mut();
         c.stats = stats.cloned();
         c.today = today_here();
-        if c.kind == GIT_CHART_MONTHS {
+        if c.kind == GitChart::Months {
             fill_bars(&mut c);
         }
     }

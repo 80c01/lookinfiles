@@ -10,7 +10,8 @@ use gtk4::prelude::*;
 use gtk4::Window;
 use lookin::core::app_events::notice_get;
 use lookin::core::app_types::App;
-use lookin::core::path_copy::{self, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
+use lookin::core::path_copy::PathCopy;
+use lookin::core::path_copy::{self};
 
 pub const SUITE: Suite =
     Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
@@ -34,7 +35,7 @@ fn has_relative(path: Option<&str>) -> bool {
     path_copy::has_relative(path.unwrap_or_default().as_bytes())
 }
 
-fn copy_path(app: App, path: Option<&str>, kind: i32) {
+fn copy_path(app: App, path: Option<&str>, kind: PathCopy) {
     path_copy::copy_path(app, path.unwrap_or_default().as_bytes(), kind);
 }
 
@@ -62,22 +63,22 @@ fn copy() {
     let app = app_new();
     let win = &new_window(app);
     check(app, win, None, 0);
-    copy_path(app, Some(file), PATH_COPY_NAME);
+    copy_path(app, Some(file), PathCopy::Name);
     check(app, win, Some("main.c"), 1);
-    copy_path(app, Some(file), PATH_COPY_RELATIVE);
+    copy_path(app, Some(file), PathCopy::Relative);
     check(app, win, Some("src/main.c"), 2);
-    copy_path(app, Some(file), PATH_COPY_ABSOLUTE);
+    copy_path(app, Some(file), PathCopy::Absolute);
     check(app, win, Some(file), 3);
     // Nothing: outside a repository, no path, an empty one
-    copy_path(app, Some(out), PATH_COPY_RELATIVE);
-    copy_path(app, None, PATH_COPY_NAME);
-    copy_path(app, Some(""), PATH_COPY_NAME);
+    copy_path(app, Some(out), PathCopy::Relative);
+    copy_path(app, None, PathCopy::Name);
+    copy_path(app, Some(""), PathCopy::Name);
     check(app, win, Some(file), 3);
     // The root of the repository: "."
     let repo = dir.join("repo");
-    copy_path(app, repo.to_str(), PATH_COPY_RELATIVE);
+    copy_path(app, repo.to_str(), PathCopy::Relative);
     check(app, win, Some("."), 4);
-    copy_path(app, repo.to_str(), PATH_COPY_NAME);
+    copy_path(app, repo.to_str(), PathCopy::Name);
     check(app, win, Some("repo"), 5);
 
     win.destroy();

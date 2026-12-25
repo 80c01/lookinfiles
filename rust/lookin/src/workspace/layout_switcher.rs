@@ -8,6 +8,8 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
 use crate::core::app_types::App;
+use crate::core::settings_store::PanelRule;
+use crate::core::settings_store::PlaceRule;
 use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
@@ -32,9 +34,6 @@ use std::time::Duration;
 const PREVIEW_DELAY: Duration = Duration::from_millis(120);
 
 // SettingsPanel and SettingsPlace (settings_store.rs)
-use crate::core::settings_store::{
-    SETTINGS_PANEL_HIDE, SETTINGS_PANEL_SHOW, SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE,
-};
 
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
@@ -177,10 +176,10 @@ fn explorer_fit_frac(app: App) -> f64 {
 }
 
 /// A Preferences rule for a panel of the Auto layout, as layout_store_auto() takes it
-fn panel_rule(panel: c_int) -> c_int {
-    if panel == SETTINGS_PANEL_SHOW {
+fn panel_rule(panel: PanelRule) -> c_int {
+    if panel == PanelRule::Show {
         1
-    } else if panel == SETTINGS_PANEL_HIDE {
+    } else if panel == PanelRule::Hide {
         0
     } else {
         -1
@@ -205,9 +204,9 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     let rules = AutoRules {
         show_terminal: panel_rule(st.auto_terminal),
         show_preview: panel_rule(st.auto_preview),
-        terminal_below: if place == SETTINGS_PLACE_BELOW {
+        terminal_below: if place == PlaceRule::Below {
             1
-        } else if place == SETTINGS_PLACE_BESIDE {
+        } else if place == PlaceRule::Beside {
             0
         } else {
             -1

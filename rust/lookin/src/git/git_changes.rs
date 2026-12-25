@@ -26,11 +26,12 @@ use crate::git::git_commit_box::{
 };
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stage::git_write_async;
-use crate::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_DISCARD, GIT_WRITE_STAGE, GIT_WRITE_UNSTAGE};
+use crate::git::git_stage::GitWrite;
+use crate::git::git_worktree::ChangeGroup;
+use crate::git::git_worktree::GIT_CHANGE_GROUPS;
 use crate::git::git_worktree::{
     git_change_group_title, git_change_patch, git_count_changes, git_read_changes, GitChange,
 };
-use crate::git::git_worktree::{GIT_CHANGE_GROUPS, GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
@@ -49,12 +50,12 @@ const INVALID: u32 = gtk4::INVALID_LIST_POSITION;
 
 /// One row of the list: a group (its files below) or a changed file
 enum Item {
-    Group { group: i32, children: gio::ListStore },
+    Group { group: ChangeGroup, children: gio::ListStore },
     File(GitChange),
 }
 
 impl Item {
-    fn group(&self) -> i32 {
+    fn group(&self) -> ChangeGroup {
         match self {
             Item::Group { group, .. } => *group,
             Item::File(ch) => ch.group,
@@ -79,7 +80,7 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn group_title(group: i32) -> String {
+fn group_title(group: ChangeGroup) -> String {
     git_change_group_title(group).to_string_lossy().into_owned()
 }
 
@@ -103,7 +104,7 @@ fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> i32 {
     }
 }
 
-fn change_patch(root: &[u8], path: &[u8], group: i32) -> Option<Vec<u8>> {
+fn change_patch(root: &[u8], path: &[u8], group: ChangeGroup) -> Option<Vec<u8>> {
     if vfs_is_remote(root) {
         git_remote_change_patch(root, path, group)
     } else {
@@ -122,7 +123,7 @@ struct State {
     root: Option<Vec<u8>>,
     /// file selected (kept across reads)
     selected_path: Option<Vec<u8>>,
-    selected_group: i32,
+    selected_group: ChangeGroup,
     /// the read of the changes
     cancellable: Option<gio::Cancellable>,
     /// the patch of the selected file
@@ -278,7 +279,7 @@ impl Inner {
     fn merge_groups(&self, items: &[glib::BoxedAnyObject]) {
         let mut pos = 0; // in groups
         let mut next = 0; // in items
-        for g in 0..GIT_CHANGE_GROUPS as i32 {
+        for g in [ChangeGroup::Staged, ChangeGroup::Unstaged, ChangeGroup::Untracked] {
             let fresh = items.get(next).filter(|f| item_ref(f).group() == g);
             let shown =
                 self.groups.item(pos).and_downcast::<glib::BoxedAnyObject>().filter(|s| item_ref(s).group() == g);
@@ -443,7 +444,7 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
         for ch in &changes {
             counts[ch.group as usize] += 1;
         }
-        let mut files: Option<(i32, gio::ListStore)> = None;
+        let mut files: Option<(ChangeGroup, gio::ListStore)> = None;
         for ch in changes {
             if files.as_ref().is_none_or(|(g, _)| *g != ch.group) {
                 // the changes come group by group
@@ -462,9 +463,9 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
     inner.restore_folding();
     inner.block_selection(false);
 
-    let files = counts[GIT_CHANGE_STAGED as usize]
-        + counts[GIT_CHANGE_UNSTAGED as usize]
-        + counts[GIT_CHANGE_UNTRACKED as usize];
+    let files = counts[ChangeGroup::Staged as usize]
+        + counts[ChangeGroup::Unstaged as usize]
+        + counts[ChangeGroup::Untracked as usize];
     let summary = if !readable {
         Some(tr_text("The changes of this work tree cannot be read."))
     } else if files == 0 {
@@ -476,7 +477,7 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
     };
     inner.show_summary(summary.as_deref());
     (inner.counted)(if read.total >= 0 { read.total as u32 } else { files });
-    git_commit_box_set_staged(&inner.commit_box, counts[GIT_CHANGE_STAGED as usize]);
+    git_commit_box_set_staged(&inner.commit_box, counts[ChangeGroup::Staged as usize]);
 
     let row = inner.row_to_select();
     if row == INVALID {
@@ -577,15 +578,15 @@ fn on_activate(inner: &Inner, position: u32) {
 /// names, to unstage it), or every file of a group; only from the groups op
 /// acts on (stage: unstaged and untracked; unstage: staged; discard:
 /// unstaged)
-fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: i32) {
+fn add_paths(paths: &mut Vec<Vec<u8>>, b: &glib::BoxedAnyObject, op: GitWrite) {
     let item = item_ref(b);
     let group = item.group();
-    let takes = if op == GIT_WRITE_STAGE {
-        group != GIT_CHANGE_STAGED
-    } else if op == GIT_WRITE_UNSTAGE {
-        group == GIT_CHANGE_STAGED
+    let takes = if op == GitWrite::Stage {
+        group != ChangeGroup::Staged
+    } else if op == GitWrite::Unstage {
+        group == ChangeGroup::Staged
     } else {
-        group == GIT_CHANGE_UNSTAGED
+        group == ChangeGroup::Unstaged
     };
     if !takes {
         return;
@@ -646,7 +647,7 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
 }
 
 /// Run op on the selected file or group
-fn write_selected(inner: &Rc<Inner>, op: i32) {
+fn write_selected(inner: &Rc<Inner>, op: GitWrite) {
     let root = {
         let st = inner.state.borrow();
         match (&st.root, &st.write_cancellable) {
@@ -657,11 +658,11 @@ fn write_selected(inner: &Rc<Inner>, op: i32) {
     let Some(b) = item_of(inner.selection.selected_item()) else { return };
     let mut paths = Vec::new();
     add_paths(&mut paths, &b, op);
-    let untracked = item_ref(&b).group() == GIT_CHANGE_UNTRACKED;
+    let untracked = item_ref(&b).group() == ChangeGroup::Untracked;
     if paths.is_empty() {
-        inner.show_commit_error(Some(&if op == GIT_WRITE_STAGE {
+        inner.show_commit_error(Some(&if op == GitWrite::Stage {
             tr_text("Already staged")
-        } else if op == GIT_WRITE_UNSTAGE {
+        } else if op == GitWrite::Unstage {
             tr_text("Not staged")
         } else if untracked {
             tr_text("Untracked files have no changes to discard: delete them instead")
@@ -670,7 +671,7 @@ fn write_selected(inner: &Rc<Inner>, op: i32) {
         }));
         return;
     }
-    if op == GIT_WRITE_DISCARD && !confirm_discard(inner, &paths) {
+    if op == GitWrite::Discard && !confirm_discard(inner, &paths) {
         return;
     }
     let c = gio::Cancellable::new();
@@ -747,16 +748,16 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     popover.set_halign(gtk4::Align::Start);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let entries = [
-        (tr_text("Stage"), "s", GIT_WRITE_STAGE, group != GIT_CHANGE_STAGED),
-        (tr_text("Unstage"), "u", GIT_WRITE_UNSTAGE, group == GIT_CHANGE_STAGED),
-        (tr_text("Discard Changes…"), "d", GIT_WRITE_DISCARD, group == GIT_CHANGE_UNSTAGED),
-        (tr_text("Commit…"), "c", GIT_WRITE_COMMIT, true),
+        (tr_text("Stage"), "s", GitWrite::Stage, group != ChangeGroup::Staged),
+        (tr_text("Unstage"), "u", GitWrite::Unstage, group == ChangeGroup::Staged),
+        (tr_text("Discard Changes…"), "d", GitWrite::Discard, group == ChangeGroup::Unstaged),
+        (tr_text("Commit…"), "c", GitWrite::Commit, true),
     ];
     for (text, hint, op, sensitive) in entries {
         let weak = Rc::downgrade(inner);
         menu_item(&menu, &popover, &text, hint, sensitive, move || {
             let Some(inner) = weak.upgrade() else { return };
-            if op == GIT_WRITE_COMMIT {
+            if op == GitWrite::Commit {
                 git_commit_box_focus(&inner.commit_box);
             } else {
                 write_selected(&inner, op);
@@ -785,15 +786,15 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
     if mods.is_empty() {
         match keyval {
             gdk::Key::s => {
-                write_selected(inner, GIT_WRITE_STAGE);
+                write_selected(inner, GitWrite::Stage);
                 return glib::Propagation::Stop;
             }
             gdk::Key::u => {
-                write_selected(inner, GIT_WRITE_UNSTAGE);
+                write_selected(inner, GitWrite::Unstage);
                 return glib::Propagation::Stop;
             }
             gdk::Key::d | gdk::Key::Delete | gdk::Key::KP_Delete => {
-                write_selected(inner, GIT_WRITE_DISCARD);
+                write_selected(inner, GitWrite::Discard);
                 return glib::Propagation::Stop;
             }
             gdk::Key::c => {
@@ -848,7 +849,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
 
 /// The name label of a row shows group (None: a file row) and follows its
 /// count: a new read changes the files of a group in place
-fn watch_group_files(inner: &Inner, name: &gtk4::Label, group: Option<(i32, gio::ListStore)>) {
+fn watch_group_files(inner: &Inner, name: &gtk4::Label, group: Option<(ChangeGroup, gio::ListStore)>) {
     // the label's former watch (and those of labels gone)
     let old: Vec<_> = {
         let mut watches = inner.group_watches.borrow_mut();
@@ -1049,7 +1050,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
                 shown_patch: None,
                 root: None,
                 selected_path: None,
-                selected_group: GIT_CHANGE_STAGED,
+                selected_group: ChangeGroup::Staged,
                 cancellable: None,
                 patch_cancellable: None,
                 count_cancellable: None,

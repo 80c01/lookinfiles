@@ -13,21 +13,16 @@ use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
 use std::ffi::{c_int, CStr, CString};
 
-/// GitWriteOp
-pub const GIT_WRITE_STAGE: c_int = 0;
-pub const GIT_WRITE_UNSTAGE: c_int = 1;
-pub const GIT_WRITE_DISCARD: c_int = 2;
-pub const GIT_WRITE_COMMIT: c_int = 3;
-pub const GIT_WRITE_AMEND: c_int = 4;
-pub const GIT_WRITE_HEAD_MESSAGE: c_int = 5;
-
-/// GitWriteOp
-const WRITE_STAGE: c_int = 0;
-const WRITE_UNSTAGE: c_int = 1;
-const WRITE_DISCARD: c_int = 2;
-const WRITE_COMMIT: c_int = 3;
-const WRITE_AMEND: c_int = 4;
-const WRITE_HEAD_MESSAGE: c_int = 5;
+/// A change made to the repository
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GitWrite {
+    Stage,
+    Unstage,
+    Discard,
+    Commit,
+    Amend,
+    HeadMessage,
+}
 
 /// An error of GIO's domain
 fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Error {
@@ -314,14 +309,13 @@ pub fn git_head_message(root: &[u8]) -> Option<Vec<u8>> {
 // ---- On a worker thread ----
 
 /// op (GIT_WRITE_...) on the work tree at root: "" or what it returns
-fn write(root: &[u8], op: c_int, paths: &[Vec<u8>], message: &[u8]) -> Result<Vec<u8>, Error> {
+fn write(root: &[u8], op: GitWrite, paths: &[Vec<u8>], message: &[u8]) -> Result<Vec<u8>, Error> {
     match op {
-        WRITE_STAGE => git_stage_paths(root, paths).map(|_| Vec::new()),
-        WRITE_UNSTAGE => git_unstage_paths(root, paths).map(|_| Vec::new()),
-        WRITE_DISCARD => git_discard_paths(root, paths).map(|_| Vec::new()),
-        WRITE_COMMIT | WRITE_AMEND => git_commit_staged(root, message, op == WRITE_AMEND),
-        WRITE_HEAD_MESSAGE => Ok(git_head_message(root).unwrap_or_default()),
-        _ => Err(io_error(gio::IOErrorEnum::Failed, tr("git failed").to_bytes())),
+        GitWrite::Stage => git_stage_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Unstage => git_unstage_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Discard => git_discard_paths(root, paths).map(|_| Vec::new()),
+        GitWrite::Commit | GitWrite::Amend => git_commit_staged(root, message, op == GitWrite::Amend),
+        GitWrite::HeadMessage => Ok(git_head_message(root).unwrap_or_default()),
     }
 }
 
@@ -331,7 +325,7 @@ fn write(root: &[u8], op: c_int, paths: &[Vec<u8>], message: &[u8]) -> Result<Ve
 /// G_IO_ERROR_CANCELLED error once the work is over
 pub fn git_write_async(
     root: &[u8],
-    op: c_int,
+    op: GitWrite,
     paths: &[Vec<u8>],
     message: Option<&[u8]>,
     cancel: Option<&gio::Cancellable>,

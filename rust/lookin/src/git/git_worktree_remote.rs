@@ -5,6 +5,7 @@
 
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
+use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::GitChange;
 use crate::glib::{self, cstring};
 use gtk4::gio;
@@ -14,9 +15,6 @@ use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
 
 // GitChangeGroup
-const STAGED: c_int = 0;
-const UNSTAGED: c_int = 1;
-const UNTRACKED: c_int = 2;
 /// Patches longer than this are cut (as the view shows them)
 const PATCH_MAX: usize = 8 * 1024 * 1024;
 
@@ -76,7 +74,7 @@ fn part_end(d: &[u8], p: usize, end: usize) -> (usize, usize) {
 fn change_new(
     path: &[u8],
     old: Option<&[u8]>,
-    group: c_int,
+    group: ChangeGroup,
     status: u8,
     counts: &HashMap<&[u8], (c_int, c_int)>,
 ) -> GitChange {
@@ -126,19 +124,19 @@ pub fn git_remote_parse_changes(d: &[u8], max: c_uint) -> (Vec<GitChange>, bool)
             continue;
         }
         if x == b'?' && y == b'?' {
-            add(change_new(path, None, UNTRACKED, b'U', &lines));
+            add(change_new(path, None, ChangeGroup::Untracked, b'U', &lines));
             continue;
         }
         if x == b'U' || y == b'U' || (x == b'A' && y == b'A') || (x == b'D' && y == b'D') {
-            add(change_new(path, None, UNSTAGED, b'!', &unstaged));
+            add(change_new(path, None, ChangeGroup::Unstaged, b'!', &unstaged));
             continue;
         }
         if x != b' ' {
             let st = if x == b'C' { b'A' } else { x };
-            add(change_new(path, if x == b'R' { old } else { None }, STAGED, st, &staged));
+            add(change_new(path, if x == b'R' { old } else { None }, ChangeGroup::Staged, st, &staged));
         }
         if y != b' ' {
-            add(change_new(path, None, UNSTAGED, y, &unstaged));
+            add(change_new(path, None, ChangeGroup::Unstaged, y, &unstaged));
         }
     }
     // Stable, as g_ptr_array_sort()
@@ -222,7 +220,7 @@ pub fn git_remote_patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {
 
 /// The patch of the change of path in group on a remote machine (valid
 /// UTF-8), as git_change_patch() gives it
-pub fn git_remote_change_patch(top: &[u8], path: &[u8], group: c_int) -> Option<Vec<u8>> {
+pub fn git_remote_change_patch(top: &[u8], path: &[u8], group: ChangeGroup) -> Option<Vec<u8>> {
     if path.is_empty() {
         return None;
     }
@@ -231,8 +229,8 @@ pub fn git_remote_change_patch(top: &[u8], path: &[u8], group: c_int) -> Option<
     // Staged: the whole index, for the renames (as git_worktree.c);
     // untracked: the whole file
     let cmd = match group {
-        STAGED => [&b"git -c core.quotepath=off diff --cached -M"[..], tail.as_bytes()].concat(),
-        UNSTAGED => [&b"git -c core.quotepath=off diff -- "[..], q, tail.as_bytes()].concat(),
+        ChangeGroup::Staged => [&b"git -c core.quotepath=off diff --cached -M"[..], tail.as_bytes()].concat(),
+        ChangeGroup::Unstaged => [&b"git -c core.quotepath=off diff -- "[..], q, tail.as_bytes()].concat(),
         _ => [&b"git -c core.quotepath=off diff --no-index -- /dev/null "[..], q, tail.as_bytes()].concat(),
     };
     let out = run(top, &cmd, None)?;

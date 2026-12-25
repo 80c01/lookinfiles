@@ -3,7 +3,9 @@
 //! git_worktree.
 
 use crate::support::{cstr, subprocess, tmp_dir, trap_assert, trap_subprocess, Suite, TRAP_PASSED};
+use lookin::git::git_stage::GitWrite;
 use lookin::git::git_stage::*;
+use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
 use std::ffi::c_int;
 use std::path::PathBuf;
@@ -26,9 +28,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitChangeGroup (git_worktree.rs)
-use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 // GitWriteOp (git_stage.rs)
-use lookin::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE, GIT_WRITE_STAGE};
 
 /// The levels whose files libgit2 looks for in its search path
 const SEARCHED: [git2::ConfigLevel; 3] = [git2::ConfigLevel::Global, git2::ConfigLevel::XDG, git2::ConfigLevel::System];
@@ -78,7 +78,7 @@ fn fixture_teardown(fx: Fixture) {
 }
 
 /// How many changes of group path has (0 or 1)
-fn in_group(fx: &Fixture, path: &str, group: c_int) -> i32 {
+fn in_group(fx: &Fixture, path: &str, group: ChangeGroup) -> i32 {
     let r = fx.root();
     let (changes, _) = git_read_changes(r.to_bytes(), 0, None).expect("the changes");
     changes.iter().filter(|c: &&GitChange| c.group == group && c.path.to_str() == Ok(path)).count() as i32
@@ -179,15 +179,15 @@ fn first_commit() {
     let mut error = Error::new();
     assert!(stage(&fx, &paths, &mut error));
     error.assert_none();
-    assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_STAGED), 1);
-    assert_eq!(in_group(&fx, "dir/b.txt", GIT_CHANGE_STAGED), 1);
+    assert_eq!(in_group(&fx, "a.txt", ChangeGroup::Staged), 1);
+    assert_eq!(in_group(&fx, "dir/b.txt", ChangeGroup::Staged), 1);
 
     // Unstaged before the first commit: out of the index, untracked again
     let one = ["a.txt"];
     assert!(unstage(&fx, &one, &mut error));
     error.assert_none();
-    assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_UNTRACKED), 1);
-    assert_eq!(in_group(&fx, "dir/b.txt", GIT_CHANGE_STAGED), 1);
+    assert_eq!(in_group(&fx, "a.txt", ChangeGroup::Untracked), 1);
+    assert_eq!(in_group(&fx, "dir/b.txt", ChangeGroup::Staged), 1);
 
     let id = commit(&fx, "  First\n\n# a comment\nbody  \n\n", false, &mut error);
     error.assert_none();
@@ -209,15 +209,15 @@ fn stage_unstage_discard() {
     fx.drop_file("gone.txt");
     let mut error = Error::new();
     assert!(stage(&fx, &all, &mut error)); // a deletion is staged too
-    assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_STAGED), 1);
-    assert_eq!(in_group(&fx, "gone.txt", GIT_CHANGE_STAGED), 1);
-    assert_eq!(in_group(&fx, "gone.txt", GIT_CHANGE_UNSTAGED), 0);
+    assert_eq!(in_group(&fx, "a.txt", ChangeGroup::Staged), 1);
+    assert_eq!(in_group(&fx, "gone.txt", ChangeGroup::Staged), 1);
+    assert_eq!(in_group(&fx, "gone.txt", ChangeGroup::Unstaged), 0);
 
     assert!(unstage(&fx, &all, &mut error));
     error.assert_none();
-    assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_UNSTAGED), 1);
-    assert_eq!(in_group(&fx, "gone.txt", GIT_CHANGE_UNSTAGED), 1);
-    assert_eq!(in_group(&fx, "a.txt", GIT_CHANGE_STAGED), 0);
+    assert_eq!(in_group(&fx, "a.txt", ChangeGroup::Unstaged), 1);
+    assert_eq!(in_group(&fx, "gone.txt", ChangeGroup::Unstaged), 1);
+    assert_eq!(in_group(&fx, "a.txt", ChangeGroup::Staged), 0);
 
     // Discard: back to the index; an untracked file stays
     fx.put("new.txt", "new\n");
@@ -226,7 +226,7 @@ fn stage_unstage_discard() {
     error.assert_none();
     assert_eq!(fx.get("a.txt").as_deref(), Some("one\n"));
     assert_eq!(fx.get("gone.txt").as_deref(), Some("bye\n"));
-    assert_eq!(in_group(&fx, "new.txt", GIT_CHANGE_UNTRACKED), 1);
+    assert_eq!(in_group(&fx, "new.txt", ChangeGroup::Untracked), 1);
     assert_eq!(n_changes(&fx), 1);
 
     // Discard keeps what is staged
@@ -347,7 +347,7 @@ fn remote_commands() {
     );
 }
 
-fn write_wait(fx: &Fixture, op: c_int, paths: Option<&[&str]>, message: Option<&str>) -> String {
+fn write_wait(fx: &Fixture, op: GitWrite, paths: Option<&[&str]>, message: Option<&str>) -> String {
     let r = fx.root();
     let out: std::rc::Rc<std::cell::RefCell<Option<Vec<u8>>>> = Default::default();
     let to = out.clone();
@@ -377,8 +377,8 @@ fn async_writes() {
     let fx = fixture_setup(true);
     fx.put("a.txt", "a\n");
     let one = ["a.txt"];
-    assert_eq!(write_wait(&fx, GIT_WRITE_STAGE, Some(&one), None), "");
-    assert!(write_wait(&fx, GIT_WRITE_COMMIT, None, Some("async")).len() >= 7);
-    assert_eq!(write_wait(&fx, GIT_WRITE_HEAD_MESSAGE, None, None), "async");
+    assert_eq!(write_wait(&fx, GitWrite::Stage, Some(&one), None), "");
+    assert!(write_wait(&fx, GitWrite::Commit, None, Some("async")).len() >= 7);
+    assert_eq!(write_wait(&fx, GitWrite::HeadMessage, None, None), "async");
     fixture_teardown(fx);
 }

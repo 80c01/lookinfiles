@@ -20,6 +20,7 @@ use crate::core::disk_stats::{
     disk_percent, disk_size_criteria, disk_size_texts, disk_stats_kinds, disk_stats_top_extensions,
 };
 use crate::gettext::{ntr, tr};
+use crate::git::git_filter::FilterMode;
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
 use crate::glib::cstring;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -42,13 +43,12 @@ const AGE_COUNT: usize = 6;
 const KIND_COUNT: usize = 8;
 
 // GitFilterMode
-use crate::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 struct DuStats {
     /// the sections, rebuilt for each scan
     bx: gtk4::Box,
     reveal: Option<Rc<dyn Fn(&CStr)>>,
-    filter: Option<Rc<dyn Fn(c_int)>>,
+    filter: Option<Rc<dyn Fn(FilterMode)>>,
     search: Option<DiskUsageSearchFn>,
     /// folder of the scan shown, None when its groups cannot be searched
     root: RefCell<Option<CString>>,
@@ -403,8 +403,8 @@ fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
     }
 }
 
-/// A flat button that counts the files of mode only (GIT_FILTER_NONE: all)
-fn mode_button(ds: &Stats, text: &str, tip: &str, mode: c_int) -> gtk4::Button {
+/// A flat button that counts the files of mode only (FilterMode::None: all)
+fn mode_button(ds: &Stats, text: &str, tip: &str, mode: FilterMode) -> gtk4::Button {
     let button = flat_button(text);
     button.set_tooltip_text(Some(tip));
     let weak = Rc::downgrade(ds);
@@ -417,8 +417,8 @@ fn mode_button(ds: &Stats, text: &str, tip: &str, mode: c_int) -> gtk4::Button {
 }
 
 /// A tally of the work tree whose name counts the files of mode only
-fn git_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, mode: c_int, t: &DiskTally, whole: u64) {
-    let tip = if mode == GIT_FILTER_REPO {
+fn git_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, mode: FilterMode, t: &DiskTally, whole: u64) {
+    let tip = if mode == FilterMode::Repo {
         tr_text("Count Only the Repository Files (Tracked and Untracked)")
     } else {
         tr_text("Count Only the Ignored Files")
@@ -427,16 +427,16 @@ fn git_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, mode: c_int, t
 }
 
 /// A tree read with a git filter: what it holds, and the way back
-fn show_git_filter(ds: &Stats, mode: c_int) {
+fn show_git_filter(ds: &Stats, mode: FilterMode) {
     let g = section(ds, &tr_text("Git Repository"));
     // TRANSLATORS: the files counted in the Disk Usage tab
-    let counted = if mode == GIT_FILTER_REPO {
+    let counted = if mode == FilterMode::Repo {
         tr_text("The repository files (tracked and untracked)")
     } else {
         tr_text("The ignored files")
     };
     fact(&g, 0, &tr_text("Counted"), &counted);
-    let all = mode_button(ds, &tr_text("Count All Files"), &tr_text("Count All Files Again"), GIT_FILTER_NONE);
+    let all = mode_button(ds, &tr_text("Count All Files"), &tr_text("Count All Files Again"), FilterMode::None);
     all.set_halign(gtk4::Align::Start);
     g.attach(&all, 0, 1, 4, 1);
 }
@@ -452,15 +452,15 @@ fn show_git(ds: &Stats, git: &GitSpace, st: &DiskStats) {
         row += 1;
     }
     // TRANSLATORS: files of the git index
-    git_row(ds, &g, row, &tr_text("Tracked"), GIT_FILTER_REPO, &git.tracked, st.size);
+    git_row(ds, &g, row, &tr_text("Tracked"), FilterMode::Repo, &git.tracked, st.size);
     row += 1;
     // TRANSLATORS: files of the work tree not in the git index and not ignored
     if git.untracked.size > 0 || git.untracked.count > 0 {
-        git_row(ds, &g, row, &tr_text("Untracked"), GIT_FILTER_REPO, &git.untracked, st.size);
+        git_row(ds, &g, row, &tr_text("Untracked"), FilterMode::Repo, &git.untracked, st.size);
         row += 1;
     }
     // TRANSLATORS: files left out of git by .gitignore
-    git_row(ds, &g, row, &tr_text("Ignored"), GIT_FILTER_IGNORED, &git.ignored, st.size);
+    git_row(ds, &g, row, &tr_text("Ignored"), FilterMode::Ignored, &git.ignored, st.size);
     row += 1;
     // TRANSLATORS: the .git folder: the commits, the objects, the index
     if git.history.size > 0 {
@@ -502,7 +502,7 @@ fn show_errors(ds: &DuStats, st: &DiskStats) {
 /// Show the statistics of a scan that is over (cancelled or not), with the
 /// room of its work tree (git, None outside one or for a tree read with a
 /// filter: mode); scan None: a note that they come once the folder is read
-pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: c_int) {
+pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: FilterMode) {
     let Some(ds) = rust_data::<_, DuStats>(stats, STATS_KEY) else { return };
     while let Some(child) = ds.bx.first_child() {
         ds.bx.remove(&child);
@@ -517,13 +517,13 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
     };
     let (st, root) = (scan.stats(), scan.root_path());
     // A git filter cannot be repeated by the Deep Search: its groups stay put
-    let searchable = mode == GIT_FILTER_NONE && ds.search.is_some();
+    let searchable = mode == FilterMode::None && ds.search.is_some();
     ds.root.replace(searchable.then(|| cstring(root)));
     ds.sizes.set(st.sizes);
     show_overview(&ds, st, root);
     if let Some(git) = git {
         show_git(&ds, git, st);
-    } else if mode != GIT_FILTER_NONE {
+    } else if mode != FilterMode::None {
         show_git_filter(&ds, mode);
     }
     if st.n_files > 0 {
@@ -545,7 +545,7 @@ pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git:
 /// clicked (disk_usage_charts.rs)
 pub fn disk_usage_stats_new(
     reveal: Option<Rc<dyn Fn(&CStr)>>,
-    filter: Option<Rc<dyn Fn(c_int)>>,
+    filter: Option<Rc<dyn Fn(FilterMode)>>,
     search: Option<DiskUsageSearchFn>,
 ) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -563,6 +563,6 @@ pub fn disk_usage_stats_new(
     scroll.set_vexpand(true);
     scroll.set_child(Some(&bx));
     set_rust_data(&scroll, STATS_KEY, ds);
-    disk_usage_stats_show(scroll.upcast_ref(), None, None, GIT_FILTER_NONE);
+    disk_usage_stats_show(scroll.upcast_ref(), None, None, FilterMode::None);
     scroll.upcast()
 }

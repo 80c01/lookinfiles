@@ -9,6 +9,11 @@ use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{App, AppData};
+use crate::core::countdown::TimerExpiry;
+use crate::core::settings_store::EditorKeys;
+use crate::core::settings_store::PanelRule;
+use crate::core::settings_store::PlaceRule;
+use crate::core::settings_store::SshChoice;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
 use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
@@ -31,11 +36,7 @@ use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
 use crate::core::settings_store::{
-    SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM, SETTINGS_EXPIRY_COUNT_ON,
-    SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP, SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES,
-    SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE, SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW,
-    SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE, SETTINGS_PLACE_KEEP, SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH,
-    SETTINGS_SSH_OPENSSH,
+    SETTINGS_MAX_COLUMN, SETTINGS_MAX_SIZE, SETTINGS_MAX_TIMER_MINUTES, SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH,
 };
 use crate::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
@@ -48,15 +49,15 @@ const RESPONSE_CURRENT_SIZE: c_int = 21;
 pub const PREFERENCES_APPEARANCE: &CStr = c"appearance";
 
 /// Drop-down order of the SSH transports
-const SSH_CHOICES: [c_int; 3] = [SETTINGS_SSH_AUTO, SETTINGS_SSH_LIBSSH, SETTINGS_SSH_OPENSSH];
+const SSH_CHOICES: [SshChoice; 3] = [SshChoice::Auto, SshChoice::Libssh, SshChoice::Openssh];
 /// Drop-down order of the panel rules of the Auto layout
-const PANEL_CHOICES: [c_int; 3] = [SETTINGS_PANEL_KEEP, SETTINGS_PANEL_SHOW, SETTINGS_PANEL_HIDE];
+const PANEL_CHOICES: [PanelRule; 3] = [PanelRule::Keep, PanelRule::Show, PanelRule::Hide];
 /// Drop-down order of the terminal places of the Auto layout
-const PLACE_CHOICES: [c_int; 3] = [SETTINGS_PLACE_KEEP, SETTINGS_PLACE_BELOW, SETTINGS_PLACE_BESIDE];
+const PLACE_CHOICES: [PlaceRule; 3] = [PlaceRule::Keep, PlaceRule::Below, PlaceRule::Beside];
 /// Drop-down order of the expiry actions of timer 1
-const EXPIRIES: [c_int; 3] = [SETTINGS_EXPIRY_RESTART, SETTINGS_EXPIRY_STOP, SETTINGS_EXPIRY_COUNT_ON];
+const EXPIRIES: [TimerExpiry; 3] = [TimerExpiry::Restart, TimerExpiry::Stop, TimerExpiry::CountOn];
 /// Drop-down order of the editor modes
-const MODES: [c_int; 3] = [SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM, SETTINGS_EDITOR_EMACS];
+const MODES: [EditorKeys; 3] = [EditorKeys::Notepad, EditorKeys::Vim, EditorKeys::Emacs];
 
 thread_local! {
     /// Section shown by preferences_show(app, NULL)
@@ -101,42 +102,36 @@ fn s(text: &'static CStr) -> &'static str {
     text.to_str().unwrap_or_default()
 }
 
-pub fn preferences_editor_mode(editor: c_int) -> c_int {
+pub fn preferences_editor_mode(editor: EditorKeys) -> c_int {
     match editor {
-        SETTINGS_EDITOR_VIM => EDITOR_MODE_VIM,
-        SETTINGS_EDITOR_EMACS => EDITOR_MODE_EMACS,
-        _ => EDITOR_MODE_NOTEPAD,
+        EditorKeys::Vim => EDITOR_MODE_VIM,
+        EditorKeys::Emacs => EDITOR_MODE_EMACS,
+        EditorKeys::Notepad => EDITOR_MODE_NOTEPAD,
     }
 }
 
-fn settings_editor_of(mode: c_int) -> c_int {
+fn settings_editor_of(mode: c_int) -> EditorKeys {
     match mode {
-        EDITOR_MODE_VIM => SETTINGS_EDITOR_VIM,
-        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => SETTINGS_EDITOR_EMACS,
-        _ => SETTINGS_EDITOR_NOTEPAD,
+        EDITOR_MODE_VIM => EditorKeys::Vim,
+        EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => EditorKeys::Emacs,
+        _ => EditorKeys::Notepad,
     }
 }
 
 /// The index of value in choices (0 if missing)
-fn choice_index(choices: &[c_int; 3], value: c_int) -> c_uint {
-    let mut selected = 0;
-    for (i, &c) in choices.iter().enumerate() {
-        if c == value {
-            selected = i as c_uint;
-        }
-    }
-    selected
+fn choice_index<T: PartialEq>(choices: &[T; 3], value: T) -> c_uint {
+    choices.iter().position(|c| *c == value).unwrap_or(0) as c_uint
 }
 
 /// The choice at the drop-down's selection (fallback past the end)
-fn choice_selected(drop: &gtk::DropDown, choices: &[c_int; 3], fallback: c_int) -> c_int {
+fn choice_selected<T: Copy>(drop: &gtk::DropDown, choices: &[T; 3], fallback: T) -> T {
     choices.get(drop.selected() as usize).copied().unwrap_or(fallback)
 }
 
-pub fn preferences_apply_ssh(ssh: c_int) {
+pub fn preferences_apply_ssh(ssh: SshChoice) {
     ssh_session_choose_libssh(match ssh {
-        SETTINGS_SSH_LIBSSH => 1,
-        SETTINGS_SSH_OPENSSH => 0,
+        SshChoice::Libssh => 1,
+        SshChoice::Openssh => 0,
         _ => -1,
     });
 }
@@ -472,7 +467,7 @@ fn clock_page(
 }
 
 /// A drop-down choosing what the Auto layout does with a panel
-fn panel_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, value: c_int) -> gtk::DropDown {
+fn panel_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, value: PanelRule) -> gtk::DropDown {
     let names = [s(tr_static_cstr("As it is")), s(tr_static_cstr("Shown")), s(tr_static_cstr("Hidden"))];
     grid_choice(grid, row, label_text, tooltip, &names, choice_index(&PANEL_CHOICES, value))
 }
@@ -591,17 +586,17 @@ fn save_settings(p: &Preferences) {
     s.height = p.height.value_as_int();
     s.welcome = active(&p.welcome);
     s.timer_minutes = p.timer.value_as_int();
-    s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, SETTINGS_EXPIRY_RESTART);
+    s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, TimerExpiry::Restart);
     s.clock_shown = active(&p.clock_shown);
     s.clock_12h = p.clock_format.selected() == 1;
     s.clock_seconds = active(&p.clock_seconds);
     s.timers_shown = active(&p.timers);
-    s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_preview = choice_selected(&p.auto_preview, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_tagbar = choice_selected(&p.auto_tagbar, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
-    s.auto_terminal_place = choice_selected(&p.auto_place, &PLACE_CHOICES, SETTINGS_PLACE_KEEP);
+    s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_preview = choice_selected(&p.auto_preview, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_tagbar = choice_selected(&p.auto_tagbar, &PANEL_CHOICES, PanelRule::Keep);
+    s.auto_terminal_place = choice_selected(&p.auto_place, &PLACE_CHOICES, PlaceRule::Keep);
     // Read at the next launch: the machines connected now keep their transport
-    s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SETTINGS_SSH_AUTO);
+    s.ssh = choice_selected(&p.ssh, &SSH_CHOICES, SshChoice::Auto);
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Preferences not saved: {} ]", e.message());
     }

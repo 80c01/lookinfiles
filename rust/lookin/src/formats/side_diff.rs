@@ -6,20 +6,18 @@
 use crate::glib;
 use std::ffi::{c_int, c_uint};
 
-/// SideDiffKind
-pub const SIDE_DIFF_EQUAL: c_int = 0;
-pub const SIDE_DIFF_ADDED: c_int = 1;
-pub const SIDE_DIFF_REMOVED: c_int = 2;
-pub const SIDE_DIFF_MODIFIED: c_int = 3;
+/// A row of a side-by-side comparison
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SideDiff {
+    Equal,
+    Added,
+    Removed,
+    Modified,
+}
 
 /// SIDE_DIFF_MAX_LINES
 const MAX_LINES: usize = 50000;
 const MAX_EDITS: i32 = 2000;
-
-const EQUAL: c_int = 0;
-const ADDED: c_int = 1;
-const REMOVED: c_int = 2;
-const MODIFIED: c_int = 3;
 
 /// SideDiffSpan: byte offsets on UTF-8 boundaries
 #[repr(C)]
@@ -32,7 +30,7 @@ pub struct SideDiffSpan {
 /// A row of the two sides
 #[derive(Debug)]
 pub struct SideDiffRow {
-    pub kind: c_int,
+    pub kind: SideDiff,
     /// 1-based line numbers, 0 for a filler
     pub left_line: c_int,
     pub right_line: c_int,
@@ -162,12 +160,13 @@ fn inline_spans(a: &[u8], b: &[u8]) -> (Option<SideDiffSpan>, Option<SideDiffSpa
 }
 
 impl SideDiffDoc {
-    fn row(&mut self, kind: c_int, left_line: i32, left: Option<&Line>, right_line: i32, right: Option<&Line>) {
+    fn row(&mut self, kind: SideDiff, left_line: i32, left: Option<&Line>, right_line: i32, right: Option<&Line>) {
         let left = left.map_or(Vec::new(), |l| dup_valid_utf8(l.s));
         let right = right.map_or(Vec::new(), |l| dup_valid_utf8(l.s));
         // The C strings end at a NUL that make_valid() may leave
         let (left, right) = (glib::until_nul(&left).to_vec(), glib::until_nul(&right).to_vec());
-        let (left_span, right_span) = if kind == MODIFIED { inline_spans(&left, &right) } else { (None, None) };
+        let (left_span, right_span) =
+            if kind == SideDiff::Modified { inline_spans(&left, &right) } else { (None, None) };
         self.rows.push(SideDiffRow {
             kind,
             left_line,
@@ -199,7 +198,7 @@ impl SideDiffDoc {
         let pairs = dels.min(adds);
         for i in 0..pairs {
             self.row(
-                MODIFIED,
+                SideDiff::Modified,
                 (base_a + ai + i + 1) as i32,
                 Some(&a[ai + i]),
                 (base_b + bi + i + 1) as i32,
@@ -207,10 +206,10 @@ impl SideDiffDoc {
             );
         }
         for i in pairs..dels {
-            self.row(REMOVED, (base_a + ai + i + 1) as i32, Some(&a[ai + i]), 0, None);
+            self.row(SideDiff::Removed, (base_a + ai + i + 1) as i32, Some(&a[ai + i]), 0, None);
         }
         for i in pairs..adds {
-            self.row(ADDED, 0, None, (base_b + bi + i + 1) as i32, Some(&b[bi + i]));
+            self.row(SideDiff::Added, 0, None, (base_b + bi + i + 1) as i32, Some(&b[bi + i]));
         }
         self.modified += pairs as u32;
         self.removed += dels as u32;
@@ -288,7 +287,7 @@ pub fn side_diff_compute(left: &[u8], right: &[u8]) -> SideDiffDoc {
         suf += 1;
     }
     for i in 0..pre {
-        doc.row(EQUAL, (i + 1) as i32, Some(&a[i]), (i + 1) as i32, Some(&b[i]));
+        doc.row(SideDiff::Equal, (i + 1) as i32, Some(&a[i]), (i + 1) as i32, Some(&b[i]));
     }
     let (mn, mm) = (n - pre - suf, m - pre - suf);
     if mn > 0 || mm > 0 {
@@ -317,7 +316,7 @@ pub fn side_diff_compute(left: &[u8], right: &[u8]) -> SideDiffDoc {
                     doc.hunk(ma, hunk_ai, dels, pre, mb, hunk_bi, adds, pre);
                 }
                 if j < mm {
-                    doc.row(EQUAL, (pre + ai + 1) as i32, Some(&ma[ai]), (pre + j + 1) as i32, Some(&mb[j]));
+                    doc.row(SideDiff::Equal, (pre + ai + 1) as i32, Some(&ma[ai]), (pre + j + 1) as i32, Some(&mb[j]));
                     ai += 1;
                 }
                 j += 1;
@@ -326,7 +325,7 @@ pub fn side_diff_compute(left: &[u8], right: &[u8]) -> SideDiffDoc {
     }
     for i in 0..suf {
         let (la, lb) = (n - suf + i, m - suf + i);
-        doc.row(EQUAL, (la + 1) as i32, Some(&a[la]), (lb + 1) as i32, Some(&b[lb]));
+        doc.row(SideDiff::Equal, (la + 1) as i32, Some(&a[la]), (lb + 1) as i32, Some(&b[lb]));
     }
     doc
 }

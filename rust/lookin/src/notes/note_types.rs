@@ -2,19 +2,23 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
-/// NoteType
-pub const NOTE_TYPE_TEXT: c_int = 0;
-pub const NOTE_TYPE_MARKDOWN: c_int = 1;
-pub const NOTE_TYPE_ORG: c_int = 2;
-pub const NOTE_TYPE_CANVAS: c_int = 3;
-pub const NOTE_TYPE_COUNT: usize = 4;
+/// The format of a note
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NoteType {
+    #[default]
+    Text,
+    Markdown,
+    Org,
+    Canvas,
+}
 
-const TEXT: c_int = 0;
-const MARKDOWN: c_int = 1;
-const ORG: c_int = 2;
-const CANVAS: c_int = 3;
+pub const NOTE_TYPE_COUNT: usize = NoteType::ALL.len();
+
+impl NoteType {
+    pub const ALL: [NoteType; 4] = [NoteType::Text, NoteType::Markdown, NoteType::Org, NoteType::Canvas];
+}
 
 struct Info {
     str: &'static CStr,
@@ -23,7 +27,8 @@ struct Info {
     badge: &'static CStr,
 }
 
-const TYPES: [Info; 4] = [
+/// By NoteType
+const TYPES: [Info; NOTE_TYPE_COUNT] = [
     Info { str: c"text", ext: c".txt", name: c"Plain Text", badge: c"" },
     Info { str: c"markdown", ext: c".md", name: c"Markdown", badge: c"md" },
     Info { str: c"org", ext: c".org", name: c"Org-mode", badge: c"org" },
@@ -33,8 +38,8 @@ const TYPES: [Info; 4] = [
 const ORG_EXTS: [&[u8]; 2] = [b"org", b"org_archive"];
 const MARKDOWN_EXTS: [&[u8]; 4] = [b"md", b"markdown", b"mdown", b"mkd"];
 
-fn info(t: c_int) -> &'static Info {
-    &TYPES[if (0..4).contains(&t) { t as usize } else { 0 }]
+fn info(t: NoteType) -> &'static Info {
+    &TYPES[t as usize]
 }
 
 /// Extension after the last dot of the base name, "" if none
@@ -51,16 +56,16 @@ fn ext_is(ext: &[u8], list: &[&[u8]]) -> bool {
 }
 
 /// The type of a note file from its extension (plain text by default)
-pub fn note_type_from_filename(filename: &[u8]) -> c_int {
+pub fn note_type_from_filename(filename: &[u8]) -> NoteType {
     let ext = extension(filename);
     if ext_is(ext, &ORG_EXTS) {
-        ORG
+        NoteType::Org
     } else if ext_is(ext, &MARKDOWN_EXTS) {
-        MARKDOWN
+        NoteType::Markdown
     } else if ext.eq_ignore_ascii_case(b"canvas") {
-        CANVAS
+        NoteType::Canvas
     } else {
-        TEXT
+        NoteType::Text
     }
 }
 
@@ -74,43 +79,43 @@ pub fn note_type_has_note_ext(filename: &[u8]) -> bool {
 }
 
 /// The name of a type in notes.xml
-pub fn note_type_to_str(t: c_int) -> &'static CStr {
+pub fn note_type_to_str(t: NoteType) -> &'static CStr {
     info(t).str
 }
 
 /// The type named str in notes.xml ("rich": Markdown), else the type of
 /// filename
-pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> c_int {
+pub fn note_type_from_str(str: Option<&[u8]>, filename: &[u8]) -> NoteType {
     if let Some(s) = str {
-        if let Some(t) = TYPES.iter().position(|i| s.eq_ignore_ascii_case(i.str.to_bytes())) {
-            return t as c_int;
+        if let Some(t) = NoteType::ALL.into_iter().find(|&t| s.eq_ignore_ascii_case(info(t).str.to_bytes())) {
+            return t;
         }
         if s.eq_ignore_ascii_case(b"rich") {
-            return MARKDOWN;
+            return NoteType::Markdown;
         }
     }
     note_type_from_filename(filename)
 }
 
 /// The file extension of a type (with its dot)
-pub fn note_type_ext(t: c_int) -> &'static CStr {
+pub fn note_type_ext(t: NoteType) -> &'static CStr {
     info(t).ext
 }
 
 /// The name of a type shown to the user
-pub fn note_type_name(t: c_int) -> &'static CStr {
+pub fn note_type_name(t: NoteType) -> &'static CStr {
     info(t).name
 }
 
 /// The badge of a type in the notes view ("" for plain text)
-pub fn note_type_badge(t: c_int) -> &'static CStr {
+pub fn note_type_badge(t: NoteType) -> &'static CStr {
     info(t).badge
 }
 
 /// The type of a badge (plain text for none or an unknown one)
-pub fn note_type_from_badge(badge: &[u8]) -> c_int {
+pub fn note_type_from_badge(badge: &[u8]) -> NoteType {
     if badge.is_empty() {
-        return TEXT;
+        return NoteType::Text;
     }
-    TYPES.iter().position(|i| i.badge.to_bytes() == badge).map_or(TEXT, |t| t as c_int)
+    NoteType::ALL.into_iter().find(|&t| info(t).badge.to_bytes() == badge).unwrap_or(NoteType::Text)
 }

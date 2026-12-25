@@ -17,8 +17,8 @@ use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_
 use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
+use crate::git::git_refs::RefKind;
 use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
-use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
@@ -148,28 +148,26 @@ struct LogRead {
     refs_map: Option<HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
 
-fn ref_css_class(kind: i32) -> &'static str {
+fn ref_css_class(kind: RefKind) -> &'static str {
     match kind {
-        GIT_REF_HEAD => "git-ref-head",
-        GIT_REF_BRANCH => "git-ref-branch",
-        GIT_REF_TAG => "git-ref-tag",
-        GIT_REF_REMOTE => "git-ref-remote",
-        _ => "git-ref-branch",
+        RefKind::Head => "git-ref-head",
+        RefKind::Branch => "git-ref-branch",
+        RefKind::Tag => "git-ref-tag",
+        RefKind::Remote => "git-ref-remote",
     }
 }
 
 fn ref_tooltip(r: &GitRefInfo) -> String {
     let format = match r.kind {
-        GIT_REF_HEAD => {
+        RefKind::Head => {
             if r.detached {
                 return tr_text("Detached HEAD");
             }
             tr("Current branch: %s")
         }
-        GIT_REF_BRANCH => tr("Branch: %s"),
-        GIT_REF_TAG => tr("Tag: %s"),
-        GIT_REF_REMOTE => tr("Remote branch: %s"),
-        _ => return lossy(&r.name),
+        RefKind::Branch => tr("Branch: %s"),
+        RefKind::Tag => tr("Tag: %s"),
+        RefKind::Remote => tr("Remote branch: %s"),
     };
     lossy(&printf(&format, &[Arg::S(&r.name)]))
 }

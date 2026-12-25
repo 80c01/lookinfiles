@@ -18,13 +18,13 @@ use crate::explorer::explorer_row::RowObj;
 use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::{ctr_static_cstr, ntr, tr};
 use crate::glib::{self, cstring};
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
 use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 use crate::search::deep_search_store::{
     deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions,
 };
-use std::ffi::{c_int, c_long, CStr, CString};
+use std::ffi::{c_long, CStr, CString};
 
 /// Item name column (longer names are not padded)
 pub const PREVIEW_SUMMARY_NAME_MAX: c_long = 40;
@@ -34,25 +34,23 @@ const FIELD_WIDTH: c_long = 14; // label column of "Label: value" lines
 const KEY_WIDTH: c_long = 26; // key column of the shortcut lists
 
 // PreviewSummaryKind
-pub const PREVIEW_SUMMARY_TITLE: c_int = 0;
-pub const PREVIEW_SUMMARY_FIELD: c_int = 1;
-pub const PREVIEW_SUMMARY_HEADING: c_int = 2;
-pub const PREVIEW_SUMMARY_ITEM: c_int = 3;
-pub const PREVIEW_SUMMARY_KEY: c_int = 4;
-pub const PREVIEW_SUMMARY_NOTE: c_int = 5;
-pub const PREVIEW_SUMMARY_TEXT: c_int = 6;
-const TITLE: c_int = PREVIEW_SUMMARY_TITLE;
-const FIELD: c_int = PREVIEW_SUMMARY_FIELD;
-const HEADING: c_int = PREVIEW_SUMMARY_HEADING;
-const ITEM: c_int = PREVIEW_SUMMARY_ITEM;
-const KEY: c_int = PREVIEW_SUMMARY_KEY;
-const NOTE: c_int = PREVIEW_SUMMARY_NOTE;
-const TEXT: c_int = PREVIEW_SUMMARY_TEXT;
+/// The look of a line of a summary
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SummaryLine {
+    #[default]
+    Title,
+    Field,
+    Heading,
+    Item,
+    Key,
+    Note,
+    Text,
+}
 
 /// One typed line of a summary
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreviewSummaryLine {
-    pub kind: c_int,
+    pub kind: SummaryLine,
     pub text: Vec<u8>,
     /// None for none (empty values are stored as none)
     pub detail: Option<Vec<u8>>,
@@ -70,7 +68,7 @@ fn non_empty(s: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn add_line<'a>(
     lines: &'a mut PreviewSummaryLines,
-    kind: c_int,
+    kind: SummaryLine,
     text: &[u8],
     detail: Option<&[u8]>,
 ) -> &'a mut PreviewSummaryLine {
@@ -85,11 +83,11 @@ fn add_line<'a>(
 }
 
 fn add_field(lines: &mut PreviewSummaryLines, label: &CStr, value: &[u8]) {
-    add_line(lines, FIELD, label.to_bytes(), Some(value));
+    add_line(lines, SummaryLine::Field, label.to_bytes(), Some(value));
 }
 
 fn add_title(lines: &mut PreviewSummaryLines, title: &[u8], glyph: &CStr) {
-    add_line(lines, TITLE, title, None).glyph = Some(glyph.into());
+    add_line(lines, SummaryLine::Title, title, None).glyph = Some(glyph.into());
 }
 
 /// The icon a row shows in the explorer: its glyph, else its file-type icon
@@ -107,9 +105,9 @@ fn key(keys: &'static str) -> &'static CStr {
 }
 
 fn add_shortcuts(lines: &mut PreviewSummaryLines, list: &[(&CStr, CString)]) {
-    add_line(lines, HEADING, tr("Shortcuts").to_bytes(), None);
+    add_line(lines, SummaryLine::Heading, tr("Shortcuts").to_bytes(), None);
     for (keys, action) in list {
-        add_line(lines, KEY, keys.to_bytes(), Some(action.to_bytes()));
+        add_line(lines, SummaryLine::Key, keys.to_bytes(), Some(action.to_bytes()));
     }
 }
 
@@ -324,7 +322,7 @@ fn children(row: &RowObj) -> impl Iterator<Item = RowObj> {
 }
 
 fn add_count(lines: &mut PreviewSummaryLines, label: &CStr, n: usize) {
-    add_line(lines, FIELD, label.to_bytes(), Some(n.to_string().as_bytes()));
+    add_line(lines, SummaryLine::Field, label.to_bytes(), Some(n.to_string().as_bytes()));
 }
 
 /// The block kinds and Markdown text of the Canvas page in dir, None when
@@ -338,7 +336,7 @@ fn canvas_page(dir: &[u8]) -> Option<(Vec<BlockKind>, Vec<u8>)> {
 pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) -> Option<PreviewSummaryLines> {
     let path = path?;
     let fs_path = glib::path_from_bytes(path);
-    if note_type_from_filename(path) != NOTE_TYPE_CANVAS || !fs_path.is_dir() {
+    if note_type_from_filename(path) != NoteType::Canvas || !fs_path.is_dir() {
         return None;
     }
     let keys = [
@@ -350,7 +348,7 @@ pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) ->
     let mut lines = Vec::new();
     let title = glib::printf_s(&tr("Canvas: %s"), name.unwrap_or_default());
     let base = fs_path.file_name().unwrap_or(fs_path.as_os_str()); // a canvas directory: never ".." nor "/"
-    add_line(&mut lines, TITLE, &title, None).file_icon = Some(cstring(base.as_encoded_bytes()));
+    add_line(&mut lines, SummaryLine::Title, &title, None).file_icon = Some(cstring(base.as_encoded_bytes()));
 
     // Bounded read: a larger page is only opened in the Canvas tab
     let too_large = std::fs::metadata(fs_path.join("page.xml")).is_ok_and(|m| m.len() > (PREVIEW_BYTES as u64));
@@ -370,13 +368,13 @@ pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) ->
     match &page {
         None => {
             let note = if too_large { tr("(too large to preview: Enter opens it)") } else { tr("(unreadable page)") };
-            add_line(&mut lines, NOTE, note.to_bytes(), None);
+            add_line(&mut lines, SummaryLine::Note, note.to_bytes(), None);
         }
         Some((_, md)) if !md.is_empty() => {
-            add_line(&mut lines, TEXT, md, None);
+            add_line(&mut lines, SummaryLine::Text, md, None);
         }
         Some(_) => {
-            add_line(&mut lines, NOTE, tr("(empty)").to_bytes(), None);
+            add_line(&mut lines, SummaryLine::Note, tr("(empty)").to_bytes(), None);
         }
     }
     add_shortcuts(&mut lines, &keys);
@@ -501,7 +499,7 @@ fn add_items(lines: &mut PreviewSummaryLines, row: &RowObj) -> usize {
         } else {
             (child_name, Some(badge_text)) // e.g. "from General"
         };
-        let line = add_line(lines, ITEM, &name, detail.as_deref());
+        let line = add_line(lines, SummaryLine::Item, &name, detail.as_deref());
         line_set_row_icon(line, &child);
         n += 1;
     }
@@ -521,7 +519,7 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
             }
             let mut lines = Vec::new();
             add_title(&mut lines, &glib::printf_s(&tr("Saved Search: %s"), name), c"edit-find");
-            add_line(&mut lines, NOTE, tr("(saved search file missing)").to_bytes(), None);
+            add_line(&mut lines, SummaryLine::Note, tr("(saved search file missing)").to_bytes(), None);
             return Some(lines);
         }
     }
@@ -555,17 +553,17 @@ pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLin
         (tr("Trash").into_bytes(), tr("Notes"), tr("Trashed notes"), true)
     };
     let mut lines = Vec::new();
-    line_set_row_icon(add_line(&mut lines, TITLE, &title, None), row);
+    line_set_row_icon(add_line(&mut lines, SummaryLine::Title, &title, None), row);
     add_count(&mut lines, &count_label, children(row).count());
     if let Some(path) = nonempty(Some(path)).filter(|_| show_path) {
         add_field(&mut lines, &tr("Location"), path);
     }
 
     let heading_at = lines.len();
-    add_line(&mut lines, HEADING, list_title.to_bytes(), None);
+    add_line(&mut lines, SummaryLine::Heading, list_title.to_bytes(), None);
     if add_items(&mut lines, row) == 0 {
         lines.remove(heading_at);
-        add_line(&mut lines, NOTE, tr("(empty)").to_bytes(), None);
+        add_line(&mut lines, SummaryLine::Note, tr("(empty)").to_bytes(), None);
     }
 
     let keys: Vec<(&CStr, CString)> = if is_notebook {
@@ -626,7 +624,11 @@ fn with_colon(label: &[u8]) -> Vec<u8> {
 /// Width of the item column: the widest of the items from line i (names
 /// longer than PREVIEW_SUMMARY_NAME_MAX count as that)
 pub fn preview_summary_item_width(lines: &[PreviewSummaryLine], i: usize) -> c_long {
-    lines.iter().skip(i).take_while(|l| l.kind == ITEM).fold(0, |w, l| w.max(char_len(&l.text).min(NAME_MAX)))
+    lines
+        .iter()
+        .skip(i)
+        .take_while(|l| l.kind == SummaryLine::Item)
+        .fold(0, |w, l| w.max(char_len(&l.text).min(NAME_MAX)))
 }
 
 pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
@@ -636,26 +638,26 @@ pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
         let text = glib::until_nul(&line.text);
         let detail = line.detail.as_deref().map(glib::until_nul);
         match line.kind {
-            TITLE => {
+            SummaryLine::Title => {
                 s.extend_from_slice(text);
                 s.push(b'\n');
                 s.extend(std::iter::repeat_n(b'=', char_len(text).max(0) as usize));
                 s.extend_from_slice(b"\n\n");
             }
-            FIELD => {
+            SummaryLine::Field => {
                 s.extend_from_slice(b"  ");
                 append_padded(&mut s, &with_colon(text), FIELD_WIDTH);
                 s.push(b' ');
                 s.extend_from_slice(detail.unwrap_or_default());
                 s.push(b'\n');
             }
-            HEADING => {
+            SummaryLine::Heading => {
                 s.push(b'\n');
                 s.extend_from_slice(&with_colon(text));
                 s.push(b'\n');
                 item_width = preview_summary_item_width(lines, i + 1);
             }
-            ITEM => {
+            SummaryLine::Item => {
                 s.extend_from_slice("  • ".as_bytes());
                 append_padded(&mut s, text, item_width);
                 if let Some(d) = detail {
@@ -664,23 +666,22 @@ pub fn preview_summary_to_text(lines: &[PreviewSummaryLine]) -> Vec<u8> {
                 }
                 s.push(b'\n');
             }
-            KEY => {
+            SummaryLine::Key => {
                 s.extend_from_slice("  • ".as_bytes());
                 append_padded(&mut s, text, KEY_WIDTH);
                 s.push(b' ');
                 s.extend_from_slice(detail.unwrap_or_default());
                 s.push(b'\n');
             }
-            NOTE => {
+            SummaryLine::Note => {
                 s.push(b'\n');
                 s.extend_from_slice(text);
                 s.push(b'\n');
             }
-            TEXT => {
+            SummaryLine::Text => {
                 s.push(b'\n');
                 s.extend_from_slice(text);
             }
-            _ => {}
         }
     }
     // (up to a NUL byte, as the C string it was)

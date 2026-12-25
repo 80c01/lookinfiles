@@ -5,6 +5,7 @@
 
 use crate::core::app_types::App;
 use crate::gettext::tr;
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_ext, note_type_name};
 use crate::notes::notebook_icons::{notebook_icon_normalize, NOTEBOOK_ICONS};
 use crate::theme::icons::{glyph_image, glyph_image_update};
@@ -20,9 +21,7 @@ use std::rc::Rc;
 use crate::widgets::dialog::APP_RESPONSE_CLOSE;
 pub(crate) use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-pub(crate) use crate::notes::note_types::{
-    NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT,
-};
+pub(crate) use crate::notes::note_types::NOTE_TYPE_COUNT;
 
 /// A translated text
 fn tr_text(msgid: &str) -> String {
@@ -87,21 +86,22 @@ fn separator() -> gtk4::Separator {
 }
 
 /// Format choices of the note dialog, in display order
-const NOTE_FORMATS: [c_int; 4] = [NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT, NOTE_TYPE_CANVAS];
+const NOTE_FORMATS: [NoteType; 4] = [NoteType::Markdown, NoteType::Org, NoteType::Text, NoteType::Canvas];
 
 /// The label of a format choice
-fn note_format_label(t: c_int) -> String {
+fn note_format_label(t: NoteType) -> String {
     match t {
-        NOTE_TYPE_MARKDOWN => tr_text("Markdown (.md - headings, lists, tables, images)"),
-        NOTE_TYPE_ORG => tr_text("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
-        NOTE_TYPE_TEXT => tr_text("Plain Text (.txt - unformatted plain text)"),
-        _ => tr_text("Canvas (text boxes and pasted pictures placed freely)"),
+        NoteType::Markdown => tr_text("Markdown (.md - headings, lists, tables, images)"),
+        NoteType::Org => tr_text("Org-mode (.org - Emacs tasks, TODOs, checkboxes, folding)"),
+        NoteType::Text => tr_text("Plain Text (.txt - unformatted plain text)"),
+        NoteType::Canvas => tr_text("Canvas (text boxes and pasted pictures placed freely)"),
     }
 }
 
 /// The type chosen by the radio buttons (by type)
-fn note_dialog_type(rb: &[Option<gtk4::CheckButton>]) -> c_int {
-    rb.iter().position(|b| b.as_ref().is_some_and(|b| b.is_active())).map_or(NOTE_TYPE_MARKDOWN, |t| t as c_int)
+fn note_dialog_type(rb: &[Option<gtk4::CheckButton>]) -> NoteType {
+    let chosen = |t: &NoteType| rb[*t as usize].as_ref().is_some_and(|b| b.is_active());
+    NoteType::ALL.into_iter().find(chosen).unwrap_or(NoteType::Markdown)
 }
 
 fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButton>], preview: &gtk4::Label) {
@@ -133,11 +133,11 @@ pub(crate) fn notes_prompt_note(
     title: &CStr,
     ok_btn_text: &CStr,
     init_title: Option<&CStr>,
-    init_type: c_int,
+    init_type: NoteType,
     existing: bool,
     notebooks: Option<(&[CString], &mut usize)>,
     focus_notebook: bool,
-) -> Option<(CString, c_int)> {
+) -> Option<(CString, NoteType)> {
     let init_title = init_title.map(|t| t.to_string_lossy().into_owned());
 
     let dlg = dialog_new(Some(&title.to_string_lossy()), parent_win, Some(&ok_btn_text.to_string_lossy()));
@@ -185,15 +185,14 @@ pub(crate) fn notes_prompt_note(
         }
         // An existing note keeps the Canvas format, or never takes it: the
         // contents differ (a Canvas exports to Markdown from its menu)
-        if existing && (t == NOTE_TYPE_CANVAS) != (init_type == NOTE_TYPE_CANVAS) {
+        if existing && (t == NoteType::Canvas) != (init_type == NoteType::Canvas) {
             b.set_sensitive(false);
         }
         type_vbox.append(&b);
         group = Some(b.clone());
         rb[t as usize] = Some(b);
     }
-    let init = if (0..NOTE_TYPE_COUNT as c_int).contains(&init_type) { init_type } else { NOTE_TYPE_MARKDOWN };
-    if let Some(b) = &rb[init as usize] {
+    if let Some(b) = &rb[init_type as usize] {
         b.set_active(true);
     }
     bx.append(&type_vbox);

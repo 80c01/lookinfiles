@@ -9,6 +9,7 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
+use lookin::git::git_stats_charts::GitChart;
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
 use std::ffi::c_int;
 
@@ -16,7 +17,6 @@ pub const SUITE: Suite =
     Suite { name: "git_stats_charts", display: true, cases: &[("charts", charts)], init: Some(init), ..Suite::BASE };
 
 // GitChartKind (git/git_stats_charts.rs)
-use lookin::git::git_stats_charts::{GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -46,9 +46,9 @@ fn charts() {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.set_size_request(900, -1);
     let (cal, punch, months) = (
-        &git_stats_chart_new(GIT_CHART_CALENDAR),
-        &git_stats_chart_new(GIT_CHART_PUNCH),
-        &git_stats_chart_new(GIT_CHART_MONTHS),
+        &git_stats_chart_new(GitChart::Calendar),
+        &git_stats_chart_new(GitChart::Punch),
+        &git_stats_chart_new(GitChart::Months),
     );
     bx.append(cal);
     bx.append(punch);

@@ -18,7 +18,7 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_long};
+use std::ffi::c_long;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
@@ -27,10 +27,13 @@ const PREVIEW_FULL_CONFIRM_BYTES: i64 = 64 * 1024 * 1024;
 /// Above this count of pages or slides, ask first: their pictures take memory
 const PREVIEW_FULL_CONFIRM_PICTURES: i64 = 100;
 
-/// PreviewFullUnit of the header
-pub const PREVIEW_FULL_BYTES: c_int = 0;
-pub const PREVIEW_FULL_PAGES: c_int = 1;
-pub const PREVIEW_FULL_SLIDES: c_int = 2;
+/// What the header counts
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FullUnit {
+    Bytes,
+    Pages,
+    Slides,
+}
 
 /// The bar's state, owned by its box; the application's Ext points at it
 struct PreviewFull {
@@ -42,7 +45,7 @@ struct PreviewFull {
     shown_path: RefCell<Option<PathBuf>>,
     /// Its size, or its pages or slides
     total: Cell<i64>,
-    unit: Cell<c_int>,
+    unit: Cell<FullUnit>,
     /// File to read to the end, or None
     wanted_path: RefCell<Option<PathBuf>>,
 }
@@ -68,14 +71,14 @@ fn size_text(size: i64) -> Vec<u8> {
 
 /// true if the user still wants a file of this size in the preview
 fn confirm_large(pf: &PreviewFull) -> bool {
-    let message = if pf.unit.get() == PREVIEW_FULL_BYTES {
+    let message = if pf.unit.get() == FullUnit::Bytes {
         printf(
             &tr("This file is %s. Showing all of it may make the window unresponsive for a while. Load it anyway?"),
             &[Arg::S(&size_text(pf.total.get()))],
         )
     } else {
         let n = pf.total.get() as u64;
-        let format = if pf.unit.get() == PREVIEW_FULL_PAGES {
+        let format = if pf.unit.get() == FullUnit::Pages {
             ntr("This document has %lu page. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 "This document has %lu pages. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 n)
@@ -110,7 +113,7 @@ fn on_load_clicked(pf: &PreviewFull) {
         return;
     };
     let confirm_above =
-        if pf.unit.get() == PREVIEW_FULL_BYTES { PREVIEW_FULL_CONFIRM_BYTES } else { PREVIEW_FULL_CONFIRM_PICTURES };
+        if pf.unit.get() == FullUnit::Bytes { PREVIEW_FULL_CONFIRM_BYTES } else { PREVIEW_FULL_CONFIRM_PICTURES };
     let mut go = pf.total.get() <= confirm_above || confirm_large(pf);
     // Still the same preview after the dialog
     go = go && pf.shown_path.borrow().as_deref() == Some(path.as_path());
@@ -146,7 +149,7 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
         button: button.clone(),
         shown_path: RefCell::new(None),
         total: Cell::new(0),
-        unit: Cell::new(PREVIEW_FULL_BYTES),
+        unit: Cell::new(FullUnit::Bytes),
         wanted_path: RefCell::new(None),
     });
     let weak = Rc::downgrade(&pf);
@@ -170,7 +173,7 @@ pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
 /// The preview of path shows shown of its total bytes: the bar is shown
 /// while shown < total (shown < 0: hide it)
 pub fn preview_full_update(app: App, path: Option<&Path>, shown: i64, total: i64) {
-    preview_full_update_count(app, path, shown, total, PREVIEW_FULL_BYTES);
+    preview_full_update_count(app, path, shown, total, FullUnit::Bytes);
 }
 
 /// The viewer's preview of path: doc (may be None) with slides only listed
@@ -178,14 +181,14 @@ pub fn preview_full_update(app: App, path: Option<&Path>, shown: i64, total: i64
 pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&PreviewDoc>, text_shown: i64, total: i64) {
     match doc {
         Some(doc) if doc.parts_drawn < doc.parts => {
-            preview_full_update_count(app, path, doc.parts_drawn as i64, doc.parts as i64, PREVIEW_FULL_SLIDES)
+            preview_full_update_count(app, path, doc.parts_drawn as i64, doc.parts as i64, FullUnit::Slides)
         }
-        _ => preview_full_update_count(app, path, text_shown, total, PREVIEW_FULL_BYTES),
+        _ => preview_full_update_count(app, path, text_shown, total, FullUnit::Bytes),
     }
 }
 
 /// preview_full_update(), counting unit
-pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, total: i64, unit: c_int) {
+pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, total: i64, unit: FullUnit) {
     let Some(pf) = bar_of(app) else {
         return;
     };
@@ -199,9 +202,9 @@ pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, tota
     }
     pf.total.set(total);
     pf.unit.set(unit);
-    let text = if unit == PREVIEW_FULL_BYTES {
+    let text = if unit == FullUnit::Bytes {
         printf(&tr("Partial preview: %1$s of %2$s shown"), &[Arg::S(&size_text(shown)), Arg::S(&size_text(total))])
-    } else if unit == PREVIEW_FULL_PAGES {
+    } else if unit == FullUnit::Pages {
         let format = ntr(
             "Partial preview: %1$ld of %2$ld page shown",
             "Partial preview: %1$ld of %2$ld pages shown",

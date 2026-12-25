@@ -38,17 +38,20 @@ const WINDOW_KEY: &str = "lookin-focus-route";
 const LIST_SEARCH_KEY: &str = "lookin-list-search";
 const HISTORY_LEN: usize = 8;
 
-/// FocusArea
-pub const FOCUS_AREA_NONE: c_int = 0;
-pub const FOCUS_AREA_EXPLORER: c_int = 1;
-pub const FOCUS_AREA_PREVIEW: c_int = 2;
-pub const FOCUS_AREA_PAGE: c_int = 3;
-pub const FOCUS_AREA_EDITOR: c_int = 4;
+/// A part of the window that takes the focus
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FocusArea {
+    None,
+    Explorer,
+    Preview,
+    Page,
+    Editor,
+}
 
 /// Where the focus is (get())
 pub struct Focus {
     /// FOCUS_AREA_*
-    pub area: c_int,
+    pub area: FocusArea,
     pub focus: Option<gtk::Widget>,
     pub notebook: Option<gtk::Notebook>,
     pub page: Option<gtk::Widget>,
@@ -60,7 +63,7 @@ pub struct Focus {
 
 impl Default for Focus {
     fn default() -> Self {
-        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: None, nav_keys: false }
+        Focus { area: FocusArea::None, focus: None, notebook: None, page: None, tab: None, nav_keys: false }
     }
 }
 
@@ -190,11 +193,11 @@ fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk
     };
     info.tab = page_tab(app, &page);
     info.area = if info.tab.is_some() {
-        FOCUS_AREA_EDITOR
+        FocusArea::Editor
     } else if app_text_view(app).is_some_and(|t| t.is_ancestor(&page)) {
-        FOCUS_AREA_PREVIEW
+        FocusArea::Preview
     } else {
-        FOCUS_AREA_PAGE
+        FocusArea::Page
     };
 }
 
@@ -214,7 +217,7 @@ pub fn get(app: App) -> Focus {
             info.nav_keys = true;
         }
         if tree_view.as_ref() == Some(&cur) {
-            info.area = FOCUS_AREA_EXPLORER;
+            info.area = FocusArea::Explorer;
             return info;
         }
         if is_terminal_notebook(&cur) {
@@ -668,7 +671,7 @@ fn add_keys(
 
 fn notebook_key(app: App, ctrl: &gtk::EventControllerKey, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     // Editor tabs, the preview and terminals have their own keys
-    if get(app).area != FOCUS_AREA_PAGE {
+    if get(app).area != FocusArea::Page {
         return false;
     }
     let mut next = nav_keys::PREFIX_NONE;

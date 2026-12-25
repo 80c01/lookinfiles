@@ -2,15 +2,19 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::countdown::TimerExpiry;
 use crate::glib::{self};
 use gtk4::glib::KeyFileFlags;
 use std::ffi::{c_int, CStr};
 use std::path::{Path, PathBuf};
 
-/// SettingsEditor
-pub const SETTINGS_EDITOR_NOTEPAD: c_int = 0;
-pub const SETTINGS_EDITOR_VIM: c_int = 1;
-pub const SETTINGS_EDITOR_EMACS: c_int = 2;
+/// The keys of the editor a new tab has
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EditorKeys {
+    Notepad,
+    Vim,
+    Emacs,
+}
 
 pub const SETTINGS_MIN_WIDTH: c_int = 400;
 pub const SETTINGS_MIN_HEIGHT: c_int = 300;
@@ -18,25 +22,29 @@ pub const SETTINGS_MAX_SIZE: c_int = 16384;
 pub const SETTINGS_MAX_COLUMN: c_int = 1000;
 pub const SETTINGS_MAX_TIMER_MINUTES: c_int = 1440;
 
-/// SettingsPanel
-pub const SETTINGS_PANEL_KEEP: c_int = 0;
-pub const SETTINGS_PANEL_SHOW: c_int = 1;
-pub const SETTINGS_PANEL_HIDE: c_int = 2;
+/// What selecting a file does to a panel
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PanelRule {
+    Keep,
+    Show,
+    Hide,
+}
 
-/// SettingsPlace
-pub const SETTINGS_PLACE_KEEP: c_int = 0;
-pub const SETTINGS_PLACE_BELOW: c_int = 1;
-pub const SETTINGS_PLACE_BESIDE: c_int = 2;
+/// Where selecting a file puts the terminal
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PlaceRule {
+    Keep,
+    Below,
+    Beside,
+}
 
-/// SettingsSsh
-pub const SETTINGS_SSH_AUTO: c_int = 0;
-pub const SETTINGS_SSH_LIBSSH: c_int = 1;
-pub const SETTINGS_SSH_OPENSSH: c_int = 2;
-
-/// SettingsExpiry
-pub const SETTINGS_EXPIRY_RESTART: c_int = 0;
-pub const SETTINGS_EXPIRY_STOP: c_int = 1;
-pub const SETTINGS_EXPIRY_COUNT_ON: c_int = 2;
+/// The program or library that connects to the machines
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SshChoice {
+    Auto,
+    Libssh,
+    Openssh,
+}
 
 const MIN_WIDTH: c_int = 400;
 const MIN_HEIGHT: c_int = 300;
@@ -45,25 +53,22 @@ const MAX_COLUMN: c_int = 1000;
 const MAX_TIMER_MINUTES: c_int = 1440;
 
 // SettingsPanel
-const PANEL_KEEP: c_int = 0;
-const PANEL_SHOW: c_int = 1;
-const PANEL_HIDE: c_int = 2;
 // SettingsPlace
-const PLACE_KEEP: c_int = 0;
-const PLACE_BELOW: c_int = 1;
-const PLACE_BESIDE: c_int = 2;
 
-const EXPIRY_NAMES: [&CStr; 3] = [c"restart", c"stop", c"count-on"];
-const SSH_NAMES: [&CStr; 3] = [c"auto", c"libssh", c"openssh"];
+const EXPIRIES: [(&CStr, TimerExpiry); 3] =
+    [(c"restart", TimerExpiry::Restart), (c"stop", TimerExpiry::Stop), (c"count-on", TimerExpiry::CountOn)];
+const SSH_CHOICES: [(&CStr, SshChoice); 3] =
+    [(c"auto", SshChoice::Auto), (c"libssh", SshChoice::Libssh), (c"openssh", SshChoice::Openssh)];
 /// The first is the default, not written
 const SOLITAIRE_NAMES: [&CStr; 4] = [c"random", c"easy", c"medium", c"hard"];
-const EDITOR_NAMES: [&CStr; 3] = [c"notepad", c"vim", c"emacs"];
+const EDITORS: [(&CStr, EditorKeys); 3] =
+    [(c"notepad", EditorKeys::Notepad), (c"vim", EditorKeys::Vim), (c"emacs", EditorKeys::Emacs)];
 
 /// The preferences
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Settings {
-    pub editor: c_int,
+    pub editor: EditorKeys,
     pub line_numbers: bool,
     pub wrap: bool,
     pub color_column: c_int,
@@ -73,17 +78,17 @@ pub struct Settings {
     pub update_preview: bool,
     pub task_save_first: bool,
     pub latex_on_save: bool,
-    pub auto_terminal: c_int,
-    pub auto_preview: c_int,
-    pub auto_tagbar: c_int,
-    pub auto_terminal_place: c_int,
+    pub auto_terminal: PanelRule,
+    pub auto_preview: PanelRule,
+    pub auto_tagbar: PanelRule,
+    pub auto_terminal_place: PlaceRule,
     pub clock_shown: bool,
     pub clock_12h: bool,
     pub clock_seconds: bool,
     pub timers_shown: bool,
     pub timer_minutes: c_int,
-    pub timer_expiry: c_int,
-    pub ssh: c_int,
+    pub timer_expiry: TimerExpiry,
+    pub ssh: SshChoice,
     pub width: c_int,
     pub height: c_int,
     pub welcome: bool,
@@ -94,7 +99,7 @@ pub struct Settings {
 impl Settings {
     /// Every field 0: the settings of an AppData before settings_load()
     pub const ZERO: Settings = Settings {
-        editor: 0,
+        editor: EditorKeys::Notepad,
         line_numbers: false,
         wrap: false,
         color_column: 0,
@@ -104,17 +109,17 @@ impl Settings {
         update_preview: false,
         task_save_first: false,
         latex_on_save: false,
-        auto_terminal: 0,
-        auto_preview: 0,
-        auto_tagbar: 0,
-        auto_terminal_place: 0,
+        auto_terminal: PanelRule::Keep,
+        auto_preview: PanelRule::Keep,
+        auto_tagbar: PanelRule::Keep,
+        auto_terminal_place: PlaceRule::Keep,
         clock_shown: false,
         clock_12h: false,
         clock_seconds: false,
         timers_shown: false,
         timer_minutes: 0,
-        timer_expiry: 0,
-        ssh: 0,
+        timer_expiry: TimerExpiry::Restart,
+        ssh: SshChoice::Auto,
         width: 0,
         height: 0,
         welcome: false,
@@ -126,7 +131,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            editor: 0,
+            editor: EditorKeys::Notepad,
             line_numbers: false,
             wrap: false,
             color_column: 81,
@@ -136,17 +141,17 @@ impl Default for Settings {
             update_preview: true,
             task_save_first: true,
             latex_on_save: true,
-            auto_terminal: PANEL_KEEP,
-            auto_preview: PANEL_KEEP,
-            auto_tagbar: PANEL_KEEP,
-            auto_terminal_place: PLACE_KEEP,
+            auto_terminal: PanelRule::Keep,
+            auto_preview: PanelRule::Keep,
+            auto_tagbar: PanelRule::Keep,
+            auto_terminal_place: PlaceRule::Keep,
             clock_shown: true,
             clock_12h: false,
             clock_seconds: false,
             timers_shown: true,
             timer_minutes: 60,
-            timer_expiry: 0,
-            ssh: 0,
+            timer_expiry: TimerExpiry::Restart,
+            ssh: SshChoice::Auto,
             width: 1000,
             height: 600,
             welcome: false,
@@ -161,14 +166,24 @@ fn index_of(name: &[u8], names: &[&CStr]) -> Option<c_int> {
     names.iter().position(|n| n.to_bytes().eq_ignore_ascii_case(name)).map(|i| i as c_int)
 }
 
-/// The editor (SETTINGS_EDITOR_*) named name (any case)
-pub fn settings_editor_parse(name: &[u8]) -> Option<c_int> {
-    index_of(name, &EDITOR_NAMES)
+/// The choice named name (any case)
+fn choice_named<T: Copy>(name: &[u8], choices: &[(&CStr, T)]) -> Option<T> {
+    choices.iter().find(|(n, _)| n.to_bytes().eq_ignore_ascii_case(name)).map(|&(_, v)| v)
 }
 
-/// The name of an editor ("notepad" when unknown)
-pub fn settings_editor_name(editor: c_int) -> &'static CStr {
-    EDITOR_NAMES.get(editor as u32 as usize).unwrap_or(&EDITOR_NAMES[0])
+/// The name of a choice in the file
+fn choice_name<T: PartialEq>(value: T, choices: &[(&'static CStr, T)]) -> &'static CStr {
+    choices.iter().find(|(_, v)| *v == value).unwrap_or(&choices[0]).0
+}
+
+/// The editor keys named name (any case)
+pub fn settings_editor_parse(name: &[u8]) -> Option<EditorKeys> {
+    choice_named(name, &EDITORS)
+}
+
+/// The name of the editor keys
+pub fn settings_editor_name(editor: EditorKeys) -> &'static CStr {
+    choice_name(editor, &EDITORS)
 }
 
 /// app_config_path()/settings.ini
@@ -240,22 +255,22 @@ impl KeyFile {
 }
 
 /// A panel rule: true shows, false hides, missing or invalid keeps
-fn read_panel(kf: &KeyFile, key: &CStr) -> c_int {
+fn read_panel(kf: &KeyFile, key: &CStr) -> PanelRule {
     if !kf.has_key(LAYOUTS, key) {
-        return PANEL_KEEP;
+        return PanelRule::Keep;
     }
     match kf.boolean(LAYOUTS, key) {
-        Some(true) => PANEL_SHOW,
-        Some(false) => PANEL_HIDE,
-        None => PANEL_KEEP,
+        Some(true) => PanelRule::Show,
+        Some(false) => PanelRule::Hide,
+        None => PanelRule::Keep,
     }
 }
 
-fn write_panel(kf: &KeyFile, key: &CStr, panel: c_int) {
-    if panel == PANEL_KEEP {
+fn write_panel(kf: &KeyFile, key: &CStr, panel: PanelRule) {
+    if panel == PanelRule::Keep {
         kf.remove_key(LAYOUTS, key);
     } else {
-        kf.set_boolean(LAYOUTS, key, panel == PANEL_SHOW);
+        kf.set_boolean(LAYOUTS, key, panel == PanelRule::Show);
     }
 }
 
@@ -271,8 +286,8 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     if !path.is_some_and(|p| kf.load(p, KeyFileFlags::NONE)) {
         return false;
     }
-    let bool_of = |group: &CStr, key: &CStr, def: bool| kf.boolean(group, key).map_or(def, bool::from);
-    if let Some(i) = kf.string(c"Editor", c"mode").and_then(|m| index_of(&m, &EDITOR_NAMES)) {
+    let bool_of = |group: &CStr, key: &CStr, def: bool| kf.boolean(group, key).unwrap_or(def);
+    if let Some(i) = kf.string(c"Editor", c"mode").and_then(|m| choice_named(&m, &EDITORS)) {
         s.editor = i;
     }
     s.line_numbers = bool_of(c"Editor", c"line-numbers", s.line_numbers);
@@ -287,9 +302,9 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     s.auto_preview = read_panel(&kf, c"auto-preview");
     s.auto_tagbar = read_panel(&kf, c"auto-tagbar");
     s.auto_terminal_place = match kf.string(LAYOUTS, c"auto-terminal-place").as_deref() {
-        Some(b"below") => PLACE_BELOW,
-        Some(b"beside") => PLACE_BESIDE,
-        _ => PLACE_KEEP,
+        Some(b"below") => PlaceRule::Below,
+        Some(b"beside") => PlaceRule::Beside,
+        _ => PlaceRule::Keep,
     };
     s.color_column = read_int(&kf, c"Editor", c"color-column", 0, MAX_COLUMN, s.color_column);
     s.clock_shown = bool_of(c"Clock", c"clock", s.clock_shown);
@@ -301,10 +316,13 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     s.clock_seconds = bool_of(c"Clock", c"clock-seconds", s.clock_seconds);
     s.timers_shown = bool_of(c"Clock", c"timers", s.timers_shown);
     s.timer_minutes = read_int(&kf, c"Clock", c"timer-minutes", 0, MAX_TIMER_MINUTES, s.timer_minutes);
-    if let Some(i) = kf.string(c"Clock", c"timer-expiry").and_then(|v| index_of(&v, &EXPIRY_NAMES)) {
+    if let Some(i) = kf.string(c"Clock", c"timer-expiry").and_then(|v| choice_named(&v, &EXPIRIES)) {
         s.timer_expiry = i;
     }
-    s.ssh = kf.string(c"Remote", c"ssh").and_then(|v| index_of(glib::strip(&v), &SSH_NAMES)).unwrap_or(0);
+    s.ssh = kf
+        .string(c"Remote", c"ssh")
+        .and_then(|v| choice_named(glib::strip(&v), &SSH_CHOICES))
+        .unwrap_or(SshChoice::Auto);
     s.width = read_int(&kf, c"Window", c"width", MIN_WIDTH, MAX_SIZE, s.width);
     s.height = read_int(&kf, c"Window", c"height", MIN_HEIGHT, MAX_SIZE, s.height);
     s.welcome = bool_of(c"Window", c"welcome", s.welcome);
@@ -325,43 +343,38 @@ pub fn settings_store_load(path: &Path) -> Settings {
 pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.load(path, KeyFileFlags::KEEP_COMMENTS);
-    let on = |v: bool| v;
     kf.set_string(c"Editor", c"mode", settings_editor_name(s.editor));
-    kf.set_boolean(c"Editor", c"line-numbers", on(s.line_numbers));
-    kf.set_boolean(c"Editor", c"wrap", on(s.wrap));
-    kf.set_boolean(c"Editor", c"tagbar", on(s.tagbar));
-    kf.set_boolean(c"Editor", c"minimap", on(s.minimap));
-    kf.set_boolean(c"Editor", c"update-preview", on(s.update_preview));
-    kf.set_boolean(c"Tasks", c"save-first", on(s.task_save_first));
-    kf.set_boolean(c"LaTeX", c"compile-on-save", on(s.latex_on_save));
-    kf.set_boolean(c"Preview", c"tagbar", on(s.preview_tagbar));
+    kf.set_boolean(c"Editor", c"line-numbers", s.line_numbers);
+    kf.set_boolean(c"Editor", c"wrap", s.wrap);
+    kf.set_boolean(c"Editor", c"tagbar", s.tagbar);
+    kf.set_boolean(c"Editor", c"minimap", s.minimap);
+    kf.set_boolean(c"Editor", c"update-preview", s.update_preview);
+    kf.set_boolean(c"Tasks", c"save-first", s.task_save_first);
+    kf.set_boolean(c"LaTeX", c"compile-on-save", s.latex_on_save);
+    kf.set_boolean(c"Preview", c"tagbar", s.preview_tagbar);
     kf.set_integer(c"Editor", c"color-column", s.color_column);
     write_panel(&kf, c"auto-terminal", s.auto_terminal);
     write_panel(&kf, c"auto-preview", s.auto_preview);
     write_panel(&kf, c"auto-tagbar", s.auto_tagbar);
-    if s.auto_terminal_place == PLACE_KEEP {
+    if s.auto_terminal_place == PlaceRule::Keep {
         kf.remove_key(LAYOUTS, c"auto-terminal-place");
     } else {
         kf.set_string(
             LAYOUTS,
             c"auto-terminal-place",
-            if s.auto_terminal_place == PLACE_BELOW { c"below" } else { c"beside" },
+            if s.auto_terminal_place == PlaceRule::Below { c"below" } else { c"beside" },
         );
     }
-    kf.set_boolean(c"Clock", c"clock", on(s.clock_shown));
-    kf.set_string(c"Clock", c"clock-format", if on(s.clock_12h) { c"12h" } else { c"24h" });
-    kf.set_boolean(c"Clock", c"clock-seconds", on(s.clock_seconds));
-    kf.set_boolean(c"Clock", c"timers", on(s.timers_shown));
+    kf.set_boolean(c"Clock", c"clock", s.clock_shown);
+    kf.set_string(c"Clock", c"clock-format", if s.clock_12h { c"12h" } else { c"24h" });
+    kf.set_boolean(c"Clock", c"clock-seconds", s.clock_seconds);
+    kf.set_boolean(c"Clock", c"timers", s.timers_shown);
     kf.set_integer(c"Clock", c"timer-minutes", s.timer_minutes);
-    kf.set_string(
-        c"Clock",
-        c"timer-expiry",
-        EXPIRY_NAMES.get(s.timer_expiry as u32 as usize).unwrap_or(&EXPIRY_NAMES[0]),
-    );
-    kf.set_string(c"Remote", c"ssh", SSH_NAMES.get(s.ssh as u32 as usize).unwrap_or(&SSH_NAMES[0]));
+    kf.set_string(c"Clock", c"timer-expiry", choice_name(s.timer_expiry, &EXPIRIES));
+    kf.set_string(c"Remote", c"ssh", choice_name(s.ssh, &SSH_CHOICES));
     kf.set_integer(c"Window", c"width", s.width);
     kf.set_integer(c"Window", c"height", s.height);
-    kf.set_boolean(c"Window", c"welcome", on(s.welcome));
+    kf.set_boolean(c"Window", c"welcome", s.welcome);
     match SOLITAIRE_NAMES.get(s.solitaire_deal as u32 as usize) {
         Some(deal) if s.solitaire_deal != 0 => kf.set_string(c"Games", c"solitaire-deal", deal),
         _ => kf.remove_key(c"Games", c"solitaire-deal"),

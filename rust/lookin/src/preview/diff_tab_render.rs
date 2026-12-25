@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::side_diff::SideDiff;
 use crate::formats::side_diff::{SideDiffDoc, SideDiffSpan};
 use crate::gettext::tr;
 use crate::markup::html_tags::{tag_make, TagVal};
@@ -23,8 +24,6 @@ const GUTTER_PAD_LEFT: c_int = 8;
 const GUTTER_PAD_RIGHT: c_int = 8;
 const GUTTER_BAR_WIDTH: c_int = 3;
 const GUTTER_MIN_DIGITS: c_int = 2;
-
-use crate::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
 /// The diff of a tab, shared by the tab and its gutters (None: no diff)
 pub type DiffDocRef = Rc<RefCell<Option<SideDiffDoc>>>;
@@ -126,16 +125,16 @@ fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: c_int, height: c_int) {
 
         if src_line == 0 {
             fill_row(cr, PAL_BG_BLOCK, 0.0, wy, width as f64, lh);
-        } else if row.kind == SIDE_DIFF_ADDED || (row.kind == SIDE_DIFF_MODIFIED && is_right) {
+        } else if row.kind == SideDiff::Added || (row.kind == SideDiff::Modified && is_right) {
             fill_row(cr, PAL_DIFF_ADDED_BG, 0.0, wy, width as f64, lh);
-        } else if row.kind == SIDE_DIFF_REMOVED || (row.kind == SIDE_DIFF_MODIFIED && !is_right) {
+        } else if row.kind == SideDiff::Removed || (row.kind == SideDiff::Modified && !is_right) {
             fill_row(cr, PAL_DIFF_REMOVED_BG, 0.0, wy, width as f64, lh);
         }
 
-        if row.kind != SIDE_DIFF_EQUAL && src_line > 0 {
-            let bar_role = if row.kind == SIDE_DIFF_MODIFIED {
+        if row.kind != SideDiff::Equal && src_line > 0 {
+            let bar_role = if row.kind == SideDiff::Modified {
                 PAL_GUTTER_MODIFIED
-            } else if row.kind == SIDE_DIFF_ADDED {
+            } else if row.kind == SideDiff::Added {
                 PAL_GUTTER_ADDED
             } else {
                 PAL_GUTTER_DELETED
@@ -293,13 +292,13 @@ pub fn diff_render_split(
     ensure_diff_tags(right_buf);
     for (i, r) in doc.rows.iter().enumerate() {
         let i = i as c_int;
-        if r.kind == SIDE_DIFF_ADDED {
+        if r.kind == SideDiff::Added {
             apply_line_tag(left_buf, c"diff-filler", i);
             apply_line_tag(right_buf, c"diff-added", i);
-        } else if r.kind == SIDE_DIFF_REMOVED {
+        } else if r.kind == SideDiff::Removed {
             apply_line_tag(left_buf, c"diff-removed", i);
             apply_line_tag(right_buf, c"diff-filler", i);
-        } else if r.kind == SIDE_DIFF_MODIFIED {
+        } else if r.kind == SideDiff::Modified {
             apply_line_tag(left_buf, c"diff-removed", i);
             apply_line_tag(right_buf, c"diff-added", i);
             apply_byte_spans(left_buf, c"diff-removed-word", i, &r.left_text, &r.left_spans);
@@ -355,7 +354,7 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
     while h < hunks.len() {
         let start = hunks[h];
         let mut end = start;
-        while end < n && kind(end) != SIDE_DIFF_EQUAL {
+        while end < n && kind(end) != SideDiff::Equal {
             end += 1;
         }
         let mut next_h = h + 1;
@@ -365,7 +364,7 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
                 break;
             }
             end = ns;
-            while end < n && kind(end) != SIDE_DIFF_EQUAL {
+            while end < n && kind(end) != SideDiff::Equal {
                 end += 1;
             }
             next_h += 1;
@@ -403,14 +402,14 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
         let mut i = win_start;
         while i < win_end {
             let r = &all[i as usize];
-            if r.kind == SIDE_DIFF_EQUAL {
+            if r.kind == SideDiff::Equal {
                 out.extend_from_slice(format!("\n{} {}   ", pad5(r.left_line), pad5(r.right_line)).as_bytes());
                 out.extend_from_slice(&r.right_text);
                 push(&mut line_tags, &mut u, 0, r.right_line, true);
                 i += 1;
             } else {
                 let b_start = i;
-                while i < win_end && kind(i) != SIDE_DIFF_EQUAL {
+                while i < win_end && kind(i) != SideDiff::Equal {
                     i += 1;
                 }
                 for j in b_start..i {

@@ -46,6 +46,7 @@ use crate::latex::latex_sync::latex_sync_free;
 use crate::media::audio::audio_preview_free;
 use crate::media::video::video_preview_free;
 use crate::notes::note_types::note_type_from_filename;
+use crate::notes::note_types::NoteType;
 use crate::notes::notes::notes_free;
 use crate::notes::notes_actions::notes_find_or_create;
 use crate::org::org_fold::org_fold_free;
@@ -70,7 +71,6 @@ use std::io::Write;
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 use crate::tasks::task_run::task_run_free;
 #[cfg(have_vte)]
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                 if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
                     toggle_notes_view(app);
                 }
-                if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
+                if note_type_from_filename(&note_path) == NoteType::Canvas {
                     tree_nav_select_by_path(app, &note_path);
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"

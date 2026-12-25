@@ -2,28 +2,23 @@
 #![forbid(unsafe_code)]
 
 use crate::core::disk_scan::DiskScan;
+use crate::core::disk_scan::Verdict;
 use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 use gio::prelude::*;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
-/// GitFilterMode
-pub const GIT_FILTER_NONE: c_int = 0;
-pub const GIT_FILTER_REPO: c_int = 1;
-pub const GIT_FILTER_IGNORED: c_int = 2;
+/// What the explorer hides from Git
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FilterMode {
+    None,
+    Repo,
+    Ignored,
+}
 
-// GitFilterMode
-const MODE_NONE: c_int = 0;
-const MODE_REPO: c_int = 1;
-// DiskFilterVerdict
-const KEEP: c_int = 0;
-const SKIP: c_int = 1;
-const ALL: c_int = 2;
-
-/// The files of a work tree (GIT_FILTER_REPO) or its ignored files
-/// (GIT_FILTER_IGNORED), for a disk scan
+/// The files of a work tree (FilterMode::Repo) or its ignored files
+/// (FilterMode::Ignored), for a disk scan
 pub struct GitFilter {
-    mode: c_int,
+    mode: FilterMode,
     /// The root is the top of the work tree
     top: bool,
     /// The root below the top (git_path_prefix())
@@ -59,9 +54,9 @@ impl GitFilter {
     }
 
     /// The filter of the scan of root (a folder in a work tree); None for
-    /// GIT_FILTER_NONE, outside a work tree, or cancelled
-    pub fn new(root: &[u8], mode: c_int, cancel: Option<&gio::Cancellable>) -> Option<GitFilter> {
-        if mode == MODE_NONE {
+    /// FilterMode::None, outside a work tree, or cancelled
+    pub fn new(root: &[u8], mode: FilterMode, cancel: Option<&gio::Cancellable>) -> Option<GitFilter> {
+        if mode == FilterMode::None {
             return None;
         }
         let cancelled = || cancel.is_some_and(|c| c.is_cancelled());
@@ -79,9 +74,9 @@ impl GitFilter {
         (listed && !cancelled()).then_some(f)
     }
 
-    /// The verdict on an entry of the scan (DiskFilterVerdict): rel its
+    /// The verdict on an entry of the scan (Verdict): rel its
     /// path below the root, dir for a folder
-    pub fn check(&self, rel: &[u8], dir: bool) -> c_int {
+    pub fn check(&self, rel: &[u8], dir: bool) -> Verdict {
         #[cfg(windows)]
         let norm: Vec<u8> = rel.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect();
         #[cfg(windows)]
@@ -89,26 +84,26 @@ impl GitFilter {
         let listed = self.listed.contains(rel);
         let holder = dir && self.holders.contains(rel);
         let history = dir && self.top && rel == b".git";
-        if self.mode == MODE_REPO {
+        if self.mode == FilterMode::Repo {
             if !dir {
-                return if listed { KEEP } else { SKIP };
+                return if listed { Verdict::Keep } else { Verdict::Skip };
             }
             if listed {
-                return ALL; // a nested repository, whole
+                return Verdict::All; // a nested repository, whole
             }
-            return if holder { KEEP } else { SKIP };
+            return if holder { Verdict::Keep } else { Verdict::Skip };
         }
         // The ignored files
         if !dir {
-            return if listed { SKIP } else { KEEP };
+            return if listed { Verdict::Skip } else { Verdict::Keep };
         }
         if listed || history {
-            return SKIP;
+            return Verdict::Skip;
         }
         if holder {
-            KEEP
+            Verdict::Keep
         } else {
-            ALL // nothing listed below: all ignored
+            Verdict::All // nothing listed below: all ignored
         }
     }
 }

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
+use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::{git_change_group_title, GitChange};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
@@ -133,7 +134,7 @@ pub fn clear_status(labels: &[gtk4::Label; 5]) {
 }
 
 /// The title of a group row and how many files it holds
-pub fn show_group_title(name: &gtk4::Label, group: i32, files: &gio::ListStore) {
+pub fn show_group_title(name: &gtk4::Label, group: ChangeGroup, files: &gio::ListStore) {
     let title = git_change_group_title(group).to_string_lossy();
     name.set_text(&format!("{} ({})", title, files.n_items()));
 }

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::{App, EditorTab, Tab};
+use crate::core::path_copy::PathCopy;
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor::{
@@ -34,8 +35,6 @@ use gtk4::prelude::*;
 use gtk4::{Notebook, Widget};
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
-
-use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
 /// The close (or extra item) callback of a movable page's tab menu, given
 /// the page
@@ -74,9 +73,9 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
             }
         }
         TAB_ACTION_CLOSE => editor_close(app, tab),
-        TAB_ACTION_COPY_NAME => copy(PATH_COPY_NAME),
-        TAB_ACTION_COPY_RELATIVE => copy(PATH_COPY_RELATIVE),
-        TAB_ACTION_COPY_PATH => copy(PATH_COPY_ABSOLUTE),
+        TAB_ACTION_COPY_NAME => copy(PathCopy::Name),
+        TAB_ACTION_COPY_RELATIVE => copy(PathCopy::Relative),
+        TAB_ACTION_COPY_PATH => copy(PathCopy::Absolute),
         TAB_ACTION_PREVIEW_UPDATES => {
             editor_set_preview_paused(app, tab, !editor_preview_paused(app, path.as_deref()));
         }

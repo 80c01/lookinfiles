@@ -4,8 +4,8 @@
 use crate::support::git_repo_fixture::{drop_repo, make_repo, tmp_dir};
 use crate::support::Suite;
 use lookin::core::disk_scan::{DiskNode, DiskScan};
+use lookin::git::git_filter::FilterMode;
 use lookin::git::git_filter::{git_filter_apply, GitFilter};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "git_filter",
@@ -16,7 +16,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitFilterMode (git/git_filter.rs)
-use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
 /// The folder at names below the root
 fn child<'a>(scan: &'a DiskScan, names: &[&str]) -> Option<&'a DiskNode> {
@@ -29,7 +28,7 @@ fn has_file(scan: &DiskScan, names: &[&str], file: &str) -> bool {
     child(scan, names).is_some_and(|n| n.files.iter().any(|f| f.name == file.as_bytes()))
 }
 
-fn filtered_scan(rel: &str, mode: c_int) -> DiskScan {
+fn filtered_scan(rel: &str, mode: FilterMode) -> DiskScan {
     let root = tmp_dir().join(rel).to_str().unwrap().to_owned();
     let mut scan = DiskScan::new(root.as_bytes(), true);
     git_filter_apply(GitFilter::new(root.as_bytes(), mode, None).expect("a filter"), &mut scan);
@@ -38,7 +37,7 @@ fn filtered_scan(rel: &str, mode: c_int) -> DiskScan {
 }
 
 fn repo_files() {
-    let scan = filtered_scan("repo", GIT_FILTER_REPO);
+    let scan = filtered_scan("repo", FilterMode::Repo);
     assert!(has_file(&scan, &[], ".gitignore"));
     assert!(["main.c", "big.c", "util.c"].iter().all(|f| has_file(&scan, &["src"], f)));
     assert!(!has_file(&scan, &["src"], "main.o"));
@@ -52,7 +51,7 @@ fn repo_files() {
 }
 
 fn ignored_files() {
-    let scan = filtered_scan("repo", GIT_FILTER_IGNORED);
+    let scan = filtered_scan("repo", FilterMode::Ignored);
     assert_eq!(scan.tree().root().size, 1570);
     assert_eq!(scan.tree().root().n_files, 3);
     assert!(child(&scan, &["build", "x"]).is_some());
@@ -63,14 +62,14 @@ fn ignored_files() {
 }
 
 fn inside() {
-    assert_eq!(filtered_scan("repo/src", GIT_FILTER_REPO).tree().root().size, 450);
-    assert_eq!(filtered_scan("repo/src", GIT_FILTER_IGNORED).tree().root().size, 70);
+    assert_eq!(filtered_scan("repo/src", FilterMode::Repo).tree().root().size, 450);
+    assert_eq!(filtered_scan("repo/src", FilterMode::Ignored).tree().root().size, 70);
 }
 
 fn none() {
     let root = tmp_dir().join("repo").to_str().unwrap().to_owned();
-    assert!(GitFilter::new(root.as_bytes(), GIT_FILTER_NONE, None).is_none());
+    assert!(GitFilter::new(root.as_bytes(), FilterMode::None, None).is_none());
     let cancel = gtk4::gio::Cancellable::new();
     gtk4::prelude::CancellableExt::cancel(&cancel);
-    assert!(GitFilter::new(root.as_bytes(), GIT_FILTER_REPO, Some(&cancel)).is_none());
+    assert!(GitFilter::new(root.as_bytes(), FilterMode::Repo, Some(&cancel)).is_none());
 }

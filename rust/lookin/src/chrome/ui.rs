@@ -55,7 +55,8 @@ use crate::tasks::task_page::{task_page_close_shown, task_page_step};
 use crate::tasks::task_run::{task_run_again, task_run_choose, task_run_stop};
 use crate::terminal::terminal::terminal_open;
 use crate::widgets::dialog;
-use crate::widgets::focus_route::{self, FOCUS_AREA_EDITOR, FOCUS_AREA_PAGE};
+use crate::widgets::focus_route::FocusArea;
+use crate::widgets::focus_route::{self};
 use crate::widgets::panels::{app_nav_style, update_active_panel_highlight, wire_paned_controllers};
 use crate::workspace::layout_history::{layout_history_back, layout_history_forward};
 use crate::workspace::layout_switcher::layout_switcher_show;
@@ -190,7 +191,7 @@ pub fn focus_prev_panel(app: App) {
 /// (never a tab hidden behind Git or References)
 pub fn close_shown_tab(app: App) {
     let info = focus_route::get(app);
-    let focused = info.tab.filter(|_| info.area == FOCUS_AREA_EDITOR);
+    let focused = info.tab.filter(|_| info.area == FocusArea::Editor);
     if focused.is_none() {
         if launcher_tab_close_shown(app)
             || canvas_view_close_shown(app)
@@ -296,7 +297,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     let mut info = focus_route::get(app);
 
     // The focus in an editor tab (or on its tab) of a mode with its own keys
-    let cur_mode = info.tab.take().filter(|_| info.area == FOCUS_AREA_EDITOR).map(|t| t.mode.get());
+    let cur_mode = info.tab.take().filter(|_| info.area == FocusArea::Editor).map(|t| t.mode.get());
     let is_modal_tab = matches!(cur_mode, Some(EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE | EDITOR_MODE_VIM));
 
     // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
@@ -308,7 +309,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Build output or the Debug console, a field, a button, an empty list):
     // taken here, so that Ctrl+W waits for its second key instead of
     // closing the tab at once, and that key never reaches the widget
-    if info.area == FOCUS_AREA_PAGE && !info.nav_keys && app_nav_style(app) == NAV_STYLE_VIM {
+    if info.area == FocusArea::Page && !info.nav_keys && app_nav_style(app) == NAV_STYLE_VIM {
         let ctrl_w =
             state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]);
         if ctrl_w || app.nav_prefix.get() == NAV_PREFIX_CTRL_W {
@@ -534,7 +535,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+Alt+O: symbols of the project of the explorer's folder (editor
     // tabs have their own key, for the project of their file; a terminal
     // keeps it)
-    if info.area != FOCUS_AREA_EDITOR
+    if info.area != FocusArea::Editor
         && state & CONTROL != 0
         && state & ALT != 0
         && state & SHIFT == 0

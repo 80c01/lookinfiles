@@ -274,7 +274,7 @@ RULES = {
     "deep_search_store": "app_paths,deep_query,file_types,i18n",
     "session_store": "app_paths,layout_store",
     "tab_tree": "",
-    "settings_store": "app_paths",
+    "settings_store": "app_paths,countdown",
     "palette": "",
     "image_theme": "palette",
     "fonts": "",

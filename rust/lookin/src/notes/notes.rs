@@ -18,13 +18,13 @@ use crate::explorer::tree_nav::{
     tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
 };
 use crate::gettext::{tr, tr_static_cstr};
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{
     notes_activate_selected, notes_convert_selected_type, notes_delete_selected, notes_edit_selected,
     notes_empty_trash, notes_export_selected_markdown, notes_move_reorder, notes_move_selected, notes_new_note,
     notes_new_notebook, notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort,
 };
-use crate::notes::notes_dialogs::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
 use gtk4::gdk::ffi as gdk;
@@ -178,7 +178,7 @@ fn apply_notebook_icon(row: &RowObj, nb: &NotebookItem) {
 }
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
-fn apply_note_icon(row: &RowObj, type_: c_int) {
+fn apply_note_icon(row: &RowObj, type_: NoteType) {
     row.set_icon_name([b"note", note_type_ext(type_).to_bytes()].concat());
 }
 
@@ -215,9 +215,9 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
             let Some(row) = nb_row.append("note", title, title, note.path.to_bytes()) else { return };
             apply_note_icon(&row, note.type_);
             let badge = note_type_badge(note.type_);
-            let badge_role = if note.type_ == NOTE_TYPE_ORG {
+            let badge_role = if note.type_ == NoteType::Org {
                 PAL_SYN_CONTROL
-            } else if note.type_ == NOTE_TYPE_CANVAS {
+            } else if note.type_ == NoteType::Canvas {
                 PAL_SYN_FUNCTION
             } else {
                 PAL_SYN_TYPE
@@ -488,9 +488,9 @@ fn notes_run_menu_action(app: App, action: c_int) {
         NOTE_ACTION_MOVE_DOWN => notes_move_reorder(app, 1),
         NOTE_ACTION_SORT => notes_toggle_sort(app),
         NOTE_ACTION_COLLAPSE => notes_toggle_collapse_expand(app),
-        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app, NOTE_TYPE_TEXT),
-        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app, NOTE_TYPE_MARKDOWN),
-        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app, NOTE_TYPE_ORG),
+        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app, NoteType::Text),
+        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app, NoteType::Markdown),
+        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app, NoteType::Org),
         NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app),
         _ => {}
     }
@@ -568,17 +568,17 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
         item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
         item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
         note_menu_separator(&bx);
-        let convertible = note_type.is_some_and(|ty| ty != NOTE_TYPE_CANVAS);
-        if convertible && note_type != Some(NOTE_TYPE_TEXT) {
+        let convertible = note_type.is_some_and(|ty| ty != NoteType::Canvas);
+        if convertible && note_type != Some(NoteType::Text) {
             item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
         }
-        if convertible && note_type != Some(NOTE_TYPE_MARKDOWN) {
+        if convertible && note_type != Some(NoteType::Markdown) {
             item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
         }
-        if note_type == Some(NOTE_TYPE_CANVAS) {
+        if note_type == Some(NoteType::Canvas) {
             item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
         }
-        if convertible && note_type != Some(NOTE_TYPE_ORG) {
+        if convertible && note_type != Some(NoteType::Org) {
             item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
         }
         note_menu_separator(&bx);

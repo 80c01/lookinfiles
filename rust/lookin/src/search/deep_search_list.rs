@@ -11,7 +11,8 @@
 
 use crate::core::app_types::App;
 use crate::core::date_bins::date_bins_day_of;
-use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::copy_path;
+use crate::core::path_copy::PathCopy;
 use crate::gettext::tr;
 use crate::search::deep_search::DeepHit;
 use crate::search::deep_search_charts::DeepSearchRange;
@@ -256,7 +257,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        copy_path(self.app, r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
+        copy_path(self.app, r.hit().path.to_bytes(), PathCopy::Absolute);
     }
 }
 

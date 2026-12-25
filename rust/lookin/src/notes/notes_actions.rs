@@ -11,15 +11,13 @@ use crate::editor::editor::editor_open;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::gettext::{ntr, tr_static_cstr};
 use crate::glib::cstring;
+use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_ext, note_type_from_filename, note_type_has_note_ext};
 use crate::notes::notes::{
     mkdir_with_parents, notes_mgr_with, notes_refresh, notes_root_dir, notes_save, notes_select_path, notes_selected,
     notes_trash_dir, notes_update_open_editors, Selected,
 };
-use crate::notes::notes_dialogs::{
-    notes_confirm, notes_notice, notes_prompt_note, notes_prompt_notebook, NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN,
-    NOTE_TYPE_ORG,
-};
+use crate::notes::notes_dialogs::{notes_confirm, notes_notice, notes_prompt_note, notes_prompt_notebook};
 use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
 use crate::preview::preview_state;
 use crate::preview::viewer_text::load_file_content;
@@ -98,7 +96,7 @@ fn concat(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// The file name of a note: title then the extension of its type
-fn note_filename(title: &[u8], type_: c_int) -> Vec<u8> {
+fn note_filename(title: &[u8], type_: NoteType) -> Vec<u8> {
     concat(&[title, note_type_ext(type_).to_bytes()])
 }
 
@@ -109,7 +107,7 @@ fn trash_filename(filename: &[u8]) -> Vec<u8> {
 
 /// A free file name "title.ext", else "title (2).ext"... in dir; the
 /// file name and the path
-fn free_note_name(dir: &[u8], title: &[u8], type_: c_int) -> (Vec<u8>, Vec<u8>) {
+fn free_note_name(dir: &[u8], title: &[u8], type_: NoteType) -> (Vec<u8>, Vec<u8>) {
     let ext = note_type_ext(type_).to_bytes();
     let mut filename = note_filename(title, type_);
     let mut path = build2(dir, &filename);
@@ -127,11 +125,11 @@ fn free_note_name(dir: &[u8], title: &[u8], type_: c_int) -> (Vec<u8>, Vec<u8>) 
 /* ------------------------------------------------------------------------- */
 
 /// Initial content of a new note
-fn note_starter(type_: c_int, title: &[u8]) -> Vec<u8> {
-    if type_ == NOTE_TYPE_MARKDOWN {
+fn note_starter(type_: NoteType, title: &[u8]) -> Vec<u8> {
+    if type_ == NoteType::Markdown {
         concat(&[b"# ", title,
                  b"\n\nMarkdown note supporting **bold**, *italic*, lists, tables, and images.\n\n- [ ] Task 1\n- [ ] Task 2\n"])
-    } else if type_ == NOTE_TYPE_ORG {
+    } else if type_ == NoteType::Org {
         let date = crate::glib::format_local_time(now(), c"%Y-%m-%d").unwrap_or_else(|| b"2026-10-28".to_vec());
         concat(&[b"#+TITLE: ", title, b"\n#+DATE: <", &date, b">\n\n* TODO Welcome to Org-mode!\n  SCHEDULED: <", &date,
                  b">\n  - [ ] First task\n  - [ ] Second task\n\n* Notes\n  Org-mode supports *bold*, /italic/, =code=, tables, and folding.\n"])
@@ -141,16 +139,16 @@ fn note_starter(type_: c_int, title: &[u8]) -> Vec<u8> {
 }
 
 /// Write a new note: a file, or the directory of a Canvas
-fn note_create_on_disk(type_: c_int, path: &[u8], title: &[u8]) -> bool {
-    if type_ == NOTE_TYPE_CANVAS {
+fn note_create_on_disk(type_: NoteType, path: &[u8], title: &[u8]) -> bool {
+    if type_ == NoteType::Canvas {
         return canvas_doc_create(&path_of(path), Some(&String::from_utf8_lossy(title))).is_ok();
     }
     gtk4::glib::file_set_contents(path_of(path), &note_starter(type_, title)).is_ok()
 }
 
 /// Delete a note for good (from the trash)
-fn note_delete_on_disk(app: App, type_: c_int, path: &CStr) {
-    if type_ == NOTE_TYPE_CANVAS {
+fn note_delete_on_disk(app: App, type_: NoteType, path: &CStr) {
+    if type_ == NoteType::Canvas {
         canvas_view_close_path(app, path.to_bytes());
         canvas_doc_delete(&path_of(path.to_bytes()));
     } else {
@@ -159,8 +157,8 @@ fn note_delete_on_disk(app: App, type_: c_int, path: &CStr) {
 }
 
 /// Edit a note: an editor tab, or the Canvas page
-fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
-    if type_ == NOTE_TYPE_CANVAS {
+fn open_note(app: App, type_: NoteType, name: &CStr, title: &CStr, path: &CStr) {
+    if type_ == NoteType::Canvas {
         canvas_view_open_dir(app, &path_of(path.to_bytes()), Some(&title.to_string_lossy()));
     } else {
         editor_open(app, name.to_bytes(), path.to_bytes());
@@ -169,7 +167,7 @@ fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
 
 /// Write a note titled title of type in the notebook at nb_path (under a
 /// free file name) and list it; returns its path
-fn create_note(app: App, nb_path: &CStr, title: &[u8], type_: c_int) -> CString {
+fn create_note(app: App, nb_path: &CStr, title: &[u8], type_: NoteType) -> CString {
     {
         let (filename, file_path) = free_note_name(nb_path.to_bytes(), title, type_);
         note_create_on_disk(type_, &file_path, title);
@@ -208,7 +206,7 @@ pub fn notes_new_note(app: App) {
         tr_static_cstr("New Note"),
         tr_static_cstr("_Create"),
         Some(&default_title),
-        NOTE_TYPE_MARKDOWN,
+        NoteType::Markdown,
         false,
         None,
         false,
@@ -235,7 +233,7 @@ pub fn notes_new_canvas(app: App) -> Option<gtk4::Widget> {
         let nb_path = selected.unwrap_or_else(|| notes_ensure_notebook(mgr, b"General"));
         (nb_path, untitled(mgr))
     })?;
-    let file_path = create_note(app, &nb_path, &title, NOTE_TYPE_CANVAS);
+    let file_path = create_note(app, &nb_path, &title, NoteType::Canvas);
     let page = canvas_view_open_dir(app, &path_of(file_path.to_bytes()), Some(&String::from_utf8_lossy(&title)));
     notes_refresh(app);
     page
@@ -303,7 +301,7 @@ fn find_or_create(mgr: &mut NotesManager, spec: &[u8]) -> Option<(Vec<u8>, bool)
     let (title, filename, type_) = if by_filename {
         (&name[..name.len() - ext_len - 1], name.to_vec(), note_type_from_filename(name))
     } else {
-        (name, note_filename(name, NOTE_TYPE_MARKDOWN), NOTE_TYPE_MARKDOWN)
+        (name, note_filename(name, NoteType::Markdown), NoteType::Markdown)
     };
     let i = notebook_at(mgr, &nb_path)?;
     let nb = &mut mgr.notebooks[i];
@@ -357,7 +355,7 @@ fn reload_preview(app: App, note: &NoteItem) {
     }
 }
 
-pub fn notes_convert_selected_type(app: App, target_type: c_int) {
+pub fn notes_convert_selected_type(app: App, target_type: NoteType) {
     {
         let Selected::Note { path, .. } = notes_selected(app) else { return };
         let Some((nb_path, mut note)) = note_copy(app, &path) else { return };
@@ -365,7 +363,7 @@ pub fn notes_convert_selected_type(app: App, target_type: c_int) {
             return;
         }
         // A Canvas has its own contents: exported to Markdown, never renamed to it
-        if note.type_ == NOTE_TYPE_CANVAS || target_type == NOTE_TYPE_CANVAS {
+        if note.type_ == NoteType::Canvas || target_type == NoteType::Canvas {
             return;
         }
 
@@ -401,7 +399,7 @@ pub fn notes_export_selected_markdown(app: App) {
     {
         let Selected::Note { path: note_path, .. } = notes_selected(app) else { return };
         let Some((_, note)) = note_copy(app, &note_path) else { return };
-        if note.type_ != NOTE_TYPE_CANVAS {
+        if note.type_ != NoteType::Canvas {
             return;
         }
         canvas_view_save(app); // the last changes too
@@ -414,7 +412,7 @@ pub fn notes_export_selected_markdown(app: App) {
         };
         let filename = crate::glib::basename(&path).to_vec();
         let title = &filename[..filename.len().saturating_sub(".md".len())];
-        let md = NoteItem::new(&filename, title, &path, NOTE_TYPE_MARKDOWN);
+        let md = NoteItem::new(&filename, title, &path, NoteType::Markdown);
         notes_mgr_with(app, |mgr| {
             if let Some((i, j)) = notes_store_find_path(mgr, note_path.to_bytes()) {
                 mgr.notebooks[i].notes.insert(j + 1, md); // after the note

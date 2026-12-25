@@ -17,6 +17,11 @@ use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::App;
+use lookin::core::countdown::TimerExpiry;
+use lookin::core::settings_store::EditorKeys;
+use lookin::core::settings_store::PanelRule;
+use lookin::core::settings_store::PlaceRule;
+use lookin::core::settings_store::SshChoice;
 use lookin::core::settings_store::*;
 use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
 use lookin::editor::editor::editor_set_open_hook;
@@ -149,19 +154,18 @@ fn setup() {
 }
 
 fn modes() {
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_NOTEPAD), EDITOR_MODE_NOTEPAD);
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_VIM), EDITOR_MODE_VIM);
-    assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_EMACS), EDITOR_MODE_EMACS);
-    assert_eq!(preferences_editor_mode(9), EDITOR_MODE_NOTEPAD);
+    assert_eq!(preferences_editor_mode(EditorKeys::Notepad), EDITOR_MODE_NOTEPAD);
+    assert_eq!(preferences_editor_mode(EditorKeys::Vim), EDITOR_MODE_VIM);
+    assert_eq!(preferences_editor_mode(EditorKeys::Emacs), EDITOR_MODE_EMACS);
     let mut s = Settings::default();
     s.width = 1234;
     s.minimap = false;
     let a = app_new();
     preferences_apply_startup(a, &s);
     assert_eq!(a.settings.get().width, 1234);
-    preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
+    preferences_apply_ssh(SshChoice::Openssh);
     assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
-    preferences_apply_ssh(SETTINGS_SSH_AUTO);
+    preferences_apply_ssh(SshChoice::Auto);
 }
 
 // ---- the dialog ----------------------------------------------------------
@@ -238,14 +242,14 @@ fn dialog() {
     assert_eq!(app.default_editor_mode.get(), EDITOR_MODE_VIM);
     assert_eq!(app.settings.get().color_column, 100);
     assert_eq!(app.settings.get().timer_minutes, 25);
-    assert_eq!(app.settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
+    assert_eq!(app.settings.get().timer_expiry, TimerExpiry::CountOn);
     assert!(app.settings.get().clock_12h);
     assert!(app.settings.get().wrap);
-    assert_eq!(app.settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
-    assert_eq!(app.settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
+    assert_eq!(app.settings.get().auto_terminal, PanelRule::Hide);
+    assert_eq!(app.settings.get().auto_terminal_place, PlaceRule::Below);
     assert!(CHROME.get() > 0);
     let s = load_settings();
-    assert_eq!(s.editor, SETTINGS_EDITOR_VIM);
+    assert_eq!(s.editor, EditorKeys::Vim);
     assert_eq!(s.color_column, 100);
     assert_eq!(s.timer_minutes, 25);
     assert!(s.clock_12h);
