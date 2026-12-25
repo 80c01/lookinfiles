@@ -6,28 +6,21 @@
 //! target, a missing file, all workspaces in use). Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::app::{app_new, gstr};
-use crate::support::display::{no_display, window};
-use crate::support::widget_tree::{children, find, is_type};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use glib::ffi::{gboolean, gpointer};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::app::{app_new, spin, while_ticking};
+use crate::support::display::no_display;
+use crate::support::gui::{all_of, find, window};
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::MAX_VIRTUAL_LAYOUTS;
+use lookin::core::app_types::{App, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
 use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "session_bookmark",
@@ -41,8 +34,6 @@ pub const SUITE: Suite = Suite {
     ],
 };
 
-// AppResponse (widgets/dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 /// SESSION_TARGET_PREFIX (session_store.rs)
 const SESSION_TARGET_PREFIX: &str = "lookinfiles-session://";
 
@@ -50,7 +41,7 @@ const SESSION_TARGET_PREFIX: &str = "lookinfiles-session://";
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 thread_local! {
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static WIN: RefCell<Option<gtk4::Window>> = const { RefCell::new(None) };
     /// text typed in the name entry, None: left
     static TYPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     /// APP_RESPONSE_* given to the dialog
@@ -78,103 +69,60 @@ fn fini() {
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).status();
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn labels(w: *mut GtkWidget, out: &mut String) {
-    if is_type(w, unsafe { g::gtk_label_get_type() }) {
-        // SAFETY: a label
-        let t = unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("");
-        out.push_str(&format!("[{t}]"));
-    }
-    for c in children(w) {
-        labels(c, out);
-    }
+fn labels(w: &AppDialog) -> String {
+    all_of::<gtk4::Label>(w).iter().map(|l| format!("[{}]", l.text())).collect()
 }
 
 fn seen() -> String {
     SEEN.with_borrow(|s| s.clone()).expect("a dialog seen")
 }
 
-unsafe extern "C" fn drive(_data: gpointer) -> gboolean {
-    // SAFETY: the test window is live while the source runs
-    unsafe {
-        let dialog = find(g::gtk_window_get_child(WIN.get().cast()), app_dialog_get_type(), 0);
-        if dialog.is_null() {
-            return glib::ffi::GTRUE;
-        }
-        DIALOGS.set(DIALOGS.get() + 1);
-        let mut s = String::new();
-        labels(dialog, &mut s);
-        SEEN.set(Some(s));
-        let entry = find(dialog, g::gtk_entry_get_type(), 0);
-        if let (false, Some(t)) = (entry.is_null(), TYPED.get()) {
-            let t = cstr(t);
-            g::gtk_editable_set_text(entry.cast(), t.as_ptr());
-        }
-        app_dialog_response(dialog.cast(), ANSWER.get());
+/// The dialog shown answered: its name typed, its labels kept
+fn drive() {
+    let Some(dialog) = find::<AppDialog>(WIN.with_borrow(Clone::clone).expect("the window")) else { return };
+    DIALOGS.set(DIALOGS.get() + 1);
+    SEEN.set(Some(labels(&dialog)));
+    if let (Some(entry), Some(text)) = (find::<gtk4::Entry>(&dialog), TYPED.get()) {
+        entry.set_text(text);
     }
-    glib::ffi::GTRUE
+    dialog.response(ANSWER.get());
 }
 
 fn new_app(dir: &Path, load: bool) -> App {
     let app = app_new();
-    // SAFETY: GTK initialized; a zeroed AppData given its window and folder
-    unsafe {
-        let win = window(app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
-        WIN.set(win);
-        (*app).window.set_ptr(win.cast());
-        (*app).num_workspaces.set(1);
-        (*app).workspaces[0].base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
-        (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
-        if load {
-            bookmarks_init(app);
-        }
+    let win = window(window_overlay_new(Some(gtk4::Label::new(Some("x")).upcast_ref())));
+    app.window.set(Some(&win));
+    WIN.set(Some(win));
+    app.num_workspaces.set(1);
+    app.workspaces[0].base_dir.set(Some(path_bytes(dir)));
+    app.base_dir.set(Some(path_bytes(dir)));
+    if load {
+        bookmarks_init(app);
     }
     SEEN.set(None);
     DIALOGS.set(0);
     app
 }
 
+fn path_bytes(p: &Path) -> &[u8] {
+    p.as_os_str().as_encoded_bytes()
+}
+
 fn free_app(app: App) {
     spin(20);
-    // SAFETY: the window and AppData of new_app()
-    unsafe {
-        g::gtk_window_destroy(WIN.get().cast());
-        spin(20);
-        bookmarks_free(app);
-        for i in 0..MAX_VIRTUAL_LAYOUTS {
-            (*app).workspaces[i].base_dir.clear();
-        }
-        (*app).base_dir.clear();
-        (*app).session_open_target.clear();
-        app_events_free(app);
-    }
+    WIN.take().expect("the window").destroy();
+    spin(20);
+    bookmarks_free(app);
+    app_events_free(app);
 }
 
 fn run_save(app: App) {
-    // SAFETY: a live AppData; the source removed before it returns
-    unsafe {
-        let id = glib::ffi::g_timeout_add(10, Some(drive), null_mut());
-        session_bookmark_save(app);
-        glib::ffi::g_source_remove(id);
-    }
+    while_ticking(10, drive, || session_bookmark_save(app));
 }
 
 fn run_open(app: App, target: &str) {
-    // SAFETY: as run_save()
-    unsafe {
-        (*app).session_open_target.set(lookin::glib::take(gstr(target)).as_deref());
-        let id = glib::ffi::g_timeout_add(10, Some(drive), null_mut());
-        session_bookmark_open(app);
-        glib::ffi::g_source_remove(id);
-    }
+    app.session_open_target.set(Some(target.as_bytes()));
+    while_ticking(10, drive, || session_bookmark_open(app));
 }
 
 fn config_file(name: &str) -> PathBuf {
@@ -243,12 +191,9 @@ fn save_cancel_and_no_folder() {
     // current one (its own folder)
     let second = root().join("Second");
     std::fs::create_dir_all(&second).unwrap();
-    // SAFETY: a live AppData
-    unsafe {
-        (*app).num_workspaces.set(2);
-        (*app).workspaces[1].base_dir.set(lookin::glib::take(gstr(second.to_str().unwrap())).as_deref());
-        (*app).session_save_ws.set(5);
-    }
+    app.num_workspaces.set(2);
+    app.workspaces[1].base_dir.set(Some(path_bytes(&second)));
+    app.session_save_ws.set(5);
     TYPED.set(None);
     ANSWER.set(APP_RESPONSE_OK);
     run_save(app);
@@ -257,9 +202,8 @@ fn save_cancel_and_no_folder() {
     assert!(xml.contains("name=\"Second\""));
 
     // A workspace without a folder
-    (*app).workspaces[1].base_dir.clear();
-    (*app).workspaces[1].base_dir.clear();
-    (*app).session_save_ws.set(1);
+    app.workspaces[1].base_dir.clear();
+    app.session_save_ws.set(1);
     run_save(app);
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains("[This workspace has no folder to save.]"));
@@ -279,13 +223,13 @@ fn open_failures() {
     let app = new_app(root(), true);
     ANSWER.set(APP_RESPONSE_OK);
     run_open(app, "/not/a/target");
-    assert!(!{ (*app).session_open_target.is_set() });
+    assert!(!app.session_open_target.is_set());
     assert_eq!(DIALOGS.get(), 1);
     assert!(seen().contains("[Open Workspace]"));
     assert!(seen().contains("[Could not open this workspace:\nunknown error]"));
 
     run_open(app, &format!("{SESSION_TARGET_PREFIX}0123456789abcdef"));
-    assert!(!{ (*app).session_open_target.is_set() });
+    assert!(!app.session_open_target.is_set());
     assert!(seen().contains("The saved workspace is missing or unreadable"));
 
     // A saved workspace whose folder exists, all workspaces in use
@@ -294,11 +238,10 @@ fn open_failures() {
     let mut s = Session::new();
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, 0, 0, &[]);
     assert!(session_save(&s, &path).is_ok());
-    (*app).num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int);
+    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));
-    (*app).num_workspaces.set(1);
+    app.num_workspaces.set(1);
     free_app(app);
-
 }

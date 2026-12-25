@@ -20,6 +20,8 @@ pub mod vte_terminal;
 pub mod gif_writer;
 pub mod garray;
 pub mod gui;
+#[cfg(have_vte)]
+pub mod panels_app;
 pub mod preview_doc;
 pub mod preview_raw;
 pub mod raw;

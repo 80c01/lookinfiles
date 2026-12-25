@@ -7,7 +7,6 @@ use crate::support::raw_slots::SetPtr;
 use lookin::core::app_events;
 use lookin::core::app_types::App;
 use super::{cstr, iterate};
-use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::object::{Cast, ObjectType};
@@ -112,27 +111,20 @@ pub fn with_tree(app: App) {
     app.tree_view.set(Some(&tree.widget()));
 }
 
-/// A new vertical box, its floating reference sunk (kept by the AppData)
-fn sunk_box() -> *mut GtkWidget {
-    // SAFETY: GTK started
-    unsafe { gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast() }
-}
-
 /// The workspaces of an application without its window (app->base_dir set
-/// first): an explorer (its widget sunk), the expanded folders, the panels
-/// workspace_save_current() reads (sunk boxes; the terminal hidden), then
+/// first): an explorer, the expanded folders, the panels
+/// workspace_save_current() reads (boxes; the terminal hidden), then
 /// workspaces_init()
 pub fn with_workspaces(app: App) {
-    // SAFETY: GTK started; app a live AppData
-    unsafe {
-        with_tree(app);
-        gobject::g_object_ref_sink((*app).tree_view.ptr().cast());
-        (*app).left_vbox.set_ptr(sunk_box());
-        (*app).viewer_box.set_ptr(sunk_box());
-        (*app).term_scroll.set_ptr(sunk_box());
-        g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
-        workspaces_init(app);
-    }
+    with_tree(app);
+    keep(app.tree_view.get().unwrap());
+    let vbox = || keep(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
+    app.left_vbox.set(Some(vbox().upcast_ref()));
+    app.viewer_box.set(Some(vbox().upcast_ref()));
+    let term = vbox();
+    term.set_visible(false);
+    app.term_scroll.set(Some(term.upcast_ref()));
+    workspaces_init(app);
 }
 
 /// obj kept alive to the end of the suite (a Slot of AppData is weak: what
@@ -147,6 +139,18 @@ pub fn gstr(s: &str) -> *mut c_char {
     let c = cstr(s);
     // SAFETY: a C string
     unsafe { glib::ffi::g_strdup(c.as_ptr()) }
+}
+
+/// What run does while tick is called every ms milliseconds: for a call that
+/// runs its own loop (a dialog)
+pub fn while_ticking<R>(ms: u64, mut tick: impl FnMut() + 'static, run: impl FnOnce() -> R) -> R {
+    let id = glib::timeout_add_local(Duration::from_millis(ms), move || {
+        tick();
+        glib::ControlFlow::Continue
+    });
+    let result = run();
+    id.remove();
+    result
 }
 
 /// The notice shown

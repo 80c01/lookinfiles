@@ -40,3 +40,11 @@ pub fn terminal_type() -> gtk4::glib::ffi::GType {
         lookin::terminal::term_widget::Terminal::static_type().into_glib()
     }
 }
+
+/// Whether w is a terminal
+pub fn is_terminal(w: &gtk4::Widget) -> bool {
+    use gtk4::glib::translate::from_glib;
+    use gtk4::prelude::ObjectExt;
+    // SAFETY: a type registered by the call before
+    w.type_().is_a(unsafe { from_glib(terminal_type()) })
+}

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	3815	4430	373	0	0	19
+# total	3718	4358	369	0	0	19
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -237,7 +237,7 @@ rust/lookin/tests/unit/preview/summary_view.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/preview/text_chunks.rs	17	2	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	25	4	0	0	0	0
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
-rust/lookin/tests/unit/support/app.rs	6	3	0	0	0	0
+rust/lookin/tests/unit/support/app.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
 rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
@@ -261,7 +261,7 @@ rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
 rust/lookin/tests/unit/support/terminal_raw.rs	22	33	0	0	0	0
 rust/lookin/tests/unit/support/terminal_spy.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
-rust/lookin/tests/unit/support/vte_terminal.rs	3	3	0	0	0	0
+rust/lookin/tests/unit/support/vte_terminal.rs	4	3	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
 rust/lookin/tests/unit/support/zip_builder.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
@@ -270,12 +270,4 @@ rust/lookin/tests/unit/terminal/terminal.rs	34	26	0	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
-rust/lookin/tests/unit/workspace/editor_layout.rs	16	20	0	0	0	0
-rust/lookin/tests/unit/workspace/layout_history.rs	6	4	0	0	0	0
-rust/lookin/tests/unit/workspace/layout_switcher.rs	22	10	1	0	0	0
-rust/lookin/tests/unit/workspace/layouts.rs	15	15	1	0	0	0
-rust/lookin/tests/unit/workspace/session.rs	11	5	1	0	0	0
-rust/lookin/tests/unit/workspace/session_bookmark.rs	9	2	1	0	0	0
-rust/lookin/tests/unit/workspace/workspace.rs	4	4	0	0	0	0
-rust/lookin/tests/unit/workspace/workspace_menu.rs	13	11	0	0	0	0
 rust/lookinfiles/src/main.rs	1	2	0	0	0	0

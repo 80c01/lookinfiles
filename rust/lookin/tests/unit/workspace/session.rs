@@ -10,23 +10,22 @@
 //! the current one shown, the explorer focused), NULL calls. Needs a
 //! display: skipped without.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
-use crate::support::app::{app_new, gstr};
-use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
+use crate::support::app::{app_new, keep as hold, new_notebook, with_tree};
+use crate::support::display::no_display;
+use crate::support::gui::{focus, window};
+use crate::support::{cstr, setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use gtk4::gio::IOErrorEnum;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
-use lookin::core::app_types::{VirtualLayout, MAX_VIRTUAL_LAYOUTS};
-use crate::support::dialog::app_dialog_window_overlay_new;
+use lookin::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use lookin::widgets::dialog::window_overlay_new;
 use lookin::workspace::session::{session_open_workspace, session_restore, session_save_now, session_save_workspace};
 use lookin::workspace::session_store::session_default_path;
 use lookin::workspace::workspace::workspace_add;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::sync::OnceLock;
 
 pub const SUITE: Suite = Suite {
@@ -42,15 +41,11 @@ pub const SUITE: Suite = Suite {
     ],
 };
 
-// GIOErrorEnum (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
-
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 thread_local! {
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static WIN: RefCell<Option<gtk4::Window>> = const { RefCell::new(None) };
     static CHANGED: Cell<i32> = const { Cell::new(0) };
     static PRINTED: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -90,29 +85,23 @@ fn init_workspace(ws: &VirtualLayout) {
     ws.editor_frac.set(0.5);
 }
 
-fn base_name(p: *const c_char) -> String {
-    // SAFETY: NULL or a C string of the workspace
-    match unsafe { borrowed(p) } {
-        Some(p) => Path::new(p).file_name().unwrap().to_str().unwrap().to_string(),
-        None => "-".to_string(),
-    }
+fn base_name(p: Option<String>) -> String {
+    p.map_or("-".to_string(), |p| Path::new(&p).file_name().unwrap().to_str().unwrap().to_string())
 }
 
 /// Workspace i as restored: folder (base name), expanded folders,
 /// selection (base name), hidden files, sort, view
 fn ws_state(i: usize) -> String {
-    {
-        let ws = &(*app()).workspaces[i];
-        format!(
-            "{} {} {} {} {} {}",
-            base_name(ws.base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
-            ws.expanded_paths.borrow().len() as u32,
-            base_name(ws.selected_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
-            i32::from(ws.show_hidden.get()),
-            ws.sort_mode.get(),
-            ws.sidebar_view.get()
-        )
-    }
+    let ws = &app().workspaces[i];
+    format!(
+        "{} {} {} {} {} {}",
+        base_name(text(&ws.base_dir)),
+        ws.expanded_paths.borrow().len(),
+        base_name(text(&ws.selected_path)),
+        i32::from(ws.show_hidden.get()),
+        ws.sort_mode.get(),
+        ws.sidebar_view.get()
+    )
 }
 
 fn assert_ws(i: usize, want: &str) {
@@ -127,8 +116,12 @@ fn path_in(rel: &str) -> PathBuf {
     dir().join(rel)
 }
 
-fn gpath(rel: &str) -> *mut c_char {
-    gstr(path_in(rel).to_str().unwrap())
+fn bytes(rel: &str) -> Vec<u8> {
+    path_in(rel).into_os_string().into_encoded_bytes()
+}
+
+fn win() -> gtk4::Window {
+    WIN.with_borrow(Clone::clone).expect("the window")
 }
 
 fn default_path() -> PathBuf {
@@ -138,59 +131,43 @@ fn default_path() -> PathBuf {
 fn setup(n: c_int) {
     let app = app_new();
     APP.set(Some(app));
-    // SAFETY: GTK initialized; the AppData given the widgets the modules use
-    unsafe {
-        (*app).num_workspaces.set(n);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
-        crate::support::app::with_notebook(app);
-        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        (*app).base_dir.set(lookin::glib::take(gstr(&d())).as_deref());
-        (*app).start_dir.set(lookin::glib::take(gstr(&d())).as_deref());
-        crate::support::app::with_tree(app);
-        g::gtk_box_append((*app).left_vbox.ptr().cast(), (*app).tree_view.ptr());
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
-        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
-        g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
-        let win = window(app_dialog_window_overlay_new(bx));
-        WIN.set(win);
-        (*app).window.set_ptr(win.cast());
-        for i in 0..n as usize {
-            init_workspace(&app.workspaces[i]);
-        }
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+    app.num_workspaces.set(n);
+    app.base_dir.set(Some(d().as_bytes()));
+    app.start_dir.set(Some(d().as_bytes()));
+    with_tree(app);
+    let left = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    left.append(&app.tree_view.get().unwrap());
+    app.left_vbox.set(Some(left.upcast_ref()));
+    let view = gtk4::TextView::new();
+    app.text_view.set(Some(view.upcast_ref()));
+    app.buffer.set(Some(&hold(view.buffer())));
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    bx.append(&left);
+    bx.append(&new_notebook(app));
+    bx.append(&view);
+    let win = window(window_overlay_new(Some(bx.upcast_ref())));
+    app.window.set(Some(&win));
+    WIN.set(Some(win));
+    for ws in &app.workspaces[..n as usize] {
+        init_workspace(ws);
     }
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
     CHANGED.set(0);
     let _ = std::fs::remove_file(default_path());
 }
 
 fn teardown() {
     let app = app();
-    // SAFETY: the AppData and window of setup()
-    unsafe {
-        // The listing the real workspace started ends with the window
-        if (*app).dir_cancellable.is_set() {
-            gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
-        }
-        g::gtk_window_destroy(WIN.get().cast());
-        app_events_free(app);
-        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
+    // A listing the real workspace started ends with the window
+    if let Some(listing) = app.dir_cancellable.get() {
+        listing.cancel();
     }
+    WIN.take().expect("the window").destroy();
+    app_events_free(app);
 }
 
 fn session_text() -> Option<String> {
     std::fs::read_to_string(default_path()).ok()
-}
-
-unsafe extern "C" fn on_print(text: *const c_char) {
-    // SAFETY: the text printed
-    let t = unsafe { borrowed(text) }.unwrap_or("").to_string();
-    PRINTED.with_borrow_mut(|p| p.push_str(&t));
-}
-
-fn save_now_of(app: App) {
-    session_save_now(app);
 }
 
 fn save_now() {
@@ -200,30 +177,27 @@ fn save_now() {
     setup(3);
     let app = app();
     // Nothing to save: no file
-    save_now_of(app);
+    session_save_now(app);
     assert!(session_text().is_none());
     assert_eq!(CHANGED.get(), 1);
-    // SAFETY: workspaces of the live AppData
-    unsafe {
-        let a = &app.workspaces[0];
-        a.base_dir.set(lookin::glib::take(gpath("a")).as_deref());
-        for rel in ["a/z", "a/b"] {
-            a.expanded_paths.borrow_mut().insert(path_in(rel).to_str().unwrap().as_bytes().to_vec());
-        }
-        a.selected_path.set(lookin::glib::take(gpath("a/one.txt")).as_deref());
-        a.show_hidden.set(true);
-        a.sort_mode.set(2);
-        a.remote_id.set(lookin::glib::take(gstr("nowhere")).as_deref()); // no such machine: dropped
-        a.files_vis.set(false);
-        a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
-        a.main_frac.set(0.25);
-        let b = &app.workspaces[2];
-        b.base_dir.set(lookin::glib::take(gpath("b")).as_deref());
-        b.selected_path.set(lookin::glib::take(gpath("b/two.c")).as_deref());
-        b.sidebar_view.set(1); // bookmarks: no selection kept
-        (*app).current_ws.set(2);
+    let a = &app.workspaces[0];
+    a.base_dir.set(Some(&bytes("a")));
+    for rel in ["a/z", "a/b"] {
+        a.expanded_paths.borrow_mut().insert(path_in(rel).to_str().unwrap().as_bytes().to_vec());
     }
-    save_now_of(app);
+    a.selected_path.set(Some(&bytes("a/one.txt")));
+    a.show_hidden.set(true);
+    a.sort_mode.set(2);
+    a.remote_id.set(Some(b"nowhere")); // no such machine: dropped
+    a.files_vis.set(false);
+    a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
+    a.main_frac.set(0.25);
+    let b = &app.workspaces[2];
+    b.base_dir.set(Some(&bytes("b")));
+    b.selected_path.set(Some(&bytes("b/two.c")));
+    b.sidebar_view.set(1); // bookmarks: no selection kept
+    app.current_ws.set(2);
+    session_save_now(app);
     let text = session_text().expect("the session saved");
     assert!(text.contains("workspaces=2\n"));
     assert!(text.contains("current=2\n"));
@@ -242,30 +216,27 @@ fn save_now() {
     assert!(!text[second..].contains("TerminalBelow=true\n"));
     assert!(text.contains("ExplorerWidth=0.25"));
     // The current workspace without a folder: the first saved one
-    (*app).current_ws.set(1);
-    save_now_of(app);
+    app.current_ws.set(1);
+    session_save_now(app);
     assert!(session_text().unwrap().contains("current=1\n"));
     // Not written: said
     let p = default_path();
     let _ = std::fs::remove_file(&p);
     std::fs::create_dir(&p).unwrap();
     PRINTED.with_borrow_mut(String::clear);
-    // SAFETY: the handler put back after the call
-    unsafe {
-        let old = glib::ffi::g_set_printerr_handler(Some(on_print));
-        session_save_now(app);
-        glib::ffi::g_set_printerr_handler(old);
-    }
+    glib::set_printerr_handler(|text| PRINTED.with_borrow_mut(|p| p.push_str(text)));
+    session_save_now(app);
+    glib::unset_printerr_handler();
     let printed = PRINTED.with_borrow(|p| p.clone());
     assert!(printed.starts_with("[ Could not save the session to "));
     assert!(printed.ends_with(" ]\n"));
     std::fs::remove_dir(&p).unwrap();
     // No workspace at all
-    (*app).num_workspaces.set(0);
+    app.num_workspaces.set(0);
     CHANGED.set(0);
-    save_now_of(app);
+    session_save_now(app);
     assert_eq!(CHANGED.get(), 0);
-    (*app).num_workspaces.set(3);
+    app.num_workspaces.set(3);
     teardown();
 }
 
@@ -284,10 +255,8 @@ fn keep(e: &mut Option<glib::Error>, result: Result<(), Option<glib::Error>>) ->
 }
 
 /// The error's domain is G_IO_ERROR and its code code
-fn assert_io_error(e: &Option<glib::Error>, code: c_int) {
-    use glib::translate::IntoGlib;
-    // kind() is None for another domain
-    assert_eq!(e.as_ref().expect("an error").kind::<gio::IOErrorEnum>().map(|k| k.into_glib()), Some(code));
+fn assert_io_error(e: &Option<glib::Error>, code: IOErrorEnum) {
+    assert_eq!(e.as_ref().expect("an error").kind::<IOErrorEnum>(), Some(code));
 }
 
 fn message(e: &Option<glib::Error>) -> String {
@@ -307,12 +276,11 @@ fn save_workspace() {
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 0);
     assert!(!keep(&mut err, session_save_workspace(app, 1, &out)));
-    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_io_error(&err, IOErrorEnum::NotFound);
     assert_eq!(message(&err), "This workspace has no folder");
     err = None;
     assert!(session_save_workspace(app, 1, &out).is_err());
-    // SAFETY: the live AppData
-    unsafe { (*app).workspaces[1].base_dir.set(lookin::glib::take(gpath("b")).as_deref())};
+    app.workspaces[1].base_dir.set(Some(&bytes("b")));
     assert!(keep(&mut err, session_save_workspace(app, 1, &out)));
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 3);
@@ -345,25 +313,24 @@ fn open_workspace() {
     }
     setup(1);
     let app = app();
-    // SAFETY: the live AppData
-    unsafe { (*app).workspaces[0].base_dir.set(lookin::glib::take(gpath("a")).as_deref())};
+    app.workspaces[0].base_dir.set(Some(&bytes("a")));
     let missing = path_in("missing.ini");
     let mut err: Option<glib::Error> = None;
     assert!(!open(app, None, &mut err));
     assert!(err.is_none());
     assert!(!open(app, Some(&missing), &mut err));
-    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_io_error(&err, IOErrorEnum::NotFound);
     assert_eq!(message(&err), "The saved workspace is missing or unreadable");
     err = None;
     write_file("garbage.ini", "not a [key file");
     assert!(!open(app, Some(&path_in("garbage.ini")), &mut None));
     write_file("gone.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
     assert!(!open(app, Some(&path_in("gone.ini")), &mut err));
-    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_io_error(&err, IOErrorEnum::NotFound);
     assert_eq!(message(&err), format!("Folder not found: {}/gone", d()));
     err = None;
-    let num = || (*app).num_workspaces.get();
-    let current = || (*app).current_ws.get();
+    let num = || app.num_workspaces.get();
+    let current = || app.current_ws.get();
     assert_eq!(num(), 1);
     // Everything hidden in the file: the preview shown
     write_file(
@@ -378,13 +345,11 @@ fn open_workspace() {
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 1 two.c 1 3 2");
-    {
-        let ws = &(*app).workspaces[1];
-        assert!(!ws.files_vis.get());
-        assert!(ws.preview_vis.get());
-        assert!((ws.right_frac.get() - 0.4).abs() <= 1e-9);
-        assert_eq!(ws.right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
-    }
+    let ws = &app.workspaces[1];
+    assert!(!ws.files_vis.get());
+    assert!(ws.preview_vis.get());
+    assert!((ws.right_frac.get() - 0.4).abs() <= 1e-9);
+    assert_eq!(ws.right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
     // A missing selection is not given
     write_file("nosel.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/a\nselected=%s/a/none\n");
     assert!(open(app, Some(&path_in("nosel.ini")), &mut None));
@@ -396,14 +361,14 @@ fn open_workspace() {
     assert!(!open(app, Some(&path_in("remote.ini")), &mut err));
     assert!(err.is_none());
     assert_eq!(num(), 4); // added in the start folder
-    assert_eq!(crate::support::text(&(*app).workspaces[3].base_dir).as_deref(), Some(d().as_str()));
+    assert_eq!(text(&app.workspaces[3].base_dir).as_deref(), Some(d().as_str()));
     // All in use
     while num() < MAX_VIRTUAL_LAYOUTS as c_int {
         workspace_add(app);
     }
     let cur = current();
     assert!(!open(app, Some(&ok), &mut err));
-    assert_io_error(&err, G_IO_ERROR_FAILED);
+    assert_io_error(&err, IOErrorEnum::Failed);
     assert_eq!(message(&err), format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use"));
     assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as c_int);
     assert_eq!(current(), cur);
@@ -416,21 +381,9 @@ fn write_session(fmt: &str) {
     std::fs::write(&p, fill(fmt)).unwrap();
 }
 
-fn restore_of(app: App) -> bool {
-    session_restore(app)
-}
-
-fn focus() -> *mut GtkWidget {
-    // SAFETY: the live test window
-    unsafe { g::gtk_window_get_focus(WIN.get().cast()) }
-}
-
 fn hide_explorer_focus_text() {
-    // SAFETY: the live AppData's widgets
-    unsafe {
-        g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 0);
-        g::gtk_widget_grab_focus((*app()).text_view.ptr());
-    }
+    app().left_vbox.get().unwrap().set_visible(false);
+    app().text_view.get().unwrap().grab_focus();
 }
 
 fn restore() {
@@ -438,23 +391,23 @@ fn restore() {
         return;
     }
     setup(1);
-    let num = || (*app()).num_workspaces.get();
-    let current = || (*app()).current_ws.get();
-    assert!(!restore_of(app()));
+    let num = || app().num_workspaces.get();
+    let current = || app().current_ws.get();
+    assert!(!session_restore(app()));
     write_session("[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
-    assert!(!restore_of(app()));
+    assert!(!session_restore(app()));
     assert_eq!(num(), 1);
     // The gone one skipped, the third current
     write_session(
         "[Session]\nworkspaces=3\ncurrent=3\n\n[Workspace 1]\ndir=%s/a\n\n[Workspace 2]\ndir=%s/gone\n\n\
          [Workspace 3]\ndir=%s/b\n",
     );
-    assert!(restore_of(app()));
+    assert!(session_restore(app()));
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus() == (*app()).tree_view.ptr());
+    assert!(focus(&win()) == app().tree_view.get());
     teardown();
     // The first current: shown again; the explorer hidden keeps the focus
     setup(1);
@@ -463,12 +416,12 @@ fn restore() {
          dir=%s/b\n",
     );
     hide_explorer_focus_text();
-    assert!(restore_of(app()));
+    assert!(session_restore(app()));
     assert_eq!(num(), 2);
     assert_eq!(current(), 0);
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus() == (*app()).text_view.ptr());
+    assert!(focus(&win()) == app().text_view.get());
     teardown();
     // A machine unknown counts as shown
     setup(1);
@@ -477,11 +430,11 @@ fn restore() {
          dir=%s/b\nExplorer=false\n",
     );
     hide_explorer_focus_text(); // the current one shown: the focus stays
-    assert!(restore_of(app()));
+    assert!(session_restore(app()));
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus() == (*app()).text_view.ptr());
+    assert!(focus(&win()) == app().text_view.get());
     teardown();
     // At most MAX_VIRTUAL_LAYOUTS
     setup(1);
@@ -490,7 +443,7 @@ fn restore() {
         t.push_str(&format!("\n[Workspace {i}]\ndir=%1$s/a\n"));
     }
     write_session(&t);
-    assert!(restore_of(app()));
+    assert!(session_restore(app()));
     assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as c_int);
     teardown();
 }
