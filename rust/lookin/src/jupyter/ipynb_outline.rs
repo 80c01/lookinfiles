@@ -4,10 +4,9 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::{code_outline_markdown, CodeOutlineEntry};
+use crate::jupyter::ipynb_doc::CellKind;
 use crate::jupyter::ipynb_doc::IpynbDoc;
 use std::ffi::{c_int, c_uint};
-
-const CELL_MARKDOWN: c_int = 1;
 
 /// The headings of the Markdown cell at index
 fn cell_headings(doc: &IpynbDoc, index: c_uint) -> Vec<CodeOutlineEntry> {
@@ -20,7 +19,7 @@ pub fn ipynb_outline_headings(doc: Option<&IpynbDoc>) -> Vec<CodeOutlineEntry> {
     let mut out = Vec::new();
     let Some(doc) = doc else { return out };
     for i in 0..doc.n_cells() as c_uint {
-        if doc.cell_type(i) != CELL_MARKDOWN {
+        if doc.cell_type(i) != CellKind::Markdown {
             continue;
         }
         for mut e in cell_headings(doc, i) {
@@ -43,7 +42,7 @@ pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> boo
 /// The level of the first heading of the cell at index (0: none, or not
 /// a Markdown cell)
 pub fn ipynb_outline_cell_level(doc: Option<&IpynbDoc>, index: c_uint) -> c_uint {
-    let Some(doc) = doc.filter(|d| d.cell_type(index) == CELL_MARKDOWN) else { return 0 };
+    let Some(doc) = doc.filter(|d| d.cell_type(index) == CellKind::Markdown) else { return 0 };
     let level = cell_headings(doc, index).iter().map(|e| e.level).filter(|&l| l > 0).min().unwrap_or(0);
     level as c_uint
 }

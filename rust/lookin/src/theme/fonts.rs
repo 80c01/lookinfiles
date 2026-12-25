@@ -6,11 +6,18 @@ use crate::glib;
 use std::ffi::c_int;
 use std::sync::Mutex;
 
-/// Fonts.h
-pub const FONT_UI: c_int = 0;
-pub const FONT_CODE: c_int = 1;
+/// What a font is for
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FontRole {
+    Ui,
+    Code,
+}
 
-/// FONT_UI, FONT_CODE
+impl FontRole {
+    pub const ALL: [FontRole; FONT_COUNT] = [FontRole::Ui, FontRole::Code];
+}
+
+/// The number of roles
 pub const FONT_COUNT: usize = 2;
 
 /// Scales of the text of rendered documents (headings, then the others)
@@ -29,58 +36,44 @@ pub const FONT_SCALE_CODE: f64 = 0.92;
 pub const FONTS_MIN_SIZE: c_int = 6;
 pub const FONTS_MAX_SIZE: c_int = 72;
 
-const UI: usize = 0;
-const CODE: usize = 1;
-const COUNT: usize = 2;
-
 const MIN_SIZE: c_int = 6;
 const MAX_SIZE: c_int = 72;
 
-const DEFAULTS: [(&str, c_int); COUNT] = [
+const DEFAULTS: [(&str, c_int); FONT_COUNT] = [
     ("Segoe UI, Ubuntu, Cantarell, Noto Sans, sans-serif", 13),
     ("Consolas, DejaVu Sans Mono, Liberation Mono, Menlo, Courier New, monospace", 13),
 ];
 
 struct State {
-    families: [Option<String>; COUNT], // None: the default
-    sizes: [c_int; COUNT],             // 0: the default
-    base_code_size: c_int,             // code size of the theme (0: the default)
+    families: [Option<String>; FONT_COUNT], // None: the default
+    sizes: [c_int; FONT_COUNT],             // 0: the default
+    base_code_size: c_int,                  // code size of the theme (0: the default)
 }
 
 // Global, not per thread: a worker thread may read the fonts too
-static STATE: Mutex<State> = Mutex::new(State { families: [None, None], sizes: [0; COUNT], base_code_size: 0 });
+static STATE: Mutex<State> = Mutex::new(State { families: [None, None], sizes: [0; FONT_COUNT], base_code_size: 0 });
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
     f(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-fn valid_role(role: c_int) -> Option<usize> {
-    usize::try_from(role).ok().filter(|&r| r < COUNT)
-}
-
 /// The family list of a role, as set or the default
-fn family(role: usize) -> String {
-    with_state(|s| s.families[role].clone().unwrap_or_else(|| DEFAULTS[role].0.to_owned()))
+fn family(role: FontRole) -> String {
+    with_state(|s| s.families[role as usize].clone().unwrap_or_else(|| DEFAULTS[role as usize].0.to_owned()))
 }
 
-fn size(role: usize) -> c_int {
-    let s = with_state(|s| s.sizes[role]);
+fn size(role: FontRole) -> c_int {
+    let s = with_state(|s| s.sizes[role as usize]);
     if s > 0 {
         s
     } else {
-        DEFAULTS[role].1
+        DEFAULTS[role as usize].1
     }
 }
 
-/// The family list of a role (FONT_UI...): "Segoe UI, Ubuntu, ..., sans-serif"
-pub fn fonts_family(role: c_int) -> String {
-    match valid_role(role) {
-        Some(r) => family(r),
-        None => {
-            glib::return_if_fail_warning(c"fonts_family", c"valid_role(role)");
-            "sans-serif".to_owned()
-        }
-    }
+/// The family list of a role (FontRole::Ui...): "Segoe UI, Ubuntu, ..., sans-serif"
+pub fn fonts_family(role: FontRole) -> String {
+    family(role)
 }
 
 /// The families of TeX math, best first
@@ -93,14 +86,8 @@ pub fn fonts_math_family() -> &'static str {
 }
 
 /// The size of a role in pixels
-pub fn fonts_size(role: c_int) -> c_int {
-    match valid_role(role) {
-        Some(r) => size(r),
-        None => {
-            glib::return_if_fail_warning(c"fonts_size", c"valid_role(role)");
-            13
-        }
-    }
+pub fn fonts_size(role: FontRole) -> c_int {
+    size(role)
 }
 
 /// A family list to accept: not empty, nothing that could break CSS or
@@ -115,11 +102,8 @@ pub fn fonts_valid_family(family: &[u8]) -> bool {
 
 /// Set the family list (None: keep it) and the size (0: keep it) of a
 /// role; false, changing nothing, when one is invalid
-pub fn fonts_set(role: c_int, family: Option<&[u8]>, size_px: c_int) -> bool {
-    let Some(r) = valid_role(role) else {
-        glib::return_if_fail_warning(c"fonts_set", c"valid_role(role)");
-        return false;
-    };
+pub fn fonts_set(role: FontRole, family: Option<&[u8]>, size_px: c_int) -> bool {
+    let r = role as usize;
     if family.is_some_and(|f| !fonts_valid_family(f)) || (size_px != 0 && !(MIN_SIZE..=MAX_SIZE).contains(&size_px)) {
         return false;
     }
@@ -139,21 +123,21 @@ pub fn fonts_set(role: c_int, family: Option<&[u8]>, size_px: c_int) -> bool {
 pub fn fonts_reset() {
     with_state(|s| {
         s.families = [None, None];
-        s.sizes = [0; COUNT];
+        s.sizes = [0; FONT_COUNT];
     });
 }
 
 /// The current code size is the theme's (100 % of the zoom)
 pub fn fonts_mark_base() {
-    let code = size(CODE);
+    let code = size(FontRole::Code);
     with_state(|s| s.base_code_size = code);
 }
 
 /// The code size in percent of the theme's
 pub fn fonts_zoom_percent() -> c_int {
     let base = with_state(|s| s.base_code_size);
-    let base = if base > 0 { base } else { DEFAULTS[CODE].1 };
-    (size(CODE) * 100 + base / 2) / base
+    let base = if base > 0 { base } else { DEFAULTS[FontRole::Code as usize].1 };
+    (size(FontRole::Code) * 100 + base / 2) / base
 }
 
 fn is_generic(name: &str) -> bool {
@@ -161,7 +145,7 @@ fn is_generic(name: &str) -> bool {
 }
 
 /// The family list for CSS: "'Segoe UI', 'Ubuntu', ..., sans-serif"
-fn css_family(role: usize) -> String {
+fn css_family(role: FontRole) -> String {
     let family = family(role);
     let mut css = String::new();
     if family.is_empty() {
@@ -183,26 +167,22 @@ fn css_family(role: usize) -> String {
 }
 
 /// The family list of a role for CSS: "'Segoe UI', 'Ubuntu', ..., sans-serif"
-pub fn fonts_css_family(role: c_int) -> String {
-    // fonts_family() of an invalid role warns and gives "sans-serif"
-    match valid_role(role) {
-        Some(r) => css_family(r),
-        None => fonts_family(role),
-    }
+pub fn fonts_css_family(role: FontRole) -> String {
+    css_family(role)
 }
 
 /// The value of a token, None if unknown
 fn token_value(name: &[u8]) -> Option<String> {
-    let ui = size(UI);
+    let ui = size(FontRole::Ui);
     let px = |n: c_int| format!("{n}px");
     Some(match name {
-        b"font_ui" => css_family(UI),
-        b"font_code" => css_family(CODE),
+        b"font_ui" => css_family(FontRole::Ui),
+        b"font_code" => css_family(FontRole::Code),
         b"size_small" => px((ui - 2).max(6)),
         b"size_bar" => px((ui - 1).max(6)),
         b"size_normal" => px(ui),
         b"size_title" => px((ui * 6 + 2) / 5),
-        b"size_code" => px(size(CODE)),
+        b"size_code" => px(size(FontRole::Code)),
         _ => return None,
     })
 }

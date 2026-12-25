@@ -29,7 +29,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
+use lookin::jupyter::ipynb_doc::CellKind;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -109,11 +109,11 @@ fn buttons() {
     t.current.set(2);
     click(bar, "Insert Code Cell Below (Alt+Enter)");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_CODE });
+    assert_eq!(t.doc.borrow().cell_type(3), { CellKind::Code });
     t.current.set(2);
     click(bar, "Insert Markdown Cell Below");
     assert_calls("status(Modified,0) rebuild(3)");
-    assert_eq!(t.doc.borrow().cell_type(3), { IPYNB_CELL_MARKDOWN });
+    assert_eq!(t.doc.borrow().cell_type(3), { CellKind::Markdown });
     assert_eq!(t.doc.borrow().n_cells(), 6);
     t.doc.borrow_mut().remove_cell(3); // as it was
     t.doc.borrow_mut().remove_cell(3);

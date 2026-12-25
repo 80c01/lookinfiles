@@ -104,7 +104,7 @@ pub fn lsp_params_code_action(
         }
         s.push(b'{');
         append_range(&mut s, d.line, d.column, d.end_line, d.end_column);
-        s.extend(format!(",\"severity\":{},\"message\":", d.severity).bytes());
+        s.extend(format!(",\"severity\":{},\"message\":", d.severity as c_int).bytes());
         lsp_protocol::json_string(&mut s, d.message.as_bytes());
         if let Some(source) = &d.source {
             s.extend_from_slice(b",\"source\":");

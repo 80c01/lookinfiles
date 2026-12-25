@@ -13,7 +13,8 @@ use crate::glib::{cstring, path_from_bytes, printf, Arg};
 use crate::gtk_glue::{
     widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
-use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
+use crate::media::media_player::MediaTrack;
+use crate::media::media_player::{media_player_cycle_track, media_player_new};
 use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
 use crate::theme::icons::{file_type_image, file_type_image_update};
@@ -175,10 +176,10 @@ impl VideoTab {
                 }
             }
             gdk::Key::a => {
-                media_player_cycle_track(&self.stream, MEDIA_TRACK_AUDIO);
+                media_player_cycle_track(&self.stream, MediaTrack::Audio);
             }
             gdk::Key::s => {
-                media_player_cycle_track(&self.stream, MEDIA_TRACK_SUBTITLE);
+                media_player_cycle_track(&self.stream, MediaTrack::Subtitle);
             }
             _ => return glib::Propagation::Proceed,
         }

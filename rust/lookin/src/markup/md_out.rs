@@ -11,17 +11,22 @@ use std::sync::Mutex;
 /// Character standing for an object (MD_OUT_OBJECT_CHAR)
 const OBJECT_CHAR: &[u8] = "\u{fffc}".as_bytes();
 
-pub const OBJECT_IMAGE: c_int = 0;
-pub const OBJECT_GLYPH: c_int = 1;
-pub const OBJECT_TABLE: c_int = 2;
-pub const OBJECT_CODE: c_int = 3;
-pub const OBJECT_MATH: c_int = 4;
+/// What stands in place of a character
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MdObjectKind {
+    #[default]
+    Image,
+    Glyph,
+    Table,
+    Code,
+    Math,
+}
 
 /// An object of the text (a picture, a glyph, a table, code, a formula)
 #[derive(Default)]
 pub struct MdObject {
     /// OBJECT_*
-    pub kind: c_int,
+    pub kind: MdObjectKind,
     /// Its character offset in the text
     pub offset: c_int,
     /// Glyph: its icon name; code: the fence info; math: Some for a
@@ -143,13 +148,21 @@ fn dup(s: Option<&[u8]>) -> Option<Vec<u8>> {
 
 pub fn md_out_add_image(out: &mut MdOut, image: &gtk4::glib::Object) {
     let offset = out.n_chars;
-    add_object(out, MdObject { kind: OBJECT_IMAGE, offset, image: Some(image.clone()), ..Default::default() }, true);
+    add_object(
+        out,
+        MdObject { kind: MdObjectKind::Image, offset, image: Some(image.clone()), ..Default::default() },
+        true,
+    );
 }
 
 /// The glyph (icon name) and a space, both with tag
 pub fn md_out_add_glyph(out: &mut MdOut, glyph: Option<&[u8]>, tag: Option<&[u8]>) {
     let start = out.n_chars;
-    add_object(out, MdObject { kind: OBJECT_GLYPH, offset: start, name: dup(glyph), ..Default::default() }, true);
+    add_object(
+        out,
+        MdObject { kind: MdObjectKind::Glyph, offset: start, name: dup(glyph), ..Default::default() },
+        true,
+    );
     md_out_append(out, b" ");
     md_out_tag_from(out, start, tag);
 }
@@ -157,14 +170,14 @@ pub fn md_out_add_glyph(out: &mut MdOut, glyph: Option<&[u8]>, tag: Option<&[u8]
 /// A table on a line of its own
 pub fn md_out_add_table(out: &mut MdOut, rows: Vec<Vec<Vec<u8>>>, aligns: Vec<Vec<u8>>, cols: c_uint) {
     let offset = out.n_chars;
-    add_object(out, MdObject { kind: OBJECT_TABLE, offset, rows, aligns, cols, ..Default::default() }, true);
+    add_object(out, MdObject { kind: MdObjectKind::Table, offset, rows, aligns, cols, ..Default::default() }, true);
     md_out_append(out, b"\n");
 }
 
 pub fn md_out_add_math(out: &mut MdOut, tex: Option<&[u8]>, display: bool) {
     let name = display.then(|| b"display".to_vec());
     let offset = out.n_chars;
-    add_object(out, MdObject { kind: OBJECT_MATH, offset, text: dup(tex), name, ..Default::default() }, true);
+    add_object(out, MdObject { kind: MdObjectKind::Math, offset, text: dup(tex), name, ..Default::default() }, true);
 }
 
 /// A display formula on a line of its own
@@ -182,7 +195,7 @@ pub fn md_out_add_display_math(out: &mut MdOut, tex: Option<&[u8]>) {
 pub fn md_out_add_code(out: &mut MdOut, start: c_int, code: Option<&[u8]>, info: Option<&[u8]>) {
     add_object(
         out,
-        MdObject { kind: OBJECT_CODE, offset: start, name: dup(info), text: dup(code), ..Default::default() },
+        MdObject { kind: MdObjectKind::Code, offset: start, name: dup(info), text: dup(code), ..Default::default() },
         false,
     );
 }

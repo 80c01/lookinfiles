@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
+use crate::core::containers::ContainerAction;
 use crate::core::view_modes::SidebarView;
 use crate::explorer::local_machine::{
     local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
@@ -33,7 +34,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 
-use crate::core::containers::CONTAINER_RESTART;
 use crate::explorer::local_machine::LOCAL_DISKS_ROW;
 use crate::explorer::machine_containers::CONTAINERS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
@@ -206,7 +206,7 @@ fn run_ctx_action(app: App, action: c_int) {
         ACT_COLLAPSE => remote_toggle_collapse_expand(app),
         ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
         ACT_WSL_STOP => machine_wsl_stop_selected(app),
-        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
+        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, ContainerAction::Restart),
         _ => {}
     }
 }

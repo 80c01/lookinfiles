@@ -11,6 +11,7 @@
 
 use crate::core::app_types::App;
 use crate::gettext::{ntr, tr};
+use crate::git::git_repo_info::SettingLevel;
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
 use crate::glib::{printf, Arg};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -116,11 +117,11 @@ fn new_grid() -> gtk4::Grid {
 }
 
 /// "(Global)": where a setting comes from
-fn level_note(level: c_int) -> String {
+fn level_note(level: SettingLevel) -> String {
     format!("({})", lossy(git_config_level_title(level)))
 }
 
-fn identity_row(v: &Inner, row: c_int, key: &str, value: Option<&CStr>, level: c_int) {
+fn identity_row(v: &Inner, row: c_int, key: &str, value: Option<&CStr>, level: SettingLevel) {
     cell(&v.identity, key, Some("git-repo-key"), 0, row, false);
     let Some(value) = value else {
         // TRANSLATORS: an identity setting of Git (user.name, user.email) missing

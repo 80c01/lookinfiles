@@ -22,12 +22,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // OrgTsField of org/org_time.rs
-const ORG_TS_FIELD_YEAR: c_int = 0;
-const ORG_TS_FIELD_MONTH: c_int = 1;
-use lookin::org::org_time::ORG_TS_FIELD_DAY;
-const ORG_TS_FIELD_HOUR: c_int = 3;
-use lookin::org::org_time::ORG_TS_FIELD_MINUTE;
-const ORG_TS_FIELD_REPEAT: c_int = 5;
+use lookin::org::org_time::StampField;
 
 /// A NUL-ended char array as text
 fn chars(a: &[u8; 3]) -> &str {
@@ -89,7 +84,7 @@ fn find(line: &CStr, col: c_int, s: &mut c_int, e: &mut c_int, ts: &mut OrgTimes
     }
 }
 
-fn field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
+fn field_at(ts: &OrgTimestamp, rel: c_int) -> StampField {
     org_timestamp_field_at(ts, rel)
 }
 
@@ -100,37 +95,37 @@ fn find_and_fields() {
     assert!(find(line, 13, &mut s, &mut e, &mut ts));
     assert_eq!(s, 11);
     assert_eq!(e, 37);
-    assert_eq!(field_at(&ts, 13 - s), ORG_TS_FIELD_YEAR);
-    assert_eq!(field_at(&ts, 17 - s), ORG_TS_FIELD_MONTH);
-    assert_eq!(field_at(&ts, 20 - s), ORG_TS_FIELD_DAY);
-    assert_eq!(field_at(&ts, 24 - s), ORG_TS_FIELD_DAY); // day name
-    assert_eq!(field_at(&ts, 27 - s), ORG_TS_FIELD_HOUR);
-    assert_eq!(field_at(&ts, 30 - s), ORG_TS_FIELD_MINUTE);
-    assert_eq!(field_at(&ts, 34 - s), ORG_TS_FIELD_REPEAT);
+    assert_eq!(field_at(&ts, 13 - s), StampField::Year);
+    assert_eq!(field_at(&ts, 17 - s), StampField::Month);
+    assert_eq!(field_at(&ts, 20 - s), StampField::Day);
+    assert_eq!(field_at(&ts, 24 - s), StampField::Day); // day name
+    assert_eq!(field_at(&ts, 27 - s), StampField::Hour);
+    assert_eq!(field_at(&ts, 30 - s), StampField::Minute);
+    assert_eq!(field_at(&ts, 34 - s), StampField::Repeat);
     assert!(find(line, 50, &mut s, &mut e, &mut ts));
     assert_eq!(s, 42);
     assert!(!find(line, 39, &mut s, &mut e, &mut ts));
 }
 
-fn add_field(ts: &mut OrgTimestamp, field: c_int, n: c_int) {
+fn add_field(ts: &mut OrgTimestamp, field: StampField, n: c_int) {
     org_timestamp_add(ts, field, n);
 }
 
 fn add() {
     let mut ts = parse("<2026-01-31 Sat>");
-    add_field(&mut ts, ORG_TS_FIELD_MONTH, 1);
+    add_field(&mut ts, StampField::Month, 1);
     assert_format(&ts, "<2026-02-28 Sat>");
-    add_field(&mut ts, ORG_TS_FIELD_DAY, 1);
+    add_field(&mut ts, StampField::Day, 1);
     assert_format(&ts, "<2026-03-01 Sun>");
-    add_field(&mut ts, ORG_TS_FIELD_YEAR, -1);
+    add_field(&mut ts, StampField::Year, -1);
     assert_format(&ts, "<2025-03-01 Sat>");
     ts = parse("<2026-12-31 Thu 23:50-23:55>");
-    add_field(&mut ts, ORG_TS_FIELD_MINUTE, 15);
+    add_field(&mut ts, StampField::Minute, 15);
     assert_format(&ts, "<2027-01-01 Fri 00:05-00:10>");
-    add_field(&mut ts, ORG_TS_FIELD_HOUR, -1);
+    add_field(&mut ts, StampField::Hour, -1);
     assert_format(&ts, "<2026-12-31 Thu 23:05-23:10>");
     ts = parse("<2026-10-29 Thu +1w>");
-    add_field(&mut ts, ORG_TS_FIELD_REPEAT, 2);
+    add_field(&mut ts, StampField::Repeat, 2);
     assert_format(&ts, "<2026-10-29 Thu +3w>");
 }
 

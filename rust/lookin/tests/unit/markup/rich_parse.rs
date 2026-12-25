@@ -4,6 +4,7 @@
 use crate::support::md_out::Out;
 use crate::support::Suite;
 use lookin::markup::html::html_parse;
+use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::{md_source_line, md_source_offset};
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
 use std::ffi::c_int;
@@ -16,7 +17,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // MdObjectKind (markup/md_out.rs)
-const MD_OBJECT_GLYPH: c_int = 1;
 /// MD_OUT_OBJECT_CHAR (markup/md_out.rs)
 const MD_OUT_OBJECT_CHAR: &str = "\u{fffc}";
 // OrgGlobalFold (org/org_render.rs)
@@ -31,7 +31,7 @@ fn html() {
     // The missing picture is a glyph object on its own character
     assert_eq!(out.objects().len(), 1);
     let glyph = &out.objects()[0];
-    assert_eq!(glyph.kind, MD_OBJECT_GLYPH);
+    assert_eq!(glyph.kind, MdObjectKind::Glyph);
     assert!(out.after_char(glyph.offset).starts_with(MD_OUT_OBJECT_CHAR));
 }
 

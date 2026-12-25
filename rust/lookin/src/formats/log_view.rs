@@ -7,11 +7,15 @@ use crate::preview::preview_doc::{self as doc, DocWriter};
 use std::ffi::c_int;
 
 // LogLevel
-pub const NONE: c_int = 0;
-pub const DEBUG: c_int = 1;
-pub const INFO: c_int = 2;
-pub const WARNING: c_int = 3;
-pub const ERROR: c_int = 4;
+/// The level of a line of a log
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LogLevel {
+    None,
+    Debug,
+    Info,
+    Warning,
+    Error,
+}
 
 /// The lines shown: the last ones
 pub const MAX_LINES: u32 = 5000;
@@ -128,29 +132,29 @@ pub fn timestamp_length(line: &[u8]) -> usize {
     }
 }
 
-const LEVELS: [(&str, c_int); 18] = [
-    ("ERROR", ERROR),
-    ("ERR", ERROR),
-    ("FATAL", ERROR),
-    ("CRITICAL", ERROR),
-    ("CRIT", ERROR),
-    ("PANIC", ERROR),
-    ("SEVERE", ERROR),
-    ("EMERG", ERROR),
-    ("ALERT", ERROR),
-    ("FAILED", ERROR),
-    ("FAIL", ERROR),
-    ("WARNING", WARNING),
-    ("WARN", WARNING),
-    ("INFO", INFO),
-    ("NOTICE", INFO),
-    ("DEBUG", DEBUG),
-    ("TRACE", DEBUG),
-    ("VERBOSE", DEBUG),
+const LEVELS: [(&str, LogLevel); 18] = [
+    ("ERROR", LogLevel::Error),
+    ("ERR", LogLevel::Error),
+    ("FATAL", LogLevel::Error),
+    ("CRITICAL", LogLevel::Error),
+    ("CRIT", LogLevel::Error),
+    ("PANIC", LogLevel::Error),
+    ("SEVERE", LogLevel::Error),
+    ("EMERG", LogLevel::Error),
+    ("ALERT", LogLevel::Error),
+    ("FAILED", LogLevel::Error),
+    ("FAIL", LogLevel::Error),
+    ("WARNING", LogLevel::Warning),
+    ("WARN", LogLevel::Warning),
+    ("INFO", LogLevel::Info),
+    ("NOTICE", LogLevel::Info),
+    ("DEBUG", LogLevel::Debug),
+    ("TRACE", LogLevel::Debug),
+    ("VERBOSE", LogLevel::Debug),
 ];
 
 /// The level of a line, the start and length of its level word
-pub fn line_level(line: &[u8]) -> (c_int, usize, usize) {
+pub fn line_level(line: &[u8]) -> (LogLevel, usize, usize) {
     let len = line.len();
     let from = timestamp_length(line);
     let to = len.min(from + 80);
@@ -177,7 +181,7 @@ pub fn line_level(line: &[u8]) -> (c_int, usize, usize) {
         }
         i = j + 1;
     }
-    (NONE, 0, 0)
+    (LogLevel::None, 0, 0)
 }
 
 /// Writes the last MAX_LINES lines of a log, its timestamps and levels
@@ -214,20 +218,20 @@ pub fn log_view_append(d: &mut DocWriter, text: &[u8]) -> LogStats {
             d.add_span(line_start, line_start + chars, doc::STYLE_DIM);
         }
         let (level, ws, wl) = line_level(shown);
-        if level != NONE {
+        if level != LogLevel::None {
             let a = line_start + glib::utf8_strlen(&shown[..ws]) as c_int;
             let style = match level {
-                ERROR => doc::STYLE_ERROR,
-                WARNING => doc::STYLE_WARNING,
-                INFO => doc::STYLE_INFO,
+                LogLevel::Error => doc::STYLE_ERROR,
+                LogLevel::Warning => doc::STYLE_WARNING,
+                LogLevel::Info => doc::STYLE_INFO,
                 _ => doc::STYLE_DIM,
             };
             d.add_span(a, a + wl as c_int, style);
-            if level == ERROR || level == WARNING {
+            if level == LogLevel::Error || level == LogLevel::Warning {
                 d.add_span(a, a + wl as c_int, doc::STYLE_BOLD);
             }
-            s.errors += (level == ERROR) as u32;
-            s.warnings += (level == WARNING) as u32;
+            s.errors += (level == LogLevel::Error) as u32;
+            s.warnings += (level == LogLevel::Warning) as u32;
         }
         match nl {
             Some(n) => rest = &rest[n + 1..],

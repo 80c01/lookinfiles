@@ -7,10 +7,15 @@ use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, path_bytes, path_from_bytes};
 use std::ffi::c_int;
 
-/// LspSeverity
-pub const LSP_SEVERITY_ERROR: c_int = 1;
-pub const LSP_SEVERITY_WARNING: c_int = 2;
-pub const LSP_SEVERITY_INFO: c_int = 3;
+/// How serious a diagnostic is
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    #[default]
+    Error = 1,
+    Warning,
+    Info,
+    Hint,
+}
 
 #[path = "lsp_protocol_parse.rs"]
 mod parse;

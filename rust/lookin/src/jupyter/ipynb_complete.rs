@@ -9,6 +9,7 @@
 
 use crate::gettext::tr_static_cstr;
 use crate::jupyter::ipynb_kernel::IpynbKernel;
+use crate::jupyter::ipynb_kernel::KernelState;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
@@ -21,10 +22,6 @@ use std::rc::Rc;
 
 /// Matches in the list (an empty word can give thousands)
 const MAX_SHOWN: usize = 200;
-
-/// IpynbKernelState
-const KERNEL_IDLE: c_int = 2;
-const KERNEL_BUSY: c_int = 3;
 
 /// The widgets of the list, made at its first showing
 #[derive(Clone)]
@@ -362,7 +359,7 @@ pub fn ipynb_complete_reply(
 fn focused_code_view(t: &IpynbTab) -> Option<gtk4::TextView> {
     let focus = t.root.widget()?.root()?.focus()?;
     let index = t.views.index_of(&focus)? as c_uint;
-    if t.doc.borrow().cell_type(index) != IPYNB_CELL_CODE {
+    if t.doc.borrow().cell_type(index) != CellKind::Code {
         return None;
     }
     focus.downcast().ok()
@@ -375,7 +372,7 @@ fn with_kernel<R>(t: &IpynbTab, f: impl FnOnce(&IpynbKernel) -> R) -> Option<R> 
 }
 
 fn kernel_ready(t: &IpynbTab) -> bool {
-    with_kernel(t, |k| k.state()).is_some_and(|state| state == KERNEL_IDLE || state == KERNEL_BUSY)
+    with_kernel(t, |k| k.state()).is_some_and(|state| state == KernelState::Idle || state == KernelState::Busy)
 }
 
 /// Tab completes after a word, not at the start of a line or after a space

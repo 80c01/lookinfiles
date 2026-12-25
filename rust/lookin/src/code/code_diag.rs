@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::LspDiagnostic;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_events::emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
@@ -26,10 +27,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::{c_int, c_uint, CString};
 use std::rc::Rc;
-
-/// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING
-const SEVERITY_ERROR: c_int = 1;
-const SEVERITY_WARNING: c_int = 2;
 
 /// CodeDiagEntry: one diagnostic entry in a snapshot of all known
 /// diagnostics
@@ -181,7 +178,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
     }
     let lines = buf.line_count();
     for d in diags {
-        if d.severity == SEVERITY_ERROR && lines > 0 {
+        if d.severity == Severity::Error && lines > 0 {
             let ls = buf.iter_at_line(d.line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
             let mut le = ls;
             if !le.ends_line() {
@@ -210,9 +207,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
                 b.forward_char();
             }
         }
-        // Severity 0 (the NULL tag name of the C: nothing applied) or past
-        // 4: none
-        if a != b && (1..=4).contains(&d.severity) {
+        if a != b {
             buf.apply_tag_by_name(DIAG_TAGS[d.severity as usize], &a, &b);
         }
     }
@@ -269,7 +264,7 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
     if da.column != db.column {
         return da.column.wrapping_sub(db.column);
     }
-    da.severity.wrapping_sub(db.severity)
+    da.severity as c_int - db.severity as c_int
 }
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
@@ -297,8 +292,14 @@ pub fn code_diag_step(
     Some((chosen.line, chosen.column, chosen.clone()))
 }
 
-/// NAMES of the C ("(null)": the NULL of severity 0 printed by g_string_append_printf())
-const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"];
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+        Severity::Hint => "hint",
+    }
+}
 
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
@@ -320,7 +321,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
             }
         };
         o.extend_from_slice(b"**");
-        o.extend_from_slice(SEVERITY_NAMES.get(d.severity as usize).unwrap_or(&"(null)").as_bytes());
+        o.extend_from_slice(severity_name(d.severity).as_bytes());
         o.extend_from_slice(b"**");
         if let Some(source) = &d.source {
             o.extend_from_slice(b" (");
@@ -342,7 +343,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
 /// Most severe diagnostic covering 0-based line of tab as a single plain
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
-pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, c_int)> {
+pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, Severity)> {
     if line < 0 {
         return None;
     }
@@ -382,9 +383,9 @@ pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, c_in
 pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
     let (mut errors, mut warnings) = (0, 0);
     for d in tab_diags(app, tab) {
-        if d.severity == SEVERITY_ERROR {
+        if d.severity == Severity::Error {
             errors += 1;
-        } else if d.severity == SEVERITY_WARNING {
+        } else if d.severity == Severity::Warning {
             warnings += 1;
         }
     }

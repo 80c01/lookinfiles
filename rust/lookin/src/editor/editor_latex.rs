@@ -35,10 +35,15 @@ const INDENT_UNIT: &str = "    ";
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
-/// LatexPrefix
-const PREFIX_NONE: c_int = 0;
-const PREFIX_C_C: c_int = 1; // Emacs C-c
-const PREFIX_C_C_C_F: c_int = 2; // Emacs C-c C-f (font commands)
+/// The keys typed before a LaTeX command
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LatexPrefix {
+    None,
+    /// Emacs C-c
+    CtrlC,
+    /// Emacs C-c C-f (font commands)
+    CtrlCF,
+}
 
 /// State of one editor view (its data VIEW_KEY)
 struct LatexView {
@@ -48,7 +53,7 @@ struct LatexView {
     own: NameMarks,
     other: NameMarks,
     linked: Cell<bool>,
-    prefix: Cell<c_int>,
+    prefix: Cell<LatexPrefix>,
 }
 
 /// The marks around the name of a \begin or an \end, once made
@@ -538,19 +543,19 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         return false;
     }
     let lv = view_of(tab);
-    let prefix = lv.as_ref().map_or(PREFIX_NONE, |v| v.prefix.replace(PREFIX_NONE));
-    let wait_for = |p: c_int| {
+    let prefix = lv.as_ref().map_or(LatexPrefix::None, |v| v.prefix.replace(LatexPrefix::None));
+    let wait_for = |p: LatexPrefix| {
         if let Some(v) = &lv {
             v.prefix.set(p);
         }
     };
-    if prefix == PREFIX_C_C {
+    if prefix == LatexPrefix::CtrlC {
         if ctrl && is_letter(keyval, gdk::GDK_KEY_e) {
             emacs_ask(tab, true);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_m) {
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
-            wait_for(PREFIX_C_C_C_F);
+            wait_for(LatexPrefix::CtrlCF);
             mode_message(tab, c"C-c C-f-");
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as c_uint {
             close_env(tab);
@@ -563,7 +568,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         }
         return true;
     }
-    if prefix == PREFIX_C_C_C_F {
+    if prefix == LatexPrefix::CtrlCF {
         let name: Option<&[u8]> = if !ctrl {
             None
         } else if is_letter(keyval, gdk::GDK_KEY_b) {
@@ -591,7 +596,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         return close_on_enter(tab);
     }
     if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && lv.is_some() {
-        wait_for(PREFIX_C_C);
+        wait_for(LatexPrefix::CtrlC);
         mode_message(tab, c"C-c-");
         return true;
     }
@@ -789,7 +794,7 @@ pub fn editor_latex_attach(tab: &Tab) {
             own: NameMarks::default(),
             other: NameMarks::default(),
             linked: Cell::new(false),
-            prefix: Cell::new(PREFIX_NONE),
+            prefix: Cell::new(LatexPrefix::None),
         }),
     );
     VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));

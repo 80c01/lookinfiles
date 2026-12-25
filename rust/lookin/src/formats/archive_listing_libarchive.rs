@@ -1,10 +1,7 @@
 //! The formats of libarchive for archive_listing (`have_libarchive`): every
 //! archive it reads, and single compressed files through its raw format.
 
-use super::{
-    is_cancelled, ArchiveEntry, ArchiveListing, ENTRY_DIR, ENTRY_FILE, ENTRY_HARDLINK, ENTRY_OTHER, ENTRY_SYMLINK,
-    GZIP_TAR_MAX_US, INNER_HEAD,
-};
+use super::{is_cancelled, ArchiveEntry, ArchiveListing, EntryKind, GZIP_TAR_MAX_US, INNER_HEAD};
 use crate::gettext::{tr, N_};
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
@@ -248,21 +245,21 @@ pub(super) fn list(
     let start = gtk4::glib::monotonic_time();
     while let Some(e) = entry {
         let mut kind = match e.filetype {
-            AE_IFDIR => ENTRY_DIR,
-            AE_IFLNK => ENTRY_SYMLINK,
-            AE_IFREG => ENTRY_FILE,
-            _ => ENTRY_OTHER,
+            AE_IFDIR => EntryKind::Dir,
+            AE_IFLNK => EntryKind::Symlink,
+            AE_IFREG => EntryKind::File,
+            _ => EntryKind::Other,
         };
         if e.hardlink.is_some() {
-            kind = ENTRY_HARDLINK;
+            kind = EntryKind::Hardlink;
         }
         let target = match kind {
-            ENTRY_SYMLINK => e.symlink,
-            ENTRY_HARDLINK => e.hardlink,
+            EntryKind::Symlink => e.symlink,
+            EntryKind::Hardlink => e.hardlink,
             _ => None,
         };
         let path_utf8 = glib::make_valid(&e.name.unwrap_or_default());
-        let size = if kind == ENTRY_FILE { e.size as u64 } else { 0 };
+        let size = if kind == EntryKind::File { e.size as u64 } else { 0 };
         let link = target.map(|t| glib::make_valid(&t));
         l.add(
             max_entries,

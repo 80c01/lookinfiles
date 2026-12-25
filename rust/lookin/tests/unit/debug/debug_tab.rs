@@ -14,6 +14,8 @@ use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
+use lookin::debug::debug_tab::DebugOutput;
+use lookin::debug::debug_tab::DebugState;
 use lookin::debug::debug_tab::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -42,8 +44,8 @@ fn push(s: String) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
-fn act(action: c_int) {
-    push(format!("act {action};"));
+fn act(action: DebugAction) {
+    push(format!("act {};", action as c_int));
 }
 
 fn select_frame(index: c_uint) {
@@ -132,19 +134,19 @@ fn state() {
     assert!(!sensitive(pause));
     assert!(!sensitive(stop));
     assert!(!sensitive(entry));
-    debug_tab_set_state(f.app, DEBUG_STATE_RUNNING, Some(b"a <b> & c"));
+    debug_tab_set_state(f.app, DebugState::Running, Some(b"a <b> & c"));
     assert_eq!(status(page).label(), "<b>Running</b>  a &lt;b&gt; &amp; c");
     assert!(!sensitive(cont));
     assert!(sensitive(pause));
     assert!(!sensitive(over));
     assert!(sensitive(stop));
-    debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, Some(b""));
+    debug_tab_set_state(f.app, DebugState::Stopped, Some(b""));
     assert_eq!(status(page).label(), "<b>Paused</b>");
     assert!(sensitive(cont));
     assert!(!sensitive(pause));
     assert!(sensitive(over));
     assert!(sensitive(entry));
-    debug_tab_set_state(f.app, DEBUG_STATE_STARTING, None);
+    debug_tab_set_state(f.app, DebugState::Starting, None);
     assert_eq!(label_text(status(page)), "Starting…");
     // The buttons call the actions
     click(stop);
@@ -164,10 +166,10 @@ fn console() {
     debug_tab_show(f.app, false);
     let page = &page_of(&f);
     let buf = &console_buffer(page);
-    debug_tab_append(f.app, b"out\n", DEBUG_OUT_PROGRAM);
-    debug_tab_append(f.app, b"err\xff\n", DEBUG_OUT_ERROR);
-    debug_tab_append(f.app, b"info\n", DEBUG_OUT_INFO);
-    debug_tab_append(f.app, b"res\n", DEBUG_OUT_RESULT);
+    debug_tab_append(f.app, b"out\n", DebugOutput::Program);
+    debug_tab_append(f.app, b"err\xff\n", DebugOutput::Error);
+    debug_tab_append(f.app, b"info\n", DebugOutput::Info);
+    debug_tab_append(f.app, b"res\n", DebugOutput::Result);
     assert_eq!(buffer_text(buf, false), "out\nerr\u{fffd}\ninfo\nres\n");
     const TAGS: [Option<&str>; 4] = [None, Some("debug-error"), Some("debug-info"), Some("debug-result")];
     for (line, want) in TAGS.iter().enumerate() {
@@ -175,7 +177,7 @@ fn console() {
         assert_eq!(tags_at(buf, at), want.map(str::to_string).into_iter().collect::<Vec<_>>());
     }
     // An expression: echoed, evaluated, the entry emptied; none when empty
-    debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, None);
+    debug_tab_set_state(f.app, DebugState::Stopped, None);
     let entry = &nth::<gtk4::Entry>(page, 0);
     entry.set_text("x + 1");
     emit(entry, "activate");
@@ -191,11 +193,11 @@ fn console() {
     let len = 800000usize;
     let mut big = vec![b'a'; len];
     for _ in 0..3 {
-        debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
+        debug_tab_append(f.app, &big, DebugOutput::Program);
     }
     assert_eq!(buf.char_count(), 2400000);
     big[0] = b'z';
-    debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
+    debug_tab_append(f.app, &big, DebugOutput::Program);
     assert_eq!(buf.char_count(), 3200000 - 1024 * 1024);
     teardown(&f);
 }
@@ -258,14 +260,14 @@ fn close_reopen() {
     let app = f.app;
     debug_tab_show(app, true);
     let page = &app.debug_page.get().unwrap();
-    debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
+    debug_tab_append(app, b"kept\n", DebugOutput::Info);
     spin(30);
     assert!(debug_tab_close_shown(app));
     assert!(!app.debug_page.is_set());
     assert!(app.debug_parked_page.get().as_ref() == Some(page));
     assert_eq!(notebook(app).n_pages(), 1);
     assert!(!debug_tab_close_shown(app));
-    debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
+    debug_tab_append(app, b"more\n", DebugOutput::Info); // still written to
     debug_tab_reopen_closed(app);
     assert!(app.debug_page.get().as_ref() == Some(page));
     assert!(!app.debug_parked_page.is_set());

@@ -26,6 +26,7 @@ use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use lookin::core::disk_volumes::disk_volume_glyph;
+use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
@@ -502,7 +503,7 @@ fn rows() {
     take_log();
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
-    assert_ne!(kind, 0);
+    assert_ne!(kind, VolumeKind::System);
     assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), disk_volume_glyph(kind).to_str().unwrap());
 }
 

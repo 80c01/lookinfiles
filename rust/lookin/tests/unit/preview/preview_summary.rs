@@ -5,6 +5,7 @@ use crate::support::{cstr, Suite};
 use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
+use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::file_types::FileFamily;
 use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::Distro;
@@ -13,7 +14,7 @@ use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_summary::SummaryLine;
 use lookin::preview::preview_summary::*;
 use lookin::search::deep_search_store::SavedDeepSearch;
-use std::ffi::{c_int, c_long};
+use std::ffi::c_long;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -36,8 +37,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // DiskVolumeKind (core/disk_volumes.rs)
-const DISK_VOLUME_FIXED: c_int = 1;
-const DISK_VOLUME_REMOVABLE: c_int = 2;
 /// FileFamily::Code (core/file_types.rs)
 use lookin::search::deep_query::DEEP_KIND_FILES;
 
@@ -128,7 +127,7 @@ fn disk() {
         name: c"USB KEY".into(),
         path: Some(c"/media/ann/USB KEY".into()),
         device: Some(c"/dev/sdb1".into()),
-        kind: DISK_VOLUME_REMOVABLE,
+        kind: VolumeKind::Removable,
         can_mount: false,
         can_unmount: false,
         can_eject: true,
@@ -157,7 +156,7 @@ fn remote_disk() {
         fstype: b"xfs".to_vec(),
         size: 2000000000,
         avail: 1000000000,
-        kind: DISK_VOLUME_FIXED,
+        kind: VolumeKind::Fixed,
     };
     let s = text(preview_summary_remote_disk(Some(b"box"), Some(&d))).unwrap();
     assert!(s.contains("Disk: data\n"));

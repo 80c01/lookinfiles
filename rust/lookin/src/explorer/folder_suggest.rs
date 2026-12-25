@@ -11,9 +11,8 @@ use crate::explorer::nav_history::nav_history_recent;
 use crate::glib as g;
 use crate::search::fuzzy_match::fuzzy_match_score;
 use crate::widgets::path_suggest;
+use crate::widgets::path_suggest::{PathSuggest, PATH_SUGGEST_MAX};
 use std::rc::Rc;
-
-use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX};
 
 fn home() -> Vec<u8> {
     g::path_bytes(&gtk4::glib::home_dir()).into_owned()
@@ -73,7 +72,7 @@ fn add_recent(app: App, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
 /// Folder suggestions under `entry` (a GtkEntry); `app` the application,
 /// alive as long as it
 pub fn folder_suggest_attach(entry: &gtk4::Widget, app: App) {
-    path_suggest::attach(entry, PATH_SUGGEST_FOLDERS);
+    path_suggest::attach(entry, PathSuggest::Folders);
     path_suggest::set_extra(entry, Some(Rc::new(move |text, is_path| add_recent(app, text, is_path))));
 }
 

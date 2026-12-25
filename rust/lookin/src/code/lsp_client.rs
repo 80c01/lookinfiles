@@ -27,16 +27,21 @@ const READ_CHUNK: usize = 65536;
 const EXIT_DELAY_MS: u64 = 2000;
 
 // LspClientState
-const STARTING: c_int = 0;
-const READY: c_int = 1;
-const FAILED: c_int = 2;
+/// The state of a connection to a language server
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClientState {
+    #[default]
+    Starting,
+    Ready,
+    Failed,
+}
 
 /// Called with the answer to a request (None: an error, or no answer ever:
 /// the server failed); dropped unanswered when the request is cancelled or
 /// the client goes
 pub type LspResponseFunc = Box<dyn FnOnce(&LspClient, Option<&LspMessage>)>;
 /// Called when the client becomes ready or fails
-pub type LspStateFunc = Box<dyn Fn(&LspClient, c_int)>;
+pub type LspStateFunc = Box<dyn Fn(&LspClient, ClientState)>;
 /// Called with each notification and request of the server
 pub type LspNotifyFunc = Rc<dyn Fn(&LspClient, &LspMessage)>;
 /// Called with each request of the server: the JSON of its result (None:
@@ -64,7 +69,7 @@ struct Inner {
     output: gio::InputStream, // server stdout
     cancellable: gio::Cancellable,
     reader: RefCell<LspReader>,
-    state: Cell<c_int>,
+    state: Cell<ClientState>,
     caps: OnceCell<LspCapabilities>,
     root: Option<Vec<u8>>,
     program: Vec<u8>,
@@ -120,7 +125,7 @@ fn on_written(w: Rc<Writer>, res: Result<isize, gl::Error>) {
 }
 
 fn write_next(w: &Rc<Writer>) {
-    let failed = w.client.borrow().upgrade().is_some_and(|c| c.state.get() == FAILED);
+    let failed = w.client.borrow().upgrade().is_some_and(|c| c.state.get() == ClientState::Failed);
     if w.writing.get() || failed {
         return;
     }
@@ -151,8 +156,8 @@ impl LspClient {
     /// Write now, or once initialized
     fn send(&self, body: Vec<u8>) {
         match self.0.state.get() {
-            FAILED => {}
-            STARTING => self.0.queued.borrow_mut().push_back(body),
+            ClientState::Failed => {}
+            ClientState::Starting => self.0.queued.borrow_mut().push_back(body),
             _ => self.send_now(body),
         }
     }
@@ -162,11 +167,11 @@ impl LspClient {
 
 fn fail(c: &LspClient) {
     let inner = &c.0;
-    if inner.state.get() == FAILED {
+    if inner.state.get() == ClientState::Failed {
         return;
     }
     // Failed first: the answers below must not fail it again
-    inner.state.set(FAILED);
+    inner.state.set(ClientState::Failed);
     inner.cancellable.cancel();
     inner.writer.cancellable.cancel();
     // Pending answers will never come
@@ -176,7 +181,7 @@ fn fail(c: &LspClient) {
     }
     inner.queued.borrow_mut().clear();
     if let Some(on_state) = &inner.on_state {
-        on_state(c, FAILED);
+        on_state(c, ClientState::Failed);
     }
 }
 
@@ -190,14 +195,14 @@ fn on_initialized(c: &LspClient, msg: Option<&LspMessage>) {
     // Push an empty configuration so servers that wait for it (e.g. pyright)
     // finish workspace initialization and publish diagnostics
     c.send_now(lsp_notification("workspace/didChangeConfiguration", Some(b"{\"settings\":{}}")));
-    c.0.state.set(READY);
+    c.0.state.set(ClientState::Ready);
     loop {
         let body = c.0.queued.borrow_mut().pop_front();
         let Some(body) = body else { break };
         c.send_now(body);
     }
     if let Some(on_state) = &c.0.on_state {
-        on_state(c, READY);
+        on_state(c, ClientState::Ready);
     }
 }
 
@@ -248,7 +253,7 @@ fn on_read(c: &LspClient, res: Result<gl::Bytes, gl::Error>) {
     };
     c.0.reader.borrow_mut().feed(&bytes);
     drop(bytes);
-    while c.0.state.get() != FAILED {
+    while c.0.state.get() != ClientState::Failed {
         let next = c.0.reader.borrow_mut().next_message();
         let Some((mut body, _)) = next else { break };
         if let Some((local, remote)) = &c.0.map {
@@ -259,7 +264,7 @@ fn on_read(c: &LspClient, res: Result<gl::Bytes, gl::Error>) {
             handle(c, &msg);
         }
     }
-    if c.0.state.get() != FAILED {
+    if c.0.state.get() != ClientState::Failed {
         read_next(&c.0);
     }
 }
@@ -322,7 +327,7 @@ impl LspClient {
             output,
             cancellable: gio::Cancellable::new(),
             reader: RefCell::new(LspReader::new()),
-            state: Cell::new(STARTING),
+            state: Cell::new(ClientState::Starting),
             caps: OnceCell::new(),
             root: root.map(<[u8]>::to_vec),
             program: glib::basename(program).to_vec(),
@@ -364,13 +369,13 @@ impl LspClient {
     }
 
     /// LSP_CLIENT_STARTING, READY or FAILED
-    pub fn state(&self) -> c_int {
+    pub fn state(&self) -> ClientState {
         self.0.state.get()
     }
 
     /// The server's capabilities, once it is ready
     pub fn capabilities(&self) -> Option<&LspCapabilities> {
-        if self.0.state.get() == READY {
+        if self.0.state.get() == ClientState::Ready {
             self.0.caps.get()
         } else {
             None
@@ -393,7 +398,7 @@ impl LspClient {
     /// Send a request (sent once the server is initialized); func gets the
     /// answer. Returns its id, 0 when the client failed (func dropped).
     pub fn request(&self, method: &str, params: Option<&[u8]>, func: Option<LspResponseFunc>) -> i64 {
-        if self.0.state.get() == FAILED {
+        if self.0.state.get() == ClientState::Failed {
             return 0;
         }
         let id = self.add_pending(func);
@@ -421,7 +426,7 @@ impl LspClient {
     /// Open path with text on the server, or send its change (nothing when
     /// the text did not change)
     pub fn sync_document(&self, path: &[u8], text: &[u8]) {
-        if self.0.state.get() == FAILED {
+        if self.0.state.get() == ClientState::Failed {
             return;
         }
         let digest = gl::Checksum::new(gl::ChecksumType::Sha1).and_then(|mut sum| {
@@ -466,7 +471,7 @@ impl Drop for Inner {
     fn drop(&mut self) {
         self.cancellable.cancel();
         let w = self.writer.clone();
-        if self.state.get() == READY {
+        if self.state.get() == ClientState::Ready {
             let msgs = [lsp_request(self.next_id.get(), "shutdown", None), lsp_notification("exit", None)];
             for m in msgs {
                 if w.writing.get() {

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
@@ -18,9 +19,6 @@ const STYLE_KEYWORD: c_int = 14;
 const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const OUTLINE_KEYS: c_int = 0;
 const OUTLINE_ITEMS: c_int = 1;
-const TREE_OBJECT: c_int = 0;
-const TREE_ARRAY: c_int = 1;
-const TREE_VALUE: c_int = 2;
 
 /// What toml_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -255,7 +253,7 @@ impl Parser<'_> {
 
     /// The table or array row at path under parent (named key), made if
     /// missing
-    fn table_row(&mut self, parent: DataTreeNode, key: &[u8], path: &[u8], kind: c_int) -> DataTreeNode {
+    fn table_row(&mut self, parent: DataTreeNode, key: &[u8], path: &[u8], kind: DataKind) -> DataTreeNode {
         if let Some(&row) = self.rows.get(path) {
             return row;
         }
@@ -280,7 +278,7 @@ impl Parser<'_> {
                 path.push(b'.');
             }
             path.extend_from_slice(part);
-            row = self.table_row(row, part, &path, TREE_OBJECT);
+            row = self.table_row(row, part, &path, DataKind::Object);
         }
         row
     }
@@ -421,7 +419,7 @@ impl Parser<'_> {
         }
         let ch = self.cur();
         if ch == b'[' || ch == b'{' {
-            let kind = if ch == b'{' { TREE_OBJECT } else { TREE_ARRAY };
+            let kind = if ch == b'{' { DataKind::Object } else { DataKind::Array };
             let row = match (parent, self.tree.as_mut()) {
                 (Some(parent), Some(tree)) => Some(tree.add(parent, kind, Some(key), Some(path))),
                 _ => None,
@@ -446,7 +444,7 @@ impl Parser<'_> {
             } else {
                 STYLE_NUMBER
             };
-            let node = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+            let node = tree.add(parent, DataKind::Value, Some(key), Some(path));
             tree.set_value(node, word, style);
         }
         true
@@ -499,11 +497,11 @@ impl Parser<'_> {
             // array of tables)
             let under = self.walk_tables(section_row, &prefix, &parts, from, parts.len() - 1);
             let name = parts[parts.len() - 1].clone();
-            let mut r = self.table_row(under, &name, &path, if array { TREE_ARRAY } else { TREE_OBJECT });
+            let mut r = self.table_row(under, &name, &path, if array { DataKind::Array } else { DataKind::Object });
             if array {
                 let tree = self.tree.as_mut().expect("a tree");
                 let index = tree.n_children(r);
-                r = tree.add(r, TREE_OBJECT, Some(index.to_string().as_bytes()), Some(&indexed(&path, index)));
+                r = tree.add(r, DataKind::Object, Some(index.to_string().as_bytes()), Some(&indexed(&path, index)));
             }
             row = Some(r);
         }

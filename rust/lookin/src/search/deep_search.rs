@@ -20,21 +20,22 @@ use std::sync::Mutex;
 
 pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
 
-/// DeepSearchState
-pub const DEEP_SEARCH_RUNNING: c_int = 0;
-pub const DEEP_SEARCH_STOPPED: c_int = 2;
-pub const DEEP_SEARCH_FULL: c_int = 3;
-pub const DEEP_SEARCH_NO_FOLDER: c_int = 4;
+/// How a search ended
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SearchEnd {
+    #[default]
+    Running,
+    Done,
+    Stopped,
+    Full,
+    NoFolder,
+}
 
 const MAX_HITS: u64 = 1_000_000; // DEEP_SEARCH_MAX_HITS
 const MAX_COUNT: c_uint = 9999; // DEEP_SEARCH_MAX_COUNT
 const REMOTE_BATCH_FILES: usize = 256; // files whose content one grep searches
 
 // DeepSearchState
-const DONE: c_int = 1;
-const STOPPED: c_int = 2;
-const FULL: c_int = 3;
-const NO_FOLDER: c_int = 4;
 
 /// An entry found: its path, what it is and, when the content was
 /// searched, its matches (the first one: line and column from 0, the line
@@ -55,11 +56,11 @@ pub struct DeepHit {
     pub text: Option<CString>,
 }
 
-/// Where a search is: DEEP_SEARCH_RUNNING, then how it ended; its counters
+/// Where a search is: SearchEnd::Running, then how it ended; its counters
 /// and the folder being read
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepSearchProgress {
-    pub state: c_int,
+    pub state: SearchEnd,
     pub dirs: u64,
     pub entries: u64,
     pub searched: u64,
@@ -150,19 +151,19 @@ impl DeepSearch {
                             &self.query.content_opts,
                         );
                     }
-                    let mut end = DONE;
+                    let mut end = SearchEnd::Done;
                     let mut todo = VecDeque::new();
                     todo.push_front(DirTodo { path: root, depth: 1 });
                     while let Some(dir) = todo.pop_front() {
                         let go_on = !r.cancelled() && read_dir(&mut r, &dir, &mut todo);
                         if !go_on {
-                            end = if r.cancelled() { STOPPED } else { FULL };
+                            end = if r.cancelled() { SearchEnd::Stopped } else { SearchEnd::Full };
                             break;
                         }
                     }
                     end
                 }
-                _ => NO_FOLDER,
+                _ => SearchEnd::NoFolder,
             }
         };
         let mut shared = r.lock();
@@ -472,10 +473,10 @@ fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, b
 }
 
 /// The search of a remote folder (vfs_is_remote())
-fn run_remote(r: &Run) -> c_int {
+fn run_remote(r: &Run) -> SearchEnd {
     let s = r.s;
     let cmd = deep_remote_find_command(&s.query);
-    let Ok(mut proc_) = vfs_spawn_process(s.root.to_bytes(), &cmd) else { return NO_FOLDER };
+    let Ok(mut proc_) = vfs_spawn_process(s.root.to_bytes(), &cmd) else { return SearchEnd::NoFolder };
     let _ = proc_.stdin().close(None::<&Cancellable>);
     let input = gtk4::gio::DataInputStream::new(&proc_.stdout());
     let mut excluded = HashSet::new();
@@ -508,12 +509,12 @@ fn run_remote(r: &Run) -> c_int {
     proc_.wait();
     drop(proc_);
     if r.cancelled() {
-        STOPPED
+        SearchEnd::Stopped
     } else if !go_on {
-        FULL
+        SearchEnd::Full
     } else if entered {
-        DONE
+        SearchEnd::Done
     } else {
-        NO_FOLDER
+        SearchEnd::NoFolder
     }
 }

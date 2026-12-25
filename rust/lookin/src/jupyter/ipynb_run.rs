@@ -6,6 +6,7 @@ use crate::core::ssh_session::ssh_session_argv;
 use crate::gettext::tr_static_cstr;
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
 use crate::jupyter::ipynb_doc::*;
+use crate::jupyter::ipynb_kernel::KernelState;
 use crate::jupyter::ipynb_kernel::*;
 use crate::jupyter::ipynb_python;
 use crate::jupyter::ipynb_save::{dialog_body, dialog_label, path_display};
@@ -13,7 +14,8 @@ use crate::jupyter::ipynb_select::{ipynb_select_clear, ipynb_select_range};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-use crate::widgets::path_suggest::{self, PATH_SUGGEST_PROGRAMS};
+use crate::widgets::path_suggest::PathSuggest;
+use crate::widgets::path_suggest::{self};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
@@ -25,25 +27,20 @@ const BRIDGE_RESOURCE: &str = "/org/lookin/jupyter/ipynb_bridge.py";
 const TIMING_TICK_MS: u64 = 100;
 
 // IpynbKernelState
-const KERNEL_OFF: c_int = 0;
-const KERNEL_STARTING: c_int = 1;
-const KERNEL_IDLE: c_int = 2;
-const KERNEL_BUSY: c_int = 3;
-const KERNEL_DEAD: c_int = 4;
 
 /// The tab's kernel (set by ensure_kernel())
 fn kernel(t: &IpynbTab) -> Option<Rc<IpynbKernel>> {
     t.kernel.borrow().clone()
 }
 
-/// The state of the tab's kernel (KERNEL_OFF without one)
-fn kernel_state(t: &IpynbTab) -> c_int {
-    kernel(t).map_or(KERNEL_OFF, |k| k.state())
+/// The state of the tab's kernel (KernelState::Off without one)
+fn kernel_state(t: &IpynbTab) -> KernelState {
+    kernel(t).map_or(KernelState::Off, |k| k.state())
 }
 
 /// A kernel that runs (or starts)
 fn kernel_on(t: &IpynbTab) -> bool {
-    kernel_state(t) != KERNEL_OFF
+    kernel_state(t) != KernelState::Off
 }
 
 /// The kernel goes (stopped once nothing uses it)
@@ -166,7 +163,7 @@ fn set_sensitive(button: &W<gtk4::Button>, on: bool) {
 fn update_kernel_label(t: &IpynbTab) {
     let state = kernel_state(t);
     let Some(label) = t.kernel_state.opt() else { return };
-    if let (KERNEL_OFF, Some(error)) = (state, t.kernel_error.string()) {
+    if let (KernelState::Off, Some(error)) = (state, t.kernel_error.string()) {
         label.set_text(&error);
         label.add_css_class("ipynb-error");
         label.set_tooltip_text(Some(&t.kernel_details.string().unwrap_or(error)));
@@ -177,14 +174,14 @@ fn update_kernel_label(t: &IpynbTab) {
     label.remove_css_class("ipynb-error");
     let has_kernel = t.doc.borrow().kernel().is_some();
     let text = match state {
-        KERNEL_STARTING => tr_text("Kernel starting…"),
-        KERNEL_IDLE => tr_text("Kernel idle"),
-        KERNEL_BUSY => tr_text("Kernel busy"),
-        KERNEL_DEAD => tr_text("Kernel died"),
+        KernelState::Starting => tr_text("Kernel starting…"),
+        KernelState::Idle => tr_text("Kernel idle"),
+        KernelState::Busy => tr_text("Kernel busy"),
+        KernelState::Dead => tr_text("Kernel died"),
         _ if has_kernel => tr_text("Kernel not started"),
         _ => tr_text("No kernel"),
     };
-    let on = state != KERNEL_OFF;
+    let on = state != KernelState::Off;
     let where_ = match t.kernel_host.string() {
         Some(host) if on => fmt(tr_static_cstr("%1$s on %2$s"), &[&text, &host]),
         _ => text,
@@ -199,7 +196,7 @@ fn update_kernel_label(t: &IpynbTab) {
         label.set_text(&where_);
     }
     label.set_tooltip_text(Some(python.as_str()).filter(|p| !p.is_empty()));
-    set_sensitive(&t.interrupt_button, on && state != KERNEL_DEAD);
+    set_sensitive(&t.interrupt_button, on && state != KernelState::Dead);
     set_sensitive(&t.restart_button, on);
 }
 
@@ -237,9 +234,9 @@ fn forget_running(t: &IpynbTab) {
 
 // --- Kernel events ---
 
-fn on_state(t: &IpynbTab, state: c_int) {
+fn on_state(t: &IpynbTab, state: KernelState) {
     update_kernel_label(t);
-    if state == KERNEL_DEAD || state == KERNEL_OFF {
+    if state == KernelState::Dead || state == KernelState::Off {
         forget_running(t);
     }
 }
@@ -668,7 +665,7 @@ fn suggest_pythons(t: &IpynbTab, entry: &gtk4::Entry) {
         .iter()
         .map(|python| crate::core::folder_complete::tilde(python, Some(&home)))
         .collect();
-    path_suggest::attach(entry, PATH_SUGGEST_PROGRAMS);
+    path_suggest::attach(entry, PathSuggest::Programs);
     path_suggest::set_extra(
         entry,
         Some(Rc::new(move |text: &[u8], is_path: bool| found_pythons(&found, text, is_path))),
@@ -845,11 +842,11 @@ pub fn ipynb_run_cell(t: &IpynbTab, index: c_uint) {
         return;
     }
     let kind = t.doc.borrow().cell_type(index);
-    if kind == IPYNB_CELL_MARKDOWN {
+    if kind == CellKind::Markdown {
         ipynb_tab_render_cell(t, index); // running a Markdown cell renders it
         return;
     }
-    if kind != IPYNB_CELL_CODE {
+    if kind != CellKind::Code {
         return;
     }
     let key = t.doc.borrow().cell_key(index);
@@ -891,7 +888,7 @@ pub fn ipynb_run_advance(t: &IpynbTab) {
     let next = ipynb_fold_step(t, last, 1);
     if next == last {
         let n = t.doc.borrow().n_cells() as c_uint;
-        ipynb_tab_insert_cell(t, n, IPYNB_CELL_CODE);
+        ipynb_tab_insert_cell(t, n, CellKind::Code);
     } else {
         ipynb_tab_focus_cell(t, next);
     }

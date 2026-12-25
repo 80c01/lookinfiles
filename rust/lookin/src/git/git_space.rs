@@ -5,17 +5,16 @@ use crate::core::disk_remote::{DiskKind, DiskStat};
 use crate::core::disk_scan::{DiskScan, DiskTally, DiskTree, NodeId};
 use crate::core::vfs::vfs_is_remote;
 use crate::git::git_remote::{git_remote_list_files_by_kind, git_remote_top};
+use crate::git::git_utils::FileTracking;
 use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 use crate::glib::{self, cstring};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 /// GIT_SPACE_TOP
 const TOP: usize = 10;
-/// GitFileKind
-const FILE_TRACKED: c_int = 0;
 
 /// A file or a folder of a work tree, and its room
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,7 +114,7 @@ fn cancelled(c: &Ctx) -> bool {
 
 /// A file of the work tree listed: rel below the top, its kind; false to
 /// stop (cancelled)
-fn file_found(c: &mut Ctx, rel: &[u8], kind: c_int) -> bool {
+fn file_found(c: &mut Ctx, rel: &[u8], kind: FileTracking) -> bool {
     if cancelled(c) {
         return false;
     }
@@ -160,13 +159,13 @@ fn file_found(c: &mut Ctx, rel: &[u8], kind: c_int) -> bool {
         return true;
     }
     let size = st.size;
-    let t = if kind == FILE_TRACKED { &mut sp.tracked } else { &mut sp.untracked };
+    let t = if kind == FileTracking::Tracked { &mut sp.tracked } else { &mut sp.untracked };
     t.size = t.size.wrapping_add(size);
     if regular {
         t.count += 1;
     }
     add_holders(&mut c.holders, r);
-    if kind == FILE_TRACKED && regular && size > 0 {
+    if kind == FileTracking::Tracked && regular && size > 0 {
         keep_largest(&mut sp.tracked_top, GitSpaceEntry { path: full, size, count: 1, dir: false });
     }
     c.listed.insert(r.to_vec());

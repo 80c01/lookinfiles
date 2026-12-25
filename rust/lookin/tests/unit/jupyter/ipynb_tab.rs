@@ -37,7 +37,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN};
+use lookin::jupyter::ipynb_doc::CellKind;
 
 thread_local! {
     static APP: Cell<Option<App>> = const { Cell::new(None) };
@@ -277,7 +277,7 @@ fn cells() {
     assert!(t.dirty.get());
     assert_eq!(label_text(t.status.w()), "Modified");
     // A cell inserted: built again once idle, the new cell current
-    ipynb_tab_insert_cell(&t, 1, IPYNB_CELL_MARKDOWN);
+    ipynb_tab_insert_cell(&t, 1, CellKind::Markdown);
     assert_eq!(t.doc.borrow().n_cells(), 5);
     assert_ne!(t.rebuild_source.get(), 0);
     assert_eq!(t.views.len(), 4);
@@ -310,7 +310,7 @@ fn keys() {
     assert!(send_key(root(&t), true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
     spin(60);
     assert_eq!(t.views.len(), 5);
-    assert_eq!(t.doc.borrow().cell_type(2), { IPYNB_CELL_CODE });
+    assert_eq!(t.doc.borrow().cell_type(2), { CellKind::Code });
     assert_eq!(t.current.get(), 2);
     // Alt+Shift+Enter: above
     assert!(send_key(root(&t), true, gd::GDK_KEY_KP_Enter, gd::GDK_ALT_MASK | gd::GDK_SHIFT_MASK));

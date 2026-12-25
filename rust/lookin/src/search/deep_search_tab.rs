@@ -20,10 +20,9 @@ use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ctr_static_cstr, ntr, tr};
 use crate::glib::{printf_f, printf_s, printf_strs, printf_u};
 use crate::search::deep_query::DeepQuery;
+use crate::search::deep_search::SearchEnd;
+use crate::search::deep_search::DEEP_SEARCH_MAX_HITS;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
-use crate::search::deep_search::{
-    DEEP_SEARCH_FULL, DEEP_SEARCH_MAX_HITS, DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_RUNNING, DEEP_SEARCH_STOPPED,
-};
 use crate::search::deep_search_charts::{deep_search_charts_new, DeepSearchCharts, DeepSearchRange};
 use crate::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
 use crate::search::deep_search_preview::{
@@ -269,17 +268,17 @@ fn show_progress(dt: &DeepSearchTab, search: Option<&DeepSearch>, done: bool) {
     let time = format_duration(glib::monotonic_time() - dt.started.get());
     s.extend_from_slice(" · ".as_bytes());
     s.extend_from_slice(&time);
-    match if done { p.state } else { DEEP_SEARCH_RUNNING } {
-        DEEP_SEARCH_STOPPED => {
+    match if done { p.state } else { SearchEnd::Running } {
+        SearchEnd::Stopped => {
             s.extend_from_slice(" · ".as_bytes());
             s.extend_from_slice(tr("stopped before the end").to_bytes());
         }
-        DEEP_SEARCH_FULL => {
+        SearchEnd::Full => {
             s.extend_from_slice(" · ".as_bytes());
             // TRANSLATORS: %u is the most results kept
             s.extend_from_slice(&printf_u(&tr("stopped at %u results"), &[DEEP_SEARCH_MAX_HITS]));
         }
-        DEEP_SEARCH_NO_FOLDER => s = tr("The folder cannot be read").to_bytes().to_vec(),
+        SearchEnd::NoFolder => s = tr("The folder cannot be read").to_bytes().to_vec(),
         _ => {}
     }
     set_status(dt, Some(s));

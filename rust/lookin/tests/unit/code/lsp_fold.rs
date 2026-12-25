@@ -2,9 +2,9 @@
 //! parsed (sorted, one per line, clamped, the kinds).
 
 use crate::support::Suite;
+use lookin::code::fold_ranges::FoldKind;
 use lookin::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use lookin::formats::json_view::JsonValue;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_fold",
@@ -14,8 +14,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // FoldKind (code/fold_ranges.rs)
-const FOLD_KIND_COMMENT: c_int = 1;
-const FOLD_KIND_IMPORTS: c_int = 2;
 
 fn parse(json: &str) -> Box<JsonValue> {
     JsonValue::parse(json.as_bytes()).expect("JSON")
@@ -35,13 +33,13 @@ fn parse_case() {
     let a = &items[0];
     assert_eq!(a.start, 0);
     assert_eq!(a.end, 2);
-    assert_eq!(a.kind, FOLD_KIND_COMMENT);
+    assert_eq!(a.kind, FoldKind::Comment);
     let b = &items[1];
     assert_eq!(b.start, 4);
     assert_eq!(b.end, 9); // the longest of the same line
     let c = &items[2];
     assert_eq!(c.end, 19); // clamped
-    assert_eq!(c.kind, FOLD_KIND_IMPORTS);
+    assert_eq!(c.kind, FoldKind::Imports);
 }
 
 fn null() {

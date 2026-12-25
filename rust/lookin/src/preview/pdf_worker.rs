@@ -12,6 +12,7 @@ use crate::glib::{make_valid, printf_strs, take, FALSE};
 use crate::gtk_glue::set_data_full;
 use crate::preview::pdf_text::{PageText, Rect};
 use crate::preview::ps_convert::ps_convert_to_pdf;
+use crate::preview::ps_convert::PsSource;
 use gtk4::cairo;
 use gtk4::gdk;
 use gtk4::gio;
@@ -31,7 +32,6 @@ const MAX_BOOKMARKS: usize = 2000;
 pub(crate) use crate::core::app_types::PREVIEW_BYTES;
 use crate::widgets::minimap::MINIMAP_TEXTURE_SOURCE;
 const MINIMAP_SOURCE_WIDTH: c_int = 2 * crate::widgets::minimap_render::MINIMAP_WIDTH;
-use crate::preview::ps_convert::{PS_SOURCE_DVI, PS_SOURCE_POSTSCRIPT};
 /// PopplerActionType, PopplerDestType (poppler-action.h)
 const POPPLER_ACTION_GOTO_DEST: c_int = 2;
 const POPPLER_DEST_NAMED: c_int = 9;
@@ -376,8 +376,8 @@ impl Task {
 
         let open_path = if let Some(ps_source) = sniff_ps_source(&self.full, &self.name) {
             self.converted = true;
-            self.is_dvi = ps_source == PS_SOURCE_DVI;
-            if self.render_raw && ps_source == PS_SOURCE_POSTSCRIPT {
+            self.is_dvi = ps_source == PsSource::Dvi;
+            if self.render_raw && ps_source == PsSource::Postscript {
                 // Text mode: the PostScript source itself
                 self.page_texts = Some(vec![read_source_head(&self.full).unwrap_or_default()]);
                 self.total_pages = 1;
@@ -531,17 +531,17 @@ fn read_head(full: &[u8], max: usize) -> Option<Vec<u8>> {
 }
 
 /// PostScript or DVI (from the content, then the name): None for a real PDF
-fn sniff_ps_source(full: &[u8], name: &[u8]) -> Option<c_int> {
+fn sniff_ps_source(full: &[u8], name: &[u8]) -> Option<PsSource> {
     let head = read_head(full, 16).unwrap_or_default();
     let len = head.len();
     if head.starts_with(b"%PDF-") {
         return None;
     }
     if head_is_dvi(name, &head) || (len == 0 && is_dvi_file(name)) {
-        return Some(PS_SOURCE_DVI);
+        return Some(PsSource::Dvi);
     }
     if head_is_postscript(&head) || (len == 0 && is_postscript_file(name)) {
-        return Some(PS_SOURCE_POSTSCRIPT);
+        return Some(PsSource::Postscript);
     }
     None
 }

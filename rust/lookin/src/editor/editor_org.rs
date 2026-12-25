@@ -40,7 +40,7 @@ const FOLD_TAG: &CStr = c"org_folded";
 const GLOBAL_STATE_KEY: &str = "org_editor_global_fold";
 
 use crate::org::org_doc::{ORG_FOLD_DRAWER, ORG_FOLD_HEADING, ORG_FOLD_NONE};
-use crate::org::org_time::{ORG_TS_FIELD_DAY, ORG_TS_FIELD_MINUTE};
+use crate::org::org_time::StampField;
 
 fn key(k: c_int) -> c_uint {
     k as c_uint
@@ -604,8 +604,8 @@ fn cmd_timestamp_shift(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, 
     let Some((s, e, mut ts)) = org_time::org_timestamp_find(line, b) else {
         return false;
     };
-    let f = if a.ch == b'd' { ORG_TS_FIELD_DAY } else { org_time::org_timestamp_field_at(&ts, b - s) };
-    org_time::org_timestamp_add(&mut ts, f, if f == ORG_TS_FIELD_MINUTE { 5 * a.arg } else { a.arg });
+    let f = if a.ch == b'd' { StampField::Day } else { org_time::org_timestamp_field_at(&ts, b - s) };
+    org_time::org_timestamp_add(&mut ts, f, if f == StampField::Minute { 5 * a.arg } else { a.arg });
     let t = org_time::org_timestamp_format(&ts);
     let nl = [&line[..s as usize], &t, &line[e as usize..]].concat();
     l[p.line as usize] = nl;

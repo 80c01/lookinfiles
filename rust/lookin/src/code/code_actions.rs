@@ -7,9 +7,10 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
+use crate::code::code_intel::IntelFeature;
 use crate::code::code_intel::{
     code_intel_code_actions, code_intel_execute_command, code_intel_format, code_intel_resolve_action,
-    code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT, CODE_INTEL_FORMAT_RANGE,
+    code_intel_supports,
 };
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
@@ -119,11 +120,11 @@ pub fn code_actions_format(app: App, tab: &Tab, whole: bool, message: CodeNavMes
     let Some((buffer, _, _)) = j.widgets() else { return };
     let bounds = if !whole { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
-    let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE);
+    let range = selection && code_intel_supports(app, tab, IntelFeature::FormatRange);
     let cannot = || tr("Formatting requires a running language server that formats this file");
-    if !range && !code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
+    if !range && !code_intel_supports(app, tab, IntelFeature::Format) {
         if let Some(message) = message {
-            let text = if selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
+            let text = if selection && code_intel_supports(app, tab, IntelFeature::Format) {
                 tr("The language server formats whole files only")
             } else {
                 cannot()
@@ -332,7 +333,7 @@ pub fn code_actions_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let job = Job { app, tab: Rc::downgrade(tab), message, range: false };
     let Some((buf, Some(_), Some(_))) = job.widgets() else { return };
     let cannot = || tr("Code actions require a running language server");
-    if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
+    if !code_intel_supports(app, tab, IntelFeature::CodeActions) {
         if let Some(message) = message {
             message(tab, &cannot());
         }

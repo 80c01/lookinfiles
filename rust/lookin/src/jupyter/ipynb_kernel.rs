@@ -20,11 +20,16 @@ const ERR_WAIT_MS: u64 = 500; // after the end of its stdout, for the rest of it
 const ERR_CHUNK: usize = 1024; // one read of its stderr
 
 // IpynbKernelState
-const OFF: c_int = 0;
-const STARTING: c_int = 1;
-const IDLE: c_int = 2;
-const BUSY: c_int = 3;
-const DEAD: c_int = 4;
+/// The state of a kernel
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KernelState {
+    #[default]
+    Off,
+    Starting,
+    Idle,
+    Busy,
+    Dead,
+}
 
 /// A callback of a cell and some text
 pub type CellText = Box<dyn Fn(c_uint, &[u8])>;
@@ -39,7 +44,7 @@ pub type Completed = Box<dyn Fn(c_uint, &[Vec<u8>], &[Vec<u8>], c_int, c_int)>;
 #[derive(Default)]
 pub struct IpynbKernelCallbacks {
     /// The new IpynbKernelState
-    pub state_changed: Option<Box<dyn Fn(c_int)>>,
+    pub state_changed: Option<Box<dyn Fn(KernelState)>>,
     pub started: Option<Started>,
     /// A code ("exited", "no-kernel", "command"...) and a message
     pub failed: Option<Box<dyn Fn(&[u8], &[u8])>>,
@@ -89,7 +94,7 @@ struct Io {
 struct Inner {
     cb: IpynbKernelCallbacks,
     freed: Cell<bool>, // the owner let go: no more callbacks
-    state: Cell<c_int>,
+    state: Cell<KernelState>,
     cancel: gio::Cancellable,
     io: RefCell<Io>,
 }
@@ -105,7 +110,7 @@ impl Drop for IpynbKernel {
     }
 }
 
-fn set_state(k: &Inner, state: c_int) {
+fn set_state(k: &Inner, state: KernelState) {
     if k.state.get() == state {
         return;
     }
@@ -255,10 +260,10 @@ fn handle_event(k: &Inner, line: &[u8]) {
     let live = !k.freed.get();
     match ev.as_deref() {
         Some(b"status") => match member_string(&v, b"state").as_deref() {
-            Some(b"starting") => set_state(k, STARTING),
-            Some(b"idle") => set_state(k, IDLE),
-            Some(b"busy") => set_state(k, BUSY),
-            Some(b"dead") => set_state(k, DEAD),
+            Some(b"starting") => set_state(k, KernelState::Starting),
+            Some(b"idle") => set_state(k, KernelState::Idle),
+            Some(b"busy") => set_state(k, KernelState::Busy),
+            Some(b"dead") => set_state(k, KernelState::Dead),
             _ => {}
         },
         Some(b"started") => {
@@ -275,7 +280,7 @@ fn handle_event(k: &Inner, line: &[u8]) {
             let code = member_string(&v, b"code");
             let message = member_string(&v, b"message");
             if code.as_deref() != Some(b"command") {
-                set_state(k, OFF);
+                set_state(k, KernelState::Off);
             }
             failed(k, code.as_deref().unwrap_or(b"start"), message.as_deref());
         }
@@ -342,8 +347,8 @@ fn exited(k: &Inner) {
     if let Some(wait) = wait {
         wait.remove(); // its reference goes with it (the caller holds one)
     }
-    let was_on = k.state.get() != OFF;
-    set_state(k, OFF);
+    let was_on = k.state.get() != KernelState::Off;
+    set_state(k, KernelState::Off);
     k.io.borrow_mut().input = None;
     if !was_on {
         return;
@@ -450,14 +455,14 @@ impl IpynbKernel {
         IpynbKernel(Rc::new(Inner {
             cb: callbacks,
             freed: Cell::new(false),
-            state: Cell::new(OFF),
+            state: Cell::new(KernelState::Off),
             cancel: gio::Cancellable::new(),
             io: RefCell::new(Io::default()),
         }))
     }
 
     /// The IpynbKernelState
-    pub fn state(&self) -> c_int {
+    pub fn state(&self) -> KernelState {
         self.0.state.get()
     }
 
@@ -487,7 +492,7 @@ impl IpynbKernel {
             io.err = proc_.stderr_pipe();
             io.proc_ = Some(proc_);
         }
-        set_state(k, STARTING);
+        set_state(k, KernelState::Starting);
         send(k, b"start", &[(b"kernel", Arg::Str(kernel_name)), (b"cwd", Arg::Str(cwd))]);
         read_line(k);
         read_err(k);

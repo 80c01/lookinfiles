@@ -17,6 +17,7 @@ use gtk4::{
     Align, ContentFit, EventControllerScroll, EventControllerScrollFlags, Grid, Label, Orientation, Picture,
     PolicyType, PropagationPhase, ScrolledWindow, TextView, Viewport, Widget, Window,
 };
+use lookin::jupyter::ipynb_doc::OutputKind;
 use lookin::jupyter::ipynb_output::{ipynb_output_new, IpynbOutput};
 
 pub const SUITE: Suite = Suite {
@@ -28,10 +29,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbOutputKind of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{
-    IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH,
-    IPYNB_OUTPUT_TEXT,
-};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -49,12 +46,12 @@ fn window_box() -> (Window, ScrolledWindow, gtk4::Box) {
 }
 
 /// The widget of an output of kind, with text or an image, not packed
-fn output(bx: &gtk4::Box, kind: i32, text: Option<&[u8]>, image: Option<Bytes>) -> Widget {
+fn output(bx: &gtk4::Box, kind: OutputKind, text: Option<&[u8]>, image: Option<Bytes>) -> Widget {
     let o = IpynbOutput { kind, result: false, text: text.map(<[u8]>::to_vec), image, mime: None };
     ipynb_output_new(&o, bx.upcast_ref(), None)
 }
 
-fn make(bx: &gtk4::Box, kind: i32, text: &str) -> Widget {
+fn make(bx: &gtk4::Box, kind: OutputKind, text: &str) -> Widget {
     let w = output(bx, kind, Some(text.as_bytes()), None);
     bx.append(&w);
     w
@@ -74,7 +71,7 @@ fn text() {
         return;
     }
     let (win, _outer, bx) = window_box();
-    let l: Label = to(make(&bx, IPYNB_OUTPUT_TEXT, "a\nb"));
+    let l: Label = to(make(&bx, OutputKind::Text, "a\nb"));
     assert_eq!(l.text(), "a\nb");
     assert!(has_class(&l, "ipynb-output"));
     assert!(!has_class(&l, "ipynb-error"));
@@ -84,7 +81,7 @@ fn text() {
     assert!(!l.is_focusable());
     assert_eq!(l.xalign(), 0.0);
     // "bad \xff": not UTF-8
-    let l = output(&bx, IPYNB_OUTPUT_ERROR, Some(b"bad \xff"), None);
+    let l = output(&bx, OutputKind::Error, Some(b"bad \xff"), None);
     bx.append(&l);
     assert!(has_class(&l, "ipynb-error"));
     assert!(label_text(&l).starts_with("bad "));
@@ -97,7 +94,7 @@ fn png(w: i32, h: i32) -> Bytes {
 }
 
 fn image_of(bx: &gtk4::Box, image: Bytes) -> Widget {
-    output(bx, IPYNB_OUTPUT_IMAGE, None, Some(image))
+    output(bx, OutputKind::Image, None, Some(image))
 }
 
 fn image_math() {
@@ -113,7 +110,7 @@ fn image_math() {
     assert_eq!(image_of(&bx, png(4, 900)).size_request().1, 480);
     let p = image_of(&bx, Bytes::from_static(b"nope"));
     assert_eq!(label_text(&p), "(image not shown)");
-    let p: Picture = to(make(&bx, IPYNB_OUTPUT_MATH, "x^2"));
+    let p: Picture = to(make(&bx, OutputKind::Math, "x^2"));
     assert_eq!(tooltip(&p).as_deref(), Some("x^2"));
     let h = p.size_request().1;
     assert_eq!(h, p.paintable().unwrap().intrinsic_height());
@@ -126,7 +123,7 @@ fn rich() {
         return;
     }
     let (win, _outer, bx) = window_box();
-    let f = make(&bx, IPYNB_OUTPUT_HTML, "<p>Hello <b>world</b></p>\n\n<p>Two</p>\n\n\n");
+    let f = make(&bx, OutputKind::Html, "<p>Hello <b>world</b></p>\n\n<p>Two</p>\n\n\n");
     assert_eq!(to::<ScrolledWindow>(f.clone()).policy(), (PolicyType::External, PolicyType::Never));
     let text = view_text(&f);
     assert!(text.starts_with("Hello world"), "{text}");
@@ -135,7 +132,7 @@ fn rich() {
     assert!(has_class(&view, "ipynb-rich-output"));
     assert!(!view.is_editable());
     assert!(!view.is_focusable());
-    let f = make(&bx, IPYNB_OUTPUT_MARKDOWN, "# Title\n\nsome *text*\n\n");
+    let f = make(&bx, OutputKind::Markdown, "# Title\n\nsome *text*\n\n");
     assert!(view_text(&f).ends_with("some text"));
     win.destroy();
 }
@@ -160,7 +157,7 @@ fn table() {
         html += &format!("<tr><th>{i}</th><td>1</td><td>2</td></tr>");
     }
     html += "</tbody></table>";
-    let shown = make(&bx, IPYNB_OUTPUT_HTML, &html);
+    let shown = make(&bx, OutputKind::Html, &html);
     assert!(is::<gtk4::Box>(&shown));
     assert_eq!(children(&shown).len(), 2);
     assert_eq!(view_text(&first(&shown)), "before");
@@ -203,11 +200,11 @@ fn wheel() {
     }
     let (win, outer, bx) = window_box();
     for _ in 0..20 {
-        make(&bx, IPYNB_OUTPUT_TEXT, "line\nline\nline");
+        make(&bx, OutputKind::Text, "line\nline\nline");
     }
-    let f = make(&bx, IPYNB_OUTPUT_MARKDOWN, "text");
+    let f = make(&bx, OutputKind::Markdown, "text");
     for _ in 0..20 {
-        make(&bx, IPYNB_OUTPUT_TEXT, "line\nline\nline");
+        make(&bx, OutputKind::Text, "line\nline\nline");
     }
     spin(500);
     // Its own: vertical only, in the capture phase (not the scrolled window's)

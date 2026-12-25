@@ -15,9 +15,10 @@ use crate::support::display::no_display;
 use crate::support::{setenv, skip, Suite};
 use gtk4::prelude::*;
 use gtk4::{glib, MediaFile, MediaStream};
+use lookin::media::media_player::MediaTrack;
 use lookin::media::media_player::{
     media_player_connect_tracks_changed, media_player_cycle_track, media_player_get_track, media_player_new,
-    media_player_set_track, media_player_subtitle, media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
+    media_player_set_track, media_player_subtitle, media_player_track_labels,
 };
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
@@ -60,14 +61,14 @@ fn file(s: &MediaStream) -> &MediaFile {
     s.downcast_ref().expect("a media file")
 }
 
-fn joined(s: &MediaStream, kind: c_int) -> String {
+fn joined(s: &MediaStream, kind: MediaTrack) -> String {
     match media_player_track_labels(s, kind) {
         Some(v) => v.join("|"),
         None => "(null)".to_string(),
     }
 }
 
-fn assert_labels(s: &MediaStream, kind: c_int, expected: &str) {
+fn assert_labels(s: &MediaStream, kind: MediaTrack, expected: &str) {
     assert_eq!(joined(s, kind), expected);
 }
 
@@ -83,16 +84,16 @@ fn no_file() {
     assert!(file(s).file().is_none());
     #[cfg(have_gstreamer)]
     {
-        assert_labels(s, MEDIA_TRACK_AUDIO, "");
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
+        assert_labels(s, MediaTrack::Audio, "");
+        assert_labels(s, MediaTrack::Subtitle, "");
     }
     #[cfg(not(have_gstreamer))]
-    assert_labels(s, MEDIA_TRACK_AUDIO, "(null)");
-    assert_eq!(media_player_get_track(s, MEDIA_TRACK_AUDIO), -1);
-    assert_eq!(media_player_get_track(s, MEDIA_TRACK_SUBTITLE), -1);
-    assert!(!media_player_cycle_track(s, MEDIA_TRACK_AUDIO));
-    assert!(!media_player_cycle_track(s, MEDIA_TRACK_SUBTITLE));
-    media_player_set_track(s, MEDIA_TRACK_AUDIO, 0);
+    assert_labels(s, MediaTrack::Audio, "(null)");
+    assert_eq!(media_player_get_track(s, MediaTrack::Audio), -1);
+    assert_eq!(media_player_get_track(s, MediaTrack::Subtitle), -1);
+    assert!(!media_player_cycle_track(s, MediaTrack::Audio));
+    assert!(!media_player_cycle_track(s, MediaTrack::Subtitle));
+    media_player_set_track(s, MediaTrack::Audio, 0);
     #[cfg(have_gstreamer)] // GTK's own streams assert when played with no file
     s.play();
     assert!(!s.is_playing());
@@ -100,14 +101,14 @@ fn no_file() {
     assert_eq!(media_player_subtitle(s), None);
     // What is not a player: no choice of tracks, nothing connected
     let plain: &MediaStream = &MediaFile::new().upcast();
-    assert!(media_player_track_labels(plain, MEDIA_TRACK_AUDIO).is_none());
-    assert!(media_player_track_labels(plain, MEDIA_TRACK_SUBTITLE).is_none());
-    assert_eq!(media_player_get_track(plain, MEDIA_TRACK_SUBTITLE), -1);
-    assert_eq!(media_player_get_track(plain, MEDIA_TRACK_AUDIO), -1);
+    assert!(media_player_track_labels(plain, MediaTrack::Audio).is_none());
+    assert!(media_player_track_labels(plain, MediaTrack::Subtitle).is_none());
+    assert_eq!(media_player_get_track(plain, MediaTrack::Subtitle), -1);
+    assert_eq!(media_player_get_track(plain, MediaTrack::Audio), -1);
     assert_eq!(media_player_subtitle(plain), None);
-    assert!(!media_player_cycle_track(plain, MEDIA_TRACK_AUDIO));
-    assert!(!media_player_cycle_track(plain, MEDIA_TRACK_SUBTITLE));
-    media_player_set_track(plain, MEDIA_TRACK_SUBTITLE, 0);
+    assert!(!media_player_cycle_track(plain, MediaTrack::Audio));
+    assert!(!media_player_cycle_track(plain, MediaTrack::Subtitle));
+    media_player_set_track(plain, MediaTrack::Subtitle, 0);
     connect_changed(plain, &glib::Object::new::<glib::Object>());
 }
 
@@ -206,15 +207,15 @@ mod played {
         s.is_playing()
     }
 
-    pub fn track(s: &MediaStream, kind: c_int) -> c_int {
+    pub fn track(s: &MediaStream, kind: MediaTrack) -> c_int {
         media_player_get_track(s, kind)
     }
 
-    pub fn set_track(s: &MediaStream, kind: c_int, index: c_int) {
+    pub fn set_track(s: &MediaStream, kind: MediaTrack, index: c_int) {
         media_player_set_track(s, kind, index)
     }
 
-    pub fn cycle(s: &MediaStream, kind: c_int) -> bool {
+    pub fn cycle(s: &MediaStream, kind: MediaTrack) -> bool {
         media_player_cycle_track(s, kind)
     }
 
@@ -253,12 +254,12 @@ fn tracks() {
         assert!(s.has_video());
         assert!(s.is_seekable());
         assert_eq!(s.duration(), 4 * SECOND);
-        assert_labels(s, MEDIA_TRACK_AUDIO, "English - Main|French - Commentary");
+        assert_labels(s, MediaTrack::Audio, "English - Main|French - Commentary");
         // The embedded track, then the files beside: "<base>.srt" first, the
         // first file shown from the start
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "German|movie.srt|movie.fr.srt");
-        assert_eq!(track(s, MEDIA_TRACK_AUDIO), 0);
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 1);
+        assert_labels(s, MediaTrack::Subtitle, "German|movie.srt|movie.fr.srt");
+        assert_eq!(track(s, MediaTrack::Audio), 0);
+        assert_eq!(track(s, MediaTrack::Subtitle), 1);
         assert!(poll_for(s, has_frame));
         assert_eq!(width(s), 64);
         assert_eq!(height(s), 48);
@@ -276,11 +277,11 @@ fn tracks() {
 
         // Subtitles while paused: the embedded track, off, the embedded
         // track again, another file (a reload); their texts in switch()
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert_eq!(CHANGED.get(), 2);
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
-        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
+        assert_eq!(track(s, MediaTrack::Subtitle), 0);
+        set_track(s, MediaTrack::Subtitle, -1);
+        assert_eq!(track(s, MediaTrack::Subtitle), -1);
         assert_eq!(subtitle(s), None);
         assert_eq!(CHANGED.get(), 3);
         assert!(poll_for(s, not_seeking));
@@ -288,30 +289,30 @@ fn tracks() {
         assert_eq!(subtitle(s), None);
         // (The text streams stay on with subtitles off: from off, another
         // file reloads with every text stream, the embedded one listed.)
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_for(s, not_seeking));
         spin(200);
         let wanted = CHANGED.get() + 2; // set, then the reload done
-        set_track(s, MEDIA_TRACK_SUBTITLE, 2);
+        set_track(s, MediaTrack::Subtitle, 2);
         assert!(poll_for(s, |_| CHANGED.get() >= wanted));
         spin(300);
         assert_eq!(timestamp(s), 1500000);
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "German|movie.srt|movie.fr.srt");
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 2);
+        assert_labels(s, MediaTrack::Subtitle, "German|movie.srt|movie.fr.srt");
+        assert_eq!(track(s, MediaTrack::Subtitle), 2);
         assert!(poll_subtitle(s, Some("Sous-titre one")));
         // Out of range: nothing
         let mut before = CHANGED.get();
-        set_track(s, MEDIA_TRACK_SUBTITLE, 3);
-        set_track(s, MEDIA_TRACK_AUDIO, 2);
-        set_track(s, MEDIA_TRACK_AUDIO, -1);
+        set_track(s, MediaTrack::Subtitle, 3);
+        set_track(s, MediaTrack::Audio, 2);
+        set_track(s, MediaTrack::Audio, -1);
         assert_eq!(CHANGED.get(), before);
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 2);
+        assert_eq!(track(s, MediaTrack::Subtitle), 2);
         // Cycled: after the last, off, then the first
-        assert!(cycle(s, MEDIA_TRACK_SUBTITLE));
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
+        assert!(cycle(s, MediaTrack::Subtitle));
+        assert_eq!(track(s, MediaTrack::Subtitle), -1);
         assert_eq!(subtitle(s), None);
-        assert!(cycle(s, MEDIA_TRACK_SUBTITLE));
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
+        assert!(cycle(s, MediaTrack::Subtitle));
+        assert_eq!(track(s, MediaTrack::Subtitle), 0);
         assert!(poll_for(s, not_seeking));
         spin(200);
 
@@ -326,10 +327,10 @@ fn tracks() {
         // The audio tracks (the next seek after a play: GStreamer deadlocks
         // on a seek after a change of audio track while paused)
         s.play();
-        set_track(s, MEDIA_TRACK_AUDIO, 1);
-        assert_eq!(track(s, MEDIA_TRACK_AUDIO), 1);
-        assert!(cycle(s, MEDIA_TRACK_AUDIO));
-        assert_eq!(track(s, MEDIA_TRACK_AUDIO), 0);
+        set_track(s, MediaTrack::Audio, 1);
+        assert_eq!(track(s, MediaTrack::Audio), 1);
+        assert!(cycle(s, MediaTrack::Audio));
+        assert_eq!(track(s, MediaTrack::Audio), 0);
 
         // To the end
         s.seek(3600000);
@@ -342,9 +343,9 @@ fn tracks() {
         file(s).clear();
         assert_eq!(CHANGED.get(), before + 1);
         assert!(!is_prepared(s));
-        assert_labels(s, MEDIA_TRACK_AUDIO, "");
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
+        assert_labels(s, MediaTrack::Audio, "");
+        assert_labels(s, MediaTrack::Subtitle, "");
+        assert_eq!(track(s, MediaTrack::Subtitle), -1);
         assert_eq!(width(s), 0);
         assert_eq!(subtitle(s), None);
         s.play();
@@ -387,8 +388,8 @@ fn cues() {
         let stream = open_new("gap/clip.mkv");
         let s = &stream;
         assert!(poll_for(s, is_prepared));
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "clip.srt");
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
+        assert_labels(s, MediaTrack::Subtitle, "clip.srt");
+        assert_eq!(track(s, MediaTrack::Subtitle), 0);
         assert!(poll_for(s, has_frame));
 
         // Paused: a seek into each cue and into the gaps
@@ -411,11 +412,11 @@ fn cues() {
         assert!(poll_subtitle(s, Some("<i>Gap</i> one")));
 
         // Off, then on again (the same file: no reload)
-        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        set_track(s, MediaTrack::Subtitle, -1);
         assert_eq!(subtitle(s), None);
         spin(200);
         assert_eq!(subtitle(s), None);
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_subtitle(s, Some("<i>Gap</i> one")));
 
         // Played from the start to the end: each cue in turn, none between
@@ -460,7 +461,7 @@ fn switch() {
         let stream = open_new("movie.mkv");
         let s = &stream;
         assert!(poll_for(s, is_prepared));
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 1);
+        assert_eq!(track(s, MediaTrack::Subtitle), 1);
         stream.seek(2 * SECOND);
         assert!(poll_for(s, not_seeking));
         assert!(poll_subtitle(s, Some("Subtitle two")));
@@ -469,40 +470,40 @@ fn switch() {
             spin(200);
         };
         // The embedded track, off, the embedded track again
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_subtitle(s, Some("Untertitel two")));
         settle();
-        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        set_track(s, MediaTrack::Subtitle, -1);
         assert_eq!(subtitle(s), None);
         settle();
         assert_eq!(subtitle(s), None);
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_subtitle(s, Some("Untertitel two")));
         settle();
         // Another file: reloaded at the same place
-        set_track(s, MEDIA_TRACK_SUBTITLE, 2);
+        set_track(s, MediaTrack::Subtitle, 2);
         assert!(poll_subtitle(s, Some("Sous-titre two")));
         settle();
         assert_eq!(timestamp(s), 2 * SECOND);
-        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 2);
+        assert_eq!(track(s, MediaTrack::Subtitle), 2);
         // Back to the embedded track, then the first file (a reload)
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_subtitle(s, Some("Untertitel two")));
         settle();
-        set_track(s, MEDIA_TRACK_SUBTITLE, 1);
+        set_track(s, MediaTrack::Subtitle, 1);
         assert!(poll_subtitle(s, Some("Subtitle two")));
         settle();
         assert_eq!(timestamp(s), 2 * SECOND);
         // Off, then played from the start: nothing shown; on while playing:
         // the next cue shown
-        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        set_track(s, MediaTrack::Subtitle, -1);
         assert_eq!(subtitle(s), None);
         stream.seek(0);
         assert!(poll_for(s, not_seeking));
         stream.play();
         spin(300);
         assert_eq!(subtitle(s), None);
-        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        set_track(s, MediaTrack::Subtitle, 0);
         assert!(poll_subtitle(s, Some("Untertitel two")));
         // The end: cleared
         assert!(poll_for(s, is_ended));
@@ -526,10 +527,10 @@ fn files() {
         assert!(poll_for(s, is_prepared));
         assert!(!s.has_audio());
         assert!(s.has_video());
-        assert_labels(s, MEDIA_TRACK_AUDIO, "");
-        assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
-        assert_eq!(track(s, MEDIA_TRACK_AUDIO), -1);
-        assert!(!cycle(s, MEDIA_TRACK_SUBTITLE));
+        assert_labels(s, MediaTrack::Audio, "");
+        assert_labels(s, MediaTrack::Subtitle, "");
+        assert_eq!(track(s, MediaTrack::Audio), -1);
+        assert!(!cycle(s, MediaTrack::Subtitle));
         assert!(poll_for(s, has_frame));
         assert_eq!(width(s), 160);
         assert_eq!(height(s), 40);
@@ -541,15 +542,15 @@ fn files() {
         assert!(s.has_audio());
         assert!(!s.has_video());
         // The track named by its title tag
-        assert_labels(s, MEDIA_TRACK_AUDIO, "Tone");
-        assert_eq!(track(s, MEDIA_TRACK_AUDIO), 0);
-        assert!(!cycle(s, MEDIA_TRACK_AUDIO));
+        assert_labels(s, MediaTrack::Audio, "Tone");
+        assert_eq!(track(s, MediaTrack::Audio), 0);
+        assert!(!cycle(s, MediaTrack::Audio));
         assert_eq!(s.current_image().intrinsic_width(), 0);
 
         // No tags: the track by its number
         let s = &open_new("beep.wav");
         assert!(poll_for(s, is_prepared));
-        assert_labels(s, MEDIA_TRACK_AUDIO, "Track 1");
+        assert_labels(s, MediaTrack::Audio, "Track 1");
 
         // Not a video
         let s = &open_new("notes.mkv");

@@ -3,7 +3,7 @@
 use crate::support::Suite;
 use lookin::git::git_remote::*;
 use lookin::git::git_state::GitState;
-use std::ffi::c_int;
+use lookin::git::git_utils::FileTracking;
 
 pub const SUITE: Suite = Suite {
     name: "git_remote",
@@ -13,7 +13,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GitFileKind (git/git_utils.rs)
-const GIT_FILE_TRACKED: c_int = 0;
 
 fn parse_of(dir: &str, out: &[u8]) -> Option<GitState> {
     git_remote_parse(dir.as_bytes(), out)
@@ -76,9 +75,9 @@ fn children() {
     assert_eq!(c.len(), 1);
 }
 
-fn collect(got: &mut String, rel: &[u8], kind: c_int) -> bool {
+fn collect(got: &mut String, rel: &[u8], kind: FileTracking) -> bool {
     let rel = std::str::from_utf8(rel).unwrap();
-    got.push_str(&format!("{}:{rel};", if kind == GIT_FILE_TRACKED { 'T' } else { 'U' }));
+    got.push_str(&format!("{}:{rel};", if kind == FileTracking::Tracked { 'T' } else { 'U' }));
     true
 }
 

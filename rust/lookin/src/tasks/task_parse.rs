@@ -8,15 +8,24 @@ use std::collections::HashSet;
 use std::ffi::{c_int, CStr, CString};
 
 // TaskMsgKind
-pub const MSG_ERROR: c_int = 0;
-pub const MSG_WARNING: c_int = 1;
-pub const MSG_NOTE: c_int = 2;
+/// The kind of a message of a build
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MessageKind {
+    #[default]
+    Error,
+    Warning,
+    Note,
+}
+
+impl MessageKind {
+    pub const ALL: [MessageKind; 3] = [MessageKind::Error, MessageKind::Warning, MessageKind::Note];
+}
 
 /// A message found in the output
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Message {
-    /// MSG_ERROR, MSG_WARNING or MSG_NOTE
-    pub kind: c_int,
+    /// MessageKind::Error, MessageKind::Warning or MessageKind::Note
+    pub kind: MessageKind,
     /// its file, absolute
     pub file: Option<Vec<u8>>,
     /// 1-based, 0 for none
@@ -56,7 +65,7 @@ pub struct TaskParser {
     line_no: u32,
     counts: [u32; 3],
     /// rustc: the head of a message waiting for its "-->" location
-    rust_kind: c_int,
+    rust_kind: MessageKind,
     rust_text: Option<Vec<u8>>,
     panic: Option<Panic>,
     /// eslint: the file of the rows that follow
@@ -98,7 +107,7 @@ impl TaskParser {
             seen: HashSet::new(),
             line_no: 0,
             counts: [0; 3],
-            rust_kind: MSG_ERROR,
+            rust_kind: MessageKind::Error,
             rust_text: None,
             panic: None,
             eslint_file: None,
@@ -126,9 +135,9 @@ impl TaskParser {
         &self.messages
     }
 
-    /// The number of messages of a kind (MSG_*)
-    pub fn count(&self, kind: c_int) -> u32 {
-        self.counts.get(kind as u32 as usize).copied().unwrap_or(0)
+    /// The number of messages of a kind
+    pub fn count(&self, kind: MessageKind) -> u32 {
+        self.counts[kind as usize]
     }
 
     /// One more pattern for the messages (a GRegex with named groups file
@@ -221,12 +230,12 @@ fn named_int(m: &RegexMatch, name: &CStr) -> c_int {
     int_of(m.fetch_named(name))
 }
 
-fn kind_of(word: Option<&[u8]>) -> c_int {
+fn kind_of(word: Option<&[u8]>) -> MessageKind {
     match word {
-        None | Some(b"") => MSG_ERROR,
-        Some(w) if w.eq_ignore_ascii_case(b"warning") => MSG_WARNING,
-        Some(w) if w.eq_ignore_ascii_case(b"note") || w.eq_ignore_ascii_case(b"remark") => MSG_NOTE,
-        Some(_) => MSG_ERROR,
+        None | Some(b"") => MessageKind::Error,
+        Some(w) if w.eq_ignore_ascii_case(b"warning") => MessageKind::Warning,
+        Some(w) if w.eq_ignore_ascii_case(b"note") || w.eq_ignore_ascii_case(b"remark") => MessageKind::Note,
+        Some(_) => MessageKind::Error,
     }
 }
 
@@ -264,10 +273,18 @@ impl TaskParser {
 
     /// Add a message (file as written by the tool); false when it was seen
     /// already
-    fn add(&mut self, kind: c_int, file: &[u8], line: c_int, column: c_int, text: &[u8], output_line: u32) -> bool {
+    fn add(
+        &mut self,
+        kind: MessageKind,
+        file: &[u8],
+        line: c_int,
+        column: c_int,
+        text: &[u8],
+        output_line: u32,
+    ) -> bool {
         let path = self.resolve(file);
         let stripped = glib::strip(text);
-        let mut key = format!("{kind}\x1f").into_bytes();
+        let mut key = format!("{}\x1f", kind as c_int).into_bytes();
         key.extend_from_slice(path.as_deref().unwrap_or_default());
         key.extend_from_slice(format!("\x1f{line}\x1f{column}\x1f").as_bytes());
         key.extend_from_slice(stripped);
@@ -288,7 +305,7 @@ impl TaskParser {
     fn flush_panic(&mut self, text: Option<&[u8]>) -> u32 {
         let Some(m) = self.panic.take() else { return 0 };
         let text = text.filter(|t| !t.is_empty()).unwrap_or(b"panicked");
-        self.add(MSG_ERROR, &m.file, m.line, m.column, text, m.output_line) as u32
+        self.add(MessageKind::Error, &m.file, m.line, m.column, text, m.output_line) as u32
     }
 
     fn end_traceback(&mut self, text: Option<&[u8]>, output_line: u32) -> u32 {
@@ -298,7 +315,7 @@ impl TaskParser {
         };
         let mut added = 0;
         if let (Some(file), Some(text)) = (file, text) {
-            added = self.add(MSG_ERROR, &file, line, 0, text, output_line) as u32;
+            added = self.add(MessageKind::Error, &file, line, 0, text, output_line) as u32;
         }
         self.in_traceback = false;
         self.frame_file = None;
@@ -328,7 +345,7 @@ impl TaskParser {
     }
 
     /// "file:line[:col]: [kind:] text": true when text is one
-    fn feed_place(&mut self, text: &CStr, out_line: u32, added: &mut u32, fallback: c_int) -> bool {
+    fn feed_place(&mut self, text: &CStr, out_line: u32, added: &mut u32, fallback: MessageKind) -> bool {
         let Some(m) = self.re_place.find(text) else { return false };
         let file = m.fetch(1).unwrap_or_default();
         if !looks_like_file(&file) {
@@ -344,7 +361,7 @@ impl TaskParser {
         if word.as_deref().is_none_or(|w| w.is_empty()) {
             let c = body.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
             if c >= 7 && &body[c - 7..c] == b"Warning" && body.get(c) == Some(&b':') {
-                kind = MSG_WARNING;
+                kind = MessageKind::Warning;
             }
         }
         let (line, column) = (match_int(&m, 2), match_int(&m, 3));
@@ -365,17 +382,17 @@ impl TaskParser {
             let Some(file) = file.filter(|f| !f.is_empty() && line > 0) else { continue };
             let lower = m.fetch_named(c"severity").map(|w| w.to_ascii_lowercase());
             let kind = match lower.as_deref() {
-                None | Some(b"") => MSG_ERROR,
-                Some(w) if w.starts_with(b"warn") => MSG_WARNING,
+                None | Some(b"") => MessageKind::Error,
+                Some(w) if w.starts_with(b"warn") => MessageKind::Warning,
                 Some(w)
                     if w.starts_with(b"note")
                         || w.starts_with(b"info")
                         || w.starts_with(b"hint")
                         || w.starts_with(b"remark") =>
                 {
-                    MSG_NOTE
+                    MessageKind::Note
                 }
-                Some(_) => MSG_ERROR,
+                Some(_) => MessageKind::Error,
             };
             let body = m.fetch_named(c"message").filter(|b| !b.is_empty()).unwrap_or_else(|| text.to_bytes().to_vec());
             found = Some((kind, file, line, named_int(&m, c"column"), body));
@@ -469,7 +486,7 @@ impl TaskParser {
             let (line, column) = (match_int(&m, 3), match_int(&m, 4));
             drop(m);
             if !inline.is_empty() {
-                if self.add(MSG_ERROR, &file, line, column, &inline, out_line) {
+                if self.add(MessageKind::Error, &file, line, column, &inline, out_line) {
                     added += 1;
                 }
             } else {
@@ -517,11 +534,11 @@ impl TaskParser {
         if let Some(m) = self.re_linker.find(text) {
             let rest = CString::new(m.fetch(1).unwrap_or_default()).unwrap_or_default();
             drop(m);
-            self.feed_place(&rest, out_line, &mut added, MSG_ERROR);
+            self.feed_place(&rest, out_line, &mut added, MessageKind::Error);
             return added;
         }
 
-        self.feed_place(text, out_line, &mut added, MSG_ERROR);
+        self.feed_place(text, out_line, &mut added, MessageKind::Error);
         added
     }
 }

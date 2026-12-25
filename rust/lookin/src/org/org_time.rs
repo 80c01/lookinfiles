@@ -11,17 +11,17 @@ use std::ffi::c_int;
 /// The current time a timestamp is made from
 pub type Now = gtk4::glib::DateTime;
 
-/// OrgTsField
-pub const ORG_TS_FIELD_DAY: c_int = 2;
-pub const ORG_TS_FIELD_MINUTE: c_int = 4;
-
 // OrgTsField
-const FIELD_YEAR: c_int = 0;
-const FIELD_MONTH: c_int = 1;
-const FIELD_DAY: c_int = 2;
-const FIELD_HOUR: c_int = 3;
-const FIELD_MINUTE: c_int = 4;
-const FIELD_REPEAT: c_int = 5;
+/// A field of a timestamp
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StampField {
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Repeat,
+}
 
 const DAY_NAMES: [&std::ffi::CStr; 7] = [c"Mon", c"Tue", c"Wed", c"Thu", c"Fri", c"Sat", c"Sun"];
 
@@ -335,26 +335,26 @@ pub fn org_timestamp_find(line: &[u8], col: c_int) -> Option<(c_int, c_int, OrgT
 }
 
 /// The field (OrgTsField) at byte rel of the timestamp's text
-pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: c_int) -> c_int {
+pub fn org_timestamp_field_at(ts: &OrgTimestamp, rel: c_int) -> StampField {
     let after = |off: c_int| off >= 0 && rel >= off;
     if after(ts.off_repeat) {
-        FIELD_REPEAT
+        StampField::Repeat
     } else if after(ts.off_end_minute) {
-        FIELD_MINUTE
+        StampField::Minute
     } else if after(ts.off_end_hour) {
-        FIELD_HOUR
+        StampField::Hour
     } else if after(ts.off_minute) {
-        FIELD_MINUTE
+        StampField::Minute
     } else if after(ts.off_hour) {
-        FIELD_HOUR
+        StampField::Hour
     } else if rel >= ts.off_day {
-        FIELD_DAY
+        StampField::Day
     } else if rel >= ts.off_month {
-        FIELD_MONTH
+        StampField::Month
     } else if rel >= ts.off_year && rel < ts.off_month {
-        FIELD_YEAR
+        StampField::Year
     } else {
-        FIELD_DAY
+        StampField::Day
     }
 }
 
@@ -393,15 +393,15 @@ fn add_minutes(ts: &mut OrgTimestamp, n: c_int) {
 }
 
 /// Add n to a field (OrgTsField) of ts
-pub fn org_timestamp_add(ts: &mut OrgTimestamp, field: c_int, n: c_int) {
+pub fn org_timestamp_add(ts: &mut OrgTimestamp, field: StampField, n: c_int) {
     match field {
-        FIELD_YEAR => add_months(ts, n.wrapping_mul(12)),
-        FIELD_MONTH => add_months(ts, n),
-        FIELD_DAY => add_days(ts, n),
-        FIELD_HOUR if ts.has_time => add_minutes(ts, n.wrapping_mul(60)),
-        FIELD_MINUTE if ts.has_time => add_minutes(ts, n),
-        FIELD_HOUR | FIELD_MINUTE => add_days(ts, n),
-        FIELD_REPEAT if ts.repeat_kind[0] != 0 => ts.repeat_n = ts.repeat_n.wrapping_add(n).max(0),
+        StampField::Year => add_months(ts, n.wrapping_mul(12)),
+        StampField::Month => add_months(ts, n),
+        StampField::Day => add_days(ts, n),
+        StampField::Hour if ts.has_time => add_minutes(ts, n.wrapping_mul(60)),
+        StampField::Minute if ts.has_time => add_minutes(ts, n),
+        StampField::Hour | StampField::Minute => add_days(ts, n),
+        StampField::Repeat if ts.repeat_kind[0] != 0 => ts.repeat_n = ts.repeat_n.wrapping_add(n).max(0),
         _ => {}
     }
 }

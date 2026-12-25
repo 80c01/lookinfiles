@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::theme::fonts::fonts_family;
-use crate::theme::fonts::{FONT_CODE, FONT_UI};
+use crate::theme::fonts::FontRole;
 use crate::theme::palette;
 use gtk4::glib::{self, prelude::*};
 use gtk4::prelude::*;
@@ -46,8 +46,8 @@ fn resolve(s: &[u8]) -> Option<String> {
         return None;
     }
     match s {
-        b"@font_code" => Some(fonts_family(FONT_CODE)),
-        b"@font_ui" => Some(fonts_family(FONT_UI)),
+        b"@font_code" => Some(fonts_family(FontRole::Code)),
+        b"@font_ui" => Some(fonts_family(FontRole::Ui)),
         b"@font_serif" => Some("serif".to_owned()),
         _ => palette::palette_lookup(&s[1..]).map(|r| palette::palette_color(r as c_int).as_str().to_owned()),
     }

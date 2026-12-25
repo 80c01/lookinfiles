@@ -44,11 +44,18 @@ const FOLDS_WIDTH: i32 = 14;
 pub const DIFF_GUTTER_MARK_BREAKPOINT: c_uint = 1 << 0;
 pub const DIFF_GUTTER_MARK_UNVERIFIED: c_uint = 1 << 1;
 pub const DIFF_GUTTER_MARK_CURRENT: c_uint = 1 << 2;
-pub const DIFF_GUTTER_FOLD_NONE: c_uint = 0;
-pub const DIFF_GUTTER_FOLD_OPEN: c_uint = 1;
-pub const DIFF_GUTTER_FOLD_CLOSED: c_uint = 2;
+/// The fold mark of a line
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GutterFold {
+    None,
+    Open,
+    Closed,
+}
 
 /// The marks (or fold state) of a 0-based line of a view
+/// The fold mark of a line
+pub type FoldFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> GutterFold>;
+/// The flags of a line
 pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> c_uint>;
 /// A click on a 0-based line of a view
 pub type ClickFunc = Rc<dyn Fn(&gtk4::TextView, c_int)>;
@@ -97,7 +104,7 @@ struct Gutter {
     relative: Cell<Relative>,
     width: Cell<i32>,
     width_idle_id: Cell<Option<glib::SourceId>>,
-    fold_func: RefCell<Option<LineFunc>>,
+    fold_func: RefCell<Option<FoldFunc>>,
     fold_click: RefCell<Option<ClickFunc>>,
 }
 
@@ -411,10 +418,10 @@ fn draw_debug_marks(cr: &cairo::Context, marks: c_uint, y: f64, h: f64) {
 
 /// A fold arrow of a line at y (height h), the column starting at x: down
 /// when open, right when closed
-fn draw_fold(cr: &cairo::Context, state: c_uint, x: f64, y: f64, h: f64) {
+fn draw_fold(cr: &cairo::Context, state: GutterFold, x: f64, y: f64, h: f64) {
     let cx = x + FOLDS_WIDTH as f64 / 2.0;
     let cy = y + h.min(18.0) / 2.0;
-    let closed = state == DIFF_GUTTER_FOLD_CLOSED;
+    let closed = state == GutterFold::Closed;
     set_source_role(cr, if closed { PAL_FG } else { PAL_FG_SUBTLE });
     if closed {
         cr.move_to(cx - 2.5, cy - 4.5);
@@ -496,7 +503,7 @@ fn on_draw(g: &Rc<Gutter>, cr: &cairo::Context, width: i32, height: i32) {
             }
             if let Some(fold) = &fold_func {
                 let state = fold(&v, line);
-                if state != DIFF_GUTTER_FOLD_NONE {
+                if state != GutterFold::None {
                     draw_fold(cr, state, fold_x, wy, bhf);
                 }
             }
@@ -565,7 +572,7 @@ fn on_gutter_pressed(g: &Rc<Gutter>, gesture: &gtk4::GestureClick, x: f64, y: f6
     let fold_click = g.fold_click.borrow().clone();
     let fold = g.fold_func.borrow().clone();
     if let (Some(fold_click), Some(fold)) = (fold_click, fold) {
-        if x >= (width - DIFF_GUTTER_WIDTH - g.folds_width()) as f64 && fold(&v, line) != DIFF_GUTTER_FOLD_NONE {
+        if x >= (width - DIFF_GUTTER_WIDTH - g.folds_width()) as f64 && fold(&v, line) != GutterFold::None {
             fold_click(&v, line);
             return;
         }
@@ -584,7 +591,7 @@ pub fn set_mark_funcs(marks: Option<LineFunc>, click: Option<ClickFunc>) {
 }
 
 /// Fold arrows of an editor view (None fold: no column)
-pub fn set_fold_funcs(text_view: &impl IsA<gtk4::Widget>, fold: Option<LineFunc>, click: Option<ClickFunc>) {
+pub fn set_fold_funcs(text_view: &impl IsA<gtk4::Widget>, fold: Option<FoldFunc>, click: Option<ClickFunc>) {
     let Some(g) = gutter_of(text_view) else { return };
     let click = if fold.is_some() { click } else { None };
     *g.fold_func.borrow_mut() = fold;

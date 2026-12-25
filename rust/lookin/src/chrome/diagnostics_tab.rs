@@ -11,6 +11,8 @@ use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
 use crate::core::app_types::{App, VirtualLayout};
+use crate::core::diagnostics::DiagSection;
+use crate::core::diagnostics::PackageFamily;
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
@@ -43,18 +45,7 @@ const ROW_WIDGETS_KEY: &str = "lookin-diagnostics-row-widgets";
 const LANG_SCAN_MAX: u32 = 2000; // entries of the folder read to find its languages
 
 // DiagSection
-const SECTION_CONNECTION: c_int = 0;
-const SECTION_BUILT_IN: c_int = 1;
-const SECTION_COMPILERS: c_int = 3;
-const SECTION_LANG_SERVERS: c_int = 4;
 // DiagFamily
-const FAMILY_UNKNOWN: c_int = 0;
-const FAMILY_APT: c_int = 1;
-const FAMILY_DNF: c_int = 2;
-const FAMILY_PACMAN: c_int = 3;
-const FAMILY_ZYPPER: c_int = 4;
-const FAMILY_APK: c_int = 5;
-const FAMILY_BREW: c_int = 6;
 // SshTransport
 const TRANSPORT_OPENSSH: c_int = 0;
 const TRANSPORT_OPENSSH_MUX: c_int = 1;
@@ -76,7 +67,7 @@ struct RowData {
     title: Vec<u8>,                           // section title, fold text
     item: Option<(Rc<Vec<DiagItem>>, usize)>, // the check: the tab's items and its index
     command: Option<Vec<u8>>,                 // install command
-    section: c_int,                           // the section folded (RowKind::More)
+    section: DiagSection,                     // the section folded (RowKind::More)
 }
 
 impl RowData {
@@ -107,7 +98,7 @@ glib::wrapper! {
     pub struct DiagRow(ObjectSubclass<imp::DiagRow>);
 }
 
-fn row_new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>, family: c_int) -> DiagRow {
+fn row_new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>, family: PackageFamily) -> DiagRow {
     let obj: DiagRow = glib::Object::new();
     {
         let mut d = obj.imp().d.borrow_mut();
@@ -131,7 +122,7 @@ struct TabState {
     machine_id: Option<Vec<u8>>,        // the machine checked, None: this computer
     items: Option<Rc<Vec<DiagItem>>>,   // the last checks
     relevant: Option<HashSet<Vec<u8>>>, // ids of the language servers and compilers of the folder's languages
-    family: c_int,
+    family: PackageFamily,
     unfolded: u32, // bits (1 << DiagSection) of the sections whose other checks are shown
     busy: bool,
     select_id: Option<Vec<u8>>, // check to select once the checks are done
@@ -238,7 +229,7 @@ fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
     if let Some(found) = &item.found {
         return found.to_bytes().to_vec();
     }
-    if item.section == SECTION_BUILT_IN {
+    if item.section == DiagSection::BuiltIn {
         return if row.command.is_some() {
             tr("Not in this build: install the package below, then build again").into_bytes()
         } else {
@@ -311,7 +302,7 @@ fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
 
 fn on_more_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let Some(section) = rw.row.borrow().as_ref().map(|r| r.imp().d.borrow().section) else { return };
-    tab.st.borrow_mut().unfolded ^= 1u32 << section;
+    tab.st.borrow_mut().unfolded ^= 1u32 << section as u32;
     fill_store(tab);
 }
 
@@ -432,7 +423,7 @@ fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
     }
     let Some(item) = item else { return };
     rw.feature.add_css_class("diag-feature");
-    let feature = if item.section == SECTION_LANG_SERVERS {
+    let feature = if item.section == DiagSection::LangServers {
         item.feature.clone()
     } else {
         tr_found(item.feature.to_bytes()).unwrap_or_else(|| item.feature.clone())
@@ -446,29 +437,28 @@ fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
     rw.command.set_tooltip_text(command.as_deref());
 }
 
-fn section_title(section: c_int) -> &'static CStr {
+fn section_title(section: DiagSection) -> &'static CStr {
     match section {
-        0 => tr_static_cstr("Connection"),
-        1 => tr_static_cstr("Built In"),
-        2 => tr_static_cstr("Programs"),
-        3 => tr_static_cstr("Compilers and Build Tools"),
-        4 => tr_static_cstr("Language Servers"),
-        _ => c"",
+        DiagSection::Connection => tr_static_cstr("Connection"),
+        DiagSection::BuiltIn => tr_static_cstr("Built In"),
+        DiagSection::Programs => tr_static_cstr("Programs"),
+        DiagSection::Compilers => tr_static_cstr("Compilers and Build Tools"),
+        DiagSection::LangServers => tr_static_cstr("Language Servers"),
     }
 }
 
 /// A check shown without unfolding its section: any but a missing language
 /// server or compiler that the folder's languages do not need
 fn item_shown(st: &TabState, item: &DiagItem) -> bool {
-    if item.section != SECTION_LANG_SERVERS && item.section != SECTION_COMPILERS {
+    if item.section != DiagSection::LangServers && item.section != DiagSection::Compilers {
         return true;
     }
     item.found.is_some() || !item.checked || st.relevant.as_ref().is_some_and(|r| r.contains(item.id.to_bytes()))
 }
 
 /// The fold of a section: "Show 3 other languages" / "Hide the other tools"
-fn fold_text(section: c_int, unfolded: bool, hidden: u32) -> Vec<u8> {
-    if section == SECTION_COMPILERS {
+fn fold_text(section: DiagSection, unfolded: bool, hidden: u32) -> Vec<u8> {
+    if section == DiagSection::Compilers {
         return if unfolded {
             tr("Hide the other tools").into_bytes()
         } else {
@@ -508,12 +498,12 @@ fn fill_store(tab: &DiagTab) {
         // A folded check to select is unfolded to be seen
         let wanted = st.select_id.as_deref().and_then(|id| diagnostics_find(&items, id));
         if let Some(section) = wanted.filter(|w| !item_shown(&st, w)).map(|w| w.section) {
-            st.unfolded |= 1u32 << section;
+            st.unfolded |= 1u32 << section as u32;
         }
         let family = st.family;
         let item_row = |i: usize| row_new(RowKind::Item, b"", Some((items.clone(), i)), family);
         let mut rows: Vec<DiagRow> = Vec::new();
-        for section in SECTION_CONNECTION..=SECTION_LANG_SERVERS {
+        for section in DiagSection::ALL {
             let header = || row_new(RowKind::Header, section_title(section).to_bytes(), None, family);
             let mut titled = false;
             let mut hidden: u32 = 0;
@@ -537,7 +527,7 @@ fn fill_store(tab: &DiagTab) {
             if !titled {
                 rows.push(header());
             }
-            let unfolded = st.unfolded & (1u32 << section) != 0;
+            let unfolded = st.unfolded & (1u32 << section as u32) != 0;
             let more = row_new(RowKind::More, &fold_text(section, unfolded, hidden), None, family);
             more.imp().d.borrow_mut().section = section;
             rows.push(more);
@@ -619,7 +609,7 @@ fn folder_languages(dir: Option<&[u8]>) -> HashSet<Vec<u8>> {
 struct LocalChecks {
     items: Vec<DiagItem>,
     relevant: HashSet<Vec<u8>>,
-    family: c_int,
+    family: PackageFamily,
     os_name: Option<Vec<u8>>,
 }
 
@@ -634,14 +624,14 @@ fn check_local(config_ini: &[u8], folder: Option<&[u8]>) -> LocalChecks {
     LocalChecks { items, relevant, family, os_name }
 }
 
-fn family_name(family: c_int) -> Option<&'static str> {
+fn family_name(family: PackageFamily) -> Option<&'static str> {
     match family {
-        FAMILY_APT => Some("apt"),
-        FAMILY_DNF => Some("dnf"),
-        FAMILY_PACMAN => Some("pacman"),
-        FAMILY_ZYPPER => Some("zypper"),
-        FAMILY_APK => Some("apk"),
-        FAMILY_BREW => Some("Homebrew"),
+        PackageFamily::Apt => Some("apt"),
+        PackageFamily::Dnf => Some("dnf"),
+        PackageFamily::Pacman => Some("pacman"),
+        PackageFamily::Zypper => Some("zypper"),
+        PackageFamily::Apk => Some("apk"),
+        PackageFamily::Brew => Some("Homebrew"),
         _ => None,
     }
 }
@@ -684,7 +674,7 @@ fn show_results(
     tab: &DiagTab,
     items: Vec<DiagItem>,
     relevant: Option<HashSet<Vec<u8>>>,
-    family: c_int,
+    family: PackageFamily,
     os_name: Option<&[u8]>,
 ) {
     tab.store.remove_all();
@@ -730,7 +720,7 @@ fn transport_detail(transport: c_int) -> Vec<u8> {
 fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
     diagnostics_add_info(
         items,
-        SECTION_CONNECTION,
+        DiagSection::Connection,
         b"ssh-transport",
         N_(c"SSH transport"),
         &transport_detail(transport),
@@ -762,7 +752,7 @@ fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>
     let Some(out) = out.filter(|o| o.windows(5).any(|w| w == b"@@end")) else {
         let mut info_items = Vec::new();
         add_transport_item(&mut info_items, job.transport);
-        show_results(&tab, info_items, None, FAMILY_UNKNOWN, None);
+        show_results(&tab, info_items, None, PackageFamily::Unknown, None);
         let reason = reason.unwrap_or_else(|| tr("no reply").into_bytes());
         set_info(&tab, &printf_strs(&tr("Cannot check %1$s: %2$s"), &[&job.name, strip(&reason)]));
         return;
@@ -788,7 +778,7 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     if !rm.is_connected {
         let mut info_items = Vec::new();
         add_transport_item(&mut info_items, transport);
-        show_results(tab, info_items, None, FAMILY_UNKNOWN, None);
+        show_results(tab, info_items, None, PackageFamily::Unknown, None);
         set_info(tab, &printf_s(&tr("%s is not connected: connect to it in the remote view, then Check Again"), &name));
         return;
     }
@@ -1002,7 +992,11 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
         cancel: gio::Cancellable::new(),
         list,
         store,
-        st: RefCell::new(TabState { machine_id: active_machine_id(app), family: FAMILY_UNKNOWN, ..Default::default() }),
+        st: RefCell::new(TabState {
+            machine_id: active_machine_id(app),
+            family: PackageFamily::Unknown,
+            ..Default::default()
+        }),
     });
     let weak = Rc::downgrade(&tab);
     let w = weak.clone();

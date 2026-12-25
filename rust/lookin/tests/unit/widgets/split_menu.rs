@@ -12,7 +12,8 @@ use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::widgets::split_menu::*;
-use lookin::widgets::split_ratio::{SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START};
+use lookin::widgets::split_ratio::Shares;
+use lookin::widgets::split_ratio::{SIDE_END, SIDE_START};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
@@ -27,7 +28,7 @@ pub const SUITE: Suite = Suite {
 /// What the hooks answer, changed by the cases
 struct Hooks {
     sides: Cell<c_int>,
-    shares: Cell<c_int>,
+    shares: Cell<Shares>,
     def: Cell<c_int>,
     fit: Cell<c_int>,
     calls: RefCell<String>,
@@ -44,7 +45,7 @@ struct World {
 fn world(sides: c_int, def: c_int, fit: c_int) -> World {
     let h = Rc::new(Hooks {
         sides: Cell::new(sides),
-        shares: Cell::new(SHARES_EVEN),
+        shares: Cell::new(Shares::Even),
         def: Cell::new(def),
         fit: Cell::new(fit),
         calls: RefCell::new(String::new()),
@@ -143,7 +144,7 @@ fn bar() {
     assert!(!visible(bar));
 
     // Side shares: a fifth, then a half
-    w.h.shares.set(SHARES_SIDE);
+    w.h.shares.set(Shares::Side);
     pointer(&w, "enter");
     assert_eq!(tooltip(button(&w, 3)).as_deref(), Some("Left Side a Fifth, Right Side Four Fifths"));
     assert_eq!(tooltip(button(&w, 4)).as_deref(), Some("Split in Half"));

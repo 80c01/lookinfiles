@@ -33,9 +33,9 @@ use crate::editor::editor_tab_menu::editor_tab_label_connect;
 use crate::editor::editor_view::{
     editor_view_active, editor_view_build, editor_view_keep_handler, editor_view_release, editor_view_twin,
 };
+use crate::editor::editor_watch::WatchSave;
 use crate::editor::editor_watch::{
     editor_watch_before_save, editor_watch_is_reloading, editor_watch_record, editor_watch_sync_view,
-    EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
 };
 use crate::editor::file_save::file_save_text;
 use crate::explorer::fs_watch;
@@ -57,14 +57,7 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-pub use crate::editor::editor_defs::{
-    EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP, TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD,
-    TAB_ACTION_COMPARE_SAVED, TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME,
-    TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS, TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS,
-    TAB_ACTION_MODE_NOTEPAD, TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT, TAB_ACTION_MOVE_RIGHT,
-    TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA, TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN,
-    TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP,
-};
+pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 
 use crate::core::file_types::FILE_SNIFF_BYTES;
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
@@ -1276,11 +1269,11 @@ fn save_current_impl(app: App, check_disk: bool) -> bool {
     let Some(path) = tab_path(tab) else { return false };
     if check_disk {
         let act = editor_watch_before_save(app, tab);
-        if act != EDITOR_WATCH_SAVE_OK {
+        if act != WatchSave::Ok {
             if let Some(v) = tab_view(tab) {
                 v.grab_focus();
             }
-            return act == EDITOR_WATCH_SAVE_RELOADED;
+            return act == WatchSave::Reloaded;
         }
         if !tab_alive(app, tab) {
             return false; // closed while the dialog was up

@@ -19,7 +19,7 @@ pub const IPYNB_RUN_RUNNING: IpynbRunState = 2;
 pub const IPYNB_RUN_OK: IpynbRunState = 3;
 pub const IPYNB_RUN_ERROR: IpynbRunState = 4;
 
-pub use crate::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW};
+pub use crate::jupyter::ipynb_doc::CellKind;
 
 pub use crate::jupyter::ipynb_doc::{
     IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,

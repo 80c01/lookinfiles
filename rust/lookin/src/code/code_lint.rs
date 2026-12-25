@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::LspDiagnostic;
+use crate::code::lsp_protocol::Severity;
 use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::FileKind;
 use crate::formats::json_view::json_view_append;
@@ -15,7 +16,6 @@ use std::ffi::{c_int, CStr};
 
 const MAX_BYTES: usize = 512 * 1024;
 // LspSeverity
-const SEVERITY_ERROR: c_int = 1;
 
 fn source_name(kind: FileKind) -> Option<&'static CStr> {
     match kind {
@@ -181,7 +181,7 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
             column: col,
             end_line: line,
             end_column: end_col,
-            severity: SEVERITY_ERROR,
+            severity: Severity::Error,
             message: glib::cstring(&msg),
             source: Some(src.to_owned()),
         });

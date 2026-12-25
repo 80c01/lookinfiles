@@ -6,18 +6,15 @@
 use crate::formats::notebook::notebook_strip_ansi;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::jupyter::ipynb_doc::{
-    get, text_of, IpynbDoc, Node, NodeType, IPYNB_OUTPUT_ERROR as OUTPUT_ERROR, IPYNB_OUTPUT_HTML as OUTPUT_HTML,
-    IPYNB_OUTPUT_IMAGE as OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN as OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH as OUTPUT_MATH,
-    IPYNB_OUTPUT_TEXT as OUTPUT_TEXT,
-};
+use crate::jupyter::ipynb_doc::OutputKind;
+use crate::jupyter::ipynb_doc::{get, text_of, IpynbDoc, Node, NodeType};
 use crate::markup::html_grid::html_grid_is_static;
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_uint;
 
 /// An output of a code cell as it is shown (IpynbOutputKind kind): its text,
 /// or its image (encoded, of type mime)
 pub struct IpynbOutput {
-    pub kind: c_int,
+    pub kind: OutputKind,
     pub result: bool, // an execute_result (else display data, a stream...)
     pub text: Option<Vec<u8>>,
     pub image: Option<gtk4::glib::Bytes>,
@@ -54,18 +51,18 @@ fn chomp(mut text: Vec<u8>) -> Vec<u8> {
     text
 }
 
-fn output(kind: c_int, text: &[u8]) -> IpynbOutput {
+fn output(kind: OutputKind, text: &[u8]) -> IpynbOutput {
     IpynbOutput { kind, result: false, text: Some(glib::until_nul(text).to_vec()), image: None, mime: None }
 }
 
-fn output_text(kind: c_int, text: &[u8], max_lines: c_uint) -> IpynbOutput {
+fn output_text(kind: OutputKind, text: &[u8], max_lines: c_uint) -> IpynbOutput {
     output(kind, &chomp(cut_lines(text, max_lines)))
 }
 
 /// An image of a rich output's data, or None
 fn output_image(data: Option<&Node>) -> Option<IpynbOutput> {
     let image = |bytes: Vec<u8>, mime: &[u8]| IpynbOutput {
-        kind: OUTPUT_IMAGE,
+        kind: OutputKind::Image,
         result: false,
         text: None,
         image: Some(gtk4::glib::Bytes::from_owned(bytes)),
@@ -117,8 +114,8 @@ fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
     let markdown = text_of(get(data, b"text/markdown"));
     let live = html.as_ref().is_some_and(|h| !html_grid_is_static(h));
     let mut o = match (html, markdown) {
-        (Some(h), _) if !live => Some(output(OUTPUT_HTML, glib::until_nul(&h))),
-        (_, Some(m)) => Some(output(OUTPUT_MARKDOWN, glib::until_nul(&m))),
+        (Some(h), _) if !live => Some(output(OutputKind::Html, glib::until_nul(&h))),
+        (_, Some(m)) => Some(output(OutputKind::Markdown, glib::until_nul(&m))),
         _ => None,
     };
     if o.is_none() {
@@ -126,16 +123,16 @@ fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
     }
     if o.is_none() {
         if let Some(tex) = text_of(get(data, b"text/latex")).and_then(|l| latex_formula(&l)) {
-            o = Some(output(OUTPUT_MATH, &tex));
+            o = Some(output(OutputKind::Math, &tex));
         }
     }
     match o {
         Some(o) => o,
         None => match text_of(get(data, b"text/plain")) {
-            Some(plain) => output_text(OUTPUT_TEXT, glib::until_nul(&plain), max_lines),
+            Some(plain) => output_text(OutputKind::Text, glib::until_nul(&plain), max_lines),
             None => {
                 let note = if live { tr("(interactive HTML output, not shown)") } else { tr("(output not shown)") };
-                output_text(OUTPUT_TEXT, note.as_bytes(), 0)
+                output_text(OutputKind::Text, note.as_bytes(), 0)
             }
         },
     }
@@ -152,7 +149,11 @@ pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) 
             Some(b"stream") => {
                 let err = out.get_string(b"name") == Some(b"stderr");
                 text_of(out.get(b"text")).map(|text| {
-                    output_text(if err { OUTPUT_ERROR } else { OUTPUT_TEXT }, glib::until_nul(&text), max_lines)
+                    output_text(
+                        if err { OutputKind::Error } else { OutputKind::Text },
+                        glib::until_nul(&text),
+                        max_lines,
+                    )
                 })
             }
             Some(b"error") => {
@@ -173,7 +174,7 @@ pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) 
                     ]
                     .concat();
                 }
-                Some(output_text(OUTPUT_ERROR, &text, max_lines))
+                Some(output_text(OutputKind::Error, &text, max_lines))
             }
             Some(b"execute_result" | b"display_data") => {
                 let mut o = rich_output(out, max_lines);

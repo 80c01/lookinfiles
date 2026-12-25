@@ -28,11 +28,8 @@ use crate::editor::editor_defs::{
     EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT,
 };
 use crate::editor::editor_expand::editor_expand_run;
-use crate::editor::editor_fold::{
-    editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT,
-    EDITOR_FOLD_OPEN, EDITOR_FOLD_OPEN_ALL_LEVELS, EDITOR_FOLD_OPEN_EVERYTHING, EDITOR_FOLD_PREVIOUS,
-    EDITOR_FOLD_TOGGLE, EDITOR_FOLD_TOGGLE_ALL_LEVELS,
-};
+use crate::editor::editor_fold::editor_fold_run;
+use crate::editor::editor_fold::FoldAction;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_latex::{editor_latex_env_command, editor_latex_match_pair};
 use crate::editor::editor_modes::editor_modes_step_tab;
@@ -680,17 +677,17 @@ fn on_diagnostic_step(tab: &Tab, forward: bool) -> bool {
 
 /// za zc zo zA zC zO zM zR zj zk: the tab's folds
 fn on_fold(tab: &Tab, command: u32) -> bool {
-    const KEYS: [(u8, c_int); 10] = [
-        (b'a', EDITOR_FOLD_TOGGLE),
-        (b'c', EDITOR_FOLD_CLOSE),
-        (b'o', EDITOR_FOLD_OPEN),
-        (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
-        (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
-        (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
-        (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
-        (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
-        (b'j', EDITOR_FOLD_NEXT),
-        (b'k', EDITOR_FOLD_PREVIOUS),
+    const KEYS: [(u8, FoldAction); 10] = [
+        (b'a', FoldAction::Toggle),
+        (b'c', FoldAction::Close),
+        (b'o', FoldAction::Open),
+        (b'A', FoldAction::ToggleAllLevels),
+        (b'C', FoldAction::CloseAllLevels),
+        (b'O', FoldAction::OpenAllLevels),
+        (b'M', FoldAction::CloseEverything),
+        (b'R', FoldAction::OpenEverything),
+        (b'j', FoldAction::Next),
+        (b'k', FoldAction::Previous),
     ];
     for (k, action) in KEYS {
         if k as u32 == command {

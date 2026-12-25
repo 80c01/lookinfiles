@@ -12,9 +12,13 @@ const COLLAPSE_SLACK: i32 = 2;
 /// SPLIT_RATIO_SLACK
 const RATIO_SLACK: i64 = 3;
 
-/// SplitShares
-pub const SHARES_EVEN: c_int = 0;
-pub const SHARES_SIDE: c_int = 1;
+/// How the panes share the room
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shares {
+    #[default]
+    Even,
+    Side,
+}
 
 /// SplitSide
 pub const SIDE_NONE: c_int = 0;
@@ -29,9 +33,9 @@ pub const SIDE_MAX_SHARE: f64 = 0.40;
 static EVEN: [f64; RATIO_COUNT] = [1.0 / 3.0, 0.5, 2.0 / 3.0];
 static SIDE: [f64; 2] = [0.2, 0.5];
 
-/// The shares of a set (SHARES_EVEN or SHARES_SIDE)
-pub fn split_ratio_shares(set: c_int) -> &'static [f64] {
-    if set == SHARES_SIDE {
+/// The shares of a set
+pub fn split_ratio_shares(set: Shares) -> &'static [f64] {
+    if set == Shares::Side {
         &SIDE
     } else {
         &EVEN

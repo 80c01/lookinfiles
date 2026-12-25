@@ -38,9 +38,13 @@ const PAL_GIT_CONFLICT: c_int = 43;
 const PAL_GIT_RENAMED: c_int = 44;
 
 // GitFileKind
-const FILE_TRACKED: c_int = 0;
-const FILE_UNTRACKED: c_int = 1;
-const FILE_IGNORED: c_int = 2;
+/// Whether Git follows a file
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FileTracking {
+    Tracked,
+    Untracked,
+    Ignored,
+}
 
 #[cfg(not(windows))]
 fn is_sep(c: u8) -> bool {
@@ -656,9 +660,9 @@ pub fn git_relative_date(seconds: i64) -> CString {
 }
 
 /// Call func on each file of the work tree of root, '/'-separated relative
-/// paths with their kind (FILE_TRACKED, FILE_UNTRACKED, FILE_IGNORED with
+/// paths with their kind (FileTracking::Tracked, FileTracking::Untracked, FileTracking::Ignored with
 /// with_ignored) until it returns false; false when root is no repository
-pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
+pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], FileTracking) -> bool) -> bool {
     let Some(repo) = git_lib_repo(glib::until_nul(root)) else { return false };
     let Ok(index) = repo.index() else { return false };
     // A file in conflict has an index entry per side: listed once
@@ -669,7 +673,7 @@ pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(
             break;
         }
         if seen.insert(e.path.clone()) {
-            go_on = func(&e.path, FILE_TRACKED);
+            go_on = func(&e.path, FileTracking::Tracked);
         }
     }
     drop(index);
@@ -694,7 +698,10 @@ pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(
             let Some(delta) = e.index_to_workdir() else { continue };
             if let Some(r) = delta.new_file().path_bytes() {
                 if seen.insert(r.to_vec()) {
-                    go_on = func(r, if st.contains(Status::IGNORED) { FILE_IGNORED } else { FILE_UNTRACKED });
+                    go_on = func(
+                        r,
+                        if st.contains(Status::IGNORED) { FileTracking::Ignored } else { FileTracking::Untracked },
+                    );
                 }
             }
         }

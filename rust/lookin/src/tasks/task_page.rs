@@ -15,7 +15,8 @@ use crate::gettext::{ntr, tr};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{cstring, path_bytes, printf, printf_s, printf_u, Arg};
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::tasks::task_parse::{Message, MSG_ERROR, MSG_NOTE, MSG_WARNING};
+use crate::tasks::task_parse::Message;
+use crate::tasks::task_parse::MessageKind;
 use crate::theme::icons::{icon_button, icon_image, icon_label};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
@@ -37,7 +38,7 @@ const PAGE_KEY: &str = "task-build-page";
 
 /// One row: a message of the output (a BoxedAnyObject of the store)
 struct MsgData {
-    kind: c_int,
+    kind: MessageKind,
     /// absolute, or None when the output names no file
     path: Option<Vec<u8>>,
     /// the file as shown: relative to the task's folder when under it
@@ -140,18 +141,18 @@ fn ensure_css() {
     });
 }
 
-fn kind_class(kind: c_int) -> &'static str {
+fn kind_class(kind: MessageKind) -> &'static str {
     match kind {
-        MSG_ERROR => "task-error",
-        MSG_WARNING => "task-warning",
+        MessageKind::Error => "task-error",
+        MessageKind::Warning => "task-warning",
         _ => "task-note",
     }
 }
 
-fn kind_icon(kind: c_int) -> &'static CStr {
+fn kind_icon(kind: MessageKind) -> &'static CStr {
     match kind {
-        MSG_ERROR => c"dialog-error",
-        MSG_WARNING => c"dialog-warning",
+        MessageKind::Error => c"dialog-error",
+        MessageKind::Warning => c"dialog-warning",
         _ => c"dialog-information",
     }
 }
@@ -173,7 +174,7 @@ fn on_setup(item: &glib::Object) {
     // One icon per kind (only the row's is shown), then the message
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("task-row");
-    for k in MSG_ERROR..=MSG_NOTE {
+    for k in MessageKind::ALL {
         let icon = icon_image(kind_icon(k));
         icon.add_css_class(kind_class(k));
         row.append(&icon);
@@ -192,7 +193,7 @@ fn on_bind(item: &glib::Object) {
     let (Some(row), Some(obj)) = (item.child(), item.item().and_downcast::<glib::BoxedAnyObject>()) else { return };
     let it = obj.borrow::<MsgData>();
     let mut child = row.first_child();
-    for k in MSG_ERROR..=MSG_NOTE {
+    for k in MessageKind::ALL {
         let Some(c) = child else { return };
         c.set_visible(k == it.kind);
         child = c.next_sibling();
@@ -566,10 +567,10 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
         output_line: m.output_line,
     };
     bp.store.append(&glib::BoxedAnyObject::new(data));
-    if m.kind == MSG_ERROR {
+    if m.kind == MessageKind::Error {
         bp.errors.set(bp.errors.get() + 1);
     }
-    if m.kind == MSG_WARNING {
+    if m.kind == MessageKind::Warning {
         bp.warnings.set(bp.warnings.get() + 1);
     }
     if bp.running.get() {
@@ -636,7 +637,7 @@ pub fn task_page_step(app: App, forward: bool) -> bool {
         };
         let wanted = bp.store.item(i).and_downcast::<glib::BoxedAnyObject>().is_some_and(|obj| {
             let it = obj.borrow::<MsgData>();
-            it.path.is_some() && it.kind != MSG_NOTE
+            it.path.is_some() && it.kind != MessageKind::Note
         });
         if !wanted {
             continue;

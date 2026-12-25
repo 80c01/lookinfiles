@@ -5,8 +5,9 @@
 
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::help::toggle_help_panel;
+use crate::chrome::user_guide::GuideLink;
 use crate::chrome::user_guide::USER_GUIDE_HOME;
-use crate::chrome::user_guide::{self, USER_GUIDE_LINK_APP, USER_GUIDE_LINK_PAGE, USER_GUIDE_LINK_WEB};
+use crate::chrome::user_guide::{self};
 use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_search_page};
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
@@ -400,7 +401,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
     let results = is_results(current.as_deref());
     let (kind, page, anchor) = user_guide::resolve_link(if results { None } else { current.as_deref() }, url);
     match kind {
-        USER_GUIDE_LINK_PAGE => {
+        GuideLink::Page => {
             go_to(
                 hg,
                 page.as_deref().unwrap_or_default(),
@@ -410,10 +411,10 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
                 if results { highlight.as_deref() } else { None },
             );
         }
-        USER_GUIDE_LINK_WEB => {
+        GuideLink::Web => {
             browser_open(hg.app, Some(url)); // a browser tab, or the default browser
         }
-        USER_GUIDE_LINK_APP => {
+        GuideLink::App => {
             if page.as_deref() == Some(ACTION_WELCOME) {
                 emit(hg.app, AppEvent::ShowWelcome); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {

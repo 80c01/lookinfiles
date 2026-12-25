@@ -19,7 +19,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use crate::widgets::split_ratio::{
     split_ratio_collapsed, split_ratio_expand, split_ratio_matches, split_ratio_position, split_ratio_reachable,
-    split_ratio_shares, split_ratio_width, SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START,
+    split_ratio_shares, split_ratio_width, Shares, SIDE_END, SIDE_START,
 };
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -58,8 +58,8 @@ pub struct SplitMenuHooks {
     pub sides: Option<PanedHook>,
     /// Put the handle at a position (default: set the position)
     pub apply: Option<Box<dyn Fn(&gtk::Paned, c_int)>>,
-    /// SHARES_* offered (default SHARES_EVEN)
-    pub shares: Option<PanedHook>,
+    /// The shares offered (even ones by default)
+    pub shares: Option<Box<dyn Fn(&gtk::Paned) -> Shares>>,
     /// The start side's default width, -1: none (default)
     pub default_pos: Option<PanedHook>,
     /// The start side's fitted position, -1: none (default)
@@ -74,7 +74,7 @@ struct Inner {
     hovered: glib::WeakRef<gtk::Widget>, // paned whose handle has the pointer
     shown: glib::WeakRef<gtk::Paned>,    // paned the bar is shown for
     on_bar: Cell<bool>,                  // the pointer is over the bar
-    shares: Cell<c_int>,                 // shares offered for the paned shown
+    shares: Cell<Shares>,                // shares offered for the paned shown
     n_shares: Cell<c_int>,               // their number
     def: Cell<c_int>,                    // its default position, -1: none
     fit: Cell<c_int>,                    // its fitted position, -1: no fit
@@ -167,7 +167,7 @@ fn both_sides_shown(paned: &gtk::Paned) -> bool {
 }
 
 /// The shares of a set, as a slice
-fn shares_of(set: c_int) -> &'static [f64] {
+fn shares_of(set: Shares) -> &'static [f64] {
     split_ratio_shares(set)
 }
 
@@ -322,8 +322,8 @@ impl Inner {
         self.hooks.sides.as_ref().map_or(0, |f| f(paned))
     }
 
-    fn hook_shares(&self, paned: &gtk::Paned) -> c_int {
-        self.hooks.shares.as_ref().map_or(SHARES_EVEN, |f| f(paned))
+    fn hook_shares(&self, paned: &gtk::Paned) -> Shares {
+        self.hooks.shares.as_ref().map_or(Shares::Even, |f| f(paned))
     }
 
     fn draw(&self, button: &gtk::Widget, cr: &cairo::Context, width: c_int, height: c_int, kind: usize) {
@@ -404,7 +404,7 @@ impl Inner {
         buttons[BTN_END].set_tooltip_text(Some(text(side_tooltip(paned, false, collapsed == SIDE_END))));
 
         let vertical = paned_vertical(paned);
-        let side = self.shares.get() == SHARES_SIDE;
+        let side = self.shares.get() == Shares::Side;
         let shares = shares_of(self.shares.get());
         self.n_shares.set(shares.len() as c_int);
         let (def, fit) = (self.def.get(), self.fit.get());
@@ -744,7 +744,7 @@ impl SplitMenu {
             hovered: glib::WeakRef::new(),
             shown: glib::WeakRef::new(),
             on_bar: Cell::new(false),
-            shares: Cell::new(SHARES_EVEN),
+            shares: Cell::new(Shares::Even),
             n_shares: Cell::new(0),
             def: Cell::new(0),
             fit: Cell::new(-1),

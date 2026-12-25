@@ -1,6 +1,7 @@
 //! containers: the containers of docker or podman, their commands.
 
 use crate::support::Suite;
+use lookin::core::containers::ContainerAction;
 use lookin::core::containers::{self, Container};
 
 pub const SUITE: Suite = Suite {
@@ -13,7 +14,6 @@ pub const SUITE: Suite = Suite {
 // core/containers.rs
 const CONTAINER_ENGINE_DOCKER: i32 = 0;
 const CONTAINER_ENGINE_PODMAN: i32 = 1;
-use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_STOP};
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
 
 fn parse_of(out: Option<&str>) -> Vec<Container> {
@@ -65,10 +65,10 @@ fn commands() {
     assert_eq!(argv[4], CONTAINERS_FORMAT);
     let line = text(containers::list_command(CONTAINER_ENGINE_DOCKER));
     assert!(line.starts_with("command -v docker >/dev/null 2>&1 || exit 127; docker ps -a --format '"));
-    let argv = strs(containers::action_argv(CONTAINER_ENGINE_DOCKER, CONTAINER_STOP, b"web"));
+    let argv = strs(containers::action_argv(CONTAINER_ENGINE_DOCKER, ContainerAction::Stop, b"web"));
     assert_eq!(argv[1], "stop");
     assert_eq!(argv[2], "web");
-    let line = text(containers::action_command(CONTAINER_ENGINE_PODMAN, CONTAINER_RESTART, b"a b"));
+    let line = text(containers::action_command(CONTAINER_ENGINE_PODMAN, ContainerAction::Restart, b"a b"));
     assert_eq!(line, "podman restart 'a b' 2>&1");
     let argv = strs(containers::shell_argv(CONTAINER_ENGINE_DOCKER, b"web"));
     assert_eq!(argv[1], "exec");

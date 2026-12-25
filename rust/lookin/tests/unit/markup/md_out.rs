@@ -5,6 +5,7 @@ use crate::support::md_out::{text_of, Out};
 use crate::support::Suite;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use lookin::markup::markdown_parse::markdown_parse;
+use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::*;
 use std::ffi::c_int;
 
@@ -28,11 +29,6 @@ pub const SUITE: Suite = Suite {
 /// MD_OUT_OBJECT_CHAR (markup/md_out.rs)
 const OBJ: &str = "\u{fffc}";
 // MdObjectKind (markup/md_out.rs)
-const MD_OBJECT_IMAGE: c_int = 0;
-const MD_OBJECT_GLYPH: c_int = 1;
-const MD_OBJECT_TABLE: c_int = 2;
-const MD_OBJECT_CODE: c_int = 3;
-const MD_OBJECT_MATH: c_int = 4;
 
 /// markdown_parse() with NULL for the strings not given
 fn parse(
@@ -57,7 +53,7 @@ fn md(text: &str) -> Out {
     parse(text, None, false, None, 0, true)
 }
 
-fn find_object(out: &Out, kind: c_int) -> Option<&MdObject> {
+fn find_object(out: &Out, kind: MdObjectKind) -> Option<&MdObject> {
     out.objects().iter().find(|o| o.kind == kind)
 }
 
@@ -77,7 +73,7 @@ fn offsets() {
     assert_eq!(out.spans().len(), 2);
     assert!(out.has_span("md_bold", "àb"));
     assert!(out.has_span("md_alert_note", &format!("{OBJ} ")));
-    let glyph = find_object(&out, MD_OBJECT_GLYPH).expect("a glyph");
+    let glyph = find_object(&out, MdObjectKind::Glyph).expect("a glyph");
     assert_eq!(glyph.offset, 3);
     assert_eq!(text_of(&glyph.name), Some("note"));
 }
@@ -105,11 +101,11 @@ fn blocks() {
     assert!(out.has_span("md_list_bullet", "2.\t"));
     assert!(out.has_span("md_alert_note", "Note\n"));
     assert!(out.has_span("md_code_block", "int x;\n"));
-    let code = find_object(&out, MD_OBJECT_CODE).expect("a code object");
+    let code = find_object(&out, MdObjectKind::Code).expect("a code object");
     assert_eq!(text_of(&code.name), Some("c"));
     assert_eq!(text_of(&code.text), Some("int x;\n"));
     assert_eq!(out.chars(code.offset, code.offset + 6), "int x;");
-    assert!(find_object(&out, MD_OBJECT_GLYPH).is_some());
+    assert!(find_object(&out, MdObjectKind::Glyph).is_some());
 }
 
 /// The TeX of the formulas of markdown, "|"-separated, display ones in []
@@ -117,7 +113,7 @@ fn formulas(markdown: &str) -> String {
     let out = md(markdown);
     let mut s = String::new();
     for o in out.objects() {
-        if o.kind != MD_OBJECT_MATH {
+        if o.kind != MdObjectKind::Math {
             continue;
         }
         if !s.is_empty() {
@@ -160,29 +156,29 @@ fn math() {
 fn tables() {
     let text_md = "| a | b |\n|:--|--:|\n| 1 | **2** |\n";
     let widgets = md(text_md);
-    let table = find_object(&widgets, MD_OBJECT_TABLE).expect("a table");
+    let table = find_object(&widgets, MdObjectKind::Table).expect("a table");
     assert_eq!(table.cols, 2);
     assert_eq!(table.rows.len(), 2);
     assert_eq!(table.aligns.len(), 2);
     assert_eq!(widgets.chars(table.offset, table.offset + 2), format!("{OBJ}\n"));
 
     let text = parse(text_md, None, false, None, 0, false);
-    assert!(find_object(&text, MD_OBJECT_TABLE).is_none());
+    assert!(find_object(&text, MdObjectKind::Table).is_none());
     assert!(text.text().contains("│ 1   │ 2   │\n")); // columns of at least 3
     assert!(text.has_span("md_table_header", "│ a   │ b   │\n"));
 }
 
 fn missing_image() {
     let out = md("![alt](/no/such/picture.png)");
-    assert!(find_object(&out, MD_OBJECT_IMAGE).is_none());
-    assert!(find_object(&out, MD_OBJECT_GLYPH).is_some());
+    assert!(find_object(&out, MdObjectKind::Image).is_none());
+    assert!(find_object(&out, MdObjectKind::Glyph).is_some());
     assert!(out.has_span("md_image", &format!("{OBJ} [alt]")));
 }
 
 /// Count of the pictures of markdown read beside dir
 fn count_images(markdown: &str, doc_path: &str) -> usize {
     let out = parse(markdown, Some(doc_path), false, None, 0, true);
-    out.objects().iter().filter(|o| o.kind == MD_OBJECT_IMAGE).count()
+    out.objects().iter().filter(|o| o.kind == MdObjectKind::Image).count()
 }
 
 fn image_forms() {
@@ -213,7 +209,7 @@ fn image_forms() {
     assert_eq!(count_images("![x](https://example.com/a.png)", doc), 0); // never fetched
                                                                          // A badge: a picture inside a link
     let badge = parse("[![b](a.png)](https://example.com/ci) after", Some(doc), false, None, 0, true);
-    assert!(find_object(&badge, MD_OBJECT_IMAGE).is_some());
+    assert!(find_object(&badge, MdObjectKind::Image).is_some());
     assert!(badge.has_span("md_link", OBJ));
     assert_eq!(std::str::from_utf8(&badge.links()[0].url).ok(), Some("https://example.com/ci"));
     assert!(badge.text().contains(" after"));

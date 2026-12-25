@@ -2,7 +2,8 @@
 
 use crate::support::preview_doc::DocRead;
 use crate::support::Suite;
-use lookin::formats::data_tree::{DataTree, DataTreeNode, ARRAY, MAX_LINES, OBJECT, VALUE};
+use lookin::formats::data_tree::DataKind;
+use lookin::formats::data_tree::{DataTree, DataTreeNode, MAX_LINES};
 use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, FOLD_OPEN, STYLE_OUTLINE1};
 
 pub const SUITE: Suite = Suite {
@@ -17,7 +18,13 @@ const STYLE_STRING: i32 = 12;
 const STYLE_NUMBER: i32 = 13;
 const STYLE_KEYWORD: i32 = 14;
 
-fn add(tree: &mut DataTree, parent: DataTreeNode, kind: i32, key: Option<&str>, path: Option<&str>) -> DataTreeNode {
+fn add(
+    tree: &mut DataTree,
+    parent: DataTreeNode,
+    kind: DataKind,
+    key: Option<&str>,
+    path: Option<&str>,
+) -> DataTreeNode {
     tree.add(parent, kind, key.map(str::as_bytes), path.map(str::as_bytes))
 }
 
@@ -35,18 +42,18 @@ fn print_doc(tree: &DataTree, fold: Option<&OwnedFold>, level: i32) -> (OwnedDoc
 fn tree_new() -> DataTree {
     let mut t = DataTree::new();
     let root = t.root();
-    let server = add(&mut t, root, OBJECT, Some("server"), Some("$.server"));
-    let n = add(&mut t, server, VALUE, Some("host"), Some("$.server.host"));
+    let server = add(&mut t, root, DataKind::Object, Some("server"), Some("$.server"));
+    let n = add(&mut t, server, DataKind::Value, Some("host"), Some("$.server.host"));
     set_value(&mut t, n, "\"x\"", STYLE_STRING);
-    let n = add(&mut t, server, VALUE, Some("port"), Some("$.server.port"));
+    let n = add(&mut t, server, DataKind::Value, Some("port"), Some("$.server.port"));
     set_value(&mut t, n, "80", STYLE_NUMBER);
-    let tls = add(&mut t, server, OBJECT, Some("tls"), Some("$.server.tls"));
-    let n = add(&mut t, tls, VALUE, Some("on"), Some("$.server.tls.on"));
+    let tls = add(&mut t, server, DataKind::Object, Some("tls"), Some("$.server.tls"));
+    let n = add(&mut t, tls, DataKind::Value, Some("on"), Some("$.server.tls.on"));
     set_value(&mut t, n, "true", STYLE_KEYWORD);
-    let tags = add(&mut t, root, ARRAY, Some("tags"), Some("$.tags"));
-    let n = add(&mut t, tags, VALUE, Some("0"), Some("$.tags[0]"));
+    let tags = add(&mut t, root, DataKind::Array, Some("tags"), Some("$.tags"));
+    let n = add(&mut t, tags, DataKind::Value, Some("0"), Some("$.tags[0]"));
     set_value(&mut t, n, "\"a\"", STYLE_STRING);
-    add(&mut t, root, OBJECT, Some("empty"), Some("$.empty"));
+    add(&mut t, root, DataKind::Object, Some("empty"), Some("$.empty"));
     t
 }
 
@@ -89,10 +96,10 @@ fn folded() {
 fn values() {
     let mut tree = DataTree::new();
     let root = tree.root();
-    let n = add(&mut tree, root, VALUE, None, Some("$"));
+    let n = add(&mut tree, root, DataKind::Value, None, Some("$"));
     set_value(&mut tree, n, "a\nb\tc", STYLE_STRING);
-    let list = add(&mut tree, root, ARRAY, Some("list"), Some("$.list"));
-    add(&mut tree, list, VALUE, Some("0"), Some("$.list[0]"));
+    let list = add(&mut tree, root, DataKind::Array, Some("list"), Some("$.list"));
+    add(&mut tree, list, DataKind::Value, Some("0"), Some("$.list[0]"));
     tree.set_cut(list);
     tree.set_cut(root);
     let (doc, _) = print_doc(&tree, None, FOLD_OPEN);
@@ -104,8 +111,8 @@ fn long() {
     let root = tree.root();
     for i in 0..MAX_LINES {
         let key = i.to_string();
-        let item = add(&mut tree, root, ARRAY, Some(&key), Some(&key));
-        add(&mut tree, item, VALUE, Some("0"), None);
+        let item = add(&mut tree, root, DataKind::Array, Some(&key), Some(&key));
+        add(&mut tree, item, DataKind::Value, Some("0"), None);
     }
     assert_eq!(tree.level(None), 1);
     let (doc, stopped) = print_doc(&tree, None, FOLD_OPEN);

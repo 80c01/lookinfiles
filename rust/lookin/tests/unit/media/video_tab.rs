@@ -27,9 +27,8 @@ use gtk4::{pango, Entry, Label, MediaFile, Notebook, Orientation, Widget};
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::editor::editor::{attach_tabs, detach_tabs};
 use lookin::editor::editor_notebooks::{page_file as file_of_page, panel_notebooks};
-use lookin::media::media_player::{
-    media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
-};
+use lookin::media::media_player::MediaTrack;
+use lookin::media::media_player::{media_player_get_track, media_player_track_labels};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};
 use lookin::media::video_tab::{
     video_tab_close_shown, video_tab_open, video_tab_open_in, video_tab_workspace_hidden, video_tab_workspace_removed,
@@ -131,10 +130,10 @@ fn has_error(s: &MediaFile) -> bool {
 }
 
 fn has_tracks(s: &MediaFile) -> bool {
-    media_player_track_labels(s.upcast_ref(), MEDIA_TRACK_AUDIO).is_some_and(|l| l.len() == 2)
+    media_player_track_labels(s.upcast_ref(), MediaTrack::Audio).is_some_and(|l| l.len() == 2)
 }
 
-fn track(s: &MediaFile, kind: c_int) -> c_int {
+fn track(s: &MediaFile, kind: MediaTrack) -> c_int {
     media_player_get_track(s.upcast_ref(), kind)
 }
 
@@ -409,12 +408,12 @@ fn keys(f: &Fixture) {
     assert!(!is_ended(s));
     // The tracks (while playing): the next audio track, the subtitles
     assert!(poll_until(has_tracks, s));
-    let audio = track(s, MEDIA_TRACK_AUDIO);
+    let audio = track(s, MediaTrack::Audio);
     assert!(key(root, gdk::GDK_KEY_a, 0));
-    assert_eq!(track(s, MEDIA_TRACK_AUDIO), (audio + 1) % 2);
-    let sub_before = track(s, MEDIA_TRACK_SUBTITLE);
+    assert_eq!(track(s, MediaTrack::Audio), (audio + 1) % 2);
+    let sub_before = track(s, MediaTrack::Subtitle);
     assert!(key(root, gdk::GDK_KEY_s, 0));
-    assert!(poll_until(|s| track(s, MEDIA_TRACK_SUBTITLE) != sub_before, s));
+    assert!(poll_until(|s| track(s, MediaTrack::Subtitle) != sub_before, s));
     spin(800);
     // Left to the window: modifiers, other keys. Not stopped by them nor by
     // the tracks (the 4 s may have ended by themselves under load)

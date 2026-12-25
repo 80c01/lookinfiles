@@ -14,7 +14,7 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use lookin::markup::html::{html_parse, render_html_to_buffer};
 use lookin::markup::html_tags::ensure_html_tags;
-use std::ffi::c_int;
+use lookin::markup::md_out::MdObjectKind;
 
 pub const SUITE: Suite = Suite {
     name: "html",
@@ -34,9 +34,6 @@ pub const SUITE: Suite = Suite {
 fn init() {
     setenv("LANGUAGE", "C");
 }
-
-/// MD_OBJECT_GLYPH (markup/md_out.rs)
-const MD_OBJECT_GLYPH: c_int = 1;
 
 /// The texts of the spans of tag, joined with "|" (a span going on where
 /// the last one ended: no "|")
@@ -156,7 +153,7 @@ fn head_and_preview() {
     assert!(out.text().contains("Ann  •  "));
     assert!(out.text().contains("About it\n"));
     assert!(out.text().ends_with("text\u{fffc} [Alt text]\n"));
-    let glyphs = out.objects().iter().filter(|o| o.kind == MD_OBJECT_GLYPH).count();
+    let glyphs = out.objects().iter().filter(|o| o.kind == MdObjectKind::Glyph).count();
     assert_eq!(glyphs, 4); // link, author, description, image
 }
 

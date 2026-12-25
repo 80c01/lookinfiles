@@ -27,6 +27,7 @@ use crate::editor::editor::{editor_close_current, editor_current_tab, editor_tog
 use crate::editor::editor_defs::CaseChange;
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::editor_fold_run;
+use crate::editor::editor_fold::FoldAction;
 use crate::editor::editor_lines::{
     editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
 };
@@ -54,9 +55,6 @@ const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // EditorFoldAction
-use crate::editor::editor_fold::{
-    EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_OPEN, EDITOR_FOLD_OPEN_EVERYTHING,
-};
 // ChangeCase
 
 /// A command: run on the app, and on the current editor tab when it needs
@@ -118,22 +116,22 @@ fn c_implementation(a: App, t: &Tab) {
 fn c_type_definition(a: App, t: &Tab) {
     code_goto_implementation(a, t, true, MSG);
 }
-fn fold(t: &Tab, action: c_int) {
+fn fold(t: &Tab, action: FoldAction) {
     if !editor_fold_run(t, action) {
         msg(t, &tr("No fold here"));
     }
 }
 fn c_fold(_a: App, t: &Tab) {
-    fold(t, EDITOR_FOLD_CLOSE);
+    fold(t, FoldAction::Close);
 }
 fn c_unfold(_a: App, t: &Tab) {
-    fold(t, EDITOR_FOLD_OPEN);
+    fold(t, FoldAction::Open);
 }
 fn c_fold_all(_a: App, t: &Tab) {
-    fold(t, EDITOR_FOLD_CLOSE_EVERYTHING);
+    fold(t, FoldAction::CloseEverything);
 }
 fn c_unfold_all(_a: App, t: &Tab) {
-    fold(t, EDITOR_FOLD_OPEN_EVERYTHING);
+    fold(t, FoldAction::OpenEverything);
 }
 fn c_back(a: App, t: &Tab) {
     code_nav_back(a, t, MSG);

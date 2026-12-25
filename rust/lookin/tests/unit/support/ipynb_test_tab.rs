@@ -17,7 +17,7 @@ use super::gui::{first, has_class, parent, to};
 use glib::clone::Downgrade;
 use gtk4::prelude::*;
 use gtk4::{EventControllerFocus, Label, Orientation, TextView, Widget, Window};
-use lookin::jupyter::ipynb_doc::{IpynbDoc, IPYNB_CELL_CODE};
+use lookin::jupyter::ipynb_doc::{CellKind, IpynbDoc};
 use lookin::jupyter::ipynb_tab_private::{IpynbPage, IpynbTab};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -187,7 +187,7 @@ pub fn tab(json: Option<&str>) -> (Rc<IpynbTab>, Window) {
         Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
         None => {
             let mut d = IpynbDoc::new();
-            d.insert_cell(0, IPYNB_CELL_CODE);
+            d.insert_cell(0, CellKind::Code);
             d
         }
     });

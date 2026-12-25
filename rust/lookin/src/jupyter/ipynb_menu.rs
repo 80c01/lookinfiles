@@ -32,12 +32,12 @@ fn run_cells(t: &IpynbTab, index: c_uint) {
 
 fn insert_above(t: &IpynbTab, index: c_uint) {
     ipynb_select_clear(t);
-    ipynb_tab_insert_cell(t, index, IPYNB_CELL_CODE);
+    ipynb_tab_insert_cell(t, index, CellKind::Code);
 }
 
 fn insert_below(t: &IpynbTab, index: c_uint) {
     ipynb_select_clear(t);
-    ipynb_tab_insert_cell(t, index.wrapping_add(1), IPYNB_CELL_CODE);
+    ipynb_tab_insert_cell(t, index.wrapping_add(1), CellKind::Code);
 }
 
 fn move_up(t: &IpynbTab, index: c_uint) {

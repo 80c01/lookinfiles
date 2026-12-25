@@ -16,6 +16,7 @@ use crate::glib::{printf_s, printf_strs};
 use crate::media::image_utils::image_from_file;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_refresh_theme;
+use crate::theme::fonts::FontRole;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 use crate::theme::icon_sets::icon_sets_use;
@@ -162,8 +163,8 @@ fn set_theme(name: &[u8], fonts: &FontChoice) -> Result<(), glib::Error> {
     let t = theme_store_find(&themes, name);
     let path = t.and_then(|t| t.path.clone());
     let mtime = file_mtime(path.as_deref());
-    let family: [String; FONT_COUNT] = std::array::from_fn(|r| fonts_family(r as c_int));
-    let size: [c_int; FONT_COUNT] = std::array::from_fn(|r| fonts_size(r as c_int));
+    let family: [String; FONT_COUNT] = std::array::from_fn(|r| fonts_family(FontRole::ALL[r]));
+    let size: [c_int; FONT_COUNT] = std::array::from_fn(|r| fonts_size(FontRole::ALL[r]));
     CURRENT.with_borrow_mut(|c| {
         c.name = Some(crate::glib::cstring(name));
         c.dark = dark;
@@ -261,7 +262,7 @@ pub fn themes_zoom(app: App, delta: c_int) {
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
         fonts.size[r] =
-            if delta == 0 { 0 } else { (fonts_size(r as c_int) + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE) };
+            if delta == 0 { 0 } else { (fonts_size(FontRole::ALL[r]) + delta).clamp(FONTS_MIN_SIZE, FONTS_MAX_SIZE) };
     }
     save_fonts(&fonts);
     if set_theme(current_name().to_bytes(), &fonts).is_ok() {
@@ -514,7 +515,7 @@ fn update_font_fields(p: &Page) {
         p.family[r].set_text(&family);
         p.family[r].set_placeholder_text(Some(&theme_family[r]));
         p.family[r].remove_css_class("error");
-        p.size[r].set_value(fonts_size(r as c_int) as f64);
+        p.size[r].set_value(fonts_size(FontRole::ALL[r]) as f64);
     }
     p.updating.set(false);
 }

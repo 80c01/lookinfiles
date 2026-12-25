@@ -20,19 +20,19 @@ use crate::support::editor::{buffer, buffer_tab, list_push, list_remove, tab_tex
 use crate::support::{cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::code::code_diag::{code_diag_file, code_diag_known, code_diag_shutdown, code_diag_store};
+use lookin::code::code_intel::IntelState;
 use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
     code_intel_completion_triggers, code_intel_definition, code_intel_detach, code_intel_hover, code_intel_provides,
     code_intel_request_with, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
     code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CodeIntelLocationsFunc,
-    CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -159,7 +159,7 @@ fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
     code_intel_definition(w.app, &w.tab, line, index, false, on_locations(n.unwrap_or(0)))
 }
 
-fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
+fn provides(w: &World, when: IntelState, provider: Option<&str>) -> bool {
     let p = provider.map(cstr);
     code_intel_provides(w.app, &w.tab, when, p.as_deref())
 }
@@ -177,7 +177,7 @@ fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) 
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
-    code_intel_request_with(app, tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
+    code_intel_request_with(app, tab, IntelState::Ready, p.as_deref(), &m, params, answer)
 }
 
 fn none() {
@@ -188,7 +188,7 @@ fn none() {
     let w = world_new("main.c", "int x;\n");
     assert_eq!(label(&w), None);
     assert!(!definition(&w, 0, 0, None));
-    assert!(!provides(&w, CODE_INTEL_START, None));
+    assert!(!provides(&w, IntelState::Start, None));
     assert_eq!(label(&w), None);
     assert_eq!(code_intel_signature_triggers(w.app, &w.tab), b"(,");
     assert!(code_intel_completion_triggers(w.app, &w.tab).is_none());
@@ -197,7 +197,7 @@ fn none() {
     fake_lsp::serve(Some("c"));
     code_intel_shutdown(w.app);
     w.tab.mode.set(EditorMode::Orgmode);
-    assert!(!provides(&w, CODE_INTEL_START, None));
+    assert!(!provides(&w, IntelState::Start, None));
     world_free(w);
 }
 
@@ -217,13 +217,13 @@ fn server() {
     let l = label(&w);
     assert!(l.as_deref() == Some("clangd (starting)") || l.as_deref() == Some("Fake Server"));
     // Unknown while it starts: tried
-    if !provides(&w, CODE_INTEL_READY, None) {
-        assert!(provides(&w, CODE_INTEL_RUNNING, Some("hoverProvider")));
+    if !provides(&w, IntelState::Ready, None) {
+        assert!(provides(&w, IntelState::Running, Some("hoverProvider")));
     }
-    fake_lsp::spin_until(|| provides(&w, CODE_INTEL_READY, None));
+    fake_lsp::spin_until(|| provides(&w, IntelState::Ready, None));
     assert_eq!(label(&w).as_deref(), Some("Fake Server"));
-    assert!(provides(&w, CODE_INTEL_READY, Some("definitionProvider")));
-    assert!(!provides(&w, CODE_INTEL_READY, Some("hoverProvider")));
+    assert!(provides(&w, IntelState::Ready, Some("definitionProvider")));
+    assert!(!provides(&w, IntelState::Ready, Some("hoverProvider")));
     assert!(!code_intel_hover(w.app, &w.tab, 0, 0, Box::new(|_, _, _| {})));
     assert!(!code_intel_utf8_positions(w.app, &w.tab));
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 0);
@@ -375,7 +375,7 @@ fn not_running() {
     assert_eq!(calls(), "[locations 8]");
     // Not started again at once
     assert!(!definition(&w, 0, 0, None));
-    assert!(!provides(&w, CODE_INTEL_START, None));
+    assert!(!provides(&w, IntelState::Start, None));
     world_free(w);
     fake_lsp::serve(Some("c"));
 }

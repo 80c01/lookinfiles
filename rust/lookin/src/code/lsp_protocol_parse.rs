@@ -5,14 +5,13 @@
 
 use super::{lsp_column_to_byte, lsp_uri_to_path, member_string};
 use crate::code::code_symbol::SymbolKind;
+use crate::code::lsp_protocol::Severity;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of};
 use std::collections::HashSet;
 use std::ffi::{c_int, c_uint, CStr, CString};
 
 // LspSeverity
-const SEVERITY_ERROR: c_int = 1;
-const SEVERITY_HINT: c_int = 4;
 
 /// A value of the message, or none
 type J<'a> = Option<&'a JsonValue>;
@@ -449,7 +448,7 @@ pub struct LspDiagnostic {
     pub column: c_int,
     pub end_line: c_int,
     pub end_column: c_int,
-    pub severity: c_int,
+    pub severity: Severity,
     pub message: CString,
     pub source: Option<CString>,
 }
@@ -469,10 +468,12 @@ pub fn lsp_parse_diagnostics(params: J) -> Option<(CString, Vec<LspDiagnostic>)>
         let el = member(end, c"line");
         let ec = member(end, c"character");
         let sev = member(d, c"severity");
-        let mut severity = if sev.is_null() { SEVERITY_ERROR } else { int_of(sev) };
-        if !(SEVERITY_ERROR..=SEVERITY_HINT).contains(&severity) {
-            severity = SEVERITY_ERROR;
-        }
+        let severity = match int_of(sev) {
+            2 => Severity::Warning,
+            3 => Severity::Info,
+            4 => Severity::Hint,
+            _ => Severity::Error,
+        };
         out.push(LspDiagnostic {
             line,
             column,

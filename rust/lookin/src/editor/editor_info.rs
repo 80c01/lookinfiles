@@ -8,6 +8,7 @@
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_intel::code_intel_server_status;
 use crate::code::code_nav::code_nav_backend_label;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::file_types::file_extension;
@@ -24,8 +25,6 @@ use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const PLACE_KEY: &str = "editor-info-place";
-
-use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 /// What the bar of an editor tab tells about its file (None: unknown)
 #[derive(Default)]
@@ -189,15 +188,15 @@ pub fn editor_info_update_line_diag(
         "Flymake: ".into()
     } else if mode == EditorMode::Vim {
         match sev {
-            LSP_SEVERITY_ERROR => "E: ",
-            LSP_SEVERITY_WARNING => "W: ",
+            Severity::Error => "E: ",
+            Severity::Warning => "W: ",
             _ => "I: ",
         }
         .into()
     } else {
         match sev {
-            LSP_SEVERITY_ERROR => tr("Error: "),
-            LSP_SEVERITY_WARNING => tr("Warning: "),
+            Severity::Error => tr("Error: "),
+            Severity::Warning => tr("Warning: "),
             _ => tr("Info: "),
         }
         .to_string_lossy()
@@ -207,8 +206,8 @@ pub fn editor_info_update_line_diag(
     editor_info_clear_diag_classes(target.upcast_ref());
     target.remove_css_class("vim-message-error");
     target.add_css_class(match sev {
-        LSP_SEVERITY_ERROR => "editor-diag-error",
-        LSP_SEVERITY_WARNING => "editor-diag-warning",
+        Severity::Error => "editor-diag-error",
+        Severity::Warning => "editor-diag-warning",
         _ => "editor-diag-info",
     });
     target.set_text(&full);

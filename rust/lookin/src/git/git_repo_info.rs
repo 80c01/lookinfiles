@@ -8,18 +8,22 @@ use crate::git::git_lib::git_lib_repo;
 use crate::glib::{self, cstring};
 use git2::ConfigLevel;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{c_uint, CStr, CString};
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
 const TOKEN_MIN_LEN: usize = 20;
 
-// GitConfigLevel
-const LEVEL_SYSTEM: c_int = 0;
-const LEVEL_GLOBAL: c_int = 1;
-const LEVEL_REPOSITORY: c_int = 2;
-const LEVEL_WORKTREE: c_int = 3;
-const LEVEL_OTHER: c_int = 4;
+/// The file a setting of Git comes from
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SettingLevel {
+    #[default]
+    System,
+    Global,
+    Repository,
+    Worktree,
+    Other,
+}
 
 /// A setting of the configuration
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -28,8 +32,7 @@ pub struct GitConfigItem {
     pub key: CString,
     /// As shown: secrets hidden, URLs masked
     pub value: CString,
-    /// GitConfigLevel
-    pub level: c_int,
+    pub level: SettingLevel,
     /// Set again at a closer level
     pub overridden: bool,
 }
@@ -60,11 +63,11 @@ pub struct GitBranchState {
 /// What a repository is set up with
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitRepoInfo {
-    /// The effective identity, None if not set; levels: GitConfigLevel
+    /// The effective identity, None if not set; levels: SettingLevel
     pub user_name: Option<CString>,
-    pub user_name_level: c_int,
+    pub user_name_level: SettingLevel,
     pub user_email: Option<CString>,
-    pub user_email_level: c_int,
+    pub user_email_level: SettingLevel,
     pub signs: bool,
     pub signing_key: Option<CString>,
     /// By name
@@ -79,26 +82,26 @@ pub struct GitRepoInfo {
     pub global_config: Option<CString>,
 }
 
-/// The title of a GitConfigLevel ("Global"), a static string
-pub fn git_config_level_title(level: c_int) -> &'static CStr {
+/// The title of a SettingLevel ("Global"), a static string
+pub fn git_config_level_title(level: SettingLevel) -> &'static CStr {
     match level {
         // TRANSLATORS: where a Git setting comes from
-        LEVEL_SYSTEM => ctr_static_cstr("git config level", "System"),
-        LEVEL_GLOBAL => ctr_static_cstr("git config level", "Global"),
-        LEVEL_REPOSITORY => ctr_static_cstr("git config level", "Repository"),
-        LEVEL_WORKTREE => ctr_static_cstr("git config level", "Worktree"),
+        SettingLevel::System => ctr_static_cstr("git config level", "System"),
+        SettingLevel::Global => ctr_static_cstr("git config level", "Global"),
+        SettingLevel::Repository => ctr_static_cstr("git config level", "Repository"),
+        SettingLevel::Worktree => ctr_static_cstr("git config level", "Worktree"),
         _ => ctr_static_cstr("git config level", "Other"),
     }
 }
 
 /// libgit2's level as ours
-fn level_of(level: ConfigLevel) -> c_int {
+fn level_of(level: ConfigLevel) -> SettingLevel {
     match level {
-        ConfigLevel::App => LEVEL_OTHER,
-        ConfigLevel::Highest | ConfigLevel::ProgramData | ConfigLevel::System => LEVEL_SYSTEM,
-        ConfigLevel::XDG | ConfigLevel::Global => LEVEL_GLOBAL,
-        ConfigLevel::Local => LEVEL_REPOSITORY,
-        ConfigLevel::Worktree => LEVEL_WORKTREE,
+        ConfigLevel::App => SettingLevel::Other,
+        ConfigLevel::Highest | ConfigLevel::ProgramData | ConfigLevel::System => SettingLevel::System,
+        ConfigLevel::XDG | ConfigLevel::Global => SettingLevel::Global,
+        ConfigLevel::Local => SettingLevel::Repository,
+        ConfigLevel::Worktree => SettingLevel::Worktree,
     }
 }
 
@@ -163,7 +166,7 @@ fn shown_value(key: &[u8], value: &[u8]) -> CString {
 }
 
 /// An effective setting and its level; None when not set
-fn effective(cfg: &git2::Config, key: &str, level: Option<&mut c_int>) -> Option<CString> {
+fn effective(cfg: &git2::Config, key: &str, level: Option<&mut SettingLevel>) -> Option<CString> {
     let entry = cfg.get_entry(key).ok()?;
     let shown = shown_value(key.as_bytes(), entry_value(&entry));
     if let Some(level) = level {

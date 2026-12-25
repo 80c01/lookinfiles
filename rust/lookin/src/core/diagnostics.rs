@@ -8,21 +8,39 @@ use crate::glib::{self, cstring};
 use std::ffi::{c_int, CStr, CString};
 use std::ptr::{null, null_mut};
 
-/// DiagSection (diagnostics.rs)
-const SECTION_CONNECTION: c_int = 0;
-const SECTION_BUILT_IN: c_int = 1;
-const SECTION_PROGRAMS: c_int = 2;
-const SECTION_COMPILERS: c_int = 3;
-const SECTION_LANG_SERVERS: c_int = 4;
+/// A section of the diagnostics
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DiagSection {
+    #[default]
+    Connection,
+    BuiltIn,
+    Programs,
+    Compilers,
+    LangServers,
+}
 
-/// DiagFamily (diagnostics.rs)
-const FAMILY_UNKNOWN: c_int = 0;
-const FAMILY_APT: c_int = 1;
-const FAMILY_DNF: c_int = 2;
-const FAMILY_PACMAN: c_int = 3;
-const FAMILY_ZYPPER: c_int = 4;
-const FAMILY_APK: c_int = 5;
-const FAMILY_BREW: c_int = 6;
+impl DiagSection {
+    pub const ALL: [DiagSection; 5] = [
+        DiagSection::Connection,
+        DiagSection::BuiltIn,
+        DiagSection::Programs,
+        DiagSection::Compilers,
+        DiagSection::LangServers,
+    ];
+}
+
+/// The package manager of a system
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PackageFamily {
+    #[default]
+    Unknown,
+    Apt,
+    Dnf,
+    Pacman,
+    Zypper,
+    Apk,
+    Brew,
+}
 
 /// Packages of a library or a program, per package manager (none known:
 /// None), and a command that installs it on any system (pipx, npm, go...)
@@ -248,7 +266,7 @@ const WHERE_BOTH: u8 = 3;
 
 struct Check {
     id: &'static str,
-    section: c_int,
+    section: DiagSection,
     feature: &'static CStr,
     programs: &'static [&'static str], // none: built in, or a check of its own (jupyter, find)
     place: u8,
@@ -257,7 +275,7 @@ struct Check {
 
 const fn ck(
     id: &'static str,
-    section: c_int,
+    section: DiagSection,
     feature: &'static CStr,
     programs: &'static [&'static str],
     place: u8,
@@ -267,43 +285,57 @@ const fn ck(
 }
 
 static CHECKS: &[Check] = &[
-    ck("vte", SECTION_BUILT_IN, N_(c"Embedded terminal"), &[], WHERE_LOCAL, None),
-    ck("gtksourceview", SECTION_BUILT_IN, N_(c"Syntax highlighting in the editor"), &[], WHERE_LOCAL, None),
-    ck("poppler", SECTION_BUILT_IN, N_(c"PDF preview"), &[], WHERE_LOCAL, None),
-    ck("sqlite", SECTION_BUILT_IN, N_(c"Database preview"), &[], WHERE_LOCAL, None),
-    ck("libarchive", SECTION_BUILT_IN, N_(c"7z, RAR, xz, zstd and ISO archives"), &[], WHERE_LOCAL, None),
-    ck("zstd", SECTION_BUILT_IN, N_(c"Zstandard pages of Parquet files"), &[], WHERE_LOCAL, None),
-    ck("libjpeg", SECTION_BUILT_IN, N_(c"Fast JPEG photo preview"), &[], WHERE_LOCAL, None),
-    ck("webp", SECTION_BUILT_IN, N_(c"Animated WebP pictures"), &[], WHERE_LOCAL, None),
-    ck("webkit", SECTION_BUILT_IN, N_(c"Browser tabs"), &[], WHERE_LOCAL, None),
-    ck("gstreamer", SECTION_BUILT_IN, N_(c"Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
-    ck("libssh", SECTION_BUILT_IN, N_(c"Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
+    ck("vte", DiagSection::BuiltIn, N_(c"Embedded terminal"), &[], WHERE_LOCAL, None),
+    ck("gtksourceview", DiagSection::BuiltIn, N_(c"Syntax highlighting in the editor"), &[], WHERE_LOCAL, None),
+    ck("poppler", DiagSection::BuiltIn, N_(c"PDF preview"), &[], WHERE_LOCAL, None),
+    ck("sqlite", DiagSection::BuiltIn, N_(c"Database preview"), &[], WHERE_LOCAL, None),
+    ck("libarchive", DiagSection::BuiltIn, N_(c"7z, RAR, xz, zstd and ISO archives"), &[], WHERE_LOCAL, None),
+    ck("zstd", DiagSection::BuiltIn, N_(c"Zstandard pages of Parquet files"), &[], WHERE_LOCAL, None),
+    ck("libjpeg", DiagSection::BuiltIn, N_(c"Fast JPEG photo preview"), &[], WHERE_LOCAL, None),
+    ck("webp", DiagSection::BuiltIn, N_(c"Animated WebP pictures"), &[], WHERE_LOCAL, None),
+    ck("webkit", DiagSection::BuiltIn, N_(c"Browser tabs"), &[], WHERE_LOCAL, None),
+    ck("gstreamer", DiagSection::BuiltIn, N_(c"Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
+    ck("libssh", DiagSection::BuiltIn, N_(c"Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
     ck(
         "ctags",
-        SECTION_PROGRAMS,
+        DiagSection::Programs,
         N_(c"Code outline and Go to Definition without a language server"),
         &["ctags", "universal-ctags", "ctags-universal"],
         WHERE_LOCAL,
         None,
     ),
-    ck("latex", SECTION_PROGRAMS, N_(c"LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
-    ck("gs", SECTION_PROGRAMS, N_(c"PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
-    ck("dvips", SECTION_PROGRAMS, N_(c"DVI preview"), &["dvips"], WHERE_LOCAL, None),
-    ck("ssh", SECTION_PROGRAMS, N_(c"Remote machines"), &["ssh"], WHERE_LOCAL, None),
-    ck("python", SECTION_PROGRAMS, N_(c"Python for Jupyter notebooks"), &["python3", "python"], WHERE_BOTH, None),
-    ck("jupyter", SECTION_PROGRAMS, N_(c"Running notebook cells (jupyter_client, ipykernel)"), &[], WHERE_BOTH, None),
-    ck("git", SECTION_PROGRAMS, N_(c"Git tab and Git badges"), &["git"], WHERE_REMOTE, None),
-    ck("grep", SECTION_PROGRAMS, N_(c"Search in files"), &["grep"], WHERE_REMOTE, None),
-    ck("find", SECTION_PROGRAMS, N_(c"Deep Search, Disk Usage and the Git tab (GNU find)"), &[], WHERE_REMOTE, None),
-    ck("c", SECTION_COMPILERS, N_(c"C and C++"), &["gcc", "clang"], WHERE_BOTH, Some("--version")),
-    ck("make", SECTION_COMPILERS, N_(c"Make"), &["make"], WHERE_BOTH, Some("--version")),
-    ck("cmake", SECTION_COMPILERS, N_(c"CMake"), &["cmake"], WHERE_BOTH, Some("--version")),
-    ck("meson", SECTION_COMPILERS, N_(c"Meson and Ninja"), &["meson", "ninja"], WHERE_BOTH, Some("--version")),
-    ck("rust", SECTION_COMPILERS, N_(c"Rust (Cargo)"), &["cargo", "rustc"], WHERE_BOTH, Some("--version")),
-    ck("go", SECTION_COMPILERS, N_(c"Go"), &["go"], WHERE_BOTH, Some("version")),
-    ck("java", SECTION_COMPILERS, N_(c"Java (JDK)"), &["javac"], WHERE_BOTH, Some("-version")),
-    ck("dotnet", SECTION_COMPILERS, N_(c".NET (C#)"), &["dotnet"], WHERE_BOTH, Some("--version")),
-    ck("node", SECTION_COMPILERS, N_(c"Node.js (npm)"), &["node", "npm"], WHERE_BOTH, Some("--version")),
+    ck("latex", DiagSection::Programs, N_(c"LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
+    ck("gs", DiagSection::Programs, N_(c"PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
+    ck("dvips", DiagSection::Programs, N_(c"DVI preview"), &["dvips"], WHERE_LOCAL, None),
+    ck("ssh", DiagSection::Programs, N_(c"Remote machines"), &["ssh"], WHERE_LOCAL, None),
+    ck("python", DiagSection::Programs, N_(c"Python for Jupyter notebooks"), &["python3", "python"], WHERE_BOTH, None),
+    ck(
+        "jupyter",
+        DiagSection::Programs,
+        N_(c"Running notebook cells (jupyter_client, ipykernel)"),
+        &[],
+        WHERE_BOTH,
+        None,
+    ),
+    ck("git", DiagSection::Programs, N_(c"Git tab and Git badges"), &["git"], WHERE_REMOTE, None),
+    ck("grep", DiagSection::Programs, N_(c"Search in files"), &["grep"], WHERE_REMOTE, None),
+    ck(
+        "find",
+        DiagSection::Programs,
+        N_(c"Deep Search, Disk Usage and the Git tab (GNU find)"),
+        &[],
+        WHERE_REMOTE,
+        None,
+    ),
+    ck("c", DiagSection::Compilers, N_(c"C and C++"), &["gcc", "clang"], WHERE_BOTH, Some("--version")),
+    ck("make", DiagSection::Compilers, N_(c"Make"), &["make"], WHERE_BOTH, Some("--version")),
+    ck("cmake", DiagSection::Compilers, N_(c"CMake"), &["cmake"], WHERE_BOTH, Some("--version")),
+    ck("meson", DiagSection::Compilers, N_(c"Meson and Ninja"), &["meson", "ninja"], WHERE_BOTH, Some("--version")),
+    ck("rust", DiagSection::Compilers, N_(c"Rust (Cargo)"), &["cargo", "rustc"], WHERE_BOTH, Some("--version")),
+    ck("go", DiagSection::Compilers, N_(c"Go"), &["go"], WHERE_BOTH, Some("version")),
+    ck("java", DiagSection::Compilers, N_(c"Java (JDK)"), &["javac"], WHERE_BOTH, Some("-version")),
+    ck("dotnet", DiagSection::Compilers, N_(c".NET (C#)"), &["dotnet"], WHERE_BOTH, Some("--version")),
+    ck("node", DiagSection::Compilers, N_(c"Node.js (npm)"), &["node", "npm"], WHERE_BOTH, Some("--version")),
 ];
 
 extern "C" {
@@ -356,7 +388,7 @@ fn spawn_sync(argv: &[&[u8]], quiet: bool) -> Option<Spawned> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DiagItem {
     pub id: CString,
-    pub section: c_int,
+    pub section: DiagSection,
     pub feature: CString, // untranslated (N_()), the language of a language server
     pub programs: Vec<CString>,
     pub version_arg: Option<CString>,
@@ -364,7 +396,7 @@ pub struct DiagItem {
     pub checked: bool,
 }
 
-fn item_new(id: &[u8], section: c_int, feature: &CStr) -> DiagItem {
+fn item_new(id: &[u8], section: DiagSection, feature: &CStr) -> DiagItem {
     DiagItem { id: cstring(id), section, feature: feature.to_owned(), ..Default::default() }
 }
 
@@ -382,7 +414,7 @@ pub fn diagnostics_items(remote: bool) -> Vec<DiagItem> {
 }
 
 /// A checked item that only shows detail
-pub fn diagnostics_add_info(items: &mut Vec<DiagItem>, section: c_int, id: &[u8], feature: &CStr, detail: &[u8]) {
+pub fn diagnostics_add_info(items: &mut Vec<DiagItem>, section: DiagSection, id: &[u8], feature: &CStr, detail: &[u8]) {
     let mut item = item_new(id, section, feature);
     item.found = Some(cstring(detail));
     item.checked = true;
@@ -414,7 +446,7 @@ pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(
         return;
     }
     let id = [&b"lsp-"[..], key].concat();
-    let mut item = item_new(&id, SECTION_LANG_SERVERS, language);
+    let mut item = item_new(&id, DiagSection::LangServers, language);
     item.programs = programs.iter().map(|p| cstring(p)).collect();
     items.push(item);
 }
@@ -610,11 +642,11 @@ fn local_tools(item: &DiagItem, version_arg: &CStr) -> Option<Vec<u8>> {
 /// Checks every item on this computer (but the connection's)
 pub fn diagnostics_check_local(items: &mut [DiagItem]) {
     for item in items.iter_mut() {
-        if item.section == SECTION_CONNECTION {
+        if item.section == DiagSection::Connection {
             continue;
         }
         item.found = None;
-        let found = if item.section == SECTION_BUILT_IN {
+        let found = if item.section == DiagSection::BuiltIn {
             built_in(item.id.to_bytes()).then(|| tr("built in").into_bytes())
         } else if item.id.to_bytes() == b"jupyter" {
             local_kernel_python()
@@ -747,7 +779,7 @@ pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option
     let jupyter = section_text(&sec, b"jupyter");
     let versions = lookup(&sec, b"versions");
     for item in items.iter_mut() {
-        if item.section == SECTION_CONNECTION {
+        if item.section == DiagSection::Connection {
             continue;
         }
         item.found = None;
@@ -793,62 +825,62 @@ fn os_value(os_release: &[u8], key: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Package manager of one os-release id ("ubuntu", "rhel"...)
-fn family_of_id(id: &[u8]) -> c_int {
-    const IDS: &[(&[u8], c_int)] = &[
-        (b"debian", FAMILY_APT),
-        (b"ubuntu", FAMILY_APT),
-        (b"linuxmint", FAMILY_APT),
-        (b"pop", FAMILY_APT),
-        (b"raspbian", FAMILY_APT),
-        (b"fedora", FAMILY_DNF),
-        (b"rhel", FAMILY_DNF),
-        (b"centos", FAMILY_DNF),
-        (b"rocky", FAMILY_DNF),
-        (b"almalinux", FAMILY_DNF),
-        (b"arch", FAMILY_PACMAN),
-        (b"manjaro", FAMILY_PACMAN),
-        (b"endeavouros", FAMILY_PACMAN),
-        (b"suse", FAMILY_ZYPPER),
-        (b"opensuse", FAMILY_ZYPPER),
-        (b"alpine", FAMILY_APK),
+fn family_of_id(id: &[u8]) -> PackageFamily {
+    const IDS: &[(&[u8], PackageFamily)] = &[
+        (b"debian", PackageFamily::Apt),
+        (b"ubuntu", PackageFamily::Apt),
+        (b"linuxmint", PackageFamily::Apt),
+        (b"pop", PackageFamily::Apt),
+        (b"raspbian", PackageFamily::Apt),
+        (b"fedora", PackageFamily::Dnf),
+        (b"rhel", PackageFamily::Dnf),
+        (b"centos", PackageFamily::Dnf),
+        (b"rocky", PackageFamily::Dnf),
+        (b"almalinux", PackageFamily::Dnf),
+        (b"arch", PackageFamily::Pacman),
+        (b"manjaro", PackageFamily::Pacman),
+        (b"endeavouros", PackageFamily::Pacman),
+        (b"suse", PackageFamily::Zypper),
+        (b"opensuse", PackageFamily::Zypper),
+        (b"alpine", PackageFamily::Apk),
     ];
     let id = c_text(id);
     if let Some((_, f)) = IDS.iter().find(|(i, _)| i.eq_ignore_ascii_case(id)) {
         return *f;
     }
     if id.len() >= 8 && id[..8].eq_ignore_ascii_case(b"opensuse") {
-        return FAMILY_ZYPPER;
+        return PackageFamily::Zypper;
     }
-    FAMILY_UNKNOWN
+    PackageFamily::Unknown
 }
 
-fn family(os_release: &[u8]) -> c_int {
-    if let Some(f) = os_value(os_release, b"ID").map(|id| family_of_id(&id)).filter(|&f| f != FAMILY_UNKNOWN) {
+fn family(os_release: &[u8]) -> PackageFamily {
+    if let Some(f) = os_value(os_release, b"ID").map(|id| family_of_id(&id)).filter(|&f| f != PackageFamily::Unknown) {
         return f;
     }
     let like = os_value(os_release, b"ID_LIKE").unwrap_or_default();
     like.split(|&c| c == b' ')
         .filter(|i| !i.is_empty())
         .map(family_of_id)
-        .find(|&f| f != FAMILY_UNKNOWN)
-        .unwrap_or(FAMILY_UNKNOWN)
+        .find(|&f| f != PackageFamily::Unknown)
+        .unwrap_or(PackageFamily::Unknown)
 }
 
 /// The package manager of an os-release text (DiagFamily)
-pub fn diagnostics_family(os_release: &[u8]) -> c_int {
+pub fn diagnostics_family(os_release: &[u8]) -> PackageFamily {
     family(os_release)
 }
 
 /// The package manager of this computer (DiagFamily)
-pub fn diagnostics_local_family() -> c_int {
+pub fn diagnostics_local_family() -> PackageFamily {
     #[cfg(target_os = "macos")]
     {
-        FAMILY_BREW
+        PackageFamily::Brew
     }
     #[cfg(not(target_os = "macos"))]
     {
         let text = std::fs::read("/etc/os-release").or_else(|_| std::fs::read("/usr/lib/os-release")).ok();
-        text.map_or(FAMILY_UNKNOWN, |t| family(&t))
+        text.map_or(PackageFamily::Unknown, |t| family(&t))
     }
 }
 
@@ -863,15 +895,15 @@ fn packages_of(key: &[u8]) -> Option<&'static Packages> {
 
 /// Command installing p on family (its package, else the command for any
 /// system)
-fn packages_command(p: Option<&Packages>, family: c_int) -> Option<String> {
+fn packages_command(p: Option<&Packages>, family: PackageFamily) -> Option<String> {
     let p = p?;
     let (package, command) = match family {
-        FAMILY_APT => (p.apt, "sudo apt install"),
-        FAMILY_DNF => (p.dnf, "sudo dnf install"),
-        FAMILY_PACMAN => (p.pacman, "sudo pacman -S"),
-        FAMILY_ZYPPER => (p.zypper, "sudo zypper install"),
-        FAMILY_APK => (p.apk, "sudo apk add"),
-        FAMILY_BREW => (p.brew, "brew install"),
+        PackageFamily::Apt => (p.apt, "sudo apt install"),
+        PackageFamily::Dnf => (p.dnf, "sudo dnf install"),
+        PackageFamily::Pacman => (p.pacman, "sudo pacman -S"),
+        PackageFamily::Zypper => (p.zypper, "sudo zypper install"),
+        PackageFamily::Apk => (p.apk, "sudo apk add"),
+        PackageFamily::Brew => (p.brew, "brew install"),
         _ => (None, ""),
     };
     match package {
@@ -881,11 +913,11 @@ fn packages_command(p: Option<&Packages>, family: c_int) -> Option<String> {
 }
 
 /// The command installing a missing item on a system of family
-pub fn diagnostics_install_command(item: &DiagItem, family: c_int) -> Option<CString> {
+pub fn diagnostics_install_command(item: &DiagItem, family: PackageFamily) -> Option<CString> {
     if item.found.is_some() {
         return None;
     }
-    let command = if item.section != SECTION_LANG_SERVERS {
+    let command = if item.section != DiagSection::LangServers {
         packages_command(packages_of(item.id.to_bytes()), family)
     } else {
         // The first server that has an install command

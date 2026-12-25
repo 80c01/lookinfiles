@@ -7,7 +7,7 @@
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
 use crate::formats::archive_listing::{
-    archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR,
+    archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, EntryKind,
 };
 use crate::formats::table_order::matches_text;
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
@@ -537,7 +537,7 @@ fn archive_table(doc: &mut DocWriter, l: &ArchiveListing, zip: bool) {
         } else {
             path.to_vec()
         };
-        let dir = e.kind == ARCHIVE_ENTRY_DIR;
+        let dir = e.kind == EntryKind::Dir;
         let esize = if dir { Vec::new() } else { format_size(e.size) };
         let packed = if dir || e.packed < 0 { Vec::new() } else { format_size(e.packed as u64) };
         let mtime = format_time(e.mtime, zip);

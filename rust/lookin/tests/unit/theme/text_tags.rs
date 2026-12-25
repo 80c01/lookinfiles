@@ -3,6 +3,7 @@
 
 use crate::support::{assert_expected_messages, cstr, expect_message, Suite};
 use gtk4::prelude::*;
+use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set};
 use lookin::theme::palette::{palette_default, palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::{text_tag_create, text_tags_refresh_all, text_tags_resolve, TagVal};
@@ -21,7 +22,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // FontRole (theme/fonts.rs)
-use lookin::theme::fonts::FONT_CODE;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {
@@ -108,7 +108,7 @@ fn resolve() {
     palette_reset();
     fonts_reset();
     assert_eq!(resolve_of("@accent").as_deref(), st(palette_default(pal("accent"))));
-    assert_eq!(resolve_of("@font_code"), Some(fonts_family(FONT_CODE)));
+    assert_eq!(resolve_of("@font_code"), Some(fonts_family(FontRole::Code)));
     assert_eq!(resolve_of("@nope"), None);
     assert_eq!(resolve_of("#123456"), None);
 }
@@ -130,12 +130,12 @@ fn create_and_refresh() {
     );
     assert_eq!(tag_int(&tag, "weight"), 700);
     assert_eq!(Some(tag_color(&tag, "foreground-rgba").as_str()), st(palette_default(pal("accent"))));
-    assert_eq!(tag_string(&tag, "family"), Some(fonts_family(FONT_CODE)));
+    assert_eq!(tag_string(&tag, "family"), Some(fonts_family(FontRole::Code)));
 
     // Theme change: roles follow, literal values stay
     set_color("accent", "#ff0000");
     set_color("error", "#00ff00");
-    fonts_set(FONT_CODE, Some(b"Hack"), 0);
+    fonts_set(FontRole::Code, Some(b"Hack"), 0);
     text_tags_refresh_all();
     assert_eq!(tag_color(&tag, "foreground-rgba"), "#ff0000");
     assert_eq!(tag_color(&tag, "underline-rgba"), "#00ff00");

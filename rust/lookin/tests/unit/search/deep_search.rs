@@ -2,8 +2,9 @@
 
 use crate::support::Suite;
 use lookin::search::deep_query::DeepQuery;
+use lookin::search::deep_search::SearchEnd;
 use lookin::search::deep_search::*;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -20,9 +21,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // DeepSearchState (search/deep_search.rs)
-const DEEP_SEARCH_DONE: c_int = 1;
 use lookin::search::deep_query::DEEP_KIND_FOLDERS;
-use lookin::search::deep_search::{DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_STOPPED};
 
 fn write_file(root: &str, rel: &str, text: &[u8]) {
     let path = Path::new(root).join(rel);
@@ -102,7 +101,7 @@ fn all() {
     let got = run(&root, &q, Some(&mut p));
     // Each folder's entries in name order, then what is below them
     assert_eq!(got, "a.c b.txt big.bin node_modules/ src/ node_modules/m.c src/deep/ src/main.c src/deep/x.c");
-    assert_eq!(p.state, DEEP_SEARCH_DONE);
+    assert_eq!(p.state, SearchEnd::Done);
     assert_eq!(p.found, 9);
     assert_eq!(p.dirs, 4);
     assert!(p.current.is_none());
@@ -186,7 +185,7 @@ fn links_and_errors() {
     sr.run(None);
     let (hits, p) = sr.take();
     assert!(hits.is_empty());
-    assert_eq!(p.state, DEEP_SEARCH_NO_FOLDER);
+    assert_eq!(p.state, SearchEnd::NoFolder);
     // A query that cannot run
     q.content = dup("(");
     q.content_opts.regex = true;
@@ -204,7 +203,7 @@ fn cancel() {
     sr.run(Some(&cancel));
     let (hits, p) = sr.take();
     assert!(hits.is_empty());
-    assert_eq!(p.state, DEEP_SEARCH_STOPPED);
+    assert_eq!(p.state, SearchEnd::Stopped);
     clear(&mut q);
     remove_tree(&root);
 }

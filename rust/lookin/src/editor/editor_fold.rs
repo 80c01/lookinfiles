@@ -6,7 +6,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
+use crate::code::code_intel::IntelState;
+use crate::code::code_intel::{code_intel_cancel, code_intel_request_with};
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
 use crate::code::fold_ranges::{
@@ -21,7 +22,8 @@ use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED, DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
+use crate::widgets::diff_gutter::GutterFold;
+use crate::widgets::diff_gutter::{self};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -40,17 +42,20 @@ const SERVER_WAIT_MS: u64 = 2500;
 /// Larger texts are not scanned
 const FOLD_MAX_CHARS: c_int = 4 * 1024 * 1024;
 
-/// EditorFoldAction
-pub const EDITOR_FOLD_TOGGLE: c_int = 0;
-pub const EDITOR_FOLD_CLOSE: c_int = 1;
-pub const EDITOR_FOLD_OPEN: c_int = 2;
-pub const EDITOR_FOLD_TOGGLE_ALL_LEVELS: c_int = 3;
-pub const EDITOR_FOLD_CLOSE_ALL_LEVELS: c_int = 4;
-pub const EDITOR_FOLD_OPEN_ALL_LEVELS: c_int = 5;
-pub const EDITOR_FOLD_CLOSE_EVERYTHING: c_int = 6;
-pub const EDITOR_FOLD_OPEN_EVERYTHING: c_int = 7;
-pub const EDITOR_FOLD_NEXT: c_int = 8;
-pub const EDITOR_FOLD_PREVIOUS: c_int = 9;
+/// What a folding command does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FoldAction {
+    Toggle,
+    Close,
+    Open,
+    ToggleAllLevels,
+    CloseAllLevels,
+    OpenAllLevels,
+    CloseEverything,
+    OpenEverything,
+    Next,
+    Previous,
+}
 
 /// A folded range
 struct Folded {
@@ -431,7 +436,7 @@ fn on_timer(f: &F) {
     let request = code_intel_request_with(
         f.app,
         tab,
-        CODE_INTEL_RUNNING,
+        IntelState::Running,
         Some(c"foldingRangeProvider"),
         c"textDocument/foldingRange",
         |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
@@ -471,16 +476,16 @@ fn on_changed(f: &F) {
 // --- The gutter ---
 
 /// The fold arrow of line in tab's gutter
-fn gutter_state(tab: &Tab, line: c_int) -> c_uint {
-    let Some(f) = folds_of(tab) else { return DIFF_GUTTER_FOLD_NONE };
-    let Some(b) = f.buffer() else { return DIFF_GUTTER_FOLD_NONE };
+fn gutter_state(tab: &Tab, line: c_int) -> GutterFold {
+    let Some(f) = folds_of(tab) else { return GutterFold::None };
+    let Some(b) = f.buffer() else { return GutterFold::None };
     if folded_index_at(&f, &b, line).is_some() {
-        return DIFF_GUTTER_FOLD_CLOSED;
+        return GutterFold::Closed;
     }
     if fold_ranges_starting(&f.ranges.borrow(), line) >= 0 {
-        DIFF_GUTTER_FOLD_OPEN
+        GutterFold::Open
     } else {
-        DIFF_GUTTER_FOLD_NONE
+        GutterFold::None
     }
 }
 
@@ -510,7 +515,7 @@ pub fn editor_fold_attach(app: App, tab: &Tab) {
     let (state, click) = (Rc::downgrade(tab), Rc::downgrade(tab));
     diff_gutter::set_fold_funcs(
         &view,
-        Some(Rc::new(move |_, line| state.upgrade().map_or(0, |t| gutter_state(&t, line)))),
+        Some(Rc::new(move |_, line| state.upgrade().map_or(GutterFold::None, |t| gutter_state(&t, line)))),
         Some(Rc::new(move |v, line| {
             if let Some(tab) = click.upgrade() {
                 gutter_click(v, &tab, line);
@@ -676,13 +681,13 @@ fn step(f: &Folds, b: &TextBuffer, line: c_int, forward: bool) -> bool {
 
 /// Run action at the cursor line of tab; false when there was nothing to
 /// do (no fold there)
-pub fn editor_fold_run(tab: &Tab, action: c_int) -> bool {
+pub fn editor_fold_run(tab: &Tab, action: FoldAction) -> bool {
     let Some(f) = folds_of(tab) else { return false };
     let Some(b) = f.buffer() else { return false };
     fold_run(&f, &b, action)
 }
 
-fn fold_run(f: &Folds, b: &TextBuffer, action: c_int) -> bool {
+fn fold_run(f: &Folds, b: &TextBuffer, action: FoldAction) -> bool {
     let line = cursor(b).0;
     let open_here = || {
         let i = folded_index_at(f, b, line);
@@ -692,33 +697,32 @@ fn fold_run(f: &Folds, b: &TextBuffer, action: c_int) -> bool {
         i.is_some()
     };
     let done = match action {
-        EDITOR_FOLD_TOGGLE => open_here() || close_one(f, b, line),
-        EDITOR_FOLD_CLOSE => close_one(f, b, line),
-        EDITOR_FOLD_OPEN => open_here(),
-        EDITOR_FOLD_TOGGLE_ALL_LEVELS => {
+        FoldAction::Toggle => open_here() || close_one(f, b, line),
+        FoldAction::Close => close_one(f, b, line),
+        FoldAction::Open => open_here(),
+        FoldAction::ToggleAllLevels => {
             if folded_index_at(f, b, line).is_some() {
                 open_levels(f, b, line)
             } else {
                 close_levels(f, b, line)
             }
         }
-        EDITOR_FOLD_CLOSE_ALL_LEVELS => close_levels(f, b, line),
-        EDITOR_FOLD_OPEN_ALL_LEVELS => open_levels(f, b, line),
-        EDITOR_FOLD_CLOSE_EVERYTHING => {
+        FoldAction::CloseAllLevels => close_levels(f, b, line),
+        FoldAction::OpenAllLevels => open_levels(f, b, line),
+        FoldAction::CloseEverything => {
             let ranges = f.ranges();
             for &r in &ranges {
                 fold_range(f, b, r);
             }
             !ranges.is_empty()
         }
-        EDITOR_FOLD_OPEN_EVERYTHING => {
+        FoldAction::OpenEverything => {
             let done = f.n_folded() > 0 || !f.ranges.borrow().is_empty();
             open_between(f, b, 0, c_int::MAX);
             done
         }
-        EDITOR_FOLD_NEXT => return step(f, b, line, true),
-        EDITOR_FOLD_PREVIOUS => return step(f, b, line, false),
-        _ => false,
+        FoldAction::Next => return step(f, b, line, true),
+        FoldAction::Previous => return step(f, b, line, false),
     };
     refresh(f, b);
     done
@@ -741,7 +745,7 @@ fn set_prefix(tab: &Tab, p: isize) {
     }
 }
 
-fn run_key(tab: &Tab, action: c_int) {
+fn run_key(tab: &Tab, action: FoldAction) {
     if !editor_fold_run(tab, action) {
         mode_message(tab, tr_static_cstr("No fold here"));
     }
@@ -778,19 +782,19 @@ pub fn editor_fold_emacs_prefix(tab: &Tab) {
 fn emacs_command(tab: &Tab, keyval: c_uint, ctrl: bool, alt: bool) {
     mode_message(tab, c"");
     if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_h as c_uint) {
-        run_key(tab, EDITOR_FOLD_CLOSE_EVERYTHING);
+        run_key(tab, FoldAction::CloseEverything);
     } else if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_s as c_uint) {
-        run_key(tab, EDITOR_FOLD_OPEN_EVERYTHING);
+        run_key(tab, FoldAction::OpenEverything);
     } else if ctrl && (is_letter(keyval, gdk::GDK_KEY_c as c_uint) || is_letter(keyval, gdk::GDK_KEY_e as c_uint)) {
-        run_key(tab, EDITOR_FOLD_TOGGLE);
+        run_key(tab, FoldAction::Toggle);
     } else if ctrl && (is_letter(keyval, gdk::GDK_KEY_h as c_uint) || is_letter(keyval, gdk::GDK_KEY_d as c_uint)) {
-        run_key(tab, EDITOR_FOLD_CLOSE);
+        run_key(tab, FoldAction::Close);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_s as c_uint) {
-        run_key(tab, EDITOR_FOLD_OPEN);
+        run_key(tab, FoldAction::Open);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_t as c_uint) {
-        run_key(tab, EDITOR_FOLD_CLOSE_EVERYTHING);
+        run_key(tab, FoldAction::CloseEverything);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_a as c_uint) {
-        run_key(tab, EDITOR_FOLD_OPEN_EVERYTHING);
+        run_key(tab, FoldAction::OpenEverything);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) {
         mode_message(tab, c"Quit");
     } else {
@@ -846,15 +850,15 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     }
     if chord_waits(tab) {
         let action = if is_letter(keyval, gdk::GDK_KEY_l as c_uint) {
-            EDITOR_FOLD_TOGGLE
+            FoldAction::Toggle
         } else if keyval == gdk::GDK_KEY_bracketleft as c_uint {
-            EDITOR_FOLD_CLOSE_ALL_LEVELS
+            FoldAction::CloseAllLevels
         } else if keyval == gdk::GDK_KEY_bracketright as c_uint {
-            EDITOR_FOLD_OPEN_ALL_LEVELS
+            FoldAction::OpenAllLevels
         } else if keyval == gdk::GDK_KEY_0 as c_uint || keyval == gdk::GDK_KEY_agrave as c_uint {
-            EDITOR_FOLD_CLOSE_EVERYTHING
+            FoldAction::CloseEverything
         } else if is_letter(keyval, gdk::GDK_KEY_j as c_uint) {
-            EDITOR_FOLD_OPEN_EVERYTHING
+            FoldAction::OpenEverything
         } else {
             return false;
         };
@@ -864,11 +868,11 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         return true;
     }
     if shift && (keyval == gdk::GDK_KEY_braceleft as c_uint || keyval == gdk::GDK_KEY_bracketleft as c_uint) {
-        run_key(tab, EDITOR_FOLD_CLOSE);
+        run_key(tab, FoldAction::Close);
         return true;
     }
     if shift && (keyval == gdk::GDK_KEY_braceright as c_uint || keyval == gdk::GDK_KEY_bracketright as c_uint) {
-        run_key(tab, EDITOR_FOLD_OPEN);
+        run_key(tab, FoldAction::Open);
         return true;
     }
     false

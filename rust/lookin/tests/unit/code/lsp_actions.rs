@@ -5,6 +5,7 @@
 use crate::support::Suite;
 use lookin::code::lsp_actions::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::formats::json_view::JsonValue;
 use std::ffi::CString;
 
@@ -21,7 +22,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::LSP_SEVERITY_WARNING;
 
 /// The value of a JSON text
 fn parse(json: &str) -> Box<JsonValue> {
@@ -54,7 +54,7 @@ fn params() {
         column: 4,
         end_line: 2,
         end_column: 9,
-        severity: LSP_SEVERITY_WARNING,
+        severity: Severity::Warning,
         message: c"unused \"x\"".to_owned(),
         source: Some(c"clang".to_owned()),
     };

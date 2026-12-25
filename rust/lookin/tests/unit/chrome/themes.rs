@@ -20,7 +20,8 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::App;
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
+use lookin::theme::fonts::FontRole;
+use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
 use lookin::widgets::dialog::{
@@ -232,22 +233,22 @@ fn zoom() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FONT_UI);
-    let code = fonts_size(FONT_CODE);
+    let ui = fonts_size(FontRole::Ui);
+    let code = fonts_size(FontRole::Code);
     zoom_by(1);
-    assert_eq!(fonts_size(FONT_UI), ui + 1);
-    assert_eq!(fonts_size(FONT_CODE), code + 1);
+    assert_eq!(fonts_size(FontRole::Ui), ui + 1);
+    assert_eq!(fonts_size(FontRole::Code), code + 1);
     assert!(choice_text().contains(&format!("ui_size={}", ui + 1)));
     zoom_by(-1);
     zoom_by(-1);
-    assert_eq!(fonts_size(FONT_UI), ui - 1);
+    assert_eq!(fonts_size(FontRole::Ui), ui - 1);
     zoom_by(0);
-    assert_eq!(fonts_size(FONT_UI), ui);
-    assert_eq!(fonts_size(FONT_CODE), code);
+    assert_eq!(fonts_size(FontRole::Ui), ui);
+    assert_eq!(fonts_size(FontRole::Code), code);
     for _ in 0..80 {
         zoom_by(1);
     }
-    assert_eq!(fonts_size(FONT_UI), FONTS_MAX_SIZE);
+    assert_eq!(fonts_size(FontRole::Ui), FONTS_MAX_SIZE);
     zoom_by(0);
 }
 
@@ -346,7 +347,7 @@ fn button(label: &str) -> Button {
 }
 
 /// The entry of the family of a font role
-fn family_entry(role: c_int) -> Entry {
+fn family_entry(role: FontRole) -> Entry {
     all_of::<Entry>(pw()).into_iter().filter(|e| ancestor::<SpinButton>(e).is_none()).nth(role as usize).unwrap()
 }
 
@@ -414,22 +415,22 @@ fn page_fonts() {
     }
     setup();
     apply_theme(app(), "Dark Modern", true, None);
-    let ui = fonts_size(FONT_UI);
+    let ui = fonts_size(FontRole::Ui);
     page_open();
     let size_ui: SpinButton = nth(pw(), 0);
     assert_eq!(size_ui.value_as_int(), ui);
-    assert_eq!(family_entry(FONT_UI).placeholder_text().as_deref(), Some(fonts_family(FONT_UI).as_str()));
+    assert_eq!(family_entry(FontRole::Ui).placeholder_text().as_deref(), Some(fonts_family(FontRole::Ui).as_str()));
     size_ui.set_value(f64::from(ui + 4));
-    assert_eq!(fonts_size(FONT_UI), ui + 4);
+    assert_eq!(fonts_size(FontRole::Ui), ui + 4);
     // A family: applied once the typing pauses, or at a button
-    family_entry(FONT_CODE).set_text("Bad;Font{");
+    family_entry(FontRole::Code).set_text("Bad;Font{");
     spin(700);
-    assert!(has_class(family_entry(FONT_CODE), "error"));
-    family_entry(FONT_CODE).set_text("Monospace");
+    assert!(has_class(family_entry(FontRole::Code), "error"));
+    family_entry(FontRole::Code).set_text("Monospace");
     let mut close = false;
     handle(99, &mut close);
-    assert!(!has_class(family_entry(FONT_CODE), "error"));
-    assert_eq!(fonts_family(FONT_CODE), "Monospace");
+    assert!(!has_class(family_entry(FontRole::Code), "error"));
+    assert_eq!(fonts_family(FontRole::Code), "Monospace");
     // Kept: saved
     page_close(true);
     let t = choice_text();
@@ -438,7 +439,7 @@ fn page_fonts() {
     // Back to the theme's size: no override
     page_open();
     nth::<SpinButton>(pw(), 0).set_value(f64::from(ui));
-    family_entry(FONT_CODE).set_text("");
+    family_entry(FontRole::Code).set_text("");
     page_close(true);
     let t = choice_text();
     assert!(!t.contains("ui_size"));

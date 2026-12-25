@@ -41,10 +41,13 @@ const BANNER_KEY: &str = "editor-watch-banner";
 const RESP_OVERWRITE: c_int = 1;
 const RESP_RELOAD: c_int = 2;
 
-/// EditorWatchSaveAction
-pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
-pub const EDITOR_WATCH_SAVE_RELOADED: c_int = 1;
-pub const EDITOR_WATCH_SAVE_CANCEL: c_int = 2;
+/// What becomes of a save over a file changed on disk
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WatchSave {
+    Ok,
+    Reloaded,
+    Cancel,
+}
 
 /// App-wide debounce state (one per application)
 #[derive(Default)]
@@ -806,19 +809,19 @@ fn run_dialog(dlg: AppDialog) -> c_int {
 
 /// Before saving tab: asks when the file changed or went away on disk
 /// (Overwrite / Reload / Cancel)
-pub fn editor_watch_before_save(app: App, tab: &Tab) -> c_int {
+pub fn editor_watch_before_save(app: App, tab: &Tab) -> WatchSave {
     if tab_path(tab).is_none() {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
-    let Some(buffer) = tab_buffer(tab) else { return EDITOR_WATCH_SAVE_OK };
+    let Some(buffer) = tab_buffer(tab) else { return WatchSave::Ok };
     let mut removed = false;
     if !editor_watch_disk_changed(tab, Some(&mut removed)) {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
     let bw = buffer_watch_get(&buffer);
     if let Some(bw) = &bw {
         if std::mem::replace(&mut bw.borrow_mut().prompt_open, true) {
-            return EDITOR_WATCH_SAVE_CANCEL;
+            return WatchSave::Cancel;
         }
     }
     let name = name_of(tab);
@@ -838,15 +841,15 @@ pub fn editor_watch_before_save(app: App, tab: &Tab) -> c_int {
         bw.borrow_mut().prompt_open = false;
     }
     if resp == RESP_OVERWRITE {
-        return EDITOR_WATCH_SAVE_OK;
+        return WatchSave::Ok;
     }
     if resp == RESP_RELOAD {
         if let Err(err) = editor_watch_reload_tab(app, tab, true) {
             notice(app, Some(err.as_bytes()), false);
         }
-        return EDITOR_WATCH_SAVE_RELOADED;
+        return WatchSave::Reloaded;
     }
-    EDITOR_WATCH_SAVE_CANCEL
+    WatchSave::Cancel
 }
 
 /// Reload from Disk (tab context menu): asks before discarding unsaved edits

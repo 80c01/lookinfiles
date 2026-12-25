@@ -12,6 +12,7 @@
 
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_events;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
@@ -24,6 +25,7 @@ use crate::glib::{
 };
 use crate::latex::latex_build::latex_build_show_built;
 use crate::latex::latex_log;
+use crate::latex::latex_log::LatexMessageKind;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
 use crate::tasks::task_def::{task_def_equal, TaskDef};
 use crate::tasks::task_detect::{task_detect, task_detect_project_dir};
@@ -32,7 +34,8 @@ use crate::tasks::task_page::{
     task_page_add_message, task_page_append_output, task_page_begin, task_page_finish, task_page_present,
     task_page_set_actions,
 };
-use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_NOTE, MSG_WARNING};
+use crate::tasks::task_parse::MessageKind;
+use crate::tasks::task_parse::{clean_line, Message, TaskParser};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
 use crate::widgets::focus_route::{self};
@@ -57,16 +60,16 @@ const STOP_GRACE_MS: u64 = 3000;
 /// Log of a LaTeX document read at most
 const LOG_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_INFO, LSP_SEVERITY_WARNING};
-use crate::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
+/// How the run of a task ended
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TaskOutcome {
+    NoTask,
+    Ok,
+    Failed,
+}
 
-/// TaskRunResult
-pub const TASK_RUN_NO_TASK: c_int = 0;
-pub const TASK_RUN_OK: c_int = 1;
-pub const TASK_RUN_FAILED: c_int = 2;
-
-/// Told how a build asked by task_run_build_then() went (TASK_RUN_*)
-type TaskRunDone = Box<dyn FnOnce(c_int)>;
+/// Told how a build asked by task_run_build_then() went
+type TaskRunDone = Box<dyn FnOnce(TaskOutcome)>;
 
 /// A task run, held by the state while it is the current one and by the
 /// calls under way (reads, the wait for its end, the remote machine's calls)
@@ -171,7 +174,7 @@ fn notice(app: App, text: &[u8]) {
 }
 
 /// Tell the one waiting for r (task_run_build_then()), once
-fn tell_then(r: &Run, result: c_int) {
+fn tell_then(r: &Run, result: TaskOutcome) {
     let then = r.then.take();
     if let Some(then) = then {
         then(result);
@@ -179,7 +182,7 @@ fn tell_then(r: &Run, result: c_int) {
 }
 
 /// Tell the one waiting for a run that did not start
-fn tell_pending(app: App, result: c_int) {
+fn tell_pending(app: App, result: TaskOutcome) {
     if !has_state(app) {
         return;
     }
@@ -344,9 +347,9 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
             end_line: line,
             end_column: column,
             severity: match m.kind {
-                MSG_ERROR => LSP_SEVERITY_ERROR,
-                MSG_WARNING => LSP_SEVERITY_WARNING,
-                _ => LSP_SEVERITY_INFO,
+                MessageKind::Error => Severity::Error,
+                MessageKind::Warning => Severity::Warning,
+                _ => Severity::Info,
             },
             message: cstring(&m.text),
             source: Some(source.clone()),
@@ -356,7 +359,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
     code_diag_set_task(r.app, &entries);
 }
 
-fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
+fn count_kind(msgs: &[Message], kind: MessageKind) -> c_uint {
     msgs.iter().filter(|m| m.kind == kind).count() as c_uint
 }
 
@@ -378,8 +381,8 @@ fn finish_run(r: &Rc<Run>) {
     let stopped = r.stopped.get();
     let success = !stopped && r.success.get();
     let status = if !stopped { r.exit_status.get() } else { -1 };
-    let mut errors = count_kind(&msgs, MSG_ERROR);
-    let warnings = count_kind(&msgs, MSG_WARNING);
+    let mut errors = count_kind(&msgs, MessageKind::Error);
+    let warnings = count_kind(&msgs, MessageKind::Warning);
     // A failure with no message: its last line says why
     let last_line = r.last_line.borrow().clone();
     if let Some(last) = last_line.filter(|_| !success && !stopped && errors == 0) {
@@ -421,7 +424,7 @@ fn finish_run(r: &Rc<Run>) {
         printf_s(&tr("%s done"), label)
     };
     notice(app, &msg);
-    let result = if success { TASK_RUN_OK } else { TASK_RUN_FAILED };
+    let result = if success { TaskOutcome::Ok } else { TaskOutcome::Failed };
     let current = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
@@ -457,7 +460,7 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
     let remote = r.remote.borrow();
     let mut latex_msgs = Vec::new();
     // Errors first, then warnings and bad boxes, each in log order
-    for k in LATEX_MSG_ERROR..=LATEX_MSG_BADBOX {
+    for k in [LatexMessageKind::Error, LatexMessageKind::Warning, LatexMessageKind::Badbox] {
         for lm in log.iter().filter(|m| m.kind == k) {
             let lm_file = lm.file.as_deref().map(|f| cstring(f).into_bytes());
             let mut text = cstring(&lm.text).into_bytes();
@@ -480,9 +483,9 @@ fn on_log_read(r: &Rc<Run>, root: &[u8], log: Vec<latex_log::Message>, pdf: Opti
             }
             latex_msgs.push(Message {
                 kind: match lm.kind {
-                    LATEX_MSG_ERROR => MSG_ERROR,
-                    LATEX_MSG_WARNING => MSG_WARNING,
-                    _ => MSG_NOTE,
+                    LatexMessageKind::Error => MessageKind::Error,
+                    LatexMessageKind::Warning => MessageKind::Warning,
+                    _ => MessageKind::Note,
                 },
                 line: lm.line,
                 text,
@@ -619,7 +622,7 @@ fn save_under(app: App, dir: &[u8]) -> c_uint {
 fn drop_current(app: App, quiet: bool) {
     let Some(r) = run_state(app).borrow_mut().current.take() else { return };
     r.dead.set(true);
-    tell_then(&r, TASK_RUN_FAILED);
+    tell_then(&r, TaskOutcome::Failed);
     signal_run(&r, true);
     r.cancellable.cancel();
     let remote = r.remote.take();
@@ -784,7 +787,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         start_local(app, def, page)
     };
     let Some(r) = r else {
-        tell_pending(app, TASK_RUN_FAILED);
+        tell_pending(app, TaskOutcome::Failed);
         return;
     };
     r.quiet.set(quiet);

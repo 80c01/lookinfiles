@@ -15,6 +15,7 @@ use crate::support::ipynb_test_tab::{root, spin, tab};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, MenuButton, Popover, Window};
+use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_run::{
     ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop,
 };
@@ -34,7 +35,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // IPYNB_KERNEL_IDLE of jupyter/ipynb_kernel.rs
-const IPYNB_KERNEL_IDLE: i32 = 2;
 
 const BRIDGE: &str = r#"#!/bin/sh
 emit() { printf '%s\n' "$1"; }
@@ -137,7 +137,7 @@ fn wait(cond: impl FnMut() -> bool) -> bool {
 
 /// Spin until no cell runs (at most 10 s)
 fn wait_idle(t: &IpynbTab) {
-    let idle = || t.kernel.borrow().as_ref().is_some_and(|k| k.state() == IPYNB_KERNEL_IDLE);
+    let idle = || t.kernel.borrow().as_ref().is_some_and(|k| k.state() == KernelState::Idle);
     wait(|| t.running.is_empty() && idle());
     spin(30);
 }

@@ -5,9 +5,9 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
+use crate::media::media_player::MediaTrack;
 use crate::media::media_player::{
     media_player_connect_tracks_changed, media_player_get_track, media_player_set_track, media_player_track_labels,
-    MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
 };
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -19,7 +19,7 @@ struct TrackMenu {
     buttons: [gtk4::MenuButton; 2],
 }
 
-fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: c_int, index: c_int, label: &str, current: c_int) {
+fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: MediaTrack, index: c_int, label: &str, current: c_int) {
     let item = gtk4::Button::with_label(label);
     item.add_css_class("flat");
     if index == current {
@@ -38,11 +38,11 @@ fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: c_int, index: c_int, label
     bx.append(&item);
 }
 
-fn refresh_kind(tm: &Rc<TrackMenu>, kind: c_int) {
+fn refresh_kind(tm: &Rc<TrackMenu>, kind: MediaTrack) {
     let button = &tm.buttons[kind as usize];
     let labels = media_player_track_labels(&tm.stream, kind).unwrap_or_default();
     let n = labels.len();
-    let audio = kind == MEDIA_TRACK_AUDIO;
+    let audio = kind == MediaTrack::Audio;
     button.set_visible(if audio { n >= 2 } else { n >= 1 });
     if n == 0 {
         return;
@@ -75,8 +75,8 @@ fn refresh_kind(tm: &Rc<TrackMenu>, kind: c_int) {
 }
 
 fn refresh(tm: &Rc<TrackMenu>) {
-    refresh_kind(tm, MEDIA_TRACK_AUDIO);
-    refresh_kind(tm, MEDIA_TRACK_SUBTITLE);
+    refresh_kind(tm, MediaTrack::Audio);
+    refresh_kind(tm, MediaTrack::Subtitle);
 }
 
 fn kind_button_new(tooltip: &str) -> gtk4::MenuButton {

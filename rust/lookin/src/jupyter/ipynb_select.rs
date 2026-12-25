@@ -5,7 +5,8 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::{ntr, tr_static_cstr};
-use crate::jupyter::ipynb_doc::{IpynbCell, IPYNB_CELL_CODE};
+use crate::jupyter::ipynb_doc::CellKind;
+use crate::jupyter::ipynb_doc::IpynbCell;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
@@ -193,7 +194,7 @@ pub fn ipynb_select_delete(t: &IpynbTab, index: c_uint) {
     show_undo(t, true);
     // A notebook keeps one cell to type in
     if n_cells(t) == 0 {
-        t.doc.borrow_mut().insert_cell(0, IPYNB_CELL_CODE);
+        t.doc.borrow_mut().insert_cell(0, CellKind::Code);
     }
     let n = n_cells(t);
     changed(t, if first > 0 && first >= n { first - 1 } else { first });
@@ -230,7 +231,7 @@ pub fn ipynb_select_undo_delete(t: &IpynbTab) {
 }
 
 /// Give the cells of index's range that type
-pub fn ipynb_select_set_type(t: &IpynbTab, index: c_uint, kind: c_int) {
+pub fn ipynb_select_set_type(t: &IpynbTab, index: c_uint, kind: CellKind) {
     let (first, last) = ipynb_select_range(t, index);
     let mut any = false;
     let mut i = first;

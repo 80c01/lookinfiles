@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -19,9 +20,6 @@ const STYLE_STRING: c_int = 12;
 const STYLE_NUMBER: c_int = 13;
 const STYLE_KEYWORD: c_int = 14;
 const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
-const TREE_OBJECT: c_int = 0;
-const TREE_ARRAY: c_int = 1;
-const TREE_VALUE: c_int = 2;
 
 /// What json_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -741,12 +739,12 @@ pub fn json_view_build(
 /// The row of node under parent, named key, at path
 fn add_row(tree: &mut DataTree, parent: DataTreeNode, node: &JsonValue, key: Option<&[u8]>, path: &mut Vec<u8>) {
     let kind = match node.kind {
-        Kind::Object => TREE_OBJECT,
-        Kind::Array => TREE_ARRAY,
-        _ => TREE_VALUE,
+        Kind::Object => DataKind::Object,
+        Kind::Array => DataKind::Array,
+        _ => DataKind::Value,
     };
     let row = tree.add(parent, kind, key, Some(path));
-    if kind == TREE_VALUE {
+    if kind == DataKind::Value {
         tree.set_value(row, node.token(), scalar_style(node));
         return;
     }

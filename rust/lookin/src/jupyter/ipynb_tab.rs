@@ -226,7 +226,7 @@ fn on_key(
         return true;
     }
     if enter && mods == (gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) {
-        ipynb_tab_insert_cell(t, t.current.get(), IPYNB_CELL_CODE);
+        ipynb_tab_insert_cell(t, t.current.get(), CellKind::Code);
         return true;
     }
     if mods != gdk::GDK_ALT_MASK {
@@ -242,7 +242,7 @@ fn on_key(
             true
         }
         k if k == key(gdk::GDK_KEY_Return) || k == key(gdk::GDK_KEY_KP_Enter) => {
-            ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE);
+            ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code);
             true
         }
         k if k == key(gdk::GDK_KEY_Delete) || k == key(gdk::GDK_KEY_KP_Delete) => {

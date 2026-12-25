@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -19,8 +20,6 @@ const STYLE_STRING: c_int = 12;
 const STYLE_KEYWORD: c_int = 14;
 const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const STYLE_OUTLINE1: c_int = pd::STYLE_OUTLINE1;
-const TREE_OBJECT: c_int = 0;
-const TREE_VALUE: c_int = 2;
 
 /// What xml_view_append() found
 #[derive(Clone, Default)]
@@ -845,7 +844,7 @@ fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize
         }
         path.push(b'/');
         path.extend_from_slice(&key);
-        let attr_row = tree.add(row, TREE_VALUE, Some(&key), Some(path));
+        let attr_row = tree.add(row, DataKind::Value, Some(&key), Some(path));
         tree.set_value(attr_row, &s[val_start..i], STYLE_STRING);
         path.truncate(path_len);
         n += 1;
@@ -877,13 +876,13 @@ fn add_element(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, idx: usize
     let only = (children.len() == 1).then(|| children[0]);
     let text = only.is_some_and(|c| matches!(p.nodes[c].kind, XmlType::Text | XmlType::Cdata));
     if !attributes && !p.nodes[idx].cut && (children.is_empty() || text) {
-        let row = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+        let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
         if let Some(only_idx) = only.filter(|_| text) {
             set_text_value(tree, p, row, only_idx);
         }
         return;
     }
-    let row = tree.add(parent, TREE_OBJECT, Some(key), Some(path));
+    let row = tree.add(parent, DataKind::Object, Some(key), Some(path));
     if p.nodes[idx].cut {
         tree.set_cut(row);
     }
@@ -913,11 +912,11 @@ fn add_nodes(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, nodes: &[usi
             }
             XmlType::Text | XmlType::Cdata => {
                 let key: &[u8] = if p.nodes[child].kind == XmlType::Text { b"#text" } else { b"#cdata" };
-                let row = tree.add(parent, TREE_VALUE, Some(key), Some(path));
+                let row = tree.add(parent, DataKind::Value, Some(key), Some(path));
                 set_text_value(tree, p, row, child);
             }
             XmlType::Comment => {
-                let row = tree.add(parent, TREE_VALUE, Some(b"#comment"), Some(path));
+                let row = tree.add(parent, DataKind::Value, Some(b"#comment"), Some(path));
                 tree.set_value(row, p.node_slice(child), STYLE_COMMENT);
             }
             _ => {}

@@ -6,9 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::code::code_intel::IntelState;
 use crate::code::code_intel::{
     code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with, code_intel_server_column,
-    CODE_INTEL_READY,
 };
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::CodeLang;
@@ -212,7 +212,7 @@ fn on_timer(h: &H) {
     let Some(tab) = tab else { return };
     let tab = &tab;
     let mut request = 0;
-    if code_intel_provides(app, tab, CODE_INTEL_READY, Some(PROVIDER)) {
+    if code_intel_provides(app, tab, IntelState::Ready, Some(PROVIDER)) {
         let params = |path: &CStr, utf8: bool| {
             let column = code_intel_server_column(app, path.to_bytes(), line, ws, utf8);
             Some(lsp_params_position(path.to_bytes(), line, column, -1))
@@ -226,7 +226,7 @@ fn on_timer(h: &H) {
         request = code_intel_request_with(
             app,
             tab,
-            CODE_INTEL_READY,
+            IntelState::Ready,
             Some(PROVIDER),
             c"textDocument/documentHighlight",
             params,

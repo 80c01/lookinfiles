@@ -10,17 +10,21 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::c_int;
 
-/// MediaTrackKind
-pub const MEDIA_TRACK_AUDIO: c_int = 0;
-pub const MEDIA_TRACK_SUBTITLE: c_int = 1;
+/// The kind of a track
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MediaTrack {
+    Audio,
+    Subtitle,
+}
 
 #[cfg(have_gstreamer)]
 mod player {
-    use super::MEDIA_TRACK_AUDIO;
     use crate::gettext::tr;
+    use crate::media::media_player::MediaTrack;
     use crate::media::media_tracks::{media_track_label, subtitle_files};
     use crate::media::subtitle_cues::{subtitle_markup, SubtitleCues};
-    use crate::theme::fonts::{fonts_family, fonts_size, FONT_SCALE_SMALL, FONT_UI};
+    use crate::theme::fonts::FontRole;
+    use crate::theme::fonts::{fonts_family, fonts_size, FONT_SCALE_SMALL};
     use crate::theme::palette::{rgb, PAL_FG_BRIGHT, PAL_SHADOW};
     use gstreamer as gst;
     use gstreamer::prelude::*;
@@ -401,7 +405,7 @@ mod player {
 
     /// The layout of a subtitle (kept while the same one is drawn)
     fn subtitle_layout(p: &Imp, markup: &str, width: f64, size: f64) -> pango::Layout {
-        let family = fonts_family(FONT_UI);
+        let family = fonts_family(FontRole::Ui);
         let key: LayoutKey =
             (markup.to_owned(), (width * pango::SCALE as f64) as i32, (size * pango::SCALE as f64) as i32, family);
         if let Some((k, layout)) = p.sub_layout.borrow().as_ref() {
@@ -436,7 +440,7 @@ mod player {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        let size = (height * SUB_SIZE_RATIO).max(fonts_size(FONT_UI) as f64 * FONT_SCALE_SMALL);
+        let size = (height * SUB_SIZE_RATIO).max(fonts_size(FontRole::Ui) as f64 * FONT_SCALE_SMALL);
         let pad = (size * SUB_PAD_RATIO).round();
         let margin = (height * SUB_MARGIN_RATIO).round();
         let avail = (width - 2.0 * (margin + pad)).max(size);
@@ -1070,11 +1074,11 @@ mod player {
         glib::Object::new::<MediaPlayer>().upcast()
     }
 
-    pub fn track_labels(player: &MediaPlayer, kind: c_int) -> Vec<String> {
+    pub fn track_labels(player: &MediaPlayer, kind: MediaTrack) -> Vec<String> {
         let p = player.imp();
         let mut labels = Vec::new();
         let Some(playbin) = playbin(p) else { return labels };
-        if kind == MEDIA_TRACK_AUDIO {
+        if kind == MediaTrack::Audio {
             for i in 0..n_streams(p, "n-audio") {
                 labels.push(stream_label(&playbin, "get-audio-tags", i, i as u32));
             }
@@ -1096,12 +1100,12 @@ mod player {
         embedded_text_streams(p).0.len() as c_int
     }
 
-    pub fn get_track(player: &MediaPlayer, kind: c_int) -> c_int {
+    pub fn get_track(player: &MediaPlayer, kind: MediaTrack) -> c_int {
         let p = player.imp();
         if !player.is_prepared() {
             return -1;
         }
-        if kind == MEDIA_TRACK_AUDIO {
+        if kind == MediaTrack::Audio {
             let n = n_streams(p, "n-audio");
             let cur = match playbin(p) {
                 Some(playbin) if n > 0 => playbin.property::<c_int>("current-audio"),
@@ -1115,13 +1119,13 @@ mod player {
         p.sel_embedded.get()
     }
 
-    pub fn set_track(player: &MediaPlayer, kind: c_int, index: c_int) {
+    pub fn set_track(player: &MediaPlayer, kind: MediaTrack, index: c_int) {
         let p = player.imp();
         if !player.is_prepared() || p.reloading.get() {
             return;
         }
         let Some(playbin) = playbin(p) else { return };
-        if kind == MEDIA_TRACK_AUDIO {
+        if kind == MediaTrack::Audio {
             if index < 0 || index >= n_streams(p, "n-audio") {
                 return;
             }
@@ -1167,7 +1171,7 @@ pub fn media_player_new() -> gtk4::MediaStream {
 
 /// Labels of the tracks of kind; None when the stream has no choice of
 /// tracks
-pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: c_int) -> Option<Vec<String>> {
+pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: MediaTrack) -> Option<Vec<String>> {
     #[cfg(have_gstreamer)]
     {
         player_of(stream).map(|p| player::track_labels(p, kind))
@@ -1180,7 +1184,7 @@ pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: c_int) -> Opt
 }
 
 /// Index of the current track of kind in the labels; -1 for none
-pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: c_int) -> c_int {
+pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> c_int {
     #[cfg(have_gstreamer)]
     {
         player_of(stream).map_or(-1, |p| player::get_track(p, kind))
@@ -1193,7 +1197,7 @@ pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: c_int) -> c_int 
 }
 
 /// Play track index of kind (-1: subtitles off)
-pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: c_int, index: c_int) {
+pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: MediaTrack, index: c_int) {
     #[cfg(have_gstreamer)]
     if let Some(p) = player_of(stream) {
         player::set_track(p, kind, index);
@@ -1218,10 +1222,10 @@ pub fn media_player_subtitle(stream: &gtk4::MediaStream) -> Option<String> {
 
 /// The next track of kind, after the last the first; subtitles go through
 /// "off" after the last. False when there is nothing to change.
-pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: c_int) -> bool {
+pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> bool {
     let n = media_player_track_labels(stream, kind).map_or(0, |l| l.len() as c_int);
     let cur = media_player_get_track(stream, kind);
-    if kind == MEDIA_TRACK_AUDIO {
+    if kind == MediaTrack::Audio {
         if n < 2 {
             return false;
         }

@@ -10,18 +10,16 @@ use crate::gettext::tr;
 use crate::glib::{self, cstring};
 use std::ffi::{c_int, c_uint};
 
-/// IpynbCellType
-pub const IPYNB_CELL_CODE: std::ffi::c_int = 0;
-pub const IPYNB_CELL_MARKDOWN: std::ffi::c_int = 1;
-pub const IPYNB_CELL_RAW: std::ffi::c_int = 2;
-
-/// IpynbOutputKind
-pub const IPYNB_OUTPUT_TEXT: c_int = 0;
-pub const IPYNB_OUTPUT_ERROR: c_int = 1;
-pub const IPYNB_OUTPUT_IMAGE: c_int = 2;
-pub const IPYNB_OUTPUT_MATH: c_int = 3;
-pub const IPYNB_OUTPUT_HTML: c_int = 4;
-pub const IPYNB_OUTPUT_MARKDOWN: c_int = 5;
+/// What an output of a cell holds
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutputKind {
+    Text,
+    Error,
+    Image,
+    Math,
+    Html,
+    Markdown,
+}
 
 /// IpynbCellFlag
 pub const IPYNB_FLAG_HEADING_COLLAPSED: std::ffi::c_int = 0;
@@ -33,9 +31,14 @@ const JSON_OBJECT: c_int = 0;
 const JSON_ARRAY: c_int = 1;
 const JSON_STRING: c_int = 2;
 // IpynbCellType
-const CELL_CODE: c_int = 0;
-const CELL_MARKDOWN: c_int = 1;
-const CELL_RAW: c_int = 2;
+/// The type of a cell
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CellKind {
+    Code,
+    Markdown,
+    Raw,
+}
+
 // IpynbCellFlag
 const FLAG_HEADING_COLLAPSED: c_int = 0;
 const FLAG_OUTPUTS_HIDDEN: c_int = 1;
@@ -257,12 +260,12 @@ impl IpynbDoc {
         self.root.get_mut(b"cells").and_then(|c| c.children.get_mut(index as usize))
     }
 
-    /// IPYNB_CELL_CODE, _MARKDOWN or _RAW of the cell at index
-    pub fn cell_type(&self, index: c_uint) -> c_int {
+    /// The type of the cell at index
+    pub fn cell_type(&self, index: c_uint) -> CellKind {
         match self.cell(index).and_then(|c| c.get_string(b"cell_type")) {
-            Some(b"code") => CELL_CODE,
-            Some(b"markdown") => CELL_MARKDOWN,
-            _ => CELL_RAW,
+            Some(b"code") => CellKind::Code,
+            Some(b"markdown") => CellKind::Markdown,
+            _ => CellKind::Raw,
         }
     }
 
@@ -277,7 +280,7 @@ impl IpynbDoc {
     }
 
     /// A new empty cell of type t at index (clamped): its index
-    pub fn insert_cell(&mut self, index: c_uint, t: c_int) -> c_uint {
+    pub fn insert_cell(&mut self, index: c_uint, t: CellKind) -> c_uint {
         let index = (index as usize).min(self.n_cells());
         let mut cell = node_new(NodeType::Object, None);
         cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
@@ -286,7 +289,7 @@ impl IpynbDoc {
             cell.set(b"id", node_new(NodeType::String, Some(&id)));
         }
         cell.set(b"metadata", node_new(NodeType::Object, None));
-        if t == CELL_CODE {
+        if t == CellKind::Code {
             ensure_code_members(&mut cell);
         }
         cell.set(b"source", node_new(NodeType::Array, None));
@@ -361,7 +364,7 @@ impl IpynbDoc {
         root.set(b"nbformat", node_new(NodeType::Raw, Some(b"4")));
         root.set(b"nbformat_minor", node_new(NodeType::Raw, Some(b"5")));
         let mut doc = Box::new(IpynbDoc { root, next_key: 0, language: None, extension: None, kernel: None });
-        doc.insert_cell(0, CELL_CODE);
+        doc.insert_cell(0, CellKind::Code);
         doc
     }
 
@@ -399,13 +402,13 @@ impl IpynbDoc {
     }
 
     /// Give the cell at index type t
-    pub fn set_type(&mut self, index: c_uint, t: c_int) {
+    pub fn set_type(&mut self, index: c_uint, t: CellKind) {
         if self.cell(index).is_none() || self.cell_type(index) == t {
             return;
         }
         let cell = self.cell_mut(index).expect("checked above");
         cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
-        if t == CELL_CODE {
+        if t == CellKind::Code {
             ensure_code_members(cell);
         } else {
             cell.remove(b"execution_count");
@@ -427,10 +430,10 @@ impl IpynbDoc {
     }
 }
 
-fn type_name(t: c_int) -> &'static [u8] {
+fn type_name(t: CellKind) -> &'static [u8] {
     match t {
-        CELL_CODE => b"code",
-        CELL_MARKDOWN => b"markdown",
+        CellKind::Code => b"code",
+        CellKind::Markdown => b"markdown",
         _ => b"raw",
     }
 }
@@ -479,8 +482,8 @@ impl IpynbDoc {
         };
         let is_true = |n: Option<&Node>| n.is_some_and(Node::is_true);
         let on = if flag == FLAG_HEADING_COLLAPSED {
-            self.cell_type(index) == CELL_MARKDOWN && is_true(meta.get(HEADING_COLLAPSED))
-        } else if self.cell_type(index) != CELL_CODE {
+            self.cell_type(index) == CellKind::Markdown && is_true(meta.get(HEADING_COLLAPSED))
+        } else if self.cell_type(index) != CellKind::Code {
             false
         } else if flag == FLAG_SOURCE_HIDDEN {
             is_true(get(meta.get(b"jupyter"), b"source_hidden"))
@@ -493,7 +496,7 @@ impl IpynbDoc {
     /// Set flag on the cell at index on or off: false when it was already so
     /// (or the cell cannot have it)
     pub fn set_cell_flag(&mut self, index: c_uint, flag: c_int, on: bool) -> bool {
-        let want = if flag == FLAG_HEADING_COLLAPSED { CELL_MARKDOWN } else { CELL_CODE };
+        let want = if flag == FLAG_HEADING_COLLAPSED { CellKind::Markdown } else { CellKind::Code };
         if self.cell(index).is_none() || self.cell_type(index) != want {
             return false;
         }
@@ -651,7 +654,7 @@ impl IpynbDoc {
 
     /// The execution count of the code cell at index (-1: none)
     pub fn set_execution_count(&mut self, index: c_uint, count: c_int) {
-        if self.cell(index).is_none() || self.cell_type(index) != CELL_CODE {
+        if self.cell(index).is_none() || self.cell_type(index) != CellKind::Code {
             return;
         }
         let text = if count >= 0 { count.to_string().into_bytes() } else { b"null".to_vec() };
@@ -666,7 +669,7 @@ impl IpynbDoc {
         if last as usize >= self.n_cells() || first >= last {
             return false;
         }
-        let markdown = self.cell_type(first) == CELL_MARKDOWN;
+        let markdown = self.cell_type(first) == CellKind::Markdown;
         let mut source = Vec::new();
         let mut pictures: Option<Vec<Node>> = None; // None: no Markdown attachments
         for i in first..=last {
@@ -682,7 +685,7 @@ impl IpynbDoc {
             }
             // The pictures the merged Markdown shows
             let attachments = get(self.cell(i), b"attachments").filter(|a| a.is_object());
-            if !markdown || i == first || self.cell_type(i) != CELL_MARKDOWN {
+            if !markdown || i == first || self.cell_type(i) != CellKind::Markdown {
                 continue;
             }
             if let Some(a) = attachments {
@@ -772,7 +775,7 @@ impl IpynbDoc {
     /// Add an output (an nbformat output in JSON) to the code cell at index;
     /// a stream continues the stream before it
     pub fn append_output(&mut self, index: c_uint, json: &[u8]) -> Result<(), gtk4::glib::Error> {
-        if self.cell(index).is_none() || self.cell_type(index) != CELL_CODE {
+        if self.cell(index).is_none() || self.cell_type(index) != CellKind::Code {
             return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a code cell"));
         }
         let mut out = object_parse(json)?;

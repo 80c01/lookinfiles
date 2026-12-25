@@ -6,6 +6,7 @@
 //! display needed.
 
 use crate::support::Suite;
+use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::MdOut;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
 use std::ffi::c_int;
@@ -29,7 +30,6 @@ use lookin::org::org_render::ORG_GLOBAL_SHOW_ALL;
 const ORG_GLOBAL_OVERVIEW: c_int = 1;
 const ORG_GLOBAL_CONTENTS: c_int = 2;
 // MdObjectKind of markup/md_out.rs
-const MD_OBJECT_GLYPH: c_int = 1;
 
 /// org_render_parse() with its options; *maps gets the line maps
 fn parse(
@@ -255,7 +255,7 @@ fn picture_banner() {
     assert!(text(&out).ends_with("[Pic]\n"));
     let objects = &out.objects;
     assert_eq!(objects.len(), 1);
-    assert_eq!(objects[0].kind, MD_OBJECT_GLYPH);
+    assert_eq!(objects[0].kind, MdObjectKind::Glyph);
     assert!(maps[0].link_target.is_none());
 
     out = parse("", None, true, None, 5, None, ORG_GLOBAL_SHOW_ALL, &mut maps);

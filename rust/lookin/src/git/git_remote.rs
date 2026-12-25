@@ -6,6 +6,7 @@
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
 use crate::git::git_state::{git_state_make, GitState};
+use crate::git::git_utils::FileTracking;
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
 use crate::glib::{self, cstring};
 use gtk4::gio;
@@ -15,8 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, c_uint};
 
 // GitFileKind
-const FILE_TRACKED: c_int = 0;
-const FILE_UNTRACKED: c_int = 1;
 /// Repositories directly below a folder in none, scanned at most (as
 /// scan_git_statuses() looks at them)
 const CHILD_REPOS_MAX: c_uint = 50;
@@ -198,9 +197,9 @@ pub fn git_remote_top(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<V
 
 /// The files of FILES_COMMAND output, each once, to func with its
 /// GitFileKind until it returns false; true when all were seen
-pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
+pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], FileTracking) -> bool) -> bool {
     let mut seen: HashSet<&[u8]> = HashSet::new();
-    let mut kind = FILE_TRACKED;
+    let mut kind = FileTracking::Tracked;
     let (mut go_on, mut split) = (true, false);
     let mut p = 0;
     while go_on && p < data.len() {
@@ -208,7 +207,7 @@ pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) ->
         let rel = &data[p..nul];
         p = nul + 1;
         if rel == b"\x01" {
-            kind = FILE_UNTRACKED;
+            kind = FileTracking::Untracked;
             split = true;
         } else if !rel.is_empty() && seen.insert(rel) {
             go_on = func(rel, kind);
@@ -221,7 +220,7 @@ pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) ->
 /// git_remote_parse_files() gives them; false when they cannot be listed
 pub fn git_remote_list_files_by_kind(
     top: &[u8],
-    func: &mut dyn FnMut(&[u8], c_int) -> bool,
+    func: &mut dyn FnMut(&[u8], FileTracking) -> bool,
     cancel: Option<&gio::Cancellable>,
 ) -> bool {
     let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };

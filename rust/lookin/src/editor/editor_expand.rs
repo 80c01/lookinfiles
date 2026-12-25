@@ -8,9 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::code::code_intel::{
-    code_intel_byte_index, code_intel_request_with, code_intel_server_column, CODE_INTEL_READY,
-};
+use crate::code::code_intel::IntelState;
+use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column};
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
@@ -313,7 +312,7 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
     let sent = code_intel_request_with(
         app,
         &t.tab,
-        CODE_INTEL_READY,
+        IntelState::Ready,
         Some(c"selectionRangeProvider"),
         c"textDocument/selectionRange",
         |path, utf8| {

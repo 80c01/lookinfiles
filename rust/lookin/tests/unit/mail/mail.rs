@@ -10,6 +10,7 @@ use crate::support::{cstr, Suite};
 use lookin::core::file_types::FileKind;
 use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_of_path};
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
+use lookin::mail::mail_dir::MailDir;
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
 use lookin::mail::mail_message::{
     mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header,
@@ -56,9 +57,6 @@ pub const SUITE: Suite = Suite {
 const PREVIEW_DOC_TEXT: c_int = 0;
 use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 const MAIL_BOX_FULL_SCAN: usize = 16 * 1024 * 1024;
-const MAIL_DIR_NONE: c_int = 0;
-const MAIL_DIR_MAILDIR: c_int = 1;
-const MAIL_DIR_MH: c_int = 2;
 use lookin::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 
 type Msg = MailMessage;
@@ -484,7 +482,7 @@ fn mbox_pages() {
 
 // --- Maildir and MH ---
 
-fn dir_kind(path: &str) -> c_int {
+fn dir_kind(path: &str) -> MailDir {
     mail_dir_kind(path.as_bytes())
 }
 
@@ -493,9 +491,9 @@ fn dir_preview(path: &str, name: &str, max: u32) -> Doc {
 }
 
 fn mail_dirs() {
-    assert_eq!(dir_kind("tests/fixtures/mail/Maildir"), MAIL_DIR_MAILDIR);
-    assert_eq!(dir_kind("tests/fixtures/mail/mh"), MAIL_DIR_MH);
-    assert_eq!(dir_kind("tests/fixtures"), MAIL_DIR_NONE);
+    assert_eq!(dir_kind("tests/fixtures/mail/Maildir"), MailDir::Maildir);
+    assert_eq!(dir_kind("tests/fixtures/mail/mh"), MailDir::Mh);
+    assert_eq!(dir_kind("tests/fixtures"), MailDir::None);
     assert!(dir_preview("tests/fixtures", "fixtures", 10).is_null());
     let doc = dir_preview("tests/fixtures/mail/Maildir", "Maildir", 10);
     let t = doc.text();

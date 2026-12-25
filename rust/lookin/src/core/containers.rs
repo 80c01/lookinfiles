@@ -6,10 +6,13 @@
 use crate::glib;
 use std::ffi::{c_int, CStr, CString};
 
-/// ContainerAction
-pub const CONTAINER_START: c_int = 0;
-pub const CONTAINER_STOP: c_int = 1;
-pub const CONTAINER_RESTART: c_int = 2;
+/// What is asked of a container
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+}
 
 /// Exit status of list_command() when the program is missing
 pub const CONTAINERS_MISSING: c_int = 127;
@@ -108,21 +111,21 @@ pub fn find<'a>(containers: &'a [Container], id: &[u8]) -> Option<&'a Container>
     containers.iter().find(|c| c.id.to_bytes() == id)
 }
 
-fn action_verb(action: c_int) -> &'static [u8] {
+fn action_verb(action: ContainerAction) -> &'static [u8] {
     match action {
-        1 => b"stop",
-        2 => b"restart",
+        ContainerAction::Stop => b"stop",
+        ContainerAction::Restart => b"restart",
         _ => b"start",
     }
 }
 
 /// The command starting, stopping or restarting the container id here
-pub fn action_argv(engine: c_int, action: c_int, id: &[u8]) -> Vec<Vec<u8>> {
+pub fn action_argv(engine: c_int, action: ContainerAction, id: &[u8]) -> Vec<Vec<u8>> {
     [program(engine), action_verb(action), id].map(<[u8]>::to_vec).to_vec()
 }
 
 /// The same command on a remote machine
-pub fn action_command(engine: c_int, action: c_int, id: &[u8]) -> Vec<u8> {
+pub fn action_command(engine: c_int, action: ContainerAction, id: &[u8]) -> Vec<u8> {
     let q = glib::shell_quote(id);
     [program(engine), b" ", action_verb(action), b" ", &q, b" 2>&1"].concat()
 }

@@ -12,6 +12,7 @@ use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::archive_list;
+use crate::formats::archive_listing::EntryKind;
 use crate::gettext::tr;
 use crate::glib as g;
 use gtk4::prelude::*;
@@ -22,8 +23,6 @@ use std::ffi::CString;
 /// Entries kept in the tree, and the largest entry extracted for a preview
 const MAX_ENTRIES: u32 = 20000;
 const MAX_EXTRACT: u64 = 128 * 1024 * 1024;
-/// ARCHIVE_ENTRY_DIR (archive_listing.rs)
-const ENTRY_DIR: i32 = 1;
 
 thread_local! {
     /// The archive rows being listed
@@ -184,7 +183,7 @@ fn list_thread(archive: &[u8]) -> ListData {
     let mut b = Builder::new();
     for e in &l.entries {
         let Some(clean) = archive_extract_clean_path(g::until_nul(&e.path)) else { continue };
-        if e.kind == ENTRY_DIR {
+        if e.kind == EntryKind::Dir {
             b.ensure_dir(&clean);
         } else {
             let slash = clean.iter().rposition(|&c| c == b'/');

@@ -10,7 +10,8 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::set_rust_data;
-use crate::theme::fonts::{fonts_family, FONT_UI};
+use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
 use gtk4::cairo;
@@ -119,7 +120,7 @@ enum Anchor {
 /// Text of a size in pixels at a point; its size
 fn draw_text(cr: &cairo::Context, text: &str, px: f64, anchor: Anchor, x: f64, y: f64) -> (f64, f64) {
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
     fd.set_absolute_size(px * f64::from(pango::SCALE));
     layout.set_font_description(Some(&fd));
     layout.set_alignment(if anchor == Anchor::Middle { pango::Alignment::Center } else { pango::Alignment::Left });

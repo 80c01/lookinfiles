@@ -106,10 +106,10 @@ pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     let kernel_button = ipynb_run_bar(t, &actions);
     actions.append(&bar_button(&tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE)
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Code)
     }));
     actions.append(&bar_button(&tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
-        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN)
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), CellKind::Markdown)
     }));
     let undo = bar_button(
         &tab,

@@ -3,6 +3,7 @@
 
 use crate::support::Suite;
 use lookin::code::code_symbol::SymbolKind;
+use lookin::code::lsp_protocol::Severity;
 use lookin::code::lsp_protocol::*;
 use std::ffi::{CStr, CString};
 
@@ -27,7 +28,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 fn try_parse(json: &str) -> Option<LspMessage> {
     lsp_message_parse(json.as_bytes())
@@ -266,10 +266,10 @@ fn diagnostics() {
     let (path, d) = lsp_parse_diagnostics(m.params()).unwrap();
     assert_path(&path, "/p/a.c");
     assert_eq!(d.len(), 2);
-    assert_eq!(d[0].severity, LSP_SEVERITY_WARNING);
+    assert_eq!(d[0].severity, Severity::Warning);
     assert_eq!(d[0].end_column, 9);
     assert_eq!(text(&d[0].source), Some("clang"));
-    assert_eq!(d[1].severity, LSP_SEVERITY_ERROR);
+    assert_eq!(d[1].severity, Severity::Error);
     assert_eq!(d[1].end_line, 5);
 }
 

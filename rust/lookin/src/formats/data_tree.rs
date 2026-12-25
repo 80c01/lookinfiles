@@ -17,16 +17,19 @@ const KEY_COLUMN_MAX: u32 = 40;
 /// Longest value shown, in characters
 const VALUE_MAX_CHARS: u32 = 500;
 
-/// Kinds of node
-pub const OBJECT: c_int = 0;
-pub const ARRAY: c_int = 1;
-pub const VALUE: c_int = 2;
+/// What a row of the tree of a data file is
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DataKind {
+    Object,
+    Array,
+    Value,
+}
 
 /// A node of a DataTree, by its index in the tree
 pub type DataTreeNode = usize;
 
 struct Node {
-    kind: c_int,
+    kind: DataKind,
     /// up to a NUL, as the C strings
     key: Option<Vec<u8>>,
     path: Option<Vec<u8>>,
@@ -47,14 +50,14 @@ fn copy(s: Option<&[u8]>) -> Option<Vec<u8>> {
     s.map(|s| glib::until_nul(s).to_vec())
 }
 
-fn node_new(kind: c_int, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
+fn node_new(kind: DataKind, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
     Node {
         kind,
         key: copy(key),
         path: copy(path),
         value: None,
         style: 0,
-        children: (kind != VALUE).then(Vec::new),
+        children: (kind != DataKind::Value).then(Vec::new),
         cut: false,
     }
 }
@@ -120,7 +123,7 @@ impl Default for DataTree {
 
 impl DataTree {
     pub fn new() -> Self {
-        DataTree { nodes: vec![node_new(OBJECT, None, None)] }
+        DataTree { nodes: vec![node_new(DataKind::Object, None, None)] }
     }
 
     /// The root: an object without key
@@ -130,7 +133,13 @@ impl DataTree {
 
     /// A new last child of parent (a container), its key and path up to a
     /// NUL. Under a value: a warning, and a node outside the tree
-    pub fn add(&mut self, parent: DataTreeNode, kind: c_int, key: Option<&[u8]>, path: Option<&[u8]>) -> DataTreeNode {
+    pub fn add(
+        &mut self,
+        parent: DataTreeNode,
+        kind: DataKind,
+        key: Option<&[u8]>,
+        path: Option<&[u8]>,
+    ) -> DataTreeNode {
         let id = self.nodes.len();
         self.nodes.push(node_new(kind, key, path));
         match self.nodes[parent].children.as_mut() {
@@ -251,13 +260,13 @@ impl Printer<'_, '_, '_> {
         let count = match &node.value {
             Some(v) => v.clone(),
             None if n == 0 => {
-                if node.kind == OBJECT {
+                if node.kind == DataKind::Object {
                     b"{}".to_vec()
                 } else {
                     b"[]".to_vec()
                 }
             }
-            None if node.kind == OBJECT => glib::printf_u(&ntr("%u key", "%u keys", n as u64), &[n]),
+            None if node.kind == DataKind::Object => glib::printf_u(&ntr("%u key", "%u keys", n as u64), &[n]),
             None => glib::printf_u(&ntr("%u item", "%u items", n as u64), &[n]),
         };
         self.doc.append_styled(STYLE_COMMENT, &count);
@@ -274,7 +283,7 @@ impl Printer<'_, '_, '_> {
         if let Some(path) = &node.path {
             self.doc.add_path(line_start, path);
         }
-        let container = node.kind != VALUE;
+        let container = node.kind != DataKind::Value;
         let folded = self.is_folded(node, depth);
         if let Some(key) = &node.key {
             for _ in 1..depth {

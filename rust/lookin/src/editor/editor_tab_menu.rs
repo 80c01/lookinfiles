@@ -14,6 +14,7 @@ use crate::editor::editor::{
     editor_close, editor_preview_paused, editor_set_mode, editor_set_preview_paused, editor_split_tab,
     editor_tab_updates_preview, editor_toggle_line_numbers,
 };
+use crate::editor::editor_defs::TabAction;
 use crate::editor::editor_defs::*;
 use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::editor::editor_notebooks::{
@@ -34,7 +35,6 @@ use crate::theme::icons::icon_image;
 use crate::widgets::{diff_gutter, minimap};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Widget};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 /// The close (or extra item) callback of a movable page's tab menu, given
@@ -52,36 +52,36 @@ fn format1(format: &str, arg: &[u8]) -> String {
     String::from_utf8_lossy(&printf_s(&tr(format), arg)).into_owned()
 }
 
-fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
+fn on_tab_menu_action(app: App, tab: &Tab, action: TabAction) {
     let path = tab_path(tab);
     let copy = |kind| copy_path(app, path.as_deref().unwrap_or_default(), kind);
     match action {
-        TAB_ACTION_MOVE_RIGHT => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_RIGHT),
-        TAB_ACTION_MOVE_LEFT => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_LEFT),
-        TAB_ACTION_MOVE_UP => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_UP),
-        TAB_ACTION_MOVE_DOWN => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_DOWN),
-        TAB_ACTION_SPLIT_RIGHT => editor_split_tab(app, Some(tab), EDITOR_MOVE_RIGHT),
-        TAB_ACTION_SPLIT_DOWN => editor_split_tab(app, Some(tab), EDITOR_MOVE_DOWN),
-        TAB_ACTION_LINE_NUMBERS => editor_toggle_line_numbers(app, Some(tab)),
-        TAB_ACTION_WRAP => {
+        TabAction::MoveRight => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_RIGHT),
+        TabAction::MoveLeft => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_LEFT),
+        TabAction::MoveUp => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_UP),
+        TabAction::MoveDown => editor_move_tab_direction(app, Some(tab), EDITOR_MOVE_DOWN),
+        TabAction::SplitRight => editor_split_tab(app, Some(tab), EDITOR_MOVE_RIGHT),
+        TabAction::SplitDown => editor_split_tab(app, Some(tab), EDITOR_MOVE_DOWN),
+        TabAction::LineNumbers => editor_toggle_line_numbers(app, Some(tab)),
+        TabAction::Wrap => {
             editor_mode_toggle_wrap(tab);
         }
-        TAB_ACTION_TAGBAR => editor_tagbar_toggle(app, tab, None),
-        TAB_ACTION_MINIMAP => {
+        TabAction::Tagbar => editor_tagbar_toggle(app, tab, None),
+        TabAction::Minimap => {
             // This tab only; Preferences → Editor sets every tab
             if let Some(m) = tab_minimap(tab) {
                 minimap::set_view_enabled(&m, !minimap::view_enabled(&m));
             }
         }
-        TAB_ACTION_CLOSE => editor_close(app, tab),
-        TAB_ACTION_COPY_NAME => copy(PathCopy::Name),
-        TAB_ACTION_COPY_RELATIVE => copy(PathCopy::Relative),
-        TAB_ACTION_COPY_PATH => copy(PathCopy::Absolute),
-        TAB_ACTION_PREVIEW_UPDATES => {
+        TabAction::Close => editor_close(app, tab),
+        TabAction::CopyName => copy(PathCopy::Name),
+        TabAction::CopyRelative => copy(PathCopy::Relative),
+        TabAction::CopyPath => copy(PathCopy::Absolute),
+        TabAction::PreviewUpdates => {
             editor_set_preview_paused(app, tab, !editor_preview_paused(app, path.as_deref()));
         }
-        TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
-        TAB_ACTION_COMPARE_SAVED => {
+        TabAction::Reload => editor_watch_reload_interactive(app, tab),
+        TabAction::CompareSaved => {
             let (Some(path), Some(buffer)) = (path, tab_buffer(tab)) else { return };
             // over SFTP when remote
             if let Ok(disk) = editor_remote_get_contents(&path) {
@@ -99,24 +99,24 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
                 );
             }
         }
-        TAB_ACTION_COMPARE_HEAD => {
+        TabAction::CompareHead => {
             let (Some(path), Some(buffer)) = (path, tab_buffer(tab)) else { return };
             let text = buffer.is_modified().then(|| buffer_text(&buffer));
             diff_tab_open_head(app, &path, text.as_ref().map(|t| t.as_bytes()));
         }
-        TAB_ACTION_COMPARE_SELECT => {
+        TabAction::CompareSelect => {
             if path.is_some() {
                 diff_tab_select_for_compare(app, path.as_deref());
             }
         }
-        TAB_ACTION_COMPARE_WITH => {
+        TabAction::CompareWith => {
             if let (Some(selected), Some(path)) = (diff_tab_selected_for_compare(app), path) {
                 diff_tab_open_files(app, &selected, &path);
             }
         }
-        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EditorMode::Notepad),
-        TAB_ACTION_MODE_EMACS => editor_set_mode(app, tab, EditorMode::Emacs),
-        TAB_ACTION_MODE_VIM => editor_set_mode(app, tab, EditorMode::Vim),
+        TabAction::ModeNotepad => editor_set_mode(app, tab, EditorMode::Notepad),
+        TabAction::ModeEmacs => editor_set_mode(app, tab, EditorMode::Emacs),
+        TabAction::ModeVim => editor_set_mode(app, tab, EditorMode::Vim),
         _ => {}
     }
 }
@@ -151,7 +151,7 @@ struct TabMenu {
 
 impl TabMenu {
     /// An item: closes the menu, then does action
-    fn item(&self, label: &str, shortcut: Option<&str>, action: c_int) -> (gtk4::Button, gtk4::Box) {
+    fn item(&self, label: &str, shortcut: Option<&str>, action: TabAction) -> (gtk4::Button, gtk4::Box) {
         let (btn, row) = menu_button(label, shortcut);
         let (app, tab, popover) = (self.app, self.tab.clone(), self.popover.downgrade());
         btn.connect_clicked(move |_| {
@@ -168,7 +168,7 @@ impl TabMenu {
 
     /// A mode entry: a leading dot marks the tab's mode (the dot of the
     /// other entries is transparent so the names stay aligned)
-    fn mode_item(&self, name: &str, current: bool, action: c_int) {
+    fn mode_item(&self, name: &str, current: bool, action: TabAction) {
         let (btn, row) = self.item(name, None, action);
         let dot = gtk4::Label::new(Some("\u{25CF}"));
         dot.set_opacity(if current { 1.0 } else { 0.0 });
@@ -181,7 +181,7 @@ impl TabMenu {
 
     /// A toggle entry: a leading checkmark marks an enabled option
     /// (transparent when off so the labels stay aligned)
-    fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: c_int) {
+    fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: TabAction) {
         let (_, row) = self.item(label, shortcut, action);
         let check = icon_image(c"object-select");
         check.set_opacity(if active { 1.0 } else { 0.0 });
@@ -212,11 +212,11 @@ fn is_preview(app: App, nb: &Notebook) -> bool {
 }
 
 /// The move items of a tab menu, by direction
-const TAB_MOVES: [(&str, &str, EditorMoveDirection, c_int); 4] = [
-    ("Move Right", "Ctrl+Alt+Right", EDITOR_MOVE_RIGHT, TAB_ACTION_MOVE_RIGHT),
-    ("Move Left", "Ctrl+Alt+Left", EDITOR_MOVE_LEFT, TAB_ACTION_MOVE_LEFT),
-    ("Move Down", "Ctrl+Alt+Down", EDITOR_MOVE_DOWN, TAB_ACTION_MOVE_DOWN),
-    ("Move Up", "Ctrl+Alt+Up", EDITOR_MOVE_UP, TAB_ACTION_MOVE_UP),
+const TAB_MOVES: [(&str, &str, EditorMoveDirection, TabAction); 4] = [
+    ("Move Right", "Ctrl+Alt+Right", EDITOR_MOVE_RIGHT, TabAction::MoveRight),
+    ("Move Left", "Ctrl+Alt+Left", EDITOR_MOVE_LEFT, TabAction::MoveLeft),
+    ("Move Down", "Ctrl+Alt+Down", EDITOR_MOVE_DOWN, TabAction::MoveDown),
+    ("Move Up", "Ctrl+Alt+Up", EDITOR_MOVE_UP, TabAction::MoveUp),
 ];
 
 /// The name of a move, translated (C_("editor tab", ...))
@@ -316,13 +316,9 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
     mode_lbl.set_margin_start(8);
     mode_lbl.set_margin_bottom(2);
     m.bx.append(&mode_lbl);
-    m.mode_item("Notepad", mode == EditorMode::Notepad, TAB_ACTION_MODE_NOTEPAD);
-    m.mode_item(
-        if org { "Emacs (Org-mode)" } else { "Emacs" },
-        mode == EditorMode::Emacs || org,
-        TAB_ACTION_MODE_EMACS,
-    );
-    m.mode_item("Vim", mode == EditorMode::Vim, TAB_ACTION_MODE_VIM);
+    m.mode_item("Notepad", mode == EditorMode::Notepad, TabAction::ModeNotepad);
+    m.mode_item(if org { "Emacs (Org-mode)" } else { "Emacs" }, mode == EditorMode::Emacs || org, TabAction::ModeEmacs);
+    m.mode_item("Vim", mode == EditorMode::Vim, TabAction::ModeVim);
     separator(&m.bx);
 
     let vim = mode == EditorMode::Vim;
@@ -331,9 +327,9 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         &trs("Line Numbers"),
         Some("Ctrl+Alt+N"),
         tab_view(tab).is_some_and(|v| diff_gutter::line_numbers(&v)),
-        TAB_ACTION_LINE_NUMBERS,
+        TabAction::LineNumbers,
     );
-    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab), TAB_ACTION_WRAP);
+    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab), TabAction::Wrap);
     if editor_tagbar_available(tab) {
         let key = if vim {
             ":TagbarToggle"
@@ -342,17 +338,17 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         } else {
             "Ctrl+K Ctrl+O"
         };
-        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab), TAB_ACTION_TAGBAR);
+        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab), TabAction::Tagbar);
     }
     if let Some(map) = tab_minimap(tab) {
-        m.toggle_item(&trs("Minimap"), None, minimap::view_enabled(&map), TAB_ACTION_MINIMAP);
+        m.toggle_item(&trs("Minimap"), None, minimap::view_enabled(&map), TabAction::Minimap);
     }
     if editor_tab_updates_preview(tab) {
         m.toggle_item(
             &trs("Update Preview"),
             None,
             !editor_preview_paused(app, tab_path(tab).as_deref()),
-            TAB_ACTION_PREVIEW_UPDATES,
+            TabAction::PreviewUpdates,
         );
     }
 
@@ -367,35 +363,35 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
             None
         }
     };
-    m.item(&trs("Split Right"), split("Ctrl+W v", "C-x 3"), TAB_ACTION_SPLIT_RIGHT);
-    m.item(&trs("Split Down"), split("Ctrl+W s", "C-x 2"), TAB_ACTION_SPLIT_DOWN);
+    m.item(&trs("Split Right"), split("Ctrl+W v", "C-x 3"), TabAction::SplitRight);
+    m.item(&trs("Split Down"), split("Ctrl+W s", "C-x 2"), TabAction::SplitDown);
 
     // The file's name and paths (not for a buffer without a file)
     if let Some(path) = tab_path(tab).filter(|_| !tab.is_buffer.get()) {
         let in_repo = has_relative(&path);
         separator(&m.bx);
-        m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TAB_ACTION_RELOAD);
+        m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TabAction::Reload);
         if tab_buffer(tab).is_some_and(|b| b.is_modified()) {
-            m.item(&trs("Compare with Saved"), None, TAB_ACTION_COMPARE_SAVED);
+            m.item(&trs("Compare with Saved"), None, TabAction::CompareSaved);
         }
         // A remote machine's file: in the repository the explorer's git status read there
         if in_repo || (vfs_is_remote(&path) && git_state_in(&app.ext).is_some_and(|g| g.covers(&path))) {
-            m.item(&trs("Compare with HEAD"), None, TAB_ACTION_COMPARE_HEAD);
+            m.item(&trs("Compare with HEAD"), None, TabAction::CompareHead);
         }
-        m.item(&trs("Select for Compare"), None, TAB_ACTION_COMPARE_SELECT);
+        m.item(&trs("Select for Compare"), None, TabAction::CompareSelect);
         if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| *s != path) {
             let lbl = format1("Compare with “%s”", crate::glib::basename(&sel));
-            m.item(&lbl, None, TAB_ACTION_COMPARE_WITH);
+            m.item(&lbl, None, TabAction::CompareWith);
         }
-        m.item(&trs("Copy Name"), None, TAB_ACTION_COPY_NAME);
+        m.item(&trs("Copy Name"), None, TabAction::CopyName);
         if in_repo {
-            m.item(&trs("Copy Git Relative Path"), None, TAB_ACTION_COPY_RELATIVE);
+            m.item(&trs("Copy Git Relative Path"), None, TabAction::CopyRelative);
         }
-        m.item(&trs("Copy Path"), None, TAB_ACTION_COPY_PATH);
+        m.item(&trs("Copy Path"), None, TabAction::CopyPath);
     }
 
     separator(&m.bx);
-    m.item(&trs("Close Tab"), Some("Ctrl+W"), TAB_ACTION_CLOSE);
+    m.item(&trs("Close Tab"), Some("Ctrl+W"), TabAction::Close);
     popover_show(&m.popover, &m.bx);
 }
 
@@ -457,7 +453,7 @@ struct PageMenu {
     on_extra: Option<EditorPageCloseFunc>,
 }
 
-fn on_page_menu_action(pm: &PageMenu, action: c_int) {
+fn on_page_menu_action(pm: &PageMenu, action: TabAction) {
     let child = pm.child.clone(); // held through the action
     if let Some(p) = pm.popover.upgrade() {
         p.popdown();
@@ -471,17 +467,17 @@ fn on_page_menu_action(pm: &PageMenu, action: c_int) {
         }
     };
     match action {
-        TAB_ACTION_MOVE_RIGHT => move_to(EDITOR_MOVE_RIGHT),
-        TAB_ACTION_MOVE_LEFT => move_to(EDITOR_MOVE_LEFT),
-        TAB_ACTION_MOVE_DOWN => move_to(EDITOR_MOVE_DOWN),
-        TAB_ACTION_MOVE_UP => move_to(EDITOR_MOVE_UP),
-        TAB_ACTION_CLOSE => call(&pm.on_close),
-        TAB_ACTION_PAGE_EXTRA => call(&pm.on_extra),
+        TabAction::MoveRight => move_to(EDITOR_MOVE_RIGHT),
+        TabAction::MoveLeft => move_to(EDITOR_MOVE_LEFT),
+        TabAction::MoveDown => move_to(EDITOR_MOVE_DOWN),
+        TabAction::MoveUp => move_to(EDITOR_MOVE_UP),
+        TabAction::Close => call(&pm.on_close),
+        TabAction::PageExtra => call(&pm.on_extra),
         _ => {}
     }
 }
 
-fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&str>, action: c_int) {
+fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&str>, action: TabAction) {
     let (btn, _) = menu_button(label, shortcut);
     let pm = pm.clone();
     btn.connect_clicked(move |_| on_page_menu_action(&pm, action));
@@ -524,7 +520,7 @@ fn page_show_menu(
     let (extra, on_extra) = extra.unzip();
     let pm = PageMenu { app, child: child.clone(), popover: popover.downgrade(), on_close, on_extra };
     if let Some(extra) = extra {
-        page_menu_item(&bx, &pm, extra, None, TAB_ACTION_PAGE_EXTRA);
+        page_menu_item(&bx, &pm, extra, None, TabAction::PageExtra);
     }
 
     // Only the moves that would do something (none in the terminal panel)
@@ -545,7 +541,7 @@ fn page_show_menu(
         if any_move || extra.is_some() {
             separator(&bx);
         }
-        page_menu_item(&bx, &pm, &trs("Close Tab"), Some("Ctrl+W"), TAB_ACTION_CLOSE);
+        page_menu_item(&bx, &pm, &trs("Close Tab"), Some("Ctrl+W"), TabAction::Close);
     }
     popover_show(&popover, &bx);
 }

@@ -1,6 +1,7 @@
 //! split_ratio: split shares and collapsed sides.
 
 use crate::support::Suite;
+use lookin::widgets::split_ratio::Shares;
 use lookin::widgets::split_ratio::*;
 
 pub const SUITE: Suite = Suite {
@@ -67,8 +68,8 @@ fn expand() {
 
 fn share_sets() {
     {
-        let even = split_ratio_shares(SHARES_EVEN);
-        let side = split_ratio_shares(SHARES_SIDE);
+        let even = split_ratio_shares(Shares::Even);
+        let side = split_ratio_shares(Shares::Side);
         assert_eq!(even.len(), RATIO_COUNT);
         assert!((even[1] - 0.5).abs() <= 1e-9);
         for i in 1..even.len() {

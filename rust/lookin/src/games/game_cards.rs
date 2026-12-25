@@ -18,7 +18,8 @@ use crate::games::game_rand::game_rand;
 use crate::games::solitaire_deal::{find_deal, Level};
 use crate::games::solitaire_win::{Place, WinShow};
 use crate::gtk_glue::set_rust_data;
-use crate::theme::fonts::{fonts_family, FONT_UI};
+use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
 use gtk4::cairo;
@@ -482,7 +483,7 @@ fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Ca
     cr.set_source_rgb(tr, tg, tb);
 
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
     fd.set_size((w * 0.28 * pango::SCALE as f32) as c_int);
     layout.set_font_description(Some(&fd));
 
@@ -518,7 +519,7 @@ fn sol_place(width: c_int, height: c_int) -> Place {
 /// "You win!" in the middle of the table
 fn draw_win_banner(cr: &cairo::Context, width: c_int, height: c_int) {
     let layout = pangocairo::functions::create_layout(cr);
-    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
     let (mid_x, mid_y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
     cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
     cr.rectangle(mid_x - 170.0, mid_y - 60.0, 340.0, 120.0);
@@ -554,7 +555,7 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_i
 
             // Status and chips banner
             let layout = pangocairo::functions::create_layout(cr);
-            let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+            let mut fd = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
             fd.set_size(14 * pango::SCALE);
             layout.set_font_description(Some(&fd));
 

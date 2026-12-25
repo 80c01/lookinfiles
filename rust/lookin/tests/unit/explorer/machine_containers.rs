@@ -21,6 +21,7 @@ use gtk4::prelude::*;
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
+use lookin::core::containers::ContainerAction;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::core::view_modes::SidebarView;
@@ -35,7 +36,6 @@ use lookin::explorer::machine_containers::{
 use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
 use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
@@ -62,7 +62,6 @@ const LOCAL_MACHINE_ROW: &str = "local_machine";
 const CONTAINERS_ROW: &str = "containers";
 // core/containers.rs
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
-use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -440,7 +439,7 @@ fn call(f: fn(App)) {
     f(app());
 }
 
-fn action(a: c_int) {
+fn action(a: ContainerAction) {
     machine_containers_action_selected(app(), a);
 }
 
@@ -552,14 +551,14 @@ fn selection_and_keys() {
     // Restarted; a failure as notice
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
-    action(CONTAINER_RESTART);
+    action(ContainerAction::Restart);
     settle(600);
     assert_eq!(notice(app()).as_deref(), Some("web restarted"));
     put("local", "docker.act", Some("Error response from daemon: No such container: a1\n"));
     put("local", "docker.act.status", Some("1"));
     rebuild(true);
     assert!(select(&find_row("container", Some("a1"), 0)));
-    action(CONTAINER_START);
+    action(ContainerAction::Start);
     assert_eq!(notice(app()).as_deref(), Some("Starting web…"));
     settle(600);
     assert_eq!(notice(app()).as_deref(), Some("web: Error response from daemon: No such container: a1"));
@@ -594,7 +593,7 @@ fn selection_and_keys() {
         );
     }
     // Its action runs there
-    action(CONTAINER_STOP);
+    action(ContainerAction::Stop);
     settle(800);
     assert!(take_log("remote").starts_with("docker stop a1\n"));
     assert_eq!(notice(app()).as_deref(), Some("web stopped"));
@@ -603,7 +602,7 @@ fn selection_and_keys() {
     calls_clear();
     notice_clear(app());
     call(machine_containers_terminal_selected);
-    action(CONTAINER_START);
+    action(ContainerAction::Start);
     assert_eq!(calls(), "");
     assert_eq!(notice(app()), None);
     set_connected(true);

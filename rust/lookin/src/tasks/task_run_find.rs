@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::app_types::App;
+use crate::tasks::task_run::TaskOutcome;
 use crate::widgets::focus_route::FocusArea;
 
 /// What a search for the project's tasks found
@@ -217,7 +218,7 @@ fn find_tasks_from(app: App, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choos
         }
         // No run started for the one waiting (task_run_build_then()): no task
         if !job.choose && !job.quiet {
-            tell_pending(app, TASK_RUN_NO_TASK);
+            tell_pending(app, TaskOutcome::NoTask);
         }
     });
 }
@@ -267,9 +268,9 @@ pub fn task_run_again(app: App) {
 
 /// F7, then done once the task ends; done is always called once, in the
 /// main loop
-pub fn task_run_build_then(app: App, done: impl FnOnce(c_int) + 'static) {
+pub fn task_run_build_then(app: App, done: impl FnOnce(TaskOutcome) + 'static) {
     ensure_actions();
-    tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
+    tell_pending(app, TaskOutcome::Failed); // an older wait, replaced
     let has_last = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();

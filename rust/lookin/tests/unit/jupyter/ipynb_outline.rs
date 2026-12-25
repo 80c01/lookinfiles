@@ -24,8 +24,7 @@ pub const SUITE: Suite = Suite {
 
 // IpynbCellType and IpynbCellFlag of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{
-    IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
-    IPYNB_FLAG_SOURCE_HIDDEN,
+    CellKind, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
 };
 
 /// A notebook
@@ -35,7 +34,7 @@ impl Nb {
     fn set_source(&self, i: c_uint, s: &str) {
         self.0.borrow_mut().set_source(i, s.as_bytes());
     }
-    fn insert(&self, i: c_uint, t: c_int) -> c_uint {
+    fn insert(&self, i: c_uint, t: CellKind) -> c_uint {
         self.0.borrow_mut().insert_cell(i, t)
     }
     fn headings(&self) -> Headings {
@@ -83,13 +82,13 @@ fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
 fn sample() -> Nb {
     let doc = Nb(RefCell::new(IpynbDoc::new())); // one empty code cell
     doc.set_source(0, "# Not a heading: code");
-    let md = doc.insert(1, IPYNB_CELL_MARKDOWN as c_int);
+    let md = doc.insert(1, CellKind::Markdown);
     doc.set_source(md, "# Intro\nSome text\n\n## Data\n");
-    let code = doc.insert(2, IPYNB_CELL_CODE as c_int);
+    let code = doc.insert(2, CellKind::Code);
     doc.set_source(code, "x = 1");
-    let setext = doc.insert(3, IPYNB_CELL_MARKDOWN as c_int);
+    let setext = doc.insert(3, CellKind::Markdown);
     doc.set_source(setext, "Results\n=======\n```\n# fenced\n```");
-    doc.insert(4, IPYNB_CELL_RAW as c_int);
+    doc.insert(4, CellKind::Raw);
     doc.set_source(4, "# raw");
     doc
 }

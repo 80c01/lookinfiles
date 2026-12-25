@@ -9,6 +9,7 @@
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::containers::ContainerAction;
 use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
@@ -32,10 +33,10 @@ const GROUP: &str = "containers";
 const CONTAINER: &str = "container";
 const HINT: &str = "container_hint";
 const LOCAL_MACHINE: &str = "local_machine";
-/// CONTAINER_ENGINE_COUNT, CONTAINER_START / STOP / RESTART,
+/// CONTAINER_ENGINE_COUNT, ContainerAction,
 /// CONTAINERS_MISSING (containers.rs)
 const ENGINE_COUNT: c_int = 2;
-use crate::core::containers::{CONTAINERS_MISSING, CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
+use crate::core::containers::CONTAINERS_MISSING;
 use crate::core::ssh_session::{SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 
 /// What is known of one engine on one machine
@@ -471,15 +472,15 @@ fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
     ssh_session_argv(&rm.target(), flags)
 }
 
-fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int, a: Answer) {
+fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: ContainerAction, a: Answer) {
     if let Some(app) = APP.get() {
         if !a.ran || a.status != 0 {
             let why = if a.ran { containers::error_text(&a.output) } else { a.error.unwrap_or_default() };
             notice(app, &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
         } else {
-            let format = if action == CONTAINER_STOP {
+            let format = if action == ContainerAction::Stop {
                 ctr("container", "%s stopped")
-            } else if action == CONTAINER_RESTART {
+            } else if action == ContainerAction::Restart {
                 tr("%s restarted")
             } else {
                 tr("%s started")
@@ -496,7 +497,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
 }
 
 /// Start, stop or restart the selected container (menu)
-pub fn machine_containers_action_selected(app: App, action: c_int) {
+pub fn machine_containers_action_selected(app: App, action: ContainerAction) {
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
     let rm = if local { None } else { machine_copy(app, &sel.machine) };
@@ -508,9 +509,9 @@ pub fn machine_containers_action_selected(app: App, action: c_int) {
         Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.to_bytes()) },
         None => Run::Here(containers::action_argv(sel.engine, action, c.id.to_bytes())),
     };
-    let format = if action == CONTAINER_STOP {
+    let format = if action == ContainerAction::Stop {
         tr("Stopping %s…")
-    } else if action == CONTAINER_RESTART {
+    } else if action == ContainerAction::Restart {
         tr("Restarting %s…")
     } else {
         tr("Starting %s…")
@@ -524,7 +525,10 @@ pub fn machine_containers_action_selected(app: App, action: c_int) {
 /// Docker or Podman row)
 pub fn machine_containers_toggle_selected(app: App) {
     if let Some(sel) = selected_full(app) {
-        machine_containers_action_selected(app, if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
+        machine_containers_action_selected(
+            app,
+            if sel.c.running { ContainerAction::Stop } else { ContainerAction::Start },
+        );
     } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP)))
     {
         if let Some(tree) = tree_nav_tree(app) {

@@ -15,18 +15,17 @@ use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use lookin::code::code_diag::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{App, Tab};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite { name: "code_diag", display: true, cases: &[("store", store)], ..Suite::BASE };
 
 // AppEvent (core/app_events.rs)
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
-const LSP_SEVERITY_HINT: c_int = 4;
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -57,7 +56,7 @@ fn diag(
     col: i32,
     end_line: i32,
     end_col: i32,
-    sev: c_int,
+    sev: Severity,
     message: &str,
     source: Option<&str>,
 ) -> LspDiagnostic {
@@ -88,9 +87,9 @@ fn at(app: App, tab: &Tab, line: i32, index: i32) -> Option<String> {
     code_diag_at(app, tab, line, index).map(|s| String::from_utf8(s).unwrap())
 }
 
-fn on_line(app: App, tab: &Tab, line: i32, sev: &mut c_int) -> Option<String> {
+fn on_line(app: App, tab: &Tab, line: i32, sev: &mut Severity) -> Option<String> {
     let (text, severity) = code_diag_line(app, tab, line).unzip();
-    *sev = severity.unwrap_or(LSP_SEVERITY_ERROR);
+    *sev = severity.unwrap_or(Severity::Error);
     text.map(|s| String::from_utf8(s).unwrap())
 }
 
@@ -112,7 +111,7 @@ fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
     CodeDiagEntry { path: cstr(path), diag: d }
 }
 
-fn ld(line: i32, column: i32, severity: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
+fn ld(line: i32, column: i32, severity: Severity, message: &str, source: Option<&str>) -> LspDiagnostic {
     LspDiagnostic { line, column, end_line: 0, end_column: 0, severity, message: cstr(message), source: opt(source) }
 }
 
@@ -131,9 +130,9 @@ fn store() {
     assert!(!known(app, "/p/a.c"));
     assert!(code_diag_file(app, b"/p/a.c").is_empty());
     let d = vec![
-        diag(1, 4, 1, 7, LSP_SEVERITY_WARNING, "unused *bar*", Some("clang")),
-        diag(0, 9, 0, 9, LSP_SEVERITY_ERROR, "expected ';'\nafter y", None), // line end
-        diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None),                   // a word
+        diag(1, 4, 1, 7, Severity::Warning, "unused *bar*", Some("clang")),
+        diag(0, 9, 0, 9, Severity::Error, "expected ';'\nafter y", None), // line end
+        diag(1, 0, 1, 0, Severity::Hint, "hint", None),                   // a word
     ];
     code_diag_store(app, b"/p/a.c", None, d);
     assert_eq!(log(), "status;diags;");
@@ -156,12 +155,12 @@ fn store() {
     assert_eq!(at(app, &tab, 1, 0).as_deref(), Some("**hint**: hint"));
     assert_eq!(at(app, &tab, 2, 0), None);
 
-    let mut sev: c_int = 0;
+    let mut sev = Severity::Error;
     // the warning before the hint
     assert_eq!(on_line(app, &tab, 1, &mut sev).as_deref(), Some("unused *bar* [clang]"));
-    assert_eq!(sev, LSP_SEVERITY_WARNING);
+    assert_eq!(sev, Severity::Warning);
     assert_eq!(on_line(app, &tab, 0, &mut sev).as_deref(), Some("expected ';' after y"));
-    assert_eq!(sev, LSP_SEVERITY_ERROR);
+    assert_eq!(sev, Severity::Error);
     assert_eq!(on_line(app, &tab, 3, &mut sev), None);
 
     // Steps: forward from the start, then wrapping; backward
@@ -183,9 +182,9 @@ fn store() {
     // A task: character columns made bytes; the same line and severity as the server's dropped
     buf.set_text("é x = y\nfoo bar\n\nend");
     let entries = [
-        entry("/p/./a.c", ld(0, 2, LSP_SEVERITY_WARNING, "task", None)),
-        entry("/p/a.c", ld(1, 1, LSP_SEVERITY_WARNING, "same", None)),
-        entry("/q/z.c", ld(4, 7, LSP_SEVERITY_ERROR, "closed", Some("gcc"))),
+        entry("/p/./a.c", ld(0, 2, Severity::Warning, "task", None)),
+        entry("/p/a.c", ld(1, 1, Severity::Warning, "same", None)),
+        entry("/q/z.c", ld(4, 7, Severity::Error, "closed", Some("gcc"))),
     ];
     log_clear();
     code_diag_set_task(app, &entries);

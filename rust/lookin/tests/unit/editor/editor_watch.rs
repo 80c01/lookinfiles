@@ -19,11 +19,11 @@ use gtk4::{Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Wid
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
+use lookin::editor::editor_watch::WatchSave;
 use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
-    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
 };
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
@@ -573,7 +573,7 @@ fn answer_source(w: &World) -> glib::SourceId {
     })
 }
 
-fn before(app: App, t: &Tab) -> c_int {
+fn before(app: App, t: &Tab) -> WatchSave {
     editor_watch_before_save(app, t)
 }
 
@@ -585,32 +585,32 @@ fn before_save() {
     let src = answer_source(&w);
     put("v.txt", b"v\n");
     let t = tab_new(&w, "v.txt", "mine");
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK); // no stamp
+    assert_eq!(before(w.app, &t), WatchSave::Ok); // no stamp
     editor_watch_record(&t);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_calls("");
     put("v.txt", b"v2\n");
     ANSWER.set(0);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
+    assert_eq!(before(w.app, &t), WatchSave::Cancel);
     check_calls(
         "{“v.txt” has changed on disk since it was opened. Overwrite it with your changes, or reload from \
                  disk?}<_Cancel><_Reload><_Overwrite>",
     );
     ANSWER.set(-1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
+    assert_eq!(before(w.app, &t), WatchSave::Cancel);
     calls_clear();
     ANSWER.set(2);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_text(&t, "mine");
     calls_clear();
     ANSWER.set(1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_RELOADED);
+    assert_eq!(before(w.app, &t), WatchSave::Reloaded);
     check_text(&t, "v2");
     assert_eq!(notice(w.app).as_deref(), Some("Reloaded v.txt (changed on disk)"));
     calls_clear();
     drop_file("v.txt");
     ANSWER.set(1);
-    assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_OK);
+    assert_eq!(before(w.app, &t), WatchSave::Ok);
     check_calls("{“v.txt” was removed from disk. Save the current buffer anyway?}<_Cancel><_Save>");
     check_calls("");
     src.remove();

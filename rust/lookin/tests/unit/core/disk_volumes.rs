@@ -2,9 +2,10 @@
 //! volumes of this machine.
 
 use crate::support::{cstr, Suite};
+use lookin::core::disk_volumes::VolumeKind;
 use lookin::core::disk_volumes::{
     disk_volume_compare, disk_volume_glyph, disk_volume_kind_guess, disk_volume_kind_name, disk_volumes_find,
-    disk_volumes_list, DiskVolume, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM,
+    disk_volumes_list, DiskVolume,
 };
 
 pub const SUITE: Suite = Suite {
@@ -20,7 +21,7 @@ fn init() {
     crate::support::setenv("GIO_USE_VOLUME_MONITOR", "unix");
 }
 
-fn make(name: &str, path: Option<&str>, kind: i32) -> DiskVolume {
+fn make(name: &str, path: Option<&str>, kind: VolumeKind) -> DiskVolume {
     DiskVolume {
         id: cstr(path.unwrap_or(name)),
         name: cstr(name),
@@ -35,7 +36,7 @@ fn make(name: &str, path: Option<&str>, kind: i32) -> DiskVolume {
     }
 }
 
-fn guess(icons: Option<&[&str]>, removable: bool, path: Option<&str>) -> i32 {
+fn guess(icons: Option<&[&str]>, removable: bool, path: Option<&str>) -> VolumeKind {
     let names: Vec<&[u8]> = icons.unwrap_or_default().iter().map(|n| n.as_bytes()).collect();
     disk_volume_kind_guess(&names, removable, path.map(str::as_bytes))
 }
@@ -49,22 +50,22 @@ fn kind_guess() {
     let usb: &[&str] = &["drive-harddisk-usb", "drive-harddisk"];
     let remote: &[&str] = &["folder-remote"];
     let disk: &[&str] = &["drive-harddisk"];
-    assert_eq!(guess(Some(disk), false, Some("/")), SYSTEM);
-    assert_eq!(guess(Some(optical), true, Some("/media/cd")), OPTICAL);
-    assert_eq!(guess(Some(usb), false, Some("/media/key")), REMOVABLE);
-    assert_eq!(guess(Some(disk), true, Some("/media/key")), REMOVABLE);
-    assert_eq!(guess(Some(remote), false, Some("/run/user/1000/gvfs/smb")), NETWORK);
-    assert_eq!(guess(Some(disk), false, Some("/data")), FIXED);
-    assert_eq!(guess(None, false, None), FIXED);
+    assert_eq!(guess(Some(disk), false, Some("/")), VolumeKind::System);
+    assert_eq!(guess(Some(optical), true, Some("/media/cd")), VolumeKind::Optical);
+    assert_eq!(guess(Some(usb), false, Some("/media/key")), VolumeKind::Removable);
+    assert_eq!(guess(Some(disk), true, Some("/media/key")), VolumeKind::Removable);
+    assert_eq!(guess(Some(remote), false, Some("/run/user/1000/gvfs/smb")), VolumeKind::Network);
+    assert_eq!(guess(Some(disk), false, Some("/data")), VolumeKind::Fixed);
+    assert_eq!(guess(None, false, None), VolumeKind::Fixed);
 }
 
 fn compare_and_find() {
     let mut a = vec![
-        make("key", Some("/media/key"), REMOVABLE),
-        make("Data10", Some("/data10"), FIXED),
-        make("backup", None, FIXED), // not mounted
-        make("data2", Some("/data2"), FIXED),
-        make("File System", Some("/"), SYSTEM),
+        make("key", Some("/media/key"), VolumeKind::Removable),
+        make("Data10", Some("/data10"), VolumeKind::Fixed),
+        make("backup", None, VolumeKind::Fixed), // not mounted
+        make("data2", Some("/data2"), VolumeKind::Fixed),
+        make("File System", Some("/"), VolumeKind::System),
     ];
     a.sort_by(disk_volume_compare);
     let order = ["File System", "data2", "Data10", "backup", "key"];
@@ -84,7 +85,7 @@ fn list() {
         assert!(!list.is_empty());
         let root = &list[0];
         assert_eq!(root.path.as_deref(), Some(c"/"));
-        assert_eq!(root.kind, SYSTEM);
+        assert_eq!(root.kind, VolumeKind::System);
     }
     for v in &list {
         assert!(v.path.is_none() == v.mount.is_none() || v.path.as_deref() == Some(c"/"));

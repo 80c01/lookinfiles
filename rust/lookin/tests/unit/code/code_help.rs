@@ -21,10 +21,11 @@ use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_st
 use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::lsp_protocol::LspDiagnostic;
+use lookin::code::lsp_protocol::Severity;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,7 +38,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // LspSeverity (code/lsp_protocol.rs)
-use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -125,7 +125,7 @@ fn world_new(name: &str, content: &str) -> World {
 }
 
 /// A problem over the whole first line (code_diag, the real one), or none
-fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
+fn set_diag(w: &World, severity: Severity, message: Option<&str>) {
     let path = w.tab.path.get().unwrap();
     let Some(message) = message else {
         code_diag_forget(w.app, &path);
@@ -228,18 +228,18 @@ fn help() {
     assert!(!shown(&w));
 
     // A problem here comes first
-    set_diag(&w, LSP_SEVERITY_ERROR, Some("bad"));
+    set_diag(&w, Severity::Error, Some("bad"));
     show(&w);
     answer(HOVER, 6, 0, 4, Some(&markdown("Hover")));
     assert_eq!(card(&w), "error: bad\n\n\n \n\n\nHover"); // then the rule
 
     // No identifier: said, or the problem alone
-    set_diag(&w, LSP_SEVERITY_ERROR, None);
+    set_diag(&w, Severity::Error, None);
     log_clear();
     cursor_at(&w.tab, 14); // the space after ","
     show(&w);
     assert_eq!(log(), "message No identifier under the cursor;");
-    set_diag(&w, LSP_SEVERITY_WARNING, Some("here"));
+    set_diag(&w, Severity::Warning, Some("here"));
     show(&w);
     assert!(shown(&w));
     assert_eq!(card(&w), "warning: here");

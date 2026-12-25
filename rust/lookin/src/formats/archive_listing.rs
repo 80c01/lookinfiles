@@ -8,9 +8,7 @@ use crate::gettext::{tr, tr_found, N_};
 use crate::glib;
 use gtk4::gio::{self, prelude::*, Cancellable, IOErrorEnum};
 use gtk4::glib::{Error, SeekType};
-use std::ffi::{c_int, c_uint, CStr, CString};
-
-pub const ARCHIVE_ENTRY_DIR: c_int = 1;
+use std::ffi::{c_uint, CStr, CString};
 
 const TAR_BLOCK: usize = 512;
 /// A compressed tar is read for at most this long / this many bytes
@@ -19,19 +17,22 @@ const GZIP_TAR_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// ARCHIVE_INNER_HEAD (archive_listing.rs)
 const INNER_HEAD: usize = 64 * 1024;
 
-/// ArchiveEntryType (archive_listing.rs)
-const ENTRY_FILE: c_int = 0;
-const ENTRY_DIR: c_int = 1;
-const ENTRY_SYMLINK: c_int = 2;
-const ENTRY_HARDLINK: c_int = 3;
-const ENTRY_OTHER: c_int = 4;
+/// The kind of an entry of an archive
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntryKind {
+    File,
+    Dir,
+    Symlink,
+    Hardlink,
+    Other,
+}
 
 /// An entry of an archive
 pub struct ArchiveEntry {
     /// As the archive names it
     pub path: Vec<u8>,
-    /// ENTRY_FILE, ARCHIVE_ENTRY_DIR...
-    pub kind: c_int,
+    /// What it is
+    pub kind: EntryKind,
     pub size: u64,
     /// Compressed size, -1 when unknown
     pub packed: i64,
@@ -181,7 +182,7 @@ impl ArchiveListing {
     /// Count an entry, and keep it while there is room
     fn add(&mut self, max_entries: c_uint, entry: ArchiveEntry) {
         self.n_entries = self.n_entries.wrapping_add(1);
-        if entry.kind == ENTRY_DIR {
+        if entry.kind == EntryKind::Dir {
             self.n_dirs = self.n_dirs.wrapping_add(1);
         } else {
             self.n_files = self.n_files.wrapping_add(1);
@@ -224,7 +225,7 @@ fn list_zip(path: &[u8], max_entries: c_uint) -> Result<ArchiveListing, Error> {
     let mut l = ArchiveListing::new(N_(c"ZIP archive"));
     for i in 0..zip.n_entries() {
         let Some(e) = zip.info(i) else { break };
-        let kind = if e.is_dir { ENTRY_DIR } else { ENTRY_FILE };
+        let kind = if e.is_dir { EntryKind::Dir } else { EntryKind::File };
         let path = e.name.to_bytes().to_vec();
         l.add(
             max_entries,
@@ -415,20 +416,20 @@ fn list_tar_stream(
             }
         };
         let mut link = long_link.take();
-        let mut kind = ENTRY_FILE;
+        let mut kind = EntryKind::File;
         // The path was a C string
         if flag == b'5' || until_nul(&path).ends_with(b"/") {
-            kind = ENTRY_DIR;
+            kind = EntryKind::Dir;
         } else if flag == b'2' || flag == b'1' {
-            kind = if flag == b'2' { ENTRY_SYMLINK } else { ENTRY_HARDLINK };
+            kind = if flag == b'2' { EntryKind::Symlink } else { EntryKind::Hardlink };
             if link.is_none() {
                 link = Some(tar_string(&block[157..257]));
             }
         } else if matches!(flag, b'3' | b'4' | b'6') {
-            kind = ENTRY_OTHER;
+            kind = EntryKind::Other;
         }
         let mtime = tar_number(&block[136..148]) as i64;
-        let size = if kind == ENTRY_FILE { size } else { 0 };
+        let size = if kind == EntryKind::File { size } else { 0 };
         l.add(max_entries, ArchiveEntry { path, kind, size, packed: -1, mtime, link, encrypted: false });
         if padded > 0 && !skip_bytes(input, padded, cancellable) {
             break;
@@ -603,7 +604,7 @@ fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&C
         });
         l.add(
             max_entries,
-            ArchiveEntry { path: name, kind: ENTRY_FILE, size, packed: -1, mtime, link: None, encrypted: false },
+            ArchiveEntry { path: name, kind: EntryKind::File, size, packed: -1, mtime, link: None, encrypted: false },
         );
         if !skip_bytes(input, data_size, cancellable) && data_size > 0 {
             break;

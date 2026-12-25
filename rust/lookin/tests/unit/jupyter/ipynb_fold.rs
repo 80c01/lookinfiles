@@ -32,7 +32,7 @@ pub const SUITE: Suite = Suite {
 
 // Of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::{
-    IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
+    CellKind, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
 };
 
 fn init() {
@@ -64,7 +64,7 @@ fn fold_tab() -> (Rc<IpynbTab>, Window) {
     let (t, win) = tab(Some(DOC));
     for i in 0..t.views.len() {
         let (cell, head) = (cell_of(&t, i), head_of(&t, i));
-        let markdown = t.doc.borrow().cell_type(i) == IPYNB_CELL_MARKDOWN;
+        let markdown = t.doc.borrow().cell_type(i) == CellKind::Markdown;
         if markdown {
             ipynb_fold_add_heading(&t, i, &head, &cell);
         } else {

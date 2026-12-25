@@ -1,6 +1,7 @@
 //! log_view: timestamps, levels, tail of logs.
 
 use crate::support::Suite;
+use lookin::formats::log_view::LogLevel;
 use lookin::formats::log_view::{self, line_level, log_view_append, timestamp_length, LogStats};
 use lookin::preview::preview_doc::OwnedDoc;
 
@@ -11,11 +12,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const LOG_LEVEL_NONE: i32 = log_view::NONE;
-const LOG_LEVEL_DEBUG: i32 = log_view::DEBUG;
-const LOG_LEVEL_INFO: i32 = log_view::INFO;
-const LOG_LEVEL_WARNING: i32 = log_view::WARNING;
-const LOG_LEVEL_ERROR: i32 = gtk4::glib::ffi::G_LOG_LEVEL_ERROR as i32;
 const LOG_VIEW_MAX_LINES: u32 = log_view::MAX_LINES;
 
 #[allow(non_snake_case)]
@@ -23,9 +19,9 @@ fn TS(s: &str) -> usize {
     timestamp_length(s.as_bytes())
 }
 
-fn level(line: &str, start: &mut usize) -> i32 {
+fn level(line: &str, start: &mut usize) -> LogLevel {
     let (level, at, _) = line_level(line.as_bytes());
-    if level != LOG_LEVEL_NONE {
+    if level != LogLevel::None {
         *start = at;
     }
     level
@@ -53,15 +49,15 @@ fn timestamps() {
 
 fn levels() {
     let mut at = 0usize;
-    assert_eq!(level("2026-10-29 10:00:00 ERROR boom", &mut at), LOG_LEVEL_ERROR);
+    assert_eq!(level("2026-10-29 10:00:00 ERROR boom", &mut at), LogLevel::Error);
     assert_eq!(at, 20);
-    assert_eq!(level("[warn] disk", &mut at), LOG_LEVEL_WARNING);
-    assert_eq!(level("x notice: y", &mut at), LOG_LEVEL_INFO);
-    assert_eq!(level("I: debug: z", &mut at), LOG_LEVEL_DEBUG);
+    assert_eq!(level("[warn] disk", &mut at), LogLevel::Warning);
+    assert_eq!(level("x notice: y", &mut at), LogLevel::Info);
+    assert_eq!(level("I: debug: z", &mut at), LogLevel::Debug);
     // Ordinary words are not levels
-    assert_eq!(level("an error happened", &mut at), LOG_LEVEL_NONE);
-    assert_eq!(level("information", &mut at), LOG_LEVEL_NONE);
-    assert_eq!(level("ERRORS=0", &mut at), LOG_LEVEL_NONE);
+    assert_eq!(level("an error happened", &mut at), LogLevel::None);
+    assert_eq!(level("information", &mut at), LogLevel::None);
+    assert_eq!(level("ERRORS=0", &mut at), LogLevel::None);
 }
 
 fn append() {

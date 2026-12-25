@@ -4,9 +4,8 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::{lsp_frame_bytes, LspReader};
-use crate::debug::dap_protocol::{
-    dap_message_parse, dap_request, dap_response_error, DapMessage, DAP_MSG_EVENT, DAP_MSG_REQUEST, DAP_MSG_RESPONSE,
-};
+use crate::debug::dap_protocol::DapMessageKind;
+use crate::debug::dap_protocol::{dap_message_parse, dap_request, dap_response_error, DapMessage};
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -166,18 +165,18 @@ fn send(inner: &Rc<Inner>, body: &str) {
 
 fn dispatch(inner: &Rc<Inner>, msg: &DapMessage) {
     match msg.kind {
-        DAP_MSG_RESPONSE => {
+        DapMessageKind::Response => {
             let func = inner.state.borrow_mut().pending.remove(&msg.request_seq);
             if let Some(Some(func)) = func {
                 func(&handle(inner), Some(msg));
             }
         }
-        DAP_MSG_EVENT => {
+        DapMessageKind::Event => {
             if let Some(on_event) = &inner.on_event {
                 on_event(&handle(inner), msg);
             }
         }
-        DAP_MSG_REQUEST => {
+        DapMessageKind::Request => {
             // runInTerminal, startDebugging: not done here
             let seq = {
                 let mut st = inner.state.borrow_mut();
@@ -187,7 +186,6 @@ fn dispatch(inner: &Rc<Inner>, msg: &DapMessage) {
             let command = msg.command.as_deref().unwrap_or("");
             send(inner, &dap_response_error(seq, msg.seq, command, "not supported by LookinFiles"));
         }
-        _ => {}
     }
 }
 

@@ -2,12 +2,14 @@
 //! by the local sh, and a made-up output.
 
 use crate::support::Suite;
+use lookin::core::diagnostics::DiagSection;
+use lookin::core::diagnostics::PackageFamily;
 use lookin::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_os_name, diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "diagnostics",
@@ -29,17 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // DiagSection of core/diagnostics.rs
-const DIAG_SECTION_CONNECTION: c_int = 0;
-const DIAG_SECTION_COMPILERS: c_int = 3;
-const DIAG_SECTION_LANG_SERVERS: c_int = 4;
 // DiagFamily of core/diagnostics.rs
-const DIAG_FAMILY_UNKNOWN: c_int = 0;
-const DIAG_FAMILY_APT: c_int = 1;
-const DIAG_FAMILY_DNF: c_int = 2;
-const DIAG_FAMILY_PACMAN: c_int = 3;
-const DIAG_FAMILY_ZYPPER: c_int = 4;
-const DIAG_FAMILY_APK: c_int = 5;
-const DIAG_FAMILY_BREW: c_int = 6;
 
 type Items = Vec<DiagItem>;
 
@@ -62,12 +54,12 @@ fn checked(items: &Items, id: &str) -> bool {
     find(items, id).unwrap_or_else(|| panic!("item {id}")).checked
 }
 
-fn fam(os: Option<&str>) -> c_int {
+fn fam(os: Option<&str>) -> PackageFamily {
     // NULL was the empty text
     diagnostics_family(os.unwrap_or_default().as_bytes())
 }
 
-fn install(item: Option<&DiagItem>, family: c_int) -> Option<String> {
+fn install(item: Option<&DiagItem>, family: PackageFamily) -> Option<String> {
     item.and_then(|i| diagnostics_install_command(i, family)).map(|c| c.into_string().unwrap())
 }
 
@@ -75,7 +67,7 @@ fn add_lang_server(items: &mut Items, key: &str, language: &CStr, lines: Option<
     diagnostics_add_lang_server(items, key.as_bytes(), language, lines.unwrap_or_default());
 }
 
-fn add_info(items: &mut Items, section: c_int, id: &str, feature: &CStr, detail: &str) {
+fn add_info(items: &mut Items, section: DiagSection, id: &str, feature: &CStr, detail: &str) {
     diagnostics_add_info(items, section, id.as_bytes(), feature, detail.as_bytes());
 }
 
@@ -87,20 +79,20 @@ fn remote_apply(items: &mut Items, out: &str, os: Option<&mut Option<String>>) {
 }
 
 fn family() {
-    assert_eq!(fam(None), DIAG_FAMILY_UNKNOWN);
-    assert_eq!(fam(Some("")), DIAG_FAMILY_UNKNOWN);
-    assert_eq!(fam(Some("NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n")), DIAG_FAMILY_APT);
-    assert_eq!(fam(Some("ID=fedora\n")), DIAG_FAMILY_DNF);
-    assert_eq!(fam(Some("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n")), DIAG_FAMILY_DNF);
-    assert_eq!(fam(Some("ID=arch\n")), DIAG_FAMILY_PACMAN);
-    assert_eq!(fam(Some("ID=alpine\n")), DIAG_FAMILY_APK);
-    assert_eq!(fam(Some("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n")), DIAG_FAMILY_ZYPPER);
+    assert_eq!(fam(None), PackageFamily::Unknown);
+    assert_eq!(fam(Some("")), PackageFamily::Unknown);
+    assert_eq!(fam(Some("NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n")), PackageFamily::Apt);
+    assert_eq!(fam(Some("ID=fedora\n")), PackageFamily::Dnf);
+    assert_eq!(fam(Some("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n")), PackageFamily::Dnf);
+    assert_eq!(fam(Some("ID=arch\n")), PackageFamily::Pacman);
+    assert_eq!(fam(Some("ID=alpine\n")), PackageFamily::Apk);
+    assert_eq!(fam(Some("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n")), PackageFamily::Zypper);
     // An unknown id falls back on ID_LIKE, in order
-    assert_eq!(fam(Some("ID=elementary\nID_LIKE='ubuntu debian'\n")), DIAG_FAMILY_APT);
-    assert_eq!(fam(Some("ID=garuda\nID_LIKE=arch\n")), DIAG_FAMILY_PACMAN);
-    assert_eq!(fam(Some("ID=nixos\n")), DIAG_FAMILY_UNKNOWN);
+    assert_eq!(fam(Some("ID=elementary\nID_LIKE='ubuntu debian'\n")), PackageFamily::Apt);
+    assert_eq!(fam(Some("ID=garuda\nID_LIKE=arch\n")), PackageFamily::Pacman);
+    assert_eq!(fam(Some("ID=nixos\n")), PackageFamily::Unknown);
     // IDENTIFIER=... is not ID
-    assert_eq!(fam(Some("IDENTIFIER=ubuntu\n")), DIAG_FAMILY_UNKNOWN);
+    assert_eq!(fam(Some("IDENTIFIER=ubuntu\n")), PackageFamily::Unknown);
 }
 
 fn os_name() {
@@ -136,32 +128,32 @@ fn lang_server() {
     add_lang_server(&mut items, "python", c"Python", Some(&["pylsp", "pyright-langserver --stdio", "pylsp --verbose"]));
     let item = find(&items, "lsp-python");
     let i = item.expect("lsp-python");
-    assert_eq!(i.section, DIAG_SECTION_LANG_SERVERS);
+    assert_eq!(i.section, DiagSection::LangServers);
     assert_eq!(i.feature.to_str(), Ok("Python"));
     assert_eq!(i.programs.len(), 2);
     assert_eq!(i.programs[1].to_str(), Ok("pyright-langserver"));
-    assert_eq!(install(item, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install python3-pylsp"));
-    assert_eq!(install(item, DIAG_FAMILY_UNKNOWN).as_deref(), Some("pipx install python-lsp-server"));
+    assert_eq!(install(item, PackageFamily::Apt).as_deref(), Some("sudo apt install python3-pylsp"));
+    assert_eq!(install(item, PackageFamily::Unknown).as_deref(), Some("pipx install python-lsp-server"));
 }
 
 fn install_command() {
     let mut items = items(false);
     let gs = find(&items, "gs");
-    assert_eq!(install(gs, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install ghostscript"));
-    assert_eq!(install(gs, DIAG_FAMILY_PACMAN).as_deref(), Some("sudo pacman -S ghostscript"));
-    assert_eq!(install(gs, DIAG_FAMILY_BREW).as_deref(), Some("brew install ghostscript"));
-    assert!(install(gs, DIAG_FAMILY_UNKNOWN).is_none());
+    assert_eq!(install(gs, PackageFamily::Apt).as_deref(), Some("sudo apt install ghostscript"));
+    assert_eq!(install(gs, PackageFamily::Pacman).as_deref(), Some("sudo pacman -S ghostscript"));
+    assert_eq!(install(gs, PackageFamily::Brew).as_deref(), Some("brew install ghostscript"));
+    assert!(install(gs, PackageFamily::Unknown).is_none());
     let jupyter = find(&items, "jupyter");
-    assert_eq!(install(jupyter, DIAG_FAMILY_ZYPPER).as_deref(), Some("pip install jupyter_client ipykernel"));
+    assert_eq!(install(jupyter, PackageFamily::Zypper).as_deref(), Some("pip install jupyter_client ipykernel"));
     let vte = find(&items, "vte");
-    assert_eq!(install(vte, DIAG_FAMILY_DNF).as_deref(), Some("sudo dnf install vte291-gtk4-devel"));
+    assert_eq!(install(vte, PackageFamily::Dnf).as_deref(), Some("sudo dnf install vte291-gtk4-devel"));
     let libssh = find(&items, "libssh");
-    assert_eq!(install(libssh, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install libssh-dev"));
+    assert_eq!(install(libssh, PackageFamily::Apt).as_deref(), Some("sudo apt install libssh-dev"));
     // Found: nothing to install
     diagnostics_find_mut(&mut items, b"gs").unwrap().found = Some(c"/usr/bin/gs".to_owned());
-    assert!(install(find(&items, "gs"), DIAG_FAMILY_APT).is_none());
+    assert!(install(find(&items, "gs"), PackageFamily::Apt).is_none());
     // No item (was NULL): no command
-    assert!(install(None, DIAG_FAMILY_APT).is_none());
+    assert!(install(None, PackageFamily::Apt).is_none());
 }
 
 fn check_local() {
@@ -176,7 +168,7 @@ fn check_local() {
 
 fn remote_parse() {
     let mut items = items(true);
-    add_info(&mut items, DIAG_SECTION_CONNECTION, "ssh-transport", c"SSH transport", "libssh (shared connection)");
+    add_info(&mut items, DiagSection::Connection, "ssh-transport", c"SSH transport", "libssh (shared connection)");
     add_lang_server(&mut items, "c", c"C", Some(&["clangd"]));
     let out = "@@os\nID=debian\nPRETTY_NAME=\"Debian\"\n\
                @@find\nfind (GNU findutils) 4.9.0\n\
@@ -185,10 +177,10 @@ fn remote_parse() {
                @@end\n";
     let mut os = None;
     remote_apply(&mut items, out, Some(&mut os));
-    assert_eq!(fam(os.as_deref()), DIAG_FAMILY_APT);
+    assert_eq!(fam(os.as_deref()), PackageFamily::Apt);
     // Connection info items are preserved across remote_apply
     let tr = find(&items, "ssh-transport").expect("ssh-transport");
-    assert_eq!(tr.section, DIAG_SECTION_CONNECTION);
+    assert_eq!(tr.section, DiagSection::Connection);
     assert!(tr.checked);
     assert_eq!(found(&items, "ssh-transport"), Some("libssh (shared connection)"));
     assert_eq!(found(&items, "python"), Some("/usr/bin/python3"));
@@ -205,7 +197,7 @@ fn remote_parse() {
     assert!(found(&items, "python").is_none());
     assert_eq!(found(&items, "ssh-transport"), Some("libssh (shared connection)"));
     let mut empty: Items = Vec::new();
-    add_info(&mut empty, DIAG_SECTION_CONNECTION, "ssh-transport", c"SSH transport", "OpenSSH");
+    add_info(&mut empty, DiagSection::Connection, "ssh-transport", c"SSH transport", "OpenSSH");
     assert_eq!(empty.len(), 1);
     assert_eq!(found(&empty, "ssh-transport"), Some("OpenSSH"));
 }
@@ -283,8 +275,8 @@ fn build_tool_of() {
 fn compilers() {
     let mut items = items(true);
     let c = find(&items, "c");
-    assert_eq!(c.expect("c").section, DIAG_SECTION_COMPILERS);
-    assert_eq!(install(c, DIAG_FAMILY_APT).as_deref(), Some("sudo apt install build-essential"));
+    assert_eq!(c.expect("c").section, DiagSection::Compilers);
+    assert_eq!(install(c, PackageFamily::Apt).as_deref(), Some("sudo apt install build-essential"));
     let out = "@@versions\n\
                gcc\t/usr/bin/gcc\tgcc (Debian 14.2.0-19) 14.2.0\n\
                clang\t/usr/bin/clang\tDebian clang version 19.1.7 (3)\n\

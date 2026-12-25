@@ -20,9 +20,7 @@ use crate::core::nav_keys::NavStyle;
 use crate::core::view_modes::EditorMode;
 use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
-use crate::widgets::split_ratio::{
-    split_ratio_fit, SHARES_EVEN, SHARES_SIDE, SIDE_DEFAULT_WIDTH, SIDE_END, SIDE_MAX_SHARE, SIDE_START,
-};
+use crate::widgets::split_ratio::{split_ratio_fit, Shares, SIDE_DEFAULT_WIDTH, SIDE_END, SIDE_MAX_SHARE, SIDE_START};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -430,11 +428,11 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> c_int {
 }
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
-fn split_menu_shares(paned: &gtk4::Paned, app: App) -> c_int {
+fn split_menu_shares(paned: &gtk4::Paned, app: App) -> Shares {
     if is_paned_of(&app.main_paned, paned) {
-        SHARES_SIDE
+        Shares::Side
     } else {
-        SHARES_EVEN
+        Shares::Even
     }
 }
 

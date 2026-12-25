@@ -31,38 +31,48 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_uint, CStr};
 use std::rc::{Rc, Weak};
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
 const TAB_KEY: &str = "lookin-debug-tab";
 
-/// DebugAction
-pub const DEBUG_ACT_CONTINUE: c_int = 0;
-pub const DEBUG_ACT_PAUSE: c_int = 1;
-pub const DEBUG_ACT_STEP_OVER: c_int = 2;
-pub const DEBUG_ACT_STEP_INTO: c_int = 3;
-pub const DEBUG_ACT_STEP_OUT: c_int = 4;
-pub const DEBUG_ACT_RESTART: c_int = 5;
-pub const DEBUG_ACT_STOP: c_int = 6;
+/// What a button of the debugger does
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugAction {
+    Continue,
+    Pause,
+    StepOver,
+    StepInto,
+    StepOut,
+    Restart,
+    Stop,
+}
+
 const N_ACTIONS: usize = 7;
 
-/// DebugState
-pub const DEBUG_STATE_IDLE: c_int = 0;
-pub const DEBUG_STATE_STARTING: c_int = 1;
-pub const DEBUG_STATE_RUNNING: c_int = 2;
-pub const DEBUG_STATE_STOPPED: c_int = 3;
+/// The state of a debugged program
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugState {
+    Idle,
+    Starting,
+    Running,
+    Stopped,
+}
 
-/// DebugOutKind
-pub const DEBUG_OUT_PROGRAM: c_int = 0;
-pub const DEBUG_OUT_ERROR: c_int = 1;
-pub const DEBUG_OUT_INFO: c_int = 2;
-pub const DEBUG_OUT_RESULT: c_int = 3;
+/// Where a text of the console comes from
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DebugOutput {
+    Program,
+    Error,
+    Info,
+    Result,
+}
 
 /// What the buttons do, given by the session
 #[derive(Clone, Copy)]
 pub struct DebugTabActions {
-    pub act: Option<fn(action: c_int)>,
+    pub act: Option<fn(action: DebugAction)>,
     /// A frame of the call stack chosen (its index)
     pub select_frame: Option<fn(index: c_uint)>,
     /// Read the children of reference into store (DebugVar items)
@@ -436,13 +446,13 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     bar.append(&status);
     let mut buttons = Vec::with_capacity(N_ACTIONS);
     for (a, icon, tip) in [
-        (DEBUG_ACT_CONTINUE, c"media-playback-start", tr_static_cstr("Start or Continue (F5)")),
-        (DEBUG_ACT_PAUSE, c"media-playback-pause", tr_static_cstr("Pause (F6)")),
-        (DEBUG_ACT_STEP_OVER, c"go-next", tr_static_cstr("Step Over (F10)")),
-        (DEBUG_ACT_STEP_INTO, c"pan-down", tr_static_cstr("Step Into (F11)")),
-        (DEBUG_ACT_STEP_OUT, c"pan-up", tr_static_cstr("Step Out (Shift+F11)")),
-        (DEBUG_ACT_RESTART, c"view-refresh", tr_static_cstr("Restart (Ctrl+Shift+F5)")),
-        (DEBUG_ACT_STOP, c"process-stop", tr_static_cstr("Stop (Shift+F5)")),
+        (DebugAction::Continue, c"media-playback-start", tr_static_cstr("Start or Continue (F5)")),
+        (DebugAction::Pause, c"media-playback-pause", tr_static_cstr("Pause (F6)")),
+        (DebugAction::StepOver, c"go-next", tr_static_cstr("Step Over (F10)")),
+        (DebugAction::StepInto, c"pan-down", tr_static_cstr("Step Into (F11)")),
+        (DebugAction::StepOut, c"pan-up", tr_static_cstr("Step Out (Shift+F11)")),
+        (DebugAction::Restart, c"view-refresh", tr_static_cstr("Restart (Ctrl+Shift+F5)")),
+        (DebugAction::Stop, c"process-stop", tr_static_cstr("Stop (Shift+F5)")),
     ] {
         let b = icon_button(icon, Some(tip));
         b.connect_clicked(move |_| {
@@ -546,7 +556,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         if text.is_empty() {
             return;
         }
-        debug_tab_append(app, format!("> {text}\n").as_bytes(), DEBUG_OUT_INFO);
+        debug_tab_append(app, format!("> {text}\n").as_bytes(), DebugOutput::Info);
         evaluate(&text);
         entry.set_text("");
     });
@@ -579,7 +589,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
     page_set_layout_key(page.upcast_ref(), c"debug");
     insert_page(app, &t);
-    tab_set_state(&t, DEBUG_STATE_IDLE, None);
+    tab_set_state(&t, DebugState::Idle, None);
     Some(t)
 }
 
@@ -591,7 +601,7 @@ pub fn debug_tab_show(app: App, front: bool) {
     if !old.as_ref().is_some_and(|o| Rc::ptr_eq(o, &t)) {
         // The session moves to this workspace's tab: the other one rests
         if let Some(old) = &old {
-            tab_set_state(old, DEBUG_STATE_IDLE, None);
+            tab_set_state(old, DebugState::Idle, None);
         }
         set_slot(app, Slot::Session, t.page().as_ref());
         drop(take_parked(app)); // the old one, closed, goes
@@ -614,17 +624,17 @@ pub fn debug_tab_show(app: App, front: bool) {
 }
 
 /// The state, and the text after it ("main.c:12, breakpoint")
-pub fn debug_tab_set_state(app: App, state: c_int, text: Option<&[u8]>) {
+pub fn debug_tab_set_state(app: App, state: DebugState, text: Option<&[u8]>) {
     if let Some(t) = session_tab(app) {
         tab_set_state(&t, state, text);
     }
 }
 
-fn tab_set_state(t: &DebugTab, state: c_int, text: Option<&[u8]>) {
+fn tab_set_state(t: &DebugTab, state: DebugState, text: Option<&[u8]>) {
     let word = match state {
-        DEBUG_STATE_STARTING => tr("Starting…"),
-        DEBUG_STATE_RUNNING => tr("Running"),
-        DEBUG_STATE_STOPPED => tr("Paused"),
+        DebugState::Starting => tr("Starting…"),
+        DebugState::Running => tr("Running"),
+        DebugState::Stopped => tr("Paused"),
         _ => tr("Not debugging (F5 starts)"),
     };
     let word = glib::markup_escape_text(&word.to_string_lossy());
@@ -633,16 +643,16 @@ fn tab_set_state(t: &DebugTab, state: c_int, text: Option<&[u8]>) {
         None => format!("<b>{word}</b>"),
     };
     t.status.set_markup(&markup);
-    let on = state != DEBUG_STATE_IDLE;
-    let stopped = state == DEBUG_STATE_STOPPED;
+    let on = state != DebugState::Idle;
+    let stopped = state == DebugState::Stopped;
     let b = &t.buttons;
-    b[DEBUG_ACT_CONTINUE as usize].set_sensitive(!on || stopped);
-    b[DEBUG_ACT_PAUSE as usize].set_sensitive(state == DEBUG_STATE_RUNNING);
-    b[DEBUG_ACT_STEP_OVER as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_STEP_INTO as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_STEP_OUT as usize].set_sensitive(stopped);
-    b[DEBUG_ACT_RESTART as usize].set_sensitive(on);
-    b[DEBUG_ACT_STOP as usize].set_sensitive(on);
+    b[DebugAction::Continue as usize].set_sensitive(!on || stopped);
+    b[DebugAction::Pause as usize].set_sensitive(state == DebugState::Running);
+    b[DebugAction::StepOver as usize].set_sensitive(stopped);
+    b[DebugAction::StepInto as usize].set_sensitive(stopped);
+    b[DebugAction::StepOut as usize].set_sensitive(stopped);
+    b[DebugAction::Restart as usize].set_sensitive(on);
+    b[DebugAction::Stop as usize].set_sensitive(on);
     t.entry.set_sensitive(stopped);
 }
 
@@ -655,7 +665,7 @@ pub fn debug_tab_clear(app: App) {
 }
 
 /// Text at the end of the console (made valid UTF-8), coloured by kind
-pub fn debug_tab_append(app: App, text: &[u8], kind: c_int) {
+pub fn debug_tab_append(app: App, text: &[u8], kind: DebugOutput) {
     let Some(t) = session_tab(app) else { return };
     let text = valid(text);
     let console = &t.console;
@@ -666,9 +676,9 @@ pub fn debug_tab_append(app: App, text: &[u8], kind: c_int) {
     }
     let mut end = console.end_iter();
     let tag = match kind {
-        DEBUG_OUT_ERROR => Some("debug-error"),
-        DEBUG_OUT_INFO => Some("debug-info"),
-        DEBUG_OUT_RESULT => Some("debug-result"),
+        DebugOutput::Error => Some("debug-error"),
+        DebugOutput::Info => Some("debug-info"),
+        DebugOutput::Result => Some("debug-result"),
         _ => None,
     };
     match tag {

@@ -9,15 +9,18 @@ use crate::glib::{self, Arg};
 use crate::mail::mail_message::mail_message_parse;
 use crate::preview::preview_doc::{DocTable, OwnedDoc};
 use gtk4::gio::prelude::*;
-use std::ffi::c_int;
 
 const HEADER_BYTES: usize = 64 * 1024;
 const MAX_FILES: usize = 100000;
 
 // MailDirKind
-const MAIL_DIR_NONE: c_int = 0;
-const MAIL_DIR_MAILDIR: c_int = 1;
-const MAIL_DIR_MH: c_int = 2;
+/// The kind of a mail folder
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MailDir {
+    None,
+    Maildir,
+    Mh,
+}
 
 struct Item {
     path: Vec<u8>,
@@ -44,20 +47,20 @@ fn is_dir(dir: &[u8], child: &[u8]) -> bool {
     metadata(&join(dir, child)).is_some_and(|m| m.is_dir())
 }
 
-fn kind(path: &[u8]) -> c_int {
+fn kind(path: &[u8]) -> MailDir {
     if is_dir(path, b"cur") && is_dir(path, b"new") {
-        return MAIL_DIR_MAILDIR;
+        return MailDir::Maildir;
     }
     // g_file_test(G_FILE_TEST_EXISTS) follows links, as metadata() does
     if metadata(&join(path, b".mh_sequences")).is_some() {
-        MAIL_DIR_MH
+        MailDir::Mh
     } else {
-        MAIL_DIR_NONE
+        MailDir::None
     }
 }
 
-/// MAIL_DIR_MAILDIR, MAIL_DIR_MH or MAIL_DIR_NONE
-pub fn mail_dir_kind(path: &[u8]) -> c_int {
+/// MailDir::Maildir, MailDir::Mh or MailDir::None
+pub fn mail_dir_kind(path: &[u8]) -> MailDir {
     kind(path)
 }
 
@@ -195,12 +198,12 @@ pub fn mail_dir_preview(
     cancellable: Option<&gtk4::gio::Cancellable>,
 ) -> Option<OwnedDoc> {
     let k = mail_dir_kind(path);
-    if k == MAIL_DIR_NONE {
+    if k == MailDir::None {
         return None;
     }
     let mut items: Vec<Item> = Vec::new();
     let mut folders: Vec<Vec<u8>> = Vec::new();
-    if k == MAIL_DIR_MAILDIR {
+    if k == MailDir::Maildir {
         list_files(&join(path, b"cur"), false, false, &mut items);
         list_files(&join(path, b"new"), true, false, &mut items);
         // Maildir++ subfolders: ".Sent", ".Archive.2026"
@@ -233,7 +236,7 @@ pub fn mail_dir_preview(
     let mut owned = OwnedDoc::new();
     let mut doc = owned.writer();
     doc.set_layout(true, false);
-    let kind_label = if k == MAIL_DIR_MAILDIR { tr("Maildir folder") } else { tr("MH folder") };
+    let kind_label = if k == MailDir::Maildir { tr("Maildir folder") } else { tr("MH folder") };
     let format = ntr("%1$s · %2$u message, %3$u unread", "%1$s · %2$u messages, %3$u unread", total as u64);
     let subtitle = glib::printf(&format, &[Arg::S(kind_label.as_bytes()), Arg::U(total), Arg::U(unread)]);
     doc.title(name, Some(&subtitle));

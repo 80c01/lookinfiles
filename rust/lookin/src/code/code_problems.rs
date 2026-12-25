@@ -10,6 +10,7 @@
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_nav::CodeNavMessageFunc;
+use crate::code::lsp_protocol::Severity;
 use crate::core::app_types::Tab;
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view};
@@ -37,10 +38,6 @@ use std::ffi::{c_int, c_uint, CString};
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "code-problems-page";
-/// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING, LSP_SEVERITY_INFO
-const SEVERITY_ERROR: c_int = 1;
-const SEVERITY_WARNING: c_int = 2;
-const SEVERITY_INFO: c_int = 3;
 
 /// One row: a file (header) or one of its diagnostics
 #[derive(Default)]
@@ -50,7 +47,7 @@ struct Prob {
     shown: CString,         // relative path for header
     message: String,        // single-line diagnostic text
     source: Option<String>, // e.g. "clang"
-    severity: c_int,
+    severity: Severity,
     line: c_int,   // 0-based
     column: c_int, // byte index
     count: c_uint, // header item count
@@ -147,11 +144,11 @@ fn one_line_message(msg: &[u8]) -> String {
 }
 
 impl ProblemsPage {
-    fn severity_visible(&self, sev: c_int) -> bool {
-        if sev == SEVERITY_ERROR {
+    fn severity_visible(&self, sev: Severity) -> bool {
+        if sev == Severity::Error {
             return self.show_errors.get();
         }
-        if sev == SEVERITY_WARNING {
+        if sev == Severity::Warning {
             return self.show_warnings.get();
         }
         self.show_info.get()
@@ -245,9 +242,9 @@ fn populate(pp: &ProblemsPage) {
             continue;
         }
         total += 1;
-        if e.diag.severity == SEVERITY_ERROR {
+        if e.diag.severity == Severity::Error {
             total_err += 1;
-        } else if e.diag.severity == SEVERITY_WARNING {
+        } else if e.diag.severity == Severity::Warning {
             total_warn += 1;
         } else {
             total_info += 1;
@@ -303,12 +300,12 @@ fn populate(pp: &ProblemsPage) {
 }
 
 /// The name and the palette role of a severity
-fn sev_tag(sev: c_int) -> (String, usize) {
+fn sev_tag(sev: Severity) -> (String, usize) {
     let (name, role) = match sev {
-        SEVERITY_ERROR => (tr("error"), PAL_ERROR),
-        SEVERITY_WARNING => (tr("warning"), PAL_WARNING),
-        SEVERITY_INFO => (tr("info"), PAL_LINK),
-        _ => (tr("hint"), PAL_FG_MUTED),
+        Severity::Error => (tr("error"), PAL_ERROR),
+        Severity::Warning => (tr("warning"), PAL_WARNING),
+        Severity::Info => (tr("info"), PAL_LINK),
+        Severity::Hint => (tr("hint"), PAL_FG_MUTED),
     };
     (name.to_string_lossy().into_owned(), role)
 }

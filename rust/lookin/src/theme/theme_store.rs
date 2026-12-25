@@ -6,6 +6,7 @@
 
 use crate::core::app_paths::app_config_path;
 use crate::glib::{self, cstring};
+use crate::theme::fonts::FontRole;
 use crate::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size, fonts_valid_family};
 use crate::theme::palette::{
     palette_color, palette_description, palette_lookup, palette_name, palette_parse_color, palette_reset, palette_set,
@@ -499,7 +500,7 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
             }
         }
         for r in 0..FONT_COUNT {
-            fonts_set(r as c_int, t.font_family[r].as_deref().map(CStr::to_bytes), t.font_size[r]);
+            fonts_set(FontRole::ALL[r], t.font_family[r].as_deref().map(CStr::to_bytes), t.font_size[r]);
         }
     }
     Ok(is_dark)
@@ -522,8 +523,8 @@ pub fn theme_store_current_to_ini(name: &[u8], dark: bool) -> Vec<u8> {
         let _ = kf.set_comment(Some("Colors"), Some(&key), &comment);
     }
     for (r, (family_key, size_key)) in FONT_KEYS.iter().enumerate() {
-        kf.set_string("Fonts", &family_key.to_string_lossy(), &fonts_family(r as c_int));
-        kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts_size(r as c_int));
+        kf.set_string("Fonts", &family_key.to_string_lossy(), &fonts_family(FontRole::ALL[r]));
+        kf.set_integer("Fonts", &size_key.to_string_lossy(), fonts_size(FontRole::ALL[r]));
     }
     kf.to_data().as_bytes().to_vec()
 }
@@ -658,7 +659,7 @@ pub fn theme_store_save_fonts(path: &[u8], fonts: &FontChoice) -> Result<(), Err
 /// Apply the user's fonts over the fonts of the theme
 pub fn theme_store_apply_fonts(fonts: &FontChoice) {
     for r in 0..FONT_COUNT {
-        fonts_set(r as c_int, fonts.family[r].as_deref().map(CStr::to_bytes), fonts.size[r]);
+        fonts_set(FontRole::ALL[r], fonts.family[r].as_deref().map(CStr::to_bytes), fonts.size[r]);
     }
 }
 

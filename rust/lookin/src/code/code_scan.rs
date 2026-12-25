@@ -20,19 +20,23 @@ const RULE_TARGETS: u32 = 1 << 2;
 const RULE_DECL: u32 = 1 << 3;
 
 // Line-scoped states for the blocks of Go and Rust
-const BLOCK_NONE: u8 = 0;
-const BLOCK_GO_CONST: u8 = 1;
-const BLOCK_GO_VAR: u8 = 2;
-const BLOCK_GO_TYPE: u8 = 3;
-const BLOCK_GO_STRUCT: u8 = 4;
-const BLOCK_GO_INTERFACE: u8 = 5;
-const BLOCK_RUST_STRUCT: u8 = 6;
-const BLOCK_RUST_ENUM: u8 = 7;
+/// The block a line of Go or Rust is in
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Block {
+    None,
+    GoConst,
+    GoVar,
+    GoType,
+    GoStruct,
+    GoInterface,
+    RustStruct,
+    RustEnum,
+}
 
 struct Rule {
     lang: CodeLang,
-    /// BLOCK_NONE: anywhere outside blocks; else only inside it
-    block: u8,
+    /// Block::None: anywhere outside blocks; else only inside it
+    block: Block,
     /// The name is the group (?P<n>...)
     pattern: &'static str,
     /// Kind at column 0
@@ -40,57 +44,57 @@ struct Rule {
     indented: SymbolKind,
     flags: u32,
     /// Block entered after the line (Go, Rust)
-    opens: u8,
+    opens: Block,
 }
 
 #[rustfmt::skip]
 static RULES: [Rule; 46] = [
-    Rule { lang: CodeLang::Python, block: BLOCK_NONE, pattern: r#"^\s*(?:async\s+)?def\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Python, block: BLOCK_NONE, pattern: r#"^\s*class\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Python, block: BLOCK_NONE, pattern: r#"^\s+self\.(?P<n>[A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Python, block: BLOCK_NONE, pattern: r#"^(?P<n>[A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: RULE_TOP_ONLY, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Shell, block: BLOCK_NONE, pattern: r#"^\s*function\s+(?P<n>[A-Za-z_][\w:.-]*)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Shell, block: BLOCK_NONE, pattern: r#"^\s*(?P<n>[A-Za-z_][\w:.-]*)\s*\(\s*\)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Shell, block: BLOCK_NONE, pattern: r#"^\s*(?:(?:export|local|readonly|declare|typeset)(?:\s+-\w+)*\s+)?(?P<n>[A-Za-z_]\w*)(?:\[[^\]]*\])?\+?="#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(?P<n>[\w$]+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(?P<n>[\w$]+)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:const\s+)?(?:interface|type|enum)\s+(?P<n>[\w$]+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:namespace|module)\s+(?P<n>[\w$.]+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+(?P<n>[\w$]+)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Js, block: BLOCK_NONE, pattern: r#"^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override)\s+)*(?P<n>[\w$]+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+)?\{"#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^func\s+\([^)]*\)\s*(?P<n>\w+)"#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^func\s+(?P<n>\w+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^\s*type\s+(?P<n>\w+)\s+struct\s*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_GO_STRUCT },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^\s*type\s+(?P<n>\w+)\s+interface\s*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_GO_INTERFACE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^\s*type\s+(?P<n>\w+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^const\s+(?P<n>\w+)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_NONE, pattern: r#"^var\s+(?P<n>\w+)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_GO_CONST, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_GO_VAR, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_GO_TYPE, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_GO_STRUCT, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)(?:\s*,\s*\w+)*\s+[^\s/]"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Go, block: BLOCK_GO_INTERFACE, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)\s*\("#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: RULE_DECL, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern\s+"[^"]*")\s+)*fn\s+(?P<n>\w+)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+(?P<n>\w+)[^;(]*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_RUST_STRUCT },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+(?P<n>\w+)[^;]*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_RUST_ENUM },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|union|trait|type)\s+(?P<n>\w+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<n>\w+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+(?:mut\s+)?(?P<n>\w+)\s*:"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_NONE, pattern: r#"^\s*macro_rules!\s*(?P<n>\w+)"#, top: SymbolKind::Macro, indented: SymbolKind::Macro, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_RUST_STRUCT, pattern: r#"^\s+(?:pub(?:\([^)]*\))?\s+)?(?P<n>[a-z_]\w*)\s*:"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Rust, block: BLOCK_RUST_ENUM, pattern: r#"^\s+(?P<n>[A-Z]\w*)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Lua, block: BLOCK_NONE, pattern: r#"^\s*(?:local\s+)?function\s+(?P<n>[\w.:]+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Lua, block: BLOCK_NONE, pattern: r#"^\s*(?:local\s+)?(?P<n>[\w.]+)\s*=\s*function\b"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Lua, block: BLOCK_NONE, pattern: r#"^\s*local\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Lua, block: BLOCK_NONE, pattern: r#"^(?P<n>[A-Za-z_][\w.]*)\s*=(?!=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: RULE_TOP_ONLY | RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Ruby, block: BLOCK_NONE, pattern: r#"^\s*def\s+(?:self\.)?(?P<n>\w+[?!=]?)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Ruby, block: BLOCK_NONE, pattern: r#"^\s*class\s+(?P<n>[\w:]+)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Ruby, block: BLOCK_NONE, pattern: r#"^\s*module\s+(?P<n>[\w:]+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: RULE_LAST_PART, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Ruby, block: BLOCK_NONE, pattern: r#"^\s*attr_(?:reader|writer|accessor)\s+:(?P<n>\w+)"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Ruby, block: BLOCK_NONE, pattern: r#"^\s*(?P<n>[A-Z]\w*)\s*=(?!=)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Make, block: BLOCK_NONE, pattern: r#"^define\s+(?P<n>[\w.-]+)"#, top: SymbolKind::Macro, indented: SymbolKind::Macro, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Make, block: BLOCK_NONE, pattern: r#"^\s*(?:export\s+|override\s+)?(?P<n>[A-Za-z_][\w.-]*)\s*(?::::=|::=|:=|\?=|\+=|!=|=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: BLOCK_NONE },
-    Rule { lang: CodeLang::Make, block: BLOCK_NONE, pattern: r#"^(?P<n>[^\s:=#$%.][^:=#]*?)\s*(?::(?![=:])|::(?!=))"#, top: SymbolKind::Target, indented: SymbolKind::Target, flags: RULE_TARGETS, opens: BLOCK_NONE },
+    Rule { lang: CodeLang::Python, block: Block::None, pattern: r#"^\s*(?:async\s+)?def\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Python, block: Block::None, pattern: r#"^\s*class\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Python, block: Block::None, pattern: r#"^\s+self\.(?P<n>[A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Python, block: Block::None, pattern: r#"^(?P<n>[A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: RULE_TOP_ONLY, opens: Block::None },
+    Rule { lang: CodeLang::Shell, block: Block::None, pattern: r#"^\s*function\s+(?P<n>[A-Za-z_][\w:.-]*)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Shell, block: Block::None, pattern: r#"^\s*(?P<n>[A-Za-z_][\w:.-]*)\s*\(\s*\)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Shell, block: Block::None, pattern: r#"^\s*(?:(?:export|local|readonly|declare|typeset)(?:\s+-\w+)*\s+)?(?P<n>[A-Za-z_]\w*)(?:\[[^\]]*\])?\+?="#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(?P<n>[\w$]+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(?P<n>[\w$]+)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:const\s+)?(?:interface|type|enum)\s+(?P<n>[\w$]+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:namespace|module)\s+(?P<n>[\w$.]+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+(?P<n>[\w$]+)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Js, block: Block::None, pattern: r#"^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override)\s+)*(?P<n>[\w$]+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^={]+)?\{"#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^func\s+\([^)]*\)\s*(?P<n>\w+)"#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^func\s+(?P<n>\w+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^\s*type\s+(?P<n>\w+)\s+struct\s*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::GoStruct },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^\s*type\s+(?P<n>\w+)\s+interface\s*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::GoInterface },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^\s*type\s+(?P<n>\w+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^const\s+(?P<n>\w+)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::None, pattern: r#"^var\s+(?P<n>\w+)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::GoConst, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::GoVar, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::GoType, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::GoStruct, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)(?:\s*,\s*\w+)*\s+[^\s/]"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Go, block: Block::GoInterface, pattern: r#"^\s+(?P<n>[A-Za-z_]\w*)\s*\("#, top: SymbolKind::Method, indented: SymbolKind::Method, flags: RULE_DECL, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern\s+"[^"]*")\s+)*fn\s+(?P<n>\w+)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+(?P<n>\w+)[^;(]*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::RustStruct },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+(?P<n>\w+)[^;]*\{\s*$"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::RustEnum },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|union|trait|type)\s+(?P<n>\w+)"#, top: SymbolKind::Type, indented: SymbolKind::Type, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<n>\w+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+(?:mut\s+)?(?P<n>\w+)\s*:"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::None, pattern: r#"^\s*macro_rules!\s*(?P<n>\w+)"#, top: SymbolKind::Macro, indented: SymbolKind::Macro, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::RustStruct, pattern: r#"^\s+(?:pub(?:\([^)]*\))?\s+)?(?P<n>[a-z_]\w*)\s*:"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Rust, block: Block::RustEnum, pattern: r#"^\s+(?P<n>[A-Z]\w*)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Lua, block: Block::None, pattern: r#"^\s*(?:local\s+)?function\s+(?P<n>[\w.:]+)"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Lua, block: Block::None, pattern: r#"^\s*(?:local\s+)?(?P<n>[\w.]+)\s*=\s*function\b"#, top: SymbolKind::Function, indented: SymbolKind::Function, flags: RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Lua, block: Block::None, pattern: r#"^\s*local\s+(?P<n>[A-Za-z_]\w*)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Lua, block: Block::None, pattern: r#"^(?P<n>[A-Za-z_][\w.]*)\s*=(?!=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: RULE_TOP_ONLY | RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Ruby, block: Block::None, pattern: r#"^\s*def\s+(?:self\.)?(?P<n>\w+[?!=]?)"#, top: SymbolKind::Function, indented: SymbolKind::Method, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Ruby, block: Block::None, pattern: r#"^\s*class\s+(?P<n>[\w:]+)"#, top: SymbolKind::Class, indented: SymbolKind::Class, flags: RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Ruby, block: Block::None, pattern: r#"^\s*module\s+(?P<n>[\w:]+)"#, top: SymbolKind::Module, indented: SymbolKind::Module, flags: RULE_LAST_PART, opens: Block::None },
+    Rule { lang: CodeLang::Ruby, block: Block::None, pattern: r#"^\s*attr_(?:reader|writer|accessor)\s+:(?P<n>\w+)"#, top: SymbolKind::Field, indented: SymbolKind::Field, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Ruby, block: Block::None, pattern: r#"^\s*(?P<n>[A-Z]\w*)\s*=(?!=)"#, top: SymbolKind::Constant, indented: SymbolKind::Constant, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Make, block: Block::None, pattern: r#"^define\s+(?P<n>[\w.-]+)"#, top: SymbolKind::Macro, indented: SymbolKind::Macro, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Make, block: Block::None, pattern: r#"^\s*(?:export\s+|override\s+)?(?P<n>[A-Za-z_][\w.-]*)\s*(?::::=|::=|:=|\?=|\+=|!=|=)"#, top: SymbolKind::Variable, indented: SymbolKind::Variable, flags: 0, opens: Block::None },
+    Rule { lang: CodeLang::Make, block: Block::None, pattern: r#"^(?P<n>[^\s:=#$%.][^:=#]*?)\s*(?::(?![=:])|::(?!=))"#, top: SymbolKind::Target, indented: SymbolKind::Target, flags: RULE_TARGETS, opens: Block::None },
 ];
 
 thread_local! {
@@ -241,7 +245,7 @@ fn scan_lines(text: &[u8], lang: CodeLang, sink: &Sink) {
 fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<Regex>]) {
     let mut in_comment = false; // block comment, Python docstring, Ruby =begin
     let mut doc_quote: &[u8] = b""; // Python: the quotes that opened the docstring
-    let mut block = BLOCK_NONE;
+    let mut block = Block::None;
     let mut block_indent = 0;
     let mut line_no: c_int = 0;
     let mut p = 0;
@@ -314,24 +318,24 @@ fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<
         }
 
         // End of Go and Rust blocks
-        if matches!(block, BLOCK_GO_CONST | BLOCK_GO_VAR | BLOCK_GO_TYPE) {
+        if matches!(block, Block::GoConst | Block::GoVar | Block::GoType) {
             if t.starts_with(b")") {
-                block = BLOCK_NONE;
+                block = Block::None;
                 continue;
             }
-        } else if block != BLOCK_NONE && t.starts_with(b"}") && (lang == CodeLang::Go || ind <= block_indent) {
-            block = BLOCK_NONE;
+        } else if block != Block::None && t.starts_with(b"}") && (lang == CodeLang::Go || ind <= block_indent) {
+            block = Block::None;
             continue;
         }
-        if lang == CodeLang::Go && block == BLOCK_NONE {
+        if lang == CodeLang::Go && block == Block::None {
             if line.starts_with(b"const (") {
-                block = BLOCK_GO_CONST;
+                block = Block::GoConst;
             } else if line.starts_with(b"var (") {
-                block = BLOCK_GO_VAR;
+                block = Block::GoVar;
             } else if line.starts_with(b"type (") {
-                block = BLOCK_GO_TYPE;
+                block = Block::GoType;
             }
-            if block != BLOCK_NONE {
+            if block != Block::None {
                 continue;
             }
         }
@@ -363,7 +367,7 @@ fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<
             } else {
                 add(sink, line, this_line, s as usize, e as usize, kind, rule.flags & RULE_DECL != 0);
             }
-            if rule.opens != BLOCK_NONE {
+            if rule.opens != Block::None {
                 block = rule.opens;
                 block_indent = ind;
             }

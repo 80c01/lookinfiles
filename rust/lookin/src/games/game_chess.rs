@@ -13,6 +13,7 @@ use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
 use crate::theme::fonts::fonts_family;
+use crate::theme::fonts::FontRole;
 use crate::theme::palette::{
     palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN, PAL_BG_RAISED,
     PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING,
@@ -27,8 +28,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-
-use crate::theme::fonts::FONT_UI;
 
 const PIECE_PAWN: i32 = 1;
 const PIECE_KNIGHT: i32 = 2;
@@ -563,7 +562,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
     let _ = cr.stroke();
 
     let layout = create_layout(cr);
-    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
 
     // Rank & file coordinate labels
     font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as c_int);

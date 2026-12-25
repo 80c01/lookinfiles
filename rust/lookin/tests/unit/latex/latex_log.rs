@@ -2,8 +2,8 @@
 
 use crate::support::utf8::{utf8, AsUtf8};
 use crate::support::Suite;
+use lookin::latex::latex_log::LatexMessageKind;
 use lookin::latex::latex_log::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "latex_log",
@@ -19,8 +19,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-use lookin::latex::latex_log::{LATEX_MSG_BADBOX, LATEX_MSG_ERROR, LATEX_MSG_WARNING};
-
 /// The messages of a log
 struct Msgs(Vec<Message>);
 
@@ -33,7 +31,7 @@ impl Msgs {
         &self.0[i as usize]
     }
 
-    fn count(&self, kind: c_int) -> u32 {
+    fn count(&self, kind: LatexMessageKind) -> u32 {
         count(&self.0, kind) as u32
     }
 }
@@ -67,7 +65,7 @@ l.7 \\begin{itemz}\n                \n\
 [1] (./main.aux) )\n";
     let msgs = parse(log);
     assert_eq!(msgs.len(), 2);
-    assert_eq!(msgs.msg(0).kind, LATEX_MSG_ERROR);
+    assert_eq!(msgs.msg(0).kind, LatexMessageKind::Error);
     assert_eq!(text(&msgs.msg(0).file), Some("./main.tex"));
     assert_eq!(msgs.msg(0).line, 5);
     assert_eq!(text(&msgs.msg(0).text), Some("Undefined control sequence."));
@@ -75,8 +73,8 @@ l.7 \\begin{itemz}\n                \n\
     assert_eq!(text(&msgs.msg(1).text), Some("LaTeX Error: Environment itemz undefined."));
     assert_eq!(msgs.msg(1).line, 7);
     assert_eq!(text(&msgs.msg(1).context), Some("\\begin{itemz}"));
-    assert_eq!(msgs.count(LATEX_MSG_ERROR), 2);
-    assert_eq!(msgs.count(LATEX_MSG_WARNING), 0);
+    assert_eq!(msgs.count(LatexMessageKind::Error), 2);
+    assert_eq!(msgs.count(LatexMessageKind::Warning), 0);
 }
 
 /// Without -file-line-error: "! message", the file from the nesting
@@ -117,7 +115,7 @@ LaTeX Warning: There were undefined references.\n\
 )\n";
     let msgs = parse(log);
     assert_eq!(msgs.len(), 4);
-    assert_eq!(msgs.msg(0).kind, LATEX_MSG_WARNING);
+    assert_eq!(msgs.msg(0).kind, LatexMessageKind::Warning);
     assert_eq!(text(&msgs.msg(0).text), Some("Reference `fig:x' on page 1 undefined"));
     assert_eq!(text(&msgs.msg(0).file), Some("./sec.tex"));
     assert_eq!(msgs.msg(0).line, 12);
@@ -146,15 +144,15 @@ l.20 \\x\n\
 \n";
     let msgs = parse(log);
     assert_eq!(msgs.len(), 4);
-    assert_eq!(msgs.msg(0).kind, LATEX_MSG_BADBOX);
+    assert_eq!(msgs.msg(0).kind, LatexMessageKind::Badbox);
     assert_eq!(text(&msgs.msg(0).text), Some("Overfull \\hbox (15.2pt too wide)"));
     assert_eq!(msgs.msg(0).line, 8);
     assert_eq!(text(&msgs.msg(1).text), Some("Underfull \\vbox (badness 10000)"));
     assert_eq!(msgs.msg(1).line, 0);
     assert_eq!(text(&msgs.msg(2).file), Some("./main.tex"));
     assert_eq!(msgs.msg(2).line, 14);
-    assert_eq!(msgs.count(LATEX_MSG_BADBOX), 3);
-    assert_eq!(msgs.msg(3).kind, LATEX_MSG_ERROR);
+    assert_eq!(msgs.count(LatexMessageKind::Badbox), 3);
+    assert_eq!(msgs.msg(3).kind, LatexMessageKind::Error);
 }
 
 /// Lines of 79 characters continue on the next line
@@ -180,5 +178,5 @@ fn empty() {
     drop(msgs);
     let msgs = parse("No pages of output.\n");
     assert_eq!(msgs.len(), 0);
-    assert_eq!(msgs.count(LATEX_MSG_ERROR), 0);
+    assert_eq!(msgs.count(LatexMessageKind::Error), 0);
 }

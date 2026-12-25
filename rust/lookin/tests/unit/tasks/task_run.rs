@@ -14,10 +14,11 @@ use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
+use lookin::tasks::task_run::TaskOutcome;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_uint;
 use std::os::unix::ffi::OsStrExt;
 
 use std::path::{Path, PathBuf};
@@ -55,11 +56,11 @@ fn told() -> String {
 }
 
 /// Notes under name how a build went
-fn on_done(name: &'static str) -> impl FnOnce(c_int) {
+fn on_done(name: &'static str) -> impl FnOnce(TaskOutcome) {
     move |result| {
-        let r = if result == TASK_RUN_OK {
+        let r = if result == TaskOutcome::Ok {
             "ok"
-        } else if result == TASK_RUN_FAILED {
+        } else if result == TaskOutcome::Failed {
             "failed"
         } else {
             "no task"

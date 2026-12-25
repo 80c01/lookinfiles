@@ -8,7 +8,7 @@
 
 use crate::gettext::tr;
 use crate::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide};
-use crate::jupyter::ipynb_doc::*;
+use crate::jupyter::ipynb_doc::CellKind;
 use crate::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
 use crate::jupyter::ipynb_fold::{
     ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply, ipynb_fold_cycle_all, ipynb_fold_outputs_wrap,
@@ -31,7 +31,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::{c_uint, CStr};
 
 const MAX_OUTPUT_LINES: c_uint = 200;
 
@@ -171,7 +171,7 @@ fn on_rendered_key(t: &IpynbTab, index: c_uint, keyval: gdk::Key, state: gdk::Mo
 }
 
 /// Insert a cell (the cells are built again, then it has the focus)
-pub fn ipynb_tab_insert_cell(t: &IpynbTab, at: c_uint, kind: c_int) {
+pub fn ipynb_tab_insert_cell(t: &IpynbTab, at: c_uint, kind: CellKind) {
     let index = t.doc.borrow_mut().insert_cell(at, kind);
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, index);
@@ -282,12 +282,9 @@ fn rendered_view_new(t: &IpynbTab, index: c_uint) -> (gtk4::ScrolledWindow, gtk4
 }
 
 /// The type of a cell: a menu button like the kernel one of the bar
-fn type_menu_new(t: &IpynbTab, index: c_uint, current: c_int) -> gtk4::MenuButton {
-    let types = [
-        (IPYNB_CELL_CODE, tr_text("Code")),
-        (IPYNB_CELL_MARKDOWN, tr_text("Markdown")),
-        (IPYNB_CELL_RAW, tr_text("Raw")),
-    ];
+fn type_menu_new(t: &IpynbTab, index: c_uint, current: CellKind) -> gtk4::MenuButton {
+    let types =
+        [(CellKind::Code, tr_text("Code")), (CellKind::Markdown, tr_text("Markdown")), (CellKind::Raw, tr_text("Raw"))];
     let button = gtk4::MenuButton::new();
     button.set_has_frame(false);
     button.set_always_show_arrow(true);
@@ -462,7 +459,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     // Head: prompt, type, actions
     let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     head.add_css_class("ipynb-cell-head");
-    if kind == IPYNB_CELL_CODE {
+    if kind == CellKind::Code {
         let prompt = gtk4::Label::new(None);
         set_prompt(t, index, &prompt);
         head.append(&prompt);
@@ -472,7 +469,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     let spacer = gtk4::Label::new(None);
     spacer.set_hexpand(true);
     head.append(&spacer);
-    if kind == IPYNB_CELL_CODE {
+    if kind == CellKind::Code {
         let time = gtk4::Label::new(None);
         time.add_css_class("ipynb-time");
         time.set_tooltip_text(Some(&tr_text("Time the Last Run Took")));
@@ -482,7 +479,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     // The actions, spaced as the explorer's toolbar buttons (sidebar-icon-btn)
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     actions.add_css_class("ipynb-cell-actions");
-    if kind == IPYNB_CELL_CODE {
+    if kind == CellKind::Code {
         actions.append(&cell_button(t, index, c"go-next", &tr_text("Run Cell (Ctrl+Enter)"), ipynb_run_range));
         actions.append(&cell_button(
             t,
@@ -503,14 +500,14 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
         index,
         c"cell-add-above",
         &tr_text("Insert Code Cell Above (Alt+Shift+Enter)"),
-        |t, i| ipynb_tab_insert_cell(t, i, IPYNB_CELL_CODE),
+        |t, i| ipynb_tab_insert_cell(t, i, CellKind::Code),
     ));
     actions.append(&cell_button(
         t,
         index,
         c"cell-add-below",
         &tr_text("Insert Code Cell Below (Alt+Enter)"),
-        |t, i| ipynb_tab_insert_cell(t, i.wrapping_add(1), IPYNB_CELL_CODE),
+        |t, i| ipynb_tab_insert_cell(t, i.wrapping_add(1), CellKind::Code),
     ));
     actions.append(&cell_button(t, index, c"user-trash", &tr_text("Delete Cell (Alt+Delete)"), ipynb_select_delete));
     head.append(&actions);
@@ -520,8 +517,8 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
 
     // Source
     let (buffer, view) = source_view();
-    if kind != IPYNB_CELL_RAW {
-        let name = if kind == IPYNB_CELL_CODE { code_name(t) } else { "cell.md".to_owned() };
+    if kind != CellKind::Raw {
+        let name = if kind == CellKind::Code { code_name(t) } else { "cell.md".to_owned() };
         buffer_language(&buffer, Some(name.as_bytes()), false);
     }
     let source = t.doc.borrow().cell_markdown(index);
@@ -570,7 +567,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     cell.append(&view);
     t.views.push(view.upcast_ref());
 
-    if kind == IPYNB_CELL_MARKDOWN {
+    if kind == CellKind::Markdown {
         let (frame, rendered) = rendered_view_new(t, index);
         cell.append(&frame);
         parts.rendered = Some(rendered);
@@ -582,7 +579,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
         }
     }
 
-    if kind == IPYNB_CELL_CODE {
+    if kind == CellKind::Code {
         ipynb_complete_attach(t, &view);
         ipynb_fold_add_source(t, index, view.upcast_ref(), &head, &cell);
         let outputs = gtk4::Box::new(gtk4::Orientation::Vertical, 4);

@@ -14,25 +14,26 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 use crate::theme::icons::{file_type_image_update, glyph_image, glyph_image_update, icon_image};
 
-/// PathSuggestKind
-pub const PATH_SUGGEST_FOLDERS: c_int = 0;
-pub const PATH_SUGGEST_PROGRAMS: c_int = 1;
+/// Suggestions listed at most
+pub const PATH_SUGGEST_MAX: c_int = 50;
 
-pub const PATH_SUGGEST_MAX: c_uint = 50;
+/// What the suggestions of a path offer
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathSuggest {
+    Folders,
+    Programs,
+}
 
 const SUGGEST_KEY: &str = "lookin-path-suggest";
 /// Entries read from one folder
 const MAX_LISTED: usize = 5000;
 /// PATH_SUGGEST_MAX
 const SUGGEST_MAX: usize = 50;
-/// PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS
-const FOLDERS: c_int = 0;
-const PROGRAMS: c_int = 1;
 
 /// Extra suggestions from a Rust closure: (text typed, whether it is a
 /// path) -> the texts to add
@@ -44,7 +45,7 @@ struct Entry {
 }
 
 struct Suggest {
-    kind: c_int,
+    kind: PathSuggest,
     extra: RefCell<Option<ExtraFn>>,
     entry: glib::WeakRef<gtk4::Widget>,
     popover: gtk4::Popover,
@@ -69,7 +70,7 @@ impl Suggest {
     /// A suggestion that is a folder: all of them for FOLDERS, those
     /// ending with '/' for PROGRAMS
     fn is_folder_text(&self, text: &[u8]) -> bool {
-        self.kind == FOLDERS || text.ends_with(b"/")
+        self.kind == PathSuggest::Folders || text.ends_with(b"/")
     }
 
     fn forget_listing(&self) {
@@ -86,7 +87,7 @@ impl Suggest {
 struct Listing {
     s: Weak<Suggest>,
     cancel: gio::Cancellable,
-    kind: c_int,
+    kind: PathSuggest,
     entries: Vec<Entry>,
 }
 
@@ -106,7 +107,7 @@ fn next_files(en: gio::FileEnumerator, mut l: Listing) {
         for info in &infos {
             let ty = info.file_type();
             let dir = ty == gio::FileType::Directory;
-            let program = l.kind == PROGRAMS
+            let program = l.kind == PathSuggest::Programs
                 && ty == gio::FileType::Regular
                 && info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_EXECUTE);
             if dir || program {
@@ -178,7 +179,7 @@ fn collect_path(
             let score = folder_complete::name_score(name, prefix);
             (score >= 0).then(|| {
                 let key = glib::CollationKey::from(String::from_utf8_lossy(name));
-                (score, s.kind == PROGRAMS && !e.dir && folder_complete::is_python(name), e, key)
+                (score, s.kind == PathSuggest::Programs && !e.dir && folder_complete::is_python(name), e, key)
             })
         })
         .collect();
@@ -193,7 +194,7 @@ fn collect_path(
     });
     for (_, _, e, _) in scored {
         let mut joined = folder_complete::join(Some(text), e.name.as_bytes());
-        if e.dir && s.kind == PROGRAMS {
+        if e.dir && s.kind == PathSuggest::Programs {
             joined.push(b'/');
         }
         add_unique(out, seen, joined);
@@ -276,7 +277,7 @@ fn accept(s: &Rc<Suggest>, drill: bool) {
     }
     let text = s.shown.string(pos).map_or_else(Vec::new, |t| t.as_bytes().to_vec());
     let folder = s.is_folder_text(&text);
-    let open = folder && (drill || s.kind == PROGRAMS);
+    let open = folder && (drill || s.kind == PathSuggest::Programs);
     let mut set = text.clone();
     if open && !text.ends_with(b"/") {
         set.push(b'/');
@@ -367,12 +368,12 @@ fn on_key(s: &Rc<Suggest>, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierTyp
     glib::Propagation::Stop
 }
 
-fn on_setup(kind: c_int, item: &gtk4::ListItem) {
+fn on_setup(kind: PathSuggest, item: &gtk4::ListItem) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.set_margin_start(4);
     row.set_margin_end(4);
     let image: gtk4::Widget =
-        if kind == FOLDERS { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
+        if kind == PathSuggest::Folders { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
     row.append(&image);
     let label = gtk4::Label::new(None);
     label.set_xalign(0.0);
@@ -399,7 +400,7 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
     };
     let Some(row) = item.child() else { return };
     // The row made by on_setup: an image then a label
-    if s.kind == PROGRAMS {
+    if s.kind == PathSuggest::Programs {
         if let Some(image) = row.first_child().and_downcast::<gtk4::Image>() {
             if folder {
                 glyph_image_update(&image, Some(b"folder"));
@@ -430,8 +431,8 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
 }
 
 /// Suggestions under entry, a GtkEditable widget (any other: nothing):
-/// PATH_SUGGEST_FOLDERS or PATH_SUGGEST_PROGRAMS
-pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: c_int) {
+/// PathSuggest::Folders or PathSuggest::Programs
+pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: PathSuggest) {
     adopt();
     let entry_w = entry.upcast_ref::<gtk4::Widget>();
     if !entry_w.is::<gtk4::Editable>() {

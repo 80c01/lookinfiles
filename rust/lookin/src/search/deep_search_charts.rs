@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::date_bins::DateUnit;
 use crate::core::date_bins::{
     date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name, date_bins_next, date_bins_span,
     date_bins_unit,
@@ -66,11 +67,11 @@ struct State {
     day: c_int,
 
     groups: Vec<DateGroup>, // the bars of the dates shown
-    unit: c_int,            // DateBinUnit
+    unit: DateUnit,
 
     size_chosen: c_int, // DiskSize, -1: none
     date_chosen: bool,
-    date_unit: c_int, // the bar chosen: its unit and key
+    date_unit: DateUnit, // the bar chosen: its unit and key
     date_key: c_int,
 }
 
@@ -314,10 +315,10 @@ pub fn deep_search_charts_new(changed: impl Fn(Option<&DeepSearchRange>) + 'stat
             day_end: 0,
             day: 0,
             groups: Vec::new(),
-            unit: 0,
+            unit: DateUnit::Day,
             size_chosen: -1,
             date_chosen: false,
-            date_unit: 0,
+            date_unit: DateUnit::Day,
             date_key: 0,
         }),
     });

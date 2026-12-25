@@ -3,16 +3,14 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::c_int;
 
-/// LatexMsgKind
-pub const LATEX_MSG_ERROR: c_int = 0;
-pub const LATEX_MSG_WARNING: c_int = 1;
-pub const LATEX_MSG_BADBOX: c_int = 2;
-
-const ERROR: c_int = 0;
-const WARNING: c_int = 1;
-const BADBOX: c_int = 2;
+/// The kind of a message of a LaTeX log
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LatexMessageKind {
+    Error,
+    Warning,
+    Badbox,
+}
 
 /// TeX wraps the lines of its log at max_print_line (79 by default)
 const LOG_WRAP: usize = 79;
@@ -24,7 +22,7 @@ const BADBOX_LINES: usize = 12;
 /// A message of the log
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
-    pub kind: c_int,
+    pub kind: LatexMessageKind,
     pub file: Option<Vec<u8>>,
     pub line: i32,
     pub text: Vec<u8>,
@@ -138,7 +136,7 @@ fn current_file(stack: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
 /// The message, None when it was found already
 fn add_message<'a>(
     msgs: &'a mut Vec<Message>,
-    kind: c_int,
+    kind: LatexMessageKind,
     file: Option<Vec<u8>>,
     line: i32,
     text: &[u8],
@@ -290,7 +288,7 @@ pub fn parse(log: &[u8]) -> Vec<Message> {
                 Some((_, n, t)) => (if n == 0 { at } else { n }, &line[t..]),
                 None => (at, &line[1..]),
             };
-            if let Some(m) = add_message(&mut msgs, ERROR, file, lineno, text) {
+            if let Some(m) = add_message(&mut msgs, LatexMessageKind::Error, file, lineno, text) {
                 m.context = context;
             }
             i = last;
@@ -306,10 +304,10 @@ pub fn parse(log: &[u8]) -> Vec<Message> {
                 i += 1;
             }
             let n = input_line(&mut all);
-            add_message(&mut msgs, WARNING, current_file(&stack), n, &all);
+            add_message(&mut msgs, LatexMessageKind::Warning, current_file(&stack), n, &all);
         } else if line.starts_with(b"Overfull \\") || line.starts_with(b"Underfull \\") {
             let (t, lineno) = badbox_text(line);
-            add_message(&mut msgs, BADBOX, current_file(&stack), lineno, &t);
+            add_message(&mut msgs, LatexMessageKind::Badbox, current_file(&stack), lineno, &t);
             // The box content follows (its parentheses are not files), up to a blank line
             if line.windows(5).any(|w| w == b"\\hbox") {
                 let mut j = i + 1;
@@ -330,6 +328,6 @@ pub fn parse(log: &[u8]) -> Vec<Message> {
 }
 
 /// The messages of a kind
-pub fn count(msgs: &[Message], kind: c_int) -> usize {
+pub fn count(msgs: &[Message], kind: LatexMessageKind) -> usize {
     msgs.iter().filter(|m| m.kind == kind).count()
 }

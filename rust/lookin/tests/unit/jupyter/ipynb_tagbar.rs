@@ -27,8 +27,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// IPYNB_CELL_MARKDOWN of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::IPYNB_CELL_MARKDOWN;
+// CellKind::Markdown of jupyter/ipynb_doc.rs
+use lookin::jupyter::ipynb_doc::CellKind;
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -104,7 +104,7 @@ fn changed() {
     ipynb_tagbar_set_shown(&t, true);
     assert_eq!(rows(&t), 2);
     // A heading added: read again after a pause, not at once
-    t.doc.borrow_mut().insert_cell(4, IPYNB_CELL_MARKDOWN);
+    t.doc.borrow_mut().insert_cell(4, CellKind::Markdown);
     t.doc.borrow_mut().set_source(4, b"# End");
     build_cells(&t);
     ipynb_tagbar_changed(&t);

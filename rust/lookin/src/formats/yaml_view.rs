@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
@@ -21,9 +22,6 @@ const STYLE_KEYWORD: c_int = 14;
 const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const OUTLINE_KEYS: c_int = 0;
 const OUTLINE_ITEMS: c_int = 1;
-const TREE_OBJECT: c_int = 0;
-const TREE_ARRAY: c_int = 1;
-const TREE_VALUE: c_int = 2;
 
 /// What yaml_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -300,7 +298,7 @@ impl<'a> Parser<'a> {
         let Some(parent) = parent.filter(|_| self.tree.is_some()) else { return };
         self.flush_value();
         let path = (!path.is_empty()).then_some(path);
-        self.value_row = self.tree.as_mut().map(|tree| tree.add(parent, TREE_VALUE, key, path));
+        self.value_row = self.tree.as_mut().map(|tree| tree.add(parent, DataKind::Value, key, path));
         self.value_text.clear();
         self.value_style = STYLE_PLAIN;
     }
@@ -325,7 +323,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn document_row(&mut self, kind: c_int, path: &[u8]) -> Option<DataTreeNode> {
+    fn document_row(&mut self, kind: DataKind, path: &[u8]) -> Option<DataTreeNode> {
         let doc = self.doc;
         let many_docs = self.many_docs;
         let tree = self.tree.as_mut()?;
@@ -362,7 +360,7 @@ impl<'a> Parser<'a> {
         } else {
             NO_BLOCK
         };
-        let row_kind = if kind == NodeKind::Map { TREE_OBJECT } else { TREE_ARRAY };
+        let row_kind = if kind == NodeKind::Map { DataKind::Object } else { DataKind::Array };
         let parent = self.parent_row();
         let row = if depth == 0 {
             self.document_row(row_kind, path)

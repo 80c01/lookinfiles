@@ -7,12 +7,14 @@
 
 #![forbid(unsafe_code)]
 use crate::gettext::{ntr, tr};
+use crate::jupyter::ipynb_doc::OutputKind;
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridPart};
 use crate::markup::html_tags::ensure_html_tags;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::markup::math_paintable::math_paintable_new;
-use crate::theme::fonts::{fonts_size, FONT_UI};
+use crate::theme::fonts::fonts_size;
+use crate::theme::fonts::FontRole;
 use crate::theme::text_style::view_monospace;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
@@ -25,9 +27,6 @@ const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at mos
 const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 
 // IpynbOutputKind (ipynb_doc.rs)
-use crate::jupyter::ipynb_doc::{
-    IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH,
-};
 
 pub use crate::jupyter::ipynb_doc_outputs::IpynbOutput;
 
@@ -83,7 +82,7 @@ fn output_image(image: Option<&glib::Bytes>) -> gtk4::Widget {
 /// A formula output, scaled down to the cell's width
 fn output_math(tex: &[u8], context: &gtk4::Widget) -> gtk4::Widget {
     let pc = context.pango_context();
-    let (math, _) = math_paintable_new(Some(&pc), tex, true, fonts_size(FONT_UI) as f64);
+    let (math, _) = math_paintable_new(Some(&pc), tex, true, fonts_size(FontRole::Ui) as f64);
     let picture = gtk4::Picture::for_paintable(&math);
     picture.set_can_shrink(true);
     picture.set_content_fit(gtk4::ContentFit::ScaleDown);
@@ -273,11 +272,11 @@ pub fn ipynb_output_new(o: &IpynbOutput, context: &gtk4::Widget, doc_path: Optio
     ensure_css();
     let text = o.text.as_deref().unwrap_or(b"");
     match o.kind {
-        IPYNB_OUTPUT_IMAGE => output_image(o.image.as_ref()),
-        IPYNB_OUTPUT_MATH => output_math(text, context),
-        IPYNB_OUTPUT_HTML => output_html(text, doc_path),
-        IPYNB_OUTPUT_MARKDOWN => output_rich(text, false, doc_path),
-        IPYNB_OUTPUT_ERROR => output_label(text, true),
+        OutputKind::Image => output_image(o.image.as_ref()),
+        OutputKind::Math => output_math(text, context),
+        OutputKind::Html => output_html(text, doc_path),
+        OutputKind::Markdown => output_rich(text, false, doc_path),
+        OutputKind::Error => output_label(text, true),
         _ => output_label(text, false),
     }
 }

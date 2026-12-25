@@ -8,9 +8,10 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_index::code_index_project_root;
+use crate::code::code_intel::IntelState;
 use crate::code::code_intel::{
     code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
-    code_intel_server_label, CODE_INTEL_START,
+    code_intel_server_label,
 };
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_refs_find::code_refs_show_implementations;
@@ -137,7 +138,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
     };
     let type_ = type_definition;
     let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
-    if !code_intel_provides(app, tab, CODE_INTEL_START, Some(provider)) {
+    if !code_intel_provides(app, tab, IntelState::Start, Some(provider)) {
         tell(
             message,
             tab,
@@ -171,7 +172,7 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, mess
     };
     let func =
         Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
-    let id = code_intel_request_with(app, tab, CODE_INTEL_START, Some(provider), method, params, func);
+    let id = code_intel_request_with(app, tab, IntelState::Start, Some(provider), method, params, func);
     if id == 0 {
         tell(message, tab, &tr("The language server did not answer"));
     }
