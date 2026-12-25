@@ -16,6 +16,7 @@ use gtk4::prelude::*;
 use gtk4::{Justification, ScrolledWindow, TextBuffer, TextTag, TextView, Window, WrapMode};
 use lookin::gtk_glue::get_data_ptr;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
 use lookin::preview::preview_doc_view::*;
 use lookin::theme::palette::{palette_color, ROLES};
@@ -29,20 +30,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle, PreviewDocFormat, PreviewAlign (preview/preview_doc.rs)
-const PREVIEW_STYLE_PLAIN: c_int = 0;
-const PREVIEW_STYLE_TITLE: c_int = 1;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_CODE: c_int = 28;
-const PREVIEW_STYLE_FONT: c_int = 33;
-const PREVIEW_STYLE_SUBSCRIPT: c_int = 35;
-const PREVIEW_STYLE_TABLE: c_int = 36;
-const PREVIEW_STYLE_FAMILY: c_int = 37;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-const PREVIEW_STYLE_OUTLINE6: c_int = 47;
 use gtk4::pango::ffi::PANGO_SCALE;
 use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
@@ -156,15 +143,15 @@ fn paintable_width(f: &Fixture, offset: c_int) -> c_int {
     f.buffer.iter_at_offset(offset).paintable().map_or(-1, |p| p.intrinsic_width())
 }
 
-fn append(doc: &mut PreviewDoc, style: c_int, t: &str) {
+fn append(doc: &mut PreviewDoc, style: PreviewStyle, t: &str) {
     doc.append_styled(style, t.as_bytes());
 }
 
-fn arg_span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: &str) {
+fn arg_span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: PreviewStyle, arg: &str) {
     doc.add_arg_span(start, end, style, arg.as_bytes());
 }
 
-fn span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
+fn span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: PreviewStyle) {
     doc.add_span(start, end, style);
 }
 
@@ -187,13 +174,13 @@ fn styles() {
     }
     let f = setup(600);
     let mut doc = PreviewDoc::new();
-    append(&mut doc, PREVIEW_STYLE_TITLE, "Title"); // 0..5
-    append(&mut doc, PREVIEW_STYLE_PLAIN, " ");
-    append(&mut doc, PREVIEW_STYLE_CODE, "code"); // 6..10
-    append(&mut doc, PREVIEW_STYLE_OUTLINE6, "h6"); // 10..12
-    append(&mut doc, PREVIEW_STYLE_TABLE, "grid"); // 12..16
-    append(&mut doc, PREVIEW_STYLE_SUBSCRIPT, "2"); // 16
-    append(&mut doc, PREVIEW_STYLE_PLAIN, " after");
+    append(&mut doc, PreviewStyle::Title, "Title"); // 0..5
+    append(&mut doc, PreviewStyle::Plain, " ");
+    append(&mut doc, PreviewStyle::Code, "code"); // 6..10
+    append(&mut doc, PreviewStyle::Outline6, "h6"); // 10..12
+    append(&mut doc, PreviewStyle::Table, "grid"); // 12..16
+    append(&mut doc, PreviewStyle::Subscript, "2"); // 16
+    append(&mut doc, PreviewStyle::Plain, " after");
     doc.monospace = false;
     doc.wrap = true;
     show(&f, &doc, Some("/a.doc"), Some("a.doc"), 10);
@@ -228,7 +215,7 @@ fn styles() {
 
     // No wrapping, monospace; the end in view
     let mut doc = PreviewDoc::new();
-    append(&mut doc, PREVIEW_STYLE_PLAIN, "one\ntwo\n");
+    append(&mut doc, PreviewStyle::Plain, "one\ntwo\n");
     doc.wrap = false;
     doc.monospace = true;
     doc.scroll_to_end = true;
@@ -247,21 +234,21 @@ fn args() {
     }
     let f = setup(600);
     let mut doc = PreviewDoc::new();
-    append(&mut doc, PREVIEW_STYLE_PLAIN, "abcdefghijklmnop");
-    arg_span(&mut doc, 0, 1, PREVIEW_STYLE_FONT, "Serif Bold 9");
-    arg_span(&mut doc, 1, 2, PREVIEW_STYLE_FAMILY, "@font_code");
-    arg_span(&mut doc, 2, 3, PREVIEW_STYLE_SCALE, "1.5");
-    arg_span(&mut doc, 3, 4, PREVIEW_STYLE_SCALE, "0.2"); // out of range
-    arg_span(&mut doc, 4, 5, PREVIEW_STYLE_SCALE, "10"); // out of range
-    arg_span(&mut doc, 5, 6, PREVIEW_STYLE_COLOR, "#000080");
-    arg_span(&mut doc, 6, 7, PREVIEW_STYLE_COLOR, "#zz"); // malformed
-    arg_span(&mut doc, 7, 8, PREVIEW_STYLE_HIGHLIGHT, "#ffff00");
+    append(&mut doc, PreviewStyle::Plain, "abcdefghijklmnop");
+    arg_span(&mut doc, 0, 1, PreviewStyle::Font, "Serif Bold 9");
+    arg_span(&mut doc, 1, 2, PreviewStyle::Family, "@font_code");
+    arg_span(&mut doc, 2, 3, PreviewStyle::Scale, "1.5");
+    arg_span(&mut doc, 3, 4, PreviewStyle::Scale, "0.2"); // out of range
+    arg_span(&mut doc, 4, 5, PreviewStyle::Scale, "10"); // out of range
+    arg_span(&mut doc, 5, 6, PreviewStyle::Color, "#000080");
+    arg_span(&mut doc, 6, 7, PreviewStyle::Color, "#zz"); // malformed
+    arg_span(&mut doc, 7, 8, PreviewStyle::Highlight, "#ffff00");
     let para = PreviewParagraph { align: Align::Right, left: 10, right: -5, indent: 7, above: 3, below: -1 };
     doc.add_paragraph_span(8, 9, &para);
-    arg_span(&mut doc, 9, 10, PREVIEW_STYLE_PARAGRAPH, "9 0 0 0 0 0"); // malformed
-    arg_span(&mut doc, 10, 11, PREVIEW_STYLE_BOLD, "1 20 10 5 2 2"); // takes no argument
-    arg_span(&mut doc, 11, 12, PREVIEW_STYLE_SCALE, "0.21");
-    arg_span(&mut doc, 12, 13, PREVIEW_STYLE_SCALE, "9.99");
+    arg_span(&mut doc, 9, 10, PreviewStyle::Paragraph, "9 0 0 0 0 0"); // malformed
+    arg_span(&mut doc, 10, 11, PreviewStyle::Bold, "1 20 10 5 2 2"); // takes no argument
+    arg_span(&mut doc, 11, 12, PreviewStyle::Scale, "0.21");
+    arg_span(&mut doc, 12, 13, PreviewStyle::Scale, "9.99");
     show(&f, &doc, None, None, 0);
     assert_eq!(
         prop::<Option<String>>(&arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(),
@@ -319,7 +306,7 @@ fn images() {
     let mut doc = PreviewDoc::new();
     let big = png_bytes(2000, 10);
     let small = png_bytes(40, 10);
-    append(&mut doc, PREVIEW_STYLE_PLAIN, "a");
+    append(&mut doc, PreviewStyle::Plain, "a");
     image(&mut doc, &big, 0); // 1: the view's width
     image(&mut doc, &big, 100); // 2: its own limit
     image(&mut doc, &small, 0); // 3: as it is
@@ -331,9 +318,9 @@ fn images() {
     doc.add_pixels(&pixels, pw, ph, stride, 0); // 5: scaled to the view
     doc.add_pixels(&pixels, 50, ph, stride, 0); // 6: narrower: as it is
     image(&mut doc, &big, 1500); // 7: its own limit wider than the view's
-    append(&mut doc, PREVIEW_STYLE_PLAIN, "z");
-    span(&mut doc, 8, 9, PREVIEW_STYLE_BOLD);
-    span(&mut doc, 0, 1, PREVIEW_STYLE_ITALIC);
+    append(&mut doc, PreviewStyle::Plain, "z");
+    span(&mut doc, 8, 9, PreviewStyle::Bold);
+    span(&mut doc, 0, 1, PreviewStyle::Italic);
     doc.image_zoom = 0.5;
     show(&f, &doc, None, None, 0);
     let zoomed = (avail as f64 * 0.5) as c_int;
@@ -403,7 +390,7 @@ fn kept_top() {
     let f = setup(400);
     let mut doc = PreviewDoc::new();
     for i in 0..300 {
-        append(&mut doc, PREVIEW_STYLE_PLAIN, &format!("slide line {i}\n"));
+        append(&mut doc, PreviewStyle::Plain, &format!("slide line {i}\n"));
     }
     doc.paged = true;
     show(&f, &doc, Some("/s.pptx"), None, 0);

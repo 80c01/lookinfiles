@@ -5,15 +5,13 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocWriter};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
 use std::ffi::{c_int, CStr};
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
-const STYLE_HEADING2: c_int = 26;
-const STYLE_HEADING3: c_int = 27;
-const STYLE_MONO: c_int = 29;
 
 // --- Content lines ---
 
@@ -209,7 +207,7 @@ fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
     }
 }
 
-fn field_styled(doc: &mut DocWriter, label: &[u8], value: Option<&[u8]>, style: c_int) {
+fn field_styled(doc: &mut DocWriter, label: &[u8], value: Option<&[u8]>, style: PreviewStyle) {
     if let Some(value) = value {
         doc.field_styled(label, value, style);
     }
@@ -361,7 +359,7 @@ pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
     let events = items.iter().filter(|it| !it.todo).count() as u32;
     let todos = items.len() as u32 - events;
     if let Some(name) = first_value(&lines, b"X-WR-CALNAME") {
-        doc.append_styled(STYLE_HEADING2, &name);
+        doc.append_styled(PreviewStyle::Heading2, &name);
         doc.append(b"\n");
     }
     let mut counts = Vec::new();
@@ -381,11 +379,11 @@ pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
         let ls = &lines[it.from..it.to];
         doc.append(b"\n");
         match first_value(ls, b"SUMMARY") {
-            Some(s) => doc.append_styled(pd::STYLE_SECTION, &s),
-            None => doc.append_styled(pd::STYLE_SECTION, tr("(no title)").as_bytes()),
+            Some(s) => doc.append_styled(PreviewStyle::Section, &s),
+            None => doc.append_styled(PreviewStyle::Section, tr("(no title)").as_bytes()),
         }
         if todo {
-            doc.append_styled(pd::STYLE_DIM, tr("  to-do").as_bytes());
+            doc.append_styled(PreviewStyle::Dim, tr("  to-do").as_bytes());
         }
         doc.append(b"\n");
         if let Some(start) = first_line(ls, if todo { b"DUE" } else { b"DTSTART" }) {
@@ -521,8 +519,8 @@ pub fn card_view_append_contacts(doc: &mut DocWriter, text: &[u8]) -> bool {
             doc.append(b"\n");
         }
         match name {
-            Some(n) => doc.append_styled(STYLE_HEADING3, &n),
-            None => doc.append_styled(STYLE_HEADING3, tr("(no name)").as_bytes()),
+            Some(n) => doc.append_styled(PreviewStyle::Heading3, &n),
+            None => doc.append_styled(PreviewStyle::Heading3, tr("(no name)").as_bytes()),
         }
         doc.append(b"\n");
         if let Some(org) = first_line(ls, b"ORG") {
@@ -566,8 +564,8 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
     let locale = |group: &str, key: &str| kf.locale_string(group, key, None).ok().map(|s| s.as_bytes().to_vec());
     let string = |group: &str, key: &str| kf.string(group, key).ok().map(|s| s.as_bytes().to_vec());
     match locale(g, "Name") {
-        Some(name) => doc.append_styled(STYLE_HEADING2, &name),
-        None => doc.append_styled(STYLE_HEADING2, tr("(no name)").as_bytes()),
+        Some(name) => doc.append_styled(PreviewStyle::Heading2, &name),
+        None => doc.append_styled(PreviewStyle::Heading2, tr("(no name)").as_bytes()),
     }
     doc.append(b"\n");
     let generic = locale(g, "GenericName");
@@ -602,7 +600,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
         if let Some(v) = v.as_mut().filter(|v| v.ends_with(b";")) {
             v.pop();
         }
-        let style = if *key == "Exec" { STYLE_MONO } else { pd::STYLE_PLAIN };
+        let style = if *key == "Exec" { PreviewStyle::Mono } else { PreviewStyle::Plain };
         field_styled(doc, label.as_bytes(), v.as_deref(), style);
     }
     let joined = |items: &[Vec<u8>]| items.join(&b", "[..]);
@@ -630,7 +628,7 @@ pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
         }
         let action = locale(group, "Name");
         let exec = string(group, "Exec");
-        field_styled(doc, action.as_deref().unwrap_or(name.as_bytes()), exec.as_deref(), STYLE_MONO);
+        field_styled(doc, action.as_deref().unwrap_or(name.as_bytes()), exec.as_deref(), PreviewStyle::Mono);
     }
     true
 }

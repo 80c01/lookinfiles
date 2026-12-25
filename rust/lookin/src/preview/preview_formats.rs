@@ -14,6 +14,7 @@ use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, t
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
 use gtk4::prelude::{CancellableExt, FileExt, InputStreamExtManual};
@@ -26,9 +27,6 @@ mod docs;
 const DOC_TEXT: c_int = 0;
 const DOC_HTML: c_int = 1;
 const DOC_MARKDOWN: c_int = 2;
-/// PREVIEW_STYLE_STRING, PREVIEW_STYLE_FONT
-const STYLE_STRING: c_int = 12;
-const STYLE_FONT: c_int = 33;
 /// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.rs)
 const HEX_OFFSET_WIDTH: c_int = 8;
 const HEX_ASCII_COLUMN: c_int = 60;
@@ -193,7 +191,7 @@ pub(crate) fn append_doc(doc: &mut DocWriter, src: &OwnedDoc) {
     let base = doc.offset();
     doc.append(src.text());
     for span in src.spans() {
-        if span.style != STYLE_FONT {
+        if span.style != PreviewStyle::Font {
             doc.add_span(base + span.start, base + span.end, span.style);
         }
     }
@@ -256,7 +254,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     } else {
         tr("%1$s × %2$s · %3$s-separated\n")
     };
-    doc.append_styled(pd::STYLE_DIM, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.to_bytes()]));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.to_bytes()]));
     note_truncated_text(&mut doc, input);
     if let (Some(v), Some(s)) = (view, &selection) {
         if !v.filter.trim().is_empty() {
@@ -625,20 +623,20 @@ fn build_log(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     } else {
         ntr("%s line", "%s lines", stats.lines as u64)
     };
-    doc.append_styled(pd::STYLE_PLAIN, &glib::printf_s(&format, &lines));
+    doc.append_styled(PreviewStyle::Plain, &glib::printf_s(&format, &lines));
     let end = doc.offset();
-    doc.add_span(start, end, pd::STYLE_DIM);
+    doc.add_span(start, end, PreviewStyle::Dim);
     if stats.errors > 0 {
-        doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
+        doc.append_styled(PreviewStyle::Dim, " · ".as_bytes());
         doc.append_styled(
-            pd::STYLE_ERROR,
+            PreviewStyle::Error,
             &glib::printf_u(&ntr("%u error", "%u errors", stats.errors as u64), &[stats.errors]),
         );
     }
     if stats.warnings > 0 {
-        doc.append_styled(pd::STYLE_DIM, " · ".as_bytes());
+        doc.append_styled(PreviewStyle::Dim, " · ".as_bytes());
         doc.append_styled(
-            pd::STYLE_WARNING,
+            PreviewStyle::Warning,
             &glib::printf_u(&ntr("%u warning", "%u warnings", stats.warnings as u64), &[stats.warnings]),
         );
     }
@@ -816,7 +814,7 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
         header.extend_from_slice(&glib::printf_s(&tr("Showing the first %s.\n"), &shown));
     }
     header.push(b'\n');
-    doc.append_styled(pd::STYLE_DIM, &header);
+    doc.append_styled(PreviewStyle::Dim, &header);
     if len > 0 {
         let dump = hex_dump::hex_dump_format(data, 0);
         // Every dump line has the same layout (see hex_dump.rs)
@@ -829,8 +827,8 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
             let start = doc.offset();
             doc.append(line);
             if line.len() >= HEX_LINE_WIDTH {
-                doc.add_span(start, start + HEX_OFFSET_WIDTH, pd::STYLE_DIM);
-                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as c_int, STYLE_STRING);
+                doc.add_span(start, start + HEX_OFFSET_WIDTH, PreviewStyle::Dim);
+                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as c_int, PreviewStyle::String);
             }
             doc.append(b"\n");
         }

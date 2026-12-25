@@ -5,7 +5,8 @@
 
 use crate::gettext::tr;
 use crate::glib;
-use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use std::ffi::CStr;
 
 const MAX_PYC_DEPTH: u32 = 40;
@@ -441,7 +442,7 @@ pub fn pyc_info_parse(data: &[u8]) -> Result<PycInfo, Vec<u8>> {
 }
 
 fn line_of(doc: &mut DocWriter, text: &[u8]) {
-    doc.append_styled(STYLE_PLAIN, text);
+    doc.append_styled(PreviewStyle::Plain, text);
     doc.append(b"\n");
 }
 

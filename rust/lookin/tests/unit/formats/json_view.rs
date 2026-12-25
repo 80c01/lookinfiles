@@ -5,7 +5,8 @@ use crate::support::Suite;
 use lookin::formats::json_view::{
     json_view_append, json_view_append_folded, json_view_build_tree, JsonValue, JsonViewInfo, ARRAY, OBJECT,
 };
-use lookin::preview::preview_doc::{PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1};
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{PreviewFold, PreviewFoldPoint, FOLD_OPEN};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -32,7 +33,6 @@ pub const SUITE: Suite = Suite {
 
 // formats/json_view.rs, preview/preview_doc.rs
 const JSON_VIEW_MAX_LINES: usize = 10000;
-const PREVIEW_STYLE_KEYWORD: c_int = 14;
 
 /// The result of a view: true when it worked, the info and the error kept
 fn done(
@@ -115,8 +115,8 @@ fn styles() {
     let mut key = false;
     let mut keyword = false;
     for s in doc.spans() {
-        key |= s.style == STYLE_KEY && s.end - s.start == 3;
-        keyword |= s.style == PREVIEW_STYLE_KEYWORD && s.end - s.start == 4;
+        key |= s.style == PreviewStyle::Key && s.end - s.start == 3;
+        keyword |= s.style == PreviewStyle::Keyword && s.end - s.start == 4;
     }
     assert!(key);
     assert!(keyword);
@@ -227,7 +227,7 @@ fn fold_points() {
     let mut outline = 0;
     let chars: Vec<char> = doc.text().chars().collect();
     for span in doc.spans() {
-        if span.style == STYLE_OUTLINE1 {
+        if span.style == PreviewStyle::Outline1 {
             outline += 1;
             assert_eq!(chars[span.start as usize - 1], '"');
         }

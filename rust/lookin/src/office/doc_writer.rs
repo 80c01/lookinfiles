@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{Align, DocWriter, OwnedDoc, PreviewParagraph};
 use std::ffi::{c_int, c_uint};
 
@@ -22,21 +23,6 @@ const LABEL_GAP: &[u8] = "\u{2002}".as_bytes(); // en space after a list label
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
 
 // PreviewStyle
-const STYLE_DIM: c_int = 2;
-const STYLE_BOLD: c_int = 4;
-const STYLE_ITALIC: c_int = 5;
-const STYLE_UNDERLINE: c_int = 6;
-const STYLE_STRIKE: c_int = 7;
-const STYLE_GRID: c_int = 10;
-const STYLE_LINK: c_int = 24;
-const STYLE_SUPERSCRIPT: c_int = 34;
-const STYLE_SUBSCRIPT: c_int = 35;
-const STYLE_TABLE: c_int = 36;
-const STYLE_FAMILY: c_int = 37;
-const STYLE_SCALE: c_int = 38;
-const STYLE_COLOR: c_int = 39;
-const STYLE_HIGHLIGHT: c_int = 40;
-const STYLE_OUTLINE1: c_int = 42;
 
 // DocBlockKind
 
@@ -496,41 +482,41 @@ fn add_run_spans(e: &mut Emit, start: c_int, end: c_int, r: &DocRun, in_table: b
     }
     let doc = &mut *e.doc;
     if r.bold {
-        doc.add_span(start, end, STYLE_BOLD);
+        doc.add_span(start, end, PreviewStyle::Bold);
     }
     if r.italic {
-        doc.add_span(start, end, STYLE_ITALIC);
+        doc.add_span(start, end, PreviewStyle::Italic);
     }
     if r.underline || r.link {
-        doc.add_span(start, end, STYLE_UNDERLINE);
+        doc.add_span(start, end, PreviewStyle::Underline);
     }
     if r.strike {
-        doc.add_span(start, end, STYLE_STRIKE);
+        doc.add_span(start, end, PreviewStyle::Strike);
     }
     if r.highlight != COLOR_NONE {
-        doc.add_color_span(start, end, STYLE_HIGHLIGHT, r.highlight);
+        doc.add_color_span(start, end, PreviewStyle::Highlight, r.highlight);
     } else if r.link {
-        doc.add_span(start, end, STYLE_LINK);
+        doc.add_span(start, end, PreviewStyle::Link);
     } else if r.color != COLOR_NONE {
-        doc.add_color_span(start, end, STYLE_COLOR, r.color);
+        doc.add_color_span(start, end, PreviewStyle::Color, r.color);
     }
     if in_table {
         return;
     }
     if r.vert > 0 {
-        doc.add_span(start, end, STYLE_SUPERSCRIPT);
+        doc.add_span(start, end, PreviewStyle::Superscript);
     }
     if r.vert < 0 {
-        doc.add_span(start, end, STYLE_SUBSCRIPT);
+        doc.add_span(start, end, PreviewStyle::Subscript);
     }
     let font = r.font.as_deref().or(e.default_font);
     if let Some(font) = font.filter(|f| !f.is_empty()) {
-        doc.add_arg_span(start, end, STYLE_FAMILY, font);
+        doc.add_arg_span(start, end, PreviewStyle::Family, font);
     }
     let size = if r.size > 0.0 { r.size } else { e.default_size };
     let scale = clamp(size / e.default_size, 0.5, 4.0);
     if r.vert == 0 && !(0.99..=1.01).contains(&scale) {
-        doc.add_arg_span(start, end, STYLE_SCALE, glib::ascii_formatd(c"%.3f", scale).as_bytes());
+        doc.add_arg_span(start, end, PreviewStyle::Scale, glib::ascii_formatd(c"%.3f", scale).as_bytes());
     }
 }
 
@@ -550,9 +536,9 @@ fn emit_segments(e: &mut Emit, p: &DocParagraph) {
             let w = s.image_width;
             e.doc.add_image(image, if w > 0.0 { to_int(min(w * PX_PER_PT, MAX_IMAGE_PX)) } else { 0 });
         } else {
-            e.doc.append_styled(STYLE_DIM, b"[");
-            e.doc.append_styled(STYLE_DIM, &s.image_name);
-            e.doc.append_styled(STYLE_DIM, b"]");
+            e.doc.append_styled(PreviewStyle::Dim, b"[");
+            e.doc.append_styled(PreviewStyle::Dim, &s.image_name);
+            e.doc.append_styled(PreviewStyle::Dim, b"]");
         }
     }
 }
@@ -583,14 +569,14 @@ fn emit_paragraph(e: &mut Emit, p: &DocParagraph) {
     }
     if pp.outline > 0 {
         let end = e.doc.offset();
-        e.doc.add_span(start, end, STYLE_OUTLINE1 + pp.outline.min(6) - 1);
+        e.doc.add_span(start, end, PreviewStyle::outline(pp.outline));
     }
 }
 
 /// Centred short rule
 fn emit_rule(doc: &mut DocWriter) {
     let start = doc.offset();
-    doc.append_styled(STYLE_GRID, "────────────────────────".as_bytes());
+    doc.append_styled(PreviewStyle::Grid, "────────────────────────".as_bytes());
     doc.append(b"\n");
     let layout = PreviewParagraph { align: Align::Center, left: 0, right: 0, indent: 0, above: 8, below: 8 };
     let end = doc.offset();
@@ -758,7 +744,7 @@ fn emit_border(doc: &mut DocWriter, widths: &[c_int], left: &str, mid: &str, rig
         line.push_str(if c + 1 < widths.len() { mid } else { right });
     }
     line.push('\n');
-    doc.append_styled(STYLE_GRID, line.as_bytes());
+    doc.append_styled(PreviewStyle::Grid, line.as_bytes());
 }
 
 /// One line of a cell: a range of a wrapped paragraph
@@ -796,13 +782,13 @@ fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: c_int, header: boo
             let end = e.doc.offset();
             add_run_spans(e, start, end, &s.run, true);
             if header && !s.run.bold {
-                e.doc.add_span(start, end, STYLE_BOLD);
+                e.doc.add_span(start, end, PreviewStyle::Bold);
             }
             i = j;
         }
     }
     e.doc.append(" ".repeat((pad - before + 1).max(0) as usize).as_bytes());
-    e.doc.append_styled(STYLE_GRID, "│".as_bytes());
+    e.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
 }
 
 fn emit_table(e: &mut Emit, t: &DocTable) {
@@ -855,7 +841,7 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
             })
             .collect();
         for k in 0..height {
-            e.doc.append_styled(STYLE_GRID, "│".as_bytes());
+            e.doc.append_styled(PreviewStyle::Grid, "│".as_bytes());
             for (cl, width) in &lines {
                 emit_cell_line(e, cl.get(k), *width, row.header);
             }
@@ -867,7 +853,7 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
     }
     emit_border(e.doc, &widths, "└", "┴", "┘");
     let end = e.doc.offset();
-    e.doc.add_span(table_start, end, STYLE_TABLE);
+    e.doc.add_span(table_start, end, PreviewStyle::Table);
     let layout = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
     e.doc.add_paragraph_span(table_start, end, &layout);
 }
@@ -897,7 +883,7 @@ fn append_dimmed(doc: &mut DocWriter, part: &OwnedDoc) {
     let start = doc.offset();
     doc.append_doc(part);
     let end = doc.offset();
-    doc.add_span(start, end, STYLE_DIM);
+    doc.add_span(start, end, PreviewStyle::Dim);
 }
 
 fn has_text(doc: Option<&OwnedDoc>) -> bool {

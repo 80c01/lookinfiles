@@ -2,6 +2,7 @@
 
 use crate::support::Suite;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{
     self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage, PreviewParagraph,
     PreviewSpan,
@@ -33,18 +34,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle (preview/preview_doc.rs)
-const PREVIEW_STYLE_PLAIN: c_int = 0;
-const PREVIEW_STYLE_TITLE: c_int = 1;
-const PREVIEW_STYLE_DIM: c_int = 2;
-const PREVIEW_STYLE_SECTION: c_int = 3;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_HEADER: c_int = 8;
-const PREVIEW_STYLE_ROW_ALT: c_int = 9;
-const PREVIEW_STYLE_NUMBER: c_int = 13;
-const PREVIEW_STYLE_FONT: c_int = 33;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
 // PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (preview/preview_doc.rs)
 use lookin::preview::preview_doc::PREVIEW_DOC_HTML;
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
@@ -77,7 +66,7 @@ impl Doc {
     fn offset(&self) -> c_int {
         self.0.offset()
     }
-    fn append(&mut self, style: c_int, text: &str) {
+    fn append(&mut self, style: PreviewStyle, text: &str) {
         self.0.writer().append_styled(style, text.as_bytes());
     }
     /// len bytes of text (len < 0: up to a NUL byte)
@@ -94,7 +83,7 @@ impl Doc {
         self.text().chars().skip(start as usize).take((end - start) as usize).collect()
     }
     /// Text of the first span with this style, None if none
-    fn styled(&self, style: c_int) -> Option<String> {
+    fn styled(&self, style: PreviewStyle) -> Option<String> {
         self.spans().iter().find(|s| s.style == style).map(|s| self.span_text(s.start, s.end))
     }
 }
@@ -109,23 +98,23 @@ fn add_image(doc: &mut Doc, data: &glib::Bytes, max_width: c_int) {
 
 fn append_offsets() {
     let mut doc = Doc::new();
-    doc.append(PREVIEW_STYLE_PLAIN, "héllo ");
+    doc.append(PreviewStyle::Plain, "héllo ");
     assert_eq!(doc.offset(), 6);
-    doc.append(PREVIEW_STYLE_BOLD, "wörld");
+    doc.append(PreviewStyle::Bold, "wörld");
     assert_eq!(doc.offset(), 11);
     assert_eq!(doc.spans().len(), 1); // PLAIN is not stored
-    assert_eq!(doc.styled(PREVIEW_STYLE_BOLD).as_deref(), Some("wörld"));
+    assert_eq!(doc.styled(PreviewStyle::Bold).as_deref(), Some("wörld"));
     // Invalid UTF-8 is repaired, offsets stay in characters
     doc.append_len(b"a\xFFb", 3);
     assert!(std::str::from_utf8(doc.0.text()).is_ok());
     assert_eq!(doc.offset() as usize, doc.text().chars().count());
-    // preview_doc_appendf(doc, PREVIEW_STYLE_NUMBER, "%d", 42) (inline in
+    // preview_doc_appendf(doc, PreviewStyle::Number, "%d", 42) (inline in
     // the C header: the text formatted, then appended)
-    doc.append(PREVIEW_STYLE_NUMBER, &format!("{}", 42));
-    assert_eq!(doc.styled(PREVIEW_STYLE_NUMBER).as_deref(), Some("42"));
+    doc.append(PreviewStyle::Number, &format!("{}", 42));
+    assert_eq!(doc.styled(PreviewStyle::Number).as_deref(), Some("42"));
     // Empty spans are ignored
-    doc.0.writer().add_span(3, 3, PREVIEW_STYLE_DIM);
-    assert_eq!(doc.styled(PREVIEW_STYLE_DIM), None);
+    doc.0.writer().add_span(3, 3, PreviewStyle::Dim);
+    assert_eq!(doc.styled(PreviewStyle::Dim), None);
 }
 
 fn card() {
@@ -156,13 +145,13 @@ fn card() {
             "1 more\n"
         )
     );
-    assert_eq!(doc.styled(PREVIEW_STYLE_TITLE).as_deref(), Some("cert.pem"));
-    assert_eq!(doc.styled(PREVIEW_STYLE_SECTION).as_deref(), Some("Chain"));
+    assert_eq!(doc.styled(PreviewStyle::Title).as_deref(), Some("cert.pem"));
+    assert_eq!(doc.styled(PreviewStyle::Section).as_deref(), Some("Chain"));
 }
 
 fn image_placeholder() {
     let mut doc = Doc::new();
-    doc.append(PREVIEW_STYLE_PLAIN, "ab");
+    doc.append(PreviewStyle::Plain, "ab");
     add_image(&mut doc, &glib::Bytes::from_static(b"PNG"), 100);
     assert_eq!(doc.images().len(), 1);
     let image = &doc.images()[0];
@@ -195,14 +184,14 @@ fn pixels() {
 
 fn font_span() {
     let mut doc = Doc::new();
-    doc.append(PREVIEW_STYLE_PLAIN, "Sample");
+    doc.append(PreviewStyle::Plain, "Sample");
     {
         let mut w = doc.0.writer();
-        w.add_arg_span(0, 6, PREVIEW_STYLE_FONT, b"DejaVu Sans, Bold 24");
+        w.add_arg_span(0, 6, PreviewStyle::Font, b"DejaVu Sans, Bold 24");
         w.add_font_file(b"/tmp/font.ttf");
     }
     let sp = &doc.spans()[0];
-    assert_eq!(sp.style, PREVIEW_STYLE_FONT);
+    assert_eq!(sp.style, PreviewStyle::Font);
     assert_eq!(s(&sp.arg), Some("DejaVu Sans, Bold 24"));
     assert_eq!(doc.0.font_files.len(), 1);
 }
@@ -263,9 +252,9 @@ fn table() {
         doc.text(),
         concat!("name  │ qty │ note\n", "──────┼─────┼──────────\n", "apple │  12 │ red fruit\n", "kiwi  │   3 │ \n")
     );
-    assert_eq!(doc.styled(PREVIEW_STYLE_HEADER).as_deref(), Some("name"));
-    assert_eq!(doc.styled(PREVIEW_STYLE_NUMBER).as_deref(), Some("12"));
-    assert_eq!(doc.styled(PREVIEW_STYLE_ROW_ALT).as_deref(), Some("kiwi  │   3 │ \n"));
+    assert_eq!(doc.styled(PreviewStyle::Header).as_deref(), Some("name"));
+    assert_eq!(doc.styled(PreviewStyle::Number).as_deref(), Some("12"));
+    assert_eq!(doc.styled(PreviewStyle::RowAlt).as_deref(), Some("kiwi  │   3 │ \n"));
 }
 
 fn table_row_numbers_and_cut() {
@@ -301,11 +290,11 @@ fn parse_paragraph(arg: Option<&[u8]>, back: &mut PreviewParagraph) -> bool {
 
 fn paragraph_span() {
     let mut doc = Doc::new();
-    doc.append(PREVIEW_STYLE_PLAIN, "Centred\n");
+    doc.append(PreviewStyle::Plain, "Centred\n");
     let p = PreviewParagraph { align: Align::Center, left: 24, right: 0, indent: -12, above: 6, below: 8 };
     doc.0.writer().add_paragraph_span(0, 8, &p);
     let span = &doc.spans()[0];
-    assert_eq!(span.style, PREVIEW_STYLE_PARAGRAPH);
+    assert_eq!(span.style, PreviewStyle::Paragraph);
     let mut back = PreviewParagraph { align: Align::Left, left: 0, right: 0, indent: 0, above: 0, below: 0 };
     assert!(parse_paragraph(span.arg.as_deref(), &mut back));
     assert_eq!(back.align, Align::Center);
@@ -323,17 +312,17 @@ fn append_doc_to(doc: &mut Doc, other: &Doc) {
 
 fn append_doc() {
     let mut a = Doc::new();
-    a.append(PREVIEW_STYLE_BOLD, "héad ");
+    a.append(PreviewStyle::Bold, "héad ");
     let mut b = Doc::new();
-    b.append(PREVIEW_STYLE_ITALIC, "bödy");
-    b.0.writer().add_arg_span(0, 4, PREVIEW_STYLE_COLOR, b"#c00000");
+    b.append(PreviewStyle::Italic, "bödy");
+    b.0.writer().add_arg_span(0, 4, PreviewStyle::Color, b"#c00000");
     add_image(&mut b, &glib::Bytes::from_static(b"png"), 100);
     append_doc_to(&mut a, &b);
     assert_eq!(a.text(), format!("héad bödy{IMAGE_CHAR}"));
     assert_eq!(a.offset(), 10);
-    assert_eq!(a.styled(PREVIEW_STYLE_ITALIC).as_deref(), Some("bödy"));
+    assert_eq!(a.styled(PreviewStyle::Italic).as_deref(), Some("bödy"));
     let color = &a.spans()[2];
-    assert_eq!(color.style, PREVIEW_STYLE_COLOR);
+    assert_eq!(color.style, PreviewStyle::Color);
     assert_eq!(s(&color.arg), Some("#c00000"));
     assert_eq!(color.start, 5);
     assert_eq!(a.images()[0].offset, 9);

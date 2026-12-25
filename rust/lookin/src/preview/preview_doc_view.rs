@@ -12,6 +12,7 @@ use crate::markup::html_tags::{
 };
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{
     color_contrast, color_format, color_parse, color_readable, paragraph_parse, PreviewDoc, PreviewImage,
 };
@@ -27,16 +28,6 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::rc::Rc;
 
-/// PreviewStyle
-const STYLE_FONT: c_int = 33;
-const STYLE_FAMILY: c_int = 37;
-const STYLE_SCALE: c_int = 38;
-const STYLE_COLOR: c_int = 39;
-const STYLE_HIGHLIGHT: c_int = 40;
-const STYLE_PARAGRAPH: c_int = 41;
-const STYLE_OUTLINE1: usize = 42;
-const STYLE_OUTLINE6: usize = 47;
-const STYLE_COUNT: usize = 48;
 /// GDK_MEMORY_DEFAULT of gdkmemorytexture.h (little-endian)
 #[cfg(target_endian = "little")]
 const GDK_MEMORY_DEFAULT: gdk::MemoryFormat = gdk::MemoryFormat::B8g8r8a8Premultiplied;
@@ -47,7 +38,7 @@ const PAL_BG_VIEW: c_int = 2;
 const PAL_FG_TEXT: c_int = 18;
 
 /// Tag name of a style (NULL: none, or a style with an argument)
-static STYLE_TAGS: [Option<&CStr>; STYLE_COUNT] = [
+static STYLE_TAGS: [Option<&CStr>; PreviewStyle::ALL.len()] = [
     None,
     Some(c"pd_title"),
     Some(c"pd_dim"),
@@ -156,7 +147,7 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
         ],
     );
     // Outline levels: no look, read by the tagbar (preview_tagbar.rs)
-    for name in STYLE_TAGS[STYLE_OUTLINE1..=STYLE_OUTLINE6].iter().flatten() {
+    for name in STYLE_TAGS[PreviewStyle::Outline1 as usize..=PreviewStyle::Outline6 as usize].iter().flatten() {
         t(name, &[]);
     }
     t(c"pd_code", &[(c"family", S(c"@font_code")), (c"paragraph-background", S(c"@bg_block"))]);
@@ -186,14 +177,14 @@ fn plain_tag(buffer: &gtk4::TextBuffer, name: &str) -> gtk4::TextTag {
 /// Tag of a span with an argument (fonts, document colours, paragraph
 /// layout), None when the argument is malformed. Colours depend on the
 /// theme: the view's background is part of their tag name.
-fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::TextTag> {
+fn arg_tag(buffer: &gtk4::TextBuffer, style: PreviewStyle, arg: &[u8]) -> Option<gtk4::TextTag> {
     let prefix = match style {
-        STYLE_FONT => "pd_font",
-        STYLE_FAMILY => "pd_family",
-        STYLE_SCALE => "pd_scale",
-        STYLE_COLOR => "pd_color",
-        STYLE_HIGHLIGHT => "pd_highlight",
-        STYLE_PARAGRAPH => "pd_para",
+        PreviewStyle::Font => "pd_font",
+        PreviewStyle::Family => "pd_family",
+        PreviewStyle::Scale => "pd_scale",
+        PreviewStyle::Color => "pd_color",
+        PreviewStyle::Highlight => "pd_highlight",
+        PreviewStyle::Paragraph => "pd_para",
         _ => return None,
     };
     let text = String::from_utf8_lossy(arg);
@@ -203,17 +194,17 @@ fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::
         return Some(tag);
     }
     match style {
-        STYLE_FONT => {
+        PreviewStyle::Font => {
             let tag = plain_tag(buffer, &name);
             tag.set_font(Some(&text));
             Some(tag)
         }
-        STYLE_FAMILY => {
+        PreviewStyle::Family => {
             let tag = plain_tag(buffer, &name);
             tag.set_family(Some(&text));
             Some(tag)
         }
-        STYLE_SCALE => {
+        PreviewStyle::Scale => {
             let scale = crate::glib::ascii_strtod(arg).0;
             (scale > 0.2 && scale < 10.0).then(|| {
                 let tag = plain_tag(buffer, &name);
@@ -221,13 +212,13 @@ fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::
                 tag
             })
         }
-        STYLE_COLOR => color_parse(arg).map(|rgb| {
+        PreviewStyle::Color => color_parse(arg).map(|rgb| {
             let shown = color_readable(rgb, palette_value(PAL_BG_VIEW), palette_value(PAL_FG_TEXT));
             let tag = plain_tag(buffer, &name);
             tag.set_foreground(Some(&color_format(shown)));
             tag
         }),
-        STYLE_HIGHLIGHT => color_parse(arg).map(|rgb| {
+        PreviewStyle::Highlight => color_parse(arg).map(|rgb| {
             // The theme's text or background colour, whichever stands out
             let fg = palette_value(PAL_FG_TEXT);
             let bgv = palette_value(PAL_BG_VIEW);
@@ -359,8 +350,7 @@ fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: c_in
             if let Some(tag) = arg_tag(buffer, span.style, arg) {
                 buffer.apply_tag(&tag, &a, &b);
             }
-        } else if let Some(Some(name)) = STYLE_TAGS.get(span.style as u32 as usize) {
-            // A style past the table: none (the C read past its end)
+        } else if let Some(name) = STYLE_TAGS[span.style as usize] {
             buffer.apply_tag_by_name(name.to_str().unwrap_or_default(), &a, &b);
         }
     }

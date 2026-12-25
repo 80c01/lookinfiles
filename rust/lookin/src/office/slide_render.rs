@@ -10,6 +10,7 @@ use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
 use gtk4::pango;
@@ -66,10 +67,6 @@ pub enum PathOp {
     Curve,
     Close,
 }
-
-const STYLE_DIM: c_int = 2; // PreviewStyle
-const STYLE_SECTION: c_int = 3;
-const STYLE_ITALIC: c_int = 5;
 
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
@@ -1123,7 +1120,7 @@ pub fn slide_deck_preview(
                 ));
                 doc.append(b"\n");
             }
-            doc.append_styled(if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, &label);
+            doc.append_styled(if i < max_drawn { PreviewStyle::Section } else { PreviewStyle::Dim }, &label);
             doc.append(b"\n");
             if i >= max_drawn {
                 continue;
@@ -1136,9 +1133,9 @@ pub fn slide_deck_preview(
             }
             if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
                 let start = doc.offset();
-                doc.append_styled(STYLE_DIM, notes);
+                doc.append_styled(PreviewStyle::Dim, notes);
                 let end = doc.offset();
-                doc.add_span(start, end, STYLE_ITALIC);
+                doc.add_span(start, end, PreviewStyle::Italic);
                 doc.append(b"\n");
             }
             doc.append(b"\n");

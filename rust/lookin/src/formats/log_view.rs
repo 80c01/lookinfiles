@@ -3,7 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use crate::preview::preview_doc::{self as doc, DocWriter};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use std::ffi::c_int;
 
 // LogLevel
@@ -215,20 +216,20 @@ pub fn log_view_append(d: &mut DocWriter, text: &[u8]) -> LogStats {
         let ts = timestamp_length(shown);
         if ts > 0 {
             let chars = glib::utf8_strlen(&shown[..ts]) as c_int;
-            d.add_span(line_start, line_start + chars, doc::STYLE_DIM);
+            d.add_span(line_start, line_start + chars, PreviewStyle::Dim);
         }
         let (level, ws, wl) = line_level(shown);
         if level != LogLevel::None {
             let a = line_start + glib::utf8_strlen(&shown[..ws]) as c_int;
             let style = match level {
-                LogLevel::Error => doc::STYLE_ERROR,
-                LogLevel::Warning => doc::STYLE_WARNING,
-                LogLevel::Info => doc::STYLE_INFO,
-                _ => doc::STYLE_DIM,
+                LogLevel::Error => PreviewStyle::Error,
+                LogLevel::Warning => PreviewStyle::Warning,
+                LogLevel::Info => PreviewStyle::Info,
+                _ => PreviewStyle::Dim,
             };
             d.add_span(a, a + wl as c_int, style);
             if level == LogLevel::Error || level == LogLevel::Warning {
-                d.add_span(a, a + wl as c_int, doc::STYLE_BOLD);
+                d.add_span(a, a + wl as c_int, PreviewStyle::Bold);
             }
             s.errors += (level == LogLevel::Error) as u32;
             s.warnings += (level == LogLevel::Warning) as u32;

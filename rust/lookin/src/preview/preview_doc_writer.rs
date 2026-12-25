@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::preview::preview_doc::PreviewStyle;
 
 /// A document being written, borrowed for 'a
 pub struct DocWriter<'a> {
@@ -39,12 +40,12 @@ impl DocWriter<'_> {
     }
 
     /// Appends bytes in a style (up to a NUL byte)
-    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+    pub fn append_styled(&mut self, style: PreviewStyle, text: &[u8]) {
         self.doc.append_styled(style, glib::until_nul(text))
     }
 
     /// A style on the characters start..end
-    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
+    pub fn add_span(&mut self, start: c_int, end: c_int, style: PreviewStyle) {
         self.doc.add_span(start, end, style)
     }
 
@@ -60,11 +61,11 @@ impl DocWriter<'_> {
 
     /// A "label  value" line (nothing for an empty value)
     pub fn field(&mut self, label: &[u8], value: &[u8]) {
-        self.field_styled(label, value, STYLE_PLAIN);
+        self.field_styled(label, value, PreviewStyle::Plain);
     }
 
     /// A "label  value" line, the value in a style
-    pub fn field_styled(&mut self, label: &[u8], value: &[u8], style: c_int) {
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], style: PreviewStyle) {
         self.doc.field_styled(glib::until_nul(label), glib::until_nul(value), style)
     }
 
@@ -137,12 +138,12 @@ impl DocWriter<'_> {
     }
 
     /// A style with an argument (a font, a scale...) on start..end
-    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
+    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: PreviewStyle, arg: &[u8]) {
         self.doc.add_arg_span(start, end, style, glib::until_nul(arg))
     }
 
     /// A style with a colour argument (0xRRGGBB) on start..end
-    pub fn add_color_span(&mut self, start: c_int, end: c_int, style: c_int, rgb: u32) {
+    pub fn add_color_span(&mut self, start: c_int, end: c_int, style: PreviewStyle, rgb: u32) {
         self.doc.add_arg_span(start, end, style, color_format(rgb).as_bytes())
     }
 

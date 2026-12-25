@@ -4,10 +4,8 @@ use crate::support::preview_doc::Doc;
 use crate::support::Suite;
 use lookin::office::doc_writer::{doc_writer_page, DocBuilder, DocPara, DocRun};
 use lookin::preview::preview_doc::Align;
-use lookin::preview::preview_doc::{
-    paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan, STYLE_BOLD, STYLE_DIM, STYLE_ITALIC, STYLE_OUTLINE1,
-    STYLE_PARAGRAPH,
-};
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
 use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
@@ -23,13 +21,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle and PreviewAlign of preview/preview_doc.rs
-const PREVIEW_STYLE_SUPERSCRIPT: c_int = 34;
-const PREVIEW_STYLE_TABLE: c_int = 36;
-const PREVIEW_STYLE_FAMILY: c_int = 37;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_OUTLINE6: c_int = STYLE_OUTLINE1 + 5;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
@@ -58,7 +49,7 @@ fn finish(w: &mut DocBuilder) -> Doc {
 }
 
 /// The first span of a style over the text "what"
-fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan> {
+fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
     let start = doc.text()[..at].chars().count() as c_int;
     let end = start + what.chars().count() as c_int;
@@ -117,33 +108,33 @@ fn runs_and_paragraphs() {
     let doc = finish(w);
     assert_eq!(doc.text(), "Big title\nPlain then italic marked2 LOUD\n1.\u{2002}FIRST ITEM\n");
 
-    let s = span_on(&doc, PREVIEW_STYLE_SCALE, "Big title").unwrap();
+    let s = span_on(&doc, PreviewStyle::Scale, "Big title").unwrap();
     assert_eq!(arg(s), Some("2.000"));
-    assert!(span_on(&doc, STYLE_BOLD, "Big title").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE6, "Big title").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE6, "Plain then").is_none());
-    assert!(span_on(&doc, STYLE_OUTLINE1, "FIRST ITEM").is_none());
-    let s = span_on(&doc, PREVIEW_STYLE_COLOR, "Big title").unwrap();
+    assert!(span_on(&doc, PreviewStyle::Bold, "Big title").is_some());
+    assert!(span_on(&doc, PreviewStyle::Outline6, "Big title").is_some());
+    assert!(span_on(&doc, PreviewStyle::Outline6, "Plain then").is_none());
+    assert!(span_on(&doc, PreviewStyle::Outline1, "FIRST ITEM").is_none());
+    let s = span_on(&doc, PreviewStyle::Color, "Big title").unwrap();
     assert_eq!(arg(s), Some("#1f3864"));
-    let s = span_on(&doc, STYLE_PARAGRAPH, "Big title\n").unwrap();
+    let s = span_on(&doc, PreviewStyle::Paragraph, "Big title\n").unwrap();
     let (ok, layout) = parse_paragraph(s);
     assert!(ok);
     assert_eq!(layout.align, Align::Center);
     assert_eq!(layout.below, 16);
 
     // The default font on every run, the run's own font where it has one
-    let s = span_on(&doc, PREVIEW_STYLE_FAMILY, "Plain then ").unwrap();
+    let s = span_on(&doc, PreviewStyle::Family, "Plain then ").unwrap();
     assert_eq!(arg(s), Some("Liberation Serif"));
-    let s = span_on(&doc, PREVIEW_STYLE_FAMILY, "italic").unwrap();
+    let s = span_on(&doc, PreviewStyle::Family, "italic").unwrap();
     assert_eq!(arg(s), Some("DejaVu Sans"));
-    assert!(span_on(&doc, STYLE_ITALIC, "italic").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "italic").is_none());
-    let s = span_on(&doc, PREVIEW_STYLE_HIGHLIGHT, " marked").unwrap();
+    assert!(span_on(&doc, PreviewStyle::Italic, "italic").is_some());
+    assert!(span_on(&doc, PreviewStyle::Scale, "italic").is_none());
+    let s = span_on(&doc, PreviewStyle::Highlight, " marked").unwrap();
     assert_eq!(arg(s), Some("#ffff00"));
-    assert!(span_on(&doc, PREVIEW_STYLE_SUPERSCRIPT, "2").is_some());
+    assert!(span_on(&doc, PreviewStyle::Superscript, "2").is_some());
 
     // Hanging indent of the list item: the label stands out on the left
-    let s = span_on(&doc, STYLE_PARAGRAPH, "FIRST ITEM").unwrap();
+    let s = span_on(&doc, PreviewStyle::Paragraph, "FIRST ITEM").unwrap();
     let (ok, layout) = parse_paragraph(s);
     assert!(ok);
     assert_eq!(layout.left, 48);
@@ -224,10 +215,10 @@ fn table() {
          └─────────┴───────────────┘\n\
          After\n"
     );
-    assert!(span_on(&doc, STYLE_BOLD, "Quarter").is_some());
-    assert!(span_on(&doc, STYLE_BOLD, "Q1").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_TABLE, "│ Q1").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_TABLE, "After").is_none());
+    assert!(span_on(&doc, PreviewStyle::Bold, "Quarter").is_some());
+    assert!(span_on(&doc, PreviewStyle::Bold, "Q1").is_none());
+    assert!(span_on(&doc, PreviewStyle::Table, "│ Q1").is_some());
+    assert!(span_on(&doc, PreviewStyle::Table, "After").is_none());
 }
 
 fn wrapped_cells() {
@@ -282,8 +273,8 @@ fn page() {
     assert!(body.text().contains(&format!("Page two{PREVIEW_DOC_IMAGE_CHAR}[chart.emf]\n")));
 
     assert!(doc.text().starts_with("Report\nWord document\n\nHeader text\n────"));
-    assert!(span_on(&doc, STYLE_DIM, "Header text").is_some());
-    assert!(span_on(&doc, STYLE_DIM, "Page one").is_none());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Header text").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Page one").is_none());
     assert!(doc.text().contains("Truncated."));
     // SAFETY: as above
     let images: &[PreviewImage] = &doc.get().images[..];

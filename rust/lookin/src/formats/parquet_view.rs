@@ -9,7 +9,8 @@ use super::parquet_meta::{
 use super::parquet_pages::{parquet_column_read, ParquetRead};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{self, printf_strs};
-use crate::preview::preview_doc::{self as pd, count_text, DocTable, DocWriter};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{count_text, DocTable, DocWriter};
 use gtk4::gio::prelude::*;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
@@ -77,7 +78,7 @@ fn append_summary(doc: &mut DocWriter, meta: &ParquetMeta) {
     } else {
         printf_strs(&tr("%1$s × %2$s · %3$s · %4$s\n\n"), &[&rows, &cols, &groups, &codecs])
     };
-    doc.append_styled(pd::STYLE_DIM, &line);
+    doc.append_styled(PreviewStyle::Dim, &line);
 }
 
 /// The first rows, one column after the other; notes for the columns that

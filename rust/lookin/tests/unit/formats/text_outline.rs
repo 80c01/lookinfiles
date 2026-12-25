@@ -4,9 +4,8 @@ use crate::support::preview_doc::DocRead;
 use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::formats::text_outline::TextOutline;
-use lookin::preview::preview_doc::{
-    OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1,
-};
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN};
 
 pub const SUITE: Suite = Suite {
     name: "text_outline",
@@ -15,11 +14,10 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// formats/text_outline.rs, preview/preview_doc.rs (PREVIEW_STYLE_NUMBER)
+// formats/text_outline.rs, preview/preview_doc.rs (PreviewStyle::Number)
 const TEXT_OUTLINE_MAX_LINES: u32 = lookin::formats::text_outline::MAX_LINES as u32;
 const TEXT_OUTLINE_KEYS: i32 = 0;
 const TEXT_OUTLINE_ITEMS: i32 = 1;
-const PREVIEW_STYLE_NUMBER: i32 = 13;
 
 const TEXT: &str = "a:\n  b: 1\n  c: [\n    2 ]\nd: é\n";
 
@@ -48,8 +46,8 @@ impl Outline {
 /// Lines 0-3 a block "a", 2-3 a block "a.c"; paths and a heading
 fn outline_new() -> Outline {
     let mut o = Outline::new(TEXT);
-    o.0.add_token(0, 1, STYLE_KEY);
-    o.0.add_token(17, 26, PREVIEW_STYLE_NUMBER); // crosses a line
+    o.0.add_token(0, 1, PreviewStyle::Key);
+    o.0.add_token(17, 26, PreviewStyle::Number); // crosses a line
     o.0.add_heading(0, 1, 1);
     o.set_path(0, "a");
     o.set_path(5, "a.b");
@@ -92,8 +90,8 @@ fn print() {
     assert_eq!(fold_find(&doc, "a").expect("fold a").end, 24);
     assert_eq!(path_at(&doc, 7), Some("a.b"));
     assert_eq!(path_at(&doc, 30), Some("d"));
-    let numbers = doc.spans().iter().filter(|s| s.style == PREVIEW_STYLE_NUMBER).count();
-    let headings = doc.spans().iter().filter(|s| s.style == STYLE_OUTLINE1).count();
+    let numbers = doc.spans().iter().filter(|s| s.style == PreviewStyle::Number).count();
+    let headings = doc.spans().iter().filter(|s| s.style == PreviewStyle::Outline1).count();
     assert_eq!(numbers, 2); // one span per line
     assert_eq!(headings, 1);
 }

@@ -20,30 +20,140 @@ pub const PREVIEW_DOC_IMAGE_ZOOM_MAX: f64 = 3.0;
 /// PreviewFold.level: everything open unless the document is too long
 pub const PREVIEW_FOLD_AUTO: c_int = 0;
 
-// PreviewStyle (the values used in Rust)
-pub const STYLE_PLAIN: c_int = 0;
-pub const STYLE_TITLE: c_int = 1;
-pub const STYLE_DIM: c_int = 2;
-pub const STYLE_SECTION: c_int = 3;
-pub const STYLE_BOLD: c_int = 4;
-pub const STYLE_ITALIC: c_int = 5;
-pub const STYLE_KEY: c_int = 11;
-pub const STYLE_COMMENT: c_int = 15;
-pub const STYLE_ADDED: c_int = 16;
-pub const STYLE_REMOVED: c_int = 17;
-pub const STYLE_HUNK: c_int = 18;
-pub const STYLE_FILE: c_int = 19;
-pub const STYLE_ERROR: c_int = 20;
-pub const STYLE_WARNING: c_int = 21;
-pub const STYLE_INFO: c_int = 22;
-pub const STYLE_SUCCESS: c_int = 23;
-pub const STYLE_INDENT: c_int = 30;
-pub const STYLE_INDENT2: c_int = 31;
-pub const STYLE_INDENT3: c_int = 32;
-pub const STYLE_FONT: c_int = 33;
-pub const STYLE_PARAGRAPH: c_int = 41;
-pub const STYLE_OUTLINE1: c_int = 42;
-const STYLE_COUNT: c_int = 48;
+/// How a span of a preview document looks
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PreviewStyle {
+    #[default]
+    /// No style (never stored as a span)
+    Plain,
+    /// The title of a card: larger, bold
+    Title,
+    /// Secondary text, the labels of fields
+    Dim,
+    /// The title of a section
+    Section,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    /// The header row of a table
+    Header,
+    /// Every other row of a table: the background of whole lines
+    RowAlt,
+    /// The rules and separators of a table
+    Grid,
+    /// The keys of JSON, the names of fields
+    Key,
+    String,
+    Number,
+    Keyword,
+    Comment,
+    /// A line added by a diff (the background of whole lines)
+    Added,
+    /// A line removed by a diff
+    Removed,
+    /// The header of a hunk of a diff
+    Hunk,
+    /// The names of the files of a diff
+    File,
+    Error,
+    Warning,
+    Info,
+    Success,
+    Link,
+    Heading1,
+    Heading2,
+    Heading3,
+    /// A block of code: monospace, the background of whole lines
+    Code,
+    /// A monospace run in proportional text
+    Mono,
+    /// A paragraph indented by one level (its wrapped lines too)
+    Indent,
+    Indent2,
+    Indent3,
+    /// arg: a Pango font description
+    Font,
+    Superscript,
+    Subscript,
+    /// Monospace lines that never wrap
+    Table,
+    /// arg: the font family of a document
+    Family,
+    /// arg: the scale of the font ("1.500"), 1 for the size of the view
+    Scale,
+    /// arg: a text colour ("#rrggbb"), made readable on the view
+    Color,
+    /// arg: the background colour of a run ("#rrggbb")
+    Highlight,
+    /// arg: a paragraph layout (add_paragraph_span())
+    Paragraph,
+    /// A heading listed in the outline
+    Outline1,
+    Outline2,
+    Outline3,
+    Outline4,
+    Outline5,
+    Outline6,
+}
+
+impl PreviewStyle {
+    pub const ALL: [PreviewStyle; 48] = [
+        PreviewStyle::Plain,
+        PreviewStyle::Title,
+        PreviewStyle::Dim,
+        PreviewStyle::Section,
+        PreviewStyle::Bold,
+        PreviewStyle::Italic,
+        PreviewStyle::Underline,
+        PreviewStyle::Strike,
+        PreviewStyle::Header,
+        PreviewStyle::RowAlt,
+        PreviewStyle::Grid,
+        PreviewStyle::Key,
+        PreviewStyle::String,
+        PreviewStyle::Number,
+        PreviewStyle::Keyword,
+        PreviewStyle::Comment,
+        PreviewStyle::Added,
+        PreviewStyle::Removed,
+        PreviewStyle::Hunk,
+        PreviewStyle::File,
+        PreviewStyle::Error,
+        PreviewStyle::Warning,
+        PreviewStyle::Info,
+        PreviewStyle::Success,
+        PreviewStyle::Link,
+        PreviewStyle::Heading1,
+        PreviewStyle::Heading2,
+        PreviewStyle::Heading3,
+        PreviewStyle::Code,
+        PreviewStyle::Mono,
+        PreviewStyle::Indent,
+        PreviewStyle::Indent2,
+        PreviewStyle::Indent3,
+        PreviewStyle::Font,
+        PreviewStyle::Superscript,
+        PreviewStyle::Subscript,
+        PreviewStyle::Table,
+        PreviewStyle::Family,
+        PreviewStyle::Scale,
+        PreviewStyle::Color,
+        PreviewStyle::Highlight,
+        PreviewStyle::Paragraph,
+        PreviewStyle::Outline1,
+        PreviewStyle::Outline2,
+        PreviewStyle::Outline3,
+        PreviewStyle::Outline4,
+        PreviewStyle::Outline5,
+        PreviewStyle::Outline6,
+    ];
+
+    /// The style of a heading of the outline (level: 1 to 6, clamped)
+    pub fn outline(level: c_int) -> PreviewStyle {
+        Self::ALL[PreviewStyle::Outline1 as usize + level.clamp(1, 6) as usize - 1]
+    }
+}
 
 /// PreviewDocFormat
 const DOC_TEXT: c_int = 0;
@@ -84,7 +194,7 @@ impl Align {
 pub struct PreviewSpan {
     pub start: c_int,
     pub end: c_int,
-    pub style: c_int,
+    pub style: PreviewStyle,
     pub arg: Option<Vec<u8>>,
 }
 
@@ -214,12 +324,6 @@ pub struct PreviewDoc {
     pub all_sheets: Vec<u8>,
 }
 
-/// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
-/// value), so a negative style is out of range too
-fn out_of_range(style: c_int) -> bool {
-    style as c_uint >= STYLE_COUNT as c_uint
-}
-
 impl Default for PreviewDoc {
     fn default() -> Self {
         Self::new()
@@ -295,23 +399,23 @@ impl PreviewDoc {
     }
 
     /// Appends bytes in a style
-    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+    pub fn append_styled(&mut self, style: PreviewStyle, text: &[u8]) {
         let start = self.n_chars;
         self.append(text);
         self.add_span(start, self.n_chars, style);
     }
 
-    /// A style on the characters start..end (nothing for STYLE_PLAIN)
-    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
-        if style == STYLE_PLAIN || out_of_range(style) || end <= start {
+    /// A style on the characters start..end (nothing for PreviewStyle::Plain)
+    pub fn add_span(&mut self, start: c_int, end: c_int, style: PreviewStyle) {
+        if style == PreviewStyle::Plain || end <= start {
             return;
         }
         self.spans.push(PreviewSpan { start, end, style, arg: None });
     }
 
     /// A style with an argument on start..end
-    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
-        if end <= start || style == STYLE_PLAIN || out_of_range(style) {
+    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: PreviewStyle, arg: &[u8]) {
+        if end <= start || style == PreviewStyle::Plain {
             return;
         }
         self.spans.push(PreviewSpan { start, end, style, arg: Some(arg.to_vec()) });
@@ -320,7 +424,7 @@ impl PreviewDoc {
     /// A paragraph layout on start..end
     pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, p: &PreviewParagraph) {
         let arg = format!("{} {} {} {} {} {}", p.align as i32, p.left, p.right, p.indent, p.above, p.below);
-        self.add_arg_span(start, end, STYLE_PARAGRAPH, arg.as_bytes());
+        self.add_arg_span(start, end, PreviewStyle::Paragraph, arg.as_bytes());
     }
 
     /// Appends another document: its text, spans, pictures, font files,
@@ -460,10 +564,10 @@ impl PreviewDoc {
         if !self.ends_with_newline() {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_TITLE, title);
+        self.append_styled(PreviewStyle::Title, title);
         self.append(b"\n");
         if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
-            self.append_styled(STYLE_DIM, s);
+            self.append_styled(PreviewStyle::Dim, s);
             self.append(b"\n");
         }
         self.append(b"\n");
@@ -479,13 +583,13 @@ impl PreviewDoc {
         if len > 0 && !(len >= 2 && t[len - 2] == b'\n') {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_SECTION, title);
+        self.append_styled(PreviewStyle::Section, title);
         self.append(b"\n");
     }
 
     /// A "label  value" line, the value in a style (nothing for an empty
     /// value)
-    pub fn field_styled(&mut self, label: &[u8], value: &[u8], value_style: c_int) {
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], value_style: PreviewStyle) {
         if value.is_empty() {
             return;
         }
@@ -496,7 +600,7 @@ impl PreviewDoc {
             i += 1;
         }
         padded.push(b' ');
-        self.append_styled(STYLE_DIM, &padded);
+        self.append_styled(PreviewStyle::Dim, &padded);
         // Continuation lines of a multi-line value line up with the first one
         for (i, line) in value.split(|&c| c == b'\n').enumerate() {
             if i > 0 {
@@ -524,7 +628,7 @@ impl PreviewDoc {
         if !self.ends_with_newline() {
             self.append(b"\n");
         }
-        self.append_styled(STYLE_DIM, text);
+        self.append_styled(PreviewStyle::Dim, text);
         self.append(b"\n");
     }
 }

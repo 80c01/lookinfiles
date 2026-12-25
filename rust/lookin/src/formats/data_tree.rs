@@ -4,9 +4,9 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{
     fold_is_folded, text_width, DocWriter, PreviewFold, FOLD_AUTO, FOLD_MARK_CLOSED, FOLD_MARK_OPEN, FOLD_OPEN,
-    STYLE_COMMENT, STYLE_DIM, STYLE_KEY, STYLE_OUTLINE1,
 };
 use std::ffi::{c_int, c_uint};
 
@@ -35,7 +35,7 @@ struct Node {
     path: Option<Vec<u8>>,
     /// scalars; containers: the summary that replaces the count
     value: Option<Vec<u8>>,
-    style: c_int,
+    style: PreviewStyle,
     /// containers
     children: Option<Vec<DataTreeNode>>,
     cut: bool,
@@ -56,7 +56,7 @@ fn node_new(kind: DataKind, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
         key: copy(key),
         path: copy(path),
         value: None,
-        style: 0,
+        style: PreviewStyle::Plain,
         children: (kind != DataKind::Value).then(Vec::new),
         cut: false,
     }
@@ -150,7 +150,7 @@ impl DataTree {
     }
 
     /// The value of a scalar, as shown (see shown_value()), and its style
-    pub fn set_value(&mut self, node: DataTreeNode, text: &[u8], style: c_int) {
+    pub fn set_value(&mut self, node: DataTreeNode, text: &[u8], style: PreviewStyle) {
         let n = &mut self.nodes[node];
         n.value = Some(shown_value(text));
         n.style = style;
@@ -209,7 +209,7 @@ impl DataTree {
             pr.print_row(&self.nodes[child], 1);
         }
         if root.cut && !pr.stopped {
-            pr.doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+            pr.doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
         }
         if pr.stopped {
             pr.doc.note(&glib::printf_u(&tr("… (stopped after %u lines)"), &[MAX_LINES]));
@@ -269,12 +269,12 @@ impl Printer<'_, '_, '_> {
             None if node.kind == DataKind::Object => glib::printf_u(&ntr("%u key", "%u keys", n as u64), &[n]),
             None => glib::printf_u(&ntr("%u item", "%u items", n as u64), &[n]),
         };
-        self.doc.append_styled(STYLE_COMMENT, &count);
+        self.doc.append_styled(PreviewStyle::Comment, &count);
         if node.cut && !count.is_empty() {
             self.doc.append(b" ");
         }
         if node.cut {
-            self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+            self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
         }
     }
 
@@ -290,16 +290,19 @@ impl Printer<'_, '_, '_> {
                 self.doc.append(b"  ");
             }
             if container && node.n_children() > 0 {
-                self.doc.append_styled(STYLE_DIM, if folded { FOLD_MARK_CLOSED } else { FOLD_MARK_OPEN }.as_bytes());
+                self.doc.append_styled(
+                    PreviewStyle::Dim,
+                    if folded { FOLD_MARK_CLOSED } else { FOLD_MARK_OPEN }.as_bytes(),
+                );
                 self.doc.append(b" ");
             } else {
                 self.doc.append(b"  ");
             }
             let key_start = self.doc.offset();
-            self.doc.append_styled(STYLE_KEY, key);
+            self.doc.append_styled(PreviewStyle::Key, key);
             if depth == 1 {
                 let end = self.doc.offset();
-                self.doc.add_span(key_start, end, STYLE_OUTLINE1);
+                self.doc.add_span(key_start, end, PreviewStyle::Outline1);
             }
             let width = row_width(node, depth);
             for _ in width..self.key_column.wrapping_add(2) {

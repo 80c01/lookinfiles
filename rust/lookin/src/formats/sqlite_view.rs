@@ -275,6 +275,7 @@ mod database {
     use crate::formats::table_order::{matches_text, shown_rows, FirstRows, RowOrder, SortKey, SHOWN_ROWS};
     use crate::gettext::tr;
     use crate::glib;
+    use crate::preview::preview_doc::PreviewStyle;
     use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
     use gtk4::gio::{self, IOErrorEnum};
     use std::ffi::{c_int, c_uint};
@@ -286,8 +287,6 @@ mod database {
     const MAX_COLS: c_int = 100;
     /// Bytes kept of a cell, more than the table shows
     const CELL_BYTES: usize = 400;
-    /// PREVIEW_STYLE_COMMENT
-    const STYLE_COMMENT: c_int = 15;
 
     /// The columns SELECT * gives of a table. Statement::column_name() of
     /// rusqlite panics on a name that is not UTF-8 (a damaged file).
@@ -478,11 +477,11 @@ mod database {
         let one_line: Vec<u8> =
             glib::until_nul(sql).iter().map(|&c| if matches!(c, b'\n' | b'\r' | b'\t') { b' ' } else { c }).collect();
         if glib::utf8_strlen(&one_line) > 160 {
-            doc.append_styled(STYLE_COMMENT, &glib::utf8_substring(&one_line, 0, 160));
-            doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+            doc.append_styled(PreviewStyle::Comment, &glib::utf8_substring(&one_line, 0, 160));
+            doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
         } else {
-            doc.append_styled(STYLE_COMMENT, &one_line);
-            doc.append_styled(STYLE_COMMENT, b"\n");
+            doc.append_styled(PreviewStyle::Comment, &one_line);
+            doc.append_styled(PreviewStyle::Comment, b"\n");
         }
     }
 

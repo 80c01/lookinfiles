@@ -24,6 +24,7 @@ use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
 use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -162,11 +163,11 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
     w.section(tr("Sample").as_bytes());
     let font_line = |w: &mut DocWriter, text: &[u8], size: c_int| {
         let start = w.offset();
-        w.append_styled(pd::STYLE_PLAIN, text);
+        w.append_styled(PreviewStyle::Plain, text);
         let mut desc = face.clone();
         desc.extend_from_slice(format!(" {size}").as_bytes());
         let end = w.offset();
-        w.add_arg_span(start, end, pd::STYLE_FONT, &desc);
+        w.add_arg_span(start, end, PreviewStyle::Font, &desc);
         w.append(b"\n");
     };
     for line in LINES {
@@ -175,16 +176,16 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
     w.append(b"\n");
     let sample = font_sample();
     for size in SIZES {
-        w.append_styled(pd::STYLE_DIM, format!("{size:2}  ").as_bytes());
+        w.append_styled(PreviewStyle::Dim, format!("{size:2}  ").as_bytes());
         font_line(&mut w, sample.as_bytes(), size);
     }
     if let Some(license) = &info.license {
         w.section(tr("License").as_bytes());
         let license = String::from_utf8_lossy(license);
         let shown: String = license.chars().take(600).collect();
-        w.append_styled(pd::STYLE_DIM, shown.as_bytes());
+        w.append_styled(PreviewStyle::Dim, shown.as_bytes());
         if license.chars().count() > 600 {
-            w.append_styled(pd::STYLE_DIM, "…".as_bytes());
+            w.append_styled(PreviewStyle::Dim, "…".as_bytes());
         }
         w.append(b"\n");
     }
@@ -345,10 +346,10 @@ pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
             }
         }
         if let Some(end) = end {
-            w.append_styled(pd::STYLE_DIM, &line[..end]);
+            w.append_styled(PreviewStyle::Dim, &line[..end]);
             w.append(&line[end..]);
         } else if !line.is_empty() && line[0] != b' ' {
-            w.append_styled(pd::STYLE_SECTION, line);
+            w.append_styled(PreviewStyle::Section, line);
         } else {
             w.append(line);
         }

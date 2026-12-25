@@ -8,6 +8,7 @@
 use super::mail_message::{mail_message_attachments, mail_message_body, mail_message_find_cid, mail_part_text};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 use std::ffi::c_int;
 
@@ -15,7 +16,6 @@ use std::ffi::c_int;
 pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
 const MAX_FORWARD_DEPTH: c_int = 3;
 const MAX_BODY_CHARS: usize = 256 * 1024;
-const STYLE_DIM: c_int = 2;
 const DOC_HTML: c_int = 1;
 
 /// A part of a message (mail/mail_message.rs; built by mail_msg and
@@ -107,7 +107,7 @@ fn plain_body(doc: &mut DocWriter, text: &[u8]) {
         }
         let quoted = line.iter().find(|&&c| c != b' ') == Some(&b'>');
         if signature || quoted {
-            doc.append_styled(STYLE_DIM, line);
+            doc.append_styled(PreviewStyle::Dim, line);
         } else {
             doc.append(glib::until_nul(line));
         }

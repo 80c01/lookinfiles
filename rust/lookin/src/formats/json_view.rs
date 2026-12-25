@@ -8,6 +8,7 @@ use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::ffi::{c_int, c_uint, CStr};
 use std::sync::Arc;
@@ -15,11 +16,6 @@ use std::sync::Arc;
 /// Most lines written; the rest is replaced by a note
 const MAX_LINES: u32 = 10000;
 const MAX_DEPTH: u32 = 256;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_NUMBER: c_int = 13;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 
 /// What json_view_append() found
 #[derive(Clone, Copy, Default)]
@@ -452,11 +448,11 @@ fn path_push(path: &mut Vec<u8>, child: &JsonValue, index: usize) {
     }
 }
 
-fn scalar_style(node: &JsonValue) -> c_int {
+fn scalar_style(node: &JsonValue) -> PreviewStyle {
     match node.kind {
-        Kind::String => STYLE_STRING,
-        Kind::Number => STYLE_NUMBER,
-        _ => STYLE_KEYWORD,
+        Kind::String => PreviewStyle::String,
+        Kind::Number => PreviewStyle::Number,
+        _ => PreviewStyle::Keyword,
     }
 }
 
@@ -489,7 +485,7 @@ impl Printer<'_, '_, '_> {
             if object { ntr("  %u key", "  %u keys", n as u64) } else { ntr("  %u item", "  %u items", n as u64) };
         self.doc.append(glib::until_nul(&glib::printf_u(&format, &[n])));
         let end = self.doc.offset();
-        self.doc.add_span(start, end, STYLE_COMMENT);
+        self.doc.add_span(start, end, PreviewStyle::Comment);
     }
 
     fn print_node(&mut self, node: &JsonValue, indent: u32) {
@@ -504,11 +500,11 @@ impl Printer<'_, '_, '_> {
             let start = self.doc.offset();
             self.doc.append(key);
             let end = self.doc.offset();
-            self.doc.add_span(start, end, STYLE_KEY);
+            self.doc.add_span(start, end, PreviewStyle::Key);
             if self.outline && indent == 1 {
                 let quoted = key[0] == b'"' || key[0] == b'\'';
                 let (s, e) = if quoted { (start + 1, end - 1) } else { (start, end) };
-                self.doc.add_span(s, e, pd::STYLE_OUTLINE1);
+                self.doc.add_span(s, e, PreviewStyle::Outline1);
             }
             self.doc.append(b": ");
         }
@@ -521,7 +517,7 @@ impl Printer<'_, '_, '_> {
         if items.is_empty() {
             self.doc.append(if object { b"{" } else { b"[" });
             if node.cut {
-                self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+                self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
             } else {
                 self.doc.append(if object { b"}" } else { b"]" });
             }
@@ -562,7 +558,7 @@ impl Printer<'_, '_, '_> {
             self.newline(indent);
             self.doc.add_path(self.line_start, &path);
             if node.cut {
-                self.doc.append_styled(STYLE_COMMENT, "…".as_bytes()); // the rest was not read
+                self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes()); // the rest was not read
             } else {
                 self.doc.append(if object { b"}" } else { b"]" });
             }
@@ -708,7 +704,7 @@ fn append_summary(doc: &mut DocWriter, info: &JsonViewInfo, note: Option<&[u8]>,
         None
     };
     if let Some(format) = format {
-        doc.append_styled(pd::STYLE_DIM, &glib::printf_s(&format, &count));
+        doc.append_styled(PreviewStyle::Dim, &glib::printf_s(&format, &count));
     }
     if let Some(note) = note {
         doc.note(note);

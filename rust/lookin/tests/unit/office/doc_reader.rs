@@ -7,6 +7,7 @@ use crate::support::Suite;
 use lookin::office::doc_reader::doc_reader_preview;
 use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::Align;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
 
@@ -24,17 +25,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle and PreviewAlign of preview/preview_doc.rs
-const PREVIEW_STYLE_DIM: c_int = 2;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_LINK: c_int = 24;
-const PREVIEW_STYLE_SUPERSCRIPT: c_int = 34;
-const PREVIEW_STYLE_SUBSCRIPT: c_int = 35;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-const PREVIEW_STYLE_OUTLINE1: c_int = 42;
 
 const FC0: u32 = 2048;
 
@@ -239,7 +229,7 @@ fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut c_int>, error:
 }
 
 /// First span of a style covering the text "what" (None if none)
-fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan> {
+fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
     let start = doc.text()[..at].chars().count() as c_int;
     let end = start + what.chars().count() as c_int;
@@ -275,14 +265,14 @@ fn char_flags() {
     let t = doc.text();
     assert!(t.contains("\n\nplain bold+ lower auto\n"));
     assert!(!t.contains("HIDE"));
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "plain").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "bold+").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_SUPERSCRIPT, "bold+").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_SUBSCRIPT, "lower").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_COLOR, "lower").unwrap()), Some("#ff0000"));
+    assert!(span_on(&doc, PreviewStyle::Bold, "plain").is_none());
+    assert!(span_on(&doc, PreviewStyle::Bold, "bold+").is_some());
+    assert!(span_on(&doc, PreviewStyle::Superscript, "bold+").is_some());
+    assert!(span_on(&doc, PreviewStyle::Subscript, "lower").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Color, "lower").unwrap()), Some("#ff0000"));
     // An ico index past 16 and a colour with 0xFF in its last byte: automatic
-    assert!(span_on(&doc, PREVIEW_STYLE_HIGHLIGHT, "lower").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_COLOR, "auto").is_none());
+    assert!(span_on(&doc, PreviewStyle::Highlight, "lower").is_none());
+    assert!(span_on(&doc, PreviewStyle::Color, "auto").is_none());
 }
 
 fn styles_chain() {
@@ -300,13 +290,13 @@ fn styles_chain() {
     let papx = [run(0, 6, 1, CENTER), run(6, 10, 2, &[]), run(10, 15, 6, &[])];
     let d = DocSpec { text: b"Title\rFar\rNear\r", papx: &papx, stsh: Some(&st), ..Default::default() };
     let doc = read_spec(&d, 1000, None, None).unwrap();
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Title").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Title").unwrap()), Some("1.600"));
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Title").is_some());
-    let layout = layout_of(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title").unwrap());
+    assert!(span_on(&doc, PreviewStyle::Bold, "Title").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Scale, "Title").unwrap()), Some("1.600"));
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Title").is_some());
+    let layout = layout_of(span_on(&doc, PreviewStyle::Paragraph, "Title").unwrap());
     assert_eq!(layout.align, Align::Center);
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "Far").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "Near").is_some());
+    assert!(span_on(&doc, PreviewStyle::Italic, "Far").is_none());
+    assert!(span_on(&doc, PreviewStyle::Italic, "Near").is_some());
 }
 
 fn lists_fields_tables() {
@@ -329,11 +319,11 @@ fn lists_fields_tables() {
     assert!(t.contains("\u{2022}"));
     assert!(t.contains("Item"));
     assert!(t.contains("go 3! after"));
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "go 3!").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, " after").is_none());
+    assert!(span_on(&doc, PreviewStyle::Link, "go 3!").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, " after").is_none());
     assert!(!t.contains("PAGE"));
     assert!(t.contains("Out\u{2028}line-xy\n")); // line break, non-breaking hyphen; the rest dropped
-    let layout = layout_of(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Item").unwrap());
+    let layout = layout_of(span_on(&doc, PreviewStyle::Paragraph, "Item").unwrap());
     assert_eq!(layout.left, 9 * 18 * 4 / 3); // points to pixels
     assert_eq!(layout.indent, -18 * 4 / 3);
     assert!(t.contains('A'));
@@ -351,8 +341,8 @@ fn truncated_and_stories() {
     assert!(t.contains("Paragraph 3\n"));
     assert!(!t.contains("Paragraph 30"));
     assert!(t.contains("The document continues"));
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Head").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Foot").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Head").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Foot").is_some());
 }
 
 /// g_assert_error(error, G_IO_ERROR, code), then the error cleared

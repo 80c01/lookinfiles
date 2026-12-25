@@ -3,9 +3,8 @@
 use crate::support::preview_doc::{fold_id, DocRead};
 use crate::support::Suite;
 use lookin::formats::xml_view::{xml_view_append, xml_view_build, xml_view_build_tree, XmlViewInfo};
-use lookin::preview::preview_doc::{
-    DocWriter, OwnedDoc, OwnedFold, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1,
-};
+use lookin::preview::preview_doc::PreviewStyle;
+use lookin::preview::preview_doc::{DocWriter, OwnedDoc, OwnedFold, PreviewFold};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -27,8 +26,6 @@ pub const SUITE: Suite = Suite {
 
 // formats/xml_view.rs, PreviewStyle of preview/preview_doc.rs
 const XML_VIEW_MAX_LINES: usize = 10000;
-const PREVIEW_STYLE_STRING: c_int = 12;
-const PREVIEW_STYLE_KEYWORD: c_int = 14;
 
 fn new_info() -> XmlViewInfo {
     XmlViewInfo::default()
@@ -125,10 +122,10 @@ fn styles() {
     assert!(append(&mut doc, &b"<a k=\"v\"><!--c--></a>"[..21], false, None, None, None));
     let (mut tag, mut key, mut value, mut comment) = (false, false, false, false);
     for s in doc.spans() {
-        tag |= s.style == PREVIEW_STYLE_KEYWORD && s.end - s.start == 1;
-        key |= s.style == STYLE_KEY && s.end - s.start == 1;
-        value |= s.style == PREVIEW_STYLE_STRING && s.end - s.start == 3;
-        comment |= s.style == STYLE_COMMENT && s.end - s.start == 8;
+        tag |= s.style == PreviewStyle::Keyword && s.end - s.start == 1;
+        key |= s.style == PreviewStyle::Key && s.end - s.start == 1;
+        value |= s.style == PreviewStyle::String && s.end - s.start == 3;
+        comment |= s.style == PreviewStyle::Comment && s.end - s.start == 8;
     }
     assert!(tag && key && value && comment);
 }
@@ -185,7 +182,7 @@ fn paths_and_folds() {
     let chars: Vec<char> = doc.text_str().chars().collect();
     let mut outline = 0;
     for span in doc.spans() {
-        if span.style == STYLE_OUTLINE1 {
+        if span.style == PreviewStyle::Outline1 {
             outline += 1;
             assert_eq!(chars[span.start as usize - 1], '<');
         }

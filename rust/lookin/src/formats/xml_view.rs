@@ -6,6 +6,7 @@ use crate::formats::data_tree::DataKind;
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr};
@@ -13,13 +14,6 @@ use std::ffi::{c_int, c_uint, CStr};
 const MAX_DEPTH: usize = 256;
 const INLINE_WIDTH: usize = 100;
 const MAX_LINES: u32 = 10000;
-const STYLE_PLAIN: c_int = pd::STYLE_PLAIN;
-const STYLE_DIM: c_int = pd::STYLE_DIM;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
-const STYLE_OUTLINE1: c_int = pd::STYLE_OUTLINE1;
 
 /// What xml_view_append() found
 #[derive(Clone, Default)]
@@ -547,7 +541,7 @@ impl Printer<'_, '_, '_, '_> {
         }
     }
 
-    fn append_flat(&mut self, text: &[u8], style: c_int) {
+    fn append_flat(&mut self, text: &[u8], style: PreviewStyle) {
         let start = self.doc.offset();
         let mut flat = text.to_vec();
         for b in &mut flat {
@@ -567,7 +561,7 @@ impl Printer<'_, '_, '_, '_> {
         let name = self.p.node_name(idx);
         self.doc.append(b"<");
         let outline_start = self.doc.offset();
-        self.append_flat(name, STYLE_KEYWORD);
+        self.append_flat(name, PreviewStyle::Keyword);
         let mut i = 1 + name.len();
         loop {
             while i < s.len() && is_space(s[i]) {
@@ -581,7 +575,7 @@ impl Printer<'_, '_, '_, '_> {
                 i += 1;
             }
             self.doc.append(b" ");
-            self.append_flat(&s[attr_start..i], STYLE_KEY);
+            self.append_flat(&s[attr_start..i], PreviewStyle::Key);
             while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
                 i += 1;
             }
@@ -594,32 +588,32 @@ impl Printer<'_, '_, '_, '_> {
                 }
             }
             self.doc.append(b"=");
-            self.append_flat(&s[val_start..i], STYLE_STRING);
+            self.append_flat(&s[val_start..i], PreviewStyle::String);
         }
         if outline {
             let end = self.doc.offset();
-            self.doc.add_span(outline_start, end, STYLE_OUTLINE1);
+            self.doc.add_span(outline_start, end, PreviewStyle::Outline1);
         }
         self.doc.append(if self.p.nodes[idx].empty_tag { b"/>" } else { b">" });
     }
 
     fn print_end_tag(&mut self, idx: usize) {
         if self.p.nodes[idx].cut {
-            self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+            self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
             return;
         }
         self.doc.append(b"</");
-        self.append_flat(self.p.node_name(idx), STYLE_KEYWORD);
+        self.append_flat(self.p.node_name(idx), PreviewStyle::Keyword);
         self.doc.append(b">");
     }
 
     fn print_lines(&mut self, idx: usize, indent: usize) {
         let kind = self.p.nodes[idx].kind;
         let style = match kind {
-            XmlType::Text => STYLE_PLAIN,
-            XmlType::Cdata => STYLE_STRING,
-            XmlType::Comment => STYLE_COMMENT,
-            _ => STYLE_DIM,
+            XmlType::Text => PreviewStyle::Plain,
+            XmlType::Cdata => PreviewStyle::String,
+            XmlType::Comment => PreviewStyle::Comment,
+            _ => PreviewStyle::Dim,
         };
         let raw = kind == XmlType::Cdata;
         let mut first = true;
@@ -661,12 +655,12 @@ impl Printer<'_, '_, '_, '_> {
 
     fn print_folded(&mut self, idx: usize, outline: bool) {
         self.print_start_tag(idx, outline);
-        self.doc.append_styled(STYLE_COMMENT, "…".as_bytes());
+        self.doc.append_styled(PreviewStyle::Comment, "…".as_bytes());
         self.print_end_tag(idx);
         let n = self.p.count_elements(idx);
         if n > 0 {
             let fmt = ntr("  %u element", "  %u elements", n as u64);
-            self.doc.append_styled(STYLE_COMMENT, &glib::printf_u(&fmt, &[n]));
+            self.doc.append_styled(PreviewStyle::Comment, &glib::printf_u(&fmt, &[n]));
         }
     }
 
@@ -710,7 +704,8 @@ impl Printer<'_, '_, '_, '_> {
             self.print_start_tag(idx, outline);
             if !node.children.is_empty() {
                 let text_idx = node.children[0];
-                let style = if p.nodes[text_idx].kind == XmlType::Cdata { STYLE_STRING } else { STYLE_PLAIN };
+                let style =
+                    if p.nodes[text_idx].kind == XmlType::Cdata { PreviewStyle::String } else { PreviewStyle::Plain };
                 self.append_flat(p.node_slice(text_idx), style);
             }
             self.print_end_tag(idx);
@@ -787,7 +782,7 @@ fn append_summary(doc: &mut DocWriter, info: &XmlViewInfo, note: Option<&[u8]>, 
     doc.set_layout(true, false);
     let count = count_text(info.n_elements as u64);
     let fmt = ntr("XML · <%1$s> · %2$s element\n", "XML · <%1$s> · %2$s elements\n", info.n_elements as u64);
-    doc.append_styled(STYLE_DIM, &glib::printf_strs(&fmt, &[&info.root, &count]));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_strs(&fmt, &[&info.root, &count]));
     if let Some(note) = note {
         doc.note(note);
     }
@@ -845,7 +840,7 @@ fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize
         path.push(b'/');
         path.extend_from_slice(&key);
         let attr_row = tree.add(row, DataKind::Value, Some(&key), Some(path));
-        tree.set_value(attr_row, &s[val_start..i], STYLE_STRING);
+        tree.set_value(attr_row, &s[val_start..i], PreviewStyle::String);
         path.truncate(path_len);
         n += 1;
     }
@@ -857,7 +852,7 @@ fn set_text_value(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize
     if is_cdata && slice.len() >= 12 {
         slice = &slice[9..slice.len() - 3];
     }
-    tree.set_value(row, slice, if is_cdata { STYLE_STRING } else { STYLE_PLAIN });
+    tree.set_value(row, slice, if is_cdata { PreviewStyle::String } else { PreviewStyle::Plain });
 }
 
 fn has_attributes(p: &Parser, idx: usize) -> bool {
@@ -917,7 +912,7 @@ fn add_nodes(tree: &mut DataTree, p: &Parser, parent: DataTreeNode, nodes: &[usi
             }
             XmlType::Comment => {
                 let row = tree.add(parent, DataKind::Value, Some(b"#comment"), Some(path));
-                tree.set_value(row, p.node_slice(child), STYLE_COMMENT);
+                tree.set_value(row, p.node_slice(child), PreviewStyle::Comment);
             }
             _ => {}
         }

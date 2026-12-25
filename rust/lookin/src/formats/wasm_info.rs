@@ -4,7 +4,8 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use std::ffi::{CStr, CString};
 
 const MAX_IMPORTS: usize = 100;
@@ -215,8 +216,8 @@ fn list(doc: &mut DocWriter, title: &CStr, items: &[Vec<u8>]) {
     }
     doc.section(&glib::printf_u(title, &[items.len() as u32]));
     for item in items {
-        doc.append_styled(STYLE_PLAIN, "  • ".as_bytes());
-        doc.append_styled(STYLE_PLAIN, item);
+        doc.append_styled(PreviewStyle::Plain, "  • ".as_bytes());
+        doc.append_styled(PreviewStyle::Plain, item);
         doc.append(b"\n");
     }
 }

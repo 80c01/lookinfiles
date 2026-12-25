@@ -7,19 +7,13 @@ use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 
 const NO_BLOCK: c_uint = c_uint::MAX;
 const MAX_DEPTH: usize = 128;
-const STYLE_PLAIN: c_int = pd::STYLE_PLAIN;
-const STYLE_DIM: c_int = pd::STYLE_DIM;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_NUMBER: c_int = 13;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const OUTLINE_KEYS: c_int = 0;
 const OUTLINE_ITEMS: c_int = 1;
 
@@ -85,7 +79,7 @@ struct Parser<'a> {
     tree: Option<DataTree>,
     value_row: Option<DataTreeNode>,
     value_text: Vec<u8>,
-    value_style: c_int,
+    value_style: PreviewStyle,
     block_folded: bool,
 }
 
@@ -97,7 +91,7 @@ fn is_word(s: &[u8], words: &[&[u8]]) -> bool {
     words.contains(&s)
 }
 
-fn scalar_style(s: &[u8]) -> c_int {
+fn scalar_style(s: &[u8]) -> PreviewStyle {
     const KEYWORDS: &[&[u8]] = &[
         b"null", b"Null", b"NULL", b"~", b"true", b"True", b"TRUE", b"false", b"False", b"FALSE", b"yes", b"Yes",
         b"YES", b"no", b"No", b"NO", b"on", b"On", b"ON", b"off", b"Off", b"OFF",
@@ -105,10 +99,10 @@ fn scalar_style(s: &[u8]) -> c_int {
     const NUMBERS: &[&[u8]] =
         &[b".inf", b".Inf", b".INF", b"-.inf", b"+.inf", b"-.Inf", b"+.Inf", b".nan", b".NaN", b".NAN"];
     if is_word(s, KEYWORDS) {
-        return STYLE_KEYWORD;
+        return PreviewStyle::Keyword;
     }
     if is_word(s, NUMBERS) {
-        return STYLE_NUMBER;
+        return PreviewStyle::Number;
     }
     let mut number = !s.is_empty()
         && (s[0].is_ascii_digit()
@@ -117,9 +111,9 @@ fn scalar_style(s: &[u8]) -> c_int {
         number = s.iter().all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'+' | b'-' | b'.' | b':'));
     }
     if number {
-        STYLE_NUMBER
+        PreviewStyle::Number
     } else {
-        STYLE_STRING
+        PreviewStyle::String
     }
 }
 
@@ -159,7 +153,7 @@ impl<'a> Parser<'a> {
             tree,
             value_row: None,
             value_text: Vec::new(),
-            value_style: STYLE_PLAIN,
+            value_style: PreviewStyle::Plain,
             block_folded: false,
         }
     }
@@ -183,7 +177,7 @@ impl<'a> Parser<'a> {
         false
     }
 
-    fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    fn add_token(&mut self, start: usize, end: usize, style: PreviewStyle) {
         self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
@@ -217,7 +211,7 @@ impl<'a> Parser<'a> {
         let end = self.line_end(pos);
         let pos = self.skip_blanks(pos, end);
         if pos < end && self.text[pos] == b'#' {
-            self.add_token(pos, end, STYLE_COMMENT);
+            self.add_token(pos, end, PreviewStyle::Comment);
         } else if pos < end {
             return self.fail_at(pos, &tr("expected the end of the line"));
         }
@@ -300,10 +294,10 @@ impl<'a> Parser<'a> {
         let path = (!path.is_empty()).then_some(path);
         self.value_row = self.tree.as_mut().map(|tree| tree.add(parent, DataKind::Value, key, path));
         self.value_text.clear();
-        self.value_style = STYLE_PLAIN;
+        self.value_style = PreviewStyle::Plain;
     }
 
-    fn add_value_text(&mut self, start: usize, end: usize, style: c_int, separator: &[u8]) {
+    fn add_value_text(&mut self, start: usize, end: usize, style: PreviewStyle, separator: &[u8]) {
         if self.value_row.is_none() {
             return;
         }
@@ -429,7 +423,7 @@ impl<'a> Parser<'a> {
             while pos < end && !is_blank(self.text[pos]) {
                 pos += 1;
             }
-            self.add_token(start, pos, STYLE_KEYWORD);
+            self.add_token(start, pos, PreviewStyle::Keyword);
             pos = self.skip_blanks(pos, end);
         }
         pos
@@ -479,12 +473,12 @@ impl<'a> Parser<'a> {
                 i += 1;
             } else if c == b'"' || c == b'\'' {
                 let end = self.scan_quoted(i)?;
-                self.add_token(i, end, STYLE_STRING);
+                self.add_token(i, end, PreviewStyle::String);
                 item |= depth == 1;
                 i = end;
             } else if c == b'#' && i > pos && (is_blank(self.text[i - 1]) || self.text[i - 1] == b'\n') {
                 let end = self.line_end(i);
-                self.add_token(i, end, STYLE_COMMENT);
+                self.add_token(i, end, PreviewStyle::Comment);
                 i = end;
             } else if is_blank(c) || c == b'\n' || c == b'\r' {
                 i += 1;
@@ -504,7 +498,7 @@ impl<'a> Parser<'a> {
                     end -= 1;
                 }
                 let key = i < self.text.len() && self.text[i] == b':';
-                let style = if key { STYLE_KEY } else { scalar_style(&self.text[start..end]) };
+                let style = if key { PreviewStyle::Key } else { scalar_style(&self.text[start..end]) };
                 self.add_token(start, end, style);
                 i += usize::from(key);
                 item |= depth == 1;
@@ -522,9 +516,9 @@ impl<'a> Parser<'a> {
             while pos < end && (self.text[pos] == b'-' || self.text[pos] == b'+' || self.text[pos].is_ascii_digit()) {
                 pos += 1;
             }
-            self.add_token(start, pos, STYLE_KEYWORD);
+            self.add_token(start, pos, PreviewStyle::Keyword);
             self.block_folded = c == b'>';
-            self.value_style = STYLE_STRING;
+            self.value_style = PreviewStyle::String;
             self.block_indent = owner;
             self.block_path = path.to_vec();
             return self.end_of_line(pos);
@@ -553,9 +547,9 @@ impl<'a> Parser<'a> {
                 }
             };
             if !flow {
-                self.add_token(pos, close, STYLE_STRING);
+                self.add_token(pos, close, PreviewStyle::String);
             }
-            self.add_value_text(pos, close, if flow { STYLE_PLAIN } else { STYLE_STRING }, b"");
+            self.add_value_text(pos, close, if flow { PreviewStyle::Plain } else { PreviewStyle::String }, b"");
             let last = self.outline.line_at(close.saturating_sub(1));
             for l in (line + 1)..=last {
                 let start = self.outline.line_start(l);
@@ -583,8 +577,8 @@ impl<'a> Parser<'a> {
             while pos < end && !is_blank(self.text[pos]) {
                 pos += 1;
             }
-            self.add_token(start, pos, STYLE_KEYWORD);
-            self.add_value_text(start, pos, STYLE_KEYWORD, b"");
+            self.add_token(start, pos, PreviewStyle::Keyword);
+            self.add_value_text(start, pos, PreviewStyle::Keyword, b"");
             return self.end_of_line(pos);
         }
         let mut stop = pos;
@@ -598,7 +592,7 @@ impl<'a> Parser<'a> {
         let style = scalar_style(&self.text[pos..text_end]);
         self.add_token(pos, text_end, style);
         self.add_value_text(pos, text_end, style, b" ");
-        self.add_token(stop, end, STYLE_COMMENT);
+        self.add_token(stop, end, PreviewStyle::Comment);
         self.plain_indent = owner;
         self.plain_path = path.to_vec();
         true
@@ -628,7 +622,7 @@ impl<'a> Parser<'a> {
                 indent > self.pending_indent || (indent == self.pending_indent && item && self.pending_same_seq);
             let rest = if below { self.skip_properties(pos) } else { pos };
             if rest > pos && (rest >= end || self.text[rest] == b'#') {
-                self.add_token(rest, end, STYLE_COMMENT);
+                self.add_token(rest, end, PreviewStyle::Comment);
                 return true;
             }
             if below && indent > self.pending_indent && !item && self.scan_key(rest).is_none() {
@@ -712,7 +706,7 @@ impl<'a> Parser<'a> {
             }
             let column = indent + (rest - pos) as c_int;
             if rest >= end || self.text[rest] == b'#' {
-                self.add_token(rest, end, STYLE_COMMENT);
+                self.add_token(rest, end, PreviewStyle::Comment);
                 self.expect_block(indent, false, &path, depth + 1, line, &index);
                 return true;
             } else if rest_item || rest_key.is_some() {
@@ -730,7 +724,7 @@ impl<'a> Parser<'a> {
             }
             return self.fail_at(pos, &tr("expected a key"));
         };
-        self.add_token(pos, key_end, STYLE_KEY);
+        self.add_token(pos, key_end, PreviewStyle::Key);
         let (path, depth, row) = {
             let node = self.open.last_mut().unwrap();
             node.count += 1;
@@ -744,7 +738,7 @@ impl<'a> Parser<'a> {
         let rest = self.skip_properties(after_blanks);
         let name = &self.text[pos..key_end];
         if rest >= end || self.text[rest] == b'#' {
-            self.add_token(rest, end, STYLE_COMMENT);
+            self.add_token(rest, end, PreviewStyle::Comment);
             self.expect_block(indent, true, &path, depth + 1, line, name);
             if depth > 0 {
                 self.heading_start = pos;
@@ -807,16 +801,16 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.block_indent >= 0 && indent > self.block_indent {
-                self.add_token(pos, end, STYLE_STRING);
+                self.add_token(pos, end, PreviewStyle::String);
                 let sep = if self.block_folded { b" ".as_slice() } else { b"\n".as_slice() };
-                self.add_value_text(pos, end, STYLE_STRING, sep);
+                self.add_value_text(pos, end, PreviewStyle::String, sep);
                 self.outline.set_path(start, &self.block_path);
                 self.extend(line);
                 continue;
             }
             self.block_indent = -1;
             if self.text[pos] == b'#' {
-                self.add_token(pos, end, STYLE_COMMENT);
+                self.add_token(pos, end, PreviewStyle::Comment);
                 continue;
             }
             let marker = indent == 0
@@ -825,7 +819,7 @@ impl<'a> Parser<'a> {
                 && (end - pos == 3 || is_blank(self.text[pos + 3]));
             if marker {
                 let starts = self.text[pos] == b'-';
-                self.add_token(pos, pos + 3, STYLE_KEYWORD);
+                self.add_token(pos, pos + 3, PreviewStyle::Keyword);
                 self.close_all();
                 if starts {
                     self.doc += u32::from(self.doc_started);
@@ -842,13 +836,13 @@ impl<'a> Parser<'a> {
                             return false;
                         }
                     } else {
-                        self.add_token(rest, end, STYLE_COMMENT);
+                        self.add_token(rest, end, PreviewStyle::Comment);
                     }
                 }
                 continue;
             }
             if indent == 0 && self.text[pos] == b'%' && !self.doc_started {
-                self.add_token(pos, end, STYLE_KEYWORD);
+                self.add_token(pos, end, PreviewStyle::Keyword);
                 continue;
             }
             if !self.doc_started {
@@ -867,9 +861,9 @@ impl<'a> Parser<'a> {
                 while text_end > pos && is_blank(self.text[text_end - 1]) {
                     text_end -= 1;
                 }
-                self.add_token(pos, text_end, STYLE_STRING);
-                self.add_value_text(pos, text_end, STYLE_STRING, b" ");
-                self.add_token(stop, end, STYLE_COMMENT);
+                self.add_token(pos, text_end, PreviewStyle::String);
+                self.add_value_text(pos, text_end, PreviewStyle::String, b" ");
+                self.add_token(stop, end, PreviewStyle::Comment);
                 if !self.scalar_doc && !self.plain_path.is_empty() {
                     self.outline.set_path(start, &self.plain_path);
                 }
@@ -935,7 +929,7 @@ pub fn yaml_view_append(
     note_long(doc, fold, result.level);
     p.outline.print(doc, fold, result.level);
     if cut {
-        doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+        doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
     }
     Ok(result)
 }
@@ -953,7 +947,7 @@ fn append_summary(doc: &mut DocWriter, info: &YamlViewInfo, note: Option<&[u8]>,
     } else {
         b"YAML\n".to_vec()
     };
-    doc.append_styled(STYLE_DIM, &line);
+    doc.append_styled(PreviewStyle::Dim, &line);
     if let Some(note) = note {
         doc.note(note);
     }

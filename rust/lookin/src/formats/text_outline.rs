@@ -5,9 +5,8 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{
-    fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN, STYLE_COMMENT, STYLE_OUTLINE1,
-};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{fold_is_folded, DocWriter, PreviewFold, FOLD_AUTO, FOLD_OPEN};
 use std::ffi::{c_int, c_uint};
 
 /// The lines printed at most
@@ -31,7 +30,7 @@ pub struct TextOutlineBlock {
 struct Token {
     start: usize,
     end: usize,
-    style: c_int,
+    style: PreviewStyle,
 }
 
 /// A text (copied), and the styles, headings, paths and blocks of its lines
@@ -93,7 +92,7 @@ impl TextOutline {
     }
 
     /// A style on the bytes start..end
-    pub fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    pub fn add_token(&mut self, start: usize, end: usize, style: PreviewStyle) {
         if end > start {
             self.tokens.push(Token { start, end, style });
         }
@@ -110,7 +109,7 @@ impl TextOutline {
     /// A heading (level 1 to 6) on the bytes start..end
     pub fn add_heading(&mut self, start: usize, end: usize, level: c_int) {
         if end > start {
-            self.headings.push(Token { start, end, style: STYLE_OUTLINE1 + level.clamp(1, 6) - 1 });
+            self.headings.push(Token { start, end, style: PreviewStyle::outline(level) });
         }
     }
 
@@ -193,7 +192,7 @@ fn print_folded(doc: &mut DocWriter, block: &TextOutlineBlock) {
     doc.append(if block.ellipsis { "…".as_bytes() } else { b"" });
     doc.append(&count);
     let end = doc.offset();
-    doc.add_span(start, end, STYLE_COMMENT);
+    doc.add_span(start, end, PreviewStyle::Comment);
 }
 
 impl TextOutline {

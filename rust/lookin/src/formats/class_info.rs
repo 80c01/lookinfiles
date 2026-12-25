@@ -5,7 +5,8 @@
 
 use crate::gettext::tr;
 use crate::glib;
-use crate::preview::preview_doc::{DocWriter, STYLE_PLAIN};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 
 const JAVA_CLASS_MAGIC: u32 = 0xCAFEBABE;
 const MAX_FIELDS_SHOWN: u32 = 200;
@@ -378,8 +379,8 @@ pub fn class_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>
         }
         doc.section(&glib::printf_u(&title, &[list.len() as u32]));
         for m in list {
-            doc.append_styled(STYLE_PLAIN, b"  ");
-            doc.append_styled(STYLE_PLAIN, m);
+            doc.append_styled(PreviewStyle::Plain, b"  ");
+            doc.append_styled(PreviewStyle::Plain, m);
             doc.append(b"\n");
         }
     }

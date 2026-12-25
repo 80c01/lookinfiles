@@ -20,6 +20,7 @@ use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::OwnedDoc;
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::TableView;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
@@ -56,19 +57,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PreviewStyle, PreviewAlign and PreviewDocFormat of preview/preview_doc.rs
-const PREVIEW_STYLE_DIM: c_int = 2;
-const PREVIEW_STYLE_BOLD: c_int = 4;
-const PREVIEW_STYLE_ITALIC: c_int = 5;
-const PREVIEW_STYLE_UNDERLINE: c_int = 6;
-const PREVIEW_STYLE_STRIKE: c_int = 7;
-const PREVIEW_STYLE_LINK: c_int = 24;
-const PREVIEW_STYLE_FAMILY: c_int = 37;
-const PREVIEW_STYLE_SCALE: c_int = 38;
-const PREVIEW_STYLE_COLOR: c_int = 39;
-const PREVIEW_STYLE_HIGHLIGHT: c_int = 40;
-const PREVIEW_STYLE_PARAGRAPH: c_int = 41;
-const PREVIEW_STYLE_OUTLINE1: c_int = 42;
-const PREVIEW_STYLE_OUTLINE2: c_int = 43;
 const PREVIEW_DOC_TEXT: c_int = 0;
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
@@ -346,7 +334,7 @@ fn preview_of(file: &[u8], name: &str) -> Doc {
 }
 
 /// First span of a style covering the text "what" (None if none)
-fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan> {
+fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
     let start = doc.text()[..at].chars().count() as c_int;
     let end = start + what.chars().count() as c_int;
@@ -379,8 +367,8 @@ fn word97_synthetic() {
     let t = doc.text();
     assert!(t.starts_with("menu.doc\nWord 97-2003 document · "));
     assert!(t.contains("\n\nCafé “menu”\nFields link and été 😀\n<b>\n"));
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "link").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, " and").is_none());
+    assert!(span_on(&doc, PreviewStyle::Link, "link").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, " and").is_none());
     assert!(!t.contains("HYPERLINK"));
 }
 
@@ -531,21 +519,21 @@ fn word97_formatting() {
          ────────────────────────\nFooter line\n"
     ));
     // Style: bold, 16 pt over Normal's 12 pt, centred; Normal's font
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Title").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Title")), Some("1.333"));
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_FAMILY, "Title")), Some("Liberation Serif"));
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Title").is_some()); // Heading 1 style: the tagbar lists it
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE1, "Red").is_none());
-    assert_eq!(layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Title")).align, Align::Center);
+    assert!(span_on(&doc, PreviewStyle::Bold, "Title").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Scale, "Title")), Some("1.333"));
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Family, "Title")), Some("Liberation Serif"));
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Title").is_some()); // Heading 1 style: the tagbar lists it
+    assert!(span_on(&doc, PreviewStyle::Outline1, "Red").is_none());
+    assert_eq!(layout(span_on(&doc, PreviewStyle::Paragraph, "Title")).align, Align::Center);
     // Direct formatting
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "Red").is_none());
-    assert!(span_on(&doc, PREVIEW_STYLE_SCALE, "Red").is_none());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_COLOR, "Red")), Some("#ff0000"));
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_HIGHLIGHT, " marked")), Some("#ffff00"));
-    let l = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Red marked"));
+    assert!(span_on(&doc, PreviewStyle::Bold, "Red").is_none());
+    assert!(span_on(&doc, PreviewStyle::Scale, "Red").is_none());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Color, "Red")), Some("#ff0000"));
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Highlight, " marked")), Some("#ffff00"));
+    let l = layout(span_on(&doc, PreviewStyle::Paragraph, "Red marked"));
     assert_eq!(l.align, Align::Right);
     assert_eq!(l.left, 48);
-    assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Header line").is_some());
+    assert!(span_on(&doc, PreviewStyle::Dim, "Header line").is_some());
 }
 
 fn word97_encrypted() {
@@ -601,19 +589,19 @@ fn word_fixture() {
     let t = doc.text();
     assert!(t.starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
     assert!(t.contains("Text can be bold, italic, underlined or struck, with E = mc2."));
-    assert!(span_on(&doc, PREVIEW_STYLE_BOLD, "bold").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_ITALIC, "italic").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_UNDERLINE, "underlined").is_some());
-    assert!(span_on(&doc, PREVIEW_STYLE_STRIKE, "struck").is_some());
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_FAMILY, "Prepared for")), Some("Calibri"));
+    assert!(span_on(&doc, PreviewStyle::Bold, "bold").is_some());
+    assert!(span_on(&doc, PreviewStyle::Italic, "italic").is_some());
+    assert!(span_on(&doc, PreviewStyle::Underline, "underlined").is_some());
+    assert!(span_on(&doc, PreviewStyle::Strike, "struck").is_some());
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Family, "Prepared for")), Some("Calibri"));
     // Headings: the style's font and size (14 pt over 11 pt)
-    assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Next steps")), Some("1.273"));
-    assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE2, "Next steps").is_some()); // Heading 2: in the tagbar
+    assert_eq!(arg(span_on(&doc, PreviewStyle::Scale, "Next steps")), Some("1.273"));
+    assert!(span_on(&doc, PreviewStyle::Outline2, "Next steps").is_some()); // Heading 2: in the tagbar
                                                                             // Nested list item indented further
-    let outer = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Faster previews"));
-    let inner = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Headings, lists"));
+    let outer = layout(span_on(&doc, PreviewStyle::Paragraph, "Faster previews"));
+    let inner = layout(span_on(&doc, PreviewStyle::Paragraph, "Headings, lists"));
     assert!(inner.left > outer.left);
-    assert!(span_on(&doc, PREVIEW_STYLE_LINK, "Project page").is_some());
+    assert!(span_on(&doc, PreviewStyle::Link, "Project page").is_some());
     assert!(t.contains("│ Q1      │ 1 204 │ 3.2 GB │"));
     assert!(t.contains("End of the report.\n"));
 }

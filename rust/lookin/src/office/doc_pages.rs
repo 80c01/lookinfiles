@@ -14,6 +14,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf;
 use gtk4::pango;
@@ -37,8 +38,6 @@ const INK: u32 = 0x000000; // automatic text colour on paper
 const LINK_COLOR: u32 = 0x0563C1; // Word's hyperlink colour
 const MISSING_COLOR: u32 = 0x808080; // name of a picture that cannot be shown
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
-
-const STYLE_DIM: c_int = 2;
 
 const PANGO_SCALE: f64 = pango::SCALE as f64;
 
@@ -747,7 +746,7 @@ pub fn doc_pages_preview(
         for (i, s) in surfaces.into_iter().enumerate() {
             s.flush();
             let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, n_pages]);
-            doc.append_styled(STYLE_DIM, &label);
+            doc.append_styled(PreviewStyle::Dim, &label);
             doc.append(b"\n");
             let (w, h, stride) = (s.width(), s.height(), s.stride());
             // The surface's own memory, freed with the bytes: no copy

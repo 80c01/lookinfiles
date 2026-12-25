@@ -5,7 +5,8 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
+use crate::preview::preview_doc::PreviewStyle;
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use std::collections::HashMap;
 
 const MAX_DEPTH: u32 = 24;
@@ -260,8 +261,8 @@ pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u
     if i.trackers.len() > 1 {
         doc.section(tr("Trackers").as_bytes());
         for t in &i.trackers {
-            doc.append_styled(STYLE_PLAIN, "  • ".as_bytes());
-            doc.append_styled(STYLE_PLAIN, t);
+            doc.append_styled(PreviewStyle::Plain, "  • ".as_bytes());
+            doc.append_styled(PreviewStyle::Plain, t);
             doc.append(b"\n");
         }
     }

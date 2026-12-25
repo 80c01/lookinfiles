@@ -4,17 +4,14 @@
 
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocWriter};
+use crate::preview::preview_doc::DocWriter;
+use crate::preview::preview_doc::PreviewStyle;
 use gtk4::gio::{self, prelude::InetAddressExt};
 use gtk4::glib::ChecksumType;
 use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
-const STYLE_BOLD: c_int = pd::STYLE_BOLD;
-const STYLE_ERROR: c_int = pd::STYLE_ERROR;
-const STYLE_WARNING: c_int = pd::STYLE_WARNING;
-const STYLE_SUCCESS: c_int = pd::STYLE_SUCCESS;
 
 const TAG_BOOLEAN: u32 = 0x01;
 const TAG_INTEGER: u32 = 0x02;
@@ -513,7 +510,7 @@ fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
     }
 }
 
-fn field_styled(doc: &mut DocWriter, label: &CStr, value: &[u8], style: c_int) {
+fn field_styled(doc: &mut DocWriter, label: &CStr, value: &[u8], style: PreviewStyle) {
     doc.field_styled(label.to_bytes(), value, style);
 }
 
@@ -530,7 +527,7 @@ fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
     }
     let days = (info.not_after - now) / 86400;
     let (status, style) = if info.not_before > now {
-        (tr("not valid yet").into_bytes(), STYLE_WARNING)
+        (tr("not valid yet").into_bytes(), PreviewStyle::Warning)
     } else if info.not_after < now {
         let ago = (now - info.not_after) / 86400;
         let status = if ago == 0 {
@@ -538,11 +535,11 @@ fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
         } else {
             printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as c_int)
         };
-        (status, STYLE_ERROR)
+        (status, PreviewStyle::Error)
     } else {
         let status =
             printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as c_int);
-        (status, if days < 30 { STYLE_WARNING } else { STYLE_SUCCESS })
+        (status, if days < 30 { PreviewStyle::Warning } else { PreviewStyle::Success })
     };
     field_styled(doc, &tr("Status"), &status, style);
 }
@@ -551,7 +548,7 @@ fn append_certificate(doc: &mut DocWriter, info: &X509Info, now: i64) {
     // The strings were C strings
     let subject = glib::until_nul(&info.subject);
     let issuer = glib::until_nul(&info.issuer);
-    field_styled(doc, &tr("Subject"), subject, STYLE_BOLD);
+    field_styled(doc, &tr("Subject"), subject, PreviewStyle::Bold);
     let issuer = if subject == issuer { glib::printf_s(&tr("%s (self-signed)"), issuer) } else { issuer.to_vec() };
     field(doc, &tr("Issuer"), Some(&issuer));
     append_validity(doc, info, now);
@@ -606,7 +603,7 @@ fn append_request(doc: &mut DocWriter, der: &[u8]) {
     if let Some((subject, spki)) = parts {
         let name = parse_name(subject).0;
         let key = describe_key(spki);
-        field_styled(doc, &tr("Subject"), &name, STYLE_BOLD);
+        field_styled(doc, &tr("Subject"), &name, PreviewStyle::Bold);
         field(doc, &tr("Public key"), Some(&key));
     }
 }
@@ -639,7 +636,7 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
         } else {
             tr("%u certificates\n")
         };
-        doc.append_styled(pd::STYLE_DIM, &glib::printf_u(&format, &[n_certs]));
+        doc.append_styled(PreviewStyle::Dim, &glib::printf_u(&format, &[n_certs]));
     }
 
     let mut cert_index = 0u32;

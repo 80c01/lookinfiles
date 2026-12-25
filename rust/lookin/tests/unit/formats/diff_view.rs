@@ -4,9 +4,8 @@ use crate::support::preview_doc::DocRead;
 use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::formats::diff_view::{diff_summarize, diff_view_append, DiffFileStat, DiffSummary};
-use lookin::preview::preview_doc::{
-    OwnedDoc, STYLE_ADDED, STYLE_DIM, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED,
-};
+use lookin::preview::preview_doc::OwnedDoc;
+use lookin::preview::preview_doc::PreviewStyle;
 
 pub const SUITE: Suite = Suite {
     name: "diff_view",
@@ -86,11 +85,11 @@ fn not_a_diff() {
 }
 
 /// Style of the line that starts with prefix
-fn line_style(doc: &OwnedDoc, prefix: &str) -> i32 {
+fn line_style(doc: &OwnedDoc, prefix: &str) -> PreviewStyle {
     let text = doc.text_str();
     let at = text.find(prefix).expect("prefix in the text");
     let offset = text[..at].chars().count() as i32;
-    doc.spans().iter().find(|s| s.start == offset).map_or(STYLE_PLAIN, |s| s.style)
+    doc.spans().iter().find(|s| s.start == offset).map_or(PreviewStyle::Plain, |s| s.style)
 }
 
 fn styles() {
@@ -98,10 +97,10 @@ fn styles() {
     let mut doc = OwnedDoc::new();
     assert!(diff_view_append(&mut doc.writer(), &text));
     assert!(doc.text_str().starts_with("[PATCH] Fix the parser on empty input\n2 files changed, +4 −2\n"));
-    assert_eq!(line_style(&doc, "@@ -10,7"), STYLE_HUNK);
-    assert_eq!(line_style(&doc, "+    if (len == 0)"), STYLE_ADDED);
-    assert_eq!(line_style(&doc, "--- this removed"), STYLE_REMOVED);
-    assert_eq!(line_style(&doc, "diff --git a/src"), STYLE_FILE);
-    assert_eq!(line_style(&doc, "index 1a2b3c4"), STYLE_DIM);
-    assert_eq!(line_style(&doc, "         i++;"), STYLE_PLAIN);
+    assert_eq!(line_style(&doc, "@@ -10,7"), PreviewStyle::Hunk);
+    assert_eq!(line_style(&doc, "+    if (len == 0)"), PreviewStyle::Added);
+    assert_eq!(line_style(&doc, "--- this removed"), PreviewStyle::Removed);
+    assert_eq!(line_style(&doc, "diff --git a/src"), PreviewStyle::File);
+    assert_eq!(line_style(&doc, "index 1a2b3c4"), PreviewStyle::Dim);
+    assert_eq!(line_style(&doc, "         i++;"), PreviewStyle::Plain);
 }

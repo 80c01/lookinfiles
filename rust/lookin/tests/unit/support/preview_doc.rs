@@ -1,5 +1,6 @@
 //! A PreviewDoc of a test (preview_doc.rs): made, read.
 
+use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewSpan};
 
 /// A document of a test (or none: what a function failing returned)
@@ -48,7 +49,7 @@ impl Doc {
     }
 
     /// The text of the nth span of a style (None: not as many)
-    pub fn styled_text(&self, style: std::ffi::c_int, nth: usize) -> Option<String> {
+    pub fn styled_text(&self, style: PreviewStyle, nth: usize) -> Option<String> {
         let s = self.spans().iter().filter(|s| s.style == style).nth(nth)?;
         Some(self.text().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
     }
@@ -56,7 +57,7 @@ impl Doc {
 
 impl Doc {
     /// The text styled with style, joined by "|"
-    pub fn styled(&self, style: std::ffi::c_int) -> String {
+    pub fn styled(&self, style: PreviewStyle) -> String {
         let chars: Vec<char> = self.text().chars().collect();
         let parts: Vec<String> = self
             .spans()
@@ -137,13 +138,13 @@ pub trait DocRead {
     fn doc_spans(&self) -> &[PreviewSpan];
 
     /// The text of the nth span of a style (None: not as many)
-    fn styled_text(&self, style: std::ffi::c_int, nth: usize) -> Option<String> {
+    fn styled_text(&self, style: PreviewStyle, nth: usize) -> Option<String> {
         let s = self.doc_spans().iter().filter(|s| s.style == style).nth(nth)?;
         Some(self.text_str().chars().skip(s.start as usize).take((s.end - s.start) as usize).collect())
     }
 
     /// The text styled with style, joined by "|"
-    fn styled(&self, style: std::ffi::c_int) -> String {
+    fn styled(&self, style: PreviewStyle) -> String {
         let chars: Vec<char> = self.text_str().chars().collect();
         let parts: Vec<String> = self
             .doc_spans()

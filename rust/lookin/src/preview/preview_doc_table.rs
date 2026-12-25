@@ -4,14 +4,8 @@
 
 use super::{PreviewColumn, PreviewDoc, TableSort};
 use crate::glib;
-use std::ffi::{c_int, c_uint};
-
-const STYLE_PLAIN: c_int = 0;
-const STYLE_DIM: c_int = 2;
-const STYLE_HEADER: c_int = 8;
-const STYLE_ROW_ALT: c_int = 9;
-const STYLE_GRID: c_int = 10;
-const STYLE_NUMBER: c_int = 13;
+use crate::preview::preview_doc::PreviewStyle;
+use std::ffi::c_uint;
 
 /// A text table: its cells on one line each, valid UTF-8
 #[derive(Clone, Debug)]
@@ -264,8 +258,8 @@ fn append_table_line(
     if t.row_numbers {
         let w = text_width(number);
         append_spaces(doc, number_width.wrapping_sub(w));
-        doc.append_styled(STYLE_DIM, number);
-        doc.append_styled(STYLE_GRID, " │ ".as_bytes());
+        doc.append_styled(PreviewStyle::Dim, number);
+        doc.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
     }
     let n = t.n_cols as usize;
     for c in 0..n {
@@ -281,11 +275,11 @@ fn append_table_line(
             append_spaces(doc, pad);
         }
         let style = if line != Line::Row {
-            STYLE_HEADER
+            PreviewStyle::Header
         } else if number {
-            STYLE_NUMBER
+            PreviewStyle::Number
         } else {
-            STYLE_PLAIN
+            PreviewStyle::Plain
         };
         doc.append_styled(style, &text);
         if !right && c + 1 < n {
@@ -308,7 +302,7 @@ fn append_table_line(
             }
         }
         if c + 1 < n {
-            doc.append_styled(STYLE_GRID, " │ ".as_bytes());
+            doc.append_styled(PreviewStyle::Grid, " │ ".as_bytes());
         }
     }
     doc.append(b"\n");
@@ -364,7 +358,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
             }
         }
         rule.push('\n');
-        doc.append_styled(STYLE_GRID, rule.as_bytes());
+        doc.append_styled(PreviewStyle::Grid, rule.as_bytes());
     }
     for (r, row) in t.rows.iter().enumerate() {
         let start = doc.n_chars;
@@ -372,7 +366,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
         let line = if t.names_row == Some(r) { Line::Names } else { Line::Row };
         append_table_line(doc, t, row, number.as_bytes(), number_width, &widths, &numeric, line);
         if r % 2 == 1 {
-            doc.add_span(start, doc.n_chars, STYLE_ROW_ALT);
+            doc.add_span(start, doc.n_chars, PreviewStyle::RowAlt);
         }
     }
 }

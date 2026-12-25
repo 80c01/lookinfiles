@@ -7,16 +7,12 @@ use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr};
 
 const MAX_DEPTH: c_int = 128;
-const STYLE_KEY: c_int = pd::STYLE_KEY;
-const STYLE_STRING: c_int = 12;
-const STYLE_NUMBER: c_int = 13;
-const STYLE_KEYWORD: c_int = 14;
-const STYLE_COMMENT: c_int = pd::STYLE_COMMENT;
 const OUTLINE_KEYS: c_int = 0;
 const OUTLINE_ITEMS: c_int = 1;
 
@@ -116,7 +112,7 @@ impl Parser<'_> {
         self.outline.line_at(pos)
     }
 
-    fn add_token(&mut self, start: usize, end: usize, style: c_int) {
+    fn add_token(&mut self, start: usize, end: usize, style: PreviewStyle) {
         self.outline.add_token(start, end, style);
         self.any_token |= end > start;
     }
@@ -147,7 +143,7 @@ impl Parser<'_> {
         if end > start && self.text[end - 1] == b'\r' {
             end -= 1;
         }
-        self.add_token(start, end, STYLE_COMMENT);
+        self.add_token(start, end, PreviewStyle::Comment);
     }
 
     /// Blanks, line breaks and comments (inside arrays)
@@ -173,7 +169,7 @@ impl Parser<'_> {
         self.pos += if multi { 3 } else { 1 };
         loop {
             if self.at_end() {
-                self.add_token(start, self.text.len(), STYLE_STRING);
+                self.add_token(start, self.text.len(), PreviewStyle::String);
                 if multi && self.cut {
                     self.at_cut = true;
                     return true;
@@ -207,7 +203,7 @@ impl Parser<'_> {
             }
             self.pos += 1;
         }
-        self.add_token(start, self.pos, STYLE_STRING);
+        self.add_token(start, self.pos, PreviewStyle::String);
         true
     }
 
@@ -313,7 +309,7 @@ impl Parser<'_> {
         }
         let word = &self.text[start..self.pos];
         if word == b"true" || word == b"false" {
-            self.add_token(start, self.pos, STYLE_KEYWORD);
+            self.add_token(start, self.pos, PreviewStyle::Keyword);
             return true;
         }
         let number = !word.is_empty()
@@ -323,7 +319,7 @@ impl Parser<'_> {
             self.pos = start;
             return self.fail(&tr("expected a value"));
         }
-        self.add_token(start, self.pos, STYLE_NUMBER);
+        self.add_token(start, self.pos, PreviewStyle::Number);
         true
     }
 
@@ -367,7 +363,7 @@ impl Parser<'_> {
                     while key_end > key_start && (self.text[key_end - 1] == b' ' || self.text[key_end - 1] == b'\t') {
                         key_end -= 1;
                     }
-                    self.add_token(key_start, key_end, STYLE_KEY);
+                    self.add_token(key_start, key_end, PreviewStyle::Key);
                     self.note_path(key_start, &key_path);
                     self.skip_blanks();
                     ok = if !self.at_end() && self.cur() == b'=' { true } else { self.fail(&tr("expected =")) };
@@ -438,11 +434,11 @@ impl Parser<'_> {
             let word = &self.text[start..start + n];
             let keyword = !string && (word == b"true" || word == b"false");
             let style = if string {
-                STYLE_STRING
+                PreviewStyle::String
             } else if keyword {
-                STYLE_KEYWORD
+                PreviewStyle::Keyword
             } else {
-                STYLE_NUMBER
+                PreviewStyle::Number
             };
             let node = tree.add(parent, DataKind::Value, Some(key), Some(path));
             tree.set_value(node, word, style);
@@ -472,9 +468,9 @@ impl Parser<'_> {
         if !self.starts_with(if array { b"]]" } else { b"]" }) {
             return self.fail(&if array { tr("expected ]]") } else { tr("expected ]") });
         }
-        self.add_token(start, name_start, STYLE_KEYWORD);
-        self.add_token(name_start, name_end, STYLE_KEY);
-        self.add_token(self.pos, self.pos + if array { 2 } else { 1 }, STYLE_KEYWORD);
+        self.add_token(start, name_start, PreviewStyle::Keyword);
+        self.add_token(name_start, name_end, PreviewStyle::Key);
+        self.add_token(self.pos, self.pos + if array { 2 } else { 1 }, PreviewStyle::Keyword);
         self.pos += if array { 2 } else { 1 };
 
         // The tables it is not under are closed
@@ -537,7 +533,7 @@ impl Parser<'_> {
         while end > start && (self.text[end - 1] == b' ' || self.text[end - 1] == b'\t') {
             end -= 1;
         }
-        self.add_token(start, end, STYLE_KEY);
+        self.add_token(start, end, PreviewStyle::Key);
         let prefix = section.map_or(Vec::new(), |i| self.open[i].path.clone());
         let path = join_path(&prefix, &parts, 0);
         let under = self.section_row(section).map(|row| self.walk_tables(row, &prefix, &parts, 0, parts.len() - 1));
@@ -671,7 +667,7 @@ pub fn toml_view_append(
     p.outline.print(doc, fold, level);
     if cut {
         // The rest was not read
-        doc.append_styled(STYLE_COMMENT, "…\n".as_bytes());
+        doc.append_styled(PreviewStyle::Comment, "…\n".as_bytes());
     }
     Ok(info)
 }
@@ -684,7 +680,7 @@ fn append_summary(doc: &mut DocWriter, n_tables: c_uint, n_keys: c_uint, note: O
     } else {
         (n_keys, ntr("TOML · %s key\n", "TOML · %s keys\n", n_keys as u64))
     };
-    doc.append_styled(pd::STYLE_DIM, &glib::printf_s(&format, &count_text(n as u64)));
+    doc.append_styled(PreviewStyle::Dim, &glib::printf_s(&format, &count_text(n as u64)));
     if let Some(note) = note {
         doc.note(note);
     }
