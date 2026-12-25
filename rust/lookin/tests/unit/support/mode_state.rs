@@ -31,6 +31,11 @@ impl Planted {
         Planted(Rc::new(RefCell::new(EditorModeState::default())))
     }
 
+    /// The mode state of tab, made by the program
+    pub fn of(tab: &Tab) -> Planted {
+        Planted(mode_state(tab).expect("a mode state"))
+    }
+
     /// Make it the mode state of tab
     pub fn plant(&self, tab: &EditorTab) {
         mode_state_put(tab, self.0.clone());
