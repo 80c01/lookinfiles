@@ -97,7 +97,7 @@ fn read_changes(root: &[u8], max: u32, cancel: &gio::Cancellable) -> Option<(Vec
     }
 }
 
-fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> i32 {
+fn count_changes(root: &[u8], cancel: &gio::Cancellable) -> Option<u32> {
     if vfs_is_remote(root) {
         git_remote_count_changes(root, Some(cancel))
     } else {
@@ -420,8 +420,8 @@ struct ChangesRead {
     changes: Option<Vec<GitChange>>,
     /// some were left out (GIT_CHANGES_MAX)
     more: bool,
-    /// how many changes in all (git_count_changes()), -1: unknown
-    total: i32,
+    /// how many changes in all (git_count_changes()), None: unknown
+    total: Option<u32>,
 }
 
 fn read_thread(root: &[u8], cancel: &gio::Cancellable) -> ChangesRead {
@@ -430,9 +430,9 @@ fn read_thread(root: &[u8], cancel: &gio::Cancellable) -> ChangesRead {
     let changes = read.map(|r| r.0);
     // The list is cut: the button still says how many there are
     let total = match &changes {
-        None => -1,
+        None => None,
         Some(_) if more => count_changes(root, cancel),
-        Some(changes) => changes.len() as i32,
+        Some(changes) => Some(changes.len() as u32),
     };
     ChangesRead { changes, more, total }
 }
@@ -477,7 +477,7 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
         None
     };
     inner.show_summary(summary.as_deref());
-    (inner.counted)(if read.total >= 0 { read.total as u32 } else { files });
+    (inner.counted)(read.total.unwrap_or(files));
     git_commit_box_set_staged(&inner.commit_box, counts[ChangeGroup::Staged as usize]);
 
     let row = inner.row_to_select();
@@ -503,7 +503,7 @@ fn start_count(inner: &Rc<Inner>) {
         let count = gio::spawn_blocking(move || count_changes(&root, &cc)).await;
         // cancelled: a newer count or read, or exit
         let (Ok(count), false, Some(inner)) = (count, c.is_cancelled(), weak.upgrade()) else { return };
-        (inner.counted)(if count >= 0 { count as u32 } else { u32::MAX });
+        (inner.counted)(count.unwrap_or(u32::MAX));
     });
 }
 

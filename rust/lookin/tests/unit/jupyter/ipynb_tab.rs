@@ -242,7 +242,7 @@ fn cells() {
     setup();
     let t = open_tab("doc.ipynb", None, false);
     // Shown again after a run: count, running
-    t.doc.borrow_mut().set_execution_count(3, 7);
+    t.doc.borrow_mut().set_execution_count(3, Some(7));
     ipynb_tab_refresh_cell(&t, 3);
     assert_eq!(prompt_of(&t, 3).as_deref(), Some("In [7]:"));
     t.running.add(key_of(&t, 3));

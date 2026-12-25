@@ -104,19 +104,19 @@ impl<'a> Lines<'a> {
         (s, &self.text[s..e])
     }
 
-    /// Width of the leading blanks (a tab to the next multiple of 8), -1
+    /// Width of the leading blanks (a tab to the next multiple of 8), None
     /// for a blank line
-    fn indent(&self, line: i32) -> i32 {
+    fn indent(&self, line: i32) -> Option<i32> {
         let mut w = 0;
         for &c in self.at(line).1 {
             match c {
                 b' ' => w += 1,
                 b'\t' => w = (w / 8 + 1) * 8,
                 b'\x0c' => {}
-                _ => return w,
+                _ => return Some(w),
             }
         }
-        -1
+        None
     }
 
     /// The line without its leading blanks, and where that starts
@@ -130,7 +130,7 @@ impl<'a> Lines<'a> {
     fn last_filled(&self, after: i32, before: i32) -> i32 {
         let mut i = before - 1;
         while i > after {
-            if self.indent(i) >= 0 {
+            if self.indent(i).is_some() {
                 return i;
             }
             i -= 1;
@@ -152,12 +152,9 @@ fn indent_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
     let n = l.count();
     let mut prev = -1; // last non-blank line
     for i in 0..=n {
-        let d = if i < n { l.indent(i) } else { 0 };
-        if i < n && d < 0 {
-            continue;
-        }
+        let Some(d) = (if i < n { l.indent(i) } else { Some(0) }) else { continue };
         while let Some(&top) = stack.last() {
-            if i < n && l.indent(top) < d {
+            if i < n && l.indent(top) < Some(d) {
                 break;
             }
             add_range(out, top, prev, FoldKind::Region);
@@ -521,14 +518,14 @@ pub fn fold_ranges_innermost(ranges: &[FoldRange], line: i32) -> i32 {
     best
 }
 
-/// The range starting at line (an index of normalized ranges), or -1
-pub fn fold_ranges_starting(items: &[FoldRange], line: i32) -> i32 {
+/// The range starting at line (an index of normalized ranges), if any
+pub fn fold_ranges_starting(items: &[FoldRange], line: i32) -> Option<usize> {
     let (mut lo, mut hi) = (0i64, items.len() as i64 - 1);
     while lo <= hi {
         let mid = (lo + hi) / 2;
         let s = items[mid as usize].start;
         if s == line {
-            return mid as i32;
+            return Some(mid as usize);
         }
         if s < line {
             lo = mid + 1;
@@ -536,7 +533,7 @@ pub fn fold_ranges_starting(items: &[FoldRange], line: i32) -> i32 {
             hi = mid - 1;
         }
     }
-    -1
+    None
 }
 
 #[cfg(test)]

@@ -110,7 +110,7 @@ fn read_changes(fx: &Fixture, max: u32, cancel: Option<&gtk4::gio::Cancellable>,
     read.map(|r| r.0)
 }
 
-fn count(fx: &Fixture, cancel: Option<&gtk4::gio::Cancellable>) -> i32 {
+fn count(fx: &Fixture, cancel: Option<&gtk4::gio::Cancellable>) -> Option<u32> {
     git_count_changes(fx.root().to_bytes(), cancel)
 }
 
@@ -175,7 +175,7 @@ fn groups() {
     assert_eq!(c.added, 2);
 
     // Counted from the status alone: the same number
-    assert_eq!(count(&fx, None), 6);
+    assert_eq!(count(&fx, None), Some(6));
 
     // Groups in order
     for i in 1..len(&changes) {
@@ -204,7 +204,7 @@ fn rename() {
     assert_eq!(c.path.to_str(), Ok("renamed.txt"));
     assert_eq!(c.old_path.as_deref().map(|p| p.to_str().unwrap()), Some("old.txt"));
     unref(changes);
-    assert_eq!(count(&fx, None), 1); // a rename is one change
+    assert_eq!(count(&fx, None), Some(1)); // a rename is one change
 
     let patch = patch_of(&fx.root(), "renamed.txt", ChangeGroup::Staged);
     assert!(patch.is_some());
@@ -269,7 +269,7 @@ fn max() {
     assert_eq!(len(&changes), 2);
     assert!(more);
     unref(changes);
-    assert_eq!(count(&fx, None), 3); // no limit
+    assert_eq!(count(&fx, None), Some(3)); // no limit
     fixture_teardown(fx);
 }
 
@@ -293,7 +293,7 @@ fn not_a_repo() {
     assert!(git_read_changes(t.to_bytes(), 0, None).is_none());
     assert!(git_change_patch(t.to_bytes(), b"x", ChangeGroup::Unstaged).is_none());
     assert!(git_read_changes(b"", 0, None).is_none());
-    assert_eq!(git_count_changes(t.to_bytes(), None), -1);
+    assert_eq!(git_count_changes(t.to_bytes(), None), None);
     let _ = std::fs::remove_dir(&tmp);
 }
 
@@ -303,6 +303,6 @@ fn cancelled() {
     let cancel = gtk4::gio::Cancellable::new();
     gtk4::prelude::CancellableExt::cancel(&cancel);
     assert!(read_changes(&fx, 0, Some(&cancel), None).is_none());
-    assert_eq!(count(&fx, Some(&cancel)), -1);
+    assert_eq!(count(&fx, Some(&cancel)), None);
     fixture_teardown(fx);
 }

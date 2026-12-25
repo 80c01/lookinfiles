@@ -354,12 +354,10 @@ fn apply_ranges(f: &Folds, new_ranges: Vec<FoldRange>) {
     for i in (0..f.n_folded()).rev() {
         let line = folded_list(f, &b)[i].0;
         let ranges = f.ranges();
-        let k = fold_ranges_starting(&ranges, line);
-        if k < 0 {
-            folded_remove(f, &b, i);
+        if let Some(k) = fold_ranges_starting(&ranges, line) {
+            f.folded.borrow_mut()[i].lines = ranges[k].end - ranges[k].start;
         } else {
-            let r = ranges[k as usize];
-            f.folded.borrow_mut()[i].lines = r.end - r.start;
+            folded_remove(f, &b, i);
         }
     }
     refresh(f, &b);
@@ -482,7 +480,7 @@ fn gutter_state(tab: &Tab, line: i32) -> GutterFold {
     if folded_index_at(&f, &b, line).is_some() {
         return GutterFold::Closed;
     }
-    if fold_ranges_starting(&f.ranges.borrow(), line) >= 0 {
+    if fold_ranges_starting(&f.ranges.borrow(), line).is_some() {
         GutterFold::Open
     } else {
         GutterFold::None
@@ -497,11 +495,8 @@ fn gutter_click(view: &gtk4::TextView, tab: &Tab, line: i32) {
         folded_remove(&f, &b, i);
     } else {
         let ranges = f.ranges();
-        let k = fold_ranges_starting(&ranges, line);
-        if k < 0 {
-            return;
-        }
-        fold_range(&f, &b, ranges[k as usize]);
+        let Some(k) = fold_ranges_starting(&ranges, line) else { return };
+        fold_range(&f, &b, ranges[k]);
     }
     refresh(&f, &b);
     view.grab_focus();

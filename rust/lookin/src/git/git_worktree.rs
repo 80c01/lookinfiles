@@ -195,10 +195,10 @@ pub fn git_read_changes(
 }
 
 /// How many changes the work tree at root has (a file staged and changed
-/// again counts twice), -1 when it cannot be read or when cancelled
-pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) -> i32 {
-    let Some(repo) = git_lib_repo(root) else { return -1 };
-    let mut count: i32 = -1;
+/// again counts twice), None when it cannot be read or when cancelled
+pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) -> Option<u32> {
+    let repo = git_lib_repo(root)?;
+    let mut count = None;
     let mut opts = git2::StatusOptions::new();
     opts.show(git2::StatusShow::IndexAndWorkdir)
         .include_untracked(true)
@@ -206,21 +206,22 @@ pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) ->
         .renames_head_to_index(true);
     if !cancelled(cancellable) {
         if let Ok(list) = repo.statuses(Some(&mut opts)) {
-            count = 0;
+            let mut n = 0;
             for e in list.iter() {
                 let status = e.status().bits();
                 if status & STATUS_CONFLICTED != 0 {
-                    count += 1; // one change, not staged
+                    n += 1; // one change, not staged
                     continue;
                 }
-                count += (status & INDEX_FLAGS != 0) as i32;
-                count += (status & WORKDIR_FLAGS != 0) as i32;
+                n += (status & INDEX_FLAGS != 0) as u32;
+                n += (status & WORKDIR_FLAGS != 0) as u32;
             }
+            count = Some(n);
         }
     }
     drop(repo);
     if cancelled(cancellable) {
-        -1
+        None
     } else {
         count
     }

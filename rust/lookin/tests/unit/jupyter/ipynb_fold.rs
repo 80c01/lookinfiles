@@ -280,7 +280,7 @@ fn outputs() {
     let head3 = find_class(parent(outputs_of(&t, 3)), "ipynb-out-head");
     let prompt3 = child(head3.child().unwrap(), 1);
     assert_eq!(label_text(&prompt3), "Out:");
-    t.doc.borrow_mut().set_execution_count(3, 0);
+    t.doc.borrow_mut().set_execution_count(3, Some(0));
     ipynb_fold_refresh_outputs(&t, 3, 2);
     assert_eq!(label_text(&prompt3), "Out [0]:");
     take_calls();

@@ -175,8 +175,7 @@ fn collect_path(
         .iter()
         .filter_map(|e| {
             let name = e.name.as_bytes();
-            let score = folder_complete::name_score(name, prefix);
-            (score >= 0).then(|| {
+            folder_complete::name_score(name, prefix).map(|score| {
                 let key = glib::CollationKey::from(String::from_utf8_lossy(name));
                 (score, s.kind == PathSuggest::Programs && !e.dir && folder_complete::is_python(name), e, key)
             })

@@ -107,7 +107,7 @@ fn movie() {
     spin(50);
     click(&items[0]);
     spin(50);
-    assert_eq!(media_player_get_track(&stream, MediaTrack::Subtitle), -1);
+    assert_eq!(media_player_get_track(&stream, MediaTrack::Subtitle), None);
     poll_label(subs, "Subtitles: Off");
     assert!(!visible(subs.popover().unwrap()));
     let items = items_of(subs);
@@ -118,7 +118,7 @@ fn movie() {
     assert!(has_class(&items[0], "menu-item-current"));
     assert_eq!(items[1].label().as_deref(), Some("French - Commentary"));
     click(&items[1]);
-    assert_eq!(media_player_get_track(&stream, MediaTrack::Audio), 1);
+    assert_eq!(media_player_get_track(&stream, MediaTrack::Audio), Some(1));
     poll_label(audio, "Audio: French - Commentary");
     // A change made elsewhere followed
     stream.play();

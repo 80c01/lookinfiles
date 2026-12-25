@@ -33,11 +33,10 @@ fn selected_run(t: &IpynbTab) -> Option<(u32, u32)> {
         return None;
     }
     let anchor = t.doc.borrow().find_cell(t.anchor.get());
-    if anchor < 0 {
+    let Some(anchor) = anchor else {
         t.anchor.set(0);
         return None;
-    }
-    let anchor = anchor as u32;
+    };
     Some((anchor.min(t.current.get()), anchor.max(t.current.get())))
 }
 
@@ -208,8 +207,8 @@ pub fn ipynb_select_undo_delete(t: &IpynbTab) {
     if t.deleted_merged.get() != 0 {
         // The merged cell gives way to the cells it was made of
         let merged = t.doc.borrow().find_cell(t.deleted_merged.get());
-        if merged >= 0 {
-            at = merged as u32;
+        if let Some(merged) = merged {
+            at = merged;
             t.doc.borrow_mut().remove_cell(at);
         }
         t.deleted_merged.set(0);

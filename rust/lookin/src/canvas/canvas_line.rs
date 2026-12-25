@@ -88,18 +88,16 @@ pub fn canvas_line_handle_at(it: Option<&CanvasItem>, x: f64, y: f64) -> (i32, b
     (best, best_mid)
 }
 
-/// A new point in the middle of segment i; returns its index (-1: none)
-pub fn canvas_line_insert_point(it: Option<&mut CanvasItem>, segment: u32) -> i32 {
-    let Some(mut pts) = canvas_draw_get_points(it.as_deref()) else {
-        return -1;
-    };
+/// A new point in the middle of segment i; returns its index (None: no such segment)
+pub fn canvas_line_insert_point(it: Option<&mut CanvasItem>, segment: u32) -> Option<i32> {
+    let mut pts = canvas_draw_get_points(it.as_deref())?;
     if segment as usize + 1 >= pts.len() {
-        return -1;
+        return None;
     }
     let (x, y) = canvas_curve_point(&canvas_points_xy(&pts), segment, 0.5).unwrap_or((0.0, 0.0));
     pts.insert(segment as usize + 1, CanvasPoint { x, y });
     canvas_draw_set_points(it, &pts);
-    segment as i32 + 1
+    Some(segment as i32 + 1)
 }
 
 /// Remove point i, not an end; false if there is none to remove

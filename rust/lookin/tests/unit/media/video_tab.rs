@@ -132,7 +132,7 @@ fn has_tracks(s: &MediaFile) -> bool {
     media_player_track_labels(s.upcast_ref(), MediaTrack::Audio).is_some_and(|l| l.len() == 2)
 }
 
-fn track(s: &MediaFile, kind: MediaTrack) -> i32 {
+fn track(s: &MediaFile, kind: MediaTrack) -> Option<i32> {
     media_player_get_track(s.upcast_ref(), kind)
 }
 
@@ -409,7 +409,7 @@ fn keys(f: &Fixture) {
     assert!(poll_until(has_tracks, s));
     let audio = track(s, MediaTrack::Audio);
     assert!(key(root, gdk::GDK_KEY_a, 0));
-    assert_eq!(track(s, MediaTrack::Audio), (audio + 1) % 2);
+    assert_eq!(track(s, MediaTrack::Audio), audio.map(|a| (a + 1) % 2));
     let sub_before = track(s, MediaTrack::Subtitle);
     assert!(key(root, gdk::GDK_KEY_s, 0));
     assert!(poll_until(|s| track(s, MediaTrack::Subtitle) != sub_before, s));

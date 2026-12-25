@@ -171,16 +171,14 @@ pub fn git_remote_read_changes(
 }
 
 /// How many changes the work tree at top on a remote machine has, as
-/// git_count_changes() counts them; -1 when unknown
-pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> i32 {
-    let Some(out) = run(
+/// git_count_changes() counts them; None when unknown
+pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> Option<u32> {
+    let out = run(
         top,
         b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
         cancel,
-    ) else {
-        return -1;
-    };
-    git_remote_parse_changes(&out, 0).0.len() as i32
+    )?;
+    Some(git_remote_parse_changes(&out, 0).0.len() as u32)
 }
 
 fn patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {

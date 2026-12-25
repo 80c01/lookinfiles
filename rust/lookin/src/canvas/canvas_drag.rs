@@ -234,10 +234,8 @@ fn point_begin(p: &CanvasPage, it: &CanvasItemRef, x: f64, y: f64) -> bool {
     let before = canvas_page_state(p);
     p.drag.borrow_mut().before = Some(before);
     if middle {
-        index = canvas_line_insert_point(Some(&mut it.borrow_mut()), index as u32);
-    }
-    if index < 0 {
-        return false;
+        let Some(added) = canvas_line_insert_point(Some(&mut it.borrow_mut()), index as u32) else { return false };
+        index = added;
     }
     let points = canvas_draw_get_points(Some(&it.borrow()));
     let mut d = p.drag.borrow_mut();

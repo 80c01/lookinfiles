@@ -18,10 +18,10 @@ struct TrackMenu {
     buttons: [gtk4::MenuButton; 2],
 }
 
-fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: MediaTrack, index: i32, label: &str, current: i32) {
+fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: MediaTrack, index: i32, label: &str, current: bool) {
     let item = gtk4::Button::with_label(label);
     item.add_css_class("flat");
-    if index == current {
+    if current {
         item.add_css_class("menu-item-current");
     }
     if let Some(text) = item.child().and_downcast::<gtk4::Label>() {
@@ -47,7 +47,7 @@ fn refresh_kind(tm: &Rc<TrackMenu>, kind: MediaTrack) {
         return;
     }
     let current = media_player_get_track(&tm.stream, kind);
-    let name = match usize::try_from(current).ok().and_then(|c| labels.get(c)) {
+    let name = match current.and_then(|c| usize::try_from(c).ok()).and_then(|c| labels.get(c)) {
         Some(label) => label.as_str(),
         None if audio => "-",
         None => "Off",
@@ -57,10 +57,10 @@ fn refresh_kind(tm: &Rc<TrackMenu>, kind: MediaTrack) {
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
     if !audio {
-        add_item(tm, &bx, kind, -1, "Off", current);
+        add_item(tm, &bx, kind, -1, "Off", current.is_none());
     }
     for (i, label) in labels.iter().enumerate() {
-        add_item(tm, &bx, kind, i as i32, label, current);
+        add_item(tm, &bx, kind, i as i32, label, current == Some(i as i32));
     }
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);

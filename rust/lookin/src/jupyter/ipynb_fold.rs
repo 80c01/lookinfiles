@@ -415,7 +415,7 @@ pub fn ipynb_fold_refresh_outputs(t: &IpynbTab, index: u32, n_outputs: u32) {
     point(&parts.arrow, folded);
     parts.head.set_tooltip_text(Some(&s(if folded { tr("Show Outputs") } else { tr("Hide Outputs") })));
     let count = t.doc.borrow().execution_count(index);
-    parts.prompt.set_text(&if count >= 0 { format!("Out [{count}]:") } else { "Out:".to_owned() });
+    parts.prompt.set_text(&count.map_or_else(|| "Out:".to_owned(), |n| format!("Out [{n}]:")));
     if folded {
         parts.note.set_text(&counted("%u output hidden", "%u outputs hidden", n_outputs));
     }

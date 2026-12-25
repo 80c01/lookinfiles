@@ -34,7 +34,7 @@ fn column_name(i: u32) -> Option<String> {
     String::from_utf8(spreadsheet_column_name(i)).ok()
 }
 
-fn column_index(r: &str) -> i32 {
+fn column_index(r: &str) -> Option<i32> {
     spreadsheet_column_index(r.as_bytes())
 }
 
@@ -43,9 +43,9 @@ fn columns() {
     assert_eq!(column_name(25).as_deref(), Some("Z"));
     assert_eq!(column_name(26).as_deref(), Some("AA"));
     assert_eq!(column_name(77).as_deref(), Some("BZ"));
-    assert_eq!(column_index("C12"), 2);
-    assert_eq!(column_index("AA1"), 26);
-    assert_eq!(column_index("1"), -1);
+    assert_eq!(column_index("C12"), Some(2));
+    assert_eq!(column_index("AA1"), Some(26));
+    assert_eq!(column_index("1"), None);
 }
 
 fn check_format(v: f64, id: u32, code: Option<&str>, expected: &str) {

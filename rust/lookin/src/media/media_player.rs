@@ -1099,23 +1099,23 @@ mod player {
         embedded_text_streams(p).0.len() as i32
     }
 
-    pub fn get_track(player: &MediaPlayer, kind: MediaTrack) -> i32 {
+    pub fn get_track(player: &MediaPlayer, kind: MediaTrack) -> Option<i32> {
         let p = player.imp();
         if !player.is_prepared() {
-            return -1;
+            return None;
         }
         if kind == MediaTrack::Audio {
             let n = n_streams(p, "n-audio");
             let cur = match playbin(p) {
-                Some(playbin) if n > 0 => playbin.property::<i32>("current-audio"),
-                _ => -1,
+                Some(playbin) if n > 0 => playbin.property::<i32>("current-audio").max(0),
+                _ => 0,
             };
-            return if cur.max(0) < n { cur.max(0) } else { -1 };
+            return (cur < n).then_some(cur);
         }
         if p.sel_file.get() >= 0 {
-            return n_embedded_text(p) + p.sel_file.get();
+            return Some(n_embedded_text(p) + p.sel_file.get());
         }
-        p.sel_embedded.get()
+        Some(p.sel_embedded.get()).filter(|&i| i >= 0)
     }
 
     pub fn set_track(player: &MediaPlayer, kind: MediaTrack, index: i32) {
@@ -1182,16 +1182,16 @@ pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: MediaTrack) -
     }
 }
 
-/// Index of the current track of kind in the labels; -1 for none
-pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> i32 {
+/// Index of the current track of kind in the labels; None for none
+pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> Option<i32> {
     #[cfg(have_gstreamer)]
     {
-        player_of(stream).map_or(-1, |p| player::get_track(p, kind))
+        player_of(stream).and_then(|p| player::get_track(p, kind))
     }
     #[cfg(not(have_gstreamer))]
     {
         let _ = (stream, kind);
-        -1
+        None
     }
 }
 
@@ -1223,17 +1223,17 @@ pub fn media_player_subtitle(stream: &gtk4::MediaStream) -> Option<String> {
 /// "off" after the last. False when there is nothing to change.
 pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> bool {
     let n = media_player_track_labels(stream, kind).map_or(0, |l| l.len() as i32);
-    let cur = media_player_get_track(stream, kind);
+    let next = media_player_get_track(stream, kind).map_or(0, |cur| cur + 1);
     if kind == MediaTrack::Audio {
         if n < 2 {
             return false;
         }
-        media_player_set_track(stream, kind, (cur + 1) % n);
+        media_player_set_track(stream, kind, next % n);
     } else {
         if n < 1 {
             return false;
         }
-        media_player_set_track(stream, kind, if cur + 1 < n { cur + 1 } else { -1 });
+        media_player_set_track(stream, kind, if next < n { next } else { -1 });
     }
     true
 }

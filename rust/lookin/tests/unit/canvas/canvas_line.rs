@@ -204,7 +204,7 @@ fn middle_of(x: &CanvasItemRef, i: u32) -> (f64, f64) {
     curve_mid(&pts, i)
 }
 
-fn insert(x: Option<&CanvasItemRef>, seg: u32) -> i32 {
+fn insert(x: Option<&CanvasItemRef>, seg: u32) -> Option<i32> {
     let mut b = x.map(|x| x.borrow_mut());
     canvas_line_insert_point(b.as_deref_mut(), seg)
 }
@@ -221,17 +221,17 @@ fn insert_remove() {
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 140.0];
     let x = item_init(&fixed, ShapeKind::Line, &XY);
-    assert_eq!(insert(Some(&x), 1), -1);
-    assert_eq!(insert(Some(&x), 0), 1);
+    assert_eq!(insert(Some(&x), 1), None);
+    assert_eq!(insert(Some(&x), 0), Some(1));
     let three = [100.0, 100.0, 200.0, 120.0, 300.0, 140.0];
     assert_points(&x, &three);
     let mut four = [100.0, 100.0, 200.0, 120.0, 0.0, 0.0, 300.0, 140.0];
     (four[4], four[5]) = middle_of(&x, 1);
-    assert_eq!(insert(Some(&x), 1), 2);
+    assert_eq!(insert(Some(&x), 1), Some(2));
     assert_points(&x, &four);
-    assert_eq!(insert(Some(&x), 3), -1);
-    assert_eq!(insert(Some(&x), 1000), -1);
-    assert_eq!(insert(None, 0), -1);
+    assert_eq!(insert(Some(&x), 3), None);
+    assert_eq!(insert(Some(&x), 1000), None);
+    assert_eq!(insert(None, 0), None);
     assert_points(&x, &four);
     // The ends stay
     assert!(!remove(Some(&x), 0));

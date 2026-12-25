@@ -133,22 +133,22 @@ pub fn spreadsheet_column_name(index: u32) -> Vec<u8> {
     column_name(index)
 }
 
-fn column_index(r: &[u8]) -> i32 {
+fn column_index(r: &[u8]) -> Option<i32> {
     if !r.first().is_some_and(|c| c.is_ascii_alphabetic()) {
-        return -1;
+        return None;
     }
     let mut col = 0;
     for &c in r.iter().take_while(|c| c.is_ascii_alphabetic()) {
         col = col * 26 + (c.to_ascii_uppercase() - b'A' + 1) as i32;
         if col > 16384 {
-            return -1;
+            return None;
         }
     }
-    col - 1
+    Some(col - 1)
 }
 
 /// The column index of a cell reference ("C12" -> 2), -1 when there is none
-pub fn spreadsheet_column_index(r: &[u8]) -> i32 {
+pub fn spreadsheet_column_index(r: &[u8]) -> Option<i32> {
     column_index(glib::until_nul(r))
 }
 
@@ -545,7 +545,7 @@ impl MarkupHandler for SheetParse<'_> {
                 self.next_col = 0;
             }
             b"c" => {
-                self.col = xml_attr(attrs, b"r").map_or(self.next_col, column_index);
+                self.col = xml_attr(attrs, b"r").map_or(self.next_col, |r| column_index(r).unwrap_or(-1));
                 self.kind = xml_attr(attrs, b"t").map(|t| t.to_vec());
                 self.style = xml_attr(attrs, b"s").map_or(-1, glib::atoi);
                 self.value.clear();
@@ -969,9 +969,9 @@ mod tests {
         assert_eq!(column_name(0), b"A");
         assert_eq!(column_name(25), b"Z");
         assert_eq!(column_name(26), b"AA");
-        assert_eq!(column_index(b"C12"), 2);
-        assert_eq!(column_index(b"aa1"), 26);
-        assert_eq!(column_index(b"1"), -1);
+        assert_eq!(column_index(b"C12"), Some(2));
+        assert_eq!(column_index(b"aa1"), Some(26));
+        assert_eq!(column_index(b"1"), None);
     }
 
     #[test]

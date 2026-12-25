@@ -415,16 +415,16 @@ impl IpynbDoc {
         }
     }
 
-    /// The execution count of the cell at index, -1 for none
-    pub fn execution_count(&self, index: u32) -> i32 {
+    /// The execution count of the cell at index, if any
+    pub fn execution_count(&self, index: u32) -> Option<i32> {
         match get(self.cell(index), b"execution_count") {
             Some(n)
                 if n.kind == NodeType::Raw
                     && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) =>
             {
-                glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as i32
+                Some(glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as i32)
             }
-            _ => -1,
+            _ => None,
         }
     }
 }
@@ -642,21 +642,21 @@ impl IpynbDoc {
         }
     }
 
-    /// The index of the cell with key, -1 when none has it
-    pub fn find_cell(&self, key: u32) -> i32 {
+    /// The index of the cell with key, None when none has it
+    pub fn find_cell(&self, key: u32) -> Option<u32> {
         if key == 0 {
-            return -1;
+            return None;
         }
         let cells = self.cells().map_or(&[][..], |c| &c.children[..]);
-        cells.iter().position(|c| c.cell_key == key).map_or(-1, |i| i as i32)
+        cells.iter().position(|c| c.cell_key == key).map(|i| i as u32)
     }
 
     /// The execution count of the code cell at index (-1: none)
-    pub fn set_execution_count(&mut self, index: u32, count: i32) {
+    pub fn set_execution_count(&mut self, index: u32, count: Option<i32>) {
         if self.cell(index).is_none() || self.cell_type(index) != CellKind::Code {
             return;
         }
-        let text = if count >= 0 { count.to_string().into_bytes() } else { b"null".to_vec() };
+        let text = count.map_or_else(|| b"null".to_vec(), |n| n.to_string().into_bytes());
         self.cell_mut(index).expect("checked above").set(b"execution_count", node_new(NodeType::Raw, Some(&text)));
     }
 }

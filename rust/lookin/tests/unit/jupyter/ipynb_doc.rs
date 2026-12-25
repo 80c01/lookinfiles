@@ -79,11 +79,11 @@ impl Nb {
     fn set_type(&self, i: u32, t: CellKind) {
         self.doc_mut().set_type(i, t);
     }
-    fn count(&self, i: u32) -> i32 {
+    fn count(&self, i: u32) -> Option<i32> {
         self.doc().execution_count(i)
     }
     fn set_count(&self, i: u32, n: i32) {
-        self.doc_mut().set_execution_count(i, n);
+        self.doc_mut().set_execution_count(i, Some(n).filter(|&n| n >= 0));
     }
     fn outputs(&self, i: u32, max_lines: u32) -> Outputs {
         Outputs(ipynb_doc_cell_outputs(&self.doc(), i, max_lines))
@@ -94,7 +94,7 @@ impl Nb {
     fn key(&self, i: u32) -> u32 {
         self.doc().cell_key(i)
     }
-    fn find(&self, key: u32) -> i32 {
+    fn find(&self, key: u32) -> Option<u32> {
         self.doc().find_cell(key)
     }
     fn move_cell(&self, from: u32, to: u32) {
@@ -149,8 +149,8 @@ fn read_cells() {
     assert_eq!(doc.cell_type(0), CellKind::Markdown);
     assert_eq!(doc.cell_type(1), CellKind::Code);
     assert_eq!(doc.source(0).as_deref(), Some("# Titre é\n\"quoted\" \\ tab\there"));
-    assert_eq!(doc.count(0), -1);
-    assert_eq!(doc.count(1), 3);
+    assert_eq!(doc.count(0), None);
+    assert_eq!(doc.count(1), Some(3));
 
     let outs = doc.outputs(1, 0);
     assert_eq!(outs.len(), 3);
@@ -193,7 +193,7 @@ fn cells_and_outputs() {
     {
         assert!(doc.doc_mut().clear_outputs(u32::MAX));
         assert!(!doc.doc_mut().clear_outputs(1));
-        assert_eq!(doc.count(1), -1);
+        assert_eq!(doc.count(1), None);
         assert_eq!(doc.outputs(1, 0).len(), 0);
 
         let at = doc.insert(99, CellKind::Raw);
@@ -322,15 +322,15 @@ fn keys() {
     assert_ne!(k0, k1);
     assert_eq!(doc.key(9), 0);
     let k2 = doc.key(doc.insert(0, CellKind::Code));
-    assert_eq!(doc.find(k1), 2);
+    assert_eq!(doc.find(k1), Some(2));
     doc.move_cell(2, 0);
-    assert_eq!(doc.find(k1), 0);
-    assert_eq!(doc.find(k2), 1);
+    assert_eq!(doc.find(k1), Some(0));
+    assert_eq!(doc.find(k2), Some(1));
     let cell = doc.take(0).expect("a cell");
-    assert_eq!(doc.find(k1), -1);
+    assert_eq!(doc.find(k1), None);
     doc.put(2, cell);
-    assert_eq!(doc.find(k1), 2);
-    assert_eq!(doc.find(0), -1);
+    assert_eq!(doc.find(k1), Some(2));
+    assert_eq!(doc.find(0), None);
 }
 
 fn split_source(s: &str, start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
@@ -366,9 +366,9 @@ fn split() {
     assert_eq!(doc.source(0).as_deref(), Some("x = 1"));
     assert_eq!(doc.source(1).as_deref(), Some("y = 2"));
     assert_eq!(doc.cell_type(0), CellKind::Code);
-    assert_eq!(doc.count(0), -1);
-    assert_eq!(doc.count(1), 3);
-    assert_eq!(doc.find(key), 1);
+    assert_eq!(doc.count(0), None);
+    assert_eq!(doc.count(1), Some(3));
+    assert_eq!(doc.find(key), Some(1));
 }
 
 /// The source of the cell at index is expected
@@ -390,7 +390,7 @@ fn copy_paste() {
     }
     assert_eq!(doc.n_cells(), 3);
     assert_source(&doc, 2, "x = 1");
-    assert_eq!(doc.count(1), 4);
+    assert_eq!(doc.count(1), Some(4));
     assert_eq!(doc.key(0), key);
     assert_ne!(doc.key(1), key);
     assert_ne!(doc.key(2), doc.key(1));
@@ -413,7 +413,7 @@ fn copy_paste() {
         doc.doc_mut().remove_cell(0);
         doc.put(0, copy);
     }
-    assert_eq!(doc.find(key), 0);
+    assert_eq!(doc.find(key), Some(0));
 }
 
 fn merge_cells(doc: &Nb, first: u32, last: u32) -> bool {
@@ -435,7 +435,7 @@ fn merge() {
     assert_source(&doc, 0, "a = 1\n\nb = 2");
     assert_source(&doc, 1, "c");
     assert_eq!(doc.cell_type(0), CellKind::Code);
-    assert_eq!(doc.count(0), -1);
+    assert_eq!(doc.count(0), None);
     assert_eq!(doc.key(0), key);
     drop(doc);
 
@@ -468,7 +468,7 @@ fn append_outputs() {
     assert!(doc.append_output(0, s2));
     assert!(doc.append_output(0, r));
     doc.set_count(0, 4);
-    assert_eq!(doc.count(0), 4);
+    assert_eq!(doc.count(0), Some(4));
     {
         let outs = doc.outputs(0, 0);
         assert_eq!(outs.len(), 2);

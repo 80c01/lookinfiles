@@ -83,7 +83,7 @@ fn in_group(fx: &Fixture, path: &str, group: ChangeGroup) -> i32 {
     changes.iter().filter(|c: &&GitChange| c.group == group && c.path.to_str() == Ok(path)).count() as i32
 }
 
-fn n_changes(fx: &Fixture) -> i32 {
+fn n_changes(fx: &Fixture) -> Option<u32> {
     let r = fx.root();
     git_count_changes(r.to_bytes(), None)
 }
@@ -192,7 +192,7 @@ fn first_commit() {
     error.assert_none();
     assert!(id.is_some());
     assert_eq!(head_message(&fx).as_deref(), Some("  First\n\nbody"));
-    assert_eq!(n_changes(&fx), 1); // a.txt, untracked
+    assert_eq!(n_changes(&fx), Some(1)); // a.txt, untracked
     fixture_teardown(fx);
 }
 
@@ -202,7 +202,7 @@ fn stage_unstage_discard() {
     fx.put("gone.txt", "bye\n");
     let all = ["a.txt", "gone.txt"];
     commit_all(&fx, &all, "init");
-    assert_eq!(n_changes(&fx), 0);
+    assert_eq!(n_changes(&fx), Some(0));
 
     fx.put("a.txt", "two\n");
     fx.drop_file("gone.txt");
@@ -226,7 +226,7 @@ fn stage_unstage_discard() {
     assert_eq!(fx.get("a.txt").as_deref(), Some("one\n"));
     assert_eq!(fx.get("gone.txt").as_deref(), Some("bye\n"));
     assert_eq!(in_group(&fx, "new.txt", ChangeGroup::Untracked), 1);
-    assert_eq!(n_changes(&fx), 1);
+    assert_eq!(n_changes(&fx), Some(1));
 
     // Discard keeps what is staged
     fx.put("a.txt", "staged\n");
@@ -301,7 +301,7 @@ fn amend() {
     let _id = commit(&fx, "second, amended", true, &mut error);
     error.assert_none();
     assert_eq!(head_message(&fx).as_deref(), Some("second, amended"));
-    assert_eq!(n_changes(&fx), 0);
+    assert_eq!(n_changes(&fx), Some(0));
 
     // Two commits still: the amended one's parent is the first
     {

@@ -385,7 +385,7 @@ fn set_prompt(t: &IpynbTab, index: u32, label: &gtk4::Label) {
     };
     let prompt = if t.running.contains(key) {
         "In [*]:".to_owned()
-    } else if count >= 0 {
+    } else if let Some(count) = count {
         format!("In [{count}]:")
     } else {
         "In [ ]:".to_owned()

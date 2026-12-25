@@ -38,7 +38,7 @@ struct PreviewSync {
     /// The place below is kept for the next preview of path
     restore: Cell<bool>,
     /// Source line at the top of the view, or -1
-    restore_line: Cell<i32>,
+    restore_line: Cell<Option<i32>>,
     /// Else the offset at the top
     restore_offset: Cell<i32>,
     /// Pixels from the top of that line to the top of the view
@@ -86,7 +86,7 @@ impl PreviewSync {
             first_line: Cell::new(-1),
             keep: Cell::new(false),
             restore: Cell::new(false),
-            restore_line: Cell::new(0),
+            restore_line: Cell::new(None),
             restore_offset: Cell::new(0),
             restore_delta: Cell::new(0),
             idle: RefCell::new(None),
@@ -165,26 +165,26 @@ fn iter_at_line(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-/// Offset in the preview of source line line, -1 if the preview has no lines
-fn line_offset(app: App, s: &PreviewSync, line: i32) -> i32 {
+/// Offset in the preview of source line line, None if the preview has no lines
+fn line_offset(app: App, s: &PreviewSync, line: i32) -> Option<i32> {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
     if s.first_line.get() < 0 || !app.buffer.is_set() {
-        return -1;
+        return None;
     }
-    iter_at_line(&buffer(app), s.first_line.get().wrapping_add(line)).offset()
+    Some(iter_at_line(&buffer(app), s.first_line.get().wrapping_add(line)).offset())
 }
 
-/// Source line at offset of the preview, -1 if the preview has no lines
-fn offset_line(app: App, s: &PreviewSync, offset: i32) -> i32 {
+/// Source line at offset of the preview, None if the preview has no lines
+fn offset_line(app: App, s: &PreviewSync, offset: i32) -> Option<i32> {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
     if s.first_line.get() < 0 || !app.buffer.is_set() {
-        return -1;
+        return None;
     }
-    (iter_at_offset(&buffer(app), offset).line() - s.first_line.get()).max(0)
+    Some((iter_at_offset(&buffer(app), offset).line() - s.first_line.get()).max(0))
 }
 
 /// Scroll the view to the mark at once, with the heights of the lines known
@@ -378,10 +378,7 @@ fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> 
 /// the cursor in the editor; false if the preview has no lines
 fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) -> bool {
     let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
-    let offset = line_offset(app, s, cursor.line());
-    if offset < 0 {
-        return false;
-    }
+    let Some(offset) = line_offset(app, s, cursor.line()) else { return false };
     if offset == s.synced_offset.get() {
         return true; // same block (a paragraph is one point)
     }
@@ -470,8 +467,7 @@ fn scroll_when_shown(app: App) {
     if s.goto_scroll.get() {
         s.goto_scroll.set(false);
         s.restore.set(false);
-        let offset = line_offset(app, s, s.goto_line.get());
-        if offset >= 0 {
+        if let Some(offset) = line_offset(app, s, s.goto_line.get()) {
             scroll_settled(app, s, offset, GOTO_ALIGN, -1);
         }
         return;
@@ -483,8 +479,8 @@ fn scroll_when_shown(app: App) {
             && tab.view.is_mapped()
     });
     if s.restore.get() {
-        let offset = if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { -1 };
-        scroll_settled(app, s, if offset >= 0 { offset } else { s.restore_offset.get() }, 0.0, s.restore_delta.get());
+        let offset = s.restore_line.get().and_then(|line| line_offset(app, s, line));
+        scroll_settled(app, s, offset.unwrap_or(s.restore_offset.get()), 0.0, s.restore_delta.get());
     } else if editing {
         if let Some(tab) = &tab {
             scroll_to_cursor(app, s, tab, true);
@@ -531,9 +527,8 @@ pub fn preview_sync_loading(app: App, path: &[u8]) {
     s.restore_offset.set(top.offset());
     s.restore_line.set(offset_line(app, s, s.restore_offset.get()));
     // The place within the line kept (a paragraph, a PDF page)
-    let anchor =
-        if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { s.restore_offset.get() };
-    let iter = iter_at_offset(&buffer(app), if anchor >= 0 { anchor } else { s.restore_offset.get() });
+    let anchor = s.restore_line.get().and_then(|line| line_offset(app, s, line));
+    let iter = iter_at_offset(&buffer(app), anchor.unwrap_or(s.restore_offset.get()));
     let (y, _) = view.line_yrange(&iter);
     s.restore_delta.set((visible.y() - y).max(0));
     s.restore.set(true);

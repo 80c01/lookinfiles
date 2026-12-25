@@ -64,26 +64,21 @@ fn is_web_entry(entry: &[u8]) -> bool {
 }
 
 /// Index of path (a file, the directory of a Canvas note, or the address
-/// of a browser tab) in the list, added when new; -1 when it is not saved
+/// of a browser tab) in the list, added when new; None when it is not saved
 /// (in-memory buffers)
-fn file_index(c: &Capture, path: Option<&[u8]>) -> i32 {
-    let Some(path) = path.filter(|p| crate::glib::path_from_bytes(p).is_absolute() || is_web_entry(p)) else {
-        return -1;
-    };
+fn file_index(c: &Capture, path: Option<&[u8]>) -> Option<u32> {
+    let path = path.filter(|p| crate::glib::path_from_bytes(p).is_absolute() || is_web_entry(p))?;
     let mut files = c.files.borrow_mut();
     if let Some(i) = files.iter().position(|f| f == path) {
-        return i as i32;
+        return Some(i as u32);
     }
     files.push(path.to_vec());
-    files.len() as i32 - 1
+    Some(files.len() as u32 - 1)
 }
 
 fn add_path(c: &Capture, node: &mut TabTreeNode, path: Option<&[u8]>, current: bool, focused: bool) {
-    let index = file_index(c, path);
-    if index < 0 {
-        return;
-    }
-    let pos = tab_tree_notebook_add(node, index as u32) as i32;
+    let Some(index) = file_index(c, path) else { return };
+    let pos = tab_tree_notebook_add(node, index) as i32;
     if current {
         node.current = pos;
     }

@@ -189,7 +189,7 @@ fn run() {
     ipynb_run_cell(&t, 1);
     wait_idle(&t);
     assert_eq!(state_of(&t, 1, Some("✗")), IPYNB_RUN_ERROR);
-    assert_eq!(t.doc.borrow().execution_count(1), 2);
+    assert_eq!(t.doc.borrow().execution_count(1), Some(2));
     // A Markdown cell is not sent; out of range: nothing
     ipynb_run_cell(&t, 2);
     ipynb_run_cell(&t, 9);
@@ -221,14 +221,14 @@ fn run_from() {
     // Run All: every code cell, in order
     click(first(parent(&kernel_button)));
     wait_idle(&t);
-    assert_eq!(t.doc.borrow().execution_count(0), 1);
-    assert_eq!(t.doc.borrow().execution_count(1), 2);
-    assert_eq!(t.doc.borrow().execution_count(3), 3);
+    assert_eq!(t.doc.borrow().execution_count(0), Some(1));
+    assert_eq!(t.doc.borrow().execution_count(1), Some(2));
+    assert_eq!(t.doc.borrow().execution_count(3), Some(3));
     // From the second: its outputs cleared first, the first left
     ipynb_run_from(&t, 3);
     wait_idle(&t);
-    assert_eq!(t.doc.borrow().execution_count(0), 1);
-    assert_eq!(t.doc.borrow().execution_count(3), 4);
+    assert_eq!(t.doc.borrow().execution_count(0), Some(1));
+    assert_eq!(t.doc.borrow().execution_count(3), Some(4));
     let json = json_of(&t);
     assert!(!has(json.as_deref(), "out 3"));
     assert!(has(json.as_deref(), "out 4"));

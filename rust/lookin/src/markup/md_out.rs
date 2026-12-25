@@ -217,12 +217,12 @@ fn last_at_or_before(sources: &[MdSource], key: impl Fn(&MdSource) -> i32, value
     sources.get(after.saturating_sub(1)).copied()
 }
 
-/// The offset where source line line is shown, or -1
-pub fn md_source_offset(sources: &[MdSource], line: i32) -> i32 {
-    last_at_or_before(sources, |s| s.line, line).map_or(-1, |s| s.offset)
+/// The offset where source line line is shown, if any
+pub fn md_source_offset(sources: &[MdSource], line: i32) -> Option<i32> {
+    last_at_or_before(sources, |s| s.line, line).map(|s| s.offset)
 }
 
-/// The source line shown at offset, or -1
-pub fn md_source_line(sources: &[MdSource], offset: i32) -> i32 {
-    last_at_or_before(sources, |s| s.offset, offset).map_or(-1, |s| s.line)
+/// The source line shown at offset, if any
+pub fn md_source_line(sources: &[MdSource], offset: i32) -> Option<i32> {
+    last_at_or_before(sources, |s| s.offset, offset).map(|s| s.line)
 }

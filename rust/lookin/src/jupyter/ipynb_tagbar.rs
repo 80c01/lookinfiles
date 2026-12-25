@@ -91,10 +91,9 @@ fn tagbar_of(t: &IpynbTab) -> Option<Rc<IpynbTagbar>> {
 fn on_scroll_idle(tb: &IpynbTagbar) {
     tb.scroll_source.take();
     let Some(t) = tb.tab() else { return };
-    let index = t.doc.borrow().find_cell(tb.scroll_key.get());
-    if index < 0 {
+    let Some(index) = t.doc.borrow().find_cell(tb.scroll_key.get()) else {
         return;
-    }
+    };
     let (Some(view), Some(cells_box), Some(scroll)) = (t.views.at(index as usize), t.cells_box.opt(), t.scroll.opt())
     else {
         return;

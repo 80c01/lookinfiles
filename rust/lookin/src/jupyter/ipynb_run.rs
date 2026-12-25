@@ -74,8 +74,8 @@ fn on_timing_tick(t: &IpynbTab) -> glib::ControlFlow {
     let running: Vec<u32> = t.timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
     for &key in &running {
         let index = t.doc.borrow().find_cell(key);
-        if index >= 0 {
-            ipynb_tab_refresh_time(t, index as u32);
+        if let Some(index) = index {
+            ipynb_tab_refresh_time(t, index);
         }
     }
     if running.is_empty() {
@@ -213,8 +213,8 @@ fn queue_refresh(t: &IpynbTab, key: u32) {
         t.refresh_source.forget();
         for key in t.stale.take() {
             let index = t.doc.borrow().find_cell(key);
-            if index >= 0 {
-                ipynb_tab_refresh_cell(&t, index as u32);
+            if let Some(index) = index {
+                ipynb_tab_refresh_cell(&t, index);
             }
         }
     }));
@@ -318,11 +318,8 @@ fn on_failed(t: &IpynbTab, code: &[u8], message: &[u8]) {
 }
 
 fn on_execute_input(t: &IpynbTab, key: u32, count: i32) {
-    let index = t.doc.borrow().find_cell(key);
-    if index < 0 {
-        return;
-    }
-    t.doc.borrow_mut().set_execution_count(index as u32, count);
+    let Some(index) = t.doc.borrow().find_cell(key) else { return };
+    t.doc.borrow_mut().set_execution_count(index, Some(count).filter(|&n| n >= 0));
     ipynb_tab_mark_changed(t);
     timing_start(t, key);
     queue_refresh(t, key);
@@ -337,15 +334,12 @@ fn clear_outputs(t: &IpynbTab, index: u32) {
 }
 
 fn on_output(t: &IpynbTab, key: u32, json: &[u8]) {
-    let index = t.doc.borrow().find_cell(key);
-    if index < 0 {
-        return; // deleted while it runs
-    }
+    let Some(index) = t.doc.borrow().find_cell(key) else { return }; // deleted while it runs
     if t.clear_wait.get() == key {
         t.clear_wait.set(0);
-        clear_outputs(t, index as u32);
+        clear_outputs(t, index);
     }
-    let added = t.doc.borrow_mut().append_output(index as u32, crate::glib::until_nul(json)).is_ok();
+    let added = t.doc.borrow_mut().append_output(index, crate::glib::until_nul(json)).is_ok();
     if added {
         ipynb_tab_mark_changed(t);
         queue_refresh(t, key);
@@ -353,15 +347,12 @@ fn on_output(t: &IpynbTab, key: u32, json: &[u8]) {
 }
 
 fn on_clear_output(t: &IpynbTab, key: u32, wait: bool) {
-    let index = t.doc.borrow().find_cell(key);
-    if index < 0 {
-        return;
-    }
+    let Some(index) = t.doc.borrow().find_cell(key) else { return };
     if wait {
         t.clear_wait.set(key); // at its next output: no flicker
         return;
     }
-    clear_outputs(t, index as u32);
+    clear_outputs(t, index);
     ipynb_tab_mark_changed(t);
     queue_refresh(t, key);
 }

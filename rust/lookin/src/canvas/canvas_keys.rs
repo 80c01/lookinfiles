@@ -236,8 +236,7 @@ fn on_key_inner(p: &CanvasPage, keyval: u32, state: Mods) -> bool {
             canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
             return true;
         }
-        let tool = canvas_tool_for_key(keyval);
-        if tool >= 0 {
+        if let Some(tool) = canvas_tool_for_key(keyval) {
             canvas_page_set_tool(p, tool);
             return true;
         }

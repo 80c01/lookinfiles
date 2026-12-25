@@ -67,9 +67,9 @@ fn org_lines() {
     }
     // Each file line starts where it is shown (the editor's line in the
     // preview)
-    let body = md_source_offset(out.sources(), 5);
+    let body = md_source_offset(out.sources(), 5).unwrap();
     assert!(out.after_char(body).starts_with("  corps"));
-    assert_eq!(md_source_line(out.sources(), body + 3), 5);
+    assert_eq!(md_source_line(out.sources(), body + 3), Some(5));
     let heading = &lines[0];
     assert_eq!(heading.heading_level, 1);
     assert_eq!(heading.todo_state.as_deref(), Some("TODO"));

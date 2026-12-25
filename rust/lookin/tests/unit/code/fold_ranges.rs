@@ -138,8 +138,8 @@ fn normalize() {
     let mut r = input.to_vec();
     fold_ranges_normalize(&mut r, 20);
     assert_eq!(describe(&r), "1-8 5-9 6-19");
-    assert_eq!(fold_ranges_starting(&r, 5), 1);
-    assert_eq!(fold_ranges_starting(&r, 2), -1);
+    assert_eq!(fold_ranges_starting(&r, 5), Some(1));
+    assert_eq!(fold_ranges_starting(&r, 2), None);
     assert_eq!(fold_ranges_innermost(&r, 7), 2);
     assert_eq!(fold_ranges_innermost(&r, 5), 1);
     assert_eq!(fold_ranges_innermost(&r, 1), 0);

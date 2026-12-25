@@ -223,18 +223,17 @@ fn preview_banner() {
     assert!(out.text().starts_with("  [ PREVIEW ] big.md (1234 bytes total)"));
 }
 
-fn source_offset(out: Option<&Out>, line: i32) -> i32 {
+fn source_offset(out: Option<&Out>, line: i32) -> Option<i32> {
     md_source_offset(out.map_or(&[], |o| o.sources()), line)
 }
 
-fn source_line(out: Option<&Out>, offset: i32) -> i32 {
+fn source_line(out: Option<&Out>, offset: i32) -> Option<i32> {
     md_source_line(out.map_or(&[], |o| o.sources()), offset)
 }
 
 /// The text shown from the offset of source line line
 fn text_at_line(out: &Out, line: i32) -> String {
-    let offset = source_offset(Some(out), line);
-    assert!(offset >= 0);
+    let offset = source_offset(Some(out), line).expect("a line shown");
     out.chars(offset, (offset + 4).min(out.n_chars()))
 }
 
@@ -246,12 +245,12 @@ fn sources() {
     assert_eq!(text_at_line(&out, 3), "Para");
     assert_eq!(source_offset(Some(&out), 2), source_offset(Some(&out), 3));
     assert_eq!(text_at_line(&out, 6), "int ");
-    assert_eq!(source_offset(Some(&out), 7), source_offset(Some(&out), 6) + 7);
+    assert_eq!(source_offset(Some(&out), 7), source_offset(Some(&out), 6).map(|o| o + 7));
     let item = text_at_line(&out, 9);
     assert!(item.contains("it"));
     // Back from the text to the source; the banner goes with the first line
-    assert_eq!(source_line(Some(&out), source_offset(Some(&out), 7)), 7);
-    assert_eq!(source_line(Some(&out), 0), 0);
-    assert_eq!(source_offset(None, 3), -1);
-    assert_eq!(source_line(None, 3), -1);
+    assert_eq!(source_line(Some(&out), source_offset(Some(&out), 7).unwrap()), Some(7));
+    assert_eq!(source_line(Some(&out), 0), Some(0));
+    assert_eq!(source_offset(None, 3), None);
+    assert_eq!(source_line(None, 3), None);
 }

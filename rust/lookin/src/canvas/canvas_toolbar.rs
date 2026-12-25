@@ -87,18 +87,18 @@ fn gettext(msgid: &CStr) -> String {
     tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
 }
 
-/// Tool of a key typed on the page (no modifier), or -1
-pub fn canvas_tool_for_key(keyval: u32) -> i32 {
+/// Tool of a key typed on the page (no modifier), if any
+pub fn canvas_tool_for_key(keyval: u32) -> Option<i32> {
     use gtk4::glib::translate::IntoGlib;
     // (any key value is a Key: read as one from a value holding it)
     let key = gtk4::glib::Value::from(keyval).get::<gtk::gdk::Key>().ok();
     let lower = key.map_or(keyval, |k| k.to_lower().into_glib());
     for (i, t) in TOOLS.iter().enumerate() {
         if t.2 == lower {
-            return i as i32;
+            return Some(i as i32);
         }
     }
-    -1
+    None
 }
 
 /// The tool draws a shape (shape tools and the pencil)

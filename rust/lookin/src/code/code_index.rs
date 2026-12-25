@@ -488,22 +488,20 @@ struct SearchRanked {
     rank: i32,
 }
 
-fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> i32 {
-    let Some(name) = name.filter(|n| !n.is_empty()) else {
-        return -1;
-    };
+fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> Option<i32> {
+    let name = name.filter(|n| !n.is_empty())?;
     if q_low.is_empty() {
-        return 1;
+        return Some(1);
     }
     let low = name.to_ascii_lowercase();
     if low == q_low {
-        0
+        Some(0)
     } else if low.starts_with(q_low) {
-        1
+        Some(1)
     } else if low.windows(q_low.len()).any(|w| w == q_low) {
-        2
+        Some(2)
     } else {
-        -1
+        None
     }
 }
 
@@ -535,12 +533,12 @@ fn add_search_hit(
     kinds: u32,
     counts: Option<&mut [u32; SymbolKind::COUNT]>,
 ) {
-    let rank = match_query_rank(Some(sym.name.as_bytes()), q_low);
+    let Some(rank) = match_query_rank(Some(sym.name.as_bytes()), q_low) else { return };
     let kind = sym.kind;
-    if let Some(counts) = counts.filter(|_| rank >= 0) {
+    if let Some(counts) = counts {
         counts[kind as usize] += 1;
     }
-    if rank < 0 || !code_symbol_kind_in(kind, kinds) {
+    if !code_symbol_kind_in(kind, kinds) {
         return;
     }
     ranked.push(SearchRanked { m: CodeMatch { path: cstring(path), symbol: sym }, rank });
@@ -648,12 +646,12 @@ mod tests {
 
     #[test]
     fn ranks() {
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"foobar"), 0);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"foo"), 1);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"bar"), 2);
-        assert_eq!(match_query_rank(Some(b"FooBar"), b"baz"), -1);
-        assert_eq!(match_query_rank(Some(b""), b""), -1);
-        assert_eq!(match_query_rank(Some(b"x"), b""), 1);
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"foobar"), Some(0));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"foo"), Some(1));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"bar"), Some(2));
+        assert_eq!(match_query_rank(Some(b"FooBar"), b"baz"), None);
+        assert_eq!(match_query_rank(Some(b""), b""), None);
+        assert_eq!(match_query_rank(Some(b"x"), b""), Some(1));
     }
 
     #[test]
