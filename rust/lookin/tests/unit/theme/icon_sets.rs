@@ -6,8 +6,7 @@
 //! skipped without one. XDG_CONFIG_HOME is a folder of the test.
 
 use crate::support::display::no_display;
-use crate::support::{assert_expected_messages, expect_message, setenv, strv, tmp_dir, Suite};
-use gtk4::ffi as g;
+use crate::support::{assert_expected_messages, expect_message, setenv, tmp_dir, Suite};
 use lookin::theme::icon_sets::{icon_sets_current, icon_sets_list, icon_sets_use, icon_sets_user_dir};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -51,25 +50,20 @@ fn make_set(name: &str, with_icon: bool) {
 }
 
 /// Count of entries of path list v equal to s
-fn count_in(v: &[String], s: &str) -> usize {
-    v.iter().filter(|e| *e == s).count()
+fn count_in(v: &[impl AsRef<str>], s: &str) -> usize {
+    v.iter().filter(|e| e.as_ref() == s).count()
 }
 
-fn icon_theme() -> *mut g::GtkIconTheme {
-    // SAFETY: GTK is started: the default display
-    unsafe { g::gtk_icon_theme_get_for_display(gtk4::gdk::ffi::gdk_display_get_default()) }
+fn icon_theme() -> gtk4::IconTheme {
+    gtk4::IconTheme::for_display(&gtk4::gdk::Display::default().unwrap())
 }
 
 fn resources_with(s: &str) -> usize {
-    // SAFETY: a new array handed over
-    let v = unsafe { strv(g::gtk_icon_theme_get_resource_path(icon_theme())) };
-    count_in(&v, s)
+    count_in(&icon_theme().resource_path(), s)
 }
 
 fn search_with(s: &str) -> usize {
-    // SAFETY: a new array handed over
-    let v = unsafe { strv(g::gtk_icon_theme_get_search_path(icon_theme())) };
-    count_in(&v, s)
+    icon_theme().search_path().iter().filter(|p| p.to_str() == Some(s)).count()
 }
 
 fn use_set(name: &str) {

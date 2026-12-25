@@ -6,25 +6,19 @@
 //! (their controllers called as GTK would). Needs a display: skipped
 //! without one.
 
-use crate::support::raw_slots::SetPtr;
+use crate::support::app::{spin};
+use crate::support::gui::{self, capture_key, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use crate::support::display::{self, no_display};
-use crate::support::{borrowed, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::display::no_display;
+use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::prelude::{Cast, IsA, ObjectType};
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData};
-use lookin::widgets::focus_route::*;
+use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "focus_route",
@@ -47,28 +41,22 @@ const NAV_DOWN: c_int = 3;
 use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE,
                                  NAV_TAB_NEXT};
 const NAV_PREFIX_G: c_int = 1;
-/// GTK_INVALID_LIST_POSITION (gtktypes.h)
-const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;
 
 struct World {
     app: App,
-    win: *mut GtkWidget,
-    explorer: *mut GtkWidget,
-    preview_nb: *mut GtkWidget,
-    list_page: *mut GtkWidget,
-    list: *mut GtkWidget,
-    filter: *mut GtkWidget,
-    sel: *mut g::GtkSingleSelection,
-    #[allow(dead_code)]
-    marked_page: *mut GtkWidget,
-    marked: *mut GtkWidget,
-    #[allow(dead_code)]
-    hidden_page: *mut GtkWidget,
-    editor_nb: *mut GtkWidget,
-    /// two zeroed EditorTabs (the C test's EditorTab tabs[2])
+    win: gtk4::Window,
+    moved: glib::SignalHandlerId,
+    explorer: gtk4::ListView,
+    preview_nb: gtk4::Notebook,
+    list_page: gtk4::Box,
+    list: gtk4::ListView,
+    filter: gtk4::Entry,
+    sel: gtk4::SingleSelection,
+    marked: gtk4::Entry,
+    editor_nb: gtk4::Notebook,
     tabs: [Tab; 2],
-    terms: *mut GtkWidget,
-    term: *mut GtkWidget,
+    terms: gtk4::Notebook,
+    term: gtk4::Entry,
 }
 
 thread_local! {
@@ -91,172 +79,111 @@ fn on_close(_app: App) {
     EMITTED.with(|e| e[2].set(e[2].get() + 1));
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+fn new_list(n: usize) -> (gtk4::ListView, gtk4::SingleSelection) {
+    let sel = gtk4::SingleSelection::new(Some(gtk4::StringList::new(&vec!["row"; n])));
+    sel.set_autoselect(false);
+    sel.set_can_unselect(true);
+    sel.set_selected(gtk4::INVALID_LIST_POSITION);
+    let f = gtk4::SignalListItemFactory::new();
+    f.connect_setup(|_, item| {
+        let item = item.downcast_ref::<gtk4::ListItem>().unwrap();
+        item.set_child(Some(&gtk4::Label::new(Some("row"))));
+    });
+    (gtk4::ListView::new(Some(sel.clone()), Some(f)), sel)
 }
 
-unsafe extern "C" fn setup_row(_f: *mut g::GtkSignalListItemFactory, item: *mut g::GtkListItem, _data: gffi::gpointer) {
-    // SAFETY: the item being set up
-    unsafe { g::gtk_list_item_set_child(item, g::gtk_label_new(c"row".as_ptr())) };
-}
-
-fn new_list(n: i32, out: Option<&mut *mut g::GtkSingleSelection>) -> *mut GtkWidget {
-    // SAFETY: GTK initialized; setup_row has setup's signature
-    unsafe {
-        let rows = g::gtk_string_list_new(std::ptr::null());
-        for _ in 0..n {
-            g::gtk_string_list_append(rows, c"row".as_ptr());
-        }
-        let sel = g::gtk_single_selection_new(rows.cast());
-        g::gtk_single_selection_set_autoselect(sel, 0);
-        g::gtk_single_selection_set_can_unselect(sel, 1);
-        g::gtk_single_selection_set_selected(sel, GTK_INVALID_LIST_POSITION);
-        let f = g::gtk_signal_list_item_factory_new();
-        let setup: unsafe extern "C" fn(*mut g::GtkSignalListItemFactory, *mut g::GtkListItem, gffi::gpointer) = setup_row;
-        gobject::g_signal_connect_data(f.cast(), c"setup".as_ptr(), Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(setup as *const ())), null_mut(), None, 0);
-        if let Some(o) = out {
-            *o = sel;
-        }
-        g::gtk_list_view_new(sel.cast(), f)
-    }
-}
-
-/// A widget of the world, borrowed (NULL: None)
-unsafe fn borrow(w: *mut GtkWidget) -> Option<glib::translate::Borrowed<gtk4::Widget>> {
-    (!w.is_null()).then(|| glib::translate::from_glib_borrow(w))
-}
-
-unsafe extern "C" fn on_focus_widget(_win: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: gffi::gpointer) {
-    // SAFETY: data is the case's AppData, never freed
-    focus_changed(unsafe { &*data.cast::<AppData>() });
-}
-
-fn on_focus_widget_ptr() -> *const () {
-    let f: unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, gffi::gpointer) = on_focus_widget;
-    f as *const ()
-}
-
-fn world() -> Box<World> {
+fn world() -> World {
     EMITTED.with(|e| e.iter().for_each(|c| c.set(0)));
-    // SAFETY: a zeroed AppData (leaked as in the C test) and EditorTabs,
-    // set up as the C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
-        let row = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
+    let app = crate::support::app::app_new();
+    app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+    app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
+    app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
 
-        let explorer = new_list(5, None);
-        (*app).tree_view.set_ptr(explorer);
-        g::gtk_box_append(row.cast(), explorer);
+    let (explorer, _) = new_list(5);
+    app.tree_view.set(Some(explorer.upcast_ref()));
+    row.append(&explorer);
 
-        let preview_nb = g::gtk_notebook_new();
-        (*app).notebook.set_ptr(preview_nb);
-        let preview = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        mark_nav(&*borrow((*app).text_view.ptr()).unwrap());
-        g::gtk_box_append(preview.cast(), (*app).text_view.ptr());
-        g::gtk_notebook_append_page(preview_nb.cast(), preview, null_mut());
-        let list_page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let filter = g::gtk_entry_new();
-        g::gtk_box_append(list_page.cast(), filter);
-        let mut sel = null_mut();
-        let list = new_list(100, Some(&mut sel));
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), list);
-        g::gtk_widget_set_size_request(scroll, 200, 200);
-        g::gtk_box_append(list_page.cast(), scroll);
-        attach_list(app, &*borrow(list).unwrap(), &glib::translate::from_glib_none(sel));
-        list_search(app, &*borrow(list).unwrap(), borrow(filter).as_deref());
-        g::gtk_notebook_append_page(preview_nb.cast(), list_page, null_mut());
-        let hidden_page = g::gtk_button_new();
-        g::gtk_notebook_append_page(preview_nb.cast(), hidden_page, null_mut());
-        g::gtk_widget_set_visible(hidden_page, 0);
-        let marked_page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(marked_page.cast(), g::gtk_button_new_with_label(c"first".as_ptr()));
-        let marked = g::gtk_entry_new();
-        mark_focus(&*borrow(marked).unwrap());
-        g::gtk_box_append(marked_page.cast(), marked);
-        g::gtk_notebook_append_page(preview_nb.cast(), marked_page, null_mut());
-        attach_notebook(app, &*borrow(preview_nb).unwrap());
-        g::gtk_box_append(row.cast(), preview_nb);
+    let preview_nb = gtk4::Notebook::new();
+    app.notebook.set(Some(preview_nb.upcast_ref()));
+    let preview = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let text_view = gtk4::TextView::new();
+    app.text_view.set(Some(text_view.upcast_ref()));
+    mark_nav(&text_view);
+    preview.append(&text_view);
+    preview_nb.append_page(&preview, None::<&Widget>);
+    let list_page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let filter = gtk4::Entry::new();
+    list_page.append(&filter);
+    let (list, sel) = new_list(100);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_child(Some(&list));
+    scroll.set_size_request(200, 200);
+    list_page.append(&scroll);
+    attach_list(app, &list, &sel);
+    list_search(app, &list, Some(filter.upcast_ref()));
+    preview_nb.append_page(&list_page, None::<&Widget>);
+    let hidden_page = gtk4::Button::new();
+    preview_nb.append_page(&hidden_page, None::<&Widget>);
+    hidden_page.set_visible(false);
+    let marked_page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    marked_page.append(&gtk4::Button::with_label("first"));
+    let marked = gtk4::Entry::new();
+    mark_focus(&marked);
+    marked_page.append(&marked);
+    preview_nb.append_page(&marked_page, None::<&Widget>);
+    attach_notebook(app, &preview_nb);
+    row.append(&preview_nb);
 
-        let editor_nb = g::gtk_notebook_new();
-        g::gtk_notebook_set_group_name(editor_nb.cast(), c"editor-tabs".as_ptr());
-        let tabs = [crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)];
-        for i in 0..2 {
-            let t = tabs[i].clone();
-            (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-            (*t).view.set_ptr(g::gtk_text_view_new());
-            g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
-            g::gtk_notebook_append_page(editor_nb.cast(), (*t).container.ptr(), null_mut());
-            crate::support::editor::list_push(&(*app).editors, &t);
-        }
-        g::gtk_box_append(row.cast(), editor_nb);
+    let editor_nb = gtk4::Notebook::new();
+    editor_nb.set_group_name(Some("editor-tabs"));
+    let tabs = [crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)];
+    for t in &tabs {
+        let (container, view) = (gtk4::Box::new(gtk4::Orientation::Vertical, 0), gtk4::TextView::new());
+        container.append(&view);
+        editor_nb.append_page(&container, None::<&Widget>);
+        t.container.set(Some(container.upcast_ref()));
+        t.view.set(Some(view.upcast_ref()));
+        crate::support::editor::list_push(&app.editors, t);
+    }
+    row.append(&editor_nb);
 
-        let terms = g::gtk_notebook_new();
-        g::gtk_notebook_set_group_name(terms.cast(), c"term-tabs".as_ptr());
-        let term = g::gtk_entry_new();
-        mark_nav(&*borrow(term).unwrap());
-        g::gtk_notebook_append_page(terms.cast(), term, null_mut());
-        g::gtk_box_append(row.cast(), terms);
+    let terms = gtk4::Notebook::new();
+    terms.set_group_name(Some("term-tabs"));
+    let term = gtk4::Entry::new();
+    mark_nav(&term);
+    terms.append_page(&term, None::<&Widget>);
+    row.append(&terms);
 
-        let win = display::window(row);
-        (*app).window.set_ptr(win.cast());
-        gobject::g_signal_connect_data(
-            win.cast(),
-            c"notify::focus-widget".as_ptr(),
-            Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_focus_widget_ptr())),
-            std::ptr::from_ref(app).cast_mut().cast(),
-            None,
-            0,
-        );
-        spin(50);
-        Box::new(World {
-            app,
-            win,
-            explorer,
-            preview_nb,
-            list_page,
-            list,
-            filter,
-            sel,
-            marked_page,
-            marked,
-            hidden_page,
-            editor_nb,
-            tabs,
-            terms,
-            term,
-        })
+    let win = window(&row);
+    app.window.set(Some(win.upcast_ref()));
+    let moved = win.connect_focus_widget_notify(move |_| focus_changed(app));
+    spin(50);
+    World {
+        app,
+        win,
+        moved,
+        explorer,
+        preview_nb,
+        list_page,
+        list,
+        filter,
+        sel,
+        marked,
+        editor_nb,
+        tabs,
+        terms,
+        term,
     }
 }
 
-fn world_free(w: Box<World>) {
-    // SAFETY: the world's window and AppData
-    unsafe {
-        gobject::g_signal_handlers_disconnect_matched(
-            w.win.cast(),
-            gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA,
-            0,
-            0,
-            null_mut(),
-            on_focus_widget_ptr() as *mut c_void,
-            std::ptr::from_ref(w.app).cast_mut().cast(),
-        );
-        // The program's window outlives its idles; this one does not
-        (*w.app).window.clear();
-        g::gtk_window_destroy(w.win.cast());
-    }
+fn world_free(w: World) {
+    w.win.disconnect(w.moved);
+    // The program's window outlives its idles; this one does not
+    w.app.window.clear();
+    w.win.destroy();
     spin(30);
-    (*w.app).editors.borrow_mut().clear();
+    w.app.editors.borrow_mut().clear();
     // app (and the tabs) leaked: an idle of the module may still name it
 }
 
@@ -264,43 +191,20 @@ fn tab(w: &World, i: usize) -> Tab {
     w.tabs[i].clone()
 }
 
-fn view(w: &World, i: usize) -> *mut GtkWidget {
-    (*tab(w, i)).view.ptr()
+fn view(w: &World, i: usize) -> Widget {
+    w.tabs[i].view.get().unwrap()
 }
 
-fn container(w: &World, i: usize) -> *mut GtkWidget {
-    (*tab(w, i)).container.ptr()
+fn container(w: &World, i: usize) -> Widget {
+    w.tabs[i].container.get().unwrap()
 }
 
-fn text_view(w: &World) -> *mut GtkWidget {
-    (*w.app).text_view.ptr()
+fn text_view(w: &World) -> Widget {
+    w.app.text_view.get().unwrap()
 }
 
-fn info_of(app: App) -> Focus {
-    lookin::widgets::focus_route::get(app)
-}
-
-/// The widget of an answer (NULL: none)
-fn ptr_of(w: Option<&impl IsA<gtk4::Widget>>) -> *mut GtkWidget {
-    w.map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().as_ptr())
-}
-
-fn grab(wid: *mut GtkWidget) {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_grab_focus(wid) };
-}
-
-fn has_focus(wid: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_has_focus(wid) != 0 }
-}
-
-fn focus_in(w: &World, wid: *mut GtkWidget) -> bool {
-    // SAFETY: the world's window, a live widget
-    unsafe {
-        let f = g::gtk_window_get_focus(w.win.cast());
-        f == wid || (!f.is_null() && g::gtk_widget_is_ancestor(f, wid) != 0)
-    }
+fn focus_in(w: &World, wid: &impl AsRef<Widget>) -> bool {
+    gui::focus_in(&w.win, wid)
 }
 
 fn get() {
@@ -308,48 +212,42 @@ fn get() {
         return;
     }
     let w = world();
-    grab(w.explorer);
-    assert_eq!(info_of(w.app).area, FOCUS_AREA_EXPLORER);
+    w.explorer.grab_focus();
+    assert_eq!(focus_route::get(w.app).area, FOCUS_AREA_EXPLORER);
 
-    grab(text_view(&w));
-    let info = info_of(w.app);
+    text_view(&w).grab_focus();
+    let info = focus_route::get(w.app);
     assert_eq!(info.area, FOCUS_AREA_PREVIEW);
     assert!(info.nav_keys);
-    assert!(ptr_of(info.notebook.as_ref()) == w.preview_nb);
+    assert!(info.notebook.as_ref() == Some(&w.preview_nb));
 
-    grab(view(&w, 1));
-    let info = info_of(w.app);
+    view(&w, 1).grab_focus();
+    let info = focus_route::get(w.app);
     assert_eq!(info.area, FOCUS_AREA_EDITOR);
     assert!(crate::support::editor::is_tab(&info.tab, &tab(&w, 1)));
-    assert!(ptr_of(info.page.as_ref()) == container(&w, 1));
+    assert!(info.page.as_ref() == Some(&container(&w, 1)));
     assert!(!info.nav_keys);
-    // SAFETY: the world's AppData and pages
-    unsafe {
-        assert!(crate::support::editor::is_tab(lookin::widgets::focus_route::page_tab(w.app, &borrow(container(&w, 0)).unwrap()), &tab(&w, 0)));
-        assert!(lookin::widgets::focus_route::page_tab(w.app, &borrow(w.list_page).unwrap()).is_none());
-    }
+    assert!(crate::support::editor::is_tab(focus_route::page_tab(w.app, &container(&w, 0)), &tab(&w, 0)));
+    assert!(focus_route::page_tab(w.app, w.list_page.upcast_ref()).is_none());
 
     // A terminal page: none of the areas, its mark dropped
-    grab(w.term);
-    let info = info_of(w.app);
+    w.term.grab_focus();
+    let info = focus_route::get(w.app);
     assert_eq!(info.area, FOCUS_AREA_NONE);
     assert!(!info.nav_keys);
     world_free(w);
 }
 
-fn step(w: &World, nb: *mut GtkWidget, step: c_int, focus: bool) -> bool {
-    // SAFETY: a live notebook
-    unsafe { lookin::widgets::focus_route::step_tab(w.app, borrow(nb).unwrap().downcast_ref().unwrap(), step, focus) }
+fn step(w: &World, nb: &gtk4::Notebook, step: c_int, focus: bool) -> bool {
+    focus_route::step_tab(w.app, nb, step, focus)
 }
 
-fn current(nb: *mut GtkWidget) -> c_int {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_current_page(nb.cast()) }
+fn current(nb: &gtk4::Notebook) -> u32 {
+    nb.current_page().unwrap()
 }
 
-fn set_current(nb: *mut GtkWidget, n: c_int) {
-    // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_set_current_page(nb.cast(), n) };
+fn set_current(nb: &gtk4::Notebook, n: u32) {
+    nb.set_current_page(Some(n));
 }
 
 fn step_tab() {
@@ -357,26 +255,21 @@ fn step_tab() {
         return;
     }
     let w = world();
-    let nb = w.preview_nb;
+    let nb = &w.preview_nb;
     set_current(nb, 1);
     // Page 2 is hidden: 1 -> 3
     assert!(step(&w, nb, 1, true));
     assert_eq!(current(nb), 3);
     spin(20);
     // The page's marked widget took the focus
-    assert!(has_focus(w.marked) || focus_in(&w, w.marked));
+    assert!(w.marked.has_focus() || focus_in(&w, &w.marked));
     // Wraps around: 3 -> 0
     assert!(step(&w, nb, 1, false));
     assert_eq!(current(nb), 0);
     assert!(step(&w, nb, -1, false));
     assert_eq!(current(nb), 3);
-    assert!(!step(&w, w.terms, 1, true));
+    assert!(!step(&w, &w.terms, 1, true));
     world_free(w);
-}
-
-fn focus_page_of(w: &World, page: *mut GtkWidget) {
-    // SAFETY: the world's AppData, a page
-    unsafe { lookin::widgets::focus_route::focus_page(w.app, &borrow(page).unwrap()) };
 }
 
 fn focus_page() {
@@ -384,29 +277,22 @@ fn focus_page() {
         return;
     }
     let w = world();
-    focus_page_of(&w, container(&w, 0));
-    assert!(has_focus(view(&w, 0)));
-    set_current(w.preview_nb, 0);
-    // SAFETY: the preview notebook
-    focus_page_of(&w, unsafe { g::gtk_notebook_get_nth_page(w.preview_nb.cast(), 0) });
-    assert!(has_focus(text_view(&w)));
+    focus_route::focus_page(w.app, &container(&w, 0));
+    assert!(view(&w, 0).has_focus());
+    set_current(&w.preview_nb, 0);
+    focus_route::focus_page(w.app, &w.preview_nb.nth_page(Some(0)).unwrap());
+    assert!(text_view(&w).has_focus());
     // A list page: its list (not the filter field above it)
-    set_current(w.preview_nb, 1);
+    set_current(&w.preview_nb, 1);
     spin(20);
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_set_selected(w.sel, 3) };
-    focus_page_of(&w, w.list_page);
-    assert!(focus_in(&w, w.list));
+    w.sel.set_selected(3);
+    focus_route::focus_page(w.app, w.list_page.upcast_ref());
+    assert!(focus_in(&w, &w.list));
     world_free(w);
 }
 
-fn hold(w: &World, on: bool) {
-    hold_history(w.app, on);
-}
-
-fn return_target(w: &World, page: *mut GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: the world's AppData, a page
-    unsafe { lookin::widgets::focus_route::return_target(w.app, &borrow(page).unwrap()) }
+fn return_target(w: &World, i: usize) -> Option<Widget> {
+    focus_route::return_target(w.app, &container(w, i))
 }
 
 fn return_case() {
@@ -415,55 +301,51 @@ fn return_case() {
     }
     let w = world();
     // (The window may have put its first focus there already: no change)
-    grab(text_view(&w));
+    text_view(&w).grab_focus();
     spin(10);
-    grab(w.explorer);
+    w.explorer.grab_focus();
     spin(10);
-    grab(view(&w, 0));
+    view(&w, 0).grab_focus();
     spin(10);
     // The pane before the tab: the explorer
-    let target = return_target(&w, container(&w, 0));
-    assert!(ptr_of(target.as_ref()) == w.explorer);
-    assert!(return_target(&w, container(&w, 1)).is_none()); // not focused there
-    // SAFETY: the world's notebook and AppData
-    unsafe {
-        let closed = borrow(container(&w, 0)).unwrap().clone();
-        g::gtk_notebook_remove_page(w.editor_nb.cast(), 0);
-        crate::support::editor::list_remove(&(*w.app).editors, &tab(&w, 0));
-        return_focus(w.app, target, &closed);
-    }
-    assert!(focus_in(&w, w.explorer)); // a row of the list, or the list
+    let target = return_target(&w, 0);
+    assert!(target.as_ref() == Some(w.explorer.upcast_ref()));
+    assert!(return_target(&w, 1).is_none()); // not focused there
+    let closed = container(&w, 0);
+    w.editor_nb.remove_page(Some(0));
+    crate::support::editor::list_remove(&w.app.editors, &tab(&w, 0));
+    return_focus(w.app, target, &closed);
+    assert!(focus_in(&w, &w.explorer)); // a row of the list, or the list
 
     // Held (calls nest): the preview focused is not recorded; the pane
     // before the tab is then still the explorer
-    hold(&w, true);
-    hold(&w, true);
-    hold(&w, false);
-    grab(text_view(&w));
+    hold_history(w.app, true);
+    hold_history(w.app, true);
+    hold_history(w.app, false);
+    text_view(&w).grab_focus();
     spin(10);
-    hold(&w, false);
-    hold(&w, false); // never below 0:
-    hold(&w, true); // held again
-    grab(w.term); // not recorded
+    hold_history(w.app, false);
+    hold_history(w.app, false); // never below 0:
+    hold_history(w.app, true); // held again
+    w.term.grab_focus(); // not recorded
     spin(10);
-    hold(&w, false);
-    grab(view(&w, 1));
+    hold_history(w.app, false);
+    view(&w, 1).grab_focus();
     spin(10);
-    let t2 = return_target(&w, container(&w, 1));
-    assert!(ptr_of(t2.as_ref()) == w.explorer);
-    grab(w.explorer);
+    let t2 = return_target(&w, 1);
+    assert!(t2.as_ref() == Some(w.explorer.upcast_ref()));
+    w.explorer.grab_focus();
     spin(10);
-    assert!(return_target(&w, container(&w, 1)).is_none()); // the focus left
+    assert!(return_target(&w, 1).is_none()); // the focus left
     world_free(w);
 }
 
 fn back(w: &World) -> bool {
-    lookin::widgets::focus_route::preview_back(w.app)
+    focus_route::preview_back(w.app)
 }
 
-fn preview_from(w: &World, from: *mut GtkWidget) {
-    // SAFETY: the world's AppData, a live widget
-    unsafe { lookin::widgets::focus_route::preview_from(w.app, borrow(from).as_deref()) };
+fn preview_from(w: &World, from: &impl IsA<Widget>) {
+    focus_route::preview_from(w.app, Some(from.upcast_ref()));
 }
 
 fn preview_back() {
@@ -472,18 +354,18 @@ fn preview_back() {
     }
     let w = world();
     assert!(!back(&w));
-    grab(view(&w, 1));
+    view(&w, 1).grab_focus();
     spin(10);
-    preview_from(&w, view(&w, 1));
+    preview_from(&w, &view(&w, 1));
     spin(10);
-    assert!(has_focus(text_view(&w)));
+    assert!(text_view(&w).has_focus());
     assert!(back(&w));
-    assert!(has_focus(view(&w, 1)));
+    assert!(view(&w, 1).has_focus());
     assert!(!back(&w)); // once
     // The focus left the preview: no way back
-    preview_from(&w, w.explorer);
+    preview_from(&w, &w.explorer);
     spin(10);
-    grab(view(&w, 1));
+    view(&w, 1).grab_focus();
     spin(10);
     assert!(!back(&w));
     world_free(w);
@@ -494,106 +376,73 @@ fn panel_action() {
         return;
     }
     let w = world();
-    // SAFETY: the world's AppData, NULL, a live view
-    unsafe {
-        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
-        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
-        lookin::widgets::focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
-        lookin::widgets::focus_route::panel_action(w.app, None, NAV_DOWN);
-        assert_eq!(emitted(0), 1);
-        assert_eq!(emitted(1), 1);
-        assert_eq!(emitted(2), 1);
-        set_current(w.editor_nb, 0);
-        lookin::widgets::focus_route::panel_action(w.app, borrow(view(&w, 0)).as_deref(), NAV_TAB_NEXT);
-    }
-    assert_eq!(current(w.editor_nb), 1);
+    focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
+    focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
+    focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
+    focus_route::panel_action(w.app, None, NAV_DOWN);
+    assert_eq!(emitted(0), 1);
+    assert_eq!(emitted(1), 1);
+    assert_eq!(emitted(2), 1);
+    set_current(&w.editor_nb, 0);
+    focus_route::panel_action(w.app, Some(&view(&w, 0)), NAV_TAB_NEXT);
+    assert_eq!(current(&w.editor_nb), 1);
     world_free(w);
 }
 
-/// key-pressed of the key controller of widget in phase, as GTK sends it
-fn press(widget: *mut GtkWidget, phase: g::GtkPropagationPhase, keyval: c_int, state: c_uint) -> bool {
-    let mut handled: gffi::gboolean = 0;
-    // SAFETY: the widget's controllers (kept by it); key-pressed (guint,
-    // guint, GdkModifierType) returns a gboolean
-    unsafe {
-        let ctrls = g::gtk_widget_observe_controllers(widget);
-        for i in 0..gio::g_list_model_get_n_items(ctrls) {
-            let c = gio::g_list_model_get_item(ctrls, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0
-                && g::gtk_event_controller_get_propagation_phase(c.cast()) == phase
-            {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, state, &mut handled as *mut gffi::gboolean);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctrls.cast());
-    }
-    handled != 0
-}
-
 fn selected(w: &World) -> c_uint {
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_get_selected(w.sel) }
+    w.sel.selected()
 }
-
-const CAPTURE: g::GtkPropagationPhase = g::GTK_PHASE_CAPTURE;
 
 fn list_keys() {
     if no_display() {
         return;
     }
     let w = world();
-    set_current(w.preview_nb, 1);
+    set_current(&w.preview_nb, 1);
     spin(30);
-    (*w.app).default_editor_mode.set(0); // Notepad
-    assert!(press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0));
+    w.app.default_editor_mode.set(0); // Notepad
+    assert!(capture_key(&w.list, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
-    press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0);
-    press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0);
+    capture_key(&w.list, gdk::GDK_KEY_Down, 0);
+    capture_key(&w.list, gdk::GDK_KEY_Down, 0);
     assert_eq!(selected(&w), 2);
-    press(w.list, CAPTURE, gdk::GDK_KEY_Up, 0);
+    capture_key(&w.list, gdk::GDK_KEY_Up, 0);
     assert_eq!(selected(&w), 1);
-    press(w.list, CAPTURE, gdk::GDK_KEY_End, gdk::GDK_CONTROL_MASK);
+    capture_key(&w.list, gdk::GDK_KEY_End, gdk::GDK_CONTROL_MASK);
     assert_eq!(selected(&w), 99);
-    press(w.list, CAPTURE, gdk::GDK_KEY_Home, gdk::GDK_CONTROL_MASK);
+    capture_key(&w.list, gdk::GDK_KEY_Home, gdk::GDK_CONTROL_MASK);
     assert_eq!(selected(&w), 0);
     // Page Down: the rows shown less one
-    // SAFETY: the list's adjustment
-    let rows = unsafe {
-        let adj = g::gtk_scrollable_get_vadjustment(w.list.cast());
-        (g::gtk_adjustment_get_page_size(adj) * 100.0 / g::gtk_adjustment_get_upper(adj)) as c_uint
-    };
-    press(w.list, CAPTURE, gdk::GDK_KEY_Page_Down, 0);
+    let adj = w.list.vadjustment().unwrap();
+    let rows = (adj.page_size() * 100.0 / adj.upper()) as c_uint;
+    capture_key(&w.list, gdk::GDK_KEY_Page_Down, 0);
     assert_eq!(selected(&w), if rows > 1 { rows - 1 } else { 1 });
     // Enter is the list's
-    assert!(!press(w.list, CAPTURE, gdk::GDK_KEY_Return, 0));
+    assert!(!capture_key(&w.list, gdk::GDK_KEY_Return, 0));
     // F6: the next panel
-    press(w.list, CAPTURE, gdk::GDK_KEY_F6, 0);
+    capture_key(&w.list, gdk::GDK_KEY_F6, 0);
     assert_eq!(emitted(0), 1);
     // Ctrl+F: the filter field, its text selected
-    // SAFETY: the filter entry
-    unsafe { g::gtk_editable_set_text(w.filter.cast(), c"ab".as_ptr()) };
-    press(w.list, CAPTURE, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK);
-    assert!(focus_in(&w, w.filter));
+    w.filter.set_text("ab");
+    capture_key(&w.list, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK);
+    assert!(focus_in(&w, &w.filter));
     // Escape empties the field, then goes back to the list
-    assert!(press(w.filter, CAPTURE, gdk::GDK_KEY_Escape, 0));
-    // SAFETY: the filter entry
-    assert_eq!(unsafe { borrowed(g::gtk_editable_get_text(w.filter.cast())) }, Some(""));
-    assert!(focus_in(&w, w.filter));
-    press(w.filter, CAPTURE, gdk::GDK_KEY_Escape, 0);
-    assert!(focus_in(&w, w.list));
+    assert!(capture_key(&w.filter, gdk::GDK_KEY_Escape, 0));
+    assert_eq!(w.filter.text(), "");
+    assert!(focus_in(&w, &w.filter));
+    capture_key(&w.filter, gdk::GDK_KEY_Escape, 0);
+    assert!(focus_in(&w, &w.list));
     // Down from the field: the list, on its first row when none is selected
-    // SAFETY: the list's model
-    unsafe { g::gtk_single_selection_set_selected(w.sel, GTK_INVALID_LIST_POSITION) };
-    grab(w.filter);
-    assert!(press(w.filter, CAPTURE, gdk::GDK_KEY_Down, 0));
+    w.sel.set_selected(gtk4::INVALID_LIST_POSITION);
+    w.filter.grab_focus();
+    assert!(capture_key(&w.filter, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0);
-    assert!(!press(w.filter, CAPTURE, gdk::GDK_KEY_a, 0));
+    assert!(!capture_key(&w.filter, gdk::GDK_KEY_a, 0));
     world_free(w);
 }
 
 fn nav_prefix(w: &World) -> c_int {
-    (*w.app).nav_prefix.get()
+    w.app.nav_prefix.get()
 }
 
 fn vim_prefix() {
@@ -601,21 +450,21 @@ fn vim_prefix() {
         return;
     }
     let w = world();
-    set_current(w.preview_nb, 1);
+    set_current(&w.preview_nb, 1);
     spin(30);
-    (*w.app).default_editor_mode.set(1); // Vim
-    grab(w.list);
+    w.app.default_editor_mode.set(1); // Vim
+    w.list.grab_focus();
     spin(10);
-    press(w.list, CAPTURE, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);
+    capture_key(&w.list, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);
     assert_eq!(selected(&w), 99);
-    assert!(press(w.list, CAPTURE, gdk::GDK_KEY_g, 0));
+    assert!(capture_key(&w.list, gdk::GDK_KEY_g, 0));
     assert_eq!(nav_prefix(&w), NAV_PREFIX_G);
-    press(w.list, CAPTURE, gdk::GDK_KEY_g, 0);
+    capture_key(&w.list, gdk::GDK_KEY_g, 0);
     assert_eq!(selected(&w), 0);
     assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
     // The focus moving drops a prefix
-    press(w.list, CAPTURE, gdk::GDK_KEY_g, 0);
-    grab(w.explorer);
+    capture_key(&w.list, gdk::GDK_KEY_g, 0);
+    w.explorer.grab_focus();
     assert_eq!(nav_prefix(&w), NAV_PREFIX_NONE);
     world_free(w);
 }

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	4253	4708	396	0	0	23
+# total	4041	4481	381	0	0	20
 rust/lookin/src/app/main_app.rs	2	2	1	0	0	0
 rust/lookin/src/app/main_window.rs	1	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -291,29 +291,11 @@ rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/terminal/terminal.rs	34	26	0	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
-rust/lookin/tests/unit/theme/icon_sets.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/theme/icons.rs	2	0	0	0	0	0
-rust/lookin/tests/unit/theme/text_style.rs	15	20	0	0	0	0
-rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
-rust/lookin/tests/unit/theme/theme.rs	7	2	1	0	0	0
 rust/lookin/tests/unit/vim/vim_engine.rs	22	4	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
-rust/lookin/tests/unit/widgets/dialog.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
-rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
-rust/lookin/tests/unit/widgets/focus_route.rs	32	45	6	0	0	2
-rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
-rust/lookin/tests/unit/widgets/histogram.rs	8	9	0	0	0	0
+rust/lookin/tests/unit/widgets/dialog.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
-rust/lookin/tests/unit/widgets/minimap.rs	13	13	0	0	0	0
-rust/lookin/tests/unit/widgets/outline_pane.rs	16	12	0	0	0	0
-rust/lookin/tests/unit/widgets/panels.rs	10	12	0	0	0	0
-rust/lookin/tests/unit/widgets/path_suggest.rs	11	14	0	0	0	0
-rust/lookin/tests/unit/widgets/sparkline.rs	5	0	0	0	0	0
-rust/lookin/tests/unit/widgets/split_menu.rs	16	14	0	0	0	0
-rust/lookin/tests/unit/widgets/tab_drop.rs	13	18	0	0	0	0
 rust/lookin/tests/unit/workspace/editor_layout.rs	16	20	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_history.rs	6	4	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_store.rs	1	0	0	0	0	0

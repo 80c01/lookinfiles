@@ -5,13 +5,12 @@
 //! web_engine_win.c. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::Suite;
+use crate::support::{assert_expected_messages, expect_message, Suite};
 use glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use lookin::widgets::dialog::*;
 use std::cell::Cell;
 use std::ffi::c_int;
-use std::ptr::null;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -23,17 +22,6 @@ pub const SUITE: Suite = Suite {
 
 /// AppResponse (dialog.h)
 const APP_RESPONSE_DELETE_EVENT: c_int = -4;
-
-fn expect_critical(pattern: &std::ffi::CStr) {
-    // SAFETY: a C string
-    unsafe { glib::ffi::g_test_expect_message(null(), glib::ffi::G_LOG_LEVEL_CRITICAL, pattern.as_ptr()) };
-}
-
-/// g_test_assert_expected_messages()
-fn assert_expected() {
-    // SAFETY: C strings
-    unsafe { glib::ffi::g_test_assert_expected_messages_internal(null(), c"dialog.rs".as_ptr(), line!() as c_int, c"misuse".as_ptr()) };
-}
 
 /// The last response of d, kept in the cell returned
 fn last_response(d: &AppDialog) -> Rc<Cell<c_int>> {
@@ -228,9 +216,9 @@ fn misuse() {
     // A window without the overlay: not shown, a critical
     let bare = gtk4::Window::new();
     let d = dialog_new(None, Some(&bare), &[]);
-    expect_critical(c"app_dialog_present: the parent window has no dialog overlay*");
+    expect_message(None, glib::ffi::G_LOG_LEVEL_CRITICAL, "app_dialog_present: the parent window has no dialog overlay*");
     d.present();
-    assert_expected();
+    assert_expected_messages();
     assert!(!is_open(&bare));
     dismiss_top(&bare);
     d.destroy();

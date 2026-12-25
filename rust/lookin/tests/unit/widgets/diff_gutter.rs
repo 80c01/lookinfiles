@@ -5,23 +5,22 @@
 //! its numbers; a companion that goes away; nothing for a view without a
 //! gutter. Needs a display: skipped without one.
 
-use crate::support::raw::{diff_gutter_attach, diff_gutter_set_file, diff_gutter_set_line_numbers,
-    diff_gutter_get_line_numbers, diff_gutter_add_companion, diff_gutter_set_mark_funcs, diff_gutter_set_fold_funcs};
-use crate::support::display::{self, no_display};
-use crate::support::{cstr, tmp_dir, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextView, GtkWidget};
+use crate::support::app::{spin};
+use crate::support::gui::{first, is, render, window};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use crate::support::display::no_display;
+use crate::support::{tmp_dir, wait_for, Suite};
 use lookin::widgets::diff_gutter::*;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::c_int;
+use std::rc::Rc;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "diff_gutter",
     display: true,
-    cases: &[("attach", attach), ("numbers", numbers), ("columns", columns), ("marks", marks), ("no_gutter", no_gutter)],
+    cases: &[("attached", attached), ("numbers", numbers), ("columns", columns), ("marks", marks), ("no_gutter", no_gutter)],
     init: Some(init),
     ..Suite::BASE
 };
@@ -33,117 +32,67 @@ const LINE_DIFF_MODIFIED: u8 = 1 << 1;
 fn init() {}
 
 struct View {
-    view: *mut GtkWidget,
-    win: *mut GtkWidget,
+    view: gtk4::TextView,
+    win: gtk4::Window,
 }
 
-fn set_text(view: *mut GtkWidget, text: &str) {
-    let t = cstr(text);
-    // SAFETY: a text view, a C string
-    unsafe { g::gtk_text_buffer_set_text(g::gtk_text_view_get_buffer(view.cast()), t.as_ptr(), -1) };
+fn set_text(view: &gtk4::TextView, text: &str) {
+    view.buffer().set_text(text);
 }
 
 fn view_with_gutter(text: &str, live: bool) -> View {
-    // SAFETY: GTK initialized
-    unsafe {
-        let view = g::gtk_text_view_new();
-        set_text(view, text);
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), view);
-        g::gtk_widget_set_size_request(scroll, 300, 200);
-        diff_gutter_attach(view, live as c_int);
-        let win = display::window(scroll);
-        View { view, win }
-    }
+    let view = gtk4::TextView::new();
+    set_text(&view, text);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_child(Some(&view));
+    scroll.set_size_request(300, 200);
+    attach(&view, live);
+    let win = window(&scroll);
+    View { view, win }
 }
 
 fn destroy(v: &View) {
-    // SAFETY: the view's window
-    unsafe { g::gtk_window_destroy(v.win.cast()) };
+    v.win.destroy();
 }
 
 /// The gutter's drawing area (the text view wraps it in a GtkTextViewChild)
-fn area_of(view: *mut GtkWidget) -> *mut GtkWidget {
-    // SAFETY: a text view
-    unsafe {
-        let child = g::gtk_text_view_get_gutter(view.cast(), g::GTK_TEXT_WINDOW_LEFT);
-        if child.is_null() { null_mut() } else { g::gtk_widget_get_first_child(child) }
-    }
+fn area_of(view: &gtk4::TextView) -> Option<Widget> {
+    view.gutter(gtk4::TextWindowType::Left).map(first)
 }
 
-fn width_of(view: *mut GtkWidget) -> c_int {
-    let mut w = 0;
-    // SAFETY: the gutter's area
-    unsafe { g::gtk_widget_get_size_request(area_of(view), &mut w, null_mut()) };
-    w
+fn width_of(view: &gtk4::TextView) -> c_int {
+    area_of(view).unwrap().size_request().0
 }
 
-/// The main loop run for ms milliseconds
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
-fn get_marks(view: *mut GtkWidget, n: &mut c_uint) -> Option<Vec<u8>> {
-    // SAFETY: a live text view, borrowed for the call
-    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = unsafe { gtk4::glib::translate::from_glib_borrow(view) };
-    let m = lookin::widgets::diff_gutter::marks(&*w);
-    *n = m.len() as c_uint;
-    (!m.is_empty()).then_some(m)
+fn get_marks(view: &gtk4::TextView) -> Option<Vec<u8>> {
+    Some(lookin::widgets::diff_gutter::marks(view)).filter(|m| !m.is_empty())
 }
 
 /// Spin until the view has marks (2 s at most): their number
-fn wait_marks(view: *mut GtkWidget) -> c_uint {
-    let mut n = 0;
-    let end = Instant::now() + Duration::from_secs(2);
-    while get_marks(view, &mut n).is_none() && Instant::now() < end {
-        spin(5);
-    }
-    n
+fn wait_marks(view: &gtk4::TextView) -> usize {
+    wait_for(Duration::from_secs(2), || get_marks(view).is_some());
+    get_marks(view).map_or(0, |m| m.len())
 }
 
-fn can_target(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_can_target(w) != 0 }
-}
-
-fn line_numbers(view: *mut GtkWidget) -> bool {
-    // SAFETY: a text view
-    unsafe { diff_gutter_get_line_numbers(view) != 0 }
-}
-
-fn attach() {
+fn attached() {
     if no_display() {
         return;
     }
     let v = view_with_gutter("a\nb\n", true);
-    let area = area_of(v.view);
-    // SAFETY: the gutter's area
-    assert!(unsafe { gobject::g_type_check_instance_is_a(area.cast(), g::gtk_drawing_area_get_type()) } != 0);
-    assert_eq!(width_of(v.view), DIFF_GUTTER_WIDTH);
-    assert!(can_target(area));
+    let area = &area_of(&v.view).unwrap();
+    assert!(is::<gtk4::DrawingArea>(area));
+    assert_eq!(width_of(&v.view), DIFF_GUTTER_WIDTH);
+    assert!(area.can_target());
     // Once: a second attach keeps the first gutter
-    // SAFETY: the text view
-    unsafe { diff_gutter_attach(v.view, 0) };
-    assert!(area_of(v.view) == area);
-    assert!(can_target(area));
-    let mut n = 9;
-    assert!(get_marks(v.view, &mut n).is_none());
-    assert_eq!(n, 0);
+    attach(&v.view, false);
+    assert!(area_of(&v.view).as_ref() == Some(area));
+    assert!(area.can_target());
+    assert!(get_marks(&v.view).is_none());
     destroy(&v);
 
     let p = view_with_gutter("a\n", false);
-    assert!(!can_target(area_of(p.view)));
+    assert!(!area_of(&p.view).unwrap().can_target());
     destroy(&p);
-}
-
-fn set_numbers(view: *mut GtkWidget, first: c_int) {
-    // SAFETY: a text view
-    unsafe { diff_gutter_set_line_numbers(view, first) };
 }
 
 fn numbers() {
@@ -151,49 +100,45 @@ fn numbers() {
         return;
     }
     let v = view_with_gutter("1\n2\n3\n", true);
-    assert!(!line_numbers(v.view));
-    set_numbers(v.view, 0);
-    assert!(line_numbers(v.view));
-    let mut digit = 0;
-    // SAFETY: the text view; the layout freed here
-    unsafe {
-        let layout = g::gtk_widget_create_pango_layout(v.view, c"0".as_ptr());
-        gtk4::pango::ffi::pango_layout_get_pixel_size(layout, &mut digit, null_mut());
-        gobject::g_object_unref(layout.cast());
-    }
+    assert!(!line_numbers(&v.view));
+    set_line_numbers(&v.view, 0);
+    assert!(line_numbers(&v.view));
+        let layout = v.view.create_pango_layout(Some("0"));
+    let digit = layout.pixel_size().0;
     // Two digits at least, padding of 8 on each side
-    assert_eq!(width_of(v.view), 8 + 2 * digit + 8 + DIFF_GUTTER_WIDTH);
+    assert_eq!(width_of(&v.view), 8 + 2 * digit + 8 + DIFF_GUTTER_WIDTH);
     // An editor's numbers follow the text: 100 lines, three digits
-    set_text(v.view, &"x\n".repeat(120));
-    assert_eq!(width_of(v.view), 8 + 3 * digit + 8 + DIFF_GUTTER_WIDTH);
-    set_numbers(v.view, -5);
-    assert!(!line_numbers(v.view));
-    assert_eq!(width_of(v.view), DIFF_GUTTER_WIDTH);
+    set_text(&v.view, &"x\n".repeat(120));
+    assert_eq!(width_of(&v.view), 8 + 3 * digit + 8 + DIFF_GUTTER_WIDTH);
+    set_line_numbers(&v.view, -5);
+    assert!(!line_numbers(&v.view));
+    assert_eq!(width_of(&v.view), DIFF_GUTTER_WIDTH);
     destroy(&v);
 
     // A preview's change hides them
     let p = view_with_gutter("1\n2\n", false);
-    set_numbers(p.view, 1);
-    assert!(line_numbers(p.view));
-    set_text(p.view, "other");
-    assert!(!line_numbers(p.view));
+    set_line_numbers(&p.view, 1);
+    assert!(line_numbers(&p.view));
+    set_text(&p.view, "other");
+    assert!(!line_numbers(&p.view));
     destroy(&p);
 }
 
-unsafe extern "C" fn some_mark(_view: *mut GtkTextView, line: c_int, _data: *mut c_void) -> c_uint {
-    if line == 0 { DIFF_GUTTER_MARK_BREAKPOINT } else { 0 }
+fn some_mark() -> Option<LineFunc> {
+    Some(Rc::new(|_, line| if line == 0 { DIFF_GUTTER_MARK_BREAKPOINT } else { 0 }))
 }
 
-unsafe extern "C" fn some_fold(_view: *mut GtkTextView, line: c_int, _data: *mut c_void) -> c_uint {
-    if line == 0 { DIFF_GUTTER_FOLD_OPEN } else { DIFF_GUTTER_FOLD_NONE }
+fn some_fold() -> Option<LineFunc> {
+    Some(Rc::new(|_, line| if line == 0 { DIFF_GUTTER_FOLD_OPEN } else { DIFF_GUTTER_FOLD_NONE }))
 }
 
-unsafe extern "C" fn on_click(_view: *mut GtkTextView, _line: c_int, _data: *mut c_void) {}
+fn on_click() -> Option<ClickFunc> {
+    Some(Rc::new(|_, _| ()))
+}
 
-fn painted_of(w: *mut GtkWidget) -> usize {
-    // SAFETY: a mapped widget
-    let mut s = unsafe { display::render(w) };
-    display::painted(&mut s)
+fn painted_of(w: &Widget) -> usize {
+    let mut s = render(w);
+    crate::support::display::painted(&mut s)
 }
 
 fn columns() {
@@ -202,24 +147,21 @@ fn columns() {
     }
     let live = view_with_gutter("a\nb\n", true);
     let preview = view_with_gutter("a\nb\n", false);
-    // SAFETY (the calls of the case): the views of the case
-    unsafe {
-        // The debugger's column: live gutters only
-        diff_gutter_set_mark_funcs(Some(some_mark), Some(on_click), null_mut());
-        assert_eq!(width_of(live.view), 14 + DIFF_GUTTER_WIDTH);
-        assert_eq!(width_of(preview.view), DIFF_GUTTER_WIDTH);
-        assert!(painted_of(area_of(live.view)) > 0);
-        diff_gutter_set_mark_funcs(None, None, null_mut());
-        assert_eq!(width_of(live.view), DIFF_GUTTER_WIDTH);
-        // The folds: per view
-        diff_gutter_set_fold_funcs(preview.view, Some(some_fold), Some(on_click), null_mut());
-        assert_eq!(width_of(preview.view), 14 + DIFF_GUTTER_WIDTH);
-        assert_eq!(width_of(live.view), DIFF_GUTTER_WIDTH);
-        diff_gutter_set_fold_funcs(preview.view, None, Some(on_click), null_mut());
-        assert_eq!(width_of(preview.view), DIFF_GUTTER_WIDTH);
-        // Nothing drawn without a column or a mark
-        assert_eq!(painted_of(area_of(preview.view)), 0);
-    }
+    // The debugger's column: live gutters only
+    set_mark_funcs(some_mark(), on_click());
+    assert_eq!(width_of(&live.view), 14 + DIFF_GUTTER_WIDTH);
+    assert_eq!(width_of(&preview.view), DIFF_GUTTER_WIDTH);
+    assert!(painted_of(&area_of(&live.view).unwrap()) > 0);
+    set_mark_funcs(None, None);
+    assert_eq!(width_of(&live.view), DIFF_GUTTER_WIDTH);
+    // The folds: per view
+    set_fold_funcs(&preview.view, some_fold(), on_click());
+    assert_eq!(width_of(&preview.view), 14 + DIFF_GUTTER_WIDTH);
+    assert_eq!(width_of(&live.view), DIFF_GUTTER_WIDTH);
+    set_fold_funcs(&preview.view, None, on_click());
+    assert_eq!(width_of(&preview.view), DIFF_GUTTER_WIDTH);
+    // Nothing drawn without a column or a mark
+    assert_eq!(painted_of(&area_of(&preview.view).unwrap()), 0);
     destroy(&live);
     destroy(&preview);
 }
@@ -243,10 +185,8 @@ fn remove_repo(path: &Path) {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-fn set_file(view: *mut GtkWidget, path: Option<&Path>) {
-    let p = path.map(|p| cstr(p.to_str().unwrap()));
-    // SAFETY: a text view, NULL or a C string
-    unsafe { diff_gutter_set_file(view, p.as_ref().map_or(null(), |p| p.as_ptr())) };
+fn set_path(view: &gtk4::TextView, path: Option<&Path>) {
+    set_file(view, path.map(|p| p.to_str().unwrap().as_bytes()));
 }
 
 fn marks() {
@@ -255,52 +195,46 @@ fn marks() {
     }
     let path = repo_with("one\ntwo\nthree\n");
     let v = view_with_gutter("one\nTWO\nthree\nfour\n", true);
-    // SAFETY: GTK initialized; the companion referenced until unref below
-    let companion = unsafe {
-        let c = g::gtk_drawing_area_new();
-        gobject::g_object_ref_sink(c.cast());
-        diff_gutter_add_companion(v.view, c);
-        c
-    };
-    set_file(v.view, Some(&path));
-    let mut n = wait_marks(v.view);
-    let marks = get_marks(v.view, &mut n).unwrap();
+    let companion = gtk4::DrawingArea::new();
+    add_companion(&v.view, Some(companion.upcast_ref()));
+    set_path(&v.view, Some(&path));
+    let n = wait_marks(&v.view);
+    let marks = get_marks(&v.view).unwrap();
     assert!(n >= 4);
     assert_eq!(marks[0], 0);
     assert_ne!(marks[1] & LINE_DIFF_MODIFIED, 0);
     assert_eq!(marks[2], 0);
     assert_ne!(marks[3] & LINE_DIFF_ADDED, 0);
     // The companion goes: its pointer is dropped
-    // SAFETY: the companion's last reference
-    unsafe { gobject::g_object_unref(companion.cast()) };
+    drop(companion);
     // An editor's edit: the marks follow after the debounce, not before
-    set_text(v.view, "one\ntwo\nthree\n");
+    set_text(&v.view, "one\ntwo\nthree\n");
     spin(100);
-    let marks = get_marks(v.view, &mut n);
+    let marks = get_marks(&v.view);
     assert!(marks.is_some());
     assert_ne!(marks.unwrap()[1] & LINE_DIFF_MODIFIED, 0);
     spin(300);
-    if let Some(marks) = get_marks(v.view, &mut n) {
+    if let Some(marks) = get_marks(&v.view) {
         for m in &marks {
             assert_eq!(*m, 0);
         }
     }
     // NULL clears them
-    set_text(v.view, "x\n");
-    set_file(v.view, None);
-    assert!(get_marks(v.view, &mut n).is_none());
+    set_text(&v.view, "x\n");
+    set_path(&v.view, None);
+    assert!(get_marks(&v.view).is_none());
     spin(400);
-    assert!(get_marks(v.view, &mut n).is_none());
+    assert!(get_marks(&v.view).is_none());
     destroy(&v);
 
     // A preview's change drops the file
     let p = view_with_gutter("ONE\n", false);
-    set_file(p.view, Some(&path));
-    assert!(wait_marks(p.view) > 0);
-    set_text(p.view, "one\ntwo\nthree\n");
-    assert!(get_marks(p.view, &mut n).is_none());
+    set_path(&p.view, Some(&path));
+    assert!(wait_marks(&p.view) > 0);
+    set_text(&p.view, "one\ntwo\nthree\n");
+    assert!(get_marks(&p.view).is_none());
     spin(400);
-    assert!(get_marks(p.view, &mut n).is_none());
+    assert!(get_marks(&p.view).is_none());
     destroy(&p);
     spin(50);
     remove_repo(&path);
@@ -310,20 +244,14 @@ fn no_gutter() {
     if no_display() {
         return;
     }
-    // SAFETY (the calls of the case): a text view of the case, freed here
-    unsafe {
-        let view: *mut GtkWidget = gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast();
-        diff_gutter_set_file(view, c"/nowhere".as_ptr());
-        diff_gutter_set_line_numbers(view, 1);
-        diff_gutter_add_companion(view, view);
-        diff_gutter_set_fold_funcs(view, Some(some_fold), Some(on_click), null_mut());
-        let mut n = 3;
-        assert!(get_marks(view, &mut n).is_none());
-        assert_eq!(n, 0);
-        assert!(!line_numbers(view));
-        assert!(g::gtk_text_view_get_gutter(view.cast(), g::GTK_TEXT_WINDOW_LEFT).is_null());
-        refresh_all();
-        queue_draw_all();
-        gobject::g_object_unref(view.cast());
-    }
+    let view = &gtk4::TextView::new();
+    set_file(view, Some(b"/nowhere"));
+    set_line_numbers(view, 1);
+    add_companion(view, Some(view.upcast_ref()));
+    set_fold_funcs(view, some_fold(), on_click());
+    assert!(get_marks(view).is_none());
+    assert!(!line_numbers(view));
+    assert!(area_of(view).is_none());
+    refresh_all();
+    queue_draw_all();
 }

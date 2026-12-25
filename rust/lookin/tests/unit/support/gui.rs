@@ -197,6 +197,24 @@ pub fn key(w: impl AsRef<Widget>, keyval: i32, mods: u32) -> bool {
     controllers::<EventControllerKey>(w).iter().any(|k| key_to(k, keyval, mods))
 }
 
+/// key-pressed sent to the key controllers of w that run before its own
+/// keys (the capture phase): what the last one answered
+pub fn capture_key(w: impl AsRef<Widget>, keyval: i32, mods: u32) -> bool {
+    let keys = controllers::<EventControllerKey>(w).into_iter().filter(|k| k.propagation_phase() == gtk4::PropagationPhase::Capture);
+    keys.fold(false, |_, k| key_to(&k, keyval, mods))
+}
+
+/// The widget of win with the focus
+pub fn focus(win: &Window) -> Option<Widget> {
+    gtk4::prelude::GtkWindowExt::focus(win)
+}
+
+/// The focus of win is on w or in it
+pub fn focus_in(win: &Window, w: impl AsRef<Widget>) -> bool {
+    let w = w.as_ref();
+    focus(win).is_some_and(|f| f == *w || f.is_ancestor(w))
+}
+
 /// pressed on a click gesture
 pub fn press(click: &GestureClick, n: i32, x: f64, y: f64) {
     click.emit_by_name::<()>("pressed", &[&n, &x, &y]);
