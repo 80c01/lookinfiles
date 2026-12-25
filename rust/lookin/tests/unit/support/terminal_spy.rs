@@ -3,6 +3,7 @@
 //! its own when it has none) and SHELL a fake that logs its folder then
 //! waits; next() gives the folder of the next shell opened.
 
+use crate::support::raw_slots::SetPtr;
 #[cfg(have_vte)]
 use crate::support::terminal_raw::terminal_init;
 use lookin::core::app_types::App;

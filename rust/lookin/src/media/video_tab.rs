@@ -2,9 +2,10 @@
 //! played in a tab of the editor panel, one tab per file, moving like an
 //! editor tab and belonging to the workspace it was opened in.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::is_video_file;
-use crate::gtk_glue::app_widget;
 use crate::editor::editor_notebooks::{add_page, add_page_to, page_set_file, move_page_to, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
@@ -62,7 +63,7 @@ fn app_pages(app: App) -> Vec<gtk4::Widget> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app_widget(app.notebook.ptr())
+    app.notebook.get().and_downcast()
 }
 
 fn ensure_css() {

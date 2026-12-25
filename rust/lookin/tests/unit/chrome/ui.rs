@@ -9,6 +9,7 @@
 //! close, ui_confirm_quit() without unsaved changes saving the session.
 //! Needs a display: skipped without.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{setenv, tmp_dir, Suite};

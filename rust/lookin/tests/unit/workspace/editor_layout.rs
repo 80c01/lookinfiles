@@ -38,6 +38,7 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte_cases {
+    use crate::support::raw_slots::SetPtr;
     use crate::support::terminal_raw::{terminal_add_tab, terminal_detach_tab, terminal_init};
     use lookin::core::app_types::App;
     use crate::support::display::{self, no_display};
@@ -205,7 +206,8 @@ mod vte_cases {
     }
 
     fn add_terminal(nb: *mut GtkNotebook) -> *mut GtkWidget {
-        terminal_add_tab(app(), nb.cast())
+        // SAFETY: a live notebook
+        unsafe { terminal_add_tab(app(), nb.cast()) }
     }
 
     fn apply_text(text: &str) {

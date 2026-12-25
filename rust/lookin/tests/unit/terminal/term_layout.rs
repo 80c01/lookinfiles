@@ -38,6 +38,7 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::raw_slots::SetPtr;
     use crate::support::terminal_raw::{term_current_box, term_layout_apply, term_layout_apply_spare,
                                         term_layout_capture, term_layout_capture_box, term_new_pane,
                                         term_notebook_of, term_snapshot_free, term_snapshot_restore,
@@ -222,7 +223,8 @@ mod vte {
     }
 
     fn notebook_of(w: *mut g::GtkWidget) -> *mut g::GtkNotebook {
-        term_notebook_of(w)
+        // SAFETY: a live terminal
+        unsafe { term_notebook_of(w) }
     }
 
     fn current_page(nb: *mut g::GtkNotebook) -> i32 {

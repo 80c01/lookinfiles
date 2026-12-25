@@ -10,7 +10,7 @@ use gtk4::{Notebook, Widget};
 use lookin::core::app_types::{App, EditorMode, Tab};
 use lookin::editor::editor;
 use lookin::editor::editor_defs::EditorMoveDirection;
-use lookin::gtk_glue::app_widget;
+use crate::support::raw_slots::app_widget;
 use lookin::editor::editor_notebooks as nbs;
 use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use lookin::glib::Gboolean;

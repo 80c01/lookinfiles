@@ -3,6 +3,7 @@
 //! empty one or a file outside any repository. Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{app_notice_get, path_copy_has_relative, path_copy};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;

@@ -5,6 +5,7 @@
 //! press below the slider and the wheel scrolling the view; the render
 //! drawing the text and following it. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{minimap_new_for_view, minimap_view_update_visibility, minimap_view_set_enabled,
     minimap_view_enabled};
 use crate::support::display::{self, no_display};
@@ -167,7 +168,7 @@ fn enabled() {
         // The extra condition
         let allowed = std::rc::Rc::new(std::cell::Cell::new(false));
         let seen = allowed.clone();
-        set_shown_if(&*lookin::gtk_glue::borrow_c(w.minimap), Some(std::rc::Rc::new(move || seen.get())));
+        set_shown_if(&*crate::support::raw_slots::borrow_c(w.minimap), Some(std::rc::Rc::new(move || seen.get())));
         minimap_view_update_visibility(w.minimap);
         spin(100);
         assert!(!visible_soon(w.minimap, false));
@@ -199,7 +200,7 @@ fn viewer() {
         g::gtk_notebook_append_page(nb.cast(), row, g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Git".as_ptr()));
         (*app).notebook.set_ptr(nb);
-        w.minimap = lookin::gtk_glue::to_c(minimap_viewer_new(app));
+        w.minimap = crate::support::raw_slots::to_c(minimap_viewer_new(app));
         assert!((*app).viewer_minimap.ptr() == w.minimap);
         g::gtk_box_append(row.cast(), w.minimap);
         w.win = display::window(nb);
@@ -223,7 +224,7 @@ fn viewer() {
         assert!(minimap_viewer_is_hidden(app) == 0);
         minimap_viewer_set_enabled(app, 1);
         minimap_viewer_cache_clear(app);
-        invalidate(&*lookin::gtk_glue::borrow_c((*app).viewer_minimap.ptr()));
+        invalidate(&*crate::support::raw_slots::borrow_c((*app).viewer_minimap.ptr()));
         spin(100);
         assert!(visible_soon(w.minimap, true));
         g::gtk_window_destroy(w.win.cast());

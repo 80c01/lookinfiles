@@ -9,6 +9,7 @@
 //! are the real ones (the editor tab is a fake one). Needs a display:
 //! skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;

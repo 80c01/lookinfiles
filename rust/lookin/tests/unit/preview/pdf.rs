@@ -16,6 +16,7 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -227,7 +228,7 @@ fn world_new() -> World {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let paned = preview_tagbar_wrap(app, sw, view);
-        let top = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(paned)));
+        let top = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(paned)));
         g::gtk_window_set_child(win.cast(), top);
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
@@ -744,8 +745,7 @@ mod poppler_cases {
         }
         let w = world_new();
         search_init(w.app);
-        // SAFETY: a new bar, put in the window's box
-        let bar: gtk4::Widget = unsafe { from_glib_none(search_bar_new(w.app, true)) };
+        let bar: gtk4::Widget = search_bar_new(w.app, true).upcast();
         // SAFETY: the box of the window
         let top: gtk4::Box = unsafe { from_glib_none(w.top.cast::<g::GtkBox>()) };
         top.append(&bar);

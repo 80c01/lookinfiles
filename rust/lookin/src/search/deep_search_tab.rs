@@ -4,9 +4,10 @@
 //! The form (its fields, reading and filling them, the keys) is in
 //! deep_search_tab_form.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_SAVE_SEARCH_BOOKMARK};
 use crate::core::app_types::{App, VirtualLayout};
-use crate::gtk_glue::app_widget;
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::editor_goto;
@@ -41,7 +42,6 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
-type Widget = gtk4::ffi::GtkWidget;
 
 const PAGE_KEY: &str = "lookin-deep-search-tab";
 /// results and counters shown again while the search runs
@@ -113,20 +113,14 @@ impl Drop for DeepSearchTab {
     }
 }
 
-/// A widget of the application's data (NULL: None; a floating widget
-/// stays floating)
-fn wrap(w: *mut Widget) -> Option<gtk4::Widget> {
-    app_widget(w)
-}
-
 /// The page of the application, or None
 fn app_page(app: App) -> Option<gtk4::Widget> {
-    wrap(app.deep_search_page.ptr())
+    app.deep_search_page.get()
 }
 
 /// The preview notebook of the application, or None
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    wrap(app.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app.notebook.get().and_downcast()
 }
 
 /// Whether nb is the preview notebook
@@ -520,7 +514,7 @@ fn on_menu_bookmark(app: App) {
 fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
     let Some(nb) = app_notebook(app) else { return };
     let a = app;
-    let after_pages = [a.refs_page.ptr(), a.search_page.ptr(), a.help_page.ptr(), a.sysmon_page.ptr(), a.disk_usage_page.ptr()].map(wrap);
+    let after_pages = [a.refs_page.get(), a.search_page.get(), a.help_page.get(), a.sysmon_page.get(), a.disk_usage_page.get()];
     let after = after_pages.iter().flatten().filter_map(|p| nb.page_num(p)).max();
     nb.insert_page(page, Some(&dt.label), after.map(|a| a + 1));
     nb.set_tab_reorderable(page, true);
@@ -831,8 +825,7 @@ pub fn deep_search_tab_sync_folder(app: App) {
 /// Close the tab if it is the current page of the preview notebook
 pub fn deep_search_tab_close_shown(app: App) -> bool {
     let (Some(page), Some(nb)) = (app_page(app), app_notebook(app)) else { return false };
-    let window = wrap(app.window.ptr().cast());
-    let focus = window.and_then(|w| w.downcast::<gtk4::Window>().ok()).and_then(|w| GtkWindowExt::focus(&w));
+    let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| f == page || f.is_ancestor(&page));
     if !focused && nb.current_page() != nb.page_num(&page) {
         return false;

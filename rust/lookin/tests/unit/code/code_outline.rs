@@ -7,6 +7,7 @@
 //! gets no answer; data is destroyed once, also for a file without an
 //! outline.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

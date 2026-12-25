@@ -13,6 +13,7 @@
 //! it serves SFTP from a folder (support/sftp_test_server.rs). libssh is
 //! off (LOOKINFILES_SSH_LIBSSH=0). Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;

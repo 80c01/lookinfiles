@@ -11,6 +11,7 @@
 //! compares), the workspaces (hidden, shown, removed). Every comparison is
 //! polled for (up to 10 s). Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;

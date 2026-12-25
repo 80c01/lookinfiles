@@ -4,7 +4,8 @@
 //! (monospace or not) and wrapping the document asks for.
 
 use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, TEXT_SCROLLBAR_CLEARANCE};
-use crate::gtk_glue::{get_data_ptr, set_data_full, set_data_ptr};
+use crate::gtk_glue::{clear_rust_data, rust_data, set_data_ptr, set_rust_data, take_rust_data};
+use std::rc::Rc;
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_tags::{ensure_html_tags, tag_make, TagVal::{D, I, S}};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
@@ -361,23 +362,37 @@ pub fn preview_doc_keep_top(view: &gtk4::TextView, path: Option<&[u8]>) {
                                                       rect.y());
     }
     let buffer = view.buffer();
-    let kept = path.map_or(std::ptr::null_mut(), crate::glib::strdup);
-    set_data_full(&buffer, c"kept_top_path", kept.cast(), Some(gtk4::glib::ffi::g_free));
-    set_data_ptr(&buffer, c"kept_top", top.offset() as isize as *mut c_void);
+    match path {
+        Some(path) => preview_doc_set_kept_top(&buffer, path, top.offset()),
+        None => clear_rust_data::<_, KeptTop>(&buffer, KEPT_TOP_KEY),
+    }
+}
+
+/// The character preview_doc_keep_top() keeps on a buffer
+struct KeptTop {
+    /// The slides shown
+    path: Vec<u8>,
+    offset: c_int,
+}
+
+const KEPT_TOP_KEY: &str = "kept-top";
+
+/// Keep offset on buffer for the next preview_doc_show() of the slides of path
+pub fn preview_doc_set_kept_top(buffer: &gtk4::TextBuffer, path: &[u8], offset: c_int) {
+    set_rust_data(buffer, KEPT_TOP_KEY, Rc::new(KeptTop { path: path.to_vec(), offset }));
+}
+
+/// What preview_doc_keep_top() keeps on buffer (None: nothing)
+pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, c_int)> {
+    rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY).map(|k| (k.path.clone(), k.offset))
 }
 
 /// Offset kept by preview_doc_keep_top() for the slides of path, or -1
 /// (forgotten)
 fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> c_int {
-    // SAFETY: NULL or the C string preview_doc_keep_top() keeps
-    let kept = unsafe { crate::glib::cstr(get_data_ptr(buffer, c"kept_top_path").cast()) };
-    let top = if doc.paged && kept.is_some() && kept == path {
-        get_data_ptr(buffer, c"kept_top") as isize as c_int
-    } else {
-        -1
-    };
-    set_data_ptr(buffer, c"kept_top_path", std::ptr::null_mut());
-    top
+    take_rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY)
+        .filter(|k| doc.paged && Some(k.path.as_slice()) == path)
+        .map_or(-1, |k| k.offset)
 }
 
 /// Show doc in view: path is the previewed file (relative links and

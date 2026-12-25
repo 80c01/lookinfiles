@@ -5,6 +5,7 @@
 //! close it; nothing is shown when nothing applies; a page without a tab
 //! label gets none. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
@@ -70,7 +71,7 @@ fn setup(minimap: bool) -> Fixture {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
-            lookin::gtk_glue::to_c(minimap_viewer_new(app));
+            crate::support::raw_slots::to_c(minimap_viewer_new(app));
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, label }

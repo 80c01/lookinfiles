@@ -6,6 +6,7 @@
 //! without lines opens at its top. Waits poll. Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use crate::support::display::no_display;

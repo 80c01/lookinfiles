@@ -82,7 +82,6 @@ use crate::widgets::focus_route;
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
-use crate::gtk_glue::borrow_c;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
@@ -478,15 +477,15 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     text_view.add_controller(viewer_click_ctrl);
 
     // Search bars at the bottom of the explorer and of the preview
-    viewer_box.append(&*borrow_c(search_bar_new(app, true)));
+    viewer_box.append(&search_bar_new(app, true));
     viewer_box.append(&create_preview_bar(app));
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");
     expand(&left_vbox);
-    left_vbox.append(&*borrow_c(create_sidebar_header(app)));
+    left_vbox.append(&create_sidebar_header(app));
     left_vbox.append(&left_scroll);
-    left_vbox.append(&*borrow_c(search_bar_new(app, false)));
+    left_vbox.append(&search_bar_new(app, false));
     left_vbox.append(&create_explorer_bar(app));
 
     let main_paned = gtk4::Paned::new(Orientation::Horizontal);

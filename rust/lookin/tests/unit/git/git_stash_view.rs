@@ -5,6 +5,7 @@
 //! notice, no stash and no tag, a folder that is no repository.
 //! Needs a display and git.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;

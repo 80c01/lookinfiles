@@ -9,6 +9,7 @@
 //! hold), the neighbours decoded ahead on the named pipes they open. Waits
 //! poll. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;

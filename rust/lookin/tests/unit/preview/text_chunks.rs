@@ -7,6 +7,7 @@
 //! nothing once stopped or for a file that cannot be read. Waits poll.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{color_column_wrap, color_column_set, color_column_get, diff_gutter_attach,
     diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
@@ -64,10 +65,10 @@ fn setup() -> Fixture {
         // change of the buffer
         diff_gutter_attach((*app).text_view.ptr(), 0);
         let overlay = color_column_wrap(sw, (*app).text_view.ptr());
-        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
+        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(crate::support::raw_slots::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
         lookin::widgets::color_column::hide_on_change(&view);
         (*app).settings_update(|s| s.color_column = 80);
-        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
+        let wrap = crate::support::raw_slots::to_c(preview_full_wrap(app, &crate::support::raw_slots::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);
         g::gtk_window_present(win.cast());
         text_chunks_attach(app);

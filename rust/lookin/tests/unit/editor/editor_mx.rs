@@ -2,6 +2,7 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr, spin};

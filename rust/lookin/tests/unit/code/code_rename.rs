@@ -6,6 +6,7 @@
 //! message, the notice and the events; an unchanged or empty name sends
 //! nothing; a server without edits is said.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr, notice, notice_clear};

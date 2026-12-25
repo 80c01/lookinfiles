@@ -2,6 +2,7 @@
 //! (g_utf8_get_char(), g_utf8_next_char(): no validation), so that the
 //! ports behave as the C did on any text
 
+#![forbid(unsafe_code)]
 
 /// The byte at i, NUL past the end (the C strings end with one)
 pub fn byte(s: &[u8], i: usize) -> u8 {
@@ -109,8 +110,6 @@ pub fn index_to_offset(s: &[u8], a: usize, b: usize) -> usize {
     n
 }
 
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::{ToGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
 
 /// A text iterator (a gtk4-rs TextIter, copied as C copies it)
@@ -119,28 +118,6 @@ use gtk4::prelude::*;
 pub struct It(pub gtk4::TextIter);
 
 impl It {
-    pub fn zero() -> It {
-        // SAFETY: plain data, filled by GTK before use (as the C iterators)
-        It(unsafe { std::mem::zeroed() })
-    }
-    pub fn p(&self) -> *const gtk::GtkTextIter {
-        self.0.to_glib_none().0
-    }
-    pub fn m(&mut self) -> *mut gtk::GtkTextIter {
-        self.0.to_glib_none_mut().0
-    }
-    /// The C value of the iterator
-    pub fn raw(&self) -> gtk::GtkTextIter {
-        // SAFETY: a valid iterator, copied by value
-        unsafe { *self.p() }
-    }
-    /// The iterator C passed in
-    ///
-    /// # Safety
-    /// `p` is a valid GtkTextIter.
-    pub unsafe fn of(p: *const gtk::GtkTextIter) -> It {
-        It(*gtk4::TextIter::from_glib_ptr_borrow(p))
-    }
     pub fn fwd(&mut self) -> bool {
         self.0.forward_char()
     }
@@ -190,8 +167,8 @@ impl It {
     pub fn cmp(&self, o: &It) -> i32 {
         Ord::cmp(&self.0, &o.0) as i32
     }
-    pub fn buffer(&self) -> *mut gtk::GtkTextBuffer {
-        self.0.buffer().as_ptr()
+    pub fn buffer(&self) -> gtk4::TextBuffer {
+        self.0.buffer()
     }
     /// gtk_text_iter_get_slice(self, to)
     pub fn slice(&self, to: &It) -> Vec<u8> {

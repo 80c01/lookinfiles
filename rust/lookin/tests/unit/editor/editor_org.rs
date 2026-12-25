@@ -10,6 +10,7 @@
 //! Emacs minibuffer is real; Vim tabs have a real engine (Insert mode
 //! unless set otherwise).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;

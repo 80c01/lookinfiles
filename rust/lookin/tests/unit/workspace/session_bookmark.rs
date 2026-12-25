@@ -6,6 +6,7 @@
 //! target, a missing file, all workspaces in use). Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};

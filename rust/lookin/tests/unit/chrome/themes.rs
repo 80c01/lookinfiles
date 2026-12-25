@@ -8,6 +8,7 @@
 //! the real ones; the files opened go through the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};

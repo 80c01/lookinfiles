@@ -14,6 +14,7 @@
 //! into a notebook, on the tab bar, near an edge (a split), the notebook
 //! left empty removed after the drop.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::{gstr, spin};

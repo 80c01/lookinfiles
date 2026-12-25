@@ -15,6 +15,7 @@
 //! test_hooks::LAUNCH_DEFAULT_FOR_URI).
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::app::spin;

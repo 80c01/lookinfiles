@@ -14,6 +14,7 @@
 //! tab; the columns of a closed file (a byte column inside a character
 //! moved to its start).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;

@@ -12,6 +12,7 @@
 //! no language server (support::fake_lsp turns them off: folds from the
 //! built-in scan).
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{color_column_get, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;

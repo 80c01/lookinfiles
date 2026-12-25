@@ -37,6 +37,7 @@ fn init() {
 
 #[cfg(all(have_vte, not(have_builtin_term)))]
 mod t {
+    use crate::support::raw_slots::SetPtr;
     use lookin::core::app_types::App;
     use crate::support::raw::app_notice_get;
     use crate::support::display::{no_display, window};
@@ -232,7 +233,8 @@ mod t {
     }
 
     fn state(vte: *mut g::GtkWidget) -> std::rc::Rc<TermState> {
-        term_state(&lookin::gtk_glue::app_widget::<gtk4::Widget>(vte).expect("a terminal"))
+        // SAFETY: a live terminal
+        term_state(&unsafe { crate::support::raw_slots::app_widget::<gtk4::Widget>(vte) }.expect("a terminal"))
     }
 
     fn spawned(vte: *mut g::GtkWidget) -> bool {

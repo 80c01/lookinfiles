@@ -191,8 +191,8 @@ pub unsafe extern "C" fn web_engine_new(related: *mut GtkWidget, callbacks: *con
         match engine::engine_ops() {
             Some(o) => (o.new_view)(related, callbacks, data),
             None => {
-                use crate::gettext::tr_static;
-                let label = gtk4::ffi::gtk_label_new(tr_static("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)"));
+                use crate::gettext::tr_static_cstr;
+                let label = gtk4::ffi::gtk_label_new(tr_static_cstr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)").as_ptr());
                 gtk4::ffi::gtk_label_set_wrap(label.cast(), 1);
                 label
             }

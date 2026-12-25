@@ -7,6 +7,7 @@
 //! kept on it. The drag is told through the click gesture's signals. Needs
 //! a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};

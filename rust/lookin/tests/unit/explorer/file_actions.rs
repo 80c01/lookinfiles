@@ -13,6 +13,7 @@
 //! delete for good. The files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};

@@ -7,6 +7,7 @@
 //! messages in the status label, the alignment tags, the cursor of go to
 //! line, the files written by save and save as.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;

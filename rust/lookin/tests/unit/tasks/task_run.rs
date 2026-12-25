@@ -7,6 +7,7 @@
 //! killed), a wait replaced by another, the state freed while a task runs;
 //! calls on NULL. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};

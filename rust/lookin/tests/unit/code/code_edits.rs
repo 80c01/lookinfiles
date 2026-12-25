@@ -4,6 +4,7 @@
 //! edit applied to an open tab at once and to a closed file on a worker,
 //! done called with the counts, a missing file counted as failed.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;

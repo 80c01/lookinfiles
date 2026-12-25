@@ -6,6 +6,7 @@
 //! maps, and the viewer keys (Tab, Shift+Tab, t, Space; modifiers, a raw
 //! preview and another file ignored).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};

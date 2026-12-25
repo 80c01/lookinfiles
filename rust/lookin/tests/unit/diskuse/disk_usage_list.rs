@@ -9,6 +9,7 @@
 //! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
@@ -25,7 +26,7 @@ use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use glib::object::ObjectType;
 use glib::translate::from_glib_none;
-use lookin::gtk_glue::to_c;
+use crate::support::raw_slots::to_c;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;

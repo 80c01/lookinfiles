@@ -8,6 +8,7 @@
 //! buttons, the save and reload dialogs answered, editor_watch_free(). The
 //! comparison is a real Diff tab (support::diff_tab_spy).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{gstr, notice};

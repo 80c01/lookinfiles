@@ -8,7 +8,7 @@ use gtk4::prelude::*;
 use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_types::App;
 use lookin::glib::{cstr, cstring, Gboolean};
-use lookin::gtk_glue::{app_widget, to_c};
+use crate::support::raw_slots::{app_widget, to_c};
 use lookin::markup::md_out::MdOut;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
 use lookin::preview::{dir_preview, pdf, preview_busy, preview_folding, preview_location, preview_media, preview_show,

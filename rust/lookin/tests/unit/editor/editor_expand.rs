@@ -13,6 +13,7 @@
 //! left alone in another mode (and holding the buffer's selection in Visual
 //! mode).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
@@ -22,7 +23,7 @@ use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::gtk_glue::app_widget;
+use crate::support::raw_slots::app_widget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};

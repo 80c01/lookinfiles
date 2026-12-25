@@ -12,6 +12,7 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectExt as _;
 use gtk4::prelude::ObjectType as _;

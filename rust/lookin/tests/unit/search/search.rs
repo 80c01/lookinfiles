@@ -10,6 +10,7 @@
 //! explorer search cleared, the viewer match forgotten. Needs a display:
 //! skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
@@ -82,7 +83,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             g::gtk_widget_set_size_request(scroll, 200, 120);
             g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view.ptr() } else { (*app).text_view.ptr() });
             g::gtk_box_append(bx.cast(), scroll);
-            *bar = search_bar_new(app, k != 0);
+            *bar = crate::support::raw_slots::to_c(search_bar_new(app, k != 0));
             g::gtk_box_append(bx.cast(), *bar);
             g::gtk_box_append(hbox.cast(), bx);
         }

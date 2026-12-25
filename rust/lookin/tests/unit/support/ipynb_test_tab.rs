@@ -11,6 +11,7 @@
 //! (queued: done by hand, the cells made again as here; done: made again as
 //! here).
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::SetC as _;
 use super::borrowed;
 use glib::ffi as gl;

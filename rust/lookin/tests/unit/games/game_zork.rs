@@ -64,7 +64,7 @@ fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's widgets
     unsafe {
         let app = crate::support::app::app_new();
-        let tab: *mut GtkWidget = lookin::gtk_glue::to_c(game_zork_create_tab(app));
+        let tab: *mut GtkWidget = crate::support::raw_slots::to_c(game_zork_create_tab(app));
         let entry = crate::support::game_tab::page_focus_raw(tab);
         let view = find(tab, g::gtk_text_view_get_type());
         let score = g::gtk_widget_get_last_child(g::gtk_widget_get_first_child(tab));

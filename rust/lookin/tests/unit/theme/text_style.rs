@@ -6,6 +6,7 @@
 //! with an Org-mode language of its own (the program writes the real one,
 //! orgmode_install_gtksourceview_spec(), not part of this test).
 
+use crate::support::raw_slots::SetPtr;
 #[cfg(have_gsv)]
 use crate::support::raw::{is_code_file, apply_viewer_language, apply_buffer_language, apply_vscode_scheme};
 use lookin::core::app_types::App;

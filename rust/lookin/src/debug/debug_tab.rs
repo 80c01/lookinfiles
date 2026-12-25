@@ -283,7 +283,7 @@ fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     bx
 }
 
-/// A raw C string of tr_static() as a CStr
+/// The translation of msgid, kept for the program
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
     tr_static_cstr(msgid)
 }

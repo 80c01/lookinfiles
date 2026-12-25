@@ -2,6 +2,7 @@
 //! paned's children put in that order, a toggle flipping the side, holding
 //! the layout and emitting its events, the direction towards the preview.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;

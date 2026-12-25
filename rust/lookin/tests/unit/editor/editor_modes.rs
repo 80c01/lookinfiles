@@ -18,6 +18,7 @@
 // Without GtkSourceView, the helpers of its cases are left unused
 #![cfg_attr(not(have_gsv), allow(unused_imports, dead_code))]
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
@@ -34,7 +35,7 @@ use lookin::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE
                                   EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use lookin::editor::editor_modes::*;
-use lookin::gtk_glue::{borrow_c, to_c};
+use crate::support::raw_slots::{borrow_c, to_c};
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_GOTO_LINE, EMACS_MINI_NONE,
                                            EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE};
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};

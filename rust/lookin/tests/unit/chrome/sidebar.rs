@@ -7,6 +7,7 @@
 //! an action's dialog; sidebar_free(). Needs a display: skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, explorer_set_view};
@@ -169,7 +170,7 @@ fn setup() {
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
         reload_directory(app, r.to_bytes());
-        let header = create_sidebar_header(app);
+        let header = crate::support::raw_slots::to_c(create_sidebar_header(app));
         HEADER.set(header);
         g::gtk_box_prepend((*app).left_vbox.ptr().cast(), header);
     }
@@ -312,7 +313,7 @@ fn no_app() {
     }
     // SAFETY: a new app; the header released here
     unsafe {
-        let lone: *mut GtkWidget = gobject::g_object_ref_sink(create_sidebar_header(crate::support::app::app_new()).cast()).cast();
+        let lone: *mut GtkWidget = gobject::g_object_ref_sink(crate::support::raw_slots::to_c(create_sidebar_header(crate::support::app::app_new())).cast()).cast();
         // The files bar shown, the games switch hidden, Explorer active
         let shown = children(lone).into_iter().filter(|w| visible(*w)).count();
         assert_eq!(shown, 2);
@@ -540,7 +541,7 @@ fn free() {
     // SAFETY: the suite's AppData and header
     unsafe {
         g::gtk_box_remove((*app()).left_vbox.ptr().cast(), header());
-        let header = create_sidebar_header(app());
+        let header = crate::support::raw_slots::to_c(create_sidebar_header(app()));
         HEADER.set(header);
         g::gtk_box_prepend((*app()).left_vbox.ptr().cast(), header);
     }

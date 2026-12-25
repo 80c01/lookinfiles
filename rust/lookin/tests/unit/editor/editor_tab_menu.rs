@@ -11,6 +11,7 @@
 //! are the real ones, their effects checked; a remote machine is a mount
 //! never reached; no language server (support/fake_lsp.rs turns them off).
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{minimap_new_for_view, minimap_view_set_enabled, minimap_view_enabled, diff_gutter_attach,
     diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;

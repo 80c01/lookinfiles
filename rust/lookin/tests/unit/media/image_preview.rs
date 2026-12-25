@@ -8,6 +8,7 @@
 //! end is seen on the busy notice (preview_busy): shown before, hidden by
 //! the picture shown. Needs a display: skipped without one.
 
+use crate::support::raw_slots::{MovePtr, SetPtr};
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -22,6 +23,7 @@ use lookin::media::image_preview::*;
 use crate::support::preview_raw::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap,
                                   preview_state_set_detected, preview_state_set_file};
 use lookin::preview::preview_state::*;
+use lookin::preview::preview_doc_view::preview_doc_kept_top;
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
@@ -236,7 +238,7 @@ fn render() {
     unsafe {
         // A viewer search left its match at "p" (offset 2)
         search_init(app);
-        let bar = gobject::g_object_ref_sink(search_bar_new(app, true).cast()) as *mut g::GtkWidget;
+        let bar = gobject::g_object_ref_sink(crate::support::raw_slots::to_c(search_bar_new(app, true)).cast()) as *mut g::GtkWidget;
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), c"abp".as_ptr(), -1);
         show_search(app, true, false);
         let mut entry = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(bar));
@@ -402,15 +404,12 @@ fn zoom_keys() {
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
     // SAFETY: the view's buffer
-    let buffer = unsafe { g::gtk_text_view_get_buffer(w.view.cast()) } as *mut gobject::GObject;
-    // SAFETY: as above
-    assert!(unsafe { gobject::g_object_get_data(buffer, c"kept_top_path".as_ptr()) }.is_null());
+    let buffer: gtk4::TextBuffer = unsafe { gtk4::glib::translate::from_glib_none(g::gtk_text_view_get_buffer(w.view.cast())) };
+    assert!(preview_doc_kept_top(&buffer).is_none());
     assert!(key(app, gdk::GDK_KEY_plus as c_uint));
     assert_eq!(calls(), " zoom 3.0000 stale");
     // The top of the slides kept for their next drawing (preview_doc_keep_top())
-    // SAFETY: a C string kept on the buffer
-    assert_eq!(unsafe { borrowed(gobject::g_object_get_data(buffer, c"kept_top_path".as_ptr()) as *const c_char) },
-               Some("/s.pptx"));
+    assert_eq!(preview_doc_kept_top(&buffer).map(|(path, _)| path), Some(b"/s.pptx".to_vec()));
     world_free(w);
 }
 

@@ -11,6 +11,7 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{color_column_wrap, color_column_set, color_column_get};
 use crate::support::preview_raw::{load_file_content, monitor_file, preview_state_encoding, preview_state_name,
                                   preview_state_path, preview_state_set_file};

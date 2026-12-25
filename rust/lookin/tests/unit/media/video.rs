@@ -10,6 +10,7 @@
 //! key, another kind, the raw view); the playback warning of a text named
 //! .mkv (a seek key taken on it). Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};

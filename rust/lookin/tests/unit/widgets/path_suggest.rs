@@ -143,7 +143,7 @@ fn shown(entry: *mut GtkWidget) -> String {
 
 fn is_open(entry: *mut GtkWidget) -> bool {
     // SAFETY: NULL or an entry
-    !entry.is_null() && ps::is_open(&*unsafe { lookin::gtk_glue::borrow_c(entry) })
+    !entry.is_null() && ps::is_open(&*unsafe { crate::support::raw_slots::borrow_c(entry) })
 }
 
 fn type_text(entry: *mut GtkWidget, text: &str) {
@@ -188,7 +188,7 @@ fn field(kind: c_int) -> (*mut GtkWidget, *mut GtkWidget) {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        ps::attach(&*lookin::gtk_glue::borrow_c(entry), kind);
+        ps::attach(&*crate::support::raw_slots::borrow_c(entry), kind);
         let win = display::window(bx);
         g::gtk_widget_grab_focus(entry);
         run_loop();
@@ -273,7 +273,7 @@ fn programs() {
         vec![b"python3.12".to_vec(), b"python3.12".to_vec()]
     });
     // SAFETY: the entry
-    ps::set_extra(&*unsafe { lookin::gtk_glue::borrow_c(entry) }, Some(extra));
+    ps::set_extra(&*unsafe { crate::support::raw_slots::borrow_c(entry) }, Some(extra));
     type_text(entry, "py");
     assert_eq!(*calls.borrow(), "[ 0][py 0]"); // set_text() clears first
     assert_shown(entry, "python3.12");

@@ -8,6 +8,7 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::{App};
 use crate::support::app::{app_new, gstr};

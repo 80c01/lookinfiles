@@ -77,7 +77,7 @@ pub fn world_init(create: impl FnOnce(App) -> gtk4::Widget, data_key: &CStr) -> 
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
-        let tab = lookin::gtk_glue::to_c(create(app));
+        let tab = crate::support::raw_slots::to_c(create(app));
         let area = page_focus_raw(tab);
         let header = g::gtk_widget_get_first_child(tab);
         let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));

@@ -4,6 +4,7 @@
 //! notebook of the test, no editor panel: the page goes into the notebook
 //! here), shown in a window. (The old tests/canvas_page_test.h)
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use super::app::app_new;
 use super::{borrowed, cstr, iterate, tmp_dir};
@@ -174,7 +175,7 @@ pub fn page_test_doc(t: &PageTest) -> CanvasDoc {
 pub fn open_raw(app: App, dir: &str, title: Option<&str>) -> *mut GtkWidget {
     use gtk4::prelude::{ObjectType, WidgetExt};
     match canvas_view_open_dir(app, dir.as_ref(), title) {
-        Some(root) if root.parent().is_none() => lookin::gtk_glue::to_c(root),
+        Some(root) if root.parent().is_none() => crate::support::raw_slots::to_c(root),
         Some(root) => root.as_ptr(),
         None => null_mut(),
     }

@@ -14,6 +14,7 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row};

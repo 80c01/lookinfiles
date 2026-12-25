@@ -10,6 +10,7 @@
 //! Alt, another view), the context menu's items. Needs a display: skipped
 //! without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};

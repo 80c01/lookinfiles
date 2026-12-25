@@ -3,6 +3,7 @@
 //! ends, the selection following), duplicating up and down, deleting
 //! (middle, last lines, the whole text), each one undo step.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use crate::support::app::gstr;
 use crate::support::display::no_display;

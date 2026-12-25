@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 4820 | -15521 |
-| raw_ptr | 38798 | 5248 | -33550 |
-| extern_fn | 6957 | 407 | -6550 |
+| unsafe | 20341 | 4808 | -15533 |
+| raw_ptr | 38798 | 5176 | -33622 |
+| extern_fn | 6957 | 401 | -6556 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 25 | -239 |
@@ -283,18 +283,18 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 93.9 %
+## Step 5: widgets and features (layers 2 to 5): 94.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1687 now). 303 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1658 now). 309 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 5 |
 | canvas/ | 26 | 25 | 1874 | 2 |
-| chrome/ | 13 | 11 | 1817 | 2 |
+| chrome/ | 13 | 12 | 1817 | 1 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 29 | 2978 | 5 |
-| core/ | 24 | 7 | 1816 | 1248 |
+| code/ | 32 | 30 | 2978 | 3 |
+| core/ | 24 | 8 | 1816 | 1234 |
 | debug/ | 8 | 7 | 1160 | 1 |
 | diskuse/ | 7 | 7 | 761 | 0 |
 | editor/ | 44 | 39 | 2646 | 7 |
@@ -308,14 +308,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 362 modules above 
 | notes/ | 4 | 4 | 359 | 0 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 3 | 110 | 0 |
-| preview/ | 36 | 29 | 2357 | 228 |
-| search/ | 11 | 8 | 1089 | 5 |
+| preview/ | 36 | 29 | 2357 | 226 |
+| search/ | 11 | 10 | 1089 | 2 |
 | sysmon/ | 3 | 3 | 310 | 0 |
 | tasks/ | 6 | 6 | 553 | 0 |
 | terminal/ | 7 | 5 | 741 | 85 |
 | theme/ | 5 | 5 | 244 | 0 |
 | tools/ | 2 | 1 | 14 | 5 |
-| vim/ | 16 | 15 | 405 | 7 |
+| vim/ | 16 | 16 | 405 | 0 |
 | widgets/ | 20 | 17 | 1493 | 7 |
 | workspace/ | 11 | 11 | 636 | 0 |
 

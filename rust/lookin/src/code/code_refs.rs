@@ -34,7 +34,6 @@ use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use crate::widgets::panels::app_nav_style;
-use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
@@ -43,7 +42,6 @@ use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
 type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
@@ -123,14 +121,14 @@ fn page_state(page: Option<&gtk4::Widget>) -> Option<Rc<RefsPage>> {
     rust_data::<_, RefsPage>(page?, PAGE_KEY)
 }
 
-/// The References page, or NULL when it is not open
-pub fn code_refs_page(app: App) -> *mut Widget {
-    app.refs_page.ptr()
+/// The References page, or None when it is not open
+pub fn code_refs_page(app: App) -> Option<gtk4::Widget> {
+    app.refs_page.get()
 }
 
-/// The Search page, or NULL when it is not open
-pub fn code_refs_search_page(app: App) -> *mut Widget {
-    app.search_page.ptr()
+/// The Search page, or None when it is not open
+pub fn code_refs_search_page(app: App) -> Option<gtk4::Widget> {
+    app.search_page.get()
 }
 
 /// A translated sentence with %s and %u arguments put in Pango markup: the

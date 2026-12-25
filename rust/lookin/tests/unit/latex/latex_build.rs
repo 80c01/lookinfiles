@@ -11,6 +11,7 @@
 //! preview job, then cancelled: there is no viewer here). Needs a display
 //! (GTK): skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;

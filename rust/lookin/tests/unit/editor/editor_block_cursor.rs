@@ -7,6 +7,7 @@
 //! on the next one when made passive), the handlers connected once, free
 //! stopping the frames and detaching the view.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::EditorTab;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};

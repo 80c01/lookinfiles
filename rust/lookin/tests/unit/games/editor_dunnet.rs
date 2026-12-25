@@ -7,6 +7,7 @@
 //! transcript jumping to the prompt, a finished game restarted by opening
 //! again. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;

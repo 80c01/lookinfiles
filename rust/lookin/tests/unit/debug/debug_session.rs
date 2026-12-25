@@ -8,6 +8,7 @@
 //! code and the end, then debugged again and stopped with Shift+F5. Needs
 //! a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;

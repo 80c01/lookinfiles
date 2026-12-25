@@ -12,6 +12,7 @@
 //! documentation, a newer one replaces it; the history walks back and
 //! forward, a file that cannot be opened any more is forgotten.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::{App};
 use crate::support::app::{app_new, gstr};

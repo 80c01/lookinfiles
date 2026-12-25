@@ -16,6 +16,7 @@
 //! its clearing); the Emacs minibuffer is real; Vim's Insert mode is the
 //! engine's.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};

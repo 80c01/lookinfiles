@@ -16,6 +16,7 @@
 //! (preview_state, latex_build); no language server (support/fake_lsp.rs
 //! turns them off).
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::diff_gutter_get_line_numbers;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;

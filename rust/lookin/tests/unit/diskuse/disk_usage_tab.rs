@@ -9,6 +9,7 @@
 //! aside, back and removed; calls on NULL. Needs a display: skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};

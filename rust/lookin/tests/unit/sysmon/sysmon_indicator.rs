@@ -4,6 +4,7 @@
 //! it, sync lighting the pill while the tab is open. Needs a display:
 //! skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};

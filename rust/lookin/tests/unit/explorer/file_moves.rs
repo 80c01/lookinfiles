@@ -11,6 +11,7 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;

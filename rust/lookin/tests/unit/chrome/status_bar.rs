@@ -9,6 +9,7 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice;
 use crate::support::preview_raw::{preview_location_shown, preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;

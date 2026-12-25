@@ -7,6 +7,7 @@
 //! note), the kind drop-down counts and filters them; a server that fails
 //! leaves the search to the index; Escape closes.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

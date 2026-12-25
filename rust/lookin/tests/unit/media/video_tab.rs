@@ -13,6 +13,7 @@
 //! here); the API on NULL. Needs a display and GStreamer (silent:
 //! support/media_test_files.rs): skipped without them.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::app::app_new;

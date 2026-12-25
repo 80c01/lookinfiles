@@ -33,7 +33,7 @@ fn widget_ptr(w: Option<&impl IsA<gtk4::Widget>>) -> *mut GtkWidget {
 /// `content` is NULL or a widget.
 pub unsafe fn app_dialog_window_overlay_new(content: *mut GtkWidget) -> *mut GtkWidget {
     let content: Option<Borrowed<gtk4::Widget>> = (!content.is_null()).then(|| from_glib_borrow(content));
-    lookin::gtk_glue::to_c(dialog::window_overlay_new(content.as_deref()))
+    crate::support::raw_slots::to_c(dialog::window_overlay_new(content.as_deref()))
 }
 
 /// Answer the topmost dialog of the window (Escape)

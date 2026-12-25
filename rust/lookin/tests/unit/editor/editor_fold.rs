@@ -18,6 +18,7 @@
 //! texts the real message_str() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::diff_gutter_attach;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
@@ -28,7 +29,7 @@ use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::gtk_glue::app_widget;
+use crate::support::raw_slots::app_widget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;

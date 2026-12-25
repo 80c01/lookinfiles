@@ -19,6 +19,7 @@
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
+use crate::support::raw_slots::{MovePtr, SetPtr};
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::gstr;

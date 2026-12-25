@@ -6,6 +6,7 @@
 //! preview, Left going to the group, a clean work tree, the count alone
 //! while hidden. Needs a display and git.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;

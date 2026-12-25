@@ -327,7 +327,7 @@ fn show() {
         g::gtk_overlay_add_overlay(overlay.cast(), w);
         let win = window(overlay);
         assert_eq!(g::gtk_widget_get_visible(w), 0);
-        bar.show_for(Some(&lookin::gtk_glue::borrow_c(block)));
+        bar.show_for(Some(&crate::support::raw_slots::borrow_c(block)));
         assert_ne!(g::gtk_widget_get_visible(w), 0);
         bar.show_for(None);
         assert_eq!(g::gtk_widget_get_visible(w), 0);

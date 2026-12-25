@@ -39,6 +39,7 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::raw_slots::SetPtr;
     use crate::support::terminal_raw::{terminal_init, terminal_workspace_box};
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};

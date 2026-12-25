@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use glib::translate::from_glib_none;
-use lookin::gtk_glue::to_c;
+use crate::support::raw_slots::to_c;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {

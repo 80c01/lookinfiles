@@ -12,6 +12,7 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
@@ -310,14 +311,14 @@ fn setup() {
             g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
                                         g::gtk_label_new(c"Two".as_ptr()));
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            lookin::gtk_glue::to_c(create_help_panel(app)); // the real cheat sheet
+            crate::support::raw_slots::to_c(create_help_panel(app)); // the real cheat sheet
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             g::gtk_widget_set_vexpand(scroll, 1);
             search_init(app);
-            let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
+            let search_bar = crate::support::raw_slots::to_c(search_bar_new(app, false));
             SEARCH_BAR.set(search_bar);
             let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append(left.cast(), scroll);

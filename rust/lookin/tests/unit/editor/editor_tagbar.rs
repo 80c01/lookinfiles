@@ -15,6 +15,7 @@
 //! no symbols: the outline comes from the scanner, each reading seen as a
 //! request of the server.
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
@@ -205,7 +206,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
         g::gtk_widget_set_hexpand(sw, 1);
-        t.paned = lookin::gtk_glue::to_c(editor_tagbar_wrap(w.app, &t.tab, &lookin::gtk_glue::take_c(sw)));
+        t.paned = crate::support::raw_slots::to_c(editor_tagbar_wrap(w.app, &t.tab, &crate::support::raw_slots::take_c(sw)));
         g::gtk_widget_set_vexpand(t.paned, 1);
         g::gtk_box_append(w.bx.cast(), t.paned);
         t.statusline = g::gtk_label_new(c"status".as_ptr());
@@ -246,7 +247,7 @@ fn world_clear(w: &World) {
 /// The Vim bars of the test shown in the tagbar
 fn set_vim(t: &mut Tab) {
     // SAFETY: the test's widgets, alive
-    let bar = |w: *mut GtkWidget| unsafe { lookin::gtk_glue::borrow_c(w).clone() };
+    let bar = |w: *mut GtkWidget| unsafe { crate::support::raw_slots::borrow_c(w).clone() };
     editor_tagbar_set_vim(&tp(t), Some(bar(t.statusline)), Some(bar(t.commandline)));
 }
 

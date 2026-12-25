@@ -30,7 +30,6 @@ use crate::notes::notes_actions::{
 };
 use crate::theme::icons::{icon_button, icon_button_content};
 use gtk4 as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gio;
 use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
@@ -416,10 +415,10 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
 }
 
 /// VS Code-style explorer panel header: "EXPLORER" title + mini view icons
-/// + action bars (floating, as gtk_box_new() returns it)
-pub fn create_sidebar_header(app: App) -> *mut GtkWidget {
+/// + action bars
+pub fn create_sidebar_header(app: App) -> gtk::Widget {
     crate::gtk_glue::adopt();
-    crate::gtk_glue::to_c(sidebar_header_new(app))
+    sidebar_header_new(app).upcast()
 }
 
 fn set_active(button: &gtk::Button, active: bool) {

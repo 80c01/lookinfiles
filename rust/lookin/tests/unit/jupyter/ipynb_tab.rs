@@ -8,6 +8,7 @@
 //! notebooks named as Jupyter does; the workspaces; the tagbars; saving and
 //! closing. Needs a display.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{ipynb_tab_of, ipynb_tab_find};
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;

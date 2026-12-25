@@ -8,6 +8,7 @@
 //! folders (not the one shown) then the recent files.
 //! Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};

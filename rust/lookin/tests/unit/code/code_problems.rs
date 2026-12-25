@@ -7,6 +7,7 @@
 //! back; stepping moves the cursor and says the problem; close and
 //! close_shown (also from an editor notebook, which then goes).
 
+use crate::support::raw_slots::SetPtr;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};

@@ -12,6 +12,7 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{color_column_wrap, color_column_get, diff_gutter_attach, diff_gutter_set_line_numbers,
     diff_gutter_get_line_numbers};
 use gtk4::prelude::*;

@@ -16,6 +16,7 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;

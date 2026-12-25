@@ -2,6 +2,7 @@
 //! tab (no notice), a missing file or a folder giving the "Cannot edit"
 //! notice with the base name, nothing without a request or an app.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new as zeroed_app, gstr, notice, notice_clear, spin};

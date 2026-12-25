@@ -1,21 +1,13 @@
-//! The seams between the gtk4-rs code of the ported widget modules and the
-//! C modules that call them (stage 3, docs/rust-port-status.md):
+//! What the modules need of GTK and GObject beyond gtk4-rs:
 //!
-//! - a widget made for C is handed over as C's `gtk_*_new()` does, a
-//!   floating reference: the C container that takes it sinks it;
-//! - a new widget from a C constructor (floating) is taken with
-//!   `take_c()`, which sinks it: the Rust value holds that reference;
-//! - a widget C passes in (owned by C, maybe still floating) is borrowed
-//!   with `borrow_c()`, which takes no reference: sinking a floating one
-//!   and dropping that reference would destroy it;
-//! - GTK is initialized by C (gtk_init() in main.c, the tests): gtk4-rs
-//!   checks its own flag, set by `adopt()` at the entry of each function
-//!   that makes widgets;
-//! - object data read by C (`g_object_get_data()`) is set with the raw
-//!   GObject calls, not with gtk4-rs `set_data()`, which stores a Box of
-//!   its own under the key.
+//! - GTK is initialized by the program (gtk_init() in main_app.rs, the
+//!   tests): gtk4-rs checks its own flag, set by `adopt()` at the entry of
+//!   each function that makes widgets;
+//! - Rust data kept on an object under a key and its type
+//!   (`set_rust_data()`), plain pointers used as flags (`set_data_ptr()`);
+//! - signals and calls gtk4-rs does not wrap.
 
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, ToGlibPtr};
 use crate::core::app_slots::PageList;
 use gtk4::prelude::*;
 use std::ffi::{c_void, CStr};
@@ -36,31 +28,6 @@ pub fn adopt() {
             }
         }
     }
-}
-
-/// The widget handed to C as a floating reference, as gtk_*_new() returns
-/// it (the Rust value's reference becomes the floating one)
-pub fn to_c<W: IsA<gtk4::Widget>>(widget: W) -> *mut GtkWidget {
-    let ptr: *mut GtkWidget = widget.upcast::<gtk4::Widget>().into_glib_ptr();
-    // SAFETY: ptr holds the one reference the Rust value had
-    unsafe { gtk4::glib::gobject_ffi::g_object_force_floating(ptr.cast()) };
-    ptr
-}
-
-/// A new widget of a C constructor (floating): sunk, held by the value
-///
-/// # Safety
-/// `ptr` is a GtkWidget, not NULL.
-pub unsafe fn take_c(ptr: *mut GtkWidget) -> gtk4::Widget {
-    from_glib_none(ptr)
-}
-
-/// A widget C passes in, borrowed for the call: no reference taken
-///
-/// # Safety
-/// `ptr` is a GtkWidget, not NULL, alive while the value is used.
-pub unsafe fn borrow_c(ptr: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
-    from_glib_borrow(ptr)
 }
 
 /// g_object_set_data(): a raw pointer C reads with g_object_get_data()
@@ -195,19 +162,6 @@ pub fn widget_array(a: &PageList<gtk4::Widget>) -> Vec<gtk4::Widget> {
     a.snapshot()
 }
 
-/// The widgets of a GPtrArray of live widget pointers (NULL: none), in
-/// order, each with a reference of its own (taken without sinking)
-pub fn widget_array_raw(a: *mut gtk4::glib::ffi::GPtrArray) -> Vec<gtk4::Widget> {
-    // SAFETY: NULL or a GPtrArray of live widgets used on the GTK thread
-    unsafe {
-        crate::glib::ptr_array_items::<GtkWidget>(a.cast_const().cast())
-            .iter()
-            .filter(|w| !w.is_null())
-            .map(|&w| from_glib_borrow::<_, gtk4::Widget>(w).clone())
-            .collect()
-    }
-}
-
 /// Add w at the end of the list, not held
 pub fn widget_array_add(list: &PageList<gtk4::Widget>, w: &impl IsA<gtk4::Widget>) {
     list.push_weak(w.upcast_ref::<gtk4::Widget>());
@@ -226,21 +180,6 @@ pub fn widget_array_remove(list: &PageList<gtk4::Widget>, w: &impl IsA<gtk4::Wid
 /// Empty the list (its references dropped)
 pub fn widget_array_free(list: &PageList<gtk4::Widget>) {
     list.clear();
-}
-
-/// An object of AppData (NULL: None), referenced without sinking it
-pub fn app_object<T: gtk4::glib::object::ObjectType>(p: *mut T::GlibType) -> Option<T>
-where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
-    // SAFETY: NULL or a live object of type T (the caller's contract)
-    unsafe { (!p.is_null()).then(|| from_glib_borrow::<_, T>(p).clone()) }
-}
-
-/// A widget of AppData (NULL: None), referenced without sinking it: a page
-/// not added yet is floating, from_glib_none() would sink it and the drop
-/// free it
-pub fn app_widget<T: gtk4::glib::object::ObjectType>(w: *mut GtkWidget) -> Option<T>
-where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
-    app_object::<T>(w.cast())
 }
 
 /// What connect_edited_after() runs: the buffer, the place of the edit

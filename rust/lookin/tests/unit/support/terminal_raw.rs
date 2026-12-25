@@ -7,7 +7,7 @@ use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
 use gtk4::prelude::*;
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::glib::{cstr, strdup};
-use lookin::gtk_glue::{app_widget, to_c};
+use crate::support::raw_slots::{app_widget, to_c};
 use lookin::terminal::term_layout::{self, TermSnapshot};
 use lookin::terminal::terminal;
 use std::ffi::{c_char, c_int};
@@ -46,7 +46,7 @@ pub fn term_layout_capture(app: App) -> *mut c_char {
     strdup(&term_layout::term_layout_capture(app))
 }
 
-pub fn term_layout_capture_box(term_box: *mut GtkWidget) -> *mut c_char {
+pub unsafe fn term_layout_capture_box(term_box: *mut GtkWidget) -> *mut c_char {
     strdup(&term_layout::term_layout_capture_box(app_widget::<gtk4::Box>(term_box).as_ref()))
 }
 
@@ -64,11 +64,11 @@ pub unsafe fn term_layout_apply_spare(app: App, text: *const c_char, spare: *mut
     unsafe { with_spare(spare, |s| term_layout::term_layout_apply(app, cstr(text).unwrap_or_default(), s)) }
 }
 
-pub fn terminal_detach_tab(vte: *mut GtkWidget) -> *mut GtkWidget {
+pub unsafe fn terminal_detach_tab(vte: *mut GtkWidget) -> *mut GtkWidget {
     given(app_widget::<gtk4::Widget>(vte).and_then(|v| term_layout::terminal_detach_tab(&v)))
 }
 
-pub fn terminal_attach_tab(vte: *mut GtkWidget, nb: *mut GtkNotebook) {
+pub unsafe fn terminal_attach_tab(vte: *mut GtkWidget, nb: *mut GtkNotebook) {
     if let (Some(vte), Some(nb)) = (app_widget::<gtk4::Widget>(vte), app_widget::<gtk4::Notebook>(nb.cast())) {
         term_layout::terminal_attach_tab(&vte, &nb);
     }
@@ -105,7 +105,7 @@ pub fn term_current_box(app: App) -> *mut GtkWidget {
     raw(terminal::term_current_box(app))
 }
 
-pub fn term_notebook_of(vte: *mut GtkWidget) -> *mut GtkNotebook {
+pub unsafe fn term_notebook_of(vte: *mut GtkWidget) -> *mut GtkNotebook {
     raw(app_widget::<gtk4::Widget>(vte).and_then(|v| terminal::notebook_of(&v))).cast()
 }
 
@@ -118,17 +118,17 @@ pub unsafe fn term_new_pane(app: App, cwd: *const c_char) -> *mut GtkWidget {
     to_c(terminal::term_new_pane(app, unsafe { cstr(cwd) }))
 }
 
-pub fn terminal_add_tab(app: App, nb: *mut GtkNotebook) -> *mut GtkWidget {
+pub unsafe fn terminal_add_tab(app: App, nb: *mut GtkNotebook) -> *mut GtkWidget {
     raw(app_widget::<gtk4::Notebook>(nb.cast()).map(|nb| terminal::terminal_add_tab(app, &nb)))
 }
 
-pub fn terminal_move_tab(vte: *mut GtkWidget, nb: *mut GtkNotebook) {
+pub unsafe fn terminal_move_tab(vte: *mut GtkWidget, nb: *mut GtkNotebook) {
     if let (Some(vte), Some(nb)) = (app_widget::<gtk4::Widget>(vte), app_widget::<gtk4::Notebook>(nb.cast())) {
         terminal::terminal_move_tab(&vte, &nb);
     }
 }
 
-pub fn terminal_init(app: App, panel: *mut GtkWidget) {
+pub unsafe fn terminal_init(app: App, panel: *mut GtkWidget) {
     let panel = app_widget::<gtk4::Widget>(panel).and_downcast::<gtk4::ScrolledWindow>();
     terminal::terminal_init(app, panel.as_ref());
 }
@@ -141,7 +141,7 @@ pub fn terminal_last_focused(app: App) -> *mut GtkWidget {
     raw(terminal::terminal_last_focused(app))
 }
 
-pub fn terminal_forget(app: App, vte: *mut GtkWidget) {
+pub unsafe fn terminal_forget(app: App, vte: *mut GtkWidget) {
     if let Some(vte) = app_widget::<gtk4::Widget>(vte) {
         terminal::terminal_forget(app, &vte);
     }

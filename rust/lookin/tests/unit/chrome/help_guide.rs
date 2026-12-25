@@ -7,6 +7,7 @@
 //! workspaces hidden, shown and removed. Needs a display: skipped without
 //! one.
 
+use crate::support::raw_slots::SetPtr;
 use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
@@ -99,7 +100,7 @@ fn world_new() -> World {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        lookin::gtk_glue::to_c(create_help_panel(app));
+        crate::support::raw_slots::to_c(create_help_panel(app));
         g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         let win = display::window(bx);
         g::gtk_window_set_default_size(win.cast(), 1000, 800);
