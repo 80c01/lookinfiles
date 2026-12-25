@@ -109,7 +109,7 @@ fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
     if new_ts <= 0 {
         new_ts = old_ts;
     }
-    let et = e.opt.get().expandtab != 0;
+    let et = e.opt.get().expandtab;
     for l in l1..=l2 {
         let text = line_text(e, l);
         if !text.contains(&b'\t') && et {
@@ -232,77 +232,58 @@ fn ex_jumps(e: &VimEngine) {
 
 // :set
 
-#[derive(PartialEq)]
-enum OptKind {
-    Bool,
-    Int,
-    Clipboard,
-}
-
-#[derive(PartialEq, Clone, Copy)]
-enum Field {
-    IgnoreCase,
-    SmartCase,
-    HlSearch,
-    IncSearch,
-    WrapScan,
-    ExpandTab,
-    AutoIndent,
-    AutoRead,
-    FixEol,
-    ShiftWidth,
-    TabStop,
-    SoftTabStop,
-    TextWidth,
-    ScrollOff,
-    TimeoutLen,
-    UnnamedPlus,
+/// An option of `:set`: where its value is
+#[derive(Clone, Copy)]
+enum OptField {
+    Bool(fn(&mut VimOptions) -> &mut bool),
+    Int(fn(&mut VimOptions) -> &mut c_int),
+    /// clipboard: whether it is unnamedplus
+    Clipboard(fn(&mut VimOptions) -> &mut bool),
 }
 
 struct OptDef {
     name: &'static [u8],
     abbr: &'static [u8],
-    kind: OptKind,
-    field: Field,
+    field: OptField,
 }
 
 const OPTIONS: &[OptDef] = &[
-    OptDef { name: b"ignorecase", abbr: b"ic", kind: OptKind::Bool, field: Field::IgnoreCase },
-    OptDef { name: b"smartcase", abbr: b"scs", kind: OptKind::Bool, field: Field::SmartCase },
-    OptDef { name: b"hlsearch", abbr: b"hls", kind: OptKind::Bool, field: Field::HlSearch },
-    OptDef { name: b"incsearch", abbr: b"is", kind: OptKind::Bool, field: Field::IncSearch },
-    OptDef { name: b"wrapscan", abbr: b"ws", kind: OptKind::Bool, field: Field::WrapScan },
-    OptDef { name: b"expandtab", abbr: b"et", kind: OptKind::Bool, field: Field::ExpandTab },
-    OptDef { name: b"autoindent", abbr: b"ai", kind: OptKind::Bool, field: Field::AutoIndent },
-    OptDef { name: b"autoread", abbr: b"ar", kind: OptKind::Bool, field: Field::AutoRead },
-    OptDef { name: b"fixendofline", abbr: b"fixeol", kind: OptKind::Bool, field: Field::FixEol },
-    OptDef { name: b"shiftwidth", abbr: b"sw", kind: OptKind::Int, field: Field::ShiftWidth },
-    OptDef { name: b"tabstop", abbr: b"ts", kind: OptKind::Int, field: Field::TabStop },
-    OptDef { name: b"softtabstop", abbr: b"sts", kind: OptKind::Int, field: Field::SoftTabStop },
-    OptDef { name: b"textwidth", abbr: b"tw", kind: OptKind::Int, field: Field::TextWidth },
-    OptDef { name: b"scrolloff", abbr: b"so", kind: OptKind::Int, field: Field::ScrollOff },
-    OptDef { name: b"timeoutlen", abbr: b"tm", kind: OptKind::Int, field: Field::TimeoutLen },
-    OptDef { name: b"clipboard", abbr: b"cb", kind: OptKind::Clipboard, field: Field::UnnamedPlus },
+    OptDef { name: b"ignorecase", abbr: b"ic", field: OptField::Bool(|o| &mut o.ignorecase) },
+    OptDef { name: b"smartcase", abbr: b"scs", field: OptField::Bool(|o| &mut o.smartcase) },
+    OptDef { name: b"hlsearch", abbr: b"hls", field: OptField::Bool(|o| &mut o.hlsearch) },
+    OptDef { name: b"incsearch", abbr: b"is", field: OptField::Bool(|o| &mut o.incsearch) },
+    OptDef { name: b"wrapscan", abbr: b"ws", field: OptField::Bool(|o| &mut o.wrapscan) },
+    OptDef { name: b"expandtab", abbr: b"et", field: OptField::Bool(|o| &mut o.expandtab) },
+    OptDef { name: b"autoindent", abbr: b"ai", field: OptField::Bool(|o| &mut o.autoindent) },
+    OptDef { name: b"autoread", abbr: b"ar", field: OptField::Bool(|o| &mut o.autoread) },
+    OptDef { name: b"fixendofline", abbr: b"fixeol", field: OptField::Bool(|o| &mut o.fixendofline) },
+    OptDef { name: b"shiftwidth", abbr: b"sw", field: OptField::Int(|o| &mut o.shiftwidth) },
+    OptDef { name: b"tabstop", abbr: b"ts", field: OptField::Int(|o| &mut o.tabstop) },
+    OptDef { name: b"softtabstop", abbr: b"sts", field: OptField::Int(|o| &mut o.softtabstop) },
+    OptDef { name: b"textwidth", abbr: b"tw", field: OptField::Int(|o| &mut o.textwidth) },
+    OptDef { name: b"scrolloff", abbr: b"so", field: OptField::Int(|o| &mut o.scrolloff) },
+    OptDef { name: b"timeoutlen", abbr: b"tm", field: OptField::Int(|o| &mut o.timeoutlen) },
+    OptDef { name: b"clipboard", abbr: b"cb", field: OptField::Clipboard(|o| &mut o.unnamedplus) },
 ];
 
-fn field(o: &mut VimOptions, f: Field) -> &mut c_int {
-    match f {
-        Field::IgnoreCase => &mut o.ignorecase,
-        Field::SmartCase => &mut o.smartcase,
-        Field::HlSearch => &mut o.hlsearch,
-        Field::IncSearch => &mut o.incsearch,
-        Field::WrapScan => &mut o.wrapscan,
-        Field::ExpandTab => &mut o.expandtab,
-        Field::AutoIndent => &mut o.autoindent,
-        Field::AutoRead => &mut o.autoread,
-        Field::FixEol => &mut o.fixendofline,
-        Field::ShiftWidth => &mut o.shiftwidth,
-        Field::TabStop => &mut o.tabstop,
-        Field::SoftTabStop => &mut o.softtabstop,
-        Field::TextWidth => &mut o.textwidth,
-        Field::ScrollOff => &mut o.scrolloff,
-        Field::TimeoutLen => &mut o.timeoutlen,
-        Field::UnnamedPlus => &mut o.unnamedplus,
+impl OptDef {
+    fn is_bool(&self) -> bool {
+        matches!(self.field, OptField::Bool(_))
+    }
+}
+
+/// The new value of a number option: `:set name=v`, `+=`, `-=`, `^=`
+fn int_value(o: &OptDef, old: c_int, op: u8, v: c_int) -> c_int {
+    let v = match op {
+        b'+' => old.wrapping_add(v),
+        b'-' => old.wrapping_sub(v),
+        b'^' => old.wrapping_mul(v),
+        _ => v,
+    };
+    match o.name {
+        b"softtabstop" => v.max(-1),
+        b"tabstop" if v <= 0 => 8,
+        _ => v.max(0),
     }
 }
 
@@ -311,11 +292,11 @@ fn find_option(name: &[u8]) -> Option<&'static OptDef> {
 }
 
 fn option_value(e: &VimEngine, o: &OptDef) -> Vec<u8> {
-    let v = *field(&mut e.opt.get(), o.field);
-    match o.kind {
-        OptKind::Bool => vim_cat!(if v != 0 { b"".as_slice() } else { b"no" }, o.name),
-        OptKind::Int => vim_cat!(o.name, b"=", v.to_string()),
-        OptKind::Clipboard => vim_cat!(b"clipboard=", if v != 0 { b"unnamedplus".as_slice() } else { b"" }),
+    let opts = &mut e.opt.get();
+    match o.field {
+        OptField::Bool(f) => vim_cat!(if *f(opts) { b"".as_slice() } else { b"no" }, o.name),
+        OptField::Int(f) => vim_cat!(o.name, b"=", f(opts).to_string()),
+        OptField::Clipboard(f) => vim_cat!(b"clipboard=", if *f(opts) { b"unnamedplus".as_slice() } else { b"" }),
     }
 }
 
@@ -359,11 +340,11 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
         let (mut neg, mut inv) = (false, false);
         let mut o = find_option(&name);
         if o.is_none() && name.starts_with(b"no") {
-            o = find_option(&name[2..]).filter(|o| o.kind == OptKind::Bool);
+            o = find_option(&name[2..]).filter(|o| o.is_bool());
             neg = o.is_some();
         }
         if o.is_none() && name.starts_with(b"inv") {
-            o = find_option(&name[3..]).filter(|o| o.kind == OptKind::Bool);
+            o = find_option(&name[3..]).filter(|o| o.is_bool());
             inv = o.is_some();
         }
         let Some(o) = o else {
@@ -385,39 +366,36 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
             continue;
         };
         let mut opts = e.opt.get();
-        let f = field(&mut opts, o.field);
-        if query || (o.kind != OptKind::Bool && value.is_none()) {
+        let shows = query || (!o.is_bool() && value.is_none());
+        if shows {
             if !shown.is_empty() {
                 shown.extend_from_slice(b"  ");
             }
             shown.extend_from_slice(&option_value(e, o));
-        } else if o.kind == OptKind::Bool {
-            *f = (if toggle || inv { *f == 0 } else { !neg }) as c_int;
-        } else if o.kind == OptKind::Int {
-            let v = atoi(value.as_deref().unwrap_or_default());
-            *f = match op {
-                b'+' => (*f).wrapping_add(v),
-                b'-' => (*f).wrapping_sub(v),
-                b'^' => (*f).wrapping_mul(v),
-                _ => v,
-            };
-            if *f < 0 && o.field != Field::SoftTabStop {
-                *f = 0;
-            }
-            if *f < -1 {
-                *f = -1;
-            }
-            if o.field == Field::TabStop && *f <= 0 {
-                *f = 8;
-            }
-        } else {
-            *f = value.as_deref().is_some_and(|v| v.windows(7).any(|x| x == b"unnamed")) as c_int;
         }
-        let value = *field(&mut opts, o.field);
+        // The next files take the value too
+        let mut next = e.shared.options.get();
+        match o.field {
+            OptField::Bool(f) | OptField::Clipboard(f) => {
+                let old = *f(&mut opts);
+                let new = match &value {
+                    _ if shows => old,
+                    Some(v) if !o.is_bool() => v.windows(7).any(|x| x == b"unnamed"),
+                    _ if toggle || inv => !old,
+                    _ => !neg,
+                };
+                *f(&mut opts) = new;
+                *f(&mut next) = new;
+            }
+            OptField::Int(f) => {
+                let old = *f(&mut opts);
+                let new = if shows { old } else { int_value(o, old, op, atoi(value.as_deref().unwrap_or_default())) };
+                *f(&mut opts) = new;
+                *f(&mut next) = new;
+            }
+        }
         e.opt.set(opts);
         if !local {
-            let mut next = e.shared.options.get();
-            *field(&mut next, o.field) = value;
             e.shared.options.set(next);
         }
         if !query {
@@ -427,7 +405,7 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
     if !shown.is_empty() {
         message(e, false, &vim_cat!(b"  ", shown));
     }
-    e.hl_active.set(e.hl_active.get() && e.opt.get().hlsearch != 0);
+    e.hl_active.set(e.hl_active.get() && e.opt.get().hlsearch);
     highlight_search(e);
 }
 

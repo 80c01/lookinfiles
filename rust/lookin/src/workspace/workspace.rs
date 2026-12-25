@@ -74,14 +74,11 @@ use crate::workspace::layout_store::{
 };
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use gtk4::{glib, Notebook, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
-
-const FALSE: gffi::gboolean = 0;
 
 use crate::core::app_types::{
     SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE, SORT_COUNT, SORT_NAME,
@@ -183,8 +180,8 @@ fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
     w.editor_first.set(false);
     w.editor_frac.set(0.50);
     w.render_raw.set(false);
-    w.preview_tagbar.set(app.settings.get().preview_tagbar != 0); // the preferences
-    w.preview_minimap.set(app.settings.get().minimap != 0);
+    w.preview_tagbar.set(app.settings.get().preview_tagbar); // the preferences
+    w.preview_minimap.set(app.settings.get().minimap);
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_init(app, w);
 }
@@ -224,9 +221,9 @@ pub fn workspace_save_current(app: App) {
     ws.sidebar_view.set(app.sidebar_view.get());
     ws.games_unlocked.set(app.game_mode_unlocked.get());
     ws.sort_mode.set(app.sort_mode.get());
-    ws.render_raw.set(preview_state_raw(app) != 0);
-    ws.preview_tagbar.set(preview_tagbar_wanted(app) != 0);
-    ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
+    ws.render_raw.set(preview_state_raw(app));
+    ws.preview_tagbar.set(preview_tagbar_wanted(app));
+    ws.preview_minimap.set(minimap_viewer_enabled(app));
     ws.editor_dedicated.set(app.editor_dedicated.get());
     let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
         notebook_of(&app.editor_notebook)
@@ -474,7 +471,7 @@ pub fn workspace_apply_positions(app: App) {
 struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
 
 /// Put the explorer rows (and git badges) of the current workspace aside and
-/// show those of workspace idx. FALSE when idx had none: the tree is left empty.
+/// show those of workspace idx. false when idx had none: the tree is left empty.
 fn swap_explorer_rows(app: App, idx: c_int) -> bool {
     let to = ws_at(app, idx);
     let from = (app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get())
@@ -516,7 +513,7 @@ fn show_ws_panels(app: App, ws: &VirtualLayout) {
     #[cfg(have_vte)]
     if ws.term_vis.get() && crate::terminal::terminal::workspace_box(ws).is_some() {
         if crate::terminal::terminal::visible_panes(app).is_empty() {
-            crate::terminal::terminal::term_spawn_pane(app, FALSE);
+            crate::terminal::terminal::term_spawn_pane(app, false);
         }
     }
 }
@@ -631,12 +628,12 @@ pub fn workspace_switch(app: App, idx: c_int) {
     *app.expanded_paths.borrow_mut() = paths;
     sync_directory_monitors(app);
 
-    if preview_state_raw(app) != i32::from(ws.render_raw.get()) {
-        preview_state_set_raw(app, i32::from(ws.render_raw.get()));
+    if preview_state_raw(app) != ws.render_raw.get() {
+        preview_state_set_raw(app, ws.render_raw.get());
         app.file_dirty.set(true);
     }
-    preview_tagbar_set_wanted(app, i32::from(ws.preview_tagbar.get()));
-    minimap_viewer_set_enabled(app, i32::from(ws.preview_minimap.get()));
+    preview_tagbar_set_wanted(app, ws.preview_tagbar.get());
+    minimap_viewer_set_enabled(app, ws.preview_minimap.get());
     if let Some(notebook) = notebook_of(&app.notebook) {
         if app.editor_dedicated.get() {
             // The dedicated panel's notebooks kept their own current tab
@@ -742,18 +739,14 @@ fn load_default_layout() -> SavedLayout {
 
 /// Panels of the default layout on a workspace (its folder and view are kept)
 fn set_default_panels(ws: &VirtualLayout, def: &SavedLayout) {
-    ws.files_vis.set(def.files_vis != 0);
-    ws.preview_vis.set(def.preview_vis != 0);
-    ws.term_vis.set(def.term_vis != 0);
-    ws.right_orient.set(if def.stacked != FALSE {
-        gtk::GTK_ORIENTATION_VERTICAL
-    } else {
-        gtk::GTK_ORIENTATION_HORIZONTAL
-    });
+    ws.files_vis.set(def.files_vis);
+    ws.preview_vis.set(def.preview_vis);
+    ws.term_vis.set(def.term_vis);
+    ws.right_orient.set(if def.stacked { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
     ws.main_frac.set(def.main_frac);
     ws.right_frac.set(def.right_frac);
     ws.editor_frac.set(def.editor_frac); // no editor yet: the dedicated panel opens with them
-    ws.editor_first.set(def.editor_left != 0);
+    ws.editor_first.set(def.editor_left);
     if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() {
         ws.preview_vis.set(true);
     }
@@ -763,7 +756,7 @@ fn set_default_panels(ws: &VirtualLayout, def: &SavedLayout) {
 fn apply_default_terminals(app: App, def: &SavedLayout) {
     #[cfg(have_vte)]
     {
-        let tree = if def.term_vis != FALSE { term_layout_parse(def.terminals.to_bytes()) } else { None };
+        let tree = if def.term_vis { term_layout_parse(def.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
             crate::terminal::term_layout::term_layout_apply(app, def.terminals.to_bytes(), None);
             workspace_apply_positions(app);
@@ -893,7 +886,7 @@ pub fn workspace_remove(app: App, idx: c_int) {
     crate::terminal::terminal::terminal_workspace_removed(app, rm);
 
     let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
-    editor_free_tabs(app, tabs, FALSE);
+    editor_free_tabs(app, tabs, false);
     rm.editor_panel.clear();
 
     let n = app.num_workspaces.get();
@@ -918,16 +911,16 @@ pub fn workspace_remove(app: App, idx: c_int) {
 
 /// Show or hide the preview's tagbar in every workspace (a preference
 /// changed); otherwise each workspace keeps its own
-pub fn workspace_set_preview_tagbar(app: App, shown: gffi::gboolean) {
+pub fn workspace_set_preview_tagbar(app: App, shown: bool) {
     for i in 0..app.num_workspaces.get() {
-        ws_at(app, i).preview_tagbar.set(shown != 0);
+        ws_at(app, i).preview_tagbar.set(shown);
     }
     preview_tagbar_set_wanted(app, shown);
 }
 
-pub fn workspace_set_preview_minimap(app: App, enabled: gffi::gboolean) {
+pub fn workspace_set_preview_minimap(app: App, enabled: bool) {
     for i in 0..app.num_workspaces.get() {
-        ws_at(app, i).preview_minimap.set(enabled != 0);
+        ws_at(app, i).preview_minimap.set(enabled);
     }
     minimap_viewer_set_enabled(app, enabled);
 }

@@ -91,8 +91,8 @@ fn block() {
     let b = &w.buffer;
     b.create_tag(Some("other"), &[("weight", &700i32)]);
     place(b, 1);
-    emacs_block_cursor_set(&w.tab, 1);
-    assert_ne!(w.st.emacs_block_on, 0);
+    emacs_block_cursor_set(&w.tab, true);
+    assert!(w.st.emacs_block_on);
     assert!(has_class(&w.view, "emacs-block-cursor"));
     assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).as_ref() == Some(w.view.upcast_ref()));
     check_tagged(b, "[1 2]");
@@ -155,15 +155,15 @@ fn block() {
     place(b, 4);
     check_tagged(b, "[4 5]");
     // Off: no tag, no class, no box
-    emacs_block_cursor_set(&w.tab, 0);
+    emacs_block_cursor_set(&w.tab, false);
     check_tagged(b, "");
     assert!(!has_class(&w.view, "emacs-block-cursor"));
     place(b, 5);
     check_tagged(b, "");
     assert!(!visible(self::eol(&w)));
     // Set again: the buffer's handlers connected once
-    emacs_block_cursor_set(&w.tab, 1);
-    emacs_block_cursor_set(&w.tab, 1);
+    emacs_block_cursor_set(&w.tab, true);
+    emacs_block_cursor_set(&w.tab, true);
     assert_eq!(emacs_block_cursor_handlers(&w.tab), 2);
     // Free while placing: the frames stop
     spin(300);

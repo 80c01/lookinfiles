@@ -9,7 +9,6 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_path_or_name;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
-use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::ffi::c_int;
@@ -104,11 +103,11 @@ fn scroll_to_cursor(tab: &Tab, b: &TextBuffer) {
 }
 
 /// Comment the lines, or uncomment them when all are commented
-/// (line_comment); FALSE when the file's comments are not known
+/// (line_comment); false when the file's comments are not known
 /// (tab NULL or an editor tab)
-pub fn editor_lines_toggle_comment(tab: &Tab) -> Gboolean {
-    let Some(b) = tab_buffer(tab) else { return FALSE };
-    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return FALSE };
+pub fn editor_lines_toggle_comment(tab: &Tab) -> bool {
+    let Some(b) = tab_buffer(tab) else { return false };
+    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return false };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);
     let ins_before = line_chars(&b, m.ins_line);
@@ -126,20 +125,20 @@ pub fn editor_lines_toggle_comment(tab: &Tab) -> Gboolean {
         let dsel = if m.sel_off == 0 { 0 } else { line_chars(&b, m.sel_line) - sel_before };
         marks_restore(&b, &m, 0, dins, dsel);
     }
-    TRUE
+    true
 }
 
-/// Move the lines one line up (dir < 0) or down; FALSE at the top / bottom
+/// Move the lines one line up (dir < 0) or down; false at the top / bottom
 /// (tab NULL or an editor tab)
-pub fn editor_lines_move(tab: &Tab, dir: c_int) -> Gboolean {
+pub fn editor_lines_move(tab: &Tab, dir: c_int) -> bool {
     if dir == 0 {
-        return FALSE;
+        return false;
     }
-    let Some(b) = tab_buffer(tab) else { return FALSE };
+    let Some(b) = tab_buffer(tab) else { return false };
     let lines = b.line_count();
     let (first, last) = line_span(&b);
     if (dir < 0 && first == 0) || (dir > 0 && last >= lines - 1) {
-        return FALSE;
+        return false;
     }
     let m = marks_save(&b);
     // The lines and the one they pass, rotated by one
@@ -169,7 +168,7 @@ pub fn editor_lines_move(tab: &Tab, dir: c_int) -> Gboolean {
     b.end_user_action();
     marks_restore(&b, &m, if dir < 0 { -1 } else { 1 }, 0, 0);
     scroll_to_cursor(tab, &b);
-    TRUE
+    true
 }
 
 /// Copy the lines above (dir < 0: the cursor stays on the upper copy) or

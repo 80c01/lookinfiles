@@ -23,7 +23,7 @@ use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown,
 use crate::editor::editor_watch::editor_watch_reload_interactive;
 use crate::gettext::{ctr_static_cstr, tr};
 use crate::git::git_state::git_state_in;
-use crate::glib::{printf_s, FALSE};
+use crate::glib::printf_s;
 use crate::preview::diff_tab::{
     diff_tab_open_files, diff_tab_open_head, diff_tab_open_two_texts, diff_tab_select_for_compare,
     diff_tab_selected_for_compare,
@@ -333,8 +333,8 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         tab_view(tab).is_some_and(|v| diff_gutter::line_numbers(&v)),
         TAB_ACTION_LINE_NUMBERS,
     );
-    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab) != FALSE, TAB_ACTION_WRAP);
-    if editor_tagbar_available(tab) != FALSE {
+    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab), TAB_ACTION_WRAP);
+    if editor_tagbar_available(tab) {
         let key = if vim {
             ":TagbarToggle"
         } else if emacs {
@@ -342,12 +342,12 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         } else {
             "Ctrl+K Ctrl+O"
         };
-        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab) != FALSE, TAB_ACTION_TAGBAR);
+        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab), TAB_ACTION_TAGBAR);
     }
     if let Some(map) = tab_minimap(tab) {
         m.toggle_item(&trs("Minimap"), None, minimap::view_enabled(&map), TAB_ACTION_MINIMAP);
     }
-    if editor_tab_updates_preview(tab) != FALSE {
+    if editor_tab_updates_preview(tab) {
         m.toggle_item(
             &trs("Update Preview"),
             None,

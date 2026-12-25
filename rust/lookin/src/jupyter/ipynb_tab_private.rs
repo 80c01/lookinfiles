@@ -5,7 +5,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::glib::Gboolean;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::Cell;
@@ -55,7 +54,7 @@ pub struct IpynbTab {
     pub deleted_merged: Cell<c_uint>,
     pub current: Cell<c_uint>,
     pub anchor: Cell<c_uint>,
-    pub extending: Cell<Gboolean>,
+    pub extending: Cell<bool>,
     pub save_source: Source,
     pub rebuild_source: Source,
     pub focus_after: Cell<c_uint>,
@@ -63,9 +62,9 @@ pub struct IpynbTab {
     pub scroll_clock: std::cell::RefCell<Option<(gtk4::gdk::FrameClock, gtk4::glib::SignalHandlerId)>>,
     pub scroll_layouts: Cell<c_uint>,
     pub scroll_upper: Cell<f64>,
-    pub dirty: Cell<Gboolean>,
-    pub building: Cell<Gboolean>,
-    pub closed: Cell<Gboolean>,
+    pub dirty: Cell<bool>,
+    pub building: Cell<bool>,
+    pub closed: Cell<bool>,
     pub kernel: std::cell::RefCell<Option<Rc<crate::jupyter::ipynb_kernel::IpynbKernel>>>,
     pub kernel_host: Str,
     pub kernel_python: Str,
@@ -92,7 +91,7 @@ pub struct IpynbTab {
     pub complete: std::cell::RefCell<Option<Rc<dyn std::any::Any>>>,
     /// The tagbar, owned by its widget and known only to ipynb_tagbar
     pub tagbar: std::cell::RefCell<Option<std::rc::Weak<dyn std::any::Any>>>,
-    pub chord_k: Cell<Gboolean>,
+    pub chord_k: Cell<bool>,
 }
 
 impl IpynbTab {
@@ -122,7 +121,7 @@ impl IpynbTab {
             deleted_merged: Cell::new(0),
             current: Cell::new(0),
             anchor: Cell::new(0),
-            extending: Cell::new(0),
+            extending: Cell::new(false),
             save_source: Source::default(),
             rebuild_source: Default::default(),
             focus_after: Cell::new(0),
@@ -130,9 +129,9 @@ impl IpynbTab {
             scroll_clock: Default::default(),
             scroll_layouts: Cell::new(0),
             scroll_upper: Cell::new(0.0),
-            dirty: Cell::new(0),
-            building: Cell::new(0),
-            closed: Cell::new(0),
+            dirty: Cell::new(false),
+            building: Cell::new(false),
+            closed: Cell::new(false),
             kernel: Default::default(),
             kernel_host: Str::default(),
             kernel_python: Str::default(),
@@ -156,7 +155,7 @@ impl IpynbTab {
             timing_source: Default::default(),
             complete: Default::default(),
             tagbar: Default::default(),
-            chord_k: Cell::new(0),
+            chord_k: Cell::new(false),
         }
     }
 }

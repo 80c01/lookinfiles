@@ -271,10 +271,10 @@ fn cursor() {
     update_cursor(Some(&x), 150.0, 101.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("move"));
     // Locked: none
-    x.borrow_mut().locked = 1;
+    x.borrow_mut().locked = true;
     update_cursor(Some(&x), 100.0, 100.0);
     assert_eq!(cursor_of(&x), None);
-    x.borrow_mut().locked = 0;
+    x.borrow_mut().locked = false;
     // Focused, not selected: pointer too
     let win = gtk4::Window::new();
     win.set_child(Some(&fixed));

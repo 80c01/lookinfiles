@@ -704,7 +704,7 @@ fn scroll() {
 }
 
 fn close_shown(app: App) -> bool {
-    diff_tab_close_shown(app) != 0
+    diff_tab_close_shown(app)
 }
 
 fn close() {

@@ -18,7 +18,6 @@ use crate::explorer::tree_nav::{
     tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
 };
 use crate::gettext::{tr, tr_static_cstr};
-use crate::glib::Gboolean;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{
     notes_activate_selected, notes_convert_selected_type, notes_delete_selected, notes_edit_selected,
@@ -413,25 +412,25 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
 /* Keyboard Handler                                                          */
 /* ------------------------------------------------------------------------- */
 
-pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-        return 0;
+        return false;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if state & gdk::GDK_ALT_MASK != 0 {
-        return 0;
+        return false;
     }
 
     match keyval as c_int {
         gdk::GDK_KEY_a => {
             if ctrl {
-                return 0; // Ctrl+A: toggle bookmarks
+                return false; // Ctrl+A: toggle bookmarks
             }
             notes_new_note(app);
         }
         gdk::GDK_KEY_A => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_new_notebook(app);
         }
@@ -446,28 +445,28 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
         gdk::GDK_KEY_m => notes_move_selected(app),
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_delete_selected(app);
         }
         gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
         gdk::GDK_KEY_J => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_move_reorder(app, 1);
         }
         gdk::GDK_KEY_K => {
             if ctrl {
-                return 0;
+                return false;
             }
             notes_move_reorder(app, -1);
         }
-        _ => return 0,
+        _ => return false,
     }
 
     app.nav_prefix.set(0); // NAV_PREFIX_NONE
-    1
+    true
 }
 
 /* ------------------------------------------------------------------------- */

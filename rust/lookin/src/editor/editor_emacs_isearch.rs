@@ -11,7 +11,6 @@ use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_search::Search;
 use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
 use crate::editor::emacs_regex::quote;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -58,13 +57,13 @@ fn is_get(tab: &Tab) -> Is {
     get(tab, |s| Is {
         origin: s.emacs_is_origin,
         base: s.emacs_is_base,
-        regexp: s.emacs_is_regexp != FALSE,
+        regexp: s.emacs_is_regexp,
         ms: s.emacs_is_ms,
         me: s.emacs_is_me,
-        has: s.emacs_is_has != FALSE,
-        failing: s.emacs_is_failing != FALSE,
-        wrapped: s.emacs_is_wrapped != FALSE,
-        forward: s.emacs_is_forward != FALSE,
+        has: s.emacs_is_has,
+        failing: s.emacs_is_failing,
+        wrapped: s.emacs_is_wrapped,
+        forward: s.emacs_is_forward,
     })
 }
 
@@ -72,13 +71,13 @@ fn is_set(tab: &Tab, is: Is) {
     set(tab, |s| {
         s.emacs_is_origin = is.origin;
         s.emacs_is_base = is.base;
-        s.emacs_is_regexp = is.regexp as Gboolean;
+        s.emacs_is_regexp = is.regexp;
         s.emacs_is_ms = is.ms;
         s.emacs_is_me = is.me;
-        s.emacs_is_has = is.has as Gboolean;
-        s.emacs_is_failing = is.failing as Gboolean;
-        s.emacs_is_wrapped = is.wrapped as Gboolean;
-        s.emacs_is_forward = is.forward as Gboolean;
+        s.emacs_is_has = is.has;
+        s.emacs_is_failing = is.failing;
+        s.emacs_is_wrapped = is.wrapped;
+        s.emacs_is_forward = is.forward;
     });
 }
 
@@ -175,10 +174,10 @@ fn steps_push(tab: &Tab, query: String) {
         base: is.base,
         ms: is.ms,
         me: is.me,
-        has: is.has as Gboolean,
-        failing: is.failing as Gboolean,
-        wrapped: is.wrapped as Gboolean,
-        forward: is.forward as Gboolean,
+        has: is.has,
+        failing: is.failing,
+        wrapped: is.wrapped,
+        forward: is.forward,
     };
     set(tab, |s| s.emacs_is_steps.get_or_insert_with(Vec::new).push(step));
 }
@@ -193,12 +192,12 @@ fn steps_len(tab: &Tab) -> usize {
 }
 
 fn isearch_set_query(tab: &Tab, q: &str) {
-    set(tab, |s| s.emacs_is_setting = TRUE);
+    set(tab, |s| s.emacs_is_setting = true);
     if let Some(e) = mb_entry(tab) {
         e.set_text(q);
         e.set_position(-1);
     }
-    set(tab, |s| s.emacs_is_setting = FALSE);
+    set(tab, |s| s.emacs_is_setting = false);
 }
 
 /// The query changed (typing, C-w): extend the match in place, or fail
@@ -327,10 +326,10 @@ fn isearch_backspace(tab: &Tab) {
             base: step.base,
             ms: step.ms,
             me: step.me,
-            has: step.has != FALSE,
-            failing: step.failing != FALSE,
-            wrapped: step.wrapped != FALSE,
-            forward: step.forward != FALSE,
+            has: step.has,
+            failing: step.failing,
+            wrapped: step.wrapped,
+            forward: step.forward,
         },
     );
     isearch_update(tab);
@@ -358,7 +357,7 @@ fn isearch_yank_word(tab: &Tab) {
 
 /// A character typed in the entry: one search step
 pub fn isearch_typed(tab: &Tab) {
-    if get(tab, |s| s.emacs_is_setting == FALSE && s.emacs_is_steps.is_some()) {
+    if get(tab, |s| !s.emacs_is_setting && s.emacs_is_steps.is_some()) {
         let prev = mb_entry(tab).and_then(|e| rust_data::<_, String>(&e, ISEARCH_QUERY_KEY));
         steps_push(tab, prev.map(|p| p.to_string()).unwrap_or_default());
         isearch_query_changed(tab);
@@ -377,23 +376,23 @@ pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     });
     is_set(tab, Is { origin: it.offset(), base: it.offset(), ..is });
     set(tab, |s| {
-        s.emacs_is_has = FALSE;
-        s.emacs_is_failing = FALSE;
-        s.emacs_is_wrapped = FALSE;
+        s.emacs_is_has = false;
+        s.emacs_is_failing = false;
+        s.emacs_is_wrapped = false;
     });
     isearch_update(tab);
 }
 
 /// End the incremental search: accept leaves the cursor at the match, else
 /// back where it started (tab: an editor tab whose Emacs widgets are built)
-pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
+pub fn emacs_isearch_exit(tab: &Tab, accept: bool) {
     if !is_isearch(tab) {
         return;
     }
     let Some(b) = tab_buffer(tab) else { return };
     let q = isearch_query(tab);
     let origin = b.iter_at_offset(is_get(tab).origin);
-    if accept != FALSE {
+    if accept {
         if !q.is_empty() {
             let is = is_get(tab);
             history_add(history(is), &q);
@@ -403,7 +402,7 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC),
         // that of an active region where it is
-        let active = get(tab, |s| s.emacs_mark_active != FALSE);
+        let active = get(tab, |s| s.emacs_mark_active);
         let moved = !active && origin != b.iter_at_mark(&b.get_insert());
         if moved {
             set_mark(tab, &origin);
@@ -463,7 +462,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
                 return IsearchKey::Used;
             }
         }
-        emacs_isearch_exit(tab, FALSE);
+        emacs_isearch_exit(tab, false);
         return IsearchKey::Used;
     }
     if keyval == key(gdk::GDK_KEY_BackSpace) && !ctrl && !alt {
@@ -471,7 +470,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         return IsearchKey::Used;
     }
     if keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter) {
-        emacs_isearch_exit(tab, TRUE);
+        emacs_isearch_exit(tab, true);
         return IsearchKey::Used;
     }
     let motion = MOVES.iter().any(|m| key(m.0) == keyval)
@@ -479,7 +478,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         || keyval == key(gdk::GDK_KEY_ISO_Left_Tab);
     if ctrl || alt || motion {
         // Leave the search at the match, then run the key in the buffer
-        emacs_isearch_exit(tab, TRUE);
+        emacs_isearch_exit(tab, true);
         return IsearchKey::Run(motion);
     }
     IsearchKey::Entry // a character: the entry inserts it (one search step)

@@ -8,7 +8,6 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
-use crate::glib::Gboolean;
 use crate::preview::preview_state;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -34,14 +33,14 @@ fn refresh_org_preview(app: App) -> bool {
     false
 }
 
-/// Fold or unfold the heading on file_line; TRUE when the preview re-renders
-pub fn orgmode_toggle_heading_fold(app: App, file_line: c_int) -> Gboolean {
+/// Fold or unfold the heading on file_line; true when the preview re-renders
+pub fn orgmode_toggle_heading_fold(app: App, file_line: c_int) -> bool {
     fold_with(app, |f| {
         if !f.lines.remove(&file_line) {
             f.lines.insert(file_line);
         }
     });
-    refresh_org_preview(app) as Gboolean
+    refresh_org_preview(app)
 }
 
 /// Cycle global folding state (Show All -> Overview -> Contents -> Show All)

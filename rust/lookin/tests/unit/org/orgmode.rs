@@ -227,7 +227,7 @@ fn show(app: App, path: &PathBuf) {
 }
 
 fn key(app: App, keyval: c_int, state: c_uint) -> bool {
-    orgmode_handle_viewer_key(app, keyval as c_uint, state) != 0
+    orgmode_handle_viewer_key(app, keyval as c_uint, state)
 }
 
 fn keys() {
@@ -285,12 +285,12 @@ fn keys() {
     assert!(!key(app, GDK_KEY_a, 0));
 
     // A raw preview, another file: not handled
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     assert!(!key(app, GDK_KEY_Tab, 0));
-    preview_state_set_raw(app, 0);
+    preview_state_set_raw(app, false);
     set_file(app, Some(file), Some(b"doc.md"));
     assert!(!key(app, GDK_KEY_Tab, 0));
-    assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
+    assert!(!orgmode_handle_click(app, 0.0, 0.0)); // no text view
     org_fold_free(app);
     std::fs::remove_file(&path).unwrap();
 }

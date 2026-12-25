@@ -231,7 +231,7 @@ fn zstd_decompress(input: &[u8], out: &mut [u8]) -> bool {
     }
 }
 
-/// TRUE if this build decompresses the codec
+/// true if this build decompresses the codec
 pub fn parquet_codec_supported(codec: c_int) -> bool {
     match codec {
         UNCOMPRESSED | SNAPPY | GZIP | LZ4 | LZ4_RAW => true,

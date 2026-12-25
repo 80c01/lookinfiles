@@ -238,7 +238,7 @@ fn app_data() {
     assert_eq!(app.num_workspaces.get(), 0);
     assert_eq!(app.current_ws.get(), 0);
     assert_eq!(app.settings.get().color_column, 0); // not Settings::default()
-    assert_eq!(app.settings.get().minimap, 0);
+    assert!(!app.settings.get().minimap);
     assert_eq!(app.settings.get().width, 0);
     for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
         assert!(!ws.base_dir.is_set() && ws.editors.borrow().is_empty());

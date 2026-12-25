@@ -31,7 +31,7 @@ use crate::explorer::remote_store::machine_copy;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::games::games::games_preview_summary;
 use crate::gettext::tr;
-use crate::glib::{basename, path_bytes, path_from_bytes, printf_strs, Gboolean, FALSE, TRUE};
+use crate::glib::{basename, path_bytes, path_from_bytes, printf_strs};
 use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
 use crate::media::image_utils::{image_from_data_uri, image_from_file};
@@ -99,11 +99,11 @@ pub fn viewer_scroll_page(app: App, direction: c_int) {
 }
 
 /// Scroll the viewer to its top or its end
-pub fn viewer_goto(app: App, top: Gboolean) {
+pub fn viewer_goto(app: App, top: bool) {
     let view = text_view_of(app);
     let buffer = view.buffer();
-    let mut it = if top != FALSE { buffer.start_iter() } else { buffer.end_iter() };
-    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top != FALSE { 0.0 } else { 1.0 });
+    let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
+    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
 }
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
@@ -118,8 +118,8 @@ fn run_viewer_nav(app: App, action: c_int) {
     match action {
         nav_keys::DOWN => viewer_scroll_lines(app, 1),
         nav_keys::UP => viewer_scroll_lines(app, -1),
-        nav_keys::FIRST => viewer_goto(app, TRUE),
-        nav_keys::LAST => viewer_goto(app, FALSE),
+        nav_keys::FIRST => viewer_goto(app, true),
+        nav_keys::LAST => viewer_goto(app, false),
         nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
         nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
         nav_keys::SEARCH => show_search(app, true, false),
@@ -143,48 +143,48 @@ fn run_viewer_nav(app: App, action: c_int) {
 }
 
 /// The viewer's keys
-pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
         if prefix == nav_keys::PREFIX_META_G && pdf_preview_key(app, keyval, state, true) {
             app.nav_prefix.set(nav_keys::PREFIX_NONE);
-            return TRUE;
+            return true;
         }
         let mut next = nav_keys::PREFIX_NONE;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
         run_viewer_nav(app, action);
-        return TRUE;
+        return true;
     }
 
-    if preview_tagbar_key(app, keyval, state) != FALSE {
-        return TRUE;
+    if preview_tagbar_key(app, keyval, state) {
+        return true;
     }
 
-    if orgmode_handle_viewer_key(app, keyval, state) != FALSE
-        || preview_folding_key(app, keyval, state) != FALSE
+    if orgmode_handle_viewer_key(app, keyval, state)
+        || preview_folding_key(app, keyval, state)
         || preview_table_key(app, keyval, ::gtk4::gdk::ModifierType::from_bits_truncate(state))
-        || preview_location_key(app, keyval, state) != FALSE
+        || preview_location_key(app, keyval, state)
         || pdf_preview_key(app, keyval, state, false)
     {
-        return TRUE;
+        return true;
     }
 
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
     if plain && image_preview_zoom_key(app, keyval) {
-        return TRUE;
+        return true;
     }
 
     let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
     if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) {
-        return TRUE;
+        return true;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
     let pages = preview_state_pages(app);
-    if paging && pages > 0 && preview_state_raw(app) == FALSE && plain {
+    if paging && pages > 0 && !preview_state_raw(app) && plain {
         let mut page = preview_state_page(app);
         if keyval == gdk::GDK_KEY_Page_Down as c_uint && page < pages {
             page += 1;
@@ -195,12 +195,12 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             preview_state_set_page(app, page, pages);
             viewer_reload_preview(app);
         }
-        return TRUE;
+        return true;
     }
 
     // Video preview: Left / Right seek 5 s
     if app.nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
-        return TRUE;
+        return true;
     }
 
     let mut next = nav_keys::PREFIX_NONE;
@@ -208,10 +208,10 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     app.nav_prefix.set(next);
     match action {
         nav_keys::NONE => {}
-        nav_keys::FORWARD | nav_keys::BACKWARD => return FALSE, // the text view's own Left / Right
+        nav_keys::FORWARD | nav_keys::BACKWARD => return false, // the text view's own Left / Right
         _ => {
             run_viewer_nav(app, action);
-            return TRUE;
+            return true;
         }
     }
 
@@ -220,79 +220,79 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
                 bookmarks_add_from_context(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_a | gdk::GDK_KEY_A => {
             if ctrl {
                 toggle_bookmarks_view(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_u | gdk::GDK_KEY_U => {
             if ctrl {
                 toggle_notes_view(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_f => {
             if ctrl {
-                return FALSE;
+                return false;
             }
             fullscreen_toggle(app);
-            TRUE
+            true
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
-            if preview_state::name(app).is_some() && preview_state_raw(app) == FALSE {
+            if preview_state::name(app).is_some() && !preview_state_raw(app) {
                 if preview_state_kind(app) == FILE_KIND_VIDEO {
                     video_preview_toggle_play(app);
-                    return TRUE;
+                    return true;
                 } else if preview_state_kind(app) == FILE_KIND_AUDIO {
                     audio_preview_toggle_play(app);
-                    return TRUE;
+                    return true;
                 }
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
-                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
+                preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                 if let Some(path) = preview_state::path(app) {
                     load_file_content(app, &preview_state::name(app).unwrap_or_default(), &path);
                 }
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
             if let (Some(name), Some(path)) = (preview_state::name(app), preview_state::path(app)) {
                 if vfs_file_test(&path, G_FILE_TEST_IS_DIR) || file_kind_is_media(preview_state_kind(app)) {
-                    return FALSE;
+                    return false;
                 }
                 editor_open(app, &name, &path);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_question => {
             if !ctrl {
                 toggle_help_panel(app);
-                return TRUE;
+                return true;
             }
-            FALSE
+            false
         }
         gdk::GDK_KEY_Escape => {
             if app.help_window.get().is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
-                return TRUE;
+                return true;
             }
-            focus_route::preview_back(app) as Gboolean
+            focus_route::preview_back(app)
         }
-        _ => FALSE,
+        _ => false,
     }
 }
 
@@ -463,7 +463,7 @@ pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
 /// The explorer got the focus back: the preview follows its row again if
 /// the editor had taken it
 pub fn viewer_explorer_focused(app: App) {
-    if preview_state_from_editor(app) == FALSE {
+    if !preview_state_from_editor(app) {
         return;
     }
     pending_selection_clear();
@@ -526,7 +526,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
                 view_monospace(&view, true); // summary columns are space-aligned
                                              // A canvas: the page as the Canvas tab draws it; else the
                                              // text summary with its pictures
-                if canvas && canvas_preview_show(app, Some(full)) == FALSE {
+                if canvas && !canvas_preview_show(app, Some(full)) {
                     render_canvas_summary(&buffer, &view, text, Some(full));
                 } else {
                     buffer.set_text(&String::from_utf8_lossy(text));
@@ -677,7 +677,7 @@ fn show_selected_row(app: App) {
             return;
         }
         if !app.switching_ws.get() && preview_state::name(app).as_ref() != Some(&name) {
-            preview_state_set_raw(app, FALSE);
+            preview_state_set_raw(app, false);
             preview_state_set_zoom(app, 1.0);
         }
         app.file_dirty.set(false);

@@ -378,7 +378,7 @@ fn call(f: fn(App)) {
 }
 
 fn any_expanded() -> bool {
-    files_any_expanded(app()) != 0
+    files_any_expanded(app())
 }
 
 fn listing() {
@@ -584,11 +584,11 @@ fn navigation() {
     notice_clear(app());
     call(go_forward_directory);
     assert_eq!(notice(app()).as_deref(), Some("No later folder"));
-    go_history_directory(app(), 1, 2);
+    go_history_directory(app(), true, 2);
     settle();
     assert_eq!(base_dir(), "/d/a");
     // back into the parent of the folder shown: the folder selected
-    go_history_directory(app(), 1, 1);
+    go_history_directory(app(), true, 1);
     settle();
     assert_eq!(base_dir(), "/d");
     // A file not first in its folder: it selected

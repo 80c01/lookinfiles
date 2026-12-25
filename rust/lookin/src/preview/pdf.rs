@@ -37,7 +37,7 @@ mod with_poppler {
     use crate::core::file_types::FILE_KIND_PDF;
     use crate::explorer::nav_keys::NAV_STYLE_EMACS;
     use crate::gettext::ntr;
-    use crate::glib::{printf, printf_strs, Arg, FALSE};
+    use crate::glib::{printf, printf_strs, Arg};
     use crate::gtk_glue::{rust_data, set_data_ptr, set_rust_data};
     use crate::preview::pdf_find::{find_attach, find_state};
     use crate::preview::pdf_goto::{goto_dialog, goto_page};
@@ -417,7 +417,7 @@ mod with_poppler {
 
     /// The pages shown in the preview, None when it shows something else
     fn shown_pages(app: App) -> Option<Rc<Pages>> {
-        pages_of(app).filter(|_| preview_state_kind(app) == FILE_KIND_PDF && preview_state_raw(app) == FALSE)
+        pages_of(app).filter(|_| preview_state_kind(app) == FILE_KIND_PDF && !preview_state_raw(app))
     }
 
     /// Scroll to a height now, then again while the view is laid out, until
@@ -592,7 +592,7 @@ mod with_poppler {
             };
             // The minimap appears once the tall content is loaded and then takes its
             // width from the viewport: reserve it up front.
-            if minimap_viewer_is_hidden(app) != FALSE {
+            if minimap_viewer_is_hidden(app) {
                 alloc_w -= MINIMAP_WIDTH;
             }
             if alloc_w > 120 {
@@ -646,7 +646,7 @@ mod with_poppler {
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
     pub fn pdf_preview_refit(app: App) {
-        let shown = preview_state_kind(app) == FILE_KIND_PDF && preview_state_raw(app) == FALSE;
+        let shown = preview_state_kind(app) == FILE_KIND_PDF && !preview_state_raw(app);
         if !shown || !app.text_view.is_set() {
             return;
         }
@@ -674,7 +674,7 @@ mod with_poppler {
         let task = Task {
             name: name.to_vec(),
             full: full.to_vec(),
-            render_raw: preview_state_raw(app) != FALSE,
+            render_raw: preview_state_raw(app),
             whole: preview_full_wanted(app, Some(&full_path)),
             max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096),
             first_page: first_page as c_int,

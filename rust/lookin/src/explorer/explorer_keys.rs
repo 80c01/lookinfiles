@@ -30,7 +30,6 @@ use crate::explorer::tree_nav::{
     select_last_row, select_next_row, select_prev_row, top_selected_row, tree_nav_select, tree_nav_selected_row,
     tree_nav_tree,
 };
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
@@ -237,7 +236,7 @@ fn run_nav(app: App, action: c_int) {
 
 /// Video or audio preview shown: play / pause it
 fn toggle_media(app: App) -> bool {
-    if preview_state::name(app).is_none() || preview_state_raw(app) != FALSE {
+    if preview_state::name(app).is_none() || preview_state_raw(app) {
         return false;
     }
     if preview_state_kind(app) == FILE_KIND_VIDEO {
@@ -433,7 +432,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         }
         KEY_M | KEY_M_UPPER => {
             if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
-                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
+                preview_state_set_raw(app, !preview_state_raw(app));
                 app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                 if preview_state::path(app).is_some() {
                     app_emit(app, APP_EVENT_PREVIEW_STALE);
@@ -453,13 +452,13 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     }
 }
 
-/// A key pressed in the explorer's list; TRUE when taken
-pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
+/// A key pressed in the explorer's list; true when taken
+pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> bool {
     // Consume trailing Return/Space immediately following secret unlock
     if app.game_mode_just_unlocked.get() {
         app.game_mode_just_unlocked.set(false);
         if matches!(keyval, KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER | KEY_SPACE) {
-            return TRUE;
+            return true;
         }
     }
 
@@ -468,7 +467,7 @@ pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
         && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state)
     {
-        return TRUE;
+        return true;
     }
 
     let prefix = app.nav_prefix.get();
@@ -479,35 +478,35 @@ pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {
         app.nav_prefix.set(next);
         run_nav(app, action);
-        return TRUE;
+        return true;
     }
 
     // Bookmark manager keys (add, new folder, edit, delete, reorder)
     if bookmarks_handle_key(app, keyval, state) {
-        return TRUE;
+        return true;
     }
 
     // Notes manager keys (new note, new notebook, edit, move, delete, restore, reorder)
-    if notes_handle_key(app, keyval, state) != FALSE {
-        return TRUE;
+    if notes_handle_key(app, keyval, state) {
+        return true;
     }
 
     // Remote manager keys (connect, terminal, add, edit, delete)
     if remote_handle_key(app, keyval, state) {
-        return TRUE;
+        return true;
     }
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
     if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
         app.nav_prefix.set(nav::PREFIX_NONE);
-        return TRUE;
+        return true;
     }
 
     app.nav_prefix.set(next);
     if action != nav::NONE {
         run_nav(app, action);
-        return TRUE;
+        return true;
     }
     app.nav_recenter_step.set(0);
-    handle_action_key(app, keyval, state) as Gboolean
+    handle_action_key(app, keyval, state)
 }

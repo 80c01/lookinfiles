@@ -278,7 +278,7 @@ fn any_expanded(app: App) -> bool {
     remote_folders(app).iter().any(|f| f.borrow().expanded)
 }
 
-/// TRUE when a folder is expanded: the collapse / expand toggle collapses
+/// true when a folder is expanded: the collapse / expand toggle collapses
 pub fn remote_any_expanded(app: App) -> bool {
     any_expanded(app)
 }

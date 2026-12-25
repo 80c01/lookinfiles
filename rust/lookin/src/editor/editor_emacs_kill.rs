@@ -127,7 +127,7 @@ pub fn region(tab: &Tab) -> Option<(TextIter, TextIter)> {
 pub fn kill_region(tab: &Tab) {
     let Some((s, e)) = region(tab) else { return emacs_echo(tab, NO_REGION) };
     kill(tab, &s, &e);
-    set(tab, |s| s.emacs_mark_active = crate::glib::FALSE);
+    set(tab, |s| s.emacs_mark_active = false);
 }
 
 /// M-w

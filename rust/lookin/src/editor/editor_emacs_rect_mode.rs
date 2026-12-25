@@ -8,7 +8,6 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_area::{at, places};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_rect::{ask_text, cut, cut_shown, Cut};
-use crate::glib::{FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
@@ -23,9 +22,9 @@ pub fn rectangle_toggle(tab: &Tab) {
         move_point(tab, &p); // selects from the mark
         return emacs_echo(tab, "Rectangle-Mark mode disabled");
     }
-    if get(tab, |s| s.emacs_mark_active == FALSE || s.emacs_mark.is_none()) {
+    if get(tab, |s| !s.emacs_mark_active || s.emacs_mark.is_none()) {
         set_mark(tab, &p);
-        set(tab, |s| s.emacs_mark_active = TRUE);
+        set(tab, |s| s.emacs_mark_active = true);
     }
     let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else { return };
     b.place_cursor(&p); // no selection: the columns are tagged
@@ -98,7 +97,7 @@ pub fn rectangle_key(tab: &Tab, keyval: c_uint, name: &str) -> bool {
 /// A key ran: other moves give point the column where they went, pages keep it
 /// (was_on: the mode was on before it)
 pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: c_uint, before: (c_int, c_int)) {
-    if get(tab, |s| s.emacs_mark_active == FALSE) {
+    if get(tab, |s| !s.emacs_mark_active) {
         return rectangle_end(tab);
     }
     if !was_on {

@@ -12,7 +12,6 @@ use crate::editor::editor_modes_private::{
 };
 pub use crate::gdk::to_lower as lower;
 use crate::gdk::to_unicode;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -152,7 +151,7 @@ pub fn rectangle_set_moving(tab: &Tab, moving: bool) {
 
 /// The mark the selection goes from (None: not active, or a rectangle)
 pub fn selection_mark(tab: &Tab) -> Option<gtk4::TextMark> {
-    get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE)).filter(|_| rectangle(tab).is_none())
+    get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active)).filter(|_| rectangle(tab).is_none())
 }
 
 /// The command could do nothing (the end of the text, no match): a keyboard
@@ -356,7 +355,7 @@ pub fn pop_mark(tab: &Tab) {
         move_mark(tab, &b, &b.iter_at_mark(&before));
         b.delete_mark(&before);
     }
-    set(tab, |s| s.emacs_mark_active = FALSE);
+    set(tab, |s| s.emacs_mark_active = false);
     move_point(tab, &to);
 }
 
@@ -369,14 +368,14 @@ pub fn exchange_mark(tab: &Tab) {
     };
     let (to, point) = (b.iter_at_mark(&mark), b.iter_at_mark(&b.get_insert()));
     move_mark(tab, &b, &point);
-    set(tab, |s| s.emacs_mark_active = TRUE);
+    set(tab, |s| s.emacs_mark_active = true);
     move_point(tab, &to);
 }
 
 /// Show msg in the echo area (tab NULL or an editor tab)
 pub fn emacs_echo(tab: &Tab, msg: &str) {
     let Some(echo) = with_state(tab, |s| {
-        s.diag_shown = FALSE;
+        s.diag_shown = false;
         s.emacs_mb_echo.clone()
     }) else {
         return;
@@ -468,7 +467,7 @@ pub fn emacs_close_minibuffer(tab: &Tab) {
 pub fn emacs_prompt_set_completions(tab: &Tab, candidates: Vec<String>, last_word: bool) {
     set(tab, |s| {
         s.emacs_completions = Some(candidates);
-        s.emacs_complete_word = last_word as Gboolean;
+        s.emacs_complete_word = last_word;
     });
 }
 
@@ -481,9 +480,9 @@ pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, defau
     p.set_text(prompt);
     history_start(prompt);
     // The text of the last prompt goes: not a step of the search that starts
-    set(tab, |s| s.emacs_is_setting = TRUE);
+    set(tab, |s| s.emacs_is_setting = true);
     entry.set_text(default_val);
-    set(tab, |s| s.emacs_is_setting = FALSE);
+    set(tab, |s| s.emacs_is_setting = false);
     p.set_visible(true);
     entry.set_visible(true);
     echo.set_visible(false);
@@ -520,7 +519,7 @@ pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
 
 /// Deactivate the mark and drop the visible region, keeping point.
 pub fn emacs_deactivate_mark(tab: &Tab) {
-    set(tab, |s| s.emacs_mark_active = FALSE);
+    set(tab, |s| s.emacs_mark_active = false);
     rectangle_end(tab);
     if let Some(b) = tab_buffer(tab) {
         b.place_cursor(&b.iter_at_mark(&b.get_insert()));

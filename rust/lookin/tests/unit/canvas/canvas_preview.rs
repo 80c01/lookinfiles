@@ -46,7 +46,7 @@ fn shown_page(stack: &Stack) -> (Widget, Fixed, (i32, i32)) {
 }
 
 fn show_note(app: App, dir: Option<&Path>) -> bool {
-    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
+    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes()))
 }
 
 fn show() {

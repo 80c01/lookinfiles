@@ -179,7 +179,7 @@ pub fn code_refs_show_implementations(
     show_locations(app, tab, message, name, locations, true);
 }
 
-/// References of the identifier at the cursor of tab. FALSE (and a
+/// References of the identifier at the cursor of tab. false (and a
 /// message) when the tab is not code or the cursor is not on an
 /// identifier.
 pub fn code_refs_find(app: App, tab: &Tab, message: CodeNavMessageFunc) -> bool {

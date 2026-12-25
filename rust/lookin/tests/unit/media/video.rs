@@ -200,7 +200,7 @@ fn raw() {
     let f = fixture_init();
     let notes = path_of("notes.mkv");
     render(f.app, "notes.mkv", &notes);
-    preview_state_set_raw(f.app, 1);
+    preview_state_set_raw(f.app, true);
     render(f.app, "Notes.MKV", &notes);
     assert!(media_file(&f).is_none());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
@@ -225,7 +225,7 @@ fn raw() {
     // No seek in the raw view
     detected(&f, FILE_KIND_VIDEO as c_int);
     assert!(!seek_key(f.app, gdk::ffi::GDK_KEY_Right, 0));
-    preview_state_set_raw(f.app, 0);
+    preview_state_set_raw(f.app, false);
     render(f.app, "notes.mkv", &notes);
     assert_eq!(stack_page(&f).as_deref(), Some("video"));
     assert!(media_file(&f).is_some());

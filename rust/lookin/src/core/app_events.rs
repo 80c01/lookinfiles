@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::glib::{self, Gboolean};
+use crate::glib::{self};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void, CString};
 
@@ -39,36 +39,36 @@ pub const APP_EVENT_FOCUS_PREV_PANEL: c_int = 9;
 /// it is on screen (Vim Ctrl+W c from the explorer, viewer or a list page)
 pub const APP_EVENT_CLOSE_TAB: c_int = 10;
 /// The bookmarks view or the workspace map asked to save workspace
-/// app->session_save_ws as a bookmark / the bookmarks view to open the
-/// saved workspace in app->session_open_target (taken by the handler)
+/// app.session_save_ws as a bookmark / the bookmarks view to open the
+/// saved workspace in app.session_open_target (taken by the handler)
 pub const APP_EVENT_SAVE_WORKSPACE_BOOKMARK: c_int = 11;
 pub const APP_EVENT_OPEN_WORKSPACE_BOOKMARK: c_int = 12;
 /// Deep Search asked to save its criteria as a bookmark / the bookmarks
-/// view asked to run the saved search in app->deep_search_open_target
+/// view asked to run the saved search in app.deep_search_open_target
 /// (taken by the handler)
 pub const APP_EVENT_SAVE_SEARCH_BOOKMARK: c_int = 13;
 pub const APP_EVENT_OPEN_SEARCH_BOOKMARK: c_int = 14;
 /// The Disk Usage tab asked to list the files of a group in the Deep
-/// Search tab: app->deep_search_request (borrowed while it runs)
+/// Search tab: app.deep_search_request (borrowed while it runs)
 pub const APP_EVENT_RUN_DEEP_SEARCH: c_int = 15;
-/// A browser tab asked to bookmark app->bookmark_add_target, named
-/// app->bookmark_add_name (both taken by the handler)
+/// A browser tab asked to bookmark app.bookmark_add_target, named
+/// app.bookmark_add_name (both taken by the handler)
 pub const APP_EVENT_ADD_BOOKMARK: c_int = 16;
 /// The path of the value at the preview cursor changed (JSON): show it
 pub const APP_EVENT_PREVIEW_LOCATION: c_int = 17;
-/// A Deep Search result asked to be previewed: app->preview_request_path
-/// (taken by the handler) at app->preview_request_line, the Preview tab
+/// A Deep Search result asked to be previewed: app.preview_request_path
+/// (taken by the handler) at app.preview_request_line, the Preview tab
 /// in front of its notebook
 pub const APP_EVENT_PREVIEW_PATH: c_int = 18;
 /// A file asked to be opened in an editor tab by a module that does not
 /// depend on the editor (the Repository view of the Git tab):
-/// app->edit_request_path (taken by the handler)
+/// app.edit_request_path (taken by the handler)
 pub const APP_EVENT_EDIT_PATH: c_int = 19;
 /// Ctrl+Q pressed where the window does not see it (a popover): quit,
 /// after confirming unsaved changes
 pub const APP_EVENT_QUIT: c_int = 20;
 /// A .tex file was saved while compiling on save is on:
-/// app->latex_saved_path (taken by the handler)
+/// app.latex_saved_path (taken by the handler)
 pub const APP_EVENT_LATEX_SAVED: c_int = 21;
 /// A lookinfiles:welcome link of the user guide was followed: open the
 /// Welcome tab (which itself opens the guide)
@@ -79,7 +79,7 @@ const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 /// AppEventHandler
 pub type AppEventHandler = fn(app: App);
 
-/// The subscriptions and the app_notice() message (in app->ext)
+/// The subscriptions and the app_notice() message (in app.ext)
 #[derive(Default)]
 struct AppEvents {
     handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; APP_EVENT_COUNT],
@@ -173,7 +173,7 @@ pub fn emit(app: App, event: c_int) {
 }
 
 /// Ask for path to be previewed at line (-1: none): APP_EVENT_PREVIEW_PATH
-/// with app->preview_request_path, cleared after when nothing took it
+/// with app.preview_request_path, cleared after when nothing took it
 pub fn emit_preview_path(app: App, path: &[u8], line: c_int) {
     app.preview_request_path.set(Some(path));
     app.preview_request_line.set(line);
@@ -182,7 +182,7 @@ pub fn emit_preview_path(app: App, path: &[u8], line: c_int) {
 }
 
 /// Ask for path to be opened in an editor tab: APP_EVENT_EDIT_PATH with
-/// app->edit_request_path, cleared after when nothing took it
+/// app.edit_request_path, cleared after when nothing took it
 pub fn emit_edit_path(app: App, path: &[u8]) {
     app.edit_request_path.set(Some(path));
     app_emit(app, APP_EVENT_EDIT_PATH);
@@ -218,9 +218,9 @@ pub fn app_layout_release(app: App) {
     with_events(app, false, |ev| ev.layout_held = false);
 }
 
-/// TRUE while held: pane moves come from the layout, not from the user
-pub fn app_layout_held(app: App) -> Gboolean {
-    with_events(app, false, |ev| ev.layout_held).unwrap_or(false) as Gboolean
+/// true while held: pane moves come from the layout, not from the user
+pub fn app_layout_held(app: App) -> bool {
+    with_events(app, false, |ev| ev.layout_held).unwrap_or(false)
 }
 
 // The C declares the handler argument as a plain function pointer

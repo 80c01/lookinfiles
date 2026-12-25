@@ -17,7 +17,6 @@ use crate::editor::editor_defs::{tab_name, tab_path, tab_view};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -166,7 +165,7 @@ pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
 }
 
 /// Show the most severe diagnostic on 0-based line_zero in target (styled
-/// per tab->mode), or clear back to clear_text when *shown was TRUE and the
+/// per tab->mode), or clear back to clear_text when *shown was true and the
 /// line is now clean (app the application, tab one of its tabs).
 pub fn editor_info_update_line_diag(
     app: App,
@@ -174,14 +173,14 @@ pub fn editor_info_update_line_diag(
     target: Option<&gtk4::Label>,
     clear_text: &str,
     line_zero: c_int,
-    shown: Option<&mut Gboolean>,
+    shown: Option<&mut bool>,
 ) {
     let (Some(target), Some(shown)) = (target, shown) else { return };
     let Some((diag, sev)) = code_diag_line(app, tab, line_zero) else {
-        if *shown != 0 {
+        if *shown {
             editor_info_clear_diag_classes(target.upcast_ref());
             target.set_text(clear_text);
-            *shown = FALSE;
+            *shown = false;
         }
         return;
     };
@@ -214,5 +213,5 @@ pub fn editor_info_update_line_diag(
     });
     target.set_text(&full);
     target.set_tooltip_text(Some(&full));
-    *shown = TRUE;
+    *shown = true;
 }

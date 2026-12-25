@@ -50,7 +50,7 @@ fn entry() {
 const OUT: &[u8] = b"src/a.c\x002:foo and Foo\nsrc/a.c\x009:food\nb.txt\x001:nothing here\nc.txt\x004:x foo";
 
 fn matches() {
-    let opts = TextSearchOptions { match_case: 0, whole_word: 1, regex: 0, fuzzy: 0 };
+    let opts = TextSearchOptions { match_case: false, whole_word: true, regex: false, fuzzy: false };
     let m = deep_remote_parse_matches(OUT, b"foo", &opts, 9999);
     assert_eq!(m.len(), 1); // b.txt: no match; c.txt: cut short
     let a = &m[&b"src/a.c"[..]];

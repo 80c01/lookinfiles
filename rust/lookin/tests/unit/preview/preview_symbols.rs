@@ -34,7 +34,7 @@ struct Fixture {
 
 fn setup() -> Fixture {
     let app = app_new();
-    app.settings_update(|s| s.preview_tagbar = 1);
+    app.settings_update(|s| s.preview_tagbar = true);
     app.preview_cancellable.set(Some(Cancellable::new()));
     let win = Window::new();
     win.set_default_size(800, 400);
@@ -46,7 +46,7 @@ fn setup() -> Fixture {
     let text: String = (0..60).map(|i| format!("line {i}\n")).collect();
     buffer.set_text(&text);
     win.present();
-    preview_tagbar_set_shown(app, 1);
+    preview_tagbar_set_shown(app, true);
     Fixture { app, win, buffer }
 }
 

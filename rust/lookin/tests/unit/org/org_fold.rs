@@ -60,7 +60,7 @@ fn global(app: App) -> c_int {
 }
 
 fn toggle_fold(app: App, line: c_int) -> bool {
-    orgmode_toggle_heading_fold(app, line) != 0
+    orgmode_toggle_heading_fold(app, line)
 }
 
 fn cycle_global(app: App) {

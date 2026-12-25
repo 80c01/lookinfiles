@@ -7,7 +7,6 @@ use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor::editor_open;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use crate::markup::md_out::MdOut;
@@ -193,7 +192,7 @@ pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_in
 
 /// The preview shows an Org file, rendered (not raw)
 fn org_preview(app: App) -> bool {
-    is_org_file(&preview_state::name(app).unwrap_or_default()) && preview_state_raw(app) == 0
+    is_org_file(&preview_state::name(app).unwrap_or_default()) && !preview_state_raw(app)
 }
 
 /// The preview's text view and buffer, None if not built
@@ -222,10 +221,10 @@ fn cursor_line_info(buffer: &gtk4::TextBuffer) -> Option<OrgLineInfo> {
 
 /// Handle a click on an Org document in the preview (cycles TODOs,
 /// folds/unfolds headings, toggles checkboxes, opens links)
-pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
-    let Some((view, buffer)) = preview_view(app) else { return 0 };
+pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
+    let Some((view, buffer)) = preview_view(app) else { return false };
     if !org_preview(app) {
-        return 0;
+        return false;
     }
     // Past the end of a line: its end (GTK fills the iter there too)
     let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
@@ -235,7 +234,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
         }
         iter
     });
-    let Some(info) = find_line_info(&buffer, iter.line()) else { return 0 };
+    let Some(info) = find_line_info(&buffer, iter.line()) else { return false };
 
     // 1. If clicked on link, open it
     if let Some(target) = &info.link_target {
@@ -243,10 +242,10 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
             let launcher = gtk4::UriLauncher::new(target);
             let window: Option<gtk4::Window> = app.window.get().and_downcast();
             launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
-            return 1;
+            return true;
         } else if std::path::Path::new(target).exists() {
             editor_open(app, target.as_bytes(), target.as_bytes());
-            return 1;
+            return true;
         }
     }
 
@@ -260,28 +259,28 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
         // Cycle TODO state
         orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
         app_emit(app, APP_EVENT_PREVIEW_STALE);
-        return 1;
+        return true;
     }
     if info.heading_level > 0 {
         // Toggle heading folding
         orgmode_toggle_heading_fold(app, info.file_line);
-        return 1;
+        return true;
     }
 
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
         orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
         app_emit(app, APP_EVENT_PREVIEW_STALE);
-        return 1;
+        return true;
     }
-    0
+    false
 }
 
 /// Org-mode keys in the viewer panel (Tab: fold heading, Shift+Tab: global
 /// fold cycle, t: cycle TODO, Space: toggle checkbox)
-pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     if !org_preview(app) {
-        return 0;
+        return false;
     }
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
     let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
@@ -291,18 +290,18 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
         || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0)
     {
         orgmode_cycle_global_fold(app);
-        return 1;
+        return true;
     }
 
     // Tab: Fold / Unfold heading at the cursor
     if keyval == gdk::GDK_KEY_Tab as c_uint {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_toggle_heading_fold(app, info.file_line);
-            return 1;
+            return true;
         }
         // Not on a heading: global cycle
         orgmode_cycle_global_fold(app);
-        return 1;
+        return true;
     }
 
     // 't': Cycle TODO state of current heading
@@ -310,7 +309,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
+            return true;
         }
     }
 
@@ -319,8 +318,8 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return 1;
+            return true;
         }
     }
-    0
+    false
 }

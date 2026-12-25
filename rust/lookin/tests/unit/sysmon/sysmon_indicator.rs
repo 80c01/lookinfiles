@@ -87,7 +87,7 @@ fn reading() {
 }
 
 fn tab_open(app: App) -> bool {
-    sysmon_tab_is_open(app) != 0
+    sysmon_tab_is_open(app)
 }
 
 fn click() {

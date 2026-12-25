@@ -220,10 +220,10 @@ fn render() {
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("  [fitted, press m for 1:1, + / - to zoom]"));
     // 1:1 asked (m), shown smaller than the file: how to fit it again
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("3000 × 2000 px"));
-    preview_state_set_raw(app, 0);
+    preview_state_set_raw(app, false);
 
     // A missing file: its message alone
     let missing = w.dir.join("none.png").to_str().unwrap().to_owned();
@@ -317,7 +317,7 @@ fn zoom_keys() {
     assert_eq!(calls(), " zoom 1.2500 stale");
     clear_calls();
     detected(app, FILE_KIND_DOCUMENT);
-    preview_state_set_slides(app, 1);
+    preview_state_set_slides(app, true);
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
     let buffer = w.view.buffer();

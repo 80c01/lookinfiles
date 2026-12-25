@@ -23,7 +23,6 @@ use crate::theme::icons::text_insert_file_icon_at;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
@@ -37,8 +36,6 @@ use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
 
 /// PangoWeight
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
-
-const FALSE: gl::gboolean = 0;
 
 /// A preview waiting for its image
 struct ImageRequest {
@@ -76,7 +73,7 @@ fn state(app: App) -> State {
         path: preview_state::path(app),
         kind: preview_state_kind(app),
         zoom: preview_state_zoom(app),
-        slides: preview_state_slides(app) != FALSE,
+        slides: preview_state_slides(app),
     }
 }
 
@@ -249,7 +246,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
     let cancellable = new_preview_cancellable(app);
 
-    let raw = preview_state_raw(app) != FALSE;
+    let raw = preview_state_raw(app);
     let rq = ImageRequest {
         app,
         name: name.to_vec(),

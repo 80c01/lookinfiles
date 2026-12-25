@@ -82,7 +82,7 @@ impl Fixture {
 }
 
 fn is_active(app: App) -> bool {
-    editor_swap_active(app) != 0
+    editor_swap_active(app)
 }
 
 fn side(app: App) -> i32 {
@@ -98,7 +98,7 @@ fn toggle_(app: App) {
 }
 
 fn held(app: App) -> bool {
-    app_layout_held(app) != 0
+    app_layout_held(app)
 }
 
 fn active() {

@@ -352,8 +352,8 @@ fn saved_search() {
     s.name = dup("*.c");
     s.family = FILE_FAMILY_CODE;
     s.content = dup("TODO");
-    s.content_opts.match_case = 1;
-    s.content_opts.regex = 1;
+    s.content_opts.match_case = true;
+    s.content_opts.regex = true;
     s.kind = DEEP_KIND_FILES;
     s.min_size = dup("10k");
     s.after = dup("7d");

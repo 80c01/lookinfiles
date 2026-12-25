@@ -444,7 +444,7 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
         .iter()
         .map(|f| {
             if is_web_entry(f) {
-                browser_available() != 0
+                browser_available()
             } else {
                 crate::glib::path_from_bytes(f).is_file() || is_canvas_dir(f)
             }

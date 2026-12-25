@@ -433,12 +433,12 @@ fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
     true
 }
 
-/// A run property element (w:b, w:sz...) into p: FALSE if it is none
+/// A run property element (w:b, w:sz...) into p: false if it is none
 pub fn docx_run_property(styles: Option<&DocxStyles>, p: &mut DocxRunProps, name: &[u8], attrs: Attrs) -> bool {
     run_property(fonts_of(styles), p, name, attrs)
 }
 
-/// A paragraph property element (w:jc, w:ind...) into p: FALSE if it is
+/// A paragraph property element (w:jc, w:ind...) into p: false if it is
 /// none
 pub fn docx_para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
     para_property(p, name, attrs)

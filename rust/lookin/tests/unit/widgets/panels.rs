@@ -102,7 +102,7 @@ fn page(nb: &gtk4::Notebook) -> Widget {
 }
 
 fn highlighted(app: App) -> bool {
-    update_active_panel_highlight(app) != 0
+    update_active_panel_highlight(app)
 }
 
 fn highlight() {

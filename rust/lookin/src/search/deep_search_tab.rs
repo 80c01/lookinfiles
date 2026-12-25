@@ -17,7 +17,7 @@ use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, e
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ctr_static_cstr, ntr, tr};
-use crate::glib::{printf_f, printf_s, printf_strs, printf_u, FALSE};
+use crate::glib::{printf_f, printf_s, printf_strs, printf_u};
 use crate::search::deep_query::DeepQuery;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
 use crate::search::deep_search::{
@@ -499,7 +499,7 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     if !move_page_direction(app, &page, away) {
         return;
     }
-    if editor_swap_active(app) == FALSE {
+    if !editor_swap_active(app) {
         editor_swap_toggle(app);
     }
     glib::idle_add_local_once(move || focus_after_move(&page));
@@ -807,10 +807,10 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
         o.extensions = dup_nonempty(&field_text(&f.extensions), true);
     }
     o.content = dup_nonempty(&field_text(&f.content), false);
-    o.content_opts.match_case = f.option_on(OPT_CASE).into();
-    o.content_opts.whole_word = f.option_on(OPT_WORD).into();
-    o.content_opts.regex = f.option_on(OPT_REGEX).into();
-    o.content_opts.fuzzy = (o.content_opts.regex == FALSE && f.option_on(OPT_FUZZY)).into();
+    o.content_opts.match_case = f.option_on(OPT_CASE);
+    o.content_opts.whole_word = f.option_on(OPT_WORD);
+    o.content_opts.regex = f.option_on(OPT_REGEX);
+    o.content_opts.fuzzy = !o.content_opts.regex && f.option_on(OPT_FUZZY);
     o.kind = f.kind.selected() as c_int;
     o.min_size = dup_nonempty(&field_text(&f.min_size), true);
     o.max_size = dup_nonempty(&field_text(&f.max_size), true);

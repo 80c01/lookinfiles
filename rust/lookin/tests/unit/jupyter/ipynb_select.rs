@@ -140,7 +140,7 @@ fn extend() {
     t.current.set(1);
     ipynb_select_extend(&t, 1);
     assert_calls("focus(2,1) info");
-    assert_eq!(t.extending.get(), 0);
+    assert!(!t.extending.get());
     assert_eq!(t.anchor.get(), key(&t, 1));
     assert_selected(&t, "0110");
     ipynb_select_extend_to(&t, 0);
@@ -175,7 +175,7 @@ fn delete_undo() {
     ipynb_select_delete(&t, 1);
     assert_calls("status(Modified,0) rebuild(1)");
     assert_sources(&t, "a|c|d");
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert!(visible(t.undo_button.w()));
     assert_eq!(t.deleted.borrow().len(), 1);
     ipynb_select_undo_delete(&t);

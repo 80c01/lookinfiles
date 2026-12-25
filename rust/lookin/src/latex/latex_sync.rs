@@ -100,7 +100,7 @@ fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
 /// The PDF shown in the preview when it has SyncTeX data
 fn synced_pdf(app: App) -> Option<Vec<u8>> {
     let pdf = preview_path(app)?;
-    if !pdf.ends_with(b".pdf") || preview_state_raw(app) != 0 {
+    if !pdf.ends_with(b".pdf") || preview_state_raw(app) {
         return None;
     }
     latex_synctex::synctex_file(&pdf)?;

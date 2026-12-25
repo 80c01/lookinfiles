@@ -21,7 +21,7 @@ pub fn match_near(e: &VimEngine, forward: bool, past: bool) -> Option<(It, It)> 
     let at = cursor(e).off();
     let extra = c_int::from(past);
     let all = match_offsets(gbuf(e), &re);
-    let wrap = e.opt.get().wrapscan != 0;
+    let wrap = e.opt.get().wrapscan;
     let found = if forward {
         all.iter().find(|m| m.1 > at + extra).or(all.first().filter(|_| wrap))
     } else {

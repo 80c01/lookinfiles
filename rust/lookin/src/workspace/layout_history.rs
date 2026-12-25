@@ -13,7 +13,6 @@ use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{
     editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, EditorTagbarStates,
 };
-use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
@@ -159,7 +158,7 @@ fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
         return false;
     }
     #[cfg(have_vte)]
-    if a.panels.term_vis != FALSE && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
+    if a.panels.term_vis && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
         return false;
     }
     true
@@ -195,7 +194,7 @@ fn on_settle_timeout(app: App) {
     if quiet(app, &st) {
         return;
     }
-    if app_layout_held(app) != FALSE {
+    if app_layout_held(app) {
         settle_later(app, &st);
         return;
     }
@@ -324,12 +323,16 @@ pub fn layout_history_forward(app: App) {
     step(app, false);
 }
 
-/// Whether the current workspace can step back (back == TRUE) or forward
-pub fn layout_history_can_go(app: App, back: Gboolean) -> Gboolean {
+/// Whether the current workspace can step back (back == true) or forward
+pub fn layout_history_can_go(app: App, back: bool) -> bool {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
-        return FALSE;
+        return false;
     }
-    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return FALSE };
+    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return false };
     let stack = h.stack.borrow();
-    (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
+    if back {
+        stack.can_back()
+    } else {
+        stack.can_forward()
+    }
 }

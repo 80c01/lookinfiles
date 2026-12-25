@@ -186,7 +186,7 @@ pub fn teardown() {
         listing.cancel();
     }
     let tabs = app.editors.borrow().clone();
-    editor_free_tabs(app, tabs, 1);
+    editor_free_tabs(app, tabs, true);
     app.editors.borrow_mut().clear();
     for ws in &app.workspaces[..2] {
         ws.editors.borrow_mut().clear();

@@ -214,7 +214,7 @@ fn set_raw(w: &World, raw: bool) {
 }
 
 fn raw(w: &World) -> bool {
-    preview_state_raw(w.app) != 0
+    preview_state_raw(w.app)
 }
 
 fn reload(w: &World) {
@@ -317,7 +317,7 @@ fn files() {
 }
 
 fn key(w: &World, keyval: c_int, mods: gd::GdkModifierType) -> bool {
-    on_viewer_key_press(w.app, keyval as c_uint, mods) != 0
+    on_viewer_key_press(w.app, keyval as c_uint, mods)
 }
 
 fn page(w: &World) -> c_uint {
@@ -395,11 +395,11 @@ fn keys() {
     assert_eq!(value(), three / 3.0);
     assert!(key(&w, gd::GDK_KEY_Up, 0));
     assert_eq!(value(), 0.0);
-    viewer_goto(w.app, 0);
+    viewer_goto(w.app, false);
     wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);
     spin(200);
-    viewer_goto(w.app, 1);
+    viewer_goto(w.app, true);
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0); // its first line in view (under the padding)
                               // End: the last line; Home: the first

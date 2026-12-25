@@ -36,10 +36,6 @@ use std::collections::HashSet;
 use std::ffi::{c_int, c_uint, CString};
 use std::rc::{Rc, Weak};
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const PAGE_KEY: &str = "code-problems-page";
 /// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING, LSP_SEVERITY_INFO
 const SEVERITY_ERROR: c_int = 1;
@@ -198,7 +194,7 @@ fn rel_path_for(base: Option<&[u8]>, path: &[u8]) -> CString {
     g::cstring(path)
 }
 
-/// TRUE when path is dir or inside it
+/// true when path is dir or inside it
 fn path_under(dir: &[u8], path: &[u8]) -> bool {
     let mut n = dir.len();
     while n > 0 && dir[n - 1] == b'/' {
@@ -392,7 +388,7 @@ fn ensure_css() {
     );
 }
 
-/// Put the page in app->notebook, after the Git, References and Search
+/// Put the page in app.notebook, after the Git, References and Search
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: App, pp: &ProblemsPage) {
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
@@ -644,21 +640,21 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 }
 
 /// Close the Problems tab if it has the focus or is the current page of
-/// app->notebook (Ctrl+W); TRUE when closed
-pub fn code_problems_close_shown(app: App) -> Gboolean {
+/// app.notebook (Ctrl+W); true when closed
+pub fn code_problems_close_shown(app: App) -> bool {
     let (Some(nb), Some(w)) = (app.notebook.get().and_downcast::<gtk4::Notebook>(), app.problems_page.get()) else {
-        return FALSE;
+        return false;
     };
     let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));
     let focused = focus.is_some_and(|f| f == w || f.is_ancestor(&w));
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(&w)) {
-        return FALSE;
+        return false;
     }
     if !w.is_mapped() {
-        return FALSE;
+        return false;
     }
     close_page(&w);
-    TRUE
+    true
 }
 
 /// Jump to the next (forward) or previous diagnostic in tab and report its

@@ -9,7 +9,6 @@ use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::preview::preview_doc::PreviewDoc;
 use crate::preview::preview_state;
 use gtk4::gdk;
@@ -62,7 +61,7 @@ fn location_of(app: App) -> Option<Location> {
     app.ext.get()
 }
 
-/// TRUE if app has the state of the paths (made by
+/// true if app has the state of the paths (made by
 /// preview_location_shown(), until preview_location_free())
 pub fn preview_location_made(app: App) -> bool {
     location_of(app).is_some()
@@ -139,23 +138,23 @@ pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
     l.current.as_ref().map(|c| c.to_bytes().to_vec())
 }
 
-/// Copy the path at the cursor to the clipboard (with a notice); FALSE if
+/// Copy the path at the cursor to the clipboard (with a notice); false if
 /// there is none
-pub fn preview_location_copy(app: App) -> Gboolean {
-    let Some(path) = preview_location_current(app) else { return FALSE };
-    let Some(view) = app.text_view.get() else { return FALSE };
+pub fn preview_location_copy(app: App) -> bool {
+    let Some(path) = preview_location_current(app) else { return false };
+    let Some(view) = app.text_view.get() else { return false };
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     notice(app, Some(&crate::glib::printf_s(&tr("Copied %s"), &path)), false);
-    TRUE
+    true
 }
 
-/// y in the preview; TRUE when handled (a path was copied)
-pub fn preview_location_key(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
+/// y in the preview; true when handled (a path was copied)
+pub fn preview_location_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     {
         let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
         if keyval != gdk::Key::y.into_glib() || (state & mods.bits()) != 0 {
-            return FALSE;
+            return false;
         }
         preview_location_copy(app)
     }

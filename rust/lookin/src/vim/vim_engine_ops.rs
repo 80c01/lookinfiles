@@ -304,7 +304,7 @@ fn format_lines(e: &VimEngine, l1: c_int, mut l2: c_int) -> c_int {
             joined.extend_from_slice(&text);
             pe += 1;
         }
-        let lines = wrap_line(&joined, &lead.next(o.autoindent != 0), width, o.tabstop);
+        let lines = wrap_line(&joined, &lead.next(o.autoindent), width, o.tabstop);
         let out = lines.join(&b"\n"[..]);
         let mut s = iter_line(e, l);
         let mut t = iter_line(e, pe);
@@ -489,7 +489,7 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
         if r.ty == REG_LINE {
             if change {
                 yank_range(e, r, reg, REG_DELETE);
-                let ind = if e.opt.get().autoindent != 0 { line_indent_text(e, r.line1) } else { Vec::new() };
+                let ind = if e.opt.get().autoindent { line_indent_text(e, r.line1) } else { Vec::new() };
                 let mut a = iter_line(e, r.line1);
                 let mut b = iter_line(e, r.line2.min(last_line(e)));
                 line_end(&mut b);
@@ -626,7 +626,7 @@ fn shift_block_line(e: &VimEngine, line: c_int, col: c_int, amount: c_int) {
 
 /// Blanks from a column to another: tabs too with 'noexpandtab'
 fn blanks_between(e: &VimEngine, mut from: c_int, to: c_int) -> Vec<u8> {
-    let (ts, et) = (e.opt.get().tabstop.max(1), e.opt.get().expandtab != 0);
+    let (ts, et) = (e.opt.get().tabstop.max(1), e.opt.get().expandtab);
     let mut out = Vec::new();
     while !et && (from / ts + 1) * ts <= to {
         out.push(b'\t');

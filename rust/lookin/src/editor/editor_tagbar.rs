@@ -19,7 +19,6 @@ use crate::editor::editor_defs::{
     tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
 };
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
@@ -389,7 +388,7 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
         refresh_source: RefCell::new(None),
         cursor_source: RefCell::new(None),
         stale: Cell::new(false),
-        wanted: Cell::new(app.settings.get().tagbar != 0), // new tabs follow Preferences → Editor
+        wanted: Cell::new(app.settings.get().tagbar), // new tabs follow Preferences → Editor
         status,
         status_order,
         status_file,
@@ -482,12 +481,12 @@ fn update_tabs(tabs: &[Tab], shown: bool) {
 
 /// Show or hide the tagbar in every code and Markdown tab, and in the tabs
 /// opened next (not saved, focus unchanged)
-pub fn editor_tagbar_set_shown(app: App, shown: Gboolean) {
+pub fn editor_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.tagbar = shown);
     let tabs = app.editors.borrow().clone();
-    update_tabs(&tabs, shown != 0);
+    update_tabs(&tabs, shown);
     for tabs in other_workspaces(app) {
-        update_tabs(&tabs, shown != 0);
+        update_tabs(&tabs, shown);
     }
 }
 
@@ -585,13 +584,13 @@ pub fn editor_tagbar_forget(tab: &EditorTab) {
 }
 
 /// Whether tab has a tagbar to show (a code or Markdown file)
-pub fn editor_tagbar_available(tab: &Tab) -> Gboolean {
-    (tagbar_of(tab).is_some() && code_outline_supported(tab)) as Gboolean
+pub fn editor_tagbar_available(tab: &Tab) -> bool {
+    tagbar_of(tab).is_some() && code_outline_supported(tab)
 }
 
 /// Whether the tagbar of tab is shown
-pub fn editor_tagbar_shown(tab: &Tab) -> Gboolean {
-    tagbar_of(tab).is_some_and(|tb| tb.pane().shown()) as Gboolean
+pub fn editor_tagbar_shown(tab: &Tab) -> bool {
+    tagbar_of(tab).is_some_and(|tb| tb.pane().shown())
 }
 
 /// The list of the tagbar of tab, to focus (Alt+Left / Alt+Right), None
@@ -606,7 +605,7 @@ pub fn editor_tagbar_list(tab: &Tab) -> Option<Widget> {
 /// and the preference
 pub struct EditorTagbarStates {
     panes: Vec<(WeakRef<Widget>, bool)>, // the tabs' GtkPaned (they hold the Tagbar), wanted
-    last: Gboolean,                      // settings.tagbar
+    last: bool,                          // settings.tagbar
 }
 
 fn take_tabs(st: &mut EditorTagbarStates, tabs: &[Tab]) {

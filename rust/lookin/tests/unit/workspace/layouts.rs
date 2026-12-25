@@ -100,25 +100,25 @@ mod vte {
             ws.main_frac.set(0.25);
             ws.right_frac.set(0.4);
             ws.editor_first.set(true);
-            app.settings_update(|s| s.tagbar = 1);
+            app.settings_update(|s| s.tagbar = true);
             app.editor_tagbar_width.set(-3);
             let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
             assert_eq!(s(&lf.name), Some("Mine"));
-            assert!(lf.files_vis == 0);
-            assert!(lf.preview_vis != 0 && lf.term_vis != 0 && lf.stacked != 0 && lf.editor_left != 0);
-            assert!(lf.editor_dedicated == 0);
+            assert!(!lf.files_vis);
+            assert!(lf.preview_vis && lf.term_vis && lf.stacked && lf.editor_left);
+            assert!(!lf.editor_dedicated);
             assert_eq!(lf.main_frac, 0.25);
             assert_eq!(lf.right_frac, 0.4);
             assert_eq!(s(&lf.editor_splits), Some(""));
-            assert!(lf.tagbars != 0 && lf.editor_tagbar != 0 && lf.editor_tagbar_as_is != 0);
+            assert!(lf.tagbars && lf.editor_tagbar && lf.editor_tagbar_as_is);
             assert_eq!(lf.tagbar_width, 0);
             // Panels only: never an empty window
-            lf.files_vis = 0;
-            lf.preview_vis = 0;
-            lf.term_vis = 0;
-            lf.stacked = 0;
+            lf.files_vis = false;
+            lf.preview_vis = false;
+            lf.term_vis = false;
+            lf.stacked = false;
             lf.main_frac = 0.5;
             layouts_apply_panels(app, Some(&l));
             assert!(ws.preview_vis.get());
@@ -152,15 +152,15 @@ mod vte {
         let b: Tab = open_untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD, None).expect("a tab");
         let mut l = SavedLayout::new(b"X");
         let lf = &mut l;
-        lf.files_vis = 1;
-        lf.term_vis = 1;
-        lf.editor_dedicated = 1;
+        lf.files_vis = true;
+        lf.term_vis = true;
+        lf.editor_dedicated = true;
         lf.editor_splits = c("H:0.300([0],[0])");
         lf.terminals = c("H:0.500(T,T)");
         lf.tool_tabs = c("problems=e1");
-        lf.tagbars = 1;
-        lf.preview_tagbar = 1;
-        lf.editor_tagbar = 1; // shown: the preference becomes TRUE
+        lf.tagbars = true;
+        lf.preview_tagbar = true;
+        lf.editor_tagbar = true; // shown: the preference becomes TRUE
         layouts_apply(app, &l);
         spin(30);
         assert_eq!(SWITCHES.get(), 1);
@@ -181,7 +181,7 @@ mod vte {
         // A layout without tagbars leaves settings.ini alone
         let path = settings_store_path();
         let _ = std::fs::remove_file(&path);
-        l.tagbars = 0;
+        l.tagbars = false;
         layouts_apply(app, &l);
         assert!(!std::path::Path::new(&path).exists());
         assert_eq!(SWITCHES.get(), 2);
@@ -199,8 +199,8 @@ mod vte {
             let mut p = layouts_preview_begin(app);
             assert!(layouts_preview_active());
             let mut l = SavedLayout::new(b"P");
-            l.term_vis = 1;
-            l.files_vis = 0;
+            l.term_vis = true;
+            l.files_vis = false;
             l.terminals = c("T3");
             l.tool_tabs = c("build=p;problems=p");
             layouts_preview_show(&mut p, Some(&l));
@@ -243,7 +243,7 @@ mod vte {
         }
         let mut def = layout_store_builtin_default();
         assert_eq!(layouts_default_title(&def), "Default — new workspaces (built-in)");
-        def.term_vis = 1;
+        def.term_vis = true;
         assert_eq!(layouts_default_title(&def), "Default — new workspaces");
         assert_eq!(layouts_preset_title(&def), "Default (built-in)");
         let list = &gtk4::ListBox::new();

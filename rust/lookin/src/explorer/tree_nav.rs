@@ -7,7 +7,6 @@
 use crate::core::app_types::App;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::glib::Gboolean;
 use gtk4::prelude::{Cast, ObjectExt};
 use std::ffi::c_int;
 
@@ -16,7 +15,7 @@ pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
     app.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
 }
 
-/// The explorer's list view widget (app->tree_view), None without one
+/// The explorer's list view widget (app.tree_view), None without one
 pub fn tree_nav_view(app: App) -> Option<gtk4::Widget> {
     app.tree_view.get()
 }
@@ -203,9 +202,9 @@ pub fn explorer_view(app: App) -> Option<c_int> {
     Some(app.sidebar_view.get())
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); TRUE when it changed
-pub fn explorer_set_view(app: App, view: c_int) -> Gboolean {
-    tree_nav_set_view(app, view) as Gboolean
+/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
+pub fn explorer_set_view(app: App, view: c_int) -> bool {
+    tree_nav_set_view(app, view)
 }
 
 /// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
@@ -217,7 +216,7 @@ pub fn tree_nav_set_view(app: App, view: c_int) -> bool {
     true
 }
 
-/// app->dir_cancellable cancelled and dropped: the running directory scan's
+/// app.dir_cancellable cancelled and dropped: the running directory scan's
 /// result is ignored
 pub fn cancel_dir_scan(app: App) {
     let c: Option<gtk4::gio::Cancellable> = app.dir_cancellable.take();

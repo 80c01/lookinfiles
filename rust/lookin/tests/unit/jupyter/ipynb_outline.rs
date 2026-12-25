@@ -77,7 +77,7 @@ impl Headings {
 
 fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
     // None: no headings
-    ipynb_outline_same(a.map_or(&[], |h| &h.0), b.map_or(&[], |h| &h.0)) != 0
+    ipynb_outline_same(a.map_or(&[], |h| &h.0), b.map_or(&[], |h| &h.0))
 }
 
 fn sample() -> Nb {
@@ -164,8 +164,8 @@ fn section_end(levels: &[c_uint], index: c_uint) -> c_uint {
     ipynb_outline_section_end(levels, index)
 }
 
-fn hidden_of(levels: &[c_uint], collapsed: &[i32; 8]) -> [i32; 8] {
-    let mut hidden = [0x55i32; 8];
+fn hidden_of(levels: &[c_uint], collapsed: &[bool; 8]) -> [bool; 8] {
+    let mut hidden = [false; 8];
     let n = levels.len();
     ipynb_outline_hidden(levels, &collapsed[..n], &mut hidden[..n]);
     hidden
@@ -181,18 +181,18 @@ fn sections() {
     assert_eq!(section_end(&levels, 1), 2); // no section
     assert_eq!(section_end(&levels, 9), 8);
 
-    let mut collapsed = [0i32; 8];
+    let mut collapsed = [false; 8];
     let hidden = hidden_of(&levels, &collapsed);
     for h in hidden {
-        assert_eq!(h, 0);
+        assert!(!h);
     }
 
-    collapsed[2] = 1; // ## B: hides code, ### C, code
-    assert_eq!(hidden_of(&levels, &collapsed), [0, 0, 0, 1, 1, 1, 0, 0]);
+    collapsed[2] = true; // ## B: hides code, ### C, code
+    assert_eq!(hidden_of(&levels, &collapsed), [false, false, false, true, true, true, false, false]);
 
-    collapsed[0] = 1; // # A as well: everything up to # D
-    collapsed[1] = 1; // a flag on a cell without headings does nothing
-    assert_eq!(hidden_of(&levels, &collapsed), [0, 1, 1, 1, 1, 1, 0, 0]);
+    collapsed[0] = true; // # A as well: everything up to # D
+    collapsed[1] = true; // a flag on a cell without headings does nothing
+    assert_eq!(hidden_of(&levels, &collapsed), [false, true, true, true, true, true, false, false]);
 }
 
 fn flags() {

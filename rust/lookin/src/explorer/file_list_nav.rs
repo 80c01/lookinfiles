@@ -32,7 +32,7 @@ use crate::explorer::remote_menu::remote_activate_selected;
 use crate::explorer::tree_nav::cancel_dir_scan;
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
-use crate::glib::{self as g, Gboolean, FALSE};
+use crate::glib::{self as g};
 use crate::media::audio::audio_preview_stop;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
@@ -361,9 +361,9 @@ pub fn go_forward_directory(app: App) {
 }
 
 /// Several folders back / forward at once (the top bar history menu)
-pub fn go_history_directory(app: App, back: Gboolean, steps: c_uint) {
+pub fn go_history_directory(app: App, back: bool, steps: c_uint) {
     if steps > 0 {
-        walk_history(app, back != FALSE, steps);
+        walk_history(app, back, steps);
     }
 }
 
@@ -376,7 +376,7 @@ pub fn undo_last_file_move(app: App) {
 /// the other views
 pub fn go_to_parent_directory(app: App) {
     {
-        if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
+        if explorer_set_view(app, SIDEBAR_VIEW_FILES) {
             refresh_listing(app);
             return;
         }

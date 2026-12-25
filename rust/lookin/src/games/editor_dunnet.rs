@@ -20,10 +20,6 @@ use std::cell::RefCell;
 use std::ffi::{c_uint, CStr};
 use std::rc::Rc;
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const DUNNET_BUF_KEY: &str = "dunnet-buffer-state";
 const DUNNET_BUFFER_NAME: &CStr = c"*dungeon*";
 
@@ -117,9 +113,9 @@ pub fn editor_dunnet_open(app: App) -> Option<Tab> {
     raw
 }
 
-/// TRUE when tab is a *dungeon* buffer with an active Dunnet session.
-pub fn editor_dunnet_is_dungeon(tab: &Tab) -> Gboolean {
-    dunnet_buffer_get(tab).is_some() as Gboolean
+/// true when tab is a *dungeon* buffer with an active Dunnet session.
+pub fn editor_dunnet_is_dungeon(tab: &Tab) -> bool {
+    dunnet_buffer_get(tab).is_some()
 }
 
 /// The text from the prompt to the end replaced by text
@@ -168,11 +164,11 @@ fn key(k: gdk::Key) -> c_uint {
     k.into_glib()
 }
 
-/// Handle a key pressed in a *dungeon* buffer tab; TRUE when consumed.
-pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
-    let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return FALSE };
+/// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
+pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+    let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return false };
     let mut db = db.borrow_mut();
-    let Some(mark) = db.prompt_mark.clone() else { return FALSE };
+    let Some(mark) = db.prompt_mark.clone() else { return false };
 
     let ctrl = state & gdk::ffi::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::ffi::GDK_ALT_MASK != 0;
@@ -181,7 +177,7 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
     // RET executes the command on the prompt line
     if !ctrl && !alt && [gdk::Key::Return, gdk::Key::KP_Enter, gdk::Key::ISO_Enter].map(key).contains(&keyval) {
         submit_line(tab, &buf, &mut db, &mark);
-        return TRUE;
+        return true;
     }
 
     let p_it = buf.iter_at_mark(&mark);
@@ -197,9 +193,9 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
     if (ctrl && !alt && k == key(gdk::Key::a)) || (!ctrl && !alt && keyval == key(gdk::Key::Home)) {
         if on_prompt_line {
             buf.place_cursor(&p_it);
-            return TRUE;
+            return true;
         }
-        return FALSE;
+        return false;
     }
 
     // Command history: M-p / M-n, or Up / Down when on the prompt line
@@ -226,18 +222,18 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
             db.hist_pos += 1;
             replace_input(&buf, &mark, b"");
         }
-        return TRUE;
+        return true;
     }
 
     // Protect the prompt and earlier output from Backspace / Delete / Kill
     if keyval == key(gdk::Key::BackSpace) {
-        return (sel_before || (!has_sel && ins_off <= prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off <= prompt_off);
     }
     if keyval == key(gdk::Key::Delete) || (ctrl && !alt && k == key(gdk::Key::d)) {
-        return (sel_before || (!has_sel && ins_off < prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off < prompt_off);
     }
     if (ctrl && !alt && (k == key(gdk::Key::k) || k == key(gdk::Key::w))) || (alt && !ctrl && k == key(gdk::Key::d)) {
-        return (sel_before || (!has_sel && ins_off < prompt_off)) as Gboolean;
+        return sel_before || (!has_sel && ins_off < prompt_off);
     }
 
     // Yank (C-y) or printable typing while point is in the transcript jumps to the prompt
@@ -248,5 +244,5 @@ pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkM
         buf.place_cursor(&buf.end_iter());
     }
 
-    FALSE
+    false
 }

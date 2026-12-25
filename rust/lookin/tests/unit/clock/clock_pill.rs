@@ -63,10 +63,10 @@ fn stack_of(popover: Option<gtk4::Popover>) -> gtk4::Stack {
 
 fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: c_int) -> Settings {
     let mut s = Settings::default();
-    s.clock_shown = shown.into();
-    s.clock_12h = h12.into();
-    s.clock_seconds = seconds.into();
-    s.timers_shown = timers.into();
+    s.clock_shown = shown;
+    s.clock_12h = h12;
+    s.clock_seconds = seconds;
+    s.timers_shown = timers;
     s.timer_minutes = minutes;
     s.timer_expiry = SETTINGS_EXPIRY_RESTART;
     s

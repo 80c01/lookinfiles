@@ -18,8 +18,6 @@ use crate::core::ssh_session::{
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount};
 use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
 use crate::gettext::tr;
-#[cfg(have_libssh)]
-use crate::glib::{Gboolean, FALSE};
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 #[cfg(have_libssh)]
@@ -114,7 +112,7 @@ unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
 
 #[cfg(have_libssh)]
 fn use_libssh() -> bool {
-    ssh_link_enabled() != FALSE
+    ssh_link_enabled() != 0
 }
 
 // ---- ssh prompts --------------------------------------------------------
@@ -310,7 +308,7 @@ fn entry_is_up(e: &MasterEntry) -> bool {
     #[cfg(have_libssh)]
     if use_libssh() {
         // SAFETY: the entry's link, NULL or live
-        return unsafe { ssh_link_is_up(e.link.get()) != FALSE };
+        return unsafe { ssh_link_is_up(e.link.get()) != 0 };
     }
     e.master.borrow().as_ref().is_some_and(SshMaster::is_up)
 }
@@ -356,15 +354,21 @@ fn maybe_stop_relay() {
 }
 
 #[cfg(have_libssh)]
-unsafe extern "C" fn on_link_ready(_link: *mut SshLink, ok: Gboolean, text: *const c_char, data: *mut c_void) {
+unsafe extern "C" fn on_link_ready(
+    _link: *mut SshLink,
+    ok: crate::glib::Gboolean,
+    text: *const c_char,
+    data: *mut c_void,
+) {
     // The entry, kept meanwhile: it closes its link before it goes
     Rc::increment_strong_count(data as *const MasterEntry);
     let e = Rc::from_raw(data as *const MasterEntry);
-    if ok == FALSE {
+    let ok = ok != 0;
+    if !ok {
         e.link.close();
         maybe_stop_relay();
     }
-    entry_finish_ready(&e, ok != FALSE, bytes(text));
+    entry_finish_ready(&e, ok, bytes(text));
 }
 
 /// The name of a machine, else its host
@@ -393,7 +397,7 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> Rc<MasterEntry> {
                         // until entry_free(), closing the link first
         unsafe {
             let mut rerr: *mut gffi::GError = null_mut();
-            if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == FALSE {
+            if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == 0 {
                 let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
                 glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
             }

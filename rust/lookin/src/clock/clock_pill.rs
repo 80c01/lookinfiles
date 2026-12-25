@@ -778,11 +778,11 @@ pub fn clock_pill_set_display(pill: &gtk::Widget, s: &Settings) {
     let Some(p) = pill_get(pill) else { return };
     {
         let mut st = p.st.borrow_mut();
-        st.shown = s.clock_shown != 0;
-        st.twelve_hour = s.clock_12h != 0;
-        st.seconds = s.clock_seconds != 0;
+        st.shown = s.clock_shown;
+        st.twelve_hour = s.clock_12h;
+        st.seconds = s.clock_seconds;
     }
-    set_timers_on(&p, s.timers_shown != 0, s.timer_minutes);
+    set_timers_on(&p, s.timers_shown, s.timer_minutes);
     p.st.borrow_mut().clock_text = None; // the label and its tooltip are rewritten
     for t in &p.timers {
         t.st.borrow_mut().tooltip_minute = -1; // times of day
@@ -842,10 +842,10 @@ pub fn clock_pill_new(s: &Settings) -> gtk::Widget {
         clock_icon,
         frozen: std::env::var_os("LOOKIN_CLOCK_FROZEN").is_some(),
         st: RefCell::new(PillState {
-            shown: s.clock_shown != 0,
-            twelve_hour: s.clock_12h != 0,
-            seconds: s.clock_seconds != 0,
-            timers_on: s.timers_shown != 0,
+            shown: s.clock_shown,
+            twelve_hour: s.clock_12h,
+            seconds: s.clock_seconds,
+            timers_on: s.timers_shown,
             clock_text: None,
         }),
         timers: [timer_new(1), timer_new(2), timer_new(3)],

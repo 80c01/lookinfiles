@@ -304,7 +304,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
             reg_store(e, b'-' as u32, Some(&text), ty);
         }
     }
-    if name == b'+' as u32 || name == b'*' as u32 || (!explicit_reg && e.opt.get().unnamedplus != 0) {
+    if name == b'+' as u32 || name == b'*' as u32 || (!explicit_reg && e.opt.get().unnamedplus) {
         reg_store(e, b'+' as u32, Some(&text), ty);
         reg_store(e, b'*' as u32, Some(&text), ty);
         *e.shared.clip_own.borrow_mut() = Some(text.clone());
@@ -353,7 +353,7 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
     let ty = if text.ends_with(b"\n") { REG_LINE } else { REG_CHAR };
     reg_store(e, b'+' as u32, Some(text), ty);
     reg_store(e, b'*' as u32, Some(text), ty);
-    if e.opt.get().unnamedplus != 0 {
+    if e.opt.get().unnamedplus {
         reg_store(e, b'"' as u32, Some(text), ty);
     }
     *e.shared.clip_own.borrow_mut() = Some(text.to_vec());

@@ -160,7 +160,7 @@ fn items() {
     buffer.place_cursor(&buffer.start_iter());
     assert!(right_click(&f));
     let rows = rows_of(&f);
-    let minimap_on = minimap_viewer_enabled(f.app) != 0;
+    let minimap_on = minimap_viewer_enabled(f.app);
     let want = format!(
         "|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
         if minimap_on { "[x]" } else { "[ ]" }
@@ -181,10 +181,10 @@ fn items() {
     assert_eq!(clipboard_text(&f), "$.a");
     assert!(right_click(&f));
     click_row(&f, "Tagbar");
-    assert!(preview_tagbar_shown(f.app) != 0);
+    assert!(preview_tagbar_shown(f.app));
     assert!(right_click(&f));
     click_row(&f, "Minimap");
-    assert_eq!(minimap_viewer_enabled(f.app) != 0, !minimap_on);
+    assert_eq!(minimap_viewer_enabled(f.app), !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let rows = rows_of(&f);

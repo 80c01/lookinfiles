@@ -371,7 +371,7 @@ fn menus() {
     assert_menu(Some("data.bin"), &shown);
     preview_state::set_file(app(), None, None);
     // An HTML page: in a browser tab when there are browser tabs
-    if browser_available() != 0 {
+    if browser_available() {
         assert_menu(
             Some("page.html"),
             "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|\
@@ -466,7 +466,7 @@ fn actions() {
     click(Some("data.bin"), "Open With Default App");
     vfs_unmount(root().as_bytes());
     assert_eq!(calls(), "[notice Opening with another application is not available on a remote machine yet]");
-    if browser_available() != 0 {
+    if browser_available() {
         let n = n_pages();
         click(Some("page.html"), "Open in Browser Tab");
         assert_eq!(n_pages(), n + 1);

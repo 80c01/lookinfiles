@@ -306,7 +306,7 @@ fn put(w: &World, line: i32, offset: i32) {
 }
 
 fn run(w: &World, a: c_int) -> bool {
-    editor_fold_run(&w.tab, a) != 0
+    editor_fold_run(&w.tab, a)
 }
 
 fn run_at(w: &World, line: i32, a: c_int) -> bool {
@@ -647,11 +647,11 @@ fn server() {
 }
 
 fn key(w: &World, keyval: i32, state: u32) -> bool {
-    editor_fold_handle_key(&w.tab, keyval as u32, state) != 0
+    editor_fold_handle_key(&w.tab, keyval as u32, state)
 }
 
 fn claims(t: &Tab, keyval: i32, state: u32) -> bool {
-    editor_fold_claims_key(t, keyval as u32, state) != 0
+    editor_fold_claims_key(t, keyval as u32, state)
 }
 
 fn notepad_keys() {
@@ -692,18 +692,18 @@ fn notepad_keys() {
     ];
     for (keyval, hid) in chords {
         put(w, 0, 0);
-        w.st.edit(|s| s.np_chord_k = 1);
+        w.st.edit(|s| s.np_chord_k = true);
         assert!(claims(&w.tab, keyval, gd::GDK_CONTROL_MASK));
         assert!(key(w, keyval, gd::GDK_CONTROL_MASK));
-        assert_eq!(w.st.np_chord_k, 0);
+        assert!(!w.st.np_chord_k);
         assert_hidden(w, hid);
         assert_events("[]");
     }
     // Another key ends nothing here; Ctrl+Q is never claimed
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
     assert!(!key(w, gd::GDK_KEY_x, gd::GDK_CONTROL_MASK));
-    assert_ne!(w.st.np_chord_k, 0);
+    assert!(w.st.np_chord_k);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, 0));
     assert!(!claims(&w.tab, gd::GDK_KEY_q, gd::GDK_CONTROL_MASK));
     assert!(!claims(&w.tab, gd::GDK_KEY_Q, gd::GDK_CONTROL_MASK));
@@ -711,19 +711,19 @@ fn notepad_keys() {
     put(w, 6, 0);
     assert!(key(w, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     assert_events("[][No fold here]");
-    w.st.edit(|s| s.np_chord_k = 0);
+    w.st.edit(|s| s.np_chord_k = false);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     // Modifiers alone, other modes, no state, Org-mode
     assert!(!key(w, gd::GDK_KEY_Control_L, gd::GDK_CONTROL_MASK));
     assert!(!key(w, gd::GDK_KEY_ISO_Level3_Shift, 0));
     w.tab.mode.set(EDITOR_MODE_VIM);
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
-    w.st.edit(|s| s.np_chord_k = 0);
+    w.st.edit(|s| s.np_chord_k = false);
     w.tab.mode.set(EDITOR_MODE_ORGMODE);
     assert!(!key(w, gd::GDK_KEY_braceleft, cs));
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     assert!(!claims(&w.tab, gd::GDK_KEY_l, gd::GDK_CONTROL_MASK));
     w.tab.mode.set(EDITOR_MODE_NOTEPAD);
     mode_state_take(&w.tab);
@@ -844,7 +844,7 @@ fn split() {
     let tags = w.buffer.tag_table().size();
     run_at(w, 0, EDITOR_FOLD_CLOSE);
     assert_hidden(w, "1-4");
-    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_OPEN), 0);
+    assert!(editor_fold_run(&t2, EDITOR_FOLD_OPEN));
     assert_hidden(w, "");
     assert_eq!(w.buffer.tag_table().size(), tags);
     // The first view gone: the other keeps reading the ranges
@@ -853,7 +853,7 @@ fn split() {
     set_text(w, "int h(void) {\n    q();\n}\n");
     wait_reading();
     put(w, 0, 0);
-    assert_ne!(editor_fold_run(&t2, EDITOR_FOLD_CLOSE), 0);
+    assert!(editor_fold_run(&t2, EDITOR_FOLD_CLOSE));
     assert_hidden(w, "1-1");
     // No tab left: the readings stop
     list_remove(&w.app.editors, &t2);

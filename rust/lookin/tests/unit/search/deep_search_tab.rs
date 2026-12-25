@@ -381,8 +381,8 @@ fn saved() {
     s.name = Some(cstr("c"));
     s.family = FILE_FAMILY_CODE;
     s.extensions = Some(cstr("txt")); // a category wins
-    s.content_opts.regex = 1;
-    s.content_opts.fuzzy = 1; // not with a regex
+    s.content_opts.regex = true;
+    s.content_opts.fuzzy = true; // not with a regex
     s.kind = DEEP_KIND_FILES;
     s.depth = Some(cstr("4"));
     s.exclude = Some(cstr("sub"));
@@ -402,8 +402,8 @@ fn saved() {
     assert_eq!(st(&back.name), Some("c"));
     assert_eq!(back.family, FILE_FAMILY_CODE);
     assert!(back.extensions.is_none());
-    assert!(back.content_opts.regex != 0);
-    assert_eq!(back.content_opts.fuzzy, 0);
+    assert!(back.content_opts.regex);
+    assert!(!back.content_opts.fuzzy);
     assert_eq!(back.kind, DEEP_KIND_FILES);
     assert_eq!(st(&back.depth), Some("4"));
     assert_eq!(st(&back.exclude), Some("sub"));

@@ -10,7 +10,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STAT
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
-use crate::glib::{basename, FALSE};
+use crate::glib::basename;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::preview_media::preview_media_leave_players;
 use crate::preview::preview_state::{
@@ -35,7 +35,7 @@ pub fn preview_show_path(app: App, path: &[u8], line: c_int) {
         watch_file(app, None);
     } else {
         if preview_state::name(app).as_deref() != Some(name) {
-            preview_state_set_raw(app, FALSE);
+            preview_state_set_raw(app, false);
             preview_state_set_zoom(app, 1.0);
         }
         app.file_dirty.set(false);

@@ -5,7 +5,7 @@
 use crate::core::app_paths::app_config_path;
 use crate::core::file_types::file_family_name;
 use crate::gettext::tr;
-use crate::glib::{self, cstring, path_bytes, path_from_bytes, Gboolean, KeyFile};
+use crate::glib::{self, cstring, path_bytes, path_from_bytes, KeyFile};
 use std::ffi::{c_int, CStr, CString};
 
 const GROUP: &CStr = c"DeepSearch";
@@ -127,10 +127,10 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
         s.extensions = get_nonempty(&kf, c"extensions");
     }
     s.content = get_nonempty(&kf, c"content");
-    s.content_opts.match_case = get_bool(c"match_case", false) as Gboolean;
-    s.content_opts.whole_word = get_bool(c"whole_word", false) as Gboolean;
-    s.content_opts.regex = get_bool(c"regex", false) as Gboolean;
-    s.content_opts.fuzzy = (s.content_opts.regex == 0 && get_bool(c"fuzzy", false)) as Gboolean;
+    s.content_opts.match_case = get_bool(c"match_case", false);
+    s.content_opts.whole_word = get_bool(c"whole_word", false);
+    s.content_opts.regex = get_bool(c"regex", false);
+    s.content_opts.fuzzy = !s.content_opts.regex && get_bool(c"fuzzy", false);
     s.kind = match get_nonempty(&kf, c"type").as_ref().map(|t| t.to_bytes()) {
         Some(b"files") => KIND_FILES,
         Some(b"folders") => KIND_FOLDERS,
@@ -168,15 +168,15 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
         set_nonempty(c"extensions", &s.extensions);
     }
     set_nonempty(c"content", &s.content);
-    if s.content_opts.match_case != 0 {
+    if s.content_opts.match_case {
         kf.set_boolean(GROUP, c"match_case", true);
     }
-    if s.content_opts.whole_word != 0 {
+    if s.content_opts.whole_word {
         kf.set_boolean(GROUP, c"whole_word", true);
     }
-    if s.content_opts.regex != 0 {
+    if s.content_opts.regex {
         kf.set_boolean(GROUP, c"regex", true);
-    } else if s.content_opts.fuzzy != 0 {
+    } else if s.content_opts.fuzzy {
         kf.set_boolean(GROUP, c"fuzzy", true);
     }
     match s.kind {

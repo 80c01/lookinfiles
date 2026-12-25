@@ -236,7 +236,7 @@ fn show(app: App, path: &str) {
 }
 
 fn close_shown(app: App) -> bool {
-    disk_usage_tab_close_shown(app) != 0
+    disk_usage_tab_close_shown(app)
 }
 
 fn middle_release(tab: Option<Widget>) {

@@ -75,7 +75,7 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
     let Some(it) = pick_item(p, x, y).0 else {
         return;
     };
-    if it.borrow().locked != 0 {
+    if it.borrow().locked {
         return;
     }
     canvas_page_remove_item(&it);
@@ -86,7 +86,7 @@ fn erase_at(p: &CanvasPage, x: f64, y: f64) {
 /// a text box or a table, erase
 fn tool_begin(p: &CanvasPage, x: f64, y: f64) {
     let tool = p.tool.get();
-    if canvas_tool_draws(tool) != 0 {
+    if canvas_tool_draws(tool) {
         let it =
             canvas_page_new_shape(p, x as c_int, y as c_int, MIN_SHAPE_SIZE, MIN_SHAPE_SIZE, canvas_tool_shape(tool));
         {
@@ -320,7 +320,7 @@ pub fn canvas_drag_remove_point(p: &CanvasPage, it: Option<&CanvasItemRef>, inde
     let Some(it) = it else {
         return false;
     };
-    if !canvas_draw_is_line(Some(&it.borrow())) || it.borrow().locked != 0 || !selected_alone(p, it) {
+    if !canvas_draw_is_line(Some(&it.borrow())) || it.borrow().locked || !selected_alone(p, it) {
         return false;
     }
     let before = canvas_page_state(p);
@@ -418,7 +418,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     };
     let (in_label, locked, kind, frame) = {
         let i = it.borrow();
-        (canvas_item_in_label(&i, hit.as_ref()), i.locked != 0, i.kind, i.frame_widget())
+        (canvas_item_in_label(&i, hit.as_ref()), i.locked, i.kind, i.frame_widget())
     };
     // Typing in a shape's label: the pointer is for its text
     if in_label {

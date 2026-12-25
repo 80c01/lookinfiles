@@ -22,7 +22,6 @@ use crate::editor::editor_defs::{
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, tab_vim};
 use crate::gettext::tr_static_cstr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
@@ -152,7 +151,7 @@ fn apply(t: &Shown, x: &X, span: Span) {
     x.borrow_mut().applied = current(t); // as the mode shows it
 }
 
-/// Grow count times through x.ranges; FALSE when it could not grow once
+/// Grow count times through x.ranges; false when it could not grow once
 fn grow(t: &Shown, x: &X, count: c_int) -> bool {
     let mut any = false;
     for _ in 0..count {
@@ -253,15 +252,15 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
     }
 }
 
-/// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
+/// Grow (false: shrink) the selection of tab count times; false when there
 /// is nothing to grow to or to shrink back to (tab: an editor tab)
-pub fn editor_expand_run(tab: &Tab, grow_it: Gboolean, count: c_int) -> Gboolean {
-    let Some(t) = tab_of(tab) else { return FALSE };
-    let Some(x) = expand_of(&t, true) else { return FALSE };
+pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: c_int) -> bool {
+    let Some(t) = tab_of(tab) else { return false };
+    let Some(x) = expand_of(&t, true) else { return false };
     if tab.mode.get() == EDITOR_MODE_ORGMODE {
-        return FALSE;
+        return false;
     }
-    expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
+    expand_run(&t, &x, grow_it, count.max(1))
 }
 
 fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
@@ -339,39 +338,37 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab: an editor tab)
-pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return FALSE };
+pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+    let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return false };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     if mode == EDITOR_MODE_NOTEPAD {
-        return (alt
+        return alt
             && shift
             && !ctrl
-            && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint))
-            as Gboolean;
+            && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint);
     }
     if mode == EDITOR_MODE_EMACS {
-        return (ctrl
+        return ctrl
             && !alt
             && !shift
-            && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint))
-            as Gboolean;
+            && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint);
     }
-    FALSE
+    false
 }
 
 /// Expand / shrink selection keys (tab: an editor tab)
-pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if editor_expand_claims_key(tab, keyval, state) == 0 {
-        return FALSE;
+pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+    if !editor_expand_claims_key(tab, keyval, state) {
+        return false;
     }
     let grow_it = keyval == gdk::GDK_KEY_Right as c_uint || keyval == gdk::GDK_KEY_equal as c_uint;
-    if editor_expand_run(tab, grow_it as Gboolean, 1) == 0 {
+    if !editor_expand_run(tab, grow_it, 1) {
         mode_message(
             tab,
             if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") },
         );
     }
-    TRUE
+    true
 }

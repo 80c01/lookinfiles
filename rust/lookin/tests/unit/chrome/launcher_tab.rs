@@ -65,7 +65,7 @@ fn world_new() -> World {
     app.num_workspaces.set(2);
     app.current_ws.set(0);
     app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-    app.settings_update(|s| s.update_preview = 1);
+    app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
     app.text_view.set(Some(text.upcast_ref()));
     app.buffer.set(Some(&text.buffer()));
@@ -206,8 +206,8 @@ fn open() {
     let list: ListView = find(&page).unwrap();
     list.emit_by_name::<()>("activate", &[&0u32]);
     settle();
-    assert!(launcher_at(app, 3) == Some(page) || browser_available() != 0);
-    if browser_available() == 0 {
+    assert!(launcher_at(app, 3) == Some(page) || browser_available());
+    if !browser_available() {
         list.emit_by_name::<()>("activate", &[&7u32]);
         settle();
         assert_eq!(app.editors.borrow().len(), 2);
@@ -241,7 +241,7 @@ fn no_pages(app: App) -> bool {
 }
 
 fn close_shown(app: App) -> bool {
-    launcher_tab_close_shown(app) != 0
+    launcher_tab_close_shown(app)
 }
 
 fn workspaces() {

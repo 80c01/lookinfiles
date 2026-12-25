@@ -387,10 +387,10 @@ fn not_followed() {
     still_at_top(300);
     // Raw
     set_file("doc.pdf", "doc.pdf");
-    preview_state_set_raw(app(), 1);
+    preview_state_set_raw(app(), true);
     move_to(0, 6);
     still_at_top(300);
-    preview_state_set_raw(app(), 0);
+    preview_state_set_raw(app(), false);
     // Not a .tex file
     tab(0).path.set(Some(in_dir("notes.txt").as_bytes()));
     focus(1);

@@ -57,7 +57,7 @@ pub fn editor_mx_run_code(tab: &Tab, c: &[u8]) {
 }
 
 /// Run the Vim Ex command name (full name, without arguments) in tab
-/// (NULL or an editor tab); FALSE when it is not one of them
+/// (NULL or an editor tab); false when it is not one of them
 pub fn editor_mx_run_ex(tab: &Tab, n: &[u8]) -> bool {
     let Some(app) = tab_app(tab) else { return false };
     match n {

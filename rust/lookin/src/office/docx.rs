@@ -699,7 +699,7 @@ fn stripped_or_null(s: &[u8]) -> Option<Vec<u8>> {
 // ---- Entry points ----
 
 /// The preview of a Word document in an archive: its pages, or its text
-/// (pages FALSE); size_text, the file's size, goes in the subtitle
+/// (pages false); size_text, the file's size, goes in the subtitle
 pub fn docx_to_preview(
     zip: &ZipReader,
     name: &[u8],

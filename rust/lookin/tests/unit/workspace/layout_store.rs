@@ -114,14 +114,14 @@ fn save_load() {
 
     let mut layouts = Vec::new();
     let mut a = new("Coding [main] = 1");
-    a.term_vis = 1;
-    a.stacked = 1;
+    a.term_vis = true;
+    a.stacked = true;
     a.main_frac = 0.2;
     a.terminals = c("H:0.300(T,T)");
     layout_store_put(&mut layouts, a);
     let mut b = new("Reading");
-    b.files_vis = 0;
-    b.editor_dedicated = 1;
+    b.files_vis = false;
+    b.editor_dedicated = true;
     layout_store_put(&mut layouts, b);
     assert!(save(&path, &layouts, None)); // creates the directory
 
@@ -134,21 +134,21 @@ fn save_load() {
     assert_eq!(loaded.len(), 2);
     let la = &loaded[0]; // file order kept
     assert_eq!(s(&la.name), "Coding [main] = 1");
-    assert!(la.term_vis != 0 && la.stacked != 0 && la.files_vis != 0);
+    assert!(la.term_vis && la.stacked && la.files_vis);
     assert!((la.main_frac - 0.2).abs() <= 1e-9);
     assert_eq!(s(&la.terminals), "H:0.300(T,T)");
     let lb = find(&loaded, "Reading").unwrap();
-    assert!(lb.files_vis == 0);
-    assert!(lb.editor_dedicated != 0);
+    assert!(!lb.files_vis);
+    assert!(lb.editor_dedicated);
     assert_eq!(s(&lb.terminals), "");
     assert_eq!(lb.main_frac, 0.0);
 
     // Same name replaces in place; remove
     let mut copy = lb.clone();
-    copy.preview_vis = 0;
+    copy.preview_vis = false;
     layout_store_put(&mut loaded, copy);
     assert_eq!(loaded.len(), 2);
-    assert!(loaded[1].preview_vis == 0);
+    assert!(!loaded[1].preview_vis);
     assert!(layout_store_remove(&mut loaded, b"Reading"));
     assert!(!layout_store_remove(&mut loaded, b"Reading"));
     assert_eq!(loaded.len(), 1);
@@ -175,12 +175,12 @@ fn default() {
     assert!(!content.contains("[Default]"));
 
     // Customized default: saved apart, not listed among the named layouts
-    d.term_vis = 1;
+    d.term_vis = true;
     d.terminals = c("V:0.500(T,T)");
     assert!(d.is_customized());
     assert!(save(&path, &named, Some(&d)));
     let back = layout_store_load_default(&p);
-    assert!(back.term_vis != 0);
+    assert!(back.term_vis);
     assert_eq!(s(&back.terminals), "V:0.500(T,T)");
     let loaded = load(path.to_str().unwrap());
     assert_eq!(loaded.len(), 1);
@@ -192,10 +192,10 @@ fn default() {
 fn summary() {
     let mut l = new("x");
     assert_eq!(summary_of(&l), "Explorer · Preview");
-    l.term_vis = 1;
+    l.term_vis = true;
     l.terminals = c("V:0.500(T,T)");
     assert_eq!(summary_of(&l), "Explorer · Preview · Terminal (2 terminals, beside)");
-    l.editor_dedicated = 1;
+    l.editor_dedicated = true;
     assert_eq!(summary_of(&l), "Explorer · Preview · Editor Panel · Terminal (2 terminals, beside)");
     l.editor_splits = c("H:0.500([0],[t,t])");
     assert_eq!(
@@ -259,7 +259,7 @@ fn tool_tabs() {
 fn editor_splits() {
     let kf = KeyFile::new();
     let mut l = new("Split");
-    l.editor_dedicated = 1;
+    l.editor_dedicated = true;
     l.editor_splits = c("V:0.300([0,t],[0])");
     assert!(l.is_customized());
     write(&kf, c"G", &l);
@@ -278,13 +278,13 @@ fn editor_splits() {
 
     // The editor panel's side: right by default, left when swapped
     let back = read(&kf, c"H", c"Split");
-    assert!(back.editor_left == 0);
-    l.editor_left = 1;
+    assert!(!back.editor_left);
+    l.editor_left = true;
     write(&kf, c"H", &l);
     let back = read(&kf, c"H", c"Split");
-    assert!(back.editor_left != 0);
+    assert!(back.editor_left);
     let mut left = new("Left");
-    left.editor_left = 1;
+    left.editor_left = true;
     assert!(left.is_customized());
 }
 
@@ -294,25 +294,25 @@ fn tagbars() {
     let mut l = new("Tags");
     write(&kf, c"Old", &l);
     let back = read(&kf, c"Old", c"Tags");
-    assert!(back.tagbars == 0);
+    assert!(!back.tagbars);
     assert!(!kf.has_key(c"Old", c"EditorTagbar"));
 
-    l.tagbars = 1;
+    l.tagbars = true;
     assert!(!l.is_customized()); // both hidden: as built in
-    l.editor_tagbar = 1;
+    l.editor_tagbar = true;
     l.tagbar_width = 310;
     assert!(l.is_customized());
     assert_eq!(summary_of(&l), "Explorer · Preview · Tagbar (editor)");
     write(&kf, c"New", &l);
     let back = read(&kf, c"New", c"Tags");
-    assert!(back.tagbars != 0);
-    assert!(back.editor_tagbar != 0);
-    assert!(back.preview_tagbar == 0);
+    assert!(back.tagbars);
+    assert!(back.editor_tagbar);
+    assert!(!back.preview_tagbar);
     assert_eq!(back.tagbar_width, 310);
     let copy = back.clone();
     assert_eq!(copy.tagbar_width, 310);
 
-    l.preview_tagbar = 1;
+    l.preview_tagbar = true;
     assert_eq!(summary_of(&l), "Explorer · Preview · Tagbar");
 
     // Default width: no key; a bad width falls back to the default
@@ -322,7 +322,7 @@ fn tagbars() {
     kf.set_integer(c"Wide", c"TagbarWidth", -5);
     let back = read(&kf, c"Wide", c"Tags");
     assert_eq!(back.tagbar_width, 0);
-    assert!(back.preview_tagbar != 0);
+    assert!(back.preview_tagbar);
 }
 
 fn auto(current: &SavedLayout, files: u32, r: Option<&AutoRules>, w: c_int, h: c_int) -> SavedLayout {
@@ -341,11 +341,11 @@ fn grid() {
 
     // Auto keeps the panels and puts the files in the editor panel
     let mut current = new("Current");
-    current.term_vis = 1;
+    current.term_vis = true;
     current.terminals = c("H:0.500(T,T)");
     let l = auto(&current, 3, None, 0, 0);
     assert_eq!(s(&l.name), "Auto");
-    assert!(l.editor_dedicated != 0 && l.term_vis != 0 && l.files_vis == current.files_vis);
+    assert!(l.editor_dedicated && l.term_vis && l.files_vis == current.files_vis);
     assert_eq!(s(&l.terminals), "H:0.500(T,T)");
     assert_eq!(s(&l.editor_splits), "H:0.500([0],V:0.500([0],[0]))");
 }
@@ -389,27 +389,27 @@ fn grid_size() {
     let mut l = new("Area");
     {
         let lf = &mut l;
-        lf.files_vis = 1;
+        lf.files_vis = true;
         lf.main_frac = 0.25;
-        lf.preview_vis = 1;
+        lf.preview_vis = true;
         lf.editor_frac = 0.50;
-        lf.term_vis = 1;
-        lf.stacked = 1;
+        lf.term_vis = true;
+        lf.stacked = true;
         lf.right_frac = 0.60;
     }
     let (w, h) = l.editor_area(1600, 1000);
     assert_eq!(w, 600);
     assert_eq!(h, 600);
-    l.stacked = 0;
+    l.stacked = false;
     let (w, h) = l.editor_area(1600, 1000);
     assert_eq!(w, 360);
     assert_eq!(h, 1000);
 
     // a narrow editor panel stacks its two files
-    l.editor_dedicated = 1;
+    l.editor_dedicated = true;
     let a = auto(&l, 2, None, 1600, 1000);
     assert_eq!(s(&a.editor_splits), "V:0.500([0],[0])");
-    l.term_vis = 0;
+    l.term_vis = false;
     let a = auto(&l, 2, None, 4000, 1000);
     assert_eq!(s(&a.editor_splits), "H:0.500([0],[0])");
     assert_eq!(a.editor_frac, 0.50);
@@ -430,23 +430,23 @@ fn grid_size() {
     let a = auto(&l, 1, None, 2400, 1000);
     assert_eq!(a.editor_frac, 0.50);
     // a terminal on the right of a 4K window
-    l.term_vis = 1;
-    l.stacked = 0;
+    l.term_vis = true;
+    l.stacked = false;
     l.right_frac = 0.70;
     let a = auto(&l, 2, None, 3840, 1100);
     assert_eq!(s(&a.editor_splits), "H:0.500([0],[0])");
     assert_eq!(a.editor_frac, 0.45);
-    l.term_vis = 0;
+    l.term_vis = false;
 
     // the rules for the terminal and the preview
     let mut r = rules(1, 0, -1, 0.0, -1);
     let a = auto(&l, 2, Some(&r), 1600, 1000);
-    assert!(a.term_vis != 0 && a.preview_vis == 0);
+    assert!(a.term_vis && !a.preview_vis);
     assert_eq!(s(&a.editor_splits), "V:0.500([0],[0])"); // the terminal takes room beside
-    l.term_vis = 1;
+    l.term_vis = true;
     r = rules(0, -1, -1, 0.0, -1);
     let a = auto(&l, 2, Some(&r), 4000, 1000);
-    assert!(a.term_vis == 0 && a.preview_vis != 0);
+    assert!(!a.term_vis && a.preview_vis);
 
     // the explorer fitted to its content, at most SPLIT_SIDE_MAX_SHARE
     r = rules(-1, -1, -1, 0.10, -1);
@@ -460,32 +460,32 @@ fn grid_size() {
     assert_eq!(a.main_frac, l.main_frac);
 
     // the tagbar of the editor tabs shown or hidden, else as it is
-    l.tagbars = 1;
-    l.editor_tagbar = 1;
-    l.preview_tagbar = 1;
-    l.editor_tagbar_as_is = 1; // the current layout: each tab as it is
+    l.tagbars = true;
+    l.editor_tagbar = true;
+    l.preview_tagbar = true;
+    l.editor_tagbar_as_is = true; // the current layout: each tab as it is
     r = rules(-1, -1, -1, 0.0, 0);
     let a = auto(&l, 2, Some(&r), 1600, 1000);
-    assert!(a.tagbars != 0 && a.editor_tagbar == 0 && a.preview_tagbar != 0);
-    assert!(a.editor_tagbar_as_is == 0);
+    assert!(a.tagbars && !a.editor_tagbar && a.preview_tagbar);
+    assert!(!a.editor_tagbar_as_is);
     r.show_tagbar = -1;
     let a = auto(&l, 2, Some(&r), 1600, 1000);
-    assert!(a.editor_tagbar != 0 && a.editor_tagbar_as_is != 0);
-    l.editor_tagbar_as_is = 0;
-    l.editor_tagbar = 0;
+    assert!(a.editor_tagbar && a.editor_tagbar_as_is);
+    l.editor_tagbar_as_is = false;
+    l.editor_tagbar = false;
     r.show_tagbar = 1;
     let a = auto(&l, 2, Some(&r), 1600, 1000);
-    assert!(a.editor_tagbar != 0);
+    assert!(a.editor_tagbar);
 
     // the terminal below leaves the whole width to the editor panel
-    l.preview_vis = 0;
+    l.preview_vis = false;
     r = rules(1, -1, 1, 0.0, -1);
     let a = auto(&l, 2, Some(&r), 1800, 1000);
-    assert!(a.term_vis != 0 && a.stacked != 0);
+    assert!(a.term_vis && a.stacked);
     assert_eq!(s(&a.editor_splits), "H:0.500([0],[0])"); // 1350 x 600
     r.terminal_below = 0;
     let a = auto(&l, 2, Some(&r), 1800, 1000);
-    assert!(a.stacked == 0);
+    assert!(!a.stacked);
     assert_eq!(s(&a.editor_splits), "V:0.500([0],[0])"); // 810 x 1000
 }
 
@@ -493,14 +493,14 @@ fn presets() {
     let presets = layout_store_presets(None);
     assert_eq!(presets.len(), 3);
     let code = find(&presets, "Code").unwrap();
-    assert!(code.editor_dedicated != 0 && code.term_vis != 0 && code.stacked != 0);
+    assert!(code.editor_dedicated && code.term_vis && code.stacked);
     let term = find(&presets, "Terminal").unwrap();
     assert_eq!(term_layout_count(term_layout_parse(term.terminals.to_bytes()).as_deref()), 2);
     let focus = find(&presets, "Focus").unwrap();
-    assert!(focus.preview_vis != 0 && focus.files_vis == 0 && focus.term_vis == 0);
+    assert!(focus.preview_vis && !focus.files_vis && !focus.term_vis);
     for l in &presets {
         assert!(l.is_customized());
-        assert!(l.tagbars == 0); // presets keep the current tagbars
+        assert!(!l.tagbars); // presets keep the current tagbars
     }
 
     // A saved layout of the same name replaces the preset

@@ -47,7 +47,7 @@ fn current(app: App) -> Option<String> {
 }
 
 fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
-    preview_location_key(app, keyval, state) != 0
+    preview_location_key(app, keyval, state)
 }
 
 fn set_file(app: App, path: &str, name: &str) {
@@ -76,7 +76,7 @@ fn follow() {
 
     // Nothing shown yet
     assert!(current(app).is_none());
-    assert_eq!(preview_location_copy(app), 0);
+    assert!(!preview_location_copy(app));
     assert!(!key(app, gd::GDK_KEY_y as c_uint, 0));
 
     let mut doc = PreviewDoc::new();
@@ -114,7 +114,7 @@ fn follow() {
     // Another file previewed: none
     set_file(app, "/x/other.json", "other.json");
     assert!(current(app).is_none());
-    assert_eq!(preview_location_copy(app), 0);
+    assert!(!preview_location_copy(app));
     set_file(app, "/x/data.json", "data.json");
     assert_eq!(current(app).as_deref(), Some("$.a"));
 

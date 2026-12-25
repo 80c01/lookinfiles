@@ -42,7 +42,7 @@ fn wanted(p: &CanvasPage) -> Option<CanvasItemRef> {
     let it = canvas_page_current_item(p)?;
     let frame = {
         let i = it.borrow();
-        if !canvas_item_rotatable(&i) || i.locked != 0 {
+        if !canvas_item_rotatable(&i) || i.locked {
             return None;
         }
         i.frame_widget()

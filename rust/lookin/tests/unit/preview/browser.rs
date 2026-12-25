@@ -325,7 +325,7 @@ fn open() {
     use_fake();
     let f = setup();
     let (app, nb) = (f.app, &f.nb);
-    assert!(browser_available() != 0);
+    assert!(browser_available());
     // An address: the panel shown, the page current with the focus
     app.viewer_box.get().unwrap().set_visible(false);
     open_uri(app, Some("https://example.org/a"));
@@ -545,19 +545,19 @@ fn close() {
     spin();
     CALLS.with_borrow_mut(String::clear);
     // Ctrl+W: the tab with the focus (in the editor notebook)
-    assert!(browser_close_shown(app) != 0);
+    assert!(browser_close_shown(app));
     assert_eq!(n_pages(&f.nb2), 1);
     // Else the current page of the preview notebook, when mapped
     f.other.grab_focus();
     set_page(nb, 1);
-    assert!(browser_close_shown(app) != 0);
+    assert!(browser_close_shown(app));
     assert_eq!(n_pages(nb), 2);
     f.other.grab_focus();
     app.viewer_box.get().unwrap().set_visible(false);
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     app.viewer_box.get().unwrap().set_visible(true);
     set_page(nb, 0);
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     // A middle click on the tab
     let b = &nth(nb, 1);
     gesture(tab_of(nb, b), BUTTON_MIDDLE, "released");
@@ -646,12 +646,12 @@ fn workspaces() {
 fn no_engine_body() {
     let f = setup();
     let app = f.app;
-    assert!(browser_available() == 0);
+    assert!(!browser_available());
     browser_open(app, Some(b"https://example.org/a"));
     browser_open(app, None);
     browser_new_tab_in(app, Some(&f.nb2));
     assert!(browser_open_in(app, b"https://example.org/a", &f.nb2).is_none());
-    assert!(browser_close_shown(app) == 0);
+    assert!(!browser_close_shown(app));
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";
     expect(&format!("[launch https://example.org/a][notice {WHY}][notice {WHY}]"));
     assert_eq!(n_pages(&f.nb), 1);

@@ -62,13 +62,9 @@ use crate::workspace::layout_switcher::layout_switcher_show;
 use crate::workspace::session::session_save_now;
 use crate::workspace::workspace::{workspace_add, workspace_minimap_redraw, workspace_remove, workspace_switch};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
-
-const TRUE: gffi::gboolean = 1;
-const FALSE: gffi::gboolean = 0;
 
 use crate::chrome::preferences::PREFERENCES_APPEARANCE;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_NOTES};
@@ -97,7 +93,7 @@ fn on_window_notify_focus_widget(app: App) {
         }
     }
     // The editor mode shown in the status bar follows the focused panel
-    if update_active_panel_highlight(app) != FALSE {
+    if update_active_panel_highlight(app) {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
 }
@@ -136,7 +132,7 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
     }
     if shown(app.viewer_box.get()) {
         if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
-            let at = if editor_swap_active(app) != FALSE { nbs.len() } else { 0 };
+            let at = if editor_swap_active(app) { nbs.len() } else { 0 };
             nbs.insert(at, nb);
         }
     }
@@ -196,25 +192,25 @@ pub fn close_shown_tab(app: App) {
     let info = focus_route::get(app);
     let focused = info.tab.filter(|_| info.area == FOCUS_AREA_EDITOR);
     if focused.is_none() {
-        if launcher_tab_close_shown(app) != FALSE
-            || canvas_view_close_shown(app) != FALSE
-            || video_tab_close_shown(app) != FALSE
-            || ipynb_tab_close_shown(app) != FALSE
-            || diff_tab_close_shown(app) != FALSE
+        if launcher_tab_close_shown(app)
+            || canvas_view_close_shown(app)
+            || video_tab_close_shown(app)
+            || ipynb_tab_close_shown(app)
+            || diff_tab_close_shown(app)
             || help_guide_close_shown(app)
-            || sysmon_tab_close_shown(app) != FALSE
+            || sysmon_tab_close_shown(app)
             || diagnostics_tab_close_shown(app)
-            || welcome_tab_close_shown(app) != FALSE
-            || disk_usage_tab_close_shown(app) != FALSE
+            || welcome_tab_close_shown(app)
+            || disk_usage_tab_close_shown(app)
             || deep_search_tab_close_shown(app)
-            || browser_close_shown(app) != FALSE
+            || browser_close_shown(app)
             || games_tab_close_shown(app)
         {
             return;
         }
-        if code_problems_close_shown(app) != FALSE
-            || code_refs_close_shown(app) != FALSE
-            || task_page_close_shown(app) != FALSE
+        if code_problems_close_shown(app)
+            || code_refs_close_shown(app)
+            || task_page_close_shown(app)
             || debug_tab_close_shown(app)
         {
             return;
@@ -243,25 +239,25 @@ fn focus_in_terminal(app: App) -> bool {
 }
 
 /// Before quitting (Ctrl+Q, window closed): confirm unsaved changes of every
-/// workspace, then save canvases and the session. FALSE when the user cancels.
-pub fn ui_confirm_quit(app: App) -> gffi::gboolean {
+/// workspace, then save canvases and the session. false when the user cancels.
+pub fn ui_confirm_quit(app: App) -> bool {
     for i in 0..app.num_workspaces.get() as usize {
         if !editor_confirm_discard_workspace(app, i) {
-            return FALSE;
+            return false;
         }
     }
-    if ipynb_tab_confirm_quit(app) == FALSE {
-        return FALSE;
+    if !ipynb_tab_confirm_quit(app) {
+        return false;
     }
     canvas_view_save(app);
     ipynb_tab_save_all(app);
     session_save_now(app);
-    TRUE
+    true
 }
 
 /// Ctrl+Q: ui_confirm_quit(), then leave the main loop (APP_EVENT_QUIT subscriber)
 pub fn ui_quit(app: App) {
-    if ui_confirm_quit(app) != FALSE {
+    if ui_confirm_quit(app) {
         if let Some(main_loop) = app.main_loop.get().filter(|l| l.is_running()) {
             main_loop.quit();
         }
@@ -272,28 +268,28 @@ fn is_key(keyval: c_uint, keys: &[c_uint]) -> bool {
     keys.contains(&keyval)
 }
 
-/// A key pressed in the window, before its widgets; TRUE when taken
-pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> gffi::gboolean {
+/// A key pressed in the window, before its widgets; true when taken
+pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     use gdk::*;
     // A dialog is open: its keys only (window shortcuts would act behind it)
     if app.window.get().is_some_and(|w| dialog::is_open(&w)) {
-        return FALSE;
+        return false;
     }
 
     // Ctrl+Q: quit
     if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_q as c_uint, GDK_KEY_Q as c_uint]) {
         ui_quit(app);
-        return TRUE;
+        return true;
     }
 
     // Keys the focused editor tab needs (Org-mode C-c prefixes, Alt+arrows)
-    if editor_modes_claims_key(app, keyval, state) != FALSE {
-        return FALSE;
+    if editor_modes_claims_key(app, keyval, state) {
+        return false;
     }
 
     // Ctrl+= / Ctrl+- / Ctrl+0 zoom the focused Canvas page
-    if canvas_view_claims_key(app, keyval, state) != FALSE {
-        return FALSE;
+    if canvas_view_claims_key(app, keyval, state) {
+        return false;
     }
 
     // Where the focus is decides what the keys below do
@@ -325,14 +321,14 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
                 }
                 _ => {}
             }
-            return TRUE;
+            return true;
         }
     }
 
     // F1: the user guide (Help tab), from anywhere
     if keyval == GDK_KEY_F1 as c_uint && state & (CONTROL | ALT | SHIFT) == 0 {
         help_guide_show(app, None);
-        return TRUE;
+        return true;
     }
 
     // F7: run the project's task again, Shift+F7: choose one, Ctrl+F7:
@@ -344,7 +340,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         let shift = state & SHIFT != 0;
         if keyval == GDK_KEY_F7 as c_uint {
             if ctrl && !shift {
-                if task_run_stop(app) == FALSE {
+                if !task_run_stop(app) {
                     notice(app, Some(tr("No task is running").to_bytes()), false);
                 }
             } else if shift && !ctrl {
@@ -352,10 +348,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             } else if !ctrl {
                 task_run_again(app);
             }
-            return TRUE;
+            return true;
         }
-        if !ctrl && task_page_step(app, (!shift) as gffi::gboolean) != FALSE {
-            return TRUE;
+        if !ctrl && task_page_step(app, !shift) {
+            return true;
         }
     }
 
@@ -364,9 +360,8 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     if state & (CONTROL | SHIFT | ALT) == CONTROL
         && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
         && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
-            != FALSE
     {
-        return TRUE;
+        return true;
     }
 
     // Ctrl+Shift+F: search the files of the project, on the Notes page the
@@ -383,7 +378,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         } else {
             project_search_show(app);
         }
-        return TRUE;
+        return true;
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
@@ -391,7 +386,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     {
         app.nav_prefix.set(NAV_PREFIX_NONE);
         quick_open_show(app);
-        return TRUE;
+        return true;
     }
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
@@ -400,14 +395,14 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     {
         app.nav_prefix.set(NAV_PREFIX_NONE);
         code_workspace_symbols_show(app, None, None);
-        return TRUE;
+        return true;
     }
 
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
     if info.nav_keys && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) != NAV_NONE {
-        return FALSE;
+        return false;
     }
 
     // Ctrl+= / Ctrl+- / Ctrl+0: interface and code fonts larger, smaller,
@@ -416,20 +411,20 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         let shift = state & SHIFT != 0;
         if is_key(keyval, &[GDK_KEY_equal as c_uint, GDK_KEY_plus as c_uint, GDK_KEY_KP_Add as c_uint]) {
             themes_zoom(app, 1);
-            return TRUE;
+            return true;
         }
         if !shift && is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
             themes_zoom(app, -1);
-            return TRUE;
+            return true;
         }
         if !shift && is_key(keyval, &[GDK_KEY_0 as c_uint, GDK_KEY_KP_0 as c_uint]) {
             themes_zoom(app, 0);
-            return TRUE;
+            return true;
         }
         // Ctrl+,: Preferences, on the last section shown
         if !shift && keyval == GDK_KEY_comma as c_uint {
             preferences_show(app, None);
-            return TRUE;
+            return true;
         }
     }
 
@@ -442,10 +437,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             } else {
                 layout_history_forward(app);
             }
-            return TRUE;
+            return true;
         }
         focus_adjacent_panel(if keyval == GDK_KEY_Right as c_uint { 1 } else { -1 }, app);
-        return TRUE;
+        return true;
     }
 
     // Alt+1 .. Alt+8: switch virtual workspace; Alt++ / Alt+-: add/remove workspace
@@ -456,31 +451,31 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             if idx < app.num_workspaces.get() {
                 workspace_switch(app, idx);
             }
-            return TRUE;
+            return true;
         }
         if is_key(keyval, &[GDK_KEY_plus as c_uint, GDK_KEY_equal as c_uint, GDK_KEY_KP_Add as c_uint]) {
             workspace_add(app);
-            return TRUE;
+            return true;
         }
         if is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
             workspace_remove(app, app.current_ws.get());
-            return TRUE;
+            return true;
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
         if is_key(keyval, &[GDK_KEY_t as c_uint, GDK_KEY_T as c_uint]) && state & CONTROL == 0 {
             preferences_show(app, PREFERENCES_APPEARANCE.to_str().ok());
-            return TRUE;
+            return true;
         }
         // Alt+R: recent folders and files
         if is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
             quick_open_show_recent(app);
-            return TRUE;
+            return true;
         }
         // Alt+L: workspace layout switcher (Ctrl+Alt+L moves editor tabs;
         // Emacs tabs keep M-l)
         if !is_emacs_tab && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) && state & CONTROL == 0 {
             layout_switcher_show(app);
-            return TRUE;
+            return true;
         }
     }
 
@@ -488,7 +483,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Shift makes the keyval uppercase, so accept both l and L.
     if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) {
         layout_toggle(app);
-        return TRUE;
+        return true;
     }
 
     // Ctrl+Shift+B: a new browser tab (Emacs tabs keep it: C-S-b selects
@@ -500,7 +495,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
     {
         browser_open(app, None);
-        return TRUE;
+        return true;
     }
 
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
@@ -509,7 +504,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     let in_build = app.build_page.get().is_some_and(|b| focused.is_some_and(|f| f.is_ancestor(&b)));
     if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state)
     {
-        return TRUE;
+        return true;
     }
 
     // Ctrl+Shift+P: the command palette (a terminal keeps it)
@@ -520,7 +515,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && !focus_in_terminal(app)
     {
         command_palette_show(app);
-        return TRUE;
+        return true;
     }
 
     // Ctrl+P: quick open (Vim and Emacs tabs keep Ctrl+P; Emacs C-p in the
@@ -533,7 +528,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && !focus_in_terminal(app)
     {
         quick_open_show(app);
-        return TRUE;
+        return true;
     }
 
     // Ctrl+Alt+O: symbols of the project of the explorer's folder (editor
@@ -547,7 +542,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && !focus_in_terminal(app)
     {
         code_workspace_symbols_show(app, None, None);
-        return TRUE;
+        return true;
     }
 
     if !is_modal_tab {
@@ -558,10 +553,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
             && !focus_in_terminal(app)
         {
-            if ipynb_tab_save_focused(app) != FALSE {
-                return TRUE;
+            if ipynb_tab_save_focused(app) {
+                return true;
             }
-            return editor_save_soon(app, true, |_, _| ()) as gffi::gboolean;
+            return editor_save_soon(app, true, |_, _| ());
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
         if state & CONTROL != 0
@@ -569,7 +564,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             && !focus_in_terminal(app)
         {
             close_shown_tab(app);
-            return TRUE;
+            return true;
         }
     }
 
@@ -594,36 +589,36 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         if dir >= 0 && !focus_in_terminal(app) {
             let info = focus_route::get(app);
             if info.tab.is_none() && info.page.is_some_and(|p| move_page_direction(app, &p, dir)) {
-                return TRUE;
+                return true;
             }
         }
         if right {
             editor_move_tab_direction(app, None, EDITOR_MOVE_RIGHT);
-            return TRUE;
+            return true;
         }
         if left {
             editor_move_tab_direction(app, None, EDITOR_MOVE_LEFT);
-            return TRUE;
+            return true;
         }
         if down {
             editor_move_tab_direction(app, None, EDITOR_MOVE_DOWN);
-            return TRUE;
+            return true;
         }
         if up {
             editor_move_tab_direction(app, None, EDITOR_MOVE_UP);
-            return TRUE;
+            return true;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
         if is_key(keyval, &[GDK_KEY_n as c_uint, GDK_KEY_N as c_uint]) {
             editor_toggle_line_numbers(app, None);
-            return TRUE;
+            return true;
         }
     }
 
     // Ctrl+Shift+R: toggle Remote (SSH) view
     if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
         toggle_remote_view(app);
-        return TRUE;
+        return true;
     }
 
     // Ctrl+R or F2: rename current note / notebook if notes view is active
@@ -635,25 +630,25 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     {
         if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             notes_edit_selected(app);
-            return TRUE;
+            return true;
         }
     }
 
     // Ctrl+T: new terminal tab; Ctrl+Shift+T: new terminal pane below the
     // focused one
     if state & CONTROL == 0 || !is_key(keyval, &[GDK_KEY_t as c_uint, GDK_KEY_T as c_uint]) {
-        return FALSE;
+        return false;
     }
 
     terminal_open(app, keyval == GDK_KEY_T as c_uint /* new row below? */, None);
-    TRUE
+    true
 }
 
 /// Restore saved split proportion once new paned is laid out
 ///
-pub fn layout_position_idle(app: App) -> gffi::gboolean {
+pub fn layout_position_idle(app: App) -> bool {
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-    FALSE
+    false
 }
 
 /// The viewer side of the terminal split shrinks below its minimum size only

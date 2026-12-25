@@ -53,11 +53,11 @@ fn assert_format(ts: &OrgTimestamp, expected: &str) {
 
 fn parse_format() {
     let mut ts = parse("<2026-10-29 Thu 10:00-11:30 +1w -2d>");
-    assert!(ts.active != 0);
+    assert!(ts.active);
     assert_eq!(ts.year, 2026);
     assert_eq!(ts.month, 10);
     assert_eq!(ts.day, 29);
-    assert!(ts.has_time != 0 && ts.has_end != 0);
+    assert!(ts.has_time && ts.has_end);
     assert_eq!(ts.end_hour, 11);
     assert_eq!(chars(&ts.repeat_kind), "+");
     assert_eq!(ts.repeat_n, 1);
@@ -67,7 +67,7 @@ fn parse_format() {
 
     // Wrong day name is corrected; inactive
     ts = parse("[2026-10-29 Mon]");
-    assert!(ts.active == 0);
+    assert!(!ts.active);
     assert_format(&ts, "[2026-10-29 Thu]");
     // No day name, .+ repeater
     ts = parse("<2026-02-28 .+2d>");
@@ -155,7 +155,7 @@ fn repeater() {
 
 fn check_read(input: &str, expected: Option<&str>) {
     let now = fixed_now();
-    let mut ts = OrgTimestamp { active: 1, ..Default::default() };
+    let mut ts = OrgTimestamp { active: true, ..Default::default() };
     let ok = org_timestamp_read(Some(input.as_bytes()), &now, &mut ts);
     match expected {
         None => assert!(!ok),

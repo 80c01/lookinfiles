@@ -14,7 +14,7 @@ use crate::editor::editor_session::{editor_session_capture, editor_session_resto
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
 use crate::gettext::tr;
-use crate::glib::{self as g, path_from_bytes, FALSE};
+use crate::glib::{self as g, path_from_bytes};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_layout_apply, term_layout_capture_box};
 #[cfg(have_vte)]
@@ -68,12 +68,12 @@ fn add_or_switch(app: App, idx: Option<c_int>) {
 /// the terminal layout of the workspace)
 fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Vec<u8>>) -> SavedLayout {
     let mut l = SavedLayout::new(b"Session");
-    l.files_vis = i32::from(w.files_vis.get());
-    l.preview_vis = i32::from(w.preview_vis.get());
-    l.term_vis = i32::from(w.term_vis.get());
-    l.editor_dedicated = i32::from(w.editor_dedicated.get());
-    l.editor_left = i32::from(w.editor_first.get());
-    l.stacked = (w.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL) as g::Gboolean;
+    l.files_vis = w.files_vis.get();
+    l.preview_vis = w.preview_vis.get();
+    l.term_vis = w.term_vis.get();
+    l.editor_dedicated = w.editor_dedicated.get();
+    l.editor_left = w.editor_first.get();
+    l.stacked = w.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL;
     l.main_frac = w.main_frac.get();
     l.right_frac = w.right_frac.get();
     l.editor_frac = w.editor_frac.get();
@@ -89,10 +89,10 @@ fn restore_panels(app: App, l: &SavedLayout) {
     let (_, current) = counts(app);
     {
         let ws = &app.workspaces[current as usize];
-        ws.files_vis.set(l.files_vis != 0);
-        ws.preview_vis.set(l.preview_vis != 0);
-        ws.term_vis.set(l.term_vis != 0);
-        ws.right_orient.set(if l.stacked != FALSE {
+        ws.files_vis.set(l.files_vis);
+        ws.preview_vis.set(l.preview_vis);
+        ws.term_vis.set(l.term_vis);
+        ws.right_orient.set(if l.stacked {
             gtk4::ffi::GTK_ORIENTATION_VERTICAL
         } else {
             gtk4::ffi::GTK_ORIENTATION_HORIZONTAL
@@ -100,7 +100,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         ws.main_frac.set(l.main_frac);
         ws.right_frac.set(l.right_frac);
         ws.editor_frac.set(l.editor_frac);
-        ws.editor_first.set(l.editor_left != 0);
+        ws.editor_first.set(l.editor_left);
         if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() && !ws.editor_dedicated.get() {
             ws.preview_vis.set(true); // never leave the window empty
         }
@@ -109,7 +109,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
     #[cfg(have_vte)]
     {
         // New shells in the saved panes (the switch opened one)
-        let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        let tree = if l.term_vis { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
             term_layout_apply(app, l.terminals.to_bytes(), None);
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
@@ -138,7 +138,7 @@ fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
         &base_dir,
         &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(),
         selected.as_deref(),
-        i32::from(ws.show_hidden.get()),
+        ws.show_hidden.get(),
         ws.sort_mode.get(),
         &tab_list,
     );
@@ -175,7 +175,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         sw.dir.to_bytes(),
         &expanded,
         selected,
-        sw.show_hidden != FALSE,
+        sw.show_hidden,
         sw.sort_mode,
         sw.view,
     );

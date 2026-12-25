@@ -31,8 +31,6 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-type Gboolean = glib::ffi::gboolean;
-
 struct BrowserTab {
     app: App,
     /// The notebook page (it owns the tab: the tab goes with it)
@@ -90,9 +88,9 @@ fn launch_external(app: App, uri: &[u8]) {
     crate::test_hooks::launch_uri(std::str::from_utf8(uri).unwrap_or_default(), app.window.get().as_ref());
 }
 
-/// TRUE when built with a web engine (browser tabs available)
-pub fn browser_available() -> Gboolean {
-    web_view_available() as Gboolean
+/// true when built with a web engine (browser tabs available)
+pub fn browser_available() -> bool {
+    web_view_available()
 }
 
 fn ensure_css() {
@@ -656,8 +654,8 @@ pub fn browser_open_in(app: App, uri: &[u8], nb: &gtk4::Notebook) -> Option<gtk4
 }
 
 /// Close the browser tab with the focus, else the one shown as the current
-/// page of the preview notebook (Ctrl+W); TRUE if it was closed
-pub fn browser_close_shown(app: App) -> Gboolean {
+/// page of the preview notebook (Ctrl+W); true if it was closed
+pub fn browser_close_shown(app: App) -> bool {
     let mut bt = focused_tab(app);
     if bt.is_none() && app.notebook.is_set() {
         // Else the current page of the preview notebook
@@ -665,9 +663,9 @@ pub fn browser_close_shown(app: App) -> Gboolean {
         let page = nb.current_page().and_then(|i| nb.nth_page(Some(i)));
         bt = page.filter(|p| p.is_mapped()).and_then(|p| tab_of(&p));
     }
-    let Some(bt) = bt else { return glib::ffi::GFALSE };
+    let Some(bt) = bt else { return false };
     close_tab(&bt);
-    glib::ffi::GTRUE
+    true
 }
 
 /// The browser tabs of the workspace left are put aside

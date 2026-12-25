@@ -20,7 +20,6 @@ use crate::editor::editor_defs::{
 use crate::editor::editor_modes::mode_message;
 use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
-use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED, DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::gdk::ffi as gdk;
@@ -677,12 +676,12 @@ fn step(f: &Folds, b: &TextBuffer, line: c_int, forward: bool) -> bool {
     true
 }
 
-/// Run action at the cursor line of tab; FALSE when there was nothing to
+/// Run action at the cursor line of tab; false when there was nothing to
 /// do (no fold there)
-pub fn editor_fold_run(tab: &Tab, action: c_int) -> Gboolean {
-    let Some(f) = folds_of(tab) else { return FALSE };
-    let Some(b) = f.buffer() else { return FALSE };
-    fold_run(&f, &b, action) as Gboolean
+pub fn editor_fold_run(tab: &Tab, action: c_int) -> bool {
+    let Some(f) = folds_of(tab) else { return false };
+    let Some(b) = f.buffer() else { return false };
+    fold_run(&f, &b, action)
 }
 
 fn fold_run(f: &Folds, b: &TextBuffer, action: c_int) -> bool {
@@ -745,7 +744,7 @@ fn set_prefix(tab: &Tab, p: isize) {
 }
 
 fn run_key(tab: &Tab, action: c_int) {
-    if editor_fold_run(tab, action) == 0 {
+    if !editor_fold_run(tab, action) {
         mode_message(tab, tr_static_cstr("No fold here"));
     }
 }
@@ -835,7 +834,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 /// Ctrl+K waits for its second key (Notepad)
 fn chord_waits(tab: &Tab) -> bool {
-    with_state(tab, |s| s.np_chord_k != FALSE) == Some(true)
+    with_state(tab, |s| s.np_chord_k) == Some(true)
 }
 
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
@@ -861,7 +860,7 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         } else {
             return false;
         };
-        with_state(tab, |s| s.np_chord_k = FALSE);
+        with_state(tab, |s| s.np_chord_k = false);
         mode_message(tab, c"");
         run_key(tab, action);
         return true;
@@ -878,19 +877,19 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 }
 
 /// Whether editor_fold_handle_key() takes this key before the mode
-pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let mode = tab.mode.get();
     if mode_state(tab).is_none() || folds_of(tab).is_none() {
-        return FALSE;
+        return false;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if ctrl && is_letter(keyval, gdk::GDK_KEY_q as c_uint) {
-        return FALSE; // Ctrl+Q always quits
+        return false; // Ctrl+Q always quits
     }
     if mode == EDITOR_MODE_EMACS {
-        return (prefix_of(tab) != PREFIX_NONE) as Gboolean;
+        return prefix_of(tab) != PREFIX_NONE;
     }
-    (mode == EDITOR_MODE_NOTEPAD
+    mode == EDITOR_MODE_NOTEPAD
         && chord_waits(tab)
         && ctrl
         && (keyval == gdk::GDK_KEY_0 as c_uint
@@ -898,23 +897,23 @@ pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gbool
             || is_letter(keyval, gdk::GDK_KEY_j as c_uint)
             || is_letter(keyval, gdk::GDK_KEY_l as c_uint)
             || keyval == gdk::GDK_KEY_bracketleft as c_uint
-            || keyval == gdk::GDK_KEY_bracketright as c_uint)) as Gboolean
+            || keyval == gdk::GDK_KEY_bracketright as c_uint)
 }
 
-/// The fold keys of Notepad and Emacs mode; TRUE when taken
-pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+/// The fold keys of Notepad and Emacs mode; true when taken
+pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let mode = tab.mode.get();
     if mode_state(tab).is_none() || folds_of(tab).is_none() {
-        return FALSE;
+        return false;
     }
     if (keyval >= gdk::GDK_KEY_Shift_L as c_uint && keyval <= gdk::GDK_KEY_Hyper_R as c_uint)
         || keyval == gdk::GDK_KEY_ISO_Level3_Shift as c_uint
     {
-        return FALSE;
+        return false;
     }
     match mode {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state) as Gboolean,
-        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state) as Gboolean,
-        _ => FALSE,
+        EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state),
+        EDITOR_MODE_EMACS => emacs_key(tab, keyval, state),
+        _ => false,
     }
 }

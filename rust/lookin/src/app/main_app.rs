@@ -68,8 +68,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
 
-const TRUE: c_int = 1;
-
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
@@ -91,7 +89,7 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
         dialog::dismiss_top(window);
         return glib::Propagation::Stop;
     }
-    if ui::ui_confirm_quit(app) == 0 {
+    if !ui::ui_confirm_quit(app) {
         glib::Propagation::Stop
     } else {
         glib::Propagation::Proceed
@@ -106,7 +104,7 @@ fn open_start_file(app: App, path: &[u8]) {
     // None: not editable (media, too large...): keep the preview
     let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
     if !app.editor_dedicated.get() {
-        editor_set_dedicated(app, TRUE);
+        editor_set_dedicated(app, true);
     }
     if app.left_vbox.get().is_some_and(|w| w.get_visible()) {
         topbar::toggle_files_pill(app);
@@ -361,7 +359,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
 
     // The chosen theme sets the palette and fonts before any widget is
     // made; GTK's own widgets follow its dark or light kind
-    let dark_theme = theme_apply_saved() != 0;
+    let dark_theme = theme_apply_saved();
     profile::mark("theme");
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_properties(&[("gtk-theme-name", &"Default"), ("gtk-application-prefer-dark-theme", &dark_theme)]);
@@ -443,7 +441,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         open_start_file(app, file);
     }
     layout_history::layout_history_init(app);
-    if first_launch || prefs.welcome != 0 {
+    if first_launch || prefs.welcome {
         welcome_tab_show(app);
     }
     if first_launch {
@@ -505,7 +503,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         if i == app.current_ws.get() {
             tabs.extend(app.editors.borrow().iter().cloned()); // the shown workspace's
         }
-        editor_free_tabs(app, tabs, glib::ffi::GFALSE);
+        editor_free_tabs(app, tabs, false);
         if ws.editor_panel.is_set() {
             ws.editor_panel.clear();
         }

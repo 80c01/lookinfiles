@@ -9,7 +9,6 @@ use crate::core::app_events::{emit, layout_begin, APP_EVENT_CHROME_CHANGED, APP_
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
-use crate::glib::Gboolean;
 use gtk4::prelude::*;
 
 /// The current workspace's layout
@@ -24,15 +23,15 @@ fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
 }
 
 /// The editor panel is left of the preview in the current workspace
-pub fn editor_swap_active(app: App) -> Gboolean {
-    current_ws(app).is_some_and(|ws| ws.editor_first.get()) as Gboolean
+pub fn editor_swap_active(app: App) -> bool {
+    current_ws(app).is_some_and(|ws| ws.editor_first.get())
 }
 
 /// Put the preview and the editor panel in the order the current workspace
 /// records (called when a workspace or a layout is shown)
 pub fn editor_swap_place(app: App) {
     let Some((paned, viewer, editor)) = panes(app) else { return };
-    let (first, second) = if editor_swap_active(app) != 0 { (editor, viewer) } else { (viewer, editor) };
+    let (first, second) = if editor_swap_active(app) { (editor, viewer) } else { (viewer, editor) };
     if paned.start_child().as_ref() == Some(&first) {
         return;
     }
@@ -65,7 +64,7 @@ pub fn editor_swap_toggle(app: App) {
 /// Direction from the editor panel towards the preview: a tab moved that
 /// way past the last editor pane docks back into the preview notebook
 pub fn editor_swap_preview_side(app: App) -> EditorMoveDirection {
-    if editor_swap_active(app) != 0 {
+    if editor_swap_active(app) {
         EDITOR_MOVE_RIGHT
     } else {
         EDITOR_MOVE_LEFT

@@ -28,12 +28,7 @@ const TEXT_SEARCH_DONE: c_int = 0;
 use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
 const fn opts(match_case: bool, whole_word: bool, regex: bool, fuzzy: bool) -> TextSearchOptions {
-    TextSearchOptions {
-        match_case: match_case as c_int,
-        whole_word: whole_word as c_int,
-        regex: regex as c_int,
-        fuzzy: fuzzy as c_int,
-    }
+    TextSearchOptions { match_case, whole_word, regex, fuzzy }
 }
 
 const ANY: TextSearchOptions = opts(false, false, false, false);

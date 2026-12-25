@@ -157,11 +157,11 @@ fn save_close() {
     // claims_key: zoom keys with the focus in the page
     p.surface().grab_focus();
     let ctrl = gdk::GDK_CONTROL_MASK;
-    assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl), 0);
-    assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as c_uint, ctrl), 0);
-    assert_eq!(canvas_view_claims_key(app, gdk::GDK_KEY_a as c_uint, ctrl), 0);
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl));
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as c_uint, ctrl));
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_a as c_uint, ctrl));
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert_eq!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl), 0);
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl));
     // path_moved: the note renamed, then its parent
     let moved = format!("{dir_s}-moved");
     rename(&dir_s, &moved);
@@ -204,9 +204,9 @@ fn close_shown() {
     let app = t.app;
     // The focus nowhere: the notebook's current page
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert_ne!(canvas_view_close_shown(app), 0);
+    assert!(canvas_view_close_shown(app));
     assert_eq!(app.canvas_pages.len() as u32, 0);
-    assert_eq!(canvas_view_close_shown(app), 0);
+    assert!(!canvas_view_close_shown(app));
     page_test_close(t);
 }
 
@@ -338,7 +338,7 @@ fn actions() {
     canvas_page_update_props(p);
     page_test_run(50);
     canvas_page_toggle_lock(p);
-    assert_ne!(item(&t, 0).borrow().locked, 0);
+    assert!(item(&t, 0).borrow().locked);
     // The tab's middle click closes the page
     let middle = click_of(&ui.tab_label, gdk::GDK_BUTTON_MIDDLE);
     // (another tab stays: GTK warns on the empty notebook's tabs here)

@@ -154,7 +154,7 @@ fn on_editor_view_key_press(
     if let Some(view) = view {
         end_stuck_drag(view, state);
     }
-    if tab.app.get().is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state) != 0) {
+    if tab.app.get().is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state)) {
         return gtk4::glib::Propagation::Stop;
     }
     gtk4::glib::Propagation::Proceed
@@ -485,10 +485,10 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     diff_gutter::attach(&view, true);
     diff_gutter::set_file(&view, tab.path.get().as_deref());
     // Preferences of new tabs
-    if settings.line_numbers != 0 {
+    if settings.line_numbers {
         diff_gutter::set_line_numbers(&view, 0);
     }
-    if settings.wrap != 0 {
+    if settings.wrap {
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
     }
 

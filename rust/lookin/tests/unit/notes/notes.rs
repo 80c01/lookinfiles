@@ -246,19 +246,19 @@ fn rows() {
     assert_eq!(plan.icon_name(), "note.org");
     assert_eq!(plan.badge(), "<span foreground=\"#c586c0\" size=\"small\">org</span>");
     assert!(tree(&w).is_expanded(&work));
-    assert!(notes_any_expanded(w.app) != 0);
+    assert!(notes_any_expanded(w.app));
     notes_toggle_collapse_expand(w.app);
-    assert!(notes_any_expanded(w.app) == 0);
+    assert!(!notes_any_expanded(w.app));
     assert!(!tree(&w).is_expanded(&row_of(&w, "Work").expect("the row of Work")));
     notes_toggle_collapse_expand(w.app);
-    assert!(notes_any_expanded(w.app) != 0);
+    assert!(notes_any_expanded(w.app));
 
     // Rows only for the Notes view
     let other = RowObj::new_root();
     w.app.sidebar_view.set(SIDEBAR_VIEW_FILES);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
-    assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
+    assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0));
     w.app.sidebar_view.set(SIDEBAR_VIEW_NOTES);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
@@ -374,7 +374,7 @@ fn trash() {
 }
 
 fn handle_key(app: App, keyval: c_int, state: c_uint) -> bool {
-    notes_handle_key(app, keyval as c_uint, state) != 0
+    notes_handle_key(app, keyval as c_uint, state)
 }
 
 fn keys() {

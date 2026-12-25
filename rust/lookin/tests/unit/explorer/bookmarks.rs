@@ -534,7 +534,7 @@ fn keys_and_activate() {
     bookmarks_activate_selected(app);
     select_label("Web");
     bookmarks_activate_selected(app);
-    if browser_available() != 0 {
+    if browser_available() {
         let nb = notebook(app);
         assert_eq!(nb.n_pages(), 1);
         assert_eq!(browser_page_uri(&nb.nth_page(Some(0)).unwrap()).as_deref(), Some(&b"https://example.org/"[..]));

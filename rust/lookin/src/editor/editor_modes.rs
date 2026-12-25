@@ -54,8 +54,7 @@ use crate::explorer::nav_keys::{nav_keys_lookup, NOTEPAD, PREFIX_NONE, TAB_NEXT,
 use crate::gettext::{ntr, tr};
 use crate::glib::{
     basename, build_filename, dirname, path_is_absolute, printf, printf_strs, printf_u, unichar_isalnum,
-    unichar_isalpha, unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper, until_nul, Arg, Gboolean,
-    FALSE, TRUE,
+    unichar_isalpha, unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper, until_nul, Arg,
 };
 use crate::theme::fonts::fonts_zoom_percent;
 use crate::theme::icons::file_type_image_update;
@@ -476,7 +475,7 @@ pub fn editor_mode_change_case(tab: &Tab, mode: c_int) {
     buffer.end_user_action();
 }
 
-pub fn editor_mode_indent_selection(tab: &Tab, unindent: Gboolean) {
+pub fn editor_mode_indent_selection(tab: &Tab, unindent: bool) {
     let Some(buffer) = tab_buffer(tab) else { return };
 
     let (start, end, _) = selection_or_cursor(&buffer);
@@ -489,7 +488,7 @@ pub fn editor_mode_indent_selection(tab: &Tab, unindent: Gboolean) {
     buffer.begin_user_action();
     for l in s_line..=e_line {
         let mut it = line_iter(&buffer, l);
-        if unindent != FALSE {
+        if unindent {
             let mut cut_end = it;
             let mut count = 0;
             while count < 4 && !cut_end.ends_line() {
@@ -622,15 +621,15 @@ pub fn editor_mode_goto_line(tab: &Tab, line: c_int) {
     editor_modes_update_status(tab);
 }
 
-pub fn editor_mode_get_wrap(tab: &Tab) -> Gboolean {
-    tab_view(tab).is_some_and(|v| v.wrap_mode() != WrapMode::None) as Gboolean
+pub fn editor_mode_get_wrap(tab: &Tab) -> bool {
+    tab_view(tab).is_some_and(|v| v.wrap_mode() != WrapMode::None)
 }
 
-pub fn editor_mode_toggle_wrap(tab: &Tab) -> Gboolean {
-    let Some(view) = tab_view(tab) else { return FALSE };
+pub fn editor_mode_toggle_wrap(tab: &Tab) -> bool {
+    let Some(view) = tab_view(tab) else { return false };
     let wrap = view.wrap_mode() == WrapMode::None;
     view.set_wrap_mode(if wrap { WrapMode::WordChar } else { WrapMode::None });
-    wrap as Gboolean
+    wrap
 }
 
 // ---------------------------------------------------------------------------
@@ -852,9 +851,9 @@ fn update_line_diagnostic(tab: &Tab, app: App, line_zero: c_int) {
         let (free, label, entry) = if is_emacs_like(mode) {
             (nothing_pending(s) && s.emacs_mini_mode == EMACS_MINI_NONE, &s.emacs_mb_echo, None)
         } else if mode == EDITOR_MODE_VIM {
-            (s.vim_echo_sticky == FALSE && s.vim_ctrl_w == FALSE, &s.vim_cl_echo, s.vim_cl_entry.clone())
+            (!s.vim_echo_sticky && !s.vim_ctrl_w, &s.vim_cl_echo, s.vim_cl_entry.clone())
         } else {
-            (s.np_chord_k == FALSE, &s.np_status_label, None)
+            (!s.np_chord_k, &s.np_status_label, None)
         };
         free.then(|| (label.clone(), entry, s.diag_shown))
     })
@@ -926,7 +925,7 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x
 fn can_auto_complete(tab: &Tab) -> bool {
     match tab.mode.get() {
         EDITOR_MODE_ORGMODE => false,
-        EDITOR_MODE_VIM => (vim_is_inserting(tab)) != FALSE,
+        EDITOR_MODE_VIM => vim_is_inserting(tab),
         _ => true,
     }
 }
@@ -1038,11 +1037,11 @@ pub fn editor_modes_apply_mode(app: App, tab: &Tab, mode: EditorMode) {
         vim_deactivate(tab);
     }
 
-    emacs_block_cursor_set(tab, is_emacs_like(mode) as Gboolean);
+    emacs_block_cursor_set(tab, is_emacs_like(mode));
     // Org highlighting follows Org editing (M-x org-mode / text-mode)
     if let Some(buffer) = tab_buffer(tab) {
         let name = tab_path(tab).map(|p| basename(&p).to_vec()).or_else(|| tab_name(tab));
-        buffer_language(&buffer, name.as_deref(), orgmode_editor_is_org(tab) != FALSE);
+        buffer_language(&buffer, name.as_deref(), orgmode_editor_is_org(tab));
     }
     let view = tab_view(tab);
     if is_emacs_like(mode) {
@@ -1079,7 +1078,7 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
         until_nul(b.text(&start, &end, true).as_bytes()).to_vec()
     });
     let mut fb: &'static CStr = tab.final_break.get().unwrap_or(c"");
-    if fb.is_empty() && !text.is_empty() && tab.mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
+    if fb.is_empty() && !text.is_empty() && tab.mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) {
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(tab.line_ending.get().map(CStr::to_bytes));
         tab.final_break.set(Some(fb));
@@ -1097,10 +1096,10 @@ pub fn editor_tab_file_text(tab: &Tab) -> Vec<u8> {
 
 fn watch_hook_auto_reload(tab: &Tab) -> bool {
     if tab.mode.get() == EDITOR_MODE_VIM {
-        return vim_autoread_enabled(tab) != FALSE;
+        return vim_autoread_enabled(tab);
     }
     if is_emacs_like(tab.mode.get()) {
-        return with_state(tab, |s| s.emacs_auto_revert != FALSE).unwrap_or(false);
+        return with_state(tab, |s| s.emacs_auto_revert).unwrap_or(false);
     }
     true
 }
@@ -1158,7 +1157,7 @@ fn nothing_pending(s: &EditorModeState) -> bool {
     s.emacs_prefix == EMACS_PREFIX_NONE && s.org_prefix == ORG_PREFIX_NONE
 }
 
-fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     let ctrl = (state & gdk::GDK_CONTROL_MASK) != 0;
     with_state(tab, |s| {
         // Any other command restarts the C-l cycle (modifier presses do not count)
@@ -1167,7 +1166,7 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
         }
         // Likewise, C-SPC C-SPC only toggles the mark when pressed in a row
         if !is_modifier_key(keyval) && !(ctrl && is_key(keyval, gdk::GDK_KEY_space, gdk::GDK_KEY_at)) {
-            s.emacs_last_set_mark = FALSE;
+            s.emacs_last_set_mark = false;
         }
     });
 
@@ -1178,14 +1177,14 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
         && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
         && with_state(tab, |s| nothing_pending(s)) == Some(true)
     {
-        with_state(tab, |s| s.emacs_universal_arg = TRUE);
+        with_state(tab, |s| s.emacs_universal_arg = true);
         argument_start(tab);
-        return TRUE;
+        return true;
     }
 
     // The debugger's keys (F5, F9, F10, F11...), the same in every mode
     if debug_handle_key(app, Some(tab), keyval, state) {
-        return TRUE;
+        return true;
     }
 
     // Next / previous tab keys of the tab's mode that take no prefix (Vim and
@@ -1196,13 +1195,13 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
         let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, None);
         if action == TAB_NEXT || action == TAB_PREV {
             editor_modes_step_tab(tab, if action == TAB_NEXT { 1 } else { -1 });
-            return TRUE;
+            return true;
         }
     }
 
-    if orgmode_editor_is_org(tab) != FALSE {
-        if orgmode_editor_handle_key(app, tab, keyval, state) != FALSE {
-            return TRUE;
+    if orgmode_editor_is_org(tab) {
+        if orgmode_editor_handle_key(app, tab, keyval, state) {
+            return true;
         }
         if tab.mode.get() == EDITOR_MODE_VIM {
             return vim_handle_key(tab, keyval, state);
@@ -1225,22 +1224,22 @@ pub fn editor_modes_handle_key(
     keyval: c_uint,
     _keycode: c_uint,
     state: gdk::GdkModifierType,
-) -> Gboolean {
+) -> bool {
     if mode_state(tab).is_none() {
-        return FALSE;
+        return false;
     }
     if is_emacs_like(tab.mode.get()) {
         macro_record(keyval, state);
     }
     if code_complete_handle_key(tab, keyval, state)
-        || editor_fold_handle_key(tab, keyval, state) != FALSE
-        || editor_expand_handle_key(tab, keyval, state) != FALSE
-        || editor_latex_handle_key(tab, keyval, state) != FALSE
+        || editor_fold_handle_key(tab, keyval, state)
+        || editor_expand_handle_key(tab, keyval, state)
+        || editor_latex_handle_key(tab, keyval, state)
     {
-        return TRUE;
+        return true;
     }
     code_help_on_key(tab, keyval);
-    let was_c_u = with_state(tab, |s| s.emacs_universal_arg != FALSE).unwrap_or(false);
+    let was_c_u = with_state(tab, |s| s.emacs_universal_arg).unwrap_or(false);
     if !is_modifier_key(keyval) {
         argument_goes_on(tab); // the one of the key before
     }
@@ -1251,25 +1250,25 @@ pub fn editor_modes_handle_key(
         && with_state(tab, |s| nothing_pending(s)) == Some(true)
         && !argument_goes_on(tab)
     {
-        with_state(tab, |s| s.emacs_universal_arg = FALSE);
+        with_state(tab, |s| s.emacs_universal_arg = false);
         argument_end(tab);
     }
     handled
 }
 
-pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(window) = app_window(app) else { return FALSE };
-    let Some(tab) = &app.last_focused() else { return FALSE };
+pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+    let Some(window) = app_window(app) else { return false };
+    let Some(tab) = &app.last_focused() else { return false };
     // Only the tab whose view has the focus
     let focus = GtkWindowExt::focus(&window);
     if focus.is_none() || focus != tab.view.get() || mode_state(tab).is_none() {
-        return FALSE;
+        return false;
     }
-    ((tab.mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
+    (tab.mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state))
         || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
-        || editor_fold_claims_key(tab, keyval, state) != FALSE
-        || editor_expand_claims_key(tab, keyval, state) != FALSE
-        || orgmode_editor_claims_key(tab, keyval, state) != FALSE) as Gboolean
+        || editor_fold_claims_key(tab, keyval, state)
+        || editor_expand_claims_key(tab, keyval, state)
+        || orgmode_editor_claims_key(tab, keyval, state)
 }
 
 pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
@@ -1284,16 +1283,16 @@ pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
 
 pub fn editor_modes_cancel_pending(tab: &Tab) {
     let Some(mut had) = with_state(tab, |s| {
-        let had = !nothing_pending(s) || s.emacs_universal_arg != FALSE;
+        let had = !nothing_pending(s) || s.emacs_universal_arg;
         s.emacs_prefix = EMACS_PREFIX_NONE;
         s.org_prefix = ORG_PREFIX_NONE;
-        s.emacs_universal_arg = FALSE;
+        s.emacs_universal_arg = false;
         had
     }) else {
         return;
     };
     argument_end(tab);
-    if tab.mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) != FALSE {
+    if tab.mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) {
         had = false; // the Vim command line is cleared
     }
     if had {
@@ -1304,7 +1303,7 @@ pub fn editor_modes_cancel_pending(tab: &Tab) {
 /// Show msg in the bar of the tab's mode
 pub fn message_str(tab: &Tab, msg: &str) {
     let Some(label) = with_state(tab, |s| {
-        s.diag_shown = FALSE;
+        s.diag_shown = false;
         s.np_status_label.clone()
     }) else {
         return;

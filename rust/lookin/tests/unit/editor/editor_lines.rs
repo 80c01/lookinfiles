@@ -48,11 +48,11 @@ fn tab_new(path: Option<&str>, name: &str, t: &str) -> Tab {
 }
 
 fn toggle(tab: &Tab) -> bool {
-    editor_lines_toggle_comment(tab) != 0
+    editor_lines_toggle_comment(tab)
 }
 
 fn mv(tab: &Tab, dir: i32) -> bool {
-    editor_lines_move(tab, dir) != 0
+    editor_lines_move(tab, dir)
 }
 
 fn dup(tab: &Tab, dir: i32) {

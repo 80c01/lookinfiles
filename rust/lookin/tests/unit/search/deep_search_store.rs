@@ -57,9 +57,9 @@ fn round_trip_full() {
     s.name = dup("*.c");
     s.extensions = dup("c, h");
     s.content = dup("  TODO: fix  ");
-    s.content_opts.match_case = 1;
-    s.content_opts.whole_word = 1;
-    s.content_opts.regex = 1;
+    s.content_opts.match_case = true;
+    s.content_opts.whole_word = true;
+    s.content_opts.regex = true;
     s.kind = DEEP_KIND_FILES;
     s.min_size = dup("10k");
     s.max_size = dup("5M");
@@ -79,10 +79,10 @@ fn round_trip_full() {
     assert_eq!(st(&loaded.extensions), Some("c, h"));
     assert_eq!(loaded.family, -1);
     assert_eq!(st(&loaded.content), Some("  TODO: fix  "));
-    assert!(loaded.content_opts.match_case != 0);
-    assert!(loaded.content_opts.whole_word != 0);
-    assert!(loaded.content_opts.regex != 0);
-    assert!(loaded.content_opts.fuzzy == 0);
+    assert!(loaded.content_opts.match_case);
+    assert!(loaded.content_opts.whole_word);
+    assert!(loaded.content_opts.regex);
+    assert!(!loaded.content_opts.fuzzy);
     assert_eq!(loaded.kind, DEEP_KIND_FILES);
     assert_eq!(st(&loaded.min_size), Some("10k"));
     assert_eq!(st(&loaded.max_size), Some("5M"));
@@ -108,7 +108,7 @@ fn current_folder_and_category() {
     s.extensions = dup("jpg");
     s.family = FILE_FAMILY_IMAGES;
     s.content = dup("edvim");
-    s.content_opts.fuzzy = 1;
+    s.content_opts.fuzzy = true;
     s.kind = DEEP_KIND_FOLDERS;
 
     assert!(deep_search_store_save(&s, path.as_bytes()).is_ok());
@@ -118,8 +118,8 @@ fn current_folder_and_category() {
     assert_eq!(st(&loaded.folder), None);
     assert_eq!(loaded.family, FILE_FAMILY_IMAGES);
     assert_eq!(st(&loaded.extensions), None);
-    assert!(loaded.content_opts.fuzzy != 0);
-    assert!(loaded.content_opts.regex == 0);
+    assert!(loaded.content_opts.fuzzy);
+    assert!(!loaded.content_opts.regex);
     assert_eq!(loaded.kind, DEEP_KIND_FOLDERS);
     assert!(!loaded.hidden);
     assert!(loaded.one_filesystem);
@@ -139,8 +139,8 @@ fn current_folder_and_category() {
     let loaded = load(path).expect("saved search");
     assert_eq!(loaded.family, FILE_FAMILY_VIDEOS);
     assert_eq!(st(&loaded.extensions), None);
-    assert!(loaded.content_opts.regex != 0);
-    assert!(loaded.content_opts.fuzzy == 0);
+    assert!(loaded.content_opts.regex);
+    assert!(!loaded.content_opts.fuzzy);
 
     std::fs::write(path, "[Other]\nfoo=bar\n").unwrap();
     assert!(load(path).is_none());

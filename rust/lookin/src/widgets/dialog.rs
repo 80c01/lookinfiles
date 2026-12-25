@@ -419,7 +419,7 @@ pub extern "C" fn app_dialog_get_type() -> glib::ffi::GType {
     AppDialog::static_type().into_glib()
 }
 
-/// TRUE while a dialog is shown over this window (web_engine_win.c)
+/// true while a dialog is shown over this window (web_engine_win.c)
 ///
 /// # Safety
 /// `window` is NULL or a GtkWindow.

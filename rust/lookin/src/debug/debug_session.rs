@@ -84,7 +84,7 @@ struct Breakpoint {
     line: c_int,                             // 1-based, as last known
     buffer: glib::WeakRef<gtk4::TextBuffer>, // the open tab's, or none
     mark: Option<gtk4::TextMark>,            // at the line's start in buffer
-    verified: bool,                          // the adapter took it (TRUE outside a session)
+    verified: bool,                          // the adapter took it (true outside a session)
 }
 
 impl Breakpoint {

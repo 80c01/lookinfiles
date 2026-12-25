@@ -70,22 +70,21 @@ fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_
     // A superset of the matches: whole words and fuzzy runs are checked
     // here afterwards (text_search.rs)
     let q = glib::until_nul(query);
-    let pattern = if opts.fuzzy != 0 { fuzzy_pattern(q) } else { q.to_vec() };
+    let pattern = if opts.fuzzy { fuzzy_pattern(q) } else { q.to_vec() };
     let quoted = ssh_session_quote(&pattern);
     let source = list.map_or(String::new(), |l| format!("{{ {l}; }} 2>/dev/null | "));
     let max = if max_per_file > 0 { format!(" -m {max_per_file}") } else { String::new() };
-    let kind = if opts.fuzzy != 0 {
+    let kind = if opts.fuzzy {
         "-E"
-    } else if opts.regex != 0 {
+    } else if opts.regex {
         "$R"
     } else {
         "-F"
     };
-    let probe =
-        if opts.regex != 0 && opts.fuzzy == 0 { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
+    let probe = if opts.regex && !opts.fuzzy { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
     let mut cmd = format!(
         "export LC_ALL=C.UTF-8; R=-E; {probe}{source}xargs -0 grep -nHI --null{max} {kind}{} -e ",
-        if opts.match_case != 0 { "" } else { " -i" }
+        if opts.match_case { "" } else { " -i" }
     )
     .into_bytes();
     cmd.extend_from_slice(&quoted);

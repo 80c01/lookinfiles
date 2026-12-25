@@ -405,15 +405,15 @@ fn format_range(from: Option<&[u8]>, to: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn format_search_options(opts: &TextSearchOptions) -> Option<Vec<u8>> {
     let mut items = Vec::new();
-    if opts.match_case != 0 {
+    if opts.match_case {
         items.push(tr("Match case"));
     }
-    if opts.whole_word != 0 && opts.fuzzy == 0 {
+    if opts.whole_word && !opts.fuzzy {
         items.push(tr("Whole word"));
     }
-    if opts.regex != 0 {
+    if opts.regex {
         items.push(tr("Regular expression"));
-    } else if opts.fuzzy != 0 {
+    } else if opts.fuzzy {
         items.push(tr("Letters in order"));
     }
     let s: Vec<u8> = items.iter().map(|i| i.to_bytes()).collect::<Vec<_>>().join(&b", "[..]);

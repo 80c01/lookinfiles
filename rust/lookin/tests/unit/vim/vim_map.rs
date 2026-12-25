@@ -182,7 +182,7 @@ fn vimrc() {
     let (e, host) = hosted("|abc", &shared);
     let rc = b"\" comment\nset sw=2 noic \" why\n\nlet mapleader = \"\\<Space>\"\n:nnoremap <leader>x x\nsyntax on\nset number\nset tw=5";
     assert_eq!(source(&e, rc), None);
-    assert_eq!((e.opt.get().shiftwidth, e.opt.get().ignorecase, e.opt.get().textwidth), (2, 0, 5));
+    assert_eq!((e.opt.get().shiftwidth, e.opt.get().ignorecase, e.opt.get().textwidth), (2, false, 5));
     type_keys(&e, " x");
     assert_eq!(shown(&e), "|bc");
     assert!(host.line.borrow().contains("set number;"));
@@ -199,10 +199,10 @@ fn options_shared() {
     ex_line(&a, b"set noic sw=3");
     ex_line(&a, b"setlocal ts=5");
     // Search options are the same everywhere, the others for new files
-    assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (0, 4));
+    assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (false, 4));
     let (c, _) = hosted("|c", &shared);
     assert_eq!(
         (c.opt.get().ignorecase, c.opt.get().shiftwidth, c.opt.get().tabstop, a.opt.get().tabstop),
-        (0, 3, 8, 5)
+        (false, 3, 8, 5)
     );
 }

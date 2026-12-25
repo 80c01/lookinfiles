@@ -161,7 +161,7 @@ fn content() {
     assert_eq!(p.found, 3);
     assert!(p.bytes > 0);
     // Match the case
-    q.content_opts.match_case = 1;
+    q.content_opts.match_case = true;
     assert_eq!(run(&root, &q, None), "");
     clear(&mut q);
     remove_tree(&root);
@@ -189,7 +189,7 @@ fn links_and_errors() {
     assert_eq!(p.state, DEEP_SEARCH_NO_FOLDER);
     // A query that cannot run
     q.content = dup("(");
-    q.content_opts.regex = 1;
+    q.content_opts.regex = true;
     assert!(new_search(&root, &q).is_none());
     clear(&mut q);
     remove_tree(&root);

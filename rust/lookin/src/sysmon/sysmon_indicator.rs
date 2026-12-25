@@ -119,7 +119,7 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
         tr("System Monitor: CPU, memory, disks, network and processes").to_bytes(),
     )));
     btn.connect_clicked(move |_| {
-        if sysmon_tab_close_shown(app) == 0 {
+        if !sysmon_tab_close_shown(app) {
             sysmon_tab_show(app);
         }
     });
@@ -147,7 +147,7 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
 pub fn sysmon_indicator_sync(indicator: Option<&gtk::Widget>, app: App) {
     let Some(indicator) = indicator else { return };
     // SAFETY: the application
-    if sysmon_tab_is_open(app) != 0 {
+    if sysmon_tab_is_open(app) {
         indicator.add_css_class("pill-active");
     } else {
         indicator.remove_css_class("pill-active");

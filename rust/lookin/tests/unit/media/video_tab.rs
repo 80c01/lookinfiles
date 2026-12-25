@@ -261,7 +261,7 @@ fn open_in(app: App, path: &str, nb: &Notebook) -> Option<Widget> {
 }
 
 fn close_shown(app: App) -> bool {
-    video_tab_close_shown(app) != 0
+    video_tab_close_shown(app)
 }
 
 /// The video pages of the app, or of its workspace k

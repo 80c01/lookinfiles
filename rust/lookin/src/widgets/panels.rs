@@ -15,7 +15,6 @@ use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::widgets::split_ratio::{
@@ -114,7 +113,7 @@ fn is_paned_of(slot: &Slot<gtk4::Widget>, paned: &gtk4::Paned) -> bool {
 
 /// A workspace switch or a held layout: the paneds move on their own
 fn layout_busy(app: App) -> bool {
-    app.switching_ws.get() || app_layout_held(app) != 0
+    app.switching_ws.get() || app_layout_held(app)
 }
 
 fn emit_layout_changed(app: App) {
@@ -225,11 +224,11 @@ fn focused_notebook(app: App, panel: Option<&gtk4::Widget>, focus: Option<gtk4::
 }
 
 /// Move the "panel-focused" CSS highlight to the panel owning keyboard
-/// focus (and "notebook-focused" to its notebook); TRUE when the panel
+/// focus (and "notebook-focused" to its notebook); true when the panel
 /// changed
-pub fn update_active_panel_highlight(app: App) -> Gboolean {
+pub fn update_active_panel_highlight(app: App) -> bool {
     let Some(window) = app.window.get() else {
-        return FALSE;
+        return false;
     };
     adopt();
     let focused = GtkWindowExt::focus(&window);
@@ -260,7 +259,7 @@ pub fn update_active_panel_highlight(app: App) -> Gboolean {
     }
     let old = p.focused.upgrade();
     if old == target {
-        return FALSE;
+        return false;
     }
     if let Some(old) = &old {
         old.remove_css_class("panel-focused");
@@ -269,7 +268,7 @@ pub fn update_active_panel_highlight(app: App) -> Gboolean {
     if let Some(t) = &target {
         t.add_css_class("panel-focused");
     }
-    TRUE
+    true
 }
 
 /// The two sides of a paned when both are there and visible

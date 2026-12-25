@@ -57,7 +57,7 @@ fn bar_of(app: App) -> Option<Rc<PreviewFull>> {
     app.ext.with(|b: &BarRef| b.0.upgrade())
 }
 
-/// TRUE if app has a bar (preview_full_wrap(), its box alive)
+/// true if app has a bar (preview_full_wrap(), its box alive)
 pub fn preview_full_has_bar(app: App) -> bool {
     bar_of(app).is_some()
 }

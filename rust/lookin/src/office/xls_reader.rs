@@ -350,7 +350,7 @@ fn is_date_format(ifmt: u16, code: Option<&[u8]>) -> bool {
     false
 }
 
-/// Formats whose sections are only quoted text ("TRUE";"TRUE";"FALSE", the
+/// Formats whose sections are only quoted text ("true";"true";"false", the
 /// booleans of LibreOffice): the text of the section for v, else None
 fn literal_section(code: Option<&[u8]>, v: f64) -> Option<Vec<u8>> {
     let code = glib::until_nul(code?);

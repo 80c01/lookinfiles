@@ -60,7 +60,7 @@ fn on_status(_app: App) {
 }
 
 fn on_layout(app: App) {
-    push(if app_layout_held(app) != 0 { "H" } else { "F" });
+    push(if app_layout_held(app) { "H" } else { "F" });
 }
 
 /// A zeroed AppData (g_new0), freed with g_free
@@ -139,15 +139,15 @@ fn notice() {
 fn layout() {
     clear();
     let app = new_app();
-    assert!(app_layout_held(app) == 0);
+    assert!(!app_layout_held(app));
     app_layout_release(app); // nothing held
     app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
     app_layout_begin(app); // the snapshot comes before the hold
-    assert!(app_layout_held(app) != 0);
+    assert!(app_layout_held(app));
     app_layout_release(app);
-    assert!(app_layout_held(app) == 0);
+    assert!(!app_layout_held(app));
     app_layout_hold(app);
-    assert!(app_layout_held(app) != 0);
+    assert!(app_layout_held(app));
     assert_eq!(calls(), "F");
     app_events_free(app);
 }

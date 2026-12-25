@@ -30,7 +30,7 @@ use std::ffi::c_int;
 pub fn compile(e: &VimEngine, pattern: &[u8], quiet: bool) -> Option<Regex> {
     // smartcase is for the patterns typed, not for * and #
     let star = e.shared.last_star.get() && e.shared.last_pat.borrow().as_ref().is_some_and(|z| z.b() == pattern);
-    let re = regex_compile(pattern, e.opt.get().ignorecase != 0, e.opt.get().smartcase != 0 && !star);
+    let re = regex_compile(pattern, e.opt.get().ignorecase, e.opt.get().smartcase && !star);
     if re.is_none() && !quiet {
         message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
     }
@@ -44,9 +44,9 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
     let mut any_wrap = false;
     for _ in 0..count.max(1) {
         let mut wrapped = false;
-        let Some((ms, _)) = regex_search(gbuf(e), &re, &pos, forward, e.opt.get().wrapscan != 0, &mut wrapped) else {
+        let Some((ms, _)) = regex_search(gbuf(e), &re, &pos, forward, e.opt.get().wrapscan, &mut wrapped) else {
             if !quiet {
-                if e.opt.get().wrapscan != 0 {
+                if e.opt.get().wrapscan {
                     message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
                 } else {
                     let msg = vim_cat!(
@@ -125,7 +125,7 @@ pub fn search_offset(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int,
     };
     let index = if forward { first + count.max(1) - 1 } else { first - count.max(1) + 1 };
     let wrapped = index < 0 || index >= len;
-    if len == 0 || (wrapped && e.opt.get().wrapscan == 0) {
+    if len == 0 || (wrapped && !e.opt.get().wrapscan) {
         message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
         return None;
     }
@@ -154,7 +154,7 @@ pub fn highlight_changes(e: &VimEngine) {
     let (Some((from, to)), Some(z)) = (changed, last) else { return highlight_search(e) };
     // A match may go over a line break
     let many_lines = [&b"\\n"[..], b"\\_", b"\\s\\+$"].iter().any(|x| z.b().windows(x.len()).any(|w| w == *x));
-    if many_lines || e.opt.get().hlsearch == 0 {
+    if many_lines || !e.opt.get().hlsearch {
         return highlight_search(e);
     }
     let lines = (iter_at(e, from).line(), iter_at(e, to).line());
@@ -178,7 +178,7 @@ pub fn highlight_search(e: &VimEngine) {
     e.highlight_all.set(false);
     let last = e.shared.last_pat.borrow().clone();
     let pat = match &last {
-        Some(z) if e.hl_active.get() && e.opt.get().hlsearch != 0 => z.b().to_vec(),
+        Some(z) if e.hl_active.get() && e.opt.get().hlsearch => z.b().to_vec(),
         _ => {
             remove_tag_everywhere(e, &e.tag_search);
             return;
@@ -390,7 +390,7 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     if e.mode.get() != MODE_CMDLINE || (e.cl_prompt.get() != b'/' as u32 && e.cl_prompt.get() != b'?' as u32) {
         return;
     }
-    if e.opt.get().incsearch == 0 {
+    if !e.opt.get().incsearch {
         return;
     }
     clear_incsearch(e);
@@ -406,12 +406,12 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     let from = cursor(e);
     let mut wrapped = false;
     if let Some((ms, me)) =
-        regex_search(gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan != 0, &mut wrapped)
+        regex_search(gbuf(e), &re, &from, e.cl_prompt.get() == b'/' as u32, e.opt.get().wrapscan, &mut wrapped)
     {
         e.buf.apply_tag(&e.tag_incsearch, &ms.0, &me.0);
         place_cursor(e, &ms);
     }
-    if e.opt.get().hlsearch != 0 {
+    if e.opt.get().hlsearch {
         // Here only: the whole text once the pattern is typed
         let line = cursor_line(e);
         remove_tag_everywhere(e, &e.tag_search);
@@ -545,7 +545,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
                 line_end(&mut from);
             }
             let mut wrapped = false;
-            let found = regex_search(gbuf(e), &re, &from, fwd, e.opt.get().wrapscan != 0, &mut wrapped);
+            let found = regex_search(gbuf(e), &re, &from, fwd, e.opt.get().wrapscan, &mut wrapped);
             match found {
                 Some((ms, _)) => l = ms.line(),
                 None => return Err(vim_cat!(b"E486: Pattern not found: ", pat)),
@@ -598,8 +598,8 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
         message(e, true, b"E16: Invalid range");
         return;
     }
-    let ic = if icase >= 0 { icase == 1 } else { e.opt.get().ignorecase != 0 };
-    let sc = if icase >= 0 { false } else { e.opt.get().smartcase != 0 };
+    let ic = if icase >= 0 { icase == 1 } else { e.opt.get().ignorecase };
+    let sc = if icase >= 0 { false } else { e.opt.get().smartcase };
     let Some(re) = regex_compile(pattern, ic, sc) else {
         message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
         return;

@@ -155,7 +155,7 @@ fn modes() {
     assert_eq!(preferences_editor_mode(9), EDITOR_MODE_NOTEPAD);
     let mut s = Settings::default();
     s.width = 1234;
-    s.minimap = 0;
+    s.minimap = false;
     let a = app_new();
     preferences_apply_startup(a, &s);
     assert_eq!(a.settings.get().width, 1234);
@@ -239,8 +239,8 @@ fn dialog() {
     assert_eq!(app.settings.get().color_column, 100);
     assert_eq!(app.settings.get().timer_minutes, 25);
     assert_eq!(app.settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
-    assert!(app.settings.get().clock_12h != 0);
-    assert!(app.settings.get().wrap != 0);
+    assert!(app.settings.get().clock_12h);
+    assert!(app.settings.get().wrap);
     assert_eq!(app.settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
     assert_eq!(app.settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
     assert!(CHROME.get() > 0);
@@ -248,7 +248,7 @@ fn dialog() {
     assert_eq!(s.editor, SETTINGS_EDITOR_VIM);
     assert_eq!(s.color_column, 100);
     assert_eq!(s.timer_minutes, 25);
-    assert!(s.clock_12h != 0);
+    assert!(s.clock_12h);
     // Shown again: the values saved
     run(None, None, APP_RESPONSE_CANCEL);
     assert_eq!(shown_section().as_deref(), Some("clock"));

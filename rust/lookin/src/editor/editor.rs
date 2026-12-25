@@ -44,7 +44,6 @@ use crate::explorer::fs_watch;
 use crate::explorer::nav_history::nav_history_file_opened;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE};
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
 use crate::preview::preview_state::{
     self, preview_state_kind, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
@@ -421,7 +420,7 @@ pub fn open_dedicated(
 fn show_tab_in_preview(app: App, tab: &Tab) {
     let Some(path) = tab_path(tab) else { return };
     if app.switching_ws.get()
-        || editor_tab_updates_preview(tab) == FALSE
+        || !editor_tab_updates_preview(tab)
         || editor_preview_paused(app, Some(&path))
         || preview_path(app).as_deref() == Some(&path)
     {
@@ -438,7 +437,7 @@ fn show_tab_in_preview(app: App, tab: &Tab) {
 /// explorer: no tab switch)
 fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
     keep(tab, &editor_view_build(app, tab, buffer));
-    let paused = app.settings.get().update_preview == FALSE; // Preferences → Editor
+    let paused = !app.settings.get().update_preview; // Preferences → Editor
     tab.preview_paused.set(paused);
     let focus = gtk4::EventControllerFocus::new();
     let held = Rc::downgrade(tab);
@@ -1123,8 +1122,8 @@ pub fn editor_confirm_discard_workspace(app: App, ws: usize) -> bool {
     confirm_discard_tabs(app, &app.workspace_tabs(ws))
 }
 
-pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: Gboolean) {
-    if detach_first != FALSE {
+pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: bool) {
+    if detach_first {
         drop(detach_tabs(app));
     }
     // At exit the current workspace's tabs are also the application's: each
@@ -1233,8 +1232,8 @@ pub fn set_dedicated(app: App, dedicated: bool) {
     }
 }
 
-pub fn editor_set_dedicated(app: App, dedicated: Gboolean) {
-    set_dedicated(app, dedicated != FALSE);
+pub fn editor_set_dedicated(app: App, dedicated: bool) {
+    set_dedicated(app, dedicated);
 }
 
 pub fn editor_toggle_dedicated(app: App) {
@@ -1257,11 +1256,11 @@ pub fn update_preview_after_save(app: App, tab: &Tab) {
         return;
     }
     if preview_path(app) != path {
-        if editor_tab_updates_preview(tab) == FALSE || path.as_ref().is_some_and(|p| p.ends_with(b".tex")) {
+        if !editor_tab_updates_preview(tab) || path.as_ref().is_some_and(|p| p.ends_with(b".tex")) {
             latex_build_saved(app, path.as_deref());
             return;
         }
-        preview_state_set_raw(app, FALSE);
+        preview_state_set_raw(app, false);
         preview_state_set_zoom(app, 1.0);
         preview_state::set_file(app, path.as_deref(), tab_name(tab).as_deref());
         preview_state_set_from_editor(app);
@@ -1314,8 +1313,8 @@ pub fn editor_save(app: App) -> bool {
     save_current_impl(app, true)
 }
 
-pub fn editor_save_current(app: App) -> Gboolean {
-    editor_save(app) as Gboolean
+pub fn editor_save_current(app: App) -> bool {
+    editor_save(app)
 }
 
 /// Save the current tab without checking the disk (:w!)
@@ -1324,10 +1323,10 @@ pub fn editor_save_current_force(app: App) -> bool {
 }
 
 /// Whether saving tab updates the preview (a file the preview renders)
-pub fn editor_tab_updates_preview(tab: &Tab) -> Gboolean {
-    let Some(path) = tab_path(tab).filter(|_| !tab.is_buffer.get()) else { return FALSE };
+pub fn editor_tab_updates_preview(tab: &Tab) -> bool {
+    let Some(path) = tab_path(tab).filter(|_| !tab.is_buffer.get()) else { return false };
     let name = tab_name(tab).unwrap_or_else(|| path.clone());
-    (path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))) as Gboolean
+    path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))
 }
 
 /// Whether a tab of path paused its preview updates
@@ -1352,9 +1351,9 @@ pub fn editor_set_preview_paused(app: App, tab: &Tab, paused: bool) {
 }
 
 /// Pause (or not) the preview updates of every tab
-pub fn editor_set_all_preview_paused(app: App, paused: Gboolean) {
+pub fn editor_set_all_preview_paused(app: App, paused: bool) {
     for t in tabs(app) {
-        t.preview_paused.set(paused != 0);
+        t.preview_paused.set(paused);
     }
 }
 

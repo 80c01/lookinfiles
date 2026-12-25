@@ -37,7 +37,7 @@ use crate::git::git_state::{
 };
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
-use crate::glib::{self as g, Gboolean};
+use crate::glib::{self as g};
 use crate::notes::notes::{notes_append_rows, notes_handle_row_toggled, notes_reexpand};
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
@@ -69,7 +69,7 @@ fn view(app: App) -> c_int {
     app.sidebar_view.get()
 }
 
-/// app->base_dir, None if unset
+/// app.base_dir, None if unset
 fn base_dir(app: App) -> Option<Vec<u8>> {
     app.base_dir.get()
 }
@@ -78,7 +78,7 @@ fn set_dir_scan_pending(app: App, pending: bool) {
     app.dir_scan_pending.set(pending);
 }
 
-/// The paths of app->expanded_paths
+/// The paths of app.expanded_paths
 fn expanded_paths(app: App) -> Option<PathSet> {
     Some(app.expanded_paths.borrow().clone())
 }
@@ -103,7 +103,7 @@ fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
     git_state_in(&app.ext).and_then(|g| g.badge(path).map(<[u8]>::to_vec)).unwrap_or_default()
 }
 
-/// A new app->dir_cancellable (the previous one cancelled)
+/// A new app.dir_cancellable (the previous one cancelled)
 fn new_dir_cancellable(app: App) -> gio::Cancellable {
     cancel_dir_scan(app);
     let c = gio::Cancellable::new();
@@ -218,7 +218,7 @@ pub fn cancel_git_status_scan(_app: App) {
     cancel_git_scan();
 }
 
-/// Read the git status badges of app->base_dir off the UI thread
+/// Read the git status badges of app.base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: App) {
     if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
@@ -271,9 +271,9 @@ fn any_expanded(app: App) -> bool {
     expanded_paths(app).is_some_and(|p| !p.is_empty())
 }
 
-/// TRUE when a directory is expanded: the collapse / expand toggle collapses
-pub fn files_any_expanded(app: App) -> Gboolean {
-    any_expanded(app) as Gboolean
+/// true when a directory is expanded: the collapse / expand toggle collapses
+pub fn files_any_expanded(app: App) -> bool {
+    any_expanded(app)
 }
 
 /// Expand all reads the folders on a worker thread (start_async_dir_scan)

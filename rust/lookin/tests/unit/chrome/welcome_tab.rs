@@ -151,19 +151,19 @@ fn show() {
     // close_shown: not when another page is current
     nb.set_current_page(Some(2));
     settle();
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     nb.set_current_page(Some(1));
     settle();
     // Nor when the page is current but not mapped (viewer hidden)
     app.viewer_box.get().unwrap().set_visible(false);
     settle();
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     app.viewer_box.get().unwrap().set_visible(true);
     settle();
-    assert!(welcome_tab_close_shown(app) != 0);
+    assert!(welcome_tab_close_shown(app));
     assert!(!app.welcome_page.is_set());
     assert_eq!(nb.n_pages(), 2);
-    assert!(welcome_tab_close_shown(app) == 0);
+    assert!(!welcome_tab_close_shown(app));
     world_free(w);
 }
 

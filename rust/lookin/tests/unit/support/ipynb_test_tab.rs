@@ -120,7 +120,7 @@ fn on_focus(t: &Weak<IpynbTab>, focus: &EventControllerFocus) {
     let Some(t) = t.upgrade().filter(|_| is_watched(t)) else { return };
     let Some(i) = focus.widget().and_then(|v| t.views.index_of(&v)) else { return };
     if !NO_FOCUS.get() {
-        log(&format!("focus({i},{})", t.extending.get()));
+        log(&format!("focus({i},{})", t.extending.get() as u8));
     }
     t.current.set(i as u32);
 }

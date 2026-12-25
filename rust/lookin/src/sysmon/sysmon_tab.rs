@@ -49,10 +49,6 @@ use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const PAGE_KEY: &str = "lookin-sysmon-tab";
 const HISTORY: u32 = 120; // chart points: two minutes
 const MOUNTS_EVERY: i64 = 5; // seconds between two readings of the filesystems
@@ -144,7 +140,7 @@ fn notebook(app: App) -> Option<gtk::Notebook> {
     app.notebook.get().and_downcast()
 }
 
-/// app->sysmon_page = page (no reference: the notebook holds it)
+/// app.sysmon_page = page (no reference: the notebook holds it)
 fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
     app.sysmon_page.set(page);
 }
@@ -983,21 +979,21 @@ pub fn sysmon_tab_show(app: App) {
     }
 }
 
-/// TRUE when the tab is open in the shown workspace
-pub fn sysmon_tab_is_open(app: App) -> Gboolean {
-    tab_state(app).is_some() as Gboolean
+/// true when the tab is open in the shown workspace
+pub fn sysmon_tab_is_open(app: App) -> bool {
+    tab_state(app).is_some()
 }
 
 /// Close the tab if it is the current page of the preview notebook (Ctrl+W,
-/// the top bar chart). Returns TRUE if it was closed.
+/// the top bar chart). Returns true if it was closed.
 ///
-pub fn sysmon_tab_close_shown(app: App) -> Gboolean {
-    let (Some(page), Some(nb)) = (sysmon_page(app), notebook(app)) else { return FALSE };
+pub fn sysmon_tab_close_shown(app: App) -> bool {
+    let (Some(page), Some(nb)) = (sysmon_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
-        return FALSE;
+        return false;
     }
     close_page(app);
-    TRUE
+    true
 }
 
 /// Workspace switch: the tab of the workspace left is put aside

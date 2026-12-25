@@ -134,10 +134,10 @@ fn section_state(t: &IpynbTab) -> (Vec<c_uint>, Vec<bool>) {
     let doc = t.doc.borrow();
     let n = doc.n_cells();
     let levels: Vec<c_uint> = (0..n as c_uint).map(|i| ipynb_outline_cell_level(Some(&doc), i)).collect();
-    let collapsed: Vec<i32> = (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) as i32).collect();
-    let mut hidden = vec![0; n];
+    let collapsed: Vec<bool> = (0..n as c_uint).map(|i| doc.cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED)).collect();
+    let mut hidden = vec![false; n];
     ipynb_outline_hidden(&levels, &collapsed, &mut hidden);
-    (levels, hidden.into_iter().map(|h| h != 0).collect())
+    (levels, hidden)
 }
 
 /// Show or hide the cells of the folded sections, the arrows and notes

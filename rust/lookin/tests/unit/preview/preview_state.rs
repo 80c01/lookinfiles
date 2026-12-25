@@ -36,7 +36,7 @@ fn defaults() {
     assert_eq!(text(preview_state::path(app)), None);
     assert_eq!(text(preview_state::name(app)), None);
     assert_eq!(preview_state_kind(app), FILE_KIND_TEXT);
-    assert!(preview_state_raw(app) == 0);
+    assert!(!preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 1.0);
     assert_eq!(preview_state_pages(app), 0);
     preview_state_free(app);
@@ -89,41 +89,40 @@ fn page() {
     assert_eq!(preview_state_pages(app), 5);
     preview_state_set_page(app, preview_state_page(app), 2);
     assert_eq!(preview_state_page(app), 2);
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 2.5);
-    assert!(preview_state_raw(app) != 0);
+    assert!(preview_state_raw(app));
     assert_eq!(preview_state_zoom(app), 2.5);
     preview_state_free(app);
 }
 
 fn flags() {
     let app = new_app();
-    assert!(preview_state_from_editor(app) == 0);
-    assert!(preview_state_slides(app) == 0);
+    assert!(!preview_state_from_editor(app));
+    assert!(!preview_state_slides(app));
     assert_eq!(preview_state::encoding(app), None);
     assert_eq!(text(preview_state::content_type(app)), None);
     // Set after the file, cleared by the next file
     set_file(app, Some("/tmp/a.txt"), Some("a.txt"));
     preview_state_set_from_editor(app);
-    assert!(preview_state_from_editor(app) != 0);
+    assert!(preview_state_from_editor(app));
     set_file(app, Some("/tmp/b.txt"), Some("b.txt"));
-    assert!(preview_state_from_editor(app) == 0);
+    assert!(!preview_state_from_editor(app));
     preview_state_set_from_editor(app);
     set_file(app, None, None);
-    assert!(preview_state_from_editor(app) == 0);
+    assert!(!preview_state_from_editor(app));
     // A file with no name
     set_file(app, Some("/tmp/c.txt"), None);
     assert_eq!(text(preview_state::path(app)).as_deref(), Some("/tmp/c.txt"));
     assert_eq!(text(preview_state::name(app)), None);
-    // Any true value is TRUE
-    preview_state_set_slides(app, 7);
-    assert_eq!(preview_state_slides(app), 1);
-    preview_state_set_raw(app, 5);
-    assert_eq!(preview_state_raw(app), 1);
-    preview_state_set_slides(app, 0);
-    assert!(preview_state_slides(app) == 0);
-    preview_state_set_raw(app, 0);
-    assert!(preview_state_raw(app) == 0);
+    preview_state_set_slides(app, true);
+    assert!(preview_state_slides(app));
+    preview_state_set_raw(app, true);
+    assert!(preview_state_raw(app));
+    preview_state_set_slides(app, false);
+    assert!(!preview_state_slides(app));
+    preview_state_set_raw(app, false);
+    assert!(!preview_state_raw(app));
     // Each of the three detected values alone is a change
     assert!(set_detected(app, FILE_KIND_TEXT, UTF8, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/plain")));

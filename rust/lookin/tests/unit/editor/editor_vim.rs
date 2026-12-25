@@ -256,7 +256,7 @@ fn vimrc() {
     echo_is(w, "vimrc, line 2: not supported: autocmd", true);
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert_ne!(vim_handle_key(&t, c as u32, 0), 0, "{c}");
+            assert!(vim_handle_key(&t, c as u32, 0), "{c}");
         }
     };
     let buffer = tab_buffer(&t).unwrap();
@@ -304,7 +304,7 @@ fn saved_as(w: &World, dir: &std::path::Path, name: &str, expected: &str) {
 }
 
 fn key_on(w: &World, i: usize, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    vim_handle_key(&w.tab[i], keyval as u32, mods) != 0
+    vim_handle_key(&w.tab[i], keyval as u32, mods)
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -541,8 +541,8 @@ fn modes() {
     assert!(!v.overwrites());
     assert!(view_focused(w));
     assert_eq!(badge(w), "NORMAL");
-    assert_ne!(st.emacs_block_on, 0);
-    assert_eq!(vim_is_inserting(&t), 0);
+    assert!(st.emacs_block_on);
+    assert!(!vim_is_inserting(&t));
     // Insert
     assert!(key(w, gd::GDK_KEY_i, 0));
     assert_eq!(badge(w), "INSERT");
@@ -550,13 +550,13 @@ fn modes() {
     assert!(has_class(part!(st.vim_sl_ruler), "vim-mode-insert"));
     assert!(!has_class(part!(st.vim_sl_mode), "vim-mode-normal"));
     assert!(!has_class(part!(st.vim_sl_ruler), "vim-mode-normal"));
-    assert_ne!(vim_is_inserting(&t), 0);
-    assert_eq!(st.emacs_block_on, 0);
+    assert!(vim_is_inserting(&t));
+    assert!(!st.emacs_block_on);
     // Ctrl+O: Normal for one command, "(insert)" in the label
     key(w, gd::GDK_KEY_o, gd::GDK_CONTROL_MASK);
     assert_eq!(badge(w), "(INSERT)");
     assert!(has_class(part!(st.vim_sl_mode), "vim-mode-normal"));
-    assert_eq!(vim_is_inserting(&t), 0);
+    assert!(!vim_is_inserting(&t));
     keys(w, "l"); // the command done: Insert again
     assert_eq!(badge(w), "INSERT");
     // Ctrl+O i: Insert mode still labelled "(insert)"
@@ -569,13 +569,13 @@ fn modes() {
     assert_eq!(badge(w), "INSERT");
     key(w, gd::GDK_KEY_Escape, 0);
     assert_eq!(badge(w), "NORMAL");
-    assert_ne!(st.emacs_block_on, 0);
+    assert!(st.emacs_block_on);
     // Replace: overwrite in the view
     key(w, gd::GDK_KEY_R, gd::GDK_SHIFT_MASK);
     assert_eq!(badge(w), "REPLACE");
     assert!(has_class(part!(st.vim_sl_mode), "vim-mode-replace"));
     assert!(v.overwrites());
-    assert_ne!(vim_is_inserting(&t), 0);
+    assert!(vim_is_inserting(&t));
     key(w, gd::GDK_KEY_Escape, 0);
     assert!(!v.overwrites());
     // Visual modes
@@ -630,7 +630,7 @@ fn modes() {
     assert!(!visible(part!(st.vim_statusline)));
     assert!(!v.overwrites());
     assert!(!key(w, gd::GDK_KEY_x, 0));
-    assert_eq!(vim_is_inserting(&t), 0);
+    assert!(!vim_is_inserting(&t));
     text_is(w, "one two\nthree");
     vim_deactivate(&t); // twice: nothing
     world_free(w);
@@ -643,11 +643,11 @@ fn echo() {
     let w = &world_new(None, "abc");
     let st = &w.st[0];
     let t = w.tab[0].clone();
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     vecho(&t, Some("hello"));
     echo_is(w, "hello", false);
-    assert_eq!(st.diag_shown, 0);
-    assert_eq!(st.vim_echo_sticky, 0);
+    assert!(!st.diag_shown);
+    assert!(!st.vim_echo_sticky);
     vecho_error(&t, "E1: bad");
     echo_is(w, "E1: bad", true);
     vecho(&t, None);
@@ -659,10 +659,10 @@ fn echo() {
     // a listing (several lines) stays until the next key
     vim_activate(&t);
     vecho(&t, Some("a\nb"));
-    assert_ne!(st.vim_echo_sticky, 0);
+    assert!(st.vim_echo_sticky);
     key(w, gd::GDK_KEY_l, 0);
     echo_is(w, "", false);
-    assert_eq!(st.vim_echo_sticky, 0);
+    assert!(!st.vim_echo_sticky);
     vecho(&t, Some("one line"));
     key(w, gd::GDK_KEY_l, 0);
     echo_is(w, "one line", false);
@@ -677,10 +677,10 @@ fn echo() {
     w.st[0].plant(&t);
     echo_is(w, "E35: No previous regular expression", true);
     let bare = Planted::new();
-    bare.edit(|s| s.diag_shown = 1);
+    bare.edit(|s| s.diag_shown = true);
     bare.plant(&t);
     vecho(&t, Some("ignored"));
-    assert_eq!(bare.diag_shown, 0);
+    assert!(!bare.diag_shown);
     w.st[0].plant(&t);
     world_free(w);
 }
@@ -692,14 +692,14 @@ fn getters() {
     let w = &world_new(None, "abc def");
     let t = w.tab[0].clone();
     let ctrl = gd::GDK_CONTROL_MASK;
-    assert_ne!(vim_autoread_enabled(&t), 0);
-    assert_eq!(vim_fixeol_enabled(&t), 0);
+    assert!(vim_autoread_enabled(&t));
+    assert!(!vim_fixeol_enabled(&t));
     mode_state_take(&t);
-    assert_ne!(vim_autoread_enabled(&t), 0);
-    assert_eq!(vim_fixeol_enabled(&t), 0);
-    assert_eq!(vim_is_inserting(&t), 0);
-    assert_eq!(vim_claims_key(&t, gd::GDK_KEY_r as u32, ctrl), 0);
-    assert_eq!(vim_cancel_pending(&t), 0);
+    assert!(vim_autoread_enabled(&t));
+    assert!(!vim_fixeol_enabled(&t));
+    assert!(!vim_is_inserting(&t));
+    assert!(!vim_claims_key(&t, gd::GDK_KEY_r as u32, ctrl));
+    assert!(!vim_cancel_pending(&t));
     vim_deactivate(&t);
     vim_free(&t);
     w.st[0].plant(&t);
@@ -717,14 +717,14 @@ fn getters() {
     // the options
     let engine = w.st[0].vim.clone().unwrap();
     let o = &engine.opt;
-    o.set(VimOptions { autoread: 0, fixendofline: 1, ..o.get() });
-    assert_eq!(vim_autoread_enabled(&t), 0);
-    assert_ne!(vim_fixeol_enabled(&t), 0);
-    o.set(VimOptions { autoread: 1, fixendofline: 0, ..o.get() });
-    assert_ne!(vim_autoread_enabled(&t), 0);
-    assert_eq!(vim_fixeol_enabled(&t), 0);
+    o.set(VimOptions { autoread: false, fixendofline: true, ..o.get() });
+    assert!(!vim_autoread_enabled(&t));
+    assert!(vim_fixeol_enabled(&t));
+    o.set(VimOptions { autoread: true, fixendofline: false, ..o.get() });
+    assert!(vim_autoread_enabled(&t));
+    assert!(!vim_fixeol_enabled(&t));
     // claimed keys: Ctrl+R always, Ctrl+T in Insert, Ctrl alone
-    let claims = |k: i32, m: gd::GdkModifierType| vim_claims_key(&t, k as u32, m) != 0;
+    let claims = |k: i32, m: gd::GdkModifierType| vim_claims_key(&t, k as u32, m);
     assert!(claims(gd::GDK_KEY_r, ctrl));
     assert!(claims(gd::GDK_KEY_R, ctrl));
     assert!(!claims(gd::GDK_KEY_r, 0));
@@ -741,18 +741,18 @@ fn getters() {
     assert!(claims(gd::GDK_KEY_t, ctrl));
     key(w, gd::GDK_KEY_Escape, 0);
     // cancel pending: the engine's keys, Ctrl+W
-    assert_eq!(vim_cancel_pending(&t), 0);
+    assert!(!vim_cancel_pending(&t));
     keys(w, "d");
     vecho(&t, Some("keep"));
-    assert_ne!(vim_cancel_pending(&t), 0);
+    assert!(vim_cancel_pending(&t));
     echo_is(w, "", false);
     assert_eq!(w.st[0].vim_sl_showcmd.as_ref().unwrap().text(), "");
     keys(w, "x");
     text_is(w, "bc def"); // the d was dropped
     key(w, gd::GDK_KEY_w, ctrl);
-    assert_ne!(w.st[0].vim_ctrl_w, 0);
-    assert_ne!(vim_cancel_pending(&t), 0);
-    assert_eq!(w.st[0].vim_ctrl_w, 0);
+    assert!(w.st[0].vim_ctrl_w);
+    assert!(vim_cancel_pending(&t));
+    assert!(!w.st[0].vim_ctrl_w);
     echo_is(w, "", false);
     world_free(w);
 }
@@ -852,7 +852,7 @@ fn set() {
     assert_eq!(v.wrap_mode(), WrapMode::None);
     // an engine option; an unknown one
     ex(w, "set noautoread");
-    assert_eq!(vim_autoread_enabled(&t), 0);
+    assert!(!vim_autoread_enabled(&t));
     ex(w, "set nosuchoption");
     echo_is(w, "E518: Unknown option: nosuchoption", true);
     // line numbers shown
@@ -894,7 +894,7 @@ fn named_files() {
     vim_activate(&t);
     let typed = |keys: &str| {
         for c in keys.chars() {
-            assert_ne!(vim_handle_key(&t, c as u32, 0), 0, "{c}");
+            assert!(vim_handle_key(&t, c as u32, 0), "{c}");
         }
     };
     let run_idles = || while iterate(false) {};
@@ -1364,9 +1364,9 @@ fn cmdline() {
     cl_type(w, "s/");
     cl_entry(w).set_position(-1);
     assert!(cl_key(w, gd::GDK_KEY_r, ctrl));
-    assert_ne!(st.vim_cl_ctrl_r, 0);
+    assert!(st.vim_cl_ctrl_r);
     assert!(cl_key(w, gd::GDK_KEY_quotedbl, shift));
-    assert_eq!(st.vim_cl_ctrl_r, 0);
+    assert!(!st.vim_cl_ctrl_r);
     assert_eq!(cl_text(w), "s/alpha"); // trailing blanks dropped
     assert_eq!(cl_pos(w), 7);
     cl_key(w, gd::GDK_KEY_Escape, 0);
@@ -1382,7 +1382,7 @@ fn cmdline() {
     assert_eq!(cl_text(w), "");
     cl_key(w, gd::GDK_KEY_r, ctrl);
     assert!(cl_key(w, gd::GDK_KEY_Shift_L, shift));
-    assert_eq!(st.vim_cl_ctrl_r, 0);
+    assert!(!st.vim_cl_ctrl_r);
     // Ctrl+R Ctrl+W: the word under the cursor
     cl_key(w, gd::GDK_KEY_Escape, 0);
     keys(w, "w");
@@ -1421,21 +1421,21 @@ fn window_keys() {
     // Ctrl+W: only in Normal mode with nothing pending
     keys(w, "d");
     key(w, gd::GDK_KEY_w, ctrl);
-    assert_eq!(st.vim_ctrl_w, 0);
+    assert!(!st.vim_ctrl_w);
     key(w, gd::GDK_KEY_Escape, 0);
     keys(w, "i");
     key(w, gd::GDK_KEY_w, ctrl);
-    assert_eq!(st.vim_ctrl_w, 0);
+    assert!(!st.vim_ctrl_w);
     key(w, gd::GDK_KEY_Escape, 0);
     assert!(key(w, gd::GDK_KEY_w, ctrl));
-    assert_ne!(st.vim_ctrl_w, 0);
+    assert!(st.vim_ctrl_w);
     echo_is(w, "^W", false);
     // a modifier alone keeps it
     assert!(key(w, gd::GDK_KEY_Control_L, ctrl));
-    assert_ne!(st.vim_ctrl_w, 0);
+    assert!(st.vim_ctrl_w);
     // split keys, Ctrl held or not
     assert!(key(w, gd::GDK_KEY_v, 0));
-    assert_eq!(st.vim_ctrl_w, 0);
+    assert!(!st.vim_ctrl_w);
     echo_is(w, "", false);
     idle();
     events_are("[split t0 right]");
@@ -1469,7 +1469,7 @@ fn window_keys() {
     // Alt: not a split key
     key(w, gd::GDK_KEY_w, ctrl);
     assert!(key(w, gd::GDK_KEY_v, gd::GDK_ALT_MASK));
-    assert_eq!(st.vim_ctrl_w, 0);
+    assert!(!st.vim_ctrl_w);
     idle();
     events_are("");
     // panels, closing the tab
@@ -1488,7 +1488,7 @@ fn window_keys() {
     key(w, gd::GDK_KEY_w, ctrl);
     vecho(&t, Some("^W"));
     assert!(key(w, gd::GDK_KEY_z, 0));
-    assert_eq!(st.vim_ctrl_w, 0);
+    assert!(!st.vim_ctrl_w);
     echo_is(w, "", false);
     events_are("");
     text_is(w, "abc");
@@ -1823,7 +1823,7 @@ fn cmdline_text() {
     assert_eq!(cl_text(w), "'<,'>");
     assert_eq!(cl_pos(w), 5);
     assert_eq!(cl_entry(w).selection_bounds(), None);
-    assert_eq!(st.vim_cl_setting, 0);
+    assert!(!st.vim_cl_setting);
     cl_key(w, gd::GDK_KEY_Escape, 0);
     key(w, gd::GDK_KEY_Escape, 0);
     // the file name the engine shows: the path

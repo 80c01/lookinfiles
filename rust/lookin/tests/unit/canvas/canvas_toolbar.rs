@@ -62,11 +62,11 @@ fn keys() {
     assert_eq!(key(gdk::GDK_KEY_E), CANVAS_TOOL_ERASER);
     assert_eq!(key(gdk::GDK_KEY_q), -1);
     assert_eq!(key(gdk::GDK_KEY_1), -1);
-    assert_eq!(canvas_tool_draws(CANVAS_TOOL_SELECT), 0);
-    assert_ne!(canvas_tool_draws(CANVAS_TOOL_RECT), 0);
-    assert_ne!(canvas_tool_draws(CANVAS_TOOL_PENCIL), 0);
-    assert_eq!(canvas_tool_draws(CANVAS_TOOL_TEXT), 0);
-    assert_eq!(canvas_tool_draws(-1), 0);
+    assert!(!canvas_tool_draws(CANVAS_TOOL_SELECT));
+    assert!(canvas_tool_draws(CANVAS_TOOL_RECT));
+    assert!(canvas_tool_draws(CANVAS_TOOL_PENCIL));
+    assert!(!canvas_tool_draws(CANVAS_TOOL_TEXT));
+    assert!(!canvas_tool_draws(-1));
     assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), CANVAS_SHAPE_DIAMOND);
     assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), CANVAS_SHAPE_ARROW);
     assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), CANVAS_SHAPE_LINE);

@@ -507,7 +507,7 @@ impl AppData {
 pub type Tab = Rc<EditorTab>;
 
 impl EditorTab {
-    /// A new tab, every field NULL, 0 or FALSE, owned by nobody yet: put it
+    /// A new tab, every field NULL, 0 or false, owned by nobody yet: put it
     /// in a list of tabs (editors) or keep it alive through the Tab
     pub fn new_tab() -> Tab {
         Rc::new(EditorTab::default())

@@ -7,16 +7,12 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::glib::Gboolean;
 use gtk4 as gtk;
 use gtk4::glib;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-
-pub const TRUE: Gboolean = 1;
-pub const FALSE: Gboolean = 0;
 
 // canvas_doc.rs: CanvasBlockKind
 pub use crate::canvas::canvas_doc::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE, CANVAS_BLOCK_TEXT};
@@ -108,7 +104,7 @@ pub struct CanvasItem {
     pub id: c_int,
     pub start_id: c_int,
     pub end_id: c_int,
-    pub locked: Gboolean,
+    pub locked: bool,
     pub group: c_int,
     /// The frame, owner of the item (weak: a reference would be a cycle)
     pub frame: glib::WeakRef<gtk::Widget>,
@@ -124,7 +120,7 @@ pub struct CanvasItem {
     pub stroke_color: String,
     pub fill_style: c_int,
     pub stroke_width: c_int,
-    pub rough: Gboolean,
+    pub rough: bool,
     pub points: Vec<crate::canvas::canvas_doc::CanvasPoint>,
     pub active_point: c_int,
     pub label: Option<gtk::TextView>,
@@ -151,7 +147,7 @@ impl CanvasItem {
             id: 0,
             start_id: 0,
             end_id: 0,
-            locked: FALSE,
+            locked: false,
             group: 0,
             frame: glib::WeakRef::new(),
             content: None,
@@ -165,7 +161,7 @@ impl CanvasItem {
             stroke_color: String::new(),
             fill_style: 0,
             stroke_width: 0,
-            rough: FALSE,
+            rough: false,
             points: Vec::new(),
             active_point: -1,
             label: None,

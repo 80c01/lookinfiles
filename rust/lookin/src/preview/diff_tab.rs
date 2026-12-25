@@ -45,8 +45,6 @@ use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
 
-type Gboolean = glib::ffi::gboolean;
-
 /// The key of the tab's state on its page root
 const DIFF_TAB_KEY: &str = "diff-tab";
 const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -1067,7 +1065,7 @@ fn focused_diff_tab(app: App) -> Option<Rc<DiffTab>> {
     None
 }
 
-pub fn diff_tab_close_shown(app: App) -> Gboolean {
+pub fn diff_tab_close_shown(app: App) -> bool {
     let dt = focused_diff_tab(app).or_else(|| {
         let nb = app_notebook(app)?;
         let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
@@ -1076,9 +1074,9 @@ pub fn diff_tab_close_shown(app: App) -> Gboolean {
     match dt.filter(|dt| !dt.closed.get()) {
         Some(dt) => {
             close_tab(&dt);
-            glib::ffi::GTRUE
+            true
         }
-        None => glib::ffi::GFALSE,
+        None => false,
     }
 }
 

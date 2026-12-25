@@ -228,12 +228,12 @@ pub fn canvas_page_selected(p: &CanvasPage) -> Vec<CanvasItemRef> {
 }
 
 pub fn canvas_page_selected_unlocked(p: &CanvasPage) -> Vec<CanvasItemRef> {
-    canvas_page_selected(p).into_iter().filter(|it| it.borrow().locked == 0).collect()
+    canvas_page_selected(p).into_iter().filter(|it| !it.borrow().locked).collect()
 }
 
 pub fn canvas_page_toggle_lock(p: &CanvasPage) {
     let sel = canvas_page_selected(p);
-    let lock = sel.iter().any(|it| it.borrow().locked == 0);
+    let lock = sel.iter().any(|it| !it.borrow().locked);
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
@@ -296,7 +296,7 @@ pub fn canvas_page_selected_movable(p: &CanvasPage) -> Vec<CanvasItemRef> {
         .iter()
         .filter_map(|it| {
             let i = it.borrow();
-            (i.locked != 0 && i.group > 0).then_some(i.group)
+            (i.locked && i.group > 0).then_some(i.group)
         })
         .collect();
     canvas_page_selected_unlocked(p).into_iter().filter(|it| group(it) <= 0 || !held.contains(&group(it))).collect()
@@ -415,7 +415,7 @@ pub fn canvas_page_select_box(p: &CanvasPage, x: c_int, y: c_int, w: c_int, h: c
     }
     let mut last = None;
     for it in items(p) {
-        if it.borrow().locked != 0 {
+        if it.borrow().locked {
             continue; // a band does not take locked blocks
         }
         let b = canvas_item_bounds(&it);
@@ -439,7 +439,7 @@ pub fn canvas_page_select_all(p: &CanvasPage) {
     canvas_page_selection_clear(p);
     let mut last = None;
     for it in items(p) {
-        if it.borrow().locked != 0 {
+        if it.borrow().locked {
             continue;
         }
         set_add(p, Some(&it));
@@ -978,7 +978,7 @@ pub fn canvas_page_apply_style(it: &CanvasItemRef, style: &CanvasShapeStyle) {
     i.stroke_color = style.stroke_color.to_string();
     i.fill_style = style.fill;
     i.stroke_width = style.stroke_width;
-    i.rough = style.rough as crate::glib::Gboolean;
+    i.rough = style.rough;
     if let Some(content) = &i.content {
         content.queue_draw();
     }
@@ -1127,7 +1127,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     let table = kind == CANVAS_BLOCK_TABLE;
     ui.table_bar.show_for(if table { frame.as_ref() } else { None }, if table { content.as_ref() } else { None });
     canvas_rotate_update(p);
-    if canvas_tool_draws(tool) != 0 {
+    if canvas_tool_draws(tool) {
         ui.props.show_shape(&p.style.get(), closed_shape(canvas_tool_shape(tool)));
     } else if let Some(it) = it.as_ref().filter(|_| kind == CANVAS_BLOCK_SHAPE) {
         let (style, shape_type) = {
@@ -1137,7 +1137,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
                     stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&i.stroke_color),
                     fill: i.fill_style,
                     stroke_width: i.stroke_width,
-                    rough: i.rough != 0,
+                    rough: i.rough,
                 },
                 i.shape_type,
             )
@@ -1152,7 +1152,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     if it.is_some() && (p.last_focus.upgrade() == frame || p.selection.borrow().len() > 1) {
         let all = canvas_page_selected(p);
         sel.selected = all.len() as c_uint;
-        sel.locked = !all.is_empty() && all.iter().all(|o| o.borrow().locked != 0);
+        sel.locked = !all.is_empty() && all.iter().all(|o| o.borrow().locked);
         sel.movable = align_units(&canvas_page_selected_movable(p));
         sel.picture = all.len() == 1 && kind == CANVAS_BLOCK_IMAGE;
         sel.groupable = canvas_page_can_group(p);
@@ -1172,7 +1172,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
 pub fn canvas_page_set_tool(p: &CanvasPage, tool: CanvasTool) {
     p.tool.set(tool);
     p.ui().toolbar.set_tool(tool);
-    let cursor = if canvas_tool_draws(tool) != 0 || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
+    let cursor = if canvas_tool_draws(tool) || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
         Some("crosshair")
     } else if tool == CANVAS_TOOL_TEXT {
         Some("text")

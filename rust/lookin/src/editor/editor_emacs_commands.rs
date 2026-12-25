@@ -12,7 +12,6 @@ use crate::editor::editor_emacs_rect::{self as rect, Cut};
 use crate::editor::editor_emacs_rect_mode::{rectangle_exchange, rectangle_toggle};
 use crate::editor::editor_emacs_shell::{ask_command, ask_region};
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
-use crate::glib::{FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
@@ -137,14 +136,14 @@ fn to_edge(tab: &Tab, end: bool) {
 /// Make from..to the region, point at from
 fn select(tab: &Tab, from: &TextIter, to: &TextIter) {
     set_mark(tab, to);
-    set(tab, |s| s.emacs_mark_active = TRUE);
+    set(tab, |s| s.emacs_mark_active = true);
     move_point(tab, from);
 }
 
 /// The region active: its mark goes on with f, point stays; false: it is not
 fn mark_further(tab: &Tab, f: impl FnOnce(&TextIter, bool) -> TextIter) -> bool {
     let Some(b) = tab_buffer(tab) else { return false };
-    let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE));
+    let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active));
     let Some(mark) = mark.map(|m| b.iter_at_mark(&m)) else { return false };
     let p = b.iter_at_mark(&b.get_insert());
     let to = f(&mark, mark < p);

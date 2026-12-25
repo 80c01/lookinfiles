@@ -60,7 +60,7 @@ fn world_new() -> World {
     let app = app_new();
     app.num_workspaces.set(1);
     app.default_editor_mode.set(EDITOR_MODE_EMACS);
-    app.settings_update(|s| s.update_preview = 1);
+    app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
     app.text_view.set(Some(text.upcast_ref()));
     app.buffer.set(Some(&text.buffer()));

@@ -291,12 +291,12 @@ fn groups_locks() {
     canvas_page_select_toggle(p, Some(&item(&t, 3)));
     assert_selected(&t, "0 1 3");
     canvas_page_toggle_lock(p);
-    assert_ne!(item(&t, 0).borrow().locked, 0);
-    assert_ne!(item(&t, 1).borrow().locked, 0);
-    assert_ne!(item(&t, 3).borrow().locked, 0);
+    assert!(item(&t, 0).borrow().locked);
+    assert!(item(&t, 1).borrow().locked);
+    assert!(item(&t, 3).borrow().locked);
     canvas_page_toggle_lock(p);
-    assert_eq!(item(&t, 0).borrow().locked, 0);
-    assert_eq!(item(&t, 3).borrow().locked, 0);
+    assert!(!item(&t, 0).borrow().locked);
+    assert!(!item(&t, 3).borrow().locked);
     canvas_page_toggle_lock(p);
     // Movable: not locked, not in a group holding a locked block
     canvas_item_set_locked(&item(&t, 0), false);
@@ -457,7 +457,7 @@ fn blocks() {
     canvas_page_select_toggle(p, Some(&item(&t, 3)));
     canvas_page_remove_selected(p);
     assert_eq!(n_items(&t), 1);
-    assert_ne!(item(&t, 0).borrow().locked, 0);
+    assert!(item(&t, 0).borrow().locked);
     assert_eq!(focus(&t), surface(p));
     canvas_page_undo(p, false);
     assert_eq!(n_items(&t), 12);
@@ -510,7 +510,7 @@ fn order_style() {
     assert_eq!(a.borrow().stroke_color, "red");
     assert_eq!(a.borrow().fill_style, CANVAS_FILL_SOLID);
     assert_eq!(a.borrow().stroke_width, 3);
-    assert_ne!(a.borrow().rough, 0);
+    assert!(a.borrow().rough);
     page_test_close(t);
 }
 

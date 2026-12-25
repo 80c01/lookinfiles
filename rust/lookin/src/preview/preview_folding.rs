@@ -24,8 +24,6 @@ use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (▾), PREVIEW_FOLD_MARK_CLOSED (▸)
 const MARK_OPEN: char = '\u{25BE}';
@@ -296,38 +294,38 @@ fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
 }
 
 /// Click at (x, y) in the preview (widget coordinates): on the twisty of a
-/// block (PREVIEW_FOLD_MARK_*), folds or opens it; TRUE when handled
-pub fn preview_folding_click(app: App, x: f64, y: f64) -> Gboolean {
-    let Some(f) = shown_folding(app) else { return 0 };
+/// block (PREVIEW_FOLD_MARK_*), folds or opens it; true when handled
+pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
+    let Some(f) = shown_folding(app) else { return false };
     let view = view_of(app);
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
-    let Some(mut iter) = view.iter_at_location(bx, by) else { return 0 };
+    let Some(mut iter) = view.iter_at_location(bx, by) else { return false };
     let c = iter.char();
     if c != MARK_OPEN && c != MARK_CLOSED {
-        return 0;
+        return false;
     }
     iter.set_line_offset(0);
     let offset = iter.offset();
     let point = f.borrow().fold_at(offset).filter(|p| p.start == offset).map(|p| p.id.clone());
     let Some(id) = point else {
-        return 0; // a twisty in the text, not on the first line of a block
+        return false; // a twisty in the text, not on the first line of a block
     };
     toggle_point(app, &f, offset, &id);
-    1
+    true
 }
 
-/// Tab / Shift+Tab in the preview; TRUE when handled (the preview shows fold
+/// Tab / Shift+Tab in the preview; true when handled (the preview shows fold
 /// points)
-pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
-    let Some(f) = shown_folding(app) else { return 0 };
+pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+    let Some(f) = shown_folding(app) else { return false };
     let state = gdk::ModifierType::from_bits_truncate(state);
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
-        return 0;
+        return false;
     }
     let tab = keyval == gdk::Key::Tab.into_glib() || keyval == gdk::Key::KP_Tab.into_glib();
     let back = keyval == gdk::Key::ISO_Left_Tab.into_glib() || (tab && state.contains(gdk::ModifierType::SHIFT_MASK));
     if !back && !tab {
-        return 0;
+        return false;
     }
     let buffer = buffer_of(app);
     let mut iter = buffer.iter_at_mark(&buffer.get_insert());
@@ -339,7 +337,7 @@ pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifie
         if let Some((start, id)) = point {
             toggle_point(app, &f, start, &id);
         }
-        return 1;
+        return true;
     }
     let view = view_of(app);
     {
@@ -350,7 +348,7 @@ pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifie
         keep_focus(&buffer, &view, &mut f, offset);
     }
     app_emit(app, APP_EVENT_PREVIEW_STALE);
-    1
+    true
 }
 
 pub fn preview_folding_free(app: App) {

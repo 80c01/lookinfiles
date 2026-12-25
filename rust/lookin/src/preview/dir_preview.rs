@@ -173,7 +173,7 @@ fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
     job.summary.get_or_insert_with(DirSummary::default)
 }
 
-/// A remote machine's folder listed over SFTP (vfs.rs). FALSE when it is not
+/// A remote machine's folder listed over SFTP (vfs.rs). false when it is not
 /// remote.
 fn remote_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) -> bool {
     if !vfs_is_remote(&job.full) {
@@ -584,7 +584,7 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 }
 
 /// Put the Search and Disk Usage buttons over content (the preview's text
-/// area, after app->text_view is set): framed buttons in the top right
+/// area, after app.text_view is set): framed buttons in the top right
 /// corner, shown while a folder overview is the text shown; returns the
 /// overlay to put in place of content
 pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
@@ -768,8 +768,8 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     });
 }
 
-/// Show the overview of directory full (display name name) in app->buffer.
-/// Cancels the current preview task and replaces app->preview_cancellable.
+/// Show the overview of directory full (display name name) in app.buffer.
+/// Cancels the current preview task and replaces app.preview_cancellable.
 pub fn dir_preview_show(app: App, name: &[u8], full: &[u8]) {
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();

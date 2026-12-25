@@ -99,7 +99,7 @@ fn slide_step(piece: i32, dr: i32, dc: i32) -> Option<(i32, i32)> {
     Some((dr.signum(), dc.signum()))
 }
 
-/// TRUE when the squares between (r, c) and the target, both excluded, are empty
+/// true when the squares between (r, c) and the target, both excluded, are empty
 fn path_clear(b: &Board, r: i32, c: i32, target_r: i32, target_c: i32, step: (i32, i32)) -> bool {
     let (mut curr_r, mut curr_c) = (r + step.0, c + step.1);
     while curr_r != target_r || curr_c != target_c {
@@ -112,7 +112,7 @@ fn path_clear(b: &Board, r: i32, c: i32, target_r: i32, target_c: i32, step: (i3
     true
 }
 
-/// TRUE if the square (target_r, target_c) is attacked by attacker_side
+/// true if the square (target_r, target_c) is attacked by attacker_side
 fn is_square_attacked(b: &Board, target_r: i32, target_c: i32, attacker_side: i32) -> bool {
     for r in 0..8 {
         for c in 0..8 {

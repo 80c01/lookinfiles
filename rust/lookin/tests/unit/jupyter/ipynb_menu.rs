@@ -194,12 +194,12 @@ fn cell_menu() {
     assert_calls("status(Modified,0) rebuild(0)");
     assert_eq!(n_cells(&t), 2);
     // The tab closed: no menu; closed while it shows: the entry does nothing
-    t.closed.set(1);
+    t.closed.set(true);
     right_click(&t, 1);
     assert!(popover_of(&t).is_none());
-    t.closed.set(0);
+    t.closed.set(false);
     right_click(&t, 1);
-    t.closed.set(1);
+    t.closed.set(true);
     click(entry(&menu_of(&t), "Delete Cell"));
     spin(20);
     assert_calls("");
@@ -244,7 +244,7 @@ fn split() {
     assert_eq!(source_of(&t, 3), "x = 1");
     assert_eq!(source_of(&t, 4), "y = 2");
     assert_calls("status(Modified,0) rebuild(4)");
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     // A Markdown cell being edited: no longer once split
     t.editing.add(key(&t, 0));
     let view = &view_of(&t, 0);
@@ -261,7 +261,7 @@ fn split() {
     assert_calls("status(Nothing to split here,0)");
     assert_eq!(n_cells(&t), n);
     // Closed: nothing
-    t.closed.set(1);
+    t.closed.set(true);
     split_at(view);
     assert_calls("");
     t.save_source.remove(); // the save after the splits

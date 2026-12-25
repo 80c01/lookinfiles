@@ -518,8 +518,8 @@ pub(crate) fn term_spawn_pane_in(app: App, new_row: bool, cwd: Option<&[u8]>) ->
 
 /// New terminal: a tab beside the focused one, or (new_row) a pane below it
 /// (app the application's data)
-pub fn term_spawn_pane(app: App, new_row: Gboolean) {
-    term_spawn_pane_in(app, new_row != 0, None);
+pub fn term_spawn_pane(app: App, new_row: bool) {
+    term_spawn_pane_in(app, new_row, None);
 }
 
 /// New shell as the last tab of nb, a terminal, editor or the preview
@@ -538,12 +538,12 @@ pub fn terminal_move_tab(vte: &Widget, nb: &Notebook) {
 }
 
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
-/// tab of its pane. FALSE if the focus is not in a pane with two tabs.
-pub fn terminal_step_tab(app: App, step: c_int) -> Gboolean {
+/// tab of its pane. false if the focus is not in a pane with two tabs.
+pub fn terminal_step_tab(app: App, step: c_int) -> bool {
     let focus = window_focus(app);
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
-    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true)) as Gboolean
+    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true))
 }
 
 fn term_close_pane(app: App, term_w: &Widget) {
@@ -663,7 +663,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
     term_workspace_free(ws);
 }
 
-/// Build the terminal panel's stack into panel (app->term_scroll)
+/// Build the terminal panel's stack into panel (app.term_scroll)
 pub fn terminal_init(app: App, panel: Option<&gtk4::ScrolledWindow>) {
     adopt();
     let stack = gtk4::Stack::new();

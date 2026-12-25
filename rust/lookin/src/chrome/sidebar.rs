@@ -37,10 +37,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 use crate::core::app_types::{
     SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
 };
@@ -81,7 +77,7 @@ fn view_is(app: App, view: c_int) -> bool {
 }
 
 fn on_files_clicked(app: App) {
-    if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
+    if explorer_set_view(app, SIDEBAR_VIEW_FILES) {
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_FILES_CHANGED);
     } else {
@@ -147,9 +143,9 @@ fn cb_tip(which: usize, collapse: bool) -> String {
 
 fn cb_any_expanded(app: App, which: usize) -> bool {
     match which {
-        CB_FILES => files_any_expanded(app) != FALSE,
+        CB_FILES => files_any_expanded(app),
         CB_BOOKMARKS => bookmarks_any_expanded(app),
-        CB_NOTES => notes_any_expanded(app) != FALSE,
+        CB_NOTES => notes_any_expanded(app),
         _ => remote_any_expanded(app), // the Machines view (3)
     }
 }
@@ -459,9 +455,9 @@ fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
 }
 
 /// Show the current view in the header (title, active switch, its action
-/// bar, hidden files toggle, folder section); FALSE before create_sidebar_header()
-pub fn sidebar_header_update(app: App) -> Gboolean {
-    let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return FALSE };
+/// bar, hidden files toggle, folder section); false before create_sidebar_header()
+pub fn sidebar_header_update(app: App) -> bool {
+    let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return false };
     let view = app.sidebar_view.get();
     let files = view == SIDEBAR_VIEW_FILES;
     let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
@@ -501,7 +497,7 @@ pub fn sidebar_header_update(app: App) -> Gboolean {
         h.section.set_text(&section);
         h.section.set_tooltip_text(Some(&shown));
     }
-    TRUE
+    true
 }
 
 /// Forget the header's widgets (at exit)

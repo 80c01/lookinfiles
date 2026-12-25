@@ -117,7 +117,7 @@ mod vte {
     }
 
     fn can_go(back: bool) -> bool {
-        layout_history_can_go(app(), back as i32) != 0
+        layout_history_can_go(app(), back)
     }
 
     fn notebook_of(tab: &Tab) -> Notebook {

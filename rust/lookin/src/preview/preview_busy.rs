@@ -17,8 +17,6 @@ use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Gboolean = glib::ffi::gboolean;
-
 /// Previews ready sooner show no notice (it would only flicker)
 const PREVIEW_BUSY_DELAY_MS: c_uint = 150;
 /// Opacity of the previous preview while the new one renders
@@ -120,9 +118,9 @@ fn busy_of(app: App) -> Option<Rc<PreviewBusy>> {
     app.ext.with(|a: &Attached| a.0.upgrade())
 }
 
-/// TRUE if a notice is attached to app (preview_busy_attach())
-pub fn preview_busy_attached(app: App) -> Gboolean {
-    busy_of(app).is_some() as Gboolean
+/// true if a notice is attached to app (preview_busy_attach())
+pub fn preview_busy_attached(app: App) -> bool {
+    busy_of(app).is_some()
 }
 
 impl PreviewBusy {
@@ -265,13 +263,13 @@ pub fn preview_busy_stop(app: App) {
     }
 }
 
-/// TRUE if displaying bytes of this kind is expected to freeze the window a
+/// true if displaying bytes of this kind is expected to freeze the window a
 /// while (from the cost of the displays measured so far)
-pub fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> Gboolean {
+pub fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> bool {
     if !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
-        return 0; // the C read out of its table
+        return false; // the C read out of its table
     }
-    (us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US) as Gboolean
+    us_per_kb(kind) * (bytes as f64 / 1024.0) > SLOW_DISPLAY_US
 }
 
 /// A display of bytes of this kind started at start_us (monotonic) has just

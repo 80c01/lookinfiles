@@ -48,8 +48,6 @@ use std::time::Duration;
 mod find;
 pub use find::{task_run_again, task_run_build_then, task_run_choose, task_run_free, task_run_latex_saved};
 
-type Gboolean = glib::ffi::gboolean;
-
 /// Output read at a time
 const READ_BYTES: usize = 65536;
 /// A line longer than this is cut (minified output)
@@ -774,7 +772,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.last = Some(def.clone());
         st.last_project = Some(project.to_vec());
     }
-    let save_first = { app.settings.get().task_save_first != 0 };
+    let save_first = { app.settings.get().task_save_first };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
     code_diag_set_task(app, &[]); // the last task's messages are old now
 
@@ -819,15 +817,15 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     notice(app, &msg);
 }
 
-/// Ctrl+F7: stop the running task (and what it started); FALSE when none runs
-pub fn task_run_stop(app: App) -> Gboolean {
+/// Ctrl+F7: stop the running task (and what it started); false when none runs
+pub fn task_run_stop(app: App) -> bool {
     if !has_state(app) {
-        return 0;
+        return false;
     }
-    let Some(r) = run_state(app).borrow().current.clone() else { return 0 };
+    let Some(r) = run_state(app).borrow().current.clone() else { return false };
     if r.stopped.get() {
         signal_run(&r, true);
-        return 1;
+        return true;
     }
     r.stopped.set(true);
     signal_run(&r, false);
@@ -841,7 +839,7 @@ pub fn task_run_stop(app: App) -> Gboolean {
         });
         *r.kill_id.borrow_mut() = Some(id);
     }
-    1
+    true
 }
 
 /// Shift+F7 chose def among the tasks of project: kept as its choice (also

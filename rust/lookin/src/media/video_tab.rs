@@ -26,8 +26,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-const TRUE: glib::ffi::gboolean = 1;
-const FALSE: glib::ffi::gboolean = 0;
 const TAB_MAX_CHARS: c_int = 24;
 const SEEK_STEP_US: i64 = 5 * 1_000_000;
 
@@ -57,7 +55,7 @@ thread_local! {
     static TABS: RefCell<Vec<Rc<VideoTab>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The video pages open (app->video_pages), in order
+/// The video pages open (app.video_pages), in order
 fn app_pages(app: App) -> Vec<gtk4::Widget> {
     widget_array(&app.video_pages)
 }
@@ -465,8 +463,8 @@ pub fn video_tab_open_in(app: App, path: &[u8], nb: &gtk4::Notebook) -> Option<g
 }
 
 /// Close the Video tab with the focus, else the one shown as the current page
-/// of the preview notebook (Ctrl+W). TRUE if one was closed.
-pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
+/// of the preview notebook (Ctrl+W). true if one was closed.
+pub fn video_tab_close_shown(app: App) -> bool {
     let mut vt = focused_tab(app);
     if vt.is_none() {
         // Else the current page of the preview notebook
@@ -478,9 +476,9 @@ pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
     match vt {
         Some(t) if !t.closed.get() => {
             t.close();
-            TRUE
+            true
         }
-        _ => FALSE,
+        _ => false,
     }
 }
 

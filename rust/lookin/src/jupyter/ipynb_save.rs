@@ -11,7 +11,6 @@ use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
 use crate::gettext::tr_static_cstr;
-use crate::glib::Gboolean;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::AppDialog;
@@ -48,11 +47,11 @@ pub(crate) fn path_display(app: App, path: &str) -> String {
 /// Write the changes now (a notebook without a file: only says so)
 pub fn ipynb_tab_save_now(t: &IpynbTab) {
     t.save_source.remove();
-    if t.dirty.get() == 0 {
+    if !t.dirty.get() {
         return;
     }
     let Some(path) = t.path.string() else {
-        if t.closed.get() == 0 {
+        if !t.closed.get() {
             t.set_status(&tr_text("Not saved yet (Ctrl+S to choose a file)"), false);
         }
         return;
@@ -60,14 +59,14 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
     match file_save_text(path.as_bytes(), &doc_json(t)) {
         Err(e) => {
             let msg = printf_s(tr_static_cstr("Not saved: %s"), e.message());
-            if t.closed.get() == 0 {
+            if !t.closed.get() {
                 t.set_status(&msg, true);
             }
             glib::g_log!(glib::LogLevel::Warning, "{}: {}", path, msg);
         }
         Ok(()) => {
-            t.dirty.set(0);
-            if t.closed.get() == 0 {
+            t.dirty.set(false);
+            if !t.closed.get() {
                 t.set_status(&tr_text("Saved"), false);
             }
         }
@@ -76,7 +75,7 @@ pub fn ipynb_tab_save_now(t: &IpynbTab) {
 
 /// The notebook changed: saved shortly
 pub fn ipynb_tab_mark_changed(t: &IpynbTab) {
-    t.dirty.set(1);
+    t.dirty.set(true);
     t.set_status(&tr_text("Modified"), false);
     let weak = t.weak();
     t.save_source.set(glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
@@ -214,7 +213,7 @@ fn set_path(t: &IpynbTab, path: &str) {
 /// Ask for a file name and write the notebook there; the tab edits that file
 /// from then on. False when cancelled.
 pub fn ipynb_save_as(t: &IpynbTab) -> bool {
-    if t.closed.get() != 0 {
+    if t.closed.get() {
         return false;
     }
     let local = std::path::Path::new(&t.dir.string().unwrap_or_default())
@@ -243,7 +242,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         let response = dlg.run(Some(entry.upcast_ref()), APP_RESPONSE_OK);
         text = entry.text().to_string();
         drop(dlg);
-        if response != APP_RESPONSE_OK || t.closed.get() != 0 {
+        if response != APP_RESPONSE_OK || t.closed.get() {
             return false;
         }
 
@@ -266,7 +265,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
             match file_save_text(path.as_bytes(), &doc_json(t)) {
                 Ok(()) => {
                     set_path(t, &path);
-                    t.dirty.set(0);
+                    t.dirty.set(false);
                     t.set_status(&tr_text("Saved"), false);
                     app_emit(t.app(), APP_EVENT_FILES_CHANGED);
                     return true;
@@ -281,7 +280,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
 /// Before closing: a notebook without a file and with changes asks to save
 /// them (Save As), drop them, or stay open (false)
 pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
-    if t.closed.get() != 0 || !t.path.is_none() || t.dirty.get() == 0 {
+    if t.closed.get() || !t.path.is_none() || !t.dirty.get() {
         return true;
     }
     let dlg = Dialog::new(
@@ -310,18 +309,18 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
     if response != APP_RESPONSE_NO {
         return false;
     }
-    t.dirty.set(0); // given up
+    t.dirty.set(false); // given up
     true
 }
 
 /// Whether the app may quit: every notebook without a file asked first
-pub fn ipynb_tab_confirm_quit(app: App) -> Gboolean {
+pub fn ipynb_tab_confirm_quit(app: App) -> bool {
     for page in app.ipynb_pages.snapshot() {
         if let Some(t) = tab_of_widget(&page) {
             if !ipynb_save_may_close(&t) {
-                return 0;
+                return false;
             }
         }
     }
-    1
+    true
 }

@@ -17,10 +17,6 @@ use gtk4::prelude::*;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const PAGE_KEY: &str = "lookin-welcome-tab";
 use crate::core::app_paths::APP_NAME;
 
@@ -395,13 +391,13 @@ pub fn welcome_tab_show(app: App) {
     focus_route::focus_page(app, &page);
 }
 
-pub fn welcome_tab_close_shown(app: App) -> Gboolean {
-    let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return FALSE };
+pub fn welcome_tab_close_shown(app: App) -> bool {
+    let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
-        return FALSE;
+        return false;
     }
     close_page(app);
-    TRUE
+    true
 }
 
 pub fn welcome_tab_workspace_hidden(app: App, ws: &VirtualLayout) {

@@ -203,7 +203,7 @@ pub(crate) fn size_text(size: i64) -> Vec<u8> {
     }
 }
 
-/// TRUE if the first bytes are an OpenDocument package (mimetype entry
+/// true if the first bytes are an OpenDocument package (mimetype entry
 /// first); the bytes hold NULs, so no string search
 pub(crate) fn is_opendocument(input: &Input) -> bool {
     input.head.windows(34).any(|w| w == b"application/vnd.oasis.opendocument")
@@ -729,18 +729,18 @@ fn builder_for(kind: c_int) -> Option<BuildFn> {
     })
 }
 
-/// TRUE if kind has a structured preview
+/// true if kind has a structured preview
 pub fn preview_format_has_builder(kind: c_int) -> bool {
     builder_for(kind).is_some() || data_builder_for(kind).is_some()
 }
 
-/// TRUE if kind has a preview of its source (raw), not only rendered
+/// true if kind has a preview of its source (raw), not only rendered
 pub fn preview_format_has_raw_builder(kind: c_int) -> bool {
     // Word and OpenDocument text: pages / text
     data_tree_builder_for(kind).is_some() || kind == kind::DOCUMENT || kind == kind::OLE
 }
 
-/// TRUE if the builder of input reads the whole file at input.path (not
+/// true if the builder of input reads the whole file at input.path (not
 /// only its text)
 pub fn preview_format_reads_file(input: &PreviewInput) -> bool {
     let cut = input.text.is_none() || input.text_truncated;

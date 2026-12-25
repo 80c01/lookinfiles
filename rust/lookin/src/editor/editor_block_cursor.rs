@@ -14,7 +14,6 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_modes_private::{mode_state, with_state};
 use crate::editor::editor_view::editor_view_queue_revalidate;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4 as gtk;
@@ -54,10 +53,10 @@ fn hide_eol_box(tab: &Tab) {
     }
 }
 
-/// Place the line-end box at the cursor (hidden mid-line); TRUE if shown
+/// Place the line-end box at the cursor (hidden mid-line); true if shown
 fn place_eol_box(tab: &Tab) -> bool {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return false };
-    let Some(on) = with_state(tab, |st| st.emacs_block_on != 0) else { return false };
+    let Some(on) = with_state(tab, |st| st.emacs_block_on) else { return false };
     let passive = tab.view_passive.get();
     let it = b.iter_at_mark(&b.get_insert());
     if !on || passive || (!it.is_end() && !it.ends_line()) {
@@ -123,7 +122,7 @@ fn settle(tab: &Tab) {
 
 fn block_cursor_update(tab: &Tab) {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
-    let Some(on) = with_state(tab, |st| st.emacs_block_on != 0) else { return };
+    let Some(on) = with_state(tab, |st| st.emacs_block_on) else { return };
     // The tag is the buffer's: drawn by the view of a split file that has the cursor
     if tab.view_passive.get() {
         hide_eol_box(tab);
@@ -178,8 +177,8 @@ fn watch_vadjustment(view: &gtk::TextView) {
     }
 }
 
-/// Draw an Emacs block cursor in the tab (TRUE) or GTK's thin caret (FALSE)
-pub fn emacs_block_cursor_set(tab: &Tab, on: Gboolean) {
+/// Draw an Emacs block cursor in the tab (true) or GTK's thin caret (false)
+pub fn emacs_block_cursor_set(tab: &Tab, on: bool) {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
     if mode_state(tab).is_none() {
         return;
@@ -223,7 +222,7 @@ pub fn emacs_block_cursor_set(tab: &Tab, on: Gboolean) {
         with_state(tab, |st| st.emacs_block_view = Some(drawn));
     }
     with_state(tab, |st| st.emacs_block_on = on);
-    if on != 0 {
+    if on {
         view.add_css_class("emacs-block-cursor");
     } else {
         view.remove_css_class("emacs-block-cursor");

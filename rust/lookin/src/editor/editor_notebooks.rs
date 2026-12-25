@@ -18,7 +18,6 @@ use crate::editor::editor_defs::{
 };
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
@@ -876,15 +875,15 @@ pub fn move_other_pages(app: App, dedicated: bool) {
     }
 }
 
-pub fn editor_move_other_pages(app: App, dedicated: Gboolean) {
-    move_other_pages(app, dedicated != FALSE);
+pub fn editor_move_other_pages(app: App, dedicated: bool) {
+    move_other_pages(app, dedicated);
 }
 
-pub fn editor_has_dockable_tabs(app: App) -> Gboolean {
+pub fn editor_has_dockable_tabs(app: App) -> bool {
     if !app.editors.borrow().is_empty() {
-        return TRUE;
+        return true;
     }
-    (!other_pages(app, true).is_empty() || !other_pages(app, false).is_empty()) as Gboolean
+    !other_pages(app, true).is_empty() || !other_pages(app, false).is_empty()
 }
 
 /// Move child, a page that is not an editor tab, in direction dir; false

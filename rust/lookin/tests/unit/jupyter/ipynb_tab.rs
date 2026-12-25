@@ -274,7 +274,7 @@ fn cells() {
     let b = view_of(&t, 3).buffer();
     b.insert(&mut b.start_iter(), "z = 3\n");
     assert_eq!(String::from_utf8(t.doc.borrow().source(3).to_vec()).unwrap(), "z = 3\nx = 1\ny = 2");
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert_eq!(label_text(t.status.w()), "Modified");
     // A cell inserted: built again once idle, the new cell current
     ipynb_tab_insert_cell(&t, 1, IPYNB_CELL_MARKDOWN);
@@ -328,21 +328,21 @@ fn keys() {
     spin(30);
     assert_eq!(t.current.get(), 1);
     // Ctrl+K Ctrl+O: the headings; Ctrl+K then another key: that key
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    assert!(!ipynb_tagbar_shown(&t));
     assert!(send_key(root(&t), true, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
-    assert!(t.chord_k.get() != 0);
+    assert!(t.chord_k.get());
     assert!(send_key(root(&t), true, gd::GDK_KEY_O, gd::GDK_CONTROL_MASK));
-    assert_eq!(t.chord_k.get(), 0);
-    assert!(ipynb_tagbar_shown(&t) != 0);
+    assert!(!t.chord_k.get());
+    assert!(ipynb_tagbar_shown(&t));
     assert!(send_key(root(&t), true, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));
     assert!(!send_key(root(&t), true, gd::GDK_KEY_x, 0));
-    assert_eq!(t.chord_k.get(), 0);
-    assert!(ipynb_tagbar_shown(&t) != 0);
+    assert!(!t.chord_k.get());
+    assert!(ipynb_tagbar_shown(&t));
     // Other keys go on; a closed tab takes none
     assert!(!send_key(root(&t), true, gd::GDK_KEY_a, gd::GDK_ALT_MASK));
-    t.closed.set(1);
+    t.closed.set(true);
     assert!(!send_key(root(&t), true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
-    t.closed.set(0);
+    t.closed.set(false);
     teardown();
 }
 
@@ -390,16 +390,16 @@ fn untitled() {
     assert_eq!(nb.n_pages(), 3);
     assert!(Rc::ptr_eq(&tab_at(nb, 0), &t));
     // The tagbars
-    ipynb_tab_set_tagbar_shown(app, 1);
-    assert!(ipynb_tagbar_shown(&t) != 0);
+    ipynb_tab_set_tagbar_shown(app, true);
+    assert!(ipynb_tagbar_shown(&t));
     assert!(ipynb_tab_tagbar_list(root(&t).upcast_ref()).is_some());
     assert!(ipynb_tab_tagbar_list(&app.notebook.get().unwrap()).is_none());
-    ipynb_tab_set_tagbar_shown(app, 0);
-    assert_eq!(ipynb_tagbar_shown(&t), 0);
+    ipynb_tab_set_tagbar_shown(app, false);
+    assert!(!ipynb_tagbar_shown(&t));
     // Closing the page shown (nothing to save)
     nb.set_current_page(Some(1));
     spin(30);
-    assert!(ipynb_tab_close_shown(app) != 0);
+    assert!(ipynb_tab_close_shown(app));
     assert_calls("");
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(tab_at(nb, 0).name.string().as_deref(), Some("Untitled.ipynb"));
@@ -411,7 +411,7 @@ fn untitled() {
     assert!(ws.ipynb_pages.is_empty());
     spin(30);
     assert_eq!(app.ipynb_pages.len(), 0);
-    assert_eq!(ipynb_tab_close_shown(app), 0);
+    assert!(!ipynb_tab_close_shown(app));
     teardown();
 }
 
@@ -426,24 +426,24 @@ fn save() {
     assert_page_in(&t, &preview());
     // No focus in a tab: not this one's Ctrl+S
     WIN.with_borrow(|w| RootExt::set_focus(w.as_ref().unwrap(), None::<&Widget>));
-    assert_eq!(ipynb_tab_save_focused(app), 0);
+    assert!(!ipynb_tab_save_focused(app));
     let b = view_of(&t, 3).buffer();
     b.set_text("saved = 1");
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     view_of(&t, 3).grab_focus();
     spin(30);
-    assert!(ipynb_tab_save_focused(app) != 0);
-    assert_eq!(t.dirty.get(), 0);
+    assert!(ipynb_tab_save_focused(app));
+    assert!(!t.dirty.get());
     assert_eq!(label_text(t.status.w()), "Saved");
     let path = file_in("doc.ipynb");
     assert!(std::fs::read_to_string(&path).unwrap().contains("saved = 1"));
     // save_all: every tab's changes
     b.set_text("again = 2");
     ipynb_tab_save_all(app);
-    assert_eq!(t.dirty.get(), 0);
+    assert!(!t.dirty.get());
     assert!(std::fs::read_to_string(&path).unwrap().contains("again = 2"));
     // Closed with the focus in it: gone, found no more
-    assert!(ipynb_tab_close_shown(app) != 0);
+    assert!(ipynb_tab_close_shown(app));
     assert_calls("");
     assert!(find_tab(&path).is_none());
     assert_eq!(preview().n_pages(), 0);

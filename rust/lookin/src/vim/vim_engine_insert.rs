@@ -30,7 +30,7 @@ pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: c_int) {
 pub fn open_line(e: &VimEngine, below: bool) {
     let mut it = cursor(e);
     let line = it.line();
-    let ind = if e.opt.get().autoindent != 0 { line_indent_text(e, line) } else { Vec::new() };
+    let ind = if e.opt.get().autoindent { line_indent_text(e, line) } else { Vec::new() };
     e.ins_indented.set(!ind.is_empty());
     if below {
         line_end(&mut it);
@@ -258,7 +258,7 @@ fn soft_tab_width(e: &VimEngine) -> c_int {
 fn insert_soft_tab(e: &VimEngine) {
     let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
     let mut width = soft_tab_width(e);
-    if width <= 0 && e.opt.get().expandtab == 0 {
+    if width <= 0 && !e.opt.get().expandtab {
         insert_at_cursor(e, b"\t");
         return;
     }
@@ -276,7 +276,7 @@ fn insert_soft_tab(e: &VimEngine) {
             t.fwd();
             delete(e, &mut cur, &mut t);
         }
-        let text = if e.opt.get().expandtab != 0 { vec![b' '; (target - v).max(1) as usize] } else { b"\t".to_vec() };
+        let text = if e.opt.get().expandtab { vec![b' '; (target - v).max(1) as usize] } else { b"\t".to_vec() };
         let mut stack = e.replace_stack.borrow_mut();
         stack.extend_from_slice(&utf8(orig));
         stack.extend(std::iter::repeat_n(0x1, text.len() - 1));
@@ -284,7 +284,7 @@ fn insert_soft_tab(e: &VimEngine) {
         insert_at_cursor(e, &text);
         return;
     }
-    if e.opt.get().expandtab != 0 {
+    if e.opt.get().expandtab {
         insert_at_cursor(e, &vec![b' '; (target - v).max(0) as usize]);
         return;
     }
@@ -315,7 +315,7 @@ fn insert_soft_tab(e: &VimEngine) {
 
 /// Backspace over blanks with 'softtabstop': delete back to the previous
 /// soft tab column (stopping at text), padding with spaces when a tab went
-/// too far. FALSE when it does not apply (plain backspace).
+/// too far. false when it does not apply (plain backspace).
 fn delete_soft_tab(e: &VimEngine) -> bool {
     let width = soft_tab_width(e);
     let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
@@ -371,7 +371,7 @@ fn drop_auto_indent(e: &VimEngine) {
 }
 
 pub fn insert_newline(e: &VimEngine, indent: bool) {
-    let auto = indent && e.opt.get().autoindent != 0;
+    let auto = indent && e.opt.get().autoindent;
     let ind = if auto { line_indent_text(e, cursor_line(e)) } else { Vec::new() };
     drop_auto_indent(e);
     let mut cur = cursor(e);
@@ -406,7 +406,7 @@ fn wrap_typed(e: &VimEngine, k: u32) {
     let before = start.slice(&cur);
     let mut typed = before.clone();
     typed.extend_from_slice(&utf8(k));
-    let wrapped = wrap_line(&typed, &lead.next(o.autoindent != 0), o.textwidth, o.tabstop);
+    let wrapped = wrap_line(&typed, &lead.next(o.autoindent), o.textwidth, o.tabstop);
     if wrapped.len() < 2 {
         return;
     }
@@ -459,7 +459,7 @@ fn delete_typed(e: &VimEngine, mut s: It) {
     }
 }
 
-/// A key typed in Insert or Replace mode; FALSE: the text view handles it
+/// A key typed in Insert or Replace mode; false: the text view handles it
 pub fn insert_key(e: &VimEngine, k: u32) -> bool {
     let replaying = e.replaying.get() > 0;
     if e.ins_ctrl_v.get() {
@@ -548,7 +548,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             return true;
         }
         KEY_TAB => {
-            if e.opt.get().expandtab != 0 || soft_tab_width(e) > 0 || replaying {
+            if e.opt.get().expandtab || soft_tab_width(e) > 0 || replaying {
                 insert_soft_tab(e);
                 record_insert_key(e, k);
                 return true;

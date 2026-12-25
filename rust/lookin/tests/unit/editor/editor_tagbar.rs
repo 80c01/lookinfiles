@@ -39,7 +39,7 @@ use lookin::editor::editor_tagbar::{
     editor_tagbar_wrap,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -158,7 +158,7 @@ fn world_init(pref: bool) -> World {
     SYMBOLS_SEEN.set(0);
     let app = app_new();
     app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app.settings_update(|s| s.tagbar = pref as c_int);
+    app.settings_update(|s| s.tagbar = pref);
     app.editor_tagbar_width.set(200);
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.set_size_request(700, 600);
@@ -269,11 +269,11 @@ fn append_end(t: &Tab, text: &str) {
 }
 
 fn shown(t: &Tab) -> bool {
-    editor_tagbar_shown(&t.tab) != 0
+    editor_tagbar_shown(&t.tab)
 }
 
 fn available(t: &Tab) -> bool {
-    editor_tagbar_available(&t.tab) != 0
+    editor_tagbar_available(&t.tab)
 }
 
 fn toggle(app: App, t: &EditorTab, with_message: bool) {
@@ -322,17 +322,17 @@ fn show() {
     spin(30);
     assert!(focus_in(&w.win, list_of(&c)));
     check_calls("[layout][layout]");
-    assert_ne!(w.app.settings.get().tagbar, 0); // this tab only
-                                                // The preference: every tab, here and in another workspace
+    assert!(w.app.settings.get().tagbar); // this tab only
+                                          // The preference: every tab, here and in another workspace
     move_to_ws1(&w, &md);
-    editor_tagbar_set_shown(w.app, 0);
-    assert_eq!(w.app.settings.get().tagbar, 0);
+    editor_tagbar_set_shown(w.app, false);
+    assert!(!w.app.settings.get().tagbar);
     assert!(!shown(&c));
     assert!(!shown(&md));
     // A tab opened next: hidden
     let c2 = tab_init(&w, Some("/p/two.c"), "two.c", C_TEXT);
     assert!(!shown(&c2));
-    editor_tagbar_set_shown(w.app, 1);
+    editor_tagbar_set_shown(w.app, true);
     assert!(shown(&md));
     assert!(shown(&c2));
     assert!(!shown(&txt));
@@ -612,20 +612,20 @@ fn states() {
     let s0 = editor_tagbar_states_take(w.app);
     assert!(editor_tagbar_states_same(&s0, &s0));
     // Only the preference differs
-    w.app.settings_update(|s| s.tagbar = (w.app.settings.get().tagbar == 0) as c_int);
+    w.app.settings_update(|s| s.tagbar = !w.app.settings.get().tagbar);
     let pref = editor_tagbar_states_take(w.app);
     assert!(!editor_tagbar_states_same(&s0, &pref));
-    w.app.settings_update(|s| s.tagbar = (w.app.settings.get().tagbar == 0) as c_int);
+    w.app.settings_update(|s| s.tagbar = !w.app.settings.get().tagbar);
     toggle(w.app, &b.tab, false);
     toggle(w.app, &d.tab, false);
     let s1 = editor_tagbar_states_take(w.app);
     assert!(!editor_tagbar_states_same(&s0, &s1));
     // Back: the tabs and the preference
-    editor_tagbar_set_shown(w.app, 1);
+    editor_tagbar_set_shown(w.app, true);
     let s2 = editor_tagbar_states_take(w.app);
     assert!(!editor_tagbar_states_same(&s1, &s2)); // the preference
     editor_tagbar_states_restore(w.app, &s0);
-    assert_eq!(w.app.settings.get().tagbar, 0);
+    assert!(!w.app.settings.get().tagbar);
     assert!(!shown(&a));
     assert!(!shown(&b));
     assert!(!shown(&d));

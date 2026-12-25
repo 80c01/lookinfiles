@@ -7,7 +7,6 @@
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::glib::Gboolean;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -55,10 +54,10 @@ pub struct EmacsIsearchStep {
     pub query: String,
     pub ms: c_int,
     pub me: c_int,
-    pub has: Gboolean,
-    pub failing: Gboolean,
-    pub wrapped: Gboolean,
-    pub forward: Gboolean,
+    pub has: bool,
+    pub failing: bool,
+    pub wrapped: bool,
+    pub forward: bool,
 }
 
 /// EditorModeState: mode-specific data for one EditorTab, owned by the tab
@@ -68,7 +67,7 @@ pub struct EditorModeState {
     pub tab: std::rc::Weak<EditorTab>,
     pub app: Option<App>,
 
-    pub tags_initialized: Gboolean,
+    pub tags_initialized: bool,
 
     // --- Notepad UI & State ---
     pub np_box: Option<gtk4::Box>,
@@ -83,12 +82,12 @@ pub struct EditorModeState {
     pub np_save_entry: Option<gtk4::Entry>,
     pub np_goto_bar: Option<gtk4::Box>,
     pub np_goto_entry: Option<gtk4::Entry>,
-    pub np_chord_k: Gboolean,
+    pub np_chord_k: bool,
     pub np_ms: c_int,
     pub np_me: c_int,
     pub np_origin: c_int,
-    pub np_setting: Gboolean,
-    pub np_replacing: Gboolean,
+    pub np_setting: bool,
+    pub np_replacing: bool,
 
     // --- Emacs UI & State ---
     pub emacs_box: Option<gtk4::Box>,
@@ -106,23 +105,23 @@ pub struct EditorModeState {
 
     pub emacs_prefix: EmacsPrefix,
     pub emacs_mini_mode: EmacsMiniMode,
-    pub emacs_mark_active: Gboolean,
+    pub emacs_mark_active: bool,
     pub emacs_mark: Option<gtk4::TextMark>,
     pub emacs_last_search: Option<String>,
     pub emacs_last_regexp: Option<String>, // of C-M-s
-    pub emacs_is_regexp: Gboolean,
+    pub emacs_is_regexp: bool,
     pub emacs_is_base: c_int, // where an expression is looked for from, typed further
     pub emacs_qr_find: Option<String>,
     pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
     pub emacs_is_origin: c_int,
     pub emacs_is_ms: c_int,
     pub emacs_is_me: c_int,
-    pub emacs_is_has: Gboolean,
-    pub emacs_is_failing: Gboolean,
-    pub emacs_is_wrapped: Gboolean,
-    pub emacs_is_forward: Gboolean,
-    pub emacs_is_setting: Gboolean,
-    pub emacs_block_on: Gboolean,
+    pub emacs_is_has: bool,
+    pub emacs_is_failing: bool,
+    pub emacs_is_wrapped: bool,
+    pub emacs_is_forward: bool,
+    pub emacs_is_setting: bool,
+    pub emacs_block_on: bool,
     pub emacs_block_eol: Option<gtk4::Widget>,
     pub emacs_block_view: Option<gtk4::glib::WeakRef<gtk4::Widget>>, // forgotten when the view goes
     pub emacs_block_tick: c_uint,
@@ -130,15 +129,15 @@ pub struct EditorModeState {
     pub emacs_prompt_cb: EmacsPromptFunc,
     pub emacs_prompt_data: Option<String>,
     pub emacs_completions: Option<Vec<String>>,
-    pub emacs_complete_word: Gboolean,
-    pub emacs_universal_arg: Gboolean,
-    pub emacs_last_set_mark: Gboolean,
+    pub emacs_complete_word: bool,
+    pub emacs_universal_arg: bool,
+    pub emacs_last_set_mark: bool,
     pub emacs_recenter_step: c_int,
-    pub emacs_auto_revert: Gboolean,
+    pub emacs_auto_revert: bool,
 
     // --- Org-mode (editor_org.c) ---
     pub org_prefix: OrgPrefix,
-    pub org_revealing: Gboolean,
+    pub org_revealing: bool,
 
     // --- Vim UI & State ---
     pub vim_box: Option<gtk4::Box>,
@@ -154,10 +153,10 @@ pub struct EditorModeState {
 
     pub vim_sl_showcmd: Option<gtk4::Label>,
     pub vim: Option<std::rc::Rc<VimEngine>>,
-    pub vim_cl_setting: Gboolean,
-    pub vim_cl_ctrl_r: Gboolean,
-    pub vim_echo_sticky: Gboolean,
-    pub vim_ctrl_w: Gboolean,
+    pub vim_cl_setting: bool,
+    pub vim_cl_ctrl_r: bool,
+    pub vim_echo_sticky: bool,
+    pub vim_ctrl_w: bool,
     pub vim_hist_prefix: Option<String>,
     pub vim_wild_label: Option<gtk4::Label>,
     pub vim_wild: Option<Vec<Vec<u8>>>,
@@ -165,8 +164,8 @@ pub struct EditorModeState {
     pub vim_wild_at: usize,
     pub vim_wild_index: c_int,
     pub vim_wild_first: c_int,
-    pub vim_cursor_placed: Gboolean,
-    pub diag_shown: Gboolean,
+    pub vim_cursor_placed: bool,
+    pub diag_shown: bool,
 }
 
 /// The mode state of a tab, shared by its Ext slot and whoever uses it

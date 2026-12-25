@@ -135,7 +135,7 @@ fn sync_of(app: App) -> Option<Rc<PreviewSync>> {
     app.ext.get()
 }
 
-/// TRUE if app has the state of the sync (made on first use, until
+/// true if app has the state of the sync (made on first use, until
 /// preview_sync_free())
 pub fn preview_sync_made(app: App) -> bool {
     sync_of(app).is_some()

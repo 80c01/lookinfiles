@@ -194,7 +194,7 @@ fn make_pdf(
 fn world_new() -> World {
     let dir = tmp_dir("test-pdf-XXXXXX").to_str().unwrap().to_string();
     let app = app_new();
-    app.settings_update(|s| s.preview_tagbar = 1);
+    app.settings_update(|s| s.preview_tagbar = true);
     app.editor_tagbar_width.set(200);
     let win = Window::new();
     win.set_default_size(900, 600);
@@ -206,7 +206,7 @@ fn world_new() -> World {
     win.set_child(Some(&top));
     app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
     win.present();
-    preview_tagbar_set_shown(app, 1);
+    preview_tagbar_set_shown(app, true);
     STALE.set(0);
     spin(100);
     World { win, view, top, app, dir }

@@ -18,8 +18,6 @@ use crate::theme::theme_store::{
 use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
 /// The global stylesheet
@@ -76,8 +74,8 @@ pub extern "C" fn theme_reload() {
 
 /// At startup, before any widget: set the palette and fonts to the theme
 /// remembered in theme.ini (the default theme if it is missing or invalid;
-/// problems are reported on stderr). Returns TRUE for a dark theme.
-pub extern "C" fn theme_apply_saved() -> Gboolean {
+/// problems are reported on stderr). Returns true for a dark theme.
+pub fn theme_apply_saved() -> bool {
     let dir = theme_store_user_dir();
     let choice_path = theme_store_choice_path();
     let mut errors = Vec::new();
@@ -100,7 +98,7 @@ pub extern "C" fn theme_apply_saved() -> Gboolean {
     theme_store_apply_fonts(&fonts);
     let icons = theme_store_icon_set();
     icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
-    dark as Gboolean
+    dark
 }
 
 /// g_printerr() of a text

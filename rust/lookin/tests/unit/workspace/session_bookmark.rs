@@ -236,7 +236,7 @@ fn open_failures() {
     let path = session_snapshot_path(b"00ff").expect("snapshot path");
     std::fs::create_dir_all(Path::new(path.to_str().unwrap()).parent().unwrap()).unwrap();
     let mut s = Session::new();
-    s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, 0, 0, &[]);
+    s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, 0, &[]);
     assert!(session_save(&s, &path).is_ok());
     app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));

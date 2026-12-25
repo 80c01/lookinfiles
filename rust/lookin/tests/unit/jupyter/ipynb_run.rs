@@ -174,7 +174,7 @@ fn run() {
     ipynb_run_cell(&t, 0);
     assert!(t.kernel.borrow().is_some());
     assert_eq!(state_of(&t, 0, Some("waiting")), IPYNB_RUN_WAITING);
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     wait_idle(&t);
     assert_eq!(state_of(&t, 0, Some("✓")), IPYNB_RUN_OK);
     let json = json_of(&t);
@@ -267,7 +267,7 @@ fn kernels() {
     // R chosen: the notebook's kernel, started at once
     click(child(&menu, 1));
     assert_eq!(t.doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("ir"));
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert!(t.kernel.borrow().is_some());
     assert_eq!(label_text(t.kernel_state.w()), "Kernel starting…");
     assert!(!visible(ancestor::<Popover>(&menu).unwrap()));

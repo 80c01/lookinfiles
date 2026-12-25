@@ -4,7 +4,7 @@
 //! one shell command, and the command installing what is missing.
 
 use crate::gettext::{tr, N_};
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib::{self, cstring};
 use std::ffi::{c_int, CStr, CString};
 use std::ptr::{null, null_mut};
 
@@ -307,7 +307,7 @@ static CHECKS: &[Check] = &[
 ];
 
 extern "C" {
-    fn g_spawn_check_wait_status(status: c_int, error: *mut *mut std::ffi::c_void) -> Gboolean;
+    fn g_spawn_check_wait_status(status: c_int, error: *mut *mut std::ffi::c_void) -> bool;
 }
 
 /// G_SPAWN_STDOUT_TO_DEV_NULL, G_SPAWN_STDERR_TO_DEV_NULL
@@ -348,7 +348,7 @@ fn spawn_sync(argv: &[&[u8]], quiet: bool) -> Option<Spawned> {
             null_mut(),
         );
         let (out, err) = (glib::take(out.cast()), glib::take(err.cast()));
-        (ok != 0).then(|| Spawned { out, err, success: g_spawn_check_wait_status(status, null_mut()) != 0 })
+        (ok != 0).then(|| Spawned { out, err, success: g_spawn_check_wait_status(status, null_mut()) })
     }
 }
 

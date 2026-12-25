@@ -26,7 +26,6 @@ use crate::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
 use crate::git::git_tab::git_tab_show_history;
-use crate::glib::FALSE;
 use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::diff_tab::{
     diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare, diff_tab_selected_for_compare,
@@ -231,7 +230,7 @@ fn fill_entry_menu(m: &Menu, row: &RowObj) {
         } else {
             menu_item(m, &tr_text("Open With Default App"), None, Action::OpenDefaultApp);
         }
-        if browser_available() != FALSE && is_html_file(&row.name_bytes()) {
+        if browser_available() && is_html_file(&row.name_bytes()) {
             menu_item(m, &tr_text("Open in Browser Tab"), None, Action::OpenBrowser);
         }
     } else {

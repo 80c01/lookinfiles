@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_paths::app_config_path;
-use crate::glib::{self, cstring, Gboolean, KeyFile};
+use crate::glib::{self, cstring, KeyFile};
 use crate::workspace::layout_store::SavedLayout;
 use std::ffi::{c_int, CStr, CString};
 
@@ -17,7 +17,7 @@ pub struct SessionWorkspace {
     pub dir: CString,
     pub expanded: Vec<CString>,
     pub selected: Option<CString>,
-    pub show_hidden: Gboolean,
+    pub show_hidden: bool,
     pub sort_mode: c_int,
     pub view: c_int,
     pub tabs: Vec<CString>,
@@ -56,7 +56,7 @@ impl Session {
         dir: &[u8],
         expanded: &[&[u8]],
         selected: Option<&[u8]>,
-        show_hidden: Gboolean,
+        show_hidden: bool,
         sort_mode: c_int,
         tabs: &[&[u8]],
     ) -> &mut SessionWorkspace {
@@ -114,7 +114,7 @@ pub fn session_load(path: &CStr) -> Option<Session> {
             &dir,
             &[],
             selected.as_deref(),
-            kf.boolean(g, c"hidden").unwrap_or(false) as Gboolean,
+            kf.boolean(g, c"hidden").unwrap_or(false),
             kf.integer(g, c"sort").unwrap_or(0),
             &[],
         );
@@ -154,7 +154,7 @@ pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::g
         kf.set_string(g, c"dir", &ws.dir);
         kf.set_strings(g, c"expanded", &ws.expanded);
         set(c"selected", &ws.selected);
-        kf.set_boolean(g, c"hidden", ws.show_hidden != 0);
+        kf.set_boolean(g, c"hidden", ws.show_hidden);
         kf.set_integer(g, c"sort", ws.sort_mode);
         if ws.view != 0 {
             kf.set_integer(g, c"view", ws.view);

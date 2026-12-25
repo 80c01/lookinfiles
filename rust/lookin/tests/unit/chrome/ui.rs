@@ -117,7 +117,7 @@ fn teardown() {
 }
 
 fn key(app: App, keyval: i32, state: u32) -> bool {
-    on_window_key_press(app, keyval as u32, state) != 0
+    on_window_key_press(app, keyval as u32, state)
 }
 
 fn layout() {
@@ -158,7 +158,7 @@ fn layout() {
     assert!(!key(app, gdk::GDK_KEY_l, gdk::GDK_CONTROL_MASK));
     assert_eq!(CHANGED.get(), 2);
     // The idle restoring the shares: once
-    assert!(layout_position_idle(app) == 0);
+    assert!(!layout_position_idle(app));
     assert_eq!(REBUILT.get(), 5);
     teardown();
 }
@@ -212,7 +212,7 @@ fn quit() {
     let session = Path::new(&session);
     let _ = std::fs::remove_file(session);
     // No unsaved change: confirmed, the session saved
-    assert!(ui_confirm_quit(app) != 0);
+    assert!(ui_confirm_quit(app));
     assert!(session.exists());
     // Ctrl+Q: taken; a loop that does not run is left alone
     let main_loop = glib::MainLoop::new(None, false);
@@ -266,17 +266,17 @@ fn unsaved() {
 
     // Saved: no question
     buffer.set_modified(false);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (true, 0));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (true, 0));
     // Modified, in the workspace shown: Cancel keeps the application and the workspace
     buffer.set_modified(true);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 0)).1, 1);
     assert_eq!(app.num_workspaces.get(), 2);
     // The same in a workspace not shown
     app.editors.borrow_mut().clear();
     app.workspaces[1].editors.borrow_mut().push(tab.clone());
     assert_eq!(app.workspace_tabs(1).len(), 1);
-    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || ui_confirm_quit(app)), (false, 1));
     assert_eq!(cancelling(app, || workspace_remove(app, 1)).1, 1);
     assert_eq!(app.num_workspaces.get(), 2);
 

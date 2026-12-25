@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_outline_tree::{code_outline_markdown, CodeOutlineEntry};
-use crate::glib::Gboolean;
 use crate::jupyter::ipynb_doc::IpynbDoc;
 use std::ffi::{c_int, c_uint};
 
@@ -34,12 +33,11 @@ pub fn ipynb_outline_headings(doc: Option<&IpynbDoc>) -> Vec<CodeOutlineEntry> {
 }
 
 /// Whether two outlines show the same headings
-pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> Gboolean {
-    (a.len() == b.len()
+pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> bool {
+    a.len() == b.len()
         && a.iter()
             .zip(b)
-            .all(|(x, y)| x.level == y.level && x.line == y.line && x.column == y.column && x.name == y.name))
-        as Gboolean
+            .all(|(x, y)| x.level == y.level && x.line == y.line && x.column == y.column && x.name == y.name)
 }
 
 /// The level of the first heading of the cell at index (0: none, or not
@@ -74,17 +72,17 @@ pub fn ipynb_outline_section_end(levels: &[c_uint], index: c_uint) -> c_uint {
 
 /// Which cells the collapsed headings hide (levels, collapsed and hidden
 /// of the same length)
-pub fn ipynb_outline_hidden(levels: &[c_uint], collapsed: &[Gboolean], hidden: &mut [Gboolean]) {
+pub fn ipynb_outline_hidden(levels: &[c_uint], collapsed: &[bool], hidden: &mut [bool]) {
     let mut i = 0;
     while i < levels.len() {
-        hidden[i] = 0;
-        if levels[i] == 0 || collapsed[i] == 0 {
+        hidden[i] = false;
+        if levels[i] == 0 || !collapsed[i] {
             i += 1;
             continue;
         }
         let end = section_end(levels, i);
         for h in &mut hidden[i + 1..end] {
-            *h = 1;
+            *h = true;
         }
         i = end;
     }

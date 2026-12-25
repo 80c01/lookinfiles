@@ -5,7 +5,6 @@
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
-use crate::glib::FALSE;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
 use std::ffi::c_int;
@@ -39,7 +38,7 @@ pub fn move_step(tab: &Tab, step: MovementStep, by: c_int) {
 
 /// A long move leaves the mark where it started, unless a region is active
 pub fn leave_mark(tab: &Tab, from: &TextIter) {
-    if get(tab, |s| s.emacs_mark_active == FALSE) {
+    if get(tab, |s| !s.emacs_mark_active) {
         set_mark(tab, from);
         emacs_echo(tab, "Mark set");
     }

@@ -29,7 +29,7 @@ use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_sta
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstring, Gboolean, FALSE, TRUE};
+use crate::glib::cstring;
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
@@ -123,7 +123,7 @@ impl<'a> Np<'a> {
 
     fn status(&self, msg: &str) {
         let Some(label) = self.widget::<Label>(|s| s.np_status_label.clone().map(Cast::upcast)) else { return };
-        self.set(|s| s.diag_shown = FALSE);
+        self.set(|s| s.diag_shown = false);
         editor_info_clear_diag_classes(label.upcast_ref());
         label.set_text(msg);
     }
@@ -242,7 +242,7 @@ fn find_again(np: Np, forward: bool) -> bool {
 
 /// Typing in the find entry: first match from where the search started
 fn on_find_changed(np: Np) {
-    if np.get(|s| s.np_setting) != FALSE || !np.find_open() {
+    if np.get(|s| s.np_setting) || !np.find_open() {
         return;
     }
     let b = np.buffer();
@@ -262,7 +262,7 @@ fn on_find_changed(np: Np) {
 /// The text changed under the bar (typing in the view): tags again
 fn on_np_buffer_changed(tab: &Tab) {
     let Some(np) = Np::of(tab) else { return };
-    if np.get(|s| s.np_replacing) != FALSE || !np.find_open() {
+    if np.get(|s| s.np_replacing) || !np.find_open() {
         return;
     }
     np.set_match(-1, -1);
@@ -289,12 +289,12 @@ fn on_replace(np: Np) {
     };
     let r = np.widget::<Entry>(|s| s.np_replace_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let b = np.buffer();
-    np.set(|s| s.np_replacing = TRUE);
+    np.set(|s| s.np_replacing = true);
     b.begin_user_action();
     b.delete(&mut s, &mut e);
     b.insert(&mut s, &r);
     b.end_user_action();
-    np.set(|s| s.np_replacing = FALSE);
+    np.set(|s| s.np_replacing = false);
     np.set_match(-1, -1);
     b.place_cursor(&s);
     if search_from(np, &s, true) {
@@ -310,7 +310,7 @@ fn on_replace_all(np: Np) {
     let r = np.widget::<Entry>(|s| s.np_replace_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let b = np.buffer();
     let mut count: c_int = 0;
-    np.set(|s| s.np_replacing = TRUE);
+    np.set(|s| s.np_replacing = true);
     b.begin_user_action();
     let mut it = b.start_iter();
     while let Some((mut s, mut e)) = it.forward_search(&q, flags(), None) {
@@ -320,7 +320,7 @@ fn on_replace_all(np: Np) {
         count += 1;
     }
     b.end_user_action();
-    np.set(|s| s.np_replacing = FALSE);
+    np.set(|s| s.np_replacing = false);
     np.set_match(-1, -1);
     highlight(np);
     if count == 0 {
@@ -331,9 +331,9 @@ fn on_replace_all(np: Np) {
     }
 }
 
-pub fn notepad_show_find(tab: &Tab, is_replace: Gboolean) {
+pub fn notepad_show_find(tab: &Tab, is_replace: bool) {
     if let Some(np) = Np::of(tab) {
-        show_find(np, is_replace != FALSE);
+        show_find(np, is_replace);
     }
 }
 
@@ -350,9 +350,9 @@ fn show_find(np: Np, is_replace: bool) {
     // A selection on one line becomes the text to find
     if sel.is_some() && s.line() == e.line() && e.offset() - s.offset() <= 200 {
         let text = b.text(&s, &e, false);
-        np.set(|st| st.np_setting = TRUE);
+        np.set(|st| st.np_setting = true);
         entry.set_text(&text);
-        np.set(|st| st.np_setting = FALSE);
+        np.set(|st| st.np_setting = false);
     }
     for (bar, visible) in [
         (np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), false),
@@ -807,16 +807,16 @@ fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
     keyval == key(lower) || keyval == key(upper)
 }
 
-/// The keys of Notepad mode; TRUE when taken
-pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+/// The keys of Notepad mode; true when taken
+pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let np = Np { tab };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let Some(app) = tab.app.get() else { return FALSE };
+    let Some(app) = tab.app.get() else { return false };
 
-    if np.get(|s| s.np_chord_k) != FALSE && !is_modifier_keyval(keyval) {
+    if np.get(|s| s.np_chord_k) && !is_modifier_keyval(keyval) {
         // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar
-        np.set(|s| s.np_chord_k = FALSE);
+        np.set(|s| s.np_chord_k = false);
         np.status("");
         if ctrl && letter(keyval, gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
             code_help_show(app, tab);
@@ -829,20 +829,20 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean 
         } else {
             np.status("Ctrl+K: no command for this key");
         }
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
         show_find(np, false);
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_h, gdk::GDK_KEY_H) {
         show_find(np, true);
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F6) && !ctrl {
         // F6 / Shift+F6: next / previous panel
         app_emit(app, if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F3) && !ctrl {
         // F3 / Shift+F3: next / previous match; nothing to find yet opens the bar
@@ -851,7 +851,7 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean 
         } else {
             find_again(np, !shift);
         }
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
@@ -859,25 +859,25 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean 
         } else {
             notepad_show_save_as(tab);
         }
-        return TRUE;
+        return true;
     }
     if ctrl && shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         notepad_show_save_as(tab);
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
         show_goto(np);
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_z, gdk::GDK_KEY_Z) {
         np.buffer().undo();
-        return TRUE;
+        return true;
     }
     if (ctrl && !shift && letter(keyval, gdk::GDK_KEY_y, gdk::GDK_KEY_Y))
         || (ctrl && shift && letter(keyval, gdk::GDK_KEY_z, gdk::GDK_KEY_Z))
     {
         np.buffer().redo();
-        return TRUE;
+        return true;
     }
     let aligns = [
         (gdk::GDK_KEY_l, gdk::GDK_KEY_L, gtk::GTK_JUSTIFY_LEFT),
@@ -888,51 +888,51 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean 
     for (lower, upper, just) in aligns {
         if ctrl && !shift && letter(keyval, lower, upper) {
             editor_mode_align_text(tab, just, 80);
-            return TRUE;
+            return true;
         }
     }
     // Code navigation (VS Code keys)
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if ctrl && !shift && !alt && letter(keyval, gdk::GDK_KEY_k, gdk::GDK_KEY_K) {
-        np.set(|s| s.np_chord_k = TRUE);
+        np.set(|s| s.np_chord_k = true);
         np.status("Ctrl+K was pressed: waiting for the second key");
-        return TRUE;
+        return true;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
         code_symbols_show(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     if ctrl && alt && !shift && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
         code_workspace_symbols_show(app, Some(tab), message_fn());
-        return TRUE;
+        return true;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_m, gdk::GDK_KEY_M) {
         code_problems_show(app, tab);
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F8) && !ctrl && !alt {
         code_problems_step(app, tab, !shift, message_fn());
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F2) && shift && !ctrl && !alt {
         code_rename_start(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     if shift && alt && !ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
         code_actions_format(app, tab, false, message_fn()); // the selection, else the file
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_period) {
         code_actions_show(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     // Whole lines, as in VS Code: Ctrl+/ comment, Alt+Up / Down move,
     // Shift+Alt+Up / Down copy, Ctrl+Shift+K delete
     if ctrl && !alt && (keyval == key(gdk::GDK_KEY_slash) || keyval == key(gdk::GDK_KEY_KP_Divide)) {
-        if editor_lines_toggle_comment(tab) == FALSE {
+        if !editor_lines_toggle_comment(tab) {
             mode_message(tab, &tr("No comments known for this file type"));
         }
-        return TRUE;
+        return true;
     }
     if alt
         && !ctrl
@@ -947,45 +947,45 @@ pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean 
         } else {
             editor_lines_move(tab, dir);
         }
-        return TRUE;
+        return true;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_k, gdk::GDK_KEY_K) {
         editor_lines_delete(tab);
-        return TRUE;
+        return true;
     }
     if ctrl && shift && !alt && keyval == key(gdk::GDK_KEY_space) {
         code_help_signature(app, tab);
-        return TRUE;
+        return true;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_space) {
         code_complete_trigger(app, tab);
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && !ctrl && !alt {
         code_refs_find(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F12) && !shift && !alt {
         code_nav_goto_definition(app, tab, ctrl, message_fn());
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && ctrl && !alt {
         code_goto_implementation(app, tab, false, message_fn());
-        return TRUE;
+        return true;
     }
     if ctrl && alt && !shift && (keyval == key(gdk::GDK_KEY_minus) || keyval == key(gdk::GDK_KEY_KP_Subtract)) {
         code_nav_back(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     if ctrl && shift && !alt && (keyval == key(gdk::GDK_KEY_underscore) || keyval == key(gdk::GDK_KEY_minus)) {
         code_nav_forward(app, tab, message_fn());
-        return TRUE;
+        return true;
     }
     if keyval == key(gdk::GDK_KEY_Escape) {
         hide_find(np);
         hide_goto(np);
         hide_save_as(np);
-        return TRUE;
+        return true;
     }
-    FALSE
+    false
 }

@@ -117,7 +117,7 @@ pub fn remote_mounts_owner(path: &[u8]) -> c_int {
     }
 }
 
-/// Run an unmount command quietly; TRUE when it succeeded
+/// Run an unmount command quietly; true when it succeeded
 fn run_quiet(argv: &[&[u8]]) -> bool {
     use std::process::{Command, Stdio};
     let arg = |a: &[u8]| glib::path_from_bytes(a).into_os_string();

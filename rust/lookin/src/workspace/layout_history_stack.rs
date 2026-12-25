@@ -164,27 +164,27 @@ pub fn layout_history_same_panels(a: Option<&SavedLayout>, b: Option<&SavedLayou
     {
         return false;
     }
-    let center_vis = a.preview_vis != 0 || a.editor_dedicated != 0;
-    if a.files_vis != 0 && (center_vis || a.term_vis != 0) && !same_frac(a.main_frac, b.main_frac) {
+    let center_vis = a.preview_vis || a.editor_dedicated;
+    if a.files_vis && (center_vis || a.term_vis) && !same_frac(a.main_frac, b.main_frac) {
         return false;
     }
-    if center_vis && a.term_vis != 0 && !same_frac(a.right_frac, b.right_frac) {
+    if center_vis && a.term_vis && !same_frac(a.right_frac, b.right_frac) {
         return false;
     }
-    if a.preview_vis != 0
-        && a.editor_dedicated != 0
+    if a.preview_vis
+        && a.editor_dedicated
         && (a.editor_left != b.editor_left || !same_frac(a.editor_frac, b.editor_frac))
     {
         return false;
     }
-    if a.term_vis != 0
+    if a.term_vis
         && !same_text(a.terminals.to_bytes(), b.terminals.to_bytes(), term_layout_parse, |x, y| {
             same_term_tree(Some(x), Some(y))
         })
     {
         return false;
     }
-    if a.editor_dedicated != 0
+    if a.editor_dedicated
         && !same_text(a.editor_splits.to_bytes(), b.editor_splits.to_bytes(), tab_tree_parse, |x, y| {
             same_tab_tree(Some(x), Some(y))
         })
@@ -194,11 +194,11 @@ pub fn layout_history_same_panels(a: Option<&SavedLayout>, b: Option<&SavedLayou
     if a.tagbars != b.tagbars {
         return false;
     }
-    if a.tagbars != 0 {
+    if a.tagbars {
         if a.preview_tagbar != b.preview_tagbar || a.tagbar_width != b.tagbar_width {
             return false;
         }
-        if (a.editor_tagbar_as_is == 0 || b.editor_tagbar_as_is == 0) && a.editor_tagbar != b.editor_tagbar {
+        if (!a.editor_tagbar_as_is || !b.editor_tagbar_as_is) && a.editor_tagbar != b.editor_tagbar {
             return false;
         }
     }

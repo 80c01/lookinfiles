@@ -308,7 +308,7 @@ fn check_case() {
     q.before = 0;
     q.content = dup("(");
     assert_eq!(check(&q), None); // literal
-    q.content_opts.regex = 1;
+    q.content_opts.regex = true;
     let why = check(&q);
     assert!(why.is_some());
     clear(&mut q);

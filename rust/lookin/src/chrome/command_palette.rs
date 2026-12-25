@@ -48,10 +48,6 @@ use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
 use crate::core::app_types::EDITOR_MODE_NOTEPAD;
@@ -107,12 +103,12 @@ fn c_references(a: App, t: &Tab) {
     code_refs_find(a, t, MSG);
 }
 fn c_expand(_a: App, t: &Tab) {
-    if editor_expand_run(t, TRUE, 1) == FALSE {
+    if !editor_expand_run(t, true, 1) {
         msg(t, &tr("No larger selection"));
     }
 }
 fn c_shrink(_a: App, t: &Tab) {
-    if editor_expand_run(t, FALSE, 1) == FALSE {
+    if !editor_expand_run(t, false, 1) {
         msg(t, &tr("No smaller selection"));
     }
 }
@@ -123,7 +119,7 @@ fn c_type_definition(a: App, t: &Tab) {
     code_goto_implementation(a, t, true, MSG);
 }
 fn fold(t: &Tab, action: c_int) {
-    if editor_fold_run(t, action) == FALSE {
+    if !editor_fold_run(t, action) {
         msg(t, &tr("No fold here"));
     }
 }
@@ -170,7 +166,7 @@ fn c_tagbar(a: App, t: &Tab) {
     editor_tagbar_toggle(a, t, MSG);
 }
 fn c_comment(_a: App, t: &Tab) {
-    if editor_lines_toggle_comment(t) == FALSE {
+    if !editor_lines_toggle_comment(t) {
         msg(t, &tr("No comments known for this file type"));
     }
 }
@@ -190,10 +186,10 @@ fn c_delete_line(_a: App, t: &Tab) {
     editor_lines_delete(t);
 }
 fn c_indent(_a: App, t: &Tab) {
-    editor_mode_indent_selection(t, FALSE);
+    editor_mode_indent_selection(t, false);
 }
 fn c_unindent(_a: App, t: &Tab) {
-    editor_mode_indent_selection(t, TRUE);
+    editor_mode_indent_selection(t, true);
 }
 fn c_upper(_a: App, t: &Tab) {
     editor_mode_change_case(t, CASE_UPPER);
@@ -244,7 +240,7 @@ fn c_task_choose(a: App) {
     task_run_choose(a);
 }
 fn c_task_stop(a: App) {
-    if task_run_stop(a) == FALSE {
+    if !task_run_stop(a) {
         notice(a, Some(tr("No task is running").to_bytes()), false);
     }
 }

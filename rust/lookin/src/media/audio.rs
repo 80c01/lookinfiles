@@ -563,7 +563,7 @@ pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     cancel_preview(app);
 
     // SAFETY: app is an AppData
-    if preview_state_raw(app) != 0 {
+    if preview_state_raw(app) {
         render_audio_raw(app, name, full);
         return;
     }

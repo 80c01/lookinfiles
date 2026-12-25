@@ -12,7 +12,6 @@ use crate::support::app::{new_notebook, new_window, notebook, spin};
 use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, click, click_of, has_label, nth, release, render, sensitive, tooltip};
 use crate::support::{setenv, Suite};
-use glib::ffi as gffi;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
@@ -158,7 +157,7 @@ fn finish(page: &Widget, success: bool, status: c_int, stopped: bool, usec: i64,
 }
 
 fn step(app: App, forward: bool) -> bool {
-    task_page_step(app, forward as gffi::gboolean) != 0
+    task_page_step(app, forward)
 }
 
 fn insert_line(buf: &gtk4::TextBuffer) -> c_int {
@@ -166,7 +165,7 @@ fn insert_line(buf: &gtk4::TextBuffer) -> c_int {
 }
 
 fn close_shown(app: App) -> bool {
-    task_page_close_shown(app) != 0
+    task_page_close_shown(app)
 }
 
 fn middle_release(label: Option<Widget>) {

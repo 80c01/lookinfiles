@@ -17,7 +17,6 @@ use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::set_rust_data;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
@@ -119,7 +118,7 @@ fn state(app: App) -> Option<Rc<PreviewTagbar>> {
     app.ext.with(|t: &TagbarRef| t.0.upgrade())
 }
 
-/// TRUE if app has a tagbar (preview_tagbar_wrap(), the preview alive)
+/// true if app has a tagbar (preview_tagbar_wrap(), the preview alive)
 pub fn preview_tagbar_made(app: App) -> bool {
     state(app).is_some()
 }
@@ -312,7 +311,7 @@ impl PreviewTagbar {
             self.focus_view();
         }
         if save {
-            self.app.settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
+            self.app.settings_update(|s| s.preview_tagbar = self.wanted.get());
             save_setting(self.app);
         }
         app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
@@ -404,7 +403,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
         jump_line: Cell::new(-1),
         jump_owner: RefCell::new(None),
         chord_k: Cell::new(false),
-        wanted: Cell::new(app.settings.get().preview_tagbar != 0),
+        wanted: Cell::new(app.settings.get().preview_tagbar),
         me: me.clone(),
     });
     let weak = Rc::downgrade(&pt);
@@ -439,31 +438,31 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
 }
 
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
-/// current workspace, and save it as the preference. TRUE when the key was
+/// current workspace, and save it as the preference. true when the key was
 /// taken.
-pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gboolean {
-    let Some(pt) = state(app) else { return FALSE };
+pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> bool {
+    let Some(pt) = state(app) else { return false };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
     if pt.chord_k.get() {
         // Shift, Control... alone keep the chord waiting
         if (KEY_SHIFT_L..=KEY_HYPER_R).contains(&keyval) {
-            return FALSE;
+            return false;
         }
         pt.chord_k.set(false);
         if mods == GDK_CONTROL_MASK && (keyval == KEY_O || keyval == KEY_O_UPPER) {
             pt.toggle(true);
         }
-        return TRUE;
+        return true;
     }
     if mods == GDK_CONTROL_MASK && (keyval == KEY_K || keyval == KEY_K_UPPER) {
         pt.chord_k.set(true);
-        return TRUE;
+        return true;
     }
     if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NAV_PREFIX_NONE {
         pt.toggle(true);
-        return TRUE;
+        return true;
     }
-    FALSE
+    false
 }
 
 /// Headings that are not tagged in the buffer, or symbols (level 0): listed
@@ -492,38 +491,38 @@ pub fn preview_tagbar_toggle(app: App) {
 }
 
 /// Whether the preview has headings or symbols to list
-pub fn preview_tagbar_available(app: App) -> Gboolean {
-    let Some(pt) = state(app) else { return FALSE };
+pub fn preview_tagbar_available(app: App) -> bool {
+    let Some(pt) = state(app) else { return false };
     if pt.pane().shown() {
-        return TRUE;
+        return true;
     }
-    (!pt.collect_entries().is_empty()) as Gboolean
+    !pt.collect_entries().is_empty()
 }
 
 /// Whether the tagbar shows
-pub fn preview_tagbar_shown(app: App) -> Gboolean {
-    state(app).is_some_and(|pt| pt.pane().shown()) as Gboolean
+pub fn preview_tagbar_shown(app: App) -> bool {
+    state(app).is_some_and(|pt| pt.pane().shown())
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
-pub fn preview_tagbar_set_shown(app: App, shown: Gboolean) {
+pub fn preview_tagbar_set_shown(app: App, shown: bool) {
     app.settings_update(|s| s.preview_tagbar = shown);
     preview_tagbar_set_wanted(app, shown);
 }
 
 /// Turn it on or off in the current workspace only (preference unchanged)
-pub fn preview_tagbar_set_wanted(app: App, shown: Gboolean) {
+pub fn preview_tagbar_set_wanted(app: App, shown: bool) {
     if let Some(pt) = state(app) {
-        pt.set_wanted(shown != 0);
+        pt.set_wanted(shown);
     }
 }
 
 /// Whether it is on in the current workspace
-pub fn preview_tagbar_wanted(app: App) -> Gboolean {
+pub fn preview_tagbar_wanted(app: App) -> bool {
     if let Some(pt) = state(app) {
-        return pt.wanted.get() as Gboolean;
+        return pt.wanted.get();
     }
-    (app.settings.get().preview_tagbar != 0) as Gboolean
+    app.settings.get().preview_tagbar
 }
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())

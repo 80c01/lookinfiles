@@ -10,7 +10,7 @@ use crate::core::file_types::file_extension;
 use crate::editor::editor::editor_open;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::gettext::{ntr, tr_static_cstr};
-use crate::glib::{cstring, Gboolean};
+use crate::glib::cstring;
 use crate::notes::note_types::{note_type_ext, note_type_from_filename, note_type_has_note_ext};
 use crate::notes::notes::{
     mkdir_with_parents, notes_mgr_with, notes_refresh, notes_root_dir, notes_save, notes_select_path, notes_selected,
@@ -832,14 +832,14 @@ pub fn notes_toggle_sort(app: App) {
     }
 }
 
-/// TRUE when a notebook is expanded: the collapse / expand toggle collapses
-pub fn notes_any_expanded(app: App) -> Gboolean {
-    notes_mgr_with(app, |mgr| mgr.notebooks.iter().any(|nb| nb.expanded)).unwrap_or(false) as Gboolean
+/// true when a notebook is expanded: the collapse / expand toggle collapses
+pub fn notes_any_expanded(app: App) -> bool {
+    notes_mgr_with(app, |mgr| mgr.notebooks.iter().any(|nb| nb.expanded)).unwrap_or(false)
 }
 
 pub fn notes_toggle_collapse_expand(app: App) {
     {
-        let target = notes_any_expanded(app) == 0;
+        let target = !notes_any_expanded(app);
         let done = notes_mgr_with(app, |mgr| {
             for nb in mgr.notebooks.iter_mut() {
                 nb.expanded = target;

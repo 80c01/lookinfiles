@@ -248,7 +248,7 @@ fn file_text(path: &str) -> Option<String> {
 }
 
 fn key(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_modes_handle_key(w.app, &w.tab, keyval as u32, 0, state) != 0
+    editor_modes_handle_key(w.app, &w.tab, keyval as u32, 0, state)
 }
 
 fn find(w: &World, q: &str, forward: bool, wrap: bool) -> bool {
@@ -406,7 +406,7 @@ fn change_case(w: &World, mode: c_int) {
 }
 
 fn indent(w: &World, unindent: bool) {
-    editor_mode_indent_selection(&w.tab, unindent as c_int);
+    editor_mode_indent_selection(&w.tab, unindent);
 }
 
 fn case_indent() {
@@ -549,13 +549,13 @@ fn goto_wrap() {
     assert_ne!(label(&st.np_info_label), "-");
     // Wrap
     let t = w.tab.clone();
-    assert_eq!(editor_mode_get_wrap(&t), 0);
-    assert_ne!(editor_mode_toggle_wrap(&t), 0);
+    assert!(!editor_mode_get_wrap(&t));
+    assert!(editor_mode_toggle_wrap(&t));
     assert_eq!(view(&t).wrap_mode(), WrapMode::WordChar);
-    assert_ne!(editor_mode_get_wrap(&t), 0);
+    assert!(editor_mode_get_wrap(&t));
     view(&t).set_wrap_mode(WrapMode::Char);
-    assert_ne!(editor_mode_get_wrap(&t), 0);
-    assert_eq!(editor_mode_toggle_wrap(&t), 0);
+    assert!(editor_mode_get_wrap(&t));
+    assert!(!editor_mode_toggle_wrap(&t));
     assert_eq!(view(&t).wrap_mode(), WrapMode::None);
     world_free(w);
 }
@@ -701,17 +701,17 @@ fn status() {
     // Notepad), unless a prompt, a prefix, a chord or a sticky message
     // holds the place
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
-    st.edit(|s| s.diag_shown = 1);
-    st.edit(|s| s.np_chord_k = 1);
+    st.edit(|s| s.diag_shown = true);
+    st.edit(|s| s.np_chord_k = true);
     set_label(&st.np_status_label, "chord");
     editor_modes_update_status(&t);
     assert_eq!(label(&st.np_status_label), "chord");
-    st.edit(|s| s.np_chord_k = 0);
+    st.edit(|s| s.np_chord_k = false);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.np_status_label), "Ready");
-    assert_eq!(st.diag_shown, 0);
+    assert!(!st.diag_shown);
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     st.edit(|s| s.emacs_mini_mode = EMACS_MINI_GOTO_LINE);
     set_label(&st.emacs_mb_echo, "held");
     editor_modes_update_status(&t);
@@ -728,16 +728,16 @@ fn status() {
     editor_modes_update_status(&t);
     assert_eq!(label(&st.emacs_mb_echo), "");
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     set_label(&st.vim_cl_echo, "held");
-    st.edit(|s| s.vim_echo_sticky = 1);
+    st.edit(|s| s.vim_echo_sticky = true);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.vim_cl_echo), "held");
-    st.edit(|s| s.vim_echo_sticky = 0);
-    st.edit(|s| s.vim_ctrl_w = 1);
+    st.edit(|s| s.vim_echo_sticky = false);
+    st.edit(|s| s.vim_ctrl_w = true);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.vim_cl_echo), "held");
-    st.edit(|s| s.vim_ctrl_w = 0);
+    st.edit(|s| s.vim_ctrl_w = false);
     editor_modes_update_status(&t);
     assert_eq!(label(&st.vim_cl_echo), "");
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
@@ -810,24 +810,24 @@ fn keys() {
     let ctrl = gd::GDK_CONTROL_MASK;
     // C-u: the argument, kept by modifiers, cleared by a command
     assert!(key(&w, gd::GDK_KEY_u, ctrl));
-    assert_ne!(st.emacs_universal_arg, 0);
+    assert!(st.emacs_universal_arg);
     assert_eq!(label(&st.emacs_mb_echo), "C-u-");
     key(&w, gd::GDK_KEY_Shift_L, gd::GDK_SHIFT_MASK);
-    assert_ne!(st.emacs_universal_arg, 0);
+    assert!(st.emacs_universal_arg);
     key(&w, gd::GDK_KEY_f, ctrl);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     // C-M-u is not C-u
     key(&w, gd::GDK_KEY_u, ctrl | gd::GDK_ALT_MASK);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     // Under a prefix, C-u belongs to it
     assert!(key(&w, gd::GDK_KEY_x, ctrl));
     assert_ne!(st.emacs_prefix, EMACS_PREFIX_NONE);
     key(&w, gd::GDK_KEY_u, ctrl);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     st.edit(|s| s.emacs_prefix = EMACS_PREFIX_NONE);
     st.edit(|s| s.org_prefix = ORG_PREFIX_C_C); // an Org prefix: neither
     key(&w, gd::GDK_KEY_u, ctrl);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     st.edit(|s| s.org_prefix = ORG_PREFIX_NONE);
     // C-SPC C-SPC and C-@ C-@ (the mark toggled when pressed in a row)
     key(&w, gd::GDK_KEY_g, ctrl);
@@ -853,15 +853,15 @@ fn keys() {
     st.edit(|s| s.emacs_recenter_step = 2);
     key(&w, gd::GDK_KEY_b, ctrl);
     assert_eq!(st.emacs_recenter_step, 0);
-    st.edit(|s| s.emacs_last_set_mark = 1);
+    st.edit(|s| s.emacs_last_set_mark = true);
     key(&w, gd::GDK_KEY_Alt_L, gd::GDK_ALT_MASK);
-    assert_ne!(st.emacs_last_set_mark, 0);
+    assert!(st.emacs_last_set_mark);
     key(&w, gd::GDK_KEY_b, ctrl);
-    assert_eq!(st.emacs_last_set_mark, 0);
+    assert!(!st.emacs_last_set_mark);
     // Vim: C-u is not the argument
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
     key(&w, gd::GDK_KEY_u, ctrl);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     // The tab keys: Notepad / Vim Ctrl+PgDn steps the notebook
     assert_eq!(page(&w), 1);
     assert!(key(&w, gd::GDK_KEY_Page_Down, ctrl));
@@ -926,7 +926,7 @@ fn attached_keys() {
 }
 
 fn claims(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_modes_claims_key(w.app, keyval as u32, state) != 0
+    editor_modes_claims_key(w.app, keyval as u32, state)
 }
 
 fn claims_cancel() {
@@ -965,18 +965,18 @@ fn claims_cancel() {
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
     st.edit(|s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
     st.edit(|s| s.org_prefix = ORG_PREFIX_C_C);
-    st.edit(|s| s.emacs_universal_arg = 1);
+    st.edit(|s| s.emacs_universal_arg = true);
     set_label(&st.emacs_mb_echo, "C-x-");
     editor_modes_cancel_pending(&t);
     assert_eq!(st.emacs_prefix, EMACS_PREFIX_NONE);
     assert_eq!(st.org_prefix, ORG_PREFIX_NONE);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     assert_eq!(label(&st.emacs_mb_echo), "");
     // Nothing pending: the message stays
     set_label(&st.emacs_mb_echo, "kept");
     editor_modes_cancel_pending(&t);
     assert_eq!(label(&st.emacs_mb_echo), "kept");
-    st.edit(|s| s.emacs_universal_arg = 1);
+    st.edit(|s| s.emacs_universal_arg = true);
     editor_modes_cancel_pending(&t);
     assert_eq!(label(&st.emacs_mb_echo), "");
     st.edit(|s| s.org_prefix = ORG_PREFIX_C_C);
@@ -986,10 +986,10 @@ fn claims_cancel() {
     // Vim: its pending keys cancelled (its command line cleared)
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
     key(&w, gd::GDK_KEY_d, 0);
-    st.edit(|s| s.emacs_universal_arg = 1);
+    st.edit(|s| s.emacs_universal_arg = true);
     set_label(&st.vim_cl_echo, "x");
     editor_modes_cancel_pending(&t);
-    assert_eq!(st.emacs_universal_arg, 0);
+    assert!(!st.emacs_universal_arg);
     assert_eq!(label(&st.vim_cl_echo), "");
     world_free(w);
 }
@@ -1014,11 +1014,11 @@ fn message_label() {
         assert_eq!(l.as_ref().unwrap().ellipsize(), at);
     }
     // Each mode its own place, the diagnostic flag cleared
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     st.np_status_label.as_ref().unwrap().add_css_class("editor-diag-error");
     message(&t, "np");
     assert_eq!(label(&st.np_status_label), "np");
-    assert_eq!(st.diag_shown, 0);
+    assert!(!st.diag_shown);
     assert!(!has_class(st.np_status_label.as_ref().unwrap(), "editor-diag-error"));
     message(&t, "");
     assert_eq!(label(&st.np_status_label), "");
@@ -1030,10 +1030,10 @@ fn message_label() {
     message(&t, "org");
     assert_eq!(label(&st.emacs_mb_echo), "org");
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
-    st.edit(|s| s.diag_shown = 1);
+    st.edit(|s| s.diag_shown = true);
     message(&t, "vi");
     assert_eq!(label(&st.vim_cl_echo), "vi");
-    assert_eq!(st.diag_shown, 0);
+    assert!(!st.diag_shown);
     // The tab label: the name, a dot when modified (not for a buffer), the
     // icon
     editor_tab_label_update(&t);
@@ -1115,7 +1115,7 @@ fn watch_hooks() {
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
     buffer(&t).set_modified(false);
     // With auto-revert: reloaded
-    st.edit(|s| s.emacs_auto_revert = 1);
+    st.edit(|s| s.emacs_auto_revert = true);
     set_mtime(&path, now + 30);
     editor_watch_check_tab(w.app, &t, false);
     assert_text(&w, "newer");
@@ -1124,14 +1124,14 @@ fn watch_hooks() {
     editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
     let vim = st.vim.clone().unwrap();
     let o = &vim.opt;
-    o.set(VimOptions { autoread: 0, ..o.get() });
+    o.set(VimOptions { autoread: false, ..o.get() });
     set_contents(&path, "newest\n");
     set_mtime(&path, now + 40);
     set_label(&st.vim_cl_echo, "-");
     editor_watch_check_tab(w.app, &t, true);
     assert_text(&w, "newer");
     assert_ne!(label(&st.vim_cl_echo), "-");
-    o.set(VimOptions { autoread: 1, ..o.get() });
+    o.set(VimOptions { autoread: true, ..o.get() });
     set_mtime(&path, now + 50);
     editor_watch_check_tab(w.app, &t, false);
     assert_text(&w, "newest");

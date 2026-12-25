@@ -541,7 +541,7 @@ fn make_indent(e: &VimEngine, mut width: c_int) -> Vec<u8> {
     if width < 0 {
         width = 0;
     }
-    if e.opt.get().expandtab == 0 && e.opt.get().tabstop > 0 {
+    if !e.opt.get().expandtab && e.opt.get().tabstop > 0 {
         push_n(&mut s, b'\t', width / e.opt.get().tabstop);
         width %= e.opt.get().tabstop;
     }
@@ -908,7 +908,7 @@ pub fn after_command(e: &VimEngine) {
 }
 
 /// Ask the host for the definition of the word under the cursor; the jump
-/// list remembers where it started. FALSE when the host does not look up.
+/// list remembers where it started. false when the host does not look up.
 pub fn host_goto_definition(e: &VimEngine, declaration: bool) -> bool {
     let Some((ws, we)) = word_under_cursor(e) else { return false };
     let word = ws.slice(&we);

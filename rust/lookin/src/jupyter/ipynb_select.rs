@@ -108,9 +108,9 @@ pub fn ipynb_select_extend_to(t: &IpynbTab, index: c_uint) {
         let key = t.doc.borrow().cell_key(t.current.get());
         t.anchor.set(key);
     }
-    t.extending.set(1);
+    t.extending.set(true);
     ipynb_tab_focus_cell(t, index);
-    t.extending.set(0);
+    t.extending.set(false);
     ipynb_select_show(t);
 }
 

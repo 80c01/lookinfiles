@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
+use crate::glib::{self};
 use gtk4::gio::prelude::CancellableExt;
 use std::ffi::c_int;
 use std::io::Read;
@@ -49,10 +49,10 @@ const STOP_MAX_BYTES: c_int = 2;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextSearchOptions {
-    pub match_case: Gboolean,
-    pub whole_word: Gboolean,
-    pub regex: Gboolean,
-    pub fuzzy: Gboolean,
+    pub match_case: bool,
+    pub whole_word: bool,
+    pub regex: bool,
+    pub fuzzy: bool,
 }
 
 /// What a search of files did
@@ -102,10 +102,10 @@ fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
 /// The regular expression of a search: Err(GLib's message) when it does
 /// not compile
 fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, Vec<u8>> {
-    let body = if opts.regex != 0 { query.to_vec() } else { glib::regex_escape(query) };
-    let pattern = if opts.whole_word != 0 { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
+    let body = if opts.regex { query.to_vec() } else { glib::regex_escape(query) };
+    let pattern = if opts.whole_word { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
     let mut flags = REGEX_MULTILINE | REGEX_NEWLINE_ANYCRLF | REGEX_OPTIMIZE;
-    if opts.match_case == 0 {
+    if !opts.match_case {
         flags |= REGEX_CASELESS;
     }
     if raw {
@@ -158,7 +158,7 @@ impl Matcher {
             count: 0,
             line_base: 0,
         };
-        if opts.fuzzy != 0 {
+        if opts.fuzzy {
             let valid = glib::make_valid(query);
             let letters: Vec<u32> = String::from_utf8_lossy(&valid)
                 .chars()
@@ -170,7 +170,7 @@ impl Matcher {
             m.fuzzy = Some(letters);
             return any.then_some(m);
         }
-        if opts.regex == 0 && opts.whole_word == 0 && (opts.match_case != 0 || query.is_ascii()) {
+        if !opts.regex && !opts.whole_word && (opts.match_case || query.is_ascii()) {
             m.literal = true;
             return Some(m);
         }
@@ -179,7 +179,7 @@ impl Matcher {
     }
 
     fn fold(&self, c: u32) -> u32 {
-        if self.opts.match_case != 0 || c == NO_CHAR {
+        if self.opts.match_case || c == NO_CHAR {
             c
         } else {
             glib::unichar_tolower(c)
@@ -222,7 +222,7 @@ impl Matcher {
 
     fn search_literal(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
         let n = self.query.len();
-        let exact = self.opts.match_case != 0;
+        let exact = self.opts.match_case;
         let query = self.query.clone();
         let first_lo = query[0].to_ascii_lowercase();
         let mut c = Cursor::default();
@@ -416,7 +416,7 @@ fn shown_line(text: &[u8]) -> Vec<u8> {
 /// Why query is not a valid regular expression (None: it is, or the
 /// options do not make it one)
 pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u8>> {
-    if opts.fuzzy != 0 || opts.regex == 0 {
+    if opts.fuzzy || !opts.regex {
         return None;
     }
     compile(query, opts, false).err().filter(|e| !e.is_empty())
@@ -426,17 +426,17 @@ pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u
 pub fn text_search_describe(opts: Option<&TextSearchOptions>) -> Vec<u8> {
     let o = opts;
     // TRANSLATORS: the search options, a list separated by ", "
-    let mut s = if o.is_some_and(|o| o.match_case != 0) { tr("case sensitive") } else { tr("any case") }.into_bytes();
+    let mut s = if o.is_some_and(|o| o.match_case) { tr("case sensitive") } else { tr("any case") }.into_bytes();
     if let Some(o) = o {
-        if o.fuzzy != 0 {
+        if o.fuzzy {
             s.extend_from_slice(b", ");
             s.extend_from_slice(tr("letters in order").as_bytes());
         } else {
-            if o.whole_word != 0 {
+            if o.whole_word {
                 s.extend_from_slice(b", ");
                 s.extend_from_slice(tr("whole word").as_bytes());
             }
-            if o.regex != 0 {
+            if o.regex {
                 s.extend_from_slice(b", ");
                 s.extend_from_slice(tr("regex").as_bytes());
             }

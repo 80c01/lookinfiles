@@ -597,7 +597,7 @@ fn visibility() {
     assert!(visible(slot(&app.left_vbox)));
     assert!(app.workspaces[0].files_vis.get());
     assert!(!app.workspaces[1].files_vis.get());
-    assert_ne!(app_layout_held(app), 0);
+    assert!(app_layout_held(app));
     assert!(focused(&w, &slot(&app.tree_view)));
     app_layout_release(app);
     spin(20);
@@ -619,7 +619,7 @@ fn visibility() {
         editor_update_panel_visibilities(app);
         assert_eq!(visible(slot(&app.left_vbox)), left);
         assert!(!app.workspaces[0].files_vis.get());
-        assert_eq!(app_layout_held(app), 0);
+        assert!(!app_layout_held(app));
         assert_eq!(visible(slot(&app.editor_paned)), viewer);
     }
     app.switching_ws.set(false);
@@ -927,7 +927,7 @@ fn pages() {
     add_like(app, &gp, "g");
     assert_pages(&notebook(app), "preview p g*");
     assert!(visible(slot(&app.viewer_box)));
-    assert_ne!(app_layout_held(app), 0);
+    assert!(app_layout_held(app));
     app_layout_release(app);
     assert!(log_now().ends_with("layout;chrome;rebuilt;"));
     assert!(visible(slot(&app.editor_box))); // the panel's pages shown again
@@ -982,51 +982,51 @@ fn other_pages() {
     }
     let w = world_new();
     let app = w.app;
-    assert_eq!(editor_has_dockable_tabs(app), 0);
+    assert!(!editor_has_dockable_tabs(app));
     let fixed = fixed_page("fixed");
     notebook(app).append_page(&fixed, None::<&Widget>); // not movable
-    assert_eq!(editor_has_dockable_tabs(app), 0);
+    assert!(!editor_has_dockable_tabs(app));
     let t = tab_new(app, "t", &notebook(app));
-    assert_ne!(editor_has_dockable_tabs(app), 0); // a tab
+    assert!(editor_has_dockable_tabs(app)); // a tab
     app.editors.borrow_mut().clear();
-    assert_eq!(editor_has_dockable_tabs(app), 0); // no tabs: its page is not movable
+    assert!(!editor_has_dockable_tabs(app)); // no tabs: its page is not movable
     page_in("a", &notebook(app));
     page_in("b", &notebook(app));
-    assert_ne!(editor_has_dockable_tabs(app), 0);
+    assert!(editor_has_dockable_tabs(app));
     list_set(&app.editors, std::slice::from_ref(&t));
     page_set_movable(&slot(&t.container)); // still a tab: never taken
                                            // To the panel: the pages but the tabs; the preview on its first page
     set_current(&notebook(app), 2);
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     let nb = panel_nb(app);
     assert_pages(&nb, "a b*");
     assert_pages(&notebook(app), "preview* fixed t");
     app.editors.borrow_mut().clear();
-    assert_ne!(editor_has_dockable_tabs(app), 0); // in the panel
+    assert!(editor_has_dockable_tabs(app)); // in the panel
     list_set(&app.editors, &[t]);
     // Back: the panel's notebooks left empty go
     let nb2 = split_off(app, &nb, PANE_ZONE_RIGHT);
     page_in("c", &nb2);
     let u = tab_new(app, "u", &nb2);
-    editor_move_other_pages(app, 0);
+    editor_move_other_pages(app, false);
     assert_pages(&notebook(app), "preview fixed t a b c*");
     assert_eq!(n_notebooks(app), 1);
     assert!(nb_of(&u) == nb2);
     // Nothing to move: the preview's page kept
     set_current(&notebook(app), 1);
-    editor_move_other_pages(app, 0);
+    editor_move_other_pages(app, false);
     move_tab_to(app, &u, &notebook(app), -1, true);
     set_current(&notebook(app), 1);
     notebook(app).remove_page(Some(5));
     notebook(app).remove_page(Some(4));
     notebook(app).remove_page(Some(3));
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     assert_eq!(current(&notebook(app)), 1);
     // No editor box: nothing
     page_in("d", &notebook(app));
     let bx = slot(&app.editor_box);
     app.editor_box.clear();
-    editor_move_other_pages(app, 1);
+    editor_move_other_pages(app, true);
     app.editor_box.set(Some(&bx));
     assert_eq!(notebook(app).n_pages(), 5);
     world_free(&w);

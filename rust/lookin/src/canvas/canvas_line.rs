@@ -126,7 +126,7 @@ pub fn canvas_line_update_cursor(it: Option<&CanvasItem>, x: f64, y: f64) {
         return;
     };
     let mut name = None;
-    if i.locked == 0 {
+    if !i.locked {
         let selected = frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS);
         if selected && canvas_line_handle_at(it, x, y).0 >= 0 {
             name = Some("pointer");

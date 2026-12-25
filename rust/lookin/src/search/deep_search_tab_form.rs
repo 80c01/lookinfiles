@@ -10,7 +10,7 @@ use crate::core::app_types::App;
 use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
-use crate::glib::{printf_s, Gboolean, FALSE};
+use crate::glib::printf_s;
 use crate::search::deep_query::{deep_query_check, deep_query_parse_date, deep_query_parse_size, DeepQuery};
 use crate::search::deep_search_date::deep_search_calendar_button;
 use crate::search::deep_search_store::SavedDeepSearch;
@@ -148,10 +148,10 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
     if !content.is_empty() {
         q.content = Some(content);
     }
-    q.content_opts.match_case = f.option_on(OPT_CASE) as Gboolean;
-    q.content_opts.whole_word = f.option_on(OPT_WORD) as Gboolean;
-    q.content_opts.regex = f.option_on(OPT_REGEX) as Gboolean;
-    q.content_opts.fuzzy = f.option_on(OPT_FUZZY) as Gboolean;
+    q.content_opts.match_case = f.option_on(OPT_CASE);
+    q.content_opts.whole_word = f.option_on(OPT_WORD);
+    q.content_opts.regex = f.option_on(OPT_REGEX);
+    q.content_opts.fuzzy = f.option_on(OPT_FUZZY);
     q.kind = f.kind.selected() as c_int;
     q.hidden = f.hidden.is_active();
     q.one_filesystem = f.one_fs.is_active();
@@ -240,10 +240,10 @@ pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
         set_entry_opt(&f.extensions, &s.extensions);
     }
     set_entry_opt(&f.content, &s.content);
-    f.options[OPT_CASE].set_active(s.content_opts.match_case != FALSE);
-    f.options[OPT_WORD].set_active(s.content_opts.whole_word != FALSE);
-    f.options[OPT_REGEX].set_active(s.content_opts.regex != FALSE);
-    f.options[OPT_FUZZY].set_active(s.content_opts.regex == FALSE && s.content_opts.fuzzy != FALSE);
+    f.options[OPT_CASE].set_active(s.content_opts.match_case);
+    f.options[OPT_WORD].set_active(s.content_opts.whole_word);
+    f.options[OPT_REGEX].set_active(s.content_opts.regex);
+    f.options[OPT_FUZZY].set_active(!s.content_opts.regex && s.content_opts.fuzzy);
     f.kind.set_selected(s.kind as c_uint);
     set_entry_opt(&f.min_size, &s.min_size);
     set_entry_opt(&f.max_size, &s.max_size);

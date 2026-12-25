@@ -1047,7 +1047,7 @@ impl Parser<'_> {
 /// doc_path: the Markdown file (relative pictures), or NULL. is_preview: the
 /// text stops before the end of the file (a banner says so, with file_name
 /// and total_size). widget_tables: tables as objects (grid widgets when
-/// shown); FALSE: text tables with box-drawing borders.
+/// shown); false: text tables with box-drawing borders.
 ///
 /// Each string is read up to a NUL, as the C did.
 pub fn markdown_parse(

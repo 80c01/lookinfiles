@@ -964,7 +964,7 @@ fn ts_format(ts: &OrgTimestamp) -> Vec<u8> {
 
 fn ts_now(now: &Now) -> OrgTimestamp {
     let mut ts = OrgTimestamp::default();
-    org_timestamp_from_datetime(&mut ts, now, 0, 1);
+    org_timestamp_from_datetime(&mut ts, now, false, true);
     ts
 }
 
@@ -1288,7 +1288,7 @@ pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut 
         set_msg(msg, b"No running clock");
         return false;
     };
-    let Some(start) = ts_parse(&start_text).filter(|s| s.has_time != 0) else {
+    let Some(start) = ts_parse(&start_text).filter(|s| s.has_time) else {
         set_msg(msg, b"Invalid clock line");
         return false;
     };

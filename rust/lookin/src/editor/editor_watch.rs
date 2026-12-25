@@ -383,7 +383,7 @@ fn set_path(tab: &Tab) -> Option<Vec<u8>> {
     tab_path(tab).filter(|p| !p.is_empty())
 }
 
-/// TRUE when the raw bytes on disk equal the current buffer text +
+/// true when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
 fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
     let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
@@ -504,7 +504,7 @@ fn disk_change(tab: &Tab) -> (bool, bool) {
     (true, false)
 }
 
-/// TRUE while the buffer is being reloaded from disk
+/// true while the buffer is being reloaded from disk
 pub fn editor_watch_is_reloading(buffer: &impl IsA<gtk4::TextBuffer>) -> bool {
     buffer_watch_get(buffer.upcast_ref()).is_some_and(|bw| bw.borrow().reloading)
 }

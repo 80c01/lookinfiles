@@ -36,7 +36,6 @@ use crate::editor::editor_defs::app_window;
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{
     adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
 };
@@ -233,7 +232,7 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
 /// A style picked in the panel: for the next shapes, and the selected ones
 fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
     p.style.set(*style);
-    if canvas_tool_draws(p.tool.get()) != 0 {
+    if canvas_tool_draws(p.tool.get()) {
         return;
     }
     let mut changed = false;
@@ -706,7 +705,7 @@ pub fn canvas_view_path_moved(app: App, old_path: &[u8], new_path: &[u8], title:
 
 /// Close the Canvas tab with the focus, else the one shown in the preview
 /// notebook (Ctrl+W)
-pub fn canvas_view_close_shown(app: App) -> Gboolean {
+pub fn canvas_view_close_shown(app: App) -> bool {
     let mut p = focused_page(app);
     if p.is_none() {
         // Else the current page of the preview notebook
@@ -718,16 +717,16 @@ pub fn canvas_view_close_shown(app: App) -> Gboolean {
     match p.filter(|p| !p.closed.get()) {
         Some(p) => {
             close_page(&p);
-            1
+            true
         }
-        None => 0,
+        None => false,
     }
 }
 
 /// A zoom key of the Canvas tab with the focus
-pub fn canvas_view_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub fn canvas_view_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
     let p = focused_page(app);
-    (p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
+    p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN
 }
 
 /// Canvas tabs of the preview notebook leave it with their workspace (ws NULL

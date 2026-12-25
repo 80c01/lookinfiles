@@ -11,7 +11,7 @@ use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
-use crate::glib::{cstring, Gboolean};
+use crate::glib::cstring;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};

@@ -261,7 +261,7 @@ pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModi
     use gtk4::glib::translate::IntoGlib;
     let (left, right) = (keyval == gdk::Key::Left.into_glib(), keyval == gdk::Key::Right.into_glib());
     // SAFETY: app is an AppData
-    let (raw, kind) = (preview_state_raw(app) != 0, preview_state_kind(app));
+    let (raw, kind) = (preview_state_raw(app), preview_state_kind(app));
     if v.current_path.borrow().is_none()
         || raw
         || kind != FILE_KIND_VIDEO
@@ -331,7 +331,7 @@ pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
     cancel_preview(app);
 
     // SAFETY: app is an AppData
-    if preview_state_raw(app) != 0 {
+    if preview_state_raw(app) {
         render_video_raw(app, name, full);
         return;
     }

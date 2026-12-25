@@ -8,7 +8,6 @@
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::jupyter::ipynb_outline::{ipynb_outline_headings, ipynb_outline_same};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::widgets::focus_route;
@@ -179,7 +178,7 @@ fn refresh_now(tb: &IpynbTagbar) {
     tb.stale.set(false);
     let entries = ipynb_outline_headings(Some(&*t.doc.borrow()));
     // Outputs coming in change the notebook, not its headings
-    if tb.entries.borrow().as_ref().is_some_and(|old| ipynb_outline_same(&entries, old) != 0) {
+    if tb.entries.borrow().as_ref().is_some_and(|old| ipynb_outline_same(&entries, old)) {
         return;
     }
     let entries = Rc::new(entries);
@@ -274,10 +273,10 @@ pub fn ipynb_tagbar_release(t: &IpynbTab) {
 }
 
 /// Show or hide the tagbar (focus unchanged)
-pub fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: Gboolean) {
+pub fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: bool) {
     let Some(tb) = tagbar_of(t) else { return };
     let Some(p) = tb.pane() else { return };
-    let on = shown != 0;
+    let on = shown;
     if on == tb.shown() {
         return;
     }
@@ -291,8 +290,8 @@ pub fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: Gboolean) {
 }
 
 /// Whether the tagbar is shown
-pub fn ipynb_tagbar_shown(t: &IpynbTab) -> Gboolean {
-    tagbar_of(t).is_some_and(|tb| tb.shown()) as Gboolean
+pub fn ipynb_tagbar_shown(t: &IpynbTab) -> bool {
+    tagbar_of(t).is_some_and(|tb| tb.shown())
 }
 
 /// Show the tagbar, the focus in it, or hide it, the focus back in the
@@ -300,7 +299,7 @@ pub fn ipynb_tagbar_shown(t: &IpynbTab) -> Gboolean {
 pub fn ipynb_tagbar_toggle(t: &IpynbTab) {
     let Some(tb) = tagbar_of(t) else { return };
     let show = !tb.shown();
-    ipynb_tagbar_set_shown(t, show as Gboolean);
+    ipynb_tagbar_set_shown(t, show);
     if show {
         if let Some(p) = tagbar_of(t).and_then(|tb| tb.pane()) {
             p.focus();
@@ -317,12 +316,12 @@ pub fn ipynb_tagbar_list(t: &IpynbTab) -> Option<gtk4::Widget> {
 }
 
 /// Whether the focus is in the tagbar (its list or search bar)
-pub fn ipynb_tagbar_has_focus(t: &IpynbTab) -> Gboolean {
-    let Some(tb) = tagbar_of(t).filter(|tb| tb.shown()) else { return 0 };
-    let Some(paned) = tb.paned.upgrade().and_downcast::<gtk4::Paned>() else { return 0 };
-    let Some(panel) = paned.end_child() else { return 0 };
+pub fn ipynb_tagbar_has_focus(t: &IpynbTab) -> bool {
+    let Some(tb) = tagbar_of(t).filter(|tb| tb.shown()) else { return false };
+    let Some(paned) = tb.paned.upgrade().and_downcast::<gtk4::Paned>() else { return false };
+    let Some(panel) = paned.end_child() else { return false };
     let focus = panel.root().and_then(|root| root.focus());
-    focus.is_some_and(|f| f.is_ancestor(&panel)) as Gboolean
+    focus.is_some_and(|f| f.is_ancestor(&panel))
 }
 
 /// Whether a timer of the tagbar (t->tagbar, upgraded) is pending (tests)

@@ -216,7 +216,7 @@ fn world_free(w: &World) {
 }
 
 fn key(w: &World, keyval: i32, state: gd::GdkModifierType) -> bool {
-    editor_latex_handle_key(&w.tab, keyval as u32, state) != 0
+    editor_latex_handle_key(&w.tab, keyval as u32, state)
 }
 
 fn flush_prompt() {
@@ -368,12 +368,12 @@ fn commands() {
     assert!(!key(w, gd::GDK_KEY_i, CTL | ALT));
     assert!(!key(w, gd::GDK_KEY_b, 0));
     // Modifiers alone
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     for m in MODS {
         assert!(!key(w, m, CTL));
     }
-    assert_ne!(w.st.np_chord_k, 0);
-    w.st.edit(|s| s.np_chord_k = 0);
+    assert!(w.st.np_chord_k);
+    w.st.edit(|s| s.np_chord_k = false);
     world_free(w);
 }
 
@@ -649,7 +649,7 @@ fn dialog_seen() -> Option<String> {
 }
 
 fn chord(w: &World, keyval: i32, state: gd::GdkModifierType, typed: Option<&'static str>, answer: i32) -> bool {
-    w.st.edit(|s| s.np_chord_k = 1);
+    w.st.edit(|s| s.np_chord_k = true);
     w.st.np_status_label.as_ref().unwrap().set_text("Ctrl+K");
     DIALOG_TYPED.set(typed);
     DIALOG_ANSWER.set(answer);
@@ -674,7 +674,7 @@ fn notepad_dialogs() {
     let w = &world_new("|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
     prime(w);
     assert!(chord(w, gd::GDK_KEY_e, CTL, None, 0));
-    assert_eq!(w.st.np_chord_k, 0);
+    assert!(!w.st.np_chord_k);
     assert_eq!(status_text(w), "");
     assert_eq!(
         dialog_seen().as_deref(),
@@ -720,7 +720,7 @@ fn notepad_dialogs() {
     assert!(!chord(w, gd::GDK_KEY_b, CTL, None, 0));
     assert!(!chord(w, gd::GDK_KEY_Return, 0, None, 0));
     assert!(dialog_seen().is_none());
-    assert_ne!(w.st.np_chord_k, 0);
+    assert!(w.st.np_chord_k);
     assert_eq!(status_text(w), "Ctrl+K");
     world_free(w);
     DIALOG_SEEN.with(|d| *d.borrow_mut() = None);

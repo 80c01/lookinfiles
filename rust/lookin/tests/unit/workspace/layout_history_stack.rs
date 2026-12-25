@@ -113,18 +113,18 @@ fn same_panels() {
     // Hidden divider fractions are ignored
     b.right_frac = 0.30;
     b.editor_frac = 0.25;
-    b.editor_left = 1;
+    b.editor_left = true;
     assert!(same(&a, &b));
     // Showing the terminal counts
-    b.term_vis = 1;
+    b.term_vis = true;
     assert!(!same(&a, &b));
-    a.term_vis = 1;
+    a.term_vis = true;
     b.right_frac = a.right_frac;
     assert!(same(&a, &b));
     // Stacking the terminal counts
-    b.stacked = 1;
+    b.stacked = true;
     assert!(!same(&a, &b));
-    b.stacked = 0;
+    b.stacked = false;
     // Adding a terminal tab in the same pane is ignored, splitting counts
     a.terminals = c("T");
     b.terminals = c("T2");
@@ -138,25 +138,25 @@ fn same_panels() {
     assert!(!same(&a, &b));
     // Editor dedicated panel, swap and splits
     a.terminals = c("V:0.500(T,T)");
-    a.editor_dedicated = 1;
-    b.editor_dedicated = 1;
-    a.editor_left = 0;
-    b.editor_left = 0;
+    a.editor_dedicated = true;
+    b.editor_dedicated = true;
+    a.editor_left = false;
+    b.editor_left = false;
     a.editor_frac = 0.50;
     b.editor_frac = 0.50;
     a.editor_splits = c("H:0.500([0],[0])");
     b.editor_splits = c("H:0.501([0],[0])");
     assert!(same(&a, &b));
-    b.editor_left = 1;
+    b.editor_left = true;
     assert!(!same(&a, &b));
-    b.editor_left = 0;
+    b.editor_left = false;
     b.editor_splits = c("V:0.500([0],[0])");
     assert!(!same(&a, &b));
     // Tagbars
     b.editor_splits = c("H:0.500([0],[0])");
-    a.tagbars = 1;
-    b.tagbars = 1;
-    a.preview_tagbar = 0;
-    b.preview_tagbar = 1;
+    a.tagbars = true;
+    b.tagbars = true;
+    a.preview_tagbar = false;
+    b.preview_tagbar = true;
     assert!(!same(&a, &b));
 }

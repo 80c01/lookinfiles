@@ -59,7 +59,7 @@ pub fn ipynb_tab_queue_rebuild(t: &IpynbTab, focus: c_uint) {
     t.rebuild_source.set(glib::idle_add_local_once(move || {
         let Some(t) = weak.upgrade() else { return };
         t.rebuild_source.forget();
-        if t.closed.get() == 0 {
+        if !t.closed.get() {
             rebuild(&t);
         }
     }));
@@ -198,7 +198,7 @@ pub fn ipynb_tab_track_focus(t: &IpynbTab, widget: &impl IsA<gtk4::Widget>, inde
     focus.connect_enter(move |_| {
         let Some(t) = weak.upgrade() else { return };
         // Another cell focused, not to extend the selection: it is dropped
-        if t.extending.get() == 0 && index != t.current.get() {
+        if !t.extending.get() && index != t.current.get() {
             t.anchor.set(0);
         }
         set_current(&t, index);
@@ -527,14 +527,14 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     let source = t.doc.borrow().cell_markdown(index);
     let source = &source[..source.iter().position(|&c| c == 0).unwrap_or(source.len())];
     let valid = String::from_utf8(crate::glib::make_valid(source)).unwrap_or_default();
-    t.building.set(1);
+    t.building.set(true);
     buffer.set_text(&valid);
-    t.building.set(0);
+    t.building.set(false);
     buffer.set_modified(false);
     let weak = t.weak();
     buffer.connect_changed(move |buffer| {
         let Some(t) = weak.upgrade() else { return };
-        if t.building.get() != 0 || t.closed.get() != 0 {
+        if t.building.get() || t.closed.get() {
             return;
         }
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);

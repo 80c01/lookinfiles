@@ -15,7 +15,6 @@ use crate::canvas::canvas_text::{
     canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags, canvas_text_styles_at,
 };
 use crate::gettext::tr;
-use crate::glib::Gboolean;
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use gtk4 as gtk;
 use gtk4::glib;
@@ -224,7 +223,7 @@ pub fn canvas_item_is_grip(w: &gtk::Widget) -> bool {
 /// Cursors of the grip, the resize handles and a shape or picture: none
 /// when locked
 fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
-    let locked = i.locked != 0;
+    let locked = i.locked;
     let content = i.content_widget();
     let mut c = w.first_child();
     while let Some(w) = c {
@@ -246,7 +245,6 @@ fn set_cursors(w: &gtk::Widget, i: &CanvasItem) {
 
 /// Lock it in place (its grip and corner hidden), or unlock it
 pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
-    let locked = locked as Gboolean;
     let frame = {
         let mut i = it.borrow_mut();
         let Some(frame) = i.frame_widget() else {
@@ -259,7 +257,7 @@ pub fn canvas_item_set_locked(it: &CanvasItemRef, locked: bool) {
         }
         frame
     };
-    if locked != 0 {
+    if locked {
         frame.add_css_class("canvas-locked");
     } else {
         frame.remove_css_class("canvas-locked");
@@ -529,7 +527,7 @@ fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
         stroke_color: i.stroke_color.as_bytes(),
         fill_style: i.fill_style,
         stroke_width: i.stroke_width,
-        rough: i.rough != 0,
+        rough: i.rough,
         points: &i.points,
     };
     canvas_rough_draw_shape(cr, &view, width, height);
@@ -537,7 +535,7 @@ fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
     let Some(frame) = i.frame_widget() else {
         return;
     };
-    if is_line(i) && i.locked == 0 && (frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS)) {
+    if is_line(i) && !i.locked && (frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS)) {
         canvas_rough_draw_line_handles(cr, view.points, width, height, i.active_point);
     }
 }
@@ -694,7 +692,7 @@ fn add_shape(
         i.stroke_color = if b.stroke_color.is_empty() { "fg".to_string() } else { b.stroke_color.clone() };
         i.fill_style = b.fill_style;
         i.stroke_width = if b.stroke_width > 0 { b.stroke_width } else { 2 };
-        i.rough = b.rough as Gboolean;
+        i.rough = b.rough;
         i.points = b.points.clone();
         i.x = b.x;
         i.y = b.y;
@@ -801,7 +799,7 @@ fn item_to_block<'a>(doc: &'a mut CanvasDoc, i: &CanvasItem) -> &'a mut CanvasBl
         b.stroke_color = i.stroke_color.clone();
         b.fill_style = i.fill_style;
         b.stroke_width = i.stroke_width;
-        b.rough = i.rough != 0;
+        b.rough = i.rough;
         b.angle = if rotatable(i) { i.angle } else { 0.0 };
         b.points = i.points.clone();
         b.text = label.unwrap_or_default();
@@ -854,7 +852,7 @@ pub fn canvas_items_doc(surface: &gtk::Widget) -> CanvasDoc {
             }
             b.start_id = i.start_id;
             b.end_id = i.end_id;
-            b.locked = i.locked != 0;
+            b.locked = i.locked;
             b.group = i.group;
         }
         c = w.next_sibling();

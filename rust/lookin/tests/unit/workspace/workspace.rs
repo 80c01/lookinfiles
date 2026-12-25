@@ -184,8 +184,8 @@ fn default_layout_and_preview() {
     let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut l = layout_store_builtin_default();
-    l.files_vis = 0;
-    l.stacked = 1;
+    l.files_vis = false;
+    l.stacked = true;
     l.right_frac = 0.4;
     assert!(layout_store_save(&cstr(path.to_str().unwrap()), &[], Some(&l)).is_ok());
     let app = new_app();
@@ -197,13 +197,13 @@ fn default_layout_and_preview() {
     assert!(!app.workspaces[1].files_vis.get());
     assert_eq!(app.workspaces[1].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
 
-    workspace_set_preview_tagbar(app, 1);
-    workspace_set_preview_minimap(app, 0);
+    workspace_set_preview_tagbar(app, true);
+    workspace_set_preview_minimap(app, false);
     for i in 0..2 {
         assert!(app.workspaces[i].preview_tagbar.get());
         assert!(!app.workspaces[i].preview_minimap.get());
     }
-    workspace_set_preview_tagbar(app, 0);
+    workspace_set_preview_tagbar(app, false);
     assert!(!app.workspaces[0].preview_tagbar.get());
     assert!(!app.workspaces[1].preview_tagbar.get());
     workspace_minimap_redraw(app);

@@ -40,7 +40,7 @@ fn is_tex(path: &[u8]) -> bool {
 /// and compiling on save is on, app->latex_saved_path = path and
 /// APP_EVENT_LATEX_SAVED (task_run compiles it)
 pub fn latex_build_saved(app: App, path: Option<&[u8]>) {
-    if !path.is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
+    if !path.is_some_and(is_tex) || !app.settings.get().latex_on_save {
         return;
     }
     app.latex_saved_path.set(path);
@@ -56,7 +56,7 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
         let name = basename(pdf);
-        preview_state_set_raw(app, 0);
+        preview_state_set_raw(app, false);
         preview_state_set_zoom(app, 1.0);
         app.file_dirty.set(false);
         load_file_content(app, name, pdf);

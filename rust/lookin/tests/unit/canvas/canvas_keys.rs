@@ -273,9 +273,9 @@ fn block_keys() {
     // Ctrl+Shift+K: locked, again: unlocked
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_K, CTRL | SHIFT));
-    assert_ne!(rect.borrow().locked, 0);
+    assert!(rect.borrow().locked);
     assert!(k!(&t, GDK_KEY_k, CTRL | SHIFT));
-    assert_eq!(rect.borrow().locked, 0);
+    assert!(!rect.borrow().locked);
     assert!(!k!(&t, GDK_KEY_k, CTRL));
     // Ctrl+] one step up, Ctrl+Shift+] to the front, Ctrl+[ back
     canvas_page_selection_clear(p);
@@ -498,7 +498,7 @@ fn more() {
     assert_eq!(rect.borrow().group, 0);
     grab(p.surface());
     assert!(!k!(&t, GDK_KEY_K, CTRL | SHIFT));
-    assert_eq!(rect.borrow().locked, 0);
+    assert!(!rect.borrow().locked);
     // The page focused with a block selected: Ctrl+C / X / D are not
     // taken
     canvas_page_selection_clear(p);

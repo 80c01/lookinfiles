@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
@@ -63,18 +62,14 @@ fn with_state<R>(app: App, f: impl FnOnce(&PreviewState) -> R) -> Option<R> {
     state_of(app).map(|s| f(&s.borrow()))
 }
 
-/// TRUE if app has a preview state (made on first change, until
+/// true if app has a preview state (made on first change, until
 /// preview_state_free())
 pub fn preview_state_made(app: App) -> bool {
     state_of(app).is_some()
 }
 
-fn gbool(b: bool) -> Gboolean {
-    if b {
-        TRUE
-    } else {
-        FALSE
-    }
+fn gbool(b: bool) -> bool {
+    b
 }
 
 /// The file shown in the preview, None for a folder, a summary or nothing
@@ -103,7 +98,7 @@ pub fn name(app: App) -> Option<Vec<u8>> {
 
 /// The shown file was put there by an editor tab, not by the explorer's
 /// selection: set after set_file(), which clears it
-pub fn preview_state_from_editor(app: App) -> Gboolean {
+pub fn preview_state_from_editor(app: App) -> bool {
     gbool(with_state(app, |s| s.from_editor).unwrap_or(false))
 }
 
@@ -139,13 +134,13 @@ pub fn set_detected(app: App, kind: c_int, encoding: Option<&'static CStr>, cont
     true
 }
 
-/// FALSE = rendered preview (default), TRUE = raw text
-pub fn preview_state_raw(app: App) -> Gboolean {
+/// false = rendered preview (default), true = raw text
+pub fn preview_state_raw(app: App) -> bool {
     gbool(with_state(app, |s| s.raw).unwrap_or(false))
 }
 
-pub fn preview_state_set_raw(app: App, raw: Gboolean) {
-    state_get(app).borrow_mut().raw = raw != 0;
+pub fn preview_state_set_raw(app: App, raw: bool) {
+    state_get(app).borrow_mut().raw = raw;
 }
 
 /// Image, PDF and slide zoom, relative to the fitted size (1.0 by default)
@@ -157,13 +152,13 @@ pub fn preview_state_set_zoom(app: App, zoom: f64) {
     state_get(app).borrow_mut().zoom = zoom;
 }
 
-/// TRUE when the preview shows the slides of a presentation (zoomable)
-pub fn preview_state_slides(app: App) -> Gboolean {
+/// true when the preview shows the slides of a presentation (zoomable)
+pub fn preview_state_slides(app: App) -> bool {
     gbool(with_state(app, |s| s.slides).unwrap_or(false))
 }
 
-pub fn preview_state_set_slides(app: App, slides: Gboolean) {
-    state_get(app).borrow_mut().slides = slides != 0;
+pub fn preview_state_set_slides(app: App, slides: bool) {
+    state_get(app).borrow_mut().slides = slides;
 }
 
 /// Paged previews (mailbox messages): the page shown and the number of pages

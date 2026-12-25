@@ -18,7 +18,6 @@ use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NON
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::gdk::to_lower;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{connect_edited_after, rust_data, set_rust_data, take_rust_data};
 use crate::latex::latex_edit;
 use crate::widgets::dialog::AppDialog;
@@ -399,7 +398,7 @@ fn default_name(env: bool) -> Vec<u8> {
     last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| fallback.to_vec())
 }
 
-/// Use the name answered (the default when empty): TRUE when valid
+/// Use the name answered (the default when empty): true when valid
 fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
     // g_strchug() and g_strchomp()
     let space = |c: &u8| ascii_space(*c as char);
@@ -502,14 +501,14 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
-    if with_state(tab, |s| s.np_chord_k != FALSE) == Some(true) {
+    if with_state(tab, |s| s.np_chord_k) == Some(true) {
         // Ctrl+K Ctrl+E: environment; Ctrl+K Ctrl+W: command (other second
         // keys stay the chord's)
         if !ctrl || alt || (!is_letter(keyval, gdk::GDK_KEY_e) && !is_letter(keyval, gdk::GDK_KEY_w)) {
             return false;
         }
         let status = with_state(tab, |s| {
-            s.np_chord_k = FALSE;
+            s.np_chord_k = false;
             s.np_status_label.clone()
         });
         if let Some(l) = status.flatten() {
@@ -622,18 +621,18 @@ fn is_modifier(keyval: c_uint) -> bool {
     .any(|&k| k as c_uint == keyval)
 }
 
-/// LaTeX keys of the tab (FALSE: not one, left to the mode)
-pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+/// LaTeX keys of the tab (false: not one, left to the mode)
+pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_none() || !tab.buffer.is_set() {
-        return FALSE;
+        return false;
     }
-    let done = match tab.mode.get() {
+
+    match tab.mode.get() {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, keyval, state),
         EDITOR_MODE_EMACS => emacs_key(tab, keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(tab) != FALSE && is_enter(keyval, state) && close_on_enter(tab),
+        EDITOR_MODE_VIM => vim_is_inserting(tab) && is_enter(keyval, state) && close_on_enter(tab),
         _ => false,
-    };
-    done as Gboolean
+    }
 }
 
 /// Vim %: the partner of the \begin / \end at pos, moved there (true)

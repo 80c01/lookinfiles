@@ -717,7 +717,7 @@ fn choose_python(t: &IpynbTab) {
         // As g_strstrip()
         text = entry.text().trim_matches(|c: char| c.is_ascii_whitespace()).to_string();
         dlg.destroy();
-        if response != APP_RESPONSE_OK || t.closed.get() != 0 {
+        if response != APP_RESPONSE_OK || t.closed.get() {
             break;
         }
         if text == current {

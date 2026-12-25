@@ -180,7 +180,7 @@ fn store(app: App, path: &str, line: i32, sev: c_int, msg: &str) {
     code_diag_store(app, path.as_bytes(), None, vec![d]);
 }
 
-fn update(app: App, t: &Tab, label: Option<&Label>, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {
+fn update(app: App, t: &Tab, label: Option<&Label>, clear: Option<&str>, line: i32, shown: Option<&mut bool>) {
     editor_info_update_line_diag(app, t, label, clear.unwrap_or(""), line, shown);
 }
 
@@ -195,14 +195,14 @@ fn line_diag() {
     let canon = p(&canon);
     let t = tab_new(app, &path, "diag.c");
     let label = &Label::new(Some("before"));
-    let mut shown = 0;
+    let mut shown = false;
     // Clean line, nothing shown: untouched
     update(app, &t, Some(label), Some("clean"), 0, Some(&mut shown));
     assert_eq!(text(label), "before");
     store(app, canon, 1, LSP_SEVERITY_WARNING, "unused");
     t.mode.set(EDITOR_MODE_NOTEPAD);
     update(app, &t, Some(label), Some("clean"), 1, Some(&mut shown));
-    assert_ne!(shown, 0);
+    assert!(shown);
     assert_eq!(text(label), "Warning: unused");
     assert_eq!(tooltip(label).as_deref(), Some("Warning: unused"));
     assert!(has_class(label, "editor-diag-warning"));
@@ -232,11 +232,11 @@ fn line_diag() {
     assert_eq!(text(label), "Error: bad");
     // A clean line: back to the clear text, classes and tooltip gone
     update(app, &t, Some(label), Some("clean"), 2, Some(&mut shown));
-    assert_eq!(shown, 0);
+    assert!(!shown);
     assert_eq!(text(label), "clean");
     assert!(!has_class(label, "editor-diag-error"));
     assert_eq!(tooltip(label), None);
-    shown = 1;
+    shown = true;
     update(app, &t, Some(label), None, 2, Some(&mut shown));
     assert_eq!(text(label), "");
     update(app, &t, None, None, 1, Some(&mut shown));

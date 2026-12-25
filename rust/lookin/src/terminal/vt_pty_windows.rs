@@ -2,6 +2,7 @@
 //! read by a thread and handed to the main thread by an idle.
 
 use super::*;
+use crate::glib::Gboolean;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 

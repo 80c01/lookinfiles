@@ -149,7 +149,7 @@ mod vte {
     }
 
     fn spawn(new_row: bool) {
-        term_spawn_pane(app(), new_row as i32);
+        term_spawn_pane(app(), new_row);
     }
 
     fn panes_now() -> Vec<Widget> {

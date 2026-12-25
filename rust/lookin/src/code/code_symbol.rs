@@ -304,7 +304,7 @@ pub fn code_symbol_kind_in(kind: c_int, kinds: c_uint) -> bool {
     kinds == 0 || kinds & 1u32.wrapping_shl(kind as u32) != 0
 }
 
-/// TRUE when c can be part of an identifier in lang
+/// true when c can be part of an identifier in lang
 pub fn code_is_word_char(lang: c_int, c: u32) -> bool {
     if c == u32::from(b'_') || glib::unichar_isalnum(c) {
         true

@@ -16,7 +16,6 @@ use crate::editor::editor_lines::editor_lines_toggle_comment;
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_UPPER};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::text_fill::{fill, follow, is_break, is_item};
-use crate::glib::FALSE;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::Cell;
@@ -249,7 +248,7 @@ pub fn join_line(tab: &Tab, arg: Option<c_int>) {
     let Some(b) = writable(tab) else { return };
     let mut p = point(&b);
     let mut joins = 1;
-    let active = get(tab, |s| s.emacs_mark_active != crate::glib::FALSE);
+    let active = get(tab, |s| s.emacs_mark_active);
     if arg.is_some() {
         if !p.forward_line() {
             return;
@@ -320,7 +319,7 @@ pub fn delete_blank_lines(tab: &Tab, _n: c_int) {
 
 /// M-;: comment or uncomment the lines of the region, else this one
 pub fn comment_lines(tab: &Tab, _n: c_int) {
-    if writable(tab).is_some() && editor_lines_toggle_comment(tab) == FALSE {
+    if writable(tab).is_some() && !editor_lines_toggle_comment(tab) {
         emacs_echo(tab, "No comment syntax is known for this file");
     }
 }

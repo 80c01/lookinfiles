@@ -65,7 +65,7 @@ fn setup(pref: bool) -> Fixture {
     LAYOUTS.set(0);
     let app = app_new();
     app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app.settings_update(|s| s.preview_tagbar = pref as c_int);
+    app.settings_update(|s| s.preview_tagbar = pref);
     app.preview_cancellable.set(Some(Cancellable::new()));
     let win = Window::new();
     win.set_default_size(800, 400);
@@ -123,19 +123,19 @@ fn rows(app: App) -> c_uint {
 }
 
 fn shown(app: App) -> bool {
-    preview_tagbar_shown(app) != 0
+    preview_tagbar_shown(app)
 }
 
 fn wanted(app: App) -> bool {
-    preview_tagbar_wanted(app) != 0
+    preview_tagbar_wanted(app)
 }
 
 fn available(app: App) -> bool {
-    preview_tagbar_available(app) != 0
+    preview_tagbar_available(app)
 }
 
 fn key(app: App, keyval: c_int, mask: c_uint) -> bool {
-    preview_tagbar_key(app, keyval as c_uint, mask) != 0
+    preview_tagbar_key(app, keyval as c_uint, mask)
 }
 
 fn cursor_line(f: &Fixture) -> c_int {
@@ -146,13 +146,13 @@ fn activate(list: &ListView, i: c_uint) {
     list.emit_by_name::<()>("activate", &[&i]);
 }
 
-/// The preference saved in settings.ini, -1 without the file
-fn saved_pref() -> c_int {
+/// The preference saved in settings.ini, None without the file
+fn saved_pref() -> Option<bool> {
     let path = settings_store_path();
     if path.exists() {
-        settings_store_load(&path).preview_tagbar
+        Some(settings_store_load(&path).preview_tagbar)
     } else {
-        -1
+        None
     }
 }
 
@@ -160,7 +160,7 @@ fn settings_path() -> String {
     settings_store_path().to_str().unwrap().to_string()
 }
 
-fn pref(app: App) -> c_int {
+fn pref(app: App) -> bool {
     app.settings.get().preview_tagbar
 }
 
@@ -208,7 +208,7 @@ fn headings() {
     preview_tagbar_toggle(app);
     assert!(!shown(app));
     assert!(!wanted(app));
-    assert_eq!(pref(app), 1);
+    assert!(pref(app));
     assert_eq!(LAYOUTS.get(), 1);
     assert!(!std::path::Path::new(&path).exists());
     // Off: the buffer is not followed (the hidden list keeps its rows),
@@ -242,8 +242,8 @@ fn keys() {
     assert!(key(app, gd::GDK_KEY_o, 0));
     assert!(shown(app));
     assert!(focus_in(&f.win, preview_tagbar_list(app).unwrap()));
-    assert_eq!(pref(app), 1);
-    assert_eq!(saved_pref(), 1);
+    assert!(pref(app));
+    assert_eq!(saved_pref(), Some(true));
     assert_eq!(LAYOUTS.get(), 1);
     // Not with a modifier, not in a nav prefix
     assert!(!key(app, gd::GDK_KEY_o, gd::GDK_ALT_MASK));
@@ -256,28 +256,28 @@ fn keys() {
     assert!(!key(app, gd::GDK_KEY_Shift_L, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Control_R, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Hyper_R, gd::GDK_CONTROL_MASK));
-    assert_eq!(preview_tagbar_key(app, gd::GDK_KEY_O as c_uint, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK), 1);
+    assert!(preview_tagbar_key(app, gd::GDK_KEY_O as c_uint, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
     // Ctrl+Shift+O is not Ctrl+O: the chord ends without a toggle
     assert!(shown(app));
     assert!(key(app, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));
     assert!(key(app, gd::GDK_KEY_o, gd::GDK_CONTROL_MASK));
     assert!(poll(|| !shown(app)));
-    assert_eq!(pref(app), 0);
+    assert!(!pref(app));
     assert!(focus_in(&f.win, &f.view));
-    assert_eq!(saved_pref(), 0);
+    assert_eq!(saved_pref(), Some(false));
     // Ctrl+K then another key: taken, nothing
     assert!(key(app, gd::GDK_KEY_k, gd::GDK_CONTROL_MASK));
     assert!(key(app, gd::GDK_KEY_x, 0));
     assert!(!shown(app));
 
     // set_shown: the preference too, not saved; set_wanted: not it
-    preview_tagbar_set_shown(app, 1);
+    preview_tagbar_set_shown(app, true);
     assert!(shown(app));
-    assert_eq!(pref(app), 1);
-    assert_eq!(saved_pref(), 0);
-    preview_tagbar_set_wanted(app, 0);
+    assert!(pref(app));
+    assert_eq!(saved_pref(), Some(false));
+    preview_tagbar_set_wanted(app, false);
     assert!(!shown(app));
-    assert_eq!(pref(app), 1);
+    assert!(pref(app));
     preview_tagbar_place(app);
     let _ = std::fs::remove_file(&path);
     teardown(f);
@@ -294,11 +294,11 @@ fn none() {
     assert!(!available(app));
     assert!(!shown(app));
     assert!(!wanted(app));
-    app.settings_update(|s| s.preview_tagbar = 1);
+    app.settings_update(|s| s.preview_tagbar = true);
     assert!(wanted(app));
-    preview_tagbar_set_wanted(app, 0);
-    preview_tagbar_set_shown(app, 0);
-    assert_eq!(app.settings.get().preview_tagbar, 0);
+    preview_tagbar_set_wanted(app, false);
+    preview_tagbar_set_shown(app, false);
+    assert!(!app.settings.get().preview_tagbar);
     preview_tagbar_place(app);
     assert!(preview_tagbar_list(app).is_none());
 }

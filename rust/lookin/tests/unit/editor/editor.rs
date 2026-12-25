@@ -135,9 +135,9 @@ fn on_stale(app: App) {
             "[preview {} {} raw {} zoom {:.1}{}]",
             base,
             string(preview_state::name(app)).as_deref().unwrap_or("(null)"),
-            preview_state_raw(app),
+            preview_state_raw(app) as u8,
             preview_state_zoom(app),
-            if preview_state_from_editor(app) != 0 { " from editor" } else { "" }
+            if preview_state_from_editor(app) { " from editor" } else { "" }
         ));
         SEEN_PATH.with(|s| *s.borrow_mut() = path);
     }
@@ -213,7 +213,7 @@ fn shows(app: App, path: Option<&str>, kind: c_int) {
     let name = path.map(base_of);
     preview_state::set_file(app, path.map(str::as_bytes), name.as_deref().map(str::as_bytes));
     preview_state::set_detected(app, kind, None, None);
-    preview_state_set_raw(app, 1);
+    preview_state_set_raw(app, true);
     preview_state_set_zoom(app, 3.0);
     SEEN_PATH.with(|s| *s.borrow_mut() = path.map(str::to_string));
 }
@@ -252,7 +252,7 @@ fn world_new() -> App {
     app.num_workspaces.set(1);
     app.current_ws.set(0);
     app.default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-    app.settings_update(|s| s.update_preview = 1);
+    app.settings_update(|s| s.update_preview = true);
     let text = text_view(app);
     let nb = new_notebook(app);
     label_page(&nb, "preview", "Preview");
@@ -280,7 +280,7 @@ fn world_new() -> App {
     app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
     app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
     app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
-    app.settings_update(|s| s.latex_on_save = 1);
+    app.settings_update(|s| s.latex_on_save = true);
     THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
     preview_state_free(app);
     SEEN_PATH.with(|s| *s.borrow_mut() = None);
@@ -295,7 +295,7 @@ fn world_free() {
     editor_watch_free(app);
     editor_set_open_hook(None);
     let tabs = app.editors.borrow().clone();
-    editor_free_tabs(app, tabs, 1);
+    editor_free_tabs(app, tabs, true);
     app.editors.borrow_mut().clear();
     app.workspaces[0].editors.borrow_mut().clear();
     if let Some(win) = THE_WIN.take() {
@@ -573,20 +573,20 @@ fn hook_and_dedicated() {
     assert!(nb_of(&tb) == notebook(app));
     assert!(events_now().starts_with("[layout]"));
     assert!(events_now().contains("[rebuilt]"));
-    editor_set_dedicated(app, 1);
+    editor_set_dedicated(app, true);
     assert!(nb_of(&ta) != notebook(app));
     assert!(nb_of(&tb) == nb_of(&ta));
     // the tab in front kept in front (each move makes the moved one current)
     set_page(&nb_of(&ta), page_of(&nb_of(&ta), &ta));
     view(&ta).grab_focus();
     app.set_last_focused(Some(&ta));
-    editor_set_dedicated(app, 0);
+    editor_set_dedicated(app, false);
     assert!(nb_of(&ta) == notebook(app));
     assert_eq!(cur_page(&notebook(app)), page_of(&notebook(app), &ta));
     assert!(is_tab(app.last_focused(), &ta));
     let nb = notebook(app);
     app.notebook.clear();
-    editor_set_dedicated(app, 1); // no preview notebook: nothing
+    editor_set_dedicated(app, true); // no preview notebook: nothing
     app.notebook.set(Some(nb.upcast_ref()));
     assert!(nb_of(&ta) == notebook(app));
     world_free();
@@ -858,7 +858,7 @@ fn current_and_switch() {
     assert!(is_tab(editor_current_tab(app), &tb));
     // switch-page: the workspace's page, the tab last focused, the status
     // refreshed once
-    editor_set_dedicated(app, 0);
+    editor_set_dedicated(app, false);
     set_page(&notebook(app), 0);
     spin(20);
     app.set_last_focused(None);
@@ -1015,7 +1015,7 @@ fn workspace() {
     // Freed: the window's pages gone, the last focused forgotten
     app.set_last_focused(Some(&ta));
     let editors = app.editors.borrow().clone();
-    editor_free_tabs(app, editors, 1);
+    editor_free_tabs(app, editors, true);
     app.editors.borrow_mut().clear();
     app.workspaces[0].editors.borrow_mut().clear();
     assert!(app.last_focused().is_none());
@@ -1033,7 +1033,7 @@ fn save() {
     let a = file_in("a.md", Some("old\r\nline\r\n"));
     let tex = file_in("doc.tex", Some("x\n"));
     let c = file_in("code.c", Some("int x;\n"));
-    assert_eq!(editor_save_current(app), 0); // no tab
+    assert!(!editor_save_current(app)); // no tab
     open_file(app, "a.md", &a);
     spin(30); // (the status refreshed after the switch)
     let t = find_tab(app, &a).expect("a tab");
@@ -1042,7 +1042,7 @@ fn save() {
     events_clear();
     // Written with the file's final break; the preview of
     // a renderable file updated
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     assert_eq!(read(&a), "new\nlines\r\n"); // the lines as they are, the final break kept
     assert!(!modified(&buffer(&t)));
     events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
@@ -1063,7 +1063,7 @@ fn save() {
     // Paused: no preview
     editor_set_preview_paused(app, &t, true);
     assert!(editor_preview_paused(app, Some(a.as_bytes())));
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files]");
     events_clear();
     editor_set_preview_paused(app, &t, false); // what was saved meanwhile shown
@@ -1075,7 +1075,7 @@ fn save() {
     set_text(&buffer(&t), "mine");
     ANSWER.set(0);
     events_clear();
-    assert_eq!(editor_save_current(app), 0);
+    assert!(!editor_save_current(app));
     // (the watch may ask again as it sees the change)
     assert!(events_now().starts_with("[asked File Changed on Disk]"));
     events_clear();
@@ -1089,17 +1089,17 @@ fn save() {
     assert!(latex_build_exists(app)); // its PDF looked for
     spin(30); // (the status refreshed after the switch)
     events_clear();
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files][latex saved doc.tex]");
-    assert_ne!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")), 0);
+    assert!(editor_tab_updates_preview(&find_tab(app, &tex).expect("a tab")));
     // Code: no preview update
     open_file(app, "code.c", &c);
     spin(30); // (the status refreshed after the switch)
     let tc = find_tab(app, &c).expect("a tab");
-    assert_eq!(editor_tab_updates_preview(&tc), 0);
-    assert_ne!(editor_tab_updates_preview(&t), 0);
+    assert!(!editor_tab_updates_preview(&tc));
+    assert!(editor_tab_updates_preview(&t));
     events_clear();
-    assert_ne!(editor_save_current(app), 0);
+    assert!(editor_save_current(app));
     events_are("[files]"); // (not a .tex file: nothing compiled)
                            // Cannot write: a notice
     let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
@@ -1127,20 +1127,20 @@ fn save() {
     let u = untitled(app, Some(&notebook(app)), EDITOR_MODE_NOTEPAD).expect("a tab");
     spin(30);
     app.set_last_focused(Some(&u));
-    assert_eq!(editor_save_current(app), 0);
-    assert_eq!(editor_tab_updates_preview(&u), 0);
+    assert!(!editor_save_current(app));
+    assert!(!editor_tab_updates_preview(&u));
     u.is_buffer.set(true);
     u.path.set(Some(a.as_bytes()));
     let uname = u.name.take();
     u.name.set(Some(b"buffer.md"));
-    assert_eq!(editor_tab_updates_preview(&u), 0); // a buffer
+    assert!(!editor_tab_updates_preview(&u)); // a buffer
     u.name.set(uname.as_deref());
     u.path.clear();
     u.is_buffer.set(false);
     // Paused for every tab; for one file's views
-    editor_set_all_preview_paused(app, 1);
+    editor_set_all_preview_paused(app, true);
     assert!(tc.preview_paused.get() && t.preview_paused.get() && u.preview_paused.get());
-    editor_set_all_preview_paused(app, 0);
+    editor_set_all_preview_paused(app, false);
     assert!(!(tc.preview_paused.get() || t.preview_paused.get()));
     let tv2 = add_view(app, &t, &notebook(app)).expect("a tab");
     editor_set_preview_paused(app, &tv2, true);

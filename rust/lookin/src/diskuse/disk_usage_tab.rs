@@ -44,8 +44,6 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
-type Gboolean = glib::ffi::gboolean;
-
 const PAGE_KEY: &str = "lookin-disk-usage-tab";
 /// progress shown again while the tree is read
 const TICK_MS: u64 = 200;
@@ -73,7 +71,7 @@ struct ScanJob {
 }
 
 struct Widgets {
-    /// the notebook page (app->disk_usage_page)
+    /// the notebook page (app.disk_usage_page)
     page: glib::WeakRef<gtk4::Box>,
     /// tab label (kept while the page is detached)
     label: gtk4::Widget,
@@ -947,14 +945,14 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
 }
 
 /// Close the tab if it is the current page of the preview notebook
-/// (Ctrl+W). Returns TRUE if it was closed.
-pub fn disk_usage_tab_close_shown(app: App) -> Gboolean {
-    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), notebook(app)) else { return 0 };
+/// (Ctrl+W). Returns true if it was closed.
+pub fn disk_usage_tab_close_shown(app: App) -> bool {
+    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
-        return 0;
+        return false;
     }
     close_page(app);
-    1
+    true
 }
 
 /// Workspace switch: the tab of the workspace left is put aside

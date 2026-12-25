@@ -6,7 +6,6 @@
 use super::vim_ex::SearchOffset;
 use super::vim_map::Maps;
 use super::vim_text::Z;
-use crate::glib::Gboolean;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
@@ -21,36 +20,36 @@ pub struct Reg {
 /// The engine's options (:set)
 #[derive(Clone, Copy, Default)]
 pub struct VimOptions {
-    pub ignorecase: Gboolean,
-    pub smartcase: Gboolean,
-    pub hlsearch: Gboolean,
-    pub incsearch: Gboolean,
-    pub wrapscan: Gboolean,
-    pub expandtab: Gboolean,
-    pub autoindent: Gboolean,
-    pub autoread: Gboolean,
-    pub unnamedplus: Gboolean,
+    pub ignorecase: bool,
+    pub smartcase: bool,
+    pub hlsearch: bool,
+    pub incsearch: bool,
+    pub wrapscan: bool,
+    pub expandtab: bool,
+    pub autoindent: bool,
+    pub autoread: bool,
+    pub unnamedplus: bool,
     pub shiftwidth: c_int,
     pub tabstop: c_int,
     pub softtabstop: c_int,
     pub textwidth: c_int,
-    pub fixendofline: Gboolean,
+    pub fixendofline: bool,
     pub scrolloff: c_int,  // lines kept above and below the cursor
     pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
 }
 
 impl VimOptions {
     const DEFAULT: VimOptions = VimOptions {
-        ignorecase: 1,
-        smartcase: 1,
-        hlsearch: 1,
-        incsearch: 1,
-        wrapscan: 1,
-        expandtab: 1,
-        autoindent: 1,
-        autoread: 1,
-        fixendofline: 1,
-        unnamedplus: 1,
+        ignorecase: true,
+        smartcase: true,
+        hlsearch: true,
+        incsearch: true,
+        wrapscan: true,
+        expandtab: true,
+        autoindent: true,
+        autoread: true,
+        fixendofline: true,
+        unnamedplus: true,
         shiftwidth: 4,
         tabstop: 8,
         softtabstop: -1,

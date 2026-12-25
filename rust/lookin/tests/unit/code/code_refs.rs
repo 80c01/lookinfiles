@@ -384,18 +384,18 @@ fn pages() {
     }
     let w = world_new(false);
     let nb = notebook(w.app);
-    let refs = keep(code_refs_open(w.app, 0).unwrap());
-    let search = keep(code_refs_open(w.app, 1).unwrap());
+    let refs = keep(code_refs_open(w.app, false).unwrap());
+    let search = keep(code_refs_open(w.app, true).unwrap());
     assert_eq!(nb.n_pages(), 5);
     assert_eq!(nb.page_num(&refs), Some(2));
     assert_eq!(nb.page_num(&search), Some(3));
     // close_shown: only the current one
     nb.set_current_page(Some(0));
     spin(50);
-    assert_eq!(code_refs_close_shown(w.app), 0);
+    assert!(!code_refs_close_shown(w.app));
     nb.set_current_page(Some(3));
     spin(50);
-    assert_ne!(code_refs_close_shown(w.app), 0);
+    assert!(code_refs_close_shown(w.app));
     assert!(code_refs_search_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 4);
     // Workspaces: set aside, back, dropped
@@ -410,10 +410,10 @@ fn pages() {
     assert_eq!(nb.page_num(&refs), Some(2));
     // The tab label's menu closes it
     log_clear();
-    code_refs_close(w.app, 0);
+    code_refs_close(w.app, false);
     assert!(code_refs_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 3);
-    code_refs_open(w.app, 0);
+    code_refs_open(w.app, false);
     code_refs_workspace_removed(w.app, ws0);
     assert!(code_refs_page(w.app).is_none());
     assert_eq!(nb.n_pages(), 3);

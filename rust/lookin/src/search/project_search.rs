@@ -366,8 +366,8 @@ struct Prompt {
     area: Option<SearchArea>, // the notes (fixed scope, no file filters)
 }
 
-fn is_on(p: &Prompt, opt: usize) -> c_int {
-    p.options[opt].is_active() as c_int
+fn is_on(p: &Prompt, opt: usize) -> bool {
+    p.options[opt].is_active()
 }
 
 fn prompt_options(p: &Prompt) -> TextSearchOptions {
@@ -385,7 +385,7 @@ fn prompt_error(p: &Prompt) -> Option<Vec<u8>> {
 }
 
 fn update_prompt(p: &Prompt) {
-    p.options[OPT_WORD].set_sensitive(is_on(p, OPT_FUZZY) == 0);
+    p.options[OPT_WORD].set_sensitive(!is_on(p, OPT_FUZZY));
     let why = prompt_error(p);
     p.error.set_text(&String::from_utf8_lossy(why.as_deref().unwrap_or_default()));
     p.error.set_visible(why.is_some());
@@ -422,7 +422,7 @@ fn on_key_pressed(p: &Prompt, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     for (i, &k) in OPTION_KEYS.iter().enumerate() {
         if key == k {
             if p.options[i].is_sensitive() {
-                p.options[i].set_active(is_on(p, i) == 0);
+                p.options[i].set_active(!is_on(p, i));
             }
             return glib::Propagation::Stop;
         }
@@ -527,13 +527,13 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let toggles = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     toggles.add_css_class("linked");
     let options = vec![
-        option_new("Aa", tr_cstr("Match Case (Alt+M)"), last.opts.match_case != 0),
-        option_new("ab", tr_cstr("Whole Word (Alt+W)"), last.opts.whole_word != 0),
-        option_new(".*", tr_cstr("Regular Expression, PCRE Syntax (Alt+R)"), last.opts.regex != 0),
+        option_new("Aa", tr_cstr("Match Case (Alt+M)"), last.opts.match_case),
+        option_new("ab", tr_cstr("Whole Word (Alt+W)"), last.opts.whole_word),
+        option_new(".*", tr_cstr("Regular Expression, PCRE Syntax (Alt+R)"), last.opts.regex),
         option_new(
             "a\u{2026}z",
             tr_cstr("Letters in Order, Not Next to Each Other: edvim Finds editor_vim (Alt+L)"),
-            last.opts.fuzzy != 0,
+            last.opts.fuzzy,
         ),
     ];
     for b in &options {

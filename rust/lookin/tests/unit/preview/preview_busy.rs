@@ -58,7 +58,7 @@ fn setup(shown: bool) -> Fixture {
     let (spinner, label) = (to(first(&notice)), to(last(&notice)));
     win.set_child(Some(&wrap));
     preview_busy_attach(app, &wrap);
-    assert!(preview_busy_attached(app) != 0);
+    assert!(preview_busy_attached(app));
     if shown {
         win.present();
         assert!(poll(|| content.is_mapped()));
@@ -245,7 +245,7 @@ fn show_then() {
 }
 
 fn slow(kind: c_int, bytes: usize) -> bool {
-    preview_busy_expect_slow(kind, bytes) != 0
+    preview_busy_expect_slow(kind, bytes)
 }
 
 fn expect_slow() {

@@ -143,7 +143,7 @@ fn editor_shown(app: App) -> bool {
 }
 
 fn has_dockable_tabs(app: App) -> bool {
-    editor_has_dockable_tabs(app) != 0
+    editor_has_dockable_tabs(app)
 }
 
 /// remote_path_display() of path (machine:path, not the mount)
@@ -288,7 +288,7 @@ fn on_term_pill_clicked(app: App) {
         {
             let panes = visible_panes(app);
             if panes.is_empty() {
-                term_spawn_pane(app, 0);
+                term_spawn_pane(app, false);
             } else {
                 match terminal_last_focused(app) {
                     Some(w) => w.grab_focus(),
@@ -405,7 +405,7 @@ fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
             popover,
             move |_| {
                 popover.popdown();
-                go_history_directory(app, back as c_int, steps);
+                go_history_directory(app, back, steps);
             }
         ));
         b.append(&item);
@@ -734,8 +734,8 @@ pub fn update_path_label(app: App) {
         fwd.set_sensitive(nav_history_can_go(app, false));
     }
     if let (Some(back), Some(fwd)) = (&t.layout_back_btn, &t.layout_fwd_btn) {
-        back.set_sensitive(layout_history_can_go(app, 1) != 0);
-        fwd.set_sensitive(layout_history_can_go(app, 0) != 0);
+        back.set_sensitive(layout_history_can_go(app, true));
+        fwd.set_sensitive(layout_history_can_go(app, false));
     }
 
     if let Some(mode_btn) = &t.mode_btn {
@@ -814,7 +814,7 @@ pub fn update_path_label(app: App) {
     sysmon_indicator_sync(t.sysmon_btn.as_ref(), app);
 
     // Explorer panel header (VS Code style): view title + current folder section
-    if sidebar_header_update(app) != 0 {
+    if sidebar_header_update(app) {
         git_tab_update(app, app.base_dir.get().as_deref());
     }
 

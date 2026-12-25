@@ -305,7 +305,7 @@ mod t {
         assert!(terminal_last_focused(app).as_ref() == Some(&b));
         assert_eq!(REBUILDS.get(), 1);
         LAYOUT_CHANGES.set(0);
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let c = last_pane();
         let paned: Paned = to(nb_of(&c).parent().unwrap());
         assert_eq!(paned.orientation(), Orientation::Vertical);
@@ -337,7 +337,7 @@ mod t {
         let app = app();
         terminal_open(app, false, None);
         let a = last_pane();
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let b = last_pane();
         assert!(wait_for(|| spawned(&a)));
         assert!(wait_for(|| spawned(&b)));
@@ -526,15 +526,15 @@ mod t {
         terminal_forget(app, &a);
         assert!(terminal_last_focused(app).is_none());
         // Step through the tabs from a focused terminal
-        term_spawn_pane(app, 0);
+        term_spawn_pane(app, false);
         spin(50);
         let c = last_pane();
         c.grab_focus();
         spin(20);
-        assert!(terminal_step_tab(app, 1) != 0);
+        assert!(terminal_step_tab(app, 1));
         assert!(a.has_focus());
         preview().grab_focus();
-        assert_eq!(terminal_step_tab(app, 1), 0);
+        assert!(!terminal_step_tab(app, 1));
         // The theme again: the palette's new terminal background
         assert!(palette_set(PAL_BG_TERMINAL as c_int, b"#336699"));
         terminal_refresh_theme();
@@ -583,7 +583,7 @@ mod t {
         let app = app();
         terminal_open(app, false, None);
         let a = last_pane();
-        term_spawn_pane(app, 1);
+        term_spawn_pane(app, true);
         let c = last_pane();
         assert!(wait_for(|| spawned(&a)));
         assert!(wait_for(|| spawned(&c)));

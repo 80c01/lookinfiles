@@ -95,8 +95,6 @@ use gtk4::{glib, Orientation, PolicyType};
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-const FALSE: c_int = 0;
-
 use crate::core::app_paths::APP_ID;
 pub(crate) use crate::core::app_paths::APP_NAME;
 /// APP_VERSION: the release version the Makefile passes (tools/version.sh),
@@ -140,12 +138,12 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 }
 
 /// A key controller of the capture phase calling handler with app
-fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_uint, c_uint) -> c_int) {
+fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_uint, c_uint) -> bool) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
         let taken = handler(app, keyval.into_glib(), state.into_glib());
-        if taken != FALSE {
+        if taken {
             glib::Propagation::Stop
         } else {
             glib::Propagation::Proceed
@@ -487,7 +485,7 @@ pub(crate) unsafe fn main_window_build(
     let viewer_click_ctrl = gtk4::GestureClick::new();
     viewer_click_ctrl.set_button(gtk4::gdk::BUTTON_PRIMARY);
     viewer_click_ctrl.connect_pressed(move |_, n_press, x, y| {
-        if !(n_press == 1 && (preview_folding_click(app, x, y) != 0 || preview_table_click(app, x, y))) {
+        if !(n_press == 1 && (preview_folding_click(app, x, y) || preview_table_click(app, x, y))) {
             orgmode_handle_click(app, x, y);
         }
     });

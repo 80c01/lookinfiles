@@ -27,8 +27,6 @@ use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-const FALSE: glib::ffi::gboolean = 0;
-
 pub use crate::core::app_types::MINIMAP_WIDTH;
 /// MINIMAP_MAX_SCALE (minimap_geometry.rs)
 const MINIMAP_MAX_SCALE: f64 = 0.25;
@@ -152,7 +150,7 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
         return true;
     }
     crate::gtk_glue::rust_data::<_, App>(view, "app").is_some_and(|app| {
-        preview_state_raw(*app) == FALSE && matches!(preview_state_kind(*app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
+        !preview_state_raw(*app) && matches!(preview_state_kind(*app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
     })
 }
 

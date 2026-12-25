@@ -131,7 +131,7 @@ fn sections() {
     assert_calls("status(Modified,0) focus(0,0)");
     assert_shown(&t, "100011");
     assert!(flag(&t, 0, IPYNB_FLAG_HEADING_COLLAPSED));
-    assert!(t.dirty.get() != 0);
+    assert!(t.dirty.get());
     assert_eq!(arrow_icon(&arrow), "pan-end-symbolic");
     assert_eq!(tooltip(&arrow).as_deref(), Some("Unfold Section (Tab)"));
     assert!(visible(&note));

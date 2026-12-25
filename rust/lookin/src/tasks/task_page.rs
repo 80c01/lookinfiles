@@ -28,8 +28,6 @@ use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Gboolean = glib::ffi::gboolean;
-
 /// Output lines shown at most (the messages are still read past them)
 const MAX_OUTPUT_LINES: u32 = 20000;
 /// Output added to the view at most this often
@@ -121,7 +119,7 @@ fn page_state(page: &Widget) -> Option<Rc<BuildPage>> {
     rust_data(page, PAGE_KEY)
 }
 
-/// The page of app->build_page
+/// The page of app.build_page
 fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
     let page = app.build_page.get()?;
     let bp = page_state(&page)?;
@@ -616,22 +614,22 @@ pub fn task_page_finish(
 }
 
 /// F8 / Shift+F8: the next / previous error or warning of the Build page,
-/// opened in an editor tab; FALSE when the page is closed or has none
-pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
-    let Some((_, bp)) = app_page(app) else { return 0 };
+/// opened in an editor tab; false when the page is closed or has none
+pub fn task_page_step(app: App, forward: bool) -> bool {
+    let Some((_, bp)) = app_page(app) else { return false };
     let n = bp.store.n_items();
     if n == 0 {
-        return 0;
+        return false;
     }
     let cur = bp.selection.selected();
     for k in 1..=n {
         let i = if cur == gtk4::INVALID_LIST_POSITION {
-            if forward != 0 {
+            if forward {
                 k - 1
             } else {
                 n - k
             }
-        } else if forward != 0 {
+        } else if forward {
             (cur + k) % n
         } else {
             (cur + n - k) % n
@@ -646,9 +644,9 @@ pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
         bp.selection.set_selected(i);
         bp.list.scroll_to(i, gtk4::ListScrollFlags::NONE, None);
         open_item(&bp, i);
-        return 1;
+        return true;
     }
-    0
+    false
 }
 
 /// The page of the workspace left (or None): taken out of the preview
@@ -712,14 +710,14 @@ fn page_shown(app: App, page: &Widget) -> bool {
 }
 
 /// Close the Build tab if it has the focus or is the current page of
-/// app->notebook (Ctrl+W); TRUE when closed
-pub fn task_page_close_shown(app: App) -> Gboolean {
-    let Some((page, bp)) = app_page(app) else { return 0 };
+/// app.notebook (Ctrl+W); true when closed
+pub fn task_page_close_shown(app: App) -> bool {
+    let Some((page, bp)) = app_page(app) else { return false };
     if !page_shown(app, &page) {
-        return 0;
+        return false;
     }
     close(&bp);
-    1
+    true
 }
 
 /// The Build page, opened empty where it goes when closed, not shown nor

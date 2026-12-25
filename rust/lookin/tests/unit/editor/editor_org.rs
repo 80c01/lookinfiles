@@ -146,7 +146,7 @@ fn flush_prompt() {
             st.emacs_prompt_data.as_deref().unwrap_or("-")
         ));
         if let Some(completions) = &st.emacs_completions {
-            events_push(&format!("[completions {}", st.emacs_complete_word));
+            events_push(&format!("[completions {}", st.emacs_complete_word as u8));
             for c in completions {
                 events_push(&format!(" {c}"));
             }
@@ -243,11 +243,11 @@ fn cursor_is(w: &World, line: i32, col: i32) {
 }
 
 fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_handle_key(w.app, &w.tab, keyval as u32, mods) != 0
+    orgmode_editor_handle_key(w.app, &w.tab, keyval as u32, mods)
 }
 
 fn claims(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    orgmode_editor_claims_key(&w.tab, keyval as u32, mods) != 0
+    orgmode_editor_claims_key(&w.tab, keyval as u32, mods)
 }
 
 fn command(w: &World, name: &str) -> bool {
@@ -294,17 +294,17 @@ fn is_org() {
         return;
     }
     let w = &world_new("a.org", EDITOR_MODE_NOTEPAD, "");
-    assert_ne!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(orgmode_editor_is_org(&w.tab));
     w.tab.text_mode.set(true);
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(!orgmode_editor_is_org(&w.tab));
     w.tab.mode.set(EDITOR_MODE_ORGMODE);
-    assert_ne!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(orgmode_editor_is_org(&w.tab));
     w.tab.mode.set(EDITOR_MODE_EMACS);
     w.tab.text_mode.set(false);
     w.tab.name.set(Some(b"a.txt"));
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(!orgmode_editor_is_org(&w.tab));
     w.tab.name.clear();
-    assert_eq!(orgmode_editor_is_org(&w.tab), 0);
+    assert!(!orgmode_editor_is_org(&w.tab));
     // Not Org: keys, commands and names are not taken
     assert!(!key(w, gd::GDK_KEY_Tab, 0));
     assert!(!command(w, "org-cycle"));
@@ -634,7 +634,7 @@ fn dates() {
     events_are("[prompt 'Date (today, +3, +2w, mon, 2026-11-02 10:00): ' '' <]");
     answer("today");
     assert_text(w, "* Task<2026-11-04 Wed>\nAt <2026-11-02 Mon 10:00> ok");
-    w.st.edit(|s| s.emacs_universal_arg = 1);
+    w.st.edit(|s| s.emacs_universal_arg = true);
     cc(w, gd::GDK_KEY_exclam, false);
     assert!(events_now().contains("'Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ' '' @["));
     answer("today"); // the cursor is on the new timestamp: replaced
@@ -644,7 +644,7 @@ fn dates() {
     cc(w, gd::GDK_KEY_period, false);
     answer("2026-12-25");
     assert_text(w, "* Task[2026-11-04 Wed 10:07]\nAt <2026-12-25 Fri 10:07> ok");
-    w.st.edit(|s| s.emacs_universal_arg = 0);
+    w.st.edit(|s| s.emacs_universal_arg = false);
     // Shift+arrows on a timestamp: the day, the field under the cursor, minutes by 5
     cursor_at(w, 1, 6);
     assert!(key(w, gd::GDK_KEY_Right, shift));

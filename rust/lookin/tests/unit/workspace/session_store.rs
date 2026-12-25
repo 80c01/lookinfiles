@@ -46,13 +46,13 @@ fn session_round_trip() {
         b"/w",
         &[b"/w/src", b"/w/odd;name"],
         Some(b"/w/src/a.c"),
-        1,
+        true,
         2,
         &[b"/w/src/a.c", b"/w/README.md"],
     )
     .view = 2;
-    ses.add_workspace(b"/home/u", &[], None, 0, 0, &[]);
-    ses.add_workspace(b"/e", &[], Some(b""), 0, 0, &[]).view = 1; // an empty selection is none
+    ses.add_workspace(b"/home/u", &[], None, false, 0, &[]);
+    ses.add_workspace(b"/e", &[], Some(b""), false, 0, &[]).view = 1; // an empty selection is none
     assert!(ses.workspaces[2].selected.is_none());
     ses.workspaces.pop();
     ses.current = 1;
@@ -66,7 +66,7 @@ fn session_round_trip() {
     assert_eq!(w.expanded.len(), 2);
     assert_eq!(s(&w.expanded[1]), "/w/odd;name"); // separators survive
     assert_eq!(opt(&w.selected), Some("/w/src/a.c"));
-    assert!(w.show_hidden != 0);
+    assert!(w.show_hidden);
     assert_eq!(w.sort_mode, 2);
     assert_eq!(w.view, 2);
     assert_eq!(w.tabs.len(), 2);
@@ -93,16 +93,16 @@ fn session_layout() {
     let p = c(&path);
     let mut ses = Session::new();
     let tabs: [&[u8]; 2] = [b"/w/a.c", b"/w/b.c"];
-    let w = ses.add_workspace(b"/w", &[], None, 0, 0, &tabs);
+    let w = ses.add_workspace(b"/w", &[], None, false, 0, &tabs);
     w.preview_tabs = Some(cstr("[1*]"));
     w.editor_tabs = Some(cstr("H:0.400([0*!],[0])"));
     let mut l = SavedLayout::new(b"Session");
-    l.files_vis = 0;
-    l.term_vis = 1;
+    l.files_vis = false;
+    l.term_vis = true;
     l.main_frac = 0.3;
     l.terminals = cstr("H:0.500(T,T2)");
     w.panels = Some(l);
-    ses.add_workspace(b"/old", &[], None, 0, 0, &tabs); // nothing more saved
+    ses.add_workspace(b"/old", &[], None, false, 0, &tabs); // nothing more saved
     assert!(session_save(&ses, &p).is_ok());
 
     let ses = session_load(&p).expect("session");
@@ -110,9 +110,9 @@ fn session_layout() {
     assert_eq!(opt(&w.preview_tabs), Some("[1*]"));
     assert_eq!(opt(&w.editor_tabs), Some("H:0.400([0*!],[0])"));
     let l = w.panels.as_ref().expect("panels");
-    assert!(l.files_vis == 0);
-    assert!(l.preview_vis != 0);
-    assert!(l.term_vis != 0);
+    assert!(!l.files_vis);
+    assert!(l.preview_vis);
+    assert!(l.term_vis);
     assert!((l.main_frac - 0.3).abs() <= 1e-9);
     assert_eq!(s(&l.terminals), "H:0.500(T,T2)");
     let w = &ses.workspaces[1];

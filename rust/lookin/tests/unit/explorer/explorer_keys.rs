@@ -339,7 +339,7 @@ fn tree_view() -> Widget {
 }
 
 fn press(keyval: i32, state: u32) -> bool {
-    on_tree_key_press(app(), keyval as u32, state) != 0
+    on_tree_key_press(app(), keyval as u32, state)
 }
 
 fn key(keyval: i32, state: u32) -> bool {
@@ -797,9 +797,9 @@ fn preview_keys() {
     assert_eq!(calls(), "");
     media_end(media);
     let _ = std::fs::remove_file(&song);
-    preview_state::preview_state_set_raw(app, 1);
+    preview_state::preview_state_set_raw(app, true);
     assert!(!key(gdk::GDK_KEY_p, 0));
-    preview_state::preview_state_set_raw(app, 0);
+    preview_state::preview_state_set_raw(app, false);
     shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
     assert!(!key(gdk::GDK_KEY_p, 0));
     assert!(key(gdk::GDK_KEY_space, 0)); // taken all the same
@@ -808,16 +808,16 @@ fn preview_keys() {
     calls_clear();
     assert!(key(gdk::GDK_KEY_m, 0));
     assert_eq!(calls(), "[layout][stale]");
-    assert!(preview_state::preview_state_raw(app) != 0);
+    assert!(preview_state::preview_state_raw(app));
     calls_clear();
     assert!(key(gdk::GDK_KEY_M, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
-    assert_eq!(preview_state::preview_state_raw(app), 0);
+    assert!(!preview_state::preview_state_raw(app));
     shows(Some("/x/b.md"), None, FILE_KIND_MARKDOWN); // no name
     assert!(!key(gdk::GDK_KEY_m, 0));
     shows(Some("/x/b.bin"), Some("b.bin"), FILE_KIND_BINARY);
     assert!(!key(gdk::GDK_KEY_m, 0));
-    assert_eq!(preview_state::preview_state_raw(app), 0);
+    assert!(!preview_state::preview_state_raw(app));
     // + on a picture: its zoom
     set_kind(FILE_KIND_IMAGE);
     calls_clear();

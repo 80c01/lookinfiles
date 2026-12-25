@@ -288,7 +288,7 @@ fn text() {
 
     // Locked: no move cursor, the class; unlocked again
     canvas_item_set_locked(&it, true);
-    assert_ne!(it.borrow().locked, 0);
+    assert!(it.borrow().locked);
     assert_eq!(cursor_name(&grip), None);
     assert_eq!(cursor_name(&corner), None);
     assert!(fr.has_css_class("canvas-locked"));
@@ -327,7 +327,7 @@ fn shapes() {
         assert_eq!(r.h, MIN_SHAPE_SIZE);
         assert!((r.aspect - 120.0 / MIN_SHAPE_SIZE as f64).abs() <= 1e-9);
         assert_eq!(r.angle, 90.0);
-        assert_ne!(r.locked, 0);
+        assert!(r.locked);
         assert!(canvas_item_rotatable(&r));
     }
     assert!(rf.has_css_class("canvas-locked"));

@@ -113,7 +113,7 @@ fn on_files(_a: App) {
 }
 
 fn update(app: App) -> bool {
-    sidebar_header_update(app) != 0
+    sidebar_header_update(app)
 }
 
 fn setup() {

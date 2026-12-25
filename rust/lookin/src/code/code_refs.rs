@@ -42,10 +42,6 @@ use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 use crate::widgets::panels::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
 // ---------------------------------------------------------------------------
@@ -784,26 +780,26 @@ fn page_shown(app: App, w: &gtk4::Widget) -> bool {
 }
 
 /// Close the References or Search tab if it has the focus or is the
-/// current page of app->notebook (Ctrl+W); TRUE when closed
-pub fn code_refs_close_shown(app: App) -> Gboolean {
+/// current page of app.notebook (Ctrl+W); true when closed
+pub fn code_refs_close_shown(app: App) -> bool {
     for slot in [Slot::Refs, Slot::Search] {
         let page = slot_of(app, slot).get();
         if page.as_ref().is_some_and(|p| page_state(Some(p)).is_some() && page_shown(app, p)) {
             close_slot(app, slot);
-            return TRUE;
+            return true;
         }
     }
-    FALSE
+    false
 }
 
-/// The References (search FALSE) or Search page, opened empty where it
+/// The References (search false) or Search page, opened empty where it
 /// goes when closed, not shown nor focused; None without a preview
-pub fn code_refs_open(app: App, search: Gboolean) -> Option<gtk4::Widget> {
-    let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
+pub fn code_refs_open(app: App, search: bool) -> Option<gtk4::Widget> {
+    let slot = if search { Slot::Search } else { Slot::Refs };
     let fresh = !slot_of(app, slot).is_set();
-    let rp = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") })?;
+    let rp = ensure_page(app, slot, &if search { tr("Search") } else { tr("References") })?;
     if fresh {
-        let empty = if search != FALSE {
+        let empty = if search {
             tr("No search yet — press Ctrl+Shift+F to search in files")
         } else {
             tr("No references yet — press Shift+F12 on a name in an editor tab")
@@ -814,8 +810,8 @@ pub fn code_refs_open(app: App, search: Gboolean) -> Option<gtk4::Widget> {
 }
 
 /// Close the References or Search page when open
-pub fn code_refs_close(app: App, search: Gboolean) {
-    let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
+pub fn code_refs_close(app: App, search: bool) {
+    let slot = if search { Slot::Search } else { Slot::Refs };
     if page_state(slot_of(app, slot).get().as_ref()).is_some() {
         close_slot(app, slot);
     }

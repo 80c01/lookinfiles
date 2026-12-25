@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{self, Gboolean};
+use crate::glib::{self};
 use gtk4::glib::KeyFileFlags;
 use std::ffi::{c_int, CStr};
 use std::path::{Path, PathBuf};
@@ -64,29 +64,29 @@ const EDITOR_NAMES: [&CStr; 3] = [c"notepad", c"vim", c"emacs"];
 #[derive(Clone, Copy)]
 pub struct Settings {
     pub editor: c_int,
-    pub line_numbers: Gboolean,
-    pub wrap: Gboolean,
+    pub line_numbers: bool,
+    pub wrap: bool,
     pub color_column: c_int,
-    pub tagbar: Gboolean,
-    pub preview_tagbar: Gboolean,
-    pub minimap: Gboolean,
-    pub update_preview: Gboolean,
-    pub task_save_first: Gboolean,
-    pub latex_on_save: Gboolean,
+    pub tagbar: bool,
+    pub preview_tagbar: bool,
+    pub minimap: bool,
+    pub update_preview: bool,
+    pub task_save_first: bool,
+    pub latex_on_save: bool,
     pub auto_terminal: c_int,
     pub auto_preview: c_int,
     pub auto_tagbar: c_int,
     pub auto_terminal_place: c_int,
-    pub clock_shown: Gboolean,
-    pub clock_12h: Gboolean,
-    pub clock_seconds: Gboolean,
-    pub timers_shown: Gboolean,
+    pub clock_shown: bool,
+    pub clock_12h: bool,
+    pub clock_seconds: bool,
+    pub timers_shown: bool,
     pub timer_minutes: c_int,
     pub timer_expiry: c_int,
     pub ssh: c_int,
     pub width: c_int,
     pub height: c_int,
-    pub welcome: Gboolean,
+    pub welcome: bool,
     pub solitaire_deal: c_int, // the deals of Solitaire: random, easy, medium, hard
     pub tarot_players: c_int,  // 3 to 5
 }
@@ -95,29 +95,29 @@ impl Settings {
     /// Every field 0: the settings of an AppData before settings_load()
     pub const ZERO: Settings = Settings {
         editor: 0,
-        line_numbers: 0,
-        wrap: 0,
+        line_numbers: false,
+        wrap: false,
         color_column: 0,
-        tagbar: 0,
-        preview_tagbar: 0,
-        minimap: 0,
-        update_preview: 0,
-        task_save_first: 0,
-        latex_on_save: 0,
+        tagbar: false,
+        preview_tagbar: false,
+        minimap: false,
+        update_preview: false,
+        task_save_first: false,
+        latex_on_save: false,
         auto_terminal: 0,
         auto_preview: 0,
         auto_tagbar: 0,
         auto_terminal_place: 0,
-        clock_shown: 0,
-        clock_12h: 0,
-        clock_seconds: 0,
-        timers_shown: 0,
+        clock_shown: false,
+        clock_12h: false,
+        clock_seconds: false,
+        timers_shown: false,
         timer_minutes: 0,
         timer_expiry: 0,
         ssh: 0,
         width: 0,
         height: 0,
-        welcome: 0,
+        welcome: false,
         solitaire_deal: 0,
         tarot_players: 0,
     };
@@ -127,29 +127,29 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             editor: 0,
-            line_numbers: 0,
-            wrap: 0,
+            line_numbers: false,
+            wrap: false,
             color_column: 81,
-            tagbar: 0,
-            preview_tagbar: 0,
-            minimap: 1,
-            update_preview: 1,
-            task_save_first: 1,
-            latex_on_save: 1,
+            tagbar: false,
+            preview_tagbar: false,
+            minimap: true,
+            update_preview: true,
+            task_save_first: true,
+            latex_on_save: true,
             auto_terminal: PANEL_KEEP,
             auto_preview: PANEL_KEEP,
             auto_tagbar: PANEL_KEEP,
             auto_terminal_place: PLACE_KEEP,
-            clock_shown: 1,
-            clock_12h: 0,
-            clock_seconds: 0,
-            timers_shown: 1,
+            clock_shown: true,
+            clock_12h: false,
+            clock_seconds: false,
+            timers_shown: true,
             timer_minutes: 60,
             timer_expiry: 0,
             ssh: 0,
             width: 1000,
             height: 600,
-            welcome: 0,
+            welcome: false,
             solitaire_deal: 0,
             tarot_players: 4,
         }
@@ -271,7 +271,7 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     if !path.is_some_and(|p| kf.load(p, KeyFileFlags::NONE)) {
         return false;
     }
-    let bool_of = |group: &CStr, key: &CStr, def: Gboolean| kf.boolean(group, key).map_or(def, Gboolean::from);
+    let bool_of = |group: &CStr, key: &CStr, def: bool| kf.boolean(group, key).map_or(def, bool::from);
     if let Some(i) = kf.string(c"Editor", c"mode").and_then(|m| index_of(&m, &EDITOR_NAMES)) {
         s.editor = i;
     }
@@ -294,8 +294,8 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     s.color_column = read_int(&kf, c"Editor", c"color-column", 0, MAX_COLUMN, s.color_column);
     s.clock_shown = bool_of(c"Clock", c"clock", s.clock_shown);
     s.clock_12h = match kf.string(c"Clock", c"clock-format").as_deref() {
-        Some(b"12h") => 1,
-        Some(b"24h") => 0,
+        Some(b"12h") => true,
+        Some(b"24h") => false,
         _ => s.clock_12h,
     };
     s.clock_seconds = bool_of(c"Clock", c"clock-seconds", s.clock_seconds);
@@ -325,7 +325,7 @@ pub fn settings_store_load(path: &Path) -> Settings {
 pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.load(path, KeyFileFlags::KEEP_COMMENTS);
-    let on = |v: Gboolean| v != 0;
+    let on = |v: bool| v;
     kf.set_string(c"Editor", c"mode", settings_editor_name(s.editor));
     kf.set_boolean(c"Editor", c"line-numbers", on(s.line_numbers));
     kf.set_boolean(c"Editor", c"wrap", on(s.wrap));

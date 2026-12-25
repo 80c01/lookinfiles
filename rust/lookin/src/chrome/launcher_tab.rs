@@ -22,10 +22,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
 const LAUNCHER_KEY: &str = "lookin-launcher-tab";
 
 // EditorMode
@@ -152,7 +148,7 @@ fn app_of_id(id: &str) -> Option<&'static LauncherApp> {
 
 fn app_available(a: &LauncherApp) -> bool {
     match a.kind {
-        LaunchKind::Web => browser_available() != 0,
+        LaunchKind::Web => browser_available(),
         _ => true,
     }
 }
@@ -504,7 +500,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     entry.grab_focus();
 }
 
-pub fn launcher_tab_close_shown(app: App) -> Gboolean {
+pub fn launcher_tab_close_shown(app: App) -> bool {
     let mut w = app.window.get().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {
@@ -518,9 +514,9 @@ pub fn launcher_tab_close_shown(app: App) -> Gboolean {
             }
         }
     }
-    let Some(lt) = lt else { return FALSE };
+    let Some(lt) = lt else { return false };
     close_page(&lt, true);
-    TRUE
+    true
 }
 
 /// The Applications tabs of the preview notebook, in their order

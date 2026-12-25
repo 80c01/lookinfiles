@@ -109,7 +109,7 @@ fn emit(app: App, event: c_int) {
 
 /// A workspace switch or a held layout: the focus moves on its own
 fn layout_busy(app: App) -> bool {
-    app.switching_ws.get() || app_layout_held(app) != 0
+    app.switching_ws.get() || app_layout_held(app)
 }
 
 /// The editor tab shown in page

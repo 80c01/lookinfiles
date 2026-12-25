@@ -151,7 +151,7 @@ fn text_file() {
     w.clear();
 }
 
-fn shown(tab: &Tab) -> i32 {
+fn shown(tab: &Tab) -> bool {
     editor_tagbar_shown(tab)
 }
 

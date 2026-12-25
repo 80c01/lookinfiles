@@ -548,7 +548,7 @@ fn scripts_box(c: &Ctx, n: &TexNode) -> MBox {
     b
 }
 
-/// TRUE when a row of n (not inside a nested group) has a \middle
+/// true when a row of n (not inside a nested group) has a \middle
 fn has_middle(n: Option<&TexNode>) -> bool {
     let Some(n) = n else { return false };
     if n.kind != ROW {

@@ -19,8 +19,6 @@ use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-type Gboolean = gtk4::glib::ffi::gboolean;
-
 // canvas_toolbar.rs: CanvasTool
 pub type CanvasTool = c_int;
 pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
@@ -107,10 +105,10 @@ pub fn canvas_tool_for_key(keyval: c_uint) -> c_int {
 }
 
 /// The tool draws a shape (shape tools and the pencil)
-pub fn canvas_tool_draws(tool: CanvasTool) -> Gboolean {
+pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
     // The enum is unsigned
     let t = tool as c_uint;
-    (t >= CANVAS_TOOL_RECT as c_uint && t <= CANVAS_TOOL_PENCIL as c_uint) as Gboolean
+    t >= CANVAS_TOOL_RECT as c_uint && t <= CANVAS_TOOL_PENCIL as c_uint
 }
 
 /// Shape type drawn by a shape tool or the pencil

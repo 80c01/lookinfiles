@@ -84,7 +84,7 @@ fn printed() -> String {
 }
 
 fn apply() -> bool {
-    theme_apply_saved() != 0
+    theme_apply_saved()
 }
 
 fn apply_saved() {

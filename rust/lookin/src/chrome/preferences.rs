@@ -26,9 +26,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
-
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
@@ -186,17 +183,17 @@ fn response_button(dialog: &AppDialog, label: &str, response: c_int, tooltip: &s
 }
 
 /// A check button with a mnemonic, active, its tooltip (None: none)
-fn check(label: &str, active: Gboolean, tooltip: Option<&str>) -> gtk::CheckButton {
+fn check(label: &str, active: bool, tooltip: Option<&str>) -> gtk::CheckButton {
     let b = gtk::CheckButton::with_mnemonic(label);
-    b.set_active(active != FALSE);
+    b.set_active(active);
     if let Some(t) = tooltip {
         b.set_tooltip_text(Some(t));
     }
     b
 }
 
-fn active(w: &gtk::CheckButton) -> Gboolean {
-    w.is_active() as Gboolean
+fn active(w: &gtk::CheckButton) -> bool {
+    w.is_active()
 }
 
 /// The editor page: (page, mode, the check buttons in order, ruler, its column)
@@ -247,7 +244,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 
     // Vim's colorcolumn: the line at the left edge of that column
     let ruler_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let ruler = check(s(tr_static_cstr("Show a vertical line at _column")), (st.color_column > 0) as Gboolean,
+    let ruler = check(s(tr_static_cstr("Show a vertical line at _column")), st.color_column > 0,
                       Some(s(tr_static_cstr("A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)"))));
     ruler.set_hexpand(true);
     let ruler_column = gtk::SpinButton::with_range(1.0, SETTINGS_MAX_COLUMN as f64, 1.0);
@@ -410,7 +407,7 @@ fn clock_page(
         s(tr_static_cstr("Time _format")),
         s(tr_static_cstr("How the top bar shows the time")),
         &formats,
-        if st.clock_12h != FALSE { 1 } else { 0 },
+        if st.clock_12h { 1 } else { 0 },
     );
     if let Some(label) = grid.child_at(0, 0) {
         label.set_hexpand(true);
@@ -596,7 +593,7 @@ fn save_settings(p: &Preferences) {
     s.timer_minutes = p.timer.value_as_int();
     s.timer_expiry = choice_selected(&p.timer_expiry, &EXPIRIES, SETTINGS_EXPIRY_RESTART);
     s.clock_shown = active(&p.clock_shown);
-    s.clock_12h = (p.clock_format.selected() == 1) as Gboolean;
+    s.clock_12h = p.clock_format.selected() == 1;
     s.clock_seconds = active(&p.clock_seconds);
     s.timers_shown = active(&p.timers);
     s.auto_terminal = choice_selected(&p.auto_terminal, &PANEL_CHOICES, SETTINGS_PANEL_KEEP);
@@ -617,7 +614,7 @@ fn save_settings(p: &Preferences) {
             ipynb_tab_set_tagbar_shown(app, s.tagbar);
         }
         if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean);
+            editor_set_all_preview_paused(app, !s.update_preview);
             // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {

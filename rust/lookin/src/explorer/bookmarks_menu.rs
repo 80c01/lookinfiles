@@ -18,7 +18,6 @@ use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::{tr, tr_static_cstr};
-use crate::glib::FALSE;
 use crate::preview::browser::{browser_available, browser_open};
 use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
@@ -88,7 +87,7 @@ pub fn bookmarks_activate_selected(app: App) {
     }
 
     // Web pages in a browser tab when there are browser tabs
-    if browser_available() != FALSE && web_address_is_web(&target) {
+    if browser_available() && web_address_is_web(&target) {
         browser_open(app, Some(&target));
         return;
     }

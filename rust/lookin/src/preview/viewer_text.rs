@@ -13,7 +13,7 @@ use crate::core::profile;
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
-use crate::glib::{path_from_bytes, printf_s, printf_strs, Arg, Gboolean, FALSE};
+use crate::glib::{path_from_bytes, printf_s, printf_strs, Arg};
 use crate::gtk_glue::set_data_ptr;
 use crate::markup::html::html_parse;
 use crate::markup::html_tags::ensure_html_tags;
@@ -530,7 +530,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         if partial { td.raw_len as i64 } else { -1 },
         td.fsize,
     );
-    preview_state_set_slides(app, (doc.is_some_and(|d| d.paged) && !error) as Gboolean);
+    preview_state_set_slides(app, doc.is_some_and(|d| d.paged) && !error);
 
     if preview_state::is_path(app, full) && preview_state::set_detected(app, td.kind, td.encoding, content_type) {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
@@ -626,7 +626,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     let cancellable = gtk4::gio::Cancellable::new();
     app.preview_cancellable.set(Some(cancellable.clone()));
 
-    let render_raw = preview_state_raw(app) != FALSE;
+    let render_raw = preview_state_raw(app);
     let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
     let mut td = Box::new(TextPreviewTaskData {
         name: crate::glib::cstring(name),
@@ -679,7 +679,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
     if let Some(cached) = &cached {
         td.has_cached = true;
         let (kind, bytes) = text_preview_display(cached);
-        if preview_busy_expect_slow(kind, bytes) != FALSE {
+        if preview_busy_expect_slow(kind, bytes) {
             // A newer preview drops the display first
             let shown = cached.clone();
             preview_busy_show_then(
@@ -730,7 +730,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         let (kind, bytes) = text_preview_display(&td);
         let (name, current) = (td.name.clone(), cancellable.clone());
         let display: Box<dyn FnOnce()> = Box::new(move || finish_text_preview(app, td, &cancellable));
-        if preview_busy_expect_slow(kind, bytes) != FALSE {
+        if preview_busy_expect_slow(kind, bytes) {
             // The display freezes the window: with the notice on screen
             preview_busy_show_then(app, name.to_bytes(), Some(&current), display);
         } else {

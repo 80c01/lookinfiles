@@ -1,7 +1,7 @@
 //! Minimaps (widgets/minimap.rs): a scaled drawing of a text view beside
 //! it (minimap_render.rs), shown while the text is taller than the view; it
 //! is the view's vertical scrollbar then (click, drag, wheel), as in VS
-//! Code. The preview has one (app->viewer_minimap), as do the Help tab and
+//! Code. The preview has one (app.viewer_minimap), as do the Help tab and
 //! editor tabs.
 //!
 //! Written on gtk4-rs; the raw minimap_* functions are kept for the callers
@@ -24,9 +24,6 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
-
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
 
 /// A visibility change that may come from a height estimate is checked
 /// again one frame later (SETTLE_MS), at most MAX_WAITS times (about
@@ -523,18 +520,18 @@ pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
 // --- The raw API (callers on the C API of GTK) -----------------------------
 
 /// set_all_enabled()
-pub fn minimap_set_enabled(enabled: Gboolean) {
-    set_all_enabled(enabled != FALSE);
+pub fn minimap_set_enabled(enabled: bool) {
+    set_all_enabled(enabled);
 }
 
-// --- The preview's minimap (app->viewer_minimap) ---------------------------
+// --- The preview's minimap (app.viewer_minimap) ---------------------------
 
 /// The preview's minimap, None before it exists
 fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
     app.viewer_minimap.get()
 }
 
-/// The preview's minimap: a new_for_view() of app->text_view (already in
+/// The preview's minimap: a new_for_view() of app.text_view (already in
 /// its GtkScrolledWindow) shown only on the Preview page (once, when the
 /// window is built); the calls below do nothing before it exists
 pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
@@ -554,21 +551,21 @@ pub fn minimap_viewer_new(app: App) -> gtk4::Widget {
     minimap.upcast()
 }
 
-/// TRUE while the preview's minimap exists, is enabled, but is hidden (it
+/// true while the preview's minimap exists, is enabled, but is hidden (it
 /// shows once the text is taller than the view)
-pub fn minimap_viewer_is_hidden(app: App) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
+pub fn minimap_viewer_is_hidden(app: App) -> bool {
+    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible())
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)
-pub fn minimap_viewer_set_enabled(app: App, enabled: Gboolean) {
+pub fn minimap_viewer_set_enabled(app: App, enabled: bool) {
     if let Some(m) = viewer_minimap(app) {
-        set_view_enabled(&m, enabled != FALSE);
+        set_view_enabled(&m, enabled);
     }
 }
 
-pub fn minimap_viewer_enabled(app: App) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m)) as Gboolean
+pub fn minimap_viewer_enabled(app: App) -> bool {
+    viewer_minimap(app).is_some_and(|m| view_enabled(&m))
 }
 
 /// Drop the preview minimap's render (theme changed)

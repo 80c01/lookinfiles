@@ -233,7 +233,7 @@ fn check_sel(w: &World, want: &str) {
 }
 
 fn run(w: &World, grow: bool, count: i32) -> bool {
-    editor_expand_run(&w.tab, grow as c_int, count) != 0
+    editor_expand_run(&w.tab, grow, count)
 }
 
 fn insert_end(w: &World, text: &str) {
@@ -406,11 +406,11 @@ fn server() {
 }
 
 fn claims(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_claims_key(&w.tab, keyval, state) != 0
+    editor_expand_claims_key(&w.tab, keyval, state)
 }
 
 fn handle(w: &World, keyval: u32, state: gd::GdkModifierType) -> bool {
-    editor_expand_handle_key(&w.tab, keyval, state) != 0
+    editor_expand_handle_key(&w.tab, keyval, state)
 }
 
 fn keys() {

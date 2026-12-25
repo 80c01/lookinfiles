@@ -48,7 +48,7 @@ fn run(app: App, action: Action) {
         Action::CopyPath => copy_path(app, &preview_state::path(app).unwrap_or_default(), PATH_COPY_ABSOLUTE),
         Action::GoToPage => pdf_preview_goto(app),
         Action::Tagbar => preview_tagbar_toggle(app),
-        Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
+        Action::Minimap => minimap_viewer_set_enabled(app, !minimap_viewer_enabled(app)),
     }
 }
 
@@ -141,16 +141,16 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         let key = if nav_style(app) == NAV_STYLE_EMACS { "M-g g" } else { "Ctrl+G" };
         menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
     }
-    let tagbar = preview_tagbar_available(app) != 0;
+    let tagbar = preview_tagbar_available(app);
     let minimap = app.viewer_minimap.is_set();
     if tagbar || minimap {
         menu.separator();
     }
     if tagbar {
-        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app) != 0, Action::Tagbar);
+        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app), Action::Tagbar);
     }
     if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
+        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app), Action::Minimap);
     }
     if menu.bx.first_child().is_none() {
         return;

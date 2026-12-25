@@ -5,7 +5,7 @@
 #[cfg(windows)]
 use crate::gettext::tr;
 #[cfg(windows)]
-use crate::glib::{self, cstr, Gboolean};
+use crate::glib::{self, cstr};
 #[cfg(windows)]
 use std::ffi::{c_char, c_void, CString};
 use std::ffi::{c_int, CStr};

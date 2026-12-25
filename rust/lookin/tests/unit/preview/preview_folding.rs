@@ -164,7 +164,7 @@ fn tag_background(f: &Fixture, tag: &str) -> String {
 }
 
 fn key(f: &Fixture, keyval: c_int, state: gd::GdkModifierType) -> bool {
-    preview_folding_key(f.app, keyval as c_uint, state) != 0
+    preview_folding_key(f.app, keyval as c_uint, state)
 }
 
 /// The fold state of path (a copy), None when never changed
@@ -367,7 +367,7 @@ fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
 
 fn click_at(f: &Fixture, offset: c_int) -> bool {
     let (x, y) = point_of(f, offset);
-    preview_folding_click(f.app, x, y) != 0
+    preview_folding_click(f.app, x, y)
 }
 
 fn click() {

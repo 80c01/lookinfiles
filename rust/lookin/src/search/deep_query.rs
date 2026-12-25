@@ -3,7 +3,7 @@
 use crate::core::file_types::{file_family_from_name, FILE_FAMILY_COUNT};
 use crate::core::path_globs::PathGlobs;
 use crate::gettext::tr;
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib::{self, cstring};
 use crate::search::text_search::text_search_check;
 use gtk4::glib::DateTime;
 use std::ffi::{c_char, c_int};
@@ -24,7 +24,7 @@ extern "C" {
         len: usize,
         string: *const c_char,
         reversed: *const c_char,
-    ) -> Gboolean;
+    ) -> bool;
 }
 
 pub use crate::search::text_search::TextSearchOptions;
@@ -295,7 +295,7 @@ impl PatternSpec {
     fn matches(&self, s: &[u8]) -> bool {
         let c = cstring(s);
         // SAFETY: a live spec and a C string of that length
-        unsafe { g_pattern_spec_match(self.0, c.as_bytes().len(), c.as_ptr(), std::ptr::null()) != 0 }
+        unsafe { g_pattern_spec_match(self.0, c.as_bytes().len(), c.as_ptr(), std::ptr::null()) }
     }
 }
 

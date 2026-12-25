@@ -220,13 +220,13 @@ fn page() {
     // Close it when it is the current page; not when another one is
     nb.set_current_page(Some(0));
     spin(150);
-    assert_eq!(code_problems_close_shown(app), 0);
+    assert!(!code_problems_close_shown(app));
     nb.set_current_page(nb.page_num(&page));
     spin(150);
-    assert_ne!(code_problems_close_shown(app), 0);
+    assert!(code_problems_close_shown(app));
     assert!(!app.problems_page.is_set());
     assert_eq!(nb.n_pages(), 3);
-    assert_eq!(code_problems_close_shown(app), 0);
+    assert!(!code_problems_close_shown(app));
 
     // Opened without being shown; closed; removed with its workspace
     assert!(code_problems_open(app).is_some());

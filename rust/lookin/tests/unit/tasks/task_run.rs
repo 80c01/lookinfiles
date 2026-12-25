@@ -167,7 +167,7 @@ fn no_task() {
     assert_ne!(notice_serial(app), before);
     assert_eq!(notice(app).as_deref(), Some(want.as_str()));
     assert!(!app.build_page.is_set());
-    assert!(task_run_stop(app) == 0);
+    assert!(!task_run_stop(app));
     // A broken tasks file: said
     write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
     let before = notice_serial(app);
@@ -285,8 +285,8 @@ fn run() {
     assert_eq!(notice(app).as_deref(), Some("Running long…"));
     spin(200);
     assert!(header(app).contains("running…"));
-    assert!(task_run_stop(app) != 0);
-    assert!(task_run_stop(app) != 0);
+    assert!(task_run_stop(app));
+    assert!(task_run_stop(app));
     let end = Instant::now() + Duration::from_secs(10);
     while !header(app).contains("stopped") && Instant::now() < end {
         crate::support::iterate(false);
@@ -294,7 +294,7 @@ fn run() {
     assert!(header(app).contains("stopped · "));
     assert_eq!(notice(app).as_deref(), Some("long stopped"));
     spin(100);
-    assert!(task_run_stop(app) == 0);
+    assert!(!task_run_stop(app));
     assert_eq!(told(), "");
 
     // Run Again from the Build page: the task run last

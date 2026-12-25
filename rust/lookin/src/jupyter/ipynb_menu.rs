@@ -21,7 +21,7 @@ type CellAction = fn(&IpynbTab, c_uint);
 type Tab = Weak<IpynbTab>;
 
 fn open_tab(t: &Tab) -> Option<Rc<IpynbTab>> {
-    t.upgrade().filter(|t| t.closed.get() == 0)
+    t.upgrade().filter(|t| !t.closed.get())
 }
 
 // --- The cell menu ---
