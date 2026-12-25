@@ -3,7 +3,11 @@
 #![forbid(unsafe_code)]
 
 use crate::glib::{path_from_bytes, strip, until_nul};
+use gtk4::gio::{Cancellable, IOErrorEnum, MemoryOutputStream, OutputStream, OutputStreamSpliceFlags, Subprocess};
+use gtk4::glib::{Bytes, Error, MainContext, Priority};
 use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 /// The window waits for the command: not for ever
@@ -14,6 +18,66 @@ pub struct Ran {
     pub out: Vec<u8>,
     /// Why it is a failure (None: it exited with 0)
     pub error: Option<Vec<u8>>,
+}
+
+/// What a pipe found writable takes without blocking (PIPE_BUF of Linux):
+/// GLib writes the whole of a larger block at once, and waits for the
+/// command to read it while nobody reads the command's output
+const FEED_BLOCK: usize = 4096;
+
+/// Write input to stdin block by block, then close it and count it out of
+/// open; what the command does not read is no error
+fn feed(stdin: OutputStream, input: Bytes, cancel: Cancellable, open: Rc<Cell<u32>>) {
+    if input.is_empty() {
+        let _ = stdin.close(None::<&Cancellable>); // the command sees the end
+        open.set(open.get() - 1);
+        return;
+    }
+    let block = Bytes::from_bytes(&input, ..input.len().min(FEED_BLOCK));
+    stdin.clone().write_bytes_async(&block, Priority::DEFAULT, Some(&cancel.clone()), move |res| {
+        let left = match res {
+            Ok(n) => Bytes::from_bytes(&input, n as usize..),
+            Err(_) => Bytes::from_static(b""),
+        };
+        feed(stdin, left, cancel, open);
+    });
+}
+
+/// Give input to child and read its standard output and error until it ends.
+/// Unlike g_subprocess_communicate(), a command that ends without reading
+/// all its input (head, printf) is no error
+fn exchange(child: &Subprocess, input: Option<&[u8]>, cancel: &Cancellable) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let context = MainContext::new();
+    let (out, err) = (MemoryOutputStream::new_resizable(), MemoryOutputStream::new_resizable());
+    // The streams still open, the first error
+    let (open, failed) = (Rc::new(Cell::new(0u32)), Rc::new(RefCell::new(None)));
+    let run = context.with_thread_default(|| {
+        for (from, to) in [(child.stdout_pipe(), &out), (child.stderr_pipe(), &err)] {
+            let Some(from) = from else { continue };
+            let (still, failed) = (open.clone(), failed.clone());
+            open.set(open.get() + 1);
+            let flags = OutputStreamSpliceFlags::CLOSE_SOURCE | OutputStreamSpliceFlags::CLOSE_TARGET;
+            to.splice_async(&from, flags, Priority::DEFAULT, Some(cancel), move |res| {
+                if let Err(e) = res {
+                    failed.borrow_mut().get_or_insert(e);
+                }
+                still.set(still.get() - 1);
+            });
+        }
+        if let (Some(stdin), Some(input)) = (child.stdin_pipe(), input) {
+            open.set(open.get() + 1);
+            feed(stdin, Bytes::from(input), cancel.clone(), open.clone());
+        }
+        while open.get() > 0 {
+            context.iteration(true);
+        }
+    });
+    run.map_err(|e| Error::new(IOErrorEnum::Failed, &e.message))?;
+    if let Some(e) = failed.take() {
+        return Err(e);
+    }
+    child.wait(Some(cancel))?;
+    Ok((out.steal_as_bytes().to_vec(), err.steal_as_bytes().to_vec()))
 }
 
 /// Run command in the shell, in dir (None: the current folder), input on its
@@ -48,8 +112,7 @@ pub fn shell_command(command: &[u8], dir: Option<&[u8]>, input: Option<&[u8]>) -
                 watched.cancel();
             }
         });
-        let input = input.map(gtk4::glib::Bytes::from);
-        let run = child.communicate(input.as_ref(), Some(&cancel));
+        let run = exchange(&child, input, &cancel);
         drop(done);
         if cancel.is_cancelled() {
             child.force_exit();
@@ -65,7 +128,7 @@ pub fn shell_command(command: &[u8], dir: Option<&[u8]>, input: Option<&[u8]>) -
         }
     })?;
     // The outputs as strings: up to a NUL
-    let text = |b: Option<gtk4::glib::Bytes>| b.map(|b| until_nul(&b).to_vec()).unwrap_or_default();
+    let text = |b: Vec<u8>| until_nul(&b).to_vec();
     let (out, err) = (text(out), text(err));
     let failed = !child.has_exited() || child.exit_status() != 0;
     let error = failed.then(|| {
