@@ -340,3 +340,9 @@ pub unsafe fn owned_strv(v: *mut *mut c_char) -> Option<Vec<String>> {
 pub fn set_contents(path: impl AsRef<std::path::Path>, text: &str) {
     glib::file_set_contents(path.as_ref(), text.as_bytes()).expect("g_file_set_contents");
 }
+
+/// The modification time of a file of a test, in seconds since 1970
+pub fn set_mtime(path: impl AsRef<std::path::Path>, secs: u64) {
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(secs);
+    std::fs::File::options().append(true).open(path).and_then(|f| f.set_modified(time)).unwrap();
+}

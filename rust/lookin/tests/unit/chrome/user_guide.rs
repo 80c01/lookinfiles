@@ -1,13 +1,11 @@
 //! user_guide: the user guide pages built into the binary
 //! (docs/user-guide/ and the reference pages) and their titles. Headless.
 
-use crate::support::{cstr, owned, Suite};
-use glib::ffi as gffi;
+use crate::support::Suite;
 use gtk4::gio;
 use lookin::chrome::user_guide::{self as guide, *};
 use lookin::core::diagnostics::{diagnostics_find, diagnostics_items};
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "user_guide",
@@ -202,25 +200,11 @@ fn has_anchor(markdown: &str, anchor: &str) -> bool {
     found
 }
 
-/// The targets of the links of text: the regex \]\(([^)\s]+)\) of the C
-/// test, run by GRegex
+/// The targets of the links of text: `](target)`, the target without blanks
 fn links(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let t = cstr(text);
-    // SAFETY: a valid pattern, a C string; the regex and the match freed here
-    unsafe {
-        let re = gffi::g_regex_new(c"\\]\\(([^)\\s]+)\\)".as_ptr(), 0, 0, null_mut());
-        assert!(!re.is_null());
-        let mut m: *mut gffi::GMatchInfo = null_mut();
-        gffi::g_regex_match(re, t.as_ptr(), 0, &mut m);
-        while gffi::g_match_info_matches(m) != 0 {
-            out.push(owned(gffi::g_match_info_fetch(m, 1)).unwrap());
-            gffi::g_match_info_next(m, null_mut());
-        }
-        gffi::g_match_info_free(m);
-        gffi::g_regex_unref(re);
-    }
-    out
+    let ends = |rest: &str| rest.split_once(')').map(|(target, _)| target.to_owned());
+    let targets = text.split("](").skip(1).filter_map(ends);
+    targets.filter(|t| !t.is_empty() && !t.contains(char::is_whitespace)).collect()
 }
 
 /// Every link of the guide's own pages leads to a page of the guide (and

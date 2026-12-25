@@ -7,29 +7,26 @@
 //! (created, opened through the editor's open hook). The Appearance page
 //! and the dialogs are the real ones. Needs a display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use lookin::core::app_types::App;
+use crate::support::app::app_new;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, unsetenv, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::gui::{all, all_of, find, parent, sensitive, tooltip, visible};
+use crate::support::{setenv, tmp_dir, unsetenv, Suite};
+use gtk4::prelude::*;
+use gtk4::{glib, Button, CheckButton, DropDown, Label, Orientation, SpinButton, Stack, TextView, Widget, Window};
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
-use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
-use lookin::core::ssh_session::ssh_session_transport;
-use crate::support::editor_raw::editor_set_open_hook;
+use lookin::core::app_types::App;
+use lookin::core::settings_store::*;
+use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
+use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
-use lookin::widgets::dialog::*;
-use crate::support::dialog::*;
+use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::path::PathBuf;
-use std::ptr::null_mut;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "preferences",
@@ -40,30 +37,20 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// SettingsEditor, SettingsPanel, SettingsPlace, SettingsSsh, SettingsExpiry
-// and SETTINGS_MIN_WIDTH (settings_store.rs)
-use lookin::core::settings_store::{SETTINGS_EDITOR_EMACS, SETTINGS_EDITOR_NOTEPAD, SETTINGS_EDITOR_VIM,
-                                   SETTINGS_EXPIRY_COUNT_ON, SETTINGS_MIN_WIDTH, SETTINGS_PANEL_HIDE,
-                                   SETTINGS_PLACE_BELOW, SETTINGS_SSH_AUTO, SETTINGS_SSH_OPENSSH};
 /// PREFERENCES_APPEARANCE (preferences.rs)
 const PREFERENCES_APPEARANCE: &str = "appearance";
-use lookin::core::ssh_session::SSH_TRANSPORT_LIBSSH;
-// AppResponse (dialog.h)
-use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
-type Act = fn(*mut GtkWidget);
+type Act = fn(&AppDialog);
 
 thread_local! {
-    static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
+    static WORLD: RefCell<Option<(App, Window)>> = const { RefCell::new(None) };
+    static CHROME: Cell<u32> = const { Cell::new(0) };
     static OPENED: RefCell<String> = const { RefCell::new(String::new()) };
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// What the next dialog run does: a function on the dialog, then a response
     static ACT: Cell<Option<Act>> = const { Cell::new(None) };
     /// The responses of the next dialogs, in turn
     static ANSWERS: RefCell<Vec<c_int>> = const { RefCell::new(Vec::new()) };
-    static NEXT_ANSWER: Cell<usize> = const { Cell::new(0) };
     static SHOWN_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The window's width when Use the current size is clicked
     static WIDTH_AT_CLICK: Cell<c_int> = const { Cell::new(0) };
@@ -77,126 +64,50 @@ fn init() {
     setenv("XDG_DATA_HOME", home.join(".data").to_str().unwrap());
     setenv("XDG_CONFIG_HOME", home.join(".config").to_str().unwrap());
     unsetenv("LOOKINFILES_SSH_LIBSSH");
-    ROOT.with(|r| *r.borrow_mut() = Some(root));
+    ROOT.set(Some(root));
 }
 
 fn fini() {
-    if let Some(root) = ROOT.with(|r| r.borrow_mut().take()) {
+    if let Some(root) = ROOT.take() {
         let _ = std::fs::remove_dir_all(root);
     }
 }
 
-fn app() -> App {
-    APP.with(|a| a.get()).expect("the application")
-}
-
-fn win() -> *mut GtkWidget {
-    WIN.with(|w| w.get())
+fn world() -> (App, Window) {
+    WORLD.with_borrow(Clone::clone).expect("the application")
 }
 
 fn shown_section() -> Option<String> {
-    SHOWN_SECTION.with(|s| s.borrow().clone())
+    SHOWN_SECTION.with_borrow(Clone::clone)
 }
 
-fn find_nth(w: *mut GtkWidget, t: glib::ffi::GType, n: &mut i32) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if gobject::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            let hit = *n == 0;
-            *n -= 1;
-            if hit {
-                return w;
-            }
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find_nth(c, t, n);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut n: i32) -> *mut GtkWidget {
-    find_nth(w, t, &mut n)
-}
-
-/// The widget of w with this tooltip
-fn by_tip(w: *mut GtkWidget, tip: &str) -> *mut GtkWidget {
-    // SAFETY: a live widget and its children
-    unsafe {
-        if borrowed(g::gtk_widget_get_tooltip_text(w)) == Some(tip) {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = by_tip(c, tip);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+/// The widget of d with this tooltip
+fn by_tip<T: IsA<Widget>>(d: &AppDialog, tip: &str) -> T {
+    all(d).into_iter().find(|w| tooltip(w).as_deref() == Some(tip)).and_downcast().expect(tip)
 }
 
 fn on_chrome(_a: App) {
-    EVENTS.with(|e| e.borrow_mut().push_str("[chrome]"));
+    CHROME.set(CHROME.get() + 1);
 }
 
-unsafe fn open_hook(_a: App, name: *const c_char, full: *const c_char, _dedicated: gffi::gboolean) -> gffi::gboolean {
-    // SAFETY: C strings
-    let (name, full) = unsafe { (borrowed(name).unwrap(), borrowed(full).unwrap()) };
-    OPENED.with(|o| o.borrow_mut().push_str(&format!("[{name} {full}]")));
-    gffi::GTRUE
+fn open_hook(_a: App, name: Option<&[u8]>, full: &[u8], _dedicated: bool) -> bool {
+    let name = String::from_utf8_lossy(name.unwrap());
+    OPENED.with_borrow_mut(|o| o.push_str(&format!("[{name} {}]", String::from_utf8_lossy(full))));
+    true
 }
 
-fn top_dialog() -> *mut GtkWidget {
-    let mut top = null_mut();
-    // SAFETY: the test's window
-    let r = unsafe { g::gtk_window_get_child(win().cast()) };
-    let mut i = 0;
-    loop {
-        let d = nth(r, app_dialog_get_type(), i);
-        if d.is_null() {
-            break;
-        }
-        // SAFETY: a live dialog
-        if unsafe { g::gtk_widget_get_visible(d) } != 0 {
-            top = d;
-        }
-        i += 1;
+/// The dialog on top answered as asked, if any
+fn drive() {
+    let Some(d) = all_of::<AppDialog>(world().1).into_iter().rfind(|d| visible(d)) else { return };
+    if ANSWERS.with_borrow(Vec::is_empty) {
+        return;
     }
-    top
-}
-
-unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
-    let d = top_dialog();
-    let next = NEXT_ANSWER.with(|n| n.get());
-    if d.is_null() || next >= ANSWERS.with(|a| a.borrow().len()) {
-        return gffi::GTRUE;
+    let answer = ANSWERS.with_borrow_mut(|a| a.remove(0));
+    SHOWN_SECTION.set(find::<Stack>(&d).and_then(|s| s.visible_child_name()).map(Into::into));
+    if let Some(act) = ACT.take() {
+        act(&d);
     }
-    // SAFETY: the dialog's stack, NULL or live
-    let stack = nth(d, unsafe { g::gtk_stack_get_type() }, 0);
-    let name = if stack.is_null() {
-        None
-    } else {
-        // SAFETY: a live stack
-        unsafe { borrowed(g::gtk_stack_get_visible_child_name(stack.cast())) }.map(str::to_owned)
-    };
-    SHOWN_SECTION.with(|s| *s.borrow_mut() = name);
-    if let Some(act) = ACT.with(|a| a.get()) {
-        act(d);
-    }
-    let r = ANSWERS.with(|a| a.borrow()[next]);
-    NEXT_ANSWER.with(|n| n.set(next + 1));
-    ACT.with(|a| a.set(None));
-    // SAFETY: the dialog shown
-    unsafe { app_dialog_response(d.cast(), r) };
-    gffi::GTRUE
+    d.response(answer);
 }
 
 fn settings_text() -> String {
@@ -204,40 +115,30 @@ fn settings_text() -> String {
 }
 
 fn setup() {
-    if APP.with(|a| a.get()).is_some() {
+    if WORLD.with_borrow(Option::is_some) {
         return;
     }
-    EVENTS.with(|e| e.borrow_mut().clear());
-    OPENED.with(|o| o.borrow_mut().clear());
-    // SAFETY: a zeroed AppData (as g_new0), set up as the C test does; it
-    // lives to the end of the suite
-    unsafe {
-        let app = crate::support::app::app_new();
-        APP.with(|a| a.set(Some(app)));
-        (*app).num_workspaces.set(1);
-        search_init(app);
-        (*app).settings.set(Settings::default());
-        (*app).text_view.set_ptr(g::gtk_text_view_new());
-        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let (ws, b1, b2) = (gtk4::Label::new(Some("ws")), gtk4::Button::new(), gtk4::Button::new());
-        let top = topbar_new(app, ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
-        g::gtk_box_append(bx.cast(), gtk4::prelude::ObjectType::as_ptr(&top));
-        g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
-        let win = g::gtk_window_new();
-        WIN.with(|w| w.set(win));
-        g::gtk_window_set_default_size(win.cast(), 820, 610);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
-        g::gtk_window_present(win.cast());
-        (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        editor_set_open_hook(Some(open_hook));
-        gffi::g_timeout_add(10, Some(drive), null_mut());
-    }
-}
-
-fn defaults() -> Settings {
-    Settings::default()
+    let app = app_new();
+    app.num_workspaces.set(1);
+    search_init(app);
+    app.settings.set(Settings::default());
+    let text = TextView::new();
+    app.text_view.set(Some(text.upcast_ref()));
+    app.buffer.set(Some(&text.buffer()));
+    let bx = gtk4::Box::new(Orientation::Vertical, 0);
+    bx.append(&topbar_new(app, Label::new(Some("ws")).upcast_ref(), Button::new().upcast_ref(), Button::new().upcast_ref()));
+    bx.append(&text);
+    let win = Window::builder().default_width(820).default_height(610).build();
+    win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
+    win.present();
+    app.window.set(Some(&win));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    editor_set_open_hook(Some(open_hook));
+    WORLD.set(Some((app, win)));
+    glib::timeout_add_local(Duration::from_millis(10), || {
+        drive();
+        glib::ControlFlow::Continue
+    });
 }
 
 fn modes() {
@@ -245,10 +146,10 @@ fn modes() {
     assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_VIM), EDITOR_MODE_VIM);
     assert_eq!(preferences_editor_mode(SETTINGS_EDITOR_EMACS), EDITOR_MODE_EMACS);
     assert_eq!(preferences_editor_mode(9), EDITOR_MODE_NOTEPAD);
-    let mut s = defaults();
+    let mut s = Settings::default();
     s.width = 1234;
     s.minimap = 0;
-    let a = crate::support::app::app_new();
+    let a = app_new();
     preferences_apply_startup(a, &s);
     assert_eq!(a.settings.get().width, 1234);
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
@@ -258,75 +159,45 @@ fn modes() {
 
 // ---- the dialog ----------------------------------------------------------
 
-fn show_section(d: *mut GtkWidget, name: &str) {
-    let n = cstr(name);
-    // SAFETY: the dialog's stack, a C string
-    unsafe { g::gtk_stack_set_visible_child_name(nth(d, g::gtk_stack_get_type(), 0).cast(), n.as_ptr()) };
+fn show_section(d: &AppDialog, name: &str) {
+    find::<Stack>(d).unwrap().set_visible_child_name(name);
 }
 
-fn go_window(d: *mut GtkWidget) {
+fn go_window(d: &AppDialog) {
     show_section(d, "window");
-    // SAFETY: the test's window
-    WIDTH_AT_CLICK.with(|w| w.set(unsafe { g::gtk_widget_get_width(win()) }));
+    WIDTH_AT_CLICK.set(world().1.width());
 }
 
-fn set_fields(d: *mut GtkWidget) {
+fn set_fields(d: &AppDialog) {
     show_section(d, "clock");
-    // SAFETY: the dialog's fields, found by their tooltips
-    unsafe {
-        g::gtk_drop_down_set_selected(
-            by_tip(
-                d,
-                "Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)",
-            )
-            .cast(),
-            1,
-        );
-        g::gtk_check_button_set_active(by_tip(d, "Long lines continue on the next line instead of scrolling sideways").cast(), 1);
-        let ruler = by_tip(
-            d,
-            "A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)",
-        );
-        g::gtk_check_button_set_active(ruler.cast(), 1);
-        g::gtk_spin_button_set_value(by_tip(d, "81: the line follows the 80th character").cast(), 100.0);
-        g::gtk_spin_button_set_value(by_tip(d, "0: no timer. Applying a new duration restarts the timer").cast(), 25.0);
-        g::gtk_drop_down_set_selected(by_tip(d, "Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)").cast(), 2);
-        g::gtk_drop_down_set_selected(by_tip(d, "How the top bar shows the time").cast(), 1);
-        g::gtk_drop_down_set_selected(by_tip(d, "Terminal panel with the Auto layout").cast(), 2);
-        g::gtk_drop_down_set_selected(
-            by_tip(
-                d,
-                "Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)",
-            )
-            .cast(),
-            1,
-        );
-    }
+    by_tip::<DropDown>(d, "Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)").set_selected(1);
+    by_tip::<CheckButton>(d, "Long lines continue on the next line instead of scrolling sideways").set_active(true);
+    by_tip::<CheckButton>(d, "A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)").set_active(true);
+    by_tip::<SpinButton>(d, "81: the line follows the 80th character").set_value(100.0);
+    by_tip::<SpinButton>(d, "0: no timer. Applying a new duration restarts the timer").set_value(25.0);
+    by_tip::<DropDown>(d, "Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)").set_selected(2);
+    by_tip::<DropDown>(d, "How the top bar shows the time").set_selected(1);
+    by_tip::<DropDown>(d, "Terminal panel with the Auto layout").set_selected(2);
+    by_tip::<DropDown>(d, "Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)").set_selected(1);
 }
 
-fn check_clock_sensitivity(d: *mut GtkWidget) {
-    let shown = by_tip(d, "When hidden, an icon opens the timers while none runs (if the timers are shown)");
-    let format = by_tip(d, "How the top bar shows the time");
-    let timers = by_tip(d, "When off, the top bar shows no timer and a click on the clock does nothing");
-    let timer = by_tip(d, "0: no timer. Applying a new duration restarts the timer");
-    // SAFETY: the dialog's fields
-    unsafe {
-        g::gtk_check_button_set_active(shown.cast(), 0);
-        assert!(g::gtk_widget_get_sensitive(format) == 0);
-        g::gtk_check_button_set_active(shown.cast(), 1);
-        assert!(g::gtk_widget_get_sensitive(format) != 0);
-        g::gtk_check_button_set_active(timers.cast(), 0);
-        assert!(g::gtk_widget_get_sensitive(g::gtk_widget_get_parent(timer)) == 0);
-        g::gtk_check_button_set_active(timers.cast(), 1);
-        assert!(g::gtk_widget_get_sensitive(g::gtk_widget_get_parent(timer)) != 0);
+fn check_clock_sensitivity(d: &AppDialog) {
+    let shown: CheckButton = by_tip(d, "When hidden, an icon opens the timers while none runs (if the timers are shown)");
+    let format: DropDown = by_tip(d, "How the top bar shows the time");
+    let timers: CheckButton = by_tip(d, "When off, the top bar shows no timer and a click on the clock does nothing");
+    let timer: SpinButton = by_tip(d, "0: no timer. Applying a new duration restarts the timer");
+    for on in [false, true] {
+        shown.set_active(on);
+        assert_eq!(sensitive(&format), on);
+        timers.set_active(on);
+        assert_eq!(sensitive(parent(&timer)), on);
     }
 }
 
 fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
-    ACT.with(|a| a.set(f));
-    ANSWERS.with(|a| *a.borrow_mut() = if then != 0 { vec![response, then] } else { vec![response] });
-    NEXT_ANSWER.with(|n| n.set(0));
-    preferences_show(app(), section);
+    ACT.set(f);
+    ANSWERS.set(if then != 0 { vec![response, then] } else { vec![response] });
+    preferences_show(world().0, section);
 }
 
 fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
@@ -353,20 +224,18 @@ fn dialog() {
     run(Some("nowhere"), None, APP_RESPONSE_CANCEL);
     assert_eq!(shown_section().as_deref(), Some(PREFERENCES_APPEARANCE));
     // Apply: saved and applied
-    EVENTS.with(|e| e.borrow_mut().clear());
+    CHROME.set(0);
     run(Some(PREFERENCES_APPEARANCE), Some(set_fields), APP_RESPONSE_OK);
-    {
-        let app = app();
-        assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
-        assert_eq!((*app).settings.get().color_column, 100);
-        assert_eq!((*app).settings.get().timer_minutes, 25);
-        assert_eq!((*app).settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
-        assert!((*app).settings.get().clock_12h != 0);
-        assert!((*app).settings.get().wrap != 0);
-        assert_eq!((*app).settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
-        assert_eq!((*app).settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
-    }
-    assert!(EVENTS.with(|e| e.borrow().contains("[chrome]")));
+    let app = world().0;
+    assert_eq!(app.default_editor_mode.get(), EDITOR_MODE_VIM);
+    assert_eq!(app.settings.get().color_column, 100);
+    assert_eq!(app.settings.get().timer_minutes, 25);
+    assert_eq!(app.settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
+    assert!(app.settings.get().clock_12h != 0);
+    assert!(app.settings.get().wrap != 0);
+    assert_eq!(app.settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
+    assert_eq!(app.settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
+    assert!(CHROME.get() > 0);
     let s = load_settings();
     assert_eq!(s.editor, SETTINGS_EDITOR_VIM);
     assert_eq!(s.color_column, 100);
@@ -378,7 +247,7 @@ fn dialog() {
     // Use the current size, then Apply
     run2(Some("window"), Some(go_window), 21, APP_RESPONSE_OK); // the loop runs the dialog again
     let s = load_settings();
-    assert_eq!(s.width, WIDTH_AT_CLICK.with(|w| w.get()).max(SETTINGS_MIN_WIDTH));
+    assert_eq!(s.width, WIDTH_AT_CLICK.get().max(SETTINGS_MIN_WIDTH));
 }
 
 fn lsp() {
@@ -389,21 +258,19 @@ fn lsp() {
     let dir = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();
     let lsp = PathBuf::from(dir).join("lsp.ini");
     assert!(!lsp.exists());
-    OPENED.with(|o| o.borrow_mut().clear());
+    OPENED.with_borrow_mut(String::clear);
     run(Some("code"), None, 20);
     assert!(lsp.exists());
     let want = format!("[lsp.ini {}]", lsp.display());
-    assert_eq!(OPENED.with(|o| o.borrow().clone()), want);
+    assert_eq!(OPENED.with_borrow(Clone::clone), want);
     let text = std::fs::read_to_string(&lsp).unwrap_or_default();
     assert!(text.starts_with("# Language server commands"));
     // An open dialog: not shown again
-    // SAFETY: the test's AppData and window; the dialog destroyed here
-    unsafe {
-        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
-        app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
-        app_dialog_present(other.cast());
-        SHOWN_SECTION.with(|s| *s.borrow_mut() = None);
-        preferences_show(app(), Some("code"));
-        app_dialog_destroy(other.cast());
-    }
+    let (app, win) = world();
+    let other = AppDialog::new(Some("Other"), Some(&win));
+    other.add_button("_Close", APP_RESPONSE_CLOSE);
+    other.present();
+    SHOWN_SECTION.set(None);
+    preferences_show(app, Some("code"));
+    other.destroy();
 }

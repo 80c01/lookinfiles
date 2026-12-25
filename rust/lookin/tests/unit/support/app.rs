@@ -10,7 +10,7 @@ use super::{cstr, iterate};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::object::{Cast, ObjectType};
-use gtk4::prelude::{BoxExt, WidgetExt};
+use gtk4::prelude::{BoxExt, TextViewExt, WidgetExt};
 use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::workspace::workspace::workspaces_init;
@@ -83,6 +83,15 @@ pub fn with_editor_area(app: App) {
         g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
         g::gtk_paned_set_end_child((*app).editor_paned.ptr().cast(), (*app).editor_box.ptr());
     }
+}
+
+/// A new text view as app.text_view, its buffer app.buffer: hold it until it
+/// has a parent
+pub fn text_view(app: App) -> gtk4::TextView {
+    let view = gtk4::TextView::new();
+    app.text_view.set(Some(view.upcast_ref()));
+    app.buffer.set(Some(&view.buffer()));
+    view
 }
 
 /// The preview's text: app->text_view (floating), its buffer app->buffer

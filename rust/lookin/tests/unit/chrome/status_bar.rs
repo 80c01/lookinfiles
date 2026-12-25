@@ -9,36 +9,33 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
-use crate::support::raw_slots::SetPtr;
-use crate::support::raw::app_notice;
-use crate::support::preview_raw::{preview_location_shown, preview_state_set_detected, preview_state_set_file};
-use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_select};
-use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::App;
+use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, owned, setenv, skip, tmp_dir, Suite};
-use glib::ffi as gffi;
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::editor::list_set;
+use crate::support::gui::{all_of, child, children, click, controller, controllers, first, has_class, key_to, label_text as text, last, press, tooltip,
+                          visible};
+use crate::support::{poll, set_mtime, setenv, skip, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
+use gtk4::prelude::*;
+use gtk4::{glib, Button, EventControllerKey, Label, Orientation, Popover, Widget, Window};
 use lookin::chrome::status_bar::*;
-use gtk4::glib::object::ObjectType;
-use lookin::core::app_events::*;
+use lookin::core::app_events::{self, *};
+use lookin::core::app_types::{App, EditorTab, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::file_types::FILE_KIND_TEXT;
+use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
+use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
-use crate::support::dialog::app_dialog_window_overlay_new;
+use lookin::preview::preview_location::preview_location_shown;
+use lookin::preview::preview_state;
+use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::Path;
-use std::ptr::{null, null_mut};
-use std::time::{Duration, Instant};
-use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_LOCATION};
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "status_bar",
@@ -55,38 +52,45 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use lookin::core::file_types::FILE_KIND_TEXT;
-
 thread_local! {
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static EXPLORER_BAR: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static NOTICE_BOX: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static PREVIEW_BAR: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
+    static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static HAVE_GIT: Cell<bool> = const { Cell::new(false) };
 }
 
-fn root() -> String {
-    ROOT.with(|r| r.borrow().clone())
+/// The application of the suite, made once
+#[derive(Clone)]
+struct World {
+    app: App,
+    _win: Window,
+    explorer_bar: Widget,
+    notice_box: Widget,
+    preview_bar: Widget,
+}
+
+fn world() -> World {
+    WORLD.with_borrow(Clone::clone).expect("the application")
 }
 
 fn app() -> App {
-    APP.get().expect("the application")
+    world().app
+}
+
+fn root() -> String {
+    ROOT.with_borrow(Clone::clone)
 }
 
 fn events() -> String {
-    EVENTS.with(|e| e.borrow().clone())
+    EVENTS.with_borrow(Clone::clone)
 }
 
 fn clear_events() {
-    EVENTS.with(|e| e.borrow_mut().clear());
+    EVENTS.with_borrow_mut(String::clear);
 }
 
 fn push(s: &str) {
-    EVENTS.with(|e| e.borrow_mut().push_str(s));
+    EVENTS.with_borrow_mut(|e| e.push_str(s));
 }
 
 fn on_status(a: App) {
@@ -106,27 +110,10 @@ fn on_location(a: App) {
     status_bar_show_location(a);
 }
 
-fn spin(ms: u64) {
-    let end = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < end {
-        // SAFETY: GTK initialized
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 /// The folder listed again, its scan waited for
 fn reload() {
-    let r = cstr(&root());
-    reload_directory(app(), r.to_bytes());
-    let end = Instant::now() + Duration::from_secs(10);
-    while row_named("big.bin").is_none() && Instant::now() < end {
-        // SAFETY: GTK initialized
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+    reload_directory(app(), root().as_bytes());
+    poll(|| row_named("big.bin").is_some());
     spin(50);
 }
 
@@ -134,128 +121,77 @@ fn write_file(rel: &str, data: &[u8]) {
     let p = Path::new(&root()).join(rel);
     let _ = std::fs::create_dir_all(p.parent().unwrap());
     let _ = std::fs::write(&p, data);
-    let c = cstr(p.to_str().unwrap());
-    let t = libc::utimbuf { actime: 1000000000, modtime: 1000000000 };
-    // SAFETY: a C string, a utimbuf
-    unsafe { libc::utime(c.as_ptr(), &t) };
+    set_mtime(&p, 1000000000);
 }
 
 fn git(args: &str) -> bool {
-    let cmd = format!("git -C '{}' -c user.name=t -c user.email=t@t -c init.defaultBranch=main {args}", root());
-    let c = cstr(&cmd);
-    let mut status: c_int = 0;
-    // SAFETY: a C string, the status written
-    let ok = unsafe { gffi::g_spawn_command_line_sync(c.as_ptr(), null_mut(), null_mut(), &mut status, null_mut()) } != 0;
-    ok && status == 0
+    let mut git = std::process::Command::new("git");
+    git.args(["-C", &root(), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]);
+    git.args(args.split(' ')).output().is_ok_and(|o| o.status.success())
 }
 
-/// The n-th child of w
-fn child(w: *mut GtkWidget, n: i32) -> *mut GtkWidget {
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        let mut i = 0;
-        while i < n && !c.is_null() {
-            c = g::gtk_widget_get_next_sibling(c);
-            i += 1;
-        }
-        c
-    }
+fn branch() -> Widget {
+    child(world().explorer_bar, 0)
 }
 
-fn branch() -> *mut GtkWidget {
-    child(EXPLORER_BAR.get(), 0)
+fn notice() -> Widget {
+    child(world().explorer_bar, 1)
 }
 
-fn notice() -> *mut GtkWidget {
-    child(EXPLORER_BAR.get(), 1)
+fn undo() -> Widget {
+    child(world().explorer_bar, 2)
 }
 
-fn undo() -> *mut GtkWidget {
-    child(EXPLORER_BAR.get(), 2)
-}
-
-fn sort() -> *mut GtkWidget {
-    child(EXPLORER_BAR.get(), 3)
+fn sort() -> Widget {
+    child(world().explorer_bar, 3)
 }
 
 /// Preview bar: selection, location, spacer, size, mtime, type, encoding
-fn pv(n: i32) -> *mut GtkWidget {
-    child(PREVIEW_BAR.get(), n)
-}
-
-fn text(label: *mut GtkWidget) -> String {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(label.cast())) }.unwrap().to_owned()
-}
-
-fn tooltip(w: *mut GtkWidget) -> Option<String> {
-    // SAFETY: a live widget
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }.map(str::to_owned)
-}
-
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
+fn pv(n: usize) -> Widget {
+    child(world().preview_bar, n)
 }
 
 fn setup() {
-    if APP.get().is_some() {
+    if WORLD.with_borrow(Option::is_some) {
         return;
     }
     clear_events();
-    // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
-    // C test does
-    unsafe {
-        let app = crate::support::app::app_new();
-        APP.set(Some(app));
-        (*app).num_workspaces.set(1);
-        crate::support::app::with_tree(app);
-        let a = app;
-        tree_nav_tree(app)
-            .expect("a tree")
-            .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
-        crate::support::app::with_viewer(app);
-        crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).text_view.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let preview_bar_w = create_preview_bar(app); // held until appended
-        let preview_bar = preview_bar_w.as_ptr();
-        PREVIEW_BAR.set(preview_bar);
-        g::gtk_box_append((*app).viewer_box.ptr().cast(), preview_bar);
-        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        let scroll = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_size_request(scroll, 300, 300);
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
-        g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
-        let explorer_bar_w = create_explorer_bar(app);
-        let explorer_bar = explorer_bar_w.as_ptr();
-        EXPLORER_BAR.set(explorer_bar);
-        g::gtk_box_append((*app).left_vbox.ptr().cast(), explorer_bar);
-        let notice_box_w = create_topbar_notice(app);
-        let notice_box = notice_box_w.as_ptr();
-        NOTICE_BOX.set(notice_box);
-        let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(outer.cast(), notice_box);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        g::gtk_box_append(outer.cast(), bx);
-        let win = g::gtk_window_new();
-        WIN.set(win);
-        g::gtk_window_set_default_size(win.cast(), 800, 500);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
-        g::gtk_window_present(win.cast());
-        (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
-        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
-        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        let r = cstr(&root());
-        (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
-    }
+    let app = app_new();
+    app.num_workspaces.set(1);
+    with_tree(app);
+    tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+    let viewer = viewer_box(app);
+    let nb = notebook(app);
+    nb.append_page(&text_view(app), Some(&Label::new(Some("Preview"))));
+    label_page(&nb, "2", "Two");
+    let preview_bar = create_preview_bar(app);
+    viewer.append(&preview_bar);
+    let left = gtk4::Box::new(Orientation::Vertical, 0);
+    app.left_vbox.set(Some(left.upcast_ref()));
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_size_request(300, 300);
+    scroll.set_child(app.tree_view.get().as_ref());
+    left.append(&scroll);
+    let explorer_bar = create_explorer_bar(app);
+    left.append(&explorer_bar);
+    let notice_box = create_topbar_notice(app);
+    let outer = gtk4::Box::new(Orientation::Vertical, 0);
+    outer.append(&notice_box);
+    let bx = gtk4::Box::new(Orientation::Horizontal, 0);
+    bx.append(&left);
+    bx.append(&viewer);
+    outer.append(&bx);
+    let win = Window::builder().default_width(800).default_height(500).build();
+    win.set_child(Some(&window_overlay_new(Some(outer.upcast_ref()))));
+    win.present();
+    app.window.set(Some(&win));
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+    app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+    app.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app.base_dir.set(Some(root().as_bytes()));
+    WORLD.set(Some(World { app, _win: win, explorer_bar, notice_box, preview_bar }));
     reload();
 }
 
@@ -271,7 +207,7 @@ fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
         statuses.insert(p.to_str().unwrap().into(), b"M".to_vec());
     }
     let git = git_state_make(statuses, Some(root().as_bytes()), upstream, ahead, behind, None);
-    git_state_put(&(*app()).ext, Some(git.into()));
+    git_state_put(&app().ext, Some(git.into()));
 }
 
 fn update() {
@@ -310,29 +246,17 @@ fn branch_case() {
     update();
     assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\nUp to date with upstream\nClick to view branches"));
     // Another view: no branch, no sort
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    app().sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     update();
     assert!(!visible(branch()));
     assert!(!visible(sort()));
-    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    app().sidebar_view.set(SIDEBAR_VIEW_FILES);
     update();
 }
 
 /// A click (pressed 1, 1.0, 1.0) on w's click gestures
-fn press(w: *mut GtkWidget) {
-    // SAFETY: the widget's controllers (kept by it); pressed (gint,
-    // gdouble, gdouble)
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(w);
-        for i in 0..gio::g_list_model_get_n_items(ctl) {
-            let c = gio::g_list_model_get_item(ctl, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_click_get_type()) != 0 {
-                gobject::g_signal_emit_by_name(c.cast(), c"pressed".as_ptr(), 1 as c_int, 1.0f64, 1.0f64);
-            }
-            gobject::g_object_unref(c.cast());
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
+fn click_on(label: Widget) {
+    press(&controller(label), 1, 1.0, 1.0);
 }
 
 fn sort_case() {
@@ -349,24 +273,22 @@ fn sort_case() {
         (-2, "⇅ Name", "Sorted by Name — Click to Change (o)"),
     ];
     for (mode, label, tip) in SORTS {
-        (*app()).sort_mode.set(mode);
+        app().sort_mode.set(mode);
         update();
         assert!(visible(sort()));
         assert_eq!(text(sort()), label);
         assert_eq!(tooltip(sort()).as_deref(), Some(tip));
     }
     // Its click: the next mode
-    { (*app()).sort_mode.set(1) };
-    press(sort());
-    assert_eq!((*app()).sort_mode.get(), 2);
-    (*app()).sort_mode.set(0);
+    app().sort_mode.set(1);
+    click_on(sort());
+    assert_eq!(app().sort_mode.get(), 2);
+    app().sort_mode.set(0);
     reload();
 }
 
-fn app_notice_text(t: Option<&str>, undo: bool) {
-    let c = t.map(cstr);
-    // SAFETY: the AppData, NULL or a C string
-    unsafe { app_notice(app(), c.as_ref().map_or(null(), |c| c.as_ptr()), undo as c_int) };
+fn show_notice(t: Option<&str>, undo: bool) {
+    app_events::notice(app(), t.map(str::as_bytes), undo);
 }
 
 fn notice_case() {
@@ -374,37 +296,31 @@ fn notice_case() {
         return;
     }
     setup();
-    app_notice_text(Some("Moved to the trash"), true);
+    show_notice(Some("Moved to the trash"), true);
     assert!(visible(notice()));
     assert_eq!(text(notice()), "Moved to the trash");
     assert!(visible(undo()));
-    assert!(!visible(NOTICE_BOX.get()));
-    app_notice_text(Some("Done"), false);
+    assert!(!visible(&world().notice_box));
+    show_notice(Some("Done"), false);
     assert!(!visible(undo()));
     // The explorer hidden: in the top bar
-    // SAFETY: the AppData's widgets
-    unsafe { g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 0) };
-    app_notice_text(Some("Renamed"), true);
-    assert!(visible(NOTICE_BOX.get()));
-    // SAFETY: the notice box's children
-    unsafe {
-        assert_eq!(text(g::gtk_widget_get_first_child(NOTICE_BOX.get())), "Renamed");
-        assert!(visible(g::gtk_widget_get_last_child(NOTICE_BOX.get())));
-    }
+    app().left_vbox.get().unwrap().set_visible(false);
+    show_notice(Some("Renamed"), true);
+    assert!(visible(&world().notice_box));
+    assert_eq!(text(first(&world().notice_box)), "Renamed");
+    assert!(visible(last(&world().notice_box)));
     assert!(!visible(notice()));
-    // SAFETY: the AppData's widgets
-    unsafe { g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 1) };
-    app_notice_text(None, false);
+    app().left_vbox.get().unwrap().set_visible(true);
+    show_notice(None, false);
     assert!(!visible(notice()));
-    assert!(!visible(NOTICE_BOX.get()));
+    assert!(!visible(&world().notice_box));
     // Undo clicked: the rename undone
     let from = Path::new(&root()).join("m1.txt");
     let to = Path::new(&root()).join("m2.txt");
     let _ = std::fs::write(&from, "m");
     assert!(file_moves_rename(app(), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
-    app_notice_text(Some("Renamed"), true);
-    // SAFETY: the undo button
-    unsafe { gobject::g_signal_emit_by_name(undo().cast(), c"clicked".as_ptr()) };
+    show_notice(Some("Renamed"), true);
+    click(undo());
     assert!(from.exists());
     let _ = std::fs::remove_file(&from);
     reload();
@@ -431,26 +347,16 @@ fn preview_bar_case() {
     assert!(visible(pv(0)));
     assert_eq!(text(pv(0)), "big.bin");
     let full = Path::new(&root()).join("big.bin").to_str().unwrap().to_owned();
-    let full_c = cstr(&full);
     assert_eq!(tooltip(pv(0)), Some(full.clone()));
     assert_eq!(text(pv(3)), "3.0\u{a0}kB");
     assert!(visible(pv(4)));
-    // SAFETY: a date time, freed here; the text owned
-    let date = unsafe {
-        let dt = gffi::g_date_time_new_from_unix_local(1000000000);
-        let d = owned(gffi::g_date_time_format(dt, c"Modified %Y-%m-%d %H:%M:%S".as_ptr()));
-        gffi::g_date_time_unref(dt);
-        d
-    };
-    assert_eq!(tooltip(pv(4)), date);
+    let date = glib::DateTime::from_unix_local(1000000000).and_then(|t| t.format("Modified %Y-%m-%d %H:%M:%S")).unwrap();
+    assert_eq!(tooltip(pv(4)).as_deref(), Some(date.as_str()));
     assert_eq!(text(pv(5)), "BIN");
     assert!(!visible(pv(6)));
     // Previewed: its detected kind and encoding
-    // SAFETY: the AppData, C strings
-    unsafe {
-        preview_state_set_file(app, full_c.as_ptr(), c"big.bin".as_ptr());
-        preview_state_set_detected(app, FILE_KIND_TEXT, c"UTF-8".as_ptr(), c"text/plain".as_ptr());
-    }
+    preview_state::set_file(app, Some(full.as_bytes()), Some(b"big.bin"));
+    preview_state::set_detected(app, FILE_KIND_TEXT, Some(c"UTF-8"), Some(b"text/plain"));
     update();
     assert!(visible(pv(6)));
     assert_eq!(text(pv(6)), "UTF-8");
@@ -463,96 +369,42 @@ fn preview_bar_case() {
     // An editor tab's file shown, not selected: the bar is the file's
     tree_nav_tree(app).expect("a tree").unselect_all();
     let tab = EditorTab::new_tab();
-    tab.path.set(Some(full_c.to_bytes()));
+    tab.path.set(Some(full.as_bytes()));
     tab.name.set(Some(b"tab-name"));
-    // SAFETY: the AppData; the tab lives to the list's end below
-    unsafe {
-        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        preview_state_set_file(app, full_c.as_ptr(), null());
-    }
+    list_set(&app.editors, &[tab.clone()]);
+    preview_state::set_file(app, Some(full.as_bytes()), None);
     update();
     assert_eq!(text(pv(0)), "tab-name");
-    // SAFETY: the AppData, C strings
-    unsafe { preview_state_set_file(app, full_c.as_ptr(), c"shown".as_ptr()) };
+    preview_state::set_file(app, Some(full.as_bytes()), Some(b"shown"));
     update();
     assert_eq!(text(pv(0)), "shown");
-    (*app).editors.borrow_mut().clear();
-    (*app).editors.borrow_mut().clear();
+    app.editors.borrow_mut().clear();
     // The location at the cursor
-    // SAFETY: a document freed here, the AppData's buffer
-    unsafe {
-        let mut doc = PreviewDoc::new();
-        doc.add_path(0, b"$.a");
-        g::gtk_text_buffer_set_text((*app).buffer.ptr().cast(), c"{\"a\": 1}\n".as_ptr(), -1);
-        preview_location_shown(app, Some(&doc), full_c.as_ptr());
-    }
+    let mut doc = PreviewDoc::new();
+    doc.add_path(0, b"$.a");
+    app.buffer.get().unwrap().set_text("{\"a\": 1}\n");
+    preview_location_shown(app, Some(&doc), Some(full.as_bytes()));
     assert!(visible(pv(1)));
     assert_eq!(text(pv(1)), "$.a");
-    // SAFETY: the AppData, a C string
-    unsafe {
-        preview_location_shown(app, None, full_c.as_ptr());
-    }
+    preview_location_shown(app, None, Some(full.as_bytes()));
     assert!(!visible(pv(1)));
-    // SAFETY: the AppData
-    unsafe { preview_state_set_file(app, null(), null()) };
+    preview_state::set_file(app, None, None);
     // Another page: the bar hidden
-    // SAFETY: the AppData's notebook
-    unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1) };
+    notebook(app).set_current_page(Some(1));
     update();
-    assert!(!visible(PREVIEW_BAR.get()));
-    // SAFETY: the AppData's notebook
-    unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 0) };
+    assert!(!visible(&world().preview_bar));
+    notebook(app).set_current_page(Some(0));
     update();
-    assert!(visible(PREVIEW_BAR.get()));
+    assert!(visible(&world().preview_bar));
 }
 
-fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live widget
-    unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn popover() -> Option<Popover> {
+    children(branch()).into_iter().filter_map(|c| c.downcast::<Popover>().ok()).find(|p| visible(p))
 }
 
-fn children(w: *mut GtkWidget) -> Vec<*mut GtkWidget> {
-    let mut out = Vec::new();
-    // SAFETY: the children of a live widget
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            out.push(c);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
-}
-
-fn popover() -> *mut GtkWidget {
-    // SAFETY: GTK types
-    let t = unsafe { g::gtk_popover_get_type() };
-    children(branch()).into_iter().find(|c| is_a(*c, t) && visible(*c)).unwrap_or(null_mut())
-}
-
-/// The button of w with tooltip tip (depth first)
-fn find_button(w: *mut GtkWidget, tip: &str) -> *mut GtkWidget {
-    for c in children(w) {
-        // SAFETY: GTK types
-        if is_a(c, unsafe { g::gtk_button_get_type() }) && tooltip(c).as_deref() == Some(tip) {
-            return c;
-        }
-        let f = find_button(c, tip);
-        if !f.is_null() {
-            return f;
-        }
-    }
-    null_mut()
-}
-
-fn count_buttons(w: *mut GtkWidget) -> i32 {
-    // SAFETY: GTK types
-    let t = unsafe { g::gtk_button_get_type() };
-    children(w).into_iter().map(|c| if is_a(c, t) { 1 } else { count_buttons(c) }).sum()
-}
-
-fn press_branch() {
-    press(branch());
+/// The button of w with tooltip tip
+fn find_button(w: &Popover, tip: &str) -> Option<Button> {
+    all_of::<Button>(w).into_iter().find(|b| tooltip(b).as_deref() == Some(tip))
 }
 
 fn head() -> Option<String> {
@@ -570,74 +422,48 @@ fn branches_case() {
     }
     set_git(false, false, 0, 0);
     update();
-    press_branch();
-    let p = popover();
-    assert!(!p.is_null());
+    click_on(branch());
+    let p = popover().expect("the menu");
     // main (current), feature; a separator, then origin/dev
-    let n = count_buttons(p);
-    let feature = find_button(p, "Switch to branch feature");
-    let current = find_button(p, "Currently checked out branch");
-    assert!(!find_button(p, "Switch to remote tracking branch origin/dev").is_null());
+    let n = all_of::<Button>(&p).len();
+    let feature = find_button(&p, "Switch to branch feature").expect("the branch");
+    let current = find_button(&p, "Currently checked out branch").expect("the branch");
+    assert!(find_button(&p, "Switch to remote tracking branch origin/dev").is_some());
     assert_eq!(n, 3);
-    assert!(!feature.is_null());
-    assert!(!current.is_null());
-    // SAFETY: a live button
-    assert!(unsafe { g::gtk_widget_has_css_class(current, c"menu-item-current".as_ptr()) } != 0);
+    
+    
+    assert!(has_class(&current, "menu-item-current"));
     // Ctrl+Q: closed, quit asked
     clear_events();
-    let mut any = false;
-    // SAFETY: the popover's controllers (kept by it); key-pressed (guint,
-    // guint, GdkModifierType) returns a gboolean
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(p);
-        let mut i = 0;
-        while i < gio::g_list_model_get_n_items(ctl) && !any {
-            let c = gio::g_list_model_get_item(ctl, i);
-            if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
-                let mut taken: gffi::gboolean = 0;
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), gdk::GDK_KEY_a as c_uint, 0 as c_uint, gdk::GDK_CONTROL_MASK, &mut taken as *mut gffi::gboolean);
-                assert_eq!(taken, 0);
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), gdk::GDK_KEY_q as c_uint, 0 as c_uint, gdk::GDK_CONTROL_MASK, &mut taken as *mut gffi::gboolean);
-                any = taken != 0;
-            }
-            gobject::g_object_unref(c.cast());
-            i += 1;
-        }
-        gobject::g_object_unref(ctl.cast());
-    }
-    assert!(any);
+    let keys = controllers::<EventControllerKey>(&p);
+    assert!(!keys.iter().any(|k| key_to(k, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK)));
+    assert!(keys.iter().any(|k| key_to(k, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK)));
+    drop((keys, p, feature, current));
     assert_eq!(events(), "[quit]");
     spin(50);
-    assert!(popover().is_null());
+    assert!(popover().is_none());
     // Again; feature clicked: checked out in a thread
-    press_branch();
-    assert!(!popover().is_null());
-    let feature = find_button(popover(), "Switch to branch feature");
-    assert!(!feature.is_null());
+    click_on(branch());
+    assert!(popover().is_some());
+    let feature = find_button(&popover().unwrap(), "Switch to branch feature").expect("the branch");
+    
     clear_events();
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(feature.cast(), c"clicked".as_ptr()) };
+    click(feature);
     // Until the checkout ends, either way (a loaded CI machine can take a
     // while: the suites run side by side)
-    let end = Instant::now() + Duration::from_secs(30);
-    while !events().contains("[git]") && !text(notice()).starts_with("Could not") && Instant::now() < end {
-        // SAFETY: GTK initialized
-        if !crate::support::iterate(false) {
-            std::thread::sleep(Duration::from_millis(1)); // leave the CPU to the checkout
-        }
-    }
+    wait_for(Duration::from_secs(30), || events().contains("[git]") || text(notice()).starts_with("Could not"));
     // The notice first: on a failure it holds the error
     assert_eq!(text(notice()), "Switched to branch “feature”");
     assert_eq!(head().as_deref(), Some("ref: refs/heads/feature\n"));
     assert_eq!(text(branch()), "⎇ feature");
     spin(50);
-    assert!(popover().is_null());
+    assert!(popover().is_none());
     // Pressed twice: shown, then closed
-    press_branch();
-    assert!(!popover().is_null());
-    press_branch();
+    click_on(branch());
+    assert!(popover().is_some());
+    click_on(branch());
     spin(50);
-    assert!(popover().is_null());
+    assert!(popover().is_none());
 }
 
 fn free_case() {
@@ -655,7 +481,7 @@ fn init() {
     setenv("LANGUAGE", "C");
     setenv("TZ", "UTC");
     let root = tmp_dir("status_bar-XXXXXX");
-    ROOT.with(|r| *r.borrow_mut() = root.to_str().unwrap().to_owned());
+    ROOT.set(root.to_str().unwrap().to_owned());
     let home = root.join(".home");
     setenv("HOME", home.to_str().unwrap());
     let data = home.join(".data");
@@ -676,5 +502,5 @@ fn init() {
 }
 
 fn fini() {
-    let _ = std::process::Command::new("rm").arg("-rf").arg(root()).status();
+    let _ = std::fs::remove_dir_all(root());
 }
