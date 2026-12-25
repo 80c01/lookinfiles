@@ -5,7 +5,6 @@ use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEnt
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_outline",
@@ -29,22 +28,22 @@ use lookin::jupyter::ipynb_doc::{CellFlag, CellKind};
 struct Nb(RefCell<Box<IpynbDoc>>);
 
 impl Nb {
-    fn set_source(&self, i: c_uint, s: &str) {
+    fn set_source(&self, i: u32, s: &str) {
         self.0.borrow_mut().set_source(i, s.as_bytes());
     }
-    fn insert(&self, i: c_uint, t: CellKind) -> c_uint {
+    fn insert(&self, i: u32, t: CellKind) -> u32 {
         self.0.borrow_mut().insert_cell(i, t)
     }
     fn headings(&self) -> Headings {
         Headings(ipynb_outline_headings(Some(&self.0.borrow())))
     }
-    fn level(&self, i: c_uint) -> c_uint {
+    fn level(&self, i: u32) -> u32 {
         ipynb_outline_cell_level(Some(&self.0.borrow()), i)
     }
-    fn flag(&self, i: c_uint, flag: CellFlag) -> bool {
+    fn flag(&self, i: u32, flag: CellFlag) -> bool {
         self.0.borrow().cell_flag(i, flag)
     }
-    fn set_flag(&self, i: c_uint, flag: CellFlag, on: bool) -> bool {
+    fn set_flag(&self, i: u32, flag: CellFlag, on: bool) -> bool {
         self.0.borrow_mut().set_cell_flag(i, flag, on)
     }
     fn json(&self) -> String {
@@ -67,7 +66,7 @@ impl Headings {
         assert!(i < self.len());
         &self.0[i as usize]
     }
-    fn at_line(&self, line: c_int) -> c_int {
+    fn at_line(&self, line: i32) -> i32 {
         code_outline_entry_at_line(&self.0, line)
     }
 }
@@ -157,11 +156,11 @@ fn levels() {
     assert_eq!(doc.level(1), 2);
 }
 
-fn section_end(levels: &[c_uint], index: c_uint) -> c_uint {
+fn section_end(levels: &[u32], index: u32) -> u32 {
     ipynb_outline_section_end(levels, index)
 }
 
-fn hidden_of(levels: &[c_uint], collapsed: &[bool; 8]) -> [bool; 8] {
+fn hidden_of(levels: &[u32], collapsed: &[bool; 8]) -> [bool; 8] {
     let mut hidden = [false; 8];
     let n = levels.len();
     ipynb_outline_hidden(levels, &collapsed[..n], &mut hidden[..n]);
@@ -170,7 +169,7 @@ fn hidden_of(levels: &[c_uint], collapsed: &[bool; 8]) -> [bool; 8] {
 
 fn sections() {
     // # A, code, ## B, code, ### C, code, # D, code
-    let levels: [c_uint; 8] = [1, 0, 2, 0, 3, 0, 1, 0];
+    let levels: [u32; 8] = [1, 0, 2, 0, 3, 0, 1, 0];
     assert_eq!(section_end(&levels, 0), 6);
     assert_eq!(section_end(&levels, 2), 6);
     assert_eq!(section_end(&levels, 4), 6);

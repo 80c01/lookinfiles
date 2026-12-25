@@ -9,7 +9,7 @@ use super::sysstat::{
     sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample,
 };
 use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
-use std::ffi::{c_double, c_int, c_uint, CString};
+use std::ffi::{c_double, CString};
 
 #[cfg(windows)]
 #[path = "sysstat_host_windows.rs"]
@@ -29,16 +29,16 @@ mod linux {
         sysstat_available(None)
     }
 
-    pub fn sample(flags: c_int) -> SysSample {
+    pub fn sample(flags: i32) -> SysSample {
         sysstat_sample(None, flags)
     }
 
-    pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+    pub fn cpu() -> Option<(SysCpuTimes, u32)> {
         let mut cpu = Vec::new();
         if !read_proc("stat").is_some_and(|text| sysstat_parse_cpu(&text, &mut cpu)) {
             return None;
         }
-        let n = cpu.len() as c_uint;
+        let n = cpu.len() as u32;
         Some((cpu[0], if n > 1 { n - 1 } else { 1 }))
     }
 
@@ -82,12 +82,12 @@ pub fn sysstat_host_has_proc_state() -> bool {
 }
 
 /// A snapshot of this machine (may block: a worker thread)
-pub fn sysstat_host_sample(flags: c_int) -> SysSample {
+pub fn sysstat_host_sample(flags: i32) -> SysSample {
     host::sample(flags)
 }
 
 /// The times of all the CPUs and their number
-pub fn sysstat_host_cpu() -> Option<(SysCpuTimes, c_uint)> {
+pub fn sysstat_host_cpu() -> Option<(SysCpuTimes, u32)> {
     host::cpu()
 }
 

@@ -13,7 +13,7 @@ use gtk4::Widget;
 use lookin::theme::palette::*;
 use lookin::widgets::histogram::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "histogram",
@@ -23,7 +23,7 @@ pub const SUITE: Suite = Suite {
 };
 
 /// HISTOGRAM_PAIR_MIN_WIDTH (histogram.rs)
-const HISTOGRAM_PAIR_MIN_WIDTH: c_int = 280;
+const HISTOGRAM_PAIR_MIN_WIDTH: i32 = 280;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -123,7 +123,7 @@ fn activate() {
 
 /// Pixels of the render close to role's colour
 fn count_colour(s: &mut gtk4::cairo::ImageSurface, role: usize) -> i32 {
-    let (r, gr, b) = palette_rgb(role as c_int);
+    let (r, gr, b) = palette_rgb(role as i32);
     let (w, h, stride) = (s.width() as usize, s.height() as usize, s.stride() as usize);
     let data = s.data().expect("surface data");
     let mut n = 0;
@@ -197,7 +197,7 @@ fn pair() {
     assert!(pair.has_css_class("histogram-pair"));
     let changes = std::rc::Rc::new(RefCell::new(String::new()));
     let seen = changes.clone();
-    histogram_pair_on_changed(pair, move |side| seen.borrow_mut().push_str(&format!("{} ", side as c_int)));
+    histogram_pair_on_changed(pair, move |side| seen.borrow_mut().push_str(&format!("{} ", side as i32)));
     let fixed = &gtk4::Fixed::new();
     fixed.put(pair, 0.0, 0.0);
     pair.set_size_request(2 * HISTOGRAM_PAIR_MIN_WIDTH + 16, 120);

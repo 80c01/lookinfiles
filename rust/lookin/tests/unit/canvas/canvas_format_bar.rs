@@ -12,7 +12,6 @@ use lookin::canvas::canvas_format_bar::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_text::TextPreset;
 use std::cell::RefCell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_format_bar",
@@ -153,7 +152,7 @@ fn callbacks() {
     click(by_tip(w, "Strikethrough (Ctrl+Shift+S)"));
     assert_eq!(calls(), "style 1 7;style 2 7;style 4 7;style 8 7;");
     calls_clear();
-    const COLORS: [(&str, c_uint); 5] = [
+    const COLORS: [(&str, u32); 5] = [
         ("Grey Text", CANVAS_STYLE_MUTED),
         ("Accent Text", CANVAS_STYLE_ACCENT),
         ("Red Text", CANVAS_STYLE_DANGER),
@@ -165,7 +164,7 @@ fn callbacks() {
         assert_eq!(calls(), format!("style {flag} 7;"));
         calls_clear();
     }
-    const MORE: [(&str, c_uint); 6] = [
+    const MORE: [(&str, u32); 6] = [
         ("Highlight (Ctrl+H)", CANVAS_STYLE_HIGHLIGHT),
         ("Code (Ctrl+E)", CANVAS_STYLE_CODE),
         ("Serif Font", CANVAS_STYLE_SERIF),

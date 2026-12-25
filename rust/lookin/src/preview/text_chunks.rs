@@ -14,7 +14,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::io::{Read, Seek, SeekFrom};
 use std::rc::Rc;
 
@@ -29,7 +28,7 @@ struct TextChunks {
     size: i64,
     /// Bytes shown so far
     loaded: i64,
-    first_line: c_int,
+    first_line: i32,
     line_numbers: bool,
     /// A chunk being read
     loading: Option<gio::Cancellable>,
@@ -197,7 +196,7 @@ pub fn text_chunks_attach(app: App) {
 
 /// The preview shows path up to byte offset (of size bytes): load the rest
 /// on scroll
-pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: c_int, line_numbers: bool) {
+pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: i32, line_numbers: bool) {
     text_chunks_stop(app);
     let cell = chunks_of(app);
     let mut c = cell.borrow_mut();

@@ -49,11 +49,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
-const TAB_MAX_CHARS: c_int = 24;
+const TAB_MAX_CHARS: i32 = 24;
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -168,7 +167,7 @@ fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
     Some((it, buffer))
 }
 
-fn on_format_style(p: &CanvasPage, style_flag: c_uint) {
+fn on_format_style(p: &CanvasPage, style_flag: u32) {
     if let Some((it, buffer)) = current_text(p) {
         // (the pending styles kept apart: the buffer emits signals)
         let before = it.borrow().pending;
@@ -263,7 +262,7 @@ fn on_props_align(p: &CanvasPage, op: AlignTo) {
         for (r, it) in rects.iter_mut().zip(&sel) {
             r.w = it.borrow().w; // the width given, the height at least the frame's
         }
-        let groups: Vec<c_int> = sel.iter().map(|it| it.borrow().group).collect();
+        let groups: Vec<i32> = sel.iter().map(|it| it.borrow().group).collect();
         canvas_page_remember(p);
         // A group aligns as one box, its blocks kept in place in it
         canvas_align_grouped(&mut rects, &groups, op);
@@ -289,7 +288,7 @@ fn notice(app: App, text: &str) {
 
 /// An export, once the page is drawn without the selection: the page root
 /// kept alive meanwhile, nothing done if another note was opened
-fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
+fn export_now(root: &gtk::Widget, generation: u32, svg: bool) {
     let Some(p) = canvas_page_of(root) else {
         return;
     };
@@ -375,7 +374,7 @@ fn set_title(p: &CanvasPage, title: Option<&str>) {
     ui.title.set_text(title);
     ui.tab_text.set_text(title);
     // As wide as the name (up to TAB_MAX_CHARS) even when tabs are crowded
-    ui.tab_text.set_width_chars((title.chars().count() as c_int).min(TAB_MAX_CHARS));
+    ui.tab_text.set_width_chars((title.chars().count() as i32).min(TAB_MAX_CHARS));
     ui.tab_label.set_tooltip_text(Some(title));
 }
 
@@ -520,7 +519,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
             #[weak]
             zoom,
             move |scale| {
-                zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as c_int));
+                zoom.set_label(&format!("{}%", (scale * 100.0 + 0.5) as i32));
             }
         ))),
     );
@@ -727,9 +726,9 @@ pub fn canvas_view_close_shown(app: App) -> bool {
 }
 
 /// A zoom key of the Canvas tab with the focus
-pub fn canvas_view_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn canvas_view_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let p = focused_page(app);
-    p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN
+    p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != i32::MIN
 }
 
 /// Canvas tabs of the preview notebook leave it with their workspace (ws NULL

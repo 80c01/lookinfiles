@@ -14,12 +14,11 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 const N_KINDS: usize = SymbolKind::COUNT;
 /// Every kind
-const KINDS_ALL: c_uint = 0;
+const KINDS_ALL: u32 = 0;
 
 /// Kinds offered, in the order of the tagbar groups; row 0 is every kind
 const KIND_CHOICES: [SymbolKind; N_KINDS] = [
@@ -36,7 +35,7 @@ const KIND_CHOICES: [SymbolKind; N_KINDS] = [
     SymbolKind::Label,
     SymbolKind::Reference,
 ];
-const N_ROWS: c_uint = KIND_CHOICES.len() as c_uint + 1;
+const N_ROWS: u32 = KIND_CHOICES.len() as u32 + 1;
 
 /// Called when the kind chosen changes (by the user or code_kind_drop_key())
 pub type CodeKindDropChanged = Box<dyn Fn()>;
@@ -48,15 +47,15 @@ pub struct CodeKindDrop(Rc<Inner>);
 struct Inner {
     drop: gtk4::DropDown,
     rows: gtk4::StringList,
-    counts: RefCell<Option<[c_uint; N_KINDS]>>, // matches of each kind, last shown (None: not known)
+    counts: RefCell<Option<[u32; N_KINDS]>>, // matches of each kind, last shown (None: not known)
     handler: glib::SignalHandlerId,
 }
 
 /// Label of a row: the kind, and how many symbols of it match once known
-fn row_label(counts: Option<&[c_uint; N_KINDS]>, row: c_uint) -> String {
+fn row_label(counts: Option<&[u32; N_KINDS]>, row: u32) -> String {
     let name = if row == 0 { tr("All kinds") } else { code_outline_group_label(KIND_CHOICES[row as usize - 1]) };
     let Some(counts) = counts else { return name.to_string_lossy().into_owned() };
-    let n: c_uint = if row == 0 {
+    let n: u32 = if row == 0 {
         counts.iter().fold(0u32, |a, &c| a.wrapping_add(c))
     } else {
         counts[KIND_CHOICES[row as usize - 1] as usize]
@@ -67,7 +66,7 @@ fn row_label(counts: Option<&[c_uint; N_KINDS]>, row: c_uint) -> String {
 }
 
 /// A new drop-down on the row remembered (kept there for the next picker)
-pub fn code_kind_drop_new(remembered: Option<Rc<Cell<c_uint>>>, changed: Option<CodeKindDropChanged>) -> CodeKindDrop {
+pub fn code_kind_drop_new(remembered: Option<Rc<Cell<u32>>>, changed: Option<CodeKindDropChanged>) -> CodeKindDrop {
     let rows = gtk4::StringList::new(&[]);
     for i in 0..N_ROWS {
         rows.append(&row_label(None, i));
@@ -95,7 +94,7 @@ impl CodeKindDrop {
     }
 
     /// Mask of the kinds chosen (0 for every kind)
-    pub fn kinds(&self) -> c_uint {
+    pub fn kinds(&self) -> u32 {
         let row = self.0.drop.selected();
         if row == 0 || row >= N_ROWS {
             return KINDS_ALL;
@@ -105,8 +104,8 @@ impl CodeKindDrop {
 
     /// Shows counts (by SymbolKind) in the rows, the row chosen
     /// kept (nobody told)
-    pub fn set_counts(&self, counts: &[c_uint]) {
-        let counts: [c_uint; N_KINDS] = counts[..N_KINDS].try_into().unwrap_or([0; N_KINDS]);
+    pub fn set_counts(&self, counts: &[u32]) {
+        let counts: [u32; N_KINDS] = counts[..N_KINDS].try_into().unwrap_or([0; N_KINDS]);
         *self.0.counts.borrow_mut() = Some(counts);
         let labels: Vec<String> = (0..N_ROWS).map(|i| row_label(Some(&counts), i)).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -119,7 +118,7 @@ impl CodeKindDrop {
     }
 
     /// Alt+K / Alt+Shift+K: true when the key was taken
-    pub fn key(&self, keyval: c_uint, state: ModifierType) -> bool {
+    pub fn key(&self, keyval: u32, state: ModifierType) -> bool {
         if state & (ModifierType::ALT_MASK | ModifierType::CONTROL_MASK) != ModifierType::ALT_MASK
             || (keyval != Key::k.into_glib() && keyval != Key::K.into_glib())
         {

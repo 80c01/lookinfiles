@@ -8,7 +8,7 @@ use crate::glib::{self, io_error};
 use ::gio::prelude::*;
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
-use std::ffi::{c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const EOCD_SIZE: usize = 22; // end of central directory record
 const EOCD_MAX_COMMENT: usize = 0xFFFF;
@@ -216,17 +216,17 @@ impl ZipReader {
     }
 
     /// Its entries, in central directory order
-    pub fn n_entries(&self) -> c_uint {
-        self.entries.len() as c_uint
+    pub fn n_entries(&self) -> u32 {
+        self.entries.len() as u32
     }
 
     /// The name of entry i
-    pub fn name(&self, i: c_uint) -> Option<&CStr> {
+    pub fn name(&self, i: u32) -> Option<&CStr> {
         self.entries.get(i as usize).map(|e| e.name.as_c_str())
     }
 
     /// Entry i
-    pub fn info(&self, i: c_uint) -> Option<ZipEntry<'_>> {
+    pub fn info(&self, i: u32) -> Option<ZipEntry<'_>> {
         let e = self.entries.get(i as usize)?;
         // DOS date and time: local time, 2-second precision
         let year = 1980 + (e.dos_date >> 9) as i32;

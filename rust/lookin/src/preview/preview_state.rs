@@ -8,7 +8,7 @@
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use std::cell::RefCell;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 /// Private to this file (in the application's Ext)
@@ -21,8 +21,8 @@ struct PreviewState {
     raw: bool,
     zoom: f64,
     slides: bool,
-    page: c_uint,
-    pages: c_uint,
+    page: u32,
+    pages: u32,
     from_editor: bool,
 }
 
@@ -162,15 +162,15 @@ pub fn preview_state_set_slides(app: App, slides: bool) {
 
 /// Paged previews (mailbox messages): the page shown and the number of pages
 /// after the first view (0: not paged); page is clamped to pages
-pub fn preview_state_page(app: App) -> c_uint {
+pub fn preview_state_page(app: App) -> u32 {
     with_state(app, |s| s.page).unwrap_or(0)
 }
 
-pub fn preview_state_pages(app: App) -> c_uint {
+pub fn preview_state_pages(app: App) -> u32 {
     with_state(app, |s| s.pages).unwrap_or(0)
 }
 
-pub fn preview_state_set_page(app: App, page: c_uint, pages: c_uint) {
+pub fn preview_state_set_page(app: App, page: u32, pages: u32) {
     let s = state_get(app);
     let mut s = s.borrow_mut();
     s.pages = pages;

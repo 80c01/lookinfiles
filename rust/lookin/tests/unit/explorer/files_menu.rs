@@ -45,7 +45,6 @@ use lookin::preview::preview_state;
 use lookin::test_hooks::{LaunchDone, CLICK_BUTTON, LAUNCH_FILE};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -62,7 +61,7 @@ thread_local! {
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     /// the launcher's answer: 0 done, 1 dismissed, 2 no application
-    static LAUNCH_ERROR: Cell<c_int> = const { Cell::new(0) };
+    static LAUNCH_ERROR: Cell<i32> = const { Cell::new(0) };
     /// the button pressed, None: GTK's
     static BUTTON: Cell<Option<u32>> = const { Cell::new(None) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };

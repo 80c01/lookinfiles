@@ -86,7 +86,6 @@ use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 use crate::core::app_paths::APP_ID;
@@ -132,7 +131,7 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 }
 
 /// A key controller of the capture phase calling handler with app
-fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_uint, c_uint) -> bool) {
+fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, u32, u32) -> bool) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
@@ -159,8 +158,8 @@ pub(crate) struct MainWindow {
 /// # Safety
 /// GTK is initialized; called once, on the main thread.
 pub(crate) unsafe fn main_window_build(
-    win_width: c_int,
-    win_height: c_int,
+    win_width: i32,
+    win_height: i32,
     start_dir: &[u8],
     default_editor_mode: EditorMode,
     prefs: &Settings,

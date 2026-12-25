@@ -7,7 +7,7 @@
 
 use crate::glib;
 use std::collections::VecDeque;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 pub const VT_ATTR_BOLD: u16 = 1 << 0;
 pub const VT_ATTR_DIM: u16 = 1 << 1;
@@ -17,13 +17,13 @@ pub const VT_ATTR_INVERSE: u16 = 1 << 5;
 pub const VT_ATTR_HIDDEN: u16 = 1 << 6;
 pub const VT_ATTR_STRIKE: u16 = 1 << 7;
 pub const VT_ATTR_WIDE_TAIL: u16 = 1 << 8;
-pub const VT_MODE_APP_CURSOR: c_uint = 1 << 0;
-pub const VT_MODE_BRACKETED_PASTE: c_uint = 1 << 1;
-pub const VT_MODE_ALT_SCREEN: c_uint = 1 << 2;
-pub const VT_MODE_CURSOR_HIDDEN: c_uint = 1 << 3;
-pub const VT_MODE_FOCUS_EVENTS: c_uint = 1 << 4;
-pub const VT_CHANGE_TITLE: c_uint = 1 << 0;
-pub const VT_CHANGE_BELL: c_uint = 1 << 1;
+pub const VT_MODE_APP_CURSOR: u32 = 1 << 0;
+pub const VT_MODE_BRACKETED_PASTE: u32 = 1 << 1;
+pub const VT_MODE_ALT_SCREEN: u32 = 1 << 2;
+pub const VT_MODE_CURSOR_HIDDEN: u32 = 1 << 3;
+pub const VT_MODE_FOCUS_EVENTS: u32 = 1 << 4;
+pub const VT_CHANGE_TITLE: u32 = 1 << 0;
+pub const VT_CHANGE_BELL: u32 = 1 << 1;
 
 const MAX_PARAMS: usize = 16;
 const MAX_STRING: usize = 4096; // OSC text kept (titles)
@@ -46,14 +46,14 @@ const ATTR_HIDDEN: u16 = 1 << 6;
 const ATTR_STRIKE: u16 = 1 << 7;
 const ATTR_WIDE_TAIL: u16 = 1 << 8; // right half of a double-width character
 
-const MODE_APP_CURSOR: c_uint = 1 << 0;
-const MODE_BRACKETED_PASTE: c_uint = 1 << 1;
-const MODE_ALT_SCREEN: c_uint = 1 << 2;
-const MODE_CURSOR_HIDDEN: c_uint = 1 << 3;
-const MODE_FOCUS_EVENTS: c_uint = 1 << 4;
+const MODE_APP_CURSOR: u32 = 1 << 0;
+const MODE_BRACKETED_PASTE: u32 = 1 << 1;
+const MODE_ALT_SCREEN: u32 = 1 << 2;
+const MODE_CURSOR_HIDDEN: u32 = 1 << 3;
+const MODE_FOCUS_EVENTS: u32 = 1 << 4;
 
-const CHANGE_TITLE: c_uint = 1 << 0;
-const CHANGE_BELL: c_uint = 1 << 1;
+const CHANGE_TITLE: u32 = 1 << 0;
+const CHANGE_BELL: u32 = 1 << 1;
 
 /// A cell of the screen
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -86,8 +86,8 @@ enum State {
 
 #[derive(Clone, Copy, Default)]
 struct SavedCursor {
-    x: c_int,
-    y: c_int,
+    x: i32,
+    y: i32,
     pen: VtCell,
     graphics: [bool; 2],
     charset: usize,
@@ -95,8 +95,8 @@ struct SavedCursor {
 }
 
 pub struct VtScreen {
-    cols: c_int,
-    rows: c_int,
+    cols: i32,
+    rows: i32,
     lines: Vec<Line>,         // the screen shown (main or alternate)
     other: Option<Vec<Line>>, // the other one (None until the alternate screen is used)
     alt: bool,
@@ -105,25 +105,25 @@ pub struct VtScreen {
     sb_cap: usize,
     scrolled: i64,
 
-    x: c_int,
-    y: c_int,
+    x: i32,
+    y: i32,
     wrap_pending: bool,
     pen: VtCell,
-    top: c_int,
-    bottom: c_int, // scroll region, inclusive
+    top: i32,
+    bottom: i32, // scroll region, inclusive
     autowrap: bool,
     insert: bool,
     origin: bool,
     graphics: [bool; 2], // G0 / G1 hold the DEC line-drawing set
     charset: usize,      // 0: G0, 1: G1 (SO / SI)
     tabs: Vec<bool>,
-    modes: c_uint,
+    modes: u32,
     saved: SavedCursor,
     saved_alt: SavedCursor,
     last_char: u32,
 
     state: State,
-    params: [c_int; MAX_PARAMS],
+    params: [i32; MAX_PARAMS],
     nparams: usize,
     private: u8, // '?', '>', '=', '<' or 0
     inter: u8,   // intermediate byte or 0
@@ -135,7 +135,7 @@ pub struct VtScreen {
 
     title: CString,
     reply: Vec<u8>,
-    changes: c_uint,
+    changes: u32,
 }
 
 fn is_wide(c: u32) -> bool {
@@ -151,7 +151,7 @@ fn push_char(out: &mut Vec<u8>, c: u32) {
     out.extend_from_slice(&glib::unichar_to_utf8(c));
 }
 
-fn line_new(cols: c_int, fill: VtCell) -> Line {
+fn line_new(cols: i32, fill: VtCell) -> Line {
     Line { wrapped: false, cells: vec![fill; cols as usize] }
 }
 
@@ -160,8 +160,8 @@ fn cut_wide(cell: &VtCell) -> bool {
     cell.attrs & ATTR_WIDE_TAIL == 0 && cell.ch != 0 && is_wide(cell.ch)
 }
 
-fn line_resize(mut l: Line, cols: c_int) -> Line {
-    let old = l.cells.len() as c_int;
+fn line_resize(mut l: Line, cols: i32) -> Line {
+    let old = l.cells.len() as i32;
     if old == cols {
         return l;
     }
@@ -210,7 +210,7 @@ impl VtScreen {
         self.y = self.y.clamp(0, self.rows - 1);
     }
 
-    fn move_to(&mut self, x: c_int, y: c_int) {
+    fn move_to(&mut self, x: i32, y: i32) {
         self.wrap_pending = false;
         self.x = x;
         self.y = y;
@@ -219,7 +219,7 @@ impl VtScreen {
 
     /// Lines top..bottom moved up by n; blank lines enter at the bottom. The
     /// lines leaving the top of the main screen go to the scrollback (keep).
-    fn scroll_up(&mut self, top: c_int, bottom: c_int, n: c_int, keep: bool) {
+    fn scroll_up(&mut self, top: i32, bottom: i32, n: i32, keep: bool) {
         let n = n.min(bottom - top + 1) as usize;
         let (top, bottom) = (top as usize, bottom as usize);
         let fill = line_new(self.cols, self.blank_cell());
@@ -232,7 +232,7 @@ impl VtScreen {
         }
     }
 
-    fn scroll_down(&mut self, top: c_int, bottom: c_int, n: c_int) {
+    fn scroll_down(&mut self, top: i32, bottom: i32, n: i32) {
         let n = n.min(bottom - top + 1) as usize;
         let (top, bottom) = (top as usize, bottom as usize);
         let fill = line_new(self.cols, self.blank_cell());
@@ -259,28 +259,28 @@ impl VtScreen {
     }
 
     /// Cells x0..x1 (excluded) of line y blanked with the current background
-    fn erase_cells(&mut self, y: c_int, x0: c_int, x1: c_int) {
+    fn erase_cells(&mut self, y: i32, x0: i32, x1: i32) {
         let blank = self.blank_cell();
         let l = &mut self.lines[y as usize];
-        let len = l.cells.len() as c_int;
+        let len = l.cells.len() as i32;
         let x0 = x0.clamp(0, len) as usize;
         let x1 = x1.clamp(0, len) as usize;
         for c in &mut l.cells[x0..x1.max(x0)] {
             *c = blank;
         }
         // A wide character cut in half loses both halves
-        if x0 > 0 && (x0 as c_int) < len && cut_wide(&l.cells[x0 - 1]) {
+        if x0 > 0 && (x0 as i32) < len && cut_wide(&l.cells[x0 - 1]) {
             l.cells[x0 - 1] = blank;
         }
-        if (x1 as c_int) < len && l.cells[x1].attrs & ATTR_WIDE_TAIL != 0 {
+        if (x1 as i32) < len && l.cells[x1].attrs & ATTR_WIDE_TAIL != 0 {
             l.cells[x1] = blank;
         }
-        if x1 as c_int >= len {
+        if x1 as i32 >= len {
             l.wrapped = false;
         }
     }
 
-    fn erase_lines(&mut self, y0: c_int, y1: c_int) {
+    fn erase_lines(&mut self, y0: i32, y1: i32) {
         for y in y0.max(0)..y1.min(self.rows) {
             self.erase_cells(y, 0, self.cols);
         }
@@ -403,7 +403,7 @@ impl VtScreen {
     // ---- Sequences ----
 
     /// Parameter i, def when missing or 0
-    fn param(&self, i: usize, def: c_int) -> c_int {
+    fn param(&self, i: usize, def: i32) -> i32 {
         if i < self.nparams && self.params[i] > 0 {
             self.params[i]
         } else {
@@ -472,7 +472,7 @@ impl VtScreen {
     }
 
     fn set_mode(&mut self, on: bool) {
-        let flag = |modes: c_uint, bit: c_uint, set: bool| if set { modes | bit } else { modes & !bit };
+        let flag = |modes: u32, bit: u32, set: bool| if set { modes | bit } else { modes & !bit };
         for i in 0..self.nparams.max(1) {
             let p = if i < self.nparams { self.params[i] } else { 0 };
             if self.private == 0 {
@@ -520,7 +520,7 @@ impl VtScreen {
     }
 
     /// Cells of line y moved by n from x (right when insert), the gap blanked
-    fn shift_cells(&mut self, n: c_int, insert: bool) {
+    fn shift_cells(&mut self, n: i32, insert: bool) {
         let n = n.min(self.cols - self.x);
         let (x, cols, nn) = (self.x as usize, self.cols as usize, n as usize);
         let cells = &mut self.lines[self.y as usize].cells;
@@ -728,7 +728,7 @@ impl VtScreen {
                 }
                 let p = &mut self.params[self.nparams - 1];
                 if *p < 100_000 {
-                    *p = *p * 10 + (c - 0x30) as c_int;
+                    *p = *p * 10 + (c - 0x30) as i32;
                 }
             }
             0x3a | 0x3b => {
@@ -854,7 +854,7 @@ impl VtScreen {
 }
 
 /// atoi() as glibc does it: (int) strtol(s, NULL, 10)
-fn atoi(s: &[u8]) -> c_int {
+fn atoi(s: &[u8]) -> i32 {
     let mut i = s.iter().position(|&c| !matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).unwrap_or(s.len());
     let neg = s.get(i) == Some(&b'-');
     if matches!(s.get(i), Some(b'-' | b'+')) {
@@ -875,7 +875,7 @@ fn atoi(s: &[u8]) -> c_int {
         (false, true) => -v,
         (false, false) => v,
     };
-    v as c_int
+    v as i32
 }
 
 /// DEC special graphics, 0x60-0x7e: diamond, checkerboard, ..., box drawing
@@ -899,7 +899,7 @@ fn valid_char(c: u32) -> bool {
 
 impl VtScreen {
     /// Interpret output of the program: the VT_CHANGE_* that happened
-    pub fn feed(&mut self, bytes: &[u8]) -> c_uint {
+    pub fn feed(&mut self, bytes: &[u8]) -> u32 {
         let s = self;
         s.changes = 0;
         for &b in bytes {
@@ -935,7 +935,7 @@ impl VtScreen {
     }
 
     /// A screen of cols x rows keeping max_scrollback lines scrolled out
-    pub fn new(cols: c_int, rows: c_int, max_scrollback: c_int) -> VtScreen {
+    pub fn new(cols: i32, rows: i32, max_scrollback: i32) -> VtScreen {
         let sb_cap = max_scrollback.max(0) as usize;
         let mut s = VtScreen {
             cols: cols.max(1),
@@ -985,40 +985,40 @@ impl VtScreen {
     fn resize_lines(
         &mut self,
         lines: Option<Vec<Line>>,
-        cols: c_int,
-        rows: c_int,
+        cols: i32,
+        rows: i32,
         main: bool,
-        cy: &mut c_int,
+        cy: &mut i32,
     ) -> Option<Vec<Line>> {
         let lines = lines?;
         let mut out: Vec<Line> = Vec::with_capacity(rows as usize);
         let drop_top = (*cy + 1 - rows).max(0);
         for (i, l) in lines.into_iter().enumerate() {
-            if (i as c_int) < drop_top {
+            if (i as i32) < drop_top {
                 if main {
                     self.sb_push(l);
                 }
-            } else if (out.len() as c_int) < rows {
+            } else if (out.len() as i32) < rows {
                 out.push(line_resize(l, cols));
             }
         }
         *cy -= drop_top;
         // Growing: the main screen takes its lines back from the scrollback
-        while main && (out.len() as c_int) < rows && drop_top == 0 {
+        while main && (out.len() as i32) < rows && drop_top == 0 {
             let Some(l) = self.sb_pop() else {
                 break;
             };
             out.insert(0, line_resize(l, cols));
             *cy += 1;
         }
-        while (out.len() as c_int) < rows {
+        while (out.len() as i32) < rows {
             out.push(line_new(cols, BLANK));
         }
         Some(out)
     }
 
     /// Resize to cols x rows
-    pub fn resize(&mut self, cols: c_int, rows: c_int) {
+    pub fn resize(&mut self, cols: i32, rows: i32) {
         let s = self;
         let cols = cols.max(1);
         let rows = rows.max(1);
@@ -1054,20 +1054,20 @@ impl VtScreen {
         s.saved_alt.x = s.saved_alt.x.clamp(0, cols - 1);
     }
 
-    pub fn cols(&self) -> c_int {
+    pub fn cols(&self) -> i32 {
         self.cols
     }
 
-    pub fn rows(&self) -> c_int {
+    pub fn rows(&self) -> i32 {
         self.rows
     }
 
     /// Lines in the scrollback (0 on the alternate screen)
-    pub fn scrollback(&self) -> c_int {
+    pub fn scrollback(&self) -> i32 {
         if self.alt {
             0
         } else {
-            self.sb.len() as c_int
+            self.sb.len() as i32
         }
     }
 
@@ -1078,22 +1078,22 @@ impl VtScreen {
 
     /// The cells of a row (< 0: a line of the scrollback, -1 the last), None
     /// out of range
-    pub fn line(&self, row: c_int) -> Option<&[VtCell]> {
+    pub fn line(&self, row: i32) -> Option<&[VtCell]> {
         get_line(self, row).map(|l| l.cells.as_slice())
     }
 
     /// Whether the row goes on in the next one (an automatic wrap)
-    pub fn line_wrapped(&self, row: c_int) -> bool {
+    pub fn line_wrapped(&self, row: i32) -> bool {
         get_line(self, row).is_some_and(|l| l.wrapped)
     }
 
     /// The cursor: (row, column)
-    pub fn cursor(&self) -> (c_int, c_int) {
+    pub fn cursor(&self) -> (i32, i32) {
         (self.y, self.x)
     }
 
     /// The VT_MODE_* set
-    pub fn modes(&self) -> c_uint {
+    pub fn modes(&self) -> u32 {
         self.modes
     }
 
@@ -1108,12 +1108,12 @@ impl VtScreen {
     }
 
     /// The text from (row0, col0) to (row1, col1), rows as in line()
-    pub fn text(&self, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> Vec<u8> {
+    pub fn text(&self, row0: i32, col0: i32, row1: i32, col1: i32) -> Vec<u8> {
         let s = self;
         let mut out = Vec::new();
         for row in row0..=row1 {
             let line = get_line(s, row);
-            let len = line.map_or(0, |l| l.cells.len() as c_int);
+            let len = line.map_or(0, |l| l.cells.len() as i32);
             let from = if row == row0 { col0.max(0) } else { 0 };
             let to = if row == row1 { col1.min(len) } else { len };
             let line_start = out.len();
@@ -1138,14 +1138,14 @@ impl VtScreen {
     }
 }
 
-fn get_line(s: &VtScreen, row: c_int) -> Option<&Line> {
+fn get_line(s: &VtScreen, row: i32) -> Option<&Line> {
     if row >= 0 {
         return s.lines.get(row as usize).filter(|_| row < s.rows);
     }
     if s.alt || row.unsigned_abs() as usize > s.sb.len() {
         return None;
     }
-    s.sb.get((s.sb.len() as c_int + row) as usize)
+    s.sb.get((s.sb.len() as i32 + row) as usize)
 }
 
 #[cfg(test)]

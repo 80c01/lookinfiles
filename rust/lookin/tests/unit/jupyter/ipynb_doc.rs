@@ -5,7 +5,6 @@ use lookin::jupyter::ipynb_doc::OutputKind;
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_doc_outputs::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_doc",
@@ -65,55 +64,55 @@ impl Nb {
     fn json(&self) -> String {
         String::from_utf8(self.doc().to_json()).unwrap()
     }
-    fn n_cells(&self) -> c_uint {
-        self.doc().n_cells() as c_uint
+    fn n_cells(&self) -> u32 {
+        self.doc().n_cells() as u32
     }
-    fn cell_type(&self, i: c_uint) -> CellKind {
+    fn cell_type(&self, i: u32) -> CellKind {
         self.doc().cell_type(i)
     }
-    fn source(&self, i: c_uint) -> Option<String> {
+    fn source(&self, i: u32) -> Option<String> {
         Some(String::from_utf8(self.doc().source(i)).unwrap())
     }
-    fn set_source(&self, i: c_uint, s: &str) {
+    fn set_source(&self, i: u32, s: &str) {
         self.doc_mut().set_source(i, s.as_bytes());
     }
-    fn set_type(&self, i: c_uint, t: CellKind) {
+    fn set_type(&self, i: u32, t: CellKind) {
         self.doc_mut().set_type(i, t);
     }
-    fn count(&self, i: c_uint) -> c_int {
+    fn count(&self, i: u32) -> i32 {
         self.doc().execution_count(i)
     }
-    fn set_count(&self, i: c_uint, n: c_int) {
+    fn set_count(&self, i: u32, n: i32) {
         self.doc_mut().set_execution_count(i, n);
     }
-    fn outputs(&self, i: c_uint, max_lines: c_uint) -> Outputs {
+    fn outputs(&self, i: u32, max_lines: u32) -> Outputs {
         Outputs(ipynb_doc_cell_outputs(&self.doc(), i, max_lines))
     }
-    fn insert(&self, i: c_uint, t: CellKind) -> c_uint {
+    fn insert(&self, i: u32, t: CellKind) -> u32 {
         self.doc_mut().insert_cell(i, t)
     }
-    fn key(&self, i: c_uint) -> c_uint {
+    fn key(&self, i: u32) -> u32 {
         self.doc().cell_key(i)
     }
-    fn find(&self, key: c_uint) -> c_int {
+    fn find(&self, key: u32) -> i32 {
         self.doc().find_cell(key)
     }
-    fn move_cell(&self, from: c_uint, to: c_uint) {
+    fn move_cell(&self, from: u32, to: u32) {
         self.doc_mut().move_cell(from, to);
     }
-    fn append_output(&self, i: c_uint, json: &str) -> bool {
+    fn append_output(&self, i: u32, json: &str) -> bool {
         self.doc_mut().append_output(i, json.as_bytes()).is_ok()
     }
-    fn take(&self, i: c_uint) -> Option<IpynbCell> {
+    fn take(&self, i: u32) -> Option<IpynbCell> {
         self.doc_mut().take_cell(i)
     }
-    fn put(&self, i: c_uint, cell: IpynbCell) -> c_uint {
+    fn put(&self, i: u32, cell: IpynbCell) -> u32 {
         self.doc_mut().put_cell(i, cell)
     }
-    fn copy(&self, i: c_uint) -> Option<IpynbCell> {
+    fn copy(&self, i: u32) -> Option<IpynbCell> {
         self.doc().copy_cell(i)
     }
-    fn paste(&self, i: c_uint, cell: &IpynbCell) -> c_uint {
+    fn paste(&self, i: u32, cell: &IpynbCell) -> u32 {
         self.doc_mut().paste_cell(i, cell)
     }
 }
@@ -373,7 +372,7 @@ fn split() {
 }
 
 /// The source of the cell at index is expected
-fn assert_source(doc: &Nb, index: c_uint, expected: &str) {
+fn assert_source(doc: &Nb, index: u32, expected: &str) {
     assert_eq!(doc.source(index).as_deref(), Some(expected));
 }
 
@@ -417,7 +416,7 @@ fn copy_paste() {
     assert_eq!(doc.find(key), 0);
 }
 
-fn merge_cells(doc: &Nb, first: c_uint, last: c_uint) -> bool {
+fn merge_cells(doc: &Nb, first: u32, last: u32) -> bool {
     doc.doc_mut().merge_cells(first, last)
 }
 

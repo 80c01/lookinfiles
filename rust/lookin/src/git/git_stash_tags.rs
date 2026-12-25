@@ -6,12 +6,12 @@
 use crate::git::git_lib::{git_lib_object_short_id, git_lib_repo, git_lib_signature_date};
 use crate::git::git_utils::git_show_commit;
 use crate::glib::{self, cstring};
-use std::ffi::{c_uint, CString};
+use std::ffi::CString;
 
 /// A stash
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitStashInfo {
-    pub index: c_uint,
+    pub index: u32,
     /// "stash@{0}"
     pub name: CString,
     /// Valid UTF-8
@@ -66,7 +66,7 @@ fn oid_text(id: git2::Oid) -> CString {
 /// A stash of the reflog of refs/stash
 fn stash_info(repo: &git2::Repository, index: usize, message: Option<&[u8]>, id: git2::Oid) -> GitStashInfo {
     let mut s_ref = GitStashInfo::default();
-    s_ref.index = index as c_uint;
+    s_ref.index = index as u32;
     s_ref.name = cstring(format!("stash@{{{}}}", s_ref.index).as_bytes());
     s_ref.message = clean_text(message);
     s_ref.hash = oid_text(id);

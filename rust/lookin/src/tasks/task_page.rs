@@ -25,7 +25,7 @@ use crate::widgets::panels::use_thin_handle;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -44,9 +44,9 @@ struct MsgData {
     /// the file as shown: relative to the task's folder when under it
     shown: Option<Vec<u8>>,
     /// 1-based, 0: unknown
-    line: c_int,
+    line: i32,
     /// 1-based, 0: unknown
-    column: c_int,
+    column: i32,
     text: Vec<u8>,
     output_line: u32,
 }
@@ -166,7 +166,7 @@ fn escape(b: &[u8]) -> glib::GString {
 }
 
 fn subtle() -> glib::GString {
-    glib::markup_escape_text(palette_color(PAL_FG_SUBTLE as c_int).as_str())
+    glib::markup_escape_text(palette_color(PAL_FG_SUBTLE as i32).as_str())
 }
 
 fn on_setup(item: &glib::Object) {
@@ -271,7 +271,7 @@ fn on_menu_close(page: &Widget) {
 /// pages; it moves from there like an editor tab
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
     let Some(nb) = preview_notebook(app) else { return };
-    let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));
@@ -583,7 +583,7 @@ pub fn task_page_add_message(page: &Widget, m: &Message) {
 pub fn task_page_finish(
     page: &Widget,
     success: bool,
-    status: c_int,
+    status: i32,
     stopped: bool,
     usec: i64,
     errors: u32,

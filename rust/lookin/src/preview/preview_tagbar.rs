@@ -28,7 +28,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -38,12 +37,12 @@ const REFRESH_DELAY_MS: u64 = 120;
 const SCROLL_DELAY_MS: u64 = 80;
 
 /// GDK keys and modifiers
-const KEY_SHIFT_L: c_uint = 0xffe1;
-const KEY_HYPER_R: c_uint = 0xffee;
-const KEY_K_UPPER: c_uint = 0x04b;
-const KEY_O_UPPER: c_uint = 0x04f;
-const KEY_K: c_uint = gtk4::gdk::ffi::GDK_KEY_k as c_uint;
-const KEY_O: c_uint = gtk4::gdk::ffi::GDK_KEY_o as c_uint;
+const KEY_SHIFT_L: u32 = 0xffe1;
+const KEY_HYPER_R: u32 = 0xffee;
+const KEY_K_UPPER: u32 = 0x04b;
+const KEY_O_UPPER: u32 = 0x04f;
+const KEY_K: u32 = gtk4::gdk::ffi::GDK_KEY_k as u32;
+const KEY_O: u32 = gtk4::gdk::ffi::GDK_KEY_o as u32;
 
 const TAGBAR_KEY: &str = "preview-tagbar";
 
@@ -82,7 +81,7 @@ pub struct PreviewTagbar {
     refresh_source: Source,
     scroll_source: Source,
     /// Line of the entry gone to, -1
-    jump_line: Cell<c_int>,
+    jump_line: Cell<i32>,
     /// The preview it was in
     jump_owner: RefCell<Option<gio::Cancellable>>,
     /// Ctrl+K pressed: Ctrl+O comes next
@@ -134,12 +133,12 @@ fn preview_cancellable(app: App) -> Option<gio::Cancellable> {
 // Headings of the buffer
 // ---------------------------------------------------------------------------
 
-fn tag_level(tag: &gtk4::TextTag) -> c_int {
+fn tag_level(tag: &gtk4::TextTag) -> i32 {
     tag.name().map_or(0, |n| code_outline_heading_tag_level(n.as_bytes()))
 }
 
 /// One entry per line of each range of the tag
-fn add_ranges(buffer: &gtk4::TextBuffer, tag: &gtk4::TextTag, level: c_int, out: &mut Vec<CodeOutlineEntry>) {
+fn add_ranges(buffer: &gtk4::TextBuffer, tag: &gtk4::TextTag, level: i32, out: &mut Vec<CodeOutlineEntry>) {
     let mut it = buffer.start_iter();
     loop {
         if it.starts_tag(Some(tag)) {
@@ -252,7 +251,7 @@ impl PreviewTagbar {
     /// The line at the top of the view: the section being read. After a
     /// jump, the line gone to while it is on screen and not above the top:
     /// near the end of the text it cannot be scrolled to the top.
-    fn top_line(&self) -> c_int {
+    fn top_line(&self) -> i32 {
         let Some(view) = self.view() else { return 0 };
         let rect = view.visible_rect();
         let (it, _) = view.line_at_y(rect.y() + 1);
@@ -442,7 +441,7 @@ pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextVi
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
 /// current workspace, and save it as the preference. true when the key was
 /// taken.
-pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> bool {
+pub fn preview_tagbar_key(app: App, keyval: u32, state_mask: u32) -> bool {
     let Some(pt) = state(app) else { return false };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
     if pt.chord_k.get() {

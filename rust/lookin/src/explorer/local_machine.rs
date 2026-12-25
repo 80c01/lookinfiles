@@ -23,7 +23,7 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
@@ -84,7 +84,7 @@ fn ensure_monitor(app: App) -> gio::VolumeMonitor {
     monitor
 }
 
-fn span(color: c_int, text: &[u8]) -> Vec<u8> {
+fn span(color: i32, text: &[u8]) -> Vec<u8> {
     let mut b = format!("<span foreground=\"{}\">", palette_color(color).as_str()).into_bytes();
     b.extend_from_slice(&g::markup_escape(text));
     b.extend_from_slice(b"</span>");
@@ -95,9 +95,9 @@ fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
     let Some(row) = parent.append(DISK_ROW, v.name.to_bytes(), v.name.to_bytes(), v.id.to_bytes()) else { return };
     row.set_glyph(disk_volume_glyph(v.kind).to_bytes());
     let badge = match &v.path {
-        Some(path) if *path != v.name => Some(span(PAL_FG_SUBTLE as c_int, path.to_bytes())),
+        Some(path) if *path != v.name => Some(span(PAL_FG_SUBTLE as i32, path.to_bytes())),
         Some(_) => None,
-        None => Some(span(PAL_FG_FAINT as c_int, tr("not mounted").as_bytes())),
+        None => Some(span(PAL_FG_FAINT as i32, tr("not mounted").as_bytes())),
     };
     if let Some(badge) = badge {
         row.set_badge(badge);
@@ -116,11 +116,11 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
     row.set_glyph(b"computer");
     let this = glib::markup_escape_text(&tr("This computer").to_string_lossy());
     let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
-    let subtle = palette_color(PAL_FG_SUBTLE as c_int);
+    let subtle = palette_color(PAL_FG_SUBTLE as i32);
     let badge = if local_machine_is_current(app) {
         format!(
             "<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
-            palette_color(PAL_SUCCESS as c_int).as_str(),
+            palette_color(PAL_SUCCESS as i32).as_str(),
             subtle.as_str()
         )
     } else {
@@ -133,7 +133,7 @@ pub fn local_machine_append_row(parent: &RowObj, app: App) -> Option<RowObj> {
         disks_row.set_glyph(b"root");
         disks_row.set_badge(format!(
             "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            palette_color(PAL_FG_FAINT as i32).as_str(),
             disks.len()
         ));
         for v in disks.iter() {

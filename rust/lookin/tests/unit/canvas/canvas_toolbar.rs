@@ -13,7 +13,6 @@ use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_toolbar",
@@ -48,7 +47,7 @@ fn cbs(tag: isize) -> CanvasToolbarCallbacks {
     }
 }
 
-fn key(k: i32) -> c_int {
+fn key(k: i32) -> i32 {
     canvas_tool_for_key(k as u32)
 }
 
@@ -88,7 +87,7 @@ fn bar() {
     let seps: Vec<_> = children(bar).into_iter().filter(|c| is::<Separator>(c)).collect();
     assert_eq!(seps.len(), 4);
     assert!(seps.iter().all(|c| has_class(c, "canvas-island-sep")));
-    let toggle = |tool: c_int| nth::<ToggleButton>(bar, tool as usize);
+    let toggle = |tool: i32| nth::<ToggleButton>(bar, tool as usize);
     let select = toggle(CANVAS_TOOL_SELECT);
     let rect = toggle(CANVAS_TOOL_RECT);
     let eraser = toggle(CANVAS_TOOL_ERASER);

@@ -21,7 +21,6 @@ use lookin::core::app_types::{App, PREVIEW_BYTES};
 use lookin::core::view_modes::SortMode;
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
-use std::ffi::c_int;
 use std::path::Path;
 use std::time::Duration;
 
@@ -135,7 +134,7 @@ fn line(w: &World, n: usize) -> Option<String> {
 fn has_tag_at(w: &World, text: &str, tag: &str) -> bool {
     let t = text_of(w);
     let Some(at) = t.find(text) else { return false };
-    tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
+    tags_at(&buffer(w), t[..at].chars().count() as i32).iter().any(|n| n == tag)
 }
 
 fn append_end(buf: &TextBuffer, text: &str) {

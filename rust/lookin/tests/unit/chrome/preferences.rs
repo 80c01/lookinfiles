@@ -32,7 +32,6 @@ use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -58,10 +57,10 @@ thread_local! {
     /// What the next dialog run does: a function on the dialog, then a response
     static ACT: Cell<Option<Act>> = const { Cell::new(None) };
     /// The responses of the next dialogs, in turn
-    static ANSWERS: RefCell<Vec<c_int>> = const { RefCell::new(Vec::new()) };
+    static ANSWERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
     static SHOWN_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The window's width when Use the current size is clicked
-    static WIDTH_AT_CLICK: Cell<c_int> = const { Cell::new(0) };
+    static WIDTH_AT_CLICK: Cell<i32> = const { Cell::new(0) };
 }
 
 fn init() {
@@ -207,13 +206,13 @@ fn check_clock_sensitivity(d: &AppDialog) {
     }
 }
 
-fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
+fn run2(section: Option<&str>, f: Option<Act>, response: i32, then: i32) {
     ACT.set(f);
     ANSWERS.set(if then != 0 { vec![response, then] } else { vec![response] });
     preferences_show(world().0, section);
 }
 
-fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
+fn run(section: Option<&str>, f: Option<Act>, response: i32) {
     run2(section, f, response, 0);
 }
 

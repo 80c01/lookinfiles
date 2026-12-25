@@ -17,7 +17,6 @@ use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -116,7 +115,7 @@ pub fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 struct Dialog(AppDialog);
 
 impl Dialog {
-    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
+    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, i32)], default: i32) -> Dialog {
         let window = t.app().window.get();
         let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
@@ -132,7 +131,7 @@ impl Dialog {
     }
 
     /// Shown until a response, focus (else the button of response) focused
-    fn run(&self, focus: Option<&gtk4::Widget>, button: c_int) -> c_int {
+    fn run(&self, focus: Option<&gtk4::Widget>, button: i32) -> i32 {
         let focus = focus.cloned().or_else(|| self.0.widget_for_response(button));
         self.0.run(focus.as_ref())
     }
@@ -260,9 +259,9 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         let open = ipynb_tab_find_path(t.app(), path.as_bytes());
         if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
             problem = Some(printf_s(tr_static_cstr("%s is open in another tab."), &shown));
-        } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
+        } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as i32) {
             problem = Some(printf_s(tr_static_cstr("%s is a folder."), &shown));
-        } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as c_int) || confirm_replace(t, &path) {
+        } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as i32) || confirm_replace(t, &path) {
             match file_save_text(path.as_bytes(), &doc_json(t)) {
                 Ok(()) => {
                     set_path(t, &path);

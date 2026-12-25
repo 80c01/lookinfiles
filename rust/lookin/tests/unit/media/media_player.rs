@@ -21,7 +21,6 @@ use lookin::media::media_player::{
     media_player_set_track, media_player_subtitle, media_player_track_labels,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "media_player",
@@ -72,7 +71,7 @@ fn assert_labels(s: &MediaStream, kind: MediaTrack, expected: &str) {
     assert_eq!(joined(s, kind), expected);
 }
 
-fn width(s: &MediaStream) -> c_int {
+fn width(s: &MediaStream) -> i32 {
     s.intrinsic_width()
 }
 
@@ -191,7 +190,7 @@ mod played {
         stream
     }
 
-    pub fn height(s: &MediaStream) -> c_int {
+    pub fn height(s: &MediaStream) -> i32 {
         s.intrinsic_height()
     }
 
@@ -207,11 +206,11 @@ mod played {
         s.is_playing()
     }
 
-    pub fn track(s: &MediaStream, kind: MediaTrack) -> c_int {
+    pub fn track(s: &MediaStream, kind: MediaTrack) -> i32 {
         media_player_get_track(s, kind)
     }
 
-    pub fn set_track(s: &MediaStream, kind: MediaTrack, index: c_int) {
+    pub fn set_track(s: &MediaStream, kind: MediaTrack, index: i32) {
         media_player_set_track(s, kind, index)
     }
 

@@ -32,16 +32,16 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_GO: c_int = 1;
+const RESPONSE_GO: i32 = 1;
 const DEBOUNCE_MS: u64 = 120;
-const MAX_RESULTS: c_uint = 200;
+const MAX_RESULTS: u32 = 200;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: Rc<Cell<c_uint>> = Rc::new(Cell::new(0));
+    static LAST_KIND_ROW: Rc<Cell<u32>> = Rc::new(Cell::new(0));
 }
 
 // --- One symbol ---
@@ -52,8 +52,8 @@ struct Sym {
     kind: String,
     path: Vec<u8>,
     rel_path: String,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 }
 
 /// The symbol of a row of the store
@@ -74,7 +74,7 @@ struct WsPicker {
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
     debounce: RefCell<Option<glib::SourceId>>,
-    serial: Cell<c_uint>,
+    serial: Cell<u32>,
     lsp_req_id: Cell<i64>,
     cancellable: RefCell<Option<gio::Cancellable>>,
 }
@@ -111,7 +111,7 @@ impl WsPicker {
         }
     }
 
-    fn add_row(&self, name: &CStr, detail: Option<&[u8]>, kind: &CStr, path: &[u8], line: c_int, column: c_int) {
+    fn add_row(&self, name: &CStr, detail: Option<&[u8]>, kind: &CStr, path: &[u8], line: i32, column: i32) {
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         self.store.append(&glib::BoxedAnyObject::new(Sym {
             name: name.to_string_lossy().into_owned(),
@@ -136,13 +136,7 @@ impl WsPicker {
     }
 
     /// The worker's matches in the list
-    fn show_matches(
-        &self,
-        matches: &[CodeMatch],
-        counts: &[c_uint; SymbolKind::COUNT],
-        source: &[u8],
-        truncated: bool,
-    ) {
+    fn show_matches(&self, matches: &[CodeMatch], counts: &[u32; SymbolKind::COUNT], source: &[u8], truncated: bool) {
         self.store.remove_all();
         for m in matches {
             let s = &m.symbol;
@@ -185,7 +179,7 @@ impl Drop for WsPicker {
 /// What the worker finds
 struct Found {
     matches: Vec<CodeMatch>,
-    counts: [c_uint; SymbolKind::COUNT],
+    counts: [u32; SymbolKind::COUNT],
     tags: bool,
     truncated: bool,
 }
@@ -193,7 +187,7 @@ struct Found {
 struct SearchJob {
     root: Vec<u8>,
     query: Vec<u8>,
-    kinds: c_uint,
+    kinds: u32,
     lang: CodeLang,
     texts: CodeTexts, // open buffer snapshots
     cache_path: Vec<u8>,
@@ -283,13 +277,13 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, qu
         return;
     };
     p.store.remove_all();
-    let mut counts = [0 as c_uint; SymbolKind::COUNT];
+    let mut counts = [0 as u32; SymbolKind::COUNT];
     for s in syms {
         counts[s.kind as usize] += 1;
     }
     p.kinds.set_counts(&counts);
     let kinds = p.kinds.kinds();
-    let mut taken: c_uint = 0;
+    let mut taken: u32 = 0;
     let mut more = false;
     for s in syms {
         if !code_symbol_kind_in(s.kind, kinds) {
@@ -338,7 +332,7 @@ fn run_search(pp: &Rc<WsPicker>) {
 
 /// Rows a key of the entry moves in the list: Up / Down one, Page Up /
 /// Page Down ten (as in Quick Open); 0 for the entry's own keys
-fn list_key_delta(keyval: gdk::Key) -> c_int {
+fn list_key_delta(keyval: gdk::Key) -> i32 {
     match keyval {
         gdk::Key::Down | gdk::Key::KP_Down => 1,
         gdk::Key::Up | gdk::Key::KP_Up => -1,
@@ -369,9 +363,9 @@ fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> gli
         return glib::Propagation::Stop;
     }
     let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
-    p.selection.set_selected(next as c_uint);
-    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
+    p.selection.set_selected(next as u32);
+    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
     glib::Propagation::Stop
 }
 
@@ -391,7 +385,7 @@ fn factory() -> gtk4::SignalListItemFactory {
         let Some(obj) = item.item() else { return };
         let it = sym_of(&obj);
         let esc = |s: &str| glib::markup_escape_text(s);
-        let color = palette_color(PAL_FG_SUBTLE as c_int);
+        let color = palette_color(PAL_FG_SUBTLE as i32);
         let markup = format!(
             "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}:{}</span>",
             esc(&it.name),

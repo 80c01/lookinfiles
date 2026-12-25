@@ -7,7 +7,7 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
@@ -17,7 +17,7 @@ const CANCEL_STEP: u32 = 256;
 pub struct GitAuthorStats {
     /// Valid UTF-8, "?" for none
     pub name: CString,
-    pub commits: c_uint,
+    pub commits: u32,
     /// Unix times of the first and the last commit
     pub first: i64,
     pub last: i64,
@@ -26,18 +26,18 @@ pub struct GitAuthorStats {
 /// The commits of a repository, counted in several ways
 #[derive(Clone, Debug, Default)]
 pub struct GitStats {
-    pub commits: c_uint,
+    pub commits: u32,
     /// Unix times of the first and the last commit
     pub first: i64,
     pub last: i64,
     /// Commits by day of the week (0: Monday) and hour, local times
-    pub punch: [[c_uint; 24]; 7],
+    pub punch: [[u32; 24]; 7],
     /// The month of months[0] (year * 12 + month - 1)
-    pub first_month: c_int,
+    pub first_month: i32,
     /// Commits by month, from first_month on
-    pub months: Vec<c_uint>,
+    pub months: Vec<u32>,
     /// Commits by day (git_stats_day_of())
-    pub days: HashMap<c_int, c_uint>,
+    pub days: HashMap<i32, u32>,
     /// Most commits first after git_stats_finish()
     pub authors: Vec<GitAuthorStats>,
     /// Index in authors by name
@@ -50,18 +50,18 @@ pub fn git_stats_new() -> GitStats {
 }
 
 /// The day of a time at offset_minutes from UTC: days since 1970-01-01
-pub fn git_stats_day_of(time: i64, offset_minutes: c_int) -> c_int {
+pub fn git_stats_day_of(time: i64, offset_minutes: i32) -> i32 {
     let local = time.wrapping_add(offset_minutes as i64 * 60);
-    local.div_euclid(86400) as c_int // before 1970: rounded down
+    local.div_euclid(86400) as i32 // before 1970: rounded down
 }
 
 /// The day of the week of a day: 0 for Monday
-pub fn git_stats_weekday(day: c_int) -> c_int {
-    (day as i64 + 3).rem_euclid(7) as c_int // 1970-01-01 was a Thursday
+pub fn git_stats_weekday(day: i32) -> i32 {
+    (day as i64 + 3).rem_euclid(7) as i32 // 1970-01-01 was a Thursday
 }
 
 /// The commits of a day (git_stats_day_of())
-pub fn git_stats_on_day(s: &GitStats, day: c_int) -> c_uint {
+pub fn git_stats_on_day(s: &GitStats, day: i32) -> u32 {
     s.days.get(&day).copied().unwrap_or(0)
 }
 
@@ -83,7 +83,7 @@ const MAX_TIME: i64 = 253402300799;
 
 /// Count one commit in month (year * 12 + month - 1), growing the months
 /// array on either side
-fn add_month(s: &mut GitStats, month: c_int) {
+fn add_month(s: &mut GitStats, month: i32) {
     let months = &mut s.months;
     if months.is_empty() {
         s.first_month = month;
@@ -100,7 +100,7 @@ fn add_month(s: &mut GitStats, month: c_int) {
 
 /// Count a commit made at time, offset_minutes from UTC, by author ("": an
 /// unknown one); a time past the years 1 to 9999 is left out
-pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: c_int, author: &[u8]) {
+pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: i32, author: &[u8]) {
     let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else {
         return;
     };
@@ -108,7 +108,7 @@ pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: c_int, author:
     let weekday = (day + 3).rem_euclid(7) as usize; // 0: Monday
     let hour = (local.rem_euclid(86400) / 3600) as usize;
     let (year, month) = civil_from_days(day);
-    let month = (year * 12 + month - 1) as c_int;
+    let month = (year * 12 + month - 1) as i32;
 
     s.commits += 1;
     if s.commits == 1 || time < s.first {

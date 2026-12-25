@@ -6,7 +6,6 @@ use lookin::vim::vim_keys::{ctrl, from_notation, to_display, vim_key_from_gdk, v
 use lookin::vim::vim_parse::CmdKind;
 use lookin::vim::vim_parse::ParseState;
 use lookin::vim::vim_parse::{parse as vim_parse, VimCmd};
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "vim_parse",
@@ -165,7 +164,7 @@ fn notation() {
     assert_eq!(vim_key_normalize(0x1b), KEY_ESC);
     assert_eq!(vim_key_normalize(ctrl(b'[')), KEY_ESC);
     assert_eq!(vim_key_normalize(0x01), ctrl(b'a'));
-    let key = |k: c_int| k as c_uint;
+    let key = |k: i32| k as u32;
     assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_a), gdk::GDK_CONTROL_MASK), ctrl(b'a'));
     assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_A), gdk::GDK_SHIFT_MASK), b'A' as u32);
     assert_eq!(vim_key_from_gdk(key(gdk::GDK_KEY_x), gdk::GDK_ALT_MASK), 0);

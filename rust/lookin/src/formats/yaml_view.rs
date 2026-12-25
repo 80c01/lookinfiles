@@ -11,19 +11,19 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
-const NO_BLOCK: c_uint = c_uint::MAX;
+const NO_BLOCK: u32 = u32::MAX;
 const MAX_DEPTH: usize = 128;
 
 /// What yaml_view_append() found
 #[derive(Clone, Copy, Default)]
 pub struct YamlViewInfo {
-    pub n_documents: c_uint,
+    pub n_documents: u32,
     /// b'm' for a mapping, b's' for a sequence, 0 for a scalar
     pub root: u8,
-    pub n_root: c_uint,
-    pub level: c_int,
+    pub n_root: u32,
+    pub level: i32,
     pub cut: bool,
 }
 
@@ -35,11 +35,11 @@ enum NodeKind {
 
 struct Node {
     kind: NodeKind,
-    indent: c_int,
+    indent: i32,
     path: Vec<u8>,
-    depth: c_int,
-    block: c_uint,
-    count: c_uint,
+    depth: i32,
+    block: u32,
+    count: u32,
     row: Option<DataTreeNode>,
 }
 
@@ -52,28 +52,28 @@ struct Parser<'a> {
     outline: TextOutline,
     open: Vec<Node>,
     pending: bool,
-    pending_indent: c_int,
+    pending_indent: i32,
     pending_same_seq: bool,
     pending_path: Vec<u8>,
     pending_key: Vec<u8>,
-    pending_depth: c_int,
-    pending_line: c_uint,
+    pending_depth: i32,
+    pending_line: u32,
     heading_start: usize,
     heading_end: usize,
-    heading_level: c_int,
-    plain_indent: c_int,
+    heading_level: i32,
+    plain_indent: i32,
     plain_path: Vec<u8>,
-    block_indent: c_int,
+    block_indent: i32,
     block_path: Vec<u8>,
     resume: usize,
     scalar_doc: bool,
     root_seen: bool,
     doc_started: bool,
     many_docs: bool,
-    doc: c_uint,
-    n_documents: c_uint,
+    doc: u32,
+    n_documents: u32,
     root: u8,
-    n_root: c_uint,
+    n_root: u32,
     any_token: bool,
     tree: Option<DataTree>,
     value_row: Option<DataTreeNode>,
@@ -160,7 +160,7 @@ impl<'a> Parser<'a> {
     fn fail_at(&self, pos: usize, what: &CStr) -> bool {
         let mut error = self.error.borrow_mut();
         if error.is_none() {
-            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..pos.min(self.text.len())] {
                 if b == b'\n' {
                     line += 1;
@@ -327,15 +327,7 @@ impl<'a> Parser<'a> {
         Some(tree.add(root, kind, Some(format!("{doc}").as_bytes()), Some(path)))
     }
 
-    fn push(
-        &mut self,
-        kind: NodeKind,
-        indent: c_int,
-        path: &[u8],
-        depth: c_int,
-        first: c_uint,
-        key: Option<&[u8]>,
-    ) -> bool {
+    fn push(&mut self, kind: NodeKind, indent: i32, path: &[u8], depth: i32, first: u32, key: Option<&[u8]>) -> bool {
         if self.open.len() >= MAX_DEPTH {
             let line_start = self.outline.line_start(first);
             return self.fail_at(line_start, &tr("nested too deeply"));
@@ -406,7 +398,7 @@ impl<'a> Parser<'a> {
         self.scalar_doc = false;
     }
 
-    fn extend(&mut self, line: c_uint) {
+    fn extend(&mut self, line: u32) {
         for node in &self.open {
             if node.block != NO_BLOCK {
                 let block = self.outline.block(node.block);
@@ -446,7 +438,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn scan_flow(&mut self, pos: usize, items: &mut c_uint) -> Option<usize> {
+    fn scan_flow(&mut self, pos: usize, items: &mut u32) -> Option<usize> {
         let mut depth = 0i32;
         let mut i = pos;
         let mut item = false;
@@ -506,7 +498,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn parse_value(&mut self, line: c_uint, mut pos: usize, path: &[u8], owner: c_int, depth: c_int) -> bool {
+    fn parse_value(&mut self, line: u32, mut pos: usize, path: &[u8], owner: i32, depth: i32) -> bool {
         let end = self.line_end(pos);
         let c = self.text[pos];
         if c == b'|' || c == b'>' {
@@ -597,7 +589,7 @@ impl<'a> Parser<'a> {
         true
     }
 
-    fn expect_block(&mut self, indent: c_int, same_seq: bool, path: &[u8], depth: c_int, line: c_uint, key: &[u8]) {
+    fn expect_block(&mut self, indent: i32, same_seq: bool, path: &[u8], depth: i32, line: u32, key: &[u8]) {
         self.pending = true;
         self.pending_key = key.to_vec();
         self.pending_indent = indent;
@@ -613,7 +605,7 @@ impl<'a> Parser<'a> {
         self.start_value(Some(root), key.as_deref(), prefix);
     }
 
-    fn parse_entry(&mut self, line: c_uint, pos: usize, indent: c_int) -> bool {
+    fn parse_entry(&mut self, line: u32, pos: usize, indent: i32) -> bool {
         let end = self.line_end(pos);
         let item = self.is_item(pos, end);
         if self.pending {
@@ -703,7 +695,7 @@ impl<'a> Parser<'a> {
             if !rest_item && rest_key.is_none() {
                 self.outline.set_path(pos, &path);
             }
-            let column = indent + (rest - pos) as c_int;
+            let column = indent + (rest - pos) as i32;
             if rest >= end || self.text[rest] == b'#' {
                 self.add_token(rest, end, PreviewStyle::Comment);
                 self.expect_block(indent, false, &path, depth + 1, line, &index);
@@ -789,7 +781,7 @@ impl<'a> Parser<'a> {
             while pos < end && self.text[pos] == b' ' {
                 pos += 1;
             }
-            let indent = (pos - start) as c_int;
+            let indent = (pos - start) as i32;
             if pos < end && self.text[pos] == b'\t' {
                 let next = self.skip_blanks(pos, end);
                 if next < end && self.block_indent < 0 {
@@ -896,7 +888,7 @@ fn parse_text(mut slice: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_
     (p, ok)
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")

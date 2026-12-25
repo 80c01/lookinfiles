@@ -17,7 +17,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 
 const HISTOGRAM_KEY: &str = "lookin-histogram";
@@ -28,8 +28,8 @@ const LABEL_H: f64 = 16.0;
 /// Widest bar
 const BAR_MAX_W: f64 = 16.0;
 /// A chart squeezed
-const MIN_HEIGHT: c_int = 48;
-const NATURAL_HEIGHT: c_int = 120;
+const MIN_HEIGHT: i32 = 48;
+const NATURAL_HEIGHT: i32 = 120;
 /// Square of a colour in the legend
 const SWATCH: f64 = 9.0;
 const COUNT_ROLE: usize = PAL_ICON_BLUE;
@@ -541,10 +541,10 @@ pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + '
 
 // The pair
 
-const PAIR_SPACING: c_int = 16;
+const PAIR_SPACING: i32 = 16;
 const PAIR_KEY: &str = "lookin-histogram-pair";
 /// HISTOGRAM_PAIR_MIN_WIDTH
-const PAIR_MIN_WIDTH: c_int = 280;
+const PAIR_MIN_WIDTH: i32 = 280;
 
 struct Pair {
     /// Last layout: 1 side by side, 0 one over the other, -1 none yet
@@ -566,7 +566,7 @@ fn pair_of(pair: &gtk4::Widget) -> Option<Rc<Pair>> {
     gtk_glue::rust_data::<_, Pair>(pair, PAIR_KEY)
 }
 
-fn pair_side_by_side(width: c_int) -> bool {
+fn pair_side_by_side(width: i32) -> bool {
     !(0..2 * PAIR_MIN_WIDTH + PAIR_SPACING).contains(&width)
 }
 
@@ -578,7 +578,7 @@ fn laid_out(w: &Option<gtk4::Widget>) -> Option<&gtk4::Widget> {
     w.as_ref().filter(|w| w.should_layout())
 }
 
-fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: c_int) -> (i32, i32, i32, i32) {
+fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
     let kids = kids(widget);
     let mut mins = [0; 2];
     let mut nats = [0; 2];
@@ -601,7 +601,7 @@ fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size:
     (minimum, natural, -1, -1)
 }
 
-fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
+fn pair_allocate(widget: &gtk4::Widget, width: i32, height: i32) {
     let kids = kids(widget);
     let mut side = pair_side_by_side(width);
     if !side {
@@ -641,7 +641,7 @@ fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
     let mut h = if side { height } else { ((height - PAIR_SPACING) / 2).max(0) };
     for (i, k) in kids.iter().enumerate() {
         let Some(k) = laid_out(k) else { continue };
-        let i = i as c_int;
+        let i = i as i32;
         let x = if side { i * (w + PAIR_SPACING) } else { 0 };
         let y = if side { 0 } else { i * (h + PAIR_SPACING) };
         if i == 1 {

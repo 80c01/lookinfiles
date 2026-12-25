@@ -27,7 +27,6 @@ use lookin::preview::preview_show::{preview_show_path, preview_show_requested};
 use lookin::preview::preview_state::{self, *};
 use lookin::preview::preview_sync::preview_sync_free;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -71,7 +70,7 @@ fn page(app: App) -> String {
 }
 
 /// The line the last load opened on, -1: its top (no line asked for)
-fn goto_seen(app: App) -> c_int {
+fn goto_seen(app: App) -> i32 {
     while iterate(false) {}
     let buffer = app.buffer.get().unwrap();
     buffer.mark("preview-sync").map_or(-1, |m| buffer.iter_at_mark(&m).line())
@@ -202,7 +201,7 @@ fn watched(f: &Fixture, path: &str) -> bool {
     dirty(f)
 }
 
-fn show_path(app: App, path: Option<&str>, line: c_int) {
+fn show_path(app: App, path: Option<&str>, line: i32) {
     if let Some(path) = path {
         preview_show_path(app, path.as_bytes(), line);
     }

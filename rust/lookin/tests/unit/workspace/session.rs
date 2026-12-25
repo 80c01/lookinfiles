@@ -27,7 +27,6 @@ use lookin::workspace::session::{session_open_workspace, session_restore, sessio
 use lookin::workspace::session_store::session_default_path;
 use lookin::workspace::workspace::workspace_add;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -131,7 +130,7 @@ fn default_path() -> PathBuf {
     PathBuf::from(session_default_path().into_string().unwrap())
 }
 
-fn setup(n: c_int) {
+fn setup(n: i32) {
     let app = app_new();
     APP.set(Some(app));
     app.num_workspaces.set(n);
@@ -366,14 +365,14 @@ fn open_workspace() {
     assert_eq!(num(), 4); // added in the start folder
     assert_eq!(text(&app.workspaces[3].base_dir).as_deref(), Some(d().as_str()));
     // All in use
-    while num() < MAX_VIRTUAL_LAYOUTS as c_int {
+    while num() < MAX_VIRTUAL_LAYOUTS as i32 {
         workspace_add(app);
     }
     let cur = current();
     assert!(!open(app, Some(&ok), &mut err));
     assert_io_error(&err, IOErrorEnum::Failed);
     assert_eq!(message(&err), format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use"));
-    assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as c_int);
+    assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as i32);
     assert_eq!(current(), cur);
     teardown();
 }
@@ -447,6 +446,6 @@ fn restore() {
     }
     write_session(&t);
     assert!(session_restore(app()));
-    assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as c_int);
+    assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as i32);
     teardown();
 }

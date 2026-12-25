@@ -16,7 +16,7 @@ use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// A machine of the store, shared
@@ -39,7 +39,7 @@ pub struct RemoteMachine {
     name: Option<CString>,
     host: Option<CString>,
     user: Option<CString>,
-    pub port: c_int,
+    pub port: i32,
     remote_path: Option<CString>,
     identity_file: Option<CString>,
     mount_point: Option<CString>,

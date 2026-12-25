@@ -47,14 +47,14 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_long, c_uint, CStr};
+use std::ffi::{c_long, CStr};
 use std::rc::Rc;
 
 /// Wait before reading: holding j/k through folders starts no work until the
 /// selection stops on one.
 const DIR_PREVIEW_DELAY_MS: u64 = 50;
 /// Table rows shown at most
-const DIR_PREVIEW_ROWS: c_uint = 200;
+const DIR_PREVIEW_ROWS: u32 = 200;
 /// Name column width in characters (longer names are cut with "…")
 const DIR_PREVIEW_NAME_MIN: c_long = 8;
 const DIR_PREVIEW_NAME_MAX: c_long = 40;
@@ -229,7 +229,7 @@ fn job_thread(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
 
 /// A value of a tag property, set as the property's own type
 enum Val<'a> {
-    Int(c_int),
+    Int(i32),
     Double(f64),
     Str(&'a CStr),
 }
@@ -492,7 +492,7 @@ fn dir_cache_lookup(key: &[u8]) -> Option<Rc<DirPreviewJob>> {
 }
 
 fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
-    let mut key = format!("{}:{}:", job.show_hidden as c_int, job.sort as c_int).into_bytes();
+    let mut key = format!("{}:{}:", job.show_hidden as i32, job.sort as i32).into_bytes();
     key.extend_from_slice(&job.full);
     key
 }

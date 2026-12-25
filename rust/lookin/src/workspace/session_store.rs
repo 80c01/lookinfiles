@@ -7,7 +7,7 @@ use crate::core::view_modes::SidebarView;
 use crate::core::view_modes::SortMode;
 use crate::glib::{self, cstring, KeyFile};
 use crate::workspace::layout_store::SavedLayout;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const RECENT_MAX: usize = 30;
 const TARGET_PREFIX: &[u8] = b"lookinfiles-session://";
@@ -33,7 +33,7 @@ pub struct SessionWorkspace {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
     pub workspaces: Vec<SessionWorkspace>,
-    pub current: c_int,
+    pub current: i32,
 }
 
 /// The recent folders and files, the latest first
@@ -131,7 +131,7 @@ pub fn session_load(path: &CStr) -> Option<Session> {
         }
     }
     let current = kf.integer(c"Session", c"current").unwrap_or(0).wrapping_sub(1);
-    let n = s.workspaces.len() as c_int;
+    let n = s.workspaces.len() as i32;
     if n == 0 {
         return None;
     }
@@ -143,7 +143,7 @@ pub fn session_load(path: &CStr) -> Option<Session> {
 /// fails
 pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::glib::Error>> {
     let kf = KeyFile::new();
-    kf.set_integer(c"Session", c"workspaces", session.workspaces.len() as c_int);
+    kf.set_integer(c"Session", c"workspaces", session.workspaces.len() as i32);
     kf.set_integer(c"Session", c"current", session.current.wrapping_add(1));
     for (i, ws) in session.workspaces.iter().enumerate() {
         let group = cstring(format!("Workspace {}", i + 1).as_bytes());
@@ -157,9 +157,9 @@ pub fn session_save(session: &Session, path: &CStr) -> Result<(), Option<gtk4::g
         kf.set_strings(g, c"expanded", &ws.expanded);
         set(c"selected", &ws.selected);
         kf.set_boolean(g, c"hidden", ws.show_hidden);
-        kf.set_integer(g, c"sort", ws.sort_mode as c_int);
+        kf.set_integer(g, c"sort", ws.sort_mode as i32);
         if ws.view != SidebarView::Files {
-            kf.set_integer(g, c"view", ws.view as c_int);
+            kf.set_integer(g, c"view", ws.view as i32);
         }
         kf.set_strings(g, c"tabs", &ws.tabs);
         set(c"remote", &ws.remote_id);

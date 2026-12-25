@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::formats::zip_reader::ZipReader;
 use lookin::office::doc_writer::{doc_model_preview, DocBlock, DocModel, DocParagraph, DocSeg};
 use lookin::office::odt_reader::{odt_file_pages, odt_reader_pages, odt_reader_read, OdtDocument};
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "odt_reader",
@@ -72,8 +71,8 @@ fn has_picture(m: &DocModel) -> bool {
     false
 }
 
-fn tables(m: &DocModel) -> c_uint {
-    m.blocks.iter().filter(|b| matches!(b, DocBlock::Table(_))).count() as c_uint
+fn tables(m: &DocModel) -> u32 {
+    m.blocks.iter().filter(|b| matches!(b, DocBlock::Table(_))).count() as u32
 }
 
 fn read_odt(zip: &ZipReader, max_text: usize) -> Odt {

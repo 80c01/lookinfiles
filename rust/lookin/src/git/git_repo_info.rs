@@ -8,7 +8,7 @@ use crate::git::git_lib::git_lib_repo;
 use crate::glib::{self, cstring};
 use git2::ConfigLevel;
 use std::collections::HashMap;
-use std::ffi::{c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const MASK: &[u8] = "•••".as_bytes();
 /// A user name in a URL this long is taken for a token
@@ -56,8 +56,8 @@ pub struct GitBranchState {
     pub upstream: Option<CString>,
     /// The upstream is set but missing
     pub gone: bool,
-    pub ahead: c_uint,
-    pub behind: c_uint,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// What a repository is set up with
@@ -242,8 +242,8 @@ fn read_upstream(repo: &git2::Repository, r: &git2::Reference, b: &mut GitBranch
         b.gone = true;
     } else if let (Ok(mine), Ok(theirs)) = (repo.refname_to_id(refname), repo.refname_to_id(upname)) {
         if let Ok((ahead, behind)) = repo.graph_ahead_behind(mine, theirs) {
-            b.ahead = ahead as c_uint;
-            b.behind = behind as c_uint;
+            b.ahead = ahead as u32;
+            b.behind = behind as u32;
         }
     }
 }

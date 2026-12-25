@@ -40,10 +40,10 @@ use crate::terminal::terminal::terminal_open;
 use crate::widgets::panels::app_nav_style;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
-const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
+const GDK_BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
@@ -306,7 +306,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
     let path = row.as_ref().map_or_else(|| base_dir.clone(), |r| crate::glib::cstring(&r.path_bytes()));
     let m = Menu { bx: gtk4::Box::new(gtk4::Orientation::Vertical, 0), popover, app, path: Rc::new(path) };

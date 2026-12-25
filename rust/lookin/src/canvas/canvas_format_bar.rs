@@ -20,11 +20,11 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// Text colours: style flags, and the palette role showing them
-const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
+const TEXT_COLORS: [(u32, &CStr, &CStr); 5] = [
     (CANVAS_STYLE_MUTED, c"fg_subtle", N_(c"Grey Text")),
     (CANVAS_STYLE_ACCENT, c"accent", N_(c"Accent Text")),
     (CANVAS_STYLE_DANGER, c"error", N_(c"Red Text")),
@@ -35,10 +35,10 @@ const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
 /// What the buttons call: a style flag toggled, a paragraph preset, a list
 /// prefix, an indent step, the checkbox, centred lines
 pub struct CanvasFormatBarCallbacks {
-    pub on_style: Box<dyn Fn(c_uint)>,
+    pub on_style: Box<dyn Fn(u32)>,
     pub on_preset: Box<dyn Fn(TextPreset)>,
     pub on_list: Box<dyn Fn(&str)>,
-    pub on_indent: Box<dyn Fn(c_int)>,
+    pub on_indent: Box<dyn Fn(i32)>,
     pub on_checkbox: Box<dyn Fn()>,
     pub on_center: Box<dyn Fn()>,
 }
@@ -63,7 +63,7 @@ type Cbs = Rc<CanvasFormatBarCallbacks>;
 pub struct CanvasFormatBar {
     bx: gtk::Box,
     floating: CanvasFloat,
-    style_buttons: Vec<(gtk::Widget, c_uint)>, // the buttons toggling one style flag
+    style_buttons: Vec<(gtk::Widget, u32)>, // the buttons toggling one style flag
     center_button: Option<gtk::Widget>,
 }
 
@@ -159,7 +159,7 @@ impl CanvasFormatBar {
         }
         row.append(&presets);
         canvas_float_add_separator(&row);
-        let styles: [(&CStr, &CStr, c_uint); 4] = [
+        let styles: [(&CStr, &CStr, u32); 4] = [
             (c"format-text-bold", N_(c"Bold (Ctrl+B)"), CANVAS_STYLE_BOLD),
             (c"format-text-italic", N_(c"Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC),
             (c"format-text-underline", N_(c"Underline (Ctrl+U)"), CANVAS_STYLE_UNDERLINE),
@@ -184,7 +184,7 @@ impl CanvasFormatBar {
         row.append(&colors);
 
         let (more, pop_box) = menu_button(&icon_image(c"view-more"), N_(c"More Styles"), gtk::Orientation::Vertical);
-        let more_items: [(&CStr, c_uint); 6] = [
+        let more_items: [(&CStr, u32); 6] = [
             (N_(c"Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
             (N_(c"Code (Ctrl+E)"), CANVAS_STYLE_CODE),
             (N_(c"Serif Font"), CANVAS_STYLE_SERIF),
@@ -219,7 +219,7 @@ impl CanvasFormatBar {
         row.append(&canvas_float_button(&icon_image(c"object-select"), N_(c"Task Checkbox (Ctrl+Space)"), move |_| {
             (c2.on_checkbox)();
         }));
-        let indents: [(&CStr, &CStr, c_int); 2] =
+        let indents: [(&CStr, &CStr, i32); 2] =
             [(c"format-indent-less", N_(c"Decrease Indent"), -1), (c"format-indent-more", N_(c"Increase Indent"), 1)];
         for (icon, tip, step) in indents {
             let c = c.clone();
@@ -253,7 +253,7 @@ impl CanvasFormatBar {
     }
 
     /// Show the style buttons whose flag is in styles as pressed
-    pub fn set_styles(&self, styles: c_uint) {
+    pub fn set_styles(&self, styles: u32) {
         for (b, flag) in &self.style_buttons {
             set_pressed(b, styles & flag != 0);
         }

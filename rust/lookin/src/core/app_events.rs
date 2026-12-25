@@ -8,7 +8,7 @@
 use crate::core::app_types::App;
 use crate::glib::{self};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void, CString};
+use std::ffi::{c_void, CString};
 
 /// The number of events
 pub const EVENT_COUNT: usize = AppEvent::ALL.len();
@@ -116,7 +116,7 @@ struct AppEvents {
     count: [usize; EVENT_COUNT],
     notice: Option<CString>, // app_notice() message
     notice_undo: bool,       // the message offers Undo
-    notice_serial: c_uint,   // bumped by each app_notice() (restarts its timeout)
+    notice_serial: u32,      // bumped by each app_notice() (restarts its timeout)
     layout_held: bool,       // app_layout_begin() until app_layout_release()
 }
 
@@ -193,7 +193,7 @@ pub fn emit(app: App, event: AppEvent) {
 
 /// Ask for path to be previewed at line (-1: none): AppEvent::PreviewPath
 /// with app.preview_request_path, cleared after when nothing took it
-pub fn emit_preview_path(app: App, path: &[u8], line: c_int) {
+pub fn emit_preview_path(app: App, path: &[u8], line: i32) {
     app.preview_request_path.set(Some(path));
     app.preview_request_line.set(line);
     app_emit(app, AppEvent::PreviewPath);
@@ -215,7 +215,7 @@ pub fn layout_begin(app: App) {
 
 /// The current app_notice() message (None if none), whether it offers
 /// Undo and its serial
-pub fn notice_get(app: App) -> (Option<Vec<u8>>, bool, c_uint) {
+pub fn notice_get(app: App) -> (Option<Vec<u8>>, bool, u32) {
     with_events(app, false, |ev| (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial))
         .unwrap_or((None, false, 0))
 }

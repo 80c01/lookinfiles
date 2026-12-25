@@ -10,7 +10,7 @@ use crate::code::code_symbol::SymbolKind;
 use crate::formats::json_view::JsonValue;
 use crate::glib::{self, StrHashOrder};
 use gtk4::gio;
-use std::ffi::{c_int, c_uint, CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const CACHE_HEADER: &[u8] = b"LOOKIN-TAGS 1";
@@ -174,7 +174,7 @@ fn is_word(c: u8) -> bool {
 }
 
 /// Byte index of name as a whole word in text, 0 when not found
-fn name_column(text: &[u8], name: &[u8]) -> c_int {
+fn name_column(text: &[u8], name: &[u8]) -> i32 {
     let n = name.len();
     let mut p = 0;
     while p + n <= text.len() {
@@ -182,7 +182,7 @@ fn name_column(text: &[u8], name: &[u8]) -> c_int {
             let before = p == 0 || !(is_word(text[p - 1]) || text[p - 1] == b'$');
             let after = p + n == text.len() || !is_word(text[p + n]);
             if before && after {
-                return p as c_int;
+                return p as i32;
             }
         }
         p += 1;
@@ -362,8 +362,8 @@ fn cache_field(s: &[u8]) -> Vec<u8> {
 }
 
 /// atoi()
-fn atoi(s: &[u8]) -> c_int {
-    glib::strtol(s).0 as c_int
+fn atoi(s: &[u8]) -> i32 {
+    glib::strtol(s).0 as i32
 }
 
 fn load_cache(index: &CodeTagsIndex, inner: &mut Inner) {
@@ -521,19 +521,19 @@ impl CodeTagsIndex {
 
     /// Up to limit symbols of the kinds (bits) whose name starts with
     /// prefix (ASCII case ignored)
-    pub fn search(&self, prefix: &[u8], kinds: c_uint, limit: c_uint) -> Vec<CodeTagsHit> {
+    pub fn search(&self, prefix: &[u8], kinds: u32, limit: u32) -> Vec<CodeTagsHit> {
         let mut out = Vec::new();
         let mut inner = self.lock();
         rebuild_names(&mut inner);
         'names: for (key, refs) in inner.names.entries() {
-            if out.len() as c_uint >= limit {
+            if out.len() as u32 >= limit {
                 break;
             }
             if !has_prefix_nocase(&key, prefix) {
                 continue;
             }
             for r in refs {
-                if out.len() as c_uint >= limit {
+                if out.len() as u32 >= limit {
                     break 'names;
                 }
                 if code_symbol_kind_in(r.symbol.kind, kinds) {
@@ -547,7 +547,7 @@ impl CodeTagsIndex {
     /// The number of symbols whose name starts with prefix (ASCII case
     /// ignored), those of the files skip accepts left out; counts
     /// (by SymbolKind) gets the numbers by kind added
-    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&CStr) -> bool, counts: &mut [c_uint]) -> c_uint {
+    pub fn count(&self, prefix: &[u8], skip: &dyn Fn(&CStr) -> bool, counts: &mut [u32]) -> u32 {
         let mut total = 0;
         let mut inner = self.lock();
         rebuild_names(&mut inner);
@@ -569,10 +569,10 @@ impl CodeTagsIndex {
     }
 
     /// The numbers of files and of symbols indexed
-    pub fn stats(&self) -> (c_uint, c_uint) {
+    pub fn stats(&self) -> (u32, u32) {
         let inner = self.lock();
-        let symbols = inner.files.entries().iter().map(|(_, f)| f.symbols.len() as c_uint).sum();
-        (inner.files.len() as c_uint, symbols)
+        let symbols = inner.files.entries().iter().map(|(_, f)| f.symbols.len() as u32).sum();
+        (inner.files.len() as u32, symbols)
     }
 }
 

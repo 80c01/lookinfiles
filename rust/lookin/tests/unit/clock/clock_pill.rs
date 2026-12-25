@@ -15,7 +15,6 @@ use gtk4::Widget;
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
 use lookin::core::countdown::TimerExpiry;
 use lookin::core::settings_store::Settings;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "clock_pill",
@@ -61,7 +60,7 @@ fn stack_of(popover: Option<gtk4::Popover>) -> gtk4::Stack {
     nth(popover.expect("a popover"), 0)
 }
 
-fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: c_int) -> Settings {
+fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: i32) -> Settings {
     let mut s = Settings::default();
     s.clock_shown = shown;
     s.clock_12h = h12;
@@ -76,7 +75,7 @@ fn set_display(pill: &Widget, s: &Settings) {
     clock_pill_set_display(pill, s);
 }
 
-fn set_timer(pill: &Widget, minutes: c_int) {
+fn set_timer(pill: &Widget, minutes: i32) {
     clock_pill_set_timer(pill, minutes);
 }
 
@@ -84,7 +83,7 @@ fn set_expiry(pill: &Widget, expiry: TimerExpiry) {
     clock_pill_set_expiry(pill, expiry);
 }
 
-fn width_chars(button: &Widget) -> c_int {
+fn width_chars(button: &Widget) -> i32 {
     to::<gtk4::Label>(find_label_widget(button).unwrap()).width_chars()
 }
 

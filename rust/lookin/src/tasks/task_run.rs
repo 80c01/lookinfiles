@@ -43,7 +43,7 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -97,7 +97,7 @@ struct Run {
     /// once exited
     success: Cell<bool>,
     /// once exited: -1 when unknown
-    exit_status: Cell<c_int>,
+    exit_status: Cell<i32>,
     /// by the user
     stopped: Cell<bool>,
     /// a LaTeX document saved: the Build tab stays behind
@@ -212,11 +212,11 @@ fn page_output(page: Option<&Widget>, text: &[u8]) {
 fn page_finish(
     page: Option<&Widget>,
     success: bool,
-    status: c_int,
+    status: i32,
     stopped: bool,
     usec: i64,
-    errors: c_uint,
-    warnings: c_uint,
+    errors: u32,
+    warnings: u32,
 ) {
     if let Some(page) = page {
         task_page_finish(page, success, status, stopped, usec, errors, warnings);
@@ -359,8 +359,8 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
     code_diag_set_task(r.app, &entries);
 }
 
-fn count_kind(msgs: &[Message], kind: MessageKind) -> c_uint {
-    msgs.iter().filter(|m| m.kind == kind).count() as c_uint
+fn count_kind(msgs: &[Message], kind: MessageKind) -> u32 {
+    msgs.iter().filter(|m| m.kind == kind).count() as u32
 }
 
 fn finish_run(r: &Rc<Run>) {
@@ -447,7 +447,7 @@ fn read_log(root: &[u8]) -> (Vec<latex_log::Message>, Option<Vec<u8>>) {
         msgs = latex_log::parse(&make_valid(&log));
     }
     let pdf = task_latex_output(root, b".pdf");
-    let regular = vfs_file_test(&pdf, glib::ffi::G_FILE_TEST_IS_REGULAR as c_int);
+    let regular = vfs_file_test(&pdf, glib::ffi::G_FILE_TEST_IS_REGULAR as i32);
     (msgs, regular.then_some(pdf))
 }
 
@@ -609,12 +609,12 @@ fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
 }
 
 /// Unsaved editor tabs of files under dir
-fn unsaved_under(app: App, dir: &[u8]) -> c_uint {
-    editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as c_uint
+fn unsaved_under(app: App, dir: &[u8]) -> u32 {
+    editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as u32
 }
 
 /// Save the edited tabs of files under dir; returns how many were saved
-fn save_under(app: App, dir: &[u8]) -> c_uint {
+fn save_under(app: App, dir: &[u8]) -> u32 {
     editor_save_files(app, |t| unsaved_tab_under(t, dir))
 }
 
@@ -741,7 +741,7 @@ fn on_remote(r: &Rc<Run>, event: TaskRemoteEvent<'_>) {
     }
 }
 
-fn on_remote_done(r: &Rc<Run>, status: c_int, error: Option<&[u8]>) {
+fn on_remote_done(r: &Rc<Run>, status: i32, error: Option<&[u8]>) {
     end_output(r);
     if let Some(error) = error {
         // Why it did not run, as the failure's message

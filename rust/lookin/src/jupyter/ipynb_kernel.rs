@@ -11,7 +11,7 @@ use gtk4::gio::{self, prelude::*};
 use gtk4::glib as g;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::{c_int, c_uint, OsString};
+use std::ffi::OsString;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,13 +32,13 @@ pub enum KernelState {
 }
 
 /// A callback of a cell and some text
-pub type CellText = Box<dyn Fn(c_uint, &[u8])>;
+pub type CellText = Box<dyn Fn(u32, &[u8])>;
 /// The started callback: kernelspec, language_info and display (none when
 /// the bridge did not say), the Python and its environment ("" when unknown)
 pub type Started = Box<dyn Fn(Option<&[u8]>, Option<&[u8]>, Option<&[u8]>, &[u8], &[u8])>;
 /// The complete callback: a request, its matches and their kinds (as many,
 /// "" when unknown), the start and end of the text they replace
-pub type Completed = Box<dyn Fn(c_uint, &[Vec<u8>], &[Vec<u8>], c_int, c_int)>;
+pub type Completed = Box<dyn Fn(u32, &[Vec<u8>], &[Vec<u8>], i32, i32)>;
 
 /// What a kernel tells its owner; none is called once the kernel is dropped
 #[derive(Default)]
@@ -49,11 +49,11 @@ pub struct IpynbKernelCallbacks {
     /// A code ("exited", "no-kernel", "command"...) and a message
     pub failed: Option<Box<dyn Fn(&[u8], &[u8])>>,
     /// A cell and its execution count (-1: none)
-    pub execute_input: Option<Box<dyn Fn(c_uint, c_int)>>,
+    pub execute_input: Option<Box<dyn Fn(u32, i32)>>,
     /// A cell and one output as JSON
     pub output: Option<CellText>,
     /// A cell, and whether to wait for its next output
-    pub clear_output: Option<Box<dyn Fn(c_uint, bool)>>,
+    pub clear_output: Option<Box<dyn Fn(u32, bool)>>,
     /// A cell and its status ("ok", "error"...)
     pub done: Option<CellText>,
     /// A prompt, and whether it asks for a password
@@ -175,7 +175,7 @@ fn write_next(k: &Rc<Inner>) {
 
 /// A value of a command: a number ("id", "pos") or a string
 enum Arg<'a> {
-    Num(c_uint),
+    Num(u32),
     Str(&'a [u8]),
 }
 
@@ -211,19 +211,19 @@ fn member_number(v: &JsonValue, key: &[u8]) -> f64 {
     v.get(key).map_or(0.0, JsonValue::number)
 }
 
-fn member_uint(v: &JsonValue, key: &[u8]) -> c_uint {
+fn member_uint(v: &JsonValue, key: &[u8]) -> u32 {
     let n = member_number(v, key);
-    if n > 0.0 && n < c_uint::MAX as f64 {
-        n as c_uint
+    if n > 0.0 && n < u32::MAX as f64 {
+        n as u32
     } else {
         0
     }
 }
 
-fn member_int(v: &JsonValue, key: &[u8]) -> c_int {
+fn member_int(v: &JsonValue, key: &[u8]) -> i32 {
     let n = member_number(v, key);
-    if n > 0.0 && n < c_int::MAX as f64 {
-        n as c_int
+    if n > 0.0 && n < i32::MAX as f64 {
+        n as i32
     } else {
         0
     }
@@ -500,7 +500,7 @@ impl IpynbKernel {
     }
 
     /// Run code as the cell's
-    pub fn execute(&self, cell: c_uint, code: &[u8]) {
+    pub fn execute(&self, cell: u32, code: &[u8]) {
         send(&self.0, b"execute", &[(b"id", Arg::Num(cell)), (b"code", Arg::Str(code))]);
     }
 
@@ -510,11 +510,11 @@ impl IpynbKernel {
     }
 
     /// Ask for the completions of code at cursor (in characters)
-    pub fn complete(&self, request: c_uint, code: &[u8], cursor: c_int) {
+    pub fn complete(&self, request: u32, code: &[u8], cursor: i32) {
         send(
             &self.0,
             b"complete",
-            &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as c_uint))],
+            &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as u32))],
         );
     }
 

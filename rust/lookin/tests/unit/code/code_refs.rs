@@ -35,7 +35,7 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{page_is_movable, page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -309,7 +309,7 @@ fn area_describe(path: &CStr) -> Option<AreaFile> {
     Some(AreaFile { title: b"Header".to_vec(), detail: b"in notes".to_vec(), icon: b"x.h".to_vec() })
 }
 
-fn area_open(path: &CStr, line: c_int, column: c_int) -> bool {
+fn area_open(path: &CStr, line: i32, column: i32) -> bool {
     log_push("area open ");
     log_rooted(path.to_str().ok());
     log_push(&format!(" {line}:{column};"));

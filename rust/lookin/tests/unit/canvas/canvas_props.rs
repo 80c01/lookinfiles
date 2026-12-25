@@ -16,7 +16,7 @@ use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::*;
 use lookin::theme::icons::icon_image;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_props",
@@ -88,7 +88,7 @@ fn active(c: &[ToggleButton]) -> String {
     s
 }
 
-fn style(color: &'static str, fill: ShapeFill, width: c_int, rough: bool) -> CanvasShapeStyle {
+fn style(color: &'static str, fill: ShapeFill, width: i32, rough: bool) -> CanvasShapeStyle {
     CanvasShapeStyle { stroke_color: color, fill, stroke_width: width, rough }
 }
 

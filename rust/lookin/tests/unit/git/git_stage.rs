@@ -7,7 +7,6 @@ use lookin::git::git_stage::GitWrite;
 use lookin::git::git_stage::*;
 use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
-use std::ffi::c_int;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -84,7 +83,7 @@ fn in_group(fx: &Fixture, path: &str, group: ChangeGroup) -> i32 {
     changes.iter().filter(|c: &&GitChange| c.group == group && c.path.to_str() == Ok(path)).count() as i32
 }
 
-fn n_changes(fx: &Fixture) -> c_int {
+fn n_changes(fx: &Fixture) -> i32 {
     let r = fx.root();
     git_count_changes(r.to_bytes(), None)
 }

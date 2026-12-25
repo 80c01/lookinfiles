@@ -11,16 +11,16 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
-const MAX_DEPTH: c_int = 128;
+const MAX_DEPTH: i32 = 128;
 
 /// What toml_view_append() found
 #[derive(Clone, Copy, Default)]
 pub struct TomlViewInfo {
-    pub n_tables: c_uint,
-    pub n_keys: c_uint,
-    pub level: c_int,
+    pub n_tables: u32,
+    pub n_keys: u32,
+    pub level: i32,
     pub cut: bool,
 }
 
@@ -29,7 +29,7 @@ struct Section {
     /// The key parts of its header, as written
     parts: Vec<Vec<u8>>,
     path: Vec<u8>,
-    block: c_uint,
+    block: u32,
     /// Its row in the tree, if one is built
     row: Option<DataTreeNode>,
 }
@@ -48,9 +48,9 @@ struct Parser<'a> {
     /// Innermost last
     open: Vec<Section>,
     /// Path of an array of tables -> entries so far
-    array_counts: HashMap<Vec<u8>, c_uint>,
-    n_tables: c_uint,
-    n_keys: c_uint,
+    array_counts: HashMap<Vec<u8>, u32>,
+    n_tables: u32,
+    n_keys: u32,
     /// The tree (toml_view_build_tree()), None for the text
     tree: Option<DataTree>,
     /// Path -> row of the tables made so far
@@ -58,7 +58,7 @@ struct Parser<'a> {
 }
 
 /// path[index]
-fn indexed(path: &[u8], index: c_uint) -> Vec<u8> {
+fn indexed(path: &[u8], index: u32) -> Vec<u8> {
     let mut out = path.to_vec();
     out.extend(format!("[{index}]").into_bytes());
     out
@@ -91,7 +91,7 @@ impl Parser<'_> {
 
     fn fail(&mut self, what: &CStr) -> bool {
         if self.error.is_none() {
-            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
                 if b == b'\n' {
                     line += 1;
@@ -107,7 +107,7 @@ impl Parser<'_> {
         false
     }
 
-    fn line_at(&self, pos: usize) -> c_uint {
+    fn line_at(&self, pos: usize) -> u32 {
         self.outline.line_at(pos)
     }
 
@@ -121,7 +121,7 @@ impl Parser<'_> {
         self.outline.set_path(pos, path);
     }
 
-    fn block_mut(&mut self, index: c_uint) -> &mut crate::formats::text_outline::TextOutlineBlock {
+    fn block_mut(&mut self, index: u32) -> &mut crate::formats::text_outline::TextOutlineBlock {
         self.outline.block(index)
     }
 
@@ -324,11 +324,11 @@ impl Parser<'_> {
 
     /// An array or inline table: items until close, a block when on several
     /// lines
-    fn parse_container(&mut self, path: &[u8], depth: c_int, row: Option<DataTreeNode>) -> bool {
+    fn parse_container(&mut self, path: &[u8], depth: i32, row: Option<DataTreeNode>) -> bool {
         let table = self.cur() == b'{';
         let close = if table { b'}' } else { b']' };
         let first = self.line_at(self.pos);
-        let mut count: c_uint = 0;
+        let mut count: u32 = 0;
         if depth > MAX_DEPTH {
             return self.fail(&tr("nested too deeply"));
         }
@@ -408,7 +408,7 @@ impl Parser<'_> {
     }
 
     /// A value; its row goes under parent (NULL: no tree), named key
-    fn parse_value(&mut self, path: &[u8], depth: c_int, parent: Option<DataTreeNode>, key: &[u8]) -> bool {
+    fn parse_value(&mut self, path: &[u8], depth: i32, parent: Option<DataTreeNode>, key: &[u8]) -> bool {
         if self.at_end() || matches!(self.cur(), b'\n' | b'\r' | b'#') {
             return self.fail(&tr("expected a value"));
         }
@@ -511,7 +511,7 @@ impl Parser<'_> {
             self.block_mut(block).count += 1;
         }
         let line = self.line_at(start);
-        let depth = self.open.len() as c_int + 1;
+        let depth = self.open.len() as i32 + 1;
         self.note_path(start, &path);
         self.outline.add_heading(name_start, name_end, depth.min(6));
         let block = self.outline.add_block(line, line, Some(&path), depth, OutlineRows::Keys, 0, false);
@@ -542,14 +542,14 @@ impl Parser<'_> {
         if ok {
             self.pos += 1;
             self.skip_blanks();
-            let depth = if section.is_some() { self.open.len() as c_int + 1 } else { 1 };
+            let depth = if section.is_some() { self.open.len() as i32 + 1 } else { 1 };
             ok = self.parse_value(&path, depth, under, &key);
         }
         if let (true, Some(i)) = (ok, section) {
             let block = self.open[i].block;
             self.block_mut(block).count += 1;
         }
-        self.n_keys += ok as c_uint;
+        self.n_keys += ok as u32;
         ok
     }
 
@@ -638,7 +638,7 @@ fn parse_text(mut bytes: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_
     (p, ok)
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -672,7 +672,7 @@ pub fn toml_view_append(
 }
 
 /// The dimmed summary line ("TOML · 4 tables"), the note, then body
-fn append_summary(doc: &mut DocWriter, n_tables: c_uint, n_keys: c_uint, note: Option<&[u8]>, body: &OwnedDoc) {
+fn append_summary(doc: &mut DocWriter, n_tables: u32, n_keys: u32, note: Option<&[u8]>, body: &OwnedDoc) {
     doc.set_layout(true, false);
     let (n, format) = if n_tables > 0 {
         (n_tables, ntr("TOML · %s table\n", "TOML · %s tables\n", n_tables as u64))

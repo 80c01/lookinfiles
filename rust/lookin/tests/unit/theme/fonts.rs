@@ -6,7 +6,6 @@ use lookin::theme::fonts::{
     fonts_css_family, fonts_expand, fonts_family, fonts_mark_base, fonts_math_family, fonts_reset, fonts_set,
     fonts_size, fonts_valid_family, fonts_zoom_percent,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "fonts",
@@ -27,7 +26,7 @@ fn family(role: FontRole) -> String {
     fonts_family(role)
 }
 
-fn set(role: FontRole, family: Option<&str>, size: c_int) -> bool {
+fn set(role: FontRole, family: Option<&str>, size: i32) -> bool {
     fonts_set(role, family.map(str::as_bytes), size)
 }
 

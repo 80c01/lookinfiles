@@ -13,12 +13,11 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 /// Previews ready sooner show no notice (it would only flicker)
-const PREVIEW_BUSY_DELAY_MS: c_uint = 150;
+const PREVIEW_BUSY_DELAY_MS: u32 = 150;
 /// Opacity of the previous preview while the new one renders
 const PREVIEW_BUSY_DIM: f64 = 0.45;
 /// Displays expected to take longer show the notice first

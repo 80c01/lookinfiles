@@ -34,7 +34,6 @@ use lookin::preview::viewer::*;
 use lookin::preview::viewer_text::load_file_content;
 use lookin::widgets::color_column;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::time::Duration;
 
@@ -189,7 +188,7 @@ fn assert_text(w: &World, want: &str) {
 fn has_tag(w: &World, text: &str, tag: &str) -> bool {
     let t = text_of(w);
     let Some(at) = t.find(text) else { return false };
-    tags_at(&buffer(w), t[..at].chars().count() as c_int).iter().any(|n| n == tag)
+    tags_at(&buffer(w), t[..at].chars().count() as i32).iter().any(|n| n == tag)
 }
 
 fn kind(w: &World) -> FileKind {
@@ -315,11 +314,11 @@ fn files() {
     world_free(w);
 }
 
-fn key(w: &World, keyval: c_int, mods: gd::GdkModifierType) -> bool {
-    on_viewer_key_press(w.app, keyval as c_uint, mods)
+fn key(w: &World, keyval: i32, mods: gd::GdkModifierType) -> bool {
+    on_viewer_key_press(w.app, keyval as u32, mods)
 }
 
-fn page(w: &World) -> c_uint {
+fn page(w: &World) -> u32 {
     preview_state_page(w.app)
 }
 
@@ -423,7 +422,7 @@ fn keys() {
     world_free(w);
 }
 
-fn add_row(w: &World, pos: c_uint, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
+fn add_row(w: &World, pos: u32, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
     let root = tree_nav_tree(w.app).expect("a tree").root();
     root.insert(pos, container, type_, name, name, path).expect("a container")
 }

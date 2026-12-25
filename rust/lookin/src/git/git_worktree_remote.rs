@@ -12,7 +12,6 @@ use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 // GitChangeGroup
 /// Patches longer than this are cut (as the view shows them)
@@ -26,12 +25,12 @@ fn find(d: &[u8], from: usize, to: usize, c: u8) -> Option<usize> {
 }
 
 /// g_ascii_strtoll(s, NULL, 10) as a gint, s read up to a NUL
-fn number(s: &[u8]) -> c_int {
-    glib::ascii_strtoll(glib::until_nul(s)).0 as c_int
+fn number(s: &[u8]) -> i32 {
+    glib::ascii_strtoll(glib::until_nul(s)).0 as i32
 }
 
 /// Line counts of a numstat part: path -> (added, removed; -1 binary)
-fn parse_numstat(d: &[u8], mut p: usize, end: usize) -> HashMap<&[u8], (c_int, c_int)> {
+fn parse_numstat(d: &[u8], mut p: usize, end: usize) -> HashMap<&[u8], (i32, i32)> {
     let mut out = HashMap::new();
     while p < end {
         let Some(nul) = find(d, p, end, 0) else { break };
@@ -76,7 +75,7 @@ fn change_new(
     old: Option<&[u8]>,
     group: ChangeGroup,
     status: u8,
-    counts: &HashMap<&[u8], (c_int, c_int)>,
+    counts: &HashMap<&[u8], (i32, i32)>,
 ) -> GitChange {
     let (added, removed) = counts.get(path).copied().unwrap_or((0, 0));
     GitChange { path: cstring(path), old_path: old.map(cstring), group, status, added, removed }
@@ -84,7 +83,7 @@ fn change_new(
 
 /// The changes in the output of COMMAND, as git_read_changes() lists them
 /// (at most max, 0: all; the second value true when some were left out)
-pub fn git_remote_parse_changes(d: &[u8], max: c_uint) -> (Vec<GitChange>, bool) {
+pub fn git_remote_parse_changes(d: &[u8], max: u32) -> (Vec<GitChange>, bool) {
     let end = d.len();
     let (status_end, next) = part_end(d, 0, end);
     let (staged_end, unstaged_start) = part_end(d, next, end);
@@ -92,7 +91,7 @@ pub fn git_remote_parse_changes(d: &[u8], max: c_uint) -> (Vec<GitChange>, bool)
     let (unstaged_end, untracked_start) = part_end(d, unstaged_start, end);
     let unstaged = parse_numstat(d, unstaged_start, unstaged_end);
     // Untracked: "path\0count\n"
-    let mut lines: HashMap<&[u8], (c_int, c_int)> = HashMap::new();
+    let mut lines: HashMap<&[u8], (i32, i32)> = HashMap::new();
     let mut p = untracked_start;
     while p < end {
         let Some(nl) = find(d, p, end, b'\n') else { break };
@@ -161,7 +160,7 @@ fn run(top: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
 /// cancelled
 pub fn git_remote_read_changes(
     top: &[u8],
-    max: c_uint,
+    max: u32,
     cancel: Option<&gio::Cancellable>,
 ) -> Option<(Vec<GitChange>, bool)> {
     let out = run(top, COMMAND, cancel)?;
@@ -173,7 +172,7 @@ pub fn git_remote_read_changes(
 
 /// How many changes the work tree at top on a remote machine has, as
 /// git_count_changes() counts them; -1 when unknown
-pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> c_int {
+pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> i32 {
     let Some(out) = run(
         top,
         b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
@@ -181,7 +180,7 @@ pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -
     ) else {
         return -1;
     };
-    git_remote_parse_changes(&out, 0).0.len() as c_int
+    git_remote_parse_changes(&out, 0).0.len() as i32
 }
 
 fn patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {

@@ -12,7 +12,6 @@ use gtk4::prelude::*;
 use lookin::widgets::path_suggest as ps;
 use lookin::widgets::path_suggest::PathSuggest;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -198,7 +197,7 @@ fn programs() {
     let calls = std::rc::Rc::new(RefCell::new(String::new()));
     let seen = calls.clone();
     let extra: ps::ExtraFn = std::rc::Rc::new(move |text: &[u8], is_path: bool| {
-        seen.borrow_mut().push_str(&format!("[{} {}]", String::from_utf8_lossy(text), is_path as c_int));
+        seen.borrow_mut().push_str(&format!("[{} {}]", String::from_utf8_lossy(text), is_path as i32));
         vec![b"python3.12".to_vec(), b"python3.12".to_vec()]
     });
     ps::set_extra(entry, Some(extra));

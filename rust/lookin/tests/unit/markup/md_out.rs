@@ -7,7 +7,6 @@ use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
 use lookin::markup::markdown_parse::markdown_parse;
 use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "md_out",
@@ -57,7 +56,7 @@ fn find_object(out: &Out, kind: MdObjectKind) -> Option<&MdObject> {
     out.objects().iter().find(|o| o.kind == kind)
 }
 
-fn offset(out: &Out) -> c_int {
+fn offset(out: &Out) -> i32 {
     md_out_offset(&out.0)
 }
 
@@ -224,16 +223,16 @@ fn preview_banner() {
     assert!(out.text().starts_with("  [ PREVIEW ] big.md (1234 bytes total)"));
 }
 
-fn source_offset(out: Option<&Out>, line: c_int) -> c_int {
+fn source_offset(out: Option<&Out>, line: i32) -> i32 {
     md_source_offset(out.map_or(&[], |o| o.sources()), line)
 }
 
-fn source_line(out: Option<&Out>, offset: c_int) -> c_int {
+fn source_line(out: Option<&Out>, offset: i32) -> i32 {
     md_source_line(out.map_or(&[], |o| o.sources()), offset)
 }
 
 /// The text shown from the offset of source line line
-fn text_at_line(out: &Out, line: c_int) -> String {
+fn text_at_line(out: &Out, line: i32) -> String {
     let offset = source_offset(Some(out), line);
     assert!(offset >= 0);
     out.chars(offset, (offset + 4).min(out.n_chars()))

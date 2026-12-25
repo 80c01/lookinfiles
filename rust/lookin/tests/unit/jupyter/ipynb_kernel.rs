@@ -7,7 +7,6 @@ use gio::prelude::*;
 use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_kernel::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::fmt::Write;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -62,7 +61,7 @@ fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
         })),
         output: Some(Box::new(move |cell, json| writeln!(r5.borrow_mut().log, "output {cell} {}", s(json)).unwrap())),
         clear_output: Some(Box::new(move |cell, wait| {
-            writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as c_int).unwrap()
+            writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as i32).unwrap()
         })),
         done: Some(Box::new(move |cell, status| {
             let mut r = r7.borrow_mut();
@@ -70,7 +69,7 @@ fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
             writeln!(r.log, "done {cell} {}", s(status)).unwrap();
         })),
         input_request: Some(Box::new(move |prompt, password| {
-            writeln!(r8.borrow_mut().log, "ask {}{}", s(prompt), password as c_int).unwrap();
+            writeln!(r8.borrow_mut().log, "ask {}{}", s(prompt), password as i32).unwrap();
             me2.borrow().upgrade().unwrap().input(b"Ada");
         })),
         complete: Some(Box::new(move |request, matches, kinds, start, end| {

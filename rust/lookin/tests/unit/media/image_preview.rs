@@ -24,7 +24,6 @@ use lookin::preview::preview_doc_view::preview_doc_kept_top;
 use lookin::preview::preview_state::{self, *};
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -113,7 +112,7 @@ fn world_free(w: World) {
     std::fs::remove_dir_all(&w.dir).unwrap();
 }
 
-fn write_png(w: &World, name: &str, width: c_int, height: c_int) -> String {
+fn write_png(w: &World, name: &str, width: i32, height: i32) -> String {
     let path = w.dir.join(name).to_str().unwrap().to_owned();
     pixbuf(width, height, false, 0x336699ff).savev(&path, "png", &[]).unwrap();
     path
@@ -191,7 +190,7 @@ fn render() {
     do_viewer_search(app, 1);
     let (start, end) = buffer.selection_bounds().expect("a match");
     let plain = text_of(&buffer, false);
-    let p_at = plain[..plain.find('p').unwrap()].chars().count() as c_int;
+    let p_at = plain[..plain.find('p').unwrap()].chars().count() as i32;
     assert_eq!((start.offset(), end.offset()), (p_at, p_at + 1));
     search_free(app);
     drop(bar);
@@ -251,7 +250,7 @@ fn render() {
     world_free(w);
 }
 
-fn key(app: App, keyval: c_int) -> bool {
+fn key(app: App, keyval: i32) -> bool {
     image_preview_zoom_key(app, keyval as u32)
 }
 

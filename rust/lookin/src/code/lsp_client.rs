@@ -19,7 +19,7 @@ use gtk4::gio::prelude::*;
 use gtk4::glib as gl;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{c_int, OsStr};
+use std::ffi::OsStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ pub type LspNotifyFunc = Rc<dyn Fn(&LspClient, &LspMessage)>;
 pub type LspRequestFunc = Rc<dyn Fn(&LspClient, &LspMessage) -> Option<Vec<u8>>>;
 
 struct Document {
-    version: c_int,
+    version: i32,
     digest: Option<String>, // SHA-1 of the last text sent
 }
 
@@ -350,7 +350,7 @@ impl LspClient {
         inner.writer.client.replace(Rc::downgrade(&inner));
         let c = LspClient(inner);
         // No pid for a server on another machine: it is not one of its processes
-        let pid = if map.is_some() { 0 } else { std::process::id() as c_int };
+        let pid = if map.is_some() { 0 } else { std::process::id() as i32 };
         let params = lsp_params_initialize(pid, root.unwrap_or(b"/"));
         let id = c.add_pending(Some(Box::new(on_initialized)));
         c.send_now(lsp_request(id, "initialize", Some(&params)));

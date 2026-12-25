@@ -25,7 +25,6 @@ use lookin::canvas::canvas_item::{
 };
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -74,7 +73,7 @@ fn end(t: &PageTest, dx: f64, dy: f64) {
     page_test_run(20);
 }
 
-fn pressed(t: &PageTest, n: c_int, x: f64, y: f64) {
+fn pressed(t: &PageTest, n: i32, x: f64, y: f64) {
     // The click gesture of the drag (button 1), not the menu's
     let click = controller(t, |c: &GestureClick| c.button() == PRIMARY);
     assert_eq!(click.propagation_phase(), PropagationPhase::Capture);
@@ -120,7 +119,7 @@ fn centre(t: &PageTest, w: Option<gtk4::Widget>) -> (f64, f64) {
     (out.x() as f64, out.y() as f64)
 }
 
-fn side_handle(w: &gtk4::Widget, want_sx: c_int, want_sy: c_int) -> Option<gtk4::Widget> {
+fn side_handle(w: &gtk4::Widget, want_sx: i32, want_sy: i32) -> Option<gtk4::Widget> {
     if canvas_item_handle_side(w) == Some((want_sx, want_sy)) {
         return Some(w.clone());
     }

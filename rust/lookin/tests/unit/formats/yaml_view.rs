@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::formats::yaml_view::{yaml_view_append, yaml_view_build, yaml_view_build_tree, YamlViewInfo};
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{DocWriter, PreviewFold};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "yaml_view",
@@ -299,7 +298,7 @@ fn tree() {
          \x20 empty  \n"
     );
     assert!(doc.fold_find("list[1]").is_some());
-    let n = doc.text().chars().count() as c_int;
+    let n = doc.text().chars().count() as i32;
     assert_eq!(doc.path_at(n - 3), Some("empty"));
 
     // Several documents, the first a scalar

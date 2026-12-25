@@ -43,7 +43,6 @@ use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::parent_id;
 use std::sync::OnceLock;
@@ -603,7 +602,7 @@ fn dialogs() {
     set_script("");
 }
 
-fn key(app: App, keyval: c_int, state: u32) -> bool {
+fn key(app: App, keyval: i32, state: u32) -> bool {
     remote_handle_key(app, keyval as u32, state)
 }
 

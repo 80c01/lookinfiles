@@ -14,7 +14,7 @@ use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 /// The expanded directories of the explorer (a workspace keeps its own;
@@ -28,18 +28,18 @@ pub const PREVIEW_THRESHOLD: i64 = 512 * 1024;
 pub const PREVIEW_BYTES: usize = 64 * 1024;
 
 /// Minimap width in pixels
-pub const MINIMAP_WIDTH: c_int = 110;
+pub const MINIMAP_WIDTH: i32 = 110;
 
 /// Text viewer padding in pixels for text/code preview
-pub const PREVIEW_TEXT_PADDING_X: c_int = 10;
-pub const PREVIEW_TEXT_PADDING_Y: c_int = 6;
-pub const TEXT_SCROLLBAR_CLEARANCE: c_int = 14;
+pub const PREVIEW_TEXT_PADDING_X: i32 = 10;
+pub const PREVIEW_TEXT_PADDING_Y: i32 = 6;
+pub const TEXT_SCROLLBAR_CLEARANCE: i32 = 14;
 
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
 
 /// GtkOrientation
-pub type Orientation = c_int;
+pub type Orientation = i32;
 
 /// EditorTab: one file open for editing, a notebook tab
 pub struct EditorTab {
@@ -86,7 +86,7 @@ pub struct VirtualLayout {
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<SidebarView>,
     pub sort_mode: Cell<SortMode>,
-    pub notebook_page: Cell<c_int>,
+    pub notebook_page: Cell<i32>,
     pub editors: RefCell<Vec<Tab>>,
     pub editor_panel: Held<Widget>,
     pub render_raw: Cell<bool>,
@@ -140,18 +140,18 @@ pub struct AppData {
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<SidebarView>,
-    pub session_save_ws: Cell<c_int>,
+    pub session_save_ws: Cell<i32>,
     pub session_open_target: Bytes,
     pub deep_search_open_target: Bytes,
     pub deep_search_request: RefCell<Option<DeepSearchRequest>>,
     pub bookmark_add_target: Bytes,
     pub bookmark_add_name: Bytes,
     pub preview_request_path: Bytes,
-    pub preview_request_line: Cell<c_int>,
+    pub preview_request_line: Cell<i32>,
     pub edit_request_path: Bytes,
     pub sort_mode: Cell<SortMode>,
     pub nav_prefix: Cell<NavPrefix>,
-    pub nav_recenter_step: Cell<c_int>,
+    pub nav_recenter_step: Cell<i32>,
     pub expanded_paths: ExpandedPaths,
 
     pub dir_cancellable: Held<Cancellable>,
@@ -202,8 +202,8 @@ pub struct AppData {
     pub right_paned: Slot<Widget>,
 
     pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
-    pub num_workspaces: Cell<c_int>,
-    pub current_ws: Cell<c_int>,
+    pub num_workspaces: Cell<i32>,
+    pub current_ws: Cell<i32>,
     pub switching_ws: Cell<bool>,
     pub dir_scan_pending: Cell<bool>,
     pub layouts_btn: Slot<Widget>,
@@ -213,7 +213,7 @@ pub struct AppData {
     pub current_remote_id: Bytes,
     pub default_editor_mode: Cell<EditorMode>,
     pub settings: Cell<Settings>,
-    pub editor_tagbar_width: Cell<c_int>,
+    pub editor_tagbar_width: Cell<i32>,
     /// The states of modules
     pub ext: Ext,
 }
@@ -540,7 +540,7 @@ pub struct AreaFile {
 /// How a file of an area shows (None: as a file)
 pub type AreaDescribe = std::rc::Rc<dyn Fn(&std::ffi::CStr) -> Option<AreaFile>>;
 /// Open a file of an area at a line and byte column (false: as a file)
-pub type AreaOpen = std::rc::Rc<dyn Fn(&std::ffi::CStr, c_int, c_int) -> bool>;
+pub type AreaOpen = std::rc::Rc<dyn Fn(&std::ffi::CStr, i32, i32) -> bool>;
 
 /// A folder searched in its own way (the notes)
 #[derive(Clone)]

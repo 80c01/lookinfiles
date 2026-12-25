@@ -8,7 +8,6 @@ use crate::glib::until_nul;
 use crate::glib::{unichar_isupper, unichar_tolower, unichar_toupper};
 use gtk4::glib::{GStr, GString, MatchInfo, Regex, RegexCompileFlags, RegexMatchFlags};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// Which characters are special in a pattern
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -349,7 +348,7 @@ impl Expander {
         }
     }
 
-    fn group(&mut self, mi: &MatchInfo, n: c_int) {
+    fn group(&mut self, mi: &MatchInfo, n: i32) {
         let Some((s, e)) = mi.fetch_pos(n) else { return };
         if s < 0 {
             return;
@@ -373,7 +372,7 @@ pub fn expand(rep: &[u8], mi: &MatchInfo) -> Vec<u8> {
             let e = rep[i + 1];
             i += 2;
             match e {
-                b'0'..=b'9' => x.group(mi, (e - b'0') as c_int),
+                b'0'..=b'9' => x.group(mi, (e - b'0') as i32),
                 b'r' | b'n' => x.append(b"\n"),
                 b't' => x.append(b"\t"),
                 b'u' | b'l' => x.once = e,
@@ -401,18 +400,18 @@ fn buffer_text(buf: &gtk4::TextBuffer) -> GString {
 }
 
 /// The iterators of the match of bytes bs..be of text
-fn match_iters(buf: &gtk4::TextBuffer, text: &[u8], bs: c_int, be: c_int) -> (It, It) {
+fn match_iters(buf: &gtk4::TextBuffer, text: &[u8], bs: i32, be: i32) -> (It, It) {
     let cs = index_to_offset(text, 0, bs as usize);
     let ce = cs + index_to_offset(text, bs as usize, be as usize);
     (iter_at_offset(buf, cs as i32), iter_at_offset(buf, ce as i32))
 }
 
 /// First match starting at byte >= start_byte
-fn match_from(re: &Regex, text: &GStr, start_byte: usize) -> Option<(c_int, c_int)> {
+fn match_from(re: &Regex, text: &GStr, start_byte: usize) -> Option<(i32, i32)> {
     if start_byte > text.len() {
         return None;
     }
-    let mi = re.match_full(text, start_byte as c_int, RegexMatchFlags::DEFAULT).ok()?;
+    let mi = re.match_full(text, start_byte as i32, RegexMatchFlags::DEFAULT).ok()?;
     if !mi.matches() {
         return None;
     }
@@ -420,7 +419,7 @@ fn match_from(re: &Regex, text: &GStr, start_byte: usize) -> Option<(c_int, c_in
 }
 
 /// Every match of re in text: (start, end) bytes
-fn all_matches(re: &Regex, text: &GStr) -> Vec<(c_int, c_int)> {
+fn all_matches(re: &Regex, text: &GStr) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
     let Ok(mi) = re.match_full(text, 0, RegexMatchFlags::DEFAULT) else { return out };
     while mi.matches() {
@@ -431,14 +430,14 @@ fn all_matches(re: &Regex, text: &GStr) -> Vec<(c_int, c_int)> {
 }
 
 /// Every match of re: its bounds in characters
-pub fn match_offsets(buf: &gtk4::TextBuffer, re: &Regex) -> Vec<(c_int, c_int)> {
+pub fn match_offsets(buf: &gtk4::TextBuffer, re: &Regex) -> Vec<(i32, i32)> {
     let text = buffer_text(buf);
     let bytes = text.as_bytes();
     let (mut byte, mut chars) = (0, 0);
     let mut offset = |to: usize| {
         // From the last place: matches do not go back
         let from = if to < byte { 0 } else { byte };
-        chars = if to < byte { 0 } else { chars } + index_to_offset(bytes, from, to) as c_int;
+        chars = if to < byte { 0 } else { chars } + index_to_offset(bytes, from, to) as i32;
         byte = to;
         chars
     };
@@ -495,17 +494,17 @@ pub fn search_at(buf: &gtk4::TextBuffer, re: &Regex, from: &It) -> Option<(It, I
 
 /// Number of matches in the buffer and the 1-based index of the match
 /// starting at `at` (0 when none starts there)
-pub fn count(buf: &gtk4::TextBuffer, re: &Regex, at: Option<&It>) -> (c_int, c_int) {
+pub fn count(buf: &gtk4::TextBuffer, re: &Regex, at: Option<&It>) -> (i32, i32) {
     let text = buffer_text(buf);
     let at_byte = at.map(|a| offset_to_index(text.as_bytes(), a.off() as usize));
     let mut index = 0;
     let all = all_matches(re, text.as_gstr());
     for (n, m) in all.iter().enumerate() {
         if Some(m.0 as usize) == at_byte {
-            index = n as c_int + 1;
+            index = n as i32 + 1;
         }
     }
-    (all.len() as c_int, index)
+    (all.len() as i32, index)
 }
 
 /// Apply tag to every match in some lines, first to last (None: in the whole
@@ -514,8 +513,8 @@ pub fn tag_matches(
     buf: &gtk4::TextBuffer,
     re: Option<&Regex>,
     tag: &gtk4::TextTag,
-    max_matches: c_int,
-    lines: Option<(c_int, c_int)>,
+    max_matches: i32,
+    lines: Option<(i32, i32)>,
 ) {
     let (mut s, mut e) = buf.bounds();
     if let Some((first, last)) = lines {

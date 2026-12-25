@@ -44,24 +44,24 @@ use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
-const SWATCHES: [c_int; 6] = [
-    PAL_BG_VIEW as c_int,
-    PAL_FG_TEXT as c_int,
-    PAL_ACCENT as c_int,
-    PAL_SYN_KEYWORD as c_int,
-    PAL_SYN_STRING as c_int,
-    PAL_SYN_FUNCTION as c_int,
+const SWATCHES: [i32; 6] = [
+    PAL_BG_VIEW as i32,
+    PAL_FG_TEXT as i32,
+    PAL_ACCENT as i32,
+    PAL_SYN_KEYWORD as i32,
+    PAL_SYN_STRING as i32,
+    PAL_SYN_FUNCTION as i32,
 ];
 
-pub const THEMES_RESPONSE_SAVE_AS: c_int = 1;
-pub const THEMES_RESPONSE_EDIT: c_int = 2;
-pub const THEMES_RESPONSE_DELETE: c_int = 3;
-pub const THEMES_RESPONSE_FROM_IMAGE: c_int = 4;
+pub const THEMES_RESPONSE_SAVE_AS: i32 = 1;
+pub const THEMES_RESPONSE_EDIT: i32 = 2;
+pub const THEMES_RESPONSE_DELETE: i32 = 3;
+pub const THEMES_RESPONSE_FROM_IMAGE: i32 = 4;
 
 /// The theme shown: name, interface kind, file (user themes) and its
 /// modification time, and its own fonts (before the user's)
@@ -71,7 +71,7 @@ struct Current {
     path: Option<CString>,
     mtime: i64,
     family: [String; FONT_COUNT],
-    size: [c_int; FONT_COUNT],
+    size: [i32; FONT_COUNT],
 }
 
 thread_local! {
@@ -164,7 +164,7 @@ fn set_theme(name: &[u8], fonts: &FontChoice) -> Result<(), glib::Error> {
     let path = t.and_then(|t| t.path.clone());
     let mtime = file_mtime(path.as_deref());
     let family: [String; FONT_COUNT] = std::array::from_fn(|r| fonts_family(FontRole::ALL[r]));
-    let size: [c_int; FONT_COUNT] = std::array::from_fn(|r| fonts_size(FontRole::ALL[r]));
+    let size: [i32; FONT_COUNT] = std::array::from_fn(|r| fonts_size(FontRole::ALL[r]));
     CURRENT.with_borrow_mut(|c| {
         c.name = Some(crate::glib::cstring(name));
         c.dark = dark;
@@ -218,7 +218,7 @@ pub fn themes_refresh(app: App, dark: bool) {
     theme_reload();
     text_tags_refresh_all();
     #[cfg(have_gsv)]
-    text_style_refresh_scheme(dark as c_int);
+    text_style_refresh_scheme(dark as i32);
     #[cfg(have_vte)]
     terminal_refresh_theme();
     refresh_editor_tabs(app);
@@ -257,7 +257,7 @@ pub fn themes_apply(app: App, name: &[u8], remember: bool) -> Result<(), glib::E
 }
 
 /// Font sizes one step up or down (0: the theme's), saved
-pub fn themes_zoom(app: App, delta: c_int) {
+pub fn themes_zoom(app: App, delta: i32) {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
@@ -292,7 +292,7 @@ fn message_label(message: &str) -> gtk::Label {
 }
 
 /// An AppDialog with the title and the buttons (label, response)
-fn dialog_new(title: &str, app: App, buttons: &[(&str, c_int)]) -> AppDialog {
+fn dialog_new(title: &str, app: App, buttons: &[(&str, i32)]) -> AppDialog {
     let window = app_window(app);
     let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
@@ -446,7 +446,7 @@ fn swatch(spec: String) -> gtk::DrawingArea {
         cr.set_source_rgba(color.red() as f64, color.green() as f64, color.blue() as f64, color.alpha() as f64);
         cr.rectangle(0.5, 0.5, (width - 1) as f64, (height - 1) as f64);
         let _ = cr.fill_preserve();
-        let (r, g, b) = palette_rgb(PAL_BORDER_STRONG as c_int);
+        let (r, g, b) = palette_rgb(PAL_BORDER_STRONG as i32);
         cr.set_source_rgb(r, g, b);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
@@ -659,7 +659,7 @@ fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_
 
 /// The page buttons report their response on the dialog, handled by
 /// ThemesPage::handle() once the dialog's run returns
-fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: c_int, tooltip: &str) -> gtk::Button {
+fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: i32, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
     button.connect_clicked(glib::clone!(
@@ -800,7 +800,7 @@ impl ThemesPage {
 
     /// Act on a response of the dialog: None when it is not one of the
     /// page's, else whether the dialog closes (keeping the changes)
-    pub fn handle(&self, response: c_int) -> Option<bool> {
+    pub fn handle(&self, response: i32) -> Option<bool> {
         let p = &*self.0;
         flush_families(p);
         let t = selected_theme(p);

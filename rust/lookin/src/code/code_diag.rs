@@ -25,7 +25,7 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 
 /// CodeDiagEntry: one diagnostic entry in a snapshot of all known
@@ -123,7 +123,7 @@ fn ensure_diag_tags(buf: &TextBuffer) {
     }
 }
 
-fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> TextIter {
+fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> TextIter {
     let lines = buf.line_count();
     let mut it = buf.iter_at_line(line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
     let mut eol = it;
@@ -221,11 +221,11 @@ fn apply_diagnostics(app: App, path: &[u8]) {
 }
 
 /// The order of g_ptr_array_sort() with the C's comparison (a stable sort)
-fn order(c: c_int) -> std::cmp::Ordering {
+fn order(c: i32) -> std::cmp::Ordering {
     c.cmp(&0)
 }
 
-fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> c_int {
+fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> i32 {
     match da.path.as_bytes().cmp(db.path.as_bytes()) {
         std::cmp::Ordering::Less => return -1,
         std::cmp::Ordering::Greater => return 1,
@@ -257,25 +257,19 @@ fn tab_diags(app: App, tab: &Tab) -> Vec<LspDiagnostic> {
     }
 }
 
-fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
+fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> i32 {
     if da.line != db.line {
         return da.line.wrapping_sub(db.line);
     }
     if da.column != db.column {
         return da.column.wrapping_sub(db.column);
     }
-    da.severity as c_int - db.severity as c_int
+    da.severity as i32 - db.severity as i32
 }
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
 /// byte index and a copy; None when tab has no diagnostics
-pub fn code_diag_step(
-    app: App,
-    tab: &Tab,
-    line: c_int,
-    index: c_int,
-    forward: bool,
-) -> Option<(c_int, c_int, LspDiagnostic)> {
+pub fn code_diag_step(app: App, tab: &Tab, line: i32, index: i32, forward: bool) -> Option<(i32, i32, LspDiagnostic)> {
     let mut list = tab_diags(app, tab);
     if list.is_empty() {
         return None;
@@ -303,7 +297,7 @@ fn severity_name(severity: Severity) -> &'static str {
 
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
-pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Vec<u8>> {
+pub fn code_diag_at(app: App, tab: &Tab, line: i32, index: i32) -> Option<Vec<u8>> {
     let diags = tab_diags(app, tab);
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
@@ -343,7 +337,7 @@ pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Ve
 /// Most severe diagnostic covering 0-based line of tab as a single plain
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
-pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, Severity)> {
+pub fn code_diag_line(app: App, tab: &Tab, line: i32) -> Option<(Vec<u8>, Severity)> {
     if line < 0 {
         return None;
     }
@@ -380,7 +374,7 @@ pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, Seve
 }
 
 /// The errors and warnings of tab's file
-pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
+pub fn code_diag_count(app: App, tab: &Tab) -> (u32, u32) {
     let (mut errors, mut warnings) = (0, 0);
     for d in tab_diags(app, tab) {
         if d.severity == Severity::Error {
@@ -394,7 +388,7 @@ pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
 
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
-fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_int {
+fn task_column_to_byte(app: App, path: &[u8], line: i32, column: i32) -> i32 {
     let buf = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t));
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {

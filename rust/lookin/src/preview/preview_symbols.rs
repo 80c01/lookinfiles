@@ -14,12 +14,11 @@ use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// The symbols of text (lang), at their lines moved by first_line, sorted;
 /// None when the preview was cancelled before the scan
-fn scan(text: &[u8], lang: CodeLang, first_line: c_int, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
+fn scan(text: &[u8], lang: CodeLang, first_line: i32, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
     if cancel.is_cancelled() {
         return None;
     }
@@ -44,7 +43,7 @@ fn scan(text: &[u8], lang: CodeLang, first_line: c_int, cancel: &gio::Cancellabl
 
 /// Scan text (the preview of name, its first line first_line) for symbols,
 /// listed by the tag bar while the preview's cancellable is the same
-pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
+pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: i32) {
     let Some(text) = text else { return };
     let Some(owner) = app.preview_cancellable.get() else { return };
     let lang = code_lang_detect(name, Some(text));

@@ -16,15 +16,15 @@ use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
 use crate::org::org_doc::OrgVisibility;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// A line of the rendered preview: the Org line it shows and what a click
 /// or a key does on it
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrgLineInfo {
-    pub buffer_line: c_int,
-    pub file_line: c_int,
-    pub heading_level: c_int,
+    pub buffer_line: i32,
+    pub file_line: i32,
+    pub heading_level: i32,
     /// the TODO keyword of a heading
     pub todo_state: Option<String>,
     pub is_checkbox: bool,
@@ -78,7 +78,7 @@ struct Render {
 }
 
 impl Render {
-    fn offset(&self) -> c_int {
+    fn offset(&self) -> i32 {
         md_out_offset(&self.out.borrow())
     }
 
@@ -86,7 +86,7 @@ impl Render {
         md_out_append(&mut self.out.borrow_mut(), text)
     }
 
-    fn tag_from(&self, start: c_int, tag: &CStr) {
+    fn tag_from(&self, start: i32, tag: &CStr) {
         md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.to_bytes()))
     }
 
@@ -101,11 +101,7 @@ impl Render {
 
     /// New line info for the next preview line
     fn line_info_new(&self, file_line: usize) -> OrgLineInfo {
-        OrgLineInfo {
-            buffer_line: md_out_line(&self.out.borrow()),
-            file_line: file_line as c_int,
-            ..Default::default()
-        }
+        OrgLineInfo { buffer_line: md_out_line(&self.out.borrow()), file_line: file_line as i32, ..Default::default() }
     }
 
     /// [[target][label]] whose target is a picture: the picture (read now),
@@ -217,7 +213,7 @@ impl Render {
     }
 
     /// Heading line: fold arrow, TODO badge, priority, title, tags, fold cookie
-    fn heading(&self, info: &mut OrgLineInfo, raw: &[u8], hlevel: c_int, is_folded: bool) {
+    fn heading(&self, info: &mut OrgLineInfo, raw: &[u8], hlevel: i32, is_folded: bool) {
         info.heading_level = hlevel;
         let start = self.offset();
         self.append(if is_folded { "▶ " } else { "▼ " }.as_bytes());
@@ -444,7 +440,7 @@ pub fn org_render_parse(
     is_preview: bool,
     file_name: Option<&[u8]>,
     total_size: i64,
-    folded_lines: Option<&std::collections::HashSet<c_int>>,
+    folded_lines: Option<&std::collections::HashSet<i32>>,
     global_fold: OrgVisibility,
 ) -> (Box<MdOut>, Vec<OrgLineInfo>) {
     let mut line_maps = Vec::new();
@@ -483,8 +479,8 @@ pub fn org_render_parse(
             }
             let is_folded = global_fold == OrgVisibility::Overview
                 || global_fold == OrgVisibility::Contents
-                || folded_lines.is_some_and(|f| f.contains(&(i as c_int)));
-            md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
+                || folded_lines.is_some_and(|f| f.contains(&(i as i32)));
+            md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
             let mut info = r.line_info_new(i);
             r.heading(&mut info, raw, hlevel, is_folded);
             line_maps.push(info);
@@ -496,7 +492,7 @@ pub fn org_render_parse(
         if skip_until_heading_level > 0 {
             continue; // inside a folded subtree
         }
-        md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
+        md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
 
         let trimmed = strip(raw);
         // Drawer lines: :PROPERTIES: ... :END:

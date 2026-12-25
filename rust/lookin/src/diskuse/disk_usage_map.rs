@@ -22,7 +22,7 @@ use gtk4::cairo;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const MAP_KEY: &str = "lookin-disk-usage-map";
@@ -92,8 +92,8 @@ struct Map {
     /// parents before their content
     tiles: Vec<Tile>,
     /// size the tiles were laid out for, -1: to do
-    laid_w: c_int,
-    laid_h: c_int,
+    laid_w: i32,
+    laid_h: i32,
 }
 
 /// The state of a map widget
@@ -164,7 +164,7 @@ fn lay_out(
     }
 }
 
-fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
+fn ensure_layout(m: &mut Map, width: i32, height: i32) {
     if m.laid_w == width && m.laid_h == height {
         return;
     }
@@ -208,7 +208,7 @@ fn other_text(t: &Tile) -> String {
 /// text in one line from (x, y), cut to width
 fn draw_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, width: f64, role: usize) {
     layout.set_text(text);
-    layout.set_width((width * PANGO_SCALE) as c_int);
+    layout.set_width((width * PANGO_SCALE) as i32);
     set_color(cr, role, 1.0);
     cr.move_to(x, y);
     pangocairo::functions::show_layout(cr, layout);
@@ -228,7 +228,7 @@ fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize
     draw_text(cr, layout, &text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
 }
 
-fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_int, m: &mut Map) {
+fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, m: &mut Map) {
     set_color(cr, PAL_BG_VIEW, 1.0);
     let _ = cr.paint();
     let layout = area.create_pango_layout(None);
@@ -307,7 +307,7 @@ fn tile_path(folder: &DiskFolder, t: &Tile) -> Option<Vec<u8>> {
     }
 }
 
-fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
+fn query_tooltip(m: &Map, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
     let Some(t) = tile_at(m, x as f64, y as f64) else { return false };
     let Some(folder) = &m.folder else { return false };
     let what = match tile_path(folder, &t) {
@@ -319,7 +319,7 @@ fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
     true
 }
 
-fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     let (tile, folder) = {
         let m = st.map.borrow();
         (tile_at(&m, x, y), m.folder.clone())

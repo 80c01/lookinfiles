@@ -7,13 +7,12 @@
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
 
 /// EditorMoveDirection
-pub type EditorMoveDirection = c_int;
+pub type EditorMoveDirection = i32;
 pub const EDITOR_MOVE_RIGHT: EditorMoveDirection = 0;
 pub const EDITOR_MOVE_LEFT: EditorMoveDirection = 1;
 pub const EDITOR_MOVE_UP: EditorMoveDirection = 2;

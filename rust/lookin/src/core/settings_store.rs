@@ -5,7 +5,7 @@
 use crate::core::countdown::TimerExpiry;
 use crate::glib::{self};
 use gtk4::glib::KeyFileFlags;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
 /// The keys of the editor a new tab has
@@ -16,11 +16,11 @@ pub enum EditorKeys {
     Emacs,
 }
 
-pub const SETTINGS_MIN_WIDTH: c_int = 400;
-pub const SETTINGS_MIN_HEIGHT: c_int = 300;
-pub const SETTINGS_MAX_SIZE: c_int = 16384;
-pub const SETTINGS_MAX_COLUMN: c_int = 1000;
-pub const SETTINGS_MAX_TIMER_MINUTES: c_int = 1440;
+pub const SETTINGS_MIN_WIDTH: i32 = 400;
+pub const SETTINGS_MIN_HEIGHT: i32 = 300;
+pub const SETTINGS_MAX_SIZE: i32 = 16384;
+pub const SETTINGS_MAX_COLUMN: i32 = 1000;
+pub const SETTINGS_MAX_TIMER_MINUTES: i32 = 1440;
 
 /// What selecting a file does to a panel
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -46,11 +46,11 @@ pub enum SshChoice {
     Openssh,
 }
 
-const MIN_WIDTH: c_int = 400;
-const MIN_HEIGHT: c_int = 300;
-const MAX_SIZE: c_int = 16384;
-const MAX_COLUMN: c_int = 1000;
-const MAX_TIMER_MINUTES: c_int = 1440;
+const MIN_WIDTH: i32 = 400;
+const MIN_HEIGHT: i32 = 300;
+const MAX_SIZE: i32 = 16384;
+const MAX_COLUMN: i32 = 1000;
+const MAX_TIMER_MINUTES: i32 = 1440;
 
 // SettingsPanel
 // SettingsPlace
@@ -71,7 +71,7 @@ pub struct Settings {
     pub editor: EditorKeys,
     pub line_numbers: bool,
     pub wrap: bool,
-    pub color_column: c_int,
+    pub color_column: i32,
     pub tagbar: bool,
     pub preview_tagbar: bool,
     pub minimap: bool,
@@ -86,14 +86,14 @@ pub struct Settings {
     pub clock_12h: bool,
     pub clock_seconds: bool,
     pub timers_shown: bool,
-    pub timer_minutes: c_int,
+    pub timer_minutes: i32,
     pub timer_expiry: TimerExpiry,
     pub ssh: SshChoice,
-    pub width: c_int,
-    pub height: c_int,
+    pub width: i32,
+    pub height: i32,
     pub welcome: bool,
-    pub solitaire_deal: c_int, // the deals of Solitaire: random, easy, medium, hard
-    pub tarot_players: c_int,  // 3 to 5
+    pub solitaire_deal: i32, // the deals of Solitaire: random, easy, medium, hard
+    pub tarot_players: i32,  // 3 to 5
 }
 
 impl Settings {
@@ -162,8 +162,8 @@ impl Default for Settings {
 }
 
 /// The index of name in names (any case)
-fn index_of(name: &[u8], names: &[&CStr]) -> Option<c_int> {
-    names.iter().position(|n| n.to_bytes().eq_ignore_ascii_case(name)).map(|i| i as c_int)
+fn index_of(name: &[u8], names: &[&CStr]) -> Option<i32> {
+    names.iter().position(|n| n.to_bytes().eq_ignore_ascii_case(name)).map(|i| i as i32)
 }
 
 /// The choice named name (any case)
@@ -221,7 +221,7 @@ impl KeyFile {
         self.0.boolean(name(group), name(key)).ok()
     }
 
-    fn integer(&self, group: &CStr, key: &CStr) -> Option<c_int> {
+    fn integer(&self, group: &CStr, key: &CStr) -> Option<i32> {
         self.0.integer(name(group), name(key)).ok()
     }
 
@@ -233,7 +233,7 @@ impl KeyFile {
         self.0.set_boolean(name(group), name(key), value);
     }
 
-    fn set_integer(&self, group: &CStr, key: &CStr, value: c_int) {
+    fn set_integer(&self, group: &CStr, key: &CStr, value: i32) {
         self.0.set_integer(name(group), name(key), value);
     }
 
@@ -274,7 +274,7 @@ fn write_panel(kf: &KeyFile, key: &CStr, panel: PanelRule) {
     }
 }
 
-fn read_int(kf: &KeyFile, group: &CStr, key: &CStr, min: c_int, max: c_int, def: c_int) -> c_int {
+fn read_int(kf: &KeyFile, group: &CStr, key: &CStr, min: i32, max: i32, def: i32) -> i32 {
     kf.integer(group, key).filter(|v| (min..=max).contains(v)).unwrap_or(def)
 }
 

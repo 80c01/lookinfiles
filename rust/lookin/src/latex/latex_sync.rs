@@ -16,7 +16,7 @@ use gtk4::glib::{self, ControlFlow, SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, TextBuffer, TextView};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -25,7 +25,7 @@ const SYNC_DELAY_MS: u64 = 120;
 /// The place is shown again this long after the pages change (the view
 /// estimates the height of the pages not laid out yet)
 const SETTLE_MS: u64 = 100;
-const SETTLE_TIMES: c_int = 3;
+const SETTLE_TIMES: i32 = 3;
 /// After a compilation, the new pages are followed this long
 const BUILD_FOLLOW_US: i64 = 4 * 1_000_000;
 
@@ -49,12 +49,12 @@ struct LatexSync {
     last_key: RefCell<Option<Vec<u8>>>,
     // The place found, shown again while the preview settles
     place_pdf: RefCell<Option<Vec<u8>>>,
-    place_page: Cell<c_int>,
+    place_page: Cell<i32>,
     place_y: Cell<f64>,
     /// its height in the preview kept after a compilation, or -1
     keep_align: Cell<f64>,
     settle_id: RefCell<Option<SourceId>>,
-    settle_left: Cell<c_int>,
+    settle_left: Cell<i32>,
     /// pages followed after a compilation until then
     follow_until: Cell<i64>,
     /// "changed" of the preview buffer while followed
@@ -124,7 +124,7 @@ fn cursor_align(tab: Option<&Tab>) -> f64 {
 }
 
 /// The line of the cursor of an editor tab (1-based)
-fn cursor_line(tab: &Tab) -> c_int {
+fn cursor_line(tab: &Tab) -> i32 {
     tab.buffer.get().map_or(1, |b| b.iter_at_mark(&b.get_insert()).line() + 1)
 }
 
@@ -352,7 +352,7 @@ impl LatexSync {
         }
     }
 
-    fn on_preview_click(&self, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+    fn on_preview_click(&self, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
         let app = self.app;
         use gtk4::gdk::ModifierType as Mod;
         let mods = crate::test_hooks::event_state(gesture);
@@ -361,7 +361,7 @@ impl LatexSync {
         }
         let Some(pdf) = synced_pdf(app) else { return };
         let Some(view) = gesture.widget().and_downcast::<TextView>() else { return };
-        let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+        let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
         let Some((page, px, py)) = pdf_preview_page_at(app, bx, by) else {
             return;
         };
@@ -393,7 +393,7 @@ impl LatexSync {
 /// Where a Ctrl+Click on the preview was
 struct EditClick {
     pdf: Vec<u8>,
-    page: c_int,
+    page: i32,
     y: f64,
     /// height of the click in the preview
     align: f64,

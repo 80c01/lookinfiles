@@ -46,7 +46,7 @@ use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -275,13 +275,13 @@ fn draw_cores(values: &[f64], cr: &gtk::cairo::Context, width: i32, height: i32)
     }
     let gap = if n > 32 { 1.0 } else { 2.0 };
     let w = ((width as f64 - gap * (n - 1) as f64) / n as f64).max(1.0);
-    let (mut r, mut g, mut b) = palette_rgb(PAL_BG_INPUT as c_int);
+    let (mut r, mut g, mut b) = palette_rgb(PAL_BG_INPUT as i32);
     cr.set_source_rgb(r, g, b);
     for i in 0..n {
         cr.rectangle((w + gap) * i as f64, 0.0, w, height as f64);
     }
     let _ = cr.fill();
-    (r, g, b) = palette_rgb(PAL_ACCENT_FG as c_int);
+    (r, g, b) = palette_rgb(PAL_ACCENT_FG as i32);
     cr.set_source_rgb(r, g, b);
     for (i, value) in values.iter().enumerate() {
         let v = value.clamp(0.0, 100.0) / 100.0;
@@ -559,7 +559,7 @@ fn on_read(tab: &Tab, s: SysSample, generation: u32) {
 struct RemoteRead {
     tab: Weak<Tab>,
     cancel: gio::Cancellable, // the tab's: once cancelled, the tab is gone
-    flags: c_int,
+    flags: i32,
     generation: u32,
 }
 
@@ -663,7 +663,7 @@ fn on_tick(tab: &Rc<Tab>) {
         if st.busy || (!remote && !sysstat_host_available()) {
             return;
         }
-        let mut flags: c_int = 0;
+        let mut flags: i32 = 0;
         if page.is_mapped() {
             flags |= PROCS;
             if st.mounts_at == 0 || glib::monotonic_time() - st.mounts_at >= MOUNTS_EVERY * 1_000_000 {

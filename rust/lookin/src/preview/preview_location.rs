@@ -15,7 +15,7 @@ use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -24,7 +24,7 @@ struct PreviewLocation {
     shown_path: Option<Vec<u8>>,
     /// Path points of the preview on screen: where each starts, its path
     /// (sorted by start, as the document has them)
-    shown: Option<Vec<(c_int, CString)>>,
+    shown: Option<Vec<(i32, CString)>>,
     /// Path at the cursor
     current: Option<CString>,
     /// Buffer whose cursor is followed, and its handler
@@ -33,7 +33,7 @@ struct PreviewLocation {
 
 impl PreviewLocation {
     /// The path of the last point starting at offset or before
-    fn path_at(&self, offset: c_int) -> Option<&CString> {
+    fn path_at(&self, offset: i32) -> Option<&CString> {
         let points = self.shown.as_ref()?;
         let after = points.partition_point(|(start, _)| *start <= offset);
         after.checked_sub(1).map(|i| &points[i].1)
@@ -94,7 +94,7 @@ fn update_current(app: App) {
 }
 
 /// The path points of a document
-fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
+fn doc_paths(doc: &PreviewDoc) -> Vec<(i32, CString)> {
     doc.paths.iter().map(|p| (p.start, crate::glib::cstring(&p.path))).collect()
 }
 
@@ -150,7 +150,7 @@ pub fn preview_location_copy(app: App) -> bool {
 }
 
 /// y in the preview; true when handled (a path was copied)
-pub fn preview_location_key(app: App, keyval: c_uint, state: c_uint) -> bool {
+pub fn preview_location_key(app: App, keyval: u32, state: u32) -> bool {
     {
         let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
         if keyval != gdk::Key::y.into_glib() || (state & mods.bits()) != 0 {

@@ -18,13 +18,12 @@ use crate::office::odp_styles::{
 };
 use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024; // one picture
 const MAX_IMAGES_TOTAL: usize = 48 * 1024 * 1024; // all the pictures
 const MAX_STORY_TEXT: usize = 4096; // header, footer
-const MAX_REPEAT: c_int = 64; // repeated cells
+const MAX_REPEAT: i32 = 64; // repeated cells
 const DEFAULT_SIZE: f64 = 12.0;
 const DEFAULT_LABEL_WIDTH: f64 = 18.0; // list labels without a width
 const LINE_BREAK: &[u8] = "\u{2028}".as_bytes();
@@ -56,9 +55,9 @@ struct Ctx<'a, 't> {
 #[derive(Clone, Copy)]
 struct ListState<'a> {
     list: Option<&'a OdpList>,
-    level: c_int,   // 1-based, 0: not in a list
+    level: i32,     // 1-based, 0: not in a list
     labelled: bool, // first paragraph of a list item
-    counters: [c_int; LIST_LEVELS],
+    counters: [i32; LIST_LEVELS],
 }
 
 const NO_LIST: ListState = ListState { list: None, level: 0, labelled: false, counters: [0; LIST_LEVELS] };
@@ -224,7 +223,7 @@ fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Option<Ve
     if ls.level == 0 || !ls.labelled {
         return (None, None);
     }
-    let lv = (ls.level.min(LIST_LEVELS as c_int) - 1) as usize;
+    let lv = (ls.level.min(LIST_LEVELS as i32) - 1) as usize;
     let l = ls.list.map(|list| &list.levels[lv]).filter(|l| l.set);
     let mut label = None;
     let mut label_font = None;
@@ -313,7 +312,7 @@ fn write_list<'s>(ctx: &mut Ctx<'s, '_>, n: &OdpNode, ls: &mut ListState<'s>, bo
         inner.list = Some(explicit);
     }
     inner.level = ls.level + 1;
-    let top = (inner.level.min(LIST_LEVELS as c_int) - 1) as usize;
+    let top = (inner.level.min(LIST_LEVELS as i32) - 1) as usize;
     // A new list numbers from its start unless it continues
     if n.attr(b"text:continue-numbering") != Some(b"true") && n.attr(b"text:continue-list").is_none() {
         for k in top..LIST_LEVELS {
@@ -337,8 +336,8 @@ fn write_list<'s>(ctx: &mut Ctx<'s, '_>, n: &OdpNode, ls: &mut ListState<'s>, bo
     ls.counters = inner.counters;
 }
 
-fn attr_count(n: &OdpNode, attr: &[u8]) -> c_uint {
-    n.attr(attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as c_uint)
+fn attr_count(n: &OdpNode, attr: &[u8]) -> u32 {
+    n.attr(attr).map_or(1, |v| glib::atoi(v).clamp(1, MAX_REPEAT) as u32)
 }
 
 fn write_rows(ctx: &mut Ctx, group: &OdpNode, header: bool) {

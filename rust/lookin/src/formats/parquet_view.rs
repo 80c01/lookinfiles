@@ -14,7 +14,7 @@ use crate::preview::preview_doc::{count_text, DocTable, DocWriter};
 use gtk4::gio::prelude::*;
 use gtk4::gio::{Cancellable, IOErrorEnum};
 use gtk4::glib::Error;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// Rows shown
 const ROWS: u32 = 100;
@@ -24,7 +24,7 @@ const COLUMNS: u32 = 64;
 const FOOTER_MAX: u32 = 64 * 1024 * 1024;
 /// Row groups listed
 const ROW_GROUPS_SHOWN: u32 = 100;
-const ENCODING_COUNT: c_int = 10;
+const ENCODING_COUNT: i32 = 10;
 
 /// A file to read: its bytes through read, its size
 struct Source<'a, 'r> {
@@ -128,7 +128,7 @@ fn append_rows(doc: &mut DocWriter, m: &ParquetMeta, src: &mut Source) {
     }
 }
 
-fn repetition_name(repetition: c_int) -> Vec<u8> {
+fn repetition_name(repetition: i32) -> Vec<u8> {
     match repetition {
         0 => ctr("parquet column", "required").into_bytes(),
         1 => ctr("parquet column", "optional").into_bytes(),

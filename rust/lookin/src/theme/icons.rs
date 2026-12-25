@@ -25,7 +25,7 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// Name used by callers, then the names tried in order (the last one is
 /// built into GTK)
@@ -544,7 +544,7 @@ fn coloured_paintable(gicon: &gio::Icon, color: &[u8]) -> gdk::Paintable {
         *p.imp().icon.borrow_mut() = Some(icon);
     }
     let role_name = [b"icon_".as_slice(), color].concat();
-    let role = palette_lookup(&role_name).unwrap_or(crate::theme::palette::PAL_FG) as c_int;
+    let role = palette_lookup(&role_name).unwrap_or(crate::theme::palette::PAL_FG) as i32;
     let rgba = gdk::RGBA::parse(palette_color(role).to_string_lossy().as_ref())
         .unwrap_or_else(|_| gdk::RGBA::new(0.5, 0.5, 0.5, 1.0));
     p.imp().color.set([rgba.red(), rgba.green(), rgba.blue(), rgba.alpha()]);

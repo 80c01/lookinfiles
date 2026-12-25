@@ -15,7 +15,6 @@ use crate::office::docx_styles::{
     docx_styles_run, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles, PP_LEVEL, PP_NUM,
 };
 use crate::preview::preview_doc::{symbol_text, OwnedDoc};
-use std::ffi::{c_int, c_uint};
 
 const MAX_XML: usize = 64 * 1024 * 1024; // DOCX_MAX_XML
 const MAX_PART: usize = 16 * 1024 * 1024; // relationships, headers, properties
@@ -138,8 +137,8 @@ struct DocParse<'a> {
     truncated: bool,
     image_bytes: usize, // of all the stories
 
-    skip_depth: c_int,    // > 0 inside an ignored element
-    drawing_depth: c_int, // > 0 inside a picture
+    skip_depth: i32,    // > 0 inside an ignored element
+    drawing_depth: i32, // > 0 inside a picture
     img_rid: Option<Vec<u8>>,
     img_name: Option<Vec<u8>>,
     img_width: f64, // points
@@ -147,7 +146,7 @@ struct DocParse<'a> {
     // Paragraph
     in_p: bool,
     in_ppr: bool,
-    ppr_skip: c_int, // > 0 inside the paragraph mark's rPr or a section
+    ppr_skip: i32, // > 0 inside the paragraph mark's rPr or a section
     p_style: Option<Vec<u8>>,
     p_direct: DocxParaProps,
 
@@ -160,15 +159,15 @@ struct DocParse<'a> {
     r_eff_valid: bool,
     in_text: bool,
     in_math_text: bool,
-    math_vert: c_int,
+    math_vert: i32,
     link: bool,
 
     // Tables
-    tbl_depth: c_int,
+    tbl_depth: i32,
     row_started: bool,
     row_header: bool,
     cell_pending: bool, // w:tc seen, cell not started (its span may follow)
-    grid_span: c_uint,
+    grid_span: u32,
 
     // Section: first header and footer
     in_sect: bool,
@@ -176,7 +175,7 @@ struct DocParse<'a> {
     header_default: bool,
     footer_rid: Option<Vec<u8>>,
     footer_default: bool,
-    sections: c_uint,   // w:sectPr seen
+    sections: u32,      // w:sectPr seen
     page: DocPageSetup, // of the first section
 }
 
@@ -561,7 +560,7 @@ impl MarkupHandler for DocParse<'_> {
             d.cell_pending = true;
             d.grid_span = 1;
         } else if d.tbl_depth == 1 && name == b"w:gridSpan" {
-            d.grid_span = attr(attrs, b"w:val").map_or(1, |v| glib::ascii_strtoll(v).0.clamp(1, 64) as c_uint);
+            d.grid_span = attr(attrs, b"w:val").map_or(1, |v| glib::ascii_strtoll(v).0.clamp(1, 64) as u32);
         }
         MarkupFlow::Go
     }

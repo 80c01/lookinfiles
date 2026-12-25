@@ -19,7 +19,6 @@ use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL
 use lookin::workspace::session_bookmark::{session_bookmark_open, session_bookmark_save};
 use lookin::workspace::session_store::{session_load, session_save, session_snapshot_path, Session};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -46,7 +45,7 @@ thread_local! {
     /// text typed in the name entry, None: left
     static TYPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     /// APP_RESPONSE_* given to the dialog
-    static ANSWER: Cell<c_int> = const { Cell::new(0) };
+    static ANSWER: Cell<i32> = const { Cell::new(0) };
     /// the labels of the last dialog, joined
     static SEEN: RefCell<Option<String>> = const { RefCell::new(None) };
     static DIALOGS: Cell<i32> = const { Cell::new(0) };
@@ -239,7 +238,7 @@ fn open_failures() {
     let mut s = Session::new();
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, false, SortMode::Name, &[]);
     assert!(session_save(&s, &path).is_ok());
-    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int);
+    app.num_workspaces.set(MAX_VIRTUAL_LAYOUTS as i32);
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));

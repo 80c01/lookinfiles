@@ -48,10 +48,10 @@ use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_RUN: c_int = 1;
+const RESPONSE_RUN: i32 = 1;
 const RECENT_MAX: usize = 8;
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // EditorFoldAction
@@ -381,7 +381,7 @@ fn available(p: &Palette, c: &Command) -> bool {
 fn refilter(p: &Palette) {
     let query = p.query.borrow().clone();
     let empty = query.is_empty();
-    let mut scored: Vec<(c_int, usize)> = Vec::new();
+    let mut scored: Vec<(i32, usize)> = Vec::new();
     for (i, c) in COMMANDS.iter().enumerate() {
         if !available(p, c) {
             continue;
@@ -394,11 +394,11 @@ fn refilter(p: &Palette) {
         if empty {
             // the last run first, then the table
             score = match rank {
-                Some(r) => c_int::MAX / 2 - r as c_int,
+                Some(r) => i32::MAX / 2 - r as i32,
                 None => 0,
             };
         } else if let Some(r) = rank {
-            score += (RECENT_MAX - r) as c_int; // ties go to the recent ones
+            score += (RECENT_MAX - r) as i32; // ties go to the recent ones
         }
         scored.push((score, i));
     }
@@ -438,13 +438,13 @@ fn run_selected(p: &Palette) {
     }
 }
 
-fn move_selection(p: &Palette, delta: c_int) {
+fn move_selection(p: &Palette, delta: i32) {
     let n = p.shown.n_items();
     if n == 0 {
         return;
     }
     let cur = p.selection.selected();
-    let next = if cur == gtk::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
+    let next = if cur == gtk::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
     p.selection.set_selected(next as u32);
     p.list.scroll_to(next as u32, gtk::ListScrollFlags::NONE, None);
 }
@@ -508,7 +508,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
             fuzzy_match_positions(query.as_bytes(), label.as_bytes())
         }
     };
-    let accent = palette_color(PAL_ACCENT_FG as c_int);
+    let accent = palette_color(PAL_ACCENT_FG as i32);
     let accent = accent.to_string_lossy();
     let mut markup = String::new();
     for (from, ch) in label.char_indices() {

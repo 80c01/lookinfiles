@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::formats::xml_view::{xml_view_append, xml_view_build, xml_view_build_tree, XmlViewInfo};
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{DocWriter, OwnedDoc, OwnedFold, PreviewFold};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "xml_view",
@@ -261,7 +260,7 @@ fn build_with(
     }
 }
 
-fn path_at(doc: &OwnedDoc, offset: c_int) -> Option<&str> {
+fn path_at(doc: &OwnedDoc, offset: i32) -> Option<&str> {
     doc.doc_path_at(offset)
 }
 
@@ -271,7 +270,7 @@ fn build() {
     assert_eq!(doc.text_str(), "XML · <a> · 3 elements\nNote.\n\n<a>\n  <b/>\n  <b/>\n</a>\n");
     assert!(doc.monospace());
     assert!(doc.fold_find(b"/a").is_some());
-    assert_eq!(path_at(&doc, doc.text_str().chars().count() as c_int - 2), Some("/a"));
+    assert_eq!(path_at(&doc, doc.text_str().chars().count() as i32 - 2), Some("/a"));
 }
 
 fn tree() {

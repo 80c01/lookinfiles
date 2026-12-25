@@ -15,7 +15,6 @@ use lookin::canvas::canvas_geometry::canvas_curve_point;
 use lookin::canvas::canvas_item::canvas_item_attach;
 use lookin::canvas::canvas_line::*;
 use lookin::canvas::canvas_page_private::*;
-use std::ffi::c_int;
 use std::rc::Weak;
 use std::time::{Duration, Instant};
 
@@ -93,7 +92,7 @@ fn line_hits(x: Option<&CanvasItemRef>, px: f64, py: f64) -> bool {
     canvas_line_hits(b.as_deref(), px, py)
 }
 
-fn handle_at(x: Option<&CanvasItemRef>, px: f64, py: f64, mid: Option<&mut i32>) -> c_int {
+fn handle_at(x: Option<&CanvasItemRef>, px: f64, py: f64, mid: Option<&mut i32>) -> i32 {
     let b = x.map(|x| x.borrow());
     let (i, middle) = canvas_line_handle_at(b.as_deref(), px, py);
     if let Some(m) = mid {
@@ -205,7 +204,7 @@ fn middle_of(x: &CanvasItemRef, i: u32) -> (f64, f64) {
     curve_mid(&pts, i)
 }
 
-fn insert(x: Option<&CanvasItemRef>, seg: u32) -> c_int {
+fn insert(x: Option<&CanvasItemRef>, seg: u32) -> i32 {
     let mut b = x.map(|x| x.borrow_mut());
     canvas_line_insert_point(b.as_deref_mut(), seg)
 }

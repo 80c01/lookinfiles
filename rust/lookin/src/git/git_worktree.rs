@@ -9,7 +9,7 @@ use crate::glib;
 use git2::Delta;
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 pub const GIT_CHANGE_GROUPS: usize = 3;
 
@@ -36,9 +36,9 @@ pub struct GitChange {
     /// 'M', 'A', 'D', 'R', 'T', 'U', '!'
     pub status: u8,
     /// Lines added, -1 for a binary file
-    pub added: c_int,
+    pub added: i32,
     /// Lines removed, -1 for a binary file
-    pub removed: c_int,
+    pub removed: i32,
 }
 
 /// Changes of the index against HEAD, and of the work tree against the
@@ -133,8 +133,8 @@ fn change_of(diff: &git2::Diff, d: &git2::DiffDelta, i: usize, group: ChangeGrou
     if let Ok(Some(patch)) = git2::Patch::from_diff(diff, i) {
         if !patch.delta().flags().is_binary() {
             let (_, added, removed) = patch.line_stats().unwrap_or((0, 0, 0));
-            c.added = added.min(i32::MAX as usize) as c_int;
-            c.removed = removed.min(i32::MAX as usize) as c_int;
+            c.added = added.min(i32::MAX as usize) as i32;
+            c.removed = removed.min(i32::MAX as usize) as i32;
         }
     }
     c
@@ -147,7 +147,7 @@ fn collect(
     out: &mut Vec<GitChange>,
     diff: Option<&git2::Diff>,
     group: ChangeGroup,
-    max: c_uint,
+    max: u32,
     more: &mut bool,
     cancellable: Option<&gio::Cancellable>,
 ) -> bool {
@@ -178,7 +178,7 @@ fn collect(
 /// or when cancelled.
 pub fn git_read_changes(
     root: &[u8],
-    max: c_uint,
+    max: u32,
     cancellable: Option<&gio::Cancellable>,
 ) -> Option<(Vec<GitChange>, bool)> {
     let repo = git_lib_repo(root)?;
@@ -196,9 +196,9 @@ pub fn git_read_changes(
 
 /// How many changes the work tree at root has (a file staged and changed
 /// again counts twice), -1 when it cannot be read or when cancelled
-pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) -> c_int {
+pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) -> i32 {
     let Some(repo) = git_lib_repo(root) else { return -1 };
-    let mut count: c_int = -1;
+    let mut count: i32 = -1;
     let mut opts = git2::StatusOptions::new();
     opts.show(git2::StatusShow::IndexAndWorkdir)
         .include_untracked(true)
@@ -213,8 +213,8 @@ pub fn git_count_changes(root: &[u8], cancellable: Option<&gio::Cancellable>) ->
                     count += 1; // one change, not staged
                     continue;
                 }
-                count += (status & INDEX_FLAGS != 0) as c_int;
-                count += (status & WORKDIR_FLAGS != 0) as c_int;
+                count += (status & INDEX_FLAGS != 0) as i32;
+                count += (status & WORKDIR_FLAGS != 0) as i32;
             }
         }
     }

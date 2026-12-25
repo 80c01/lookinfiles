@@ -9,7 +9,6 @@ use crate::glib;
 use crate::jupyter::ipynb_doc::OutputKind;
 use crate::jupyter::ipynb_doc::{get, text_of, IpynbDoc, Node, NodeType};
 use crate::markup::html_grid::html_grid_is_static;
-use std::ffi::c_uint;
 
 /// An output of a code cell as it is shown (IpynbOutputKind kind): its text,
 /// or its image (encoded, of type mime)
@@ -22,7 +21,7 @@ pub struct IpynbOutput {
 }
 
 /// Text cut to max_lines lines (0: all), with a note on what was left out
-fn cut_lines(text: &[u8], max_lines: c_uint) -> Vec<u8> {
+fn cut_lines(text: &[u8], max_lines: u32) -> Vec<u8> {
     let clean = notebook_strip_ansi(glib::until_nul(text));
     if max_lines == 0 {
         return clean;
@@ -55,7 +54,7 @@ fn output(kind: OutputKind, text: &[u8]) -> IpynbOutput {
     IpynbOutput { kind, result: false, text: Some(glib::until_nul(text).to_vec()), image: None, mime: None }
 }
 
-fn output_text(kind: OutputKind, text: &[u8], max_lines: c_uint) -> IpynbOutput {
+fn output_text(kind: OutputKind, text: &[u8], max_lines: u32) -> IpynbOutput {
     output(kind, &chomp(cut_lines(text, max_lines)))
 }
 
@@ -108,7 +107,7 @@ fn latex_formula(latex: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
+fn rich_output(out: &Node, max_lines: u32) -> IpynbOutput {
     let data = out.get(b"data");
     let html = text_of(get(data, b"text/html"));
     let markdown = text_of(get(data, b"text/markdown"));
@@ -140,7 +139,7 @@ fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
 
 /// The outputs of the cell at index as they are shown, their text cut to
 /// max_lines lines (0: all)
-pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) -> Vec<IpynbOutput> {
+pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: u32, max_lines: u32) -> Vec<IpynbOutput> {
     let mut list = Vec::new();
     let outputs = get(doc.cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
     for out in outputs.map_or(&[][..], |o| &o.children[..]) {

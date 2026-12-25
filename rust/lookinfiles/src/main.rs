@@ -1,7 +1,7 @@
 //! The LookinFiles program: hands its arguments to the entry point of the
 //! application (lookin_main, rust/lookin/src/app/main_app.rs).
 
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_char, CString};
 
 fn main() {
     // The ported modules are reached from C: keep the library linked
@@ -16,7 +16,7 @@ fn main() {
         })
         .collect();
     let mut argv: Vec<*mut c_char> = args.iter().map(|a| a.as_ptr() as *mut c_char).collect();
-    let argc = argv.len() as c_int;
+    let argc = argv.len() as i32;
     argv.push(std::ptr::null_mut());
     // SAFETY: argv holds argc NUL-terminated strings and a final NULL, alive
     // until the process exits (std::process::exit does not drop them)

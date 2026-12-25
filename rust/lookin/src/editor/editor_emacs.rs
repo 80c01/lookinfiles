@@ -67,11 +67,10 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// C-u 0 C-x e plays it no more than that
-const MACRO_MAX: c_int = 10_000;
+const MACRO_MAX: i32 = 10_000;
 
 fn message_fn() -> CodeNavMessageFunc {
     Some(crate::editor::editor_modes::mode_message)
@@ -175,7 +174,7 @@ fn write_file(tab: &Tab, name: &str) {
     let path = editor_named_path(app, tab, name.as_bytes());
     // One this program cannot name (or a remote folder not opened): as typed, the save says why
     let Some(path) = path.and_then(|p| String::from_utf8(p).ok()) else { return save_as(tab, name) };
-    let exists = vfs_file_test(path.as_bytes(), gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int);
+    let exists = vfs_file_test(path.as_bytes(), gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32);
     if exists && tab_path(tab).as_deref() != Some(path.as_bytes()) {
         let answered: Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)> = Rc::new(|tab, text, path| match path {
             Some(path) if answered_yes(text) => save_as(tab, path),
@@ -438,7 +437,7 @@ fn emacs_complete(tab: &Tab) {
 
 /// Keys of the minibuffer entry: Tab completes (GTK would move the focus
 /// away), C-g / Escape quit
-fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn on_emacs_mb_key_press(tab: &Tab, keyval: u32, state: u32) -> bool {
     macro_record(keyval, state);
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if is_isearch(tab) {
@@ -723,7 +722,7 @@ fn play_key(tab: &Tab, (keyval, state): Key) {
 }
 
 /// The C-x keys
-fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> bool {
+fn ctrl_x_key(tab: &Tab, keyval: u32, state: u32, ctrl: bool, alt: bool) -> bool {
     emacs_echo(tab, "");
     match key_char(keyval).filter(|_| !ctrl && !alt) {
         Some('(') => macro_start(tab),
@@ -738,8 +737,8 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
     true
 }
 
-fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> bool {
-    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
+fn ctrl_x_command(tab: &Tab, keyval: u32, state: u32, ctrl: bool, alt: bool) -> bool {
+    let is_key = |a: i32, b: i32| keyval == key(a) || keyval == key(b);
     let Some(app) = tab.app.get() else { return false };
     if run_bound(tab, &format!("C-x {}", key_name(keyval, state))) {
         return true;
@@ -822,7 +821,7 @@ fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: boo
 }
 
 /// M-g g: past the last line, the end; the mark stays where point was
-fn goto_line(tab: &Tab, line: c_int) {
+fn goto_line(tab: &Tab, line: i32) {
     let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     leave_mark(tab, &b.iter_at_mark(&b.get_insert()));
     let line = line.max(1) - 1;
@@ -833,8 +832,8 @@ fn goto_line(tab: &Tab, line: c_int) {
 }
 
 /// The M-g keys
-fn meta_g_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
-    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
+fn meta_g_key(tab: &Tab, keyval: u32, state: u32) -> bool {
+    let is_key = |a: i32, b: i32| keyval == key(a) || keyval == key(b);
     let Some(app) = tab.app.get() else { return false };
     if let (true, Some(n)) = (is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G), argument(tab)) {
         emacs_echo(tab, "");
@@ -858,7 +857,7 @@ fn meta_g_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 /// The Emacs keys of the view: true when used (tab: an editor tab whose
 /// Emacs widgets are built)
-pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn emacs_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     // Ctrl / Alt / Shift pressed alone: a prefix (C-x, M-g) waits for the
     // real key (C-x, release Ctrl, then C-s)
     if is_modifier(keyval) {
@@ -892,7 +891,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 /// run_key() while the region is active: in rectangle-mark-mode it goes by
 /// columns
-fn run_active_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn run_active_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let was_on = rectangle(tab).is_some();
     let first = get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_NONE; // not the end of C-x C-t
     let name = if first { key_name(keyval, state) } else { String::new() };
@@ -913,18 +912,18 @@ fn run_active_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 /// A key that inserts nothing (F1, Page Down, Escape...), Tab and Return
 /// apart
-fn is_function_key(keyval: c_uint) -> bool {
+fn is_function_key(keyval: u32) -> bool {
     let insert = [gdk::GDK_KEY_Tab, gdk::GDK_KEY_ISO_Left_Tab, gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter];
     (0xfe00..=0xffff).contains(&keyval) && !insert.iter().any(|&k| key(k) == keyval)
         && !(0xfe50..=0xfe93).contains(&keyval) // dead keys
         && !(key(gdk::GDK_KEY_KP_Multiply)..=key(gdk::GDK_KEY_KP_9)).contains(&keyval)
 }
 
-fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn run_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
+    let is_key = |a: i32, b: i32| keyval == key(a) || keyval == key(b);
     let Some(app) = tab.app.get() else { return false };
     let Some(b) = tab_buffer(tab) else { return false };
     let insert = || b.iter_at_mark(&b.get_insert());
@@ -1066,7 +1065,7 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         .any(|&k| keyval == key(k))
     {
         let mut it = insert();
-        match keyval as c_int {
+        match keyval as i32 {
             gdk::GDK_KEY_Left => {
                 it.backward_cursor_position();
             }
@@ -1179,7 +1178,7 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
 
 /// Keys of the window an Emacs tab needs: after a prefix (C-x C-t), and
 /// C-t, M-t (a new terminal, the Preferences elsewhere)
-pub fn emacs_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn emacs_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let mods = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK);
     get(tab, |s| s.emacs_prefix) != EMACS_PREFIX_NONE
         || (lower(keyval) == key(gdk::GDK_KEY_t) && (mods == gdk::GDK_CONTROL_MASK || mods == gdk::GDK_ALT_MASK))

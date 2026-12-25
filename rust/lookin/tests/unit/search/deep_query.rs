@@ -5,7 +5,6 @@ use glib::DateTime;
 use lookin::core::file_types::FileFamily;
 use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_query::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "deep_query",
@@ -38,7 +37,7 @@ fn size(text: &str, v: &mut i64) -> bool {
 type Dt = DateTime;
 
 /// A UTC time
-fn utc(y: c_int, m: c_int, d: c_int, h: c_int, min: c_int) -> Dt {
+fn utc(y: i32, m: i32, d: i32, h: i32, min: i32) -> Dt {
     DateTime::new(&glib::TimeZone::utc(), y, m, d, h, min, 0.0).unwrap()
 }
 

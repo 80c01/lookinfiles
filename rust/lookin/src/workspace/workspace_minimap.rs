@@ -19,30 +19,29 @@ use gtk4::cairo;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 use std::rc::Rc;
 
-const WS_CELL_W: c_int = 32;
-const WS_ADD_W: c_int = 22; // ADD_BUTTON_WIDTH
-const WS_CELL_H: c_int = 20;
-const WS_CELL_GAP: c_int = 5;
-const WS_PAD_X: c_int = 2;
-const WS_PAD_Y: c_int = 2;
+const WS_CELL_W: i32 = 32;
+const WS_ADD_W: i32 = 22; // ADD_BUTTON_WIDTH
+const WS_CELL_H: i32 = 20;
+const WS_CELL_GAP: i32 = 5;
+const WS_PAD_X: i32 = 2;
+const WS_PAD_Y: i32 = 2;
 
 /// GDK_BUTTON_PRIMARY / MIDDLE / SECONDARY
 const BUTTON_PRIMARY: u32 = gtk4::gdk::BUTTON_PRIMARY;
 const BUTTON_MIDDLE: u32 = gtk4::gdk::BUTTON_MIDDLE;
 const BUTTON_SECONDARY: u32 = gtk4::gdk::BUTTON_SECONDARY;
 
-const MAX_WS: c_int = MAX_VIRTUAL_LAYOUTS as c_int;
+const MAX_WS: i32 = MAX_VIRTUAL_LAYOUTS as i32;
 
 /// The number of workspaces and the current one
-fn counts(app: App) -> (c_int, c_int) {
+fn counts(app: App) -> (i32, i32) {
     (app.num_workspaces.get(), app.current_ws.get())
 }
 
 /// Workspace idx of the application
-fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
+fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
     &app.workspaces[idx as usize]
 }
 
@@ -118,7 +117,7 @@ fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.close_path();
 }
 
-fn draw_minimap(app: App, cr: &cairo::Context, height: c_int) {
+fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
     let hover = view(app).hover.get();
     let (num, current) = counts(app);
     let start_y = (height - WS_CELL_H) as f64 * 0.5;
@@ -222,7 +221,7 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: c_int) {
 }
 
 /// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', or -1
-fn ws_index_at_x(app: App, x: f64) -> c_int {
+fn ws_index_at_x(app: App, x: f64) -> i32 {
     let (num, _) = counts(app);
     for i in 0..num {
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
@@ -260,7 +259,7 @@ fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
 }
 
 /// The workspace under the pointer becomes idx (-1: none)
-fn set_hover(app: App, area: &gtk4::DrawingArea, idx: c_int) {
+fn set_hover(app: App, area: &gtk4::DrawingArea, idx: i32) {
     let v = view(app);
     if idx != v.hover.get() {
         v.hover.set(idx);

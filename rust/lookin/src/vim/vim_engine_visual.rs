@@ -19,7 +19,6 @@ use crate::vim::vim_engine::ScrollCursor;
 use crate::vim::vim_engine::VimMode;
 use crate::vim::vim_parse::CmdKind;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Visual mode
@@ -31,7 +30,7 @@ fn visual_anchor(e: &VimEngine) -> It {
 }
 
 /// Block columns of the selection, inclusive: (l1, l2, c1, c2)
-fn block_cols(e: &VimEngine) -> (c_int, c_int, c_int, c_int) {
+fn block_cols(e: &VimEngine) -> (i32, i32, i32, i32) {
     let a = visual_anchor(e);
     let c = cursor(e);
     let ts = e.opt.get().tabstop;
@@ -43,7 +42,7 @@ fn block_cols(e: &VimEngine) -> (c_int, c_int, c_int, c_int) {
 }
 
 /// Characters of line covered by block columns [c1, c2]
-pub fn block_line_span(e: &VimEngine, line: c_int, c1: c_int, c2: c_int) -> Option<(It, It)> {
+pub fn block_line_span(e: &VimEngine, line: i32, c1: i32, c2: i32) -> Option<(It, It)> {
     let ts = e.opt.get().tabstop;
     let mut s = iter_line(e, line);
     set_vcol(&mut s, c1, ts);
@@ -634,7 +633,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
 }
 
 /// The ! operator: the command line opens with the lines as a range
-pub fn open_filter(e: &VimEngine, cmd: &VimCmd, l1: c_int, l2: c_int) {
+pub fn open_filter(e: &VimEngine, cmd: &VimCmd, l1: i32, l2: i32) {
     if cmd.kind == CmdKind::VisualOp {
         cmdline_open(e, b':' as u32, Some(b"'<,'>!"));
         return;

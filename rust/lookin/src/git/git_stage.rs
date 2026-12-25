@@ -11,7 +11,7 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// A change made to the repository
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,7 +95,7 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
 
 /// vfs_exec_output() of command at the remote root, input on its standard
 /// input: its exit status and output
-fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Error> {
+fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(i32, Vec<u8>), Error> {
     let bytes_in = input.map(gtk4::glib::Bytes::from);
     let (out, status) = vfs_exec_bytes(root, command, bytes_in.as_ref(), None)?;
     Ok((status, out.to_vec()))

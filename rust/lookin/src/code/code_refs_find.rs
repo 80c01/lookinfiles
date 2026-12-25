@@ -24,7 +24,7 @@ use crate::glib::{canonicalize_filename, cstring, make_valid, printf, utf8_valid
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 fn buffer_text(b: &TextBuffer) -> Vec<u8> {
@@ -99,7 +99,7 @@ fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageF
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
-fn read_line(app: App, path: &CStr, line: c_int) -> Option<Vec<u8>> {
+fn read_line(app: App, path: &CStr, line: i32) -> Option<Vec<u8>> {
     let buffer = editor_tab_of_path(app, path.to_bytes()).and_then(|t| tab_buffer(&t))?;
     if line >= buffer.line_count() {
         return None;

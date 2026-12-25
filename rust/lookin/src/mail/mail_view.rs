@@ -11,11 +11,10 @@ use crate::glib;
 use crate::preview::preview_doc::DocFormat;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocWriter, OwnedDoc};
-use std::ffi::c_int;
 
 /// MAIL_VIEW_MAX_PART: the largest part read from a message
 pub const MAIL_VIEW_MAX_PART: usize = 8 * 1024 * 1024;
-const MAX_FORWARD_DEPTH: c_int = 3;
+const MAX_FORWARD_DEPTH: i32 = 3;
 const MAX_BODY_CHARS: usize = 256 * 1024;
 
 /// A part of a message (mail/mail_message.rs; built by mail_msg and
@@ -131,7 +130,7 @@ fn attachments_section(doc: &mut DocWriter, parts: &[&MailPart]) {
     }
 }
 
-fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: c_int) {
+fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: i32) {
     for p in parts {
         if depth >= MAX_FORWARD_DEPTH {
             break;
@@ -147,7 +146,7 @@ fn forwarded(doc: &mut DocWriter, parts: &[&MailPart], depth: c_int) {
 
 /// Header fields (a nested message also has its subject), body,
 /// attachments, forwarded messages
-fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: c_int) {
+fn text_message(doc: &mut DocWriter, msg: &MailMessage, depth: i32) {
     header_fields(doc, msg);
     doc.append(b"\n");
     if msg.encrypted {

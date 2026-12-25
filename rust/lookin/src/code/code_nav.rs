@@ -39,11 +39,11 @@ use gtk4::gio;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
-const CODE_NAV_HISTORY: c_uint = 100;
+const CODE_NAV_HISTORY: u32 = 100;
 
 /// CodeNavMessageFunc
 pub type CodeNavMessageFunc = Option<fn(tab: &Tab, message: &CStr)>;
@@ -55,9 +55,9 @@ pub type CodeNavFoundFunc = Box<dyn FnOnce(App, &Tab, Option<&CodeMatch>, Option
 struct CodeNav {
     jumps: JumpList,
     cancellable: Option<gio::Cancellable>,      // lookup in progress
-    serial: c_uint,                             // of the latest lookup: older answers are dropped
+    serial: u32,                                // of the latest lookup: older answers are dropped
     find_cancellable: Option<gio::Cancellable>, // code_nav_find() in progress
-    find_serial: c_uint,
+    find_serial: u32,
     tags: TagsIndexes, // shared with the workers
 }
 
@@ -71,8 +71,8 @@ struct Lookup {
     lang: CodeLang,
     declaration: bool,
     at_cursor: bool, // the name is the word under the cursor
-    line: c_int,     // cursor: line and byte index of the word start
-    column: c_int,
+    line: i32,       // cursor: line and byte index of the word start
+    column: i32,
     text: Vec<u8>,    // origin buffer
     texts: CodeTexts, // path -> text of modified open buffers, origin included
     want_doc: bool,   // code_nav_find(): the documentation of the best match
@@ -84,7 +84,7 @@ struct Answer {
     root: Option<CString>,
     matches: Vec<CodeMatch>,
     truncated: bool,
-    local: Option<(c_int, c_int)>,
+    local: Option<(i32, i32)>,
     doc: Option<CString>, // code_nav_find(): documentation of the best match
 }
 
@@ -156,7 +156,7 @@ pub fn code_nav_is_code(tab: &Tab) -> bool {
 }
 
 /// Cursor of a buffer: line and byte index
-fn cursor_of(buffer: &gtk4::TextBuffer) -> (c_int, c_int) {
+fn cursor_of(buffer: &gtk4::TextBuffer) -> (i32, i32) {
     let it = buffer.iter_at_mark(&buffer.get_insert());
     (it.line(), it.line_index())
 }
@@ -175,7 +175,7 @@ fn canonical(tab: &Tab) -> Vec<u8> {
 
 /// Jump from the tab's cursor to path:line:index, remembered in the
 /// history; None when the file cannot be opened (too large, unreadable)
-fn jump(app: App, from: Option<&Tab>, path: &[u8], line: c_int, index: c_int) -> Option<Tab> {
+fn jump(app: App, from: Option<&Tab>, path: &[u8], line: i32, index: i32) -> Option<Tab> {
     // A tab without a buffer has no cursor to remember (the C read an
     // uninitialised iterator there)
     let origin = from.and_then(|from| {
@@ -256,7 +256,7 @@ fn on_preview_click(
     app: App,
     view: &gtk4::TextView,
     gesture: &gtk4::GestureClick,
-    n_press: c_int,
+    n_press: i32,
     x: f64,
     y: f64,
     message: CodeNavMessageFunc,
@@ -273,7 +273,7 @@ fn on_preview_click(
     if preview_state_kind(app) != FileKind::Text || code_lang_from_name(&path) == CodeLang::None {
         return;
     }
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     if let Some(tab) = editor_goto(app, &path, it.line(), it.line_index()) {
@@ -299,13 +299,13 @@ pub fn code_nav_attach_preview(app: App, message: CodeNavMessageFunc) {
 
 /// Jump from the cursor of tab (remembered in the history) to path:line
 /// (byte index); the tab of the destination, None when it cannot be opened
-pub fn code_nav_jump(app: App, from: Option<&Tab>, path: &[u8], line: c_int, index: c_int) -> Option<Tab> {
+pub fn code_nav_jump(app: App, from: Option<&Tab>, path: &[u8], line: i32, index: i32) -> Option<Tab> {
     jump(app, from, path, line, index)
 }
 
 /// Remember path:line (byte index) in the history, as the start of a jump
 /// made elsewhere
-pub fn code_nav_remember(app: App, path: &[u8], line: c_int, index: c_int) {
+pub fn code_nav_remember(app: App, path: &[u8], line: i32, index: i32) {
     nav(app).borrow_mut().jumps.push(&g::canonicalize_filename(path, None), line, index);
 }
 
@@ -313,7 +313,7 @@ pub fn code_nav_remember(app: App, path: &[u8], line: c_int, index: c_int) {
 struct Asker {
     app: App,
     tab: Weak<EditorTab>, // origin tab (checked again on the answer)
-    serial: c_uint,
+    serial: u32,
     message: CodeNavMessageFunc,
     found: Option<CodeNavFoundFunc>, // code_nav_find(): report instead of jumping
 }
@@ -325,7 +325,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
     let name = &lk.name;
     // The symbol under the cursor itself is not a destination
     let mut target: Option<&CodeMatch> = None;
-    let mut count: c_uint = 0;
+    let mut count: u32 = 0;
     let mut on_symbol = false;
     for m in &a.matches {
         if lk.at_cursor
@@ -419,8 +419,8 @@ struct LookupInfo {
     name: CString,
     declaration: bool,
     at_cursor: bool,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -430,8 +430,8 @@ fn run_lookup(
     name: &CStr,
     declaration: bool,
     at_cursor: bool,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
     message: CodeNavMessageFunc,
     found: Option<CodeNavFoundFunc>,
 ) {
@@ -520,8 +520,8 @@ fn start_lookup(
     name: &CStr,
     declaration: bool,
     at_cursor: bool,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
     message: CodeNavMessageFunc,
 ) {
     run_lookup(app, tab, name, declaration, at_cursor, line, column, message, None);
@@ -543,12 +543,12 @@ pub fn code_nav_find(app: App, tab: &Tab, name: &[u8], func: Option<CodeNavFound
 /// A definition asked to the language server (the index answers when it
 /// cannot)
 struct ServerLookup {
-    serial: c_uint,
+    serial: u32,
     name: CString,
     declaration: bool,
-    line: c_int, // the word under the cursor
-    start: c_int,
-    end: c_int,
+    line: i32, // the word under the cursor
+    start: i32,
+    end: i32,
     origin: Vec<u8>,
     message: CodeNavMessageFunc,
 }
@@ -561,7 +561,7 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
     }
     // The word under the cursor is not a destination
     let mut target: Option<&LspLocation> = None;
-    let mut count: c_uint = 0;
+    let mut count: u32 = 0;
     for loc in locations.unwrap_or_default() {
         let here = g::canonicalize_filename(loc.path.as_bytes(), None) == sl.origin
             && loc.line == sl.line

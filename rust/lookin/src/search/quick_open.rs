@@ -33,15 +33,15 @@ use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::rc::{Rc, Weak};
 
-const RESPONSE_SHOW: c_int = 1;
-const RESPONSE_EDIT: c_int = 2;
+const RESPONSE_SHOW: i32 = 1;
+const RESPONSE_EDIT: i32 = 2;
 const MAX_SHOWN: usize = 200;
 // AppResponse of dialog.h
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
-const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const G_FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {
@@ -57,9 +57,9 @@ struct Picker {
     files: RefCell<Option<Vec<CString>>>, // relative paths (recent: absolute), None while loading
     truncated: Cell<bool>,
     query: RefCell<CString>,
-    recent_mode: Cell<bool>,                               // Alt+R: recent folders and files
-    folders: RefCell<Option<HashSet<Vec<u8>>>>,            // recent mode: the entries that are folders
-    recent_rank: RefCell<Option<HashMap<Vec<u8>, c_int>>>, // project mode: relative path -> 1 + rank in the recent files
+    recent_mode: Cell<bool>,                             // Alt+R: recent folders and files
+    folders: RefCell<Option<HashSet<Vec<u8>>>>,          // recent mode: the entries that are folders
+    recent_rank: RefCell<Option<HashMap<Vec<u8>, i32>>>, // project mode: relative path -> 1 + rank in the recent files
 }
 
 impl Drop for Picker {
@@ -77,7 +77,7 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
     crate::gettext::tr_static_cstr(msgid)
 }
 
-fn update_note(p: &Picker, matches: c_uint) {
+fn update_note(p: &Picker, matches: u32) {
     let text: Vec<u8> = match &*p.files.borrow() {
         None => tr_cstr("Listing the project files…").to_bytes().to_vec(),
         Some(files) if p.recent_mode.get() => printf_u(
@@ -117,7 +117,7 @@ fn refilter(p: &Picker) {
         let query = p.query.borrow();
         let empty = query.as_bytes().is_empty();
         let ranks = p.recent_rank.borrow();
-        let mut scored: Vec<(c_int, usize)> = Vec::new();
+        let mut scored: Vec<(i32, usize)> = Vec::new();
         for (i, path) in files.iter().enumerate() {
             let mut score = fuzzy_match_score(query.as_bytes(), path.as_bytes());
             if score < 0 {
@@ -130,7 +130,7 @@ fn refilter(p: &Picker) {
                     // Nothing typed: the recently opened files first
                     let rank = ranks.get(path.as_bytes()).copied().unwrap_or(0);
                     if rank > 0 {
-                        score = c_int::MAX / 2 - rank;
+                        score = i32::MAX / 2 - rank;
                     }
                 }
             }
@@ -151,7 +151,7 @@ fn refilter(p: &Picker) {
         p.selection.set_selected(0);
         p.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
     }
-    update_note(p, matches as c_uint);
+    update_note(p, matches as u32);
 }
 
 /// The file shown at position (relative, recent: absolute)
@@ -195,7 +195,7 @@ fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
     for (i, path) in recent.files.iter().enumerate() {
         let path = path.to_bytes();
         if path.len() > n && path.starts_with(&root) && path[n] == b'/' {
-            ranks.insert(path[n + 1..].to_vec(), i as c_int + 1);
+            ranks.insert(path[n + 1..].to_vec(), i as i32 + 1);
         }
     }
     p.recent_rank.replace(Some(ranks));
@@ -334,16 +334,16 @@ fn choose(p: &Picker, edit: bool) {
     }
 }
 
-fn move_selection(p: &Picker, delta: c_int) {
+fn move_selection(p: &Picker, delta: i32) {
     let n = p.shown.n_items();
     if n == 0 {
         return;
     }
     let cur = p.selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int).wrapping_add(delta) };
-    let next = next.clamp(0, n as c_int - 1);
-    p.selection.set_selected(next as c_uint);
-    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32).wrapping_add(delta) };
+    let next = next.clamp(0, n as i32 - 1);
+    p.selection.set_selected(next as u32);
+    p.list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
 }
 
 /// Keys of the entry: Up / Down (also Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K),

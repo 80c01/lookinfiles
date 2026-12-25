@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 #[path = "dunnet_consoles.rs"]
 mod consoles;
@@ -15,13 +15,13 @@ use consoles::*;
 use world::*;
 
 pub struct DunnetState {
-    room: c_int,
+    room: i32,
     mode: Mode,
-    obj_loc: [c_int; OBJ_COUNT],
+    obj_loc: [i32; OBJ_COUNT],
     visited: [bool; ROOM_COUNT],
     treasure_scored: [bool; OBJ_COUNT],
-    score: c_int,
-    moves: c_int,
+    score: i32,
+    moves: i32,
     dug_cpu: bool,
     vax_running: bool,
     lamp_lit: bool,
@@ -31,7 +31,7 @@ pub struct DunnetState {
     paper_exists: bool,
     ftp_binary: bool,
     ftp_anonymous: bool,
-    sauna_level: c_int,
+    sauna_level: i32,
     wall_blasted: bool,
     cabinet_open: bool,
     floppy_in_pc: bool,
@@ -77,7 +77,7 @@ impl DunnetState {
         }
     }
 
-    fn loc(&self, obj: usize) -> c_int {
+    fn loc(&self, obj: usize) -> i32 {
         self.obj_loc[obj]
     }
 
@@ -125,7 +125,7 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-fn room_is_lit(d: &DunnetState, r: c_int) -> bool {
+fn room_is_lit(d: &DunnetState, r: i32) -> bool {
     !ROOMS[r as usize].dark || (d.lamp_lit && (d.carried(OBJ_LAMP) || d.loc(OBJ_LAMP) == r))
 }
 
@@ -849,11 +849,11 @@ impl DunnetState {
         self.dead || self.won || self.quit
     }
 
-    pub fn score(&self) -> c_int {
+    pub fn score(&self) -> i32 {
         self.score
     }
 
-    pub fn max_score() -> c_int {
+    pub fn max_score() -> i32 {
         MAX_SCORE
     }
 }

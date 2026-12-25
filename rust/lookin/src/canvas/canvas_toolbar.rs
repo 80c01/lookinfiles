@@ -13,11 +13,11 @@ use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 // canvas_toolbar.rs: CanvasTool
-pub type CanvasTool = c_int;
+pub type CanvasTool = i32;
 pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
 pub const CANVAS_TOOL_RECT: CanvasTool = 1;
 pub const CANVAS_TOOL_DIAMOND: CanvasTool = 2;
@@ -59,17 +59,17 @@ pub struct CanvasToolbar {
 pub type CanvasToolbarImpl = CanvasToolbar;
 
 /// Icon, tooltip and key of each tool
-const TOOLS: [(&CStr, &CStr, c_uint); CANVAS_TOOL_COUNT as usize] = [
-    (c"canvas-select", N_(c"Select and Move (V)"), gdk::GDK_KEY_v as c_uint),
-    (c"canvas-rectangle", N_(c"Rectangle (R)"), gdk::GDK_KEY_r as c_uint),
-    (c"canvas-diamond", N_(c"Diamond (D)"), gdk::GDK_KEY_d as c_uint),
-    (c"canvas-ellipse", N_(c"Ellipse (O)"), gdk::GDK_KEY_o as c_uint),
-    (c"canvas-arrow", N_(c"Arrow (A)"), gdk::GDK_KEY_a as c_uint),
-    (c"canvas-line", N_(c"Line (L)"), gdk::GDK_KEY_l as c_uint),
-    (c"document-edit", N_(c"Pencil (P)"), gdk::GDK_KEY_p as c_uint),
-    (c"insert-text", N_(c"Text Box (T)"), gdk::GDK_KEY_t as c_uint),
-    (c"canvas-table", N_(c"Table (B)"), gdk::GDK_KEY_b as c_uint),
-    (c"edit-clear", N_(c"Eraser (E)"), gdk::GDK_KEY_e as c_uint),
+const TOOLS: [(&CStr, &CStr, u32); CANVAS_TOOL_COUNT as usize] = [
+    (c"canvas-select", N_(c"Select and Move (V)"), gdk::GDK_KEY_v as u32),
+    (c"canvas-rectangle", N_(c"Rectangle (R)"), gdk::GDK_KEY_r as u32),
+    (c"canvas-diamond", N_(c"Diamond (D)"), gdk::GDK_KEY_d as u32),
+    (c"canvas-ellipse", N_(c"Ellipse (O)"), gdk::GDK_KEY_o as u32),
+    (c"canvas-arrow", N_(c"Arrow (A)"), gdk::GDK_KEY_a as u32),
+    (c"canvas-line", N_(c"Line (L)"), gdk::GDK_KEY_l as u32),
+    (c"document-edit", N_(c"Pencil (P)"), gdk::GDK_KEY_p as u32),
+    (c"insert-text", N_(c"Text Box (T)"), gdk::GDK_KEY_t as u32),
+    (c"canvas-table", N_(c"Table (B)"), gdk::GDK_KEY_b as u32),
+    (c"edit-clear", N_(c"Eraser (E)"), gdk::GDK_KEY_e as u32),
 ];
 
 thread_local! {
@@ -88,14 +88,14 @@ fn gettext(msgid: &CStr) -> String {
 }
 
 /// Tool of a key typed on the page (no modifier), or -1
-pub fn canvas_tool_for_key(keyval: c_uint) -> c_int {
+pub fn canvas_tool_for_key(keyval: u32) -> i32 {
     use gtk4::glib::translate::IntoGlib;
     // (any key value is a Key: read as one from a value holding it)
     let key = gtk4::glib::Value::from(keyval).get::<gtk::gdk::Key>().ok();
     let lower = key.map_or(keyval, |k| k.to_lower().into_glib());
     for (i, t) in TOOLS.iter().enumerate() {
         if t.2 == lower {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1
@@ -104,8 +104,8 @@ pub fn canvas_tool_for_key(keyval: c_uint) -> c_int {
 /// The tool draws a shape (shape tools and the pencil)
 pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
     // The enum is unsigned
-    let t = tool as c_uint;
-    t >= CANVAS_TOOL_RECT as c_uint && t <= CANVAS_TOOL_PENCIL as c_uint
+    let t = tool as u32;
+    t >= CANVAS_TOOL_RECT as u32 && t <= CANVAS_TOOL_PENCIL as u32
 }
 
 /// Shape type drawn by a shape tool or the pencil
@@ -182,7 +182,7 @@ impl CanvasToolbar {
         let updating = Rc::new(Cell::new(false));
         let mut tools: Vec<gtk::ToggleButton> = Vec::new();
         for (i, t) in TOOLS.iter().enumerate() {
-            let i = i as c_int;
+            let i = i as i32;
             // Groups: select | shapes and pencil | text, table | eraser
             if i == CANVAS_TOOL_RECT || i == CANVAS_TOOL_TEXT || i == CANVAS_TOOL_ERASER {
                 add_sep(&bx);

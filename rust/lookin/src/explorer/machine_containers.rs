@@ -25,7 +25,7 @@ use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const CONTAINERS_ROW: &CStr = c"containers";
@@ -110,7 +110,7 @@ enum Run {
 #[derive(Default)]
 struct Answer {
     ran: bool,
-    status: c_int,
+    status: i32,
     output: Vec<u8>,
     error: Option<Vec<u8>>,
 }
@@ -245,7 +245,7 @@ fn append_container_row(parent: &RowObj, c: &Container) {
     text.extend_from_slice(state.as_bytes());
     let mut badge = format!(
         "<span foreground=\"{}\">",
-        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_str()
+        palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32).as_str()
     )
     .into_bytes();
     badge.extend_from_slice(&g::markup_escape(&text));
@@ -282,7 +282,7 @@ pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&Rem
         let list = list.unwrap_or_default();
         group.set_badge(format!(
             "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            palette_color(PAL_FG_FAINT as i32).as_str(),
             list.len()
         ));
         if list.is_empty() {
@@ -462,7 +462,7 @@ pub fn machine_containers_terminal_selected(app: App) {
 }
 
 /// ssh_session_argv() of the machine
-fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
+fn ssh_argv(rm: &RemoteMachine, flags: i32) -> Vec<Vec<u8>> {
     ssh_session_argv(&rm.target(), flags)
 }
 

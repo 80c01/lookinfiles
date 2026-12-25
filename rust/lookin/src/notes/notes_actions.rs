@@ -21,7 +21,7 @@ use crate::notes::notes_dialogs::{notes_confirm, notes_notice, notes_prompt_note
 use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
 use crate::preview::preview_state;
 use crate::preview::viewer_text::load_file_content;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 pub(crate) use crate::notes::notebook_icons::NOTEBOOK_ICON_DEFAULT;
 
@@ -621,7 +621,7 @@ fn trash_note(app: App, path: &CStr) {
 /// Move the notes of the notebook at path to the Trash, once confirmed
 fn trash_notebook(app: App, path: &CStr) {
     let Some(nb) = notebook_copy(app, path) else { return };
-    let count = nb.notes.len() as c_uint;
+    let count = nb.notes.len() as u32;
     let format = ntr(
         "Move notebook '%s' and its %u note to Trash?",
         "Move notebook '%s' and its %u notes to Trash?",
@@ -733,7 +733,7 @@ fn restore(mgr: &mut NotesManager, path: &CStr) -> Option<Vec<u8>> {
 
 pub fn notes_empty_trash(app: App) {
     {
-        let Some(count) = notes_mgr_with(app, |mgr| mgr.trash.len() as c_uint) else { return };
+        let Some(count) = notes_mgr_with(app, |mgr| mgr.trash.len() as u32) else { return };
         if count == 0 {
             notes_notice(
                 app,
@@ -764,7 +764,7 @@ pub fn notes_empty_trash(app: App) {
 
 /// Swap the item at i in list with the one before (delta < 0) or after;
 /// false when there is none
-fn swap_item<T>(list: &mut [T], i: usize, delta: c_int) -> bool {
+fn swap_item<T>(list: &mut [T], i: usize, delta: i32) -> bool {
     let other = match delta {
         d if d < 0 => i.checked_sub(1),
         d if d > 0 => Some(i + 1).filter(|&j| j < list.len()),
@@ -775,7 +775,7 @@ fn swap_item<T>(list: &mut [T], i: usize, delta: c_int) -> bool {
     true
 }
 
-pub fn notes_move_reorder(app: App, delta: c_int) {
+pub fn notes_move_reorder(app: App, delta: i32) {
     {
         let sel = notes_selected(app);
         let swapped = notes_mgr_with(app, |mgr| {
@@ -807,7 +807,7 @@ pub fn notes_toggle_sort(app: App) {
             mgr.sort_mode = (mgr.sort_mode + 1) % 3;
 
             // stable, as g_list_sort(), by g_utf8_collate() (negated: Z-A)
-            let sign: c_int = match mgr.sort_mode {
+            let sign: i32 = match mgr.sort_mode {
                 1 => 1,
                 2 => -1,
                 _ => 0,

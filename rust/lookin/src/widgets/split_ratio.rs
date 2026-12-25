@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::cmacros::{clamp, lround_i32};
-use std::ffi::c_int;
 
 /// SPLIT_RATIO_COUNT
 pub const RATIO_COUNT: usize = 3;
@@ -21,12 +20,12 @@ pub enum Shares {
 }
 
 /// SplitSide
-pub const SIDE_NONE: c_int = 0;
-pub const SIDE_START: c_int = 1 << 0;
-pub const SIDE_END: c_int = 1 << 1;
+pub const SIDE_NONE: i32 = 0;
+pub const SIDE_START: i32 = 1 << 0;
+pub const SIDE_END: i32 = 1 << 1;
 
 /// SPLIT_SIDE_DEFAULT_WIDTH: the explorer's default width, in pixels
-pub const SIDE_DEFAULT_WIDTH: c_int = 260;
+pub const SIDE_DEFAULT_WIDTH: i32 = 260;
 /// SPLIT_SIDE_MAX_SHARE: the widest share of a fitted side panel
 pub const SIDE_MAX_SHARE: f64 = 0.40;
 
@@ -55,21 +54,21 @@ fn exact(max: i32, share: f64) -> i32 {
     lround_i32(clamp(share, 0.0, 1.0) * max as f64)
 }
 
-pub fn split_ratio_position(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_position(max: i32, share: f64, min_start: i32, min_end: i32) -> i32 {
     if max <= 0 {
         return 0;
     }
     keep_minimums(exact(max, share), max, min_start, min_end)
 }
 
-pub fn split_ratio_width(width: c_int, max: c_int, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_width(width: i32, max: i32, min_start: i32, min_end: i32) -> i32 {
     if width <= 0 || max <= 0 {
         return -1;
     }
     keep_minimums(width, max, min_start, min_end)
 }
 
-pub fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int, min_end: c_int) -> bool {
+pub fn split_ratio_reachable(max: i32, share: f64, min_start: i32, min_end: i32) -> bool {
     if max <= 0 {
         return false;
     }
@@ -77,7 +76,7 @@ pub fn split_ratio_reachable(max: c_int, share: f64, min_start: c_int, min_end: 
     (pos - exact(max, share) as i64).abs() <= RATIO_SLACK
 }
 
-pub fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_start: c_int, min_end: c_int) -> bool {
+pub fn split_ratio_matches(pos: i32, max: i32, share: f64, min_start: i32, min_end: i32) -> bool {
     if max <= 0 {
         return false;
     }
@@ -85,7 +84,7 @@ pub fn split_ratio_matches(pos: c_int, max: c_int, share: f64, min_start: c_int,
     (pos as i64 - want).abs() <= RATIO_SLACK
 }
 
-pub fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
+pub fn split_ratio_collapsed(pos: i32, max: i32) -> i32 {
     if max <= 4 * COLLAPSE_SLACK {
         SIDE_NONE
     } else if pos <= COLLAPSE_SLACK {
@@ -97,7 +96,7 @@ pub fn split_ratio_collapsed(pos: c_int, max: c_int) -> c_int {
     }
 }
 
-pub fn split_ratio_expand(max: c_int, before_share: f64, min_start: c_int, min_end: c_int) -> c_int {
+pub fn split_ratio_expand(max: i32, before_share: f64, min_start: i32, min_end: i32) -> i32 {
     if max <= 0 {
         return 0;
     }
@@ -108,7 +107,7 @@ pub fn split_ratio_expand(max: c_int, before_share: f64, min_start: c_int, min_e
     split_ratio_position(max, share, min_start, min_end)
 }
 
-pub fn split_ratio_fit(natural: c_int, total: c_int, max_share: f64) -> c_int {
+pub fn split_ratio_fit(natural: i32, total: i32, max_share: f64) -> i32 {
     if natural <= 0 || total <= 0 {
         return -1;
     }

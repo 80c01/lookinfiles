@@ -21,7 +21,6 @@ use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const PLACE_KEY: &str = "editor-info-place";
@@ -35,8 +34,8 @@ pub struct EditorInfo {
     pub language_id: Option<Vec<u8>>,
     pub backend: Option<Vec<u8>>,
     pub server: bool,
-    pub errors: c_uint,
-    pub warnings: c_uint,
+    pub errors: u32,
+    pub warnings: u32,
 }
 
 /// Branch and relative path of a file, read once per path
@@ -171,7 +170,7 @@ pub fn editor_info_update_line_diag(
     tab: &Tab,
     target: Option<&gtk4::Label>,
     clear_text: &str,
-    line_zero: c_int,
+    line_zero: i32,
     shown: Option<&mut bool>,
 ) {
     let (Some(target), Some(shown)) = (target, shown) else { return };

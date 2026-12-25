@@ -25,7 +25,6 @@ use lookin::media::video::{
 };
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw, set_detected};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 
 pub const SUITE: Suite = Suite {
@@ -142,7 +141,7 @@ fn detected(f: &Fixture, kind: FileKind) {
     set_detected(f.app, kind, None, None);
 }
 
-fn seek_key(app: App, key: c_int, state: gdk::ffi::GdkModifierType) -> bool {
+fn seek_key(app: App, key: i32, state: gdk::ffi::GdkModifierType) -> bool {
     video_preview_seek_key(app, key as u32, state)
 }
 

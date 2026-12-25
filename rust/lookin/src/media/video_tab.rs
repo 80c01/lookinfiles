@@ -24,10 +24,9 @@ use gtk4::glib;
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-const TAB_MAX_CHARS: c_int = 24;
+const TAB_MAX_CHARS: i32 = 24;
 const SEEK_STEP_US: i64 = 5 * 1_000_000;
 
 struct VideoTab {
@@ -245,7 +244,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
     text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     text.set_max_width_chars(TAB_MAX_CHARS);
     // As wide as the name (up to TAB_MAX_CHARS) even when tabs are crowded
-    text.set_width_chars((name.chars().count() as c_int).min(TAB_MAX_CHARS));
+    text.set_width_chars((name.chars().count() as i32).min(TAB_MAX_CHARS));
     bx.append(&text);
     bx.set_tooltip_text(Some(&String::from_utf8_lossy(path)));
 

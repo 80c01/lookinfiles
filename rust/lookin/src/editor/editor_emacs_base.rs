@@ -15,16 +15,16 @@ use crate::gdk::to_unicode;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 pub const ISEARCH_TAG: &CStr = c"emacs_isearch";
 pub const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
 
-pub fn key(k: c_int) -> c_uint {
-    k as c_uint
+pub fn key(k: i32) -> u32 {
+    k as u32
 }
 
-pub fn is_modifier(keyval: c_uint) -> bool {
+pub fn is_modifier(keyval: u32) -> bool {
     (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
         || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
 }
@@ -64,16 +64,16 @@ pub enum Command {
 const MARKS_MAX: usize = 16;
 
 pub const RECTANGLE_TAG: &CStr = c"emacs_rectangle";
-pub const COLUMN_MAX: c_int = 10_000;
+pub const COLUMN_MAX: i32 = 10_000;
 
 /// The columns of rectangle-mark-mode (editor_emacs_rect_mode), of point and
 /// of the mark: they may be past the end of the line
 #[derive(Default, Clone, Copy)]
 pub struct Rectangle {
-    pub column: c_int,
-    pub mark_column: c_int,
+    pub column: i32,
+    pub mark_column: i32,
     /// The line and column C-x C-x left point at, and how it went there
-    pub corner: Option<(c_int, c_int)>,
+    pub corner: Option<(i32, i32)>,
     pub sideways: bool,
 }
 
@@ -81,19 +81,19 @@ pub struct Rectangle {
 pub type EmacsAnswer = std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>;
 
 /// What the character read is for: the tab, it, the argument
-pub type ReadFn = fn(&Tab, char, c_int);
+pub type ReadFn = fn(&Tab, char, i32);
 
 /// The argument being typed: C-u C-u, C-u 12, C-u - 3
 #[derive(Default, Clone, Copy)]
 struct Argument {
     times: u32, // C-u pressed
-    digits: Option<c_int>,
+    digits: Option<i32>,
     minus: bool,
     keys: usize,   // pressed for it
     goes_on: bool, // the last key was one of it
 }
 
-const ARGUMENT_MAX: c_int = 1_000_000;
+const ARGUMENT_MAX: i32 = 1_000_000;
 
 /// The mark and the commands of a tab
 #[derive(Default)]
@@ -105,7 +105,7 @@ struct Past {
     arg: Argument,
     rectangle: Option<(Rectangle, gtk4::glib::SignalHandlerId)>, // C-x SPC
     moving: bool,                                                // a key of the mode runs
-    reading: Option<(c_int, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
+    reading: Option<(i32, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
 }
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
@@ -198,7 +198,7 @@ pub fn set_command(tab: &Tab, command: Command) {
 }
 
 /// The numeric argument of the running command (None: there is none)
-pub fn argument(tab: &Tab) -> Option<c_int> {
+pub fn argument(tab: &Tab) -> Option<i32> {
     let a = past(tab, |p| p.arg);
     if a.times == 0 {
         return None;
@@ -245,7 +245,7 @@ pub fn argument_key(tab: &Tab, c: Option<char>) -> bool {
             _ if a.times == 0 => return false,
             Some('-') if a.digits.is_none() && !a.minus => a.minus = true,
             Some(c) if c.is_ascii_digit() => {
-                let n = a.digits.unwrap_or(0).saturating_mul(10).saturating_add(c as c_int - '0' as c_int);
+                let n = a.digits.unwrap_or(0).saturating_mul(10).saturating_add(c as i32 - '0' as i32);
                 a.digits = Some(n.min(ARGUMENT_MAX));
             }
             _ => return false,
@@ -280,7 +280,7 @@ pub fn argument_end(tab: &Tab) {
 }
 
 /// The next character typed is for f (M-z, quoted-insert)
-pub fn read_char(tab: &Tab, prompt: &str, n: c_int, f: ReadFn) {
+pub fn read_char(tab: &Tab, prompt: &str, n: i32, f: ReadFn) {
     past(tab, |p| p.reading = Some((n, f, p.last)));
     set(tab, |s| s.emacs_prefix = EMACS_PREFIX_READ);
     emacs_echo(tab, prompt);
@@ -297,8 +297,8 @@ pub fn char_read(tab: &Tab, c: Option<char>) {
 }
 
 /// The character a key types
-pub fn key_char(keyval: c_uint) -> Option<char> {
-    let c = match keyval as c_int {
+pub fn key_char(keyval: u32) -> Option<char> {
+    let c = match keyval as i32 {
         gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter => return Some('\n'),
         gdk::GDK_KEY_Tab => return Some('\t'),
         _ => char::from_u32(to_unicode(keyval)),

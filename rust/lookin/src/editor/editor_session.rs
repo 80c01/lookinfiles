@@ -28,7 +28,6 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use std::rc::Weak;
 
@@ -67,16 +66,16 @@ fn is_web_entry(entry: &[u8]) -> bool {
 /// Index of path (a file, the directory of a Canvas note, or the address
 /// of a browser tab) in the list, added when new; -1 when it is not saved
 /// (in-memory buffers)
-fn file_index(c: &Capture, path: Option<&[u8]>) -> c_int {
+fn file_index(c: &Capture, path: Option<&[u8]>) -> i32 {
     let Some(path) = path.filter(|p| crate::glib::path_from_bytes(p).is_absolute() || is_web_entry(p)) else {
         return -1;
     };
     let mut files = c.files.borrow_mut();
     if let Some(i) = files.iter().position(|f| f == path) {
-        return i as c_int;
+        return i as i32;
     }
     files.push(path.to_vec());
-    files.len() as c_int - 1
+    files.len() as i32 - 1
 }
 
 fn add_path(c: &Capture, node: &mut TabTreeNode, path: Option<&[u8]>, current: bool, focused: bool) {
@@ -84,7 +83,7 @@ fn add_path(c: &Capture, node: &mut TabTreeNode, path: Option<&[u8]>, current: b
     if index < 0 {
         return;
     }
-    let pos = tab_tree_notebook_add(node, index as c_uint) as c_int;
+    let pos = tab_tree_notebook_add(node, index as u32) as i32;
     if current {
         node.current = pos;
     }
@@ -99,7 +98,7 @@ fn add_tab(c: &Capture, node: &mut TabTreeNode, tab: &TabInfo, current: bool) {
 
 #[cfg(have_vte)]
 fn add_terminal(node: &mut TabTreeNode, current: bool) {
-    let pos = tab_tree_notebook_add(node, TAB_TREE_TERMINAL) as c_int;
+    let pos = tab_tree_notebook_add(node, TAB_TREE_TERMINAL) as i32;
     if current {
         node.current = pos;
     }
@@ -169,7 +168,7 @@ fn tree_text(node: Option<TabTreeNode>) -> Option<Vec<u8>> {
 /// tab addresses to files (each once) and returns the tabs of the preview
 /// notebook and those of the dedicated editor panel as tree texts, None
 /// when there are none.
-pub fn editor_session_capture(app: App, ws: c_int, files: &mut Vec<Vec<u8>>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     if ws < 0 || ws >= app.num_workspaces.get() {
         return (None, None);
     }
@@ -307,7 +306,7 @@ fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
 fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
     let mut current: Option<Widget> = None;
     for (i, &index) in node.tabs.iter().enumerate() {
-        let is_current = i as c_int == node.current;
+        let is_current = i as i32 == node.current;
         if index == TAB_TREE_TERMINAL {
             #[cfg(have_vte)]
             {
@@ -352,7 +351,7 @@ fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         if other.is_some() && is_current {
             current = other;
         }
-        if let Some(tab) = tab.as_ref().filter(|_| i as c_int == node.focused) {
+        if let Some(tab) = tab.as_ref().filter(|_| i as i32 == node.focused) {
             r.focused = Rc::downgrade(tab);
         }
     }
@@ -413,7 +412,7 @@ fn dump_views(app: App) {
             "view {}: mapped={} view={}x{} scroll={}x{} wrap={} lines={} cursor_line={} cursor_y={}+{} \
              vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}",
             String::from_utf8_lossy(t.path.get().as_deref().unwrap_or(b"?")),
-            v.is_mapped() as c_int,
+            v.is_mapped() as i32,
             v.width(),
             v.height(),
             scroll.as_ref().map_or(-1, |s| s.width()),
@@ -429,7 +428,7 @@ fn dump_views(app: App) {
             adj(|a| a.page_size()),
             vis.y(),
             vis.height(),
-            same as c_int
+            same as i32
         );
     }
     eprintln!("--");

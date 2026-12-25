@@ -5,7 +5,6 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocTable, DocWriter};
-use std::ffi::c_uint;
 
 /// Messages shown in the table (GETTEXT_VIEW_MAX_ROWS)
 const MAX_ROWS: u32 = 500;
@@ -241,9 +240,9 @@ pub fn gettext_view_append(doc: &mut DocWriter, catalog: &Catalog) {
         doc.field(label.as_bytes(), v.as_deref().unwrap_or_default());
     }
     let items = &catalog.messages;
-    let fuzzy = items.iter().filter(|m| m.fuzzy).count() as c_uint;
-    let translated = items.iter().filter(|m| !m.fuzzy && !glib::until_nul(&m.translation).is_empty()).count() as c_uint;
-    let total = items.len() as c_uint;
+    let fuzzy = items.iter().filter(|m| m.fuzzy).count() as u32;
+    let translated = items.iter().filter(|m| !m.fuzzy && !glib::until_nul(&m.translation).is_empty()).count() as u32;
+    let total = items.len() as u32;
     let counts = glib::printf_u(
         &tr("%1$u translated, %2$u fuzzy, %3$u untranslated"),
         &[translated, fuzzy, total - translated - fuzzy],

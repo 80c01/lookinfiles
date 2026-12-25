@@ -13,7 +13,6 @@ use crate::core::app_types::App;
 use gtk4 as gtk;
 use gtk4::glib;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
@@ -41,15 +40,15 @@ pub use crate::canvas::canvas_geometry::{
 // CanvasOutline
 
 // canvas_item.rs
-pub const MIN_TEXT_WIDTH: c_int = 80;
-pub const MIN_IMAGE_SIZE: c_int = 24;
-pub const MIN_SHAPE_SIZE: c_int = 16;
+pub const MIN_TEXT_WIDTH: i32 = 80;
+pub const MIN_IMAGE_SIZE: i32 = 24;
+pub const MIN_SHAPE_SIZE: i32 = 16;
 
 /// Class of the blocks selected with others (canvas_page.c)
 pub const CANVAS_SELECTED_CLASS: &str = "canvas-selected";
 
 // canvas_page_private.rs
-pub const CANVAS_NEW_OFFSET: c_int = 24;
+pub const CANVAS_NEW_OFFSET: i32 = 24;
 
 // canvas_toolbar.rs: CanvasTool
 pub use crate::canvas::canvas_toolbar::{
@@ -82,11 +81,11 @@ pub struct CanvasItem {
     /// The page (none for the blocks of a preview)
     pub page: Weak<CanvasPage>,
     pub kind: BlockKind,
-    pub id: c_int,
-    pub start_id: c_int,
-    pub end_id: c_int,
+    pub id: i32,
+    pub start_id: i32,
+    pub end_id: i32,
     pub locked: bool,
-    pub group: c_int,
+    pub group: i32,
     /// The frame, owner of the item (weak: a reference would be a cycle)
     pub frame: glib::WeakRef<gtk::Widget>,
     pub content: Option<gtk::Widget>,
@@ -100,19 +99,19 @@ pub struct CanvasItem {
     pub shape_type: ShapeKind,
     pub stroke_color: String,
     pub fill_style: ShapeFill,
-    pub stroke_width: c_int,
+    pub stroke_width: i32,
     pub rough: bool,
     pub points: Vec<crate::canvas::canvas_doc::CanvasPoint>,
-    pub active_point: c_int,
+    pub active_point: i32,
     pub label: Option<gtk::TextView>,
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     pub angle: f64,
     pub aspect: f64,
-    pub pending: c_uint,
-    pub insert_styles: c_uint,
+    pub pending: u32,
+    pub insert_styles: u32,
     /// The note's directory, where a picture is read
     pub dir: Option<PathBuf>,
     /// Called when the block's content changes
@@ -213,19 +212,19 @@ pub struct CanvasDrag {
     /// The block moved, resized or turned, or the line whose point moves
     pub item: Option<CanvasItemRef>,
     pub resize: bool,
-    pub sx: c_int,
-    pub sy: c_int,
+    pub sx: i32,
+    pub sy: i32,
     pub rotate: bool,
     pub angle: f64,
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     /// The page state at the press, for the undo history
     pub before: Option<String>,
     pub group: Vec<CanvasItemRef>,
     pub starts: Vec<crate::canvas::canvas_geometry::CanvasRect>,
-    pub point: c_int,
+    pub point: i32,
     pub points: Option<Vec<crate::canvas::canvas_doc::CanvasPoint>>,
     pub point_added: bool,
     pub press_taken: bool,
@@ -250,7 +249,7 @@ pub struct CanvasPage {
     pub dir: RefCell<Option<PathBuf>>,
     pub snap_grid: Cell<bool>,
     pub save_source: RefCell<Option<glib::SourceId>>,
-    pub generation: Cell<c_uint>,
+    pub generation: Cell<u32>,
     pub dirty: Cell<bool>,
     pub loading: Cell<bool>,
     pub closed: Cell<bool>,

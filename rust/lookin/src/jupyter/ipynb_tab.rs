@@ -26,11 +26,10 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const MAX_NOTEBOOK_BYTES: u64 = 64 * 1024 * 1024;
-const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 
 static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -138,7 +137,7 @@ pub fn ipynb_tab_set_status(t: &IpynbTab, text: &str, error: bool) {
 
 /// The count of cells (and of those selected) and the kernel's name shown
 pub fn ipynb_tab_update_info(t: &IpynbTab) {
-    let n = t.doc.borrow().n_cells() as c_uint;
+    let n = t.doc.borrow().n_cells() as u32;
     let selected = ipynb_select_count(t);
     let mut cells = crate::glib::printf_u(&ntr("%u cell", "%u cells", n as u64), &[n]);
     if selected > 1 {
@@ -156,8 +155,8 @@ pub fn ipynb_tab_update_info(t: &IpynbTab) {
 
 // --- Keys ---
 
-fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn key(k: i32) -> u32 {
+    k as u32
 }
 
 fn tagbar_has_focus(t: &IpynbTab) -> bool {
@@ -316,15 +315,15 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     let text = gtk4::Label::new(Some(&name));
     t.label_text.put(&text);
     text.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    text.set_max_width_chars(IPYNB_TAB_MAX_CHARS as c_int);
+    text.set_max_width_chars(IPYNB_TAB_MAX_CHARS as i32);
     // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
-    text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as c_int);
+    text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
     bx.append(&text);
     let shown = t.path.string().map(|p| path_display(t.app(), &p));
     bx.set_tooltip_text(shown.as_deref());
 
     let mclick = gtk4::GestureClick::new();
-    mclick.set_button(gdk::GDK_BUTTON_MIDDLE as c_uint);
+    mclick.set_button(gdk::GDK_BUTTON_MIDDLE as u32);
     let weak = t.weak();
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -335,7 +334,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     });
     bx.add_controller(mclick);
     let rclick = gtk4::GestureClick::new();
-    rclick.set_button(gdk::GDK_BUTTON_SECONDARY as c_uint);
+    rclick.set_button(gdk::GDK_BUTTON_SECONDARY as u32);
     let weak = t.weak();
     rclick.connect_pressed(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -520,7 +519,7 @@ pub fn ipynb_tab_new_untitled(app: App, nb: &gtk4::Notebook) {
     };
     // Named as Jupyter names them: the first name no tab and no file has
     let open = tabs(app);
-    let mut n: c_uint = 0;
+    let mut n: u32 = 0;
     let name = loop {
         let name = if n == 0 { "Untitled.ipynb".to_string() } else { format!("Untitled{n}.ipynb") };
         let path = crate::glib::build_filename(&dir, name.as_bytes());
@@ -579,7 +578,7 @@ pub fn ipynb_tab_close_shown(app: App) -> bool {
 
 pub fn ipynb_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(nb) = app_notebook(app) else { return };
-    let mut i = nb.n_pages() as c_int - 1;
+    let mut i = nb.n_pages() as i32 - 1;
     while i >= 0 {
         if let Some(page) = nb.nth_page(Some(i as u32)).filter(|p| tab_of_widget(p).is_some()) {
             // The workspace keeps a reference on the page

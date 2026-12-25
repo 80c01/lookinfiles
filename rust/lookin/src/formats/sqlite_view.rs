@@ -8,11 +8,11 @@
 use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::{DocWriter, TableView};
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 
 /// The header of an SQLite file
 pub struct SqliteHeader {
-    pub page_size: c_uint,
+    pub page_size: u32,
     pub page_count: u64,
     pub encoding: &'static CStr,
     pub user_version: u32,
@@ -30,7 +30,7 @@ pub fn sqlite_view_read_header(head: &[u8]) -> Option<SqliteHeader> {
     if head.len() < 100 || &head[..16] != b"SQLite format 3\0" {
         return None;
     }
-    let page = ((head[16] as c_uint) << 8) | head[17] as c_uint;
+    let page = ((head[16] as u32) << 8) | head[17] as u32;
     let encoding: &CStr = match be32(&head[56..]) {
         2 => c"UTF-16le",
         3 => c"UTF-16be",
@@ -83,15 +83,15 @@ mod sqlite {
     use gtk4::prelude::CancellableExt;
     use rusqlite::types::ValueRef;
     use rusqlite::{Connection, OpenFlags};
-    use std::ffi::{c_int, CStr};
+    use std::ffi::CStr;
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Arc;
 
-    pub const SQLITE_BLOB: c_int = 4;
-    pub const SQLITE_NULL: c_int = 5;
-    const SQLITE_INTEGER: c_int = 1;
-    const SQLITE_FLOAT: c_int = 2;
-    const SQLITE_TEXT: c_int = 3;
+    pub const SQLITE_BLOB: i32 = 4;
+    pub const SQLITE_NULL: i32 = 5;
+    const SQLITE_INTEGER: i32 = 1;
+    const SQLITE_FLOAT: i32 = 2;
+    const SQLITE_TEXT: i32 = 3;
 
     /// The monotonic clock of GLib, in microseconds
     pub fn monotonic_time() -> i64 {
@@ -174,8 +174,8 @@ mod sqlite {
     }
 
     impl Statement<'_> {
-        pub fn column_count(&self) -> c_int {
-            self.st.column_count() as c_int
+        pub fn column_count(&self) -> i32 {
+            self.st.column_count() as i32
         }
 
         /// Each row in turn, until the last one or an error
@@ -206,11 +206,11 @@ mod sqlite {
     }
 
     impl Row<'_> {
-        fn value(&self, col: c_int) -> Option<ValueRef<'_>> {
+        fn value(&self, col: i32) -> Option<ValueRef<'_>> {
             self.0.get_ref(col as usize).ok()
         }
 
-        pub fn column_type(&self, col: c_int) -> c_int {
+        pub fn column_type(&self, col: i32) -> i32 {
             match self.value(col) {
                 Some(ValueRef::Integer(_)) => SQLITE_INTEGER,
                 Some(ValueRef::Real(_)) => SQLITE_FLOAT,
@@ -220,17 +220,17 @@ mod sqlite {
             }
         }
 
-        pub fn column_bytes(&self, col: c_int) -> c_int {
+        pub fn column_bytes(&self, col: i32) -> i32 {
             match self.value(col) {
-                Some(ValueRef::Text(b) | ValueRef::Blob(b)) => b.len() as c_int,
-                Some(ValueRef::Integer(i)) => i.to_string().len() as c_int,
-                Some(ValueRef::Real(r)) => real_text(r).len() as c_int,
+                Some(ValueRef::Text(b) | ValueRef::Blob(b)) => b.len() as i32,
+                Some(ValueRef::Integer(i)) => i.to_string().len() as i32,
+                Some(ValueRef::Real(r)) => real_text(r).len() as i32,
                 _ => 0,
             }
         }
 
         /// The value of a number
-        pub fn number(&self, col: c_int) -> Option<f64> {
+        pub fn number(&self, col: i32) -> Option<f64> {
             match self.value(col)? {
                 ValueRef::Integer(i) => Some(i as f64),
                 ValueRef::Real(r) => Some(r),
@@ -239,7 +239,7 @@ mod sqlite {
         }
 
         /// The first max bytes of a text
-        pub fn text_start(&self, col: c_int, max: usize) -> Option<Vec<u8>> {
+        pub fn text_start(&self, col: i32, max: usize) -> Option<Vec<u8>> {
             match self.value(col)? {
                 ValueRef::Text(b) => Some(crate::glib::until_nul(&b[..b.len().min(max)]).to_vec()),
                 _ => self.text(col),
@@ -248,7 +248,7 @@ mod sqlite {
 
         /// The text of a cell as sqlite3_column_text() gives it, up to a
         /// NUL (None for NULL)
-        pub fn text(&self, col: c_int) -> Option<Vec<u8>> {
+        pub fn text(&self, col: i32) -> Option<Vec<u8>> {
             let t = match self.value(col)? {
                 ValueRef::Null => return None,
                 ValueRef::Integer(i) => i.to_string().into_bytes(),
@@ -258,7 +258,7 @@ mod sqlite {
             Some(crate::glib::until_nul(&t).to_vec())
         }
 
-        pub fn int64(&self, col: c_int) -> i64 {
+        pub fn int64(&self, col: i32) -> i64 {
             match self.value(col) {
                 Some(ValueRef::Integer(i)) => i,
                 Some(ValueRef::Real(r)) => r as i64,
@@ -278,13 +278,12 @@ mod database {
     use crate::preview::preview_doc::PreviewStyle;
     use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
     use gtk4::gio::{self, IOErrorEnum};
-    use std::ffi::{c_int, c_uint};
 
     /// Queries stop after this long (a count(*) on a huge table)
     const QUERY_BUDGET_US: i64 = 60 * 1000;
     /// All the tables together, read whole to sort or filter them
     const WHOLE_BUDGET_US: i64 = 5 * 1000 * 1000;
-    const MAX_COLS: c_int = 100;
+    const MAX_COLS: i32 = 100;
     /// Bytes kept of a cell, more than the table shows
     const CELL_BYTES: usize = 400;
 
@@ -328,7 +327,7 @@ mod database {
 
     /// Text of a result cell, its first max bytes: blobs and NULLs named, long
     /// text cut by the table
-    fn cell_text(row: &Row, col: c_int, max: usize) -> Vec<u8> {
+    fn cell_text(row: &Row, col: i32, max: usize) -> Vec<u8> {
         match row.column_type(col) {
             SQLITE_NULL => b"NULL".to_vec(),
             SQLITE_BLOB => [&b"<blob "[..], &glib::format_size(row.column_bytes(col) as u64), b">"].concat(),
@@ -382,7 +381,7 @@ mod database {
         whole_deadline: i64,
     ) -> Result<TableRows, Vec<u8>> {
         let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
-        let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as c_int);
+        let sort = view.and_then(|v| v.sort(index)).map(|s| s.column as i32);
         let mut sql = [&b"SELECT * FROM "[..], &quote_ident(table)].concat();
         let mut deadline = monotonic_time() + QUERY_BUDGET_US;
         if filtered || sort.is_some() {
@@ -442,7 +441,7 @@ mod database {
             return;
         }
         let n_cols = t.columns.len().min(MAX_COLS as usize);
-        let mut table = DocTable::new(n_cols.max(1) as c_uint);
+        let mut table = DocTable::new(n_cols.max(1) as u32);
         table.set_header(&t.columns[..n_cols]);
         table.set_sortable(index, sort);
         for cells in &t.rows {
@@ -450,7 +449,7 @@ mod database {
         }
         doc.add_table(&table);
         if t.found > limit as u64 {
-            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as c_uint]));
+            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as u32]));
         }
         if t.columns.len() > n_cols {
             doc.note(tr("Showing the first 100 columns.").as_bytes());

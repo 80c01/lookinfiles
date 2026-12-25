@@ -8,7 +8,6 @@ use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::{md_source_line, md_source_offset};
 use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "rich_parse",
@@ -37,7 +36,7 @@ fn html() {
 
 fn parse_org(
     org: &str,
-    folded: Option<&std::collections::HashSet<c_int>>,
+    folded: Option<&std::collections::HashSet<i32>>,
     global: OrgVisibility,
 ) -> (Out, Vec<OrgLineInfo>) {
     let (out, lines) = org_render_parse(org.as_bytes(), None, false, None, 0, folded, global);
@@ -64,7 +63,7 @@ fn org_lines() {
     for (i, f) in expected_files.iter().enumerate() {
         let info = &lines[i];
         assert_eq!(info.file_line, *f);
-        assert!(info.buffer_line < shown.len() as c_int);
+        assert!(info.buffer_line < shown.len() as i32);
     }
     // Each file line starts where it is shown (the editor's line in the
     // preview)

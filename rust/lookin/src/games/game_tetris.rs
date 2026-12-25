@@ -21,7 +21,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const TET_COLS: usize = 10;
@@ -275,7 +274,7 @@ fn tet_tick(tab: &TetrisTab) {
 }
 
 fn tet_draw_block(cr: &cairo::Context, x: f32, y: f32, size: f32, role: usize, ghost: bool) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     if ghost {
         cr.set_source_rgba(r, g, b, 0.35);
         cr.rectangle((x + 2.0) as f64, (y + 2.0) as f64, (size - 4.0) as f64, (size - 4.0) as f64);
@@ -301,7 +300,7 @@ fn tet_draw_block(cr: &cairo::Context, x: f32, y: f32, size: f32, role: usize, g
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
@@ -323,7 +322,7 @@ fn draw_side_piece(cr: &cairo::Context, piece: i32, bx: f32, by: f32, block: f32
     }
 }
 
-fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();

@@ -23,7 +23,6 @@ use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -121,12 +120,12 @@ fn header_of(w: &World, i: u32) -> Widget {
     nb_of(w).tab_label(&page(w, i)).expect("a header")
 }
 
-fn help_key(app: App, keyval: c_int, state: c_uint) -> bool {
+fn help_key(app: App, keyval: i32, state: u32) -> bool {
     let keyval = key_of(keyval);
     games_check_help_key(app, keyval, gtk4::gdk::ModifierType::from_bits_truncate(state))
 }
 
-fn keys(app: App, list: &[c_int]) -> bool {
+fn keys(app: App, list: &[i32]) -> bool {
     let mut done = false;
     for k in list {
         done = help_key(app, *k, 0);
@@ -134,11 +133,11 @@ fn keys(app: App, list: &[c_int]) -> bool {
     done
 }
 
-fn child(row: &RowObj, i: c_uint) -> RowObj {
+fn child(row: &RowObj, i: u32) -> RowObj {
     row.child(i).expect("a child")
 }
 
-fn n_children(row: &RowObj) -> c_uint {
+fn n_children(row: &RowObj) -> u32 {
     row.n_children()
 }
 
@@ -156,7 +155,7 @@ fn rows() {
         "game:zork",
     ];
     for (i, p) in PATHS.iter().enumerate() {
-        assert_eq!(child(&root, i as c_uint).path(), *p);
+        assert_eq!(child(&root, i as u32).path(), *p);
     }
     let pacman = &child(&root, 0);
     assert_eq!(pacman.type_name(), "game");
@@ -212,7 +211,7 @@ fn summary() {
     assert_eq!(summary_of(&o), "Game: Mystery\nPress Enter to play!\n");
 }
 
-const SEQ_AB: [c_int; 11] = [
+const SEQ_AB: [i32; 11] = [
     gdk::GDK_KEY_Up,
     gdk::GDK_KEY_k,
     gdk::GDK_KEY_Down,
@@ -225,7 +224,7 @@ const SEQ_AB: [c_int; 11] = [
     gdk::GDK_KEY_B,
     gdk::GDK_KEY_Return,
 ];
-const SEQ_BA: [c_int; 11] = [
+const SEQ_BA: [i32; 11] = [
     gdk::GDK_KEY_KP_Up,
     gdk::GDK_KEY_Up,
     gdk::GDK_KEY_KP_Down,
@@ -362,7 +361,7 @@ fn launch() {
     assert_eq!(tab_title(&w, 2), "Zork");
     let header = header_of(&w, 2);
     assert_eq!(controllers::<gtk4::EventController>(&header).len(), 1);
-    release(&click_of(&header, gdk::GDK_BUTTON_MIDDLE as c_int), 1, 5.0, 5.0);
+    release(&click_of(&header, gdk::GDK_BUTTON_MIDDLE), 1, 5.0, 5.0);
     assert_eq!(n_pages(nb), 2);
     world_free(&w);
 }

@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::vim::vim_engine::{VimEngine, VimHost};
 use lookin::vim::vim_engine_goto::file_name_at;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -48,7 +47,7 @@ fn changes() {
 
 fn names() {
     let at = |line: &str, col| file_name_at(line, col).map(|(f, n)| (f, n.unwrap_or(0)));
-    let is = |f: &str, n: c_int| Some((f.to_string(), n));
+    let is = |f: &str, n: i32| Some((f.to_string(), n));
     assert_eq!(at("see src/a.c.", 6), is("src/a.c", 0));
     assert_eq!(at("see src/a.c:12:5: error", 4), is("src/a.c", 12));
     assert_eq!(at("#include <b/c.h>", 9), is("b/c.h", 0));
@@ -60,7 +59,7 @@ fn names() {
 
 #[derive(Default)]
 struct Files {
-    opened: RefCell<Vec<(String, Option<c_int>)>>,
+    opened: RefCell<Vec<(String, Option<i32>)>>,
     messages: RefCell<Vec<String>>,
 }
 
@@ -68,7 +67,7 @@ impl VimHost for Files {
     fn file_name(&self) -> Option<Vec<u8>> {
         Some(b"/d/now".to_vec())
     }
-    fn open_file(&self, name: &[u8], line: Option<c_int>) -> bool {
+    fn open_file(&self, name: &[u8], line: Option<i32>) -> bool {
         self.opened.borrow_mut().push((String::from_utf8_lossy(name).into_owned(), line));
         name != b"none"
     }
@@ -81,7 +80,7 @@ fn files() {
     let host = Rc::new(Files::default());
     let e = VimEngine::new(&buffer("|a.c:3 none"), Some(host.clone()));
     type_keys(&e, "gfgF$gf");
-    let opened = |l: &[(&str, Option<c_int>)]| {
+    let opened = |l: &[(&str, Option<i32>)]| {
         assert_eq!(host.opened.take(), l.iter().map(|(n, l)| (n.to_string(), *l)).collect::<Vec<_>>());
     };
     opened(&[("a.c", None), ("a.c", Some(3)), ("none", None)]);

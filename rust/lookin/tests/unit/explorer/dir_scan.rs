@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::core::view_modes::SortMode;
 use lookin::explorer::dir_scan::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -92,7 +91,7 @@ fn entry(name: &std::ffi::CStr, is_dir: bool, mtime: i64, size: i64) -> DirScanE
     DirScanEntry::new(name.to_bytes(), is_dir, mtime, size)
 }
 
-fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> c_int {
+fn compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> i32 {
     dir_scan_compare(a, b, sort)
 }
 

@@ -23,7 +23,6 @@ use lookin::jupyter::ipynb_save::{
 use lookin::jupyter::ipynb_tab_private::{IpynbTab, IPYNB_TAB_MAX_CHARS};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -47,7 +46,7 @@ thread_local! {
     static OTHER_WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     static DIALOG_WIN: RefCell<Option<Window>> = const { RefCell::new(None) };
     /// the answers left: (typed in the entry, or None; response, 0: dismissed)
-    static ANSWERS: RefCell<Option<Vec<(Option<&'static str>, c_int)>>> = const { RefCell::new(None) };
+    static ANSWERS: RefCell<Option<Vec<(Option<&'static str>, i32)>>> = const { RefCell::new(None) };
     /// "[entry text|error label]" of each dialog
     static SEEN: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -102,7 +101,7 @@ fn drive() {
     }
 }
 
-fn drive_with(list: &[(Option<&'static str>, c_int)]) -> SourceId {
+fn drive_with(list: &[(Option<&'static str>, i32)]) -> SourceId {
     ANSWERS.set(Some(list.to_vec()));
     SEEN.with_borrow_mut(String::clear);
     glib::timeout_add_local(Duration::from_millis(5), || {
@@ -276,7 +275,7 @@ fn save_as() {
     assert!(ipynb_save_as(&t));
     drive_end(id);
     assert_eq!(t.name.string().as_deref(), Some("A notebook with a long name.IPYNB"));
-    assert_eq!(t.label_text.w().width_chars(), IPYNB_TAB_MAX_CHARS as c_int);
+    assert_eq!(t.label_text.w().width_chars(), IPYNB_TAB_MAX_CHARS as i32);
     assert_page_file(&t, "A notebook with a long name.IPYNB");
     assert_calls("status(Saved,0)");
     // Dismissed (Escape); a closed tab or none: nothing asked

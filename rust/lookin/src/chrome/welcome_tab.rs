@@ -16,7 +16,7 @@ use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-welcome-tab";
@@ -156,8 +156,8 @@ fn fill_keys(st: &WelcomeTab, mode: usize) {
         let key = gtk::Label::new(Some(k.keys[mode]));
         key.add_css_class("welcome-key");
         key.set_halign(gtk::Align::Start);
-        st.keys.attach(&key, 0, i as c_int, 1, 1);
-        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as c_int, 1, 1);
+        st.keys.attach(&key, 0, i as i32, 1, 1);
+        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as i32, 1, 1);
     }
 }
 
@@ -232,7 +232,7 @@ fn howto_grid(body: &gtk::Box) -> gtk::Grid {
     grid
 }
 
-fn howto_row(grid: &gtk::Grid, row: c_int, picture: &impl IsA<gtk::Widget>, text: &str) {
+fn howto_row(grid: &gtk::Grid, row: i32, picture: &impl IsA<gtk::Widget>, text: &str) {
     grid.attach(picture, 0, row, 1, 1);
     let label = text_label(Some(text), "welcome-text");
     label.set_valign(gtk::Align::Center);

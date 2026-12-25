@@ -27,11 +27,11 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::rc::Weak;
 
-const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
+const ACTIONS_MAX: u32 = 9; // listed: 1-9 apply them
 
 /// Where a request came from: the tab told how it went
 #[derive(Clone)]
@@ -69,7 +69,7 @@ impl Job {
 
 /// The indentation of a text: tabs when a line of its start is indented
 /// with one, else spaces (4); and the width
-pub fn code_actions_indent_spaces(buffer: Option<&gtk4::TextBuffer>) -> (bool, c_int) {
+pub fn code_actions_indent_spaces(buffer: Option<&gtk4::TextBuffer>) -> (bool, i32) {
     let mut spaces = true;
     if let Some(buffer) = buffer {
         for l in 0..buffer.line_count().min(400) {
@@ -169,7 +169,7 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     from.say(&cstring(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
     if let Some(edit) = &action.edit {
         let told = from.clone();
-        let done = Box::new(move |_app, _edits, _files, failed: c_uint| {
+        let done = Box::new(move |_app, _edits, _files, failed: u32| {
             if failed > 0 {
                 let format = ntr("%u file could not be changed", "%u files could not be changed", failed as u64);
                 told.say(&cstring(&printf(&format, &[Arg::U(failed)])));
@@ -186,7 +186,7 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     }
 }
 
-fn choose(m: &Menu, index: c_uint) {
+fn choose(m: &Menu, index: u32) {
     let Some(a) = m.actions.get(index as usize) else { return };
     let j = m.job.clone();
     if let Some(disabled) = &a.disabled {
@@ -230,7 +230,7 @@ fn cursor_rect(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, container: &gtk
     let r = view.iter_location(&it);
     let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
     let p = view.compute_point(container, &gtk4::graphene::Point::new(wx as f32, wy as f32))?;
-    Some(gdk::Rectangle::new(p.x() as c_int, p.y() as c_int, r.width().max(1), r.height().max(1)))
+    Some(gdk::Rectangle::new(p.x() as i32, p.y() as i32, r.width().max(1), r.height().max(1)))
 }
 
 fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
@@ -280,7 +280,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
         btn.connect_clicked(glib::clone!(
             #[strong]
             m,
-            move |_| choose(&m, i as c_uint)
+            move |_| choose(&m, i as u32)
         ));
         bx.append(&btn);
     }

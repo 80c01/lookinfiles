@@ -43,7 +43,7 @@ use gtk4::gio;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,7 +52,7 @@ const PAGE_KEY: &str = "lookin-deep-search-tab";
 /// results and counters shown again while the search runs
 const TICK_MS: u64 = 200;
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// The state of the Deep Search page, kept on the page (it goes with it)
 pub(crate) struct DeepSearchTab {
@@ -394,7 +394,7 @@ fn on_reveal(app: App, path: &CStr) {
     }
 }
 
-fn on_open(app: App, path: &CStr, line: c_int, column: c_int) {
+fn on_open(app: App, path: &CStr, line: i32, column: i32) {
     if editor_goto(app, path.to_bytes(), line, column).is_none() {
         on_reveal(app, path);
     }

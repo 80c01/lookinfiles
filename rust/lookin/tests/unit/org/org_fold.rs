@@ -14,7 +14,6 @@ use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_
 use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_fold",
@@ -24,10 +23,10 @@ pub const SUITE: Suite = Suite {
 };
 
 thread_local! {
-    static STALE: Cell<c_int> = const { Cell::new(0) };
+    static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
-fn stale() -> c_int {
+fn stale() -> i32 {
     STALE.get()
 }
 
@@ -45,7 +44,7 @@ fn new_app(path: Option<&str>) -> App {
     app
 }
 
-type Lines = Option<HashSet<c_int>>;
+type Lines = Option<HashSet<i32>>;
 
 /// The lines folded by hand (None: no state) and the global state
 fn state(app: App) -> (Lines, OrgVisibility) {
@@ -60,7 +59,7 @@ fn global(app: App) -> OrgVisibility {
     state(app).1
 }
 
-fn toggle_fold(app: App, line: c_int) -> bool {
+fn toggle_fold(app: App, line: i32) -> bool {
     orgmode_toggle_heading_fold(app, line)
 }
 
@@ -72,7 +71,7 @@ fn fold_free(app: App) {
     org_fold_free(app);
 }
 
-fn folded(app: App, line: c_int) -> bool {
+fn folded(app: App, line: i32) -> bool {
     lines(app).is_some_and(|t| t.contains(&line))
 }
 

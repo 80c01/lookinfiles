@@ -8,7 +8,7 @@ use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
 use gtk4::gio::{self, prelude::InetAddressExt};
 use gtk4::glib::ChecksumType;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// Most certificates described in detail (a CA bundle has 140)
 const MAX_DETAILED: u32 = 20;
@@ -41,12 +41,12 @@ pub struct X509Info {
     /// "DNS:x", "IP:192.0.2.1"...
     pub alt_names: Vec<Vec<u8>>,
     /// 1 for a CA, 0 if not, -1 when not said
-    pub is_ca: c_int,
+    pub is_ca: i32,
     pub key_usage: Option<Vec<u8>>,
     pub ext_key_usage: Option<Vec<u8>>,
     pub sha256: Vec<u8>,
     pub sha1: Vec<u8>,
-    pub version: c_uint,
+    pub version: u32,
 }
 
 // --- DER reading ---
@@ -389,7 +389,7 @@ fn parse_extensions(info: &mut X509Info, mut exts: Der) {
             "2.5.29.17" => parse_alt_names(&mut info.alt_names, value),
             "2.5.29.19" => {
                 let ca = value.expect(TAG_SEQUENCE).and_then(|mut bc| bc.expect(TAG_BOOLEAN));
-                info.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as c_int;
+                info.is_ca = ca.is_some_and(|ca| ca.0.len() == 1 && ca.0[0] != 0) as i32;
             }
             "2.5.29.15" => info.key_usage = parse_key_usage(value),
             "2.5.29.37" => info.ext_key_usage = parse_ext_key_usage(value),
@@ -515,7 +515,7 @@ fn field_styled(doc: &mut DocWriter, label: &CStr, value: &[u8], style: PreviewS
 }
 
 /// A format taking one int
-fn printf_d(format: &CStr, n: c_int) -> Vec<u8> {
+fn printf_d(format: &CStr, n: i32) -> Vec<u8> {
     glib::printf(format, &[glib::Arg::D(n)])
 }
 
@@ -533,12 +533,11 @@ fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
         let status = if ago == 0 {
             tr("expired today").into_bytes()
         } else {
-            printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as c_int)
+            printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as i32)
         };
         (status, PreviewStyle::Error)
     } else {
-        let status =
-            printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as c_int);
+        let status = printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as i32);
         (status, if days < 30 { PreviewStyle::Warning } else { PreviewStyle::Success })
     };
     field_styled(doc, &tr("Status"), &status, style);

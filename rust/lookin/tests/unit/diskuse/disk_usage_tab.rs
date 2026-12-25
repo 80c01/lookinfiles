@@ -26,7 +26,6 @@ use lookin::core::app_types::VirtualLayout;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -174,8 +173,8 @@ fn wait_read(page: &Widget) {
 /// it once, at its first width; on a loaded machine a later layout can
 /// change the width after that, and the placement stays
 struct Placed {
-    pos: Cell<c_int>,
-    max: Cell<c_int>,
+    pos: Cell<i32>,
+    max: Cell<i32>,
 }
 
 fn watch_placed(paned: &gtk4::Paned, placed: &Rc<Placed>) {

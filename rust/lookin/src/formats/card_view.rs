@@ -8,7 +8,7 @@ use crate::glib;
 use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
 use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
@@ -230,7 +230,7 @@ fn compare_items(x: &CalItem, y: &CalItem) -> std::cmp::Ordering {
 
 /// A time formatted in the local time zone, with its year and day of the
 /// year (empty and 0 when out of range)
-fn format_time(t: i64, format: &CStr) -> (Vec<u8>, c_int, c_int) {
+fn format_time(t: i64, format: &CStr) -> (Vec<u8>, i32, i32) {
     let Ok(dt) = DateTime::from_unix_local(t) else { return (Vec::new(), 0, 0) };
     let text = format.to_str().ok().and_then(|f| dt.format(f).ok()).map(|t| t.as_bytes().to_vec()).unwrap_or_default();
     (text, dt.year(), dt.day_of_year())

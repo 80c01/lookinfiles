@@ -10,11 +10,10 @@ use crate::core::app_types::Tab;
 use crate::core::view_modes::EditorMode;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// EmacsPrefix
-pub type EmacsPrefix = c_int;
+pub type EmacsPrefix = i32;
 pub const EMACS_PREFIX_NONE: EmacsPrefix = 0;
 pub const EMACS_PREFIX_CTRL_X: EmacsPrefix = 1;
 pub const EMACS_PREFIX_META_G: EmacsPrefix = 2;
@@ -23,7 +22,7 @@ pub const EMACS_PREFIX_CTRL_X_R: EmacsPrefix = 5; // rectangles and registers
 pub const EMACS_PREFIX_READ: EmacsPrefix = 4; // a command waits for a character (M-z, quoted-insert)
 
 /// EmacsMiniMode
-pub type EmacsMiniMode = c_int;
+pub type EmacsMiniMode = i32;
 pub const EMACS_MINI_NONE: EmacsMiniMode = 0;
 pub const EMACS_MINI_ISEARCH_FWD: EmacsMiniMode = 1;
 pub const EMACS_MINI_ISEARCH_BWD: EmacsMiniMode = 2;
@@ -36,7 +35,7 @@ pub const EMACS_MINI_CALLBACK: EmacsMiniMode = 8;
 pub const EMACS_MINI_QUERY: EmacsMiniMode = 9; // M-%: a match shown, each key an answer
 
 /// OrgPrefix
-pub type OrgPrefix = c_int;
+pub type OrgPrefix = i32;
 pub const ORG_PREFIX_NONE: OrgPrefix = 0;
 pub const ORG_PREFIX_C_C: OrgPrefix = 1;
 pub const ORG_PREFIX_C_C_C_X: OrgPrefix = 2;
@@ -51,10 +50,10 @@ pub use crate::vim::vim_engine::VimEngine;
 
 /// One step of the incremental search, for DEL (emacs_is_steps)
 pub struct EmacsIsearchStep {
-    pub base: c_int,
+    pub base: i32,
     pub query: String,
-    pub ms: c_int,
-    pub me: c_int,
+    pub ms: i32,
+    pub me: i32,
     pub has: bool,
     pub failing: bool,
     pub wrapped: bool,
@@ -84,9 +83,9 @@ pub struct EditorModeState {
     pub np_goto_bar: Option<gtk4::Box>,
     pub np_goto_entry: Option<gtk4::Entry>,
     pub np_chord_k: bool,
-    pub np_ms: c_int,
-    pub np_me: c_int,
-    pub np_origin: c_int,
+    pub np_ms: i32,
+    pub np_me: i32,
+    pub np_origin: i32,
     pub np_setting: bool,
     pub np_replacing: bool,
 
@@ -111,12 +110,12 @@ pub struct EditorModeState {
     pub emacs_last_search: Option<String>,
     pub emacs_last_regexp: Option<String>, // of C-M-s
     pub emacs_is_regexp: bool,
-    pub emacs_is_base: c_int, // where an expression is looked for from, typed further
+    pub emacs_is_base: i32, // where an expression is looked for from, typed further
     pub emacs_qr_find: Option<String>,
     pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
-    pub emacs_is_origin: c_int,
-    pub emacs_is_ms: c_int,
-    pub emacs_is_me: c_int,
+    pub emacs_is_origin: i32,
+    pub emacs_is_ms: i32,
+    pub emacs_is_me: i32,
     pub emacs_is_has: bool,
     pub emacs_is_failing: bool,
     pub emacs_is_wrapped: bool,
@@ -125,15 +124,15 @@ pub struct EditorModeState {
     pub emacs_block_on: bool,
     pub emacs_block_eol: Option<gtk4::Widget>,
     pub emacs_block_view: Option<gtk4::glib::WeakRef<gtk4::Widget>>, // forgotten when the view goes
-    pub emacs_block_tick: c_uint,
-    pub emacs_block_frames: c_int,
+    pub emacs_block_tick: u32,
+    pub emacs_block_frames: i32,
     pub emacs_prompt_cb: EmacsPromptFunc,
     pub emacs_prompt_data: Option<String>,
     pub emacs_completions: Option<Vec<String>>,
     pub emacs_complete_word: bool,
     pub emacs_universal_arg: bool,
     pub emacs_last_set_mark: bool,
-    pub emacs_recenter_step: c_int,
+    pub emacs_recenter_step: i32,
     pub emacs_auto_revert: bool,
 
     // --- Org-mode (editor_org.c) ---
@@ -163,8 +162,8 @@ pub struct EditorModeState {
     pub vim_wild: Option<Vec<Vec<u8>>>,
     pub vim_wild_orig: Option<Vec<u8>>,
     pub vim_wild_at: usize,
-    pub vim_wild_index: c_int,
-    pub vim_wild_first: c_int,
+    pub vim_wild_index: i32,
+    pub vim_wild_first: i32,
     pub vim_cursor_placed: bool,
     pub diag_shown: bool,
 }

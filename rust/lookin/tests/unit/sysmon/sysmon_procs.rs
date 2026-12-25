@@ -16,7 +16,7 @@ use lookin::sysmon::sysmon_procs::{
     sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size,
     sysmon_procs_update, sysmon_procs_view,
 };
-use std::ffi::{c_char, c_uint};
+use std::ffi::c_char;
 
 pub const SUITE: Suite = Suite {
     name: "sysmon_procs",
@@ -89,11 +89,11 @@ fn rows(procs: &Widget) -> String {
     s
 }
 
-fn counts(procs: &Widget) -> (c_uint, c_uint) {
+fn counts(procs: &Widget) -> (u32, u32) {
     sysmon_procs_counts(procs)
 }
 
-fn shown(procs: &Widget) -> c_uint {
+fn shown(procs: &Widget) -> u32 {
     counts(procs).0
 }
 

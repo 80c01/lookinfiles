@@ -7,7 +7,7 @@
 
 use crate::gettext::ctr_static_cstr;
 use crate::glib;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// The language of a source file
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -121,8 +121,8 @@ pub struct CodeSymbol {
     pub name: CString,
     pub kind: SymbolKind,
     pub declaration: bool, // prototype, extern variable, forward declaration
-    pub line: c_int,       // 0-based
-    pub column: c_int,     // byte index of the name in its line
+    pub line: i32,         // 0-based
+    pub column: i32,       // byte index of the name in its line
     pub text: CString,     // the source line, trimmed, valid UTF-8
     pub signature: Option<CString>,
 }
@@ -134,8 +134,8 @@ impl CodeSymbol {
         name: &[u8],
         kind: SymbolKind,
         declaration: bool,
-        line: c_int,
-        column: c_int,
+        line: i32,
+        column: i32,
         line_text: &[u8],
     ) -> CodeSymbol {
         let mut raw = glib::make_valid(glib::until_nul(line_text));
@@ -368,7 +368,7 @@ pub fn code_symbol_kind_name(kind: SymbolKind) -> &'static CStr {
 }
 
 /// kind is in the set kinds (one bit each; 0: every kind)
-pub fn code_symbol_kind_in(kind: SymbolKind, kinds: c_uint) -> bool {
+pub fn code_symbol_kind_in(kind: SymbolKind, kinds: u32) -> bool {
     kinds == 0 || kinds & (1 << kind as u32) != 0
 }
 
@@ -474,12 +474,12 @@ fn word_at(line: &[u8], index: usize, lang: CodeLang) -> Option<(usize, usize)> 
 
 /// The identifier at byte index in line (or ending just before it): its
 /// byte range
-pub fn code_word_at(line: &[u8], index: c_int, lang: CodeLang) -> Option<(c_int, c_int)> {
+pub fn code_word_at(line: &[u8], index: i32, lang: CodeLang) -> Option<(i32, i32)> {
     if index < 0 || index as usize > line.len() {
         return None;
     }
     let (s, e) = word_at(line, index as usize, lang)?;
-    Some((s as c_int, e as c_int))
+    Some((s as i32, e as i32))
 }
 
 /// Whether text contains word as a whole identifier

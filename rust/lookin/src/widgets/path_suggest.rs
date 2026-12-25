@@ -14,13 +14,12 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 use crate::theme::icons::{file_type_image_update, glyph_image, glyph_image_update, icon_image};
 
 /// Suggestions listed at most
-pub const PATH_SUGGEST_MAX: c_int = 50;
+pub const PATH_SUGGEST_MAX: i32 = 50;
 
 /// What the suggestions of a path offer
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -172,7 +171,7 @@ fn collect_path(
         start_listing(s, dir);
     }
     let Some(entries) = s.entries.borrow().clone() else { return };
-    let mut scored: Vec<(c_int, bool, &Entry, glib::CollationKey)> = entries
+    let mut scored: Vec<(i32, bool, &Entry, glib::CollationKey)> = entries
         .iter()
         .filter_map(|e| {
             let name = e.name.as_bytes();
@@ -415,7 +414,7 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
     let markup = match slash {
         Some(i) if i + 1 < path.len() => {
             let parent: &[u8] = if i == 0 { b"/" } else { &path[..i] };
-            let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int);
+            let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as i32);
             format!(
                 "{}  <span foreground=\"{}\">{}</span>",
                 escape(&path[i + 1..]),

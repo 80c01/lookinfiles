@@ -29,7 +29,6 @@ use crate::widgets::histogram::{
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
@@ -40,39 +39,39 @@ const DATE_GROUPS_MAX: u32 = 24; // bars of the dates at most
 pub struct DeepSearchRange {
     pub min_size: i64,
     pub max_size: i64,
-    pub first_day: c_int,
-    pub last_day: c_int,
+    pub first_day: i32,
+    pub last_day: i32,
 }
 
 /// A bar of the dates
 #[derive(Clone, Copy)]
 struct DateGroup {
-    key: c_int,       // date_bins key
-    first_day: c_int, // 0: no bottom (the oldest years merged)
-    last_day: c_int,
+    key: i32,       // date_bins key
+    first_day: i32, // 0: no bottom (the oldest years merged)
+    last_day: i32,
     tally: DiskTally,
 }
 
 /// What was counted and chosen
 struct State {
     sizes: [DiskTally; DISK_SIZE_COUNT],
-    days: HashMap<c_int, DiskTally>, // day (YYYYMMDD) -> tally
+    days: HashMap<i32, DiskTally>, // day (YYYYMMDD) -> tally
     n_files: u64,
     size: u64,
-    first_day: c_int, // oldest and newest day counted, 0: none
-    last_day: c_int,
+    first_day: i32, // oldest and newest day counted, 0: none
+    last_day: i32,
     dirty: bool,    // counted since the last refresh
     day_start: i64, // the last day met, its times [day_start, day_end)
     day_end: i64,
-    day: c_int,
+    day: i32,
 
     groups: Vec<DateGroup>, // the bars of the dates shown
     unit: DateUnit,
 
-    size_chosen: c_int, // DiskSize, -1: none
+    size_chosen: i32, // DiskSize, -1: none
     date_chosen: bool,
     date_unit: DateUnit, // the bar chosen: its unit and key
-    date_key: c_int,
+    date_key: i32,
 }
 
 struct Inner {
@@ -111,7 +110,7 @@ impl State {
         }
         (0..DISK_SIZE_COUNT)
             .map(|g| {
-                let (label, name) = disk_size_texts(g as c_int);
+                let (label, name) = disk_size_texts(g as i32);
                 let tip = disk_group_tip(name, &self.sizes[g], self.n_files, self.size);
                 HistogramGroup {
                     label: Some(label.to_owned()),
@@ -134,7 +133,7 @@ impl State {
         let end = date_bins_key(self.last_day, self.unit);
         let merged = date_bins_span(start, end, self.unit) > DATE_GROUPS_MAX; // years only
         if merged {
-            start = end - (DATE_GROUPS_MAX as c_int - 1);
+            start = end - (DATE_GROUPS_MAX as i32 - 1);
         }
         let mut key = start;
         while key <= end {
@@ -223,7 +222,7 @@ impl Inner {
     fn on_size_bar(&self, bin: u32) {
         let chosen = {
             let mut st = self.st.borrow_mut();
-            st.size_chosen = if st.size_chosen == bin as c_int { -1 } else { bin as c_int };
+            st.size_chosen = if st.size_chosen == bin as i32 { -1 } else { bin as i32 };
             st.size_chosen
         };
         histogram_select(&self.sizes_chart, chosen);

@@ -8,7 +8,6 @@
 use crate::core::vfs;
 use crate::glib;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -148,7 +147,7 @@ fn not_writable(path: &Path) -> bool {
 
 /// g_file_set_contents_full(), G_FILE_SET_CONTENTS_CONSISTENT, of a file
 /// that exists (refused when it cannot be written) or not
-fn write_local(path: &Path, text: &[u8], exists: bool, mode: c_int) -> Result<(), gtk4::glib::Error> {
+fn write_local(path: &Path, text: &[u8], exists: bool, mode: i32) -> Result<(), gtk4::glib::Error> {
     if exists && not_writable(path) {
         return Err(read_only(&glib::path_bytes(path)));
     }
@@ -181,13 +180,13 @@ fn write_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error> {
     }
     let target: PathBuf = resolve_links(path);
     #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut mode: c_int = 0o666;
+    let mut mode: i32 = 0o666;
     let meta = std::fs::metadata(&target);
     if let Ok(m) = &meta {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            mode = (m.permissions().mode() & 0o7777) as c_int;
+            mode = (m.permissions().mode() & 0o7777) as i32;
         }
         #[cfg(not(unix))]
         let _ = m;

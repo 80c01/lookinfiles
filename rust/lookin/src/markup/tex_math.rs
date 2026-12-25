@@ -12,7 +12,6 @@ use crate::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
     tex_symbol_negated,
 };
-use std::ffi::{c_int, c_uint};
 
 const MAX_DEPTH: i32 = 64;
 
@@ -31,9 +30,9 @@ pub enum NodeKind {
     Box,
 }
 
-const FONT_ITALIC: c_uint = 1;
-const FONT_BOLD: c_uint = 2;
-const FONT_MONO: c_uint = 4;
+const FONT_ITALIC: u32 = 1;
+const FONT_BOLD: u32 = 2;
+const FONT_MONO: u32 = 4;
 /// The look of a fraction
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FracStyle {
@@ -65,7 +64,7 @@ pub enum TableStyle {
 pub struct TexNode {
     pub kind: NodeKind,
     pub cls: MathClass,
-    pub font: c_uint,
+    pub font: u32,
     pub text: Option<Vec<u8>>,
     pub left: Option<Vec<u8>>,
     pub right: Option<Vec<u8>>,
@@ -76,8 +75,8 @@ pub struct TexNode {
     pub items: Vec<Box<TexNode>>,
     /// The rows of a TABLE, cells in each
     pub rows: Vec<Vec<Box<TexNode>>>,
-    pub big: c_int,
-    pub delim: c_int,
+    pub big: i32,
+    pub delim: i32,
     pub limits: Limits,
     /// What an accent draws
     pub accent: Accent,
@@ -111,7 +110,7 @@ fn node_new(kind: NodeKind) -> Box<TexNode> {
     })
 }
 
-fn atom_new(text: &[u8], cls: MathClass, font: c_uint) -> Box<TexNode> {
+fn atom_new(text: &[u8], cls: MathClass, font: u32) -> Box<TexNode> {
     let mut n = node_new(NodeKind::Atom);
     n.text = Some(text.to_vec());
     n.cls = cls;
@@ -184,7 +183,7 @@ fn push_char(out: &mut Vec<u8>, c: u32) {
 
 /// The ASCII letter or digit c in the variant (ℝ for R in \mathbb), into
 /// out; its font
-fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
+fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> u32 {
     let upper = c.is_ascii_uppercase();
     let lower = c.is_ascii_lowercase();
     let digit = c.is_ascii_digit();
@@ -782,7 +781,7 @@ impl Parser {
         if let Some(&(_, v)) = VARIANTS.iter().find(|(n, _)| *n == name) {
             return Some(self.parse_arg_in(v));
         }
-        const TEXTS: &[(&[u8], c_uint)] = &[
+        const TEXTS: &[(&[u8], u32)] = &[
             (b"text", 0),
             (b"textrm", 0),
             (b"textnormal", 0),

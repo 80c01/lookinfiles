@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, c_uint};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Field {
@@ -37,10 +36,10 @@ pub struct ProcQuery {
 pub struct ProcQueryRow<'a> {
     pub name: &'a [u8],
     pub user: &'a [u8],
-    pub pid: c_int,
+    pub pid: i32,
     pub cpu: f64,
     pub rss: u64,
-    pub threads: c_uint,
+    pub threads: u32,
 }
 
 const FIELDS: [(&[u8], Field); 3] = [(b"cpu", Field::Cpu), (b"mem", Field::Mem), (b"threads", Field::Threads)];

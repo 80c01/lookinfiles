@@ -4,7 +4,6 @@
 
 use crate::cmacros::{max, min};
 use std::f64::consts::PI;
-use std::ffi::c_int;
 
 /// The centre, the hole and the rings of a sunburst
 #[derive(Clone, Copy)]
@@ -44,7 +43,7 @@ pub fn sunburst_split(weights: &[f64], a0: f64, a1: f64) -> Vec<f64> {
 
 /// The ring (-1 in the hole) and the angle (0 at the top, clockwise) of
 /// the point (x, y); None outside the rings
-pub fn sunburst_locate(f: &SunburstFrame, x: f64, y: f64) -> Option<(c_int, f64)> {
+pub fn sunburst_locate(f: &SunburstFrame, x: f64, y: f64) -> Option<(i32, f64)> {
     let (dx, dy) = (x - f.cx, y - f.cy);
     let r = (dx * dx + dy * dy).sqrt();
     let mut a = dx.atan2(-dy); // 0 at the top, clockwise
@@ -54,8 +53,8 @@ pub fn sunburst_locate(f: &SunburstFrame, x: f64, y: f64) -> Option<(c_int, f64)
     if r < f.hole {
         return Some((-1, a));
     }
-    let k = ((r - f.hole) / f.ring) as c_int;
-    if k >= f.rings as c_int {
+    let k = ((r - f.hole) / f.ring) as i32;
+    if k >= f.rings as i32 {
         return None;
     }
     Some((k, a))

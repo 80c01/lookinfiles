@@ -21,7 +21,6 @@ use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
 use lookin::preview::preview_doc_view::*;
 use lookin::theme::palette::{palette_color, ROLES};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_doc_view",
@@ -34,8 +33,8 @@ pub const SUITE: Suite = Suite {
 use gtk4::pango::ffi::PANGO_SCALE;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
 }
 
 struct Fixture {
@@ -63,7 +62,7 @@ fn spin_frames(w: &TextView) {
     }
 }
 
-fn setup(width: c_int) -> Fixture {
+fn setup(width: i32) -> Fixture {
     let win = Window::new();
     win.set_default_size(width, 300);
     let view = TextView::new();
@@ -95,11 +94,11 @@ fn tag(f: &Fixture, name: &str) -> TextTag {
     lookup(f, name).expect("a tag")
 }
 
-fn table_size(f: &Fixture) -> c_int {
+fn table_size(f: &Fixture) -> i32 {
     f.buffer.tag_table().size()
 }
 
-fn has_tag(f: &Fixture, offset: c_int, name: &str) -> bool {
+fn has_tag(f: &Fixture, offset: i32, name: &str) -> bool {
     lookup(f, name).is_some_and(|t| f.buffer.iter_at_offset(offset).has_tag(&t))
 }
 
@@ -109,16 +108,16 @@ fn tag_name(t: &TextTag) -> String {
 }
 
 /// The tag named prefix:arg:<background> on offset, or None
-fn find_arg_tag(f: &Fixture, offset: c_int, prefix: &str) -> Option<TextTag> {
+fn find_arg_tag(f: &Fixture, offset: i32, prefix: &str) -> Option<TextTag> {
     f.buffer.iter_at_offset(offset).tags().into_iter().filter(|t| tag_name(t).starts_with(prefix)).last()
 }
 
 #[track_caller]
-fn arg_tag_at(f: &Fixture, offset: c_int, prefix: &str) -> TextTag {
+fn arg_tag_at(f: &Fixture, offset: i32, prefix: &str) -> TextTag {
     find_arg_tag(f, offset, prefix).expect("a tag")
 }
 
-fn get_int(t: &TextTag, name: &str) -> c_int {
+fn get_int(t: &TextTag, name: &str) -> i32 {
     prop(t, name)
 }
 
@@ -126,7 +125,7 @@ fn get_double(t: &TextTag, name: &str) -> f64 {
     prop(t, name)
 }
 
-fn cursor(f: &Fixture) -> c_int {
+fn cursor(f: &Fixture) -> i32 {
     f.buffer.iter_at_mark(&f.buffer.get_insert()).offset()
 }
 
@@ -134,12 +133,12 @@ fn text(f: &Fixture) -> String {
     buffer_text(&f.buffer, true)
 }
 
-fn png_bytes(w: c_int, h: c_int) -> Bytes {
+fn png_bytes(w: i32, h: i32) -> Bytes {
     Bytes::from_owned(pixbuf(w, h, true, 0x336699ff).save_to_bufferv("png", &[]).expect("a PNG"))
 }
 
 /// Width of the paintable at offset, or -1
-fn paintable_width(f: &Fixture, offset: c_int) -> c_int {
+fn paintable_width(f: &Fixture, offset: i32) -> i32 {
     f.buffer.iter_at_offset(offset).paintable().map_or(-1, |p| p.intrinsic_width())
 }
 
@@ -147,15 +146,15 @@ fn append(doc: &mut PreviewDoc, style: PreviewStyle, t: &str) {
     doc.append_styled(style, t.as_bytes());
 }
 
-fn arg_span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: PreviewStyle, arg: &str) {
+fn arg_span(doc: &mut PreviewDoc, start: i32, end: i32, style: PreviewStyle, arg: &str) {
     doc.add_arg_span(start, end, style, arg.as_bytes());
 }
 
-fn span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: PreviewStyle) {
+fn span(doc: &mut PreviewDoc, start: i32, end: i32, style: PreviewStyle) {
     doc.add_span(start, end, style);
 }
 
-fn image(doc: &mut PreviewDoc, bytes: &Bytes, max: c_int) {
+fn image(doc: &mut PreviewDoc, bytes: &Bytes, max: i32) {
     doc.add_image(bytes, max);
 }
 
@@ -323,7 +322,7 @@ fn images() {
     span(&mut doc, 0, 1, PreviewStyle::Italic);
     doc.image_zoom = 0.5;
     show(&f, &doc, None, None, 0);
-    let zoomed = (avail as f64 * 0.5) as c_int;
+    let zoomed = (avail as f64 * 0.5) as i32;
     assert_eq!(paintable_width(&f, 1), zoomed);
     assert_eq!(paintable_width(&f, 2), 100);
     assert_eq!(paintable_width(&f, 3), 40);
@@ -378,7 +377,7 @@ fn keep_top(f: &Fixture, path: &str) {
 }
 
 /// keep_top(), with the offset kept as after a scroll to it
-fn keep_top_at(f: &Fixture, path: &str, offset: c_int) {
+fn keep_top_at(f: &Fixture, path: &str, offset: i32) {
     keep_top(f, path);
     preview_doc_set_kept_top(&f.buffer, path.as_bytes(), offset);
 }

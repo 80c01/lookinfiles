@@ -72,10 +72,9 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 
 /// G_FILE_TEST_IS_DIR
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
 /// The preview's text view
@@ -84,7 +83,7 @@ fn text_view_of(app: App) -> gtk4::TextView {
 }
 
 /// Scroll the viewer by lines (of the height of its first line)
-pub fn viewer_scroll_lines(app: App, lines: c_int) {
+pub fn viewer_scroll_lines(app: App, lines: i32) {
     let view = text_view_of(app);
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
@@ -93,7 +92,7 @@ pub fn viewer_scroll_lines(app: App, lines: c_int) {
 }
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
-pub fn viewer_scroll_page(app: App, direction: c_int) {
+pub fn viewer_scroll_page(app: App, direction: i32) {
     let Some(adj) = text_view_of(app).vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
@@ -107,7 +106,7 @@ pub fn viewer_goto(app: App, top: bool) {
 }
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
-fn step_tab(app: App, step: c_int) {
+fn step_tab(app: App, step: i32) {
     if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
         focus_route::step_tab(app, &nb, step, true);
     }
@@ -143,7 +142,7 @@ fn run_viewer_nav(app: App, action: NavAction) {
 }
 
 /// The viewer's keys
-pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
@@ -177,18 +176,18 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         return true;
     }
 
-    let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
+    let paging = keyval == gdk::GDK_KEY_Page_Down as u32 || keyval == gdk::GDK_KEY_Page_Up as u32;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
-    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) {
+    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as u32 { 1 } else { -1 }) {
         return true;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
     let pages = preview_state_pages(app);
     if paging && pages > 0 && !preview_state_raw(app) && plain {
         let mut page = preview_state_page(app);
-        if keyval == gdk::GDK_KEY_Page_Down as c_uint && page < pages {
+        if keyval == gdk::GDK_KEY_Page_Down as u32 && page < pages {
             page += 1;
-        } else if keyval == gdk::GDK_KEY_Page_Up as c_uint && page > 0 {
+        } else if keyval == gdk::GDK_KEY_Page_Up as u32 && page > 0 {
             page -= 1;
         }
         if page != preview_state_page(app) {
@@ -303,7 +302,7 @@ thread_local! {
 }
 
 /// Longest wait for the explorer's frame (window hidden: none comes)
-const SELECTION_FRAME_WAIT_MS: c_uint = 50;
+const SELECTION_FRAME_WAIT_MS: u32 = 50;
 
 /// Show the selected row with the current page left in front
 fn reload_selected_row(app: App) {

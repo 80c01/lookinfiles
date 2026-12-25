@@ -14,7 +14,7 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 
 type Handle = *mut c_void;
-type Bool = c_int;
+type Bool = i32;
 
 const MAX_PHYSICAL_DRIVES: u32 = 32;
 const SECTOR_BYTES: u64 = 512;
@@ -247,7 +247,7 @@ extern "system" {
         returned: *mut u32,
         overlapped: *mut c_void,
     ) -> Bool;
-    fn CloseHandle(handle: Handle) -> c_int;
+    fn CloseHandle(handle: Handle) -> i32;
     fn GetLogicalDriveStringsW(len: u32, buffer: *mut u16) -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn GetDiskFreeSpaceExW(root: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> Bool;
@@ -617,7 +617,7 @@ unsafe fn read_procs() -> Vec<SysProc> {
     while more {
         if pe.process_id != 0 {
             let mut p = SysProc::default();
-            p.pid = pe.process_id as c_int;
+            p.pid = pe.process_id as i32;
             p.name = take_cstring(wide_to_utf8(pe.exe_file.as_ptr()));
             p.state = b'?' as c_char;
             p.threads = pe.threads;
@@ -650,7 +650,7 @@ pub fn available() -> bool {
     true
 }
 
-pub fn sample(flags: c_int) -> SysSample {
+pub fn sample(flags: i32) -> SysSample {
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
     // SAFETY: the Win32 readers, into our sample
     unsafe {
@@ -664,14 +664,14 @@ pub fn sample(flags: c_int) -> SysSample {
         }
         if flags & PROCS != 0 {
             let procs = read_procs();
-            s.tasks_total = procs.len() as c_uint;
+            s.tasks_total = procs.len() as u32;
             s.procs = Some(procs);
         }
     }
     s
 }
 
-pub fn cpu() -> Option<(SysCpuTimes, c_uint)> {
+pub fn cpu() -> Option<(SysCpuTimes, u32)> {
     cpu_all().map(|t| (t, cpu_count()))
 }
 

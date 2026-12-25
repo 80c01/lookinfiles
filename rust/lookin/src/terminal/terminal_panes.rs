@@ -109,7 +109,7 @@ fn term_tab_label_new() -> Widget {
 }
 
 /// Put vte in nb at pos (-1: append) as the current tab; label None: a new one
-pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: c_int) {
+pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: i32) {
     let label = label.unwrap_or_else(term_tab_label_new);
     let page = nb.insert_page(vte, Some(&label), (pos >= 0).then_some(pos as u32));
     nb.set_tab_reorderable(vte, true);
@@ -121,7 +121,7 @@ pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, p
 }
 
 /// Move vte, a tab of from, into to at index (-1: append)
-fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
+fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: i32) {
     let label = from.tab_label(vte);
     let vte = vte.clone(); // held while it moves
     if from.tab_is_detachable(&vte) {
@@ -355,7 +355,7 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
 }
 
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
-fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
+fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: i32) {
     let (target, child) = (target.clone(), child.clone());
     let Some(source) = is_term(&child).then(|| notebook_of(&child)).flatten() else { return };
     let mut layout_changed = false;
@@ -541,7 +541,7 @@ pub fn terminal_move_tab(vte: &Widget, nb: &Notebook) {
 
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
 /// tab of its pane. false if the focus is not in a pane with two tabs.
-pub fn terminal_step_tab(app: App, step: c_int) -> bool {
+pub fn terminal_step_tab(app: App, step: i32) -> bool {
     let focus = window_focus(app);
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
@@ -578,7 +578,7 @@ fn term_close_pane(app: App, term_w: &Widget) {
     }
 }
 
-fn on_term_child_exited(app: App, term: &Term, status: c_int) {
+fn on_term_child_exited(app: App, term: &Term, status: i32) {
     #[cfg(windows)]
     let code = status;
     #[cfg(not(windows))]
@@ -721,8 +721,8 @@ pub fn workspace_box(ws: &VirtualLayout) -> Option<gtk4::Box> {
 
 /// Terminal tabs of the preview notebook set aside with a hidden workspace
 /// (ws NULL or a workspace)
-pub fn terminal_workspace_preview_tab_count(ws: &VirtualLayout) -> c_uint {
-    ws_term(ws).and_then(|t| t.borrow().preview_tabs.as_ref().map(|v| v.len() as c_uint)).unwrap_or(0)
+pub fn terminal_workspace_preview_tab_count(ws: &VirtualLayout) -> u32 {
+    ws_term(ws).and_then(|t| t.borrow().preview_tabs.as_ref().map(|v| v.len() as u32)).unwrap_or(0)
 }
 
 /// Last focused terminal pane of the shown workspace (app the

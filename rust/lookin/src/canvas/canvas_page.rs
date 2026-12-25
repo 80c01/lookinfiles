@@ -32,14 +32,13 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::rc::Rc;
 
 const SAVE_DELAY_MS: u64 = 800; // autosave after the last change
-const PAGE_MARGIN: c_int = 400; // room around blocks
-const MAX_NEW_IMAGE_WIDTH: c_int = 640;
-const HISTORY_LIMIT: c_uint = 100; // undo steps kept
+const PAGE_MARGIN: i32 = 400; // room around blocks
+const MAX_NEW_IMAGE_WIDTH: i32 = 640;
+const HISTORY_LIMIT: u32 = 100; // undo steps kept
 /// The key of the page on its root
 const PAGE_DATA: &str = "canvas-page";
 
@@ -153,7 +152,7 @@ pub fn canvas_page_deselect(p: &CanvasPage) {
 
 /// Focus the next (step 1) or previous (-1) block after from (None: the
 /// first or the last)
-pub fn canvas_page_focus_next(p: &CanvasPage, from: Option<&CanvasItemRef>, step: c_int) {
+pub fn canvas_page_focus_next(p: &CanvasPage, from: Option<&CanvasItemRef>, step: i32) {
     let surface: &gtk::Widget = p.surface().upcast_ref();
     let start = from.and_then(|it| it.borrow().frame_widget());
     let mut w = start.clone();
@@ -247,7 +246,7 @@ pub fn canvas_page_toggle_lock(p: &CanvasPage) {
     canvas_page_update_props(p);
 }
 
-fn group(it: &CanvasItemRef) -> c_int {
+fn group(it: &CanvasItemRef) -> i32 {
     it.borrow().group
 }
 
@@ -260,7 +259,7 @@ fn group_of(p: &CanvasPage, it: &CanvasItemRef) -> Vec<CanvasItemRef> {
 /// The blocks of every group with a block selected join the selection
 fn select_whole_groups(p: &CanvasPage) {
     let frames = p.selection.borrow().clone();
-    let groups: HashSet<c_int> =
+    let groups: HashSet<i32> =
         frames.iter().filter_map(canvas_item_find).map(|it| group(&it)).filter(|&g| g > 0).collect();
     for it in items(p) {
         let g = group(&it);
@@ -273,7 +272,7 @@ fn select_whole_groups(p: &CanvasPage) {
 /// A group left with a single block is no group any more
 fn prune_groups(p: &CanvasPage) {
     let all = items(p);
-    let mut counts: HashMap<c_int, c_int> = HashMap::new();
+    let mut counts: HashMap<i32, i32> = HashMap::new();
     for it in &all {
         let g = group(it);
         if g > 0 {
@@ -289,13 +288,13 @@ fn prune_groups(p: &CanvasPage) {
 }
 
 /// A group number no block has
-fn next_group(p: &CanvasPage) -> c_int {
+fn next_group(p: &CanvasPage) -> i32 {
     items(p).iter().fold(0, |m, it| m.max(group(it))) + 1
 }
 
 pub fn canvas_page_selected_movable(p: &CanvasPage) -> Vec<CanvasItemRef> {
     // A group with a locked block stays where it is, all of it
-    let held: HashSet<c_int> = items(p)
+    let held: HashSet<i32> = items(p)
         .iter()
         .filter_map(|it| {
             let i = it.borrow();
@@ -318,7 +317,7 @@ pub fn canvas_page_select_alone(p: &CanvasPage, it: Option<&CanvasItemRef>) {
 }
 
 /// Boxes the selected blocks align as: a group counts once
-fn align_units(sel: &[CanvasItemRef]) -> c_uint {
+fn align_units(sel: &[CanvasItemRef]) -> u32 {
     let mut n = 0;
     for (i, it) in sel.iter().enumerate() {
         let g = group(it);
@@ -410,7 +409,7 @@ pub fn canvas_page_item_box(it: &CanvasItemRef) -> CanvasRect {
     canvas_item_box(&it.borrow())
 }
 
-pub fn canvas_page_select_box(p: &CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, extend: bool) {
+pub fn canvas_page_select_box(p: &CanvasPage, x: i32, y: i32, w: i32, h: i32, extend: bool) {
     if extend {
         set_add(p, canvas_page_current_item(p).as_ref());
     } else {
@@ -571,7 +570,7 @@ fn on_item_changed(p: &CanvasPage) {
 }
 
 /// The id after the highest one on the page
-fn next_id(p: &CanvasPage) -> c_int {
+fn next_id(p: &CanvasPage) -> i32 {
     items(p).iter().fold(0, |m, it| m.max(it.borrow().id)) + 1
 }
 
@@ -744,7 +743,7 @@ pub fn canvas_page_remove_item(it: &CanvasItemRef) {
 
 /// The selected blocks as a document, in drawing order
 pub fn canvas_page_selected_doc(p: &CanvasPage) -> CanvasDoc {
-    let ids: Vec<c_int> = canvas_page_selected(p).iter().map(|it| it.borrow().id).collect();
+    let ids: Vec<i32> = canvas_page_selected(p).iter().map(|it| it.borrow().id).collect();
     let all = canvas_items_doc(p.surface().upcast_ref());
     // The blocks of the page document, taken in its order
     let blocks = all.blocks.into_iter().filter(|b| ids.contains(&b.id)).collect();
@@ -779,13 +778,7 @@ fn copy_picture(dir: &Path, from_dir: &Path, src: &str) -> Option<String> {
 
 /// Add copies of the blocks of doc, moved by (dx, dy), and select them;
 /// returns how many
-pub fn canvas_page_add_copies(
-    p: &CanvasPage,
-    doc: &CanvasDoc,
-    dx: c_int,
-    dy: c_int,
-    from_dir: Option<&Path>,
-) -> c_uint {
+pub fn canvas_page_add_copies(p: &CanvasPage, doc: &CanvasDoc, dx: i32, dy: i32, from_dir: Option<&Path>) -> u32 {
     let Some(dir) = p.dir() else {
         return 0;
     };
@@ -795,7 +788,7 @@ pub fn canvas_page_add_copies(
     let other = from_dir.filter(|&f| f != dir);
     canvas_page_remember(p);
     canvas_page_selection_clear(p);
-    let mut ids: HashMap<c_int, c_int> = HashMap::new(); // old id -> new id
+    let mut ids: HashMap<i32, i32> = HashMap::new(); // old id -> new id
     let mut added = Vec::new();
     for b in &doc.blocks {
         let mut b = b.clone();
@@ -816,7 +809,7 @@ pub fn canvas_page_add_copies(
     // Lines keep only the bindings to blocks copied with them; the copies
     // of a group make a new group (numbered above every group on the page,
     // so above the old numbers too)
-    let mut groups: HashMap<c_int, c_int> = HashMap::new(); // old group -> new group
+    let mut groups: HashMap<i32, i32> = HashMap::new(); // old group -> new group
     let mut next = 0;
     for it in &added {
         {
@@ -845,7 +838,7 @@ pub fn canvas_page_add_copies(
     }
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
-    added.len() as c_uint
+    added.len() as u32
 }
 
 /// Delete: every selected block not locked
@@ -873,7 +866,7 @@ pub fn canvas_page_remove_selected(p: &CanvasPage) {
 }
 
 /// The next (step 1) or previous (-1) block on the page after w
-fn sibling_block(w: &gtk::Widget, step: c_int) -> Option<gtk::Widget> {
+fn sibling_block(w: &gtk::Widget, step: i32) -> Option<gtk::Widget> {
     let mut w = w.clone();
     loop {
         w = if step > 0 { w.next_sibling() } else { w.prev_sibling() }?;
@@ -885,7 +878,7 @@ fn sibling_block(w: &gtk::Widget, step: c_int) -> Option<gtk::Widget> {
 
 /// Drawing order of the selected blocks: 2 to the front, 1 one step up, -1
 /// one step down, -2 to the back
-pub fn canvas_page_reorder_selected(p: &CanvasPage, where_: c_int) {
+pub fn canvas_page_reorder_selected(p: &CanvasPage, where_: i32) {
     let sel = canvas_page_selected(p);
     if !sel.is_empty() {
         canvas_page_remember(p);
@@ -923,7 +916,7 @@ pub fn canvas_page_reorder_selected(p: &CanvasPage, where_: c_int) {
 }
 
 /// The arrows on a selected block
-pub fn canvas_page_move_selected(p: &CanvasPage, mut dx: c_int, mut dy: c_int) {
+pub fn canvas_page_move_selected(p: &CanvasPage, mut dx: i32, mut dy: i32) {
     let sel = canvas_page_selected_movable(p);
     if !sel.is_empty() {
         canvas_page_remember(p);
@@ -949,9 +942,9 @@ pub fn canvas_page_move_selected(p: &CanvasPage, mut dx: c_int, mut dy: c_int) {
 
 /// Where a new block goes: the pointer (at_pointer), below the selection,
 /// or the view corner
-pub fn canvas_page_new_position(p: &CanvasPage, at_pointer: bool) -> (c_int, c_int) {
+pub fn canvas_page_new_position(p: &CanvasPage, at_pointer: bool) -> (i32, i32) {
     if at_pointer && p.pointer_in.get() {
-        return (p.pointer_x.get() as c_int, p.pointer_y.get() as c_int);
+        return (p.pointer_x.get() as i32, p.pointer_y.get() as i32);
     }
     if let Some(sel) = canvas_page_focused_item(p) {
         let b = canvas_page_item_box(&sel);
@@ -969,7 +962,7 @@ fn add_new(p: &CanvasPage, b: &CanvasBlock) -> Option<CanvasItemRef> {
     it
 }
 
-pub fn canvas_page_new_text_box(p: &CanvasPage, x: c_int, y: c_int, text: &str) -> Option<CanvasItemRef> {
+pub fn canvas_page_new_text_box(p: &CanvasPage, x: i32, y: i32, text: &str) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
     let it = add_new(p, CanvasDoc::new().add_text(x, y, 0, text))?;
     canvas_item_edit(&it);
@@ -989,10 +982,10 @@ pub fn canvas_page_apply_style(it: &CanvasItemRef, style: &CanvasShapeStyle) {
 
 pub fn canvas_page_new_shape(
     p: &CanvasPage,
-    x: c_int,
-    y: c_int,
-    w: c_int,
-    h: c_int,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
     shape_type: ShapeKind,
 ) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
@@ -1004,7 +997,7 @@ pub fn canvas_page_new_shape(
     Some(it)
 }
 
-pub fn canvas_page_new_table(p: &CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int) -> Option<CanvasItemRef> {
+pub fn canvas_page_new_table(p: &CanvasPage, x: i32, y: i32, rows: i32, cols: i32) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
     let it = add_new(p, CanvasDoc::new().add_table(x, y, rows, cols))?;
     canvas_item_select(&it);
@@ -1015,16 +1008,16 @@ pub fn canvas_page_new_table(p: &CanvasPage, x: c_int, y: c_int, rows: c_int, co
 pub fn canvas_page_new_picture(
     p: &CanvasPage,
     src: &str,
-    x: c_int,
-    y: c_int,
-    mut width: c_int,
-    mut height: c_int,
+    x: i32,
+    y: i32,
+    mut width: i32,
+    mut height: i32,
 ) -> Option<CanvasItemRef> {
     if width <= 0 || height <= 0 {
         return None;
     }
     if width > MAX_NEW_IMAGE_WIDTH {
-        height = (height as f64 * MAX_NEW_IMAGE_WIDTH as f64 / width as f64) as c_int;
+        height = (height as f64 * MAX_NEW_IMAGE_WIDTH as f64 / width as f64) as i32;
         width = MAX_NEW_IMAGE_WIDTH;
     }
     canvas_page_remember(p);
@@ -1154,7 +1147,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     let mut sel = CanvasPropsSelection::default();
     if it.is_some() && (p.last_focus.upgrade() == frame || p.selection.borrow().len() > 1) {
         let all = canvas_page_selected(p);
-        sel.selected = all.len() as c_uint;
+        sel.selected = all.len() as u32;
         sel.locked = !all.is_empty() && all.iter().all(|o| o.borrow().locked);
         sel.movable = align_units(&canvas_page_selected_movable(p));
         sel.picture = all.len() == 1 && kind == Some(BlockKind::Image);

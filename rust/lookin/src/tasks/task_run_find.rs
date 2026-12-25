@@ -55,7 +55,7 @@ fn leading_number(text: &[u8]) -> i64 {
 
 /// The processors of the remote machine of dir, 0 for this computer's (or
 /// when the machine does not say)
-fn remote_processors(dir: &[u8]) -> c_uint {
+fn remote_processors(dir: &[u8]) -> u32 {
     if !vfs_is_remote(dir) {
         return 0;
     }
@@ -63,7 +63,7 @@ fn remote_processors(dir: &[u8]) -> c_uint {
         Ok((out, 0)) => {
             let v = leading_number(&out);
             if v > 0 && v < 4096 {
-                v as c_uint
+                v as u32
             } else {
                 0
             }

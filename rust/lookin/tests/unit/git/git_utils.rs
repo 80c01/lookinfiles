@@ -5,7 +5,6 @@ use crate::support::{tmp_dir, Suite};
 use git2::{Branch, Commit, Repository, Signature, Time};
 use lookin::git::git_log::{git_log_words, git_read_log};
 use lookin::git::git_utils::*;
-use std::ffi::c_uint;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -191,14 +190,14 @@ fn repo_commit(repo: &Repository, message: &str, seconds_ago: i64) {
     repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents).unwrap();
 }
 
-fn ahead_behind(dir: Option<&str>, ahead: &mut c_uint, behind: &mut c_uint) -> bool {
+fn ahead_behind(dir: Option<&str>, ahead: &mut u32, behind: &mut u32) -> bool {
     let read = git_read_ahead_behind(dir.unwrap_or_default().as_bytes());
     (*ahead, *behind) = read.unwrap_or((0, 0));
     read.is_some()
 }
 
 fn read_ahead_behind(fx: &Fixture) {
-    let (mut ahead, mut behind): (c_uint, c_uint) = (99, 99);
+    let (mut ahead, mut behind): (u32, u32) = (99, 99);
 
     // Outside repo or NULL
     assert!(!ahead_behind(None, &mut ahead, &mut behind));
@@ -316,8 +315,8 @@ fn txt(s: &std::ffi::CString) -> &str {
 /// git_read_log() on dir: skip, max, words, path, all branches, more
 fn read_log_of(
     dir: &str,
-    skip: c_uint,
-    max: c_uint,
+    skip: u32,
+    max: u32,
     words: &Words,
     path: Option<&str>,
     all: bool,
@@ -330,8 +329,8 @@ fn read_log_of(
     read.map(|r| r.0)
 }
 
-fn len(log: &Log) -> c_uint {
-    log.as_ref().unwrap().len() as c_uint
+fn len(log: &Log) -> u32 {
+    log.as_ref().unwrap().len() as u32
 }
 
 fn unref(log: Log) {
@@ -580,7 +579,7 @@ fn list_files(fx: &Fixture) {
     assert_eq!(files.len(), 4);
     assert!(has(&files, "src/main.o"));
 
-    let mut calls: c_uint = 0;
+    let mut calls: u32 = 0;
     let stop_at_first = &mut |_rel: &[u8], _kind| {
         calls += 1;
         false

@@ -7,7 +7,6 @@ use crate::glib;
 use crate::search::deep_query::{DeepQuery, TextSearchOptions};
 use crate::search::text_search::TextMatcher;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 /// One record of the find command: its type ('f', 'd', 'l'...; 'r' for
 /// the folder searched), size, modification time and path in the folder
@@ -23,11 +22,11 @@ pub struct DeepRemoteEntry<'a> {
 /// then set) and the first one
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeepRemoteMatch {
-    pub count: c_uint,
+    pub count: u32,
     pub more: bool,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
     pub text: Vec<u8>,
 }
 
@@ -77,7 +76,7 @@ pub fn deep_remote_parse_matches(
     d: &[u8],
     query: &[u8],
     opts: &TextSearchOptions,
-    max_count: c_uint,
+    max_count: u32,
 ) -> HashMap<Vec<u8>, DeepRemoteMatch> {
     let mut found: HashMap<Vec<u8>, DeepRemoteMatch> = HashMap::new();
     let Some(mut tm) = TextMatcher::new(query, opts) else { return found };
@@ -90,9 +89,9 @@ pub fn deep_remote_parse_matches(
         let Some(nul) = d[start..nl].iter().position(|&c| c == 0).map(|i| start + i) else { continue };
         let path = &d[start..nul];
         let mut q = nul + 1;
-        let mut line: c_int = 0;
+        let mut line: i32 = 0;
         while q < nl && d[q].is_ascii_digit() {
-            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as c_int);
+            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as i32);
             q += 1;
         }
         if q >= nl || d[q] != b':' || line <= 0 {
@@ -112,7 +111,7 @@ pub fn deep_remote_parse_matches(
             text: first.text.clone(),
             ..DeepRemoteMatch::default()
         });
-        m.count = m.count.wrapping_add(refs.len() as c_uint);
+        m.count = m.count.wrapping_add(refs.len() as u32);
         if m.count >= max_count {
             m.count = max_count;
             m.more = true;

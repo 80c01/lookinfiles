@@ -29,7 +29,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
@@ -44,7 +44,7 @@ fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
 }
 
 /// The application's number of workspaces and current one
-fn counts(app: App) -> (c_int, c_int) {
+fn counts(app: App) -> (i32, i32) {
     (app.num_workspaces.get(), app.current_ws.get())
 }
 
@@ -54,7 +54,7 @@ fn emit(app: App, event: AppEvent) {
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some
-fn add_or_switch(app: App, idx: Option<c_int>) {
+fn add_or_switch(app: App, idx: Option<i32>) {
     match idx {
         Some(idx) => workspace_switch(app, idx),
         None => workspace_add(app),
@@ -116,7 +116,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
 
 /// Add workspace i to s with everything the session keeps of it; false when
 /// it has no folder
-fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
+fn capture_workspace(app: App, s: &mut Session, i: i32) -> bool {
     let ws: &VirtualLayout = &app.workspaces[i as usize];
     let Some(base_dir) = ws.base_dir.get() else { return false };
     let mut tab_list = Vec::new();
@@ -202,7 +202,7 @@ pub fn session_save_now(app: App) {
     let (num, current) = counts(app);
     for i in 0..num {
         if capture_workspace(app, &mut s, i) && i == current {
-            s.current = s.workspaces.len() as c_int - 1;
+            s.current = s.workspaces.len() as i32 - 1;
         }
     }
     let path = session_default_path();
@@ -216,7 +216,7 @@ pub fn session_save_now(app: App) {
 
 /// Save workspace idx to path (a workspace bookmark); Err(None) for an index
 /// out of range or no application
-pub fn session_save_workspace(app: App, idx: c_int, path: &CStr) -> Result<(), Option<glib::Error>> {
+pub fn session_save_workspace(app: App, idx: i32, path: &CStr) -> Result<(), Option<glib::Error>> {
     if idx < 0 || idx >= counts(app).0 {
         return Err(None);
     }
@@ -243,8 +243,8 @@ pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::
         let msg = g::printf_strs(&tr("Folder not found: %s"), &[sw.dir.to_bytes()]);
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &String::from_utf8_lossy(&msg))));
     }
-    if counts(app).0 >= MAX_VIRTUAL_LAYOUTS as c_int {
-        let msg = g::printf(&tr("All %d workspaces are in use"), &[g::Arg::D(MAX_VIRTUAL_LAYOUTS as c_int)]);
+    if counts(app).0 >= MAX_VIRTUAL_LAYOUTS as i32 {
+        let msg = g::printf(&tr("All %d workspaces are in use"), &[g::Arg::D(MAX_VIRTUAL_LAYOUTS as i32)]);
         return Err(Some(glib::Error::new(gio::IOErrorEnum::Failed, &String::from_utf8_lossy(&msg))));
     }
     add_or_switch(app, None);
@@ -258,8 +258,8 @@ pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::
 /// Restore the saved workspaces; false when there is nothing to restore
 pub fn session_restore(app: App) -> bool {
     let Some(s) = session_load(&session_default_path()) else { return false };
-    let mut shown: c_int = -1;
-    let mut current: c_int = 0;
+    let mut shown: i32 = -1;
+    let mut current: i32 = 0;
     for (i, sw) in s.workspaces.iter().enumerate().take(MAX_VIRTUAL_LAYOUTS) {
         if sw.remote_id.is_none() && !is_dir(&sw.dir) {
             continue; // folder gone
@@ -268,7 +268,7 @@ pub fn session_restore(app: App) -> bool {
             add_or_switch(app, None);
         }
         shown += 1;
-        if i as c_int == s.current {
+        if i as i32 == s.current {
             current = counts(app).1;
         }
         apply_workspace(app, sw); // a remote machine that fails to mount leaves a plain workspace

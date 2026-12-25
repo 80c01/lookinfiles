@@ -14,7 +14,6 @@ use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_rough_draw::*;
 use lookin::theme::palette::palette_rgb;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_rough_draw",
@@ -32,14 +31,14 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaletteRole (src/theme/palette.h)
-const PAL_BG_VIEW: c_int = 2;
-const PAL_FG: c_int = 17;
-const PAL_FG_SUBTLE: c_int = 22;
-const PAL_ACCENT: c_int = 24;
-const PAL_FOCUS_RING: c_int = 28;
-const PAL_ERROR: c_int = 30;
-const PAL_WARNING: c_int = 31;
-const PAL_SUCCESS: c_int = 32;
+const PAL_BG_VIEW: i32 = 2;
+const PAL_FG: i32 = 17;
+const PAL_FG_SUBTLE: i32 = 22;
+const PAL_ACCENT: i32 = 24;
+const PAL_FOCUS_RING: i32 = 28;
+const PAL_ERROR: i32 = 30;
+const PAL_WARNING: i32 = 31;
+const PAL_SUCCESS: i32 = 32;
 
 const SIZE: i32 = 100;
 
@@ -112,7 +111,7 @@ fn red_of(r: f64, a: f64) -> u32 {
     (r * a * 255.0 + 0.5) as u32
 }
 
-fn rgb(role: c_int) -> (f64, f64, f64) {
+fn rgb(role: i32) -> (f64, f64, f64) {
     palette_rgb(role)
 }
 
@@ -216,7 +215,7 @@ fn colors() {
     if no_display() {
         return;
     }
-    let cases: [(Option<&str>, c_int); 11] = [
+    let cases: [(Option<&str>, i32); 11] = [
         (Some("accent"), PAL_ACCENT),
         (Some("@accent"), PAL_ACCENT),
         (Some("danger"), PAL_ERROR),

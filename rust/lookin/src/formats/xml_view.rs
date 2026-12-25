@@ -9,7 +9,7 @@ use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 const MAX_DEPTH: usize = 256;
 const INLINE_WIDTH: usize = 100;
@@ -18,10 +18,10 @@ const MAX_LINES: u32 = 10000;
 /// What xml_view_append() found
 #[derive(Clone, Default)]
 pub struct XmlViewInfo {
-    pub n_elements: c_uint,
+    pub n_elements: u32,
     /// The name of the root element (63 bytes at most)
     pub root: Vec<u8>,
-    pub level: c_int,
+    pub level: i32,
     pub cut: bool,
 }
 
@@ -53,7 +53,7 @@ struct Parser<'a> {
     error: Option<Vec<u8>>,
     cut: bool,
     at_cut: bool,
-    n_elements: c_uint,
+    n_elements: u32,
     nodes: Vec<XmlNode>,
 }
 
@@ -91,7 +91,7 @@ impl<'a> Parser<'a> {
 
     fn fail(&mut self, what: &CStr) -> bool {
         if self.error.is_none() {
-            let (mut line, mut col): (c_uint, c_uint) = (1, 1);
+            let (mut line, mut col): (u32, u32) = (1, 1);
             for &b in &self.text[..self.pos.min(self.text.len())] {
                 if b == b'\n' {
                     line += 1;
@@ -405,7 +405,7 @@ impl<'a> Parser<'a> {
         &self.text[n.name_start..n.name_start + n.name_len]
     }
 
-    fn count_lines(&self, idx: usize) -> c_uint {
+    fn count_lines(&self, idx: usize) -> u32 {
         let raw = self.nodes[idx].kind == XmlType::Cdata;
         let s = self.node_slice(idx);
         let mut n = 0u32;
@@ -438,8 +438,8 @@ impl<'a> Parser<'a> {
         n.kind == XmlType::Element && !n.empty_tag && !n.children.is_empty() && !self.fits_inline(idx)
     }
 
-    fn count_elements(&self, idx: usize) -> c_uint {
-        self.nodes[idx].children.iter().filter(|&&c| self.nodes[c].kind == XmlType::Element).count() as c_uint
+    fn count_elements(&self, idx: usize) -> u32 {
+        self.nodes[idx].children.iter().filter(|&&c| self.nodes[c].kind == XmlType::Element).count() as u32
     }
 
     fn count_block_lines(&self, idx: usize, depth: usize, per_depth: &mut Vec<u64>) {
@@ -457,7 +457,7 @@ impl<'a> Parser<'a> {
         per_depth[depth] += lines;
     }
 
-    fn resolve_level(&self, top: &[usize], fold: Option<&PreviewFold>) -> c_int {
+    fn resolve_level(&self, top: &[usize], fold: Option<&PreviewFold>) -> i32 {
         if let Some(f) = fold {
             if f.level != pd::FOLD_AUTO {
                 return f.level;
@@ -479,7 +479,7 @@ impl<'a> Parser<'a> {
                 if lines >= MAX_LINES as u64 {
                     break;
                 }
-                level = d as c_int + 1;
+                level = d as i32 + 1;
             }
         }
         level
@@ -523,9 +523,9 @@ struct Printer<'a, 'b, 'd, 'w> {
     lines: u32,
     stopped: bool,
     fold: Option<&'a PreviewFold>,
-    level: c_int,
+    level: i32,
     path: Vec<u8>,
-    line_start: c_int,
+    line_start: i32,
 }
 
 impl Printer<'_, '_, '_, '_> {
@@ -711,7 +711,7 @@ impl Printer<'_, '_, '_, '_> {
             self.print_end_tag(idx);
             return;
         }
-        if fold_is_folded(self.fold, Some(&path), depth as c_int, self.level) {
+        if fold_is_folded(self.fold, Some(&path), depth as i32, self.level) {
             self.print_folded(idx, outline);
             let end = self.doc.offset();
             self.doc.add_fold(line_start, end, Some(&path), true);
@@ -735,7 +735,7 @@ fn root_name(name: &[u8]) -> Vec<u8> {
     name[..name.len().min(63)].to_vec()
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -806,7 +806,7 @@ pub fn xml_view_build(
 
 // --- Tree ---
 
-fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> c_uint {
+fn add_attributes(tree: &mut DataTree, p: &Parser, row: DataTreeNode, idx: usize, path: &mut Vec<u8>) -> u32 {
     let s = p.node_slice(idx);
     let mut i = 1 + p.nodes[idx].name_len;
     let path_len = path.len();

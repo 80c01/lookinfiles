@@ -4,7 +4,6 @@ use crate::support::Suite;
 use lookin::widgets::pane_geometry::PaneDir;
 use lookin::widgets::pane_geometry::PaneZone;
 use lookin::widgets::pane_geometry::{pane_drop_zone, pane_find_neighbor, pane_zone_rect, PaneRect};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "pane_geometry",
@@ -32,7 +31,7 @@ const fn r(x: f64, y: f64, width: f64, height: f64) -> PaneRect {
 const GRID: [PaneRect; 4] =
     [r(0., 0., 100., 100.), r(100., 0., 100., 100.), r(0., 100., 100., 100.), r(100., 100., 100., 100.)];
 
-fn neighbor(cur: &PaneRect, panes: &[PaneRect], dir: PaneDir) -> c_int {
+fn neighbor(cur: &PaneRect, panes: &[PaneRect], dir: PaneDir) -> i32 {
     pane_find_neighbor(cur, panes, dir)
 }
 

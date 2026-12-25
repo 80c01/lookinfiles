@@ -23,7 +23,6 @@ use lookin::core::nav_keys::NavPrefix;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
 use lookin::preview::preview_tagbar::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 
 pub const SUITE: Suite = Suite {
@@ -112,7 +111,7 @@ fn fill(f: &Fixture) {
     }
 }
 
-fn n_items(list: &ListView) -> c_uint {
+fn n_items(list: &ListView) -> u32 {
     list.model().unwrap().n_items()
 }
 
@@ -120,7 +119,7 @@ fn list(app: App) -> Option<ListView> {
     preview_tagbar_list(app).and_downcast()
 }
 
-fn rows(app: App) -> c_uint {
+fn rows(app: App) -> u32 {
     list(app).map_or(0, |l| n_items(&l))
 }
 
@@ -136,15 +135,15 @@ fn available(app: App) -> bool {
     preview_tagbar_available(app)
 }
 
-fn key(app: App, keyval: c_int, mask: c_uint) -> bool {
-    preview_tagbar_key(app, keyval as c_uint, mask)
+fn key(app: App, keyval: i32, mask: u32) -> bool {
+    preview_tagbar_key(app, keyval as u32, mask)
 }
 
-fn cursor_line(f: &Fixture) -> c_int {
+fn cursor_line(f: &Fixture) -> i32 {
     f.buffer.iter_at_mark(&f.buffer.get_insert()).line()
 }
 
-fn activate(list: &ListView, i: c_uint) {
+fn activate(list: &ListView, i: u32) {
     list.emit_by_name::<()>("activate", &[&i]);
 }
 
@@ -189,7 +188,7 @@ fn headings() {
     assert!(poll(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
     for (i, line) in [0, 20, 41, 42].into_iter().enumerate() {
-        activate(&list(app).unwrap(), i as c_uint);
+        activate(&list(app).unwrap(), i as u32);
         assert_eq!(cursor_line(&f), line);
     }
     app.preview_cancellable.get().unwrap().cancel();
@@ -258,7 +257,7 @@ fn keys() {
     assert!(!key(app, gd::GDK_KEY_Shift_L, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Control_R, gd::GDK_CONTROL_MASK));
     assert!(!key(app, gd::GDK_KEY_Hyper_R, gd::GDK_CONTROL_MASK));
-    assert!(preview_tagbar_key(app, gd::GDK_KEY_O as c_uint, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
+    assert!(preview_tagbar_key(app, gd::GDK_KEY_O as u32, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK));
     // Ctrl+Shift+O is not Ctrl+O: the chord ends without a toggle
     assert!(shown(app));
     assert!(key(app, gd::GDK_KEY_K, gd::GDK_CONTROL_MASK));

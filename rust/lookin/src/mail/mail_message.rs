@@ -7,9 +7,8 @@
 
 use super::mail_view::{MailMessage, MailPart};
 use crate::glib;
-use std::ffi::c_int;
 
-const MAX_DEPTH: c_int = 10;
+const MAX_DEPTH: i32 = 10;
 const MAX_PARTS: u32 = 500;
 
 /// The byte at i, NUL past the end (C reads up to the terminator)
@@ -200,7 +199,7 @@ const MONTHS: [&[u8]; 12] =
 
 /// %d of sscanf(): white space, a sign, digits (as glibc: strtol() cast to
 /// int); the value and the rest, None without a digit
-fn scan_int(s: &[u8]) -> Option<(c_int, &[u8])> {
+fn scan_int(s: &[u8]) -> Option<(i32, &[u8])> {
     let mut i = 0;
     while i < s.len() && glib::c_isspace(s[i]) {
         i += 1;
@@ -221,7 +220,7 @@ fn scan_int(s: &[u8]) -> Option<(c_int, &[u8])> {
 
 fn parse_date(text: &[u8]) -> i64 {
     let (mut day, mut month, mut year, mut hh, mut mm, mut ss) = (-1, -1, -1, -1, -1, 0);
-    let mut zone: c_int = 0;
+    let mut zone: i32 = 0;
     for t in text.split(|&c| c == b' ' || c == b'\t' || c == b',') {
         if t.is_empty() {
             continue;
@@ -266,7 +265,7 @@ fn parse_date(text: &[u8]) -> i64 {
         } else if month < 0 {
             for (m, name) in MONTHS.iter().enumerate() {
                 if t.len() >= 3 && t[..3].eq_ignore_ascii_case(name) {
-                    month = m as c_int + 1;
+                    month = m as i32 + 1;
                 }
             }
         }
@@ -444,7 +443,7 @@ fn main_value(value: Option<&[u8]>) -> Option<Vec<u8>> {
 
 // --- MIME tree ---
 
-fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> MailPart {
+fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: i32, count: &mut u32) -> MailPart {
     let mut part = MailPart::default();
     *count += 1;
     let ctype = header_in(headers, b"Content-Type");
@@ -531,7 +530,7 @@ fn parse_part(headers: &[Vec<u8>], body: &[u8], max_part: usize, depth: c_int, c
     part
 }
 
-fn parse_message(data: &[u8], max_part: usize, depth: c_int, count: &mut u32) -> MailMessage {
+fn parse_message(data: &[u8], max_part: usize, depth: i32, count: &mut u32) -> MailMessage {
     let (headers, body) = read_headers(data);
     let decoded = |name: &[u8]| header_in(&headers, name).map(|v| glib::until_nul(&decode_header(v)).to_vec());
     let date = header_in(&headers, b"Date");
@@ -575,7 +574,7 @@ pub fn mail_message_parse(data: &[u8], max_part: usize) -> MailMessage {
 
 // --- Queries ---
 
-fn find_body<'a>(p: &'a MailPart, kind: &[u8], depth: c_int) -> Option<&'a MailPart> {
+fn find_body<'a>(p: &'a MailPart, kind: &[u8], depth: i32) -> Option<&'a MailPart> {
     if depth > MAX_DEPTH {
         return None;
     }
@@ -600,7 +599,7 @@ fn collect_attachments<'a>(
     plain: Option<&MailPart>,
     html: Option<&MailPart>,
     out: &mut Vec<&'a MailPart>,
-    depth: c_int,
+    depth: i32,
 ) {
     if depth > MAX_DEPTH {
         return;
@@ -628,7 +627,7 @@ pub fn mail_message_attachments(msg: &MailMessage) -> Vec<&MailPart> {
     out
 }
 
-fn find_cid<'a>(p: &'a MailPart, cid: &[u8], depth: c_int) -> Option<&'a MailPart> {
+fn find_cid<'a>(p: &'a MailPart, cid: &[u8], depth: i32) -> Option<&'a MailPart> {
     if depth > MAX_DEPTH {
         return None;
     }

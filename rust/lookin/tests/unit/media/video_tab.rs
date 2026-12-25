@@ -36,7 +36,6 @@ use lookin::media::video_tab::{
 };
 use lookin::preview::preview_state::preview_state_free;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -133,7 +132,7 @@ fn has_tracks(s: &MediaFile) -> bool {
     media_player_track_labels(s.upcast_ref(), MediaTrack::Audio).is_some_and(|l| l.len() == 2)
 }
 
-fn track(s: &MediaFile, kind: MediaTrack) -> c_int {
+fn track(s: &MediaFile, kind: MediaTrack) -> i32 {
     media_player_get_track(s.upcast_ref(), kind)
 }
 
@@ -215,7 +214,7 @@ fn fixture_free(f: Fixture) {
 }
 
 /// key to the tab (its capture controller); TRUE if taken
-fn key(root: &Widget, keyval: c_int, state: gdk::GdkModifierType) -> bool {
+fn key(root: &Widget, keyval: i32, state: gdk::GdkModifierType) -> bool {
     let keys: gtk4::EventControllerKey = controller(root);
     assert_eq!(keys.propagation_phase(), gtk4::PropagationPhase::Capture);
     key_to(&keys, keyval, state)
@@ -520,7 +519,7 @@ fn switch_ws(f: &Fixture) {
     let cur = app.current_ws.get() as usize;
     video_tab_workspace_hidden(app, ws(app, cur));
     ws(app, cur).editor_panel.set(detach_tabs(app));
-    app.current_ws.set((1 - cur) as c_int);
+    app.current_ws.set((1 - cur) as i32);
     let panel = ws(app, 1 - cur).editor_panel.get();
     ws(app, 1 - cur).editor_panel.clear();
     attach_tabs(app, Vec::new(), panel);

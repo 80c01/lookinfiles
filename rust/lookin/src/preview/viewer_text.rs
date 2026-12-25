@@ -58,7 +58,7 @@ use crate::theme::text_style::{code_file, view_monospace, view_text_padding, vie
 use crate::widgets::{color_column, diff_gutter};
 use gtk4::gio::prelude::CancellableExt;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -72,7 +72,7 @@ const UTF8_BOM: &CStr = c"UTF-8 BOM";
 /// An Org preview's line maps
 type OrgLines = Vec<OrgLineInfo>;
 /// A copy of the Org fold state (the lines folded by hand)
-type OrgFolded = Option<std::collections::HashSet<c_int>>;
+type OrgFolded = Option<std::collections::HashSet<i32>>;
 /// A copy of the fold state of the file (preview_folding_state())
 type Fold = Option<PreviewFold>;
 
@@ -85,7 +85,7 @@ struct TextPreviewTaskData {
     /// read to the end, whatever the size (Load Whole File)
     whole: bool,
     /// PreviewInput.page
-    page: c_uint,
+    page: u32,
     /// PreviewInput.zoom
     zoom: f64,
 
@@ -368,14 +368,14 @@ thread_local! {
 fn preview_cache_key(
     full: &CStr,
     render_raw: bool,
-    page: c_uint,
+    page: u32,
     whole: bool,
     fold: &Fold,
     table: &Option<TableView>,
     zoom: f64,
 ) -> Vec<u8> {
     let folds = fold.as_ref().map(PreviewFold::signature).unwrap_or_default().into_bytes();
-    let mut key = format!("{}:{}:{}:", render_raw as c_int, page, whole as c_int).into_bytes();
+    let mut key = format!("{}:{}:{}:", render_raw as i32, page, whole as i32).into_bytes();
     key.extend_from_slice(&folds);
     key.extend_from_slice(format!(":{zoom:.3}:").as_bytes());
     key.extend_from_slice(table.as_ref().map(TableView::signature).unwrap_or_default().as_bytes());
@@ -488,11 +488,11 @@ fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, t
         let total = td.fsize.to_string();
         text.extend_from_slice(&crate::glib::printf(
             &format,
-            &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()), Arg::U(td.raw_len as c_uint)],
+            &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()), Arg::U(td.raw_len as u32)],
         ));
     }
     // Line numbers start after the truncation header
-    let first_line = text.iter().filter(|&&c| c == b'\n').count() as c_int;
+    let first_line = text.iter().filter(|&&c| c == b'\n').count() as i32;
     let utf8 = td.utf8_text.as_deref().unwrap_or_default();
     text.extend_from_slice(utf8.to_bytes());
     // The final line break ends the last line, as in the editor: a text

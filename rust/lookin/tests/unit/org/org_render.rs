@@ -10,7 +10,6 @@ use lookin::markup::md_out::MdObjectKind;
 use lookin::markup::md_out::MdOut;
 use lookin::org::org_doc::OrgVisibility;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_render",
@@ -36,7 +35,7 @@ fn parse(
     is_preview: bool,
     file_name: Option<&str>,
     total: i64,
-    folded: Option<&std::collections::HashSet<c_int>>,
+    folded: Option<&std::collections::HashSet<i32>>,
     global: OrgVisibility,
     maps: &mut Vec<OrgLineInfo>,
 ) -> Box<MdOut> {
@@ -55,7 +54,7 @@ fn parse(
 
 fn render(
     org: &str,
-    folded: Option<&std::collections::HashSet<c_int>>,
+    folded: Option<&std::collections::HashSet<i32>>,
     global: OrgVisibility,
     maps: &mut Vec<OrgLineInfo>,
 ) -> Box<MdOut> {
@@ -66,12 +65,12 @@ fn text(out: &MdOut) -> &str {
     std::str::from_utf8(&out.text).unwrap()
 }
 
-fn range_text(out: &MdOut, start: c_int, end: c_int) -> String {
+fn range_text(out: &MdOut, start: i32, end: i32) -> String {
     text(out).chars().skip(start as usize).take((end - start) as usize).collect()
 }
 
 /// The text of the n-th span of tag (None: none)
-fn span_text(out: &MdOut, tag: &str, mut n: c_int) -> Option<String> {
+fn span_text(out: &MdOut, tag: &str, mut n: i32) -> Option<String> {
     for s in &out.spans {
         if s.tag.to_str().ok() == Some(tag) {
             if n == 0 {
@@ -83,7 +82,7 @@ fn span_text(out: &MdOut, tag: &str, mut n: c_int) -> Option<String> {
     None
 }
 
-fn check_span(out: &MdOut, tag: &str, n: c_int, expected: &str) {
+fn check_span(out: &MdOut, tag: &str, n: i32, expected: &str) {
     assert_eq!(span_text(out, tag, n).as_deref(), Some(expected));
 }
 

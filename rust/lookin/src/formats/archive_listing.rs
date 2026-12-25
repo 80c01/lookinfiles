@@ -8,7 +8,7 @@ use crate::gettext::{tr, tr_found, N_};
 use crate::glib;
 use gtk4::gio::{self, prelude::*, Cancellable, IOErrorEnum};
 use gtk4::glib::{Error, SeekType};
-use std::ffi::{c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const TAR_BLOCK: usize = 512;
 /// A compressed tar is read for at most this long / this many bytes
@@ -51,9 +51,9 @@ pub struct ArchiveListing {
     /// The first entries (max_entries of archive_list())
     pub entries: Vec<ArchiveEntry>,
     /// Every entry counted
-    pub n_entries: c_uint,
-    pub n_files: c_uint,
-    pub n_dirs: c_uint,
+    pub n_entries: u32,
+    pub n_files: u32,
+    pub n_dirs: u32,
     pub total_size: u64,
     pub total_packed: u64,
     /// The archive was not read to its end
@@ -180,7 +180,7 @@ impl ArchiveListing {
     }
 
     /// Count an entry, and keep it while there is room
-    fn add(&mut self, max_entries: c_uint, entry: ArchiveEntry) {
+    fn add(&mut self, max_entries: u32, entry: ArchiveEntry) {
         self.n_entries = self.n_entries.wrapping_add(1);
         if entry.kind == EntryKind::Dir {
             self.n_dirs = self.n_dirs.wrapping_add(1);
@@ -220,7 +220,7 @@ fn manifest_attributes(data: &[u8]) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
-fn list_zip(path: &[u8], max_entries: c_uint) -> Result<ArchiveListing, Error> {
+fn list_zip(path: &[u8], max_entries: u32) -> Result<ArchiveListing, Error> {
     let zip = ZipReader::open(path)?;
     let mut l = ArchiveListing::new(N_(c"ZIP archive"));
     for i in 0..zip.n_entries() {
@@ -359,7 +359,7 @@ fn read_entry_data(input: &gio::InputStream, size: u64, cancellable: Option<&Can
 fn list_tar_stream(
     l: &mut ArchiveListing,
     input: &gio::InputStream,
-    max_entries: c_uint,
+    max_entries: u32,
     bounded: bool,
     cancellable: Option<&Cancellable>,
 ) {
@@ -491,7 +491,7 @@ fn gunzip(file: &gio::FileInputStream) -> gio::ConverterInputStream {
 fn list_gzip(
     file: &gio::FileInputStream,
     head: &[u8],
-    max_entries: c_uint,
+    max_entries: u32,
     cancellable: Option<&Cancellable>,
 ) -> Result<ArchiveListing, Error> {
     let inner_size = gzip_size(file);
@@ -548,7 +548,7 @@ fn read_up_to(input: &gio::InputStream, n: u64, cancellable: Option<&Cancellable
     out
 }
 
-fn list_ar(input: &gio::InputStream, max_entries: c_uint, cancellable: Option<&Cancellable>) -> ArchiveListing {
+fn list_ar(input: &gio::InputStream, max_entries: u32, cancellable: Option<&Cancellable>) -> ArchiveListing {
     let mut l = ArchiveListing::new(N_(c"ar archive"));
     skip_bytes(input, 8, cancellable);
     let mut names: Option<Vec<u8>> = None; // GNU long name table ("//")
@@ -638,11 +638,7 @@ mod libarchive;
 
 /// What the archive at path holds, its first max_entries entries kept; or
 /// why it cannot be listed (NOT_SUPPORTED: a format not read here)
-pub fn archive_list(
-    path: &[u8],
-    max_entries: c_uint,
-    cancellable: Option<&Cancellable>,
-) -> Result<ArchiveListing, Error> {
+pub fn archive_list(path: &[u8], max_entries: u32, cancellable: Option<&Cancellable>) -> Result<ArchiveListing, Error> {
     let file = gio::File::for_path(glib::path_from_bytes(path));
     let stream = file.read(cancellable)?;
     let mut head = [0u8; TAR_BLOCK];

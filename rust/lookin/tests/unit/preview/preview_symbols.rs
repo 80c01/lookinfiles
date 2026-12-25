@@ -14,7 +14,6 @@ use gtk4::{ListView, ScrolledWindow, TextBuffer, TextView, Window};
 use lookin::core::app_types::App;
 use lookin::preview::preview_symbols::preview_symbols_start;
 use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
-use std::ffi::{c_int, c_uint};
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -61,11 +60,11 @@ fn list(f: &Fixture) -> Option<ListView> {
     preview_tagbar_list(f.app).and_downcast()
 }
 
-fn n_rows(f: &Fixture) -> c_uint {
+fn n_rows(f: &Fixture) -> u32 {
     list(f).map_or(0, |l| l.model().unwrap().n_items())
 }
 
-fn spin_until_rows(f: &Fixture, want: c_uint) -> bool {
+fn spin_until_rows(f: &Fixture, want: u32) -> bool {
     wait_for(TEN_SECONDS, || n_rows(f) == want)
 }
 
@@ -77,14 +76,14 @@ fn wait_scan_end(owner: Cancellable) {
 }
 
 /// The line row i moves the cursor to (row 0: the symbols' kind, "Functions")
-fn row_line(f: &Fixture, i: c_uint) -> c_int {
+fn row_line(f: &Fixture, i: u32) -> i32 {
     list(f).expect("the list").emit_by_name::<()>("activate", &[&i]);
     f.buffer.iter_at_mark(&f.buffer.get_insert()).line()
 }
 
 const C_TEXT: &str = "static int helper(int a) {\n    return a;\n}\n\nint main(void) {\n    return 0;\n}\n";
 
-fn start(app: App, name: &str, text: Option<&str>, first_line: c_int) {
+fn start(app: App, name: &str, text: Option<&str>, first_line: i32) {
     preview_symbols_start(app, name.as_bytes(), text.map(str::as_bytes), first_line);
 }
 

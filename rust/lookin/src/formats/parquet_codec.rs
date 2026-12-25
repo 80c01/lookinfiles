@@ -7,15 +7,14 @@ use crate::formats::parquet_meta::parquet_codec_name;
 use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::IOErrorEnum;
-use std::ffi::c_int;
 
-pub(crate) const UNCOMPRESSED: c_int = 0;
-const SNAPPY: c_int = 1;
-const GZIP: c_int = 2;
-const LZ4: c_int = 5;
+pub(crate) const UNCOMPRESSED: i32 = 0;
+const SNAPPY: i32 = 1;
+const GZIP: i32 = 2;
+const LZ4: i32 = 5;
 #[cfg(have_zstd)]
-const ZSTD: c_int = 6;
-const LZ4_RAW: c_int = 7;
+const ZSTD: i32 = 6;
+const LZ4_RAW: i32 = 7;
 #[cfg(have_zstd)]
 extern "C" {
     fn ZSTD_decompress(
@@ -232,7 +231,7 @@ fn zstd_decompress(input: &[u8], out: &mut [u8]) -> bool {
 }
 
 /// true if this build decompresses the codec
-pub fn parquet_codec_supported(codec: c_int) -> bool {
+pub fn parquet_codec_supported(codec: i32) -> bool {
     match codec {
         UNCOMPRESSED | SNAPPY | GZIP | LZ4 | LZ4_RAW => true,
         #[cfg(have_zstd)]
@@ -242,7 +241,7 @@ pub fn parquet_codec_supported(codec: c_int) -> bool {
 }
 
 /// Decompresses input into all of out, or says why it cannot
-pub fn parquet_decompress(codec: c_int, input: &[u8], out: &mut [u8]) -> Result<(), gtk4::glib::Error> {
+pub fn parquet_decompress(codec: i32, input: &[u8], out: &mut [u8]) -> Result<(), gtk4::glib::Error> {
     let ok = match codec {
         UNCOMPRESSED => {
             let ok = input.len() == out.len();
@@ -267,7 +266,7 @@ pub fn parquet_decompress(codec: c_int, input: &[u8], out: &mut [u8]) -> Result<
 }
 
 /// "%s compression is not supported"
-pub(crate) fn unsupported(codec: c_int) -> gtk4::glib::Error {
+pub(crate) fn unsupported(codec: i32) -> gtk4::glib::Error {
     io_error(
         IOErrorEnum::NotSupported,
         // TRANSLATORS: %s is a compression codec, e.g. "BROTLI"
@@ -276,6 +275,6 @@ pub(crate) fn unsupported(codec: c_int) -> gtk4::glib::Error {
 }
 
 /// "corrupt %s data"
-pub(crate) fn corrupt_codec(codec: c_int) -> gtk4::glib::Error {
+pub(crate) fn corrupt_codec(codec: i32) -> gtk4::glib::Error {
     io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("corrupt %s data"), parquet_codec_name(codec).to_bytes()))
 }

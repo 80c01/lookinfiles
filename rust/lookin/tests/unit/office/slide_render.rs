@@ -11,7 +11,6 @@ use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::{slide_deck_preview, slide_render_pixels, slide_render_png};
 use lookin::preview::preview_doc::PreviewImage;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "slide_render",
@@ -45,12 +44,12 @@ fn paragraph(text: &[u8], size: Option<f64>, color: Option<u32>) -> SlideParagra
     p
 }
 
-fn render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Vec<u8> {
+fn render_png(deck: &SlideDeck, slide: &Slide, width: i32) -> Vec<u8> {
     slide_render_png(deck, slide, width).expect("a PNG")
 }
 
 /// Colour of a pixel of a PNG
-fn pixel(png: &[u8], x: c_int, y: c_int, width: Option<&mut c_int>) -> u32 {
+fn pixel(png: &[u8], x: i32, y: i32, width: Option<&mut i32>) -> u32 {
     let loader = PixbufLoader::new();
     loader.write(png).expect("PNG data");
     loader.close().expect("a whole PNG");
@@ -106,7 +105,7 @@ fn draw() {
 }
 
 /// A PNG w x 1, the first half red, the other green
-fn stripes(w: c_int) -> glib::Bytes {
+fn stripes(w: i32) -> glib::Bytes {
     let pix = Pixbuf::new(Colorspace::Rgb, false, 8, w, 1).expect("a pixbuf");
     for x in 0..w {
         let red = x < w / 2;

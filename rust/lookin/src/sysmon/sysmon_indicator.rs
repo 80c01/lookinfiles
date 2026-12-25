@@ -22,7 +22,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_double, c_uint};
+use std::ffi::c_double;
 use std::rc::Rc;
 
 const INDICATOR_KEY: &str = "lookin-sysmon-indicator";
@@ -59,7 +59,7 @@ fn ensure_css() {
 }
 
 /// The tooltip: a translated format of doubles, a guint and strings
-fn tooltip_text(percent: f64, ncpu: c_uint, load: Option<[c_double; 3]>, used: &[u8], total: &[u8]) -> Vec<u8> {
+fn tooltip_text(percent: f64, ncpu: u32, load: Option<[c_double; 3]>, used: &[u8], total: &[u8]) -> Vec<u8> {
     let (percent, ncpu, used, total) = (Arg::F(percent), Arg::U(ncpu), Arg::S(used), Arg::S(total));
     match load {
         Some([a, b, c]) => {

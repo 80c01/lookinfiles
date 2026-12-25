@@ -4,7 +4,7 @@
 use crate::support::Suite;
 use lookin::core::view_modes::SortMode;
 use lookin::preview::dir_summary::*;
-use std::ffi::{c_int, c_long, CString};
+use std::ffi::{c_long, CString};
 
 pub const SUITE: Suite = Suite {
     name: "dir_summary",
@@ -154,7 +154,7 @@ fn pad() {
     assert_eq!(pad_of(None, 2, false), "  ");
 }
 
-fn rank(name: &str) -> c_int {
+fn rank(name: &str) -> i32 {
     dir_summary_readme_rank(Some(name.as_bytes()))
 }
 

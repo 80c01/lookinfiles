@@ -12,7 +12,6 @@ use crate::gettext::tr;
 #[cfg(have_poppler)]
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// The preview's buffer, None without one (tests)
 fn buffer_of(app: App) -> Option<gtk4::TextBuffer> {
@@ -65,14 +64,14 @@ mod with_poppler {
 
     use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
     use std::cell::RefCell;
-    use std::ffi::{c_uint, c_void};
+    use std::ffi::c_void;
     use std::rc::Rc;
     use std::time::Duration;
 
     /// Start of the page badges (not translated)
     const PAGE_BADGE_PREFIX: &str = "─── ";
     /// Pages rendered before the preview is first shown; the others follow
-    const FIRST_RENDER_PAGES: c_int = 2;
+    const FIRST_RENDER_PAGES: i32 = 2;
     /// Settling of the scroll after a jump: the places of far pages are only
     /// estimates until the view is laid out
     const SETTLE: Duration = Duration::from_millis(60);
@@ -82,7 +81,7 @@ mod with_poppler {
     #[derive(Default)]
     struct Ui {
         /// Width of the last PDF render
-        last_fit_w: c_int,
+        last_fit_w: i32,
         refit_timeout: Option<glib::SourceId>,
         watched: bool,
     }
@@ -177,7 +176,7 @@ mod with_poppler {
 
     /// Hand the bookmarks to the tagbar, on the buffer line of their page; a
     /// group without a page of its own goes to the page of the next bookmark
-    fn outline_publish(app: App, cancellable: &gio::Cancellable, marks: &[Mark], lines: &[c_int]) {
+    fn outline_publish(app: App, cancellable: &gio::Cancellable, marks: &[Mark], lines: &[i32]) {
         let mut entries = Vec::new();
         let mut page = -1;
         for (i, m) in marks.iter().enumerate().rev() {
@@ -186,7 +185,7 @@ mod with_poppler {
             }
             let Some(&line) = usize::try_from(page).ok().and_then(|p| lines.get(p)) else { continue };
             let Some(mut e) = CodeOutlineEntry::heading(&m.title, m.level, line) else { continue };
-            e.column = i as c_int; // keeps the outline order on a page
+            e.column = i as i32; // keeps the outline order on a page
             entries.push(e);
         }
         entries.reverse();
@@ -217,12 +216,12 @@ mod with_poppler {
         buffer: &gtk4::TextBuffer,
         iter: &mut gtk4::TextIter,
         task: &Task,
-        room: c_int,
-    ) -> (Vec<PdfPage>, Vec<c_int>) {
+        room: i32,
+    ) -> (Vec<PdfPage>, Vec<i32>) {
         let (mut pages, mut lines) = (Vec::new(), Vec::new());
         let (mut badges, mut centered) = (Vec::new(), Vec::new());
         for (i, &(w, h)) in task.page_sizes.iter().enumerate() {
-            let label = printf(&tr("Page %1$d of %2$d"), &[Arg::D(i as c_int + 1), Arg::D(task.total_pages)]);
+            let label = printf(&tr("Page %1$d of %2$d"), &[Arg::D(i as i32 + 1), Arg::D(task.total_pages)]);
             lines.push(iter.line());
             let from = iter.offset();
             buffer.insert(iter, &format!("{PAGE_BADGE_PREFIX}{} ───\n\n", text(&label)));
@@ -386,12 +385,7 @@ mod with_poppler {
     }
 
     /// The text of each page under its header; the buffer line of each
-    fn insert_texts(
-        buffer: &gtk4::TextBuffer,
-        iter: &mut gtk4::TextIter,
-        task: &Task,
-        texts: &[Vec<u8>],
-    ) -> Vec<c_int> {
+    fn insert_texts(buffer: &gtk4::TextBuffer, iter: &mut gtk4::TextIter, task: &Task, texts: &[Vec<u8>]) -> Vec<i32> {
         let mut lines = Vec::new();
         for (i, page_text) in texts.iter().enumerate() {
             lines.push(iter.line());
@@ -408,7 +402,7 @@ mod with_poppler {
         if task.text_cut {
             let notice = printf(
                 &tr("[ Text shown up to page %1$u of %2$d (first %3$d KB) ]\n\n"),
-                &[Arg::U(texts.len() as u32), Arg::D(task.total_pages), Arg::D((PREVIEW_BYTES / 1024) as c_int)],
+                &[Arg::U(texts.len() as u32), Arg::D(task.total_pages), Arg::D((PREVIEW_BYTES / 1024) as i32)],
             );
             insert_tagged(buffer, iter, &notice, "pdf_meta");
         }
@@ -447,12 +441,12 @@ mod with_poppler {
 
     /// PDF preview: scroll to the next (direction > 0) or previous page. False
     /// if the preview does not show rendered PDF pages.
-    pub fn pdf_preview_jump(app: App, direction: c_int) -> bool {
+    pub fn pdf_preview_jump(app: App, direction: i32) -> bool {
         let Some(pages) = shown_pages(app) else { return false };
         let Some(current) = pages.view().and_then(|v| v.vadjustment()).map(|v| v.value()) else { return true };
         // The first badge below the scroll position, or the last one above it.
         // Vertical scroll only (the badges are centered).
-        let near = pages.page_at_height(current as c_int);
+        let near = pages.page_at_height(current as i32);
         let top = |i: usize| pages.badge_top(i).unwrap_or(0.0);
         let target = if direction > 0 {
             (near..pages.count()).map(top).find(|&y| y > current + 2.0)
@@ -468,7 +462,7 @@ mod with_poppler {
     /// PDF preview: scroll to the point y (PDF points from the top) of page
     /// (0-based), at height align of the view (0: top, 1: bottom). False if the
     /// preview does not show that page.
-    pub fn pdf_preview_show_point(app: App, page: c_int, y: f64, align: f64) -> bool {
+    pub fn pdf_preview_show_point(app: App, page: i32, y: f64, align: f64) -> bool {
         let place = shown_pages(app).zip(usize::try_from(page).ok());
         let Some((pages, top)) = place.and_then(|(p, page)| p.point_top(page, y).map(|top| (p, top))) else {
             return false;
@@ -479,7 +473,7 @@ mod with_poppler {
 
     /// Height in the view (0: top, 1: bottom) of the point y of page, -1 if it is
     /// not on screen
-    pub fn pdf_preview_point_align(app: App, page: c_int, y: f64) -> f64 {
+    pub fn pdf_preview_point_align(app: App, page: i32, y: f64) -> f64 {
         let place = shown_pages(app).zip(usize::try_from(page).ok());
         let Some((view, top)) = place.and_then(|(p, page)| p.view().zip(p.point_top(page, y))) else {
             return -1.0;
@@ -494,8 +488,8 @@ mod with_poppler {
     /// The rendered page under the point (x, y) of the preview's buffer
     /// (gtk_text_view_window_to_buffer_coords()): its index (0-based) and the
     /// point in PDF points from its top left. None when no page is there.
-    pub fn pdf_preview_page_at(app: App, x: c_int, y: c_int) -> Option<(c_int, f64, f64)> {
-        shown_pages(app)?.page_at(x, y).map(|(page, px, py)| (page as c_int, px, py))
+    pub fn pdf_preview_page_at(app: App, x: i32, y: i32) -> Option<(i32, f64, f64)> {
+        shown_pages(app)?.page_at(x, y).map(|(page, px, py)| (page as i32, px, py))
     }
 
     /// Rendered PDF pages are shown (Go to Page applies)
@@ -518,7 +512,7 @@ mod with_poppler {
 
     /// Keys of the rendered pages: Ctrl+G (Emacs: M-g g, prefixed) asks for a
     /// page, y copies the selected text. True if the key was used.
-    pub fn pdf_preview_key(app: App, keyval: c_uint, state: c_uint, meta_g: bool) -> bool {
+    pub fn pdf_preview_key(app: App, keyval: u32, state: u32, meta_g: bool) -> bool {
         if shown_pages(app).is_none() {
             return false;
         }
@@ -583,7 +577,7 @@ mod with_poppler {
     /// Width the pages are fitted to. Measure the viewport, not the text view: the
     /// view can be wider than the scrolled window when the previous file had long
     /// unwrapped lines.
-    fn pdf_fit_width(app: App) -> c_int {
+    fn pdf_fit_width(app: App) -> i32 {
         {
             let mut alloc_w = match view_of(app) {
                 Some(view) => match view.ancestor(gtk4::ScrolledWindow::static_type()) {
@@ -678,8 +672,8 @@ mod with_poppler {
             full: full.to_vec(),
             render_raw: preview_state_raw(app),
             whole: preview_full_wanted(app, Some(&full_path)),
-            max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096),
-            first_page: first_page as c_int,
+            max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as i32).min(4096),
+            first_page: first_page as i32,
             page_count: FIRST_RENDER_PAGES,
             ..Task::default()
         };
@@ -693,19 +687,18 @@ pub use without_poppler::*;
 #[cfg(not(have_poppler))]
 mod without_poppler {
     use super::*;
-    use std::ffi::c_uint;
 
     pub fn pdf_preview_refit(_app: App) {}
 
-    pub fn pdf_preview_show_point(_app: App, _page: c_int, _y: f64, _align: f64) -> bool {
+    pub fn pdf_preview_show_point(_app: App, _page: i32, _y: f64, _align: f64) -> bool {
         false
     }
 
-    pub fn pdf_preview_point_align(_app: App, _page: c_int, _y: f64) -> f64 {
+    pub fn pdf_preview_point_align(_app: App, _page: i32, _y: f64) -> f64 {
         -1.0
     }
 
-    pub fn pdf_preview_jump(_app: App, _direction: c_int) -> bool {
+    pub fn pdf_preview_jump(_app: App, _direction: i32) -> bool {
         false
     }
 
@@ -715,11 +708,11 @@ mod without_poppler {
 
     pub fn pdf_preview_goto(_app: App) {}
 
-    pub fn pdf_preview_key(_app: App, _keyval: c_uint, _state: c_uint, _meta_g: bool) -> bool {
+    pub fn pdf_preview_key(_app: App, _keyval: u32, _state: u32, _meta_g: bool) -> bool {
         false
     }
 
-    pub fn pdf_preview_page_at(_app: App, _x: c_int, _y: c_int) -> Option<(c_int, f64, f64)> {
+    pub fn pdf_preview_page_at(_app: App, _x: i32, _y: i32) -> Option<(i32, f64, f64)> {
         None
     }
 

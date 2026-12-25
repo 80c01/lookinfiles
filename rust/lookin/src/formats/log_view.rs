@@ -5,7 +5,6 @@
 use crate::glib;
 use crate::preview::preview_doc::DocWriter;
 use crate::preview::preview_doc::PreviewStyle;
-use std::ffi::c_int;
 
 // LogLevel
 /// The level of a line of a log
@@ -215,21 +214,21 @@ pub fn log_view_append(d: &mut DocWriter, text: &[u8]) -> LogStats {
         s.lines += 1;
         let ts = timestamp_length(shown);
         if ts > 0 {
-            let chars = glib::utf8_strlen(&shown[..ts]) as c_int;
+            let chars = glib::utf8_strlen(&shown[..ts]) as i32;
             d.add_span(line_start, line_start + chars, PreviewStyle::Dim);
         }
         let (level, ws, wl) = line_level(shown);
         if level != LogLevel::None {
-            let a = line_start + glib::utf8_strlen(&shown[..ws]) as c_int;
+            let a = line_start + glib::utf8_strlen(&shown[..ws]) as i32;
             let style = match level {
                 LogLevel::Error => PreviewStyle::Error,
                 LogLevel::Warning => PreviewStyle::Warning,
                 LogLevel::Info => PreviewStyle::Info,
                 _ => PreviewStyle::Dim,
             };
-            d.add_span(a, a + wl as c_int, style);
+            d.add_span(a, a + wl as i32, style);
             if level == LogLevel::Error || level == LogLevel::Warning {
-                d.add_span(a, a + wl as c_int, PreviewStyle::Bold);
+                d.add_span(a, a + wl as i32, PreviewStyle::Bold);
             }
             s.errors += (level == LogLevel::Error) as u32;
             s.warnings += (level == LogLevel::Warning) as u32;

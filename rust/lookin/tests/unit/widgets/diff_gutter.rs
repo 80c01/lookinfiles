@@ -14,7 +14,6 @@ use gtk4::Widget;
 use lookin::widgets::diff_gutter::FoldFunc;
 use lookin::widgets::diff_gutter::GutterFold;
 use lookin::widgets::diff_gutter::*;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -68,7 +67,7 @@ fn area_of(view: &gtk4::TextView) -> Option<Widget> {
     view.gutter(gtk4::TextWindowType::Left).map(first)
 }
 
-fn width_of(view: &gtk4::TextView) -> c_int {
+fn width_of(view: &gtk4::TextView) -> i32 {
     area_of(view).unwrap().size_request().0
 }
 

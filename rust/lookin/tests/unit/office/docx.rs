@@ -13,7 +13,6 @@ use lookin::office::docx_styles::{
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "docx",
@@ -231,8 +230,8 @@ fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a Prev
     let t = doc.text();
     let from = body_start(doc);
     let at = t[from..].find(what).map(|i| i + from).or_else(|| t.find(what)).expect("text in the document");
-    let start = t[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = t[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|s| s.style == style && s.start <= start && s.end >= end)
 }
 
@@ -764,7 +763,7 @@ fn numbering_api() {
     let zip = styles_zip(None, None, Some(numbering));
     let mut num = docx_numbering_read(&zip, Some(b"numbering.xml"), None);
     // Each call takes the next item; a level restarts after a higher one
-    let items: [(c_int, c_int, Option<&str>); 12] = [
+    let items: [(i32, i32, Option<&str>); 12] = [
         (1, 0, Some("IV.")),
         (1, 1, Some("IV.a)")),
         (1, 1, Some("IV.b)")),

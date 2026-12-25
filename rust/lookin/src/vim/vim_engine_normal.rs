@@ -27,7 +27,6 @@ use crate::vim::vim_parse::CmdKind;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 const fn k(c: u8) -> u32 {
     c as u32
@@ -37,7 +36,7 @@ const fn k(c: u8) -> u32 {
 // Put
 // ---------------------------------------------------------------------------
 
-fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: bool) {
+fn put_register(e: &VimEngine, reg: u32, mut count: i32, before: bool, gp: bool) {
     let Some((text, ty)) = reg_get(e, reg) else {
         let name: Vec<u8> = if reg == 0 { b"\"".to_vec() } else { crate::glib::until_nul(&[reg as u8]).to_vec() };
         message(e, true, &vim_cat!(b"E353: Nothing in register ", name));
@@ -59,7 +58,7 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
         let line = cur.line();
         let first = if before { line } else { line + 1 };
         put_lines(e, if before { line - 1 } else { line }, &all);
-        let nl = all.iter().filter(|&&c| c == b'\n').count() as c_int;
+        let nl = all.iter().filter(|&&c| c == b'\n').count() as i32;
         let a = iter_line(e, first);
         set_mark(e, b'[' as u32, &a);
         let b = iter_line(e, first + nl - 1);
@@ -79,9 +78,9 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
             vc = vcol_end(&cur, ts);
         }
         let line = cur.line();
-        let width = rows.iter().map(|r| strlen(r) as c_int).max().unwrap_or(0).max(0);
+        let width = rows.iter().map(|r| strlen(r) as i32).max().unwrap_or(0).max(0);
         for (i, row) in rows.iter().enumerate() {
-            let l = line + i as c_int;
+            let l = line + i as i32;
             if l > last_line(e) {
                 let mut end = super::vim_text::end_of(&e.buf);
                 insert_text(e, &mut end, b"\n");
@@ -94,7 +93,7 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
             for c in 0..count {
                 piece.extend_from_slice(row);
                 if !it.ends_line() || c < count - 1 {
-                    push_n(&mut piece, b' ', width - (strlen(row) as c_int));
+                    push_n(&mut piece, b' ', width - (strlen(row) as i32));
                 }
             }
             if it.ends_line() {
@@ -145,7 +144,7 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
 }
 
 /// Visual p / P: replace the selection with a register
-pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: bool) {
+pub fn put_over_selection(e: &VimEngine, reg: u32, count: i32, keep_register: bool) {
     let Some((text, ty)) = reg_get(e, reg) else {
         exit_visual(e);
         message(e, true, b"E353: Nothing in register");
@@ -223,7 +222,7 @@ pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: 
 // Normal mode commands
 // ---------------------------------------------------------------------------
 
-fn replace_chars(e: &VimEngine, count: c_int, c: u32) -> bool {
+fn replace_chars(e: &VimEngine, count: i32, c: u32) -> bool {
     let mut s = cursor(e);
     let mut t = s;
     for _ in 0..count {
@@ -261,7 +260,7 @@ fn is_digit(c: u32) -> bool {
 }
 
 /// Ctrl-A / Ctrl-X on the number at or after the cursor, in [from, limit)
-pub fn increment_at(e: &VimEngine, from: &mut It, limit_off: c_int, delta: i64) -> bool {
+pub fn increment_at(e: &VimEngine, from: &mut It, limit_off: i32, delta: i64) -> bool {
     let mut p = *from;
     // Back to the start of a number the cursor is in
     while !p.starts_line() {
@@ -334,11 +333,11 @@ pub fn increment_at(e: &VimEngine, from: &mut It, limit_off: c_int, delta: i64) 
     let start = s.off();
     delete(e, &mut s, &mut t);
     insert_text(e, &mut s, &out);
-    *from = iter_at(e, start + strlen(&out) as c_int - 1);
+    *from = iter_at(e, start + strlen(&out) as i32 - 1);
     true
 }
 
-pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
+pub fn scroll_page(e: &VimEngine, kk: u32, count: i32) {
     let (known, first, last) = host_visible_lines(e, 0, last_line(e));
     let page = (last - first + 1).max(1);
     let line = cursor_line(e);
@@ -387,7 +386,7 @@ pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
 /// cursor goes: where it was before the change if that is near the text
 /// changed, else the first line changed
 fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> It {
-    let mut first = c_int::MAX;
+    let mut first = i32::MAX;
     let mut lines = 0;
     e.undoing.set(true);
     e.self_edit.set(e.self_edit.get() + 1);
@@ -402,7 +401,7 @@ fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> It {
         let insert = if redo { op_insert } else { !op_insert };
         let mut a = iter_at(e, offset);
         if insert {
-            lines += text.matches('\n').count() as c_int;
+            lines += text.matches('\n').count() as i32;
             e.buf.insert(&mut a.0, &text);
         } else {
             let mut b = iter_at(e, offset + chars);
@@ -426,14 +425,14 @@ fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> It {
     it
 }
 
-fn undo_redo(e: &VimEngine, count: c_int, redo: bool) {
+fn undo_redo(e: &VimEngine, count: i32, redo: bool) {
     end_change(e);
     undo_close_step(e);
     let mut done = 0;
     let mut cur = cursor(e);
     begin_user_action(e);
     for _ in 0..count {
-        if if redo { e.undo_pos.get() >= e.undo_steps.borrow().len() as c_int } else { e.undo_pos.get() <= 0 } {
+        if if redo { e.undo_pos.get() >= e.undo_steps.borrow().len() as i32 } else { e.undo_pos.get() <= 0 } {
             break;
         }
         let idx = if redo { e.undo_pos.get() } else { e.undo_pos.get() - 1 } as usize;
@@ -494,7 +493,7 @@ fn word_count(e: &VimEngine) {
     text.push(0);
     let (mut words, mut word_at) = (0, 0);
     let mut inw = false;
-    let mut idx: c_int = 0;
+    let mut idx: i32 = 0;
     let cur_off = cur.off();
     let mut i = 0;
     while text[i] != 0 {
@@ -556,7 +555,7 @@ fn show_char_info(e: &VimEngine, as_utf8: bool) {
     }
 }
 
-fn exec_dot(e: &VimEngine, count: c_int) {
+fn exec_dot(e: &VimEngine, count: i32) {
     if e.shared.dot.borrow().is_empty() {
         beep(e);
         return;
@@ -618,7 +617,7 @@ fn exec_dot(e: &VimEngine, count: c_int) {
     }
 }
 
-fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
+fn exec_macro(e: &VimEngine, mut reg: u32, count: i32) {
     if reg == k(b'@') {
         reg = e.shared.last_macro.get();
     }
@@ -664,7 +663,7 @@ fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
     show_cmdline(e);
 }
 
-pub fn open_cmdline_for(e: &VimEngine, prompt: u32, count: c_int, op: Option<&VimCmd>) {
+pub fn open_cmdline_for(e: &VimEngine, prompt: u32, count: i32, op: Option<&VimCmd>) {
     e.cl_has_op.set(op.is_some());
     if let Some(op) = op {
         e.cl_op.set(*op);

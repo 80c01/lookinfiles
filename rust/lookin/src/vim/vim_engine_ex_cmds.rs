@@ -19,14 +19,13 @@ use crate::vim::vim_engine::VimMode;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use std::cmp::Ordering;
-use std::ffi::c_int;
 
 fn feed_one(e: &VimEngine, key: u32) {
     feed_internal(e, &utf8(key));
 }
 
 /// "[x] [count]" arguments of :d and :y
-fn reg_and_count(args: &[u8]) -> (u32, c_int) {
+fn reg_and_count(args: &[u8]) -> (u32, i32) {
     let mut p = 0;
     while p < args.len() && args[p] == b' ' {
         p += 1;
@@ -39,7 +38,7 @@ fn reg_and_count(args: &[u8]) -> (u32, c_int) {
     (reg, parse_count(&args[p..]))
 }
 
-fn target_line(e: &VimEngine, args: &[u8]) -> Result<c_int, Vec<u8>> {
+fn target_line(e: &VimEngine, args: &[u8]) -> Result<i32, Vec<u8>> {
     let t = ex_parse(args)?;
     if t.naddr == 0 {
         return Err(b"E14: Invalid address".to_vec());
@@ -47,7 +46,7 @@ fn target_line(e: &VimEngine, args: &[u8]) -> Result<c_int, Vec<u8>> {
     resolve_range(e, &t).map(|(_, l2)| l2)
 }
 
-fn lines_with_newline(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
+fn lines_with_newline(e: &VimEngine, l1: i32, l2: i32) -> Vec<u8> {
     let mut s = Vec::new();
     for l in l1..=l2 {
         s.extend_from_slice(&line_text(e, l));
@@ -74,7 +73,7 @@ fn compare_lines(x: &[u8], y: &[u8], flags: &[u8]) -> Ordering {
     x.cmp(y)
 }
 
-fn ex_sort(e: &VimEngine, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
+fn ex_sort(e: &VimEngine, l1: i32, l2: i32, reverse: bool, flags: &[u8]) {
     let mut lines: Vec<Vec<u8>> = (l1..=l2).map(|l| line_text(e, l)).collect();
     lines.sort_by(|a, b| compare_lines(a, b, flags));
     let unique = flags.contains(&b'u');
@@ -106,7 +105,7 @@ fn ex_sort(e: &VimEngine, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
     set_cursor_line(e, l1, true);
 }
 
-fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
+fn ex_retab(e: &VimEngine, l1: i32, l2: i32, args: &[u8]) {
     let old_ts = e.opt.get().tabstop;
     let mut new_ts = parse_count(args);
     if new_ts <= 0 {
@@ -221,7 +220,7 @@ fn ex_marks(e: &VimEngine) {
 
 fn ex_jumps(e: &VimEngine) {
     let mut out = b" jump line  col text".to_vec();
-    let n = e.jumps.borrow().len() as c_int;
+    let n = e.jumps.borrow().len() as i32;
     for i in (n - 20).max(0)..n {
         let m = e.jumps.borrow()[i as usize].clone();
         let it = mark_iter(e, &m);
@@ -239,7 +238,7 @@ fn ex_jumps(e: &VimEngine) {
 #[derive(Clone, Copy)]
 enum OptField {
     Bool(fn(&mut VimOptions) -> &mut bool),
-    Int(fn(&mut VimOptions) -> &mut c_int),
+    Int(fn(&mut VimOptions) -> &mut i32),
     /// clipboard: whether it is unnamedplus
     Clipboard(fn(&mut VimOptions) -> &mut bool),
 }
@@ -276,7 +275,7 @@ impl OptDef {
 }
 
 /// The new value of a number option: `:set name=v`, `+=`, `-=`, `^=`
-fn int_value(o: &OptDef, old: c_int, op: u8, v: c_int) -> c_int {
+fn int_value(o: &OptDef, old: i32, op: u8, v: i32) -> i32 {
     let v = match op {
         b'+' => old.wrapping_add(v),
         b'-' => old.wrapping_sub(v),
@@ -412,7 +411,7 @@ fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
     highlight_search(e);
 }
 
-fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
+fn ex_normal(e: &VimEngine, c: &Cmd, l1: i32, l2: i32) {
     let keys = c.args.clone();
     if keys.is_empty() {
         return;
@@ -439,7 +438,7 @@ fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     }
 }
 
-fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
+fn ex_read(e: &VimEngine, c: &Cmd, l2: i32) {
     let mut is_cmd = c.bang;
     let mut arg: &[u8] = &c.args;
     let skip_blank = |a: &[u8]| -> usize { a.iter().position(|&x| x != b' ' && x != b'\t').unwrap_or(a.len()) };
@@ -502,7 +501,7 @@ fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
     set_cursor_line(e, (l2 + 1).max(0), true);
 }
 
-fn ex_print(e: &VimEngine, l1: c_int, l2: c_int) {
+fn ex_print(e: &VimEngine, l1: i32, l2: i32) {
     let mut out = Vec::new();
     let mut l = l1;
     while l <= l2 && l <= l1 + 20 {
@@ -643,7 +642,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                     let text = if t.ends_with(b"\n") { t } else { vim_cat!(t, b"\n") };
                     let after = if c.bang { l2 - 1 } else { l2 };
                     put_lines(e, after, &text);
-                    let nl = text.iter().filter(|&&x| x == b'\n').count() as c_int;
+                    let nl = text.iter().filter(|&&x| x == b'\n').count() as i32;
                     set_cursor_line(e, after + nl, true);
                 }
             }

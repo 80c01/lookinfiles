@@ -5,7 +5,7 @@ use lookin::org::org_time::{
     org_timestamp_add, org_timestamp_apply_repeater, org_timestamp_field_at, org_timestamp_find, org_timestamp_format,
     org_timestamp_minutes_between, org_timestamp_parse, org_timestamp_read, Now, OrgTimestamp,
 };
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "org_time",
@@ -74,7 +74,7 @@ fn parse_format() {
     assert!(!org_timestamp_parse(b"[[link]]", &mut bad));
 }
 
-fn find(line: &CStr, col: c_int, s: &mut c_int, e: &mut c_int, ts: &mut OrgTimestamp) -> bool {
+fn find(line: &CStr, col: i32, s: &mut i32, e: &mut i32, ts: &mut OrgTimestamp) -> bool {
     match org_timestamp_find(line.to_bytes(), col) {
         Some((fs, fe, fts)) => {
             (*s, *e, *ts) = (fs, fe, fts);
@@ -84,7 +84,7 @@ fn find(line: &CStr, col: c_int, s: &mut c_int, e: &mut c_int, ts: &mut OrgTimes
     }
 }
 
-fn field_at(ts: &OrgTimestamp, rel: c_int) -> StampField {
+fn field_at(ts: &OrgTimestamp, rel: i32) -> StampField {
     org_timestamp_field_at(ts, rel)
 }
 
@@ -107,7 +107,7 @@ fn find_and_fields() {
     assert!(!find(line, 39, &mut s, &mut e, &mut ts));
 }
 
-fn add_field(ts: &mut OrgTimestamp, field: StampField, n: c_int) {
+fn add_field(ts: &mut OrgTimestamp, field: StampField, n: i32) {
     org_timestamp_add(ts, field, n);
 }
 

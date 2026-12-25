@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib::{self, path_from_bytes, KeyFile};
-use std::ffi::c_int;
 
 use gtk4::gio::ffi::G_IO_ERROR_EXISTS as IO_ERROR_EXISTS;
 use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
@@ -186,7 +185,7 @@ fn find_in_trashes(orig_path: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 
 /// Move the newest trashed copy of orig_path back, or the error message
 /// and its GIOErrorEnum code
-pub fn restore(orig_path: &[u8]) -> Result<(), (c_int, Vec<u8>)> {
+pub fn restore(orig_path: &[u8]) -> Result<(), (i32, Vec<u8>)> {
     let p = path_from_bytes(orig_path);
     if p.exists() || p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
         return Err((IO_ERROR_EXISTS, ["“".as_bytes(), orig_path, "” exists again".as_bytes()].concat()));

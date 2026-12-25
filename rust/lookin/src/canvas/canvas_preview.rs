@@ -14,10 +14,9 @@ use crate::core::app_types::App;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 const STACK_NAME: &str = "canvas";
-const PAGE_MARGIN: c_int = 400; // room around the blocks, as on the Canvas tab
+const PAGE_MARGIN: i32 = 400; // room around the blocks, as on the Canvas tab
 
 /// Nothing on the page reacts: no hover frame, grip, tooltip or focus
 fn make_read_only(w: &gtk::Widget) {

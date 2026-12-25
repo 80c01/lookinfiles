@@ -19,7 +19,7 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib, SignalHandlerId};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 /// _() of a string marked with N_()
@@ -28,9 +28,9 @@ fn gettext_of(s: &CStr) -> String {
 }
 
 // Modes in which an entry is shown (global mode, nav_keys.rs); 0 = every mode
-const NP: c_uint = 1 << 0; // NavStyle::Notepad
-const VI: c_uint = 1 << 1; // NavStyle::Vim
-const EM: c_uint = 1 << 2; // NavStyle::Emacs
+const NP: u32 = 1 << 0; // NavStyle::Notepad
+const VI: u32 = 1 << 1; // NavStyle::Vim
+const EM: u32 = 1 << 2; // NavStyle::Emacs
 
 /// Cheat sheet entry: section header, key column, description, modes.
 /// Sections and descriptions are translated; keys only when they hold words
@@ -39,10 +39,10 @@ struct KeyHelpEntry {
     section: &'static CStr,
     key: &'static CStr,
     description: &'static CStr,
-    modes: c_uint,
+    modes: u32,
 }
 
-const fn e(section: &'static CStr, key: &'static CStr, description: &'static CStr, modes: c_uint) -> KeyHelpEntry {
+const fn e(section: &'static CStr, key: &'static CStr, description: &'static CStr, modes: u32) -> KeyHelpEntry {
     KeyHelpEntry { section, key, description, modes }
 }
 
@@ -548,7 +548,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
     grid.set_margin_end(14);
 
     let mut current_section: Option<&CStr> = None;
-    let mut row: c_int = 0;
+    let mut row: i32 = 0;
     for entry in KEY_HELP.iter() {
         if entry.modes != 0 && (entry.modes & (1u32 << style as u32)) == 0 {
             continue;

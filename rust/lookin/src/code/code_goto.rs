@@ -25,21 +25,21 @@ use crate::gettext::tr;
 use crate::glib::{cstring, printf, Arg};
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 struct Goto {
-    serial: c_uint,
+    serial: u32,
     type_: bool, // typeDefinition, else implementation
     name: CString,
-    line: c_int, // the word under the cursor (byte indexes)
-    start: c_int,
-    end: c_int,
+    line: i32, // the word under the cursor (byte indexes)
+    start: i32,
+    end: i32,
     origin: Vec<u8>, // canonical path of the tab
     message: CodeNavMessageFunc,
 }
 
 thread_local! {
-    static GOTO_SERIAL: Cell<c_uint> = const { Cell::new(0) };
+    static GOTO_SERIAL: Cell<u32> = const { Cell::new(0) };
 }
 
 /// message(tab, text), when there is one

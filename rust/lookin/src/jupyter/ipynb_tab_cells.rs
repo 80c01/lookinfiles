@@ -31,9 +31,9 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 
-const MAX_OUTPUT_LINES: c_uint = 200;
+const MAX_OUTPUT_LINES: u32 = 200;
 
 /// The parts of a cell shown again after a run, kept with its view (Views)
 #[derive(Clone, Default)]
@@ -50,7 +50,7 @@ fn tr_text(msgid: &str) -> String {
 
 /// Build the cells again once the signal being handled is over (after a
 /// change of their number, order or type), then focus the cell at focus
-pub fn ipynb_tab_queue_rebuild(t: &IpynbTab, focus: c_uint) {
+pub fn ipynb_tab_queue_rebuild(t: &IpynbTab, focus: u32) {
     t.focus_after.set(focus);
     if t.rebuild_source.is_set() {
         return;
@@ -71,13 +71,13 @@ pub fn ipynb_tab_rebuild_cells(t: &IpynbTab) {
 }
 
 /// The rendered view of the Markdown cell at index when it is shown
-fn shown_rendered(t: &IpynbTab, index: c_uint) -> Option<gtk4::TextView> {
+fn shown_rendered(t: &IpynbTab, index: u32) -> Option<gtk4::TextView> {
     t.views.parts(index)?.rendered.filter(|r| r.get_visible())
 }
 
 /// Focus the cell at index (the last past the end): its rendered view, the
 /// note of its folded code or its source
-pub fn ipynb_tab_focus_cell(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_tab_focus_cell(t: &IpynbTab, index: u32) {
     let n = t.views.len();
     if n == 0 {
         return;
@@ -96,7 +96,7 @@ pub fn ipynb_tab_focus_cell(t: &IpynbTab, index: c_uint) {
 // --- Rendered Markdown cells ---
 
 /// Show the Markdown cell at index rendered, or as its source (focused)
-fn show_markdown(t: &IpynbTab, index: c_uint, render: bool) {
+fn show_markdown(t: &IpynbTab, index: u32, render: bool) {
     let Some(view) = t.views.at(index as usize) else { return };
     let Some(rendered) = t.views.parts(index).and_then(|p| p.rendered) else { return };
     let key = t.doc.borrow().cell_key(index);
@@ -135,7 +135,7 @@ fn show_markdown(t: &IpynbTab, index: c_uint, render: bool) {
 }
 
 /// Show the Markdown cell at index rendered (it was run)
-pub fn ipynb_tab_render_cell(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_tab_render_cell(t: &IpynbTab, index: u32) {
     show_markdown(t, index, true);
 }
 
@@ -146,7 +146,7 @@ pub(crate) fn key_mods(state: gdk::ffi::GdkModifierType) -> gdk::ffi::GdkModifie
 
 /// Enter on a rendered cell: edit its source; Tab: fold its section,
 /// Shift+Tab: every section
-fn on_rendered_key(t: &IpynbTab, index: c_uint, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+fn on_rendered_key(t: &IpynbTab, index: u32, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     let mods = state
         & (gdk::ModifierType::CONTROL_MASK
             | gdk::ModifierType::ALT_MASK
@@ -171,13 +171,13 @@ fn on_rendered_key(t: &IpynbTab, index: c_uint, keyval: gdk::Key, state: gdk::Mo
 }
 
 /// Insert a cell (the cells are built again, then it has the focus)
-pub fn ipynb_tab_insert_cell(t: &IpynbTab, at: c_uint, kind: CellKind) {
+pub fn ipynb_tab_insert_cell(t: &IpynbTab, at: u32, kind: CellKind) {
     let index = t.doc.borrow_mut().insert_cell(at, kind);
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, index);
 }
 
-fn set_current(t: &IpynbTab, index: c_uint) {
+fn set_current(t: &IpynbTab, index: u32) {
     t.current.set(index);
     ipynb_select_show(t);
     for i in 0..t.views.len() {
@@ -192,7 +192,7 @@ fn set_current(t: &IpynbTab, index: c_uint) {
 }
 
 /// widget (of the cell at index) focused: that cell is the current one
-pub fn ipynb_tab_track_focus(t: &IpynbTab, widget: &impl IsA<gtk4::Widget>, index: c_uint) {
+pub fn ipynb_tab_track_focus(t: &IpynbTab, widget: &impl IsA<gtk4::Widget>, index: u32) {
     let focus = gtk4::EventControllerFocus::new();
     let weak = t.weak();
     focus.connect_enter(move |_| {
@@ -226,7 +226,7 @@ fn on_rendered_scroll(t: &IpynbTab, ctrl: &gtk4::EventControllerScroll, dy: f64)
 /// horizontally without a scrollbar: the tables of the Markdown renderer
 /// follow the width of that window (markdown_table.c), so the view never
 /// holds the cells wider than the tab; returns the window and the view
-fn rendered_view_new(t: &IpynbTab, index: c_uint) -> (gtk4::ScrolledWindow, gtk4::TextView) {
+fn rendered_view_new(t: &IpynbTab, index: u32) -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let rendered = gtk4::TextView::new();
     rendered.add_css_class("ipynb-rendered");
     rendered.set_editable(false);
@@ -282,7 +282,7 @@ fn rendered_view_new(t: &IpynbTab, index: c_uint) -> (gtk4::ScrolledWindow, gtk4
 }
 
 /// The type of a cell: a menu button like the kernel one of the bar
-fn type_menu_new(t: &IpynbTab, index: c_uint, current: CellKind) -> gtk4::MenuButton {
+fn type_menu_new(t: &IpynbTab, index: u32, current: CellKind) -> gtk4::MenuButton {
     let types =
         [(CellKind::Code, tr_text("Code")), (CellKind::Markdown, tr_text("Markdown")), (CellKind::Raw, tr_text("Raw"))];
     let button = gtk4::MenuButton::new();
@@ -322,7 +322,7 @@ fn type_menu_new(t: &IpynbTab, index: c_uint, current: CellKind) -> gtk4::MenuBu
 }
 
 /// A button of the cell's actions: run applied to the cell at index
-fn cell_button(t: &IpynbTab, index: c_uint, icon: &CStr, tooltip: &str, run: fn(&IpynbTab, c_uint)) -> gtk4::Button {
+fn cell_button(t: &IpynbTab, index: u32, icon: &CStr, tooltip: &str, run: fn(&IpynbTab, u32)) -> gtk4::Button {
     let tooltip = std::ffi::CString::new(tooltip).unwrap_or_default();
     let b = icon_button(icon, Some(&tooltip));
     let weak = t.weak();
@@ -363,7 +363,7 @@ fn code_name(t: &IpynbTab) -> String {
 /// Fill box (emptied first) with the outputs of the code cell at index,
 /// under their Out [n] head (ipynb_fold.rs); hidden without outputs, or
 /// when folded
-fn fill_outputs(t: &IpynbTab, index: c_uint, bx: &gtk4::Box) {
+fn fill_outputs(t: &IpynbTab, index: u32, bx: &gtk4::Box) {
     while let Some(child) = bx.first_child() {
         bx.remove(&child);
     }
@@ -374,11 +374,11 @@ fn fill_outputs(t: &IpynbTab, index: c_uint, bx: &gtk4::Box) {
     for w in &widgets {
         bx.append(w);
     }
-    ipynb_fold_refresh_outputs(t, index, widgets.len() as c_uint);
+    ipynb_fold_refresh_outputs(t, index, widgets.len() as u32);
 }
 
 /// The In [n] prompt of the code cell at index: [*] while it runs or waits
-fn set_prompt(t: &IpynbTab, index: c_uint, label: &gtk4::Label) {
+fn set_prompt(t: &IpynbTab, index: u32, label: &gtk4::Label) {
     let (count, key) = {
         let doc = t.doc.borrow();
         (doc.execution_count(index), doc.cell_key(index))
@@ -408,7 +408,7 @@ fn set_run_class(label: &gtk4::Label, state: IpynbRunState) {
 
 /// Show the run state of the code cell at index again (its prompt's colour,
 /// the time in its head)
-pub fn ipynb_tab_refresh_time(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_tab_refresh_time(t: &IpynbTab, index: u32) {
     let Some(parts) = t.views.parts(index) else { return };
     let Some(label) = parts.time else { return };
     let (state, text) = ipynb_run_state(t, index);
@@ -422,7 +422,7 @@ pub fn ipynb_tab_refresh_time(t: &IpynbTab, index: c_uint) {
 
 /// Show the prompt and outputs of the cell at index again (after a run),
 /// leaving its source and the other cells as they are
-pub fn ipynb_tab_refresh_cell(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_tab_refresh_cell(t: &IpynbTab, index: u32) {
     let Some(parts) = t.views.parts(index) else { return };
     if let Some(prompt) = &parts.prompt {
         set_prompt(t, index, prompt);
@@ -450,7 +450,7 @@ fn source_view() -> (gtk4::TextBuffer, gtk4::TextView) {
 }
 
 /// The cell at index
-fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
+fn build_cell(t: &IpynbTab, index: u32) -> gtk4::Box {
     let kind = t.doc.borrow().cell_type(index);
     let cell = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     cell.add_css_class("ipynb-cell");
@@ -668,7 +668,7 @@ pub(crate) fn rebuild(t: &IpynbTab) {
     }
     t.views.clear();
     let mut i = 0;
-    while i < t.doc.borrow().n_cells() as c_uint {
+    while i < t.doc.borrow().n_cells() as u32 {
         let cell = build_cell(t, i);
         cells.append(&cell);
         i += 1;

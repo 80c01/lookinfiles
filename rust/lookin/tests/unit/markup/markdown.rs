@@ -11,7 +11,6 @@ use gtk4::prelude::*;
 use lookin::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use lookin::theme::palette::{palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::text_tags_refresh_all;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "markdown",
@@ -26,8 +25,8 @@ fn init() {
 }
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
 }
 
 fn new_buffer() -> gtk4::TextBuffer {

@@ -25,7 +25,6 @@ use lookin::office::slide_render::Anchor;
 use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::PathOp;
 use lookin::preview::preview_doc::Align;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "odp",
@@ -50,7 +49,7 @@ pub const SUITE: Suite = Suite {
 
 // office/slide_render.rs
 /// ODP_MAX_DRAWN of office/odp_reader.rs
-const ODP_MAX_DRAWN: c_uint = 20;
+const ODP_MAX_DRAWN: u32 = 20;
 const ODP_CASCADE_MAX: usize = 48;
 
 macro_rules! ns {
@@ -359,9 +358,9 @@ fn cascade_get_explicit<'s>(c: &OdpCascade<'s>, key: &str) -> Option<&'s str> {
     odp_cascade_get_explicit(c, key.as_bytes()).map(utf8)
 }
 
-fn cascade_get_either<'s>(c: &OdpCascade<'s>, key: &str, other: &str, second: &mut c_int) -> Option<&'s str> {
+fn cascade_get_either<'s>(c: &OdpCascade<'s>, key: &str, other: &str, second: &mut i32) -> Option<&'s str> {
     let (v, is_other) = odp_cascade_get_either(c, key.as_bytes(), other.as_bytes());
-    *second = is_other as c_int;
+    *second = is_other as i32;
     v.map(utf8)
 }
 
@@ -458,7 +457,7 @@ fn tree_edges() {
     clear_error(&mut error);
 }
 
-fn label(l: &OdpListLevel, n: c_int) -> Option<String> {
+fn label(l: &OdpListLevel, n: i32) -> Option<String> {
     Some(String::from_utf8(odp_list_label(l, n)).unwrap())
 }
 
@@ -483,7 +482,7 @@ fn values_edges() {
 
     // Labels: letters past z, roman numerals clamped to 1..3999
     let mut l = OdpListLevel::default();
-    let cases: [(Option<&str>, c_int, &str); 12] = [
+    let cases: [(Option<&str>, i32, &str); 12] = [
         (Some("a"), 26, "z"),
         (Some("a"), 27, "aa"),
         (Some("A"), 52, "AZ"),
@@ -623,7 +622,7 @@ fn styles_edges() {
     assert_eq!(cascade_font_size(&c, 12.0), 10.0);
     assert_eq!(cascade_get(&c, "fo:color"), Some("#000000"));
     assert!(cascade_get_explicit(&c, "fo:color").is_none());
-    let mut second: c_int = 1;
+    let mut second: i32 = 1;
     assert_eq!(cascade_get_either(&c, "fo:color", "fo:margin-left", &mut second), Some("0"));
     assert!(second != 0);
     assert_eq!(cascade_get_either(&c, "fo:margin-left", "fo:color", &mut second), Some("0"));

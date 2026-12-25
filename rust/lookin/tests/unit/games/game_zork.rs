@@ -12,7 +12,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::games::game_zork::game_zork_create_tab;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "game_zork",
@@ -79,7 +78,7 @@ fn check(w: &World, cmd: &str, expected: &str) {
     assert!(out.contains(expected), "{cmd}: {expected} not in [{out}]");
 }
 
-fn press(w: &World, keyval: c_int) -> bool {
+fn press(w: &World, keyval: i32) -> bool {
     key_to(&w.keys, keyval, 0)
 }
 

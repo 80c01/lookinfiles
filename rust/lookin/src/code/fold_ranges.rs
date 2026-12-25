@@ -3,7 +3,6 @@
 
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::code_symbol::CodeLang;
-use std::ffi::c_int;
 
 /// At most this many ranges are kept (the outermost first)
 const MAX: usize = 5000;
@@ -32,8 +31,8 @@ pub enum FoldStyle {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoldRange {
-    pub start: c_int,
-    pub end: c_int,
+    pub start: i32,
+    pub end: i32,
     pub kind: FoldKind,
 }
 
@@ -90,12 +89,12 @@ impl<'a> Lines<'a> {
         Lines { text, starts }
     }
 
-    fn count(&self) -> c_int {
-        self.starts.len() as c_int
+    fn count(&self) -> i32 {
+        self.starts.len() as i32
     }
 
     /// Where line starts in the text, and its text (without its break)
-    fn at(&self, line: c_int) -> (usize, &'a [u8]) {
+    fn at(&self, line: i32) -> (usize, &'a [u8]) {
         let l = line as usize;
         let s = self.starts[l];
         let mut e = if l + 1 < self.starts.len() { self.starts[l + 1] - 1 } else { self.text.len() };
@@ -107,7 +106,7 @@ impl<'a> Lines<'a> {
 
     /// Width of the leading blanks (a tab to the next multiple of 8), -1
     /// for a blank line
-    fn indent(&self, line: c_int) -> c_int {
+    fn indent(&self, line: i32) -> i32 {
         let mut w = 0;
         for &c in self.at(line).1 {
             match c {
@@ -121,14 +120,14 @@ impl<'a> Lines<'a> {
     }
 
     /// The line without its leading blanks, and where that starts
-    fn trimmed(&self, line: c_int) -> (usize, &'a [u8]) {
+    fn trimmed(&self, line: i32) -> (usize, &'a [u8]) {
         let (s, p) = self.at(line);
         let k = p.iter().take_while(|&&c| c == b' ' || c == b'\t').count();
         (s + k, &p[k..])
     }
 
     /// The last non-blank line in (after, before), else after
-    fn last_filled(&self, after: c_int, before: c_int) -> c_int {
+    fn last_filled(&self, after: i32, before: i32) -> i32 {
         let mut i = before - 1;
         while i > after {
             if self.indent(i) >= 0 {
@@ -140,7 +139,7 @@ impl<'a> Lines<'a> {
     }
 }
 
-fn add_range(out: &mut Vec<FoldRange>, start: c_int, end: c_int, kind: FoldKind) {
+fn add_range(out: &mut Vec<FoldRange>, start: i32, end: i32, kind: FoldKind) {
     if end > start {
         out.push(FoldRange { start, end, kind });
     }
@@ -149,7 +148,7 @@ fn add_range(out: &mut Vec<FoldRange>, start: c_int, end: c_int, kind: FoldKind)
 // --- Indentation ---
 
 fn indent_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
-    let mut stack: Vec<c_int> = Vec::new(); // lines opening a block
+    let mut stack: Vec<i32> = Vec::new(); // lines opening a block
     let n = l.count();
     let mut prev = -1; // last non-blank line
     for i in 0..=n {
@@ -174,7 +173,7 @@ fn indent_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
 // --- Braces ---
 
 /// A comment marker of a region: "#region", "// #region", "#pragma region"
-fn region_marker(mut p: &[u8]) -> c_int {
+fn region_marker(mut p: &[u8]) -> i32 {
     if let Some(rest) = p.strip_prefix(b"//") {
         p = &rest[rest.iter().take_while(|&&c| c == b' ').count()..];
     }
@@ -234,8 +233,8 @@ fn line_runs(l: &Lines, out: &mut Vec<FoldRange>, hash: bool) {
 }
 
 fn brace_ranges(l: &Lines, out: &mut Vec<FoldRange>, hash: bool) {
-    let mut stack: Vec<(c_int, u8)> = Vec::new();
-    let mut regions: Vec<c_int> = Vec::new();
+    let mut stack: Vec<(i32, u8)> = Vec::new();
+    let mut regions: Vec<i32> = Vec::new();
     let t = l.text;
     let len = t.len();
     let mut line = 0;
@@ -346,19 +345,19 @@ fn brace_ranges(l: &Lines, out: &mut Vec<FoldRange>, hash: bool) {
 
 // --- Markdown ---
 
-fn markdown_heading(p: &[u8]) -> c_int {
+fn markdown_heading(p: &[u8]) -> i32 {
     let level = p.iter().take_while(|&&c| c == b'#').count();
     if level == 0 || level > 6 {
         return 0;
     }
     if level == p.len() || p[level] == b' ' || p[level] == b'\t' {
-        level as c_int
+        level as i32
     } else {
         0
     }
 }
 
-fn close_sections(l: &Lines, out: &mut Vec<FoldRange>, open: &mut Vec<c_int>, level: c_int, before: c_int) {
+fn close_sections(l: &Lines, out: &mut Vec<FoldRange>, open: &mut Vec<i32>, level: i32, before: i32) {
     while let Some(&top) = open.last() {
         if markdown_heading(l.at(top).1) < level {
             break;
@@ -400,13 +399,13 @@ fn markdown_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
 
 // --- LaTeX ---
 
-fn latex_level(p: &[u8]) -> c_int {
+fn latex_level(p: &[u8]) -> i32 {
     const NAMES: [&[u8]; 7] =
         [b"\\part", b"\\chapter", b"\\section", b"\\subsection", b"\\subsubsection", b"\\paragraph", b"\\subparagraph"];
     for k in (0..NAMES.len()).rev() {
         let w = NAMES[k].len();
         if p.len() > w && p.starts_with(NAMES[k]) && matches!(p[w], b'{' | b'*' | b'[') {
-            return k as c_int + 1;
+            return k as i32 + 1;
         }
     }
     0
@@ -424,7 +423,7 @@ fn latex_env<'a>(p: &'a [u8], cmd: &[u8]) -> Option<&'a [u8]> {
     Some(&name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())])
 }
 
-fn latex_close(l: &Lines, out: &mut Vec<FoldRange>, sections: &mut Vec<(c_int, c_int)>, level: c_int, before: c_int) {
+fn latex_close(l: &Lines, out: &mut Vec<FoldRange>, sections: &mut Vec<(i32, i32)>, level: i32, before: i32) {
     while let Some(&(line, s_level)) = sections.last() {
         if s_level < level {
             break;
@@ -435,8 +434,8 @@ fn latex_close(l: &Lines, out: &mut Vec<FoldRange>, sections: &mut Vec<(c_int, c
 }
 
 fn latex_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
-    let mut sections: Vec<(c_int, c_int)> = Vec::new();
-    let mut envs: Vec<(&[u8], c_int)> = Vec::new();
+    let mut sections: Vec<(i32, i32)> = Vec::new();
+    let mut envs: Vec<(&[u8], i32)> = Vec::new();
     let n = l.count();
     for i in 0..n {
         let p = l.trimmed(i).1;
@@ -485,7 +484,7 @@ pub fn fold_ranges_compute(bytes: &[u8], style: FoldStyle) -> Vec<FoldRange> {
 /// Ends past the last line (n_lines >= 0) moved to it; sorted by start,
 /// outermost first; empty ranges and later ones of a start dropped; at
 /// most MAX kept
-pub fn fold_ranges_normalize(items: &mut Vec<FoldRange>, n_lines: c_int) {
+pub fn fold_ranges_normalize(items: &mut Vec<FoldRange>, n_lines: i32) {
     for r in items.iter_mut() {
         if n_lines >= 0 && r.end > n_lines - 1 {
             r.end = n_lines - 1;
@@ -509,27 +508,27 @@ pub fn fold_ranges_normalize(items: &mut Vec<FoldRange>, n_lines: c_int) {
 }
 
 /// The innermost range holding line (an index of normalized ranges), or -1
-pub fn fold_ranges_innermost(ranges: &[FoldRange], line: c_int) -> c_int {
+pub fn fold_ranges_innermost(ranges: &[FoldRange], line: i32) -> i32 {
     let mut best = -1;
     for (i, r) in ranges.iter().enumerate() {
         if r.start > line {
             break;
         }
         if line <= r.end {
-            best = i as c_int;
+            best = i as i32;
         }
     }
     best
 }
 
 /// The range starting at line (an index of normalized ranges), or -1
-pub fn fold_ranges_starting(items: &[FoldRange], line: c_int) -> c_int {
+pub fn fold_ranges_starting(items: &[FoldRange], line: i32) -> i32 {
     let (mut lo, mut hi) = (0i64, items.len() as i64 - 1);
     while lo <= hi {
         let mid = (lo + hi) / 2;
         let s = items[mid as usize].start;
         if s == line {
-            return mid as c_int;
+            return mid as i32;
         }
         if s < line {
             lo = mid + 1;

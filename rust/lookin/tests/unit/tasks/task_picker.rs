@@ -18,7 +18,6 @@ use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use lookin::widgets::dialog::{self, AppDialog};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite =
     Suite { name: "task_picker", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
@@ -83,11 +82,11 @@ fn selection_of(w: &impl AsRef<Widget>) -> gtk4::SingleSelection {
     nth::<gtk4::ListView>(w, 0).model().and_downcast().unwrap()
 }
 
-fn n_items(sel: &gtk4::SingleSelection) -> c_uint {
+fn n_items(sel: &gtk4::SingleSelection) -> u32 {
     sel.n_items()
 }
 
-fn selected(sel: &gtk4::SingleSelection) -> c_uint {
+fn selected(sel: &gtk4::SingleSelection) -> u32 {
     sel.selected()
 }
 
@@ -126,7 +125,7 @@ fn show() {
                                   // The rows: label in bold, the command, else the folder when not the project's
     spin(100);
     let rows = [("make", ""), ("make test", "/p/proj/sub"), ("Fast &lt;b&gt;", "./run --fast")];
-    let subtle = palette_color(PAL_FG_SUBTLE as c_int);
+    let subtle = palette_color(PAL_FG_SUBTLE as i32);
     for (label, detail) in rows {
         let want = format!("<b>{label}</b>  <span foreground=\"{subtle}\">{detail}</span>");
         assert!(has_label(d, &want));

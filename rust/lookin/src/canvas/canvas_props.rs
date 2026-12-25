@@ -20,11 +20,11 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
-const PREVIEW_W: c_int = 30;
-const PREVIEW_H: c_int = 22;
+const PREVIEW_W: i32 = 30;
+const PREVIEW_H: i32 = 22;
 
 /// Stroke colours: palette roles
 const COLORS: [(&str, &CStr); 7] = [
@@ -43,7 +43,7 @@ const FILLS: [(ShapeFill, &CStr); 3] = [
     (ShapeFill::Solid, N_(c"Solid Fill")),
 ];
 
-const WIDTHS: [(c_int, &CStr); 3] =
+const WIDTHS: [(i32, &CStr); 3] =
     [(1, nc("stroke width", c"Thin")), (2, nc("stroke width", c"Bold")), (4, nc("stroke width", c"Extra Bold"))];
 
 /// Align and distribute buttons: icon (lookin-<icon>), tooltip
@@ -62,7 +62,7 @@ const DISTRIBUTES: [(AlignTo, &CStr, &CStr); 2] = [
 ];
 
 /// Drawing order buttons: 2 front, 1 forward, -1 backward, -2 back
-const ORDERS: [(c_int, &CStr, &CStr); 4] = [
+const ORDERS: [(i32, &CStr, &CStr); 4] = [
     (2, c"canvas-bring-front", N_(c"Bring to Front (Ctrl+Shift+])")),
     (1, c"canvas-bring-forward", N_(c"Bring Forward (Ctrl+])")),
     (-1, c"canvas-send-backward", N_(c"Send Backward (Ctrl+[)")),
@@ -74,7 +74,7 @@ const ORDERS: [(c_int, &CStr, &CStr); 4] = [
 pub struct CanvasShapeStyle {
     pub stroke_color: &'static str, // palette role name
     pub fill: ShapeFill,
-    pub stroke_width: c_int,
+    pub stroke_width: i32,
     pub rough: bool,
 }
 
@@ -89,7 +89,7 @@ impl Default for CanvasShapeStyle {
 pub struct CanvasPropsCallbacks {
     pub on_shape_style: Box<dyn Fn(&CanvasShapeStyle)>,
     pub on_align: Box<dyn Fn(AlignTo)>,
-    pub on_order: Box<dyn Fn(c_int)>,
+    pub on_order: Box<dyn Fn(i32)>,
     pub on_lock: Box<dyn Fn()>,
     pub on_group: Box<dyn Fn(bool)>,
     pub on_crop: Box<dyn Fn()>,
@@ -112,8 +112,8 @@ impl Default for CanvasPropsCallbacks {
 /// What the selection section shows
 #[derive(Clone, Copy, Default, Debug)]
 pub struct CanvasPropsSelection {
-    pub selected: c_uint,
-    pub movable: c_uint,
+    pub selected: u32,
+    pub movable: u32,
     pub locked: bool,
     pub groupable: bool,
     pub grouped: bool,
@@ -179,7 +179,7 @@ pub fn canvas_props_color_name(name: &str) -> &'static str {
 #[derive(Clone, Copy)]
 enum Preview {
     Fill(ShapeFill),
-    Width(c_int),
+    Width(i32),
     Style(bool),
 }
 
@@ -188,7 +188,7 @@ fn preview_new(kind: Preview) -> gtk::Widget {
     area.set_size_request(PREVIEW_W, PREVIEW_H);
     area.set_draw_func(move |_, cr, width, height| {
         if let Preview::Width(w) = kind {
-            let (r, g, b) = palette_rgb(PAL_FG as c_int);
+            let (r, g, b) = palette_rgb(PAL_FG as i32);
             cr.set_source_rgb(r, g, b);
             cr.set_line_width(w as f64);
             cr.set_line_cap(gtk::cairo::LineCap::Round);

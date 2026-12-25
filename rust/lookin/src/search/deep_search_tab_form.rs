@@ -22,7 +22,7 @@ use crate::theme::icons::icon_button;
 use gtk4::gdk;
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Weak;
 
 /// The option toggles of the content, and their keys (with Alt), as in
@@ -180,7 +180,7 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
         );
         return false;
     };
-    q.max_depth = levels as c_int;
+    q.max_depth = levels as i32;
     if let Some(content) = &q.content {
         if let Some(why) = text_search_check(content, &q.content_opts) {
             // TRANSLATORS: %s is the error of the regular expression
@@ -234,7 +234,7 @@ pub(crate) fn dup_nonempty(text: &[u8], strip: bool) -> Option<CString> {
 /// Fill the criteria widgets from s (without touching the folder)
 pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
     set_entry_opt(&f.name, &s.name);
-    let family = s.family.filter(|&f| f != FileFamily::Other).map_or(0, |f| f as c_uint + 1);
+    let family = s.family.filter(|&f| f != FileFamily::Other).map_or(0, |f| f as u32 + 1);
     f.family.set_selected(family);
     if s.family.is_some() {
         set_entry(&f.extensions, b"");
@@ -246,7 +246,7 @@ pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
     f.options[OPT_WORD].set_active(s.content_opts.whole_word);
     f.options[OPT_REGEX].set_active(s.content_opts.regex);
     f.options[OPT_FUZZY].set_active(!s.content_opts.regex && s.content_opts.fuzzy);
-    f.kind.set_selected(s.kind as c_uint);
+    f.kind.set_selected(s.kind as u32);
     set_entry_opt(&f.min_size, &s.min_size);
     set_entry_opt(&f.max_size, &s.max_size);
     set_entry_opt(&f.after, &s.after);
@@ -357,7 +357,7 @@ fn with_tab(tab: &Weak<DeepSearchTab>, run: impl FnOnce(&DeepSearchTab)) {
     }
 }
 
-fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, chars: c_int) -> gtk4::Entry {
+fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, chars: i32) -> gtk4::Entry {
     let e = gtk4::Entry::new();
     e.set_placeholder_text(Some(&placeholder.to_string_lossy()));
     e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
@@ -372,7 +372,7 @@ fn field_new(tab: &Weak<DeepSearchTab>, placeholder: &CStr, tooltip: &CStr, char
 }
 
 /// A label of the form, its fields on its right (a box)
-fn form_row(grid: &gtk4::Grid, row: c_int, col: c_int, label: &CStr, width: c_int) -> gtk4::Box {
+fn form_row(grid: &gtk4::Grid, row: i32, col: i32, label: &CStr, width: i32) -> gtk4::Box {
     let l = gtk4::Label::new(Some(&label.to_string_lossy()));
     l.set_xalign(1.0);
     l.add_css_class("ds-field");

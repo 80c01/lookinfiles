@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::c_int;
 
 /// Folders looked at from the notebook's up
 const MAX_LEVELS: usize = 64;
@@ -29,10 +28,10 @@ const SEARCHPATH_SEPARATOR: &[u8] = b":";
 const VENV_VAR: &str = "LOOKIN_IPYNB_VENV";
 const KEY_PYTHON: &std::ffi::CStr = c"python";
 
-const TEST_IS_REGULAR: c_int = 1;
-const TEST_IS_DIR: c_int = 4;
-const TEST_IS_EXECUTABLE: c_int = 8;
-const TEST_EXISTS: c_int = 16;
+const TEST_IS_REGULAR: i32 = 1;
+const TEST_IS_DIR: i32 = 4;
+const TEST_IS_EXECUTABLE: i32 = 8;
+const TEST_EXISTS: i32 = 16;
 
 /// An environment: its "NAME=value" strings
 pub type Environ = Vec<Vec<u8>>;
@@ -44,7 +43,7 @@ fn build(parts: &[&[u8]]) -> Vec<u8> {
 
 /// g_file_test(): whether any of the tests holds (exists, regular file,
 /// folder, executable; the last three follow symbolic links)
-pub fn file_test(path: &[u8], test: c_int) -> bool {
+pub fn file_test(path: &[u8], test: i32) -> bool {
     let p = glib::path_from_bytes(path);
     let meta = std::fs::metadata(&p);
     if test & TEST_EXISTS != 0 && meta.is_ok() {

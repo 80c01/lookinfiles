@@ -5,7 +5,7 @@
 use crate::core::sysstat::*;
 use crate::glib::{self, cstring};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 
 /// POSIX sh with the Linux /proc; errors (a process gone, a missing file)
 /// are dropped. df goes under timeout(1) when there is one: a hung network
@@ -34,7 +34,7 @@ const PROCS_CMD: &str = concat!(
 );
 
 /// The shell command reading the statistics (flags: PROCS, MOUNTS)
-pub fn sysstat_remote_command(flags: c_int) -> CString {
+pub fn sysstat_remote_command(flags: i32) -> CString {
     let mounts = if flags & MOUNTS != 0 { MOUNTS_CMD } else { "" };
     let procs = if flags & PROCS != 0 { PROCS_CMD } else { "" };
     cstring(format!("{BASE}{mounts}{procs}echo @@end").as_bytes())
@@ -122,18 +122,18 @@ fn parse_df(text: Option<&[u8]>) -> HashMap<Vec<u8>, [u64; 3]> {
 }
 
 /// uid -> user name from "name:uid" lines (the first one of a uid)
-fn parse_passwd(text: Option<&[u8]>) -> HashMap<c_uint, Vec<u8>> {
+fn parse_passwd(text: Option<&[u8]>) -> HashMap<u32, Vec<u8>> {
     let mut out = HashMap::new();
     for line in lines(text) {
         let Some(colon) = line.iter().position(|&c| c == b':') else { continue };
-        let uid = glib::ascii_strtoull(&line[colon + 1..], 10).0 as c_uint;
+        let uid = glib::ascii_strtoull(&line[colon + 1..], 10).0 as u32;
         out.entry(uid).or_insert_with(|| glib::until_nul(&line[..colon]).to_vec());
     }
     out
 }
 
 /// pid -> uid from "uid /proc/pid" lines
-fn parse_uids(text: Option<&[u8]>) -> HashMap<c_int, c_uint> {
+fn parse_uids(text: Option<&[u8]>) -> HashMap<i32, u32> {
     let mut out = HashMap::new();
     for line in lines(text) {
         let line = glib::until_nul(line);
@@ -142,9 +142,9 @@ fn parse_uids(text: Option<&[u8]>) -> HashMap<c_int, c_uint> {
             continue;
         }
         let Some(slash) = line[read..].iter().rposition(|&c| c == b'/') else { continue };
-        let pid = glib::ascii_strtoll(&line[read + slash + 1..]).0 as c_int;
+        let pid = glib::ascii_strtoll(&line[read + slash + 1..]).0 as i32;
         if pid > 0 {
-            out.insert(pid, uid as c_uint);
+            out.insert(pid, uid as u32);
         }
     }
     out
@@ -185,7 +185,7 @@ pub struct RemoteInfo {
 
 /// The sample of the output of sysstat_remote_command() (None without the
 /// CPU lines), and the machine's name, system and page size
-pub fn sysstat_remote_parse(text: &[u8], flags: c_int) -> (Option<SysSample>, RemoteInfo) {
+pub fn sysstat_remote_parse(text: &[u8], flags: i32) -> (Option<SysSample>, RemoteInfo) {
     let sec = sections(glib::until_nul(text));
     let mut s = SysSample::default();
     if !section(&sec, b"stat").is_some_and(|t| sysstat_parse_cpu(t, &mut s.cpu)) {

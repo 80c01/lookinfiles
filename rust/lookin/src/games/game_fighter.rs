@@ -22,7 +22,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const STAGE_W: f32 = 700.0;
@@ -399,7 +399,7 @@ fn fighter_tick(tab: &FighterTab) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
@@ -529,7 +529,7 @@ fn draw_fighter_character(cr: &cairo::Context, f: &Fighter) {
     let _ = cr.restore();
 }
 
-fn fighter_draw_func(g: &FighterGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn fighter_draw_func(g: &FighterGame, cr: &cairo::Context, width: i32, height: i32) {
     let sx = width as f32 / STAGE_W;
     let sy = height as f32 / STAGE_H;
     let scale = if sx < sy { sx } else { sy };

@@ -69,7 +69,6 @@ use crate::workspace::workspace::{workspace_add, workspace_minimap_redraw, works
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 use crate::chrome::preferences::PREFERENCES_APPEARANCE;
 
@@ -118,7 +117,7 @@ fn page_tagbar(app: App, page: &gtk4::Widget) -> Option<gtk4::Widget> {
 /// is left of it) followed by its tagbar when shown, the terminal
 /// panes. Pages get the focus with focus_page() (editor view,
 /// preview text, list of a list page).
-pub fn focus_adjacent_panel(step: c_int, app: App) {
+pub fn focus_adjacent_panel(step: i32, app: App) {
     let shown = |w: Option<gtk4::Widget>| w.is_none_or(|w| w.get_visible()); // or not there
     let mut panels: Vec<gtk4::Widget> = Vec::new();
     let mut pages: Vec<gtk4::Widget> = Vec::new(); // the panels that are notebook pages
@@ -148,7 +147,7 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
     if app.term_scroll.get().is_some_and(|w| w.get_visible()) {
         panels.extend(crate::terminal::terminal::visible_panes(app).into_iter().map(|p| p.upcast()));
     }
-    let count = panels.len() as c_int;
+    let count = panels.len() as i32;
     if count == 0 {
         return;
     }
@@ -159,7 +158,7 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
     let panel_of = |mut w: Option<gtk4::Widget>| {
         while let Some(widget) = w {
             if let Some(i) = panels.iter().position(|p| *p == widget) {
-                return Some(i as c_int);
+                return Some(i as i32);
             }
             w = widget.parent();
         }
@@ -264,12 +263,12 @@ pub fn ui_quit(app: App) {
     }
 }
 
-fn is_key(keyval: c_uint, keys: &[c_uint]) -> bool {
+fn is_key(keyval: u32, keys: &[u32]) -> bool {
     keys.contains(&keyval)
 }
 
 /// A key pressed in the window, before its widgets; true when taken
-pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn on_window_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     use gdk::*;
     // A dialog is open: its keys only (window shortcuts would act behind it)
     if app.window.get().is_some_and(|w| dialog::is_open(&w)) {
@@ -277,7 +276,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // Ctrl+Q: quit
-    if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_q as c_uint, GDK_KEY_Q as c_uint]) {
+    if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_q as u32, GDK_KEY_Q as u32]) {
         ui_quit(app);
         return true;
     }
@@ -310,7 +309,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // closing the tab at once, and that key never reaches the widget
     if info.area == FocusArea::Page && !info.nav_keys && app_nav_style(app) == NavStyle::Vim {
         let ctrl_w =
-            state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]);
+            state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as u32, GDK_KEY_W as u32]);
         if ctrl_w || app.nav_prefix.get() == NavPrefix::CtrlW {
             let mut next = NavPrefix::None;
             let action = nav_keys_lookup(NavStyle::Vim, app.nav_prefix.get(), keyval, state, Some(&mut next));
@@ -328,7 +327,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // F1: the user guide (Help tab), from anywhere
-    if keyval == GDK_KEY_F1 as c_uint && state & (CONTROL | ALT | SHIFT) == 0 {
+    if keyval == GDK_KEY_F1 as u32 && state & (CONTROL | ALT | SHIFT) == 0 {
         help_guide_show(app, None);
         return true;
     }
@@ -337,10 +336,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // stop it; F8 / Shift+F8: next / previous message of the Build tab (an
     // editor tab steps through its diagnostics when the tab is closed).
     // Terminals keep their function keys.
-    if is_key(keyval, &[GDK_KEY_F7 as c_uint, GDK_KEY_F8 as c_uint]) && state & ALT == 0 && !focus_in_terminal(app) {
+    if is_key(keyval, &[GDK_KEY_F7 as u32, GDK_KEY_F8 as u32]) && state & ALT == 0 && !focus_in_terminal(app) {
         let ctrl = state & CONTROL != 0;
         let shift = state & SHIFT != 0;
-        if keyval == GDK_KEY_F7 as c_uint {
+        if keyval == GDK_KEY_F7 as u32 {
             if ctrl && !shift {
                 if !task_run_stop(app) {
                     notice(app, Some(tr("No task is running").to_bytes()), false);
@@ -360,8 +359,8 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+PgDn / Ctrl+PgUp in a terminal: its pane's next / previous tab
     #[cfg(have_vte)]
     if state & (CONTROL | SHIFT | ALT) == CONTROL
-        && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
-        && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
+        && is_key(keyval, &[GDK_KEY_Page_Down as u32, GDK_KEY_Page_Up as u32])
+        && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as u32 { 1 } else { -1 })
     {
         return true;
     }
@@ -373,7 +372,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && state & CONTROL != 0
         && state & SHIFT != 0
         && state & ALT == 0
-        && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
+        && is_key(keyval, &[GDK_KEY_f as u32, GDK_KEY_F as u32])
     {
         if app.sidebar_view.get() == SidebarView::Notes {
             project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
@@ -414,20 +413,20 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // back to the theme's sizes (Ctrl+Shift+- is Notepad's forward)
     if state & CONTROL != 0 && state & ALT == 0 {
         let shift = state & SHIFT != 0;
-        if is_key(keyval, &[GDK_KEY_equal as c_uint, GDK_KEY_plus as c_uint, GDK_KEY_KP_Add as c_uint]) {
+        if is_key(keyval, &[GDK_KEY_equal as u32, GDK_KEY_plus as u32, GDK_KEY_KP_Add as u32]) {
             themes_zoom(app, 1);
             return true;
         }
-        if !shift && is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
+        if !shift && is_key(keyval, &[GDK_KEY_minus as u32, GDK_KEY_KP_Subtract as u32]) {
             themes_zoom(app, -1);
             return true;
         }
-        if !shift && is_key(keyval, &[GDK_KEY_0 as c_uint, GDK_KEY_KP_0 as c_uint]) {
+        if !shift && is_key(keyval, &[GDK_KEY_0 as u32, GDK_KEY_KP_0 as u32]) {
             themes_zoom(app, 0);
             return true;
         }
         // Ctrl+,: Preferences, on the last section shown
-        if !shift && keyval == GDK_KEY_comma as c_uint {
+        if !shift && keyval == GDK_KEY_comma as u32 {
             preferences_show(app, None);
             return true;
         }
@@ -435,50 +434,50 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // Alt+Shift+Left / Alt+Shift+Right: previous / next layout in this workspace's history;
     // Alt+Left / Alt+Right: panel focus cycling (Ctrl+Alt+Arrows move editor tabs)
-    if state & ALT != 0 && state & CONTROL == 0 && is_key(keyval, &[GDK_KEY_Left as c_uint, GDK_KEY_Right as c_uint]) {
+    if state & ALT != 0 && state & CONTROL == 0 && is_key(keyval, &[GDK_KEY_Left as u32, GDK_KEY_Right as u32]) {
         if state & SHIFT != 0 {
-            if keyval == GDK_KEY_Left as c_uint {
+            if keyval == GDK_KEY_Left as u32 {
                 layout_history_back(app);
             } else {
                 layout_history_forward(app);
             }
             return true;
         }
-        focus_adjacent_panel(if keyval == GDK_KEY_Right as c_uint { 1 } else { -1 }, app);
+        focus_adjacent_panel(if keyval == GDK_KEY_Right as u32 { 1 } else { -1 }, app);
         return true;
     }
 
     // Alt+1 .. Alt+8: switch virtual workspace; Alt++ / Alt+-: add/remove workspace
     // (not with Ctrl: Ctrl+Alt+- goes back in the code navigation history)
     if state & ALT != 0 && state & CONTROL == 0 {
-        if keyval >= GDK_KEY_1 as c_uint && keyval <= GDK_KEY_8 as c_uint {
-            let idx = (keyval - GDK_KEY_1 as c_uint) as c_int;
+        if keyval >= GDK_KEY_1 as u32 && keyval <= GDK_KEY_8 as u32 {
+            let idx = (keyval - GDK_KEY_1 as u32) as i32;
             if idx < app.num_workspaces.get() {
                 workspace_switch(app, idx);
             }
             return true;
         }
-        if is_key(keyval, &[GDK_KEY_plus as c_uint, GDK_KEY_equal as c_uint, GDK_KEY_KP_Add as c_uint]) {
+        if is_key(keyval, &[GDK_KEY_plus as u32, GDK_KEY_equal as u32, GDK_KEY_KP_Add as u32]) {
             workspace_add(app);
             return true;
         }
-        if is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
+        if is_key(keyval, &[GDK_KEY_minus as u32, GDK_KEY_KP_Subtract as u32]) {
             workspace_remove(app, app.current_ws.get());
             return true;
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
-        if is_key(keyval, &[GDK_KEY_t as c_uint, GDK_KEY_T as c_uint]) && state & CONTROL == 0 {
+        if is_key(keyval, &[GDK_KEY_t as u32, GDK_KEY_T as u32]) && state & CONTROL == 0 {
             preferences_show(app, PREFERENCES_APPEARANCE.to_str().ok());
             return true;
         }
         // Alt+R: recent folders and files
-        if is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
+        if is_key(keyval, &[GDK_KEY_r as u32, GDK_KEY_R as u32]) {
             quick_open_show_recent(app);
             return true;
         }
         // Alt+L: workspace layout switcher (Ctrl+Alt+L moves editor tabs;
         // Emacs tabs keep M-l)
-        if !is_emacs_tab && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) && state & CONTROL == 0 {
+        if !is_emacs_tab && is_key(keyval, &[GDK_KEY_l as u32, GDK_KEY_L as u32]) && state & CONTROL == 0 {
             layout_switcher_show(app);
             return true;
         }
@@ -486,7 +485,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // Ctrl+Shift+L: stack the panels or restore side-by-side layout.
     // Shift makes the keyval uppercase, so accept both l and L.
-    if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) {
+    if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_l as u32, GDK_KEY_L as u32]) {
         layout_toggle(app);
         return true;
     }
@@ -497,7 +496,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && state & CONTROL != 0
         && state & SHIFT != 0
         && state & ALT == 0
-        && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
+        && is_key(keyval, &[GDK_KEY_b as u32, GDK_KEY_B as u32])
     {
         browser_open(app, None);
         return true;
@@ -516,7 +515,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     if state & CONTROL != 0
         && state & SHIFT != 0
         && state & ALT == 0
-        && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint])
+        && is_key(keyval, &[GDK_KEY_p as u32, GDK_KEY_P as u32])
         && !focus_in_terminal(app)
     {
         command_palette_show(app);
@@ -529,7 +528,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     if !is_modal_tab
         && state & CONTROL != 0
         && state & (SHIFT | ALT) == 0
-        && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint])
+        && is_key(keyval, &[GDK_KEY_p as u32, GDK_KEY_P as u32])
         && !focus_in_terminal(app)
     {
         quick_open_show(app);
@@ -543,7 +542,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         && state & CONTROL != 0
         && state & ALT != 0
         && state & SHIFT == 0
-        && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint])
+        && is_key(keyval, &[GDK_KEY_o as u32, GDK_KEY_O as u32])
         && !focus_in_terminal(app)
     {
         code_workspace_symbols_show(app, None, None);
@@ -555,7 +554,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         // A terminal keeps Ctrl+S (the shell's forward history search)
         if state & CONTROL != 0
             && state & SHIFT == 0
-            && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
+            && is_key(keyval, &[GDK_KEY_s as u32, GDK_KEY_S as u32])
             && !focus_in_terminal(app)
         {
             if ipynb_tab_save_focused(app) {
@@ -564,10 +563,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             return editor_save_soon(app, true, |_, _| ());
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
-        if state & CONTROL != 0
-            && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint])
-            && !focus_in_terminal(app)
-        {
+        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as u32, GDK_KEY_W as u32]) && !focus_in_terminal(app) {
             close_shown_tab(app);
             return true;
         }
@@ -576,10 +572,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+Alt+Arrow / Ctrl+Alt+HJKL: move the editor tab, or the Canvas tab
     // with the focus
     if state & CONTROL != 0 && state & ALT != 0 {
-        let right = is_key(keyval, &[GDK_KEY_Right as c_uint, GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]);
-        let left = is_key(keyval, &[GDK_KEY_Left as c_uint, GDK_KEY_h as c_uint, GDK_KEY_H as c_uint]);
-        let down = is_key(keyval, &[GDK_KEY_Down as c_uint, GDK_KEY_j as c_uint, GDK_KEY_J as c_uint]);
-        let up = is_key(keyval, &[GDK_KEY_Up as c_uint, GDK_KEY_k as c_uint, GDK_KEY_K as c_uint]);
+        let right = is_key(keyval, &[GDK_KEY_Right as u32, GDK_KEY_l as u32, GDK_KEY_L as u32]);
+        let left = is_key(keyval, &[GDK_KEY_Left as u32, GDK_KEY_h as u32, GDK_KEY_H as u32]);
+        let down = is_key(keyval, &[GDK_KEY_Down as u32, GDK_KEY_j as u32, GDK_KEY_J as u32]);
+        let up = is_key(keyval, &[GDK_KEY_Up as u32, GDK_KEY_k as u32, GDK_KEY_K as u32]);
         let dir: EditorMoveDirection = if right {
             EDITOR_MOVE_RIGHT
         } else if left {
@@ -614,14 +610,14 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             return true;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
-        if is_key(keyval, &[GDK_KEY_n as c_uint, GDK_KEY_N as c_uint]) {
+        if is_key(keyval, &[GDK_KEY_n as u32, GDK_KEY_N as u32]) {
             editor_toggle_line_numbers(app, None);
             return true;
         }
     }
 
     // Ctrl+Shift+R: toggle Remote (SSH) view
-    if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
+    if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_r as u32, GDK_KEY_R as u32]) {
         toggle_remote_view(app);
         return true;
     }
@@ -630,8 +626,8 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     if (!is_emacs_tab
         && state & CONTROL != 0
         && state & SHIFT == 0
-        && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
-        || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
+        && is_key(keyval, &[GDK_KEY_r as u32, GDK_KEY_R as u32]))
+        || (keyval == GDK_KEY_F2 as u32 && state & SHIFT == 0 && state & CONTROL == 0)
     {
         if app.sidebar_view.get() == SidebarView::Notes {
             notes_edit_selected(app);
@@ -641,11 +637,11 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // Ctrl+T: new terminal tab; Ctrl+Shift+T: new terminal pane below the
     // focused one
-    if state & CONTROL == 0 || !is_key(keyval, &[GDK_KEY_t as c_uint, GDK_KEY_T as c_uint]) {
+    if state & CONTROL == 0 || !is_key(keyval, &[GDK_KEY_t as u32, GDK_KEY_T as u32]) {
         return false;
     }
 
-    terminal_open(app, keyval == GDK_KEY_T as c_uint /* new row below? */, None);
+    terminal_open(app, keyval == GDK_KEY_T as u32 /* new row below? */, None);
     true
 }
 

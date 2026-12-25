@@ -5,7 +5,7 @@
 use crate::code::code_symbol::SymbolKind;
 use crate::gettext::tr;
 use crate::glib;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 /// The order of the symbols of the outline
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,10 +23,10 @@ pub struct CodeOutlineEntry {
     pub detail: Option<String>,
     pub container: Option<String>,
     pub kind: SymbolKind,
-    pub level: c_int,
+    pub level: i32,
     pub declaration: bool,
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
 }
 
 /// A copy of s, None for None or ""
@@ -41,8 +41,8 @@ impl CodeOutlineEntry {
         detail: Option<&str>,
         container: Option<&str>,
         kind: SymbolKind,
-        line: c_int,
-        column: c_int,
+        line: i32,
+        column: i32,
     ) -> CodeOutlineEntry {
         CodeOutlineEntry {
             name: name.to_owned(),
@@ -58,7 +58,7 @@ impl CodeOutlineEntry {
 
     /// A heading of text (up to a NUL; made valid UTF-8, its runs of spaces
     /// as one, trimmed), None when it has no text
-    pub fn heading(text: &[u8], level: c_int, line: c_int) -> Option<CodeOutlineEntry> {
+    pub fn heading(text: &[u8], level: i32, line: i32) -> Option<CodeOutlineEntry> {
         let valid = glib::make_valid(glib::until_nul(text));
         let mut name = String::new();
         let mut space = false;
@@ -134,7 +134,7 @@ fn fence_of(l: &[u8]) -> Option<(u8, usize)> {
 
 /// "# Title #": level and text range (offsets in l), None when the line is
 /// no ATX heading
-fn atx_heading(l: &[u8]) -> Option<(c_int, usize, usize)> {
+fn atx_heading(l: &[u8]) -> Option<(i32, usize, usize)> {
     if indent_of(l) > 3 {
         return None;
     }
@@ -161,7 +161,7 @@ fn atx_heading(l: &[u8]) -> Option<(c_int, usize, usize)> {
 }
 
 /// "====" (1) or "----" (2) alone on a line: Setext underline level, else 0
-fn setext_level(l: &[u8]) -> c_int {
+fn setext_level(l: &[u8]) -> i32 {
     if indent_of(l) > 3 {
         return 0;
     }
@@ -200,18 +200,18 @@ fn is_paragraph_text(l: &[u8]) -> bool {
 
 /// The heading level of a text tag of the previews (md_h1...), 0 for
 /// another tag
-pub fn code_outline_heading_tag_level(tag_name: &[u8]) -> c_int {
+pub fn code_outline_heading_tag_level(tag_name: &[u8]) -> i32 {
     for prefix in [&b"md_h"[..], b"html_h", b"org_h", b"pd_h", b"pd_outline_h"] {
         if let Some(d) = tag_name.strip_prefix(prefix) {
             if let [c @ b'1'..=b'6'] = d {
-                return (c - b'0') as c_int;
+                return (c - b'0') as i32;
             }
         }
     }
     0
 }
 
-fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop: usize, level: c_int, line: c_int) {
+fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop: usize, level: i32, line: i32) {
     if stop <= start {
         return;
     }
@@ -224,7 +224,7 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
         None,
         SymbolKind::Module,
         line,
-        (start - line_start) as c_int,
+        (start - line_start) as i32,
     );
     e.level = level;
     out.push(e);
@@ -235,7 +235,7 @@ fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop:
 pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
     let mut out = Vec::new();
     let mut p = 0;
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
     let mut fence: Option<(u8, usize)> = None;
     let mut front_matter = false;
     // The previous line, when it may be a Setext heading's text
@@ -290,7 +290,7 @@ pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
 /// one kind (entry -1)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeOutlineNode {
-    pub entry: c_int,
+    pub entry: i32,
     pub group: SymbolKind,
     pub children: Vec<CodeOutlineNode>,
 }
@@ -361,7 +361,7 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: OutlineSort) -> Vec<Co
     let mut built: Vec<Option<CodeOutlineNode>> = vec![None; list.len()];
     for i in (0..list.len()).rev() {
         let kids = children[i].iter().filter_map(|&c| built[c].take()).collect();
-        built[i] = Some(CodeOutlineNode { entry: i as c_int, group: SymbolKind::default(), children: kids });
+        built[i] = Some(CodeOutlineNode { entry: i as i32, group: SymbolKind::default(), children: kids });
     }
     let mut take = |i: usize| built[i].take().unwrap_or_default();
     let mut roots = Vec::new();
@@ -386,13 +386,13 @@ pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: OutlineSort) -> Vec<Co
 }
 
 /// The last entry at or before line (entries sorted), -1 when none
-pub fn code_outline_entry_at_line(entries: &[CodeOutlineEntry], line: c_int) -> c_int {
+pub fn code_outline_entry_at_line(entries: &[CodeOutlineEntry], line: i32) -> i32 {
     let mut best = -1;
     for (i, e) in entries.iter().enumerate() {
         if e.line > line {
             break;
         }
-        best = i as c_int;
+        best = i as i32;
     }
     best
 }

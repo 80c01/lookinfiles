@@ -19,12 +19,11 @@ use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 type Mods = gdk::GdkModifierType;
 
-const NUDGE: c_int = 8; // arrows move a selected block by this
-const NUDGE_BIG: c_int = 40; // Shift+arrows
+const NUDGE: i32 = 8; // arrows move a selected block by this
+const NUDGE_BIG: i32 = 40; // Shift+arrows
 
 const CTRL: Mods = gdk::GDK_CONTROL_MASK;
 const ALT: Mods = gdk::GDK_ALT_MASK;
@@ -32,11 +31,11 @@ const SHIFT: Mods = gdk::GDK_SHIFT_MASK;
 
 macro_rules! key {
     ($name:ident) => {
-        gdk::$name as c_uint
+        gdk::$name as u32
     };
 }
 
-fn text_key(p: &CanvasPage, it: &CanvasItemRef, keyval: c_uint, state: Mods) -> bool {
+fn text_key(p: &CanvasPage, it: &CanvasItemRef, keyval: u32, state: Mods) -> bool {
     let ctrl = state & CTRL != 0;
     let alt = state & ALT != 0;
     if keyval == key!(GDK_KEY_Escape) && !ctrl && !alt {
@@ -66,7 +65,7 @@ fn text_key(p: &CanvasPage, it: &CanvasItemRef, keyval: c_uint, state: Mods) -> 
 /// Keys on a selected block: Delete and the arrows act on every selected
 /// block (Delete on a line with a point active between its ends: that
 /// point)
-fn block_key(p: &CanvasPage, it: &CanvasItemRef, keyval: c_uint, state: Mods) -> bool {
+fn block_key(p: &CanvasPage, it: &CanvasItemRef, keyval: u32, state: Mods) -> bool {
     if state & (CTRL | ALT) != 0 {
         return false;
     }
@@ -74,7 +73,7 @@ fn block_key(p: &CanvasPage, it: &CanvasItemRef, keyval: c_uint, state: Mods) ->
     match keyval {
         k if k == key!(GDK_KEY_Delete) || k == key!(GDK_KEY_KP_Delete) || k == key!(GDK_KEY_BackSpace) => {
             let active = it.borrow().active_point;
-            if active > 0 && canvas_drag_remove_point(p, Some(it), active as c_uint) {
+            if active > 0 && canvas_drag_remove_point(p, Some(it), active as u32) {
                 return true;
             }
             canvas_page_remove_selected(p);
@@ -112,9 +111,9 @@ fn paste_picture(p: &CanvasPage) -> bool {
 /// Ctrl+= / Ctrl+- / Ctrl+0: 1 / -1 / 0 (zoom in / out / back to 100 %);
 /// G_MININT for another key (the window's font sizes elsewhere:
 /// canvas_view_claims_key())
-pub fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
+pub fn canvas_keys_zoom_step(keyval: u32, state: Mods) -> i32 {
     if state & (CTRL | ALT) != CTRL {
-        return c_int::MIN;
+        return i32::MIN;
     }
     let shift = state & SHIFT != 0;
     if keyval == key!(GDK_KEY_equal) || keyval == key!(GDK_KEY_plus) || keyval == key!(GDK_KEY_KP_Add) {
@@ -126,14 +125,14 @@ pub fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
     if !shift && (keyval == key!(GDK_KEY_0) || keyval == key!(GDK_KEY_KP_0)) {
         return 0;
     }
-    c_int::MIN
+    i32::MIN
 }
 
 fn is_typing_widget(f: &gtk::Widget) -> bool {
     f.is::<gtk::Editable>() || f.is::<gtk::TextView>()
 }
 
-fn on_key_inner(p: &CanvasPage, keyval: c_uint, state: Mods) -> bool {
+fn on_key_inner(p: &CanvasPage, keyval: u32, state: Mods) -> bool {
     if !p.has_dir() {
         return false;
     }
@@ -149,7 +148,7 @@ fn on_key_inner(p: &CanvasPage, keyval: c_uint, state: Mods) -> bool {
     let on_frame = it.is_some() && f.is_some() && f == frame;
     // The page or a block focused, not typing in it
     let on_blocks = on_surface || on_frame;
-    let is = |a: c_uint, b: c_uint| keyval == a || keyval == b;
+    let is = |a: u32, b: u32| keyval == a || keyval == b;
     if control && !other && is(key!(GDK_KEY_v), key!(GDK_KEY_V)) {
         if on_blocks && canvas_clip_paste(p) {
             return true;
@@ -221,7 +220,7 @@ fn on_key_inner(p: &CanvasPage, keyval: c_uint, state: Mods) -> bool {
         return true;
     }
     let zoom = canvas_keys_zoom_step(keyval, state);
-    if zoom != c_int::MIN {
+    if zoom != i32::MIN {
         p.ui().viewport.zoom_step(zoom);
         return true;
     }

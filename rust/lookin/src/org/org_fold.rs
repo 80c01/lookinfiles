@@ -12,12 +12,11 @@ use crate::org::org_doc::OrgVisibility;
 use crate::preview::preview_state;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
 /// The state, in the application's Ext
 #[derive(Default)]
 struct OrgFold {
-    lines: HashSet<c_int>, // file lines of the headings folded by hand
+    lines: HashSet<i32>, // file lines of the headings folded by hand
     global: OrgVisibility,
 }
 
@@ -35,7 +34,7 @@ fn refresh_org_preview(app: App) -> bool {
 }
 
 /// Fold or unfold the heading on file_line; true when the preview re-renders
-pub fn orgmode_toggle_heading_fold(app: App, file_line: c_int) -> bool {
+pub fn orgmode_toggle_heading_fold(app: App, file_line: i32) -> bool {
     fold_with(app, |f| {
         if !f.lines.remove(&file_line) {
             f.lines.insert(file_line);
@@ -55,7 +54,7 @@ pub fn orgmode_cycle_global_fold(app: App) {
 
 /// A copy of the lines folded by hand (None if no state yet), for a worker
 /// thread, and the global state
-pub fn org_fold_state(app: App) -> (Option<HashSet<c_int>>, OrgVisibility) {
+pub fn org_fold_state(app: App) -> (Option<HashSet<i32>>, OrgVisibility) {
     let f = app.ext.get::<RefCell<OrgFold>>();
     f.map_or((None, OrgVisibility::ShowAll), |f| {
         let f = f.borrow();

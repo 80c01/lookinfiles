@@ -38,7 +38,7 @@ pub(super) fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
 }
 
 pub(super) fn send_breakpoints(s: &S, path: &[u8]) {
-    let mut lines: Vec<c_int> = Vec::new();
+    let mut lines: Vec<i32> = Vec::new();
     for bp in s.breakpoints.borrow_mut().iter_mut() {
         if bp.path != path {
             continue;

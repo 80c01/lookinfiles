@@ -7,7 +7,7 @@ use lookin::theme::palette::{
     palette_color, palette_default, palette_name, palette_reset, palette_rgb, palette_set, ROLES,
 };
 use lookin::theme::theme_store::*;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -36,8 +36,8 @@ const THEME_DEFAULT_NAME: &str = "Dark Modern";
 type GErr = Option<glib::Error>;
 
 /// PALETTE_ROLES (ROLES, generated from the header)
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as i32
 }
 
 fn s(p: Option<&CString>) -> Option<&str> {
@@ -120,11 +120,11 @@ impl Themes {
     fn items(&self) -> &[Theme] {
         &self.0
     }
-    fn apply(&self, name: &str, dark: Option<&mut c_int>, error: Option<&mut GErr>) -> bool {
+    fn apply(&self, name: &str, dark: Option<&mut i32>, error: Option<&mut GErr>) -> bool {
         match theme_store_apply(&self.0, name.as_bytes()) {
             Ok(d) => {
                 if let Some(dark) = dark {
-                    *dark = d as c_int;
+                    *dark = d as i32;
                 }
                 true
             }
@@ -406,12 +406,12 @@ fn channel(c: f64) -> f64 {
     }
 }
 
-fn luminance(role: c_int) -> f64 {
+fn luminance(role: i32) -> f64 {
     let (r, g, b) = palette_rgb(role);
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
-fn contrast(a: c_int, b: c_int) -> f64 {
+fn contrast(a: i32, b: i32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }

@@ -4,7 +4,6 @@
 
 use crate::cmacros;
 use crate::glib;
-use std::ffi::c_int;
 
 const MAX_TABS: u32 = 256;
 /// The terminal panel in a notebook's tabs (in place of a file index)
@@ -19,8 +18,8 @@ const TOOL: u32 = TAB_TREE_TOOL;
 pub struct TabTreeNode {
     pub is_notebook: bool,
     pub tabs: Vec<u32>,
-    pub current: c_int,
-    pub focused: c_int,
+    pub current: i32,
+    pub focused: i32,
     pub vertical: bool,
     pub frac: f64,
     pub first: Option<Box<TabTreeNode>>,
@@ -128,7 +127,7 @@ impl Parser<'_> {
                     v as u32
                 }
             };
-            let pos = tab_tree_notebook_add(&mut n, tab) as c_int;
+            let pos = tab_tree_notebook_add(&mut n, tab) as i32;
             loop {
                 match self.peek() {
                     b'*' => n.current = pos,
@@ -203,10 +202,10 @@ fn append_node(s: &mut Vec<u8>, n: &TabTreeNode) {
                 TOOL => s.push(b'o'),
                 _ => s.extend_from_slice(tab.to_string().as_bytes()),
             }
-            if i as c_int == n.current {
+            if i as i32 == n.current {
                 s.push(b'*');
             }
-            if i as c_int == n.focused {
+            if i as i32 == n.focused {
                 s.push(b'!');
             }
         }

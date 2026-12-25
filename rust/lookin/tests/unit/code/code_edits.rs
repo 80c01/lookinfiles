@@ -15,7 +15,6 @@ use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
 use lookin::core::app_types::App;
 use std::cell::Cell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "code_edits",
@@ -78,7 +77,7 @@ fn buffer() {
 }
 
 thread_local! {
-    static GOT: Cell<(c_uint, c_uint, c_uint)> = const { Cell::new((0, 0, 0)) };
+    static GOT: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
     static GOT_CALLS: Cell<i32> = const { Cell::new(0) };
 }
 

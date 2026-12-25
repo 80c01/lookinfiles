@@ -16,9 +16,8 @@ use crate::theme::fonts::fonts_size;
 use crate::theme::fonts::FontRole;
 use crate::theme::icons::glyph_paintable_new;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
-const PANGO_SCALE: c_int = gtk4::pango::SCALE;
+const PANGO_SCALE: i32 = gtk4::pango::SCALE;
 
 #[cfg(have_gsv)]
 mod gsv {
@@ -63,7 +62,7 @@ mod gsv {
     /// Colour a code block inserted at `start` (offset in buffer) like the
     /// editor: highlight a scratch GtkSourceBuffer with the Dark+ scheme and
     /// copy its colours as tags ("md_hl_RRGGBB[bi]")
-    pub fn highlight_code(buffer: &gtk4::TextBuffer, start: c_int, code: Option<&[u8]>, info: Option<&[u8]>) {
+    pub fn highlight_code(buffer: &gtk4::TextBuffer, start: i32, code: Option<&[u8]>, info: Option<&[u8]>) {
         let Some(id) = info.and_then(code_language) else { return };
         let Some(sb) = crate::theme::text_style::highlighted_code_buffer(&id, code.unwrap_or_default()) else {
             return;
@@ -106,7 +105,13 @@ mod gsv {
                         Some(&name),
                         &[
                             ("foreground-rgba", &fg),
-                            ("weight", &(if bold { 700 } else { 400 } as c_int)),
+                            ("weight", &{
+                                if bold {
+                                    700
+                                } else {
+                                    400
+                                }
+                            }),
                             ("style", &style),
                         ],
                     );

@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// What is asked of a container
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -15,7 +15,7 @@ pub enum ContainerAction {
 }
 
 /// Exit status of list_command() when the program is missing
-pub const CONTAINERS_MISSING: c_int = 127;
+pub const CONTAINERS_MISSING: i32 = 127;
 
 /// The program that runs the containers
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -31,7 +31,7 @@ impl Engine {
 /// CONTAINERS_FORMAT
 const FORMAT: &[u8] = b"{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
 /// CONTAINERS_MISSING
-const MISSING: c_int = 127;
+const MISSING: i32 = 127;
 /// The shell run in a container: bash when there is one, else sh
 const SHELL: &[u8] = b"command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 

@@ -8,7 +8,6 @@ use crate::formats::zip_xml::{xml_attr, xml_resolve, zip_xml_read};
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_int;
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
@@ -26,7 +25,7 @@ fn escape(text: &[u8]) -> Vec<u8> {
 }
 
 /// atoi() of glibc: (int)strtol(s, NULL, 10)
-fn atoi(s: &[u8]) -> c_int {
+fn atoi(s: &[u8]) -> i32 {
     let s = &s[s.iter().take_while(|&&c| glib::c_isspace(c)).count()..];
     let (neg, digits) = match s.first() {
         Some(b'-') => (true, &s[1..]),
@@ -38,7 +37,7 @@ fn atoi(s: &[u8]) -> c_int {
         let d = (c - b'0') as i64;
         v = if neg { v.saturating_mul(10).saturating_sub(d) } else { v.saturating_mul(10).saturating_add(d) };
     }
-    v as c_int
+    v as i32
 }
 
 /// The attribute whose local name is name
@@ -52,7 +51,7 @@ struct OdfStyle {
     flags: u32,
     parent: Option<Vec<u8>>,
     /// Outline level of a paragraph style, 0 if none
-    heading: c_int,
+    heading: i32,
 }
 
 #[derive(Default)]
@@ -133,7 +132,7 @@ impl StylesParse {
 }
 
 /// Flags of a style with its parents' (a child's explicit setting wins)
-fn resolve_flags(styles: &HashMap<Vec<u8>, OdfStyle>, name: Option<&[u8]>, mut heading: Option<&mut c_int>) -> u32 {
+fn resolve_flags(styles: &HashMap<Vec<u8>, OdfStyle>, name: Option<&[u8]>, mut heading: Option<&mut i32>) -> u32 {
     let (mut flags, mut set) = (0, 0);
     let mut name = name;
     for _ in 0..16 {
@@ -167,15 +166,15 @@ struct BodyParse<'a> {
     text_len: usize,
     truncated: bool,
     /// Depth inside skipped elements (notes, comments)
-    skip: c_int,
+    skip: i32,
     /// Closing tags of open elements, in order
     closers: Vec<Vec<u8>>,
-    list_depth: c_int,
+    list_depth: i32,
     /// "</ul>" / "</ol>" of open lists
     list_closers: Vec<&'static str>,
     in_header_rows: bool,
     /// Inside table cells: paragraphs without <p>
-    cell_depth: c_int,
+    cell_depth: i32,
 }
 
 impl BodyParse<'_> {
@@ -206,7 +205,7 @@ impl BodyParse<'_> {
         close
     }
 
-    fn heading(&mut self, n: c_int) {
+    fn heading(&mut self, n: i32) {
         let n = n.clamp(1, 6);
         self.out.extend(format!("<h{n}>").bytes());
         self.push(format!("</h{n}>\n").as_bytes());
@@ -274,7 +273,7 @@ impl BodyParse<'_> {
     fn start_element(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) {
         let b = self;
         if b.skip > 0 || b.truncated {
-            b.skip += (b.skip > 0) as c_int;
+            b.skip += (b.skip > 0) as i32;
             return;
         }
         if matches!(

@@ -4,7 +4,6 @@ use crate::support::Suite;
 use lookin::canvas::canvas_geometry::AlignTo;
 use lookin::canvas::canvas_geometry::OutlineShape;
 use lookin::canvas::canvas_geometry::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_geometry",
@@ -117,7 +116,7 @@ fn align_boxes() {
     assert_eq!(boxes[2].x, 50);
 }
 
-fn grouped(boxes: &mut [CanvasRect], groups: &[c_int], op: AlignTo) {
+fn grouped(boxes: &mut [CanvasRect], groups: &[i32], op: AlignTo) {
     assert_eq!(boxes.len(), groups.len());
     canvas_align_grouped(boxes, groups, op);
 }

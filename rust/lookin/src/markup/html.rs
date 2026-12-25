@@ -16,7 +16,7 @@ use crate::markup::md_out::*;
 use crate::markup::md_show::md_out_show;
 use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use gtk4::prelude::*;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 use crate::core::app_types::PREVIEW_BYTES;
 
@@ -44,13 +44,13 @@ fn ncase(t: &[u8], i: usize, s: &[u8]) -> bool {
 }
 
 /// g_utf8_strlen(s, -1)
-fn utf8_len(s: &[u8]) -> c_int {
-    g::utf8_strlen(g::until_nul(s)) as c_int
+fn utf8_len(s: &[u8]) -> i32 {
+    g::utf8_strlen(g::until_nul(s)) as i32
 }
 
 /// atoi()
-fn atoi(s: &[u8]) -> c_int {
-    g::ascii_strtoll(s).0 as c_int
+fn atoi(s: &[u8]) -> i32 {
+    g::ascii_strtoll(s).0 as i32
 }
 
 /// A tag applied to the text inserted: a name, or the tag of the current
@@ -64,7 +64,7 @@ enum Active {
 #[derive(Clone, Copy, Default)]
 struct ListLevel {
     is_ordered: bool,
-    count: c_int,
+    count: i32,
     ty: u8, // '1', 'a', 'A', 'i', 'I'
 }
 
@@ -79,20 +79,20 @@ struct Ctx<'a> {
     in_pre: bool,
     in_pre_code: bool,
     pre_lang: Option<Vec<u8>>,
-    quote_depth: c_int,
+    quote_depth: i32,
     line_needs_quote_bar: bool,
 
     // Lists: depth, ordered flag, count, type
     list_stack: [ListLevel; 16],
-    list_depth: c_int,
+    list_depth: i32,
 
     // List item (li) state
     in_li: bool,
     current_li_tag: CString, // "" when none
-    current_li_depth: c_int,
+    current_li_depth: i32,
     current_li_ordered: bool,
     li_has_text: bool,
-    li_paragraph_count: c_int,
+    li_paragraph_count: i32,
 
     // Active styling tags
     active_tags: Vec<Active>,
@@ -105,7 +105,7 @@ struct Ctx<'a> {
 
     // Spacing state
     last_was_ws: bool,
-    trailing_newlines: c_int,
+    trailing_newlines: i32,
 }
 
 impl Ctx<'_> {
@@ -120,7 +120,7 @@ impl Ctx<'_> {
         }
     }
 
-    fn tag_from(&mut self, start: c_int, tag: Active) {
+    fn tag_from(&mut self, start: i32, tag: Active) {
         let name = match tag {
             Active::Name(n) => n.to_bytes(),
             Active::Li => self.current_li_tag.as_bytes(),
@@ -128,7 +128,7 @@ impl Ctx<'_> {
         md_out_tag_from(&mut self.out, start, Some(name));
     }
 
-    fn ensure_newlines(&mut self, count: c_int) {
+    fn ensure_newlines(&mut self, count: i32) {
         while self.trailing_newlines < count {
             self.append(b"\n");
             self.trailing_newlines += 1;
@@ -627,7 +627,7 @@ fn open_img(ctx: &mut Ctx, full_tag: &[u8]) {
     if let Some(width_attr) = attr(full_tag, b"width") {
         let (w, n) = g::ascii_strtoll(&width_attr);
         if w > 0 && n != 0 && at(&width_attr, n) != b'%' {
-            max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as c_int;
+            max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as i32;
         }
     }
     let pix = if src.starts_with(b"data:image/") {
@@ -904,7 +904,7 @@ pub fn html_parse(
         let total = g::format_size(total_size.max(0) as u64);
         let hdr = g::printf(
             &tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n"),
-            &[g::Arg::S(file_name.unwrap_or(b"(null)")), g::Arg::S(&total), g::Arg::D((PREVIEW_BYTES as c_int) / 1024)],
+            &[g::Arg::S(file_name.unwrap_or(b"(null)")), g::Arg::S(&total), g::Arg::D((PREVIEW_BYTES as i32) / 1024)],
         );
         ctx.insert_tag_text(&hdr, c"html_preview_header");
         let mut hr = HR_LINE.to_vec();

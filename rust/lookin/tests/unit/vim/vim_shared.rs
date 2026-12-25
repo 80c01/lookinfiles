@@ -6,7 +6,6 @@ use lookin::vim::vim_engine::{VimEngine, VimHost};
 use lookin::vim::vim_engine_state::register;
 use lookin::vim::vim_shared::VimShared;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -25,7 +24,7 @@ impl VimHost for File {
     fn file_name(&self) -> Option<Vec<u8>> {
         Some(self.name.into())
     }
-    fn jump_file(&self, path: &[u8], line: c_int, index: c_int) -> bool {
+    fn jump_file(&self, path: &[u8], line: i32, index: i32) -> bool {
         self.jumps.borrow_mut().push_str(&format!("{}:{line}:{index};", String::from_utf8_lossy(path)));
         true
     }

@@ -27,7 +27,6 @@ use lookin::editor::editor_watch::{
 };
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -50,13 +49,13 @@ pub const SUITE: Suite = Suite {
 };
 
 // widgets/dialog.rs
-const APP_RESPONSE_DELETE_EVENT: c_int = -4;
+const APP_RESPONSE_DELETE_EVENT: i32 = -4;
 
 thread_local! {
     static TMP: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static AUTO_ANSWER: Cell<c_int> = const { Cell::new(-1) }; // -1: no hooks
-    static ANSWER: Cell<c_int> = const { Cell::new(0) }; // button of the next dialog; -1 Escape
+    static AUTO_ANSWER: Cell<i32> = const { Cell::new(-1) }; // -1: no hooks
+    static ANSWER: Cell<i32> = const { Cell::new(0) }; // button of the next dialog; -1 Escape
 }
 
 fn init() {
@@ -82,10 +81,10 @@ fn hook_auto(_tab: &Tab) -> bool {
 
 fn hook_notify(tab: &Tab, msg: &str, is_error: bool) {
     let name = text(&tab.name);
-    calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
+    calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as i32));
 }
 
-fn use_hooks(a: c_int) {
+fn use_hooks(a: i32) {
     AUTO_ANSWER.set(a);
     let hooks = EditorWatchHooks { auto_reload: Some(hook_auto), notify: Some(hook_notify) };
     editor_watch_set_hooks(if a < 0 { None } else { Some(&hooks) });
@@ -302,7 +301,7 @@ fn reload() {
     check_text(&t, "alpha\nbeta\ngamma");
     check_calls("");
     // Reloaded: CRLF without a final break, one user action, the cursor kept
-    buffer(&t).connect_changed(|b| calls_push(&format!("[changed {}]", editor_watch_is_reloading(b) as c_int)));
+    buffer(&t).connect_changed(|b| calls_push(&format!("[changed {}]", editor_watch_is_reloading(b) as i32)));
     put("r.txt", b"alpha\r\nBETA!\r\nc");
     place(&t, 1, 3);
     set_modified(&t, true);

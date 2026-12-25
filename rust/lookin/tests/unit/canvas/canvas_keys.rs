@@ -21,7 +21,6 @@ use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_keys::canvas_keys_zoom_step;
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -60,14 +59,14 @@ fn controller(t: &PageTest) -> gtk4::EventControllerKey {
     found
 }
 
-fn key(t: &PageTest, keyval: c_uint, state: GdkModifierType) -> bool {
+fn key(t: &PageTest, keyval: u32, state: GdkModifierType) -> bool {
     let state = gtk4::gdk::ModifierType::from_bits_truncate(state);
     let ret = controller(t).emit_by_name::<bool>("key-pressed", &[&keyval, &0u32, &state]);
     page_test_run(30);
     ret
 }
 
-fn release(t: &PageTest, keyval: c_uint) {
+fn release(t: &PageTest, keyval: u32) {
     controller(t).emit_by_name::<()>("key-released", &[&keyval, &0u32, &gtk4::gdk::ModifierType::empty()]);
 }
 
@@ -123,25 +122,25 @@ fn open_page() -> PageTest {
 fn zoom_step() {
     const SUPER: GdkModifierType = gdk::GDK_SUPER_MASK;
     let z = canvas_keys_zoom_step;
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL), 1);
-    assert_eq!(z(gdk::GDK_KEY_plus as c_uint, CTRL | SHIFT), 1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Add as c_uint, CTRL), 1);
-    assert_eq!(z(GDK_KEY_minus as c_uint, CTRL), -1);
-    assert_eq!(z(gdk::GDK_KEY_KP_Subtract as c_uint, CTRL), -1);
-    assert_eq!(z(GDK_KEY_minus as c_uint, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_0 as c_uint, CTRL), 0);
-    assert_eq!(z(gdk::GDK_KEY_KP_0 as c_uint, CTRL), 0);
-    assert_eq!(z(GDK_KEY_0 as c_uint, CTRL | SHIFT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, 0), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL | ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, ALT), i32::MIN);
-    assert_eq!(z(GDK_KEY_equal as c_uint, CTRL | SUPER), 1);
-    assert_eq!(z(gdk::GDK_KEY_1 as c_uint, CTRL), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL), 1);
+    assert_eq!(z(gdk::GDK_KEY_plus as u32, CTRL | SHIFT), 1);
+    assert_eq!(z(gdk::GDK_KEY_KP_Add as u32, CTRL), 1);
+    assert_eq!(z(GDK_KEY_minus as u32, CTRL), -1);
+    assert_eq!(z(gdk::GDK_KEY_KP_Subtract as u32, CTRL), -1);
+    assert_eq!(z(GDK_KEY_minus as u32, CTRL | SHIFT), i32::MIN);
+    assert_eq!(z(GDK_KEY_0 as u32, CTRL), 0);
+    assert_eq!(z(gdk::GDK_KEY_KP_0 as u32, CTRL), 0);
+    assert_eq!(z(GDK_KEY_0 as u32, CTRL | SHIFT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, 0), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL | ALT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, ALT), i32::MIN);
+    assert_eq!(z(GDK_KEY_equal as u32, CTRL | SUPER), 1);
+    assert_eq!(z(gdk::GDK_KEY_1 as u32, CTRL), i32::MIN);
 }
 
 macro_rules! k {
     ($t:expr, $key:expr, $state:expr) => {
-        key($t, $key as c_uint, $state)
+        key($t, $key as u32, $state)
     };
 }
 
@@ -178,9 +177,9 @@ fn page_keys() {
     let before = cursor_name(view);
     assert!(k!(&t, GDK_KEY_space, 0));
     assert_eq!(cursor_name(view).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_a as c_uint);
+    release(&t, GDK_KEY_a as u32);
     assert_eq!(cursor_name(view).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_space as c_uint);
+    release(&t, GDK_KEY_space as u32);
     assert_eq!(cursor_name(view), before);
     assert!(!k!(&t, GDK_KEY_space, SHIFT));
     // Ctrl+A: every block
@@ -484,7 +483,7 @@ fn more() {
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_space, 0));
     assert_eq!(cursor_name(p.surface()).as_deref(), Some("grab"));
-    release(&t, GDK_KEY_space as c_uint);
+    release(&t, GDK_KEY_space as u32);
     // Ctrl+Alt+A, Ctrl+Alt+D, Ctrl+Alt+Enter: not the page's
     canvas_item_select(&rect);
     assert!(!k!(&t, GDK_KEY_a, CTRL | ALT));

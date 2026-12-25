@@ -20,7 +20,6 @@ use gtk4::glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -44,7 +43,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(width: c_int, height: c_int) -> Layout {
+    pub fn new(width: i32, height: i32) -> Layout {
         let (width, height) = (f64::from(width), f64::from(height));
         let card_h = (height * 0.2).clamp(60.0, 130.0);
         Layout { width, height, card_w: card_h * 0.6, card_h }
@@ -168,7 +167,7 @@ pub struct Face {
 
 /// Black or red
 pub fn suit_ink(suit: u8) -> Rgb {
-    palette_rgb(if suit % 2 == 1 { PAL_ICON_RED } else { PAL_ANSI_BLACK } as c_int)
+    palette_rgb(if suit % 2 == 1 { PAL_ICON_RED } else { PAL_ANSI_BLACK } as i32)
 }
 
 fn set_colour(cr: &cairo::Context, (r, g, b): Rgb) {

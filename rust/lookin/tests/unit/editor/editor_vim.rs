@@ -40,7 +40,6 @@ use lookin::vim::vim_engine_ex::cmdline_cancel;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::{color_column, diff_gutter};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -395,7 +394,7 @@ fn insert_end(w: &World, text: &str) {
     w.buffer.insert(&mut w.buffer.end_iter(), text);
 }
 
-fn cursor(w: &World) -> c_int {
+fn cursor(w: &World) -> i32 {
     w.buffer.iter_at_mark(&w.buffer.get_insert()).offset()
 }
 
@@ -430,7 +429,7 @@ fn cl_text(w: &World) -> String {
     cl_entry(w).text().into()
 }
 
-fn cl_pos(w: &World) -> c_int {
+fn cl_pos(w: &World) -> i32 {
     cl_entry(w).position()
 }
 
@@ -1209,11 +1208,11 @@ fn all_tabs() {
     let _ = std::fs::remove_dir(&dir);
 }
 
-fn strv_len(v: Option<Vec<Vec<u8>>>) -> c_int {
-    v.map_or(0, |v| v.len() as c_int)
+fn strv_len(v: Option<Vec<Vec<u8>>>) -> i32 {
+    v.map_or(0, |v| v.len() as i32)
 }
 
-fn strv_at(v: Option<Vec<Vec<u8>>>, i: c_int) -> String {
+fn strv_at(v: Option<Vec<Vec<u8>>>, i: i32) -> String {
     v.and_then(|v| v.get(i as usize).map(|s| String::from_utf8_lossy(s).into_owned())).unwrap_or_default()
 }
 
@@ -1735,7 +1734,7 @@ fn wild_check(st: &Planted) {
     let right = shown.ends_with(" >");
     let body = &shown[if left { 2 } else { 0 }..shown.len() - if right { 2 } else { 0 }];
     let items: Vec<&str> = body.split("  ").collect();
-    let k = items.len() as c_int;
+    let k = items.len() as i32;
     assert!(k > 0);
     // the items shown are a run of the completions, the current one in it
     let mut first = -1;

@@ -5,7 +5,7 @@
 
 use crate::glib::{self, Regex, RegexMatch, REGEX_OPTIMIZE};
 use std::collections::HashSet;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 // TaskMsgKind
 /// The kind of a message of a build
@@ -29,8 +29,8 @@ pub struct Message {
     /// its file, absolute
     pub file: Option<Vec<u8>>,
     /// 1-based, 0 for none
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
     pub text: Vec<u8>,
     /// the line of output it was read at (1-based)
     pub output_line: u32,
@@ -46,8 +46,8 @@ fn path_is_absolute(p: &[u8]) -> bool {
 /// A rust panic waiting for its text on the next line
 struct Panic {
     file: Vec<u8>,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
     output_line: u32,
 }
 
@@ -73,9 +73,9 @@ pub struct TaskParser {
     /// Python traceback: the last frame, and the last one in the project
     in_traceback: bool,
     frame_file: Option<Vec<u8>>,
-    frame_line: c_int,
+    frame_line: i32,
     project_frame_file: Option<Vec<u8>>,
-    project_frame_line: c_int,
+    project_frame_line: i32,
     re_dir: Regex,
     re_place: Regex,
     re_linker: Regex,
@@ -215,18 +215,18 @@ pub fn clean_line(line: &[u8]) -> Vec<u8> {
 }
 
 /// The number of group n ("" or none: 0), as (gint)g_ascii_strtoll()
-fn int_of(s: Option<Vec<u8>>) -> c_int {
+fn int_of(s: Option<Vec<u8>>) -> i32 {
     match s {
-        Some(s) if !s.is_empty() => glib::ascii_strtoll(&s).0 as c_int,
+        Some(s) if !s.is_empty() => glib::ascii_strtoll(&s).0 as i32,
         _ => 0,
     }
 }
 
-fn match_int(m: &RegexMatch, group: c_int) -> c_int {
+fn match_int(m: &RegexMatch, group: i32) -> i32 {
     int_of(m.fetch(group))
 }
 
-fn named_int(m: &RegexMatch, name: &CStr) -> c_int {
+fn named_int(m: &RegexMatch, name: &CStr) -> i32 {
     int_of(m.fetch_named(name))
 }
 
@@ -273,18 +273,10 @@ impl TaskParser {
 
     /// Add a message (file as written by the tool); false when it was seen
     /// already
-    fn add(
-        &mut self,
-        kind: MessageKind,
-        file: &[u8],
-        line: c_int,
-        column: c_int,
-        text: &[u8],
-        output_line: u32,
-    ) -> bool {
+    fn add(&mut self, kind: MessageKind, file: &[u8], line: i32, column: i32, text: &[u8], output_line: u32) -> bool {
         let path = self.resolve(file);
         let stripped = glib::strip(text);
-        let mut key = format!("{}\x1f", kind as c_int).into_bytes();
+        let mut key = format!("{}\x1f", kind as i32).into_bytes();
         key.extend_from_slice(path.as_deref().unwrap_or_default());
         key.extend_from_slice(format!("\x1f{line}\x1f{column}\x1f").as_bytes());
         key.extend_from_slice(stripped);
@@ -325,7 +317,7 @@ impl TaskParser {
 
     /// A frame of a Python traceback; in the project when under the
     /// command's directory and not in an installed package
-    fn add_frame(&mut self, file: &[u8], line: c_int) {
+    fn add_frame(&mut self, file: &[u8], line: i32) {
         if file.first() == Some(&b'<') {
             return; // "<frozen importlib._bootstrap>", "<string>"
         }

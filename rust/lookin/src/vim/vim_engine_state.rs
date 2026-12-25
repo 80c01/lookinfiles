@@ -17,7 +17,6 @@ use crate::vim::vim_engine::RegType;
 use crate::vim::vim_parse::CmdKind;
 use crate::vim_cat;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Undo grouping, marks, jumps
@@ -29,7 +28,7 @@ pub fn undo_close_step(e: &VimEngine) {
     if st.ops.is_empty() {
         return;
     }
-    if e.undo_pos.get() < e.undo_steps.borrow().len() as c_int {
+    if e.undo_pos.get() < e.undo_steps.borrow().len() as i32 {
         e.undo_steps.borrow_mut().truncate(e.undo_pos.get() as usize); // drops the redo steps
         if e.saved_pos.get() > e.undo_pos.get() {
             e.saved_pos.set(-1);
@@ -45,11 +44,11 @@ pub fn undo_close_step(e: &VimEngine) {
             e.saved_pos.set(e.saved_pos.get() - 1);
         }
     }
-    e.undo_pos.set(e.undo_steps.borrow().len() as c_int);
+    e.undo_pos.set(e.undo_steps.borrow().len() as i32);
 }
 
 /// The places changed, for g; and g,: the last one of each line
-fn note_changed_place(e: &VimEngine, offset: c_int) {
+fn note_changed_place(e: &VimEngine, offset: i32) {
     let it = iter_at(e, offset);
     let last = e.changes.borrow().last().cloned();
     match last {
@@ -63,10 +62,10 @@ fn note_changed_place(e: &VimEngine, offset: c_int) {
             }
         }
     }
-    e.change_pos.set(e.changes.borrow().len() as c_int);
+    e.change_pos.set(e.changes.borrow().len() as i32);
 }
 
-pub fn undo_record(e: &VimEngine, insert: bool, offset: c_int, text: &[u8], chars: c_int) {
+pub fn undo_record(e: &VimEngine, insert: bool, offset: i32, text: &[u8], chars: i32) {
     if e.undoing.get() || chars <= 0 {
         return;
     }
@@ -191,7 +190,7 @@ pub fn push_jump(e: &VimEngine) {
     let it = cursor(e);
     set_mark(e, b'\'' as u32, &it);
     // Drop the jumps after the current position, and an equal last entry
-    while e.jumps.borrow().len() as c_int > e.jump_pos.get() {
+    while e.jumps.borrow().len() as i32 > e.jump_pos.get() {
         let m = e.jumps.borrow_mut().pop();
         if let Some(m) = m {
             delete_mark(e, &m);
@@ -214,17 +213,17 @@ pub fn push_jump(e: &VimEngine) {
     }
     let m = create_mark(e, &it);
     e.jumps.borrow_mut().push(m);
-    e.jump_pos.set(e.jumps.borrow().len() as c_int);
+    e.jump_pos.set(e.jumps.borrow().len() as i32);
 }
 
-pub fn jump_older(e: &VimEngine, count: c_int, older: bool) {
-    if older && e.jump_pos.get() == e.jumps.borrow().len() as c_int {
+pub fn jump_older(e: &VimEngine, count: i32, older: bool) {
+    if older && e.jump_pos.get() == e.jumps.borrow().len() as i32 {
         // Remember where we are so Tab can come back
         push_jump(e);
-        e.jump_pos.set(e.jumps.borrow().len() as c_int - 1);
+        e.jump_pos.set(e.jumps.borrow().len() as i32 - 1);
     }
     let target = e.jump_pos.get() + if older { -count } else { count };
-    if target < 0 || target >= e.jumps.borrow().len() as c_int {
+    if target < 0 || target >= e.jumps.borrow().len() as i32 {
         // Past the ends: the host's history across files
         let moved = host(e).jump_history(older);
         if !moved {
@@ -386,7 +385,7 @@ pub fn record_insert_key(e: &VimEngine, k: u32) {
 
 /// The text changed at offset, where removed characters gave way to added
 /// ones: the range to highlight again grows
-fn note_change(e: &VimEngine, at: c_int, added: c_int, removed: c_int) {
+fn note_change(e: &VimEngine, at: i32, added: i32, removed: i32) {
     let was_dirty = e.buffer_dirty.replace(true);
     let (from, to) = match e.changed.get() {
         Some((from, to)) => (from.min(at), if to > at { (to - removed).max(at) + added } else { at + added }),
@@ -397,10 +396,10 @@ fn note_change(e: &VimEngine, at: c_int, added: c_int, removed: c_int) {
 }
 
 pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
-    note_change(e, loc.off(), strlen(text) as c_int, 0);
+    note_change(e, loc.off(), strlen(text) as i32, 0);
     let t = until_nul(text).to_vec();
     let loc = *loc;
-    undo_record(e, true, loc.off(), &t, strlen(&t) as c_int);
+    undo_record(e, true, loc.off(), &t, strlen(&t) as i32);
     let cur = cursor(e);
     if e.self_edit.get() == 0 {
         e.confirm_stale.set(true);

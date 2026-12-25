@@ -40,15 +40,15 @@ use gtk4::glib;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const HOVER_DELAY_MS: u64 = 800;
 const SIGNATURE_DELAY_MS: u64 = 120;
-const CARD_MAX_WIDTH: c_int = 620;
-const CARD_MIN_WIDTH: c_int = 160;
-const CARD_MAX_HEIGHT: c_int = 320;
+const CARD_MAX_WIDTH: i32 = 620;
+const CARD_MIN_WIDTH: i32 = 160;
+const CARD_MAX_HEIGHT: i32 = 320;
 const HELP_KEY: &str = "code-help";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,15 +72,15 @@ struct CodeHelp {
     tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
     card: RefCell<Option<Card>>,
-    showing: Cell<CardKind>,  // card on screen
-    asked: Cell<CardKind>,    // kind of the latest request
-    serial: Cell<c_uint>,     // of the latest request: older answers are dropped
-    anchor_line: Cell<c_int>, // where the card points (word start)
-    anchor_index: Cell<c_int>,
-    word: RefCell<CString>,                         // identifier of a help request
-    call: RefCell<CString>,                         // function of a signature request
-    argument: Cell<c_int>,                          // argument under the cursor in that call
-    mouse_rect: Cell<(c_int, c_int, c_int, c_int)>, // word under the mouse (widget coordinates)
+    showing: Cell<CardKind>, // card on screen
+    asked: Cell<CardKind>,   // kind of the latest request
+    serial: Cell<u32>,       // of the latest request: older answers are dropped
+    anchor_line: Cell<i32>,  // where the card points (word start)
+    anchor_index: Cell<i32>,
+    word: RefCell<CString>,                 // identifier of a help request
+    call: RefCell<CString>,                 // function of a signature request
+    argument: Cell<i32>,                    // argument under the cursor in that call
+    mouse_rect: Cell<(i32, i32, i32, i32)>, // word under the mouse (widget coordinates)
     mouse_x: Cell<f64>,
     mouse_y: Cell<f64>,
     hover_timer: RefCell<Option<glib::SourceId>>,
@@ -277,8 +277,8 @@ impl CodeHelp {
         let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
         let Some(at) = view.compute_point(&container, &graphene::Point::new(wx as f32, wy as f32)) else { return };
         card.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-            at.x() as c_int,
-            at.y() as c_int,
+            at.x() as i32,
+            at.y() as i32,
             r.width().max(1),
             r.height().max(1),
         )));
@@ -311,7 +311,7 @@ impl CodeHelp {
 }
 
 /// Width for the longest rendered line of the card (the text wraps beyond)
-fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> c_int {
+fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> i32 {
     let mut longest = 0;
     let mut it = buf.start_iter();
     loop {
@@ -667,7 +667,7 @@ fn schedule_signature(hp: &H) {
     hp.signature_timer.replace(Some(id));
 }
 
-fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
+fn on_insert_text(hp: &H, text: &[u8], len: i32) {
     if !hp.view().is_some_and(|v| v.has_focus()) {
         return;
     }
@@ -709,11 +709,8 @@ fn on_hover_timer(hp: &H) {
         return;
     }
     let Some(view) = hp.view() else { return };
-    let (bx, by) = view.window_to_buffer_coords(
-        gtk4::TextWindowType::Widget,
-        hp.mouse_x.get() as c_int,
-        hp.mouse_y.get() as c_int,
-    );
+    let (bx, by) =
+        view.window_to_buffer_coords(gtk4::TextWindowType::Widget, hp.mouse_x.get() as i32, hp.mouse_y.get() as i32);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // Only over the text itself, not the empty space after a line
     let r = view.iter_location(&it);
@@ -748,9 +745,9 @@ fn on_motion(hp: &H, mods: gdk::ModifierType, x: f64, y: f64) {
     }
 }
 
-fn is_modifier(keyval: c_uint) -> bool {
+fn is_modifier(keyval: u32) -> bool {
     matches!(
-        keyval as c_int,
+        keyval as i32,
         gdkffi::GDK_KEY_Shift_L
             | gdkffi::GDK_KEY_Shift_R
             | gdkffi::GDK_KEY_Control_L
@@ -768,14 +765,14 @@ fn is_modifier(keyval: c_uint) -> bool {
 
 /// A key reached the tab (before the mode): help cards close, Escape
 /// closes the signature card too
-pub fn code_help_on_key(tab: &Tab, keyval: c_uint) {
+pub fn code_help_on_key(tab: &Tab, keyval: u32) {
     let Some(h) = help_of(tab) else { return };
     h.cancel_hover();
     if is_modifier(keyval) {
         return;
     }
     let (showing, asked) = (h.showing.get(), h.asked.get());
-    if (keyval as c_int == gdkffi::GDK_KEY_Escape
+    if (keyval as i32 == gdkffi::GDK_KEY_Escape
         || showing == CardKind::Help
         || showing == CardKind::Mouse
         || asked == CardKind::Help
@@ -915,7 +912,7 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
         weak,
         move |_, _, text| {
             if let Some(h) = weak.upgrade() {
-                on_insert_text(&h, text.as_bytes(), text.len() as c_int);
+                on_insert_text(&h, text.as_bytes(), text.len() as i32);
             }
         }
     ));

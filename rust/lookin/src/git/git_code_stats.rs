@@ -9,12 +9,12 @@ use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::ffi::{c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Files looked at between two checks of the cancellable
-const CANCEL_STEP: c_uint = 64;
+const CANCEL_STEP: u32 = 64;
 /// Bytes looked at for a NUL (as git does)
 const BINARY_PROBE: usize = 8000;
 
@@ -23,7 +23,7 @@ const BINARY_PROBE: usize = 8000;
 pub struct GitLangStats {
     /// None: the files of no known language
     pub name: Option<&'static CStr>,
-    pub files: c_uint,
+    pub files: u32,
     pub lines: u64,
     pub nonblank: u64,
     pub bytes: u64,
@@ -32,14 +32,14 @@ pub struct GitLangStats {
 /// The files of a tree counted by language
 #[derive(Clone, Debug, Default)]
 pub struct GitCodeStats {
-    pub files: c_uint,
+    pub files: u32,
     pub lines: u64,
     pub nonblank: u64,
     pub bytes: u64,
     /// Files left out
-    pub binary: c_uint,
-    pub generated: c_uint,
-    pub large: c_uint,
+    pub binary: u32,
+    pub generated: u32,
+    pub large: u32,
     /// Most lines first after git_code_stats_finish(), no language last
     pub languages: Vec<GitLangStats>,
     /// Index in languages by name ("" for no language)
@@ -567,7 +567,7 @@ struct Walk<'a> {
     repo: &'a git2::Repository,
     stats: &'a mut GitCodeStats,
     cancellable: Option<&'a gio::Cancellable>,
-    seen: c_uint,
+    seen: u32,
     cancelled: bool,
     /// Some attributes name linguist-: asked for each file
     linguist: bool,

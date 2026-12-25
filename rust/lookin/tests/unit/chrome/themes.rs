@@ -28,7 +28,6 @@ use lookin::widgets::dialog::{
     window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -179,7 +178,7 @@ fn current_name() -> String {
 }
 
 fn bg_view() -> String {
-    palette_color(PAL_BG_VIEW as c_int).as_str().to_owned()
+    palette_color(PAL_BG_VIEW as i32).as_str().to_owned()
 }
 
 /// themes_apply(): its result; with_error: whether it gave an error
@@ -223,7 +222,7 @@ fn apply() {
     assert_eq!(take(&EVENTS), "[git][files][stale]");
 }
 
-fn zoom_by(d: c_int) {
+fn zoom_by(d: i32) {
     themes_zoom(app(), d);
 }
 
@@ -355,7 +354,7 @@ fn select(r: Option<ListBoxRow>) {
     list().select_row(r.as_ref());
 }
 
-fn handle(response: c_int, close: &mut bool) -> bool {
+fn handle(response: i32, close: &mut bool) -> bool {
     match with_page(|p| p.handle(response)) {
         Some(c) => {
             *close = c;

@@ -12,7 +12,6 @@ use crate::office::doc_writer::{DocPara, DocRun};
 use crate::preview::preview_doc::Align;
 use crate::preview::preview_doc::{color_parse, symbol_text};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 16 * 1024 * 1024;
 const MAX_LEVELS: usize = 9;
@@ -20,42 +19,42 @@ const MAX_STYLE_CHAIN: usize = 16;
 const TWIPS_PER_PT: f64 = 20.0;
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
 
-pub const RP_BOLD: c_uint = 1 << 0;
-const RP_ITALIC: c_uint = 1 << 1;
-const RP_UNDERLINE: c_uint = 1 << 2;
-const RP_STRIKE: c_uint = 1 << 3;
-const RP_CAPS: c_uint = 1 << 4;
-const RP_HIDDEN: c_uint = 1 << 5;
-const RP_VERT: c_uint = 1 << 6;
-pub const RP_SIZE: c_uint = 1 << 7;
-const RP_COLOR: c_uint = 1 << 8;
-const RP_HIGHLIGHT: c_uint = 1 << 9;
-const RP_FONT: c_uint = 1 << 10;
+pub const RP_BOLD: u32 = 1 << 0;
+const RP_ITALIC: u32 = 1 << 1;
+const RP_UNDERLINE: u32 = 1 << 2;
+const RP_STRIKE: u32 = 1 << 3;
+const RP_CAPS: u32 = 1 << 4;
+const RP_HIDDEN: u32 = 1 << 5;
+const RP_VERT: u32 = 1 << 6;
+pub const RP_SIZE: u32 = 1 << 7;
+const RP_COLOR: u32 = 1 << 8;
+const RP_HIGHLIGHT: u32 = 1 << 9;
+const RP_FONT: u32 = 1 << 10;
 
-const PP_ALIGN: c_uint = 1 << 0;
-const PP_LEFT: c_uint = 1 << 1;
-const PP_RIGHT: c_uint = 1 << 2;
-const PP_FIRST: c_uint = 1 << 3;
-const PP_BEFORE: c_uint = 1 << 4;
-const PP_AFTER: c_uint = 1 << 5;
-pub const PP_NUM: c_uint = 1 << 6;
-pub const PP_LEVEL: c_uint = 1 << 7;
-const PP_PAGE_BREAK: c_uint = 1 << 8;
-const PP_OUTLINE: c_uint = 1 << 9;
+const PP_ALIGN: u32 = 1 << 0;
+const PP_LEFT: u32 = 1 << 1;
+const PP_RIGHT: u32 = 1 << 2;
+const PP_FIRST: u32 = 1 << 3;
+const PP_BEFORE: u32 = 1 << 4;
+const PP_AFTER: u32 = 1 << 5;
+pub const PP_NUM: u32 = 1 << 6;
+pub const PP_LEVEL: u32 = 1 << 7;
+const PP_PAGE_BREAK: u32 = 1 << 8;
+const PP_OUTLINE: u32 = 1 << 9;
 
 // PreviewAlign
 
 /// Run properties: the set ones are flagged in set (RP_*)
 #[derive(Clone, Debug)]
 pub struct DocxRunProps {
-    pub set: c_uint,
+    pub set: u32,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
     pub caps: bool,
     pub hidden: bool,
-    pub vert: c_int,
+    pub vert: i32,
     pub size: f64,
     pub color: u32,
     pub highlight: u32,
@@ -85,17 +84,17 @@ impl Default for DocxRunProps {
 /// Paragraph properties: the set ones are flagged in set (PP_*)
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DocxParaProps {
-    pub set: c_uint,
+    pub set: u32,
     pub align: Align,
     pub left: f64,
     pub right: f64,
     pub first: f64,
     pub before: f64,
     pub after: f64,
-    pub num_id: c_int,
-    pub ilvl: c_int,
+    pub num_id: i32,
+    pub ilvl: i32,
     pub page_break_before: bool,
-    pub outline: c_int,
+    pub outline: i32,
 }
 
 /// The attributes of an element, by full name ("w:val")
@@ -271,7 +270,7 @@ fn highlight_color(name: &[u8]) -> Option<u32> {
 struct Style {
     based_on: Option<Vec<u8>>,
     /// 1-9 from the name or outline level, 10 for "Title", 0
-    heading: c_int,
+    heading: i32,
     rpr: DocxRunProps,
     ppr: DocxParaProps,
 }
@@ -412,7 +411,7 @@ fn para_property(p: &mut DocxParaProps, name: &[u8], attrs: Attrs) -> bool {
             p.set |= PP_NUM;
         }
         b"w:ilvl" if number().is_some() => {
-            p.ilvl = glib::c_int_of(number().unwrap_or_default()).clamp(0, MAX_LEVELS as c_int - 1);
+            p.ilvl = glib::c_int_of(number().unwrap_or_default()).clamp(0, MAX_LEVELS as i32 - 1);
             p.set |= PP_LEVEL;
         }
         b"w:pageBreakBefore" => {
@@ -449,7 +448,7 @@ struct StylesParse<'a> {
     in_ppr_default: bool,
     in_ppr: bool,
     in_rpr: bool,
-    skip: c_int,
+    skip: i32,
 }
 
 impl MarkupHandler for StylesParse<'_> {
@@ -485,11 +484,11 @@ impl MarkupHandler for StylesParse<'_> {
                 st.heading = 10;
             } else if let Some(v) = v.filter(|v| v.len() >= 8 && v[..8].eq_ignore_ascii_case(b"heading ")) {
                 if let Some(&d @ b'1'..=b'9') = v.get(8) {
-                    st.heading = (d - b'0') as c_int;
+                    st.heading = (d - b'0') as i32;
                 }
             }
         } else if sp.in_ppr && cur_set && name == b"w:outlineLvl" {
-            let lvl = attr(attrs, b"w:val").map_or(9, |v| glib::ascii_strtoll(v).0 as c_int);
+            let lvl = attr(attrs, b"w:val").map_or(9, |v| glib::ascii_strtoll(v).0 as i32);
             let st = sp.cur_style();
             if st.heading == 0 && (0..9).contains(&lvl) {
                 st.heading = lvl + 1;
@@ -548,7 +547,7 @@ impl StylesParse<'_> {
 struct ThemeParse<'a> {
     styles: &'a mut DocxStyles,
     /// 1 major, 2 minor, 0 elsewhere
-    in_major: c_int,
+    in_major: i32,
 }
 
 impl MarkupHandler for ThemeParse<'_> {
@@ -677,7 +676,7 @@ pub fn docx_styles_run(s: &DocxStyles, para_style: Option<&[u8]>, run_style: Opt
 // ---- Numbering ----
 
 struct Level {
-    start: c_int,
+    start: i32,
     /// numFmt: decimal, bullet, lowerLetter...
     format: Option<Vec<u8>>,
     /// lvlText: "%1.", "•"
@@ -691,34 +690,34 @@ struct AbstractNum {
 }
 
 struct Num {
-    abstract_id: c_int,
+    abstract_id: i32,
     /// -1: none
-    start_override: [c_int; MAX_LEVELS],
+    start_override: [i32; MAX_LEVELS],
     /// items seen per level
-    counts: [c_int; MAX_LEVELS],
+    counts: [i32; MAX_LEVELS],
 }
 
 /// The list numbering of a document, with the items counted so far
 pub struct DocxNumbering {
     /// abstractNumId + 1 -> levels
-    abstracts: HashMap<c_int, AbstractNum>,
-    nums: HashMap<c_int, Num>,
+    abstracts: HashMap<i32, AbstractNum>,
+    nums: HashMap<i32, Num>,
 }
 
 struct NumParse<'a> {
     num: &'a mut DocxNumbering,
     styles: Option<&'a DocxStyles>,
     /// key of the abstract being read
-    abs: Option<c_int>,
-    lvl: c_int,
-    cur_num: Option<c_int>,
-    override_lvl: c_int,
+    abs: Option<i32>,
+    lvl: i32,
+    cur_num: Option<i32>,
+    override_lvl: i32,
     in_ppr: bool,
     in_rpr: bool,
 }
 
 /// A level index of an attribute, -1 when absent or out of range
-fn level_attr(attrs: Attrs, key: &[u8]) -> c_int {
+fn level_attr(attrs: Attrs, key: &[u8]) -> i32 {
     match attr_number(attrs, key) {
         Some(n) if n >= 0.0 && n < MAX_LEVELS as f64 => glib::c_int_of(n),
         _ => -1,
@@ -819,7 +818,7 @@ pub fn docx_numbering_read(zip: &ZipReader, part: Option<&[u8]>, styles: Option<
 }
 
 /// a..z, then aa..zz like Word
-fn append_letters(out: &mut Vec<u8>, n: c_int, base: u8) {
+fn append_letters(out: &mut Vec<u8>, n: i32, base: u8) {
     let n = n.max(1);
     let repeat = (n - 1) / 26 + 1;
     for _ in 0..repeat.min(8) {
@@ -827,8 +826,8 @@ fn append_letters(out: &mut Vec<u8>, n: c_int, base: u8) {
     }
 }
 
-fn append_roman(out: &mut Vec<u8>, n: c_int, upper: bool) {
-    const ROMAN: [(c_int, &[u8]); 13] = [
+fn append_roman(out: &mut Vec<u8>, n: i32, upper: bool) {
+    const ROMAN: [(i32, &[u8]); 13] = [
         (1000, b"m"),
         (900, b"cm"),
         (500, b"d"),
@@ -852,7 +851,7 @@ fn append_roman(out: &mut Vec<u8>, n: c_int, upper: bool) {
     }
 }
 
-fn append_number(out: &mut Vec<u8>, n: c_int, format: Option<&[u8]>) {
+fn append_number(out: &mut Vec<u8>, n: i32, format: Option<&[u8]>) {
     match format {
         Some(b"lowerLetter") => append_letters(out, n, b'a'),
         Some(b"upperLetter") => append_letters(out, n, b'A'),
@@ -868,14 +867,14 @@ fn append_number(out: &mut Vec<u8>, n: c_int, format: Option<&[u8]>) {
 /// level's properties go into para and label_run
 pub fn docx_numbering_label(
     num: &mut DocxNumbering,
-    num_id: c_int,
-    ilvl: c_int,
+    num_id: i32,
+    ilvl: i32,
     para: &mut DocxParaProps,
     label_run: &mut DocxRunProps,
 ) -> Option<Vec<u8>> {
     let n = num.nums.get_mut(&num_id)?;
     let a = num.abstracts.get(&n.abstract_id.wrapping_add(1))?;
-    let ilvl = ilvl.clamp(0, MAX_LEVELS as c_int - 1) as usize;
+    let ilvl = ilvl.clamp(0, MAX_LEVELS as i32 - 1) as usize;
     n.counts[ilvl] = n.counts[ilvl].wrapping_add(1);
     for c in &mut n.counts[ilvl + 1..] {
         *c = 0;

@@ -14,7 +14,7 @@ use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
 use crate::preview::preview_doc::{DocTable, DocWriter, TableView};
 use gtk4::prelude::CancellableExt;
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
@@ -89,7 +89,7 @@ pub struct Sheet {
     /// The numbers (and dates, as numbers) of its SheetRequest.value_columns, by
     /// row; empty when none was asked for
     pub values: Vec<Option<f64>>,
-    pub n_cols: c_uint,
+    pub n_cols: u32,
     /// More rows than max_rows
     pub truncated: bool,
     /// Its cells were read
@@ -129,17 +129,17 @@ fn column_name(index: u32) -> Vec<u8> {
 }
 
 /// "A", "Z", "AA"... of a column index from 0
-pub fn spreadsheet_column_name(index: c_uint) -> Vec<u8> {
+pub fn spreadsheet_column_name(index: u32) -> Vec<u8> {
     column_name(index)
 }
 
-fn column_index(r: &[u8]) -> c_int {
+fn column_index(r: &[u8]) -> i32 {
     if !r.first().is_some_and(|c| c.is_ascii_alphabetic()) {
         return -1;
     }
     let mut col = 0;
     for &c in r.iter().take_while(|c| c.is_ascii_alphabetic()) {
-        col = col * 26 + (c.to_ascii_uppercase() - b'A' + 1) as c_int;
+        col = col * 26 + (c.to_ascii_uppercase() - b'A' + 1) as i32;
         if col > 16384 {
             return -1;
         }
@@ -148,7 +148,7 @@ fn column_index(r: &[u8]) -> c_int {
 }
 
 /// The column index of a cell reference ("C12" -> 2), -1 when there is none
-pub fn spreadsheet_column_index(r: &[u8]) -> c_int {
+pub fn spreadsheet_column_index(r: &[u8]) -> i32 {
     column_index(glib::until_nul(r))
 }
 
@@ -325,7 +325,7 @@ fn format_number(value: f64, id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
 }
 
 /// A cell value in a number format: a built-in id, or its format code
-pub fn spreadsheet_format_number(value: f64, builtin_id: c_uint, format_code: Option<&[u8]>) -> Vec<u8> {
+pub fn spreadsheet_format_number(value: f64, builtin_id: u32, format_code: Option<&[u8]>) -> Vec<u8> {
     format_number(value, builtin_id, format_code.map(glib::until_nul))
 }
 
@@ -339,8 +339,8 @@ struct RowBuilder {
     cells: usize,       // cells kept of the workbook
     cancel: Option<::gio::Cancellable>,
     cancelled: bool,
-    row: Vec<Vec<u8>>,      // cells of the current row
-    last_filled_row: c_int, // index in sheet.rows of the last row with content
+    row: Vec<Vec<u8>>,    // cells of the current row
+    last_filled_row: i32, // index in sheet.rows of the last row with content
 }
 
 impl RowBuilder {
@@ -394,7 +394,7 @@ impl RowBuilder {
                 s.values.push(value);
             }
             if let Some(last) = last {
-                self.last_filled_row = s.rows.len() as c_int - 1;
+                self.last_filled_row = s.rows.len() as i32 - 1;
                 s.n_cols = s.n_cols.max(last);
             }
         }
@@ -500,12 +500,12 @@ struct SheetParse<'a> {
     sheet: &'a mut Sheet,
     strings: &'a [Vec<u8>],
     styles: &'a Styles,
-    col: c_int,            // column of the current cell
+    col: i32,              // column of the current cell
     kind: Option<Vec<u8>>, // t attribute
-    style: c_int,          // s attribute
+    style: i32,            // s attribute
     value: Vec<u8>,        // <v> or inline <t> text
     in_value: bool,
-    next_col: c_int,
+    next_col: i32,
 }
 
 /// The text of a cell, and its value when it is a number or a date
@@ -663,12 +663,12 @@ struct OdsParse {
     in_table: bool,   // a sheet whose cells are read
     table_depth: u32, // nested tables (subtables) are skipped
     in_cell: bool,
-    cell_repeat: c_int,
+    cell_repeat: i32,
     col: u32,
     text: Vec<u8>,
     value: Option<f64>,
-    paragraphs: c_int,
-    row_repeat: c_int,
+    paragraphs: i32,
+    row_repeat: i32,
 }
 
 /// The numbers at the start of s, each ended by a byte that is no digit nor
@@ -768,7 +768,7 @@ impl MarkupHandler for OdsParse {
         match name {
             b"table:table-cell" | b"table:covered-table-cell" => {
                 let empty = self.text.is_empty();
-                let repeat = if empty { self.cell_repeat.min(MAX_COLS as c_int) } else { self.cell_repeat.min(1000) };
+                let repeat = if empty { self.cell_repeat.min(MAX_COLS as i32) } else { self.cell_repeat.min(1000) };
                 for _ in 0..repeat {
                     if !empty {
                         let text = glib::until_nul(&self.text).to_vec();
@@ -948,7 +948,7 @@ fn append_sheet(
                 doc.append(b"\n");
             }
             for r in rows.names.into_iter().chain(found.iter().copied().take(limit)) {
-                table.add_numbered_row(r as c_uint + 1, &sheet.rows[r]);
+                table.add_numbered_row(r as u32 + 1, &sheet.rows[r]);
             }
             table.set_names_row(rows.names.map(|_| 0));
             found.len() > limit
@@ -956,7 +956,7 @@ fn append_sheet(
     };
     doc.add_table(&table);
     if cut {
-        doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as c_uint]));
+        doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as u32]));
     }
 }
 

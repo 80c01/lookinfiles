@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::c_int;
 use std::sync::Mutex;
 
 /// What a font is for
@@ -33,21 +32,21 @@ pub const FONT_SCALE_TITLE: f64 = 1.2;
 pub const FONT_SCALE_SMALL: f64 = 0.85;
 /// Inline code and code blocks in documents
 pub const FONT_SCALE_CODE: f64 = 0.92;
-pub const FONTS_MIN_SIZE: c_int = 6;
-pub const FONTS_MAX_SIZE: c_int = 72;
+pub const FONTS_MIN_SIZE: i32 = 6;
+pub const FONTS_MAX_SIZE: i32 = 72;
 
-const MIN_SIZE: c_int = 6;
-const MAX_SIZE: c_int = 72;
+const MIN_SIZE: i32 = 6;
+const MAX_SIZE: i32 = 72;
 
-const DEFAULTS: [(&str, c_int); FONT_COUNT] = [
+const DEFAULTS: [(&str, i32); FONT_COUNT] = [
     ("Segoe UI, Ubuntu, Cantarell, Noto Sans, sans-serif", 13),
     ("Consolas, DejaVu Sans Mono, Liberation Mono, Menlo, Courier New, monospace", 13),
 ];
 
 struct State {
     families: [Option<String>; FONT_COUNT], // None: the default
-    sizes: [c_int; FONT_COUNT],             // 0: the default
-    base_code_size: c_int,                  // code size of the theme (0: the default)
+    sizes: [i32; FONT_COUNT],               // 0: the default
+    base_code_size: i32,                    // code size of the theme (0: the default)
 }
 
 // Global, not per thread: a worker thread may read the fonts too
@@ -62,7 +61,7 @@ fn family(role: FontRole) -> String {
     with_state(|s| s.families[role as usize].clone().unwrap_or_else(|| DEFAULTS[role as usize].0.to_owned()))
 }
 
-fn size(role: FontRole) -> c_int {
+fn size(role: FontRole) -> i32 {
     let s = with_state(|s| s.sizes[role as usize]);
     if s > 0 {
         s
@@ -86,7 +85,7 @@ pub fn fonts_math_family() -> &'static str {
 }
 
 /// The size of a role in pixels
-pub fn fonts_size(role: FontRole) -> c_int {
+pub fn fonts_size(role: FontRole) -> i32 {
     size(role)
 }
 
@@ -102,7 +101,7 @@ pub fn fonts_valid_family(family: &[u8]) -> bool {
 
 /// Set the family list (None: keep it) and the size (0: keep it) of a
 /// role; false, changing nothing, when one is invalid
-pub fn fonts_set(role: FontRole, family: Option<&[u8]>, size_px: c_int) -> bool {
+pub fn fonts_set(role: FontRole, family: Option<&[u8]>, size_px: i32) -> bool {
     let r = role as usize;
     if family.is_some_and(|f| !fonts_valid_family(f)) || (size_px != 0 && !(MIN_SIZE..=MAX_SIZE).contains(&size_px)) {
         return false;
@@ -134,7 +133,7 @@ pub fn fonts_mark_base() {
 }
 
 /// The code size in percent of the theme's
-pub fn fonts_zoom_percent() -> c_int {
+pub fn fonts_zoom_percent() -> i32 {
     let base = with_state(|s| s.base_code_size);
     let base = if base > 0 { base } else { DEFAULTS[FontRole::Code as usize].1 };
     (size(FontRole::Code) * 100 + base / 2) / base
@@ -174,7 +173,7 @@ pub fn fonts_css_family(role: FontRole) -> String {
 /// The value of a token, None if unknown
 fn token_value(name: &[u8]) -> Option<String> {
     let ui = size(FontRole::Ui);
-    let px = |n: c_int| format!("{n}px");
+    let px = |n: i32| format!("{n}px");
     Some(match name {
         b"font_ui" => css_family(FontRole::Ui),
         b"font_code" => css_family(FontRole::Code),

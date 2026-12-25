@@ -6,7 +6,6 @@ use lookin::markup::tex_math::TableStyle;
 use lookin::markup::tex_math::{tex_math_parse, tex_math_to_text, tex_node_class, TexNode};
 use lookin::markup::tex_symbols::Limits;
 use lookin::markup::tex_symbols::MathClass;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "tex_math",
@@ -16,8 +15,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // TexKind, TexClass, TexFont, TexLimits, TexTableStyle (markup/tex_math.rs)
-const TEX_FONT_ITALIC: c_uint = 1 << 0;
-const TEX_FONT_BOLD: c_uint = 1 << 1;
+const TEX_FONT_ITALIC: u32 = 1 << 0;
+const TEX_FONT_BOLD: u32 = 1 << 1;
 
 /// A parsed formula
 struct Tree(Box<TexNode>);

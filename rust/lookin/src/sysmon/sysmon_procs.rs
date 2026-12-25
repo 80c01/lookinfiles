@@ -23,7 +23,7 @@ use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::c_char;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
@@ -44,21 +44,21 @@ enum Column {
 
 /// Readings a row stays shown once its values no longer match (cpu>10 for
 /// a process around 10%): it does not blink in and out every second
-const GRACE: c_uint = 3;
+const GRACE: u32 = 3;
 
 // --- One process, as shown ---------------------------------------------------
 
 #[derive(Default)]
 pub(crate) struct ProcData {
-    pid: c_int,
+    pid: i32,
     name: Vec<u8>,
     user: Vec<u8>,
     cpu: f64,
     rss: u64,
-    threads: c_uint,
+    threads: u32,
     state: c_char,
-    seen: c_uint,   // generation of the last update that listed it
-    grace: c_uint,  // readings it stays shown when its values no longer match the filter (0: hidden)
+    seen: u32,      // generation of the last update that listed it
+    grace: u32,     // readings it stays shown when its values no longer match the filter (0: hidden)
     pinnable: bool, // shown under the current filter: kept while selected
     pinned: bool,   // shown only because it is selected
 }
@@ -104,13 +104,13 @@ fn proc_of(item: &glib::Object) -> Option<&SysmonProc> {
 
 struct Procs {
     store: gio::ListStore,
-    by_pid: RefCell<HashMap<c_int, SysmonProc>>, // the rows in the store
+    by_pid: RefCell<HashMap<i32, SysmonProc>>, // the rows in the store
     selection: gtk::SingleSelection,
     filter: gtk::CustomFilter,
     query: RefCell<Option<ProcQuery>>, // the filter, None: every row
     view: gtk::ColumnView,
     page_size: Cell<u64>,
-    generation: Cell<c_uint>,
+    generation: Cell<u32>,
 }
 
 use gtk4::gio;
@@ -130,7 +130,7 @@ fn state_name(state: c_char) -> String {
 
 /// Width of a column's cells in characters: a fixed natural width, so the
 /// columns keep their place whatever the rows show
-fn cell_chars(col: Column) -> c_int {
+fn cell_chars(col: Column) -> i32 {
     match col {
         Column::Name => 20,
         Column::Pid => 7,
@@ -216,7 +216,7 @@ fn cell_factory(col: Column) -> gtk::SignalListItemFactory {
     factory
 }
 
-fn cmp_num(a: f64, b: f64) -> c_int {
+fn cmp_num(a: f64, b: f64) -> i32 {
     if a < b {
         -1
     } else if a > b {
@@ -226,7 +226,7 @@ fn cmp_num(a: f64, b: f64) -> c_int {
     }
 }
 
-fn compare_column(p: &ProcData, q: &ProcData, col: Column) -> c_int {
+fn compare_column(p: &ProcData, q: &ProcData, col: Column) -> i32 {
     match col {
         Column::Name => crate::glib::utf8_collate(&p.name, &q.name),
         Column::Pid => cmp_num(p.pid as f64, q.pid as f64),
@@ -381,7 +381,7 @@ pub fn sysmon_procs_set_filter(procs: &gtk::Widget, text: Option<&[u8]>) {
 }
 
 /// Rows shown (after the filter) and processes listed
-pub fn sysmon_procs_counts(procs: &gtk::Widget) -> (c_uint, c_uint) {
+pub fn sysmon_procs_counts(procs: &gtk::Widget) -> (u32, u32) {
     procs_of(procs).map_or((0, 0), |ps| (ps.selection.n_items(), ps.store.n_items()))
 }
 
@@ -418,7 +418,7 @@ fn fill_proc(p: &mut ProcData, sp: &SysProc, page_size: u64, renamed: &mut bool)
 }
 
 /// Is the row at pos of the sorted list in order with its neighbours?
-fn in_order(sorted: &gio::ListModel, sorter: &gtk::Sorter, pos: c_uint, item: &glib::Object) -> bool {
+fn in_order(sorted: &gio::ListModel, sorter: &gtk::Sorter, pos: u32, item: &glib::Object) -> bool {
     let n = sorted.n_items();
     let mut ok = true;
     if pos > 0 {

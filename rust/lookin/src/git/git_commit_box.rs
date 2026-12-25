@@ -13,7 +13,6 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 
 // GitWriteOp
@@ -26,7 +25,7 @@ pub type GitCommitLeaveFunc = Box<dyn Fn()>;
 #[derive(Default)]
 struct State {
     root: Option<Vec<u8>>,
-    staged: c_uint,
+    staged: u32,
     /// a commit is on its way
     running: bool,
     /// the commit or the read of the HEAD message
@@ -269,7 +268,7 @@ pub fn git_commit_box_set_root(b: &GitCommitBox, root: Option<&[u8]>) {
 
 /// How many files are staged: the button says it, and is insensitive at 0
 /// (unless amending)
-pub fn git_commit_box_set_staged(b: &GitCommitBox, n: c_uint) {
+pub fn git_commit_box_set_staged(b: &GitCommitBox, n: u32) {
     b.0.state.borrow_mut().staged = n;
     update(&b.0);
 }

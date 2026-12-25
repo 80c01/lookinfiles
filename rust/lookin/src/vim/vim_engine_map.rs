@@ -160,7 +160,7 @@ pub fn drop_held(e: &VimEngine) -> bool {
 /// A key of a command line the engine reads itself: <Left> and <Right> move
 /// in it, the others go where they left the cursor; false: another key
 pub fn cmdline_key(e: &VimEngine, key: u32) -> bool {
-    let len = String::from_utf8_lossy(&e.cl_text.borrow()).chars().count() as std::ffi::c_int;
+    let len = String::from_utf8_lossy(&e.cl_text.borrow()).chars().count() as i32;
     match key {
         super::vim_keys::KEY_LEFT => e.cl_left.set((e.cl_left.get() + 1).min(len)),
         super::vim_keys::KEY_RIGHT => e.cl_left.set((e.cl_left.get() - 1).max(0)),

@@ -9,17 +9,16 @@ use crate::org::org_doc::{
     col_to_byte, heading_level, heading_rebuilt_with_tags, heading_todo_state, lines_entry_end, lines_heading_parent,
     lines_subtree_end, Lines, OrgPos, OrgSwap, OrgTodoConfig,
 };
-use std::ffi::c_int;
 
 /// OrgItem (org_doc.rs)
 #[derive(Clone, Copy, Debug)]
 pub struct OrgItem {
-    pub indent: c_int,    // leading whitespace characters
+    pub indent: i32,      // leading whitespace characters
     pub bullet: [u8; 12], // "-", "+", "*", "1." or "1)" as written
     pub ordered: bool,
-    pub number: c_int,
-    pub checkbox: u8,   // b' ', b'X', b'-' or 0 when none
-    pub content: c_int, // byte offset of the item text
+    pub number: i32,
+    pub checkbox: u8, // b' ', b'X', b'-' or 0 when none
+    pub content: i32, // byte offset of the item text
 }
 
 impl OrgItem {
@@ -38,12 +37,12 @@ impl OrgItem {
 
 // ---- Lines ----
 
-fn n_lines(lines: &[Vec<u8>]) -> c_int {
-    lines.len() as c_int
+fn n_lines(lines: &[Vec<u8>]) -> i32 {
+    lines.len() as i32
 }
 
 /// Line i, "" when out of range
-fn ln(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+fn ln(lines: &[Vec<u8>], i: i32) -> &[u8] {
     if i < 0 {
         return b"";
     }
@@ -51,7 +50,7 @@ fn ln(lines: &[Vec<u8>], i: c_int) -> &[u8] {
 }
 
 /// Lines that hold content: a final empty line never belongs to an item
-fn limit(lines: &[Vec<u8>]) -> c_int {
+fn limit(lines: &[Vec<u8>]) -> i32 {
     let n = n_lines(lines);
     if n > 1 && ln(lines, n - 1).is_empty() {
         n - 1
@@ -61,15 +60,15 @@ fn limit(lines: &[Vec<u8>]) -> c_int {
 }
 
 /// (lines hold no NUL: a C string of the C ended there)
-fn set_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+fn set_line(lines: &mut Lines, i: i32, text: &[u8]) {
     lines[i as usize] = crate::glib::until_nul(text).to_vec();
 }
 
-fn insert_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+fn insert_line(lines: &mut Lines, i: i32, text: &[u8]) {
     lines.insert(i as usize, crate::glib::until_nul(text).to_vec());
 }
 
-fn swap_blocks(lines: &mut Lines, start: c_int, mid: c_int, end: c_int) {
+fn swap_blocks(lines: &mut Lines, start: i32, mid: i32, end: i32) {
     lines[start as usize..end as usize].rotate_left((mid - start) as usize);
 }
 
@@ -78,7 +77,7 @@ fn is_blank(s: &[u8]) -> bool {
 }
 
 /// Leading whitespace width (tab = 8 columns)
-fn indent_of(s: &[u8]) -> c_int {
+fn indent_of(s: &[u8]) -> i32 {
     s.iter().take_while(|&&c| c == b' ' || c == b'\t').map(|&c| if c == b'\t' { 8 } else { 1 }).sum()
 }
 
@@ -87,7 +86,7 @@ fn indent_bytes(s: &[u8]) -> usize {
     s.iter().take_while(|&&c| c == b' ' || c == b'\t').count()
 }
 
-fn width(s: &[u8]) -> c_int {
+fn width(s: &[u8]) -> i32 {
     crate::org::org_doc::width(crate::glib::until_nul(s))
 }
 
@@ -157,11 +156,11 @@ fn item_parse(line: &[u8]) -> Option<OrgItem> {
             q += 1;
         }
     }
-    it.content = q as c_int;
+    it.content = q as i32;
     Some(it)
 }
 
-fn parse_at(lines: &[Vec<u8>], i: c_int) -> Option<OrgItem> {
+fn parse_at(lines: &[Vec<u8>], i: i32) -> Option<OrgItem> {
     item_parse(ln(lines, i))
 }
 
@@ -180,14 +179,14 @@ fn checkbox_byte(line: &[u8]) -> Option<usize> {
     Some(q)
 }
 
-fn set_checkbox(lines: &mut Lines, i: c_int, c: u8) {
+fn set_checkbox(lines: &mut Lines, i: i32, c: u8) {
     let Some(b) = checkbox_byte(ln(lines, i)) else { return };
     let mut l = ln(lines, i).to_vec();
     l[b + 1] = c;
     set_line(lines, i, &l);
 }
 
-fn item_end(lines: &[Vec<u8>], i: c_int) -> c_int {
+fn item_end(lines: &[Vec<u8>], i: i32) -> i32 {
     let limit = limit(lines);
     let ind = indent_of(ln(lines, i));
     let mut last = i;
@@ -211,11 +210,11 @@ fn item_end(lines: &[Vec<u8>], i: c_int) -> c_int {
 }
 
 /// End (exclusive) of item i with its continuation lines and sub-items
-pub fn org_item_end(lines: &[Vec<u8>], i: c_int) -> c_int {
+pub fn org_item_end(lines: &[Vec<u8>], i: i32) -> i32 {
     item_end(lines, i)
 }
 
-fn item_at(lines: &[Vec<u8>], line: c_int) -> c_int {
+fn item_at(lines: &[Vec<u8>], line: i32) -> i32 {
     if parse_at(lines, line).is_some() {
         return line;
     }
@@ -243,11 +242,11 @@ fn item_at(lines: &[Vec<u8>], line: c_int) -> c_int {
 }
 
 /// Item at or containing line, -1 if none
-pub fn org_item_at(lines: &[Vec<u8>], line: c_int) -> c_int {
+pub fn org_item_at(lines: &[Vec<u8>], line: i32) -> i32 {
     item_at(lines, line)
 }
 
-fn item_parent(lines: &[Vec<u8>], i: c_int) -> c_int {
+fn item_parent(lines: &[Vec<u8>], i: i32) -> i32 {
     let ind = indent_of(ln(lines, i));
     for j in (0..i).rev() {
         let l = ln(lines, j);
@@ -269,11 +268,11 @@ fn item_parent(lines: &[Vec<u8>], i: c_int) -> c_int {
 }
 
 /// The parent item of item i, -1 if none
-pub fn org_item_parent(lines: &[Vec<u8>], i: c_int) -> c_int {
+pub fn org_item_parent(lines: &[Vec<u8>], i: i32) -> i32 {
     item_parent(lines, i)
 }
 
-fn item_prev_sibling(lines: &[Vec<u8>], i: c_int) -> c_int {
+fn item_prev_sibling(lines: &[Vec<u8>], i: i32) -> i32 {
     let ind = indent_of(ln(lines, i));
     for j in (0..i).rev() {
         let l = ln(lines, j);
@@ -295,7 +294,7 @@ fn item_prev_sibling(lines: &[Vec<u8>], i: c_int) -> c_int {
     -1
 }
 
-fn item_next_sibling(lines: &[Vec<u8>], i: c_int) -> c_int {
+fn item_next_sibling(lines: &[Vec<u8>], i: i32) -> i32 {
     let ind = indent_of(ln(lines, i));
     let mut k = item_end(lines, i);
     let limit = limit(lines);
@@ -308,7 +307,7 @@ fn item_next_sibling(lines: &[Vec<u8>], i: c_int) -> c_int {
     -1
 }
 
-fn item_first_sibling(lines: &[Vec<u8>], mut i: c_int) -> c_int {
+fn item_first_sibling(lines: &[Vec<u8>], mut i: i32) -> i32 {
     loop {
         let p = item_prev_sibling(lines, i);
         if p < 0 {
@@ -319,7 +318,7 @@ fn item_first_sibling(lines: &[Vec<u8>], mut i: c_int) -> c_int {
 }
 
 /// Replace the bullet of item line i with bullet; keep the cursor in place
-fn set_bullet(lines: &mut Lines, pos: Option<&mut OrgPos>, i: c_int, bullet: &[u8]) {
+fn set_bullet(lines: &mut Lines, pos: Option<&mut OrgPos>, i: i32, bullet: &[u8]) {
     let l = ln(lines, i);
     let Some(it) = item_parse(l) else { return };
     let b = indent_bytes(l);
@@ -329,14 +328,14 @@ fn set_bullet(lines: &mut Lines, pos: Option<&mut OrgPos>, i: c_int, bullet: &[u
     text.extend_from_slice(&l[b + old_len..]);
     set_line(lines, i, &text);
     if let Some(pos) = pos {
-        if pos.line == i && pos.col > b as c_int {
-            pos.col += bullet.len() as c_int - old_len as c_int;
+        if pos.line == i && pos.col > b as i32 {
+            pos.col += bullet.len() as i32 - old_len as i32;
             clamp_pos(lines, pos);
         }
     }
 }
 
-fn renumber_list(lines: &mut Lines, i: c_int) {
+fn renumber_list(lines: &mut Lines, i: i32) {
     if parse_at(lines, i).is_none() {
         return;
     }
@@ -358,7 +357,7 @@ fn renumber_list(lines: &mut Lines, i: c_int) {
 }
 
 /// Renumber the ordered list containing item i
-pub fn org_renumber_list(lines: &mut Lines, i: c_int) {
+pub fn org_renumber_list(lines: &mut Lines, i: i32) {
     renumber_list(lines, i);
 }
 
@@ -389,7 +388,7 @@ pub fn org_insert_item(lines: &mut Lines, pos: &mut OrgPos, checkbox: bool) -> b
         i // before the bullet: new item above
     } else {
         let end = item_end(lines, i);
-        if pos.line == i && col_b as c_int >= it.content && at(&l, col_b) != 0 {
+        if pos.line == i && col_b as i32 >= it.content && at(&l, col_b) != 0 {
             rest = l[col_b..].trim_ascii_start().to_vec();
             set_line(lines, i, l[..col_b].trim_ascii_end());
         }
@@ -405,7 +404,7 @@ pub fn org_insert_item(lines: &mut Lines, pos: &mut OrgPos, checkbox: bool) -> b
 }
 
 /// Shift lines [from, to) by delta columns (negative removes leading spaces)
-fn shift_lines(lines: &mut Lines, from: c_int, to: c_int, delta: c_int) {
+fn shift_lines(lines: &mut Lines, from: i32, to: i32, delta: i32) {
     for j in from..to {
         let l = ln(lines, j);
         if is_blank(l) {
@@ -417,7 +416,7 @@ fn shift_lines(lines: &mut Lines, from: c_int, to: c_int, delta: c_int) {
             set_line(lines, j, &text);
         } else {
             let mut k = 0;
-            while (k as c_int) < -delta && (at(l, k) == b' ' || at(l, k) == b'\t') {
+            while (k as i32) < -delta && (at(l, k) == b' ' || at(l, k) == b'\t') {
                 k += 1;
             }
             let text = l[k..].to_vec();
@@ -427,7 +426,7 @@ fn shift_lines(lines: &mut Lines, from: c_int, to: c_int, delta: c_int) {
 }
 
 /// Indent (dir > 0) or outdent the item at the cursor with its sub-items
-pub fn org_indent_item(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_indent_item(lines: &mut Lines, pos: &mut OrgPos, dir: i32, msg: &mut Option<Vec<u8>>) -> bool {
     let i = item_at(lines, pos.line);
     if i < 0 {
         return false;
@@ -442,7 +441,7 @@ pub fn org_indent_item(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mu
             return false;
         }
         let p = parse_at(lines, other).unwrap_or(OrgItem::NONE);
-        target = p.indent + p.bullet().len() as c_int + 1;
+        target = p.indent + p.bullet().len() as i32 + 1;
     } else {
         other = item_parent(lines, i);
         if other < 0 {
@@ -467,7 +466,7 @@ pub fn org_indent_item(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, msg: &mu
 pub fn org_move_item(
     lines: &mut Lines,
     pos: &mut OrgPos,
-    dir: c_int,
+    dir: i32,
     swap: Option<&mut OrgSwap>,
     msg: &mut Option<Vec<u8>>,
 ) -> bool {
@@ -502,9 +501,9 @@ pub fn org_move_item(
     true
 }
 
-fn cycle_bullet(lines: &mut Lines, pos: &mut OrgPos, dir: c_int) -> bool {
+fn cycle_bullet(lines: &mut Lines, pos: &mut OrgPos, dir: i32) -> bool {
     const BULLETS: [&[u8]; 5] = [b"-", b"+", b"*", b"1.", b"1)"];
-    let n = BULLETS.len() as c_int;
+    let n = BULLETS.len() as i32;
     let i = item_at(lines, pos.line);
     if i < 0 {
         return false;
@@ -540,7 +539,7 @@ fn cycle_bullet(lines: &mut Lines, pos: &mut OrgPos, dir: c_int) -> bool {
 }
 
 /// Cycle the bullet of the whole list ("-" "+" "*" "1." "1)")
-pub fn org_cycle_bullet(lines: &mut Lines, pos: &mut OrgPos, dir: c_int) -> bool {
+pub fn org_cycle_bullet(lines: &mut Lines, pos: &mut OrgPos, dir: i32) -> bool {
     cycle_bullet(lines, pos, dir)
 }
 
@@ -558,7 +557,7 @@ pub fn org_ctrl_c_minus(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     text.extend_from_slice(b"- ");
     text.extend_from_slice(&l[b..]);
     set_line(lines, pos.line, &text);
-    if pos.col >= b as c_int {
+    if pos.col >= b as i32 {
         pos.col += 2;
     }
     true
@@ -566,7 +565,7 @@ pub fn org_ctrl_c_minus(lines: &mut Lines, pos: &mut OrgPos) -> bool {
 
 /// Direct sub-items of item i (their indent is the first sub-item's):
 /// (done, total, partial) of their checkboxes
-fn item_children_stats(lines: &[Vec<u8>], i: c_int) -> (c_int, c_int, c_int) {
+fn item_children_stats(lines: &[Vec<u8>], i: i32) -> (i32, i32, i32) {
     let e = item_end(lines, i);
     let mut child_ind = -1;
     let (mut done, mut total, mut partial) = (0, 0, 0);
@@ -659,13 +658,13 @@ fn find_cookie(s: &[u8], from: usize) -> Option<(usize, usize, bool)> {
 
 /// (done, total) of a heading: its first level of checkboxes, else its
 /// child headings with a TODO keyword
-fn heading_stats(lines: &[Vec<u8>], h: c_int, cfg: Option<&OrgTodoConfig>) -> (c_int, c_int) {
+fn heading_stats(lines: &[Vec<u8>], h: i32, cfg: Option<&OrgTodoConfig>) -> (i32, i32) {
     let ee = lines_entry_end(lines, h);
-    let boxes = |j: c_int| parse_at(lines, j).filter(|it| it.checkbox != 0);
+    let boxes = |j: i32| parse_at(lines, j).filter(|it| it.checkbox != 0);
     if let Some(min_ind) = (h + 1..ee).filter_map(boxes).map(|it| it.indent).min() {
         let at_min: Vec<OrgItem> = (h + 1..ee).filter_map(boxes).filter(|it| it.indent == min_ind).collect();
         let done = at_min.iter().filter(|it| it.checkbox == b'X').count();
-        return (done as c_int, at_min.len() as c_int);
+        return (done as i32, at_min.len() as i32);
     }
     let (mut done, mut total) = (0, 0);
     let se = lines_subtree_end(lines, h);

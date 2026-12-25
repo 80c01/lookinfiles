@@ -38,7 +38,6 @@ use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state;
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::path::Path;
 use std::time::Duration;
 
@@ -205,7 +204,7 @@ fn row_named(name: &str) -> Option<RowObj> {
     root.children().into_iter().find(|c| c.name() == name)
 }
 
-fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
+fn set_git(changes: bool, upstream: bool, ahead: u32, behind: u32) {
     let mut statuses = std::collections::HashMap::new();
     if changes {
         let p = Path::new(&root()).join("a.txt");

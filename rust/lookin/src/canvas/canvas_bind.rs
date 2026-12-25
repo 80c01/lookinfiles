@@ -16,7 +16,6 @@ use crate::canvas::canvas_item::canvas_item_find;
 use crate::canvas::canvas_page_private::{CanvasItem, CanvasItemRef};
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 const BIND_GAP: f64 = 6.0; // room between a bound end and the outline
 const BIND_MARGIN: f64 = 8.0; // an end this close to a block binds to it
@@ -69,7 +68,7 @@ fn children(surface: &gtk::Widget) -> Vec<gtk::Widget> {
 }
 
 /// The geometry of the block id, when it can be bound to
-fn block_by_id(surface: &gtk::Widget, id: c_int) -> Option<Block> {
+fn block_by_id(surface: &gtk::Widget, id: i32) -> Option<Block> {
     if id <= 0 {
         return None;
     }
@@ -83,7 +82,7 @@ fn block_by_id(surface: &gtk::Widget, id: c_int) -> Option<Block> {
 /// What an end needs of the block it is bound to
 #[derive(Clone, Copy)]
 struct Block {
-    id: c_int,
+    id: i32,
     r: CanvasRect,
     angle: f64,
     outline: OutlineShape,
@@ -111,7 +110,7 @@ impl Block {
 }
 
 /// The top block (other than line) with (x, y) on it or close to it: its id
-fn block_at(surface: &gtk::Widget, x: f64, y: f64) -> c_int {
+fn block_at(surface: &gtk::Widget, x: f64, y: f64) -> i32 {
     for w in children(surface).iter().rev() {
         let Some(it) = canvas_item_find(w) else {
             continue;
@@ -245,7 +244,7 @@ pub fn canvas_bind_follow(surface: &gtk::Widget) {
 /// The blocks of moved were moved together: the lines among them let go of
 /// the blocks left behind
 pub fn canvas_bind_release_items(moved: &mut [&mut CanvasItem]) {
-    let ids: Vec<c_int> = moved.iter().map(|it| it.id).collect();
+    let ids: Vec<i32> = moved.iter().map(|it| it.id).collect();
     for it in moved.iter_mut().filter(|it| canvas_draw_is_line(Some(it))) {
         if it.start_id > 0 && !ids.contains(&it.start_id) {
             it.start_id = 0;
@@ -264,7 +263,7 @@ pub fn canvas_bind_release(moved: &[CanvasItemRef]) {
 }
 
 /// The block id left the page: the ends bound to it are free
-pub fn canvas_bind_forget(surface: &gtk::Widget, id: c_int) {
+pub fn canvas_bind_forget(surface: &gtk::Widget, id: i32) {
     if id <= 0 {
         return;
     }

@@ -23,21 +23,20 @@ use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK keys and modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const KEY_A_UPPER: c_uint = 0x041;
-const KEY_D_UPPER: c_uint = 0x044;
-const KEY_J_UPPER: c_uint = 0x04a;
-const KEY_K_UPPER: c_uint = 0x04b;
-const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
-const KEY_D: c_uint = gtk4::gdk::ffi::GDK_KEY_d as c_uint;
-const KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
-const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
-const KEY_DELETE: c_uint = 0xffff;
-const KEY_KP_DELETE: c_uint = 0xff9f;
+const KEY_A_UPPER: u32 = 0x041;
+const KEY_D_UPPER: u32 = 0x044;
+const KEY_J_UPPER: u32 = 0x04a;
+const KEY_K_UPPER: u32 = 0x04b;
+const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
+const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
+const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
+const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
+const KEY_DELETE: u32 = 0xffff;
+const KEY_KP_DELETE: u32 = 0xff9f;
 
 /// What a command of the menu of a bookmark does
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,7 +130,7 @@ pub fn bookmarks_activate_selected(app: App) {
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
-pub fn bookmarks_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
+pub fn bookmarks_handle_key(app: App, keyval: u32, state: u32) -> bool {
     if explorer_view(app) != SidebarView::Bookmarks {
         return false;
     }
@@ -271,7 +270,7 @@ fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

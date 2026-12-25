@@ -25,7 +25,7 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 struct BrowserTab {
@@ -274,7 +274,7 @@ fn close_tab(bt: &BrowserTab) {
         // goes when the workspace shows again
         nb.remove_page(nb.page_num(&closed));
     } else {
-        let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as c_int);
+        let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as i32);
         for i in 0..n as usize {
             app.workspaces[i].browser_pages.remove(&closed);
         }
@@ -282,7 +282,7 @@ fn close_tab(bt: &BrowserTab) {
 }
 
 impl WebViewEvents for BrowserTab {
-    fn changed(&self, what: c_uint) {
+    fn changed(&self, what: u32) {
         if what & WEB_ENGINE_URI != 0 && !focus_within(&self.entry) {
             show_address(self);
         }

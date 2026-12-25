@@ -20,7 +20,6 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{App, Tab};
 use std::cell::RefCell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite { name: "code_diag", display: true, cases: &[("store", store)], ..Suite::BASE };
 
@@ -103,7 +102,7 @@ fn step(app: App, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, 
     }
 }
 
-fn count(app: App, tab: &Tab, errors: &mut c_uint, warnings: &mut c_uint) {
+fn count(app: App, tab: &Tab, errors: &mut u32, warnings: &mut u32) {
     (*errors, *warnings) = code_diag_count(app, tab);
 }
 
@@ -145,7 +144,7 @@ fn store() {
     assert_eq!(ranges(buf, "lsp-hint"), "10-13");
     assert_eq!(ranges(buf, "lsp-error-line"), "0-10");
 
-    let (mut errors, mut warnings): (c_uint, c_uint) = (9, 9);
+    let (mut errors, mut warnings): (u32, u32) = (9, 9);
     count(app, &tab, &mut errors, &mut warnings);
     assert_eq!(errors, 1);
     assert_eq!(warnings, 1);

@@ -14,12 +14,11 @@ use crate::editor::emacs_regex::quote;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 const ISEARCH_MAX_LAZY: usize = 10000;
 const ISEARCH_QUERY_KEY: &str = "isearch-query";
 
-const MOVES: [(c_int, gtk4::MovementStep, c_int); 8] = [
+const MOVES: [(i32, gtk4::MovementStep, i32); 8] = [
     (gdk::GDK_KEY_Left, gtk4::MovementStep::VisualPositions, -1),
     (gdk::GDK_KEY_Right, gtk4::MovementStep::VisualPositions, 1),
     (gdk::GDK_KEY_Up, gtk4::MovementStep::DisplayLines, -1),
@@ -42,11 +41,11 @@ pub enum IsearchKey {
 /// The search state of the mode state
 #[derive(Default, Clone, Copy)]
 struct Is {
-    origin: c_int,
-    base: c_int,
+    origin: i32,
+    base: i32,
     regexp: bool,
-    ms: c_int,
-    me: c_int,
+    ms: i32,
+    me: i32,
     has: bool,
     failing: bool,
     wrapped: bool,
@@ -96,7 +95,7 @@ fn history(is: Is) -> &'static str {
 
 /// Search from offset from; forward finds a match starting at or after it,
 /// backward one before it
-fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
+fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: i32, forward: bool) -> Option<(i32, i32)> {
     let found = if forward { search.forward(buffer, from, None) } else { search.backward(buffer, from) };
     found.map(|m| (m.start, m.end))
 }
@@ -223,7 +222,7 @@ fn isearch_query_changed(tab: &Tab) {
         } else {
             let end = buffer.char_count();
             if is.has {
-                (is.ms + q.chars().count() as c_int).min(end)
+                (is.ms + q.chars().count() as i32).min(end)
             } else {
                 is.origin
             }
@@ -285,7 +284,7 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
         if forward {
             0
         } else {
-            buffer.char_count() + is.regexp as c_int // an empty match at the end too
+            buffer.char_count() + is.regexp as i32 // an empty match at the end too
         }
     } else if is.has {
         let mut from = if forward { is.me } else { is.ms };
@@ -422,7 +421,7 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: bool) {
 /// Keys while searching. Editing keys of the entry stay; C-s / C-r repeat,
 /// DEL undoes a step, C-w adds a word, RET accepts, C-g cancels, and any
 /// other command key ends the search and runs.
-pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
+pub fn isearch_key(tab: &Tab, keyval: u32, state: u32) -> IsearchKey {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let k = lower(keyval);
@@ -486,7 +485,7 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
 
 /// The move of a motion key that ended the search (the view has no key press
 /// to answer)
-pub fn run_motion(tab: &Tab, keyval: c_uint, extend: bool) {
+pub fn run_motion(tab: &Tab, keyval: u32, extend: bool) {
     for (k, step, count) in MOVES {
         if key(k) == keyval {
             if let Some(v) = tab_view(tab) {

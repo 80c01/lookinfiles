@@ -19,7 +19,6 @@ use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_
 use gtk4::glib::{self, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -28,7 +27,7 @@ pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
 /// A visibility change that may come from a height estimate is checked
 /// again one frame later (SETTLE_MS), at most MAX_WAITS times (about
 /// 100 ms)
-const MAX_WAITS: c_uint = 6;
+const MAX_WAITS: u32 = 6;
 const MIN_LINE_PX: f64 = 10.0;
 /// The key of the minimap's state on its widget
 const KEY: &str = "view-minimap";
@@ -65,7 +64,7 @@ struct VisState {
     view_h: i32,
     upper: f64,
     page: f64,
-    waits: c_uint,
+    waits: u32,
 }
 
 thread_local! {

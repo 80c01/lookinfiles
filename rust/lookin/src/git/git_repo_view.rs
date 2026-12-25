@@ -20,7 +20,7 @@ use crate::widgets::focus_route;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 #[derive(Default)]
@@ -86,14 +86,7 @@ fn clear_grid(grid: &gtk4::Grid) {
 }
 
 /// A label in grid at col, row; selectable values can be copied
-fn cell(
-    grid: &gtk4::Grid,
-    text: &str,
-    css_class: Option<&str>,
-    col: c_int,
-    row: c_int,
-    selectable: bool,
-) -> gtk4::Label {
+fn cell(grid: &gtk4::Grid, text: &str, css_class: Option<&str>, col: i32, row: i32, selectable: bool) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.set_xalign(0.0);
     label.set_selectable(selectable);
@@ -121,7 +114,7 @@ fn level_note(level: SettingLevel) -> String {
     format!("({})", lossy(git_config_level_title(level)))
 }
 
-fn identity_row(v: &Inner, row: c_int, key: &str, value: Option<&CStr>, level: SettingLevel) {
+fn identity_row(v: &Inner, row: i32, key: &str, value: Option<&CStr>, level: SettingLevel) {
     cell(&v.identity, key, Some("git-repo-key"), 0, row, false);
     let Some(value) = value else {
         // TRANSLATORS: an identity setting of Git (user.name, user.email) missing
@@ -192,7 +185,7 @@ fn show_branches(v: &Inner, info: Option<&GitRepoInfo>) {
         return;
     }
     for (i, b) in branches.iter().enumerate() {
-        let row = i as c_int;
+        let row = i as i32;
         let head = b.is_head;
         let name =
             cell(grid, &lossy(&b.name), Some(if head { "git-repo-head" } else { "git-repo-value" }), 0, row, true);

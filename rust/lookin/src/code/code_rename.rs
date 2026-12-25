@@ -24,18 +24,18 @@ use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::rc::Weak;
 
-const RESPONSE_RENAME: c_int = 1;
+const RESPONSE_RENAME: i32 = 1;
 
 struct RenameCtx {
     app: App,
     tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
-    line: c_int,
-    col: c_int, // byte index
+    line: i32,
+    col: i32, // byte index
     old_name: Vec<u8>,
     utf8: bool,
 }
@@ -56,7 +56,7 @@ fn report_msg(ctx: &RenameCtx, msg: &CStr) {
 }
 
 /// After the edits: the summary
-fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, total_files: c_uint, failed: c_uint) {
+fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: u32, total_files: u32, failed: u32) {
     let e_str = printf(&ntr("%u edit", "%u edits", total_edits as u64), &[Arg::U(total_edits)]);
     let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
     let (old, new, e_str, f_str) = (cstring(&ctx.old_name), cstring(new_name), cstring(&e_str), cstring(&f_str));

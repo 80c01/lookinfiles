@@ -24,7 +24,7 @@ use crate::org::org_time::Now;
 use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 use TagVal::{D, I, S};
@@ -106,7 +106,7 @@ pub fn ensure_orgmode_tags(buffer: &gtk4::TextBuffer) {
 }
 
 /// Heading level of an Org line ("** Title" -> 2), 0 if not a heading
-pub fn orgmode_heading_level(line: &[u8]) -> c_int {
+pub fn orgmode_heading_level(line: &[u8]) -> i32 {
     heading_level(line)
 }
 
@@ -132,7 +132,7 @@ pub fn render_orgmode_to_buffer(
     is_preview: bool,
     file_name: Option<&[u8]>,
     total_size: i64,
-    folded_lines: Option<&std::collections::HashSet<c_int>>,
+    folded_lines: Option<&std::collections::HashSet<i32>>,
     global_fold: OrgVisibility,
 ) {
     let (out, line_maps) =
@@ -141,7 +141,7 @@ pub fn render_orgmode_to_buffer(
 }
 
 /// The line info of the preview line target_buf_line, None if none
-fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<OrgLineInfo> {
+fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: i32) -> Option<OrgLineInfo> {
     let line_maps = rust_data::<_, Vec<OrgLineInfo>>(buffer, LINE_MAPS_KEY)?;
     line_maps.iter().find(|info| info.buffer_line == target_buf_line).cloned()
 }
@@ -150,7 +150,7 @@ fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<O
 type FileLineOp = fn(&mut Lines, &mut OrgPos, &OrgTodoConfig, &Now) -> bool;
 
 /// Run an org_doc command on line file_line of the Org file on disk and save it
-fn edit_file_line(file_path: Option<&[u8]>, file_line: c_int, op: FileLineOp) -> bool {
+fn edit_file_line(file_path: Option<&[u8]>, file_line: i32, op: FileLineOp) -> bool {
     let Some(path) = file_path.map(|p| String::from_utf8_lossy(p).into_owned()) else { return false };
     let Ok(contents) = std::fs::read(&path) else { return false };
     // (up to a NUL, as the C string it was)
@@ -182,12 +182,12 @@ fn op_toggle_checkbox(lines: &mut Lines, pos: &mut OrgPos, cfg: &OrgTodoConfig, 
 
 /// Cycle the TODO keyword on file_line of an Org file on disk (same rules
 /// as the editor: #+TODO keywords, cookies, logdone)
-pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: i32) -> bool {
     edit_file_line(file_path, file_line, op_cycle_todo)
 }
 
 /// Toggle the checkbox on file_line of an Org file on disk
-pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: i32) -> bool {
     edit_file_line(file_path, file_line, op_toggle_checkbox)
 }
 
@@ -228,8 +228,8 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
         return false;
     }
     // Past the end of a line: its end (GTK fills the iter there too)
-    let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
-        let (mut iter, _) = view.line_at_y(y as c_int);
+    let iter = view.iter_at_location(x as i32, y as i32).unwrap_or_else(|| {
+        let (mut iter, _) = view.line_at_y(y as i32);
         if !iter.ends_line() {
             iter.forward_to_line_end();
         }
@@ -279,7 +279,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
 
 /// Org-mode keys in the viewer panel (Tab: fold heading, Shift+Tab: global
 /// fold cycle, t: cycle TODO, Space: toggle checkbox)
-pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     if !org_preview(app) {
         return false;
     }
@@ -287,15 +287,15 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
-    if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint
-        || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0)
+    if keyval == gdk::GDK_KEY_ISO_Left_Tab as u32
+        || (keyval == gdk::GDK_KEY_Tab as u32 && state & gdk::GDK_SHIFT_MASK != 0)
     {
         orgmode_cycle_global_fold(app);
         return true;
     }
 
     // Tab: Fold / Unfold heading at the cursor
-    if keyval == gdk::GDK_KEY_Tab as c_uint {
+    if keyval == gdk::GDK_KEY_Tab as u32 {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_toggle_heading_fold(app, info.file_line);
             return true;
@@ -306,7 +306,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     }
 
     // 't': Cycle TODO state of current heading
-    if keyval == gdk::GDK_KEY_t as c_uint && plain {
+    if keyval == gdk::GDK_KEY_t as u32 && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);
@@ -315,7 +315,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: c_uint, state: gdk::GdkModifi
     }
 
     // Space or Return on checkbox: toggle
-    if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
+    if (keyval == gdk::GDK_KEY_space as u32 || keyval == gdk::GDK_KEY_Return as u32) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, AppEvent::PreviewStale);

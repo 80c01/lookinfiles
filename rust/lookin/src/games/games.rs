@@ -33,7 +33,7 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 /// Longest pause allowed between two keys of the secret sequence
@@ -466,7 +466,7 @@ const SUMMARIES: [(&str, &str); 12] = [
 /// accent colour
 fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
     row.set_glyph(glyph);
-    let color = palette_color(PAL_ACCENT_FG as c_int);
+    let color = palette_color(PAL_ACCENT_FG as i32);
     let text = String::from_utf8_lossy(text);
     row.set_badge(format!(
         "<span foreground=\"{}\">{}</span>",

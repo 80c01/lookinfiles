@@ -24,7 +24,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const SPACE_WIDTH: f32 = 640.0;
@@ -412,11 +411,11 @@ fn space_tick(tab: &SpaceTab) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
-fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();

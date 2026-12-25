@@ -26,7 +26,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
@@ -93,7 +93,7 @@ fn preview_size(app: App, render_raw: bool, zoom: f64) -> ImageDecodeSize {
 
 /// A value of a tag property, set as the property's own type
 enum Val {
-    Int(c_int),
+    Int(i32),
     Double(f64),
     Str(&'static CStr),
 }
@@ -297,7 +297,7 @@ fn set_zoom(app: App, zoom: f64) {
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. True if the key was used (`app` the AppData).
-pub fn image_preview_zoom_key(app: App, keyval: c_uint) -> bool {
+pub fn image_preview_zoom_key(app: App, keyval: u32) -> bool {
     use gtk4::gdk::Key;
     if !zoomable(app) {
         return false;

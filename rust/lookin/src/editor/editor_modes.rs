@@ -71,7 +71,7 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Justification, Label, TextBuffer, TextIter, WrapMode};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 // Case changes (editor_modes.rs)
@@ -235,7 +235,7 @@ fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
 }
 
 /// (line, column, percent, total lines) of the cursor
-fn get_cursor_position(tab: &Tab) -> (c_int, c_int, c_int, c_int) {
+fn get_cursor_position(tab: &Tab) -> (i32, i32, i32, i32) {
     let Some(buffer) = tab_buffer(tab) else { return (1, 1, 0, 1) };
     let it = cursor_iter(tab, &buffer);
     let line = it.line() + 1;
@@ -359,11 +359,11 @@ fn stripped(s: &str) -> &str {
 }
 
 /// The iterator at the start of line (the end past the last line)
-fn line_iter(buffer: &TextBuffer, line: c_int) -> TextIter {
+fn line_iter(buffer: &TextBuffer, line: i32) -> TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_width: c_int) {
+pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_width: i32) {
     let Some(buffer) = tab_buffer(tab) else { return };
     init_buffer_tags(&buffer);
 
@@ -404,7 +404,7 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
 
             let raw = buffer.text(&l_start, &l_end, false);
             let text = stripped(&raw);
-            let len = text.chars().count() as c_int;
+            let len = text.chars().count() as i32;
             if len > 0 {
                 let pad = if just == gtk::GTK_JUSTIFY_CENTER {
                     if target_width > len {
@@ -575,7 +575,7 @@ fn replace_range(buffer: &TextBuffer, a: &mut TextIter, b: &mut TextIter, replac
 
 /// Replace the match selected (else the next one) and select the one after,
 /// or every match; how many were replaced
-pub fn editor_mode_replace(tab: &Tab, query: &str, replacement: &str, replace_all: bool) -> c_int {
+pub fn editor_mode_replace(tab: &Tab, query: &str, replacement: &str, replace_all: bool) -> i32 {
     let Some(buffer) = tab_buffer(tab).filter(|_| !query.is_empty()) else { return 0 };
 
     if !replace_all {
@@ -613,7 +613,7 @@ pub fn editor_mode_replace(tab: &Tab, query: &str, replacement: &str, replace_al
     count
 }
 
-pub fn editor_mode_goto_line(tab: &Tab, line: c_int) {
+pub fn editor_mode_goto_line(tab: &Tab, line: i32) {
     let Some(buffer) = tab_buffer(tab) else { return };
     let total = buffer.line_count();
     let line = line.max(1).min(total);
@@ -680,7 +680,7 @@ fn set_text(label: &Option<Label>, text: &[u8]) {
 
 /// Notepad: "⎇ main   src/main.c •" on the left, "Ln 3, Col 7 | 100% | C |
 /// Unix (LF) | UTF-8 | clangd: 1 error" on the right
-fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, modified: bool) {
+fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, modified: bool) {
     let Some((file_label, info_label)) =
         with_state(tab, |s| (s.np_file_label.clone(), s.np_info_label.clone())).filter(|l| l.1.is_some())
     else {
@@ -726,7 +726,7 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, 
 }
 
 /// Emacs: "-U:**-  src/main.c   Top (0%)  L3 C7  Git-main  (C clangd Flymake[1 0])"
-fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, percent: c_int, modified: bool) {
+fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent: i32, modified: bool) {
     let Some([status, bufname_label, pos, linecol, vc_label, modes_label]) = with_state(tab, |s| {
         s.emacs_modeline.is_some().then(|| {
             [
@@ -791,15 +791,7 @@ fn emacs_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, pe
 
 /// Vim, as an airline statusline: "NORMAL  ᚠ main  src/main.c [+]" on the
 /// left, "word  c  utf-8[unix]    42% ☰   42/100 ㏑ :  7" on the right
-fn vim_update_status(
-    tab: &Tab,
-    info: &EditorInfo,
-    line: c_int,
-    col: c_int,
-    percent: c_int,
-    total: c_int,
-    modified: bool,
-) {
+fn vim_update_status(tab: &Tab, info: &EditorInfo, line: i32, col: i32, percent: i32, total: i32, modified: bool) {
     let Some([file_label, info_label, ruler]) = with_state(tab, |s| {
         s.vim_statusline.is_some().then(|| [&s.vim_sl_file, &s.vim_sl_info, &s.vim_sl_ruler].map(Clone::clone))
     })
@@ -849,7 +841,7 @@ fn vim_update_status(
 
 /// The message label of the tab's mode says the diagnostic of the cursor's
 /// line, unless it holds something else (a command being typed)
-fn update_line_diagnostic(tab: &Tab, app: App, line_zero: c_int) {
+fn update_line_diagnostic(tab: &Tab, app: App, line_zero: i32) {
     let mode = tab.mode.get();
     let Some((label, entry, mut shown)) = with_state(tab, |s| {
         let (free, label, entry) = if is_emacs_like(mode) {
@@ -905,7 +897,7 @@ pub fn editor_modes_refresh_git(app: App) {
 // Tab Initialization & Mode Setup
 
 /// Ctrl+Click: go to the definition of the identifier clicked (all modes)
-fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     let mods = gesture.current_event_state();
     if n_press != 1
         || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
@@ -915,7 +907,7 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x
         return;
     }
     let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // The text view must not start a selection
     gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -1133,7 +1125,7 @@ pub fn editor_modes_init_watch_hooks() {
 // ---------------------------------------------------------------------------
 // Key Handlers for Each Mode
 
-fn is_modifier_key(keyval: c_uint) -> bool {
+fn is_modifier_key(keyval: u32) -> bool {
     [
         gdk::GDK_KEY_Control_L,
         gdk::GDK_KEY_Control_R,
@@ -1149,11 +1141,11 @@ fn is_modifier_key(keyval: c_uint) -> bool {
         gdk::GDK_KEY_Caps_Lock,
     ]
     .iter()
-    .any(|&k| k as c_uint == keyval)
+    .any(|&k| k as u32 == keyval)
 }
 
-fn is_key(keyval: c_uint, a: c_int, b: c_int) -> bool {
-    keyval == a as c_uint || keyval == b as c_uint
+fn is_key(keyval: u32, a: i32, b: i32) -> bool {
+    keyval == a as u32 || keyval == b as u32
 }
 
 /// No Emacs prefix (C-x, C-c...) waits for its next key
@@ -1161,7 +1153,7 @@ fn nothing_pending(s: &EditorModeState) -> bool {
     s.emacs_prefix == EMACS_PREFIX_NONE && s.org_prefix == ORG_PREFIX_NONE
 }
 
-fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+fn dispatch_key(app: App, tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let ctrl = (state & gdk::GDK_CONTROL_MASK) != 0;
     with_state(tab, |s| {
         // Any other command restarts the C-l cycle (modifier presses do not count)
@@ -1222,13 +1214,7 @@ fn dispatch_key(app: App, tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType
     notepad_handle_key(tab, keyval, state)
 }
 
-pub fn editor_modes_handle_key(
-    app: App,
-    tab: &Tab,
-    keyval: c_uint,
-    _keycode: c_uint,
-    state: gdk::GdkModifierType,
-) -> bool {
+pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: u32, _keycode: u32, state: gdk::GdkModifierType) -> bool {
     if mode_state(tab).is_none() {
         return false;
     }
@@ -1260,7 +1246,7 @@ pub fn editor_modes_handle_key(
     handled
 }
 
-pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn editor_modes_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let Some(window) = app_window(app) else { return false };
     let Some(tab) = &app.last_focused() else { return false };
     // Only the tab whose view has the focus
@@ -1275,7 +1261,7 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
         || orgmode_editor_claims_key(tab, keyval, state)
 }
 
-pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
+pub fn editor_modes_step_tab(tab: &Tab, step: i32) {
     let Some(container) = tab_container(tab) else { return };
     // The notebook holding the page now (a dragged tab changed notebook)
     let nb =

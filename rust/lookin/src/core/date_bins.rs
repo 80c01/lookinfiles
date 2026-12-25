@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use gtk4::glib::DateTime;
-use std::ffi::c_int;
 
 /// The unit of the bars of a histogram of dates
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,7 +27,7 @@ fn days_in_month(m: u32, y: u32) -> u32 {
 
 /// A day YYYYMMDD as GDate reads it from (GDateDay)(day % 100),
 /// (GDateMonth)(day / 100 % 100), (GDateYear)(day / 10000): None when invalid
-fn ymd(day: c_int) -> Option<(u32, u32, u32)> {
+fn ymd(day: i32) -> Option<(u32, u32, u32)> {
     let d = (day % 100) as u8 as u32;
     let m = day / 100 % 100;
     let y = (day / 10000) as u16 as u32;
@@ -46,11 +45,11 @@ fn julian(y: u32, m: u32, d: u32) -> u32 {
     days + d
 }
 
-fn julian_of(day: c_int) -> u32 {
+fn julian_of(day: i32) -> u32 {
     ymd(day).map_or(1, |(y, m, d)| julian(y, m, d))
 }
 
-pub fn date_bins_day_of(t: i64) -> c_int {
+pub fn date_bins_day_of(t: i64) -> i32 {
     match DateTime::from_unix_local(t) {
         Ok(dt) => {
             let (y, m, d) = dt.ymd();
@@ -61,7 +60,7 @@ pub fn date_bins_day_of(t: i64) -> c_int {
 }
 
 /// The day YYYYMMDD of t, with the span [start, end) of that day
-pub fn date_bins_day_span(t: i64) -> (c_int, i64, i64) {
+pub fn date_bins_day_span(t: i64) -> (i32, i64, i64) {
     let Ok(dt) = DateTime::from_unix_local(t) else {
         return (19700101, t, t + 1);
     };
@@ -78,7 +77,7 @@ pub fn date_bins_day_span(t: i64) -> (c_int, i64, i64) {
     (y * 10000 + m * 100 + d, start, end)
 }
 
-pub fn date_bins_span(a: c_int, b: c_int, unit: DateUnit) -> u32 {
+pub fn date_bins_span(a: i32, b: i32, unit: DateUnit) -> u32 {
     if b < a {
         return 0;
     }
@@ -89,7 +88,7 @@ pub fn date_bins_span(a: c_int, b: c_int, unit: DateUnit) -> u32 {
     }
 }
 
-pub fn date_bins_unit(first: c_int, last: c_int, max: u32) -> DateUnit {
+pub fn date_bins_unit(first: i32, last: i32, max: u32) -> DateUnit {
     if date_bins_span(first, last, DateUnit::Day) <= max {
         DateUnit::Day
     } else if date_bins_span(first / 100, last / 100, DateUnit::Month) <= max {
@@ -99,7 +98,7 @@ pub fn date_bins_unit(first: c_int, last: c_int, max: u32) -> DateUnit {
     }
 }
 
-pub fn date_bins_key(day: c_int, unit: DateUnit) -> c_int {
+pub fn date_bins_key(day: i32, unit: DateUnit) -> i32 {
     match unit {
         DateUnit::Day => day,
         DateUnit::Month => day / 100,
@@ -107,7 +106,7 @@ pub fn date_bins_key(day: c_int, unit: DateUnit) -> c_int {
     }
 }
 
-pub fn date_bins_next(key: c_int, unit: DateUnit) -> c_int {
+pub fn date_bins_next(key: i32, unit: DateUnit) -> i32 {
     match unit {
         DateUnit::Day => match ymd(key) {
             Some((y, m, d)) => {
@@ -118,7 +117,7 @@ pub fn date_bins_next(key: c_int, unit: DateUnit) -> c_int {
                 } else {
                     (y + 1, 1, 1)
                 };
-                (y * 10000 + m * 100 + d) as c_int
+                (y * 10000 + m * 100 + d) as i32
             }
             None => key + 1,
         },
@@ -134,20 +133,20 @@ pub fn date_bins_next(key: c_int, unit: DateUnit) -> c_int {
 }
 
 /// The first and last days (YYYYMMDD) of the group key
-pub fn date_bins_days(key: c_int, unit: DateUnit) -> (c_int, c_int) {
+pub fn date_bins_days(key: i32, unit: DateUnit) -> (i32, i32) {
     match unit {
         DateUnit::Day => (key, key),
         DateUnit::Month => {
             let (y, m) = (key / 100, key % 100);
             let (gy, gm) = (y as u16 as u32, m);
-            let n = if gy >= 1 && (1..=12).contains(&gm) { days_in_month(gm as u32, gy) as c_int } else { 31 };
+            let n = if gy >= 1 && (1..=12).contains(&gm) { days_in_month(gm as u32, gy) as i32 } else { 31 };
             (key * 100 + 1, key * 100 + n)
         }
         _ => (key * 10000 + 101, key * 10000 + 1231),
     }
 }
 
-fn label(key: c_int, unit: DateUnit) -> String {
+fn label(key: i32, unit: DateUnit) -> String {
     match unit {
         DateUnit::Day => format!("{:02}-{:02}", key / 100 % 100, key % 100),
         DateUnit::Month => format!("{:04}-{:02}", key / 100, key % 100),
@@ -156,12 +155,12 @@ fn label(key: c_int, unit: DateUnit) -> String {
 }
 
 /// The short label of a group: "11-04", "2025-03", "2025"
-pub fn date_bins_label(key: c_int, unit: DateUnit) -> String {
+pub fn date_bins_label(key: i32, unit: DateUnit) -> String {
     label(key, unit)
 }
 
 /// The full name of a group: "2025-11-04", "2025-03", "2025"
-pub fn date_bins_name(key: c_int, unit: DateUnit) -> String {
+pub fn date_bins_name(key: i32, unit: DateUnit) -> String {
     if unit == DateUnit::Day {
         format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100)
     } else {

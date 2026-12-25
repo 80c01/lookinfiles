@@ -21,7 +21,6 @@ use lookin::preview::preview_folding::*;
 use lookin::preview::preview_state;
 use lookin::theme::palette::{palette_color, ROLES};
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "preview_folding",
@@ -37,13 +36,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
+const PREVIEW_FOLD_OPEN: i32 = i32::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (preview/preview_doc.rs)
 const MARK_OPEN: &str = "\u{25BE}";
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
 }
 
 thread_local! {
@@ -114,7 +113,7 @@ fn set_text(f: &Fixture, t: &str) {
     buffer(f).set_text(t);
 }
 
-fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
+fn add_fold(doc: &mut PreviewDoc, start: i32, end: i32, id: &str) {
     doc.add_fold(start, end, Some(id.as_bytes()), false);
 }
 
@@ -139,12 +138,12 @@ fn set_file(f: &Fixture, path: &str, name: &str) {
     preview_state::set_file(f.app, Some(path.as_bytes()), Some(name.as_bytes()));
 }
 
-fn cursor_to(f: &Fixture, offset: c_int) {
+fn cursor_to(f: &Fixture, offset: i32) {
     let b = buffer(f);
     b.place_cursor(&b.iter_at_offset(offset));
 }
 
-fn cursor(f: &Fixture) -> c_int {
+fn cursor(f: &Fixture) -> i32 {
     let b = buffer(f);
     b.iter_at_mark(&b.get_insert()).offset()
 }
@@ -153,30 +152,30 @@ fn lookup(f: &Fixture, tag: &str) -> Option<TextTag> {
     buffer(f).tag_table().lookup(tag)
 }
 
-fn tagged(f: &Fixture, tag: &str, offset: c_int) -> bool {
+fn tagged(f: &Fixture, tag: &str, offset: i32) -> bool {
     lookup(f, tag).is_some_and(|t| buffer(f).iter_at_offset(offset).has_tag(&t))
 }
 
 /// The paragraph background of a tag, "#rrggbb"
 fn tag_background(f: &Fixture, tag: &str) -> String {
     let rgba: RGBA = lookup(f, tag).unwrap().paragraph_background_rgba().expect("a colour");
-    let c = |v: f32| (v as f64 * 255.0 + 0.5) as c_uint;
+    let c = |v: f32| (v as f64 * 255.0 + 0.5) as u32;
     format!("#{:02x}{:02x}{:02x}", c(rgba.red()), c(rgba.green()), c(rgba.blue()))
 }
 
-fn key(f: &Fixture, keyval: c_int, state: gd::GdkModifierType) -> bool {
-    preview_folding_key(f.app, keyval as c_uint, state)
+fn key(f: &Fixture, keyval: i32, state: gd::GdkModifierType) -> bool {
+    preview_folding_key(f.app, keyval as u32, state)
 }
 
 /// The fold state of path (a copy), None when never changed
 struct Fold(PreviewFold);
 
 impl Fold {
-    fn level(&self) -> c_int {
+    fn level(&self) -> i32 {
         self.0.level
     }
-    fn toggled(&self) -> c_uint {
-        self.0.toggled_count() as c_uint
+    fn toggled(&self) -> u32 {
+        self.0.toggled_count() as u32
     }
     fn has(&self, id: &str) -> bool {
         self.0.is_toggled(id.as_bytes())
@@ -191,7 +190,7 @@ fn restoring(f: &Fixture, path: &str) -> bool {
     preview_folding_restoring(f.app, Some(path.as_bytes()))
 }
 
-fn char_count(f: &Fixture) -> c_int {
+fn char_count(f: &Fixture) -> i32 {
     buffer(f).char_count()
 }
 
@@ -358,7 +357,7 @@ fn keys() {
 }
 
 /// Widget coordinates of the middle of the character at offset
-fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
+fn point_of(f: &Fixture, offset: i32) -> (f64, f64) {
     let view = view(f);
     let r = view.iter_location(&buffer(f).iter_at_offset(offset));
     let (x, y) = (r.x() + (r.width() / 2).max(1), r.y() + r.height() / 2);
@@ -366,7 +365,7 @@ fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
     (wx as f64, wy as f64)
 }
 
-fn click_at(f: &Fixture, offset: c_int) -> bool {
+fn click_at(f: &Fixture, offset: i32) -> bool {
     let (x, y) = point_of(f, offset);
     preview_folding_click(f.app, x, y)
 }
@@ -492,9 +491,9 @@ fn scroll_back() {
     for i in 0..200 {
         t.push_str(&format!("line {i}\n"));
     }
-    let start = t.len() as c_int;
+    let start = t.len() as i32;
     t.push_str(&format!("{MARK_OPEN} deep {{\n  a\n}}\n"));
-    let end = t.chars().count() as c_int - 1;
+    let end = t.chars().count() as i32 - 1;
     t.push_str("tail\n");
     let mut doc = new_doc();
     add_fold(&mut doc, start, end, "deep");

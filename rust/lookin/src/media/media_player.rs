@@ -8,7 +8,6 @@
 
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// The kind of a track
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,7 +37,7 @@ mod player {
     use gtk4::subclass::prelude::*;
     use gtk4::{graphene, gsk, pango};
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_int;
+
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
@@ -127,9 +126,9 @@ mod player {
             pub sub_files: RefCell<Vec<Vec<u8>>>,     // subtitle files beside it (names in dir)
             pub sub_file_loaded: Cell<Option<usize>>, // index in sub_files set as playbin's suburi
             pub sub_uri_loaded: RefCell<Option<String>>,
-            pub sel_embedded: Cell<c_int>,   // subtitles chosen: a stream of the file,
-            pub sel_file: Cell<c_int>,       // or a subtitle file, or neither (-1: off)
-            pub text: Arc<Mutex<TextState>>, // the text sink's streaming thread writes it
+            pub sel_embedded: Cell<i32>,           // subtitles chosen: a stream of the file,
+            pub sel_file: Cell<i32>,               // or a subtitle file, or neither (-1: off)
+            pub text: Arc<Mutex<TextState>>,       // the text sink's streaming thread writes it
             pub subtitle: RefCell<Option<String>>, // markup drawn over the frame
             pub sub_layout: RefCell<Option<(LayoutKey, pango::Layout)>>,
             pub text_sink: RefCell<Option<gst::Element>>, // the appsink in playbin's text sink, locked in PLAYING
@@ -526,7 +525,7 @@ mod player {
     // --- Tracks ---
 
     /// pad (a sink pad of playbin's text selector) is fed by the decoder of uri
-    fn pad_from_uri(pad: &gst::Pad, uri: &str, depth: c_int) -> bool {
+    fn pad_from_uri(pad: &gst::Pad, uri: &str, depth: i32) -> bool {
         if depth <= 0 {
             return false;
         }
@@ -544,22 +543,22 @@ mod player {
     }
 
     /// playbin text stream i comes from the subtitle file (suburi)
-    fn text_is_external(p: &Imp, playbin: &gst::Element, i: c_int) -> bool {
+    fn text_is_external(p: &Imp, playbin: &gst::Element, i: i32) -> bool {
         let Some(uri) = p.sub_uri_loaded.borrow().clone() else { return false };
         let Some(pad) = playbin.emit_by_name::<Option<gst::Pad>>("get-text-pad", &[&i]) else { return false };
         pad_from_uri(&pad, &uri, 8)
     }
 
-    fn n_streams(p: &Imp, prop: &str) -> c_int {
+    fn n_streams(p: &Imp, prop: &str) -> i32 {
         match playbin(p) {
-            Some(playbin) if p.obj().is_prepared() => playbin.property::<c_int>(prop),
+            Some(playbin) if p.obj().is_prepared() => playbin.property::<i32>(prop),
             _ => 0,
         }
     }
 
     /// playbin indices of the subtitle streams of the file itself, and of
     /// the loaded subtitle file (-1 if none)
-    fn embedded_text_streams(p: &Imp) -> (Vec<c_int>, c_int) {
+    fn embedded_text_streams(p: &Imp) -> (Vec<i32>, i32) {
         let mut idx = Vec::new();
         let n = n_streams(p, "n-text");
         let mut ext = -1;
@@ -579,7 +578,7 @@ mod player {
         (idx, ext)
     }
 
-    fn stream_label(playbin: &gst::Element, signal: &str, i: c_int, shown_index: u32) -> String {
+    fn stream_label(playbin: &gst::Element, signal: &str, i: i32, shown_index: u32) -> String {
         let tags = playbin.emit_by_name::<Option<gst::TagList>>(signal, &[&i]);
         let get = |tag: &str| tags.as_ref().and_then(|t| t.generic(tag)).and_then(|v| v.get::<String>().ok());
         let code = get("language-code");
@@ -621,7 +620,7 @@ mod player {
             pb = embedded[p.sel_embedded.get() as usize];
         }
         let mut changed = false;
-        if pb >= 0 && playbin.property::<c_int>("current-text") != pb {
+        if pb >= 0 && playbin.property::<i32>("current-text") != pb {
             clear_text(p, true);
             playbin.set_property("current-text", pb);
             changed = true;
@@ -630,7 +629,7 @@ mod player {
         changed
     }
 
-    fn set_sub_uri(p: &Imp, playbin: &gst::Element, file_index: c_int) {
+    fn set_sub_uri(p: &Imp, playbin: &gst::Element, file_index: i32) {
         p.sub_uri_loaded.replace(None);
         p.sub_file_loaded.set(None);
         let name = usize::try_from(file_index).ok().and_then(|i| p.sub_files.borrow().get(i).cloned());
@@ -671,7 +670,7 @@ mod player {
 
     /// Another subtitle file: playbin takes a new suburi only when
     /// reopened, at the same place
-    fn reload_with_sub_file(p: &Imp, file_index: c_int) {
+    fn reload_with_sub_file(p: &Imp, file_index: i32) {
         let Some(playbin) = playbin(p) else { return };
         let obj = p.obj();
         // (no position while a seek flushes: where the stream was last
@@ -699,8 +698,8 @@ mod player {
         let duration = playbin.query_duration::<gst::ClockTime>().map_or(0, |d| d.nseconds() as i64).max(0);
         let mut q = gst::query::Seeking::new(gst::Format::Time);
         let seekable = playbin.query(&mut q) && q.result().0;
-        let n_video = playbin.property::<c_int>("n-video");
-        let n_audio = playbin.property::<c_int>("n-audio");
+        let n_video = playbin.property::<i32>("n-video");
+        let n_audio = playbin.property::<i32>("n-audio");
         p.obj().stream_prepared(n_audio > 0, n_video > 0, seekable, duration / USECOND);
         apply_subtitles(p);
         emit_tracks_changed(p);
@@ -1096,11 +1095,11 @@ mod player {
         player.imp().subtitle.borrow().clone()
     }
 
-    fn n_embedded_text(p: &Imp) -> c_int {
-        embedded_text_streams(p).0.len() as c_int
+    fn n_embedded_text(p: &Imp) -> i32 {
+        embedded_text_streams(p).0.len() as i32
     }
 
-    pub fn get_track(player: &MediaPlayer, kind: MediaTrack) -> c_int {
+    pub fn get_track(player: &MediaPlayer, kind: MediaTrack) -> i32 {
         let p = player.imp();
         if !player.is_prepared() {
             return -1;
@@ -1108,7 +1107,7 @@ mod player {
         if kind == MediaTrack::Audio {
             let n = n_streams(p, "n-audio");
             let cur = match playbin(p) {
-                Some(playbin) if n > 0 => playbin.property::<c_int>("current-audio"),
+                Some(playbin) if n > 0 => playbin.property::<i32>("current-audio"),
                 _ => -1,
             };
             return if cur.max(0) < n { cur.max(0) } else { -1 };
@@ -1119,7 +1118,7 @@ mod player {
         p.sel_embedded.get()
     }
 
-    pub fn set_track(player: &MediaPlayer, kind: MediaTrack, index: c_int) {
+    pub fn set_track(player: &MediaPlayer, kind: MediaTrack, index: i32) {
         let p = player.imp();
         if !player.is_prepared() || p.reloading.get() {
             return;
@@ -1134,7 +1133,7 @@ mod player {
             return;
         }
         let n_embedded = n_embedded_text(p);
-        let n_files = p.sub_files.borrow().len() as c_int;
+        let n_files = p.sub_files.borrow().len() as i32;
         if index >= n_embedded + n_files {
             return;
         }
@@ -1184,7 +1183,7 @@ pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: MediaTrack) -
 }
 
 /// Index of the current track of kind in the labels; -1 for none
-pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> c_int {
+pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> i32 {
     #[cfg(have_gstreamer)]
     {
         player_of(stream).map_or(-1, |p| player::get_track(p, kind))
@@ -1197,7 +1196,7 @@ pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> c
 }
 
 /// Play track index of kind (-1: subtitles off)
-pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: MediaTrack, index: c_int) {
+pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: MediaTrack, index: i32) {
     #[cfg(have_gstreamer)]
     if let Some(p) = player_of(stream) {
         player::set_track(p, kind, index);
@@ -1223,7 +1222,7 @@ pub fn media_player_subtitle(stream: &gtk4::MediaStream) -> Option<String> {
 /// The next track of kind, after the last the first; subtitles go through
 /// "off" after the last. False when there is nothing to change.
 pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: MediaTrack) -> bool {
-    let n = media_player_track_labels(stream, kind).map_or(0, |l| l.len() as c_int);
+    let n = media_player_track_labels(stream, kind).map_or(0, |l| l.len() as i32);
     let cur = media_player_get_track(stream, kind);
     if kind == MediaTrack::Audio {
         if n < 2 {

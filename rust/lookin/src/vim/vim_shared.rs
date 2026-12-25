@@ -8,7 +8,6 @@ use super::vim_map::Maps;
 use super::vim_text::Z;
 use crate::vim::vim_host::VimMode;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// What a register holds
@@ -39,13 +38,13 @@ pub struct VimOptions {
     pub autoindent: bool,
     pub autoread: bool,
     pub unnamedplus: bool,
-    pub shiftwidth: c_int,
-    pub tabstop: c_int,
-    pub softtabstop: c_int,
-    pub textwidth: c_int,
+    pub shiftwidth: i32,
+    pub tabstop: i32,
+    pub softtabstop: i32,
+    pub textwidth: i32,
     pub fixendofline: bool,
-    pub scrolloff: c_int,  // lines kept above and below the cursor
-    pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
+    pub scrolloff: i32,  // lines kept above and below the cursor
+    pub timeoutlen: i32, // ms before a key that may start a mapping is a plain one
 }
 
 impl VimOptions {
@@ -110,9 +109,9 @@ impl Options {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileMark {
     pub path: Vec<u8>,
-    pub line: c_int,
-    pub index: c_int, // in bytes
-    pub owner: u32,   // the engine whose text mark follows it (0: closed)
+    pub line: i32,
+    pub index: i32, // in bytes
+    pub owner: u32, // the engine whose text mark follows it (0: closed)
 }
 
 pub struct VimShared {
@@ -141,12 +140,12 @@ pub struct VimShared {
 
     // Dot repeat
     pub dot: RefCell<Vec<u8>>, // keys without count and register
-    pub dot_count: Cell<c_int>,
+    pub dot_count: Cell<i32>,
     pub dot_reg: Cell<u32>,
     pub dot_visual: Cell<bool>,
     pub dot_vis_mode: Cell<VimMode>,
-    pub dot_vis_lines: Cell<c_int>, // lines - 1
-    pub dot_vis_cols: Cell<c_int>,  // chars (single line) / end column / block width
+    pub dot_vis_lines: Cell<i32>, // lines - 1
+    pub dot_vis_cols: Cell<i32>,  // chars (single line) / end column / block width
 
     // Macros and command lines
     pub rec_reg: Cell<u32>,

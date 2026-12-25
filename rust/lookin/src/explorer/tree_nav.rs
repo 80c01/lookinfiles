@@ -9,7 +9,6 @@ use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use gtk4::prelude::{Cast, ObjectExt};
-use std::ffi::c_int;
 
 /// The explorer tree of the application
 pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
@@ -34,9 +33,9 @@ pub fn tree_nav_select(app: App, row: &RowObj) {
     }
 }
 
-fn select_position(app: App, pos: c_int) {
+fn select_position(app: App, pos: i32) {
     let Some(tree) = tree_nav_tree(app) else { return };
-    let n = tree.n_visible() as c_int;
+    let n = tree.n_visible() as i32;
     if n > 0 {
         if let Some(row) = tree.visible_row(pos.clamp(0, n - 1) as u32) {
             tree.select(&row);
@@ -45,17 +44,17 @@ fn select_position(app: App, pos: c_int) {
 }
 
 /// Position of the selected row, None if none
-fn selected_position(app: App) -> Option<c_int> {
+fn selected_position(app: App) -> Option<i32> {
     let tree = tree_nav_tree(app)?;
     let row = tree.selected()?;
-    Some(tree.position(&row).map_or(-1, |p| p as c_int))
+    Some(tree.position(&row).map_or(-1, |p| p as i32))
 }
 
-fn n_visible(app: App) -> c_int {
-    tree_nav_tree(app).map_or(0, |t| t.n_visible() as c_int)
+fn n_visible(app: App) -> i32 {
+    tree_nav_tree(app).map_or(0, |t| t.n_visible() as i32)
 }
 
-fn page_rows(app: App) -> c_int {
+fn page_rows(app: App) -> i32 {
     tree_nav_tree(app).map_or(0, |t| t.page_rows())
 }
 
@@ -73,7 +72,7 @@ pub fn select_last_row(app: App) {
 }
 
 /// Move the selection by delta visible rows (from the first row if none)
-fn move_selection(app: App, delta: c_int) {
+fn move_selection(app: App, delta: i32) {
     match selected_position(app) {
         Some(pos) if pos >= 0 => select_position(app, pos + delta),
         _ => select_position(app, 0),

@@ -46,7 +46,6 @@ use lookin::editor::editor_modes_private::{
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};
 use lookin::vim::vim_engine::VimOptions;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -207,7 +206,7 @@ fn select_range(w: &World, ins: i32, bound: i32) {
     b.select_range(&b.iter_at_offset(ins), &b.iter_at_offset(bound));
 }
 
-fn cursor_at(w: &World, offset: c_int) {
+fn cursor_at(w: &World, offset: i32) {
     select_range(w, offset, offset);
 }
 
@@ -254,7 +253,7 @@ fn find(w: &World, q: &str, forward: bool, wrap: bool) -> bool {
     mode_find_next(&w.tab, q, forward, wrap)
 }
 
-fn replace(w: &World, q: &str, r: &str, all: bool) -> c_int {
+fn replace(w: &World, q: &str, r: &str, all: bool) -> i32 {
     editor_mode_replace(&w.tab, q, r, all)
 }
 
@@ -337,7 +336,7 @@ fn init_apply_free() {
     world_free(w);
 }
 
-fn align_text(w: &World, just: g::GtkJustification, width: c_int) {
+fn align_text(w: &World, just: g::GtkJustification, width: i32) {
     editor_mode_align_text(&w.tab, just, width);
 }
 
@@ -522,7 +521,7 @@ fn find_replace() {
     world_free(w);
 }
 
-fn goto(w: &World, line: c_int) {
+fn goto(w: &World, line: i32) {
     editor_mode_goto_line(&w.tab, line);
 }
 

@@ -32,25 +32,25 @@ use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selecte
 use crate::gettext::tr;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 use crate::explorer::local_machine::LOCAL_DISKS_ROW;
 use crate::explorer::machine_containers::CONTAINERS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
 use crate::explorer::machine_wsl::MACHINE_WSL_ROW;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-const KEY_RETURN: c_uint = 0xff0d;
-const KEY_KP_ENTER: c_uint = 0xff8d;
-const KEY_A_UPPER: c_uint = 0x041;
-const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
-const KEY_C: c_uint = gtk4::gdk::ffi::GDK_KEY_c as c_uint;
-const KEY_D: c_uint = gtk4::gdk::ffi::GDK_KEY_d as c_uint;
-const KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
-const KEY_T: c_uint = gtk4::gdk::ffi::GDK_KEY_t as c_uint;
-const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
-const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
-const KEY_DELETE: c_uint = 0xffff;
-const KEY_KP_DELETE: c_uint = 0xff9f;
+const KEY_RETURN: u32 = 0xff0d;
+const KEY_KP_ENTER: u32 = 0xff8d;
+const KEY_A_UPPER: u32 = 0x041;
+const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
+const KEY_C: u32 = gtk4::gdk::ffi::GDK_KEY_c as u32;
+const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
+const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
+const KEY_T: u32 = gtk4::gdk::ffi::GDK_KEY_t as u32;
+const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
+const KEY_F5: u32 = gtk4::gdk::ffi::GDK_KEY_F5 as u32;
+const KEY_DELETE: u32 = 0xffff;
+const KEY_KP_DELETE: u32 = 0xff9f;
 
 fn selected_is(app: App, type_: &CStr) -> bool {
     tree_nav_selected_row(app).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
@@ -157,7 +157,7 @@ pub fn remote_open_terminal_selected(app: App) {
 
 // ---- Keys and context menu ----------------------------------------------
 
-pub fn remote_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
+pub fn remote_handle_key(app: App, keyval: u32, state: u32) -> bool {
     if explorer_view(app) != SidebarView::Remote {
         return false;
     }
@@ -369,7 +369,7 @@ fn on_remote_right_click(app: App, x: f64, y: f64) {
     let entries = menu_entries(app);
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);

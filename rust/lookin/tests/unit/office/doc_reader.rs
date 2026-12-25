@@ -9,7 +9,6 @@ use lookin::office::ole_reader::OleReader;
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "doc_reader",
@@ -200,7 +199,7 @@ fn preview_of(
     title: &str,
     subtitle: &str,
     max_text: usize,
-    encrypted: Option<&mut c_int>,
+    encrypted: Option<&mut i32>,
     error: Option<&mut Error>,
 ) -> Option<Doc> {
     match doc_reader_preview(ole, title.as_bytes(), Some(subtitle.as_bytes()), max_text, false, 1.0) {
@@ -212,7 +211,7 @@ fn preview_of(
         }
         Err(e) => {
             if let Some(enc) = encrypted {
-                *enc = e.encrypted as c_int;
+                *enc = e.encrypted as i32;
             }
             if let Some(slot) = error {
                 *slot = Some(e.error);
@@ -222,7 +221,7 @@ fn preview_of(
     }
 }
 
-fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut Error>) -> Option<Doc> {
+fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut i32>, error: Option<&mut Error>) -> Option<Doc> {
     let file = doc_file(d);
     let mut ole = new_ole(&file);
     preview_of(&mut ole, "t.doc", "Word", max_text, encrypted, error)
@@ -231,8 +230,8 @@ fn read_spec(d: &DocSpec, max_text: usize, encrypted: Option<&mut c_int>, error:
 /// First span of a style covering the text "what" (None if none)
 fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
-    let start = doc.text()[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = doc.text()[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|sp| sp.style == style && sp.start <= start && sp.end >= end)
 }
 
@@ -370,7 +369,7 @@ fn file_of(streams: &[(&str, &[u8])]) -> glib::Bytes {
 }
 
 fn errors() {
-    let mut enc: c_int = 1;
+    let mut enc: i32 = 1;
     let mut error = None;
     let d = DocSpec { text: b"secret\r", flags: 0x0100, ..Default::default() };
     assert!(read_spec(&d, 100, Some(&mut enc), Some(&mut error)).is_none());

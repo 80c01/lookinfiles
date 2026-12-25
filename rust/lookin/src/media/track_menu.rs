@@ -10,7 +10,6 @@ use crate::media::media_player::{
     media_player_connect_tracks_changed, media_player_get_track, media_player_set_track, media_player_track_labels,
 };
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// The stream and its buttons (a GtkMenuButton per MediaTrackKind)
@@ -19,7 +18,7 @@ struct TrackMenu {
     buttons: [gtk4::MenuButton; 2],
 }
 
-fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: MediaTrack, index: c_int, label: &str, current: c_int) {
+fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: MediaTrack, index: i32, label: &str, current: i32) {
     let item = gtk4::Button::with_label(label);
     item.add_css_class("flat");
     if index == current {
@@ -61,7 +60,7 @@ fn refresh_kind(tm: &Rc<TrackMenu>, kind: MediaTrack) {
         add_item(tm, &bx, kind, -1, "Off", current);
     }
     for (i, label) in labels.iter().enumerate() {
-        add_item(tm, &bx, kind, i as c_int, label, current);
+        add_item(tm, &bx, kind, i as i32, label, current);
     }
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);

@@ -14,7 +14,6 @@ use lookin::office::slide_render::Geom;
 use lookin::office::slide_render::PathOp;
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewImage;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "pptx",
@@ -32,7 +31,7 @@ pub const SUITE: Suite = Suite {
 };
 
 /// PPTX_MAX_DRAWN of office/pptx.rs
-const PPTX_MAX_DRAWN: c_uint = 20;
+const PPTX_MAX_DRAWN: u32 = 20;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
@@ -197,7 +196,7 @@ fn inheritance() {
     assert_ne!(cell(table, 1, 0).fill, cell(table, 2, 0).fill);
 }
 
-fn file_preview(path: &str, name: &str, size: Option<&str>) -> Result<(Doc, c_uint), glib::Error> {
+fn file_preview(path: &str, name: &str, size: Option<&str>) -> Result<(Doc, u32), glib::Error> {
     let (doc, n) = pptx_file_preview(path.as_bytes(), name.as_bytes(), size.map(str::as_bytes), 1.0, PPTX_MAX_DRAWN)?;
     Ok((Doc::from(doc), n))
 }
@@ -386,7 +385,7 @@ fn tree_text_tables() {
     assert_eq!(b.lst[1].marl, 20.0);
     assert_eq!(b.lst[1].size, 20.0);
     let p = &b.paras[0];
-    assert_eq!(p.lvl, MAX_LEVELS as c_int - 1);
+    assert_eq!(p.lvl, MAX_LEVELS as i32 - 1);
     assert_eq!(p.ppr.align, Align::Justify);
     assert_eq!(p.ppr.before, -0.5);
     assert!(p.ppr.set & LS_LINE == 0); // points do not set the line spacing

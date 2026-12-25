@@ -7,13 +7,13 @@
 use crate::gettext::ntr;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 
-pub const GIT_DIFF_MAX_LINES: c_uint = 5000;
+pub const GIT_DIFF_MAX_LINES: u32 = 5000;
 
 /// text cut after max_lines lines, with a note of how many are left out
 /// (text itself when it fits)
-pub fn git_diff_text_cut(text: &[u8], max_lines: c_uint) -> Vec<u8> {
+pub fn git_diff_text_cut(text: &[u8], max_lines: u32) -> Vec<u8> {
     let mut p = 0usize;
     for _ in 0..max_lines {
         match text[p..].iter().position(|&c| c == b'\n') {
@@ -21,7 +21,7 @@ pub fn git_diff_text_cut(text: &[u8], max_lines: c_uint) -> Vec<u8> {
             None => return text.to_vec(),
         }
     }
-    let mut rest = text[p..].iter().filter(|&&c| c == b'\n').count() as c_uint;
+    let mut rest = text[p..].iter().filter(|&&c| c == b'\n').count() as u32;
     if rest == 0 && p == text.len() {
         return text.to_vec();
     }

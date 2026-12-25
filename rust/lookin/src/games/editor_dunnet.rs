@@ -17,7 +17,7 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 const DUNNET_BUF_KEY: &str = "dunnet-buffer-state";
@@ -159,13 +159,13 @@ fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &g
     scroll_to_insert(tab, buf);
 }
 
-fn key(k: gdk::Key) -> c_uint {
+fn key(k: gdk::Key) -> u32 {
     use gtk4::glib::translate::IntoGlib;
     k.into_glib()
 }
 
 /// Handle a key pressed in a *dungeon* buffer tab; true when consumed.
-pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn editor_dunnet_handle_key(tab: &Tab, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
     let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return false };
     let mut db = db.borrow_mut();
     let Some(mark) = db.prompt_mark.clone() else { return false };

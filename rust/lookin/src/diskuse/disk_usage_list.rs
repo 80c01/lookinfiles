@@ -28,7 +28,7 @@ use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 
 const LIST_KEY: &str = "lookin-disk-usage-list";
@@ -130,7 +130,7 @@ struct DuList {
     shown_files: Cell<bool>,
 }
 
-fn cell_chars(col: Column) -> c_int {
+fn cell_chars(col: Column) -> i32 {
     match col {
         Column::Name => 24,
         Column::Share => 7,
@@ -442,7 +442,7 @@ fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClic
     popover.set_parent(view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as c_int, at.y() as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

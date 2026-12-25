@@ -2,7 +2,6 @@
 //! text with a cursor marker "‸" is turned into lines + OrgPos, and back.
 
 use lookin::org::org_doc::{col_to_byte, Lines, OrgPos};
-use std::ffi::c_int;
 
 pub const CARET: &str = "\u{2038}"; // ‸
 
@@ -21,9 +20,9 @@ pub fn doc_vec(text: &str, pos: &mut OrgPos) -> Lines {
     let plain = match text.find(CARET) {
         Some(c) => {
             let before = &text[..c];
-            p.line = before.bytes().filter(|&b| b == b'\n').count() as c_int;
+            p.line = before.bytes().filter(|&b| b == b'\n').count() as i32;
             let ls = before.rfind('\n').map_or(0, |i| i + 1);
-            p.col = before[ls..].chars().count() as c_int;
+            p.col = before[ls..].chars().count() as i32;
             format!("{}{}", before, &text[c + CARET.len()..])
         }
         None => text.to_string(),
@@ -39,7 +38,7 @@ pub fn doc_vec_text(lines: &[Vec<u8>], pos: &OrgPos) -> String {
         if i > 0 {
             s.push(b'\n');
         }
-        if i as c_int == pos.line {
+        if i as i32 == pos.line {
             let b = if pos.col > 0 { col_to_byte(l, pos.col) } else { 0 };
             s.extend_from_slice(&l[..b]);
             s.extend_from_slice(CARET.as_bytes());

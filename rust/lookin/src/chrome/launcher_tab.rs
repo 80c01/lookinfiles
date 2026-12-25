@@ -20,7 +20,7 @@ use gtk4::gdk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 const LAUNCHER_KEY: &str = "lookin-launcher-tab";
@@ -133,8 +133,8 @@ static APPS: [LauncherApp; 8] = [
 struct LauncherTab {
     app: App,
     page: glib::WeakRef<gtk::Widget>,
-    label: gtk::Widget,     // the tab header, kept while its workspace is hidden
-    hidden_at: Cell<c_int>, // its position in the preview notebook when hidden
+    label: gtk::Widget,   // the tab header, kept while its workspace is hidden
+    hidden_at: Cell<i32>, // its position in the preview notebook when hidden
     list: gtk::ListView,
     empty: gtk::Label,
     filter: gtk::CustomFilter,
@@ -296,19 +296,19 @@ fn on_entry_key(lt: &LauncherTab, keyval: gdk::Key, state: gdk::ModifierType) ->
         close_page(lt, true);
         return true;
     }
-    let step: c_int = match keyval {
+    let step: i32 = match keyval {
         gdk::Key::Down | gdk::Key::KP_Down => 1,
         gdk::Key::Up | gdk::Key::KP_Up => -1,
         gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 5,
         gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -5,
         _ => return false,
     };
-    let n = lt.sel.n_items() as c_int;
+    let n = lt.sel.n_items() as i32;
     if n == 0 {
         return true;
     }
     let sel = lt.sel.selected();
-    let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as c_int + step };
+    let pos = if sel == gtk::INVALID_LIST_POSITION { 0 } else { sel as i32 + step };
     let pos = pos.clamp(0, n - 1) as u32;
     lt.sel.set_selected(pos);
     lt.list.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
@@ -535,7 +535,7 @@ fn detach_page(page: gtk::Widget) -> gtk::Widget {
             }
         }
         let at = nb.page_num(&page);
-        lt.hidden_at.set(at.map_or(-1, |n| n as c_int));
+        lt.hidden_at.set(at.map_or(-1, |n| n as i32));
         nb.remove_page(at);
     }
     page
@@ -554,7 +554,7 @@ pub fn launcher_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     if let Some(nb) = preview_notebook(app) {
         for page in pages {
             let Some(lt) = tab_of(&page) else { continue };
-            let at = lt.hidden_at.get().min(nb.n_pages() as c_int);
+            let at = lt.hidden_at.get().min(nb.n_pages() as i32);
             nb.insert_page(&page, Some(&lt.label), u32::try_from(at).ok());
             nb.set_tab_reorderable(&page, true);
             nb.set_tab_detachable(&page, true);

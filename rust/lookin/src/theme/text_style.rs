@@ -12,12 +12,11 @@ use crate::core::file_types::file_extension;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
-const PADDING_X: c_int = 10;
-const PADDING_Y: c_int = 6;
-const SCROLLBAR_CLEARANCE: c_int = 14;
+const PADDING_X: i32 = 10;
+const PADDING_Y: i32 = 6;
+const SCROLLBAR_CLEARANCE: i32 = 14;
 
 thread_local! {
     /// The display the #viewer rule was added for
@@ -229,7 +228,7 @@ mod gsv {
 
     /// After a theme change: write the scheme from the palette again (on
     /// GtkSourceView's dark or light base) and set it on every buffer using it
-    pub fn text_style_refresh_scheme(dark: c_int) {
+    pub fn text_style_refresh_scheme(dark: i32) {
         STATE.with_borrow_mut(|s| {
             s.light = dark == 0;
             s.scheme = None;

@@ -34,7 +34,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashSet;
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "code-problems-page";
@@ -48,9 +48,9 @@ struct Prob {
     message: String,        // single-line diagnostic text
     source: Option<String>, // e.g. "clang"
     severity: Severity,
-    line: c_int,   // 0-based
-    column: c_int, // byte index
-    count: c_uint, // header item count
+    line: i32,   // 0-based
+    column: i32, // byte index
+    count: u32,  // header item count
 }
 
 /// The row of an item of the store
@@ -218,7 +218,7 @@ fn span(role: usize, text: &str, bold: bool) -> String {
     let (b, nb) = if bold { ("<b>", "</b>") } else { ("", "") };
     format!(
         "<span foreground=\"{}\">{b}{}{nb}</span>",
-        glib::markup_escape_text(&palette_color(role as c_int).to_string_lossy()),
+        glib::markup_escape_text(&palette_color(role as i32).to_string_lossy()),
         glib::markup_escape_text(text)
     )
 }
@@ -259,7 +259,7 @@ fn populate(pp: &ProblemsPage) {
     let mut cur_path: Option<&CString> = None;
     for (i, &e) in kept.iter().enumerate() {
         if cur_path != Some(&e.path) {
-            let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as c_uint;
+            let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as u32;
             rows.push(glib::BoxedAnyObject::new(Prob {
                 header: true,
                 path: e.path.clone(),
@@ -390,7 +390,7 @@ fn ensure_css() {
 fn insert_page(app: App, pp: &ProblemsPage) {
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
     let Some(page) = pp.page.upgrade() else { return };
-    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));

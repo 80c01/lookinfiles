@@ -16,7 +16,6 @@ use crate::preview::pdf_text::{find_all, fold, PageText};
 use crate::search::search::{search_pages_report, search_set_pages, PagesSearch, SearchResult};
 use crate::widgets::panels::nav_style;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 /// Pages whose text is asked for at once
@@ -217,7 +216,7 @@ impl Find {
             }
             total += found.len();
         }
-        search_pages_report(self.app, result, index as c_int, total as c_int);
+        search_pages_report(self.app, result, index as i32, total as i32);
     }
 }
 

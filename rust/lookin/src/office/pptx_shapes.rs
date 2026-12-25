@@ -24,7 +24,6 @@ use crate::office::slide_render::PathOp;
 use crate::office::slide_render::SlidePathStep;
 use crate::preview::preview_doc::Align;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 32 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
@@ -230,7 +229,7 @@ struct Parse<'a> {
     /// last colour written (for its modifiers)
     color: Option<ColorAt>,
     /// gradient stops seen
-    stops: c_int,
+    stops: i32,
     path_w: f64,
     path_h: f64,
     cell: Option<CellAt>,
@@ -329,7 +328,7 @@ impl Parse<'_> {
     }
 
     /// The colour at a place, and the flags with the bit to set
-    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut c_uint, c_uint)>)> {
+    fn color_slot(&mut self, at: ColorAt) -> Option<(&mut u32, Option<(&mut u32, u32)>)> {
         let (tree, cur) = (&mut self.tree, &mut self.cur);
         match at {
             ColorAt::Bg => Some((&mut tree.bg, None)),
@@ -802,7 +801,7 @@ impl Parse<'_> {
             b"pPr" if self.para.is_some() => {
                 let at = self.para.expect("a paragraph");
                 if let Some(p) = para_of(self.cur(), at) {
-                    p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as c_int - 1);
+                    p.lvl = glib::c_int_of(a.num(b"lvl", 0.0)).clamp(0, MAX_LEVELS as i32 - 1);
                     start_paragraph_props(&mut p.ppr, a);
                 }
                 self.ls = Some(LsAt::Ppr(at));
@@ -957,7 +956,7 @@ impl MarkupHandler for Parse<'_> {
                 if let Some(v) = a.get(MAP_NAMES[i]) {
                     for (k, n) in SCHEME_NAMES.iter().enumerate() {
                         if v == *n {
-                            self.tree.clr_map[i] = k as c_int;
+                            self.tree.clr_map[i] = k as i32;
                         }
                     }
                 }
@@ -1091,7 +1090,7 @@ pub fn pptx_tree_read(zip: &ZipReader, part: &[u8], theme: &PptxTheme, master: O
         shapes: Vec::new(),
         clr_map: match master {
             Some(m) => m.clr_map,
-            None => std::array::from_fn(|i| i as c_int),
+            None => std::array::from_fn(|i| i as i32),
         },
         has_bg: false,
         bg: 0xFFFFFF,

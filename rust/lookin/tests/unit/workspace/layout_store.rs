@@ -5,7 +5,7 @@ use lookin::glib::KeyFile;
 use lookin::widgets::split_ratio::SIDE_MAX_SHARE;
 use lookin::workspace::layout_store::*;
 use lookin::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -28,11 +28,11 @@ pub const SUITE: Suite = Suite {
 };
 
 fn rules(
-    show_terminal: c_int,
-    show_preview: c_int,
-    terminal_below: c_int,
+    show_terminal: i32,
+    show_preview: i32,
+    terminal_below: i32,
     explorer_frac: f64,
-    show_tagbar: c_int,
+    show_tagbar: i32,
 ) -> AutoRules {
     AutoRules { show_terminal, show_preview, terminal_below, explorer_frac, show_tagbar }
 }
@@ -212,7 +212,7 @@ fn read(kf: &KeyFile, group: &CStr, name: &CStr) -> SavedLayout {
     SavedLayout::read(kf, group, name.to_bytes())
 }
 
-fn tool_tabs_add(text: &[u8], key: &str, place: c_int) -> Vec<u8> {
+fn tool_tabs_add(text: &[u8], key: &str, place: i32) -> Vec<u8> {
     layout_store_tool_tabs_add(text, key.as_bytes(), place)
 }
 
@@ -325,7 +325,7 @@ fn tagbars() {
     assert!(back.preview_tagbar);
 }
 
-fn auto(current: &SavedLayout, files: u32, r: Option<&AutoRules>, w: c_int, h: c_int) -> SavedLayout {
+fn auto(current: &SavedLayout, files: u32, r: Option<&AutoRules>, w: i32, h: i32) -> SavedLayout {
     layout_store_auto(current, files, r, w, h)
 }
 
@@ -350,7 +350,7 @@ fn grid() {
     assert_eq!(s(&l.editor_splits), "H:0.500([0],V:0.500([0],[0]))");
 }
 
-fn expect_grid(files: u32, w: c_int, h: c_int, want: &str) {
+fn expect_grid(files: u32, w: i32, h: i32, want: &str) {
     let text = layout_store_grid_splits(files, w, h);
     assert_eq!(String::from_utf8_lossy(&text), want);
     assert!(tab_tree_parse(&text).is_some());

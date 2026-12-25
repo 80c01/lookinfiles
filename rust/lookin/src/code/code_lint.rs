@@ -12,7 +12,7 @@ use crate::formats::xml_view::xml_view_append;
 use crate::formats::yaml_view::yaml_view_append;
 use crate::glib;
 use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 const MAX_BYTES: usize = 512 * 1024;
 // LspSeverity
@@ -37,7 +37,7 @@ pub fn code_lint_source_name(path: &[u8]) -> Option<&'static CStr> {
 
 /// Parse "line 3, column 5: msg" (or any localized variant with two
 /// unsigned numbers before ':') into 0-based line/col and the message
-fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
+fn parse_error_location(raw: &[u8]) -> (i32, i32, Vec<u8>) {
     if let Some(colon) = raw.iter().position(|&c| c == b':') {
         let mut nums = [0u32; 2];
         let mut found = 0;
@@ -56,8 +56,8 @@ fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
             }
         }
         if found >= 1 {
-            let line = nums[0].saturating_sub(1) as c_int;
-            let col = if found >= 2 { nums[1].saturating_sub(1) as c_int } else { 0 };
+            let line = nums[0].saturating_sub(1) as i32;
+            let col = if found >= 2 { nums[1].saturating_sub(1) as i32 } else { 0 };
             let mut m = colon + 1;
             while m < raw.len() && (raw[m] == b' ' || raw[m] == b'\t') {
                 m += 1;
@@ -70,7 +70,7 @@ fn parse_error_location(raw: &[u8]) -> (c_int, c_int, Vec<u8>) {
 }
 
 /// Byte slice [start, end) of 0-based line in text
-fn line_bounds(text: &[u8], target: c_int) -> Option<(usize, usize)> {
+fn line_bounds(text: &[u8], target: i32) -> Option<(usize, usize)> {
     let mut pos = 0;
     let mut line = 0;
     while line < target && pos < text.len() {
@@ -102,7 +102,7 @@ fn char_len(b: u8) -> usize {
 
 /// A 0-based character column to a byte column and a visible end column
 /// covering the token at that point
-fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
+fn resolve_span(text: &[u8], line: i32, char_col: i32) -> (i32, i32) {
     let Some((ls, le)) = line_bounds(text, line) else { return (0, 0) };
     let s = &text[ls..le];
     let end = s.len();
@@ -120,7 +120,7 @@ fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
     if q == p && q < end {
         q += char_len(s[q]);
     }
-    (p as c_int, q.min(end) as c_int)
+    (p as i32, q.min(end) as i32)
 }
 
 /// The diagnostics of a file's text (at most one: the first syntax error)

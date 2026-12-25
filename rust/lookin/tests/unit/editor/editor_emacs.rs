@@ -46,7 +46,6 @@ use lookin::gtk_glue::rust_data;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -84,7 +83,7 @@ pub const SUITE: Suite = Suite {
 thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static THE_WORLD: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
-    static ANSWERS: Cell<c_int> = const { Cell::new(0) };
+    static ANSWERS: Cell<i32> = const { Cell::new(0) };
 }
 
 fn init() {
@@ -355,19 +354,19 @@ fn note_text(w: &World) {
     events_push(&format!("[{t}]"));
 }
 
-fn cursor(w: &World) -> c_int {
+fn cursor(w: &World) -> i32 {
     buf(w).iter_at_mark(&buf(w).get_insert()).offset()
 }
 
-fn bound(w: &World) -> c_int {
+fn bound(w: &World) -> i32 {
     buf(w).iter_at_mark(&buf(w).selection_bound()).offset()
 }
 
-fn cursor_at(w: &World, offset: c_int) {
+fn cursor_at(w: &World, offset: i32) {
     buf(w).place_cursor(&buf(w).iter_at_offset(offset));
 }
 
-fn mark_of(w: &World) -> c_int {
+fn mark_of(w: &World) -> i32 {
     buf(w).iter_at_mark(w.st.emacs_mark.as_ref().expect("a mark")).offset()
 }
 
@@ -882,7 +881,7 @@ fn write_file(path: &str, text: &str, mtime_s: u64) {
 }
 
 fn notify_hook(tab: &Tab, msg: &str, is_error: bool) {
-    events_push(&format!("[notify {} {msg} {}]", tab_id(Some(tab)), is_error as c_int));
+    events_push(&format!("[notify {} {msg} {}]", tab_id(Some(tab)), is_error as i32));
 }
 
 fn auto_reload_hook(tab: &Tab) -> bool {
@@ -1216,7 +1215,7 @@ fn prefixes() {
 }
 
 #[track_caller]
-fn move_(w: &World, keyval: i32, mods: gd::GdkModifierType, expected: c_int) {
+fn move_(w: &World, keyval: i32, mods: gd::GdkModifierType, expected: i32) {
     assert!(key(w, keyval, mods));
     assert_eq!(cursor(w), expected);
 }
@@ -1509,7 +1508,7 @@ fn pages() {
     assert!(key(w, gd::GDK_KEY_l, ctrl));
     settle(w, 50);
     assert_eq!(st.emacs_recenter_step, 1);
-    assert_near(adj.value(), (y + h / 2 - page as c_int / 2) as f64, 1.5);
+    assert_near(adj.value(), (y + h / 2 - page as i32 / 2) as f64, 1.5);
     assert!(key(w, gd::GDK_KEY_L, ctrl));
     settle(w, 50);
     assert_eq!(st.emacs_recenter_step, 2);
@@ -1602,10 +1601,10 @@ fn shown() -> String {
     let text = text_of(w);
     let mut out = String::new();
     for (i, c) in text.chars().map(Some).chain([None]).enumerate() {
-        if bound(w) == i as c_int && bound(w) != cursor(w) {
+        if bound(w) == i as i32 && bound(w) != cursor(w) {
             out.push('^');
         }
-        if cursor(w) == i as c_int {
+        if cursor(w) == i as i32 {
             out.push('|');
         }
         out.extend(c);
@@ -1622,7 +1621,7 @@ fn check_in(name: &str, cases: &[(&str, &str, &str)]) {
     let mut wrong = String::new();
     for &(before, keys, after) in cases {
         let w = &world_new(Some(name), &before.replace('|', ""));
-        cursor_at(w, before.chars().position(|c| c == '|').unwrap() as c_int);
+        cursor_at(w, before.chars().position(|c| c == '|').unwrap() as i32);
         press(keys);
         if shown() != after {
             wrong.push_str(&format!("{before:?} {keys}: {:?}, not {after:?}\n", shown()));
@@ -1867,7 +1866,7 @@ fn commands() {
 /// M-%: text ("|" point, "^" the other end of a region), what and with
 /// what, the keys answered; the text and message after
 /// "\\n", "\\t" and "\\\\" of a field; the place of its "\\c"
-fn unescape(s: &str) -> (String, c_int) {
+fn unescape(s: &str) -> (String, i32) {
     let (mut out, mut at) = (String::new(), 0);
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -1879,7 +1878,7 @@ fn unescape(s: &str) -> (String, c_int) {
         } {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
-            Some('c') => at = out.chars().count() as c_int,
+            Some('c') => at = out.chars().count() as i32,
             Some(c) => out.push(c),
             None => {}
         }
@@ -1997,20 +1996,21 @@ fn rectangle_mode() {
     let w = &world_new(Some("a.txt"), "abcd\ne\nfghi");
     let b = lookin::editor::editor_defs::tab_buffer(&w.tab).unwrap();
     // the characters tagged, "." the others
-    let tagged = || -> String {
-        let tag = b.tag_table().lookup("emacs_rectangle");
-        text_of(w)
-            .chars()
-            .enumerate()
-            .map(|(i, c)| {
-                if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as c_int).has_tag(t)) {
-                    c
-                } else {
-                    '.'
-                }
-            })
-            .collect()
-    };
+    let tagged =
+        || -> String {
+            let tag = b.tag_table().lookup("emacs_rectangle");
+            text_of(w)
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as i32).has_tag(t)) {
+                        c
+                    } else {
+                        '.'
+                    }
+                })
+                .collect()
+        };
     cursor_at(w, 1);
     for (keys, want) in [
         ("C-x SPC", "....\n.\n...."),
@@ -2089,8 +2089,8 @@ fn query_replace() {
         ("|a a", "a", "b", "z?q", "a| a", "Replaced 0 occurrences"),
     ];
     for &(before, find, rep, keys, after, said) in CASES {
-        let point = before.replace('^', "").find('|').unwrap() as c_int;
-        let mark = before.replace('|', "").find('^').map(|m| m as c_int);
+        let point = before.replace('^', "").find('|').unwrap() as i32;
+        let mark = before.replace('|', "").find('^').map(|m| m as i32);
         let w = &world_new(Some("a.txt"), &before.replace(['|', '^'], ""));
         cursor_at(w, mark.unwrap_or(point));
         if let Some(mark) = mark {

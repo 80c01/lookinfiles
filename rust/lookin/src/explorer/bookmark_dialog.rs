@@ -17,7 +17,7 @@ use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
@@ -35,7 +35,7 @@ pub struct BookmarkDialogSpec<'a> {
     /// The entries of the folder drop-down
     pub folders: &'a [String],
     /// The folder selected in it
-    pub folder: c_uint,
+    pub folder: u32,
 }
 
 /// What the add / edit dialog gives on OK
@@ -46,7 +46,7 @@ pub struct BookmarkDialogOut {
     /// None for a link
     pub icon: Option<&'static CStr>,
     /// The index chosen in the folder drop-down
-    pub folder: c_uint,
+    pub folder: u32,
 }
 
 fn text(b: &[u8]) -> String {
@@ -157,7 +157,7 @@ fn base_dir_shown(app: App) -> Option<String> {
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
 /// (error class, focus) while `required` (if any) is blank
-fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk4::Entry>) -> c_int {
+fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk4::Entry>) -> i32 {
     let main_loop = glib::MainLoop::new(None, false);
     let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
     let required = required.map(|e| e.downgrade());
@@ -237,7 +237,7 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
 /// Add / edit dialog for a bookmark or a folder. Returns APP_RESPONSE_OK
 /// with the outputs, APP_RESPONSE_REJECT (remove requested) or another
 /// response for cancel, without outputs.
-pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (c_int, Option<BookmarkDialogOut>) {
+pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option<BookmarkDialogOut>) {
     let is_folder = spec.is_folder;
     let dlg = AppDialog::new(Some(spec.title), app_window(app).as_ref());
     if spec.allow_remove {

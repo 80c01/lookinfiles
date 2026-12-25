@@ -8,7 +8,7 @@ use crate::core::view_modes::SortMode;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring};
 use std::collections::HashSet;
-use std::ffi::{c_int, c_long, CStr, CString};
+use std::ffi::{c_long, CStr, CString};
 
 /// Entries kept at most: a larger directory is reported as truncated
 pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
@@ -186,7 +186,7 @@ fn compare_entries(a: &DirSummaryEntry, b: &DirSummaryEntry, sort: SortMode) -> 
 }
 
 /// How good a README name is: 4 for README.md... 0 for another name
-pub fn dir_summary_readme_rank(name: Option<&[u8]>) -> c_int {
+pub fn dir_summary_readme_rank(name: Option<&[u8]>) -> i32 {
     let Some(n) = name else { return 0 };
     let is = |s: &str| n.eq_ignore_ascii_case(s.as_bytes());
     if is("README.md") || is("README.markdown") {
@@ -253,7 +253,7 @@ pub fn dir_summary_count_git(statuses: &[(&[u8], &[u8])], dir: &[u8]) -> DirGitC
 }
 
 fn printf_int(format: &CStr, n: i64) -> Vec<u8> {
-    glib::printf(format, &[glib::Arg::D(n as c_int)])
+    glib::printf(format, &[glib::Arg::D(n as i32)])
 }
 
 /// How long ago mtime is from now: "just now", "5 min ago"... a date past

@@ -11,7 +11,6 @@ use crate::formats::zip_xml::{xml_local, zip_xml_read};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::ffi::{c_int, c_uint};
 
 const MAX_DEPTH: usize = 256;
 const MAX_PARENTS: usize = 16;
@@ -38,7 +37,7 @@ pub struct OdpListLevel {
     pub num_format: Option<Vec<u8>>,
     pub num_prefix: Option<Vec<u8>>,
     pub num_suffix: Option<Vec<u8>>,
-    pub start: c_int,
+    pub start: i32,
     pub space_before: f64,
     pub min_label_width: f64,
     pub label_alignment: bool,
@@ -108,7 +107,7 @@ pub struct OdpStyles<'t> {
 #[derive(Clone, Copy, Debug)]
 pub struct OdpCascade<'s> {
     chain: [Option<&'s OdpStyle>; CASCADE_MAX],
-    pub n: c_uint,
+    pub n: u32,
 }
 
 impl Default for OdpCascade<'_> {
@@ -379,7 +378,7 @@ fn add_list(styles: &mut OdpStyles, node: &OdpNode) {
             continue;
         }
         let n = lv.attr(b"text:level").map_or(1, glib::atoi);
-        if n < 1 || n > LIST_LEVELS as c_int {
+        if n < 1 || n > LIST_LEVELS as i32 {
             continue;
         }
         // A level given twice keeps what the second one does not set (C)
@@ -618,8 +617,8 @@ pub fn odp_styles_page_margins(styles: &OdpStyles, master: Option<&[u8]>) -> Opt
     layout_of(styles, master).map(|s| [s[2], s[3], s[4], s[5]])
 }
 
-fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
-    const ROMAN: [(c_int, &[u8]); 13] = [
+fn to_roman(n: i32, upper: bool) -> Vec<u8> {
+    const ROMAN: [(i32, &[u8]); 13] = [
         (1000, b"m"),
         (900, b"cm"),
         (500, b"d"),
@@ -649,7 +648,7 @@ fn to_roman(n: c_int, upper: bool) -> Vec<u8> {
 }
 
 /// The label of item n of a numbered level
-pub fn odp_list_label(l: &OdpListLevel, n: c_int) -> Vec<u8> {
+pub fn odp_list_label(l: &OdpListLevel, n: i32) -> Vec<u8> {
     let f = l.num_format.as_deref().map(glib::until_nul).unwrap_or(b"1");
     let num = match f.first() {
         Some(&c @ (b'a' | b'A')) => {

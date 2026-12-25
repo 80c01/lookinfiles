@@ -30,7 +30,7 @@ use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 // ---------------------------------------------------------------------------
 // The application and its tabs
@@ -264,7 +264,7 @@ pub fn editor_layout_capture(app: App) -> Vec<u8> {
 }
 
 /// The tool pages of nb (pane: its place) added to text
-fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
+fn capture_tools_of(nb: &Notebook, pane: i32, text: &mut Vec<u8>) {
     for page in pages_of(nb) {
         if let Some(key) = layout_key(&page) {
             *text = layout_store_tool_tabs_add(text, key, pane);
@@ -273,7 +273,7 @@ fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
 }
 
 /// The panes of w in the order of capture_widget(), counting those it keeps
-fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut c_int, text: &mut Vec<u8>) {
+fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut i32, text: &mut Vec<u8>) {
     let Some(w) = w else { return };
     if let Some(nb) = w.downcast_ref::<Notebook>() {
         if capture_notebook(app, nb).is_some() {
@@ -311,7 +311,7 @@ fn move_to_preview(app: Ctx, nb: &Notebook, page: &Widget) {
 }
 
 /// Where tools places page: Some(place) for a listed tool page
-fn tool_place(page: &Widget, tools: &[u8]) -> Option<c_int> {
+fn tool_place(page: &Widget, tools: &[u8]) -> Option<i32> {
     layout_store_tool_tab_place(tools, layout_key(page)?)
 }
 

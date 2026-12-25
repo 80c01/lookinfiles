@@ -11,7 +11,6 @@ use lookin::code::code_symbol::SymbolKind;
 use lookin::code::code_symbol::{
     code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_text_has_word, code_word_at,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "code_scan",
@@ -125,7 +124,7 @@ fn symbol() {
 }
 
 /// code_word_at(line, -1, index, lang): Some((start, end)) when on a word
-fn word(line: &str, index: c_int, lang: CodeLang) -> Option<(c_int, c_int)> {
+fn word(line: &str, index: i32, lang: CodeLang) -> Option<(i32, i32)> {
     code_word_at(line.as_bytes(), index, lang)
 }
 
@@ -468,7 +467,7 @@ fn symbol_text() {
 }
 
 /// code_scan_local_definition(): Some((line, column)) when found
-fn local(src: &str, lang: CodeLang, name: &str, line: c_int, column: c_int) -> Option<(c_int, c_int)> {
+fn local(src: &str, lang: CodeLang, name: &str, line: i32, column: i32) -> Option<(i32, i32)> {
     code_scan_local_definition(src.as_bytes(), lang, name.as_bytes(), line, column)
 }
 
@@ -518,7 +517,7 @@ fn robustness() {
     assert_eq!(scan("}}}} int x;", CodeLang::C, None), "variable:x@1");
 }
 
-fn doc(text: &str, lang: CodeLang, line: c_int) -> Option<String> {
+fn doc(text: &str, lang: CodeLang, line: i32) -> Option<String> {
     code_scan_doc_comment(text.as_bytes(), lang, line).map(|d| String::from_utf8(d).unwrap())
 }
 
@@ -544,14 +543,14 @@ fn doc_comment() {
 }
 
 /// code_scan_call_at(line, -1, index, C): Some((start, end, argument))
-fn call(line: &str, index: c_int) -> Option<(c_int, c_int, c_int)> {
+fn call(line: &str, index: i32) -> Option<(i32, i32, i32)> {
     code_scan_call_at(line.as_bytes(), index, CodeLang::C)
 }
 
 fn call_at() {
     let line = "    total = add(1, mul(2, 3), \"a, b\", x";
     // Inside add(), fourth argument (the string's comma does not count)
-    assert_eq!(call(line, line.len() as c_int), Some((12, 15, 3)));
+    assert_eq!(call(line, line.len() as i32), Some((12, 15, 3)));
     // Inside mul(), second argument
     let (s, _, arg) = call(line, 26).unwrap();
     assert_eq!(s, 19);
@@ -565,7 +564,7 @@ fn call_at() {
 }
 
 /// code_scan_parameter_range(): Some((start, end))
-fn param(sig: &str, arg: c_int) -> Option<(c_int, c_int)> {
+fn param(sig: &str, arg: i32) -> Option<(i32, i32)> {
     code_scan_parameter_range(sig.as_bytes(), arg)
 }
 

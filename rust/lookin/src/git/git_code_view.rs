@@ -20,13 +20,13 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::prelude::*;
 use gtk4::{cairo, gio, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_ulong};
+use std::ffi::c_ulong;
 use std::rc::{Rc, Weak};
 
 /// Languages listed at most (the others are summed in a last row)
 const LANGS_SHOWN: usize = 15;
 const BAR_H: f64 = 12.0;
-const SWATCH: c_int = 10;
+const SWATCH: i32 = 10;
 
 /// Colours of the languages, in their order (the others: the last one)
 const COLORS: [usize; 10] = [
@@ -46,7 +46,7 @@ const OTHER_COLOR: usize = PAL_ICON_GREY_LIGHT;
 /// A row of the table and a part of the bar
 struct Part {
     name: String,
-    files: c_uint,
+    files: u32,
     lines: u64,
     nonblank: u64,
     bytes: u64,
@@ -129,7 +129,7 @@ fn fill_parts(st: &mut State) {
     st.lines = 0;
     let Some(s) = st.stats.as_ref() else { return };
     let mut rest = Part { name: String::new(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
-    let mut rest_langs: c_uint = 0;
+    let mut rest_langs: u32 = 0;
     let mut unknown: Option<&GitLangStats> = None;
     let mut parts = Vec::new();
     for l in &s.languages {
@@ -175,7 +175,7 @@ fn fill_parts(st: &mut State) {
 }
 
 fn set_color(cr: &cairo::Context, role: usize) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     cr.set_source_rgb(r, g, b);
 }
 
@@ -186,7 +186,7 @@ fn part_span(s: &State, i: usize, width: f64) -> (f64, f64) {
     (width * before as f64 / total, width * s.parts[i].lines as f64 / total)
 }
 
-fn draw_bar(s: &State, cr: &cairo::Context, width: c_int, height: c_int) {
+fn draw_bar(s: &State, cr: &cairo::Context, width: i32, height: i32) {
     let y = (height as f64 - BAR_H) / 2.0;
     if s.lines == 0 {
         set_color(cr, PAL_BG_BLOCK);
@@ -206,7 +206,7 @@ fn draw_bar(s: &State, cr: &cairo::Context, width: c_int, height: c_int) {
     }
 }
 
-fn bar_tip(s: &State, width: f64, x: c_int) -> Option<String> {
+fn bar_tip(s: &State, width: f64, x: i32) -> Option<String> {
     if s.lines == 0 {
         return None;
     }
@@ -227,7 +227,7 @@ fn bar_tip(s: &State, width: f64, x: c_int) -> Option<String> {
     })
 }
 
-fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: c_int, row: c_int, right: bool) -> gtk4::Label {
+fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: i32, row: i32, right: bool) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.set_xalign(if right { 1.0 } else { 0.0 });
     label.add_css_class(css_class);
@@ -235,7 +235,7 @@ fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: c_int, row: c_int, 
     label
 }
 
-fn count_cell(grid: &gtk4::Grid, n: u64, css_class: &str, col: c_int, row: c_int) {
+fn count_cell(grid: &gtk4::Grid, n: u64, css_class: &str, col: i32, row: i32) {
     cell(grid, &n.to_string(), css_class, col, row, true);
 }
 
@@ -248,7 +248,7 @@ fn show_table(v: &Inner) {
     if s.parts.is_empty() {
         return;
     }
-    let head = |t: &str, col: c_int, right: bool| {
+    let head = |t: &str, col: i32, right: bool| {
         cell(table, t, "git-code-head", col, 0, right);
     };
     head(&tr("Language").to_string_lossy(), 1, false);
@@ -258,7 +258,7 @@ fn show_table(v: &Inner) {
     head(&tr("Size").to_string_lossy(), 5, true);
     head(&tr("Share").to_string_lossy(), 6, true);
     for (i, p) in s.parts.iter().enumerate() {
-        let row = i as c_int + 1;
+        let row = i as i32 + 1;
         let swatch = gtk4::DrawingArea::new();
         swatch.set_size_request(SWATCH, SWATCH);
         let color = p.color;
@@ -396,7 +396,7 @@ pub fn git_code_view_new() -> GitCodeView {
     bx.append(&summary);
 
     let bar = gtk4::DrawingArea::new();
-    bar.set_content_height(BAR_H as c_int + 4);
+    bar.set_content_height(BAR_H as i32 + 4);
     bar.set_hexpand(true);
     bar.set_has_tooltip(true);
     bar.set_visible(false);

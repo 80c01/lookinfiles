@@ -6,7 +6,6 @@ use crate::gettext::tr;
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{DocWriter, OwnedDoc};
-use std::ffi::c_int;
 
 /// Special characters: \(xx and \[name]
 const SPECIALS: &[(&[u8], &str)] = &[
@@ -96,14 +95,14 @@ struct Man {
     font: Font,
     prev_font: Font,
     /// Offset where the current B / I run started
-    font_start: c_int,
+    font_start: i32,
     /// Offset of the current paragraph, -1 if none, and its indent level
-    par_start: c_int,
-    par_indent: c_int,
+    par_start: i32,
+    par_indent: i32,
     /// Indent level of body text (sections: 1, .RS adds)
-    base: c_int,
+    base: i32,
     /// Indent level of the next paragraph text
-    body: c_int,
+    body: i32,
     nofill: bool,
     /// .TP: the next text line is the tag
     tag_next: bool,
@@ -136,7 +135,7 @@ impl Man {
         }
     }
 
-    fn offset(&mut self) -> c_int {
+    fn offset(&mut self) -> i32 {
         self.doc.writer().offset()
     }
 
@@ -166,7 +165,7 @@ impl Man {
         }
         self.set_font(Font::R);
         self.append(b"\n");
-        let level = self.par_indent.clamp(0, INDENTS.len() as c_int - 1);
+        let level = self.par_indent.clamp(0, INDENTS.len() as i32 - 1);
         let end = self.offset();
         self.doc.writer().add_span(self.par_start, end, INDENTS[level as usize]);
         self.par_start = -1;
@@ -184,7 +183,7 @@ impl Man {
         }
     }
 
-    fn start_par(&mut self, indent: c_int) {
+    fn start_par(&mut self, indent: i32) {
         self.after_heading = false;
         if self.par_start < 0 {
             self.par_start = self.offset();

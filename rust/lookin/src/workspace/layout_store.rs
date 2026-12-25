@@ -10,22 +10,22 @@ use crate::glib::{self, cstring, KeyFile};
 use crate::workspace::tab_tree::{
     tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string,
 };
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// In editor_splits, the tab entry that marks a pane holding files
-pub const LAYOUT_EDITOR_FILES: c_uint = 0;
-pub const LAYOUT_TOOL_PREVIEW: c_int = -1;
-pub const TERM_LAYOUT_MAX_TABS: c_int = 32;
+pub const LAYOUT_EDITOR_FILES: u32 = 0;
+pub const LAYOUT_TOOL_PREVIEW: i32 = -1;
+pub const TERM_LAYOUT_MAX_TABS: i32 = 32;
 
-const GRID_MIN_W: c_int = 520; // LAYOUT_GRID_MIN_W
-const GRID_MIN_H: c_int = 240; // LAYOUT_GRID_MIN_H
+const GRID_MIN_W: i32 = 520; // LAYOUT_GRID_MIN_W
+const GRID_MIN_H: i32 = 240; // LAYOUT_GRID_MIN_H
 const PREVIEW_MIN_FRAC: f64 = 0.25; // LAYOUT_PREVIEW_MIN_FRAC
-const TOOL_PREVIEW: c_int = -1; // LAYOUT_TOOL_PREVIEW
+const TOOL_PREVIEW: i32 = -1; // LAYOUT_TOOL_PREVIEW
 const TOOL_MAX_PANE: u64 = 63; // LAYOUT_TOOL_MAX_PANE
 const TERM_MAX_TABS: u64 = 32; // TERM_LAYOUT_MAX_TABS
 const SIDE_DEFAULT_SHARE: f64 = 0.25; // SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
 const SIDE_MAX_SHARE: f64 = 0.40; // SPLIT_SIDE_MAX_SHARE
-const TAGBAR_MAX_WIDTH: c_int = 4000;
+const TAGBAR_MAX_WIDTH: i32 = 4000;
 const DEFAULT_GROUP: &CStr = c"Default";
 
 /// A layout: the panels shown, their shares, the terminal and editor panes
@@ -48,18 +48,18 @@ pub struct SavedLayout {
     pub tagbars: bool,
     pub editor_tagbar: bool,
     pub preview_tagbar: bool,
-    pub tagbar_width: c_int,
+    pub tagbar_width: i32,
     pub editor_tagbar_as_is: bool,
 }
 
 /// The rules of Preferences for the Auto layout (-1: as it is)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoRules {
-    pub show_terminal: c_int,
-    pub show_preview: c_int,
-    pub terminal_below: c_int,
+    pub show_terminal: i32,
+    pub show_preview: i32,
+    pub terminal_below: i32,
     pub explorer_frac: f64,
-    pub show_tagbar: c_int,
+    pub show_tagbar: i32,
 }
 
 /// A node of the terminal pane tree: a terminal pane (with its tabs) or a
@@ -67,7 +67,7 @@ pub struct AutoRules {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TermLayoutNode {
     pub is_terminal: bool,
-    pub tabs: c_uint,
+    pub tabs: u32,
     pub vertical: bool,
     pub frac: f64,
     pub first: Option<Box<TermLayoutNode>>,
@@ -246,7 +246,7 @@ impl SavedLayout {
     }
 
     /// The size of the editor panel in a window area of width x height
-    pub fn editor_area(&self, width: c_int, height: c_int) -> (c_int, c_int) {
+    pub fn editor_area(&self, width: i32, height: i32) -> (i32, i32) {
         let l = self;
         let mut w = width as f64;
         let mut h = height as f64;
@@ -366,7 +366,7 @@ fn grid_line(n: u32, dir: u8) -> Vec<u8> {
 
 /// The editor splits of files in a panel of width x height (unknown when
 /// 0): up to four panes
-pub fn layout_store_grid_splits(files: c_uint, mut width: c_int, mut height: c_int) -> Vec<u8> {
+pub fn layout_store_grid_splits(files: u32, mut width: i32, mut height: i32) -> Vec<u8> {
     if width <= 0 || height <= 0 {
         // size unknown: a wide panel
         width = 2 * GRID_MIN_W;
@@ -398,10 +398,10 @@ pub fn layout_store_grid_splits(files: c_uint, mut width: c_int, mut height: c_i
 /// height (unknown when 0)
 pub fn layout_store_auto(
     current: &SavedLayout,
-    files: c_uint,
+    files: u32,
     rules: Option<&AutoRules>,
-    width: c_int,
-    height: c_int,
+    width: i32,
+    height: i32,
 ) -> SavedLayout {
     let mut l = current.clone();
     l.name = cstring(tr("Auto").as_bytes());
@@ -458,7 +458,7 @@ fn tool_key_valid(key: &[u8]) -> bool {
 }
 
 /// "p" or "e<n>"; None when invalid
-fn tool_place_parse(text: &[u8]) -> Option<c_int> {
+fn tool_place_parse(text: &[u8]) -> Option<i32> {
     if text == b"p" {
         return Some(TOOL_PREVIEW);
     }
@@ -466,13 +466,13 @@ fn tool_place_parse(text: &[u8]) -> Option<c_int> {
         return None;
     }
     let (v, read) = glib::ascii_strtoull(&text[1..], 10);
-    (read == text.len() - 1 && v <= TOOL_MAX_PANE).then_some(v as c_int)
+    (read == text.len() - 1 && v <= TOOL_MAX_PANE).then_some(v as i32)
 }
 
 /// Each valid entry of text, in order (a later entry of a key replaces the
 /// earlier one)
-fn tool_entries(text: &[u8]) -> Vec<(Vec<u8>, c_int)> {
-    let mut entries: Vec<(Vec<u8>, c_int)> = Vec::new();
+fn tool_entries(text: &[u8]) -> Vec<(Vec<u8>, i32)> {
+    let mut entries: Vec<(Vec<u8>, i32)> = Vec::new();
     for part in glib::until_nul(text).split(|&c| c == b';') {
         let Some(eq) = part.iter().position(|&c| c == b'=') else {
             continue;
@@ -487,7 +487,7 @@ fn tool_entries(text: &[u8]) -> Vec<(Vec<u8>, c_int)> {
     entries
 }
 
-fn tool_entries_text(entries: &[(Vec<u8>, c_int)]) -> Vec<u8> {
+fn tool_entries_text(entries: &[(Vec<u8>, i32)]) -> Vec<u8> {
     let mut s = Vec::new();
     for (key, place) in entries {
         if !s.is_empty() {
@@ -510,10 +510,10 @@ pub fn layout_store_tool_tabs_normalize(text: &[u8]) -> Vec<u8> {
 }
 
 /// text with key placed at place (the preview or an editor pane)
-pub fn layout_store_tool_tabs_add(text: &[u8], key: &[u8], place: c_int) -> Vec<u8> {
+pub fn layout_store_tool_tabs_add(text: &[u8], key: &[u8], place: i32) -> Vec<u8> {
     let mut entries = tool_entries(text);
     let key = glib::until_nul(key);
-    if tool_key_valid(key) && (place == TOOL_PREVIEW || (0..=TOOL_MAX_PANE as c_int).contains(&place)) {
+    if tool_key_valid(key) && (place == TOOL_PREVIEW || (0..=TOOL_MAX_PANE as i32).contains(&place)) {
         entries.retain(|e| e.0 != key);
         entries.push((key.to_vec(), place));
     }
@@ -521,7 +521,7 @@ pub fn layout_store_tool_tabs_add(text: &[u8], key: &[u8], place: c_int) -> Vec<
 }
 
 /// The place of key in a ToolTabs text, if any
-pub fn layout_store_tool_tab_place(text: &[u8], key: &[u8]) -> Option<c_int> {
+pub fn layout_store_tool_tab_place(text: &[u8], key: &[u8]) -> Option<i32> {
     let key = glib::until_nul(key);
     tool_entries(text).into_iter().find(|e| e.0 == key).map(|(_, p)| p)
 }
@@ -578,7 +578,7 @@ pub fn layout_store_remove(layouts: &mut Vec<SavedLayout>, name: &[u8]) -> bool 
 
 // ---- Terminal pane tree ----
 
-fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> Option<Box<TermLayoutNode>> {
+fn parse_node(t: &[u8], p: &mut usize, depth: i32) -> Option<Box<TermLayoutNode>> {
     if depth > 16 {
         return None;
     }
@@ -591,7 +591,7 @@ fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> Option<Box<TermLayoutNod
             if !(1..=TERM_MAX_TABS).contains(&v) {
                 return None;
             }
-            tabs = v as c_uint;
+            tabs = v as u32;
             *p += read;
         }
         return Some(Box::new(TermLayoutNode { is_terminal: true, tabs, ..Default::default() }));
@@ -667,7 +667,7 @@ pub fn term_layout_to_string(node: Option<&TermLayoutNode>) -> Vec<u8> {
 }
 
 /// The terminals of a tree (its tabs)
-pub fn term_layout_count(node: Option<&TermLayoutNode>) -> c_uint {
+pub fn term_layout_count(node: Option<&TermLayoutNode>) -> u32 {
     match node {
         None => 0,
         Some(n) if n.is_terminal => n.tabs.max(1),

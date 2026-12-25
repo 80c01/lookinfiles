@@ -9,10 +9,9 @@ use crate::glib;
 use crate::office::slide_render::PathOp;
 pub use crate::office::slide_render::SlidePathStep;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 
 const MAX_STEPS: usize = 100000;
-const MAX_EXPR_DEPTH: c_int = 64;
+const MAX_EXPR_DEPTH: i32 = 64;
 const MAX_MODIFIERS: usize = 32;
 const KAPPA: f64 = 0.5522847498;
 
@@ -596,7 +595,7 @@ fn call(f: &[u8], a: &[f64; 3], n: usize) -> f64 {
 struct Expr<'a> {
     t: Text<'a>,
     p: usize,
-    depth: c_int,
+    depth: i32,
 }
 
 impl Expr<'_> {

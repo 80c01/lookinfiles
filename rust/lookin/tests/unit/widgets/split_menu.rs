@@ -15,7 +15,6 @@ use lookin::widgets::split_menu::*;
 use lookin::widgets::split_ratio::Shares;
 use lookin::widgets::split_ratio::{SIDE_END, SIDE_START};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -27,10 +26,10 @@ pub const SUITE: Suite = Suite {
 
 /// What the hooks answer, changed by the cases
 struct Hooks {
-    sides: Cell<c_int>,
+    sides: Cell<i32>,
     shares: Cell<Shares>,
-    def: Cell<c_int>,
-    fit: Cell<c_int>,
+    def: Cell<i32>,
+    fit: Cell<i32>,
     calls: RefCell<String>,
 }
 
@@ -42,7 +41,7 @@ struct World {
     paned: gtk4::Paned,
 }
 
-fn world(sides: c_int, def: c_int, fit: c_int) -> World {
+fn world(sides: i32, def: i32, fit: i32) -> World {
     let h = Rc::new(Hooks {
         sides: Cell::new(sides),
         shares: Cell::new(Shares::Even),
@@ -106,11 +105,11 @@ fn pointer(w: &World, signal: &str) {
     }
 }
 
-fn position(w: &World) -> c_int {
+fn position(w: &World) -> i32 {
     w.paned.position()
 }
 
-fn max_position(w: &World) -> c_int {
+fn max_position(w: &World) -> i32 {
     w.paned.max_position()
 }
 

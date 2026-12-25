@@ -46,7 +46,6 @@ use lookin::widgets::dialog::{
 };
 use lookin::workspace::session_store::session_snapshot_path;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_uint;
 use std::os::unix::fs::DirBuilderExt;
 use std::time::Duration;
 
@@ -253,7 +252,7 @@ fn selected() -> String {
 }
 
 /// The folder names offered by a dropdown, and the default index
-fn folder_names() -> (String, c_uint) {
+fn folder_names() -> (String, u32) {
     let (names, def) = bookmarks_folder_names(app());
     (names.join("|"), def)
 }

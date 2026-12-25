@@ -15,7 +15,6 @@ use lookin::vim::vim_keys::{
     ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB,
 };
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -65,8 +64,8 @@ struct Host {
     messages: RefCell<String>,
     clipboard: RefCell<String>,
     ex: RefCell<String>,
-    first: c_int,
-    last: c_int, // visible lines
+    first: i32,
+    last: i32, // visible lines
 }
 
 fn text_of(b: &[u8]) -> &str {
@@ -82,7 +81,7 @@ impl VimHost for Host {
         self.ex.borrow_mut().push_str(&format!("{}{} {};", name, if bang { "!" } else { "" }, args));
         Some((name != "set" || args == "number", None))
     }
-    fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
         self.ex.borrow_mut().push_str(&format!("write{} {l1}-{l2} {};", if bang { "!" } else { "" }, text_of(name)));
         if name.is_empty() {
             Err(b"E140".to_vec())
@@ -90,7 +89,7 @@ impl VimHost for Host {
             Ok(())
         }
     }
-    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+    fn visible_lines(&self) -> Option<(i32, i32)> {
         Some((self.first, self.last))
     }
     fn clipboard_set(&self, text: &[u8]) {
@@ -101,7 +100,7 @@ impl VimHost for Host {
         self.ex.borrow_mut().push_str(&format!("fold:{};", char::from_u32(command & 0xFF).unwrap()));
         command != 'k' as u32
     }
-    fn select_node(&self, grow: bool, count: c_int) -> bool {
+    fn select_node(&self, grow: bool, count: i32) -> bool {
         self.ex.borrow_mut().push_str(&format!("node:{}{};", if grow { 'a' } else { 'i' }, count));
         grow
     }
@@ -135,7 +134,7 @@ fn fx_new(text: &str) -> Fixture {
     });
     let cursor = text.find('|').map_or(0, |i| text[..i].chars().count());
     let buf = plain_buffer(&text.replacen('|', "", 1));
-    buf.place_cursor(&buf.iter_at_offset(cursor as c_int));
+    buf.place_cursor(&buf.iter_at_offset(cursor as i32));
     // the text set must not be an undo step of the test
     buf.set_enable_undo(false);
     buf.set_enable_undo(true);
@@ -410,7 +409,7 @@ fn ex_errors_and_host() {
     assert!(messages(&f).contains("abc^J"));
 }
 
-fn history(e: &VimEngine, dir: c_int) -> Option<String> {
+fn history(e: &VimEngine, dir: i32) -> Option<String> {
     cmdline_history(e, dir, b"").map(|h| String::from_utf8(h).unwrap())
 }
 
@@ -494,7 +493,7 @@ fn scrolling_keys() {
     fx_type(&f, "M");
     assert_eq!(cursor(&f.e).line(), 4);
     // 'scrolloff': lines kept around the cursor (0 to 9 are on screen)
-    let on = |keys: &str, line: c_int| {
+    let on = |keys: &str, line: i32| {
         fx_type(&f, keys);
         assert_eq!(engine::cursor_line(&f.e), line, "{keys}");
     };
@@ -521,11 +520,11 @@ fn fold_commands() {
     assert_eq!(ex_log(&f), "");
 }
 
-fn visual_range(e: &VimEngine) -> Option<(c_int, c_int)> {
+fn visual_range(e: &VimEngine) -> Option<(i32, i32)> {
     selection(e).map(|(a, b)| (a.off(), b.off()))
 }
 
-fn select(f: &Fixture, from: c_int, to: c_int) {
+fn select(f: &Fixture, from: i32, to: i32) {
     let (s, t) = (engine::iter_at(&f.e, from), engine::iter_at(&f.e, to));
     engine_select(&f.e, &s, &t);
 }
@@ -578,7 +577,7 @@ impl VimHost for NavHost {
     }
 }
 
-fn cursor_offset(e: &VimEngine) -> c_int {
+fn cursor_offset(e: &VimEngine) -> i32 {
     cursor(e).offset()
 }
 

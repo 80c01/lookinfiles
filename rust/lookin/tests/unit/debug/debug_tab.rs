@@ -18,7 +18,6 @@ use lookin::debug::debug_tab::DebugOutput;
 use lookin::debug::debug_tab::DebugState;
 use lookin::debug::debug_tab::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "debug_tab",
@@ -45,10 +44,10 @@ fn push(s: String) {
 }
 
 fn act(action: DebugAction) {
-    push(format!("act {};", action as c_int));
+    push(format!("act {};", action as i32));
 }
 
-fn select_frame(index: c_uint) {
+fn select_frame(index: u32) {
     push(format!("frame {index};"));
 }
 
@@ -173,7 +172,7 @@ fn console() {
     assert_eq!(buffer_text(buf, false), "out\nerr\u{fffd}\ninfo\nres\n");
     const TAGS: [Option<&str>; 4] = [None, Some("debug-error"), Some("debug-info"), Some("debug-result")];
     for (line, want) in TAGS.iter().enumerate() {
-        let at = buf.iter_at_line(line as c_int).unwrap().offset();
+        let at = buf.iter_at_line(line as i32).unwrap().offset();
         assert_eq!(tags_at(buf, at), want.map(str::to_string).into_iter().collect::<Vec<_>>());
     }
     // An expression: echoed, evaluated, the entry emptied; none when empty

@@ -5,21 +5,20 @@
 use super::{PreviewColumn, PreviewDoc, TableSort};
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
-use std::ffi::c_uint;
 
 /// A text table: its cells on one line each, valid UTF-8
 #[derive(Clone, Debug)]
 pub struct PreviewTable {
-    n_cols: c_uint,
+    n_cols: u32,
     header: Option<Vec<Vec<u8>>>, // n_cols cells
     rows: Vec<Vec<Vec<u8>>>,      // n_cols cells each
     row_numbers: bool,
-    numbers: Vec<c_uint>, // the number of each row (empty: 1, 2...)
-    sortable: bool,       // its columns go in PreviewDoc.columns
-    sheet: u32,           // its index in the file
+    numbers: Vec<u32>, // the number of each row (empty: 1, 2...)
+    sortable: bool,    // its columns go in PreviewDoc.columns
+    sheet: u32,        // its index in the file
     sort: Option<TableSort>,
     names_row: Option<usize>, // the row that names the columns
-    max_cell: c_uint,
+    max_cell: u32,
     right: Vec<bool>, // n_cols: right-aligned columns
 }
 
@@ -36,7 +35,7 @@ fn clean_cell(cell: &[u8]) -> Vec<u8> {
 }
 
 impl PreviewTable {
-    pub fn new(n_cols: c_uint) -> Self {
+    pub fn new(n_cols: u32) -> Self {
         let n_cols = n_cols.max(1);
         PreviewTable {
             n_cols,
@@ -53,12 +52,12 @@ impl PreviewTable {
         }
     }
 
-    pub fn n_cols(&self) -> c_uint {
+    pub fn n_cols(&self) -> u32 {
         self.n_cols
     }
 
-    pub fn n_rows(&self) -> c_uint {
-        self.rows.len() as c_uint
+    pub fn n_rows(&self) -> u32 {
+        self.rows.len() as u32
     }
 
     fn copy_cells<S: AsRef<[u8]>>(&self, cells: &[S]) -> Vec<Vec<u8>> {
@@ -77,7 +76,7 @@ impl PreviewTable {
     }
 
     /// A row and the number shown before it (every row of the table has one)
-    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: c_uint, cells: &[S]) {
+    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: u32, cells: &[S]) {
         self.add_row(cells);
         self.numbers.push(number);
     }
@@ -96,8 +95,8 @@ impl PreviewTable {
     }
 
     /// The number of row r
-    fn number(&self, r: usize) -> c_uint {
-        self.numbers.get(r).copied().unwrap_or((r as c_uint).wrapping_add(1))
+    fn number(&self, r: usize) -> u32 {
+        self.numbers.get(r).copied().unwrap_or((r as u32).wrapping_add(1))
     }
 
     /// The arrow before the name of the column sorted by
@@ -118,19 +117,19 @@ impl PreviewTable {
         self.row_numbers = row_numbers;
     }
 
-    pub fn set_right_aligned(&mut self, col: c_uint) {
+    pub fn set_right_aligned(&mut self, col: u32) {
         if col < self.n_cols {
             self.right[col as usize] = true;
         }
     }
 
-    pub fn set_max_cell_width(&mut self, width: c_uint) {
+    pub fn set_max_cell_width(&mut self, width: u32) {
         self.max_cell = width.max(3);
     }
 }
 
 /// Columns of a character: wide 2, zero-width 0, else 1
-fn char_width(c: u32) -> c_uint {
+fn char_width(c: u32) -> u32 {
     if glib::unichar_iszerowidth(c) {
         0
     } else if glib::unichar_iswide(c) {
@@ -142,13 +141,13 @@ fn char_width(c: u32) -> c_uint {
 
 /// Display columns of text (up to a NUL byte): wide characters 2,
 /// zero-width ones 0, each invalid byte 1 (shown as U+FFFD)
-pub fn text_width(text: &[u8]) -> c_uint {
-    let mut width: c_uint = 0;
+pub fn text_width(text: &[u8]) -> u32 {
+    let mut width: u32 = 0;
     for chunk in glib::until_nul(text).utf8_chunks() {
         for c in chunk.valid().chars() {
             width = width.wrapping_add(char_width(c as u32));
         }
-        width = width.wrapping_add(chunk.invalid().len() as c_uint);
+        width = width.wrapping_add(chunk.invalid().len() as u32);
     }
     width
 }
@@ -205,12 +204,12 @@ pub fn cell_is_number(cell: &[u8]) -> bool {
 }
 
 /// Cell cut to max display columns, with "…" when cut (the cell is valid UTF-8)
-fn fit_cell(cell: &[u8], max: c_uint) -> Vec<u8> {
+fn fit_cell(cell: &[u8], max: u32) -> Vec<u8> {
     if text_width(cell) <= max {
         return cell.to_vec();
     }
     let mut out = Vec::new();
-    let mut width: c_uint = 0;
+    let mut width: u32 = 0;
     for ch in String::from_utf8_lossy(cell).chars() {
         let w = char_width(ch as u32);
         if width + w > max.wrapping_sub(1) {
@@ -224,10 +223,10 @@ fn fit_cell(cell: &[u8], max: c_uint) -> Vec<u8> {
     out
 }
 
-fn append_spaces(doc: &mut PreviewDoc, mut n: c_uint) {
+fn append_spaces(doc: &mut PreviewDoc, mut n: u32) {
     const SPACES: &[u8] = b"                                ";
     while n > 0 {
-        let k = n.min(SPACES.len() as c_uint);
+        let k = n.min(SPACES.len() as u32);
         doc.append(&SPACES[..k as usize]);
         n -= k;
     }
@@ -249,8 +248,8 @@ fn append_table_line(
     t: &PreviewTable,
     cells: &[Vec<u8>],
     number: &[u8],
-    number_width: c_uint,
-    widths: &[c_uint],
+    number_width: u32,
+    widths: &[u32],
     numeric: &[bool],
     line: Line,
 ) {
@@ -319,7 +318,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
     doc.monospace = true;
     doc.wrap = false;
     let n = t.n_cols as usize;
-    let mut widths = vec![0 as c_uint; n];
+    let mut widths = vec![0 as u32; n];
     let mut numeric = vec![false; n];
     for c in 0..n {
         let (mut filled, mut numbers) = (0u32, 0u32);
@@ -338,7 +337,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
         }
         numeric[c] = filled > 0 && numbers == filled;
     }
-    let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as c_uint;
+    let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as u32;
 
     if let Some(h) = &t.header {
         append_table_line(doc, t, h, b"", number_width, &widths, &numeric, Line::Header);

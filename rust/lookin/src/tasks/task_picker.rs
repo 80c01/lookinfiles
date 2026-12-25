@@ -17,10 +17,10 @@ use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
-const RESPONSE_RUN: c_int = 1;
+const RESPONSE_RUN: i32 = 1;
 
 mod imp {
     use super::*;
@@ -87,13 +87,13 @@ fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, pr
 
 /// Move the selection by delta rows from the field (Up / Down / Page Up /
 /// Page Down)
-fn move_selection(selection: &gtk4::SingleSelection, list: &gtk4::ListView, delta: c_int) {
+fn move_selection(selection: &gtk4::SingleSelection, list: &gtk4::ListView, delta: i32) {
     let n = selection.n_items();
     if n == 0 {
         return;
     }
     let cur = selection.selected();
-    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as i32 + delta).clamp(0, n as i32 - 1) };
     selection.set_selected(next as u32);
     list.scroll_to(next as u32, gtk4::ListScrollFlags::NONE, None);
 }

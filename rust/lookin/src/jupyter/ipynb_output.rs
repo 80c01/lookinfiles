@@ -20,10 +20,9 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
-const IMAGE_MAX_HEIGHT: c_int = 480;
-const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at most by default
+const IMAGE_MAX_HEIGHT: i32 = 480;
+const TABLE_MAX_ROWS: u32 = 200; // of a table's body; pandas shows 60 at most by default
 const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 
 // IpynbOutputKind (ipynb_doc.rs)
@@ -171,7 +170,7 @@ fn table_note(text: &str) -> gtk4::Label {
 }
 
 /// A cell of the grid at row: the look of its row
-fn grid_cell(t: &HtmlGrid, text: &[u8], row: c_uint, rows: c_uint, header: bool) -> gtk4::Label {
+fn grid_cell(t: &HtmlGrid, text: &[u8], row: u32, rows: u32, header: bool) -> gtk4::Label {
     let text = valid(text);
     // One line as wide as its text, so that a wide table scrolls (a label
     // that wraps or ellipsizes would be measured narrow, and tall); a long
@@ -219,10 +218,10 @@ fn output_table(t: &HtmlGrid) -> gtk4::Widget {
         let cols = c.cols.min(n_cols.wrapping_sub(c.col));
         grid.attach(
             &grid_cell(t, &c.text, c.row, rows, c.header),
-            c.col as c_int,
-            c.row as c_int,
-            cols as c_int,
-            rows as c_int,
+            c.col as i32,
+            c.row as i32,
+            cols as i32,
+            rows as i32,
         );
         for r in c.row..c.row.wrapping_add(rows) {
             for k in c.col..c.col.wrapping_add(cols) {
@@ -233,7 +232,7 @@ fn output_table(t: &HtmlGrid) -> gtk4::Widget {
     for r in 0..n_rows {
         for k in 0..n_cols {
             if !taken[(r * n_cols + k) as usize] {
-                grid.attach(&grid_cell(t, b"", r, 1, false), k as c_int, r as c_int, 1, 1);
+                grid.attach(&grid_cell(t, b"", r, 1, false), k as i32, r as i32, 1, 1);
             }
         }
     }

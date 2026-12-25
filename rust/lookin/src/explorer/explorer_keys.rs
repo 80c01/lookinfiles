@@ -43,47 +43,46 @@ use crate::search::search::{do_search, show_search};
 use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
 /// GDK keys
-const KEY_SPACE: c_uint = 0x020;
-const KEY_QUESTION: c_uint = 0x03f;
-const KEY_A_UPPER: c_uint = 0x041;
-const KEY_D_UPPER: c_uint = 0x044;
-const KEY_F_UPPER: c_uint = 0x046;
-const KEY_H_UPPER: c_uint = 0x048;
-const KEY_I_UPPER: c_uint = 0x049;
-const KEY_L_UPPER: c_uint = 0x04c;
-const KEY_M_UPPER: c_uint = 0x04d;
-const KEY_P_UPPER: c_uint = 0x050;
-const KEY_R_UPPER: c_uint = 0x052;
-const KEY_S_UPPER: c_uint = 0x053;
-const KEY_U_UPPER: c_uint = 0x055;
-const KEY_A: c_uint = gtk4::gdk::ffi::GDK_KEY_a as c_uint;
-const KEY_D: c_uint = gtk4::gdk::ffi::GDK_KEY_d as c_uint;
-const KEY_E: c_uint = gtk4::gdk::ffi::GDK_KEY_e as c_uint;
-const KEY_F: c_uint = gtk4::gdk::ffi::GDK_KEY_f as c_uint;
-const KEY_I: c_uint = gtk4::gdk::ffi::GDK_KEY_i as c_uint;
-const KEY_M: c_uint = gtk4::gdk::ffi::GDK_KEY_m as c_uint;
-const KEY_O: c_uint = gtk4::gdk::ffi::GDK_KEY_o as c_uint;
-const KEY_P: c_uint = gtk4::gdk::ffi::GDK_KEY_p as c_uint;
-const KEY_R: c_uint = gtk4::gdk::ffi::GDK_KEY_r as c_uint;
-const KEY_U: c_uint = gtk4::gdk::ffi::GDK_KEY_u as c_uint;
-const KEY_BACKSPACE: c_uint = 0xff08;
-const KEY_RETURN: c_uint = 0xff0d;
-const KEY_ESCAPE: c_uint = 0xff1b;
-const KEY_UP: c_uint = 0xff52;
-const KEY_KP_ENTER: c_uint = 0xff8d;
-const KEY_KP_UP: c_uint = 0xff97;
-const KEY_KP_DELETE: c_uint = 0xff9f;
-const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
-const KEY_DELETE: c_uint = 0xffff;
-const KEY_ISO_ENTER: c_uint = 0xfe34;
+const KEY_SPACE: u32 = 0x020;
+const KEY_QUESTION: u32 = 0x03f;
+const KEY_A_UPPER: u32 = 0x041;
+const KEY_D_UPPER: u32 = 0x044;
+const KEY_F_UPPER: u32 = 0x046;
+const KEY_H_UPPER: u32 = 0x048;
+const KEY_I_UPPER: u32 = 0x049;
+const KEY_L_UPPER: u32 = 0x04c;
+const KEY_M_UPPER: u32 = 0x04d;
+const KEY_P_UPPER: u32 = 0x050;
+const KEY_R_UPPER: u32 = 0x052;
+const KEY_S_UPPER: u32 = 0x053;
+const KEY_U_UPPER: u32 = 0x055;
+const KEY_A: u32 = gtk4::gdk::ffi::GDK_KEY_a as u32;
+const KEY_D: u32 = gtk4::gdk::ffi::GDK_KEY_d as u32;
+const KEY_E: u32 = gtk4::gdk::ffi::GDK_KEY_e as u32;
+const KEY_F: u32 = gtk4::gdk::ffi::GDK_KEY_f as u32;
+const KEY_I: u32 = gtk4::gdk::ffi::GDK_KEY_i as u32;
+const KEY_M: u32 = gtk4::gdk::ffi::GDK_KEY_m as u32;
+const KEY_O: u32 = gtk4::gdk::ffi::GDK_KEY_o as u32;
+const KEY_P: u32 = gtk4::gdk::ffi::GDK_KEY_p as u32;
+const KEY_R: u32 = gtk4::gdk::ffi::GDK_KEY_r as u32;
+const KEY_U: u32 = gtk4::gdk::ffi::GDK_KEY_u as u32;
+const KEY_BACKSPACE: u32 = 0xff08;
+const KEY_RETURN: u32 = 0xff0d;
+const KEY_ESCAPE: u32 = 0xff1b;
+const KEY_UP: u32 = 0xff52;
+const KEY_KP_ENTER: u32 = 0xff8d;
+const KEY_KP_UP: u32 = 0xff97;
+const KEY_KP_DELETE: u32 = 0xff9f;
+const KEY_F2: u32 = gtk4::gdk::ffi::GDK_KEY_F2 as u32;
+const KEY_DELETE: u32 = 0xffff;
+const KEY_ISO_ENTER: u32 = 0xfe34;
 
 /// The selected row's type is `type_`
 fn selected_is(row: &Option<RowObj>, type_: &str) -> bool {
@@ -183,7 +182,7 @@ fn open_selected_dedicated(app: App, focus_editor: bool) {
 }
 
 /// The next / previous tab of the preview notebook; the focus stays
-fn step_preview_tab(app: App, step: c_int) {
+fn step_preview_tab(app: App, step: i32) {
     if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
         focus_route::step_tab(app, &nb, step, false);
     }
@@ -251,7 +250,7 @@ fn toggle_media(app: App) -> bool {
 }
 
 /// Keys that are not navigation: view actions, the same in every mode
-fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
+fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
     let ctrl = state & GDK_CONTROL_MASK != 0;
     let alt = state & GDK_ALT_MASK != 0;
     match keyval {
@@ -453,7 +452,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
 }
 
 /// A key pressed in the explorer's list; true when taken
-pub fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> bool {
+pub fn on_tree_key_press(app: App, keyval: u32, state: u32) -> bool {
     // Consume trailing Return/Space immediately following secret unlock
     if app.game_mode_just_unlocked.get() {
         app.game_mode_just_unlocked.set(false);

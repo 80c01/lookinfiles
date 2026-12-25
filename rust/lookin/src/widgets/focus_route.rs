@@ -28,7 +28,6 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib, Propagation};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 const NAV_MARK: &str = "lookin-nav-keys";
@@ -100,11 +99,11 @@ fn nav_prefix(app: App) -> NavPrefix {
     app.nav_prefix.get()
 }
 
-fn recenter_step(app: App) -> c_int {
+fn recenter_step(app: App) -> i32 {
     app.nav_recenter_step.get()
 }
 
-fn set_recenter_step(app: App, step: c_int) {
+fn set_recenter_step(app: App, step: i32) {
     app.nav_recenter_step.set(step)
 }
 
@@ -345,7 +344,7 @@ pub fn focus_page(app: App, page: &gtk::Widget) {
 
 /// Next (step 1) / previous (-1) visible page of nb, wrapping around; with
 /// focus, the focus goes into the new page. False when there is no other page.
-pub fn step_tab(app: App, nb: &gtk::Notebook, step: c_int, focus: bool) -> bool {
+pub fn step_tab(app: App, nb: &gtk::Notebook, step: i32, focus: bool) -> bool {
     let n = nb.n_pages() as i64;
     let Some(cur) = nb.current_page() else {
         return false;

@@ -3,7 +3,6 @@
 use crate::support::Suite;
 use lookin::latex::latex_root::LatexEngine;
 use lookin::latex::latex_root::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "latex_root",
@@ -28,7 +27,7 @@ fn engine_of(text: &str) -> LatexEngine {
     latex_root_engine(text.as_bytes())
 }
 
-fn choose_of(names: &[&str], texts: &[&str], stems: &[&str], n: u32) -> c_int {
+fn choose_of(names: &[&str], texts: &[&str], stems: &[&str], n: u32) -> i32 {
     let candidates: Vec<(&[u8], &[u8], &[u8])> =
         (0..n as usize).map(|i| (names[i].as_bytes(), texts[i].as_bytes(), stems[i].as_bytes())).collect();
     latex_root_choose(&candidates)

@@ -14,7 +14,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_rand::game_srand;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -95,14 +94,14 @@ pub fn fire(w: &World, n: i32) {
     }
 }
 
-pub fn press(w: &World, keyval: c_int, state: c_uint) -> bool {
+pub fn press(w: &World, keyval: i32, state: u32) -> bool {
     gui::key_to(&w.keys, keyval, state)
 }
 
 /// (key-released has no return value)
-pub fn release(w: &World, keyval: c_int, state: c_uint) {
+pub fn release(w: &World, keyval: i32, state: u32) {
     let state = gtk4::gdk::ModifierType::from_bits_truncate(state);
-    w.keys.emit_by_name::<()>("key-released", &[&(keyval as c_uint), &0u32, &state]);
+    w.keys.emit_by_name::<()>("key-released", &[&(keyval as u32), &0u32, &state]);
 }
 
 /// The focus of the window is on the board

@@ -22,7 +22,6 @@ use lookin::tasks::task_parse::Message;
 use lookin::tasks::task_parse::MessageKind;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "task_page",
@@ -74,13 +73,13 @@ fn output(page: &Widget) -> String {
     buffer_text(&text_view(page).buffer(), true)
 }
 
-fn rows(page: &Widget) -> c_uint {
+fn rows(page: &Widget) -> u32 {
     list_view(page).model().unwrap().n_items()
 }
 
 /// fmt with %s for the subtle colour (each one)
 fn sub(fmt: &str) -> String {
-    fmt.replace("%s", palette_color(PAL_FG_SUBTLE as c_int).as_str())
+    fmt.replace("%s", palette_color(PAL_FG_SUBTLE as i32).as_str())
 }
 
 #[track_caller]
@@ -135,7 +134,7 @@ fn append(page: &Widget, text: &str) {
 
 type Msg = Message;
 
-fn msg(kind: MessageKind, file: Option<&str>, line: c_int, column: c_int, text: &str, output_line: u32) -> Msg {
+fn msg(kind: MessageKind, file: Option<&str>, line: i32, column: i32, text: &str, output_line: u32) -> Msg {
     Message {
         kind,
         file: file.map(|f| f.as_bytes().to_vec()),
@@ -150,7 +149,7 @@ fn add(page: &Widget, m: &Msg) {
     task_page_add_message(page, m);
 }
 
-fn finish(page: &Widget, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint, warnings: c_uint) {
+fn finish(page: &Widget, success: bool, status: i32, stopped: bool, usec: i64, errors: u32, warnings: u32) {
     task_page_finish(page, success, status, stopped, usec, errors, warnings);
 }
 
@@ -158,7 +157,7 @@ fn step(app: App, forward: bool) -> bool {
     task_page_step(app, forward)
 }
 
-fn insert_line(buf: &gtk4::TextBuffer) -> c_int {
+fn insert_line(buf: &gtk4::TextBuffer) -> i32 {
     buf.iter_at_mark(&buf.get_insert()).line()
 }
 

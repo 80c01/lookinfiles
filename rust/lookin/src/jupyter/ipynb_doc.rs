@@ -8,7 +8,6 @@ use crate::formats::json_view::JsonValue;
 use crate::formats::notebook::{notebook_data_uri, notebook_inline_attachments};
 use crate::gettext::tr;
 use crate::glib::{self, cstring};
-use std::ffi::{c_int, c_uint};
 
 /// What an output of a cell holds
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -22,9 +21,9 @@ pub enum OutputKind {
 }
 
 // JsonValueType
-const JSON_OBJECT: c_int = 0;
-const JSON_ARRAY: c_int = 1;
-const JSON_STRING: c_int = 2;
+const JSON_OBJECT: i32 = 0;
+const JSON_ARRAY: i32 = 1;
+const JSON_STRING: i32 = 2;
 // IpynbCellType
 /// The type of a cell
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,14 +59,14 @@ pub struct Node {
     key: Option<Vec<u8>>,             // member name, None for an array item
     pub(crate) text: Option<Vec<u8>>, // String: unescaped value; Raw: number or keyword
     pub(crate) children: Vec<Node>,   // Object and Array
-    cell_key: c_uint,                 // a cell: its key (ipynb_doc_cell_key())
+    cell_key: u32,                    // a cell: its key (ipynb_doc_cell_key())
 }
 
 pub type IpynbCell = Node;
 
 pub struct IpynbDoc {
     root: Node,
-    next_key: c_uint, // key of the next cell read or added
+    next_key: u32, // key of the next cell read or added
     language: Option<std::ffi::CString>,
     extension: Option<std::ffi::CString>,
     kernel: Option<std::ffi::CString>,
@@ -252,16 +251,16 @@ impl IpynbDoc {
         self.cells().map_or(0, |c| c.children.len())
     }
 
-    pub(crate) fn cell(&self, index: c_uint) -> Option<&Node> {
+    pub(crate) fn cell(&self, index: u32) -> Option<&Node> {
         self.cells().and_then(|c| c.children.get(index as usize))
     }
 
-    fn cell_mut(&mut self, index: c_uint) -> Option<&mut Node> {
+    fn cell_mut(&mut self, index: u32) -> Option<&mut Node> {
         self.root.get_mut(b"cells").and_then(|c| c.children.get_mut(index as usize))
     }
 
     /// The type of the cell at index
-    pub fn cell_type(&self, index: c_uint) -> CellKind {
+    pub fn cell_type(&self, index: u32) -> CellKind {
         match self.cell(index).and_then(|c| c.get_string(b"cell_type")) {
             Some(b"code") => CellKind::Code,
             Some(b"markdown") => CellKind::Markdown,
@@ -270,17 +269,17 @@ impl IpynbDoc {
     }
 
     /// The source of the cell at index
-    pub fn source(&self, index: c_uint) -> Vec<u8> {
+    pub fn source(&self, index: u32) -> Vec<u8> {
         text_of(get(self.cell(index), b"source")).unwrap_or_default()
     }
 
     /// The key of the cell at index, unique in the notebook (0: no cell)
-    pub fn cell_key(&self, index: c_uint) -> c_uint {
+    pub fn cell_key(&self, index: u32) -> u32 {
         self.cell(index).map_or(0, |c| c.cell_key)
     }
 
     /// A new empty cell of type t at index (clamped): its index
-    pub fn insert_cell(&mut self, index: c_uint, t: CellKind) -> c_uint {
+    pub fn insert_cell(&mut self, index: u32, t: CellKind) -> u32 {
         let index = (index as usize).min(self.n_cells());
         let mut cell = node_new(NodeType::Object, None);
         cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
@@ -296,14 +295,14 @@ impl IpynbDoc {
         self.next_key = self.next_key.wrapping_add(1);
         cell.cell_key = self.next_key;
         self.cells_mut().children.insert(index, cell);
-        index as c_uint
+        index as u32
     }
 
     /// The cell at index split in parts (split_source()): the cells
     /// inserted above it take the first parts, the cell kept the last; its
     /// new index
-    pub fn split_cell(&mut self, index: c_uint, parts: &[Vec<u8>]) -> c_uint {
-        let n = parts.len() as c_uint;
+    pub fn split_cell(&mut self, index: u32, parts: &[Vec<u8>]) -> u32 {
+        let n = parts.len() as u32;
         if index as usize >= self.n_cells() || n < 2 {
             return index;
         }
@@ -318,7 +317,7 @@ impl IpynbDoc {
     }
 
     /// The source of the cell at index set to source
-    pub fn set_source(&mut self, index: c_uint, source: &[u8]) {
+    pub fn set_source(&mut self, index: u32, source: &[u8]) {
         if let Some(cell) = self.cell_mut(index) {
             cell.set(b"source", node_lines(source));
         }
@@ -392,7 +391,7 @@ impl IpynbDoc {
     }
 
     /// The source of the cell at index, its attachments inlined
-    pub fn cell_markdown(&self, index: c_uint) -> Vec<u8> {
+    pub fn cell_markdown(&self, index: u32) -> Vec<u8> {
         let source = self.source(index);
         let source = glib::until_nul(&source);
         let Some(attachments) = get(self.cell(index), b"attachments") else {
@@ -402,7 +401,7 @@ impl IpynbDoc {
     }
 
     /// Give the cell at index type t
-    pub fn set_type(&mut self, index: c_uint, t: CellKind) {
+    pub fn set_type(&mut self, index: u32, t: CellKind) {
         if self.cell(index).is_none() || self.cell_type(index) == t {
             return;
         }
@@ -417,13 +416,13 @@ impl IpynbDoc {
     }
 
     /// The execution count of the cell at index, -1 for none
-    pub fn execution_count(&self, index: c_uint) -> c_int {
+    pub fn execution_count(&self, index: u32) -> i32 {
         match get(self.cell(index), b"execution_count") {
             Some(n)
                 if n.kind == NodeType::Raw
                     && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) =>
             {
-                glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as c_int
+                glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as i32
             }
             _ => -1,
         }
@@ -476,7 +475,7 @@ fn cell_metadata(cell: &Node) -> Option<&Node> {
 
 impl IpynbDoc {
     /// Whether flag is set on the cell at index
-    pub fn cell_flag(&self, index: c_uint, flag: CellFlag) -> bool {
+    pub fn cell_flag(&self, index: u32, flag: CellFlag) -> bool {
         let Some(meta) = self.cell(index).and_then(cell_metadata) else {
             return false;
         };
@@ -495,7 +494,7 @@ impl IpynbDoc {
 
     /// Set flag on the cell at index on or off: false when it was already so
     /// (or the cell cannot have it)
-    pub fn set_cell_flag(&mut self, index: c_uint, flag: CellFlag, on: bool) -> bool {
+    pub fn set_cell_flag(&mut self, index: u32, flag: CellFlag, on: bool) -> bool {
         let want = if flag == CellFlag::HeadingCollapsed { CellKind::Markdown } else { CellKind::Code };
         if self.cell(index).is_none() || self.cell_type(index) != want {
             return false;
@@ -578,18 +577,18 @@ impl IpynbDoc {
 impl IpynbDoc {
     /// Clear the outputs and execution count of the code cell at index
     /// (c_uint::MAX: of every cell): whether it had any
-    pub fn clear_outputs(&mut self, index: c_uint) -> bool {
-        if index != c_uint::MAX {
+    pub fn clear_outputs(&mut self, index: u32) -> bool {
+        if index != u32::MAX {
             return self.cell_mut(index).is_some_and(clear_cell);
         }
         let mut any = false;
         for i in 0..self.n_cells() {
-            any = clear_cell(self.cell_mut(i as c_uint).expect("in range")) || any;
+            any = clear_cell(self.cell_mut(i as u32).expect("in range")) || any;
         }
         any
     }
 
-    pub fn remove_cell(&mut self, index: c_uint) {
+    pub fn remove_cell(&mut self, index: u32) {
         let cells = &mut self.cells_mut().children;
         if (index as usize) < cells.len() {
             cells.remove(index as usize);
@@ -597,26 +596,26 @@ impl IpynbDoc {
     }
 
     /// The cell at index taken out of the notebook
-    pub fn take_cell(&mut self, index: c_uint) -> Option<IpynbCell> {
+    pub fn take_cell(&mut self, index: u32) -> Option<IpynbCell> {
         let cells = &mut self.cells_mut().children;
         ((index as usize) < cells.len()).then(|| cells.remove(index as usize))
     }
 
     /// A cell taken or copied put at index (clamped): its index
-    pub fn put_cell(&mut self, index: c_uint, cell: IpynbCell) -> c_uint {
+    pub fn put_cell(&mut self, index: u32, cell: IpynbCell) -> u32 {
         let cells = &mut self.cells_mut().children;
         let index = (index as usize).min(cells.len());
         cells.insert(index, cell);
-        index as c_uint
+        index as u32
     }
 
     /// A copy of the cell at index
-    pub fn copy_cell(&self, index: c_uint) -> Option<IpynbCell> {
+    pub fn copy_cell(&self, index: u32) -> Option<IpynbCell> {
         self.cell(index).cloned()
     }
 
     /// A copy of cell (a new key and id) put at index: its index
-    pub fn paste_cell(&mut self, index: c_uint, cell: &IpynbCell) -> c_uint {
+    pub fn paste_cell(&mut self, index: u32, cell: &IpynbCell) -> u32 {
         let mut copy = cell.clone();
         self.next_key = self.next_key.wrapping_add(1);
         copy.cell_key = self.next_key;
@@ -630,7 +629,7 @@ impl IpynbDoc {
     }
 
     /// Move the cell at from to to (both clamped)
-    pub fn move_cell(&mut self, from: c_uint, to: c_uint) {
+    pub fn move_cell(&mut self, from: u32, to: u32) {
         let cells = &mut self.cells_mut().children;
         let n = cells.len();
         if n == 0 {
@@ -644,16 +643,16 @@ impl IpynbDoc {
     }
 
     /// The index of the cell with key, -1 when none has it
-    pub fn find_cell(&self, key: c_uint) -> c_int {
+    pub fn find_cell(&self, key: u32) -> i32 {
         if key == 0 {
             return -1;
         }
         let cells = self.cells().map_or(&[][..], |c| &c.children[..]);
-        cells.iter().position(|c| c.cell_key == key).map_or(-1, |i| i as c_int)
+        cells.iter().position(|c| c.cell_key == key).map_or(-1, |i| i as i32)
     }
 
     /// The execution count of the code cell at index (-1: none)
-    pub fn set_execution_count(&mut self, index: c_uint, count: c_int) {
+    pub fn set_execution_count(&mut self, index: u32, count: i32) {
         if self.cell(index).is_none() || self.cell_type(index) != CellKind::Code {
             return;
         }
@@ -665,7 +664,7 @@ impl IpynbDoc {
 impl IpynbDoc {
     /// The cells first..=last merged into the first one (their sources
     /// joined, its outputs cleared): false when there is nothing to merge
-    pub fn merge_cells(&mut self, first: c_uint, last: c_uint) -> bool {
+    pub fn merge_cells(&mut self, first: u32, last: u32) -> bool {
         if last as usize >= self.n_cells() || first >= last {
             return false;
         }
@@ -774,7 +773,7 @@ fn object_parse(json: &[u8]) -> Result<Node, gtk4::glib::Error> {
 impl IpynbDoc {
     /// Add an output (an nbformat output in JSON) to the code cell at index;
     /// a stream continues the stream before it
-    pub fn append_output(&mut self, index: c_uint, json: &[u8]) -> Result<(), gtk4::glib::Error> {
+    pub fn append_output(&mut self, index: u32, json: &[u8]) -> Result<(), gtk4::glib::Error> {
         if self.cell(index).is_none() || self.cell_type(index) != CellKind::Code {
             return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a code cell"));
         }

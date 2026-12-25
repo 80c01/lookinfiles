@@ -8,7 +8,6 @@ use super::git_utils::{git_relative_date, GitCommitInfo};
 use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
-use std::ffi::c_uint;
 use std::path::Path;
 
 /// Commits looked at between two checks of the cancellable
@@ -92,8 +91,8 @@ fn commit_info(c: &git2::Commit, hash: &[u8], now: i64) -> GitCommitInfo {
 /// work tree or when cancelled
 pub fn git_read_log(
     root: &[u8],
-    skip: c_uint,
-    max: c_uint,
+    skip: u32,
+    max: u32,
     words: Option<&[Vec<u8>]>,
     path: Option<&[u8]>,
     all_branches: bool,
@@ -106,8 +105,8 @@ pub fn git_read_log(
 
 fn read_log(
     repo: &git2::Repository,
-    mut skip: c_uint,
-    max: c_uint,
+    mut skip: u32,
+    max: u32,
     words: Option<&[Vec<u8>]>,
     path: Option<&Path>,
     all_branches: bool,

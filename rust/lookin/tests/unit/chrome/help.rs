@@ -22,7 +22,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::core::view_modes::EditorMode;
 use std::cell::Cell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "help",
@@ -126,7 +125,7 @@ fn filter(app: App, text: &str) {
     emit(&field(app), "search-changed");
 }
 
-fn press(app: App, key: c_int, mods: u32) -> bool {
+fn press(app: App, key: i32, mods: u32) -> bool {
     let handled = key_to(&controller(help(app)), key, mods);
     settle();
     handled

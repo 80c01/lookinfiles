@@ -18,7 +18,7 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 /// The state of an application (in its Ext, made on first use)
 #[derive(Default)]
@@ -73,7 +73,7 @@ pub fn latex_build_show_built(app: App, pdf: &[u8]) {
 fn find_pdf(saved: &CString) -> Option<CString> {
     let root = task_latex_root(saved.to_bytes())?;
     let pdf = task_latex_output(&root, b".pdf");
-    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int).then(|| cstring(&pdf))
+    vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as i32).then(|| cstring(&pdf))
 }
 
 /// The tab of the .tex file at path was selected: show the PDF of its main

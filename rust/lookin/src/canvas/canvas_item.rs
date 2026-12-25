@@ -23,14 +23,13 @@ use gtk4::glib;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SIZE, MIN_SHAPE_SIZE, MIN_TEXT_WIDTH};
 
 /// The key of the item on its frame (see canvas_item_attach())
 const ITEM_DATA: &str = "canvas-item";
-const LABEL_FIT_FRAMES: c_int = 10;
+const LABEL_FIT_FRAMES: i32 = 10;
 
 /// The item of its frame, or of the frame holding w; None when none
 pub fn canvas_item_find(w: &gtk::Widget) -> Option<CanvasItemRef> {
@@ -143,7 +142,7 @@ pub fn canvas_item_box(i: &CanvasItem) -> CanvasRect {
 }
 
 /// The height of its frame (0 without one)
-pub fn canvas_item_frame_height(i: &CanvasItem) -> c_int {
+pub fn canvas_item_frame_height(i: &CanvasItem) -> i32 {
     i.frame_widget().map_or(0, |f| f.height())
 }
 
@@ -187,7 +186,7 @@ fn is_line(i: &CanvasItem) -> bool {
 }
 
 /// Cursor of the resize handle on side (sx, sy)
-fn side_cursor(sx: c_int, sy: c_int) -> &'static str {
+fn side_cursor(sx: i32, sy: i32) -> &'static str {
     if sx == 0 {
         return "ns-resize";
     }
@@ -201,7 +200,7 @@ fn side_cursor(sx: c_int, sy: c_int) -> &'static str {
     }
 }
 
-fn align_side(a: gtk::Align) -> c_int {
+fn align_side(a: gtk::Align) -> i32 {
     match a {
         gtk::Align::Start => -1,
         gtk::Align::End => 1,
@@ -210,7 +209,7 @@ fn align_side(a: gtk::Align) -> c_int {
 }
 
 /// The side (sx, sy) of w when it is a resize handle of a block
-pub fn canvas_item_handle_side(w: &gtk::Widget) -> Option<(c_int, c_int)> {
+pub fn canvas_item_handle_side(w: &gtk::Widget) -> Option<(i32, i32)> {
     w.has_css_class("canvas-corner").then(|| (align_side(w.halign()), align_side(w.valign())))
 }
 
@@ -281,7 +280,7 @@ fn trigger_notify(it: &Weak<RefCell<CanvasItem>>) {
     }
 }
 
-fn add_resize_handle(overlay: &gtk::Overlay, sx: c_int, sy: c_int) {
+fn add_resize_handle(overlay: &gtk::Overlay, sx: i32, sy: i32) {
     let aligns = [gtk::Align::Start, gtk::Align::Center, gtk::Align::End];
     let handle = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     handle.add_css_class("canvas-corner");
@@ -377,7 +376,7 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
         let len = args[3].get::<i32>().ok()?;
         let end = location.offset();
         let inserted = if len < 0 { text } else { text.get(..len as usize).unwrap_or(text) };
-        let start = end - inserted.chars().count() as c_int;
+        let start = end - inserted.chars().count() as i32;
         let mut styles = 0;
         if start > 0 {
             let prev = buffer.iter_at_offset(start - 1);
@@ -467,7 +466,7 @@ fn add_text(
     it
 }
 
-fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_int) {
+fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: i32, height: i32) {
     let Some(dir) = &i.dir else {
         return;
     };
@@ -480,7 +479,7 @@ fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
 }
 
 /// The draw function of the item's own area
-fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &gtk::cairo::Context, c_int, c_int)) {
+fn set_draw(area: &gtk::DrawingArea, it: &CanvasItemRef, draw: fn(&CanvasItem, &gtk::cairo::Context, i32, i32)) {
     let weak = Rc::downgrade(it);
     area.set_draw_func(move |_, cr, width, height| {
         if let Some(i) = weak.upgrade().as_ref().and_then(|it| it.try_borrow().ok()) {
@@ -519,7 +518,7 @@ fn add_image(
 }
 
 /// Draws from the item's own fields: the block it was made from is gone
-fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_int) {
+fn draw_shape(i: &CanvasItem, cr: &gtk::cairo::Context, width: i32, height: i32) {
     let view = RoughShape {
         kind: BlockKind::Shape,
         shape_type: i.shape_type,

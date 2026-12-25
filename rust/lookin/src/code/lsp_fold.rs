@@ -5,7 +5,6 @@ use crate::code::fold_ranges::FoldKind;
 use crate::code::fold_ranges::{fold_ranges_normalize, FoldRange};
 use crate::code::lsp_protocol::lsp_params_document;
 use crate::formats::json_view::{self as jv, JsonValue};
-use std::ffi::c_int;
 
 // FoldKind
 
@@ -15,7 +14,7 @@ pub fn lsp_fold_params(path: &[u8]) -> Vec<u8> {
 }
 
 /// The ranges of an answer, normalized; None for a bad answer
-pub fn lsp_fold_parse(result: Option<&JsonValue>, n_lines: c_int) -> Option<Vec<FoldRange>> {
+pub fn lsp_fold_parse(result: Option<&JsonValue>, n_lines: i32) -> Option<Vec<FoldRange>> {
     let Some(result) = result.filter(|r| r.kind() == jv::ARRAY) else {
         if result.is_some_and(|r| r.kind() == jv::KEYWORD) {
             // null: no ranges

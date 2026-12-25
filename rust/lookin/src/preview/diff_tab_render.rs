@@ -16,14 +16,14 @@ use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
-const DIFF_UNIFIED_CTX: c_uint = 3;
-const GUTTER_PAD_LEFT: c_int = 8;
-const GUTTER_PAD_RIGHT: c_int = 8;
-const GUTTER_BAR_WIDTH: c_int = 3;
-const GUTTER_MIN_DIGITS: c_int = 2;
+const DIFF_UNIFIED_CTX: u32 = 3;
+const GUTTER_PAD_LEFT: i32 = 8;
+const GUTTER_PAD_RIGHT: i32 = 8;
+const GUTTER_BAR_WIDTH: i32 = 3;
+const GUTTER_MIN_DIGITS: i32 = 2;
 
 /// The diff of a tab, shared by the tab and its gutters (None: no diff)
 pub type DiffDocRef = Rc<RefCell<Option<SideDiffDoc>>>;
@@ -33,7 +33,7 @@ struct Gutter {
     is_right: bool,
     area: gtk::DrawingArea,
     view: gtk::TextView,
-    width: Cell<c_int>,
+    width: Cell<i32>,
 }
 
 /// The line-number and change-bar gutter of one side of a split diff
@@ -43,7 +43,7 @@ pub struct DiffGutterPane(Rc<Gutter>);
 // Custom source line-number + diff bar gutter
 // ---------------------------------------------------------------------------
 
-fn gutter_wanted_width(gp: &Gutter) -> c_int {
+fn gutter_wanted_width(gp: &Gutter) -> i32 {
     let mut max_line = 1;
     if let Some(doc) = gp.doc.borrow().as_ref() {
         for r in doc.rows.iter().rev() {
@@ -76,17 +76,17 @@ fn refresh(gp: &Gutter) {
 }
 
 fn source_role(cr: &cairo::Context, role: usize) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     cr.set_source_rgb(r, g, b);
 }
 
-fn fill_row(cr: &cairo::Context, role: usize, x: f64, y: c_int, w: f64, h: c_int) {
+fn fill_row(cr: &cairo::Context, role: usize, x: f64, y: i32, w: f64, h: i32) {
     source_role(cr, role);
     cr.rectangle(x, y as f64, w, h as f64);
     let _ = cr.fill();
 }
 
-fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: c_int, height: c_int) {
+fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: i32, height: i32) {
     source_role(cr, PAL_BG_VIEW);
     let _ = cr.paint();
 
@@ -103,11 +103,11 @@ fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: c_int, height: c_int) {
     let bottom = vis.y() + vis.height();
 
     let layout = view.create_pango_layout(Some(""));
-    let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as c_int);
+    let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as i32);
 
     let is_right = gp.is_right;
     let mut line = first;
-    while line < all.len() as c_int {
+    while line < all.len() as i32 {
         // (past the last line: the end, as gtk_text_buffer_get_iter_at_line())
         let it = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
         let (y, lh) = view.line_yrange(&it);
@@ -198,7 +198,7 @@ impl DiffGutterPane {
     }
 
     /// Its width
-    pub fn width(&self) -> c_int {
+    pub fn width(&self) -> i32 {
         self.0.width.get()
     }
 }
@@ -235,7 +235,7 @@ fn ensure_diff_tags(buf: &gtk::TextBuffer) {
     tag_make(buf, c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
 }
 
-fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: c_int) {
+fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: i32) {
     let s = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
     let mut e = s;
     if !e.ends_line() {
@@ -247,7 +247,7 @@ fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: c_int) {
     buf.apply_tag_by_name(&tag.to_string_lossy(), &s, &e);
 }
 
-fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: c_int, line_text: &[u8], spans: &[SideDiffSpan]) {
+fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: i32, line_text: &[u8], spans: &[SideDiffSpan]) {
     let tag = tag.to_string_lossy();
     for sp in spans {
         if sp.start >= sp.end || sp.end as usize > line_text.len() {
@@ -255,8 +255,8 @@ fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: c_int, line_text: &
         }
         let cstart = crate::glib::utf8_strlen(&line_text[..sp.start as usize]);
         let cend = crate::glib::utf8_strlen(&line_text[..sp.end as usize]);
-        let s = buf.iter_at_line_offset(line, cstart as c_int).unwrap_or_else(|| buf.end_iter());
-        let e = buf.iter_at_line_offset(line, cend as c_int).unwrap_or_else(|| buf.end_iter());
+        let s = buf.iter_at_line_offset(line, cstart as i32).unwrap_or_else(|| buf.end_iter());
+        let e = buf.iter_at_line_offset(line, cend as i32).unwrap_or_else(|| buf.end_iter());
         buf.apply_tag_by_name(&tag, &s, &e);
     }
 }
@@ -291,7 +291,7 @@ pub fn diff_render_split(
     ensure_diff_tags(left_buf);
     ensure_diff_tags(right_buf);
     for (i, r) in doc.rows.iter().enumerate() {
-        let i = i as c_int;
+        let i = i as i32;
         if r.kind == SideDiff::Added {
             apply_line_tag(left_buf, c"diff-filler", i);
             apply_line_tag(right_buf, c"diff-added", i);
@@ -311,7 +311,7 @@ pub fn diff_render_split(
 }
 
 /// "%5d" of printf
-fn pad5(n: c_int) -> String {
+fn pad5(n: i32) -> String {
     format!("{n:5}")
 }
 
@@ -320,9 +320,9 @@ fn pad5(n: c_int) -> String {
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct DiffUnified {
     /// The line of each hunk header
-    pub hunks: Vec<c_uint>,
+    pub hunks: Vec<u32>,
     /// 1-based right (else left) source lines
-    pub src_lines: Vec<c_int>,
+    pub src_lines: Vec<i32>,
     /// True: the right side; false: the left one
     pub src_right: Vec<bool>,
 }
@@ -340,11 +340,11 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
 
     let all = &doc.rows;
     let mut out: Vec<u8> = Vec::with_capacity(4096);
-    let mut line_tags: Vec<c_int> = Vec::new();
-    let n = all.len() as c_uint;
-    let kind = |i: c_uint| all[i as usize].kind;
+    let mut line_tags: Vec<i32> = Vec::new();
+    let n = all.len() as u32;
+    let kind = |i: u32| all[i as usize].kind;
     // One unified line: its tag and its source line
-    let push = |line_tags: &mut Vec<c_int>, u: &mut DiffUnified, k: c_int, sl: c_int, sr: bool| {
+    let push = |line_tags: &mut Vec<i32>, u: &mut DiffUnified, k: i32, sl: i32, sr: bool| {
         line_tags.push(k);
         u.src_lines.push(sl);
         u.src_right.push(sr);
@@ -390,7 +390,7 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
             }
         }
 
-        u.hunks.push(line_tags.len() as c_uint);
+        u.hunks.push(line_tags.len() as u32);
 
         if !out.is_empty() {
             out.push(b'\n');
@@ -435,7 +435,7 @@ pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> 
 
     set_text(unified_buf, &out);
     for (i, &k) in line_tags.iter().enumerate() {
-        let i = i as c_int;
+        let i = i as i32;
         match k {
             1 => apply_line_tag(unified_buf, c"diff-hunk", i),
             2 => apply_line_tag(unified_buf, c"diff-removed", i),

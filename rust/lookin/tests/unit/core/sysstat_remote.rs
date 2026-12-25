@@ -4,7 +4,7 @@
 use crate::support::Suite;
 use lookin::core::sysstat::{sysstat_sample_rates, SysSample};
 use lookin::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const SUITE: Suite = Suite {
     name: "sysstat_remote",
@@ -14,8 +14,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // SysSampleFlags of core/sysstat.rs
-const SYSSTAT_PROCS: c_int = 1 << 0;
-const SYSSTAT_MOUNTS: c_int = 1 << 1;
+const SYSSTAT_PROCS: i32 = 1 << 0;
+const SYSSTAT_MOUNTS: i32 = 1 << 1;
 
 fn run_sh(cmd: &str) -> String {
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(cmd).output();
@@ -24,7 +24,7 @@ fn run_sh(cmd: &str) -> String {
 }
 
 /// sysstat_remote_parse() of text: the sample, host, os and page size
-fn parse(text: &str, flags: c_int) -> (Option<SysSample>, Option<String>, Option<String>, u64) {
+fn parse(text: &str, flags: i32) -> (Option<SysSample>, Option<String>, Option<String>, u64) {
     let (s, info) = sysstat_remote_parse(text.as_bytes(), flags);
     let text = |t: Option<std::ffi::CString>| t.map(|t| t.into_string().unwrap());
     (s, text(info.host), text(info.os), info.page_size)

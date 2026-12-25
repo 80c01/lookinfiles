@@ -24,14 +24,13 @@ use crate::widgets::split_ratio::{split_ratio_fit, Shares, SIDE_DEFAULT_WIDTH, S
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 // NavStyle (nav_keys.rs)
 // EditorMode (app_types.rs)
 // GtkOrientation
-const HORIZONTAL: c_int = 0;
-const VERTICAL: c_int = 1;
+const HORIZONTAL: i32 = 0;
+const VERTICAL: i32 = 1;
 
 /// Focused panel and split-handle drag (in the application's Ext, see
 /// PanelsSlot), made on first use.
@@ -151,7 +150,7 @@ pub fn fullscreen_toggle(app: App) {
 
 /// Usable width of the workspace area: the workspace box, else the window,
 /// else the main paned and the help panel beside it
-pub fn workspace_width(app: App) -> c_int {
+pub fn workspace_width(app: App) -> i32 {
     adopt();
     if let Some(w) = app.workspace_hbox.get().map(|w| w.width()).filter(|&w| w > 60) {
         return w;
@@ -300,7 +299,7 @@ fn is_separator(w: &gtk4::Widget) -> bool {
     w.css_name() == "separator"
 }
 
-fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64, app: App) {
+fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64, app: App) {
     let Some(d) = panels_of(app).filter(|d| d.popup.borrow().is_some()) else {
         return;
     };
@@ -319,7 +318,7 @@ fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64
         }
         let coord = if paned.orientation() == gtk4::Orientation::Vertical { y } else { x };
         let sep_pos = paned.position();
-        if sep_pos <= 0 || ((coord as c_int) - sep_pos).abs() > 16 {
+        if sep_pos <= 0 || ((coord as i32) - sep_pos).abs() > 16 {
             return;
         }
     }
@@ -334,7 +333,7 @@ fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64
 }
 
 /// The width (height of a vertical paned) and the handle position of paned
-fn length_and_position(paned: &gtk4::Paned, vertical: bool) -> (c_int, c_int) {
+fn length_and_position(paned: &gtk4::Paned, vertical: bool) -> (i32, i32) {
     (if vertical { paned.height() } else { paned.width() }, paned.position())
 }
 
@@ -369,7 +368,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                     if rw > 40 {
                         let p = panels_get(app);
                         p.following_main.set(true);
-                        right.set_position((frac * rw as f64 + 0.5) as c_int);
+                        right.set_position((frac * rw as f64 + 0.5) as i32);
                         p.following_main.set(false);
                     }
                 }
@@ -410,7 +409,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
 /// panel): the preview / editor split collapses the editor only, the
 /// explorer split the right side only, the terminal split the top (or
 /// left) side only
-fn split_menu_sides(paned: &gtk4::Paned, app: App) -> c_int {
+fn split_menu_sides(paned: &gtk4::Paned, app: App) -> i32 {
     if panels_resizing(app) {
         return -1;
     }
@@ -438,7 +437,7 @@ fn split_menu_shares(paned: &gtk4::Paned, app: App) -> Shares {
 
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
-fn split_menu_fit(paned: &gtk4::Paned, app: App) -> c_int {
+fn split_menu_fit(paned: &gtk4::Paned, app: App) -> i32 {
     if !is_paned_of(&app.main_paned, paned) {
         return -1;
     }
@@ -446,21 +445,21 @@ fn split_menu_fit(paned: &gtk4::Paned, app: App) -> c_int {
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
-fn split_menu_default(paned: &gtk4::Paned, app: App) -> c_int {
+fn split_menu_default(paned: &gtk4::Paned, app: App) -> i32 {
     if !is_paned_of(&app.main_paned, paned) {
         return -1;
     }
     explorer_default_width(app)
 }
 
-fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: App) {
+fn split_menu_apply(paned: &gtk4::Paned, pos: i32, app: App) {
     paned.set_position(pos);
     record_paned_fraction(app, paned, true);
     emit_layout_changed(app);
 }
 
 /// Default width of the explorer in pixels (0 without an explorer)
-pub fn explorer_default_width(app: App) -> c_int {
+pub fn explorer_default_width(app: App) -> i32 {
     if app.left_vbox.get().is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
@@ -470,7 +469,7 @@ pub fn explorer_default_width(app: App) -> c_int {
 
 /// Width the explorer needs for its widest visible row and its bars (0 when
 /// hidden or not laid out yet)
-pub fn explorer_natural_width(app: App) -> c_int {
+pub fn explorer_natural_width(app: App) -> i32 {
     let Some(left) = app.left_vbox.get() else {
         return 0;
     };

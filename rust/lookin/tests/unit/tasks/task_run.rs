@@ -18,7 +18,6 @@ use lookin::tasks::task_run::TaskOutcome;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog;
 use std::cell::RefCell;
-use std::ffi::c_uint;
 use std::os::unix::ffi::OsStrExt;
 
 use std::path::{Path, PathBuf};
@@ -87,7 +86,7 @@ fn output(app: App) -> String {
     buffer_text(&nth::<gtk4::TextView>(build_page(app), 0).buffer(), true)
 }
 
-fn rows(app: App) -> c_uint {
+fn rows(app: App) -> u32 {
     nth::<gtk4::ListView>(build_page(app), 0).model().unwrap().n_items()
 }
 
@@ -107,7 +106,7 @@ fn wait_told(n: usize) {
 }
 
 /// Until the notice changes from before (10 s at most)
-fn wait_notice(app: App, before: c_uint) {
+fn wait_notice(app: App, before: u32) {
     let end = Instant::now() + Duration::from_secs(10);
     while notice_serial(app) == before && Instant::now() < end {
         if !crate::support::iterate(false) {

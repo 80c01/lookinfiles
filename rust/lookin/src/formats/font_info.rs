@@ -7,7 +7,7 @@ use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::prelude::*;
 use std::borrow::Cow;
-use std::ffi::{c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const MAX_FONT_FILE: usize = 32 * 1024 * 1024;
 const OTTO: u32 = 0x4F54544F;
@@ -25,9 +25,9 @@ pub struct FontInfo {
     pub copyright: Option<Vec<u8>>,
     pub license: Option<Vec<u8>>,
     pub license_url: Option<Vec<u8>>,
-    pub n_glyphs: c_uint,
-    pub n_fonts: c_uint,
-    pub weight: c_uint,
+    pub n_glyphs: u32,
+    pub n_fonts: u32,
+    pub weight: u32,
 }
 
 fn be16(p: &[u8]) -> u32 {
@@ -263,7 +263,7 @@ pub fn font_info_read_file(file: &gtk4::gio::File) -> Result<FontInfo, gtk4::gli
 }
 
 /// The name of an OS/2 weight class ("Semi Bold"), None for 0
-pub fn font_info_weight_name(weight: c_uint) -> Option<&'static CStr> {
+pub fn font_info_weight_name(weight: u32) -> Option<&'static CStr> {
     match weight {
         0 => None,
         1..=149 => Some(c"Thin"),

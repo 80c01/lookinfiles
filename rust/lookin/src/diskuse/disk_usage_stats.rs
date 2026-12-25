@@ -30,11 +30,11 @@ use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogra
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const STATS_KEY: &str = "lookin-disk-usage-stats";
-const TOP_EXTENSIONS: c_uint = 12;
+const TOP_EXTENSIONS: u32 = 12;
 /// largest files shown (the scan keeps more)
 const TOP_FILES: usize = 25;
 const ERRORS_SHOWN: usize = 20;
@@ -101,7 +101,7 @@ fn section(ds: &DuStats, title: &str) -> gtk4::Grid {
 }
 
 /// "Name   value"
-fn fact(grid: &gtk4::Grid, row: c_int, name: &str, value: &str) {
+fn fact(grid: &gtk4::Grid, row: i32, name: &str, value: &str) {
     let n = label_new(name, Some("du-muted"), 0.0);
     n.set_ellipsize(EllipsizeMode::None);
     grid.attach(&n, 0, row, 1, 1);
@@ -124,7 +124,7 @@ fn share_bar(part: u64, whole: u64) -> gtk4::LevelBar {
 }
 
 /// "name  [bar]  size  files", the bar the part of whole
-fn tally_row_with(grid: &gtk4::Grid, row: c_int, n: &impl IsA<gtk4::Widget>, t: &DiskTally, whole: u64) {
+fn tally_row_with(grid: &gtk4::Grid, row: i32, n: &impl IsA<gtk4::Widget>, t: &DiskTally, whole: u64) {
     grid.attach(n, 0, row, 1, 1);
     let bar = share_bar(t.size, whole);
     bar.set_tooltip_text(Some(&disk_format_percent(t.size, whole)));
@@ -133,7 +133,7 @@ fn tally_row_with(grid: &gtk4::Grid, row: c_int, n: &impl IsA<gtk4::Widget>, t: 
     grid.attach(&number(&disk_format_files(t.count), "du-muted"), 3, row, 1, 1);
 }
 
-fn tally_row(grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTally, whole: u64) {
+fn tally_row(grid: &gtk4::Grid, row: i32, name: &str, t: &DiskTally, whole: u64) {
     let n = label_new(name, None, 0.0);
     n.set_ellipsize(EllipsizeMode::End);
     n.set_tooltip_text(Some(name));
@@ -227,7 +227,7 @@ fn show_kinds(ds: &DuStats, st: &DiskStats) {
 }
 
 /// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
-fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), group: c_int) -> (Option<CString>, Option<CString>) {
+fn criteria(f: fn(i32) -> (Option<String>, Option<String>), group: i32) -> (Option<CString>, Option<CString>) {
     let (a, b) = f(group);
     (a.map(|v| cstring(v.as_bytes())), b.map(|v| cstring(v.as_bytes())))
 }
@@ -245,14 +245,14 @@ fn on_size_bar(ds: &DuStats, bin: u32) {
     if bin as usize >= SIZE_COUNT || ds.sizes.get()[bin as usize].count == 0 {
         return;
     }
-    let (min_size, max_size) = criteria(disk_size_criteria, bin as c_int);
+    let (min_size, max_size) = criteria(disk_size_criteria, bin as i32);
     search(ds, DeepSearchRequest { min_size, max_size, ..Default::default() });
 }
 
 /// What a row of a group of files holds when it lists them
 enum Group {
     /// An age
-    Age(c_int),
+    Age(i32),
     /// An extension, None for "(none)"
     Ext(Option<CString>),
 }
@@ -270,7 +270,7 @@ fn flat_button(name: &str) -> gtk4::Button {
 
 /// A row of a group of files: its name a flat button that lists them in
 /// the Deep Search tab when they can be searched
-fn group_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTally, whole: u64, group: Group) {
+fn group_row(ds: &Stats, grid: &gtk4::Grid, row: i32, name: &str, t: &DiskTally, whole: u64, group: Group) {
     let clickable = !matches!(group, Group::Ext(None));
     if ds.root.borrow().is_none() || t.count == 0 || !clickable {
         tally_row(grid, row, name, t, whole);
@@ -298,7 +298,7 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
     section_title(ds, &tr_text("By Size"));
     let searchable = ds.root.borrow().is_some();
     let groups = (0..SIZE_COUNT).map(|g| {
-        let (label, name) = disk_size_texts(g as c_int);
+        let (label, name) = disk_size_texts(g as i32);
         let mut tip = cstring(&disk_group_tip(name, &st.sizes[g], st.n_files, st.size));
         if searchable && st.sizes[g].count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
@@ -331,11 +331,11 @@ fn show_ages(ds: &Stats, st: &DiskStats) {
         group_row(
             ds,
             &g,
-            a as c_int,
-            &lossy(disk_age_name(a as c_int).to_bytes()),
+            a as i32,
+            &lossy(disk_age_name(a as i32).to_bytes()),
             &st.ages[a],
             st.size,
-            Group::Age(a as c_int),
+            Group::Age(a as i32),
         );
     }
 }
@@ -347,7 +347,7 @@ fn show_extensions(ds: &Stats, st: &DiskStats) {
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it
         let name = if any { format!(".{}", lossy(ext.to_bytes())) } else { tr_text("(none)") };
-        group_row(ds, &g, i as c_int, &name, &tally, st.size, Group::Ext(any.then_some(ext)));
+        group_row(ds, &g, i as i32, &name, &tally, st.size, Group::Ext(any.then_some(ext)));
     }
 }
 
@@ -366,7 +366,7 @@ fn basename(path: &[u8]) -> &[u8] {
 
 /// A path of the folder analysed (root) as a flat button, its size beside
 /// it in column 1 of row; a click shows it in the explorer
-fn path_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, path: &CStr, dir: bool, size: u64, root: &[u8]) {
+fn path_row(ds: &Stats, grid: &gtk4::Grid, row: i32, path: &CStr, dir: bool, size: u64, root: &[u8]) {
     let button = gtk4::Button::new();
     button.set_has_frame(false);
     button.add_css_class("du-file");
@@ -400,7 +400,7 @@ fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
     }
     let g = section(ds, &tr_text("Largest Files"));
     for (i, f) in st.largest.iter().take(TOP_FILES).enumerate() {
-        path_row(ds, &g, i as c_int, &cstring(&f.path), false, f.size, root);
+        path_row(ds, &g, i as i32, &cstring(&f.path), false, f.size, root);
     }
 }
 
@@ -418,7 +418,7 @@ fn mode_button(ds: &Stats, text: &str, tip: &str, mode: FilterMode) -> gtk4::But
 }
 
 /// A tally of the work tree whose name counts the files of mode only
-fn git_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, mode: FilterMode, t: &DiskTally, whole: u64) {
+fn git_row(ds: &Stats, grid: &gtk4::Grid, row: i32, name: &str, mode: FilterMode, t: &DiskTally, whole: u64) {
     let tip = if mode == FilterMode::Repo {
         tr_text("Count Only the Repository Files (Tracked and Untracked)")
     } else {
@@ -479,7 +479,7 @@ fn show_git_entries(ds: &Stats, title: &str, entries: &[GitSpaceEntry], root: &[
     }
     let g = section(ds, title);
     for (i, e) in entries.iter().enumerate() {
-        path_row(ds, &g, i as c_int, &e.path, e.dir, e.size, root);
+        path_row(ds, &g, i as i32, &e.path, e.dir, e.size, root);
     }
 }
 
@@ -495,8 +495,8 @@ fn show_errors(ds: &DuStats, st: &DiskStats) {
         let l = label_new(&path, None, 0.0);
         l.set_hexpand(true);
         l.set_tooltip_text(Some(&format!("{path}\n{message}")));
-        g.attach(&l, 0, i as c_int, 1, 1);
-        g.attach(&label_new(&message, Some("du-muted"), 1.0), 1, i as c_int, 1, 1);
+        g.attach(&l, 0, i as i32, 1, 1);
+        g.attach(&label_new(&message, Some("du-muted"), 1.0), 1, i as i32, 1, 1);
     }
 }
 

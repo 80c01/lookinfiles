@@ -21,18 +21,17 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
-const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
+const PREVIEW_FOLD_OPEN: i32 = i32::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (▾), PREVIEW_FOLD_MARK_CLOSED (▸)
 const MARK_OPEN: char = '\u{25BE}';
 const MARK_CLOSED: char = '\u{25B8}';
 
 /// A fold point of the preview on screen
 struct Point {
-    start: c_int,
-    end: c_int,
+    start: i32,
+    end: i32,
     id: Vec<u8>,
 }
 
@@ -58,7 +57,7 @@ struct PreviewFolding {
 
 impl PreviewFolding {
     /// The innermost block holding offset (preview_doc_fold_at())
-    fn fold_at(&self, offset: c_int) -> Option<&Point> {
+    fn fold_at(&self, offset: i32) -> Option<&Point> {
         let mut best: Option<&Point> = None;
         for p in self.shown.as_deref().unwrap_or_default() {
             if offset >= p.start && offset <= p.end && best.is_none_or(|b| p.start > b.start) {
@@ -121,7 +120,7 @@ pub fn preview_folding_state(app: App, path: &[u8]) -> Option<PreviewFold> {
 
 /// The start of the first of the focus blocks still shown, and the height
 /// of the cursor in the view
-fn focus_target(f: &PreviewFolding) -> Option<(c_int, f64)> {
+fn focus_target(f: &PreviewFolding) -> Option<(i32, f64)> {
     let shown = f.shown.as_deref().unwrap_or_default();
     for id in f.focus.as_deref().unwrap_or_default() {
         let Some(point) = shown.iter().find(|p| p.id == *id) else { continue };
@@ -131,7 +130,7 @@ fn focus_target(f: &PreviewFolding) -> Option<(c_int, f64)> {
 }
 
 /// Put the cursor at start, at the height align in the view
-fn restore_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, start: c_int, align: f64) {
+fn restore_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, start: i32, align: f64) {
     let iter = buffer.iter_at_offset(start);
     buffer.place_cursor(&iter);
     view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, align);
@@ -232,7 +231,7 @@ pub fn preview_folding_restoring(app: App, path: Option<&[u8]>) -> bool {
 }
 
 /// Remember the blocks at the cursor and its height, for after the rebuild
-fn keep_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, f: &mut PreviewFolding, offset: c_int) {
+fn keep_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, f: &mut PreviewFolding, offset: i32) {
     let mut focus = Vec::new();
     let shown = f.shown.as_deref().unwrap_or_default();
     let mut point = f.fold_at(offset);
@@ -261,7 +260,7 @@ fn keep_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, f: &mut PreviewF
 }
 
 /// Shift+Tab: outer members only, two levels, everything open
-fn next_level(level: c_int) -> c_int {
+fn next_level(level: i32) -> i32 {
     match level {
         1 => 2,
         2 => PREVIEW_FOLD_OPEN,
@@ -281,7 +280,7 @@ fn shown_folding(app: App) -> Option<Folding> {
 }
 
 /// Fold or open the block starting at start (id), keeping the cursor on it
-fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
+fn toggle_point(app: App, cell: &Folding, start: i32, id: &[u8]) {
     {
         let (buffer, view) = (buffer_of(app), view_of(app));
         {
@@ -298,7 +297,7 @@ fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
 pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
     let Some(f) = shown_folding(app) else { return false };
     let view = view_of(app);
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(mut iter) = view.iter_at_location(bx, by) else { return false };
     let c = iter.char();
     if c != MARK_OPEN && c != MARK_CLOSED {
@@ -316,7 +315,7 @@ pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
 
 /// Tab / Shift+Tab in the preview; true when handled (the preview shows fold
 /// points)
-pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn preview_folding_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
     let Some(f) = shown_folding(app) else { return false };
     let state = gdk::ModifierType::from_bits_truncate(state);
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {

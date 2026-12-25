@@ -20,11 +20,10 @@ use crate::widgets::focus_route;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, pango};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 
 /// Authors listed at most (the others are counted in a last line)
-const AUTHORS_SHOWN: c_uint = 20;
+const AUTHORS_SHOWN: u32 = 20;
 
 #[derive(Default)]
 struct State {
@@ -96,7 +95,7 @@ fn month_of(time: i64) -> String {
         .unwrap_or_default()
 }
 
-fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: c_int, row: c_int, right: bool) -> gtk4::Label {
+fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: i32, row: i32, right: bool) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.set_xalign(if right { 1.0 } else { 0.0 });
     label.add_css_class(css_class);
@@ -113,9 +112,9 @@ fn show_authors(v: &Inner, s: Option<&GitStats>) {
     }
     let Some(s) = s else { return };
     let authors = &s.authors;
-    let shown = min(authors.len() as c_uint, AUTHORS_SHOWN);
+    let shown = min(authors.len() as u32, AUTHORS_SHOWN);
     for (i, a) in authors.iter().take(shown as usize).enumerate() {
-        let row = i as c_int;
+        let row = i as i32;
         let name = cell(grid, &a.name.to_string_lossy(), "git-author", 0, row, false);
         name.set_ellipsize(pango::EllipsizeMode::End);
         name.set_max_width_chars(32);
@@ -126,10 +125,10 @@ fn show_authors(v: &Inner, s: Option<&GitStats>) {
         let span = if first == last { first } else { format!("{first} – {last}") };
         cell(grid, &span, "git-author-dim", 3, row, false);
     }
-    if authors.len() as c_uint > shown {
-        let rest = authors.len() as c_uint - shown;
+    if authors.len() as u32 > shown {
+        let rest = authors.len() as u32 - shown;
         let format = ntr("and %u more author", "and %u more authors", rest as u64);
-        cell(grid, &text(printf(&format, &[Arg::U(rest)])), "git-author-dim", 0, shown as c_int, false);
+        cell(grid, &text(printf(&format, &[Arg::U(rest)])), "git-author-dim", 0, shown as i32, false);
     }
 }
 
@@ -140,7 +139,7 @@ fn summary_text(s: &GitStats) -> String {
     let (first, last) = (month_of(s.first), month_of(s.last));
     let format = ntr("%u commit", "%u commits", s.commits as u64);
     let commits = printf(&format, &[Arg::U(s.commits)]);
-    let n_authors = s.authors.len() as c_uint;
+    let n_authors = s.authors.len() as u32;
     let format = ntr("%u author", "%u authors", n_authors as u64);
     let authors = printf(&format, &[Arg::U(n_authors)]);
     // TRANSLATORS: summary of the Statistics view: "120 commits", "3 authors", first and last months

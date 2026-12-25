@@ -19,14 +19,14 @@ use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 
-pub const CODE_INDEX_MAX_FILES: c_uint = 20000;
+pub const CODE_INDEX_MAX_FILES: u32 = 20000;
 
-const MAX_FILES: c_uint = 20000;
+const MAX_FILES: u32 = 20000;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_REFERENCES: c_uint = 5000;
+const MAX_REFERENCES: u32 = 5000;
 
 /// The texts of the open buffers: canonical path -> text
 pub type CodeTexts = HashMap<Vec<u8>, Vec<u8>>;
@@ -58,9 +58,9 @@ pub struct CodeQuery<'a> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeReference {
     pub path: CString,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
     pub text: CString,
 }
 
@@ -91,7 +91,7 @@ struct Listing<'a> {
     /// Also the files git ignores, hidden and build folders
     ignored: bool,
     keep: Option<&'a dyn Fn(&[u8]) -> bool>,
-    max_files: c_uint,
+    max_files: u32,
 }
 
 fn kept(l: &Listing, rel: &[u8]) -> bool {
@@ -139,7 +139,7 @@ fn skipped_dir(name: &[u8], ignored: bool) -> bool {
 }
 
 /// Directory walk under root; false when the file limit is hit
-fn walk(root: &[u8], dir: &[u8], depth: c_int, l: &Listing, out: &mut Out) -> bool {
+fn walk(root: &[u8], dir: &[u8], depth: i32, l: &Listing, out: &mut Out) -> bool {
     if depth > 12 || cancelled(out.cancellable) {
         return true;
     }
@@ -214,7 +214,7 @@ pub fn code_index_some_files(
     root: Option<&[u8]>,
     ignored: bool,
     keep: Option<&dyn Fn(&[u8]) -> bool>,
-    max_files: c_uint,
+    max_files: u32,
     cancellable: Option<&Cancellable>,
 ) -> CodeFiles {
     let Some(root) = root else { return (Vec::new(), false) };
@@ -225,9 +225,9 @@ pub fn code_index_some_files(
 struct Ranked {
     m: CodeMatch,
     /// 0: the kind wanted, 1: the other one
-    tier: c_int,
+    tier: i32,
     /// 0: origin file, 1: its directory, 2: elsewhere
-    locality: c_int,
+    locality: i32,
 }
 
 fn compare_ranked(x: &Ranked, y: &Ranked) -> Ordering {
@@ -261,7 +261,7 @@ fn read_text<'a>(
     Ok(std::fs::read(path_from_bytes(path)).ok().map(Into::into))
 }
 
-fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> c_int {
+fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> i32 {
     if q.origin_path == Some(path) {
         return 0;
     }
@@ -272,7 +272,7 @@ fn locality_of(q: &CodeQuery, path: &[u8], origin_dir: Option<&[u8]>) -> c_int {
     }
 }
 
-fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: c_int) {
+fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: CodeSymbol, locality: i32) {
     let tier = if symbol.declaration == q.declaration { 0 } else { 1 };
     ranked.push(Ranked { m: CodeMatch { path: cstring(path), symbol }, tier, locality });
 }
@@ -387,7 +387,7 @@ fn reference_text(line: &[u8]) -> CString {
 fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mut Vec<CodeReference>) -> bool {
     let n = name.len();
     let end = text.len();
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
     let mut line_start = 0;
     let mut p = 0;
     while p + n <= end {
@@ -417,7 +417,7 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: CodeLang, out: &mu
         out.push(CodeReference {
             path: cstring(path),
             line,
-            column: (hit - line_start) as c_int,
+            column: (hit - line_start) as i32,
             length: 0,
             // Untrimmed text (columns must stay right)
             text: reference_text(&text[line_start..line_start + ll]),
@@ -485,10 +485,10 @@ pub fn code_index_references(
 struct SearchRanked {
     m: CodeMatch,
     /// 0 = exact, 1 = prefix, 2 = substring
-    rank: c_int,
+    rank: i32,
 }
 
-fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> c_int {
+fn match_query_rank(name: Option<&[u8]>, q_low: &[u8]) -> i32 {
     let Some(name) = name.filter(|n| !n.is_empty()) else {
         return -1;
     };
@@ -532,8 +532,8 @@ fn add_search_hit(
     path: &[u8],
     sym: CodeSymbol,
     q_low: &[u8],
-    kinds: c_uint,
-    counts: Option<&mut [c_uint; SymbolKind::COUNT]>,
+    kinds: u32,
+    counts: Option<&mut [u32; SymbolKind::COUNT]>,
 ) {
     let rank = match_query_rank(Some(sym.name.as_bytes()), q_low);
     let kind = sym.kind;
@@ -553,14 +553,14 @@ fn add_search_hit(
 #[allow(clippy::too_many_arguments)]
 pub fn code_index_search_symbols(
     query: &[u8],
-    kinds: c_uint,
+    kinds: u32,
     lang: CodeLang,
     tags: Option<&CodeTagsIndex>,
     texts: Option<&CodeTexts>,
     files: Option<&[Vec<u8>]>,
-    limit: c_uint,
+    limit: u32,
     cancellable: Option<&Cancellable>,
-    mut kind_counts: Option<&mut [c_uint; SymbolKind::COUNT]>,
+    mut kind_counts: Option<&mut [u32; SymbolKind::COUNT]>,
 ) -> (Vec<CodeMatch>, bool) {
     let mut truncated = false;
     if let Some(k) = kind_counts.as_deref_mut() {
@@ -581,7 +581,7 @@ pub fn code_index_search_symbols(
         if tags.update(&paths, cancellable) {
             // ctags search by prefix (an empty prefix retrieves all up to the
             // cap); the counts cover every match, the hits only the cap
-            let mut tag_counts = [0 as c_uint; SymbolKind::COUNT];
+            let mut tag_counts = [0 as u32; SymbolKind::COUNT];
             let skip = |path: &std::ffi::CStr| in_texts(path.to_bytes());
             let matching = tags.count(prefix, &skip, &mut tag_counts);
             let hits = tags.search(prefix, kinds, limit.wrapping_mul(4));

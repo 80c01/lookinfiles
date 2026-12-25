@@ -17,7 +17,6 @@ use crate::theme::palette::{
 };
 use gtk4::cairo;
 use std::f64::consts::PI;
-use std::ffi::c_int;
 
 use crate::canvas::canvas_geometry::{CANVAS_LINE_MID_MIN, CANVAS_LINE_PAD};
 
@@ -28,18 +27,18 @@ pub struct RoughShape<'a> {
     pub shape_type: ShapeKind,
     pub stroke_color: &'a [u8], // a role name (empty: the foreground)
     pub fill_style: ShapeFill,
-    pub stroke_width: c_int,
+    pub stroke_width: i32,
     pub rough: bool,
     pub points: &'a [CanvasPoint],
 }
 
 /// Resolve color string (e.g. "accent", "danger", "muted", "fg") to RGB
 fn resolve_color(name: &[u8]) -> (f64, f64, f64) {
-    let mut role = PAL_FG as c_int;
+    let mut role = PAL_FG as i32;
     if !name.is_empty() {
         let key = name.strip_prefix(b"@").unwrap_or(name);
         if let Some(r) = palette_lookup(key) {
-            role = r as c_int;
+            role = r as i32;
         } else {
             role = match key {
                 b"accent" => PAL_ACCENT,
@@ -48,13 +47,13 @@ fn resolve_color(name: &[u8]) -> (f64, f64, f64) {
                 b"success" => PAL_SUCCESS,
                 b"muted" => PAL_FG_SUBTLE,
                 _ => PAL_FG,
-            } as c_int;
+            } as i32;
         }
     }
     rgb(role)
 }
 
-fn rgb(role: c_int) -> (f64, f64, f64) {
+fn rgb(role: i32) -> (f64, f64, f64) {
     palette_rgb(role)
 }
 
@@ -139,7 +138,7 @@ struct PointMap<'a> {
     height: f64, // block
 }
 
-fn point_map_init(points: &[CanvasPoint], curve: bool, width: c_int, height: c_int) -> Option<PointMap<'_>> {
+fn point_map_init(points: &[CanvasPoint], curve: bool, width: i32, height: i32) -> Option<PointMap<'_>> {
     if points.len() < 2 {
         return None;
     }
@@ -278,7 +277,7 @@ fn draw_point_stroke(cr: &cairo::Context, m: &PointMap) {
 }
 
 /// Render a Canvas shape block with Cairo (hand-drawn sketch or clean style)
-pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int, height: c_int) {
+pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: i32, height: i32) {
     if b.kind != BlockKind::Shape {
         return;
     }
@@ -415,15 +414,15 @@ const MID_HANDLE_R: f64 = 3.5;
 pub fn canvas_rough_draw_line_handles(
     cr: &cairo::Context,
     points: &[CanvasPoint],
-    width: c_int,
-    height: c_int,
-    active: c_int,
+    width: i32,
+    height: i32,
+    active: i32,
 ) {
     let Some(map) = point_map_init(points, true, width, height) else { return };
     let n = map.pts.len();
     let xy = point_map_all(&map);
-    let (fr, fg, fb) = rgb(PAL_FOCUS_RING as c_int);
-    let (br, bg, bb) = rgb(PAL_BG_VIEW as c_int);
+    let (fr, fg, fb) = rgb(PAL_FOCUS_RING as i32);
+    let (br, bg, bb) = rgb(PAL_BG_VIEW as i32);
     cr.set_line_width(1.5);
     for i in 0..n - 1 {
         if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN as f64 {
@@ -438,7 +437,7 @@ pub fn canvas_rough_draw_line_handles(
     for i in 0..n {
         cr.new_sub_path();
         cr.arc(xy[2 * i], xy[2 * i + 1], HANDLE_R, 0.0, 2.0 * PI);
-        if i as c_int == active {
+        if i as i32 == active {
             cr.set_source_rgb(fr, fg, fb);
         } else {
             cr.set_source_rgb(br, bg, bb);

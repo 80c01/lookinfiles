@@ -7,7 +7,7 @@ use lookin::theme::fonts::FontRole;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set};
 use lookin::theme::palette::{palette_default, palette_reset, palette_set, ROLES};
 use lookin::theme::text_tags::{text_tag_create, text_tags_refresh_all, text_tags_resolve, TagVal};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 pub const SUITE: Suite = Suite {
     name: "text_tags",
@@ -24,8 +24,8 @@ pub const SUITE: Suite = Suite {
 // FontRole (theme/fonts.rs)
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
 }
 
 /// A property value of text_tag_create()

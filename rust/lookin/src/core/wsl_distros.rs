@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib::{self};
-use std::ffi::c_int;
 
 /// bytes look like UTF-16LE: a byte order mark, or NULs in most odd places
 fn looks_utf16le(b: &[u8]) -> bool {
@@ -34,12 +33,12 @@ pub fn output_to_utf8(b: &[u8]) -> Vec<u8> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Distro {
     pub name: Vec<u8>,
-    pub version: c_int,
+    pub version: i32,
     pub is_default: bool,
     pub running: bool,
 }
 
-pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
+pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, i32, bool)> {
     let mut out: Vec<Distro> = Vec::new();
     for line in verbose.split(|&c| c == b'\n') {
         let mut line = glib::strip(line);
@@ -61,7 +60,7 @@ pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
             && !first.starts_with(b"docker-desktop")
             && !out.iter().any(|d| d.name == first)
         {
-            out.push(Distro { name: first.to_vec(), version: (last[0] - b'0') as c_int, is_default, running: false });
+            out.push(Distro { name: first.to_vec(), version: (last[0] - b'0') as i32, is_default, running: false });
         }
     }
     out.sort_by(|a, b| b.is_default.cmp(&a.is_default).then_with(|| glib::ascii_casecmp(&a.name, &b.name)));

@@ -54,7 +54,6 @@ use crate::widgets::minimap::{self, minimap_update_visibility};
 use crate::widgets::pane_geometry::PaneZone;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
@@ -481,7 +480,7 @@ fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
         app_emit(app, AppEvent::LayoutRebuilt);
     }
     if let Some(ws) = current_ws(app) {
-        ws.notebook_page.set(page as c_int);
+        ws.notebook_page.set(page as i32);
     }
     viewer_minimap_update(app);
     app_emit(app, AppEvent::ChromeChanged); // the split button shows with a tab
@@ -664,7 +663,7 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
     let fmt = tr("Untitled-%d");
     let taken =
         |name: &[u8]| tabs(app).into_iter().any(|t| tab_path(&t).is_none() && tab_name(&t).as_deref() == Some(name));
-    let mut n: c_int = 1;
+    let mut n: i32 = 1;
     let name = loop {
         let mut name = crate::glib::printf(&fmt, &[crate::glib::Arg::D(n)]);
         name.extend_from_slice(extension.unwrap_or_default());
@@ -750,7 +749,7 @@ pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
 }
 
 /// Close the other views of tab's file: how many closed
-pub fn editor_close_other_views(app: App, tab: &Tab) -> c_int {
+pub fn editor_close_other_views(app: App, tab: &Tab) -> i32 {
     let mut closed = 0;
     while let Some(t) = view_twin(app, tab) {
         editor_close(app, &t); // no question: tab keeps the changes
@@ -795,14 +794,14 @@ pub fn editor_center_cursor(tab: &Tab) {
 
 /// Open path (when it is not open) with the cursor at line, index (bytes
 /// into the line): the tab, None when it cannot be edited
-pub fn editor_goto(app: App, path: &[u8], line: c_int, index: c_int) -> Option<Tab> {
+pub fn editor_goto(app: App, path: &[u8], line: i32, index: i32) -> Option<Tab> {
     let tab = match editor_tab_of_path(app, path) {
         Some(tab) => {
             open_file(app, tab_name(&tab).as_deref(), tab_path(&tab).as_deref());
             Some(tab)
         }
         None => {
-            if !vfs_file_test(path, gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int) {
+            if !vfs_file_test(path, gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as i32) {
                 return None;
             }
             open_file(app, Some(crate::glib::basename(path)), Some(path));
@@ -840,12 +839,12 @@ pub fn editor_goto(app: App, path: &[u8], line: c_int, index: c_int) -> Option<T
 }
 
 /// A page of notebook (an editor notebook or the preview) is shown
-pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint) {
+pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: u32) {
     let switching = app.switching_ws.get();
 
     if !switching {
         if let Some(ws) = current_ws(app) {
-            ws.notebook_page.set(page_num as c_int);
+            ws.notebook_page.set(page_num as i32);
         }
     }
 
@@ -887,7 +886,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
 }
 
 /// The editor notebooks' "switch-page"
-pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_num: c_uint) {
+pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_num: u32) {
     editor_switch_page(app, notebook, page_num);
 }
 
@@ -990,8 +989,8 @@ pub fn editor_close(app: App, tab: &Tab) {
 }
 
 /// A page number of GTK (-1 for none)
-fn num(n: Option<u32>) -> c_int {
-    n.map_or(-1, |n| n as c_int)
+fn num(n: Option<u32>) -> i32 {
+    n.map_or(-1, |n| n as i32)
 }
 
 pub fn editor_close_tab(app: App, tab: &Tab) {
@@ -999,7 +998,7 @@ pub fn editor_close_tab(app: App, tab: &Tab) {
 }
 
 /// Close the tab of page number page of the notebook new tabs go to
-pub fn editor_close_page(app: App, page: c_int) {
+pub fn editor_close_page(app: App, page: i32) {
     if page < 0 {
         return;
     }

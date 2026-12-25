@@ -10,7 +10,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::sync::Arc;
 
 /// Most lines written; the rest is replaced by a note
@@ -22,11 +22,11 @@ const MAX_DEPTH: u32 = 256;
 pub struct JsonViewInfo {
     /// JSON Lines: several values
     pub lines: bool,
-    pub n_values: c_uint,
+    pub n_values: u32,
     /// b'{', b'[' or 0 for a scalar
     pub root: u8,
-    pub n_root_items: c_uint,
-    pub level: c_int,
+    pub n_root_items: u32,
+    pub level: i32,
     /// The cut text ended inside a value
     pub cut: bool,
 }
@@ -383,11 +383,11 @@ struct Printer<'d, 'w, 'f> {
     stopped: bool,
     fold: Option<&'f PreviewFold>,
     /// Fold level in effect (PREVIEW_FOLD_AUTO resolved)
-    level: c_int,
+    level: i32,
     /// Id of the value being printed ("$.a[2]")
     path: Vec<u8>,
     /// Offset of the start of the current line
-    line_start: c_int,
+    line_start: i32,
     /// Members of the outer object go to the tagbar
     outline: bool,
 }
@@ -534,7 +534,7 @@ impl Printer<'_, '_, '_> {
             self.doc.append(b"]");
             return;
         }
-        if fold_is_folded(self.fold, Some(&path), indent as c_int, self.level) {
+        if fold_is_folded(self.fold, Some(&path), indent as i32, self.level) {
             self.print_folded(node);
             let end = self.doc.offset();
             self.doc.add_fold(line_start, end, Some(&path), true);
@@ -584,7 +584,7 @@ fn count_block_lines(node: &JsonValue, depth: usize, per_depth: &mut Vec<u64>) {
 
 /// The level in effect: PREVIEW_FOLD_AUTO opens everything that fits in
 /// MAX_LINES, so long documents open folded below some depth
-fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> c_int {
+fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> i32 {
     if let Some(fold) = fold.filter(|f| f.level != pd::FOLD_AUTO) {
         return fold.level;
     }
@@ -603,7 +603,7 @@ fn resolve_level(values: &[Box<JsonValue>], fold: Option<&PreviewFold>) -> c_int
             if lines >= MAX_LINES as u64 {
                 break;
             }
-            level = d as c_int + 1;
+            level = d as i32 + 1;
         }
     }
     level
@@ -614,19 +614,19 @@ fn document_info(values: &[Box<JsonValue>], at_end: bool) -> JsonViewInfo {
     let first = &values[0];
     JsonViewInfo {
         lines: values.len() > 1,
-        n_values: values.len() as c_uint,
+        n_values: values.len() as u32,
         root: match first.kind {
             Kind::Object => b'{',
             Kind::Array => b'[',
             _ => 0,
         },
-        n_root_items: first.children.as_ref().map_or(0, |c| c.len() as c_uint),
+        n_root_items: first.children.as_ref().map_or(0, |c| c.len() as u32),
         level: 0,
         cut: at_end,
     }
 }
 
-fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
+fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: i32) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
         doc.note(
             tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
@@ -881,11 +881,11 @@ fn dup_string(value: &JsonValue) -> Option<Vec<u8>> {
 }
 
 /// json_value_get_type() values (JsonValueType)
-pub const OBJECT: c_int = Kind::Object as c_int;
-pub const ARRAY: c_int = Kind::Array as c_int;
-pub const STRING: c_int = Kind::String as c_int;
-pub const NUMBER: c_int = Kind::Number as c_int;
-pub const KEYWORD: c_int = Kind::Keyword as c_int;
+pub const OBJECT: i32 = Kind::Object as i32;
+pub const ARRAY: i32 = Kind::Array as i32;
+pub const STRING: i32 = Kind::String as i32;
+pub const NUMBER: i32 = Kind::Number as i32;
+pub const KEYWORD: i32 = Kind::Keyword as i32;
 
 impl JsonValue {
     /// One JSON value (JSON5 accepted: comments, single quotes, bare
@@ -904,8 +904,8 @@ impl JsonValue {
     }
 
     /// OBJECT, ARRAY, STRING, NUMBER or KEYWORD
-    pub fn kind(&self) -> c_int {
-        self.kind as c_int
+    pub fn kind(&self) -> i32 {
+        self.kind as i32
     }
 
     /// The member of an object named key (none for other values)
@@ -966,11 +966,11 @@ impl JsonValue {
     }
 
     /// A whole number >= 0 member, or -1
-    pub fn whole_member(&self, key: &[u8]) -> c_int {
+    pub fn whole_member(&self, key: &[u8]) -> i32 {
         let Some(m) = self.get(key).filter(|m| m.kind == Kind::Number) else { return -1 };
         let d = m.number();
-        if d >= 0.0 && d < c_int::MAX as f64 {
-            d as c_int
+        if d >= 0.0 && d < i32::MAX as f64 {
+            d as i32
         } else {
             -1
         }

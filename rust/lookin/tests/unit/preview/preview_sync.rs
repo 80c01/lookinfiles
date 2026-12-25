@@ -17,7 +17,6 @@ use lookin::core::app_types::{App, Tab};
 use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
 use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_page};
 use lookin::preview::preview_sync::*;
-use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -100,19 +99,19 @@ fn vvalue(f: &Fixture) -> f64 {
 }
 
 /// The buffer line at height fraction of the preview (0: its top)
-fn line_at_y(f: &Fixture, fraction: f64, top: bool) -> c_int {
+fn line_at_y(f: &Fixture, fraction: f64, top: bool) -> i32 {
     let visible = f.view.visible_rect();
-    let y = visible.y() + if top { 1 } else { (visible.height() as f64 * fraction) as c_int };
+    let y = visible.y() + if top { 1 } else { (visible.height() as f64 * fraction) as i32 };
     f.view.line_at_y(y).0.line()
 }
 
 /// The buffer line at the top of the preview
-fn top_line(f: &Fixture) -> c_int {
+fn top_line(f: &Fixture) -> i32 {
     line_at_y(f, 0.0, true)
 }
 
 /// The buffer line at height fraction of the preview
-fn line_at(f: &Fixture, fraction: f64) -> c_int {
+fn line_at(f: &Fixture, fraction: f64) -> i32 {
     line_at_y(f, fraction, false)
 }
 
@@ -142,7 +141,7 @@ fn set_text(f: &Fixture, text: &str) {
 }
 
 /// The preview built as the viewer does: text lines from first_line
-fn show(f: &Fixture, path: &str, text: &str, first_line: c_int, keep: bool) {
+fn show(f: &Fixture, path: &str, text: &str, first_line: i32, keep: bool) {
     preview_sync_loading(f.app, path.as_bytes());
     set_text(f, text);
     preview_sync_showing(f.app, path.as_bytes(), None, keep);
@@ -152,13 +151,13 @@ fn show(f: &Fixture, path: &str, text: &str, first_line: c_int, keep: bool) {
     settle(f);
 }
 
-fn scroll_to_line(f: &Fixture, line: c_int) {
+fn scroll_to_line(f: &Fixture, line: i32) {
     let it = f.app.buffer.get().unwrap().iter_at_line(line).unwrap();
     vadj(f).set_value(f.view.line_yrange(&it).0 as f64);
     settle(f);
 }
 
-fn goto_line(app: App, path: Option<&str>, line: c_int) {
+fn goto_line(app: App, path: Option<&str>, line: i32) {
     preview_sync_goto_line(app, path.map(str::as_bytes), line);
 }
 
@@ -274,7 +273,7 @@ fn goto() {
     teardown(f);
 }
 
-fn place_cursor(f: &Fixture, line: c_int, scroll: Option<f64>) {
+fn place_cursor(f: &Fixture, line: i32, scroll: Option<f64>) {
     let mut it = f.ebuf.iter_at_line(line).unwrap();
     if let Some(yalign) = scroll {
         editor_view(f).scroll_to_iter(&mut it, 0.0, true, 0.0, yalign);

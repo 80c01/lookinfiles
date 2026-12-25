@@ -7,7 +7,6 @@ use lookin::core::nav_keys::NavPrefix;
 use lookin::core::nav_keys::NavStyle;
 use lookin::core::nav_keys::SearchKey;
 use lookin::core::nav_keys::{nav_keys_ctrl_x, nav_keys_lookup, nav_keys_search_lookup};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "nav_keys",
@@ -27,19 +26,19 @@ pub const SUITE: Suite = Suite {
 
 // NavStyle, NavPrefix, NavAction, NavSearchKey (explorer/nav_keys.rs)
 
-fn lk(style: NavStyle, prefix: NavPrefix, keyval: c_int, state: u32, next: Option<&mut NavPrefix>) -> NavAction {
+fn lk(style: NavStyle, prefix: NavPrefix, keyval: i32, state: u32, next: Option<&mut NavPrefix>) -> NavAction {
     nav_keys_lookup(style, prefix, keyval as u32, state, next)
 }
 
-fn look(style: NavStyle, keyval: c_int, state: u32) -> NavAction {
+fn look(style: NavStyle, keyval: i32, state: u32) -> NavAction {
     lk(style, NavPrefix::None, keyval, state, None)
 }
 
-fn sk(style: NavStyle, keyval: c_int, state: u32) -> SearchKey {
+fn sk(style: NavStyle, keyval: i32, state: u32) -> SearchKey {
     nav_keys_search_lookup(style, keyval as u32, state)
 }
 
-fn cx(keyval: c_int, state: u32) -> NavAction {
+fn cx(keyval: i32, state: u32) -> NavAction {
     nav_keys_ctrl_x(keyval as u32, state)
 }
 

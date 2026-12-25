@@ -22,13 +22,12 @@ use crate::office::slide_render::PathOp;
 use crate::office::slide_render::{slide_deck_preview, Slide, SlideDeck, SlidePathStep, SlideShape};
 use crate::preview::preview_doc::OwnedDoc;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 
 const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_PICTURE: usize = 16 * 1024 * 1024;
 const MAX_SLIDES: u32 = 2000;
 const MAX_SHAPES: u32 = 4000;
-const MAX_GROUP_DEPTH: c_int = 32;
+const MAX_GROUP_DEPTH: i32 = 32;
 const MAX_EQUATIONS: u32 = 512;
 const CM: f64 = 72.0 / 2.54;
 const DEFAULT_FILL: u32 = 0x729FCF; // LibreOffice's default shape colours
@@ -41,9 +40,9 @@ struct Reader<'a> {
     deck: SlideDeck,
     pictures: HashMap<Vec<u8>, Option<::glib::Bytes>>, // href -> data (None: unreadable)
     decls: HashMap<Vec<u8>, Vec<u8>>,                  // "footer/name", "date-time/name", "header/name" -> text
-    picture_pages: c_uint,                             // pages whose pictures are read
+    picture_pages: u32,                                // pages whose pictures are read
     // Current page
-    page_index: c_uint,
+    page_index: u32,
     master_name: Option<&'a [u8]>,
     master: Option<&'a OdpNode>,
     in_master: bool,
@@ -690,7 +689,7 @@ const DRAWINGS: [&[u8]; 10] = [
     b"draw:caption",
 ];
 
-fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
+fn add_shape(r: &mut Reader, n: &OdpNode, depth: i32) {
     if r.slide.shapes.len() >= MAX_SHAPES as usize || n.name.is_none() {
         return;
     }
@@ -720,7 +719,7 @@ fn add_shape(r: &mut Reader, n: &OdpNode, depth: c_int) {
     }
 }
 
-fn add_shapes(r: &mut Reader, parent: &OdpNode, depth: c_int) {
+fn add_shapes(r: &mut Reader, parent: &OdpNode, depth: i32) {
     for n in &parent.children {
         add_shape(r, n, depth);
     }
@@ -857,7 +856,7 @@ fn invalid(message: &[u8]) -> ::glib::Error {
     glib::io_error(::gio::IOErrorEnum::InvalidData, message)
 }
 
-fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Error> {
+fn read_deck(path: &[u8], picture_pages: u32) -> Result<SlideDeck, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     if !zip.has(b"content.xml") {
         return Err(invalid(tr("not an OpenDocument file (no content.xml)").to_bytes()));
@@ -912,7 +911,7 @@ fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Er
         if !page.is(b"draw:page") {
             continue;
         }
-        r.page_index = r.deck.slides.len() as c_uint;
+        r.page_index = r.deck.slides.len() as u32;
         let slide = read_page(&mut r, page);
         r.deck.slides.push(slide);
     }
@@ -921,7 +920,7 @@ fn read_deck(path: &[u8], picture_pages: c_uint) -> Result<SlideDeck, ::glib::Er
 
 /// The slides of a presentation file
 pub fn odp_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
-    read_deck(path, c_uint::MAX)
+    read_deck(path, u32::MAX)
 }
 
 /// The preview of a presentation file (size_text: the file's size, in the
@@ -932,10 +931,10 @@ pub fn odp_file_preview(
     name: &[u8],
     size_text: Option<&[u8]>,
     zoom: f64,
-    max_drawn: c_uint,
-) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+    max_drawn: u32,
+) -> Result<(OwnedDoc, u32), ::glib::Error> {
     let deck = read_deck(path, max_drawn)?;
-    let n = deck.slides.len() as c_uint;
+    let n = deck.slides.len() as u32;
     let mut subtitle = tr("OpenDocument presentation").into_bytes();
     subtitle.extend_from_slice(" · ".as_bytes());
     subtitle.extend(glib::printf_u(&ntr("%u slide", "%u slides", n as u64), &[n]));

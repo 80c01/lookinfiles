@@ -29,7 +29,7 @@ use lookin::search::deep_query::EntryFilter;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -178,7 +178,7 @@ fn search_and_wait(w: &World) {
     wait_end(w);
 }
 
-fn page_key(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn page_key(w: &World, keyval: i32, state: u32) -> bool {
     key(page(w), keyval, state)
 }
 
@@ -190,7 +190,7 @@ fn check(w: &World, n: usize) -> gtk4::CheckButton {
     nth(page(w), n)
 }
 
-fn drop_down_select(w: &World, n: usize, item: c_uint) {
+fn drop_down_select(w: &World, n: usize, item: u32) {
     nth::<gtk4::DropDown>(page(w), n).set_selected(item);
 }
 

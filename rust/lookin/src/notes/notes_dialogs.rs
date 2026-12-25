@@ -15,7 +15,7 @@ use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 use crate::widgets::dialog::APP_RESPONSE_CLOSE;
@@ -43,7 +43,7 @@ fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, ok_btn_text: O
 
 /// Present the dialog, then after (the focus), and wait until a response
 /// is chosen
-fn run(dlg: &AppDialog, after: impl FnOnce()) -> c_int {
+fn run(dlg: &AppDialog, after: impl FnOnce()) -> i32 {
     let main_loop = glib::MainLoop::new(None, false);
     let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
     let id = {
@@ -116,7 +116,7 @@ fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButto
         esc(&tr_text("File Preview:")),
         esc(disp_title),
         esc(&note_type_ext(t).to_string_lossy()),
-        esc(palette_color(PAL_FG_SUBTLE as c_int).as_str()),
+        esc(palette_color(PAL_FG_SUBTLE as i32).as_str()),
         esc(&note_type_name(t).to_string_lossy())
     );
     preview.set_markup(&markup);

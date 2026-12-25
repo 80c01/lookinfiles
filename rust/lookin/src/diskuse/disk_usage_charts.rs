@@ -20,7 +20,7 @@ use crate::widgets::histogram::{
 };
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 /// A translated text
@@ -70,28 +70,28 @@ fn fill(
     chart: &gtk4::Widget,
     node: &DiskNode,
     tallies: &[DiskTally],
-    name: fn(c_int) -> &'static CStr,
-    label: fn(c_int) -> &'static CStr,
+    name: fn(i32) -> &'static CStr,
+    label: fn(i32) -> &'static CStr,
     searchable: bool,
 ) {
     let groups = tallies.iter().enumerate().map(|(i, t)| {
-        let mut tip = crate::glib::cstring(&disk_group_tip(name(i as c_int), t, node.n_files, node.size));
+        let mut tip = crate::glib::cstring(&disk_group_tip(name(i as i32), t, node.n_files, node.size));
         if searchable && t.count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
         }
-        HistogramGroup { label: Some(label(i as c_int).to_owned()), tip: Some(tip), count: t.count, size: t.size }
+        HistogramGroup { label: Some(label(i as i32).to_owned()), tip: Some(tip), count: t.count, size: t.size }
     });
     histogram_show(chart, groups.collect());
 }
 
 /// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
-fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), group: c_int) -> (Option<CString>, Option<CString>) {
+fn criteria(f: fn(i32) -> (Option<String>, Option<String>), group: i32) -> (Option<CString>, Option<CString>) {
     let (a, b) = f(group);
     (a.map(|v| crate::glib::cstring(v.as_bytes())), b.map(|v| crate::glib::cstring(v.as_bytes())))
 }
 
 /// The files of a group of the folder shown, in the Deep Search tab
-fn search_group(c: &Charts, size: bool, group: c_uint) {
+fn search_group(c: &Charts, size: bool, group: u32) {
     let Some(search) = &c.search else { return };
     let Some(folder) = c.folder.borrow().clone() else { return };
     let n = folder.values();
@@ -100,7 +100,7 @@ fn search_group(c: &Charts, size: bool, group: c_uint) {
         return;
     }
     let folder = Some(crate::glib::cstring(&folder.path()));
-    let (a, b) = criteria(if size { disk_size_criteria } else { disk_age_criteria }, group as c_int);
+    let (a, b) = criteria(if size { disk_size_criteria } else { disk_age_criteria }, group as i32);
     search(if size {
         DeepSearchRequest { folder, min_size: a, max_size: b, ..Default::default() }
     } else {

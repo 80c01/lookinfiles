@@ -24,13 +24,13 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const HIGHLIGHT_KEY: &str = "code-highlight";
 const HIGHLIGHT_DELAY: Duration = Duration::from_millis(250);
-const HIGHLIGHT_MAX_CHARS: c_int = 2 * 1024 * 1024;
+const HIGHLIGHT_MAX_CHARS: i32 = 2 * 1024 * 1024;
 const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
 const PROVIDER: &CStr = c"documentHighlightProvider";
 
@@ -39,12 +39,12 @@ struct Highlight {
     tab: Weak<EditorTab>,
     buffer: TextBuffer,
     timer: Option<glib::SourceId>,
-    serial: c_uint, // of the latest lookup: older answers are dropped
-    request: i64,   // the server request running, or 0
-    shown: bool,    // the tag is applied
-    line: c_int,    // the word last looked up (byte indexes), line -1: none
-    start: c_int,
-    end: c_int,
+    serial: u32,  // of the latest lookup: older answers are dropped
+    request: i64, // the server request running, or 0
+    shown: bool,  // the tag is applied
+    line: i32,    // the word last looked up (byte indexes), line -1: none
+    start: i32,
+    end: i32,
     handlers: Vec<glib::SignalHandlerId>,           // on the buffer
     destroy_handler: Option<glib::SignalHandlerId>, // on the view
 }
@@ -110,7 +110,7 @@ fn highlight_words(buf: &TextBuffer, lang: CodeLang, word: &str) -> bool {
 }
 
 /// The iter at a byte index of line, clamped to the line; None past the end
-fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
+fn iter_at(buf: &TextBuffer, line: i32, index: i32) -> Option<TextIter> {
     if line >= buf.line_count() {
         return None;
     }
@@ -132,7 +132,7 @@ fn on_server_highlights(
     result: Option<&JsonValue>,
     utf8: bool,
     weak: &Weak<RefCell<Highlight>>,
-    serial: c_uint,
+    serial: u32,
     word: &str,
 ) {
     let Some(h) = weak.upgrade() else { return };
@@ -168,7 +168,7 @@ fn on_server_highlights(
 }
 
 /// The identifier at the cursor: (line, start, end, word)
-fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
+fn word_at_cursor(h: &Highlight) -> Option<(i32, i32, i32, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
     let tab = h.tab.upgrade()?;

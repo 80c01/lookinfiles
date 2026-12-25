@@ -21,7 +21,7 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCC
 use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
 const WSL: &str = "machine_wsl";
@@ -136,7 +136,7 @@ fn append_distro_row(parent: &RowObj, d: &Distro) {
     if d.is_default {
         text = g::printf_s(&tr("%s · default"), &text);
     }
-    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int);
+    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as i32);
     let text = glib::markup_escape_text(&String::from_utf8_lossy(&text));
     row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()), text));
 }
@@ -155,7 +155,7 @@ pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
     group.set_glyph("computer");
     group.set_badge(format!(
         "<span foreground=\"{}\">{}</span>",
-        palette_color(PAL_FG_FAINT as c_int).as_str(),
+        palette_color(PAL_FG_FAINT as i32).as_str(),
         distros.len()
     ));
     for d in &distros {

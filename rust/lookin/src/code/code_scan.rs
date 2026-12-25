@@ -8,7 +8,6 @@ use crate::code::code_symbol::{code_is_word_char, code_text_has_word, CodeSymbol
 use crate::glib;
 use gtk4::glib::{Regex, RegexCompileFlags, RegexMatchFlags};
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 /// Rule flag: only at column 0
 const RULE_TOP_ONLY: u32 = 1 << 0;
@@ -141,7 +140,7 @@ fn valid_bytes(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 
 /// Start and end of the group n when re matches line (-1 when the group
 /// took no part)
-fn match_name(re: &Regex, line: &[u8]) -> Option<(c_int, c_int)> {
+fn match_name(re: &Regex, line: &[u8]) -> Option<(i32, i32)> {
     let line = valid_bytes(line);
     let Ok(text) = std::str::from_utf8(&line) else { return None };
     let subject = gtk4::glib::GString::from(text);
@@ -191,18 +190,18 @@ fn is_control_word(s: &[u8]) -> bool {
     WORDS.contains(&s)
 }
 
-fn add(sink: &Sink, line: &[u8], line_no: c_int, s: usize, e: usize, kind: SymbolKind, decl: bool) {
+fn add(sink: &Sink, line: &[u8], line_no: i32, s: usize, e: usize, kind: SymbolKind, decl: bool) {
     if e <= s || is_control_word(&line[s..e]) {
         return;
     }
     if sink.only.is_some_and(|o| o != &line[s..e]) {
         return;
     }
-    sink.out.borrow_mut().push(CodeSymbol::new(&line[s..e], kind, decl, line_no, s as c_int, line));
+    sink.out.borrow_mut().push(CodeSymbol::new(&line[s..e], kind, decl, line_no, s as i32, line));
 }
 
 /// Makefile targets "a b: deps": each name, special and pattern targets excluded
-fn add_targets(sink: &Sink, line: &[u8], line_no: c_int, s: usize, e: usize) {
+fn add_targets(sink: &Sink, line: &[u8], line_no: i32, s: usize, e: usize) {
     let mut i = s;
     while i < e {
         while i < e && glib::is_space(line[i]) {
@@ -247,7 +246,7 @@ fn scan_lines_with(text: &[u8], lang: CodeLang, sink: &Sink, compiled: &[Option<
     let mut doc_quote: &[u8] = b""; // Python: the quotes that opened the docstring
     let mut block = Block::None;
     let mut block_indent = 0;
-    let mut line_no: c_int = 0;
+    let mut line_no: i32 = 0;
     let mut p = 0;
     while p < text.len() {
         let rest = &text[p..];
@@ -449,7 +448,7 @@ fn first_occurrence(
     name: &[u8],
     cursor_line: i64,
     cursor_column: i64,
-) -> Option<(c_int, c_int)> {
+) -> Option<(i32, i32)> {
     let mut l = first;
     while l <= last && l < lines.len() as i64 {
         let s = lines[l as usize];
@@ -458,7 +457,7 @@ fn first_occurrence(
             let at_cursor =
                 l == cursor_line && cursor_column >= col as i64 && cursor_column <= (col + name.len()) as i64;
             if !at_cursor {
-                return Some((l as c_int, col as c_int));
+                return Some((l as i32, col as i32));
             }
             from = col + name.len();
         }
@@ -473,9 +472,9 @@ pub fn code_scan_local_definition(
     text: &[u8],
     lang: CodeLang,
     name: &[u8],
-    cursor_line: c_int,
-    cursor_column: c_int,
-) -> Option<(c_int, c_int)> {
+    cursor_line: i32,
+    cursor_column: i32,
+) -> Option<(i32, i32)> {
     let name = glib::until_nul(name);
     if name.is_empty() {
         return None;
@@ -640,7 +639,7 @@ fn doc_comment(text: &[u8], lang: CodeLang, line: usize) -> Option<Vec<u8>> {
 }
 
 /// The comment block just above (or at) a line, its markers removed
-pub fn code_scan_doc_comment(text: &[u8], lang: CodeLang, line: c_int) -> Option<Vec<u8>> {
+pub fn code_scan_doc_comment(text: &[u8], lang: CodeLang, line: i32) -> Option<Vec<u8>> {
     if line < 0 {
         return None;
     }
@@ -649,11 +648,11 @@ pub fn code_scan_doc_comment(text: &[u8], lang: CodeLang, line: c_int) -> Option
 }
 
 /// The innermost call around index: (name start, name end, argument)
-fn call_at(line: &[u8], index: usize, lang: CodeLang) -> Option<(usize, usize, c_int)> {
+fn call_at(line: &[u8], index: usize, lang: CodeLang) -> Option<(usize, usize, i32)> {
     let mut in_string = false;
     let mut quote = 0u8;
     // Unclosed '(' '[' '{' with the commas seen at their level
-    let mut opens: Vec<(usize, c_int)> = Vec::new();
+    let mut opens: Vec<(usize, i32)> = Vec::new();
     let mut i = 0;
     while i < index {
         let c = line[i];
@@ -699,12 +698,12 @@ fn call_at(line: &[u8], index: usize, lang: CodeLang) -> Option<(usize, usize, c
 
 /// The innermost call around index in line: (name start, name end,
 /// argument)
-pub fn code_scan_call_at(line: &[u8], index: c_int, lang: CodeLang) -> Option<(c_int, c_int, c_int)> {
+pub fn code_scan_call_at(line: &[u8], index: i32, lang: CodeLang) -> Option<(i32, i32, i32)> {
     let index = (index as i64).clamp(0, line.len() as i64) as usize;
-    call_at(line, index, lang).map(|(s, e, a)| (s as c_int, e as c_int, a))
+    call_at(line, index, lang).map(|(s, e, a)| (s as i32, e as i32, a))
 }
 
-fn parameter_range(sig: &[u8], arg: c_int) -> Option<(usize, usize)> {
+fn parameter_range(sig: &[u8], arg: i32) -> Option<(usize, usize)> {
     let open = sig.iter().position(|&c| c == b'(')?;
     let mut depth = 0;
     let mut current = 0;
@@ -740,11 +739,11 @@ fn parameter_range(sig: &[u8], arg: c_int) -> Option<(usize, usize)> {
 }
 
 /// The byte range of parameter arg in a signature
-pub fn code_scan_parameter_range(signature: &[u8], arg: c_int) -> Option<(c_int, c_int)> {
+pub fn code_scan_parameter_range(signature: &[u8], arg: i32) -> Option<(i32, i32)> {
     if arg < 0 {
         return None;
     }
-    parameter_range(glib::until_nul(signature), arg).map(|(a, b)| (a as c_int, b as c_int))
+    parameter_range(glib::until_nul(signature), arg).map(|(a, b)| (a as i32, b as i32))
 }
 
 #[cfg(test)]

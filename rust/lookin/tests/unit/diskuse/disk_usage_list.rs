@@ -25,7 +25,7 @@ use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use lookin::core::view_modes::EditorMode;
 use lookin::diskuse::disk_usage_list::*;
 use std::cell::RefCell;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -106,7 +106,7 @@ fn clear(list: &Widget) {
     disk_usage_list_clear(list);
 }
 
-fn position_of(view: &Widget, name: &str) -> c_uint {
+fn position_of(view: &Widget, name: &str) -> u32 {
     let m = model_of(view);
     let found = (0..m.n_items()).find(|&i| {
         m.set_selected(i);
@@ -183,7 +183,7 @@ fn show_progress(list: &Widget, snap: &DiskScanSnapshot) {
     disk_usage_list_show_progress(list, c"/r", snap);
 }
 
-fn activate(view: &Widget, pos: c_uint) {
+fn activate(view: &Widget, pos: u32) {
     view.emit_by_name::<()>("activate", &[&pos]);
 }
 

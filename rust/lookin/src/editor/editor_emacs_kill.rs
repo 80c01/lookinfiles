@@ -11,7 +11,6 @@ use gtk4::prelude::*;
 use gtk4::{TextIter, TextMark};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 const RING_MAX: usize = 60;
@@ -31,7 +30,7 @@ thread_local! {
 /// Where the last kill or yank of a tab was
 #[derive(Default)]
 struct Place {
-    kill: Option<(c_int, c_int)>, // point and the size of the text after it
+    kill: Option<(i32, i32)>, // point and the size of the text after it
     yank: Option<(TextMark, TextMark)>,
 }
 
@@ -166,7 +165,7 @@ fn insert_yank(tab: &Tab, text: &str) {
 
 /// C-y: the last kill, or what another program put on the clipboard since;
 /// nth: the one that many kills before (from 1)
-pub fn yank(tab: &Tab, nth: c_int) {
+pub fn yank(tab: &Tab, nth: i32) {
     let Some(view) = tab_view(tab) else { return };
     let clipboard = view.clipboard();
     let content = clipboard.content();
@@ -192,7 +191,7 @@ pub fn yank(tab: &Tab, nth: c_int) {
 }
 
 /// Insert the kill that many before the one yanked last
-fn yank_ring(tab: &Tab, by: c_int) {
+fn yank_ring(tab: &Tab, by: i32) {
     let text = RING.with(|r| {
         let mut r = r.borrow_mut();
         let n = r.texts.len();
@@ -208,7 +207,7 @@ fn yank_ring(tab: &Tab, by: c_int) {
 }
 
 /// M-y: the kill before, in place of the one just yanked
-pub fn yank_pop(tab: &Tab, by: c_int) {
+pub fn yank_pop(tab: &Tab, by: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let yanked = place(tab, |p| p.yank.clone()).filter(|_| last_command(tab) == Command::Yank);
     let Some((start, end)) = yanked else { return emacs_echo(tab, "Previous command was not a yank") };

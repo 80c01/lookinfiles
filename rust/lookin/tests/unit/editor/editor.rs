@@ -39,7 +39,6 @@ use lookin::preview::preview_state::{self, *};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -332,8 +331,8 @@ fn assert_text(b: &TextBuffer, expected: &str) {
     assert_eq!(text_of(b), expected);
 }
 
-fn page_of(nb: &Notebook, t: &Tab) -> c_int {
-    nb.page_num(&slot(&t.container)).map_or(-1, |n| n as c_int)
+fn page_of(nb: &Notebook, t: &Tab) -> i32 {
+    nb.page_num(&slot(&t.container)).map_or(-1, |n| n as i32)
 }
 
 fn set_text(b: &TextBuffer, text: &str) {
@@ -353,7 +352,7 @@ fn open_dedicated(app: App, name: &str, full: Option<&str>, keep: Option<&Entry>
     lookin::editor::editor::open_dedicated(app, Some(name.as_bytes()), full.map(str::as_bytes), keep)
 }
 
-fn open_at_path(app: App, path: &str, line: c_int, index: c_int) -> Option<Tab> {
+fn open_at_path(app: App, path: &str, line: i32, index: i32) -> Option<Tab> {
     editor_goto(app, path.as_bytes(), line, index)
 }
 
@@ -361,11 +360,11 @@ fn last_tab(app: App) -> Tab {
     list_tabs(&app.editors).last().unwrap().clone()
 }
 
-fn cur_page(nb: &Notebook) -> c_int {
-    nb.current_page().map_or(-1, |n| n as c_int)
+fn cur_page(nb: &Notebook) -> i32 {
+    nb.current_page().map_or(-1, |n| n as i32)
 }
 
-fn set_page(nb: &Notebook, i: c_int) {
+fn set_page(nb: &Notebook, i: i32) {
     nb.set_current_page(Some(i as u32));
 }
 

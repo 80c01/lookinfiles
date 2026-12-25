@@ -28,7 +28,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -86,7 +86,7 @@ const NOTICE_SECONDS: u32 = 8;
 
 thread_local! {
     static NOTICE_TIMEOUT: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
-    static NOTICE_SHOWN_SERIAL: std::cell::Cell<c_uint> = const { std::cell::Cell::new(0) };
+    static NOTICE_SHOWN_SERIAL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static GIT_BRANCHES_POPOVER: RefCell<Option<gtk::Popover>> = const { RefCell::new(None) };
 }
 

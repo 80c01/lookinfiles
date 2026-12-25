@@ -4,13 +4,12 @@
 #![forbid(unsafe_code)]
 
 use gtk4::glib::{GStr, MatchInfo, Regex, RegexCompileFlags, RegexMatchFlags};
-use std::ffi::c_int;
 
 /// A match, in characters
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Match {
-    pub start: c_int,
-    pub end: c_int,
+    pub start: i32,
+    pub end: i32,
     /// \& and \1 to \9 (None: a group that took no part)
     pub groups: Vec<Option<String>>,
 }
@@ -258,15 +257,15 @@ pub fn compile(pattern: &str) -> Result<Regex, String> {
 struct Offsets<'a> {
     text: &'a str,
     byte: usize,
-    chars: c_int,
+    chars: i32,
 }
 
 impl Offsets<'_> {
-    fn at(&mut self, byte: usize) -> c_int {
+    fn at(&mut self, byte: usize) -> i32 {
         if byte < self.byte {
             (self.byte, self.chars) = (0, 0); // a match in a lookbehind
         }
-        self.chars += self.text[self.byte..byte].chars().count() as c_int;
+        self.chars += self.text[self.byte..byte].chars().count() as i32;
         self.byte = byte;
         self.chars
     }
@@ -287,11 +286,11 @@ fn found(info: &MatchInfo, offsets: &mut Offsets) -> Option<Match> {
 
 /// Call each with the matches from a character on, until it says false.
 /// cut: the text goes on after its end, which is then no end of line
-pub fn matches(re: &Regex, text: &GStr, from: c_int, cut: bool, mut each: impl FnMut(Match) -> bool) {
+pub fn matches(re: &Regex, text: &GStr, from: i32, cut: bool, mut each: impl FnMut(Match) -> bool) {
     let s = text.as_str();
     let Some(byte) = s.char_indices().map(|(i, _)| i).chain([s.len()]).nth(from.max(0) as usize) else { return };
     let flags = if cut { RegexMatchFlags::NOTEOL } else { RegexMatchFlags::DEFAULT };
-    let Ok(info) = re.match_full(text, byte as c_int, flags) else { return };
+    let Ok(info) = re.match_full(text, byte as i32, flags) else { return };
     let mut offsets = Offsets { text: s, byte: 0, chars: 0 };
     while info.matches() {
         let Some(m) = found(&info, &mut offsets) else { return };

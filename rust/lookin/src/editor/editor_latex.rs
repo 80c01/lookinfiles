@@ -25,7 +25,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -493,16 +492,16 @@ fn dialog_ask(tab: &Tab, env: bool) {
 // Keys
 // ---------------------------------------------------------------------------
 
-fn is_enter(keyval: c_uint, state: c_uint) -> bool {
-    (keyval == gdk::GDK_KEY_Return as c_uint || keyval == gdk::GDK_KEY_KP_Enter as c_uint)
+fn is_enter(keyval: u32, state: u32) -> bool {
+    (keyval == gdk::GDK_KEY_Return as u32 || keyval == gdk::GDK_KEY_KP_Enter as u32)
         && state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) == 0
 }
 
-fn is_letter(keyval: c_uint, lower: c_int) -> bool {
-    to_lower(keyval) == lower as c_uint
+fn is_letter(keyval: u32, lower: i32) -> bool {
+    to_lower(keyval) == lower as u32
 }
 
-fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn notepad_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
@@ -529,14 +528,14 @@ fn notepad_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         wrap_command(tab, if is_letter(keyval, gdk::GDK_KEY_b) { b"textbf" } else { b"textit" });
         return true;
     }
-    if ctrl && shift && !alt && (keyval == gdk::GDK_KEY_backslash as c_uint || keyval == gdk::GDK_KEY_bar as c_uint) {
+    if ctrl && shift && !alt && (keyval == gdk::GDK_KEY_backslash as u32 || keyval == gdk::GDK_KEY_bar as u32) {
         go_to(tab, GoTo::Match);
         return true;
     }
     false
 }
 
-fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn emacs_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if with_state(tab, |s| s.emacs_prefix != EMACS_PREFIX_NONE || s.emacs_mini_mode != EMACS_MINI_NONE) != Some(false) {
@@ -557,9 +556,9 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
             wait_for(LatexPrefix::CtrlCF);
             mode_message(tab, c"C-c C-f-");
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as c_uint {
+        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as u32 {
             close_env(tab);
-        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
+        } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as u32 {
             editor_fold_emacs_prefix(tab); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
             mode_message(tab, c"Quit");
@@ -607,7 +606,7 @@ fn emacs_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     false
 }
 
-fn is_modifier(keyval: c_uint) -> bool {
+fn is_modifier(keyval: u32) -> bool {
     [
         gdk::GDK_KEY_Control_L,
         gdk::GDK_KEY_Control_R,
@@ -623,11 +622,11 @@ fn is_modifier(keyval: c_uint) -> bool {
         gdk::GDK_KEY_Caps_Lock,
     ]
     .iter()
-    .any(|&k| k as c_uint == keyval)
+    .any(|&k| k as u32 == keyval)
 }
 
 /// LaTeX keys of the tab (false: not one, left to the mode)
-pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn editor_latex_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_none() || !tab.buffer.is_set() {
         return false;
     }

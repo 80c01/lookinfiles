@@ -41,7 +41,6 @@ use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
 use lookin::terminal::terminal::{terminal_workspace_hidden, terminal_workspace_init};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -363,13 +362,13 @@ fn files_text(files: &[Vec<u8>]) -> String {
 }
 
 /// editor_session_capture() into list: the two trees
-fn capture_into(app: App, ws: c_int, list: &mut Vec<Vec<u8>>) -> (Option<String>, Option<String>) {
+fn capture_into(app: App, ws: i32, list: &mut Vec<Vec<u8>>) -> (Option<String>, Option<String>) {
     let (p, e) = editor_session_capture(app, ws, list);
     let text = |t: Option<Vec<u8>>| t.map(|t| String::from_utf8(t).unwrap());
     (text(p), text(e))
 }
 
-fn capture(app: App, ws: c_int, files: &str, preview: Option<&str>, editor: Option<&str>) {
+fn capture(app: App, ws: i32, files: &str, preview: Option<&str>, editor: Option<&str>) {
     let mut list = Vec::new();
     let (p, e) = capture_into(app, ws, &mut list);
     assert_eq!(files_text(&list), files);

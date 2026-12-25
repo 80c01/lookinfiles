@@ -11,7 +11,7 @@ use crate::tasks::task_def::TaskDef;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,7 +28,7 @@ pub enum TaskRemoteEvent<'a> {
     Ready(&'a [u8]),
     Output(&'a [u8]),
     /// The exit status and why it did not run, if it did not; the last call
-    Done(c_int, Option<&'a [u8]>),
+    Done(i32, Option<&'a [u8]>),
 }
 
 type Handler = Rc<dyn Fn(TaskRemoteEvent<'_>)>;
@@ -48,7 +48,7 @@ fn take_handler(id: u64) -> Option<Handler> {
 /// The process and its number on the machine (0: not known yet)
 struct Running {
     proc: Option<Stopper>,
-    pid: c_int,
+    pid: i32,
 }
 
 /// A task run on a machine: killed, and its handler dropped, when this is
@@ -98,11 +98,11 @@ pub fn task_remote_command_line(def: &TaskDef) -> Vec<u8> {
 }
 
 /// The process number of the first line of output, 0 when it is not one
-pub fn task_remote_parse_pid(line: &[u8]) -> c_int {
+pub fn task_remote_parse_pid(line: &[u8]) -> i32 {
     let Some(rest) = line.strip_prefix(PID_MARK) else { return 0 };
     let pid = glib::ascii_strtoll(rest).0;
-    if pid > 0 && pid < c_int::MAX as i64 {
-        pid as c_int
+    if pid > 0 && pid < i32::MAX as i64 {
+        pid as i32
     } else {
         0
     }
@@ -147,7 +147,7 @@ pub fn task_remote_map_path(remote_root: &[u8], mount: &[u8], path: &[u8]) -> Op
 enum Event {
     Ready(Vec<u8>),
     Output(Vec<u8>),
-    Done(c_int, Option<Vec<u8>>),
+    Done(i32, Option<Vec<u8>>),
 }
 
 /// An event of task id, on the main thread

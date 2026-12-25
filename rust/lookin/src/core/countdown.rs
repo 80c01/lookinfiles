@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use gtk4::glib::{DateTime, TimeZone};
-use std::ffi::c_int;
 
 pub const SECOND: i64 = 1_000_000;
 const HALF_SECOND: i64 = SECOND / 2;
@@ -151,7 +150,7 @@ fn strip_meridiem(text: &mut Vec<u8>) -> i32 {
 }
 
 /// A time of day typed by the user, or None
-pub fn parse_time(text: &[u8]) -> Option<(c_int, c_int)> {
+pub fn parse_time(text: &[u8]) -> Option<(i32, i32)> {
     let start = text.iter().position(|&c| !crate::glib::is_space(c)).unwrap_or(text.len());
     let end = text.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     let mut copy = text[start..end.max(start)].to_vec();
@@ -233,7 +232,7 @@ pub fn next_change(left: i64, blink: bool) -> i64 {
 
 /// The next hour:minute in the time zone tz after now (today, tomorrow
 /// or the day after), now plus a day when none is found
-pub fn until(tz: &TimeZone, hour: c_int, minute: c_int, now: i64) -> i64 {
+pub fn until(tz: &TimeZone, hour: i32, minute: i32, now: i64) -> i64 {
     let fallback = now + 24 * 3600 * SECOND;
     let Ok(local) = DateTime::from_unix_utc(now.div_euclid(SECOND)).and_then(|utc| utc.to_timezone(tz)) else {
         return fallback;

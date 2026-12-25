@@ -10,7 +10,6 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// The text of a translated message
@@ -19,12 +18,12 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The number of workspaces (`app` the application)
-fn num_workspaces(app: App) -> c_int {
+fn num_workspaces(app: App) -> i32 {
     app.num_workspaces.get()
 }
 
 /// Run an item's action: Save as Bookmark (save) or Close Workspace
-fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(App, c_int)) {
+fn run_action(app: App, idx: i32, save: bool, close: &dyn Fn(App, i32)) {
     if idx >= num_workspaces(app) {
         return;
     }
@@ -79,8 +78,8 @@ pub fn workspace_menu_popup(
     map: &impl IsA<gtk4::Widget>,
     x: f64,
     y: f64,
-    idx: c_int,
-    close: impl Fn(App, c_int) + 'static,
+    idx: i32,
+    close: impl Fn(App, i32) + 'static,
 ) {
     if idx < 0 || idx >= num_workspaces(app) {
         return;
@@ -90,11 +89,11 @@ pub fn workspace_menu_popup(
     popover.set_parent(map);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let close: Rc<dyn Fn(App, c_int)> = Rc::new(close);
+    let close: Rc<dyn Fn(App, i32)> = Rc::new(close);
     let c = close.clone();
     add_item(&bx, &popover, &tr_text("Save as Bookmark…"), None, true, move || run_action(app, idx, true, &*c));
     let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);

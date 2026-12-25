@@ -22,7 +22,7 @@ use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_filter::FilterMode;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -35,9 +35,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // DiskAge, DiskSizeGroup (disk_scan.rs)
-const DISK_AGE_DAY: c_int = 0;
-const DISK_SIZE_EMPTY: c_int = 0;
-const DISK_SIZE_1M: c_int = 5;
+const DISK_AGE_DAY: i32 = 0;
+const DISK_SIZE_EMPTY: i32 = 0;
+const DISK_SIZE_1M: i32 = 5;
 // GitFilterMode (git_filter.rs)
 
 thread_local! {
@@ -158,7 +158,7 @@ fn new_scan(root: &Path) -> DiskScan {
 }
 
 /// The criteria of f as two strings (None: no criterion)
-fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), v: c_int) -> (Option<String>, Option<String>) {
+fn criteria(f: fn(i32) -> (Option<String>, Option<String>), v: i32) -> (Option<String>, Option<String>) {
     f(v)
 }
 

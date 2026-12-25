@@ -6,7 +6,7 @@
 use crate::gettext::tr;
 use crate::glib::{self, cstring};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_int, CString};
+use std::ffi::CString;
 
 /// Ok(the pattern has the groups file and line), Err(why it is no regular
 /// expression); g_regex_new() itself, as the pattern may be any bytes
@@ -27,9 +27,9 @@ enum Value {
 struct Parser<'a> {
     t: &'a [u8],
     p: usize,
-    line: c_int,
+    line: i32,
     /// The first error: its line and what is wrong
-    error: Option<(c_int, CString)>,
+    error: Option<(i32, CString)>,
 }
 
 /// A printf of C with string arguments
@@ -249,7 +249,7 @@ impl Parser<'_> {
 #[derive(Default)]
 struct TaskTable {
     /// Of its [[task]]
-    line: c_int,
+    line: i32,
     name: Option<Vec<u8>>,
     command: Option<Vec<u8>>,
     args: Option<Vec<Vec<u8>>>,

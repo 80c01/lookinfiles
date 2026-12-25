@@ -26,7 +26,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 const WHEEL_KEY: &str = "lookin-disk-usage-wheel";
@@ -207,7 +207,7 @@ fn other_text(a: &Arc) -> String {
 /// text centred on (x, y), cut to width
 fn draw_centred(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, width: f64, role: usize) {
     layout.set_text(text);
-    layout.set_width((f64::max(width, 1.0) * PANGO_SCALE) as c_int);
+    layout.set_width((f64::max(width, 1.0) * PANGO_SCALE) as i32);
     let (_, th) = layout.pixel_size();
     set_color(cr, role, 1.0);
     cr.move_to(x - width / 2.0, y - th as f64 / 2.0);
@@ -224,7 +224,7 @@ fn draw_hole(cr: &cairo::Context, layout: &pango::Layout, f: &SunburstFrame, nod
     draw_centred(cr, layout, &gtk4::glib::format_size(node.size), f.cx, f.cy + 8.0, width, PAL_FG_MUTED);
 }
 
-fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_int, w: &mut Wheel) {
+fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: i32, height: i32, w: &mut Wheel) {
     set_color(cr, PAL_BG_VIEW, 1.0);
     let _ = cr.paint();
     let layout = area.create_pango_layout(None);
@@ -236,7 +236,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
         layout.set_alignment(pango::Alignment::Left);
         let text = if w.folder.is_none() { tr("The wheel comes once the folder is read") } else { tr("(empty)") };
         layout.set_text(&text.to_string_lossy());
-        layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as c_int);
+        layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as i32);
         set_color(cr, PAL_FG_SUBTLE, 1.0);
         cr.move_to(12.0, 10.0);
         pangocairo::functions::show_layout(cr, &layout);
@@ -294,7 +294,7 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
     if ring < 0 {
         return (None, true);
     }
-    let found = w.arcs.iter().find(|a| a.ring as c_int == ring && angle >= a.a0 && angle < a.a1).cloned();
+    let found = w.arcs.iter().find(|a| a.ring as i32 == ring && angle >= a.a0 && angle < a.a1).cloned();
     (found, false)
 }
 
@@ -311,7 +311,7 @@ fn has_parent(w: &Wheel) -> bool {
     w.folder.as_ref().is_some_and(|f| f.parent().is_some())
 }
 
-fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
+fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: i32, y: i32, tooltip: &gtk4::Tooltip) -> bool {
     let (a, hole) = arc_at(w, area, x as f64, y as f64);
     if hole && has_parent(w) {
         tooltip.set_text(Some(&tr("Parent Folder").to_string_lossy()));
@@ -327,7 +327,7 @@ fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, toolti
     true
 }
 
-fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: i32, x: f64, y: f64) {
     let h = &st.handlers;
     let ((a, hole), parent, folder) = {
         let w = st.wheel.borrow();

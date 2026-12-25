@@ -2,8 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
-
 /// How the view scrolls around the cursor
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScrollCursor {
@@ -41,7 +39,7 @@ pub trait VimHost {
         false
     }
     /// The cursor of that command line goes back n characters
-    fn cmdline_left(&self, _n: c_int) {}
+    fn cmdline_left(&self, _n: i32) {}
     /// Keys that may start a mapping wait (or no longer): call
     /// vim_engine_map::map_timeout() after 'timeoutlen'
     fn map_wait(&self, _on: bool) {}
@@ -53,13 +51,13 @@ pub trait VimHost {
     }
     /// Write the lines l1 to l2 (from 0), a part of the text, into the file
     /// name (empty: none given); the error message
-    fn write_lines(&self, _l1: c_int, _l2: c_int, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, _l1: i32, _l2: i32, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
         Err(b"E492: Not an editor command".to_vec())
     }
     /// Scroll the view (VIM_SCROLL_*; lines for ScrollCursor::Lines)
-    fn scroll(&self, _how: ScrollCursor, _lines: c_int) {}
+    fn scroll(&self, _how: ScrollCursor, _lines: i32) {}
     /// The first and last lines on screen (None: unknown)
-    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+    fn visible_lines(&self) -> Option<(i32, i32)> {
         None
     }
     /// Put text on the system clipboard
@@ -93,7 +91,7 @@ pub trait VimHost {
         false
     }
     /// Select the syntax node around the selection (grow) or back (an / in)
-    fn select_node(&self, _grow: bool, _count: c_int) -> bool {
+    fn select_node(&self, _grow: bool, _count: i32) -> bool {
         false
     }
     /// Go to the implementations (or the type definition) (gi gy)
@@ -101,7 +99,7 @@ pub trait VimHost {
         false
     }
     /// Show a file at a line (byte index), for a mark set in it
-    fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
+    fn jump_file(&self, _path: &[u8], _line: i32, _index: i32) -> bool {
         false
     }
     /// Open the completion list of the language at the cursor (Ctrl+X Ctrl+O)
@@ -110,7 +108,7 @@ pub trait VimHost {
     }
     /// Open a file named in the text, from the folder of this one; at a line
     /// (from 1), else where its tab is. false: not found
-    fn open_file(&self, _name: &[u8], _line: Option<c_int>) -> bool {
+    fn open_file(&self, _name: &[u8], _line: Option<i32>) -> bool {
         false
     }
     /// Lines commented, or uncommented when all are (None: the comments of the

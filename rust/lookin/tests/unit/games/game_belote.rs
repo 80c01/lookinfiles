@@ -13,7 +13,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_belote::game_belote_create_tab;
 use lookin::games::game_rand::game_srand;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -64,7 +63,7 @@ fn world_free(w: World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, key: c_int, state: u32) -> bool {
+fn press(w: &World, key: i32, state: u32) -> bool {
     key_to(&w.keys, key, state)
 }
 

@@ -16,12 +16,11 @@ use crate::preview::preview_table::preview_table_changing;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 const SYNC_MARK: &str = "preview-sync";
 /// Frames the view is kept on the line while the new preview is laid out
-const SETTLE_FRAMES: c_int = 60;
+const SETTLE_FRAMES: i32 = 60;
 /// Height in the view of a line asked for (preview_sync_goto_line())
 const GOTO_ALIGN: f64 = 0.3;
 
@@ -29,21 +28,21 @@ struct PreviewSync {
     /// File in the preview
     path: RefCell<Option<Vec<u8>>>,
     /// Its page (mailbox messages)
-    page: Cell<c_uint>,
+    page: Cell<u32>,
     /// MdSource of a rendered document, or None
     sources: RefCell<Option<Vec<MdSource>>>,
     /// Text shown line by line from this buffer line, or -1
-    first_line: Cell<c_int>,
+    first_line: Cell<i32>,
     /// The view goes back to a line once shown
     keep: Cell<bool>,
     /// The place below is kept for the next preview of path
     restore: Cell<bool>,
     /// Source line at the top of the view, or -1
-    restore_line: Cell<c_int>,
+    restore_line: Cell<i32>,
     /// Else the offset at the top
-    restore_offset: Cell<c_int>,
+    restore_offset: Cell<i32>,
     /// Pixels from the top of that line to the top of the view
-    restore_delta: Cell<c_int>,
+    restore_delta: Cell<i32>,
     /// Scroll once the new preview is in the buffer
     idle: RefCell<Option<glib::SourceId>>,
     /// Or at the next frame, if it comes first
@@ -56,14 +55,14 @@ struct PreviewSync {
     /// Height of the line in the view
     settle_align: Cell<f64>,
     /// Or pixels of it above the top of the view (-1: align)
-    settle_delta: Cell<c_int>,
+    settle_delta: Cell<i32>,
     /// Document height at the last frame
     settle_upper: Cell<f64>,
     /// Frames left, and frames with the height unchanged
-    settle_frames: Cell<c_int>,
-    settle_stable: Cell<c_int>,
+    settle_frames: Cell<i32>,
+    settle_stable: Cell<i32>,
     /// Offset last scrolled to for the editor's cursor
-    synced_offset: Cell<c_int>,
+    synced_offset: Cell<i32>,
     /// Editor buffer of path whose cursor is followed
     tracked: RefCell<Option<(glib::WeakRef<gtk4::TextBuffer>, glib::SignalHandlerId)>>,
     /// Window whose focus is watched
@@ -71,7 +70,7 @@ struct PreviewSync {
     /// The next load of this file opens on goto_line
     goto_path: RefCell<Option<Vec<u8>>>,
     /// Source line, -1: none
-    goto_line: Cell<c_int>,
+    goto_line: Cell<i32>,
     /// The load under way opens on goto_line
     goto_load: Cell<bool>,
     /// Scroll there once the preview is in the buffer
@@ -157,17 +156,17 @@ fn buffer(app: App) -> gtk4::TextBuffer {
 }
 
 /// The iterator at offset, at line, as GTK clamps them
-fn iter_at_offset(buffer: &gtk4::TextBuffer, offset: c_int) -> gtk4::TextIter {
+fn iter_at_offset(buffer: &gtk4::TextBuffer, offset: i32) -> gtk4::TextIter {
     buffer.iter_at_offset(offset)
 }
 
-fn iter_at_line(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
+fn iter_at_line(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextIter {
     // A line past the end: the end of the buffer
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
 /// Offset in the preview of source line line, -1 if the preview has no lines
-fn line_offset(app: App, s: &PreviewSync, line: c_int) -> c_int {
+fn line_offset(app: App, s: &PreviewSync, line: i32) -> i32 {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
@@ -178,7 +177,7 @@ fn line_offset(app: App, s: &PreviewSync, line: c_int) -> c_int {
 }
 
 /// Source line at offset of the preview, -1 if the preview has no lines
-fn offset_line(app: App, s: &PreviewSync, offset: c_int) -> c_int {
+fn offset_line(app: App, s: &PreviewSync, offset: i32) -> i32 {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
@@ -191,7 +190,7 @@ fn offset_line(app: App, s: &PreviewSync, offset: c_int) -> c_int {
 /// Scroll the view to the mark at once, with the heights of the lines known
 /// now: at height align, or the top of its line delta pixels above the top
 /// of the view when delta >= 0
-fn place_view(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: c_int) {
+fn place_view(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: i32) {
     let Some(vadj) = view.vadjustment() else { return };
     let iter = view.buffer().iter_at_mark(mark);
     let visible = view.visible_rect();
@@ -224,7 +223,7 @@ fn place_view(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: c
 /// gtk_text_view_scroll_to_mark() for a place kept: done later, once the
 /// lines are laid out, it would put the text of the line at the top, not
 /// its margin above.
-fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: c_int) {
+fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64, delta: i32) {
     if delta >= 0 {
         place_view(view, mark, align, delta);
     } else {
@@ -235,7 +234,7 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 /// Show offset of the preview at height align of the view (0: top, 1:
 /// bottom), or delta pixels of its line above the top of the view when
 /// delta >= 0
-fn scroll_to(app: App, offset: c_int, align: f64, delta: c_int) {
+fn scroll_to(app: App, offset: i32, align: f64, delta: i32) {
     if !app.buffer.is_set() || !app.text_view.is_set() {
         return;
     }
@@ -299,7 +298,7 @@ fn settle_stop(s: &PreviewSync) {
 }
 
 /// scroll_to() on a preview just put in the buffer
-fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
+fn scroll_settled(app: App, s: &PreviewSync, offset: i32, align: f64, delta: i32) {
     if !app.buffer.is_set() || !app.text_view.is_set() {
         return;
     }
@@ -496,7 +495,7 @@ fn scroll_when_shown(app: App) {
 
 /// The next preview of path (the load that follows) opens on its source
 /// line line (0-based), a third down the view; line -1: none asked for
-pub fn preview_sync_goto_line(app: App, path: Option<&[u8]>, line: c_int) {
+pub fn preview_sync_goto_line(app: App, path: Option<&[u8]>, line: i32) {
     let s = sync_get(app);
     let s = &*s;
     let goto = path.filter(|_| line >= 0).map(<[u8]>::to_vec);
@@ -602,7 +601,7 @@ pub fn preview_sync_showing(app: App, path: &[u8], md: Option<&MdOut>, keep: boo
 
 /// The preview shows the file as text, line by line from buffer line
 /// first_line
-pub fn preview_sync_text_lines(app: App, first_line: c_int) {
+pub fn preview_sync_text_lines(app: App, first_line: i32) {
     sync_get(app).first_line.set(first_line);
 }
 

@@ -26,7 +26,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const PIECE_PAWN: i32 = 1;
@@ -494,7 +494,7 @@ fn chess_piece_glyph(p: i32) -> &'static CStr {
 }
 
 /// (ox, oy, square, pad) of the board in a widget of that size
-fn board_geometry(width: c_int, height: c_int) -> (f32, f32, f32, f32) {
+fn board_geometry(width: i32, height: i32) -> (f32, f32, f32, f32) {
     let avail = if width < height { width as f32 * 0.92 } else { height as f32 * 0.88 };
     let mut pad = avail * 0.04;
     if pad < 16.0 {
@@ -510,7 +510,7 @@ fn board_geometry(width: c_int, height: c_int) -> (f32, f32, f32, f32) {
 }
 
 fn rgb_of(role: usize) -> (f64, f64, f64) {
-    let (r, g, b) = palette_rgb(role as c_int);
+    let (r, g, b) = palette_rgb(role as i32);
     (r, g, b)
 }
 
@@ -526,12 +526,12 @@ fn layout_path(cr: &cairo::Context, layout: &pango::Layout) {
     pangocairo::functions::layout_path(cr, layout)
 }
 
-fn pixel_size(layout: &pango::Layout, text: &str) -> (c_int, c_int) {
+fn pixel_size(layout: &pango::Layout, text: &str) -> (i32, i32) {
     layout.set_text(text);
     layout.pixel_size()
 }
 
-fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_int) {
+fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: i32, height: i32) {
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -565,7 +565,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
     let mut font_desc = pango::FontDescription::from_string(&fonts_family(FontRole::Ui));
 
     // Rank & file coordinate labels
-    font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as c_int);
+    font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&font_desc));
     cr.set_source_rgb(coord_r, coord_g, coord_b);
 
@@ -602,7 +602,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
     let _ = cr.stroke();
 
     // Setup font for pieces
-    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as c_int);
+    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as i32);
     layout.set_font_description(Some(&font_desc));
 
     // Draw Board Squares & Pieces

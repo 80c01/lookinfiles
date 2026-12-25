@@ -34,11 +34,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-const DEFAULT_WIDTH: c_int = 180;
-const MIN_WIDTH: c_int = 120;
+const DEFAULT_WIDTH: i32 = 180;
+const MIN_WIDTH: i32 = 120;
 
 // --- One row: a group of symbols or an entry -------------------------------
 
@@ -49,9 +48,9 @@ pub(super) struct ItemData {
     pub key: String, // path of names, to keep a row collapsed across refreshes
     pub group: bool,
     pub kind: SymbolKind, // of the symbol, or of a group's symbols
-    pub level: c_int,     // heading level, 0 for a symbol
+    pub level: i32,       // heading level, 0 for a symbol
     pub declaration: bool,
-    pub entry: c_int,                     // index in the entries, -1 for a group
+    pub entry: i32,                       // index in the entries, -1 for a group
     pub children: Option<gio::ListStore>, // OutlineItem
 }
 
@@ -129,7 +128,7 @@ pub struct OutlinePaneCallbacks {
     /// Go to an entry (Enter or a click on its row)
     pub go_to: Option<Box<dyn Fn(&CodeOutlineEntry)>>,
     /// The line of the owner's cursor (-1: before every entry)
-    pub cursor_line: Option<Box<dyn Fn() -> c_int>>,
+    pub cursor_line: Option<Box<dyn Fn() -> i32>>,
     /// Escape in the list: back to the content
     pub escape: Option<Box<dyn Fn()>>,
     /// Hide the tagbar (q, the close button)
@@ -145,8 +144,8 @@ pub struct OutlinePaneCallbacks {
 pub(super) struct Inner {
     cb: RefCell<Option<Rc<OutlinePaneCallbacks>>>, // None once detached
     pub(super) detached: Cell<bool>,
-    get_width: Box<dyn Fn() -> c_int>,
-    set_width: Box<dyn Fn(c_int)>,
+    get_width: Box<dyn Fn() -> i32>,
+    set_width: Box<dyn Fn(i32)>,
     paned: glib::WeakRef<gtk::Paned>, // it holds the state
     panel: gtk::Box,
     title: gtk::Label,
@@ -160,7 +159,7 @@ pub(super) struct Inner {
     pub(super) selection: gtk::SingleSelection,
     tree: RefCell<Option<gtk::TreeListModel>>,
     pub(super) entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the entries of the rows, None before the first outline
-    jumped: Cell<c_int>,                                            // entry last gone to
+    jumped: Cell<i32>,                                              // entry last gone to
     sort: Cell<OutlineSort>,
     collapsed: RefCell<HashSet<String>>,   // keys of the rows the user collapsed
     placing: Cell<bool>,                   // the paned position is being set by the code
@@ -198,7 +197,7 @@ impl Inner {
         self.cb.borrow().clone()
     }
 
-    fn width(&self) -> c_int {
+    fn width(&self) -> i32 {
         let w = (self.get_width)();
         if w >= MIN_WIDTH {
             w
@@ -228,11 +227,11 @@ pub struct OutlinePane(Rc<Inner>);
 
 /// The panel cannot shrink, so GTK takes its minimum width off
 /// max-position: the far end of the paned is max-position + that minimum
-fn paned_end(p: &Inner) -> c_int {
+fn paned_end(p: &Inner) -> i32 {
     let Some(paned) = p.paned.upgrade() else { return 0 };
-    let max: c_int = paned.property("max-position");
+    let max: i32 = paned.property("max-position");
     // G_MAXINT until the paned is allocated
-    if max <= 0 || max == c_int::MAX {
+    if max <= 0 || max == i32::MAX {
         return 0;
     }
     let (min, _, _, _) = p.panel.measure(gtk::Orientation::Horizontal, -1);
@@ -658,8 +657,8 @@ impl OutlinePane {
     /// lives as long as it.
     pub fn new(
         content: &impl IsA<gtk::Widget>,
-        get_width: impl Fn() -> c_int + 'static,
-        set_width: impl Fn(c_int) + 'static,
+        get_width: impl Fn() -> i32 + 'static,
+        set_width: impl Fn(i32) + 'static,
         loading: &str,
         callbacks: OutlinePaneCallbacks,
     ) -> (OutlinePane, gtk::Paned) {

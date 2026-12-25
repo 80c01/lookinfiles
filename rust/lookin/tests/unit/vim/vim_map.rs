@@ -9,7 +9,6 @@ use lookin::vim::vim_engine_state::register;
 use lookin::vim::vim_map::{map_command, MapKind, Maps, MAP_INSERT, MAP_NORMAL, MAP_PENDING, MAP_VISUAL};
 use lookin::vim::vim_shared::VimShared;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -117,7 +116,7 @@ impl VimHost for Wait {
         *self.line.borrow_mut() = format!("{}{}", char::from_u32(prompt).unwrap(), String::from_utf8_lossy(text));
         true
     }
-    fn cmdline_left(&self, n: c_int) {
+    fn cmdline_left(&self, n: i32) {
         self.line.borrow_mut().push_str(&format!("<{n}"));
     }
     fn message(&self, text: &[u8], _error: bool) {

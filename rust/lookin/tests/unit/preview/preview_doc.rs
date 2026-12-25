@@ -8,7 +8,6 @@ use lookin::preview::preview_doc::{
     self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage, PreviewParagraph,
     PreviewSpan,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "preview_doc",
@@ -37,7 +36,7 @@ pub const SUITE: Suite = Suite {
 // PreviewStyle (preview/preview_doc.rs)
 // PreviewDocFormat, PreviewAlign, PREVIEW_FOLD_* (preview/preview_doc.rs)
 use lookin::preview::preview_doc::PREVIEW_FOLD_AUTO;
-const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
+const PREVIEW_FOLD_OPEN: i32 = i32::MAX;
 /// PREVIEW_DOC_IMAGE_CHAR (preview/preview_doc.rs)
 const IMAGE_CHAR: &str = "\u{fffc}";
 
@@ -63,7 +62,7 @@ impl Doc {
     fn images(&self) -> &[PreviewImage] {
         &self.0.images
     }
-    fn offset(&self) -> c_int {
+    fn offset(&self) -> i32 {
         self.0.offset()
     }
     fn append(&mut self, style: PreviewStyle, text: &str) {
@@ -79,7 +78,7 @@ impl Doc {
         self.0.writer().append(text);
     }
     /// Text of the characters [start, end) of the document
-    fn span_text(&self, start: c_int, end: c_int) -> String {
+    fn span_text(&self, start: i32, end: i32) -> String {
         self.text().chars().skip(start as usize).take((end - start) as usize).collect()
     }
     /// Text of the first span with this style, None if none
@@ -92,7 +91,7 @@ fn s(arg: &Option<Vec<u8>>) -> Option<&str> {
     arg.as_deref().map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
-fn add_image(doc: &mut Doc, data: &glib::Bytes, max_width: c_int) {
+fn add_image(doc: &mut Doc, data: &glib::Bytes, max_width: i32) {
     doc.0.writer().add_image(data, max_width);
 }
 
@@ -379,15 +378,15 @@ fn symbol_text() {
     assert_eq!(symbol(None, None).as_deref(), Some("•"));
 }
 
-fn is_folded(fold: Option<&PreviewFold>, id: &str, depth: c_int, level: c_int) -> bool {
+fn is_folded(fold: Option<&PreviewFold>, id: &str, depth: i32, level: i32) -> bool {
     pd::fold_is_folded(fold, Some(id.as_bytes()), depth, level)
 }
 
-fn add_fold(doc: &mut Doc, start: c_int, end: c_int, id: &str) {
+fn add_fold(doc: &mut Doc, start: i32, end: i32, id: &str) {
     doc.0.writer().add_fold(start, end, Some(id.as_bytes()), false);
 }
 
-fn fold_at(doc: &Doc, offset: c_int) -> Option<&PreviewFoldPoint> {
+fn fold_at(doc: &Doc, offset: i32) -> Option<&PreviewFoldPoint> {
     doc.0.fold_at(offset)
 }
 
@@ -430,11 +429,11 @@ fn folds() {
     assert!(doc.0.size() > doc.text_len());
 }
 
-fn add_path(doc: &mut Doc, start: c_int, path: &str) {
+fn add_path(doc: &mut Doc, start: i32, path: &str) {
     doc.0.writer().add_path(start, path.as_bytes());
 }
 
-fn path_at(doc: &Doc, offset: c_int) -> Option<&str> {
+fn path_at(doc: &Doc, offset: i32) -> Option<&str> {
     doc.0.path_at(offset).map(|p| std::str::from_utf8(p).expect("UTF-8"))
 }
 

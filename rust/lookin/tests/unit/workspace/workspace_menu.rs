@@ -17,7 +17,6 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::workspace::workspace_menu::workspace_menu_popup;
 use std::cell::Cell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "workspace_menu",
@@ -36,14 +35,14 @@ pub const SUITE: Suite = Suite {
 thread_local! {
     static SAVES: Cell<i32> = const { Cell::new(0) };
     static CLOSES: Cell<i32> = const { Cell::new(0) };
-    static CLOSED_IDX: Cell<c_int> = const { Cell::new(0) };
+    static CLOSED_IDX: Cell<i32> = const { Cell::new(0) };
 }
 
 fn on_save(_app: App) {
     SAVES.set(SAVES.get() + 1);
 }
 
-fn on_close(_app: App, idx: c_int) {
+fn on_close(_app: App, idx: i32) {
     CLOSES.set(CLOSES.get() + 1);
     CLOSED_IDX.set(idx);
 }
@@ -74,7 +73,7 @@ struct Fixture {
     map: gtk4::DrawingArea,
 }
 
-fn setup(workspaces: c_int, current: c_int) -> Fixture {
+fn setup(workspaces: i32, current: i32) -> Fixture {
     SAVES.set(0);
     CLOSES.set(0);
     CLOSED_IDX.set(-1);
@@ -98,7 +97,7 @@ fn teardown(f: &Fixture) {
     app_events_free(f.app);
 }
 
-fn popup(f: &Fixture, x: f64, y: f64, idx: c_int) {
+fn popup(f: &Fixture, x: f64, y: f64, idx: i32) {
     workspace_menu_popup(f.app, &f.map, x, y, idx, on_close);
 }
 

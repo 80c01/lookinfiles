@@ -29,7 +29,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use std::rc::Weak;
 
@@ -38,8 +37,8 @@ use crate::vim::vim_keys::VIM_KEY_ESC;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Span {
-    start: c_int,
-    end: c_int, // character offsets, end excluded
+    start: i32,
+    end: i32, // character offsets, end excluded
 }
 
 const NO_SPAN: Span = Span { start: -1, end: -1 };
@@ -52,8 +51,8 @@ struct Expand {
     ranges: Option<Vec<Span>>, // around the place asked, smallest first
     history: Vec<Span>,        // selected before each growth
     applied: Span,             // the selection set last (NO_SPAN: none)
-    pending: c_int,            // growths waiting for the server
-    serial: c_uint,            // of the latest server lookup
+    pending: i32,              // growths waiting for the server
+    serial: u32,               // of the latest server lookup
     changed_id: Option<glib::SignalHandlerId>,
 }
 
@@ -150,7 +149,7 @@ fn apply(t: &Shown, x: &X, span: Span) {
 }
 
 /// Grow count times through x.ranges; false when it could not grow once
-fn grow(t: &Shown, x: &X, count: c_int) -> bool {
+fn grow(t: &Shown, x: &X, count: i32) -> bool {
     let mut any = false;
     for _ in 0..count {
         let cur = current(t);
@@ -169,9 +168,9 @@ fn grow(t: &Shown, x: &X, count: c_int) -> bool {
 }
 
 /// The character offset of a byte index of text
-fn char_offset(text: &str, byte: usize) -> c_int {
+fn char_offset(text: &str, byte: usize) -> i32 {
     let byte = byte.min(text.len());
-    String::from_utf8_lossy(&text.as_bytes()[..byte]).chars().count() as c_int
+    String::from_utf8_lossy(&text.as_bytes()[..byte]).chars().count() as i32
 }
 
 /// Byte ranges of a text as Spans; the text starts at character 0
@@ -180,7 +179,7 @@ fn spans_of_bytes(text: &str, ranges: &[SelectionRange]) -> Vec<Span> {
 }
 
 /// The built-in ranges around character offset at
-fn builtin_ranges(t: &Shown, at: c_int) -> Vec<Span> {
+fn builtin_ranges(t: &Shown, at: i32) -> Vec<Span> {
     let (s, e) = t.buffer.bounds();
     let text = t.buffer.text(&s, &e, true);
     let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
@@ -190,7 +189,7 @@ fn builtin_ranges(t: &Shown, at: c_int) -> Vec<Span> {
 }
 
 /// A position of the server in the buffer, as a character offset
-fn offset_at(app: App, t: &Shown, line: c_int, column: c_int, utf8: bool) -> c_int {
+fn offset_at(app: App, t: &Shown, line: i32, column: i32, utf8: bool) -> i32 {
     if line >= t.buffer.line_count() {
         return t.buffer.end_iter().offset();
     }
@@ -207,9 +206,9 @@ fn offset_at(app: App, t: &Shown, line: c_int, column: c_int, utf8: bool) -> c_i
 /// Where a lookup was asked: its view, serial and byte position
 struct Lookup {
     view: glib::WeakRef<TextView>,
-    serial: c_uint,
-    line: c_int,
-    index: c_int,
+    serial: u32,
+    line: i32,
+    index: i32,
 }
 
 fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_view::JsonValue>, utf8: bool, l: Lookup) {
@@ -252,7 +251,7 @@ fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_vi
 
 /// Grow (false: shrink) the selection of tab count times; false when there
 /// is nothing to grow to or to shrink back to (tab: an editor tab)
-pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: c_int) -> bool {
+pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: i32) -> bool {
     let Some(t) = tab_of(tab) else { return false };
     let Some(x) = expand_of(&t, true) else { return false };
     if tab.mode.get() == EditorMode::Orgmode {
@@ -261,7 +260,7 @@ pub fn editor_expand_run(tab: &Tab, grow_it: bool, count: c_int) -> bool {
     expand_run(&t, &x, grow_it, count.max(1))
 }
 
-fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
+fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
     let cur = current(t);
     if cur != x.borrow().applied {
         reset(&mut x.borrow_mut());
@@ -336,32 +335,26 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab: an editor tab)
-pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn editor_expand_claims_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
     let Some(mode) = mode_state(tab).map(|_| tab.mode.get()) else { return false };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     if mode == EditorMode::Notepad {
-        return alt
-            && shift
-            && !ctrl
-            && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint);
+        return alt && shift && !ctrl && (keyval == gdk::GDK_KEY_Left as u32 || keyval == gdk::GDK_KEY_Right as u32);
     }
     if mode == EditorMode::Emacs {
-        return ctrl
-            && !alt
-            && !shift
-            && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint);
+        return ctrl && !alt && !shift && (keyval == gdk::GDK_KEY_equal as u32 || keyval == gdk::GDK_KEY_minus as u32);
     }
     false
 }
 
 /// Expand / shrink selection keys (tab: an editor tab)
-pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn editor_expand_handle_key(tab: &Tab, keyval: u32, state: gdk::GdkModifierType) -> bool {
     if !editor_expand_claims_key(tab, keyval, state) {
         return false;
     }
-    let grow_it = keyval == gdk::GDK_KEY_Right as c_uint || keyval == gdk::GDK_KEY_equal as c_uint;
+    let grow_it = keyval == gdk::GDK_KEY_Right as u32 || keyval == gdk::GDK_KEY_equal as u32;
     if !editor_expand_run(tab, grow_it, 1) {
         mode_message(
             tab,

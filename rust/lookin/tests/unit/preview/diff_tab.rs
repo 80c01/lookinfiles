@@ -37,7 +37,6 @@ use lookin::preview::diff_tab::{
     diff_tab_workspace_removed, diff_tab_workspace_shown,
 };
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -113,11 +112,11 @@ fn tab_name(t: &Tab) -> Option<String> {
     crate::support::text(&t.name)
 }
 
-fn editor_line(w: &World, name: &str) -> c_int {
+fn editor_line(w: &World, name: &str) -> i32 {
     editor_tabs(w).iter().find(|t| tab_name(t).as_deref() == Some(name)).map_or(-1, |t| cursor(t).0)
 }
 
-fn set_editor_line(w: &World, name: &str, line: c_int) {
+fn set_editor_line(w: &World, name: &str, line: i32) {
     let tabs = editor_tabs(w);
     cursor_at_line(tabs.iter().find(|t| tab_name(t).as_deref() == Some(name)).expect("the tab"), line, 0);
 }
@@ -260,22 +259,22 @@ fn button(page: &Widget, n: usize) -> Button {
 }
 
 /// The text view n: 0 left, 1 right, 2 unified
-fn view(page: &Widget, n: c_int) -> TextView {
+fn view(page: &Widget, n: i32) -> TextView {
     if n < 2 {
         return nth(spy::side(page, n == 1), 0);
     }
     nth(to::<Stack>(last(page)).child_by_name("unified").expect("the unified view"), 0)
 }
 
-fn text(page: &Widget, n: c_int) -> String {
+fn text(page: &Widget, n: i32) -> String {
     buffer_text(&view(page, n).buffer(), true)
 }
 
-fn assert_text(page: &Widget, n: c_int, want: &str) {
+fn assert_text(page: &Widget, n: i32, want: &str) {
     assert_eq!(text(page, n), want);
 }
 
-fn cursor_line(page: &Widget, n: c_int) -> c_int {
+fn cursor_line(page: &Widget, n: i32) -> i32 {
     let b = view(page, n).buffer();
     b.iter_at_mark(&b.get_insert()).line()
 }

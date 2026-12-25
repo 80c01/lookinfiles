@@ -9,7 +9,6 @@ use super::code_symbol::{code_text_has_word, CodeSymbol};
 use crate::code::code_symbol::CodeLang;
 use crate::code::code_symbol::SymbolKind;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
 enum BlkKind {
@@ -35,7 +34,7 @@ struct CScan<'a> {
     blocks: Vec<Blk>,
     acc: Vec<u8>,      // current statement, comments and literals blanked
     apos: Vec<usize>,  // source offset of each acc byte
-    paren: c_int,      // ( depth inside acc
+    paren: i32,        // ( depth inside acc
     after_close: bool, // a struct / enum body just closed: names may follow
     after_close_typedef: bool,
     angles: bool, // < > are brackets in declarations (C++, Java, C#)
@@ -218,7 +217,7 @@ impl CScan<'_> {
         let line = self.line_of(off);
         let start = self.lines[line];
         let end = self.text[start..].iter().position(|&c| c == b'\n').map_or(self.text.len(), |p| start + p);
-        let sym = CodeSymbol::new(name, kind, decl, line as c_int, (off - start) as c_int, &self.text[start..end]);
+        let sym = CodeSymbol::new(name, kind, decl, line as i32, (off - start) as i32, &self.text[start..end]);
         self.out.borrow_mut().push(sym);
     }
 
@@ -269,8 +268,8 @@ fn skip_spaces(s: &[u8], mut i: usize, e: usize) -> usize {
 /// Depth tracker over (), [], {} and, when angles, <>
 #[derive(Default)]
 struct Depth {
-    depth: c_int,
-    angle: c_int,
+    depth: i32,
+    angle: i32,
 }
 
 impl Depth {
@@ -346,7 +345,7 @@ fn last_name(angles: bool, s: &[u8], b: usize, e: usize) -> Option<(usize, usize
 }
 
 /// Number of tokens (identifiers, '*', '&') at depth 0 in [b, e)
-fn count_tokens(angles: bool, s: &[u8], b: usize, e: usize) -> c_int {
+fn count_tokens(angles: bool, s: &[u8], b: usize, e: usize) -> i32 {
     let mut d = Depth::default();
     let mut count = 0;
     let mut i = b;
@@ -993,7 +992,7 @@ impl CScan<'_> {
 
 struct PpState {
     skipping: bool, // inside an #else / #elif branch
-    nest: c_int,    // #if nesting inside the skipped branch
+    nest: i32,      // #if nesting inside the skipped branch
 }
 
 /// Access specifiers that end with ':' in a class body

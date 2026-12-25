@@ -12,7 +12,6 @@ use crate::office::slide_render::Anchor;
 use crate::office::slide_render::{Slide, SlideParagraph, SlideShape, SlideTable};
 use crate::preview::preview_doc::symbol_text;
 use crate::preview::preview_doc::Align;
-use std::ffi::{c_int, c_uint};
 
 const MAX_TABLE_CELLS: u32 = 4096;
 pub const MAX_LEVELS: usize = 9;
@@ -49,7 +48,7 @@ pub struct PptxTheme {
 /// LevelStyle: paragraph and character properties of one list level
 #[derive(Clone, Debug, Default)]
 pub struct LevelStyle {
-    pub set: c_uint,
+    pub set: u32,
     pub marl: f64,
     pub indent: f64,
     pub align: Align,
@@ -58,7 +57,7 @@ pub struct LevelStyle {
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
-    pub baseline: c_int,
+    pub baseline: i32,
     pub color: u32,
     pub font: Option<Vec<u8>>,
     pub bullet: Option<Vec<u8>>,
@@ -79,7 +78,7 @@ pub struct RawRun {
 
 #[derive(Clone, Debug, Default)]
 pub struct RawPara {
-    pub lvl: c_int,
+    pub lvl: i32,
     pub ppr: LevelStyle,
     pub end: LevelStyle,
     pub runs: Vec<RawRun>,
@@ -87,7 +86,7 @@ pub struct RawPara {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BodyProps {
-    pub set: c_uint,
+    pub set: u32,
     pub anchor: Anchor,
     pub left: f64,
     pub top: f64,
@@ -101,8 +100,8 @@ pub struct BodyProps {
 pub struct RawCell {
     pub paras: Vec<RawPara>,
     pub fill: u32,
-    pub col_span: c_uint,
-    pub row_span: c_uint,
+    pub col_span: u32,
+    pub row_span: u32,
     pub merged: bool,
     pub anchor: Anchor,
 }
@@ -119,7 +118,7 @@ pub struct PShape {
     pub ref_font: u32,
     pub is_ph: bool,
     pub ph_type: Option<Vec<u8>>,
-    pub ph_idx: c_int,
+    pub ph_idx: i32,
     pub hidden: bool,
     pub body: BodyProps,
     pub lst: [LevelStyle; MAX_LEVELS],
@@ -171,7 +170,7 @@ impl Default for PShape {
 #[derive(Debug)]
 pub struct PptxTree {
     pub shapes: Vec<PShape>,
-    pub clr_map: [c_int; C_COUNT],
+    pub clr_map: [i32; C_COUNT],
     pub has_bg: bool,
     pub bg: u32,
     pub bg_end: u32,
@@ -226,7 +225,7 @@ fn find_placeholder<'a>(tree: Option<&'a PptxTree>, s: &PShape, by_idx: bool) ->
 fn default_style(
     kind: PlaceKind,
     ph_type: Option<&[u8]>,
-    lvl: c_int,
+    lvl: i32,
     theme: &PptxTheme,
     master: Option<&PptxTree>,
 ) -> LevelStyle {
@@ -263,7 +262,7 @@ fn default_style(
     out
 }
 
-fn auto_number(scheme: &[u8], n: c_int) -> Vec<u8> {
+fn auto_number(scheme: &[u8], n: i32) -> Vec<u8> {
     let has = |w: &[u8]| scheme.windows(w.len()).any(|x| x == w);
     let (alpha, roman, upper) = (has(b"alpha"), has(b"roman"), has(b"Uc"));
     let mut s = if alpha {
@@ -307,7 +306,7 @@ fn build_paragraphs(
     font_color: u32,
     bold: bool,
 ) {
-    let mut counters = [0 as c_int; MAX_LEVELS];
+    let mut counters = [0 as i32; MAX_LEVELS];
     for rp in raw {
         let lvl = rp.lvl as usize;
         let mut eff = default_style(kind, ph_type, rp.lvl, theme, master);
@@ -388,11 +387,11 @@ fn build_table(
     theme: &PptxTheme,
     master: Option<&PptxTree>,
 ) -> Option<Box<SlideTable>> {
-    let grid_len = s.grid.len() as c_uint;
-    let rows = rows_a.len() as c_uint;
+    let grid_len = s.grid.len() as u32;
+    let rows = rows_a.len() as u32;
     let mut cols = grid_len;
     for r in rows_a {
-        cols = cols.max(r.len() as c_uint);
+        cols = cols.max(r.len() as u32);
     }
     if rows == 0 || cols == 0 || rows.wrapping_mul(cols) > MAX_TABLE_CELLS {
         return None;
@@ -411,7 +410,7 @@ fn build_table(
         t.row_heights[r] = s.heights.get(r).copied().unwrap_or(0.0);
         let header = styled && s.first_row && r == 0;
         for (c, rc) in row.iter().enumerate().take(cols as usize) {
-            let Some(cell) = t.cell(r as c_uint, c as c_uint) else { continue };
+            let Some(cell) = t.cell(r as u32, c as u32) else { continue };
             cell.col_span = rc.col_span;
             cell.row_span = rc.row_span;
             cell.merged = rc.merged;
@@ -419,7 +418,7 @@ fn build_table(
             cell.fill = rc.fill;
             if cell.fill == SLIDE_NO_COLOR && styled {
                 // Medium Style 2: a header row, then banded rows
-                let band = r as c_int - if s.first_row { 1 } else { 0 };
+                let band = r as i32 - if s.first_row { 1 } else { 0 };
                 cell.fill = if header {
                     accent
                 } else {

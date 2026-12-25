@@ -40,7 +40,7 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // While the find bar is open, matches are tagged (palette roles
@@ -49,14 +49,14 @@ use std::rc::{Rc, Weak};
 // selects the match.
 const NP_MATCH_TAG: &CStr = c"np-search-match";
 const NP_CURRENT_TAG: &CStr = c"np-search-current";
-const NP_MAX_TAGGED: c_int = 10000;
+const NP_MAX_TAGGED: i32 = 10000;
 
 fn flags() -> TextSearchFlags {
     TextSearchFlags::TEXT_ONLY | TextSearchFlags::CASE_INSENSITIVE
 }
 
-fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn key(k: i32) -> u32 {
+    k as u32
 }
 
 fn message_fn() -> CodeNavMessageFunc {
@@ -115,7 +115,7 @@ impl<'a> Np<'a> {
         self.find_entry().map(|e| e.text().to_string()).unwrap_or_default()
     }
 
-    fn set_match(&self, ms: c_int, me: c_int) {
+    fn set_match(&self, ms: i32, me: i32) {
         self.set(|s| {
             s.np_ms = ms;
             s.np_me = me;
@@ -310,7 +310,7 @@ fn on_replace_all(np: Np) {
     }
     let r = np.widget::<Entry>(|s| s.np_replace_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let b = np.buffer();
-    let mut count: c_int = 0;
+    let mut count: i32 = 0;
     np.set(|s| s.np_replacing = true);
     b.begin_user_action();
     let mut it = b.start_iter();
@@ -401,7 +401,7 @@ fn hide_find(np: Np) {
 
 /// Keys of the find and replace entries: Enter (Shift: previous), F3 /
 /// Shift+F3, Escape
-fn on_entry_key(np: Np, entry: &Widget, keyval: c_uint, state: gtk4::gdk::ModifierType) -> bool {
+fn on_entry_key(np: Np, entry: &Widget, keyval: u32, state: gtk4::gdk::ModifierType) -> bool {
     use gtk4::gdk::ModifierType as M;
     let shift = state.contains(M::SHIFT_MASK);
     let mods = state.intersects(M::CONTROL_MASK | M::ALT_MASK);
@@ -469,7 +469,7 @@ fn on_goto_confirm(np: Np) {
         return;
     }
     hide_goto(np);
-    editor_mode_goto_line(np.tab, line as c_int);
+    editor_mode_goto_line(np.tab, line as i32);
     np.status("");
 }
 
@@ -478,10 +478,10 @@ fn on_save_as_confirm(np: Np) {
     let Some(app) = np.tab.app.get().filter(|_| !path.is_empty()) else { return hide_save_as(np) };
     // One this program cannot name (a remote folder not opened): as typed, the save says why
     let path = editor_named_path(app, np.tab, path.as_bytes()).unwrap_or_else(|| path.as_bytes().to_vec());
-    let is = |test: c_int| vfs_file_test(&path, test);
+    let is = |test: i32| vfs_file_test(&path, test);
     if tab_path(np.tab).as_deref() != Some(&path[..])
-        && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int)
-        && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+        && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32)
+        && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32)
     {
         confirm_replace(np, path);
     } else {
@@ -585,7 +585,7 @@ impl NpRef {
     }
 }
 
-fn add_entry_keys(entry: &Entry, np: Np, on_key: fn(Np, &Widget, c_uint, gtk4::gdk::ModifierType) -> bool) {
+fn add_entry_keys(entry: &Entry, np: Np, on_key: fn(Np, &Widget, u32, gtk4::gdk::ModifierType) -> bool) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let held = NpRef::of(np);
@@ -601,7 +601,7 @@ fn add_entry_keys(entry: &Entry, np: Np, on_key: fn(Np, &Widget, c_uint, gtk4::g
 }
 
 /// Escape in the go to line and save as entries
-fn on_bar_entry_escape(np: Np, _entry: &Widget, keyval: c_uint, _state: gtk4::gdk::ModifierType) -> bool {
+fn on_bar_entry_escape(np: Np, _entry: &Widget, keyval: u32, _state: gtk4::gdk::ModifierType) -> bool {
     if keyval != key(gdk::GDK_KEY_Escape) {
         return false;
     }
@@ -636,7 +636,7 @@ fn align_button(label: &str, tooltip: &str, just: gtk::GtkJustification, np: Np)
     btn
 }
 
-fn hbox(spacing: c_int) -> gtk4::Box {
+fn hbox(spacing: i32) -> gtk4::Box {
     gtk4::Box::new(gtk4::Orientation::Horizontal, spacing)
 }
 
@@ -647,7 +647,7 @@ fn shrinkable(label: &Label, mode: EllipsizeMode, xalign: f32) {
     label.set_xalign(xalign);
 }
 
-fn bar(css: bool, orientation: gtk4::Orientation, spacing: c_int) -> gtk4::Box {
+fn bar(css: bool, orientation: gtk4::Orientation, spacing: i32) -> gtk4::Box {
     let bar = gtk4::Box::new(orientation, spacing);
     if css {
         bar.add_css_class("notepad-bar");
@@ -787,7 +787,7 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     st.np_box = Some(np_box);
 }
 
-fn is_modifier_keyval(keyval: c_uint) -> bool {
+fn is_modifier_keyval(keyval: u32) -> bool {
     [
         gdk::GDK_KEY_Control_L,
         gdk::GDK_KEY_Control_R,
@@ -804,12 +804,12 @@ fn is_modifier_keyval(keyval: c_uint) -> bool {
 }
 
 /// keyval is one of the two letters (lower and upper case)
-fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
+fn letter(keyval: u32, lower: i32, upper: i32) -> bool {
     keyval == key(lower) || keyval == key(upper)
 }
 
 /// The keys of Notepad mode; true when taken
-pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn notepad_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let np = Np { tab };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;

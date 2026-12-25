@@ -3,7 +3,6 @@
 
 use crate::gettext::tr;
 use crate::glib::{self, c_i64_of, c_int_of, Arg};
-use std::ffi::c_int;
 use std::io::Read;
 
 const READ_BYTES: usize = 256 * 1024;
@@ -18,13 +17,13 @@ pub struct ExifInfo {
     pub artist: Option<String>,
     pub copyright: Option<String>,
     pub date_taken: Option<String>,
-    pub orientation: c_int,
+    pub orientation: i32,
     pub exposure_time: f64,
     pub f_number: f64,
     pub focal_length: f64,
-    pub focal_length_35mm: c_int,
-    pub iso: c_int,
-    pub flash: c_int,
+    pub focal_length_35mm: i32,
+    pub iso: i32,
+    pub flash: i32,
     pub has_gps: bool,
     pub latitude: f64,
     pub longitude: f64,
@@ -417,11 +416,11 @@ fn printf_f(format: &std::ffi::CStr, d: f64) -> Vec<u8> {
 }
 
 /// sscanf(s, "%d:%d:%d %d:%d") == 5: the numbers of an EXIF date
-fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
+fn scan_date(s: &[u8]) -> Option<[i32; 5]> {
     let mut pos = 0;
     let mut out = [0; 5];
     // %d: blanks, a sign, digits
-    let int = |pos: &mut usize| -> Option<c_int> {
+    let int = |pos: &mut usize| -> Option<i32> {
         while s.get(*pos).is_some_and(|c| c.is_ascii_whitespace()) {
             *pos += 1;
         }
@@ -437,7 +436,7 @@ fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
             return None;
         }
         let n: i64 = std::str::from_utf8(&s[start..*pos]).ok()?.parse().unwrap_or(0);
-        Some(n as c_int)
+        Some(n as i32)
     };
     for (i, sep) in [Some(b':'), Some(b':'), Some(b' '), Some(b':'), None].into_iter().enumerate() {
         out[i] = int(&mut pos)?;
@@ -457,7 +456,7 @@ fn scan_date(s: &[u8]) -> Option<[c_int; 5]> {
 
 /// A printf format of %d conversions only ("%1$04d-%2$02d", "%d", "%%"),
 /// positional or not, with a zero flag and a width
-fn printf_ints(format: &[u8], args: &[c_int]) -> Vec<u8> {
+fn printf_ints(format: &[u8], args: &[i32]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut next = 0;
     let mut i = 0;

@@ -18,7 +18,6 @@ use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
 use lookin::core::view_modes::EditorMode;
 use lookin::games::editor_dunnet::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "editor_dunnet",
@@ -61,11 +60,11 @@ fn all_text(tab: &Tab) -> String {
     buffer_text(&buffer(tab), true)
 }
 
-fn cursor(tab: &Tab) -> c_int {
+fn cursor(tab: &Tab) -> i32 {
     buffer(tab).cursor_position()
 }
 
-fn prompt_at(tab: &Tab) -> c_int {
+fn prompt_at(tab: &Tab) -> i32 {
     let buf = buffer(tab);
     buf.iter_at_mark(&buf.mark("dunnet_prompt").unwrap()).offset()
 }
@@ -79,7 +78,7 @@ fn insert(tab: &Tab, text: &str) {
     buffer(tab).insert_at_cursor(text);
 }
 
-fn key(tab: &Tab, keyval: c_int, state: u32) -> bool {
+fn key(tab: &Tab, keyval: i32, state: u32) -> bool {
     editor_dunnet_handle_key(tab, keyval as u32, state)
 }
 
@@ -88,16 +87,16 @@ fn run_command(tab: &Tab, cmd: &str) {
     assert!(key(tab, gdk::GDK_KEY_Return, 0));
 }
 
-fn place(tab: &Tab, offset: c_int) {
+fn place(tab: &Tab, offset: i32) {
     let buf = buffer(tab);
     buf.place_cursor(&buf.iter_at_offset(offset));
 }
 
-fn chars(text: &str) -> c_int {
-    text.chars().count() as c_int
+fn chars(text: &str) -> i32 {
+    text.chars().count() as i32
 }
 
-fn char_count(tab: &Tab) -> c_int {
+fn char_count(tab: &Tab) -> i32 {
     tab.buffer.get().unwrap().char_count()
 }
 

@@ -346,7 +346,7 @@ pub(crate) fn header_dump(out: &mut Vec<u8>, full: &[u8], detect: Option<fn(&[u8
             k += 1;
         }
     }
-    out.extend_from_slice(&printf(&crate::glib::cstring(&format), &[Arg::U(n as std::ffi::c_uint)]));
+    out.extend_from_slice(&printf(&crate::glib::cstring(&format), &[Arg::U(n as u32)]));
     let mut i = 0;
     while i < n {
         out.extend_from_slice(format!("{:08x}  ", i).as_bytes());

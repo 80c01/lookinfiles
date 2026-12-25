@@ -14,7 +14,7 @@ use crate::editor::editor::editor_goto;
 use crate::notes::note_types::NoteType;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// The notebook name and the note of path (copied: the notes may change
 /// while they are used)
@@ -37,7 +37,7 @@ fn describe_note(app: App, path: &CStr) -> Option<AreaFile> {
     })
 }
 
-fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
+fn open_note(app: App, path: &CStr, line: i32, column: i32) -> bool {
     let Some((_, note)) = find(app, path) else { return false };
     if note.type_ == NoteType::Canvas {
         canvas_view_open_dir(

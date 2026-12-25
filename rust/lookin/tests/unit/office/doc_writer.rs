@@ -6,7 +6,6 @@ use lookin::office::doc_writer::{doc_writer_page, DocBuilder, DocPara, DocRun};
 use lookin::preview::preview_doc::Align;
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "doc_writer",
@@ -51,8 +50,8 @@ fn finish(w: &mut DocBuilder) -> Doc {
 /// The first span of a style over the text "what"
 fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
-    let start = doc.text()[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = doc.text()[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|s| s.style == style && s.start <= start && s.end >= end)
 }
 
@@ -153,7 +152,7 @@ fn row_start(w: &mut DocBuilder, header: bool) {
 fn row_end(w: &mut DocBuilder) {
     w.row_end();
 }
-fn cell_start(w: &mut DocBuilder, span: c_uint) {
+fn cell_start(w: &mut DocBuilder, span: u32) {
     w.cell_start(span);
 }
 fn cell_end(w: &mut DocBuilder) {

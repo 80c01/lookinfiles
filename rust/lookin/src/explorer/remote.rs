@@ -54,7 +54,7 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
@@ -130,10 +130,10 @@ fn remote_append_machine_row(parent: &RowObj, app: App, m: &RemoteMachine) {
     let target = glib::markup_escape_text(&target);
     let port = m.port;
     let connected = m.is_connected;
-    let subtle = palette_color(PAL_FG_SUBTLE as c_int);
+    let subtle = palette_color(PAL_FG_SUBTLE as i32);
     let status_markup = if connected {
         format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {}</span>  <span foreground=\"{}\">({target}:{port})</span>",
-                palette_color(PAL_SUCCESS as c_int).as_str(), glib::markup_escape_text(&tr_text("Connected")),
+                palette_color(PAL_SUCCESS as i32).as_str(), glib::markup_escape_text(&tr_text("Connected")),
                 subtle.as_str())
     } else {
         format!("<span foreground=\"{}\">{target}:{port}</span>", subtle.as_str())
@@ -172,7 +172,7 @@ fn append_rows(root: &RowObj, app: App) {
         row.set_glyph(fo.icon.to_bytes());
         let n = folder_count(app, &fo.id);
         if n > 0 {
-            row.set_badge(format!("<span foreground=\"{}\">{n}</span>", palette_color(PAL_FG_FAINT as c_int).as_str()));
+            row.set_badge(format!("<span foreground=\"{}\">{n}</span>", palette_color(PAL_FG_FAINT as i32).as_str()));
         }
         for m in &machines {
             if machine_folder(app, m).is_some_and(|mf| Rc::ptr_eq(&mf, f)) {
@@ -323,7 +323,7 @@ fn app_window(app: App) -> Option<gtk4::Window> {
 }
 
 /// A dialog with its title and buttons (label, response)
-fn dialog_new(app: App, title: &str, buttons: &[(&str, c_int)]) -> AppDialog {
+fn dialog_new(app: App, title: &str, buttons: &[(&str, i32)]) -> AppDialog {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     for &(label, response) in buttons {
         dlg.add_button(label, response);
@@ -332,7 +332,7 @@ fn dialog_new(app: App, title: &str, buttons: &[(&str, c_int)]) -> AppDialog {
 }
 
 /// Present the dialog and wait for its answer (`initial` when none)
-fn remote_run_modal(dlg: &AppDialog, initial: c_int, focus: Option<&gtk4::Widget>) -> c_int {
+fn remote_run_modal(dlg: &AppDialog, initial: i32, focus: Option<&gtk4::Widget>) -> i32 {
     let r = dlg.run(focus);
     if r == gtk4::ffi::GTK_RESPONSE_NONE {
         initial
@@ -384,7 +384,7 @@ fn create_folder_dropdown(bx: &gtk4::Box, app: App, current: Option<&FolderRef>)
     let mut selected = 0;
     for f in remote_folders(app) {
         if current.is_some_and(|c| Rc::ptr_eq(c, &f)) {
-            selected = labels.len() as c_uint;
+            selected = labels.len() as u32;
         }
         labels.push(text(&f.borrow().name));
     }
@@ -451,7 +451,7 @@ fn fill_machine(m: &mut RemoteMachine, e: &MachineEntries) {
 /// A new machine id: the time and a random number
 fn new_machine_id() -> Vec<u8> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    format!("rem_{}_{}", now as c_uint, glib::random_int()).into_bytes()
+    format!("rem_{}_{}", now as u32, glib::random_int()).into_bytes()
 }
 
 pub fn remote_add_dialog(app: App) {

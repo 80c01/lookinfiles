@@ -19,7 +19,6 @@ use lookin::jupyter::ipynb_complete::{
 use lookin::jupyter::ipynb_kernel::KernelState;
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -95,7 +94,7 @@ fn buffer_of(t: &IpynbTab, index: u32) -> TextBuffer {
 }
 
 /// Focus the view at index, the cursor at offset (-1: the end)
-fn focus_at(t: &IpynbTab, index: u32, offset: c_int) {
+fn focus_at(t: &IpynbTab, index: u32, offset: i32) {
     view_of(t, index).grab_focus();
     let b = buffer_of(t, index);
     b.place_cursor(&b.iter_at_offset(offset)); // (-1: the end)
@@ -147,7 +146,7 @@ fn kinds() -> Vec<Vec<u8>> {
     strv(&["function", "property", ""])
 }
 
-fn reply(t: &IpynbTab, request: u32, m: &[Vec<u8>], k: &[Vec<u8>], start: c_int, end: c_int) {
+fn reply(t: &IpynbTab, request: u32, m: &[Vec<u8>], k: &[Vec<u8>], start: i32, end: i32) {
     ipynb_complete_reply(t, request, m, k, start, end);
 }
 

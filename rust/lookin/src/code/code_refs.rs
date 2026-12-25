@@ -41,7 +41,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
@@ -55,11 +55,11 @@ struct Row {
     shown: Vec<u8>,             // path shown (relative to the project; SearchArea: the detail)
     title: Option<Vec<u8>>,     // header: bold name (None: the file name)
     icon_name: Option<CString>, // header: file name of its type icon (None: the file's)
-    line: c_int,                // occurrence: line and byte column of the name
-    column: c_int,
-    length: c_int, // bytes of the name
+    line: i32,                  // occurrence: line and byte column of the name
+    column: i32,
+    length: i32,   // bytes of the name
     text: Vec<u8>, // occurrence: the line
-    count: c_uint, // header: occurrences in the file
+    count: u32,    // header: occurrences in the file
 }
 
 fn row_of(obj: &glib::Object) -> Ref<'_, Row> {
@@ -97,8 +97,8 @@ struct RefsPage {
     selection: gtk4::SingleSelection,
     area: RefCell<Option<SearchArea>>, // how its files show and open (None: as files)
     origin: RefCell<Option<CString>>,  // References: where the lookup started
-    origin_line: Cell<c_int>,
-    origin_column: Cell<c_int>,
+    origin_line: Cell<i32>,
+    origin_column: Cell<i32>,
 }
 
 impl RefsPage {
@@ -133,7 +133,7 @@ fn markup_sentence(translated: &CStr, args: &[Arg]) -> Vec<u8> {
 }
 
 /// "3 files", translated and escaped for markup
-fn count_markup(translated: &CStr, n: c_uint) -> Vec<u8> {
+fn count_markup(translated: &CStr, n: u32) -> Vec<u8> {
     g::markup_escape(&g::printf(translated, &[Arg::U(n)]))
 }
 
@@ -144,7 +144,7 @@ fn bold(text: &[u8]) -> Vec<u8> {
 
 /// `<span foreground="colour">text</span>`, text escaped
 fn colored(role: usize, text: &[u8]) -> Vec<u8> {
-    let color = palette_color(role as c_int);
+    let color = palette_color(role as i32);
     [&b"<span foreground=\""[..], &g::markup_escape(color.to_bytes()), b"\">", &g::markup_escape(text), b"</span>"]
         .concat()
 }
@@ -155,14 +155,14 @@ fn set_markup(label: &gtk4::Label, markup: &[u8]) {
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
-    static REFS_SERIAL: Cell<c_uint> = const { Cell::new(0) };
+    static REFS_SERIAL: Cell<u32> = const { Cell::new(0) };
 }
 
-pub(crate) fn refs_serial() -> c_uint {
+pub(crate) fn refs_serial() -> u32 {
     REFS_SERIAL.with(Cell::get)
 }
 
-pub(crate) fn next_refs_serial() -> c_uint {
+pub(crate) fn next_refs_serial() -> u32 {
     REFS_SERIAL.with(|c| {
         c.set(c.get().wrapping_add(1));
         c.get()
@@ -177,9 +177,9 @@ fn ensure_css() {
 }
 
 /// Bytes of a result's line shown around the match
-const SHOWN_BEFORE_BYTES: c_int = 120;
-const SHOWN_MATCH_BYTES: c_int = 200;
-const SHOWN_AFTER_BYTES: c_int = 240;
+const SHOWN_BEFORE_BYTES: i32 = 120;
+const SHOWN_MATCH_BYTES: i32 = 200;
+const SHOWN_AFTER_BYTES: i32 = 240;
 
 fn continuation(b: u8) -> bool {
     b & 0xC0 == 0x80
@@ -201,12 +201,12 @@ fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     // line (minified code) cut around it: a label lays out all it holds
     let t = &it.text[..];
     let mut skip = 0usize;
-    while skip < t.len() && t[skip] == b' ' && (skip as c_int) < it.column {
+    while skip < t.len() && t[skip] == b' ' && (skip as i32) < it.column {
         skip += 1;
     }
     let line = &t[skip..];
-    let line_len = line.len() as c_int;
-    let col = (it.column - skip as c_int).clamp(0, line_len);
+    let line_len = line.len() as i32;
+    let col = (it.column - skip as i32).clamp(0, line_len);
     let len = it.length.clamp(0, line_len - col).min(SHOWN_MATCH_BYTES);
     let mut from = (col - SHOWN_BEFORE_BYTES).max(0) as usize;
     while from > 0 && from < line.len() && continuation(line[from]) {
@@ -217,7 +217,7 @@ fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     while hit_end < line.len() && continuation(line[hit_end]) {
         hit_end += 1; // whole characters
     }
-    let mut to = hit_end + (line_len - hit_end as c_int).min(SHOWN_AFTER_BYTES) as usize;
+    let mut to = hit_end + (line_len - hit_end as i32).min(SHOWN_AFTER_BYTES) as usize;
     while to < line.len() && continuation(line[to]) {
         to += 1;
     }
@@ -231,7 +231,7 @@ fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     }
     m.extend_from_slice(&g::markup_escape(before));
     m.extend_from_slice(b"<span background=\"");
-    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as c_int).to_bytes()));
+    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as i32).to_bytes()));
     m.extend_from_slice(b"\">");
     m.extend_from_slice(&bold(name));
     m.extend_from_slice(b"</span>");
@@ -274,7 +274,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 
 impl RefsPage {
     /// An occurrence: the area's way first, else in an editor tab
-    fn open_at(&self, path: &CStr, line: c_int, column: c_int) {
+    fn open_at(&self, path: &CStr, line: i32, column: i32) {
         let open = self.area.borrow().as_ref().and_then(|a| a.open.clone());
         if let Some(open) = open {
             if open(path, line, column) {
@@ -290,7 +290,7 @@ impl RefsPage {
     }
 
     /// The row at position: a header opens the file's first occurrence
-    fn open_item(&self, position: c_uint) {
+    fn open_item(&self, position: u32) {
         let Some(obj) = self.store.item(position) else { return };
         let target = {
             let it = row_of(&obj);
@@ -370,7 +370,7 @@ fn on_menu_close(page: &gtk4::Widget) {
 /// result page (editor tabs follow); it moves from there like an editor tab
 fn insert_page(app: App, rp: &RefsPage) {
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
-    let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as c_int);
+    let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = git_page.as_ref().map_or(0, num);
     let other = if rp.slot == Slot::Refs { app.search_page.get() } else { app.refs_page.get() };
@@ -498,7 +498,7 @@ fn fill_page(
     root: Option<&[u8]>,
     length: usize,
     area: Option<SearchArea>,
-) -> c_uint {
+) -> u32 {
     rp.store.remove_all();
     *rp.area.borrow_mut() = area.clone();
     let mut files = 0;
@@ -506,7 +506,7 @@ fn fill_page(
     for (i, r) in list.iter().enumerate() {
         if header_path != Some(r.path.as_c_str()) {
             // Count first: rows are drawn as soon as they are added
-            let count = list[i..].iter().take_while(|x| x.path == r.path).count() as c_uint;
+            let count = list[i..].iter().take_while(|x| x.path == r.path).count() as u32;
             let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
             if !describe(area.as_ref(), &r.path, &mut d) {
                 let path = r.path.as_bytes();
@@ -523,7 +523,7 @@ fn fill_page(
             path: r.path.clone(),
             line: r.line,
             column: r.column,
-            length: if r.length > 0 { r.length } else { length as c_int },
+            length: if r.length > 0 { r.length } else { length as i32 },
             text: r.text.as_bytes().to_vec(),
             ..Default::default()
         }));
@@ -586,7 +586,7 @@ pub(crate) fn show_references(
         rp.origin_column.set(it.line_index());
     }
     let files = fill_page(&rp, refs, root.map(CStr::to_bytes), name.len(), None);
-    let n = refs.len() as c_uint;
+    let n = refs.len() as u32;
     let b = bold(name);
     let (mut sentence, hint);
     if n == 0 {
@@ -650,7 +650,7 @@ fn set_search(
     area: Option<SearchArea>,
 ) {
     let files = fill_page(rp, refs, root, query.len(), area);
-    let n = refs.len() as c_uint;
+    let n = refs.len() as u32;
     let b = bold(query);
     let mut all = if n == 0 {
         markup_sentence(&tr("No results for %s"), &[Arg::S(&b)])

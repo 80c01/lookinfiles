@@ -26,15 +26,15 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Pages of a PostScript or DVI file converted at most
-pub(crate) const MAX_RENDER_PAGES: c_int = 20;
+pub(crate) const MAX_RENDER_PAGES: i32 = 20;
 /// Bookmarks read for the tagbar at most
 const MAX_BOOKMARKS: usize = 2000;
 pub(crate) use crate::core::app_types::PREVIEW_BYTES;
 use crate::widgets::minimap::MINIMAP_TEXTURE_SOURCE;
-const MINIMAP_SOURCE_WIDTH: c_int = 2 * crate::widgets::minimap_render::MINIMAP_WIDTH;
+const MINIMAP_SOURCE_WIDTH: i32 = 2 * crate::widgets::minimap_render::MINIMAP_WIDTH;
 /// PopplerActionType, PopplerDestType (poppler-action.h)
-const POPPLER_ACTION_GOTO_DEST: c_int = 2;
-const POPPLER_DEST_NAMED: c_int = 9;
+const POPPLER_ACTION_GOTO_DEST: i32 = 2;
+const POPPLER_DEST_NAMED: i32 = 9;
 
 #[repr(C)]
 struct PopplerDocument {
@@ -63,8 +63,8 @@ struct PopplerRectangle {
 /// PopplerDest (poppler-action.h)
 #[repr(C)]
 struct PopplerDest {
-    type_: c_int,
-    page_num: c_int,
+    type_: i32,
+    page_num: i32,
     left: f64,
     bottom: f64,
     right: f64,
@@ -78,7 +78,7 @@ struct PopplerDest {
 /// dest), whose first two fields are PopplerActionAny's
 #[repr(C)]
 struct PopplerActionGotoDest {
-    type_: c_int,
+    type_: i32,
     title: *mut c_char,
     dest: *mut PopplerDest,
 }
@@ -216,7 +216,7 @@ impl Session {
         self.doc.as_ptr()
     }
 
-    fn n_pages(&self) -> c_int {
+    fn n_pages(&self) -> i32 {
         // SAFETY: a live document
         unsafe { poppler_document_get_n_pages(self.ptr()) }
     }
@@ -228,7 +228,7 @@ impl Session {
         unsafe { take(get(self.ptr())) }
     }
 
-    fn page(&self, i: c_int) -> Option<Page> {
+    fn page(&self, i: i32) -> Option<Page> {
         // SAFETY: a live document; a new reference or NULL
         NonNull::new(unsafe { poppler_document_get_page(self.ptr(), i) }).map(Page)
     }
@@ -237,7 +237,7 @@ impl Session {
     ///
     /// # Safety
     /// `iter` a live index iter of this document.
-    unsafe fn read_outline(&self, iter: *mut PopplerIndexIter, level: c_int, out: &mut Vec<Mark>) {
+    unsafe fn read_outline(&self, iter: *mut PopplerIndexIter, level: i32, out: &mut Vec<Mark>) {
         loop {
             if out.len() >= MAX_BOOKMARKS {
                 return;
@@ -296,8 +296,8 @@ impl Session {
 /// A bookmark of the document outline
 pub(crate) struct Mark {
     pub(crate) title: Vec<u8>, // valid UTF-8
-    pub(crate) level: c_int,   // 1: top level
-    pub(crate) page: c_int,    // 0-based, -1: none (a group of bookmarks)
+    pub(crate) level: i32,     // 1: top level
+    pub(crate) page: i32,      // 0-based, -1: none (a group of bookmarks)
 }
 
 /// A task of a preview: what to do, then what the worker found
@@ -306,9 +306,9 @@ pub(crate) struct Task {
     pub(crate) name: Vec<u8>,
     pub(crate) full: Vec<u8>,
     pub(crate) render_raw: bool,
-    pub(crate) max_w: c_int,
-    pub(crate) page_count: c_int, // pages rendered by this task, from the first_page
-    pub(crate) first_page: c_int,
+    pub(crate) max_w: i32,
+    pub(crate) page_count: i32, // pages rendered by this task, from the first_page
+    pub(crate) first_page: i32,
     pub(crate) converted: bool, // PostScript or DVI shown through a PDF conversion
     pub(crate) is_dvi: bool,
     pub(crate) session: Option<Session>, // the open document, for the jobs that follow
@@ -317,12 +317,12 @@ pub(crate) struct Task {
     // Results of the worker thread
     pub(crate) error_msg: Option<Vec<u8>>,
     pub(crate) size_str: Vec<u8>,
-    pub(crate) total_pages: c_int,
+    pub(crate) total_pages: i32,
     pub(crate) doc_title: Option<Vec<u8>>,
     pub(crate) doc_author: Option<Vec<u8>>,
     pub(crate) doc_ver: Option<Vec<u8>>,
     pub(crate) page_sizes: Vec<(f64, f64)>, // of every page, in PDF points (rendered pages)
-    pub(crate) rendered: Vec<(c_int, Rendered)>, // the pages of page_count
+    pub(crate) rendered: Vec<(i32, Rendered)>, // the pages of page_count
     pub(crate) page_texts: Option<Vec<Vec<u8>>>, // valid UTF-8 each
     pub(crate) text_cut: bool,              // page_texts stops before the end (PREVIEW_BYTES)
     pub(crate) marks: Option<Vec<Mark>>,    // text mode only (else Job::Marks)
@@ -465,7 +465,7 @@ pub(crate) struct Rendered {
 /// What a worker does next on the open document of a preview
 pub(crate) enum Job {
     /// Render a page, that many pixels wide
-    Page(c_int, c_int),
+    Page(i32, i32),
     /// The text of these pages, as many as JOB_TIME allows
     Texts(Vec<usize>),
     /// The bookmarks
@@ -473,7 +473,7 @@ pub(crate) enum Job {
 }
 
 pub(crate) enum Done {
-    Page(c_int, Rendered),
+    Page(i32, Rendered),
     Texts(Vec<(usize, PageText)>),
     Marks(Vec<Mark>),
 }
@@ -490,7 +490,7 @@ impl Job {
                 let end = Instant::now() + JOB_TIME;
                 let mut texts = Vec::new();
                 for i in pages {
-                    texts.push((i, doc.page(i as c_int).map(|p| p.page_text(false)).unwrap_or_default()));
+                    texts.push((i, doc.page(i as i32).map(|p| p.page_text(false)).unwrap_or_default()));
                     if cancel.is_cancelled() || Instant::now() >= end {
                         break;
                     }
@@ -553,10 +553,10 @@ fn read_source_head(full: &[u8]) -> Option<Vec<u8>> {
 
 /// The small copy of a page the minimap draws (made here, in the worker, so
 /// that the UI thread never shrinks a whole page)
-fn minimap_source_new(page: &cairo::ImageSurface, w: c_int, h: c_int) -> Option<cairo::ImageSurface> {
+fn minimap_source_new(page: &cairo::ImageSurface, w: i32, h: i32) -> Option<cairo::ImageSurface> {
     let sw = w.min(MINIMAP_SOURCE_WIDTH);
     let s = sw as f64 / w as f64;
-    let sh = 1.max((h as f64 * s + 0.5) as c_int);
+    let sh = 1.max((h as f64 * s + 0.5) as i32);
     let small = cairo::ImageSurface::create(cairo::Format::ARgb32, sw, sh).ok()?;
     {
         let cr = cairo::Context::new(&small).ok()?;
@@ -576,21 +576,21 @@ unsafe extern "C" fn surface_destroy(data: *mut c_void) {
 
 /// Pixels per point of a page pw points wide shown max_w pixels wide
 /// (within a sane scale)
-pub(crate) fn page_scale(pw: f64, max_w: c_int) -> f64 {
+pub(crate) fn page_scale(pw: f64, max_w: i32) -> f64 {
     clamp(if pw > 0.0 { max_w as f64 / pw } else { 1.0 }, 0.25, 2.5)
 }
 
 /// Page i rendered max_w pixels wide, with its text
-fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Rendered {
+fn render_page(doc: &Session, i: i32, max_w: i32) -> Rendered {
     let Some(page) = doc.page(i) else { return Rendered::default() };
     Rendered { texture: render_texture(&page, max_w), text: page.page_text(true) }
 }
 
-fn render_texture(page: &Page, max_w: c_int) -> Option<gdk::Texture> {
+fn render_texture(page: &Page, max_w: i32) -> Option<gdk::Texture> {
     let (pw, ph) = page.size();
     let scale = page_scale(pw, max_w);
-    let rw = 1.max((pw * scale) as c_int);
-    let rh = 1.max((ph * scale) as c_int);
+    let rw = 1.max((pw * scale) as i32);
+    let rh = 1.max((ph * scale) as i32);
 
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, rw, rh).ok()?;
     {

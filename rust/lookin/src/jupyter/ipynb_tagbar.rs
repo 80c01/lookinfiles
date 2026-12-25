@@ -18,7 +18,6 @@ use crate::widgets::panels::nav_style;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -35,8 +34,8 @@ struct IpynbTagbar {
     refresh_source: RefCell<Option<SourceId>>,
     cursor_source: RefCell<Option<SourceId>>,
     scroll_source: RefCell<Option<SourceId>>,
-    scroll_key: Cell<c_uint>, // ipynb_doc_cell_key() of the cell scrolled to
-    stale: Cell<bool>,        // the notebook changed while the tagbar was hidden
+    scroll_key: Cell<u32>, // ipynb_doc_cell_key() of the cell scrolled to
+    stale: Cell<bool>,     // the notebook changed while the tagbar was hidden
 }
 
 impl IpynbTagbar {
@@ -109,11 +108,11 @@ fn on_scroll_idle(tb: &IpynbTagbar) {
 fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
     let line = entry.line;
     let Some(t) = tb.tab() else { return };
-    if line < 0 || line as c_uint >= t.views.len() {
+    if line < 0 || line as u32 >= t.views.len() {
         return;
     }
-    ipynb_tab_focus_cell(&t, line as c_uint);
-    tb.scroll_key.set(t.doc.borrow().cell_key(line as c_uint));
+    ipynb_tab_focus_cell(&t, line as u32);
+    tb.scroll_key.set(t.doc.borrow().cell_key(line as u32));
     clear_source(&tb.scroll_source);
     let weak = t.weak();
     // Gone with the tagbar (its Drop)
@@ -150,7 +149,7 @@ fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
                 go_to(&tb, e);
             }
         })),
-        cursor_line: Some(Box::new(move || tab(&w2).map_or(-1, |t| t.current.get() as c_int))),
+        cursor_line: Some(Box::new(move || tab(&w2).map_or(-1, |t| t.current.get() as i32))),
         escape: Some(Box::new(move || {
             if let Some(t) = tab(&w3) {
                 ipynb_tab_focus_cell(&t, t.current.get());

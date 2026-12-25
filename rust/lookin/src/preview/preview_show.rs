@@ -20,16 +20,15 @@ use crate::preview::preview_state::{
 use crate::preview::preview_sync::preview_sync_goto_line;
 use crate::preview::viewer::viewer_show_preview_page;
 use crate::preview::viewer_text::load_file_content;
-use std::ffi::c_int;
 
 /// Preview path; a text file opens on its line line (0-based, -1: at the
 /// top)
-pub fn preview_show_path(app: App, path: &[u8], line: c_int) {
+pub fn preview_show_path(app: App, path: &[u8], line: i32) {
     if !app.buffer.is_set() {
         return;
     }
     let name = basename(path);
-    if vfs_file_test(path, gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
+    if vfs_file_test(path, gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32) {
         preview_media_leave_players(app);
         dir_preview_show(app, name, path);
         preview_state::set_file(app, None, None);

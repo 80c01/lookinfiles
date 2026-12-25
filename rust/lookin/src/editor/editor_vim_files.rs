@@ -20,7 +20,6 @@ use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
 use crate::glib::{basename, dirname, path_bytes, path_from_bytes};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// An ex command's error message (E32...); empty: the failure was shown
@@ -35,7 +34,7 @@ pub fn tab_is_modified(tab: &Tab) -> bool {
 
 /// As Vim counts them: the lines and the bytes written, final line break
 /// included
-fn report(name: &[u8], lines: c_int, bytes: usize) -> String {
+fn report(name: &[u8], lines: i32, bytes: usize) -> String {
     format!("\"{}\" {}L, {bytes}B written", String::from_utf8_lossy(name), if bytes > 0 { lines } else { 0 })
 }
 
@@ -49,8 +48,8 @@ fn named_path(app: App, tab: &Tab, name: &[u8]) -> Result<Vec<u8>, ExError> {
 /// above it in the project, the current folder, then /usr/include
 fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
     let is_file = |p: &[u8]| {
-        vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as c_int)
-            && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+        vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as i32)
+            && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as i32)
     };
     if let Some(found) = remote_path::parse(app, name) {
         return found.filter(|p| is_file(p));
@@ -84,7 +83,7 @@ fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
 
 /// Open the file a text names, at a line (from 1) or where its tab is;
 /// Ctrl+O comes back. false: there is none
-pub fn open_named(tab: &Tab, name: &[u8], line: Option<c_int>) -> bool {
+pub fn open_named(tab: &Tab, name: &[u8], line: Option<i32>) -> bool {
     let Some(app) = tab.app.get() else { return false };
     let Some(path) = find_named(app, tab, name) else { return false };
     // The engine still runs its command: the other tab waits
@@ -106,7 +105,7 @@ pub fn open_named(tab: &Tab, name: &[u8], line: Option<c_int>) -> bool {
 
 /// E13 when path is another file than the tab's and exists
 fn check_new(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
-    let exists = || vfs::vfs_file_test(path, glib::ffi::G_FILE_TEST_EXISTS as c_int);
+    let exists = || vfs::vfs_file_test(path, glib::ffi::G_FILE_TEST_EXISTS as i32);
     if !force && tab_path(tab).as_deref() != Some(path) && exists() {
         return Err(b"E13: File exists (add ! to override)".to_vec());
     }
@@ -143,7 +142,7 @@ fn save_own(app: App, tab: &Tab, force: bool) -> Written {
 
 /// The lines l1 to l2 as the file has them; fixeol: the last one of the
 /// text gets a line break
-fn lines_text(tab: &Tab, l1: c_int, l2: c_int, fixeol: bool) -> Vec<u8> {
+fn lines_text(tab: &Tab, l1: i32, l2: i32, fixeol: bool) -> Vec<u8> {
     let Some(b) = tab_buffer(tab) else { return Vec::new() };
     let start = b.iter_at_line(l1).unwrap_or_else(|| b.start_iter());
     let next = b.iter_at_line(l2 + 1).filter(|_| l2 + 1 < b.line_count());
@@ -162,7 +161,7 @@ fn lines_text(tab: &Tab, l1: c_int, l2: c_int, fixeol: bool) -> Vec<u8> {
 
 /// :w: the lines (None: all) into the file name (empty: the tab's own). The
 /// tab keeps its file and its unsaved state when another one is written.
-pub fn write(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], force: bool, fixeol: bool) -> Written {
+pub fn write(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], force: bool, fixeol: bool) -> Written {
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     if name.starts_with(b"!") || name.starts_with(b">>") {
         return Err(b"E492: :wq !command and :w >>file are not supported".to_vec());

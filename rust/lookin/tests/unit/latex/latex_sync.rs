@@ -34,7 +34,6 @@ use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
 use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -111,7 +110,7 @@ fn runs() -> String {
 }
 
 /// The place's height in the preview's view (-1: not on screen)
-fn height_of(page: c_int, y: f64) -> f64 {
+fn height_of(page: i32, y: f64) -> f64 {
     pdf_preview_point_align(app(), page, y)
 }
 
@@ -156,7 +155,7 @@ fn iterate() {
 
 /// Spin until the place (page, y) is shown at height align of the preview
 /// (at most 5 s); without poppler, a moment
-fn wait_shown(page: c_int, y: f64, align: f64) {
+fn wait_shown(page: i32, y: f64, align: f64) {
     #[cfg(have_poppler)]
     {
         let end = Instant::now() + Duration::from_secs(5);
@@ -307,7 +306,7 @@ fn teardown() {
     assert!(status.is_ok_and(|s| s.success()));
 }
 
-fn move_to(t: usize, line: c_int) {
+fn move_to(t: usize, line: i32) {
     let b = tab_buffer(t);
     b.place_cursor(&b.iter_at_line(line).unwrap());
 }
@@ -319,7 +318,7 @@ fn focus(t: usize) {
 }
 
 /// The height of line in the tab's view as cursor_align() reckons it
-fn line_align(t: usize, line: c_int) -> f64 {
+fn line_align(t: usize, line: i32) -> f64 {
     let v = tab_view(t);
     let (visible, at) = (v.visible_rect(), v.iter_location(&tab_buffer(t).iter_at_line(line).unwrap()));
     assert!(visible.height() > 0);
@@ -328,7 +327,7 @@ fn line_align(t: usize, line: c_int) -> f64 {
 
 /// The place of line (the fake: page line + 1 from 0, y 10 * (line + 1) +
 /// 0.5) shown at the height of the line in the tab's view
-fn wait_line_shown(t: usize, line: c_int) {
+fn wait_line_shown(t: usize, line: i32) {
     wait_shown(line + 1, (line + 1) as f64 * 10.0 + 0.5, line_align(t, line));
 }
 
@@ -439,7 +438,7 @@ fn after_build() {
 }
 
 #[cfg(have_poppler)]
-fn press(x: c_int, y: c_int) {
+fn press(x: i32, y: i32) {
     let click = controllers::<gtk4::GestureClick>(preview()).swap_remove(0);
     crate::support::gui::press(&click, 1, x as f64, y as f64);
 }
@@ -455,7 +454,7 @@ fn ctrl_click() {
 }
 
 #[cfg(have_poppler)]
-fn insert_line(t: usize) -> (c_int, c_int) {
+fn insert_line(t: usize) -> (i32, i32) {
     let b = tab_buffer(t);
     let at = b.iter_at_mark(&b.get_insert());
     (at.line(), at.line_offset())

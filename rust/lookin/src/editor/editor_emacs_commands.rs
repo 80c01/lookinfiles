@@ -15,11 +15,10 @@ use crate::editor::editor_emacs_shell::{ask_command, ask_region};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// The numeric argument (None: there is none)
-type Arg = Option<c_int>;
+type Arg = Option<i32>;
 
 struct Command {
     name: &'static str,
@@ -31,12 +30,12 @@ const fn command(name: &'static str, keys: &'static [&'static str], run: fn(&Tab
     Command { name, keys, run }
 }
 
-fn n(arg: Arg) -> c_int {
+fn n(arg: Arg) -> i32 {
     arg.unwrap_or(1)
 }
 
 /// Kill from point to where n moves go
-fn kill_to(tab: &Tab, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
+fn kill_to(tab: &Tab, n: i32, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let to = moved(&p, n, forward, backward);
@@ -120,7 +119,7 @@ fn line_end(tab: &Tab, arg: Arg) {
 }
 
 /// C-v / M-v: a page, or n lines
-fn scroll_text(tab: &Tab, arg: Arg, dir: c_int) {
+fn scroll_text(tab: &Tab, arg: Arg, dir: i32) {
     match arg {
         Some(n) => move_step(tab, MovementStep::DisplayLines, n * dir),
         None => move_step(tab, MovementStep::Pages, dir),
@@ -180,7 +179,7 @@ fn mark_sexp(tab: &Tab, arg: Arg) {
 
 /// M-z: kill up to the n-th character asked, with it (a small letter: a
 /// capital too)
-fn zap(tab: &Tab, c: char, n: c_int) {
+fn zap(tab: &Tab, c: char, n: i32) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let mut to = p;
@@ -313,7 +312,7 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// A key as Emacs writes it ("C-M-f", "M-DEL", "C-t")
-pub fn key_name(keyval: c_uint, state: c_uint) -> String {
+pub fn key_name(keyval: u32, state: u32) -> String {
     let mut name = String::new();
     if state & gdk::GDK_CONTROL_MASK != 0 {
         name.push_str("C-");
@@ -321,7 +320,7 @@ pub fn key_name(keyval: c_uint, state: c_uint) -> String {
     if state & gdk::GDK_ALT_MASK != 0 {
         name.push_str("M-");
     }
-    let is = |k: c_int| keyval == key(k);
+    let is = |k: i32| keyval == key(k);
     let special = if is(gdk::GDK_KEY_space) {
         "SPC"
     } else if is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete) && state & gdk::GDK_ALT_MASK != 0 {

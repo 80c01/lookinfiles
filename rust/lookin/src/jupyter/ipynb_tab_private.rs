@@ -8,11 +8,10 @@ use crate::core::app_types::App;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::Cell;
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 /// IpynbRunState
-pub type IpynbRunState = std::ffi::c_int;
+pub type IpynbRunState = i32;
 pub const IPYNB_RUN_NONE: IpynbRunState = 0;
 pub const IPYNB_RUN_WAITING: IpynbRunState = 1;
 pub const IPYNB_RUN_RUNNING: IpynbRunState = 2;
@@ -24,7 +23,7 @@ pub use crate::jupyter::ipynb_doc::CellKind;
 pub use crate::jupyter::ipynb_doc::{CellFlag::HeadingCollapsed, CellFlag::OutputsHidden, CellFlag::SourceHidden};
 
 /// Of the name in the tab label
-pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
+pub const IPYNB_TAB_MAX_CHARS: u32 = 24;
 
 /// The state of a notebook tab, owned by its page (IpynbPage): an Rc the
 /// page keeps until it is finalized; its handlers hold a Weak
@@ -48,17 +47,17 @@ pub struct IpynbTab {
     pub name: Str,
     pub dir: Str,
     pub deleted: std::cell::RefCell<Vec<crate::jupyter::ipynb_doc::IpynbCell>>,
-    pub deleted_at: Cell<c_uint>,
-    pub deleted_merged: Cell<c_uint>,
-    pub current: Cell<c_uint>,
-    pub anchor: Cell<c_uint>,
+    pub deleted_at: Cell<u32>,
+    pub deleted_merged: Cell<u32>,
+    pub current: Cell<u32>,
+    pub anchor: Cell<u32>,
     pub extending: Cell<bool>,
     pub save_source: Source,
     pub rebuild_source: Source,
-    pub focus_after: Cell<c_uint>,
+    pub focus_after: Cell<u32>,
     pub scroll_keep: Cell<f64>,
     pub scroll_clock: std::cell::RefCell<Option<(gtk4::gdk::FrameClock, gtk4::glib::SignalHandlerId)>>,
-    pub scroll_layouts: Cell<c_uint>,
+    pub scroll_layouts: Cell<u32>,
     pub scroll_upper: Cell<f64>,
     pub dirty: Cell<bool>,
     pub building: Cell<bool>,
@@ -80,10 +79,10 @@ pub struct IpynbTab {
     pub input_prompt: W<gtk4::Label>,
     pub input_entry: W<gtk4::Entry>,
     pub input_password: W<gtk4::PasswordEntry>,
-    pub clear_wait: Cell<c_uint>,
+    pub clear_wait: Cell<u32>,
     pub stale: KeySet,
     pub refresh_source: Source,
-    pub timings: std::cell::RefCell<std::collections::BTreeMap<c_uint, IpynbTiming>>,
+    pub timings: std::cell::RefCell<std::collections::BTreeMap<u32, IpynbTiming>>,
     pub timing_source: Source,
     /// The completion state, owned here but known only to ipynb_complete
     pub complete: std::cell::RefCell<Option<Rc<dyn std::any::Any>>>,
@@ -200,7 +199,7 @@ pub struct Source(std::cell::RefCell<Option<gtk4::glib::SourceId>>);
 
 impl Source {
     /// Its id, 0 for none
-    pub fn get(&self) -> c_uint {
+    pub fn get(&self) -> u32 {
         self.0.borrow().as_ref().map_or(0, |id| id.as_raw())
     }
 
@@ -315,18 +314,18 @@ pub struct IpynbTiming {
 
 /// Cells by ipynb_doc_cell_key()
 #[derive(Default)]
-pub struct KeySet(std::cell::RefCell<std::collections::BTreeSet<c_uint>>);
+pub struct KeySet(std::cell::RefCell<std::collections::BTreeSet<u32>>);
 
 impl KeySet {
-    pub fn contains(&self, key: c_uint) -> bool {
+    pub fn contains(&self, key: u32) -> bool {
         self.0.borrow().contains(&key)
     }
 
-    pub fn add(&self, key: c_uint) {
+    pub fn add(&self, key: u32) {
         self.0.borrow_mut().insert(key);
     }
 
-    pub fn remove(&self, key: c_uint) {
+    pub fn remove(&self, key: u32) {
         self.0.borrow_mut().remove(&key);
     }
 
@@ -343,11 +342,11 @@ impl KeySet {
     }
 
     /// The keys, emptied (taken)
-    pub fn take(&self) -> Vec<c_uint> {
+    pub fn take(&self) -> Vec<u32> {
         std::mem::take(&mut *self.0.borrow_mut()).into_iter().collect()
     }
 
-    pub fn keys(&self) -> Vec<c_uint> {
+    pub fn keys(&self) -> Vec<u32> {
         self.0.borrow().iter().copied().collect()
     }
 }
@@ -357,8 +356,8 @@ impl KeySet {
 pub struct Views(std::cell::RefCell<Vec<(gtk4::Widget, Rc<CellFold>, CellParts)>>);
 
 impl Views {
-    pub fn len(&self) -> c_uint {
-        self.0.borrow().len() as c_uint
+    pub fn len(&self) -> u32 {
+        self.0.borrow().len() as u32
     }
 
     pub fn is_empty(&self) -> bool {
@@ -371,17 +370,17 @@ impl Views {
     }
 
     /// The folding widgets of the cell at index (ipynb_fold.rs)
-    pub fn fold(&self, index: c_uint) -> Option<Rc<CellFold>> {
+    pub fn fold(&self, index: u32) -> Option<Rc<CellFold>> {
         self.0.borrow().get(index as usize).map(|(_, f, _)| f.clone())
     }
 
     /// The parts of the cell at index shown again after a run
     /// (ipynb_tab_cells.rs)
-    pub fn parts(&self, index: c_uint) -> Option<CellParts> {
+    pub fn parts(&self, index: u32) -> Option<CellParts> {
         self.0.borrow().get(index as usize).map(|(_, _, p)| p.clone())
     }
 
-    pub fn set_parts(&self, index: c_uint, parts: CellParts) {
+    pub fn set_parts(&self, index: u32, parts: CellParts) {
         if let Some(entry) = self.0.borrow_mut().get_mut(index as usize) {
             entry.2 = parts;
         }

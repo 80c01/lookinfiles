@@ -16,11 +16,10 @@ use crate::workspace::layout_store::{
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
-const RESPONSE_SAVE: c_int = 1;
-const RESPONSE_DELETE: c_int = 2;
+const RESPONSE_SAVE: i32 = 1;
+const RESPONSE_DELETE: i32 = 2;
 
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
@@ -100,7 +99,7 @@ fn is_default_name(name: &str) -> bool {
 
 /// Ask a name and save the current layout under it ("Default" replaces the
 /// default layout). Returns the list index saved to (0 = default), or -1.
-fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int {
+fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
     let dlg = AppDialog::new(Some(&tr_text("Save Layout")), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
@@ -166,7 +165,7 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int
         let mut d = d.borrow_mut();
         layout_store_put(&mut d.layouts, l);
         if let Some(i) = layout_store_find(&d.layouts, name.as_bytes()) {
-            index = i as c_int + 1;
+            index = i as i32 + 1;
         }
     }
     save_store(app, &d.borrow());
@@ -192,7 +191,7 @@ pub fn layouts_row_new(title: &str, l: &SavedLayout) -> gtk4::Box {
 }
 
 /// Draw a separator above row index of list; a negative index removes it
-pub fn layouts_list_separate_at(list: &gtk4::ListBox, index: c_int) {
+pub fn layouts_list_separate_at(list: &gtk4::ListBox, index: i32) {
     if index < 0 {
         list.unset_header_func();
         return;
@@ -222,7 +221,7 @@ pub fn layouts_default_title(def: &SavedLayout) -> String {
     }
 }
 
-fn fill_list(list: &gtk4::ListBox, d: &RefCell<LayoutsDialog>, select_index: c_int) {
+fn fill_list(list: &gtk4::ListBox, d: &RefCell<LayoutsDialog>, select_index: i32) {
     // Remove the rows only: gtk_list_box_remove_all() also drops the placeholder
     while let Some(row) = list.row_at_index(0) {
         list.remove(&row);
@@ -242,18 +241,18 @@ fn fill_list(list: &gtk4::ListBox, d: &RefCell<LayoutsDialog>, select_index: c_i
     for row in &rows {
         list.append(row);
     }
-    layouts_list_separate_at(list, if n_presets > 0 { n_layouts as c_int + 1 } else { -1 });
-    let n = (n_layouts + n_presets) as c_int + 1;
+    layouts_list_separate_at(list, if n_presets > 0 { n_layouts as i32 + 1 } else { -1 });
+    let n = (n_layouts + n_presets) as i32 + 1;
     list.select_row(list.row_at_index(select_index.clamp(0, n - 1)).as_ref());
 }
 
 /// Index of the selected row (0 = default layout), -1 if none
-fn selected_index(list: &gtk4::ListBox) -> c_int {
+fn selected_index(list: &gtk4::ListBox) -> i32 {
     list.selected_row().map_or(-1, |r| r.index())
 }
 
 /// Row index: 0 the default, then the named layouts, then the presets
-fn layout_at(d: &LayoutsDialog, index: c_int) -> Option<&SavedLayout> {
+fn layout_at(d: &LayoutsDialog, index: i32) -> Option<&SavedLayout> {
     if index == 0 {
         return Some(&d.def);
     }
@@ -264,12 +263,12 @@ fn layout_at(d: &LayoutsDialog, index: c_int) -> Option<&SavedLayout> {
     d.layouts.get(i).or_else(|| d.presets.get(i - d.layouts.len()))
 }
 
-fn is_preset_index(d: &LayoutsDialog, index: c_int) -> bool {
-    index > d.layouts.len() as c_int
+fn is_preset_index(d: &LayoutsDialog, index: i32) -> bool {
+    index > d.layouts.len() as i32
 }
 
 /// Delete removes a named layout; on the default layout it becomes Reset
-fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: c_int) {
+fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: i32) {
     if let Some(del) = dlg.widget_for_response(RESPONSE_DELETE).and_then(|w| w.downcast::<gtk4::Button>().ok()) {
         del.set_label(&if index == 0 { tr_text("_Reset Default") } else { tr_text("_Delete") });
         del.set_sensitive((index > 0 && !is_preset_index(d, index)) || (index == 0 && d.def.is_customized()));

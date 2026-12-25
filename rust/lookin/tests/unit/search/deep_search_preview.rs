@@ -19,7 +19,6 @@ use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
 use lookin::search::deep_search_preview::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -141,7 +140,7 @@ fn put_in(w: &World, nb: &gtk4::Notebook) {
     spin(30);
 }
 
-fn result(dp: &DeepSearchPreview, path: &str, line: c_int, asked: bool) {
+fn result(dp: &DeepSearchPreview, path: &str, line: i32, asked: bool) {
     dp.result(&cstr(path), line, asked);
 }
 

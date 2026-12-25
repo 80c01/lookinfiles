@@ -8,16 +8,15 @@
 use crate::glib;
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{Align, DocWriter, OwnedDoc, PreviewParagraph};
-use std::ffi::{c_int, c_uint};
 
 const PX_PER_PT: f64 = 4.0 / 3.0; // 96 dpi
-const MAX_INDENT_PX: c_int = 400;
-const MAX_SPACE_PX: c_int = 48;
+const MAX_INDENT_PX: i32 = 400;
+const MAX_SPACE_PX: i32 = 48;
 const MAX_IMAGE_PX: f64 = 1600.0;
-const MAX_CELL_WIDTH: c_int = 40; // characters of a column before its text wraps
-const MAX_TABLE_WIDTH: c_int = 110; // characters of a whole table line
-const MIN_SHRUNK_WIDTH: c_int = 8;
-const MAX_COLUMNS: c_uint = 32;
+const MAX_CELL_WIDTH: i32 = 40; // characters of a column before its text wraps
+const MAX_TABLE_WIDTH: i32 = 110; // characters of a whole table line
+const MIN_SHRUNK_WIDTH: i32 = 8;
+const MAX_COLUMNS: u32 = 32;
 const MAX_TABLE_ROWS: u32 = 500;
 const LABEL_GAP: &[u8] = "\u{2002}".as_bytes(); // en space after a list label
 const COLOR_NONE: u32 = 0xFFFF_FFFF;
@@ -37,7 +36,7 @@ pub struct DocRun {
     pub strike: bool,
     pub caps: bool,
     pub link: bool,
-    pub vert: c_int, // > 0 superscript, < 0 subscript
+    pub vert: i32, // > 0 superscript, < 0 subscript
     pub color: u32,
     pub highlight: u32,
 }
@@ -76,7 +75,7 @@ pub struct DocPara {
     pub first: f64,
     pub before: f64,
     pub after: f64,
-    pub outline: c_int,
+    pub outline: i32,
 }
 
 impl DocPara {
@@ -110,7 +109,7 @@ pub struct DocParagraph {
 /// DocCell
 pub struct DocCell {
     pub paras: Vec<DocParagraph>,
-    pub span: c_uint,
+    pub span: u32,
 }
 
 /// DocRow
@@ -261,7 +260,7 @@ pub struct DocBuilder {
     model: DocModel,
     cur: DocParagraph, // paragraph being written
     length: usize,     // characters written
-    table_depth: c_int,
+    table_depth: i32,
     table: Option<DocTable>, // outermost table
     row: Option<DocRow>,
     cell: Option<DocCell>,
@@ -375,7 +374,7 @@ impl DocBuilder {
     }
 
     /// A cell starts, span columns wide
-    pub fn cell_start(&mut self, span: c_uint) {
+    pub fn cell_start(&mut self, span: u32) {
         if self.table_depth != 1 {
             return;
         }
@@ -467,16 +466,16 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// (gint) of a double as x86 converts it (out of range and NaN: INT_MIN)
-fn to_int(x: f64) -> c_int {
+fn to_int(x: f64) -> i32 {
     if x.is_nan() || !(-2147483648.0..2147483648.0).contains(&x) {
-        c_int::MIN
+        i32::MIN
     } else {
-        x as c_int
+        x as i32
     }
 }
 
 /// Spans of a run over [start, end); tables keep the grid font and size
-fn add_run_spans(e: &mut Emit, start: c_int, end: c_int, r: &DocRun, in_table: bool) {
+fn add_run_spans(e: &mut Emit, start: i32, end: i32, r: &DocRun, in_table: bool) {
     if end <= start {
         return;
     }
@@ -520,7 +519,7 @@ fn add_run_spans(e: &mut Emit, start: c_int, end: c_int, r: &DocRun, in_table: b
     }
 }
 
-fn px(pt: f64, lo: c_int, hi: c_int) -> c_int {
+fn px(pt: f64, lo: i32, hi: i32) -> i32 {
     to_int(clamp(pt * PX_PER_PT + if pt >= 0.0 { 0.5 } else { -0.5 }, lo as f64, hi as f64))
 }
 
@@ -585,7 +584,7 @@ fn emit_rule(doc: &mut DocWriter) {
 
 // ---- Table layout ----
 
-fn char_width(c: u32) -> c_int {
+fn char_width(c: u32) -> i32 {
     if glib::unichar_iszerowidth(c) {
         0
     } else if glib::unichar_iswide(c) {
@@ -648,12 +647,12 @@ fn flatten(p: &DocParagraph) -> Flat {
     f
 }
 
-fn flat_width(f: &Flat, a: usize, b: usize) -> c_int {
+fn flat_width(f: &Flat, a: usize, b: usize) -> i32 {
     f.chars[a..b].iter().map(|&c| char_width(c)).sum()
 }
 
 /// Lines of at most width columns: [start, end) pairs, broken at spaces
-fn wrap(f: &Flat, width: c_int) -> Vec<(usize, usize)> {
+fn wrap(f: &Flat, width: i32) -> Vec<(usize, usize)> {
     let mut lines = Vec::new();
     let n = f.chars.len();
     let space = ' ' as u32;
@@ -685,11 +684,11 @@ fn wrap(f: &Flat, width: c_int) -> Vec<(usize, usize)> {
     lines
 }
 
-fn row_columns(r: &DocRow) -> c_uint {
-    r.cells.iter().fold(0, |n: c_uint, c| n.wrapping_add(c.span))
+fn row_columns(r: &DocRow) -> u32 {
+    r.cells.iter().fold(0, |n: u32, c| n.wrapping_add(c.span))
 }
 
-fn cell_natural_width(c: &DocCell) -> c_int {
+fn cell_natural_width(c: &DocCell) -> i32 {
     c.paras.iter().fold(1, |w, p| {
         let f = flatten(p);
         w.max(flat_width(&f, 0, f.chars.len()))
@@ -698,20 +697,19 @@ fn cell_natural_width(c: &DocCell) -> c_int {
 
 /// Column widths: the natural width of the cells, capped, then the widest
 /// columns shrunk until the table fits
-fn column_widths(t: &DocTable, ncols: c_uint) -> Vec<c_int> {
+fn column_widths(t: &DocTable, ncols: u32) -> Vec<i32> {
     let mut widths = vec![1; ncols as usize];
     for pass in 0..2 {
         for row in &t.rows {
-            let mut col: c_uint = 0;
+            let mut col: u32 = 0;
             for cell in &row.cells {
                 if col >= ncols {
                     break;
                 }
                 let span = cell.span.min(ncols - col);
                 if (pass == 0) == (span == 1) {
-                    let need = cell_natural_width(cell).min(MAX_CELL_WIDTH * span as c_int);
-                    let have: c_int =
-                        -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
+                    let need = cell_natural_width(cell).min(MAX_CELL_WIDTH * span as i32);
+                    let have: i32 = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
                     if need > have {
                         widths[(col + span - 1) as usize] += need - have;
                     }
@@ -720,7 +718,7 @@ fn column_widths(t: &DocTable, ncols: c_uint) -> Vec<c_int> {
             }
         }
     }
-    let mut total: c_int = 1 + widths.iter().map(|w| w + 3).sum::<c_int>();
+    let mut total: i32 = 1 + widths.iter().map(|w| w + 3).sum::<i32>();
     while total > MAX_TABLE_WIDTH {
         let mut widest = 0;
         for c in 1..widths.len() {
@@ -737,7 +735,7 @@ fn column_widths(t: &DocTable, ncols: c_uint) -> Vec<c_int> {
     widths
 }
 
-fn emit_border(doc: &mut DocWriter, widths: &[c_int], left: &str, mid: &str, right: &str) {
+fn emit_border(doc: &mut DocWriter, widths: &[i32], left: &str, mid: &str, right: &str) {
     let mut line = String::from(left);
     for (c, &w) in widths.iter().enumerate() {
         line.push_str(&"─".repeat((w + 2).max(0) as usize));
@@ -755,7 +753,7 @@ struct CellLine<'a> {
     end: usize,
 }
 
-fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: c_int, header: bool) {
+fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: i32, header: bool) {
     let used = cl.map_or(0, |cl| flat_width(cl.flat, cl.start, cl.end));
     let pad = (width - used).max(0);
     let align = cl.map(|cl| cl.para.layout.align);
@@ -802,15 +800,15 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
     emit_border(e.doc, &widths, "┌", "┬", "┐");
     for (r, row) in rows.iter().enumerate() {
         // Cells of the row with their width; missing cells are empty
-        let mut cells: Vec<(Vec<(&DocParagraph, Flat, Vec<(usize, usize)>)>, c_int)> = Vec::new();
-        let mut col: c_uint = 0;
+        let mut cells: Vec<(Vec<(&DocParagraph, Flat, Vec<(usize, usize)>)>, i32)> = Vec::new();
+        let mut col: u32 = 0;
         let mut height = 1;
         for cell in &row.cells {
             if col >= ncols {
                 break;
             }
             let span = cell.span.min(ncols - col);
-            let width: c_int = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
+            let width: i32 = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<i32>();
             let paras: Vec<_> = cell
                 .paras
                 .iter()
@@ -828,7 +826,7 @@ fn emit_table(e: &mut Emit, t: &DocTable) {
             cells.push((Vec::new(), widths[col as usize]));
             col += 1;
         }
-        let lines: Vec<(Vec<CellLine>, c_int)> = cells
+        let lines: Vec<(Vec<CellLine>, i32)> = cells
             .iter()
             .map(|(paras, width)| {
                 let ls = paras
@@ -941,7 +939,7 @@ mod tests {
     fn pixels() {
         assert_eq!(px(12.0, 0, 48), 16);
         assert_eq!(px(-3.0, -10, 48), -4);
-        assert_eq!(px(f64::NAN, 0, 48), c_int::MIN);
+        assert_eq!(px(f64::NAN, 0, 48), i32::MIN);
     }
 
     #[test]

@@ -9,7 +9,6 @@ use crate::glib::{printf, Arg};
 use crate::preview::pdf_pages::{pages_of, Pages};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
@@ -37,7 +36,7 @@ pub(crate) fn goto_dialog(app: App) {
     bx.set_margin_start(16);
     bx.set_margin_end(16);
     dlg.content_area().append(&bx);
-    let text = printf(&tr("Page (1 to %d)"), &[Arg::D(pages.count() as c_int)]);
+    let text = printf(&tr("Page (1 to %d)"), &[Arg::D(pages.count() as i32)]);
     let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&text)));
     label.set_xalign(0.0);
     label.add_css_class("dim-label");

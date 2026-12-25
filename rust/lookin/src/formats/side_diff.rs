@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, c_uint};
 
 /// A row of a side-by-side comparison
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,8 +22,8 @@ const MAX_EDITS: i32 = 2000;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SideDiffSpan {
-    pub start: c_uint,
-    pub end: c_uint,
+    pub start: u32,
+    pub end: u32,
 }
 
 /// A row of the two sides
@@ -32,8 +31,8 @@ pub struct SideDiffSpan {
 pub struct SideDiffRow {
     pub kind: SideDiff,
     /// 1-based line numbers, 0 for a filler
-    pub left_line: c_int,
-    pub right_line: c_int,
+    pub left_line: i32,
+    pub right_line: i32,
     /// The lines, valid UTF-8 (up to a NUL)
     pub left_text: Vec<u8>,
     pub right_text: Vec<u8>,
@@ -155,7 +154,7 @@ fn inline_spans(a: &[u8], b: &[u8]) -> (Option<SideDiffSpan>, Option<SideDiffSpa
     if pre == 0 && suf == 0 {
         return (None, None); // whole line changed: background highlight alone is cleaner
     }
-    let span = |l: usize| (pre + suf < l).then(|| SideDiffSpan { start: pre as c_uint, end: (l - suf) as c_uint });
+    let span = |l: usize| (pre + suf < l).then(|| SideDiffSpan { start: pre as u32, end: (l - suf) as u32 });
     (span(la), span(lb))
 }
 

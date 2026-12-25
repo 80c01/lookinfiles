@@ -22,7 +22,6 @@ use lookin::core::view_modes::EditorMode;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::search::search::*;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "search",
@@ -105,7 +104,7 @@ fn echo(f: &Fixture, k: usize) -> Option<String> {
     visible(&e).then(|| label_text(&e))
 }
 
-fn key(f: &Fixture, k: usize, keyval: c_int, state: c_uint) -> bool {
+fn key(f: &Fixture, k: usize, keyval: i32, state: u32) -> bool {
     capture_key(entry(f, k), keyval, state)
 }
 
@@ -130,16 +129,16 @@ fn ranges(f: &Fixture, name: &str) -> String {
     out.join(" ")
 }
 
-fn selection(f: &Fixture) -> Option<(c_int, c_int)> {
+fn selection(f: &Fixture) -> Option<(i32, i32)> {
     f.buffer.selection_bounds().map(|(a, b)| (a.offset(), b.offset()))
 }
 
-fn assert_selection(f: &Fixture, from: c_int, to: c_int) {
+fn assert_selection(f: &Fixture, from: i32, to: i32) {
     let cursor = f.buffer.iter_at_mark(&f.buffer.get_insert()).offset();
     assert_eq!(selection(f).unwrap_or((cursor, cursor)), (from, to));
 }
 
-fn ci_find(hay: &str, needle: &str, start: c_int) -> c_int {
+fn ci_find(hay: &str, needle: &str, start: i32) -> i32 {
     utf8_ci_find_from(hay.as_bytes(), needle.as_bytes(), start)
 }
 

@@ -25,7 +25,7 @@ use crate::widgets::path_suggest::{PathSuggest, PATH_SUGGEST_MAX};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -470,8 +470,8 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
         ),
     ];
     for (row, (l, e)) in fields.iter().enumerate() {
-        grid.attach(l, 0, row as c_int, 1, 1);
-        grid.attach(e, 1, row as c_int, 1, 1);
+        grid.attach(l, 0, row as i32, 1, 1);
+        grid.attach(e, 1, row as i32, 1, 1);
     }
     let checks = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     let stop_on_entry = check(&tr("Stop at Entry"), &tr("Pause at the start of the program"));

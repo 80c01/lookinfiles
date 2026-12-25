@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 
 // git_diff_line_t
 const LINE_CONTEXT: c_char = b' ' as c_char;
@@ -52,7 +52,7 @@ pub fn git_lib_patch_text(out: &mut Vec<u8>, origin: u8, content: &[u8], no_cont
 /// git's default date format of a time (seconds since the epoch) in a
 /// zone (offset in minutes), in English whatever the locale:
 /// "Thu Nov 5 14:03:12 2026 +0100"; "" past the dates GLib holds
-pub fn git_lib_signature_date(time: i64, offset: c_int) -> String {
+pub fn git_lib_signature_date(time: i64, offset: i32) -> String {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let Ok(utc) = gtk4::glib::DateTime::from_unix_utc(time) else { return String::new() };

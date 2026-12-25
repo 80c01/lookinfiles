@@ -28,7 +28,6 @@ use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
 use lookin::widgets::dialog::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -142,11 +141,11 @@ fn titles(w: &World, rel: &str) -> String {
     titles.join(",")
 }
 
-fn n_children(r: &RowObj) -> c_uint {
+fn n_children(r: &RowObj) -> u32 {
     r.n_children()
 }
 
-fn child(r: &RowObj, i: c_uint) -> RowObj {
+fn child(r: &RowObj, i: u32) -> RowObj {
     r.child(i).expect("a child")
 }
 
@@ -259,7 +258,7 @@ fn rows() {
     w.app.sidebar_view.set(SidebarView::Files);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 0);
-    assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0));
+    assert!(!notes_handle_key(w.app, gdk::GDK_KEY_a as u32, 0));
     w.app.sidebar_view.set(SidebarView::Notes);
     notes_append_rows(&other, w.app);
     assert_eq!(other.n_children(), 3);
@@ -270,7 +269,7 @@ fn selected_name(w: &World) -> Option<String> {
     tree_nav_selected_row(w.app).map(|r| r.name())
 }
 
-fn reorder(w: &World, delta: c_int) {
+fn reorder(w: &World, delta: i32) {
     notes_move_reorder(w.app, delta);
 }
 
@@ -315,8 +314,8 @@ fn mgr(w: &World) -> NotesManager {
     notes_mgr_with(w.app, |m| m.clone()).expect("the manager")
 }
 
-fn trash_len(w: &World) -> c_uint {
-    mgr(w).trash.len() as c_uint
+fn trash_len(w: &World) -> u32 {
+    mgr(w).trash.len() as u32
 }
 
 fn trash() {
@@ -374,8 +373,8 @@ fn trash() {
     world_free(w);
 }
 
-fn handle_key(app: App, keyval: c_int, state: c_uint) -> bool {
-    notes_handle_key(app, keyval as c_uint, state)
+fn handle_key(app: App, keyval: i32, state: u32) -> bool {
+    notes_handle_key(app, keyval as u32, state)
 }
 
 fn keys() {

@@ -8,14 +8,13 @@ use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_kill::region;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
-use std::ffi::c_int;
 
 /// Lines first..=last, columns from..to
 pub struct Area {
-    pub first: c_int,
-    pub last: c_int,
-    pub from: c_int,
-    pub to: c_int,
+    pub first: i32,
+    pub last: i32,
+    pub from: i32,
+    pub to: i32,
 }
 
 pub fn area(tab: &Tab) -> Option<Area> {
@@ -31,7 +30,7 @@ pub fn area(tab: &Tab) -> Option<Area> {
 }
 
 /// The place at a column of a line, or its end when it is shorter
-pub fn at(b: &TextBuffer, line: c_int, column: c_int) -> TextIter {
+pub fn at(b: &TextBuffer, line: i32, column: i32) -> TextIter {
     let mut it = b.iter_at_line(line).unwrap_or_else(|| b.end_iter());
     while it.line_offset() < column && !it.ends_line() && it.forward_char() {}
     it
@@ -51,12 +50,12 @@ pub fn rows(b: &TextBuffer, area: &Area) -> Vec<String> {
     (area.first..=area.last).map(|line| format!("{:<width$}", row(line))).collect()
 }
 
-pub fn width_of(b: &TextBuffer, line: c_int) -> c_int {
+pub fn width_of(b: &TextBuffer, line: i32) -> i32 {
     at(b, line, COLUMN_MAX).line_offset()
 }
 
 /// Where point and the mark are
-pub fn places(tab: &Tab) -> (c_int, c_int) {
+pub fn places(tab: &Tab) -> (i32, i32) {
     let Some(b) = tab_buffer(tab) else { return (0, 0) };
     let mark = get(tab, |s| s.emacs_mark.clone());
     (b.iter_at_mark(&b.get_insert()).offset(), mark.map_or(-1, |m| b.iter_at_mark(&m).offset()))

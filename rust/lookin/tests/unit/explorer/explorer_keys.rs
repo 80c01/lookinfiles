@@ -49,7 +49,6 @@ use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -410,7 +409,7 @@ fn set_nav_prefix(p: NavPrefix) {
     app().nav_prefix.set(p);
 }
 
-fn recenter_step() -> c_int {
+fn recenter_step() -> i32 {
     app().nav_recenter_step.get()
 }
 
@@ -426,7 +425,7 @@ fn sidebar_view() -> SidebarView {
     app().sidebar_view.get()
 }
 
-fn set_default_size(w: c_int, h: c_int) {
+fn set_default_size(w: i32, h: i32) {
     win().set_default_size(w, h);
 }
 
@@ -579,7 +578,7 @@ fn view_keys() {
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
-    const DIALOG_KEYS: [c_int; 7] = [
+    const DIALOG_KEYS: [i32; 7] = [
         gdk::GDK_KEY_a,
         gdk::GDK_KEY_A,
         gdk::GDK_KEY_r,

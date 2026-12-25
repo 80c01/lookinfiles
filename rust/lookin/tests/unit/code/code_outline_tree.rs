@@ -5,7 +5,6 @@ use crate::support::Suite;
 use lookin::code::code_outline_tree::OutlineSort;
 use lookin::code::code_outline_tree::*;
 use lookin::code::code_symbol::SymbolKind;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "code_outline_tree",
@@ -94,8 +93,8 @@ fn entry_new(
     detail: Option<&str>,
     container: Option<&str>,
     kind: SymbolKind,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 ) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
@@ -133,7 +132,7 @@ fn tree_headings() {
     assert_eq!(tree_text(&[], OutlineSort::Kind), "");
 }
 
-fn at_line(e: &[CodeOutlineEntry], line: c_int) -> c_int {
+fn at_line(e: &[CodeOutlineEntry], line: i32) -> i32 {
     code_outline_entry_at_line(e, line)
 }
 
@@ -148,7 +147,7 @@ fn entry_at_line() {
     assert_eq!(at_line(&late, 2), -1);
 }
 
-fn tag_level(name: Option<&str>) -> c_int {
+fn tag_level(name: Option<&str>) -> i32 {
     // NULL: no tag name
     name.map_or(0, |n| code_outline_heading_tag_level(n.as_bytes()))
 }

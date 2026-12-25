@@ -25,7 +25,7 @@ use gtk4::pango::ffi as pango_ffi;
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::rc::Rc;
 
 /// GDK_MEMORY_DEFAULT of gdkmemorytexture.h (little-endian)
@@ -34,8 +34,8 @@ const GDK_MEMORY_DEFAULT: gdk::MemoryFormat = gdk::MemoryFormat::B8g8r8a8Premult
 #[cfg(target_endian = "big")]
 const GDK_MEMORY_DEFAULT: gdk::MemoryFormat = gdk::MemoryFormat::A8r8g8b8Premultiplied;
 /// PaletteRole
-const PAL_BG_VIEW: c_int = 2;
-const PAL_FG_TEXT: c_int = 18;
+const PAL_BG_VIEW: i32 = 2;
+const PAL_FG_TEXT: i32 = 18;
 
 /// Tag name of a style (NULL: none, or a style with an argument)
 static STYLE_TAGS: [Option<&CStr>; PreviewStyle::ALL.len()] = [
@@ -162,7 +162,7 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     table.set_wrap_mode(gtk4::WrapMode::None);
 }
 
-fn palette_value(role: c_int) -> u32 {
+fn palette_value(role: i32) -> u32 {
     color_parse(palette_color(role).to_bytes()).unwrap_or(0)
 }
 
@@ -296,14 +296,14 @@ fn add_font_file(map: &gtk4::pango::FontMap, path: &[u8]) -> bool {
 }
 
 /// Decode an image scaled down to max_width (None if it cannot be decoded)
-fn decode_image(data: &gtk4::glib::Bytes, max_width: c_int) -> Option<gdk::Texture> {
+fn decode_image(data: &gtk4::glib::Bytes, max_width: i32) -> Option<gdk::Texture> {
     pixbuf_from_bytes(data, max_width).map(|pix| texture_new_for_pixbuf(&pix))
 }
 
 /// Texture of an image drawn as pixels (PreviewImage.width > 0), scaled
 /// down to max_width when wider: no decoding, the pixels are GTK's own
 /// format
-fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture> {
+fn pixels_texture(image: &PreviewImage, max_width: i32) -> Option<gdk::Texture> {
     if max_width <= 0 || image.width <= max_width {
         return Some(
             gdk::MemoryTexture::new(image.width, image.height, GDK_MEMORY_DEFAULT, &image.data, image.stride as usize)
@@ -311,7 +311,7 @@ fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture
         );
     }
     let w = max_width;
-    let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as c_int);
+    let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as i32);
     let src = cairo::ImageSurface::create_for_data(
         image.data.to_vec(),
         cairo::Format::ARgb32,
@@ -337,7 +337,7 @@ fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture
 
 /// Insert the document; images are never wider than max_image_width (0: no
 /// limit)
-fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: c_int) {
+fn insert_doc(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, max_image_width: i32) {
     ensure_tags(buffer);
     let mut end = buffer.end_iter();
     let base = end.offset();
@@ -404,24 +404,24 @@ pub fn preview_doc_keep_top(view: &gtk4::TextView, path: Option<&[u8]>) {
 struct KeptTop {
     /// The slides shown
     path: Vec<u8>,
-    offset: c_int,
+    offset: i32,
 }
 
 const KEPT_TOP_KEY: &str = "kept-top";
 
 /// Keep offset on buffer for the next preview_doc_show() of the slides of path
-pub fn preview_doc_set_kept_top(buffer: &gtk4::TextBuffer, path: &[u8], offset: c_int) {
+pub fn preview_doc_set_kept_top(buffer: &gtk4::TextBuffer, path: &[u8], offset: i32) {
     set_rust_data(buffer, KEPT_TOP_KEY, Rc::new(KeptTop { path: path.to_vec(), offset }));
 }
 
 /// What preview_doc_keep_top() keeps on buffer (None: nothing)
-pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, c_int)> {
+pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, i32)> {
     rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY).map(|k| (k.path.clone(), k.offset))
 }
 
 /// Offset kept by preview_doc_keep_top() for the slides of path, or -1
 /// (forgotten)
-fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> c_int {
+fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> i32 {
     take_rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY)
         .filter(|k| doc.paged && Some(k.path.as_slice()) == path)
         .map_or(-1, |k| k.offset)
@@ -453,7 +453,7 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     // Images fit in the view as it is now (slides, document pictures), times
     // the zoom of the slides
     let avail = view.width() - 2 * PREVIEW_TEXT_PADDING_X - TEXT_SCROLLBAR_CLEARANCE;
-    insert_doc(&buffer, doc, if avail >= 160 { (avail as f64 * doc.image_zoom) as c_int } else { 0 });
+    insert_doc(&buffer, doc, if avail >= 160 { (avail as f64 * doc.image_zoom) as i32 } else { 0 });
     if doc.scroll_to_end {
         buffer.place_cursor(&buffer.end_iter());
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 1.0);

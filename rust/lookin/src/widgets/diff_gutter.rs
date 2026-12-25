@@ -22,7 +22,6 @@ use crate::theme::palette::{
 use gtk4::prelude::*;
 use gtk4::{cairo, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -41,9 +40,9 @@ const MARKS_WIDTH: i32 = 14;
 /// The fold column, between the numbers and the change bar
 const FOLDS_WIDTH: i32 = 14;
 
-pub const DIFF_GUTTER_MARK_BREAKPOINT: c_uint = 1 << 0;
-pub const DIFF_GUTTER_MARK_UNVERIFIED: c_uint = 1 << 1;
-pub const DIFF_GUTTER_MARK_CURRENT: c_uint = 1 << 2;
+pub const DIFF_GUTTER_MARK_BREAKPOINT: u32 = 1 << 0;
+pub const DIFF_GUTTER_MARK_UNVERIFIED: u32 = 1 << 1;
+pub const DIFF_GUTTER_MARK_CURRENT: u32 = 1 << 2;
 /// The fold mark of a line
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GutterFold {
@@ -54,11 +53,11 @@ pub enum GutterFold {
 
 /// The marks (or fold state) of a 0-based line of a view
 /// The fold mark of a line
-pub type FoldFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> GutterFold>;
+pub type FoldFunc = Rc<dyn Fn(&gtk4::TextView, i32) -> GutterFold>;
 /// The flags of a line
-pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> c_uint>;
+pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, i32) -> u32>;
 /// A click on a 0-based line of a view
-pub type ClickFunc = Rc<dyn Fn(&gtk4::TextView, c_int)>;
+pub type ClickFunc = Rc<dyn Fn(&gtk4::TextView, i32)>;
 
 thread_local! {
     /// The debugger's functions, one for every gutter
@@ -297,7 +296,7 @@ pub fn set_file(text_view: &impl IsA<gtk4::Widget>, path: Option<&[u8]>) {
 }
 
 /// Show line numbers from buffer line first_line (numbered 1); -1 hides them
-pub fn set_line_numbers(text_view: &impl IsA<gtk4::Widget>, first_line: c_int) {
+pub fn set_line_numbers(text_view: &impl IsA<gtk4::Widget>, first_line: i32) {
     let Some(g) = gutter_of(text_view) else { return };
     let from = if first_line < 0 { -1 } else { first_line };
     if from == g.numbers_from.get() {
@@ -393,7 +392,7 @@ fn draw_number(
 }
 
 /// The debugger's marks of a line at y (height h) in the mark column
-fn draw_debug_marks(cr: &cairo::Context, marks: c_uint, y: f64, h: f64) {
+fn draw_debug_marks(cr: &cairo::Context, marks: u32, y: f64, h: f64) {
     let cx = MARKS_WIDTH as f64 / 2.0;
     let cy = y + h.min(18.0) / 2.0;
     if marks & DIFF_GUTTER_MARK_BREAKPOINT != 0 {

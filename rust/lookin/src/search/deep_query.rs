@@ -7,7 +7,7 @@ use crate::gettext::tr;
 use crate::glib::{self, cstring};
 use crate::search::text_search::text_search_check;
 use gtk4::glib::DateTime;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 
 /// The entries a search keeps
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -63,7 +63,7 @@ pub struct DeepQuery {
     pub hidden: bool,
     pub one_filesystem: bool,
     /// 0 for no limit
-    pub max_depth: c_int,
+    pub max_depth: i32,
 }
 
 impl Default for DeepQuery {
@@ -178,14 +178,14 @@ fn time_ago(s: &[u8], now: &DateTime) -> Option<i64> {
 }
 
 /// The start of the day of t, plus days
-fn day_start(t: &DateTime, days: c_int) -> i64 {
+fn day_start(t: &DateTime, days: i32) -> i64 {
     DateTime::new(&t.timezone(), t.year(), t.month(), t.day_of_month(), 0, 0, 0.0)
         .and_then(|d| d.add_days(days))
         .map_or(0, |d| d.to_unix())
 }
 
 /// sscanf()'s %d: spaces, a sign, digits (as strtol() then a cast to int)
-fn scan_int(s: &[u8], i: &mut usize) -> Option<c_int> {
+fn scan_int(s: &[u8], i: &mut usize) -> Option<i32> {
     let mut j = *i;
     while j < s.len() && matches!(s[j], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
         j += 1;
@@ -204,12 +204,12 @@ fn scan_int(s: &[u8], i: &mut usize) -> Option<c_int> {
         return None;
     }
     *i = j;
-    Some((if neg { v.saturating_neg() } else { v }) as c_int)
+    Some((if neg { v.saturating_neg() } else { v }) as i32)
 }
 
 /// sscanf(s, "%d-%d-%d %d:%d%c"): the fields read and their count
-fn scan_date(s: &[u8]) -> (usize, [c_int; 5]) {
-    let mut v = [0 as c_int; 5];
+fn scan_date(s: &[u8]) -> (usize, [i32; 5]) {
+    let mut v = [0 as i32; 5];
     let mut i = 0;
     for (n, sep) in [(0, b'-'), (1, b'-'), (2, b' '), (3, b':'), (4, 0)] {
         let Some(x) = scan_int(s, &mut i) else { return (n, v) };
@@ -241,7 +241,7 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
     }
     let s = down_strip(text);
     if s == b"today" {
-        return Some(day_start(now, end_of_day as c_int));
+        return Some(day_start(now, end_of_day as i32));
     }
     if s == b"yesterday" {
         return Some(day_start(now, if end_of_day { 0 } else { -1 }));

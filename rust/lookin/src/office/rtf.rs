@@ -4,7 +4,6 @@
 
 use crate::gettext::tr;
 use crate::glib::{self, markup_escape};
-use std::ffi::c_int;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Dest {
@@ -22,7 +21,7 @@ struct State {
     underline: bool,
     strike: bool,
     /// Characters to skip after \uN
-    uc: c_int,
+    uc: i32,
     dest: Dest,
     /// \intbl
     in_table: bool,
@@ -38,7 +37,7 @@ struct Rtf {
     row_open: bool,
     cell_open: bool,
     /// Fallback characters after \uN
-    skip_chars: c_int,
+    skip_chars: i32,
     /// iconv name of \ansicpg
     charset: Option<Vec<u8>>,
     title: Vec<u8>,
@@ -232,7 +231,7 @@ impl Rtf {
                 }
                 self.skip_chars = self.st.uc;
             }
-            b"uc" => self.st.uc = param as c_int,
+            b"uc" => self.st.uc = param as i32,
             b"ansicpg" => self.charset = Some(format!("CP{param}").into_bytes()),
             b"emdash" => self.emit("—".as_bytes()),
             b"endash" => self.emit("–".as_bytes()),

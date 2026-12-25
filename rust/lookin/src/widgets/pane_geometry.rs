@@ -2,8 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
-
 /// A direction from a pane
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PaneDir {
@@ -43,11 +41,11 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 
 /// The index in cands of the nearest pane in direction dir (PANE_DIR_*)
 /// from cur, -1 when none
-pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: PaneDir) -> c_int {
+pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: PaneDir) -> i32 {
     let horizontal = dir == PaneDir::Right || dir == PaneDir::Left;
     let cur_cx = cur.x + cur.width / 2.0;
     let cur_cy = cur.y + cur.height / 2.0;
-    let mut best: c_int = -1;
+    let mut best: i32 = -1;
     let (mut best_gap, mut best_offset) = (0.0f64, 0.0f64);
     for (i, c) in cands.iter().enumerate() {
         if c == cur {
@@ -79,7 +77,7 @@ pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: PaneDir) -> c
             offset < best_offset
         };
         if better {
-            best = i as c_int;
+            best = i as i32;
             best_gap = gap;
             best_offset = offset;
         }

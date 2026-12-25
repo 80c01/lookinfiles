@@ -32,7 +32,7 @@ use gtk4 as gtk;
 use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 // SettingsEditor, SettingsPanel, SettingsPlace, SettingsExpiry, SettingsSsh
 use crate::core::settings_store::{
@@ -43,8 +43,8 @@ use crate::core::ssh_session::Transport;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 /// Responses of the page buttons other than the Appearance ones (themes.rs)
-const RESPONSE_EDIT_LSP: c_int = 20;
-const RESPONSE_CURRENT_SIZE: c_int = 21;
+const RESPONSE_EDIT_LSP: i32 = 20;
+const RESPONSE_CURRENT_SIZE: i32 = 21;
 
 pub const PREFERENCES_APPEARANCE: &CStr = c"appearance";
 
@@ -119,8 +119,8 @@ fn settings_editor_of(mode: EditorMode) -> EditorKeys {
 }
 
 /// The index of value in choices (0 if missing)
-fn choice_index<T: PartialEq>(choices: &[T; 3], value: T) -> c_uint {
-    choices.iter().position(|c| *c == value).unwrap_or(0) as c_uint
+fn choice_index<T: PartialEq>(choices: &[T; 3], value: T) -> u32 {
+    choices.iter().position(|c| *c == value).unwrap_or(0) as u32
 }
 
 /// The choice at the drop-down's selection (fallback past the end)
@@ -164,7 +164,7 @@ fn hint_label(text: &str) -> gtk::Label {
     label
 }
 
-fn response_button(dialog: &AppDialog, label: &str, response: c_int, tooltip: &str) -> gtk::Button {
+fn response_button(dialog: &AppDialog, label: &str, response: i32, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::with_mnemonic(label);
     button.set_tooltip_text(Some(tooltip));
     button.set_halign(gtk::Align::Start);
@@ -208,7 +208,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
     let current = settings_editor_of(app.default_editor_mode.get());
     for (i, &m) in MODES.iter().enumerate() {
         if m == current {
-            mode.set_selected(i as c_uint);
+            mode.set_selected(i as u32);
         }
     }
     row.append(&label);
@@ -276,7 +276,7 @@ fn apply_color_column(app: App) {
     }
 }
 
-fn size_spin(min: c_int, value: c_int) -> gtk::SpinButton {
+fn size_spin(min: i32, value: i32) -> gtk::SpinButton {
     let spin = gtk::SpinButton::with_range(min as f64, SETTINGS_MAX_SIZE as f64, 10.0);
     spin.set_value(value as f64);
     spin
@@ -333,11 +333,11 @@ fn window_page(dialog: &AppDialog, st: &Settings) -> (gtk::Box, gtk::SpinButton,
 /// A labelled drop-down of names, at row of grid, selecting selected
 fn grid_choice(
     grid: &gtk::Grid,
-    row: c_int,
+    row: i32,
     label_text: &str,
     tooltip: &str,
     names: &[&str],
-    selected: c_uint,
+    selected: u32,
 ) -> gtk::DropDown {
     let drop = gtk::DropDown::from_strings(names);
     drop.set_selected(selected);
@@ -467,7 +467,7 @@ fn clock_page(
 }
 
 /// A drop-down choosing what the Auto layout does with a panel
-fn panel_choice(grid: &gtk::Grid, row: c_int, label_text: &str, tooltip: &str, value: PanelRule) -> gtk::DropDown {
+fn panel_choice(grid: &gtk::Grid, row: i32, label_text: &str, tooltip: &str, value: PanelRule) -> gtk::DropDown {
     let names = [s(tr_static_cstr("As it is")), s(tr_static_cstr("Shown")), s(tr_static_cstr("Hidden"))];
     grid_choice(grid, row, label_text, tooltip, &names, choice_index(&PANEL_CHOICES, value))
 }

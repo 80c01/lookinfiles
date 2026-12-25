@@ -18,7 +18,7 @@ use crate::widgets::path_suggest::PathSuggest;
 use crate::widgets::path_suggest::{self};
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -65,17 +65,17 @@ fn lossy(s: &[u8]) -> String {
 
 // --- Run times ---
 
-fn timing_of(t: &IpynbTab, key: c_uint) -> Option<IpynbTiming> {
+fn timing_of(t: &IpynbTab, key: u32) -> Option<IpynbTiming> {
     t.timings.borrow().get(&key).copied()
 }
 
 /// The times of the cells running shown again, while some run
 fn on_timing_tick(t: &IpynbTab) -> glib::ControlFlow {
-    let running: Vec<c_uint> = t.timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
+    let running: Vec<u32> = t.timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
     for &key in &running {
         let index = t.doc.borrow().find_cell(key);
         if index >= 0 {
-            ipynb_tab_refresh_time(t, index as c_uint);
+            ipynb_tab_refresh_time(t, index as u32);
         }
     }
     if running.is_empty() {
@@ -86,7 +86,7 @@ fn on_timing_tick(t: &IpynbTab) -> glib::ControlFlow {
 }
 
 /// The kernel starts running the cell with key (not when it is queued)
-fn timing_start(t: &IpynbTab, key: c_uint) {
+fn timing_start(t: &IpynbTab, key: u32) {
     t.timings.borrow_mut().insert(key, IpynbTiming { start: glib::monotonic_time(), took: -1, failed: false });
     if !t.timing_source.is_set() {
         let weak = t.weak();
@@ -99,7 +99,7 @@ fn timing_start(t: &IpynbTab, key: c_uint) {
 /// The cell with key ended, with status "ok", "error" or "aborted" (skipped
 /// after an error: shown as not run), or None when the kernel stopped (an
 /// error): keeps the time it took
-fn timing_stop(t: &IpynbTab, key: c_uint, status: Option<&[u8]>) {
+fn timing_stop(t: &IpynbTab, key: u32, status: Option<&[u8]>) {
     let mut timings = t.timings.borrow_mut();
     let Some(timing) = timings.get_mut(&key) else { return };
     if timing.took >= 0 {
@@ -115,7 +115,7 @@ fn timing_stop(t: &IpynbTab, key: c_uint, status: Option<&[u8]>) {
 
 /// Where the code cell at index is in its last run since the tab opened,
 /// and the text shown in its head (None for IPYNB_RUN_NONE)
-pub fn ipynb_run_state(t: &IpynbTab, index: c_uint) -> (IpynbRunState, Option<String>) {
+pub fn ipynb_run_state(t: &IpynbTab, index: u32) -> (IpynbRunState, Option<String>) {
     let key = t.doc.borrow().cell_key(index);
     let Some(timing) = timing_of(t, key) else {
         if !t.running.contains(key) {
@@ -202,7 +202,7 @@ fn update_kernel_label(t: &IpynbTab) {
 
 /// Show the cell with key again soon: outputs written in many pieces are
 /// drawn once per main loop turn
-fn queue_refresh(t: &IpynbTab, key: c_uint) {
+fn queue_refresh(t: &IpynbTab, key: u32) {
     t.stale.add(key);
     if t.refresh_source.is_set() {
         return;
@@ -214,7 +214,7 @@ fn queue_refresh(t: &IpynbTab, key: c_uint) {
         for key in t.stale.take() {
             let index = t.doc.borrow().find_cell(key);
             if index >= 0 {
-                ipynb_tab_refresh_cell(&t, index as c_uint);
+                ipynb_tab_refresh_cell(&t, index as u32);
             }
         }
     }));
@@ -317,42 +317,42 @@ fn on_failed(t: &IpynbTab, code: &[u8], message: &[u8]) {
     update_kernel_label(t);
 }
 
-fn on_execute_input(t: &IpynbTab, key: c_uint, count: c_int) {
+fn on_execute_input(t: &IpynbTab, key: u32, count: i32) {
     let index = t.doc.borrow().find_cell(key);
     if index < 0 {
         return;
     }
-    t.doc.borrow_mut().set_execution_count(index as c_uint, count);
+    t.doc.borrow_mut().set_execution_count(index as u32, count);
     ipynb_tab_mark_changed(t);
     timing_start(t, key);
     queue_refresh(t, key);
 }
 
 /// Remove the outputs of a cell, keeping its execution count
-fn clear_outputs(t: &IpynbTab, index: c_uint) {
+fn clear_outputs(t: &IpynbTab, index: u32) {
     let mut doc = t.doc.borrow_mut();
     let count = doc.execution_count(index);
     doc.clear_outputs(index);
     doc.set_execution_count(index, count);
 }
 
-fn on_output(t: &IpynbTab, key: c_uint, json: &[u8]) {
+fn on_output(t: &IpynbTab, key: u32, json: &[u8]) {
     let index = t.doc.borrow().find_cell(key);
     if index < 0 {
         return; // deleted while it runs
     }
     if t.clear_wait.get() == key {
         t.clear_wait.set(0);
-        clear_outputs(t, index as c_uint);
+        clear_outputs(t, index as u32);
     }
-    let added = t.doc.borrow_mut().append_output(index as c_uint, crate::glib::until_nul(json)).is_ok();
+    let added = t.doc.borrow_mut().append_output(index as u32, crate::glib::until_nul(json)).is_ok();
     if added {
         ipynb_tab_mark_changed(t);
         queue_refresh(t, key);
     }
 }
 
-fn on_clear_output(t: &IpynbTab, key: c_uint, wait: bool) {
+fn on_clear_output(t: &IpynbTab, key: u32, wait: bool) {
     let index = t.doc.borrow().find_cell(key);
     if index < 0 {
         return;
@@ -361,12 +361,12 @@ fn on_clear_output(t: &IpynbTab, key: c_uint, wait: bool) {
         t.clear_wait.set(key); // at its next output: no flicker
         return;
     }
-    clear_outputs(t, index as c_uint);
+    clear_outputs(t, index as u32);
     ipynb_tab_mark_changed(t);
     queue_refresh(t, key);
 }
 
-fn on_done(t: &IpynbTab, key: c_uint, status: &[u8]) {
+fn on_done(t: &IpynbTab, key: u32, status: &[u8]) {
     t.running.remove(key);
     timing_stop(t, key, Some(crate::glib::until_nul(status)));
     if t.clear_wait.get() == key {
@@ -628,8 +628,8 @@ fn python_problem(t: &IpynbTab, python: &str) -> Option<String> {
     };
     if !path.is_absolute() {
         Some(tr_text("Type the full path of the Python program."))
-    } else if !ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_EXECUTABLE as c_int)
-        || ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+    } else if !ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_EXECUTABLE as i32)
+        || ipynb_python::file_test(&crate::glib::path_bytes(&path), glib::ffi::G_FILE_TEST_IS_DIR as i32)
     {
         Some(fmt(tr_static_cstr("%s is not a program."), &[python]))
     } else {
@@ -837,8 +837,8 @@ fn on_kernel_menu_show(t: &IpynbTab) {
 
 /// Run the cell at index: a code cell in the kernel (started first if
 /// needed); a Markdown cell is rendered
-pub fn ipynb_run_cell(t: &IpynbTab, index: c_uint) {
-    if index >= t.doc.borrow().n_cells() as c_uint {
+pub fn ipynb_run_cell(t: &IpynbTab, index: u32) {
+    if index >= t.doc.borrow().n_cells() as u32 {
         return;
     }
     let kind = t.doc.borrow().cell_type(index);
@@ -865,7 +865,7 @@ pub fn ipynb_run_cell(t: &IpynbTab, index: c_uint) {
 }
 
 /// Run the cells of index's range (ipynb_select_range())
-pub fn ipynb_run_range(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_run_range(t: &IpynbTab, index: u32) {
     let (first, last) = ipynb_select_range(t, index);
     let mut i = first;
     while i <= last {
@@ -887,7 +887,7 @@ pub fn ipynb_run_advance(t: &IpynbTab) {
     // The next cell shown: past a folded section
     let next = ipynb_fold_step(t, last, 1);
     if next == last {
-        let n = t.doc.borrow().n_cells() as c_uint;
+        let n = t.doc.borrow().n_cells() as u32;
         ipynb_tab_insert_cell(t, n, CellKind::Code);
     } else {
         ipynb_tab_focus_cell(t, next);
@@ -895,9 +895,9 @@ pub fn ipynb_run_advance(t: &IpynbTab) {
 }
 
 /// Run the cell at index and every cell after it, in order (folded ones too)
-pub fn ipynb_run_from(t: &IpynbTab, index: c_uint) {
+pub fn ipynb_run_from(t: &IpynbTab, index: u32) {
     let mut i = index;
-    while i < t.doc.borrow().n_cells() as c_uint {
+    while i < t.doc.borrow().n_cells() as u32 {
         ipynb_run_cell(t, i);
         i += 1;
     }

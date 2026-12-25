@@ -7,13 +7,12 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
-use std::ffi::c_int;
 
 /// C-n / C-p, C-v / M-v (step: lines or pages, by: how many, negative: up):
 /// as the arrows and the page keys go, on the column the first of the moves
 /// in a row started from (GtkTextView keeps it), the region extended while
 /// the mark is active
-pub fn move_step(tab: &Tab, step: MovementStep, by: c_int) {
+pub fn move_step(tab: &Tab, step: MovementStep, by: i32) {
     let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     let mark = selection_mark(tab);
     if let Some(mark) = &mark {
@@ -45,7 +44,7 @@ pub fn leave_mark(tab: &Tab, from: &TextIter) {
 }
 
 /// Go n times forward, or back when n is negative; how far that is
-pub fn moved(it: &TextIter, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) -> TextIter {
+pub fn moved(it: &TextIter, n: i32, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) -> TextIter {
     let mut it = *it;
     for _ in 0..n.unsigned_abs() {
         let before = it;
@@ -70,7 +69,7 @@ pub fn go_in_line(tab: &Tab, to: fn(&mut TextIter)) {
 }
 
 /// Move point so
-pub fn go(tab: &Tab, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
+pub fn go(tab: &Tab, n: i32, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let to = moved(&p, n, forward, backward);
@@ -170,7 +169,7 @@ pub fn sentence_right(it: &mut TextIter) {
         let text: Vec<char> = it.buffer().text(it, &end, true).chars().collect();
         if let Some(n) = (0..text.len()).find_map(|i| sentence_end(&text, i)) {
             end = *it;
-            end.forward_chars(n as c_int);
+            end.forward_chars(n as i32);
         }
     }
     *it = end;
@@ -187,7 +186,7 @@ pub fn sentence_left(it: &mut TextIter) {
             let next = end + text[end..].iter().take_while(|c| c.is_whitespace()).count();
             (next < text.len()).then_some(next)
         });
-        start.forward_chars(found.unwrap_or(0) as c_int);
+        start.forward_chars(found.unwrap_or(0) as i32);
     }
     *it = start;
 }
@@ -305,7 +304,7 @@ fn skip_string(it: &mut TextIter, forward: bool) -> bool {
 
 /// The end of the brackets around it (back: their start), step out of depth
 /// of them. None: they never end
-fn skip_brackets(it: &TextIter, forward: bool, mut depth: c_int) -> Option<TextIter> {
+fn skip_brackets(it: &TextIter, forward: bool, mut depth: i32) -> Option<TextIter> {
     let mut it = *it;
     loop {
         let c = if forward { it.char() } else { before(&it) };

@@ -24,7 +24,7 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE};
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 pub const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
@@ -130,7 +130,7 @@ fn append_hint(parent: &RowObj, id: &[u8], text: &[u8]) {
     parent.append(MACHINE_HINT_ROW, text, text, id);
 }
 
-fn span(color: c_int, text: &[u8]) -> Vec<u8> {
+fn span(color: i32, text: &[u8]) -> Vec<u8> {
     let mut b = format!("<span foreground=\"{}\">", palette_color(color).as_str()).into_bytes();
     b.extend_from_slice(&g::markup_escape(text));
     b.extend_from_slice(b"</span>");
@@ -143,9 +143,9 @@ fn append_disk_row(parent: &RowObj, d: &Disk) {
     let badge = if d.size > 0 {
         let avail = g::format_size(d.avail);
         let text = g::printf_strs(&tr("%1$s, %2$s free"), &[&d.target, &avail]);
-        span(PAL_FG_SUBTLE as c_int, &text)
+        span(PAL_FG_SUBTLE as i32, &text)
     } else {
-        span(PAL_FG_SUBTLE as c_int, &d.target)
+        span(PAL_FG_SUBTLE as i32, &d.target)
     };
     row.set_badge(badge);
 }
@@ -168,7 +168,7 @@ pub fn machine_disks_append(machine_row: &RowObj, app: App, rm: &RemoteMachine) 
     if let Some(disks) = disks {
         group.set_badge(format!(
             "<span foreground=\"{}\">{}</span>",
-            palette_color(PAL_FG_FAINT as c_int).as_str(),
+            palette_color(PAL_FG_FAINT as i32).as_str(),
             disks.len()
         ));
         for d in disks.iter() {

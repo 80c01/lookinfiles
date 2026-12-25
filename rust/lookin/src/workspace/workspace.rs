@@ -80,7 +80,6 @@ use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::{glib, Notebook, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
 /// SPLIT_SIDE_DEFAULT_SHARE (split_ratio.rs)
@@ -90,10 +89,10 @@ pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 /// layout being applied after a switch (in the application's Ext)
 pub(crate) struct WorkspaceView {
     pub(crate) minimap: glib::WeakRef<gtk4::Widget>, // top-bar minimap (create_workspace_minimap()), or none
-    pub(crate) hover: Cell<c_int>,                   // workspace under the pointer in the minimap, -1: none
+    pub(crate) hover: Cell<i32>,                     // workspace under the pointer in the minimap, -1: none
     tick_id: Cell<Option<gtk4::TickCallbackId>>,     // tick callback applying split positions
-    apply_frames: Cell<c_int>,                       // frames since the positions started to be applied
-    retry_count: Cell<c_int>,                        // waits for the widgets to be allocated
+    apply_frames: Cell<i32>,                         // frames since the positions started to be applied
+    retry_count: Cell<i32>,                          // waits for the widgets to be allocated
 }
 
 impl Default for WorkspaceView {
@@ -154,13 +153,13 @@ fn orientation(o: gtk::GtkOrientation) -> Orientation {
     }
 }
 
-fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
+fn ws_at(app: App, idx: i32) -> &'static VirtualLayout {
     &app.workspaces[idx as usize]
 }
 
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
-fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
+fn init_workspace_slot(app: App, idx: i32, dir: Option<Vec<u8>>) {
     let w = ws_at(app, idx);
     w.reset();
     w.files_vis.set(true);
@@ -231,7 +230,7 @@ pub fn workspace_save_current(app: App) {
         notebook_of(&app.notebook)
     };
     if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
-        ws.notebook_page.set(cur_page as c_int);
+        ws.notebook_page.set(cur_page as i32);
     }
     ws.remote_id.set(app.current_remote_id.get().as_deref());
 
@@ -266,7 +265,7 @@ fn apply_paned_fractions_recursive(widget: &gtk4::Widget) {
         if let Some(frac) = crate::gtk_glue::paned_frac_data(paned) {
             let len = if paned.orientation() == Orientation::Vertical { paned.height() } else { paned.width() };
             if len > 40 {
-                paned.set_position((frac * len as f64 + 0.5) as c_int);
+                paned.set_position((frac * len as f64 + 0.5) as i32);
             }
         }
     }
@@ -279,7 +278,7 @@ fn apply_paned_fractions_recursive(widget: &gtk4::Widget) {
 
 /// Width of a paned's separator along its orientation (set by the theme CSS);
 /// measured, so it is right even before the paned is allocated
-fn paned_handle_size(paned: &Paned) -> c_int {
+fn paned_handle_size(paned: &Paned) -> i32 {
     let mut child = paned.first_child();
     while let Some(c) = child {
         if c.css_name() == "separator" {
@@ -291,7 +290,7 @@ fn paned_handle_size(paned: &Paned) -> c_int {
 }
 
 /// The width the window asks for before it is shown (0: none)
-fn window_default_width(app: App) -> c_int {
+fn window_default_width(app: App) -> i32 {
     app.window.get().map_or(0, |w| w.default_width().max(0))
 }
 
@@ -316,7 +315,7 @@ fn apply_ws_positions_now(app: App) -> bool {
     }
 
     let share_w = if total_w > 0 { total_w } else { mw };
-    let mut target_file_w = (ws.main_frac.get() * share_w as f64 + 0.5) as c_int;
+    let mut target_file_w = (ws.main_frac.get() * share_w as f64 + 0.5) as i32;
     if ws.main_frac.get() <= 0.0 {
         // The explorer's default width: absolute, then kept as a share like
         // a width the user chose
@@ -325,7 +324,7 @@ fn apply_ws_positions_now(app: App) -> bool {
             target_file_w = def_w;
             ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
         } else {
-            target_file_w = if def_w > 0 { def_w } else { (SPLIT_SIDE_DEFAULT_SHARE * share_w as f64 + 0.5) as c_int };
+            target_file_w = if def_w > 0 { def_w } else { (SPLIT_SIDE_DEFAULT_SHARE * share_w as f64 + 0.5) as i32 };
         }
     }
     if target_file_w > mw - 40 && mw > 80 {
@@ -369,7 +368,7 @@ fn apply_ws_positions_now(app: App) -> bool {
         if ew > 40 {
             // editor_frac is the preview's share, on either side
             let start = if ws.editor_first.get() { 1.0 - ws.editor_frac.get() } else { ws.editor_frac.get() };
-            editor_paned.set_position((start * ew as f64 + 0.5) as c_int);
+            editor_paned.set_position((start * ew as f64 + 0.5) as i32);
         } else {
             ready = false;
         }
@@ -394,7 +393,7 @@ fn apply_ws_positions_now(app: App) -> bool {
         }
 
         if len > 40 {
-            right_paned.set_position((ws.right_frac.get() * len as f64 + 0.5) as c_int);
+            right_paned.set_position((ws.right_frac.get() * len as f64 + 0.5) as i32);
         } else {
             ready = false;
         }
@@ -472,7 +471,7 @@ struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
 
 /// Put the explorer rows (and git badges) of the current workspace aside and
 /// show those of workspace idx. false when idx had none: the tree is left empty.
-fn swap_explorer_rows(app: App, idx: c_int) -> bool {
+fn swap_explorer_rows(app: App, idx: i32) -> bool {
     let to = ws_at(app, idx);
     let from = (app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get())
         .then(|| ws_at(app, app.current_ws.get()));
@@ -566,7 +565,7 @@ fn tabs_workspace_shown(app: App, ws: &VirtualLayout) {
     crate::terminal::terminal::terminal_workspace_shown(app, ws);
 }
 
-pub fn workspace_switch(app: App, idx: c_int) {
+pub fn workspace_switch(app: App, idx: i32) {
     if idx < 0 || idx >= app.num_workspaces.get() {
         return;
     }
@@ -639,7 +638,7 @@ pub fn workspace_switch(app: App, idx: c_int) {
             // The dedicated panel's notebooks kept their own current tab
             notebook.set_current_page(Some(0));
         } else {
-            let n_pages = notebook.n_pages() as c_int;
+            let n_pages = notebook.n_pages() as i32;
             let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages {
                 ws.notebook_page.get()
             } else {
@@ -655,7 +654,7 @@ pub fn workspace_switch(app: App, idx: c_int) {
     // Selecting a row below goes back to the Preview tab: the workspace's
     // editor tab is put back in front after it
     let page = match notebook_of(&app.notebook) {
-        Some(notebook) if !app.editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as c_int),
+        Some(notebook) if !app.editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as i32),
         _ => -1,
     };
     if restored_rows && files_view {
@@ -687,7 +686,7 @@ pub fn workspace_switch(app: App, idx: c_int) {
     } else {
         select_first_row(app);
     }
-    if let Some(notebook) = notebook_of(&app.notebook).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
+    if let Some(notebook) = notebook_of(&app.notebook).filter(|nb| page > 0 && page < nb.n_pages() as i32) {
         notebook.set_current_page(Some(page as u32));
     }
 
@@ -769,7 +768,7 @@ fn apply_default_terminals(app: App, def: &SavedLayout) {
 }
 
 pub fn workspace_add(app: App) {
-    if app.num_workspaces.get() >= MAX_VIRTUAL_LAYOUTS as c_int {
+    if app.num_workspaces.get() >= MAX_VIRTUAL_LAYOUTS as i32 {
         return;
     }
     // Save the current workspace intact before creating the new one
@@ -794,7 +793,7 @@ pub fn workspace_add(app: App) {
 #[allow(clippy::too_many_arguments)]
 pub fn workspace_restore_state(
     app: App,
-    idx: c_int,
+    idx: i32,
     dir: &[u8],
     expanded: &[&[u8]],
     selected: Option<&[u8]>,
@@ -834,7 +833,7 @@ pub fn workspace_apply_default_layout(app: App) {
     }
 }
 
-pub fn workspace_remove(app: App, idx: c_int) {
+pub fn workspace_remove(app: App, idx: i32) {
     if app.num_workspaces.get() <= 1 || idx < 0 || idx >= app.num_workspaces.get() {
         return;
     }

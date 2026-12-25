@@ -47,7 +47,7 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -92,10 +92,10 @@ pub type CodeIntelWorkspaceEditFunc = Box<dyn FnOnce(App, &Tab, Option<&LspWorks
 pub struct PrepareRenameAnswer<'a> {
     pub ok: bool,
     pub placeholder: Option<&'a CStr>,
-    pub start_line: c_int,
-    pub start_col: c_int,
-    pub end_line: c_int,
-    pub end_col: c_int,
+    pub start_line: i32,
+    pub start_col: i32,
+    pub end_line: i32,
+    pub end_col: i32,
 }
 /// Called with whether the server answered, its edits and whether it
 /// counts bytes; dropped unanswered when the tab closes or the request
@@ -380,7 +380,7 @@ fn sync_documents(app: App, client: &LspClient, origin: &Tab) {
 }
 
 /// Text of a line of path: from its open tab, else from the file
-fn line_text(app: App, path: &[u8], line: c_int) -> Vec<u8> {
+fn line_text(app: App, path: &[u8], line: i32) -> Vec<u8> {
     if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t)) {
         if line < 0 || line >= buffer.line_count() {
             return Vec::new();
@@ -408,7 +408,7 @@ fn line_text(app: App, path: &[u8], line: c_int) -> Vec<u8> {
 }
 
 /// A server column converted to a byte index of line in path
-fn to_byte(app: App, path: &[u8], line: c_int, column: c_int, utf8: bool) -> c_int {
+fn to_byte(app: App, path: &[u8], line: i32, column: i32, utf8: bool) -> i32 {
     let bytes = line_text(app, path, line);
     let mut index = lsp_column_to_byte(&bytes, column, utf8);
     // A server counting bytes may give one inside a character: its start
@@ -589,7 +589,7 @@ fn send_to(app: App, tab: &Tab, s: &LspClient, method: &str, params: &[u8], func
 }
 
 /// The server column of a byte index in line of path
-fn server_column(app: App, s: &LspClient, path: &[u8], line: c_int, index: c_int) -> c_int {
+fn server_column(app: App, s: &LspClient, path: &[u8], line: i32, index: i32) -> i32 {
     lsp_byte_to_column(&line_text(app, path, line), index, utf8_positions(s))
 }
 
@@ -601,9 +601,9 @@ fn position_request(
     when: IntelState,
     cap: Capability,
     method: &str,
-    line: c_int,
-    index: c_int,
-    include_declaration: c_int,
+    line: i32,
+    index: i32,
+    include_declaration: i32,
     func: Func,
 ) -> bool {
     let Some(s) = server_with(app, tab, when, cap) else { return false };
@@ -617,8 +617,8 @@ fn position_request(
 pub fn code_intel_definition(
     app: App,
     tab: &Tab,
-    line: c_int,
-    index: c_int,
+    line: i32,
+    index: i32,
     declaration: bool,
     func: CodeIntelLocationsFunc,
 ) -> bool {
@@ -631,7 +631,7 @@ pub fn code_intel_definition(
 }
 
 /// The references of the symbol at line, byte index of tab
-pub fn code_intel_references(app: App, tab: &Tab, line: c_int, index: c_int, func: CodeIntelLocationsFunc) -> bool {
+pub fn code_intel_references(app: App, tab: &Tab, line: i32, index: i32, func: CodeIntelLocationsFunc) -> bool {
     position_request(
         app,
         tab,
@@ -646,7 +646,7 @@ pub fn code_intel_references(app: App, tab: &Tab, line: c_int, index: c_int, fun
 }
 
 /// The hover text of line, byte index of tab
-pub fn code_intel_hover(app: App, tab: &Tab, line: c_int, index: c_int, func: CodeIntelTextFunc) -> bool {
+pub fn code_intel_hover(app: App, tab: &Tab, line: i32, index: i32, func: CodeIntelTextFunc) -> bool {
     position_request(
         app,
         tab,
@@ -661,7 +661,7 @@ pub fn code_intel_hover(app: App, tab: &Tab, line: c_int, index: c_int, func: Co
 }
 
 /// The signature at line, byte index of tab
-pub fn code_intel_signature(app: App, tab: &Tab, line: c_int, index: c_int, func: CodeIntelSignatureFunc) -> bool {
+pub fn code_intel_signature(app: App, tab: &Tab, line: i32, index: i32, func: CodeIntelSignatureFunc) -> bool {
     position_request(
         app,
         tab,
@@ -694,8 +694,8 @@ pub fn code_intel_workspace_symbols(app: App, tab: &Tab, query: &[u8], func: Cod
 pub fn code_intel_completion(
     app: App,
     tab: &Tab,
-    line: c_int,
-    index: c_int,
+    line: i32,
+    index: i32,
     trigger_char: Option<&CStr>,
     func: CodeIntelCompletionFunc,
 ) -> i64 {
@@ -727,13 +727,7 @@ pub fn code_intel_utf8_positions(app: App, tab: &Tab) -> bool {
 }
 
 /// Whether the symbol at line, byte index of tab can be renamed
-pub fn code_intel_prepare_rename(
-    app: App,
-    tab: &Tab,
-    line: c_int,
-    index: c_int,
-    func: CodeIntelPrepareRenameFunc,
-) -> bool {
+pub fn code_intel_prepare_rename(app: App, tab: &Tab, line: i32, index: i32, func: CodeIntelPrepareRenameFunc) -> bool {
     position_request(
         app,
         tab,
@@ -751,8 +745,8 @@ pub fn code_intel_prepare_rename(
 pub fn code_intel_rename(
     app: App,
     tab: &Tab,
-    line: c_int,
-    index: c_int,
+    line: i32,
+    index: i32,
     new_name: &[u8],
     func: CodeIntelWorkspaceEditFunc,
 ) -> bool {
@@ -799,12 +793,12 @@ pub fn code_intel_request_with(
 }
 
 /// The server column of a byte index in line of path
-pub fn code_intel_server_column(app: App, path: &[u8], line: c_int, index: c_int, utf8: bool) -> c_int {
+pub fn code_intel_server_column(app: App, path: &[u8], line: i32, index: i32, utf8: bool) -> i32 {
     lsp_byte_to_column(&line_text(app, path, line), index, utf8)
 }
 
 /// The byte index of a server column in line of path
-pub fn code_intel_byte_index(app: App, path: &[u8], line: c_int, column: c_int, utf8: bool) -> c_int {
+pub fn code_intel_byte_index(app: App, path: &[u8], line: i32, column: i32, utf8: bool) -> i32 {
     to_byte(app, path, line, column, utf8)
 }
 
@@ -827,11 +821,11 @@ pub fn code_intel_supports(app: App, tab: &Tab, feature: IntelFeature) -> bool {
 pub fn code_intel_format(
     app: App,
     tab: &Tab,
-    start_line: c_int,
-    start_index: c_int,
-    end_line: c_int,
-    end_index: c_int,
-    tab_size: c_int,
+    start_line: i32,
+    start_index: i32,
+    end_line: i32,
+    end_index: i32,
+    tab_size: i32,
     insert_spaces: bool,
     func: CodeIntelEditsFunc,
 ) -> bool {
@@ -854,10 +848,10 @@ pub fn code_intel_format(
 pub fn code_intel_code_actions(
     app: App,
     tab: &Tab,
-    start_line: c_int,
-    start_index: c_int,
-    end_line: c_int,
-    end_index: c_int,
+    start_line: i32,
+    start_index: i32,
+    end_line: i32,
+    end_index: i32,
     func: CodeIntelActionsFunc,
 ) -> bool {
     let Some(s) = server_with(app, tab, IntelState::Ready, Capability::CodeAction) else { return false };
@@ -935,7 +929,7 @@ pub fn code_intel_completion_triggers(app: App, tab: &Tab) -> Option<Vec<u8>> {
 
 /// The name of tab's server ("name (starting)", "name (not running)",
 /// "built-in"; None: none) and the errors and warnings of its file
-pub fn code_intel_server_status(app: App, tab: &Tab) -> (Option<Vec<u8>>, c_uint, c_uint) {
+pub fn code_intel_server_status(app: App, tab: &Tab) -> (Option<Vec<u8>>, u32, u32) {
     let Some(ci) = intel(app, false) else { return (None, 0, 0) };
     if let Some(s) = server_for(app, tab, false) {
         match s.state() {
@@ -1026,7 +1020,7 @@ struct SyncState {
     buffer: glib::WeakRef<gtk4::TextBuffer>, // compared with the tabs' buffers
     timer: RefCell<Option<glib::SourceId>>,
     lint_canc: RefCell<Option<gio::Cancellable>>,
-    lint_serial: Cell<c_uint>,
+    lint_serial: Cell<u32>,
 }
 
 impl Drop for SyncState {
@@ -1084,7 +1078,7 @@ fn start_builtin_lint(ss: &Rc<SyncState>, tab: &Tab) {
     });
 }
 
-fn lint_done(app: App, ss: &Weak<SyncState>, serial: c_uint, canon_path: &[u8], diags: Vec<LspDiagnostic>) {
+fn lint_done(app: App, ss: &Weak<SyncState>, serial: u32, canon_path: &[u8], diags: Vec<LspDiagnostic>) {
     if intel(app, false).is_none() {
         return;
     }

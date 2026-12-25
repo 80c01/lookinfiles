@@ -22,7 +22,7 @@ use lookin::core::app_events::app_emit;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_types::App;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 
@@ -49,12 +49,12 @@ fn root() -> PathBuf {
     ROOT.with(|r| r.borrow().clone()).unwrap()
 }
 
-fn run_main(args: &[&str]) -> c_int {
+fn run_main(args: &[&str]) -> i32 {
     let owned: Vec<_> = std::iter::once("lookinfiles").chain(args.iter().copied()).map(cstr).collect();
     let mut argv: Vec<*mut c_char> = owned.iter().map(|a| a.as_ptr() as *mut c_char).collect();
     argv.push(null_mut());
     // SAFETY: a NULL-ended vector of C strings kept alive during the call
-    unsafe { lookin_main(owned.len() as c_int, argv.as_mut_ptr()) }
+    unsafe { lookin_main(owned.len() as i32, argv.as_mut_ptr()) }
 }
 
 /// The command line alone: these end before gtk_init()

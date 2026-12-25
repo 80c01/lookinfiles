@@ -19,7 +19,6 @@ use lookin::code::code_symbol::SymbolKind;
 use lookin::core::nav_keys::NavStyle;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -41,8 +40,8 @@ pub const SUITE: Suite = Suite {
 
 /// What the callbacks see and record
 struct Shared {
-    width: Cell<c_int>,
-    cursor: Cell<c_int>,
+    width: Cell<i32>,
+    cursor: Cell<i32>,
     style: Cell<NavStyle>,
     calls: RefCell<String>,
 }
@@ -80,8 +79,8 @@ fn entry_new(
     detail: Option<&str>,
     container: Option<&str>,
     kind: SymbolKind,
-    line: c_int,
-    column: c_int,
+    line: i32,
+    column: i32,
 ) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
@@ -141,16 +140,16 @@ fn selection(w: &World) -> gtk4::SingleSelection {
     w.pane.list().model().and_downcast().unwrap()
 }
 
-fn n_rows(w: &World) -> c_uint {
+fn n_rows(w: &World) -> u32 {
     selection(w).n_items()
 }
 
-fn selected(w: &World) -> c_uint {
+fn selected(w: &World) -> u32 {
     selection(w).selected()
 }
 
 /// "depth:expandable" of row i
-fn row_name(w: &World, i: c_uint) -> String {
+fn row_name(w: &World, i: u32) -> String {
     let row: gtk4::TreeListRow = selection(w).item(i).and_downcast().unwrap();
     format!("{}:{}", row.depth(), row.is_expandable() as i32)
 }
@@ -164,13 +163,13 @@ fn selected_name(w: &World) -> String {
 }
 
 /// A key sent before the widget's own, then what it changed shown
-fn press(w: impl AsRef<Widget>, keyval: c_int, state: c_uint) -> bool {
+fn press(w: impl AsRef<Widget>, keyval: i32, state: u32) -> bool {
     let handled = capture_key(w, keyval, state);
     spin(20);
     handled
 }
 
-fn list_key(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn list_key(w: &World, keyval: i32, state: u32) -> bool {
     press(w.pane.list(), keyval, state)
 }
 
@@ -217,7 +216,7 @@ fn grouped(w: &World) -> bool {
     w.pane.grouped()
 }
 
-fn heading(text: &str, level: c_int, line: c_int) -> CodeOutlineEntry {
+fn heading(text: &str, level: i32, line: i32) -> CodeOutlineEntry {
     CodeOutlineEntry::heading(text.as_bytes(), level, line).unwrap()
 }
 

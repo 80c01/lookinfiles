@@ -14,7 +14,6 @@ use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
 use lookin::games::game_rand::game_srand;
 use lookin::games::game_tarot::game_tarot_create_tab;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -52,7 +51,7 @@ struct World {
     click: gtk4::GestureClick,
 }
 
-fn world_init(players: c_int) -> World {
+fn world_init(players: i32) -> World {
     let app = crate::support::app::app_new();
     app_events_subscribe(app, AppEvent::CloseTab, Some(on_close));
     app.settings_update(|s| s.tarot_players = players);
@@ -80,7 +79,7 @@ fn world_free(w: World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, key: c_int, state: u32) -> bool {
+fn press(w: &World, key: i32, state: u32) -> bool {
     key_to(&w.keys, key, state)
 }
 

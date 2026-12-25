@@ -13,7 +13,6 @@ use gtk4::gdk::{MemoryFormat, PaintableFlags};
 use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::prelude::*;
 use lookin::media::image_utils::*;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "image_utils",
@@ -65,7 +64,7 @@ fn copy_func(path: &[u8]) -> Option<Vec<u8>> {
     Some([path, b".copy"].concat())
 }
 
-fn from_file(path: &str, max: c_int) -> Option<Pixbuf> {
+fn from_file(path: &str, max: i32) -> Option<Pixbuf> {
     image_from_file(path.as_bytes(), max)
 }
 
@@ -141,7 +140,7 @@ fn fit() {
     // The view's width less its margins and 2 pixels of slack
     let w = view.width() - 12;
     assert_eq!(fit.intrinsic_width(), w);
-    assert_eq!(fit.intrinsic_height(), (33.0 * w as f64 / 100.0 + 0.5) as c_int);
+    assert_eq!(fit.intrinsic_height(), (33.0 * w as f64 / 100.0 + 0.5) as i32);
     assert_eq!(fit.intrinsic_aspect_ratio(), 100.0 / 33.0);
     assert_eq!(fit.flags(), PaintableFlags::CONTENTS);
     // Without a view: its natural size

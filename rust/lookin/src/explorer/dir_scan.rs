@@ -10,7 +10,7 @@ use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::CancellableExt;
 use std::collections::{HashSet, VecDeque};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// DIR_SCAN_SELF
 const SELF: &CStr = c".";
@@ -65,18 +65,18 @@ fn ext_key_of(name: &[u8]) -> Vec<u8> {
     glib::casefold(ext_of(name))
 }
 
-fn sign(o: std::cmp::Ordering) -> c_int {
-    o as c_int
+fn sign(o: std::cmp::Ordering) -> i32 {
+    o as i32
 }
 
-fn compare_ext(a: &DirScanEntry, b: &DirScanEntry) -> c_int {
+fn compare_ext(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
     match (&a.ext_key, &b.ext_key) {
         (Some(x), Some(y)) => sign(x.cmp(y)),
         _ => sign(ext_key_of(a.name.to_bytes()).cmp(&ext_key_of(b.name.to_bytes()))),
     }
 }
 
-fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> c_int {
+fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> i32 {
     match (&a.name_key, &b.name_key) {
         (Some(x), Some(y)) => sign(x.cmp(y)),
         _ => glib::utf8_collate(a.name.to_bytes(), b.name.to_bytes()),
@@ -85,7 +85,7 @@ fn compare_name(a: &DirScanEntry, b: &DirScanEntry) -> c_int {
 
 /// The order of two entries in a listing sorted by sort: folders
 /// first, then by the sort, then by name; < 0 when a comes first
-pub fn dir_scan_compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> c_int {
+pub fn dir_scan_compare(a: &DirScanEntry, b: &DirScanEntry, sort: SortMode) -> i32 {
     if a.is_dir != b.is_dir {
         return if a.is_dir { -1 } else { 1 };
     }
@@ -297,13 +297,13 @@ pub fn dir_scan_read_async(
 pub fn dir_scan_collect_expand_all(
     base: &[u8],
     show_hidden: bool,
-    max_rows: c_uint,
+    max_rows: u32,
     out: &mut PathSet,
     cancellable: Option<&gio::Cancellable>,
 ) {
     let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
     queue.push_back(base.to_vec());
-    let mut rows: c_uint = 0;
+    let mut rows: u32 = 0;
     while let Some(dirname) = queue.pop_front() {
         if rows >= max_rows || cancelled(cancellable) {
             continue;

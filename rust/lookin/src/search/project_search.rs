@@ -29,10 +29,10 @@ use crate::widgets::dialog::{is_open, AppDialog};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
-const RESPONSE_SEARCH: c_int = 1;
+const RESPONSE_SEARCH: i32 = 1;
 // AppResponse of dialog.h
 use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // TextSearchStop
@@ -430,7 +430,7 @@ fn on_key_pressed(p: &Prompt, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     glib::Propagation::Proceed
 }
 
-fn on_response(p: &Prompt, response: c_int) {
+fn on_response(p: &Prompt, response: i32) {
     if response == RESPONSE_SEARCH && prompt_error(p).is_some() {
         return; // the error stays shown
     }
@@ -469,7 +469,7 @@ fn option_new(label: &str, tooltip: &CStr, active: bool) -> gtk4::ToggleButton {
 /// "Files to include" / "exclude": a label with a mnemonic and its entry
 fn filter_row(
     grid: &gtk4::Grid,
-    row: c_int,
+    row: i32,
     label: &CStr,
     placeholder: &CStr,
     tooltip: &CStr,

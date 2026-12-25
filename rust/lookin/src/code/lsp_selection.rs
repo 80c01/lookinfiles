@@ -4,21 +4,20 @@
 
 use crate::code::lsp_protocol::lsp_params_document;
 use crate::formats::json_view::{self as jv, JsonValue};
-use std::ffi::c_int;
 
 const SELECTION_DEPTH_MAX: usize = 200;
 
 /// A range of the server (its positions)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LspSelection {
-    pub line: c_int,
-    pub column: c_int,
-    pub end_line: c_int,
-    pub end_column: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub end_line: i32,
+    pub end_column: i32,
 }
 
 /// The parameters of a request at line, column of a file
-pub fn lsp_selection_params(path: &[u8], line: c_int, column: c_int) -> Vec<u8> {
+pub fn lsp_selection_params(path: &[u8], line: i32, column: i32) -> Vec<u8> {
     // {"textDocument":{...}}
     let text = lsp_params_document(path);
     if text.last() != Some(&b'}') {
@@ -32,7 +31,7 @@ pub fn lsp_selection_params(path: &[u8], line: c_int, column: c_int) -> Vec<u8> 
 }
 
 /// A whole number >= 0 member of v, or -1
-fn whole(v: Option<&JsonValue>, key: &[u8]) -> c_int {
+fn whole(v: Option<&JsonValue>, key: &[u8]) -> i32 {
     v.map_or(-1, |v| v.whole_member(key))
 }
 

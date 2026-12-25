@@ -13,7 +13,6 @@ use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode, TERM_LAY
 use gtk4::glib::WeakRef;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
-use std::ffi::{c_int, c_uint};
 
 // ---------------------------------------------------------------------------
 // Pane tree of saved layouts (layout_store.rs)
@@ -39,7 +38,7 @@ fn describe_pane(w: &Widget, out: &mut Vec<u8>) {
         let n = nb.n_pages();
         out.push(b'T');
         if n > 1 {
-            out.extend_from_slice((n as c_int).min(TERM_LAYOUT_MAX_TABS).to_string().as_bytes());
+            out.extend_from_slice((n as i32).min(TERM_LAYOUT_MAX_TABS).to_string().as_bytes());
         }
         return;
     }
@@ -82,8 +81,8 @@ pub fn term_layout_capture_box(term_box: Option<&gtk4::Box>) -> Vec<u8> {
 }
 
 /// Terminals of the current workspace (every tab of every pane)
-pub fn term_pane_count(app: App) -> c_uint {
-    term_all_panes(app).len() as c_uint
+pub fn term_pane_count(app: App) -> u32 {
+    term_all_panes(app).len() as u32
 }
 
 /// A new split of fraction frac (wired as every pane split), its children
@@ -233,7 +232,7 @@ pub enum TermSnapshot {
     /// its terminals in tab order, its current tab
     Pane {
         terms: Vec<WeakRef<Widget>>,
-        current: c_int,
+        current: i32,
     },
     Split {
         vertical: bool,
@@ -249,7 +248,7 @@ fn snapshot_of(w: &Widget) -> Option<Box<TermSnapshot>> {
             return None;
         }
         let terms = (0..nb.n_pages()).filter_map(|p| nb.nth_page(Some(p))).map(|t| t.downgrade()).collect();
-        let current = nb.current_page().map_or(-1, |c| c as c_int);
+        let current = nb.current_page().map_or(-1, |c| c as i32);
         return Some(Box::new(TermSnapshot::Pane { terms, current }));
     }
     let p = w.downcast_ref::<Paned>()?;
@@ -270,7 +269,7 @@ pub fn term_snapshot_take(app: App) -> Option<Box<TermSnapshot>> {
 
 /// The terminals of snap's panes still alive, with their pane's number
 /// (from 1, in tree order); a terminal in two panes keeps the last
-fn map_term_leaves(snap: &TermSnapshot, map: &mut Vec<(Widget, c_int)>, next_pane: &mut c_int) {
+fn map_term_leaves(snap: &TermSnapshot, map: &mut Vec<(Widget, i32)>, next_pane: &mut i32) {
     match snap {
         TermSnapshot::Pane { terms, .. } => {
             let pane = *next_pane;
@@ -327,7 +326,7 @@ fn rebuild_snapshot(app: App, snap: &TermSnapshot, taken: &mut Vec<Widget>, spar
                     }
                 }
             }
-            let n = nb.n_pages() as c_int;
+            let n = nb.n_pages() as i32;
             if n == 0 {
                 return None; // its shells exited meanwhile
             }

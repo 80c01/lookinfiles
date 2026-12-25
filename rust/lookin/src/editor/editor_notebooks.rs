@@ -26,7 +26,7 @@ use crate::widgets::tab_drop;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 // PaneZone (pane_geometry.rs)
@@ -88,12 +88,12 @@ fn tab_nb(tab: &Tab) -> Option<Notebook> {
 }
 
 /// A page number of GTK (-1 for none) from an Option
-fn num(n: Option<u32>) -> c_int {
-    n.map_or(-1, |n| n as c_int)
+fn num(n: Option<u32>) -> i32 {
+    n.map_or(-1, |n| n as i32)
 }
 
 /// A position for GTK (None appends) from an index (-1 appends)
-fn pos(i: c_int) -> Option<u32> {
+fn pos(i: i32) -> Option<u32> {
     (i >= 0).then_some(i as u32)
 }
 
@@ -441,7 +441,7 @@ fn take_page(nb: &Notebook, child: &Widget, page: Option<u32>) {
 /// Move tab into new_nb at target_pos (-1: append). During a tab drag GTK
 /// still uses the notebook left, so editor_cleanup_after_drop() removes it
 /// later (cleanup false)
-pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: c_int, cleanup: bool) {
+pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: i32, cleanup: bool) {
     let Some(mut old_nb) = tab_notebook(app, tab) else { return };
     if &old_nb == new_nb {
         return;
@@ -488,7 +488,7 @@ pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: c_int, clean
 }
 
 /// move_tab()
-pub fn move_tab_to(app: App, tab: &Tab, new_nb: &Notebook, target_pos: c_int, cleanup: bool) {
+pub fn move_tab_to(app: App, tab: &Tab, new_nb: &Notebook, target_pos: i32, cleanup: bool) {
     move_tab(app, tab, new_nb, target_pos, cleanup);
 }
 
@@ -704,7 +704,7 @@ fn editor_cleanup_after_drop(app: App, source: &Notebook) {
 
 /// Move child, a page that is not an editor tab (a terminal, a canvas),
 /// into to at index (-1: append), with its tab label
-fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, index: c_int) {
+fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, index: i32) {
     let label = from.tab_label(child);
     focus_route::hold_history(app, true);
     let page = from.page_num(child);
@@ -718,7 +718,7 @@ fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, in
 }
 
 /// A tab other than an editor tab (a terminal, a canvas) dropped on target
-fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
+fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: i32) {
     let Some(source) = notebook_of_page(child) else { return };
     if zone == PaneZone::Center {
         if &source == target {
@@ -742,7 +742,7 @@ fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZo
 
 /// Move child, a page that is not an editor tab, into to at index (-1:
 /// append)
-pub fn move_page(app: App, child: &Widget, to: &Notebook, index: c_int) {
+pub fn move_page(app: App, child: &Widget, to: &Notebook, index: i32) {
     let Some(from) = notebook_of_page(child) else { return };
     if &from == to {
         return;
@@ -751,7 +751,7 @@ pub fn move_page(app: App, child: &Widget, to: &Notebook, index: c_int) {
 }
 
 /// move_page()
-pub fn move_page_to(app: App, child: &Widget, to: &Notebook, index: c_int) {
+pub fn move_page_to(app: App, child: &Widget, to: &Notebook, index: i32) {
     move_page(app, child, to, index);
 }
 
@@ -941,7 +941,7 @@ pub fn remove_page(app: App, child: &Widget) {
 }
 
 /// A tab dragged with the mouse was dropped on target (see tab_drop.rs)
-fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
+fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: i32) {
     let (target, child) = (target.clone(), child.clone());
     let Some(tab) = editor_tab_of_page(app, &child) else {
         // Terminal and Canvas tabs move like editor tabs; other pages stay

@@ -17,7 +17,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
 
@@ -88,7 +88,7 @@ pub struct SlideRun {
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
-    pub baseline: c_int, // > 0 superscript, < 0 subscript
+    pub baseline: i32, // > 0 superscript, < 0 subscript
     pub color: u32,
 }
 
@@ -114,8 +114,8 @@ pub struct SlideParagraph {
 pub struct SlideCell {
     pub paragraphs: Vec<SlideParagraph>,
     pub fill: u32,
-    pub col_span: c_uint,
-    pub row_span: c_uint,
+    pub col_span: u32,
+    pub row_span: u32,
     pub merged: bool, // covered by a spanning cell
     pub anchor: Anchor,
 }
@@ -123,8 +123,8 @@ pub struct SlideCell {
 /// A table: rows x cols cells, row by row
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideTable {
-    pub rows: c_uint,
-    pub cols: c_uint,
+    pub rows: u32,
+    pub cols: u32,
     pub col_widths: Vec<f64>,  // points
     pub row_heights: Vec<f64>, // points, at least
     pub cells: Vec<SlideCell>,
@@ -355,7 +355,7 @@ impl Default for SlideParagraph {
 
 impl SlideTable {
     /// A table of empty cells
-    pub fn new(rows: c_uint, cols: c_uint) -> SlideTable {
+    pub fn new(rows: u32, cols: u32) -> SlideTable {
         let cell = SlideCell {
             paragraphs: Vec::new(),
             fill: NO_COLOR,
@@ -376,7 +376,7 @@ impl SlideTable {
     }
 
     /// The cell at row, col (None out of the table)
-    pub fn cell(&mut self, row: c_uint, col: c_uint) -> Option<&mut SlideCell> {
+    pub fn cell(&mut self, row: u32, col: u32) -> Option<&mut SlideCell> {
         if row < self.rows && col < self.cols {
             self.cells.get_mut((row * self.cols + col) as usize)
         } else {
@@ -385,7 +385,7 @@ impl SlideTable {
     }
 
     /// The cell at row, col to read
-    pub fn cell_at(&self, row: c_uint, col: c_uint) -> Option<&SlideCell> {
+    pub fn cell_at(&self, row: u32, col: u32) -> Option<&SlideCell> {
         if row < self.rows && col < self.cols {
             self.cells.get((row * self.cols + col) as usize)
         } else {
@@ -443,13 +443,13 @@ thread_local! {
     /// The pictures decoded while slide_deck_preview() draws a deck, on this
     /// thread ((bytes, w, h) -> surface): a background or a logo on every
     /// slide is decoded once. None outside slide_deck_preview().
-    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, c_int, c_int), cairo::ImageSurface>>> = const { RefCell::new(None) };
+    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, i32, i32), cairo::ImageSurface>>> = const { RefCell::new(None) };
 }
 
 /// Cairo surface of an encoded picture (premultiplied ARGB) for drawing it
 /// want_w x want_h pixels (decoded no larger; 0: its own size), None if the
 /// format cannot be decoded
-fn picture_surface(picture: &gtk4::glib::Bytes, want_w: c_int, want_h: c_int) -> Option<cairo::ImageSurface> {
+fn picture_surface(picture: &gtk4::glib::Bytes, want_w: i32, want_h: i32) -> Option<cairo::ImageSurface> {
     let bytes: &[u8] = picture;
     let key = (bytes.as_ptr() as usize, want_w, want_h);
     let cached = PICTURE_CACHE.with_borrow(|c| c.as_ref().and_then(|m| m.get(&key).cloned()));
@@ -500,9 +500,9 @@ fn picture_surface(picture: &gtk4::glib::Bytes, want_w: c_int, want_h: c_int) ->
 }
 
 /// Device pixels of a user-space length along x, and along y
-fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> c_int {
+fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> i32 {
     let (dx, dy) = cr.user_to_device_distance(dx, dy).unwrap_or((dx, dy));
-    dx.hypot(dy).ceil() as c_int
+    dx.hypot(dy).ceil() as i32
 }
 
 /// A picture stretched over the box, or repeated at tile_w x tile_h pixels
@@ -716,12 +716,12 @@ fn paragraph_layout(
         if p.bullet_scale > 0.0 && p.bullet_scale < 1.0 {
             // A smaller bullet is centred on the text, not on its baseline
             let rise = (1.0 - p.bullet_scale) * first_size * font_scale * scale * 0.25;
-            add_attr(&attrs, pango::AttrInt::new_rise((rise * PANGO_SCALE) as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise((rise * PANGO_SCALE) as i32), start, end);
         }
         text.push(if indent < 0.0 { b'\t' } else { b' ' });
         if indent < 0.0 {
             let mut tabs = pango::TabArray::new(1, false);
-            tabs.set_tab(0, pango::TabAlign::Left, (-indent * PANGO_SCALE) as c_int);
+            tabs.set_tab(0, pango::TabAlign::Left, (-indent * PANGO_SCALE) as i32);
             layout.set_tabs(Some(&tabs));
         }
     }
@@ -746,7 +746,7 @@ fn paragraph_layout(
         }
         if r.baseline != 0 {
             let rise = r.baseline as f64 * r.size * font_scale * scale * 0.33 * PANGO_SCALE;
-            add_attr(&attrs, pango::AttrInt::new_rise(rise as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise(rise as i32), start, end);
         }
     }
     if text.is_empty() {
@@ -759,19 +759,19 @@ fn paragraph_layout(
 
     let start_x = if indent < 0.0 { cmax(left + indent, 0.0) } else { left };
     if wrap {
-        layout.set_width((cmax(width - start_x, 1.0) * PANGO_SCALE) as c_int);
+        layout.set_width((cmax(width - start_x, 1.0) * PANGO_SCALE) as i32);
         layout.set_wrap(pango::WrapMode::WordChar);
     }
     layout.set_alignment(pango_align(p.align));
     layout.set_justify(p.align == Align::Justify);
-    layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as c_int);
+    layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as i32);
     if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.01 {
         layout.set_line_spacing(p.line_spacing as f32);
     }
     (layout, start_x)
 }
 
-fn pixel_height(layout: &pango::Layout) -> c_int {
+fn pixel_height(layout: &pango::Layout) -> i32 {
     layout.pixel_size().1
 }
 
@@ -862,8 +862,7 @@ fn draw_table(cr: &cairo::Context, deck: &SlideDeck, t: &SlideTable, x: f64, y: 
         xs[c + 1] = xs[c] + t.col_widths[c] * scale;
     }
     let cell = |r: usize, c: usize| &t.cells[r * cols + c];
-    let span_end =
-        |at: usize, span: c_uint, n: usize| (at as c_uint).wrapping_add(span.max(1)).min(n as c_uint) as usize;
+    let span_end = |at: usize, span: u32, n: usize| (at as u32).wrapping_add(span.max(1)).min(n as u32) as usize;
     ys[0] = y;
     for r in 0..rows {
         // A row grows to fit its text like in PowerPoint
@@ -1015,10 +1014,10 @@ fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64)
 
 /// The slide drawn width pixels wide on an opaque ARGB32 surface (the
 /// background covers it), None if it cannot be
-fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::ImageSurface> {
+fn draw_slide(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<cairo::ImageSurface> {
     let width = width.clamp(16, 4096);
     let scale = width as f64 / deck.width;
-    let height = ((deck.height * scale + 0.5) as c_int).max(1);
+    let height = ((deck.height * scale + 0.5) as i32).max(1);
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).ok()?;
     {
         let cr = cairo::Context::new(&surface).ok()?;
@@ -1050,7 +1049,7 @@ fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::Im
 }
 
 /// The slide drawn width pixels wide, as a PNG (None if it cannot be)
-pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<Vec<u8>> {
+pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<Vec<u8>> {
     let surface = draw_slide(deck, slide, width)?;
     let (w, h, stride) = (surface.width(), surface.height(), surface.stride());
     if h <= 0 || stride <= 0 {
@@ -1064,13 +1063,13 @@ pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option
 /// The pixels of a slide drawn width pixels wide (premultiplied ARGB32)
 pub struct SlidePixels {
     pub data: gtk4::glib::Bytes,
-    pub width: c_int,
-    pub height: c_int,
-    pub stride: c_int,
+    pub width: i32,
+    pub height: i32,
+    pub stride: i32,
 }
 
 /// The slide drawn width pixels wide, as pixels (None if it cannot be)
-pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<SlidePixels> {
+pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: i32) -> Option<SlidePixels> {
     let surface = draw_slide(deck, slide, width)?;
     let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
     // The surface's own memory, freed with the bytes: no copy
@@ -1086,7 +1085,7 @@ pub fn slide_deck_preview(
     deck: &SlideDeck,
     title: &[u8],
     subtitle: Option<&[u8]>,
-    max_drawn: c_uint,
+    max_drawn: u32,
     zoom: f64,
 ) -> OwnedDoc {
     let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
@@ -1096,13 +1095,13 @@ pub fn slide_deck_preview(
         doc.set_paged(true);
         let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
         doc.set_image_zoom(image_zoom);
-        let width = (RENDER_WIDTH * image_zoom).round() as i64 as c_int;
+        let width = (RENDER_WIDTH * image_zoom).round() as i64 as i32;
         doc.title(title, subtitle);
         let slides = &deck.slides;
-        let n = slides.len() as c_uint;
+        let n = slides.len() as u32;
         doc.set_parts(max_drawn.min(n), n);
         for (i, s) in slides.iter().enumerate() {
-            let number = i as c_uint + 1;
+            let number = i as u32 + 1;
             let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
                 Some(t) => glib::printf(&tr("Slide %1$u · %2$s"), &[glib::Arg::U(number), glib::Arg::S(t)]),
                 None => glib::printf_u(&tr("Slide %u"), &[number]),
@@ -1112,7 +1111,7 @@ pub fn slide_deck_preview(
                     *c = b' ';
                 }
             }
-            let i = i as c_uint;
+            let i = i as u32;
             if i == max_drawn {
                 doc.note(&glib::printf_u(
                     &tr("The first %1$u of %2$u slides are drawn; the others are listed."),

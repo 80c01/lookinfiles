@@ -16,9 +16,8 @@ use crate::vim::vim_engine::RegType;
 use crate::vim::vim_engine::VimMode;
 use crate::vim_cat;
 use std::collections::HashSet;
-use std::ffi::c_int;
 
-pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: VimMode) {
+pub fn start_insert(e: &VimEngine, kind: u32, count: i32, mode: VimMode) {
     let it = cursor(e);
     set_field_mark(e, &e.ins_start, &it);
     e.ins_keys.borrow_mut().clear();
@@ -41,7 +40,7 @@ pub fn open_line(e: &VimEngine, below: bool) {
         it.set_line_off(0);
         let start = it.off();
         insert_text(e, &mut it, &vim_cat!(ind, b"\n"));
-        it = iter_at(e, start + strlen(&ind) as c_int);
+        it = iter_at(e, start + strlen(&ind) as i32);
     }
     place_cursor(e, &it);
 }
@@ -114,7 +113,7 @@ fn complete_word(e: &VimEngine, next: bool) {
             return;
         }
     }
-    let n = e.compl_words.borrow().as_ref().map_or(0, Vec::len) as c_int;
+    let n = e.compl_words.borrow().as_ref().map_or(0, Vec::len) as i32;
     let mut dir = if next { 1 } else { -1 };
     if e.compl_index.get() == 0 {
         dir = 1;
@@ -236,7 +235,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     remember_column(e);
 }
 
-fn delete_before_cursor(e: &VimEngine, chars: c_int) {
+fn delete_before_cursor(e: &VimEngine, chars: i32) {
     let mut cur = cursor(e);
     let mut s = cur;
     for _ in 0..chars {
@@ -246,7 +245,7 @@ fn delete_before_cursor(e: &VimEngine, chars: c_int) {
 }
 
 /// Columns of a soft tab ('softtabstop', negative: 'shiftwidth'), 0 when off
-fn soft_tab_width(e: &VimEngine) -> c_int {
+fn soft_tab_width(e: &VimEngine) -> i32 {
     let mut sts = e.opt.get().softtabstop;
     if sts < 0 {
         sts = if e.opt.get().shiftwidth > 0 { e.opt.get().shiftwidth } else { e.opt.get().tabstop };
@@ -784,7 +783,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
 }
 
 /// CLAMP(x, low, high)
-pub fn clamp_int(x: c_int, low: c_int, high: c_int) -> c_int {
+pub fn clamp_int(x: i32, low: i32, high: i32) -> i32 {
     if x > high {
         high
     } else if x < low {

@@ -17,7 +17,6 @@ use lookin::core::app_types::App;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
 use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
 use lookin::widgets::{color_column, diff_gutter};
-use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -87,7 +86,7 @@ fn all_text(f: &Fixture) -> Vec<u8> {
     crate::support::gui::buffer_text(&f.view.buffer(), true).into_bytes()
 }
 
-fn chars(f: &Fixture) -> c_int {
+fn chars(f: &Fixture) -> i32 {
     f.view.buffer().char_count()
 }
 
@@ -131,7 +130,7 @@ fn scroll_to(f: &Fixture, from_end: f64) {
 }
 
 /// Run the loop until the buffer holds more than before (10 s at most)
-fn wait_more(f: &Fixture, before: c_int) -> bool {
+fn wait_more(f: &Fixture, before: i32) -> bool {
     let cap = Instant::now() + Duration::from_secs(10);
     while chars(f) <= before && Instant::now() < cap {
         iterate(false);
@@ -141,7 +140,7 @@ fn wait_more(f: &Fixture, before: c_int) -> bool {
 }
 
 /// Run the loop until the buffer holds want characters (10 s at most)
-fn wait_chars(f: &Fixture, want: c_int) -> bool {
+fn wait_chars(f: &Fixture, want: i32) -> bool {
     let cap = Instant::now() + Duration::from_secs(10);
     while chars(f) != want && Instant::now() < cap {
         iterate(false);
@@ -171,7 +170,7 @@ fn bar_text(f: &Fixture) -> Option<String> {
     visible(&bar).then(|| label_text(first(&bar)))
 }
 
-fn start(f: &Fixture, path: &str, offset: i64, size: i64, first_line: c_int, numbers: bool) {
+fn start(f: &Fixture, path: &str, offset: i64, size: i64, first_line: i32, numbers: bool) {
     text_chunks_start(f.app, path.as_bytes(), offset, size, first_line, numbers);
 }
 
@@ -362,7 +361,7 @@ fn limit() {
     teardown(f);
 }
 
-fn gutter_width(f: &Fixture) -> c_int {
+fn gutter_width(f: &Fixture) -> i32 {
     f.view.gutter(TextWindowType::Left).unwrap().measure(Orientation::Horizontal, -1).0
 }
 
@@ -474,6 +473,6 @@ fn stopped() {
     // Read again from where it was: the rest appended
     start(&f, &path, 65536, len, 1, false);
     scroll_end(&f);
-    assert!(wait_chars(&f, s.len() as c_int - 1));
+    assert!(wait_chars(&f, s.len() as i32 - 1));
     teardown(f);
 }

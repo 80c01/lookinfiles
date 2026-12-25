@@ -5,7 +5,6 @@
 use crate::chrome::user_guide;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use std::ffi::c_int;
 
 /// At most this many results are listed
 const MAX_HITS: usize = 100;
@@ -27,7 +26,7 @@ pub struct UserGuideHit {
     pub heading: Option<Vec<u8>>,
     /// Markdown: the line with the most words, matches in bold
     pub excerpt: Option<Vec<u8>>,
-    pub score: c_int,
+    pub score: i32,
 }
 
 // ---- The pages (user_guide.rs) ----
@@ -147,23 +146,23 @@ fn count_word(hay: &[u32], w: &[u32]) -> i64 {
 
 /// The ranges of text (character offsets, start and end) where words of
 /// query are, merged and sorted
-pub fn user_guide_match_ranges(text: &[u8], query: &[u8]) -> Vec<(c_int, c_int)> {
+pub fn user_guide_match_ranges(text: &[u8], query: &[u8]) -> Vec<(i32, i32)> {
     match_ranges(text, Some(query))
 }
 
-fn match_ranges(text: &[u8], query: Option<&[u8]>) -> Vec<(c_int, c_int)> {
+fn match_ranges(text: &[u8], query: Option<&[u8]>) -> Vec<(i32, i32)> {
     let hay = fold_text(text);
     let mut ranges = Vec::new();
     for w in query_words(query) {
         let mut from = 0;
         while let Some(i) = find_word(&hay, &w, from) {
-            ranges.push((i as c_int, (i + w.len()) as c_int));
+            ranges.push((i as i32, (i + w.len()) as i32));
             from = i + w.len();
         }
     }
     ranges.sort();
     // Merge overlaps ("set" in "settings" with "settings")
-    let mut out: Vec<(c_int, c_int)> = Vec::new();
+    let mut out: Vec<(i32, i32)> = Vec::new();
     for r in ranges {
         match out.last_mut() {
             Some(last) if r.0 <= last.1 => last.1 = last.1.max(r.1),
@@ -547,7 +546,7 @@ fn search_section(
     let tit = fold_text(if s.heading.is_none() { title.unwrap_or_default() } else { b"" });
     let plains: Vec<Vec<u8>> = s.lines.iter().map(|l| plain(l)).collect();
     let folded: Vec<Vec<u32>> = plains.iter().map(|p| fold_text(p)).collect();
-    let mut score: c_int = 0;
+    let mut score: i32 = 0;
     for w in words {
         let in_head = find_word(&head, w, 0).is_some();
         let in_title = find_word(&tit, w, 0).is_some();
@@ -555,7 +554,7 @@ fn search_section(
         if !(in_head || in_title || count > 0) {
             return None;
         }
-        score += if in_title { 15 } else { 0 } + if in_head { 10 } else { 0 } + count.min(5) as c_int;
+        score += if in_title { 15 } else { 0 } + if in_head { 10 } else { 0 } + count.min(5) as i32;
     }
     // The line with the most words (the first of those)
     let mut best_n = 0;

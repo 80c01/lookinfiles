@@ -35,7 +35,7 @@ use gtk4::glib::ffi::{G_FILE_TEST_IS_DIR, G_FILE_TEST_IS_REGULAR};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 const FOLD_TAG: &CStr = c"org_folded";
@@ -43,8 +43,8 @@ const GLOBAL_STATE_KEY: &str = "org_editor_global_fold";
 
 use crate::org::org_time::StampField;
 
-fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn key(k: i32) -> u32 {
+    k as u32
 }
 
 /// Echo a message built in Rust (up to a NUL byte, as C read it)
@@ -104,7 +104,7 @@ fn cursor_pos(tab: &Tab) -> OrgPos {
 }
 
 /// The text of a line
-fn line_text(tab: &Tab, line: c_int) -> Vec<u8> {
+fn line_text(tab: &Tab, line: i32) -> Vec<u8> {
     let b = buf(tab);
     let s = line_start_iter(&b, line);
     let mut e = s;
@@ -118,7 +118,7 @@ fn has_selection(tab: &Tab) -> bool {
     buf(tab).has_selection()
 }
 
-fn place_cursor(tab: &Tab, line: c_int, col: c_int) {
+fn place_cursor(tab: &Tab, line: i32, col: i32) {
     let b = buf(tab);
     let count = b.line_count();
     let line = if line >= count { count - 1 } else { line };
@@ -130,7 +130,7 @@ fn place_cursor(tab: &Tab, line: c_int, col: c_int) {
     }
 }
 
-fn is_modifier_key(keyval: c_uint) -> bool {
+fn is_modifier_key(keyval: u32) -> bool {
     (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
         || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
         || keyval == key(gdk::GDK_KEY_ISO_Level5_Shift)
@@ -151,7 +151,7 @@ fn fold_tag(b: &gtk4::TextBuffer) -> gtk4::TextTag {
     })
 }
 
-fn line_start_iter(b: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
+fn line_start_iter(b: &gtk4::TextBuffer, line: i32) -> gtk4::TextIter {
     if line >= b.line_count() {
         b.end_iter()
     } else {
@@ -160,7 +160,7 @@ fn line_start_iter(b: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
 }
 
 /// Hide or show lines [from, to)
-fn set_lines_hidden(tab: &Tab, from: c_int, to: c_int, hide: bool) {
+fn set_lines_hidden(tab: &Tab, from: i32, to: i32, hide: bool) {
     if to <= from {
         return;
     }
@@ -173,7 +173,7 @@ fn set_lines_hidden(tab: &Tab, from: c_int, to: c_int, hide: bool) {
     }
 }
 
-fn line_hidden(tab: &Tab, line: c_int) -> bool {
+fn line_hidden(tab: &Tab, line: i32) -> bool {
     let b = buf(tab);
     if line < 0 || line >= b.line_count() {
         return false;
@@ -269,7 +269,7 @@ pub fn orgmode_editor_reset_visibility(tab: &Tab) {
 }
 
 /// TAB on a heading (FOLDED -> CHILDREN -> SUBTREE), a drawer or a block
-fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
+fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: i32) -> bool {
     let mut last = line;
     let kind = org_doc::org_fold_kind(lines, line, &mut last);
     if kind == OrgFold::None {
@@ -288,7 +288,7 @@ fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
         set_lines_hidden(tab, line + 1, end, false);
         let mut children = false;
         for j in line + 1..end {
-            let mut dl: c_int = 0;
+            let mut dl: i32 = 0;
             if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == OrgFold::Drawer {
                 set_lines_hidden(tab, j + 1, dl + 1, true);
             }
@@ -318,7 +318,7 @@ fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
 fn set_global_visibility(tab: &Tab, lines: &[Vec<u8>], state: OrgVisibility) {
     set_global_state(tab, state);
     show_all(tab);
-    let n = lines.len() as c_int;
+    let n = lines.len() as i32;
     let mut i = 0;
     while state != OrgVisibility::ShowAll && i < n {
         let level = org_doc::heading_level(org_doc::org_line(lines, i));
@@ -367,13 +367,13 @@ fn global_cycle(tab: &Tab) {
 // ---------------------------------------------------------------------------
 
 type TableFn = fn(&mut org_doc::Lines, &mut OrgPos) -> bool;
-type TableDirFn = fn(&mut org_doc::Lines, &mut OrgPos, c_int, &mut Option<Vec<u8>>) -> bool;
+type TableDirFn = fn(&mut org_doc::Lines, &mut OrgPos, i32, &mut Option<Vec<u8>>) -> bool;
 
 struct OrgArgs {
     cfg: OrgTodoConfig,
     now: Option<Now>,
-    h: c_int,              // heading at or above the cursor, -1 if none
-    arg: c_int,            // direction, flags
+    h: i32,                // heading at or above the cursor, -1 if none
+    arg: i32,              // direction, flags
     ch: u8,                // priority letter, flag
     text: Option<Vec<u8>>, // tags, keyword, inserted text
     text2: Option<Vec<u8>>,
@@ -404,7 +404,7 @@ impl OrgArgs {
 type OrgCmd = fn(&mut org_doc::Lines, &mut OrgPos, &mut OrgArgs, &mut Option<Vec<u8>>) -> bool;
 
 /// Replace the bytes that differ between a and c, a starting at char offset base
-fn replace_diff(b: &TextBuffer, base: c_int, a: &[u8], c: &[u8]) {
+fn replace_diff(b: &TextBuffer, base: i32, a: &[u8], c: &[u8]) {
     let (la, lc) = (a.len(), c.len());
     let at = |s: &[u8], i: usize| -> u8 { s.get(i).copied().unwrap_or(0) };
     let mut p = 0usize;
@@ -422,7 +422,7 @@ fn replace_diff(b: &TextBuffer, base: c_int, a: &[u8], c: &[u8]) {
         s -= 1;
     }
     // g_utf8_pointer_to_offset(): the characters before a byte offset
-    let chars = |n: usize| a[..n].iter().filter(|&&b| b & 0xC0 != 0x80).count() as c_int;
+    let chars = |n: usize| a[..n].iter().filter(|&&b| b & 0xC0 != 0x80).count() as i32;
     let mut is = b.iter_at_offset(base + chars(p));
     let mut ie = b.iter_at_offset(base + chars(la - s));
     if is != ie {
@@ -440,7 +440,7 @@ fn apply_lines(tab: &Tab, old: &[Vec<u8>], nw: &[Vec<u8>]) {
     if old.len() == nw.len() {
         for i in (0..old.len()).rev() {
             if old[i] != nw[i] {
-                replace_diff(&b, line_start_iter(&b, i as c_int).offset(), &old[i], &nw[i]);
+                replace_diff(&b, line_start_iter(&b, i as i32).offset(), &old[i], &nw[i]);
             }
         }
         return;
@@ -460,7 +460,7 @@ fn org_run(tab: &Tab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
     local.h = org_doc::org_heading_at(&lines, pos.line);
 
     let hidden: Vec<bool> =
-        if remap { (0..lines.len() as c_int).map(|i| line_hidden(tab, i)).collect() } else { Vec::new() };
+        if remap { (0..lines.len() as i32).map(|i| line_hidden(tab, i)).collect() } else { Vec::new() };
 
     let mut msg = None;
     let ok = cmd(&mut lines, &mut pos, &mut local, &mut msg);
@@ -596,7 +596,7 @@ fn run_table(tab: &Tab, f: TableFn) -> bool {
     org_run(tab, cmd_table, Some(a), false)
 }
 
-fn run_table_dir(tab: &Tab, f: TableDirFn, dir: c_int) -> bool {
+fn run_table_dir(tab: &Tab, f: TableDirFn, dir: i32) -> bool {
     let mut a = OrgArgs::new();
     a.table_dir_fn = Some(f);
     a.arg = dir;
@@ -607,7 +607,7 @@ fn run_table_dir(tab: &Tab, f: TableDirFn, dir: c_int) -> bool {
 /// field under the cursor
 fn cmd_timestamp_shift(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
     let line = org_doc::org_line(l, p.line);
-    let b = org_doc::col_to_byte(line, p.col) as c_int;
+    let b = org_doc::col_to_byte(line, p.col) as i32;
     let Some((s, e, mut ts)) = org_time::org_timestamp_find(line, b) else {
         return false;
     };
@@ -622,7 +622,7 @@ fn cmd_timestamp_shift(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, 
 /// Insert text at the cursor; ch 't': replace the timestamp under the cursor
 fn cmd_insert_text(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
     let line = org_doc::org_line(l, p.line);
-    let b = org_doc::col_to_byte(line, p.col) as c_int;
+    let b = org_doc::col_to_byte(line, p.col) as i32;
     let (mut s, mut e) = (b, b);
     if a.ch == b't' {
         if let Some((ts_s, ts_e, _)) = org_time::org_timestamp_find(line, b) {
@@ -631,7 +631,7 @@ fn cmd_insert_text(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg
     }
     let text = a.text.as_deref().unwrap_or_default();
     let nl = [&line[..s as usize], text, &line[e as usize..]].concat();
-    p.col = org_doc::byte_to_col(&nl, s + text.len() as c_int);
+    p.col = org_doc::byte_to_col(&nl, s + text.len() as i32);
     l[p.line as usize] = nl;
     true
 }
@@ -786,7 +786,7 @@ fn prompt_link(tab: &Tab) {
 // Links, navigation, sparse trees
 // ---------------------------------------------------------------------------
 
-fn goto_line(tab: &Tab, line: c_int) {
+fn goto_line(tab: &Tab, line: i32) {
     place_cursor(tab, line, 0); // the cursor handler reveals it
 }
 
@@ -809,7 +809,7 @@ fn link_path(tab: &Tab, target: &[u8]) -> Vec<u8> {
 fn open_link(tab: &Tab) {
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
-    let Some(found) = org_doc::org_link_at(&l, org_doc::col_to_byte(&l, pos.col) as c_int) else {
+    let Some(found) = org_doc::org_link_at(&l, org_doc::col_to_byte(&l, pos.col) as i32) else {
         org_echo_str(tab, "No link under the cursor");
         return;
     };
@@ -839,14 +839,14 @@ fn open_link(tab: &Tab) {
             launch(&uri);
         }
     };
-    if file_test(&path, G_FILE_TEST_IS_REGULAR as c_int) {
+    if file_test(&path, G_FILE_TEST_IS_REGULAR as i32) {
         let (ctype, _) = gtk4::gio::content_type_guess(Some(&file), None::<&[u8]>);
         if gtk4::gio::content_type_is_a(&ctype, "text/plain") || is_org_file(&path) {
             editor_open(app, crate::glib::basename(&path), &path);
         } else {
             launch_file();
         }
-    } else if file_test(&path, G_FILE_TEST_IS_DIR as c_int) {
+    } else if file_test(&path, G_FILE_TEST_IS_DIR as i32) {
         launch_file();
     } else {
         echo_bytes(tab, &[b"No match for link \"", target, b"\""].concat());
@@ -897,7 +897,7 @@ fn navigate(tab: &Tab, nav: OrgNav) {
 fn sparse_tree(tab: &Tab, re: Option<&gtk4::glib::Regex>) {
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(&lines);
-    let n = lines.len() as c_int;
+    let n = lines.len() as i32;
     let mut keep = vec![false; n as usize];
     let mut count = 0;
     let mut before_first = true;
@@ -1085,7 +1085,7 @@ fn line_ctx(tab: &Tab) -> LineCtx {
     LineCtx { heading, table, item }
 }
 
-fn run_simple(tab: &Tab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
+fn run_simple(tab: &Tab, cmd: OrgCmd, arg: i32, ch: u8, remap: bool) -> bool {
     let mut a = OrgArgs::new();
     a.arg = arg;
     a.ch = ch;
@@ -1093,7 +1093,7 @@ fn run_simple(tab: &Tab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
 }
 
 /// The item at line has a checkbox
-fn item_has_checkbox(lines: &[Vec<u8>], item: c_int) -> bool {
+fn item_has_checkbox(lines: &[Vec<u8>], item: i32) -> bool {
     item >= 0 && org_list::org_item_parse(org_doc::org_line(lines, item)).is_some_and(|it| it.checkbox != 0)
 }
 
@@ -1260,7 +1260,7 @@ pub fn orgmode_editor_command(tab: &Tab, name: &str) -> bool {
 // Keys
 // ---------------------------------------------------------------------------
 
-fn undefined_key(tab: &Tab, prefix: &[u8], keyval: c_uint, ctrl: bool) {
+fn undefined_key(tab: &Tab, prefix: &[u8], keyval: u32, ctrl: bool) {
     let name = keyval_name(keyval).unwrap_or_else(|| "?".into());
     echo_bytes(
         tab,
@@ -1278,7 +1278,7 @@ fn set_org_prefix(tab: &Tab, prefix: OrgPrefix) {
 }
 
 /// Second key of C-c, C-c C-x, C-c /, C-c ,
-fn handle_prefix(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn handle_prefix(tab: &Tab, keyval: u32, state: u32) -> bool {
     let prefix = org_prefix(tab);
     set_org_prefix(tab, ORG_PREFIX_NONE);
     org_echo_str(tab, ""); // commands below may echo their own message
@@ -1319,7 +1319,7 @@ fn handle_prefix(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
         return true;
     }
     // C-c <key>
-    let act = match k as c_int {
+    let act = match k as i32 {
         gdk::GDK_KEY_c => {
             if ctrl {
                 do_action(tab, Act::CtrlCCtrlC);
@@ -1368,7 +1368,7 @@ fn handle_prefix(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     true
 }
 
-pub fn orgmode_editor_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn orgmode_editor_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }
@@ -1391,7 +1391,7 @@ pub fn orgmode_editor_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bo
 }
 
 /// Alt (+Shift) + arrows: structure editing
-fn handle_meta_arrow(tab: &Tab, keyval: c_uint, shift: bool) -> bool {
+fn handle_meta_arrow(tab: &Tab, keyval: u32, shift: bool) -> bool {
     let c = line_ctx(tab);
     let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
     let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 };
@@ -1450,7 +1450,7 @@ fn handle_meta_arrow(tab: &Tab, keyval: c_uint, shift: bool) -> bool {
 }
 
 /// Shift + arrows: timestamps, TODO keywords, priorities, bullets
-fn handle_shift_arrow(tab: &Tab, keyval: c_uint) -> bool {
+fn handle_shift_arrow(tab: &Tab, keyval: u32) -> bool {
     if has_selection(tab) {
         return false;
     }
@@ -1458,7 +1458,7 @@ fn handle_shift_arrow(tab: &Tab, keyval: c_uint) -> bool {
     let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Up) { 1 } else { -1 };
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
-    let on_ts = org_time::org_timestamp_find(&l, org_doc::col_to_byte(&l, pos.col) as c_int).is_some();
+    let on_ts = org_time::org_timestamp_find(&l, org_doc::col_to_byte(&l, pos.col) as i32).is_some();
     if on_ts {
         run_simple(tab, cmd_timestamp_shift, dir, if horizontal { b'd' } else { 0 }, false);
         return true;
@@ -1504,7 +1504,7 @@ fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
     done
 }
 
-pub fn orgmode_editor_handle_key(_app: App, tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn orgmode_editor_handle_key(_app: App, tab: &Tab, keyval: u32, state: u32) -> bool {
     if !orgmode_editor_is_org(tab) || mode_state(tab).is_none() {
         return false;
     }

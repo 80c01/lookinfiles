@@ -31,15 +31,15 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_double, c_void, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::rc::Weak;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
-const PADDING_X: c_int = 10;
-const PADDING_Y: c_int = 6;
-const SCROLLBAR_CLEARANCE: c_int = 14;
+const PADDING_X: i32 = 10;
+const PADDING_Y: i32 = 6;
+const SCROLLBAR_CLEARANCE: i32 = 14;
 
 /// The tab whose view has the buffer's cursor
 const ACTIVE_VIEW_KEY: &str = "editor-active-view";
@@ -47,8 +47,8 @@ const DRAG_GESTURES_DATA: &str = "editor-drag-gestures";
 const POINTER_DOWN_KEY: &CStr = c"editor-pointer-down";
 const REVALIDATE_KEY: &CStr = c"editor-revalidate";
 const SCROLL_WATCH_DATA: &str = "editor-scroll-watch";
-const SCROLL_WATCH_FRAMES: c_uint = 60;
-const BUTTONS_MASK: c_uint = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
+const SCROLL_WATCH_FRAMES: u32 = 60;
+const BUTTONS_MASK: u32 = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
 
 /// The tab whose view has the cursor of buffer
 pub fn active_of(buffer: &gtk4::TextBuffer) -> Option<Tab> {
@@ -133,7 +133,7 @@ fn remember_drag_gestures(view: &gtk4::Widget) {
 /// change...) leaves its selection drag running: GtkTextView then ignores
 /// the cursor keys until the mouse moves the cursor. A key pressed with no
 /// button down ends such a drag.
-fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
+fn end_stuck_drag(view: &gtk4::Widget, state: u32) {
     if state & BUTTONS_MASK != 0 {
         return;
     }
@@ -149,9 +149,9 @@ fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
 fn on_editor_view_key_press(
     view: Option<&gtk4::Widget>,
     tab: &Tab,
-    keyval: c_uint,
-    keycode: c_uint,
-    state: c_uint,
+    keyval: u32,
+    keycode: u32,
+    state: u32,
 ) -> gtk4::glib::Propagation {
     if let Some(view) = view {
         end_stuck_drag(view, state);
@@ -299,7 +299,7 @@ fn on_editor_cursor_moved(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, view
 /// check it and put it back on its cursor.
 #[derive(Default)]
 pub struct ScrollWatch {
-    pub frames: Cell<c_uint>,
+    pub frames: Cell<u32>,
     pub follow_cursor: Cell<bool>, // also bring an off-screen cursor back
 }
 

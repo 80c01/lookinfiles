@@ -19,14 +19,14 @@ use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
 use gtk4::prelude::{CancellableExt, FileExt, InputStreamExtManual};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 
 #[path = "preview_formats_docs.rs"]
 mod docs;
 
 /// HEX_DUMP_OFFSET_WIDTH, HEX_DUMP_ASCII_COLUMN, HEX_DUMP_LINE_WIDTH (hex_dump.rs)
-const HEX_OFFSET_WIDTH: c_int = 8;
-const HEX_ASCII_COLUMN: c_int = 60;
+const HEX_OFFSET_WIDTH: i32 = 8;
+const HEX_ASCII_COLUMN: i32 = 60;
 const HEX_LINE_WIDTH: usize = 78;
 /// FILE_SNIFF_BYTES (file_types.rs)
 const SNIFF_BYTES: usize = 4096;
@@ -49,7 +49,7 @@ pub struct PreviewInput<'a> {
     /// The text is cut (PREVIEW_BYTES)
     pub text_truncated: bool,
     /// The page shown (documents)
-    pub page: c_uint,
+    pub page: u32,
     /// The blocks opened or folded by the user
     pub fold: Option<&'a PreviewFold>,
     /// The order and filter of its table
@@ -93,7 +93,7 @@ pub(crate) struct Input<'a> {
     /// Its text when it was read as text
     pub(crate) text: Option<&'a [u8]>,
     pub(crate) text_truncated: bool,
-    pub(crate) page: c_uint,
+    pub(crate) page: u32,
     pub(crate) fold: Option<&'a PreviewFold>,
     pub(crate) table: Option<&'a TableView>,
     pub(crate) raw: bool,
@@ -212,8 +212,8 @@ type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[
 
 // --- CSV / TSV ---
 
-const TABLE_MAX_ROWS: c_uint = 1000;
-const TABLE_MAX_COLS: c_uint = 100;
+const TABLE_MAX_ROWS: u32 = 1000;
+const TABLE_MAX_COLS: u32 = 100;
 
 fn build_csv(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let text = input.text_bytes();
@@ -228,7 +228,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     }
     let header = csv::csv_has_header(data);
     let n_cols = data.n_cols.min(TABLE_MAX_COLS);
-    let body_rows = data.n_rows - header as c_uint;
+    let body_rows = data.n_rows - header as u32;
     let view = input.table.filter(|v| !v.is_plain());
     let selection = match view {
         Some(v) => {
@@ -353,7 +353,7 @@ fn build_diff(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
 
 // --- Archives ---
 
-const ARCHIVE_MAX_ENTRIES: c_uint = 1000;
+const ARCHIVE_MAX_ENTRIES: u32 = 1000;
 
 /// "2026-10-29 10:00" (utc: the time is already local, as in ZIP files)
 fn format_time(t: i64, utc: bool) -> Vec<u8> {
@@ -825,7 +825,7 @@ pub fn preview_format_hex_dump(name: &[u8], kind: FileKind, size: i64, data: &[u
             doc.append(line);
             if line.len() >= HEX_LINE_WIDTH {
                 doc.add_span(start, start + HEX_OFFSET_WIDTH, PreviewStyle::Dim);
-                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as c_int, PreviewStyle::String);
+                doc.add_span(start + HEX_ASCII_COLUMN, start + HEX_LINE_WIDTH as i32, PreviewStyle::String);
             }
             doc.append(b"\n");
         }

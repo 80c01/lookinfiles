@@ -10,7 +10,6 @@ use lookin::code::code_index::{
 };
 use lookin::code::code_symbol::CodeLang;
 use lookin::code::code_symbol::SymbolKind;
-use std::ffi::c_uint;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -232,10 +231,10 @@ fn references() {
 
 fn search(
     q: &str,
-    kinds: c_uint,
+    kinds: u32,
     files: &[Vec<u8>],
-    limit: c_uint,
-    counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>,
+    limit: u32,
+    counts: Option<&mut [u32; CODE_SYM_N_KINDS]>,
 ) -> Vec<CodeMatch> {
     code_index_search_symbols(q.as_bytes(), kinds, CodeLang::C, None, None, Some(files), limit, None, counts).0
 }

@@ -13,7 +13,6 @@ use gtk4::{TextBuffer, TextTag, TextView, TextWindowType};
 use lookin::canvas::canvas_text::TextPreset;
 use lookin::canvas::canvas_text::CANVAS_TEXT_STYLE_COUNT;
 use lookin::canvas::canvas_text::*;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_text",
@@ -40,7 +39,7 @@ fn text_of(b: &TextBuffer) -> String {
     buffer_text(b, false)
 }
 
-fn styles_at(b: &TextBuffer, offset: i32) -> c_uint {
+fn styles_at(b: &TextBuffer, offset: i32) -> u32 {
     canvas_text_styles_at(b, &b.iter_at_offset(offset))
 }
 
@@ -58,7 +57,7 @@ fn margin_of_line(b: &TextBuffer, line: i32) -> i32 {
     indents.map(TextTag::left_margin).max().unwrap_or(0)
 }
 
-fn style_tag(b: &TextBuffer, k: c_uint) -> TextTag {
+fn style_tag(b: &TextBuffer, k: u32) -> TextTag {
     canvas_text_style_tag(b, k).expect("a tag")
 }
 
@@ -123,7 +122,7 @@ fn toggle() {
     }
     let b = &TextBuffer::new(None);
     b.set_text("abcdef");
-    let mut pending: c_uint = 0;
+    let mut pending: u32 = 0;
     cursor_at(b, 2);
     canvas_text_toggle_style(b, Some(&mut pending), 1 << 1);
     assert_eq!(pending, 1 << 1);
@@ -237,9 +236,9 @@ fn enter_keys() {
         assert_eq!(text_of(b), after);
     }
     // The keys
-    let mut pending: c_uint = 0;
+    let mut pending: u32 = 0;
     b.set_text("x");
-    let key = |p: &mut c_uint, k: i32, m: gdk::GdkModifierType| canvas_text_key(view, Some(p), k as c_uint, m);
+    let key = |p: &mut u32, k: i32, m: gdk::GdkModifierType| canvas_text_key(view, Some(p), k as u32, m);
     assert!(key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK));
     assert_eq!(pending, 1 << 0);
     assert!(!key(&mut pending, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));

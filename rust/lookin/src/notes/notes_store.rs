@@ -6,7 +6,7 @@ use crate::glib::{self, cstring, markup_escape, MarkupFlow, MarkupHandler};
 use crate::notes::note_types::NoteType;
 use crate::notes::note_types::{note_type_from_filename, note_type_from_str, note_type_has_note_ext, note_type_to_str};
 use crate::notes::notebook_icons::notebook_icon_normalize;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::path::Path;
 
 pub const NOTES_STORE_TRASH: &std::ffi::CStr = c".trash";
@@ -92,8 +92,8 @@ pub struct NotesManager {
     pub notebooks: Vec<Box<NotebookItem>>,
     pub trash: Vec<Box<TrashNoteItem>>,
     pub trash_expanded: bool,
-    pub sort_mode: c_int,
-    pub next_note_id: c_int,
+    pub sort_mode: i32,
+    pub next_note_id: i32,
 }
 
 fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
@@ -242,10 +242,10 @@ impl MarkupHandler for Parse<'_> {
         match element {
             b"notes" => {
                 if let Some(s) = sort {
-                    mgr.sort_mode = number(s) as c_int;
+                    mgr.sort_mode = number(s) as i32;
                 }
                 if let Some(n) = next_id {
-                    mgr.next_note_id = number(n) as c_int;
+                    mgr.next_note_id = number(n) as i32;
                 }
             }
             b"notebook" => {

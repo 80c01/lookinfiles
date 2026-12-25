@@ -23,7 +23,6 @@ use lookin::core::view_modes::EditorMode;
 use lookin::widgets::focus_route::FocusArea;
 use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "focus_route",
@@ -224,7 +223,7 @@ fn get() {
     world_free(w);
 }
 
-fn step(w: &World, nb: &gtk4::Notebook, step: c_int, focus: bool) -> bool {
+fn step(w: &World, nb: &gtk4::Notebook, step: i32, focus: bool) -> bool {
     focus_route::step_tab(w.app, nb, step, focus)
 }
 
@@ -375,7 +374,7 @@ fn panel_action() {
     world_free(w);
 }
 
-fn selected(w: &World) -> c_uint {
+fn selected(w: &World) -> u32 {
     w.sel.selected()
 }
 
@@ -400,7 +399,7 @@ fn list_keys() {
     assert_eq!(selected(&w), 0);
     // Page Down: the rows shown less one
     let adj = w.list.vadjustment().unwrap();
-    let rows = (adj.page_size() * 100.0 / adj.upper()) as c_uint;
+    let rows = (adj.page_size() * 100.0 / adj.upper()) as u32;
     capture_key(&w.list, gdk::GDK_KEY_Page_Down, 0);
     assert_eq!(selected(&w), if rows > 1 { rows - 1 } else { 1 });
     // Enter is the list's

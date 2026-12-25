@@ -11,7 +11,7 @@ use crate::glib;
 use crate::theme::palette::palette_color;
 use git2::{BranchType, ObjectType, Repository, Status, StatusOptions, StatusShow};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
@@ -31,11 +31,11 @@ const INDEX_CHANGES: Status = Status::INDEX_NEW
     .union(Status::INDEX_TYPECHANGE);
 
 // PaletteRole
-const PAL_GIT_MODIFIED: c_int = 40;
-const PAL_GIT_ADDED: c_int = 41;
-const PAL_GIT_DELETED: c_int = 42;
-const PAL_GIT_CONFLICT: c_int = 43;
-const PAL_GIT_RENAMED: c_int = 44;
+const PAL_GIT_MODIFIED: i32 = 40;
+const PAL_GIT_ADDED: i32 = 41;
+const PAL_GIT_DELETED: i32 = 42;
+const PAL_GIT_CONFLICT: i32 = 43;
+const PAL_GIT_RENAMED: i32 = 44;
 
 // GitFileKind
 /// Whether Git follows a file
@@ -157,7 +157,7 @@ pub fn git_relative_path(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Explorer badge: the status letter in bold, in the role's colour
-fn badge_markup(role: c_int, letter: &[u8]) -> Vec<u8> {
+fn badge_markup(role: i32, letter: &[u8]) -> Vec<u8> {
     let colour = palette_color(role);
     [b"<span foreground=\"", colour.to_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
 }
@@ -170,7 +170,7 @@ fn add_status(
     statuses: &mut Statuses,
     git_root: &[u8],
     rel: &[u8],
-    role: c_int,
+    role: i32,
     letter: &[u8],
     is_modified: bool,
     is_untracked: bool,
@@ -247,7 +247,7 @@ fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
 
 /// The branch line of `git status --branch`: "## main...origin/main [ahead 1,
 /// behind 2]", "## No commits yet on main", "## HEAD (no branch)"
-fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
+fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, u32, u32) {
     let mut b = &line[3..];
     for prefix in [&b"No commits yet on "[..], b"Initial commit on "] {
         if let Some(rest) = b.strip_prefix(prefix) {
@@ -260,10 +260,8 @@ fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
     let end = dots.or(space).unwrap_or(b.len());
     let branch = if b.starts_with(b"HEAD (no branch)") { b"HEAD".to_vec() } else { b[..end].to_vec() };
     let counts = b[end..].iter().position(|&c| c == b'[').map(|i| &b[end + i..]);
-    let number = |word: &[u8]| -> c_uint {
-        counts
-            .and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as c_uint))
-            .unwrap_or(0)
+    let number = |word: &[u8]| -> u32 {
+        counts.and_then(|c| find(c, word).map(|i| glib::ascii_strtoull(&c[i + word.len()..], 10).0 as u32)).unwrap_or(0)
     };
     (branch, dots.is_some(), number(b"ahead "), number(b"behind "))
 }
@@ -276,8 +274,8 @@ pub struct GitPorcelain {
     /// The branch line's branch ("HEAD" when detached), None without one
     pub branch: Option<Vec<u8>>,
     pub has_upstream: bool,
-    pub ahead: c_uint,
-    pub behind: c_uint,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// The statuses of `git status --porcelain=v1 -z --branch` output (data)
@@ -535,7 +533,7 @@ fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
 
 /// How far HEAD is ahead of and behind its upstream in the repository dir
 /// is in; None outside one, on no branch or with no upstream
-pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(c_uint, c_uint)> {
+pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(u32, u32)> {
     let d = Some(glib::until_nul(dir)).filter(|d| !d.is_empty())?;
     let repo = open_repo_of(d)?;
     let head = repo.head().ok()?;
@@ -548,7 +546,7 @@ pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(c_uint, c_uint)> {
     let local = target(head.get())?;
     let up = target(upstream.get())?;
     let (a, b) = repo.graph_ahead_behind(local, up).ok()?;
-    Some((a as c_uint, b as c_uint))
+    Some((a as u32, b as u32))
 }
 
 /// The content of path at HEAD (up to its first NUL), None if it is not
@@ -588,7 +586,7 @@ pub struct GitCommitInfo {
 }
 
 /// printf of a translated "%d ..." format
-fn printf_d(format: &CStr, v: c_int) -> CString {
+fn printf_d(format: &CStr, v: i32) -> CString {
     glib::cstring(&glib::printf(format, &[glib::Arg::D(v)]))
 }
 
@@ -616,7 +614,7 @@ fn units_ago(n: i64, unit: AgeUnit) -> CString {
         AgeUnit::Month => ntr("%d month ago", "%d months ago", k),
         _ => ntr("%d year ago", "%d years ago", k),
     };
-    printf_d(&format, n as c_int)
+    printf_d(&format, n as i32)
 }
 
 /// "2 days ago" for seconds ago, with the same steps and rounding as git
@@ -653,8 +651,8 @@ pub fn git_relative_date(seconds: i64) -> CString {
         if months == 0 {
             return units_ago(years, AgeUnit::Year);
         }
-        let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as c_int);
-        let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as c_int);
+        let y = printf_d(&ntr("%d year", "%d years", years as std::ffi::c_ulong as u64), years as i32);
+        let m = printf_d(&ntr("%d month", "%d months", months as std::ffi::c_ulong as u64), months as i32);
         return glib::cstring(&glib::printf(
             // TRANSLATORS: "1 year, 2 months ago"
             &tr("%1$s, %2$s ago"),

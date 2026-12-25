@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// The program that builds a LaTeX document
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -214,15 +214,15 @@ pub fn latex_root_engine_name(engine: LatexEngine) -> &'static CStr {
 /// The main document of a chapter among candidates (name, text, stem of
 /// the chapter): the one that includes it, else the only one, else
 /// main.tex; -1 when none fits
-pub fn latex_root_choose(candidates: &[(&[u8], &[u8], &[u8])]) -> c_int {
+pub fn latex_root_choose(candidates: &[(&[u8], &[u8], &[u8])]) -> i32 {
     let (mut including, mut main_tex) = (-1, -1);
     for (i, &(name, text, stem)) in candidates.iter().enumerate() {
         let t = uncommented(text);
         if including < 0 && includes(&t, stem) {
-            including = i as c_int;
+            including = i as i32;
         }
         if main_tex < 0 && glib::basename(name) == b"main.tex" {
-            main_tex = i as c_int;
+            main_tex = i as i32;
         }
     }
     if including >= 0 {

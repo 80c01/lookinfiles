@@ -5,7 +5,6 @@
 use crate::gettext::tr;
 use crate::glib::{self, Arg};
 use gtk4::gio;
-use std::ffi::c_int;
 
 /// The format converted to PDF
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -17,7 +16,7 @@ pub enum PsSource {
 const CACHE_KEEP: usize = 16;
 
 /// The arguments of gs
-pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_int) -> Vec<Vec<u8>> {
+pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: i32) -> Vec<Vec<u8>> {
     let mut argv: Vec<Vec<u8>> =
         [gs, b"-q", b"-dSAFER", b"-dBATCH", b"-dNOPAUSE", b"-sDEVICE=pdfwrite"].iter().map(|a| a.to_vec()).collect();
     if eps {
@@ -32,7 +31,7 @@ pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_i
 }
 
 /// The arguments of dvips
-pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: c_int) -> Vec<Vec<u8>> {
+pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: i32) -> Vec<Vec<u8>> {
     let mut argv: Vec<Vec<u8>> = vec![dvips.to_vec(), b"-q".to_vec(), b"-R2".to_vec()];
     if last_page > 0 {
         argv.push(format!("-l={last_page}").into_bytes());
@@ -169,7 +168,7 @@ fn touch(path: &[u8]) {
 pub fn ps_convert_to_pdf(
     path: &[u8],
     source: PsSource,
-    last_page: c_int,
+    last_page: i32,
     cancel: Option<&gio::Cancellable>,
 ) -> Result<Vec<u8>, ::glib::Error> {
     let Some((size, mtime)) = stat(path) else {

@@ -7,12 +7,11 @@ use crate::core::vfs::vfs_exec_output;
 use crate::glib;
 use crate::search::deep_query::TextSearchOptions;
 use crate::search::text_search::{TextMatch, TextMatcher};
-use std::ffi::{c_int, c_uint};
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
 // TextSearchStop
-const MAX_RESULTS_HIT: c_int = 1;
+const MAX_RESULTS_HIT: i32 = 1;
 
 pub use crate::search::text_search::TextSearchStats;
 
@@ -66,7 +65,7 @@ fn fuzzy_pattern(query: &[u8]) -> Vec<u8> {
 
 /// grep over the NUL-separated files of its input, after list (None: the
 /// input of the command itself)
-fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_per_file: c_uint) -> Vec<u8> {
+fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_per_file: u32) -> Vec<u8> {
     // A superset of the matches: whole words and fuzzy runs are checked
     // here afterwards (text_search.rs)
     let q = glib::until_nul(query);
@@ -99,7 +98,7 @@ pub fn remote_search_grep_command(query: &[u8], opts: &TextSearchOptions, ignore
 
 /// grep for query in the NUL-separated files of its input, up to
 /// max_per_file lines each (0: all)
-pub fn remote_search_grep_input_command(query: &[u8], opts: &TextSearchOptions, max_per_file: c_uint) -> Vec<u8> {
+pub fn remote_search_grep_input_command(query: &[u8], opts: &TextSearchOptions, max_per_file: u32) -> Vec<u8> {
     grep_command(None, query, opts, max_per_file)
 }
 
@@ -113,7 +112,7 @@ fn plain_rel(mut rel: &[u8]) -> &[u8] {
 
 /// The files of a listing (NUL-separated paths in root), those keep keeps,
 /// up to max; whether there were more
-pub fn remote_search_parse_list(root: &[u8], d: &[u8], mut keep: Option<KeepFn>, max: c_uint) -> (Vec<Vec<u8>>, bool) {
+pub fn remote_search_parse_list(root: &[u8], d: &[u8], mut keep: Option<KeepFn>, max: u32) -> (Vec<Vec<u8>>, bool) {
     let mut out = Vec::new();
     let mut p = 0;
     while p < d.len() {
@@ -155,9 +154,9 @@ pub fn remote_search_parse_lines(
         p = nl + 1;
         let Some(nul) = d[start..nl].iter().position(|&c| c == 0).map(|i| start + i) else { continue };
         let mut q = nul + 1;
-        let mut line: c_int = 0;
+        let mut line: i32 = 0;
         while q < nl && d[q].is_ascii_digit() {
-            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as c_int);
+            line = line.wrapping_mul(10).wrapping_add((d[q] - b'0') as i32);
             q += 1;
         }
         if q >= nl || d[q] != b':' || line <= 0 {
@@ -220,7 +219,7 @@ pub fn remote_search_files(
 /// more; the error when it could not run
 pub fn remote_search_all_files(
     root: &[u8],
-    max: c_uint,
+    max: u32,
     cancel: Option<&gtk4::gio::Cancellable>,
 ) -> Result<(Vec<Vec<u8>>, bool), Option<gtk4::glib::Error>> {
     let out = exec(root, remote_search_list_command(false).as_bytes(), cancel)?;

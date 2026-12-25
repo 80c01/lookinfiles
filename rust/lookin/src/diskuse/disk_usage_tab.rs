@@ -40,7 +40,7 @@ use gtk4::glib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,11 +49,11 @@ const PAGE_KEY: &str = "lookin-disk-usage-tab";
 /// progress shown again while the tree is read
 const TICK_MS: u64 = 200;
 /// the statistics at first
-const STATS_WIDTH: c_int = 380;
+const STATS_WIDTH: i32 = 380;
 /// and in a narrow panel
-const STATS_MIN_WIDTH: c_int = 200;
+const STATS_MIN_WIDTH: i32 = 200;
 /// the list and its views: what gives way last
-const BREAKDOWN_MIN_WIDTH: c_int = 270;
+const BREAKDOWN_MIN_WIDTH: i32 = 270;
 
 // GitFilterMode
 
@@ -668,7 +668,7 @@ fn close_page(app: App) {
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
     let Some(nb) = notebook(app) else { return };
-    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page].into_iter().filter_map(|p| p.get()) {
         after = after.max(num(p));

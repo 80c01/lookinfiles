@@ -16,7 +16,6 @@ use lookin::markup::markdown_link::markdown_link_attach;
 use lookin::markup::markdown_table::*;
 use lookin::markup::md_out::md_out_new;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -131,7 +130,7 @@ fn grid() {
     assert!(frame.has_css_class("md-table-frame"));
     let grid = frame.child().and_then(|c| c.first_child()).and_downcast::<gtk4::Grid>().expect("a grid");
     assert!(grid.has_css_class("md-table"));
-    let at = |col: c_int, row: c_int| grid.child_at(col, row).expect("a cell");
+    let at = |col: i32, row: i32| grid.child_at(col, row).expect("a cell");
     let h2 = at(1, 0);
     assert!(h2.has_css_class("md-th"));
     let h2l = h2.downcast_ref::<gtk4::Label>().unwrap();

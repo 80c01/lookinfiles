@@ -14,7 +14,7 @@ use crate::theme::palette::{
 use gtk4::gio;
 use gtk4::glib::{Error, KeyFile, KeyFileFlags};
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 
 use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
@@ -205,14 +205,14 @@ pub struct Theme {
     /// Role name -> "#rrggbb"
     pub colors: HashMap<Vec<u8>, Vec<u8>>,
     pub font_family: [Option<CString>; FONT_COUNT],
-    pub font_size: [c_int; FONT_COUNT],
+    pub font_size: [i32; FONT_COUNT],
 }
 
 /// The user's fonts, over any theme: None and 0 keep the theme's
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FontChoice {
     pub family: [Option<CString>; FONT_COUNT],
-    pub size: [c_int; FONT_COUNT],
+    pub size: [i32; FONT_COUNT],
 }
 
 /// The error domain "theme-store-error" (code 0)
@@ -342,7 +342,7 @@ fn parse_fonts_group(kf: &KeyFile, t: &mut Theme) -> Result<(), Error> {
                     let range = format!(" is not a size in pixels ({FONTS_MIN_SIZE} to {FONTS_MAX_SIZE})");
                     return Err(fail(&[&b"[Fonts] "[..], &key, b": ", &quoted(&v), range.as_bytes()].concat()));
                 }
-                t.font_size[r] = size as c_int;
+                t.font_size[r] = size as i32;
             }
         }
         if !known {
@@ -496,7 +496,7 @@ pub fn theme_store_apply(themes: &[Theme], name: &[u8]) -> Result<bool, Error> {
         }
         for (key, value) in &t.colors {
             if let Some(role) = palette_lookup(key) {
-                palette_set(role as c_int, value);
+                palette_set(role as i32, value);
             }
         }
         for r in 0..FONT_COUNT {

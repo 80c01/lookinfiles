@@ -16,7 +16,6 @@ use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::App;
 use lookin::games::game_chess::game_chess_create_tab;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "game_chess",
@@ -72,7 +71,7 @@ fn world_free(w: &World) {
     app_events_free(w.app);
 }
 
-fn press(w: &World, keyval: c_int, state: c_uint) -> bool {
+fn press(w: &World, keyval: i32, state: u32) -> bool {
     key_to(&w.keys, keyval, state)
 }
 

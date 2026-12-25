@@ -11,7 +11,6 @@ use gtk4::Widget;
 use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
 use lookin::git::git_stats_charts::GitChart;
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
-use std::ffi::c_int;
 
 pub const SUITE: Suite =
     Suite { name: "git_stats_charts", display: true, cases: &[("charts", charts)], init: Some(init), ..Suite::BASE };
@@ -35,7 +34,7 @@ fn set(chart: &impl AsRef<Widget>, st: Option<&GitStats>) {
     git_stats_chart_set(chart.as_ref(), st);
 }
 
-fn add(st: &mut GitStats, time: i64, offset: c_int, who: &str) {
+fn add(st: &mut GitStats, time: i64, offset: i32, who: &str) {
     git_stats_add(st, time, offset, who.as_bytes());
 }
 

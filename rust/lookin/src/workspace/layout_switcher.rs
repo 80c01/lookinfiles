@@ -26,7 +26,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -49,8 +48,8 @@ struct Switcher {
     preview: RefCell<Option<Box<LayoutsPreview>>>, // the arrangement at the start, put back unless one is applied
     focus: Option<gtk4::Widget>, // the window's focus at the start
     preview_id: RefCell<Option<glib::SourceId>>, // pending preview timeout
-    previewed: Cell<c_int>,    // row shown (0 = the arrangement at the start)
-    chosen: Cell<c_int>,       // row applied with Enter or a click, -1 = none
+    previewed: Cell<i32>,      // row shown (0 = the arrangement at the start)
+    chosen: Cell<i32>,         // row applied with Enter or a click, -1 = none
     edit: Cell<bool>,          // open the Edit Layouts dialog once closed
     handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>, // disconnected once closed
 }
@@ -63,11 +62,11 @@ fn open_switcher() -> Option<Rc<Switcher>> {
     OPEN_SWITCHER.with_borrow(|o| o.clone())
 }
 
-fn selected_index(s: &Switcher) -> c_int {
+fn selected_index(s: &Switcher) -> i32 {
     s.list.selected_row().map_or(-1, |r| r.index())
 }
 
-fn show_row(s: &Switcher, index: c_int) {
+fn show_row(s: &Switcher, index: i32) {
     if index < 0 || index as usize >= s.layouts.len() || index == s.previewed.get() {
         return;
     }
@@ -99,7 +98,7 @@ fn on_row_selected(s: &Rc<Switcher>) {
 
 /// Hovering over a row previews it after the same short delay as arrows
 fn on_motion(s: &Switcher, y: f64) {
-    let Some(row) = s.list.row_at_y(y as c_int) else { return };
+    let Some(row) = s.list.row_at_y(y as i32) else { return };
     if s.list.selected_row().as_ref() != Some(&row) {
         s.list.select_row(Some(&row));
         row.grab_focus();
@@ -108,7 +107,7 @@ fn on_motion(s: &Switcher, y: f64) {
 
 /// The next layout, back to the first after the last
 fn select_next(s: &Switcher) {
-    let next = (selected_index(s) + 1) % s.layouts.len() as c_int;
+    let next = (selected_index(s) + 1) % s.layouts.len() as i32;
     let row = s.list.row_at_index(next);
     s.list.select_row(row.as_ref());
     if let Some(row) = row {
@@ -177,7 +176,7 @@ fn explorer_fit_frac(app: App) -> f64 {
 }
 
 /// A Preferences rule for a panel of the Auto layout, as layout_store_auto() takes it
-fn panel_rule(panel: PanelRule) -> c_int {
+fn panel_rule(panel: PanelRule) -> i32 {
     if panel == PanelRule::Show {
         1
     } else if panel == PanelRule::Hide {
@@ -260,7 +259,7 @@ pub fn layout_switcher_open(app: App) {
         };
         list.append(&layouts_row_new(&title, l));
     }
-    layouts_list_separate_at(&list, if first_preset < layouts.len() { first_preset as c_int } else { -1 });
+    layouts_list_separate_at(&list, if first_preset < layouts.len() { first_preset as i32 } else { -1 });
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_max_content_height(360);

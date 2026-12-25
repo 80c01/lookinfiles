@@ -15,7 +15,6 @@ use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{glyph_paintable_new, text_insert_file_icon_at, text_insert_glyph_at};
 use gtk4::pango;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 /// Space between two aligned columns
 const COLUMN_GAP: &str = "    ";
@@ -69,7 +68,7 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
 }
 
 /// Width in pixels of text in the view's font (bold if asked)
-fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> c_int {
+fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> i32 {
     let layout = view.create_pango_layout(Some(text));
     if bold {
         let attrs = pango::AttrList::new();
@@ -80,12 +79,12 @@ fn text_width(view: &gtk4::TextView, text: &str, bold: bool) -> c_int {
 }
 
 /// Width of an icon inserted before a text (the icon and its space)
-fn icon_width(view: &gtk4::TextView) -> c_int {
+fn icon_width(view: &gtk4::TextView) -> i32 {
     glyph_paintable_new(Some(b"folder")).intrinsic_width() + text_width(view, " ", false)
 }
 
 /// One tab stop at x pixels on the paragraphs of tag
-fn set_tab(buffer: &gtk4::TextBuffer, tag: &str, x: c_int) {
+fn set_tab(buffer: &gtk4::TextBuffer, tag: &str, x: i32) {
     let Some(t) = buffer.tag_table().lookup(tag) else { return };
     let mut tabs = pango::TabArray::new(1, true);
     tabs.set_tab(0, pango::TabAlign::Left, x);

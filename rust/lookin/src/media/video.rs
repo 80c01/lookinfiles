@@ -18,7 +18,6 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_uint;
 use std::rc::Rc;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
@@ -252,7 +251,7 @@ pub fn video_preview_toggle_play(app: App) {
 
 /// Video preview shown (not raw) and keyval Left / Right without
 /// modifiers: seek 5 s back / forward. True when the key was used.
-pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+pub fn video_preview_seek_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierType) -> bool {
     let Some(v) = video_of(app) else { return false };
     let plain = gdk::ModifierType::CONTROL_MASK
         | gdk::ModifierType::ALT_MASK

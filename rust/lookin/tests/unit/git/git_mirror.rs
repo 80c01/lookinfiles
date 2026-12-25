@@ -6,7 +6,6 @@ use gtk4::prelude::*;
 use lookin::git::git_log::git_read_log;
 use lookin::git::git_mirror::{git_mirror_extract, git_mirror_parse_listing};
 use lookin::git::git_utils::git_read_branch;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
     name: "git_mirror",
@@ -46,7 +45,7 @@ fn data(a: &mut Vec<u8>, text: &str) {
     }
 }
 
-fn extract_from(input: &gio::InputStream, dir: &str, files: &mut c_uint, err: &mut Option<glib::Error>) -> bool {
+fn extract_from(input: &gio::InputStream, dir: &str, files: &mut u32, err: &mut Option<glib::Error>) -> bool {
     match git_mirror_extract(input, dir.as_bytes(), None, files) {
         Ok(()) => true,
         Err(e) => {
@@ -72,7 +71,7 @@ fn extract() {
     a.extend_from_slice(&[0u8; 1024]);
     let dir = tmp_dir("mirror-XXXXXX");
     let dir_s = dir.to_str().unwrap();
-    let mut files: c_uint = 0;
+    let mut files: u32 = 0;
     let mut err: Option<glib::Error> = None;
     let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&a[..]));
     assert!(extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
@@ -112,7 +111,7 @@ fn copy_readable() {
     }
     let script = format!("cd '{b}/src/.git' && find . -type f -print0 | tar --format=ustar -cf - --null -T -");
     let gitdir = base.join("copy").join(".git");
-    let mut files: c_uint = 0;
+    let mut files: u32 = 0;
     let p = gio::Subprocess::newv(
         &[std::ffi::OsStr::new("sh"), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&script)],
         gio::SubprocessFlags::STDOUT_PIPE,

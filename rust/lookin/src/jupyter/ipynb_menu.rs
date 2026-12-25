@@ -11,10 +11,9 @@ use crate::jupyter::ipynb_doc::split_source;
 use crate::jupyter::ipynb_tab_private::*;
 use gtk4::gio;
 use gtk4::prelude::*;
-use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 
-type CellAction = fn(&IpynbTab, c_uint);
+type CellAction = fn(&IpynbTab, u32);
 
 /// The tab of a cell's menus, held weakly: they hang on the tab's widgets.
 /// Some while the tab is alive and open.
@@ -26,25 +25,25 @@ fn open_tab(t: &Tab) -> Option<Rc<IpynbTab>> {
 
 // --- The cell menu ---
 
-fn run_cells(t: &IpynbTab, index: c_uint) {
+fn run_cells(t: &IpynbTab, index: u32) {
     ipynb_run_range(t, index);
 }
 
-fn insert_above(t: &IpynbTab, index: c_uint) {
+fn insert_above(t: &IpynbTab, index: u32) {
     ipynb_select_clear(t);
     ipynb_tab_insert_cell(t, index, CellKind::Code);
 }
 
-fn insert_below(t: &IpynbTab, index: c_uint) {
+fn insert_below(t: &IpynbTab, index: u32) {
     ipynb_select_clear(t);
     ipynb_tab_insert_cell(t, index.wrapping_add(1), CellKind::Code);
 }
 
-fn move_up(t: &IpynbTab, index: c_uint) {
+fn move_up(t: &IpynbTab, index: u32) {
     ipynb_select_move(t, index, -1);
 }
 
-fn move_down(t: &IpynbTab, index: c_uint) {
+fn move_down(t: &IpynbTab, index: u32) {
     ipynb_select_move(t, index, 1);
 }
 
@@ -53,7 +52,7 @@ fn add_item(
     t: Tab,
     bx: &gtk4::Box,
     popover: &gtk4::Popover,
-    index: c_uint,
+    index: u32,
     label: &str,
     keys: Option<&str>,
     run: CellAction,
@@ -94,7 +93,7 @@ fn add_separator(bx: &gtk4::Box) {
 /// The cell menu of the cell at index, at x, y of widget. The popover hangs
 /// on the tab's root: the cells (and widget) are built again by most of its
 /// commands.
-fn show_cell_menu(tab: &IpynbTab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) {
+fn show_cell_menu(tab: &IpynbTab, index: u32, widget: &gtk4::Widget, x: f64, y: f64) {
     let Some(root) = tab.root.widget() else { return };
     let Some(at) = widget.compute_point(&root, &gtk4::graphene::Point::new(x as f32, y as f32)) else { return };
     let many = ipynb_select_count_at(tab, index) > 1;
@@ -138,7 +137,7 @@ fn show_cell_menu(tab: &IpynbTab, index: c_uint, widget: &gtk4::Widget, x: f64, 
 }
 
 /// A right click on widget (of the cell at index) opens the cell menu
-pub fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: &impl IsA<gtk4::Widget>) {
+pub fn ipynb_menu_attach(t: &IpynbTab, index: u32, widget: &impl IsA<gtk4::Widget>) {
     let t = t.weak();
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
@@ -155,7 +154,7 @@ pub fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: &impl IsA<gtk4::Wi
 // --- The text menu of the source ---
 
 /// Split Cell: at the cursor, or around the selection, as in JupyterLab
-fn on_split_cell(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
+fn on_split_cell(t: &IpynbTab, index: u32, view: &gtk4::TextView) {
     let buffer = view.buffer();
     let (from, to) = match buffer.selection_bounds() {
         Some((start, end)) => (start.offset(), end.offset()),
@@ -179,7 +178,7 @@ fn on_split_cell(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
 }
 
 /// The text menu of the source view of the cell at index gets Split Cell
-pub fn ipynb_menu_add_text(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
+pub fn ipynb_menu_add_text(t: &IpynbTab, index: u32, view: &gtk4::TextView) {
     let t = t.weak();
     let group = gio::SimpleActionGroup::new();
     let split = gio::SimpleAction::new("split", None);

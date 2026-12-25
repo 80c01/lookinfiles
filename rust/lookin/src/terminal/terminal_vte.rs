@@ -22,7 +22,6 @@ use crate::widgets::tab_drop;
 use gtk4::glib::WeakRef;
 use gtk4::{gdk, glib, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// The terminal widget: VTE's (vte4), or the built-in one under the same API
@@ -127,7 +126,7 @@ fn term_stack(app: App) -> Option<gtk4::Stack> {
 /// and the 16 ANSI colours: normal row then bright row) and the code font
 fn role_rgba(role: usize) -> gdk::RGBA {
     // A colour that does not parse stays transparent black, as the C's zeroed GdkRGBA
-    gdk::RGBA::parse(palette_color(role as c_int).as_str()).unwrap_or(gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+    gdk::RGBA::parse(palette_color(role as i32).as_str()).unwrap_or(gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
 }
 
 fn apply_terminal_theme(term: &Term) {

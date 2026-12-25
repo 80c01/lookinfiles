@@ -41,10 +41,9 @@ use crate::preview::preview_state::{self, preview_state_kind};
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 
 /// G_FILE_TEST_IS_DIR
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// The type of row is one of types
 fn type_is(row: &RowObj, types: &[&str]) -> bool {
@@ -318,7 +317,7 @@ pub fn trash_selected_in_tree(app: App) {
 
 /// Shift+H / Shift+L, mouse back / forward, the top bar arrows: the folder
 /// shown steps before / after
-fn walk_history(app: App, back: bool, steps: c_uint) {
+fn walk_history(app: App, back: bool, steps: u32) {
     let dir = if steps > 1 {
         nav_history_go(app, back, steps)
     } else if back {
@@ -358,7 +357,7 @@ pub fn go_forward_directory(app: App) {
 }
 
 /// Several folders back / forward at once (the top bar history menu)
-pub fn go_history_directory(app: App, back: bool, steps: c_uint) {
+pub fn go_history_directory(app: App, back: bool, steps: u32) {
     if steps > 0 {
         walk_history(app, back, steps);
     }

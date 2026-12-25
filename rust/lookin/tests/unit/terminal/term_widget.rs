@@ -43,7 +43,6 @@ mod t {
     use gtk4::{gdk, gio, Orientation};
     use lookin::terminal::term_widget::*;
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_int;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -54,8 +53,8 @@ mod t {
         static TERM: RefCell<Option<Terminal>> = const { RefCell::new(None) };
         static DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
         static IN_LOG: RefCell<PathBuf> = RefCell::new(PathBuf::new());
-        static EXIT_STATUS: Cell<c_int> = const { Cell::new(0) };
-        static TITLES: Cell<c_int> = const { Cell::new(0) };
+        static EXIT_STATUS: Cell<i32> = const { Cell::new(0) };
+        static TITLES: Cell<i32> = const { Cell::new(0) };
         static SPAWN_ERROR: RefCell<Option<glib::Error>> = const { RefCell::new(None) };
         static SPAWNED: Cell<bool> = const { Cell::new(false) };
     }
@@ -248,7 +247,7 @@ mod t {
     }
 
     /// (min, nat) of the terminal in orientation
-    fn measure(o: Orientation) -> (c_int, c_int) {
+    fn measure(o: Orientation) -> (i32, i32) {
         let (min, nat, _, _) = tw().measure(o, -1);
         (min, nat)
     }
@@ -277,7 +276,7 @@ mod t {
         clipboard_text(&cb)
     }
 
-    fn emit_pressed(click: &gtk4::EventController, n: c_int, x: f64, y: f64) {
+    fn emit_pressed(click: &gtk4::EventController, n: i32, x: f64, y: f64) {
         click.emit_by_name::<()>("pressed", &[&n, &x, &y]);
     }
 
@@ -325,7 +324,7 @@ mod t {
     }
 
     /// Pixels close to red in a rectangle of what the terminal draws
-    fn red_pixels(x0: c_int, y0: c_int, x1: c_int, y1: c_int) -> c_int {
+    fn red_pixels(x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
         let mut s = rendered();
         let (w, h, stride) = (s.width(), s.height(), s.stride() as usize);
         let data = s.data().unwrap();
@@ -334,7 +333,7 @@ mod t {
             for x in x0..x1.min(w) {
                 let o = y as usize * stride + x as usize * 4;
                 let px = u32::from_ne_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
-                n += (((px >> 16) & 0xff) > 200 && ((px >> 8) & 0xff) < 60 && (px & 0xff) < 60) as c_int;
+                n += (((px >> 16) & 0xff) > 200 && ((px >> 8) & 0xff) < 60 && (px & 0xff) < 60) as i32;
             }
         }
         n
@@ -354,7 +353,7 @@ mod t {
     }
 
     /// The title property and its length (0 without one)
-    fn termprop_title(id: c_int, size: &mut usize) -> Option<String> {
+    fn termprop_title(id: i32, size: &mut usize) -> Option<String> {
         let t = tw().termprop_string_by_id(id);
         *size = t.as_ref().map_or(0, Vec::len);
         t.map(|t| String::from_utf8_lossy(&t).into_owned())
@@ -600,9 +599,9 @@ mod t {
         tw().set_color_cursor(Some(&rs(&red)));
         tw().grab_focus();
         drawn("\u{4e2d}\x1b[2D".as_bytes(), -1);
-        assert!(red_pixels((cell_w * 1.2) as c_int, 0, (cell_w * 1.8) as c_int, cell_h) > 0);
+        assert!(red_pixels((cell_w * 1.2) as i32, 0, (cell_w * 1.8) as i32, cell_h) > 0);
         drawn(b"ab\x1b[2D", -1);
-        assert_eq!(red_pixels((cell_w * 1.2) as c_int, 0, (cell_w * 1.8) as c_int, cell_h), 0);
+        assert_eq!(red_pixels((cell_w * 1.2) as i32, 0, (cell_w * 1.8) as i32, cell_h), 0);
         teardown();
 
         // A view scrolled back stays on its lines as the program prints

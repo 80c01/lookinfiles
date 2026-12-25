@@ -16,7 +16,6 @@ use lookin::core::app_types::Tab;
 use lookin::debug::debug_config::*;
 use lookin::debug::debug_config_view::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -62,11 +61,11 @@ fn grid(view: &Widget) -> gtk4::Grid {
     to(last(to::<gtk4::Expander>(view).child().unwrap()))
 }
 
-fn entry(view: &Widget, n: c_int) -> gtk4::Entry {
+fn entry(view: &Widget, n: i32) -> gtk4::Entry {
     to(grid(view).child_at(1, n).unwrap())
 }
 
-fn label(view: &Widget, n: c_int) -> Widget {
+fn label(view: &Widget, n: i32) -> Widget {
     grid(view).child_at(0, n).unwrap()
 }
 

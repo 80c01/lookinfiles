@@ -30,14 +30,14 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const COMPLETE_KEY: &str = "code-complete-state";
 const AUTO_DELAY_MS: u64 = 150;
 const TRIGGER_DELAY_MS: u64 = 40;
-const MAX_COMP_ITEMS: c_uint = 60;
+const MAX_COMP_ITEMS: u32 = 60;
 
 /// CodeCompleteCanAutoFunc
 pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
@@ -54,10 +54,10 @@ struct Item {
     sort_text: Option<CString>,
     kind: SymbolKind,
     has_edit: bool,
-    edit_start_line: c_int,
-    edit_start_col: c_int,
-    edit_end_line: c_int,
-    edit_end_col: c_int,
+    edit_start_line: i32,
+    edit_start_col: i32,
+    edit_end_line: i32,
+    edit_end_col: i32,
     edit_text: Option<CString>,
 }
 
@@ -96,12 +96,12 @@ struct CodeComplete {
     incomplete: Cell<bool>,
     visible: Cell<bool>,
     applying: Cell<bool>,
-    anchor_line: Cell<c_int>,
-    prefix_start_col: Cell<c_int>, // byte offset of prefix start on anchor_line
+    anchor_line: Cell<i32>,
+    prefix_start_col: Cell<i32>, // byte offset of prefix start on anchor_line
     timer: RefCell<Option<glib::SourceId>>,
     pending_trigger: RefCell<Option<CString>>,
     lsp_req_id: Cell<i64>,
-    serial: Cell<c_uint>,
+    serial: Cell<u32>,
     buffer: glib::WeakRef<gtk4::TextBuffer>,
     buffer_handlers: RefCell<Vec<glib::SignalHandlerId>>,
     destroy_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -175,9 +175,9 @@ fn ensure_css() {
 /// indexes)
 struct Prefix {
     text: Vec<u8>,
-    line: c_int,
-    start_col: c_int,
-    cur_col: c_int,
+    line: i32,
+    start_col: i32,
+    cur_col: i32,
 }
 
 impl CodeComplete {
@@ -222,7 +222,7 @@ impl CodeComplete {
         let text = ls.slice(&cur);
         let text = text.as_bytes();
         let lang = self.lang();
-        let mut start = col.min(text.len() as c_int);
+        let mut start = col.min(text.len() as i32);
         while start > 0 && code_is_word_char(lang, u32::from(text[start as usize - 1])) {
             start -= 1;
         }
@@ -271,7 +271,7 @@ impl CodeComplete {
 }
 
 /// The text iter at a byte index of line (both clamped)
-fn clamped_iter(buf: &gtk4::TextBuffer, line: c_int, col: c_int, lines: c_int) -> gtk4::TextIter {
+fn clamped_iter(buf: &gtk4::TextBuffer, line: i32, col: i32, lines: i32) -> gtk4::TextIter {
     let mut it = buf.iter_at_line(line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
     let mut eol = it;
     if !eol.ends_line() {
@@ -365,7 +365,7 @@ fn factory() -> gtk4::SignalListItemFactory {
                 let esc = |s: &str| glib::markup_escape_text(s);
                 detail.set_markup(&format!(
                     "<span foreground=\"{}\">{}</span>",
-                    esc(&palette_color(PAL_FG_SUBTLE as c_int).to_string_lossy()),
+                    esc(&palette_color(PAL_FG_SUBTLE as i32).to_string_lossy()),
                     esc(&d.to_string_lossy())
                 ));
                 detail.set_visible(true);
@@ -455,8 +455,8 @@ fn position_and_show(cc: &C, ui: &Ui) {
         return;
     };
     ui.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-        at.x() as c_int,
-        at.y() as c_int,
+        at.x() as i32,
+        at.y() as i32,
         r.width().max(1),
         r.height().max(1),
     )));
@@ -473,7 +473,7 @@ fn refilter_and_present(cc: &C, prefix: &[u8]) {
     }
     let Some(ui) = ensure_popover(cc) else { return };
     let plow = prefix.to_ascii_lowercase();
-    let mut ranked: Vec<(glib::BoxedAnyObject, c_int)> = Vec::new();
+    let mut ranked: Vec<(glib::BoxedAnyObject, i32)> = Vec::new();
     for obj in cc.all_items.borrow().iter() {
         let it = item_of(obj.upcast_ref());
         let f = nonempty(&it.filter_text).unwrap_or(&it.label).to_bytes();
@@ -625,7 +625,7 @@ pub fn code_complete_trigger(_app: App, tab: &Tab) {
 
 /// Handle navigation / accept / dismiss keys while the popover is
 /// visible: true if the key was consumed
-pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkModifierType) -> bool {
+pub fn code_complete_handle_key(tab: &Tab, keyval: u32, state: gdkffi::GdkModifierType) -> bool {
     let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
     let Some(ui) = cc.ui() else { return false };
     let n = ui.store.n_items();
@@ -633,7 +633,7 @@ pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkMod
         return false;
     }
     let ctrl = (state & gdkffi::GDK_CONTROL_MASK) != 0;
-    let key = keyval as c_int;
+    let key = keyval as i32;
 
     if key == gdkffi::GDK_KEY_Escape {
         cc.hide();
@@ -860,7 +860,7 @@ pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFu
             #[strong]
             weak,
             move |args| {
-                let len = args.get(3).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0).max(0) as usize;
+                let len = args.get(3).and_then(|v| v.get::<i32>().ok()).unwrap_or(0).max(0) as usize;
                 let text: &[u8] = match args.get(2) {
                     // SAFETY: the text of insert-text holds len bytes (not
                     // NUL-terminated there)

@@ -43,15 +43,14 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 /// A level with more changes than this is rebuilt (one model change instead
 /// of many)
-const MERGE_MAX_CHANGES: c_uint = 64;
+const MERGE_MAX_CHANGES: u32 = 64;
 /// Expand all stops opening folders past this many rows: they are built on
 /// the UI thread
-const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
+const EXPAND_ALL_MAX_ROWS: u32 = 10000;
 
 fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
@@ -360,7 +359,7 @@ fn make_entry_row(parent: &RowObj, app: App, node: &DirScanNode, i: usize) -> Op
 
 /// The row of entry i of node, inserted under parent at position, with its
 /// expanded levels below it
-fn insert_entry_row(parent: &RowObj, position: c_uint, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
+fn insert_entry_row(parent: &RowObj, position: u32, app: App, node: &DirScanNode, i: usize) -> Option<RowObj> {
     let row = make_entry_row(parent, app, node, i)?;
     parent.insert_rows(position, std::slice::from_ref(&row));
     Some(row)
@@ -393,7 +392,7 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     // The whole level in one model change: the view handles one insertion,
     // not one per entry
     let rows: Vec<RowObj> = (0..node.entries.len()).filter_map(|i| make_entry_row(parent, app, node, i)).collect();
-    parent.insert_rows(c_uint::MAX, &rows);
+    parent.insert_rows(u32::MAX, &rows);
 }
 
 /// Read one directory level into parent's children
@@ -482,7 +481,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
     }
     // Plan: which rows stay (in the entries' order)
     let mut kept: Vec<Option<usize>> = Vec::with_capacity(n_old as usize); // entry index of each row
-    let mut n_kept: c_uint = 0;
+    let mut n_kept: u32 = 0;
     let mut last: Option<usize> = None;
     let mut ordered = true;
     for j in 0..n_old {
@@ -498,7 +497,7 @@ fn merge_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Option<&
         }
     }
     // unsigned as in the C (rows of a name twice can outnumber the entries)
-    let changes = (n_old.wrapping_sub(n_kept)).wrapping_add((n_new as c_uint).wrapping_sub(n_kept));
+    let changes = (n_old.wrapping_sub(n_kept)).wrapping_add((n_new as u32).wrapping_sub(n_kept));
     if !ordered || changes > MERGE_MAX_CHANGES {
         rebuild_level(app, tree, parent, Some(node), out);
         return;
@@ -691,7 +690,7 @@ fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Opti
         return false;
     }
     for (i, e) in node.entries.iter().enumerate() {
-        let Some(row) = parent.child(i as c_uint) else { return false };
+        let Some(row) = parent.child(i as u32) else { return false };
         if !row_shows_entry(&row, node, i) {
             return false;
         }

@@ -11,7 +11,6 @@ use gtk4::gdk;
 use gtk4::prelude::*;
 use lookin::markup::math_paintable::math_paintable_new;
 use lookin::theme::palette::{palette_reset, palette_set, ROLES};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "math_paintable",
@@ -26,8 +25,8 @@ fn init() {
 }
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role") as i32
 }
 
 /// A new paintable of tex (no context: the default one)
@@ -36,7 +35,7 @@ fn new(
     tex: &str,
     display: bool,
     size: f64,
-    descent: Option<&mut c_int>,
+    descent: Option<&mut i32>,
 ) -> gdk::Paintable {
     let (p, d) = math_paintable_new(pc, tex.as_bytes(), display, size);
     if let Some(descent) = descent {

@@ -23,7 +23,6 @@ use crate::vim::vim_engine::VimMode;
 use crate::vim::vim_parse::CmdKind;
 use crate::vim::vim_text::push_n;
 use crate::vim_cat;
-use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Line operations shared with Ex commands
@@ -31,14 +30,14 @@ use std::ffi::c_int;
 
 /// Text of lines l1..l2 with a final newline (register format)
 ///
-fn lines_text(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
+fn lines_text(e: &VimEngine, l1: i32, l2: i32) -> Vec<u8> {
     let s = iter_line(e, l1);
     let mut t = iter_line(e, l2);
     line_end(&mut t);
     vim_cat!(buf_slice(&e.buf, &s, &t), b"\n")
 }
 
-pub fn delete_lines(e: &VimEngine, l1: c_int, mut l2: c_int, reg: u32, to_register: bool) {
+pub fn delete_lines(e: &VimEngine, l1: i32, mut l2: i32, reg: u32, to_register: bool) {
     let last = last_line(e);
     if l2 > last {
         l2 = last;
@@ -69,7 +68,7 @@ pub fn delete_lines(e: &VimEngine, l1: c_int, mut l2: c_int, reg: u32, to_regist
     set_cursor_line(e, l1.min(last_line(e)), true);
 }
 
-pub fn put_lines(e: &VimEngine, after_line: c_int, text: &[u8]) {
+pub fn put_lines(e: &VimEngine, after_line: i32, text: &[u8]) {
     let last = last_line(e);
     if after_line >= last {
         let mut it = end_of(&e.buf);
@@ -81,7 +80,7 @@ pub fn put_lines(e: &VimEngine, after_line: c_int, text: &[u8]) {
     }
 }
 
-pub fn shift_lines(e: &VimEngine, l1: c_int, l2: c_int, amount: c_int) {
+pub fn shift_lines(e: &VimEngine, l1: i32, l2: i32, amount: i32) {
     let sw = if e.opt.get().shiftwidth > 0 { e.opt.get().shiftwidth } else { e.opt.get().tabstop };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
@@ -97,7 +96,7 @@ pub fn shift_lines(e: &VimEngine, l1: c_int, l2: c_int, amount: c_int) {
     }
 }
 
-pub fn join_lines(e: &VimEngine, l1: c_int, mut l2: c_int, spaces: bool) {
+pub fn join_lines(e: &VimEngine, l1: i32, mut l2: i32, spaces: bool) {
     let last = last_line(e);
     if l2 > last {
         l2 = last;
@@ -142,7 +141,7 @@ pub fn join_lines(e: &VimEngine, l1: c_int, mut l2: c_int, spaces: bool) {
     }
 }
 
-pub fn align_lines(e: &VimEngine, l1: c_int, l2: c_int, how: u8, width: c_int) {
+pub fn align_lines(e: &VimEngine, l1: i32, l2: i32, how: u8, width: i32) {
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
         let text = line_text(e, l);
@@ -152,7 +151,7 @@ pub fn align_lines(e: &VimEngine, l1: c_int, l2: c_int, how: u8, width: c_int) {
             b'c' => ((width as i64 - len) / 2).max(0),
             b'r' => (width as i64 - len).max(0),
             _ => width as i64, // :left [indent]
-        } as c_int;
+        } as i32;
         let mut s = iter_line(e, l);
         let mut t = s;
         line_end(&mut t);
@@ -177,7 +176,7 @@ fn chomp(s: &[u8]) -> &[u8] {
 }
 
 /// = : indent from the previous non-blank line and the brackets
-fn reindent_lines(e: &VimEngine, l1: c_int, l2: c_int) {
+fn reindent_lines(e: &VimEngine, l1: i32, l2: i32) {
     let sw = if e.opt.get().shiftwidth > 0 { e.opt.get().shiftwidth } else { e.opt.get().tabstop };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
@@ -246,7 +245,7 @@ pub fn line_lead(e: &VimEngine, line: &[u8]) -> Lead {
 
 /// A line cut at the blanks before column width; the lines after the first
 /// start with lead
-pub fn wrap_line(text: &[u8], lead: &[u8], width: c_int, tabstop: c_int) -> Vec<Vec<u8>> {
+pub fn wrap_line(text: &[u8], lead: &[u8], width: i32, tabstop: i32) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
     let mut rest = text.to_vec();
     let mut skip = 0; // the lead put before the rest is not a place to cut
@@ -281,7 +280,7 @@ pub fn wrap_line(text: &[u8], lead: &[u8], width: c_int, tabstop: c_int) -> Vec<
 }
 
 /// gq : wrap the paragraphs of lines l1..l2 at textwidth; returns the last line
-fn format_lines(e: &VimEngine, l1: c_int, mut l2: c_int) -> c_int {
+fn format_lines(e: &VimEngine, l1: i32, mut l2: i32) -> i32 {
     let o = e.opt.get();
     let width = if o.textwidth > 0 { o.textwidth } else { 79 };
     let mut l = l1;
@@ -317,7 +316,7 @@ fn format_lines(e: &VimEngine, l1: c_int, mut l2: c_int) -> c_int {
             delete(e, &mut s, &mut t);
             insert_text(e, &mut s, &out);
         }
-        let delta = lines.len() as c_int - (pe - l + 1);
+        let delta = lines.len() as i32 - (pe - l + 1);
         l2 += delta;
         l = pe + delta + 1;
     }
@@ -334,7 +333,7 @@ fn rot13(c: u32) -> u32 {
     c
 }
 
-pub fn transform_span(e: &VimEngine, a: c_int, b: c_int, how: u32) {
+pub fn transform_span(e: &VimEngine, a: i32, b: i32, how: u32) {
     if b <= a {
         return;
     }
@@ -413,7 +412,7 @@ pub fn yank_range(e: &VimEngine, r: &VimRange, reg: u32, kind: RegOp) {
     reg_set(e, reg, &text, r.ty, kind);
 }
 
-fn report_lines(e: &VimEngine, n: c_int, what: &[u8]) {
+fn report_lines(e: &VimEngine, n: i32, what: &[u8]) {
     if n > 2 {
         message(e, false, &vim_cat!(n.to_string(), b" lines ", what));
     }
@@ -611,7 +610,7 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
 }
 
 /// > and < of a block: the blanks at its left edge grow or shrink
-fn shift_block_line(e: &VimEngine, line: c_int, col: c_int, amount: c_int) {
+fn shift_block_line(e: &VimEngine, line: i32, col: i32, amount: i32) {
     let o = e.opt.get();
     let sw = if o.shiftwidth > 0 { o.shiftwidth } else { o.tabstop };
     let Some((mut s, _)) = block_line_span(e, line, col, col) else { return };
@@ -629,7 +628,7 @@ fn shift_block_line(e: &VimEngine, line: c_int, col: c_int, amount: c_int) {
 }
 
 /// Blanks from a column to another: tabs too with 'noexpandtab'
-fn blanks_between(e: &VimEngine, mut from: c_int, to: c_int) -> Vec<u8> {
+fn blanks_between(e: &VimEngine, mut from: i32, to: i32) -> Vec<u8> {
     let (ts, et) = (e.opt.get().tabstop.max(1), e.opt.get().expandtab);
     let mut out = Vec::new();
     while !et && (from / ts + 1) * ts <= to {

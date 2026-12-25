@@ -16,7 +16,6 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 /// Memory for the pictures of the pages around the ones shown (about 20
@@ -43,8 +42,8 @@ pub(crate) struct Pages {
     cancel: gio::Cancellable,
     pages: Vec<PdfPage>,
     /// The buffer line of each page's badge; its picture is two lines below
-    lines: Vec<c_int>,
-    max_w: c_int,
+    lines: Vec<i32>,
+    max_w: i32,
     /// The open document, None while a job uses it
     session: RefCell<Option<Session>>,
     /// Pages rendered (even without a picture: a page that cannot be drawn)
@@ -67,8 +66,8 @@ pub(crate) struct Opened {
     pub(crate) path: Vec<u8>,
     pub(crate) cancel: gio::Cancellable,
     pub(crate) pages: Vec<PdfPage>,
-    pub(crate) lines: Vec<c_int>,
-    pub(crate) max_w: c_int,
+    pub(crate) lines: Vec<i32>,
+    pub(crate) max_w: i32,
     pub(crate) session: Option<Session>,
     pub(crate) on_marks: Box<dyn Fn(Vec<Mark>)>,
 }
@@ -89,7 +88,7 @@ fn set_pages(app: App, pages: Option<Rc<Pages>>) {
 
 /// The pages just put in the preview's buffer are followed from now on,
 /// until the buffer shows something else
-pub(crate) fn pages_show(app: App, view: &gtk4::TextView, o: Opened, first: Vec<(c_int, Rendered)>) -> Rc<Pages> {
+pub(crate) fn pages_show(app: App, view: &gtk4::TextView, o: Opened, first: Vec<(i32, Rendered)>) -> Rc<Pages> {
     let n = o.pages.len();
     let buffer = view.buffer();
     let p = Rc::new_cyclic(|me| Pages {
@@ -232,14 +231,14 @@ impl Pages {
     }
 
     /// The page at a height of the buffer (of its badge to the next one)
-    pub(crate) fn page_at_height(&self, y: c_int) -> usize {
+    pub(crate) fn page_at_height(&self, y: i32) -> usize {
         let Some(view) = self.view() else { return 0 };
         let line = view.line_at_y(y).0.line();
         self.lines.partition_point(|&l| l <= line).saturating_sub(1)
     }
 
     /// A point of the buffer in PDF points of a page (maybe out of it)
-    pub(crate) fn to_page(&self, page: usize, x: c_int, y: c_int) -> Option<(f64, f64)> {
+    pub(crate) fn to_page(&self, page: usize, x: i32, y: i32) -> Option<(f64, f64)> {
         let (left, top) = self.origin(page)?;
         let scale = self.pages[page].scale();
         Some(((x as f64 - left) / scale, (y as f64 - top) / scale))
@@ -247,7 +246,7 @@ impl Pages {
 
     /// The page whose picture is under a point of the buffer, and the point
     /// in PDF points
-    pub(crate) fn page_at(&self, x: c_int, y: c_int) -> Option<(usize, f64, f64)> {
+    pub(crate) fn page_at(&self, x: i32, y: i32) -> Option<(usize, f64, f64)> {
         let page = self.page_at_height(y);
         let (left, top) = self.origin(page)?;
         let picture = self.pages.get(page)?;
@@ -337,7 +336,7 @@ impl Pages {
 
     fn next_job(&self) -> Option<Job> {
         let missing = |i: &usize| !self.rendered.borrow()[*i];
-        let page = |i: usize| Job::Page(i as c_int, self.max_w);
+        let page = |i: usize| Job::Page(i as i32, self.max_w);
         if let Some(i) = self.urgent.get().filter(missing) {
             return Some(page(i));
         }

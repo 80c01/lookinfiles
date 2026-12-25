@@ -29,10 +29,10 @@ use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::borrow::Cow;
-use std::ffi::{c_int, c_uint, CString};
+use std::ffi::CString;
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
-const MAX_DRAWN: c_uint = 20;
+const MAX_DRAWN: u32 = 20;
 
 /// The file of the input
 fn input_file(input: &Input) -> gio::File {
@@ -157,11 +157,11 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
             face.extend_from_slice(b" Italic");
         }
     }
-    const SIZES: [c_int; 5] = [12, 18, 24, 36, 48];
+    const SIZES: [i32; 5] = [12, 18, 24, 36, 48];
     const LINES: [&str; 3] =
         ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!? &@#%$€ ()[]{} «»“”"];
     w.section(tr("Sample").as_bytes());
-    let font_line = |w: &mut DocWriter, text: &[u8], size: c_int| {
+    let font_line = |w: &mut DocWriter, text: &[u8], size: i32| {
         let start = w.offset();
         w.append_styled(PreviewStyle::Plain, text);
         let mut desc = face.clone();
@@ -217,7 +217,7 @@ pub(super) fn build_ebook(input: &Input, _cancellable: Option<&gio::Cancellable>
 
 pub(super) fn build_presentation(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let size = size_text(input.size);
-    let drawn = if input.whole { c_uint::MAX } else { MAX_DRAWN };
+    let drawn = if input.whole { u32::MAX } else { MAX_DRAWN };
     let (path, name) = (input.path_bytes(), input.name);
     let preview = if is_opendocument(input) {
         odp_reader::odp_file_preview(path, name, Some(&size), input.zoom, drawn)
@@ -239,7 +239,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
     let mut w = doc.writer();
     let size = size_text(input.size);
     let sheets = &book.sheets;
-    let n = sheets.len() as c_uint;
+    let n = sheets.len() as u32;
     let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64);
     let subtitle = glib::printf(&format, &[Arg::S(book.format.to_bytes()), Arg::U(n), Arg::S(&size)]);
     w.title(input.name, Some(&subtitle));
@@ -319,7 +319,7 @@ pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
     let info = elf_info::elf_info_read_file(input.path_bytes()).map_err(|why| invalid(&why))?;
     let mut doc = new_mono();
     let mut w = doc.writer();
-    w.set_label_width(ELF_INFO_LABEL_WIDTH as c_int);
+    w.set_label_width(ELF_INFO_LABEL_WIDTH as i32);
     let size = size_text(input.size);
     let subtitle = [elf_info::elf_info_type_name(&info).as_bytes(), " · ".as_bytes(), &size].concat();
     w.title(input.name, Some(&subtitle));
@@ -362,9 +362,9 @@ pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
 // --- Mail ---
 
 const MAIL_MAX_FILE: usize = 32 * 1024 * 1024;
-const MAILBOX_ROWS_SHOWN: c_uint = 500;
+const MAILBOX_ROWS_SHOWN: u32 = 500;
 
-fn mailbox_row(table: &mut DocTable, e: &MailBoxEntry, number: c_uint) {
+fn mailbox_row(table: &mut DocTable, e: &MailBoxEntry, number: u32) {
     let num = number.to_string().into_bytes();
     let date = mail_view_format_date(e.date).unwrap_or_default();
     let size = size_text(e.length as i64);
@@ -406,7 +406,7 @@ fn replace_all(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
 fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
     let mailbox = mail_box_scan(bytes);
     let entries = mailbox.as_ref().map_or(&[][..], |m| &m.entries[..]);
-    let n = entries.len() as c_uint;
+    let n = entries.len() as u32;
     let size = size_text(input.size);
     let mut doc;
     if input.page > 0 && input.page <= n {
@@ -520,7 +520,7 @@ fn mork_doc(input: &Input) -> OwnedDoc {
 // --- Office 97-2003 and other compound files, Word and OpenDocument ---
 
 pub(super) fn build_ole(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
-    let drawn = if input.whole { c_uint::MAX } else { MAX_DRAWN };
+    let drawn = if input.whole { u32::MAX } else { MAX_DRAWN };
     let path = glib::cstring(input.path_bytes());
     match office97_preview(
         &path,

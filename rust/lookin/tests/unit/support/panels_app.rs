@@ -16,7 +16,6 @@ use lookin::editor::editor_notebooks::new_notebook as editor_notebook;
 use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
 use lookin::widgets::dialog::window_overlay_new;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -65,8 +64,8 @@ pub fn win() -> gtk4::Window {
 
 /// What setup() makes
 pub struct Panels {
-    pub workspaces: c_int,
-    pub current: c_int,
+    pub workspaces: i32,
+    pub current: i32,
     /// the editor's own panel, with its notebook
     pub dedicated: bool,
     /// the explorer the real workspace lists into (outside the window)

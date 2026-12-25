@@ -41,14 +41,14 @@ use gtk4::glib;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
 
 /// The key of the tab's state on its page root
 const DIFF_TAB_KEY: &str = "diff-tab";
 const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
-const DIFF_TAB_MAX_CHARS: c_int = 24;
+const DIFF_TAB_MAX_CHARS: i32 = 24;
 use crate::core::file_types::FILE_SNIFF_BYTES;
 
 /// What a comparison compares
@@ -60,16 +60,16 @@ enum SourceKind {
 }
 
 // GDK key values (gdkkeysyms.h)
-const KEY_C: c_uint = gdk::ffi::GDK_KEY_c as c_uint;
-const KEY_N: c_uint = gdk::ffi::GDK_KEY_n as c_uint;
-const KEY_P: c_uint = gdk::ffi::GDK_KEY_p as c_uint;
-const KEY_BRACKETLEFT: c_uint = 0x05b;
-const KEY_BRACKETRIGHT: c_uint = 0x05d;
-const KEY_UP: c_uint = 0xff52;
-const KEY_DOWN: c_uint = 0xff54;
-const KEY_F5: c_uint = gdk::ffi::GDK_KEY_F5 as c_uint;
-const KEY_RETURN: c_uint = 0xff0d;
-const KEY_KP_ENTER: c_uint = 0xff8d;
+const KEY_C: u32 = gdk::ffi::GDK_KEY_c as u32;
+const KEY_N: u32 = gdk::ffi::GDK_KEY_n as u32;
+const KEY_P: u32 = gdk::ffi::GDK_KEY_p as u32;
+const KEY_BRACKETLEFT: u32 = 0x05b;
+const KEY_BRACKETRIGHT: u32 = 0x05d;
+const KEY_UP: u32 = 0xff52;
+const KEY_DOWN: u32 = 0xff54;
+const KEY_F5: u32 = gdk::ffi::GDK_KEY_F5 as u32;
+const KEY_RETURN: u32 = 0xff0d;
+const KEY_KP_ENTER: u32 = 0xff8d;
 
 struct DiffTab {
     app: App,
@@ -110,11 +110,11 @@ struct DiffTab {
     // Computed diff & state
     doc: DiffDocRef,
     /// 0-based index into doc->hunks, or -1
-    current_hunk: Cell<c_int>,
+    current_hunk: Cell<i32>,
     cancellable: RefCell<Option<gtk::gio::Cancellable>>,
     closed: Cell<bool>,
     /// '[' or ']' for Vim [c / ]c
-    pending_key: Cell<c_uint>,
+    pending_key: Cell<u32>,
     nav_prefix: Cell<NavPrefix>,
 }
 
@@ -257,7 +257,7 @@ fn is_unified_mode(dt: &DiffTab) -> bool {
 }
 
 /// The hunks of the mode shown (none without a diff in split mode)
-fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<c_uint> {
+fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<u32> {
     if unified {
         dt.unified.borrow().hunks.clone()
     } else {
@@ -267,13 +267,13 @@ fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<c_uint> {
 
 fn update_hunk_ui(dt: &DiffTab) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
-    let total = hunks.len() as c_uint;
+    let total = hunks.len() as u32;
     dt.prev_btn.set_sensitive(total > 0);
     dt.next_btn.set_sensitive(total > 0);
     let cur = dt.current_hunk.get();
     if total == 0 {
         dt.hunk_label.set_text("");
-    } else if cur >= 0 && (cur as c_uint) < total {
+    } else if cur >= 0 && (cur as u32) < total {
         dt.hunk_label.set_text(&format!("{}/{}", cur + 1, total));
     } else {
         dt.hunk_label.set_text(&format!("0/{}", total));
@@ -281,17 +281,17 @@ fn update_hunk_ui(dt: &DiffTab) {
 }
 
 /// The start of line row of buf (its end past the last line)
-fn line_iter(buf: &gtk::TextBuffer, row: c_int) -> gtk::TextIter {
+fn line_iter(buf: &gtk::TextBuffer, row: i32) -> gtk::TextIter {
     buf.iter_at_line(row).unwrap_or_else(|| buf.end_iter())
 }
 
-fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
+fn jump_to_hunk(dt: &DiffTab, idx: i32) {
     let unified = is_unified_mode(dt);
     let hunks = shown_hunks(dt, unified);
     if hunks.is_empty() {
         return;
     }
-    let n = hunks.len() as c_int;
+    let n = hunks.len() as i32;
     let mut idx = idx;
     if idx < 0 {
         idx = n - 1;
@@ -301,7 +301,7 @@ fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
     }
     dt.current_hunk.set(idx);
 
-    let row = hunks[idx as usize] as c_int;
+    let row = hunks[idx as usize] as i32;
     let (buf, view) = if unified { (&dt.unified_buf, &dt.unified_view) } else { (&dt.right_buf, &dt.right_view) };
     let mut it = line_iter(buf, row);
     buf.place_cursor(&it);
@@ -313,7 +313,7 @@ fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
     update_hunk_ui(dt);
 }
 
-fn step_hunk(dt: &DiffTab, dir: c_int) {
+fn step_hunk(dt: &DiffTab, dir: i32) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
     if hunks.is_empty() {
         return;
@@ -323,7 +323,7 @@ fn step_hunk(dt: &DiffTab, dir: c_int) {
         if dir > 0 {
             0
         } else {
-            hunks.len() as c_int - 1
+            hunks.len() as i32 - 1
         }
     } else {
         cur + dir
@@ -349,8 +349,8 @@ fn update_headers(dt: &DiffTab) {
 
 /// The stats of a diff with changes, as Pango markup
 fn stats_markup(doc: &SideDiffDoc) -> String {
-    let n_hunks = doc.hunks.len() as c_uint;
-    let color = |role| glib::markup_escape_text(&String::from_utf8_lossy(palette_color(role as c_int).to_bytes()));
+    let n_hunks = doc.hunks.len() as u32;
+    let color = |role| glib::markup_escape_text(&String::from_utf8_lossy(palette_color(role as i32).to_bytes()));
     let text = |s: CString| glib::markup_escape_text(&s.to_string_lossy());
     format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
             color(PAL_DIFF_ADDED_FG), doc.added, color(PAL_DIFF_REMOVED_FG), doc.removed, color(PAL_FG_SUBTLE), n_hunks,
@@ -547,7 +547,7 @@ fn start_diff_load(dt: &Rc<DiffTab>) {
 
 /// The line of the cursor of buf
 fn cursor_line(buf: &gtk::TextBuffer) -> usize {
-    buf.iter_at_mark(&buf.get_insert()).line() as c_uint as usize
+    buf.iter_at_mark(&buf.get_insert()).line() as u32 as usize
 }
 
 fn open_current_in_editor(dt: &DiffTab) {
@@ -558,7 +558,7 @@ fn open_current_in_editor(dt: &DiffTab) {
         (src.left_path.as_deref(), src.right_path.as_deref())
     };
     let mut target: Option<&[u8]> = None;
-    let mut line: c_int = 0;
+    let mut line: i32 = 0;
 
     let rows = dt.doc.borrow().as_ref().map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>());
     if is_unified_mode(dt) {
@@ -593,7 +593,7 @@ fn open_current_in_editor(dt: &DiffTab) {
 }
 
 fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-    let keyval: c_uint = keyval.into_glib();
+    let keyval: u32 = keyval.into_glib();
     let ctrl_m = state.contains(gdk::ModifierType::CONTROL_MASK);
     let alt_m = state.contains(gdk::ModifierType::ALT_MASK);
     let shift_m = state.contains(gdk::ModifierType::SHIFT_MASK);
@@ -700,7 +700,7 @@ fn tab_label_new(title: &str) -> gtk::Widget {
     lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
     lbl.set_max_width_chars(DIFF_TAB_MAX_CHARS);
     // As wide as the title (up to DIFF_TAB_MAX_CHARS) even when tabs are crowded
-    lbl.set_width_chars((title.chars().count() as c_int).min(DIFF_TAB_MAX_CHARS));
+    lbl.set_width_chars((title.chars().count() as i32).min(DIFF_TAB_MAX_CHARS));
     hbox.append(&lbl);
     hbox.set_tooltip_text(Some(title));
     hbox.upcast()

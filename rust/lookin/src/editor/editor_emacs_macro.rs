@@ -5,10 +5,9 @@
 use crate::core::app_types::Tab;
 use crate::editor::editor_emacs_base::{emacs_echo, is_modifier};
 use std::cell::RefCell;
-use std::ffi::c_uint;
 
 /// A key pressed: its value and modifiers
-pub type Key = (c_uint, c_uint);
+pub type Key = (u32, u32);
 
 #[derive(Default)]
 struct Macro {
@@ -26,7 +25,7 @@ fn with<R>(f: impl FnOnce(&mut Macro) -> R) -> R {
 }
 
 /// A key pressed in the text or the minibuffer
-pub fn macro_record(keyval: c_uint, state: c_uint) {
+pub fn macro_record(keyval: u32, state: u32) {
     with(|m| {
         if let Some(keys) = m.recording.as_mut().filter(|_| !m.playing && !is_modifier(keyval)) {
             keys.push((keyval, state));

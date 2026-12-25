@@ -7,12 +7,12 @@ use super::file_types::{file_family_name, file_family_of_kind, file_kind_from_na
 use crate::core::file_types::FileFamily;
 use crate::gettext::{ntr, tr, tr_static_cstr};
 use crate::glib;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 const KIND_COUNT: usize = FileFamily::ALL.len();
-const AGE_COUNT: c_int = 6;
-const SIZE_HUGE: c_int = 9;
-const SIZE_COUNT: c_int = 10;
+const AGE_COUNT: i32 = 6;
+const SIZE_HUGE: i32 = 9;
+const SIZE_COUNT: i32 = 10;
 
 /// Kind of the files with this lower-case extension ("" for none)
 pub fn disk_kind_of_extension(ext: &[u8]) -> FileFamily {
@@ -49,7 +49,7 @@ pub fn disk_stats_top_extensions(st: &DiskStats, n: usize) -> Vec<(Vec<u8>, Disk
 }
 
 /// Translated name of an age group
-pub fn disk_age_name(age: c_int) -> &'static CStr {
+pub fn disk_age_name(age: i32) -> &'static CStr {
     match age {
         0 => tr_static_cstr("Less than a day"),
         1 => tr_static_cstr("Less than a week"),
@@ -61,7 +61,7 @@ pub fn disk_age_name(age: c_int) -> &'static CStr {
 }
 
 /// Translated name of a size group
-pub fn disk_size_name(size: c_int) -> &'static CStr {
+pub fn disk_size_name(size: i32) -> &'static CStr {
     match size {
         // TRANSLATORS: a group of files by size: those of 0 bytes
         0 => tr_static_cstr("Empty"),
@@ -79,7 +79,7 @@ pub fn disk_size_name(size: c_int) -> &'static CStr {
 }
 
 /// Short label of a size group (the units of the criteria: not translated)
-pub fn disk_size_label(size: c_int) -> &'static CStr {
+pub fn disk_size_label(size: i32) -> &'static CStr {
     const LABELS: [&CStr; SIZE_COUNT as usize] =
         [c"0", c"<1k", c"1k", c"10k", c"100k", c"1M", c"10M", c"100M", c"1G", c"10G+"];
     let i = if (size as u32) < SIZE_COUNT as u32 { size } else { SIZE_HUGE };
@@ -87,7 +87,7 @@ pub fn disk_size_label(size: c_int) -> &'static CStr {
 }
 
 /// Short label of an age group
-pub fn disk_age_label(age: c_int) -> &'static CStr {
+pub fn disk_age_label(age: i32) -> &'static CStr {
     match age {
         // TRANSLATORS: short labels of the age groups under the bars of a chart: less than a day, a week...
         0 => tr_static_cstr("< 1 d"),
@@ -127,13 +127,13 @@ pub fn disk_format_files(n: u64) -> String {
 
 /// The Deep Search criteria that find the files of a size group: the
 /// minimum and the maximum (None: no bound)
-pub fn disk_size_criteria(group: c_int) -> (Option<String>, Option<String>) {
+pub fn disk_size_criteria(group: i32) -> (Option<String>, Option<String>) {
     let (lo, hi) = disk_size_bounds(group);
     (Some(lo.to_string()), (hi >= 0).then(|| hi.to_string()))
 }
 
 /// And of an age group, from now: times ago, None for no bound
-pub fn disk_age_criteria(age: c_int) -> (Option<String>, Option<String>) {
+pub fn disk_age_criteria(age: i32) -> (Option<String>, Option<String>) {
     // The tops of the groups in days, as disk_age_of() counts them
     const DAYS: [i32; AGE_COUNT as usize - 1] = [1, 7, 30, 365, 3 * 365];
     let a = age.clamp(0, AGE_COUNT - 1) as usize;
@@ -143,7 +143,7 @@ pub fn disk_age_criteria(age: c_int) -> (Option<String>, Option<String>) {
 }
 
 /// disk_size_label() and disk_size_name() of a size group
-pub fn disk_size_texts(size: c_int) -> (&'static CStr, &'static CStr) {
+pub fn disk_size_texts(size: i32) -> (&'static CStr, &'static CStr) {
     (disk_size_label(size), disk_size_name(size))
 }
 

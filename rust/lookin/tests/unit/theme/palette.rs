@@ -5,7 +5,6 @@ use lookin::theme::palette::{
     palette_color, palette_css_defines, palette_default, palette_description, palette_expand, palette_lookup,
     palette_name, palette_reset, palette_rgb, palette_set, ROLES,
 };
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "palette",
@@ -22,13 +21,13 @@ pub const SUITE: Suite = Suite {
 
 /// PAL_<NAME> of src/theme/palette.h: the index of its role in
 /// PALETTE_ROLES (ROLES, generated from the header)
-fn pal(name: &str) -> c_int {
-    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as c_int
+fn pal(name: &str) -> i32 {
+    ROLES.iter().position(|r| r.0.to_str() == Ok(name)).expect("a role of palette.h") as i32
 }
 
 /// PAL_COUNT
-fn pal_count() -> c_int {
-    ROLES.len() as c_int
+fn pal_count() -> i32 {
+    ROLES.len() as i32
 }
 
 fn s(text: &std::ffi::CStr) -> Option<&str> {
@@ -36,7 +35,7 @@ fn s(text: &std::ffi::CStr) -> Option<&str> {
 }
 
 /// No value (a NULL in C) is the empty value
-fn set(role: c_int, value: Option<&str>) -> bool {
+fn set(role: i32, value: Option<&str>) -> bool {
     palette_set(role, value.unwrap_or("").as_bytes())
 }
 

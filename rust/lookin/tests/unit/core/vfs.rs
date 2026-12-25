@@ -17,7 +17,7 @@ use lookin::explorer::dir_scan::dir_scan_read;
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
 use std::cell::Cell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -42,9 +42,9 @@ pub const SUITE: Suite = Suite {
 
 // GIOErrorEnum (gio/gioenums.h)
 // GFileTest (glib/gfileutils.h)
-const G_FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const G_FILE_TEST_IS_REGULAR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
+const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
+const G_FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<PathBuf> = OnceLock::new();
@@ -112,7 +112,7 @@ fn is_remote(path: &str) -> bool {
     vfs_is_remote(path.as_bytes())
 }
 
-fn file_test(path: &str, test: c_int) -> bool {
+fn file_test(path: &str, test: i32) -> bool {
     vfs_file_test(path.as_bytes(), test)
 }
 
@@ -513,9 +513,9 @@ fn spin_iterations(n: usize) {
     }
 }
 
-fn stamp(path: &CStr, exists: &mut c_int, size: Option<&mut i64>, mtime: Option<&mut i64>) -> bool {
+fn stamp(path: &CStr, exists: &mut i32, size: Option<&mut i64>, mtime: Option<&mut i64>) -> bool {
     let Some((e, sz, mt)) = vfs_watch_stamp(path.to_bytes()) else { return false };
-    *exists = e as c_int;
+    *exists = e as i32;
     if let Some(s) = size {
         *s = sz;
     }
@@ -537,7 +537,7 @@ fn watch() {
     mount("/virtual/wa", &remote);
     let f = c"/virtual/wa/f";
 
-    let mut exists: c_int = 0;
+    let mut exists: i32 = 0;
     let mut size: i64 = 0;
     let mut mtime: i64 = 0;
     assert!(stamp(f, &mut exists, Some(&mut size), Some(&mut mtime)));

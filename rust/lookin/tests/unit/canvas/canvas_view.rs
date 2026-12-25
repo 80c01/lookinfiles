@@ -21,7 +21,6 @@ use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
-use std::ffi::c_uint;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -158,11 +157,11 @@ fn save_close() {
     // claims_key: zoom keys with the focus in the page
     p.surface().grab_focus();
     let ctrl = gdk::GDK_CONTROL_MASK;
-    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl));
-    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as c_uint, ctrl));
-    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_a as c_uint, ctrl));
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
+    assert!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as u32, ctrl));
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_a as u32, ctrl));
     RootExt::set_focus(&t.win, None::<&Widget>);
-    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl));
+    assert!(!canvas_view_claims_key(app, gdk::GDK_KEY_equal as u32, ctrl));
     // path_moved: the note renamed, then its parent
     let moved = format!("{dir_s}-moved");
     rename(&dir_s, &moved);

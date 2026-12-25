@@ -12,7 +12,6 @@ use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 
 fn menu_item(text: &str, hint: &str) -> gtk::Button {
     let btn = gtk::Button::new();
@@ -49,7 +48,7 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
     popover.set_position(gtk::PositionType::Bottom);
     popover.set_halign(gtk::Align::Start);
     popover.set_parent(&root);
-    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(on_root.x() as c_int, on_root.y() as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(on_root.x() as i32, on_root.y() as i32, 1, 1)));
     popover.connect_closed(|popover| {
         let popover = popover.clone();
         glib::idle_add_local_once(move || popover.unparent());
@@ -59,7 +58,7 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
     let paste = menu_item(&tr("Paste").to_string_lossy(), "Ctrl+V");
     paste.set_sensitive(canvas_clip_can_paste(p));
     // Where the menu was opened, in page coordinates
-    let (mx, my) = (x as c_int, y as c_int);
+    let (mx, my) = (x as i32, y as i32);
     let weak = p.this.clone();
     paste.connect_clicked(glib::clone!(
         #[weak]

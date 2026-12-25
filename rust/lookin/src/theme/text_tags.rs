@@ -12,7 +12,7 @@ use gtk4::glib::{self, prelude::*};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
 /// A warning of the default domain (as g_warning() in C)
 fn warn(message: &str) {
@@ -49,7 +49,7 @@ fn resolve(s: &[u8]) -> Option<String> {
         b"@font_code" => Some(fonts_family(FontRole::Code)),
         b"@font_ui" => Some(fonts_family(FontRole::Ui)),
         b"@font_serif" => Some("serif".to_owned()),
-        _ => palette::palette_lookup(&s[1..]).map(|r| palette::palette_color(r as c_int).as_str().to_owned()),
+        _ => palette::palette_lookup(&s[1..]).map(|r| palette::palette_color(r as i32).as_str().to_owned()),
     }
 }
 

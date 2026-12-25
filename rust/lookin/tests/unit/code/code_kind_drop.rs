@@ -11,7 +11,6 @@ use gtk4::prelude::*;
 use lookin::code::code_kind_drop::*;
 use lookin::code::code_symbol::SymbolKind;
 use std::cell::Cell;
-use std::ffi::c_uint;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -24,9 +23,9 @@ pub const SUITE: Suite = Suite {
 
 // CodeSymbolKind (code/code_symbol.rs)
 const CODE_SYM_N_KINDS: usize = SymbolKind::COUNT;
-const CODE_SYM_KINDS_ALL: c_uint = 0;
+const CODE_SYM_KINDS_ALL: u32 = 0;
 
-const fn kind_bit(kind: SymbolKind) -> c_uint {
+const fn kind_bit(kind: SymbolKind) -> u32 {
     1 << kind as u32
 }
 
@@ -36,7 +35,7 @@ fn init() {
 
 /// A drop-down remembering its row in remembered (when given), counting
 /// its calls in changed (when given)
-fn new(remembered: Option<&Rc<Cell<c_uint>>>, changed: Option<&Rc<Cell<i32>>>) -> CodeKindDrop {
+fn new(remembered: Option<&Rc<Cell<u32>>>, changed: Option<&Rc<Cell<i32>>>) -> CodeKindDrop {
     let changed = changed.map(|c| {
         let c = c.clone();
         Box::new(move || c.set(c.get() + 1)) as CodeKindDropChanged

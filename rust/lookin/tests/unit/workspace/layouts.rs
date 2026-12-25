@@ -54,7 +54,6 @@ mod vte {
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
     use lookin::workspace::layouts::*;
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_int;
 
     thread_local! {
         static CHANGED: Cell<i32> = const { Cell::new(0) };
@@ -234,7 +233,7 @@ mod vte {
         teardown();
     }
 
-    fn header(list: &gtk4::ListBox, i: c_int) -> Option<Widget> {
+    fn header(list: &gtk4::ListBox, i: i32) -> Option<Widget> {
         list.row_at_index(i).unwrap().header()
     }
 
@@ -287,14 +286,14 @@ mod vte {
     #[derive(Clone, Copy)]
     struct Answer {
         /// row to select in the list, -1: keep
-        row: c_int,
+        row: i32,
         /// response given
-        response: c_int,
+        response: i32,
         /// typed in the entry first (None: none)
         text: Option<&'static str>,
     }
 
-    const fn ans(row: c_int, response: c_int, text: Option<&'static str>) -> Answer {
+    const fn ans(row: i32, response: i32, text: Option<&'static str>) -> Answer {
         Answer { row, response, text }
     }
 
@@ -329,8 +328,8 @@ mod vte {
         TITLES.with_borrow(|t| t.clone())
     }
 
-    const SAVE: c_int = 1;
-    const DELETE: c_int = 2;
+    const SAVE: i32 = 1;
+    const DELETE: i32 = 2;
 
     pub fn dialog() {
         if no_display() {

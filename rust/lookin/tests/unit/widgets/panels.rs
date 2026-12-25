@@ -19,7 +19,6 @@ use lookin::core::nav_keys::NavStyle;
 use lookin::core::view_modes::EditorMode;
 use lookin::widgets::panels::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "panels",
@@ -31,10 +30,10 @@ pub const SUITE: Suite = Suite {
 // NavStyle (nav_keys.rs)
 
 thread_local! {
-    static EMITS: Cell<c_uint> = const { Cell::new(0) };
+    static EMITS: Cell<u32> = const { Cell::new(0) };
 }
 
-fn emits() -> c_uint {
+fn emits() -> u32 {
     EMITS.with(|e| e.get())
 }
 
@@ -194,7 +193,7 @@ fn badge(overlay: &gtk4::Overlay) -> Widget {
     children(overlay).into_iter().find(|c| c.widget_name() == "dim-window").expect("the badge")
 }
 
-fn sized(w: c_int) -> gtk4::Box {
+fn sized(w: i32) -> gtk4::Box {
     let b = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     b.set_size_request(w, 200);
     b.set_hexpand(true);

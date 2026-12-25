@@ -25,7 +25,6 @@ use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::TableView;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
-use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
@@ -60,7 +59,7 @@ pub const SUITE: Suite = Suite {
 // PreviewStyle, PreviewAlign and PreviewDocFormat of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 /// OFFICE97_MAX_DRAWN of office/office97.rs
-const OFFICE97_MAX_DRAWN: c_uint = 20;
+const OFFICE97_MAX_DRAWN: u32 = 20;
 // FileKind of core/file_types.rs
 
 // --- Property sets ---
@@ -336,8 +335,8 @@ fn preview_of(file: &[u8], name: &str) -> Doc {
 /// First span of a style covering the text "what" (None if none)
 fn span_on<'a>(doc: &'a Doc, style: PreviewStyle, what: &str) -> Option<&'a PreviewSpan> {
     let at = doc.text().find(what).expect("text in the document");
-    let start = doc.text()[..at].chars().count() as c_int;
-    let end = start + what.chars().count() as c_int;
+    let start = doc.text()[..at].chars().count() as i32;
+    let end = start + what.chars().count() as i32;
     doc.spans().iter().find(|sp| sp.style == style && sp.start <= start && sp.end >= end)
 }
 

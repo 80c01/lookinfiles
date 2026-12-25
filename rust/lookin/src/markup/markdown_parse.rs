@@ -16,7 +16,7 @@ use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// The byte at i, 0 past the end (the NUL of the C string)
 fn at(s: &[u8], i: usize) -> u8 {
@@ -76,7 +76,7 @@ impl Out<'_> {
         f(&mut self.0.borrow_mut())
     }
 
-    fn offset(self) -> c_int {
+    fn offset(self) -> i32 {
         md_out_offset(&self.0.borrow())
     }
 
@@ -84,7 +84,7 @@ impl Out<'_> {
         self.with(|m| md_out_append(m, b));
     }
 
-    fn tag_from(self, start: c_int, tag: &CStr) {
+    fn tag_from(self, start: i32, tag: &CStr) {
         self.with(|m| md_out_tag_from(m, start, Some(tag.to_bytes())));
     }
 
@@ -94,7 +94,7 @@ impl Out<'_> {
         self.tag_from(start, tag);
     }
 
-    fn link_from(self, start: c_int, url: &[u8]) {
+    fn link_from(self, start: i32, url: &[u8]) {
         self.with(|m| md_out_link_from(m, start, url));
     }
 
@@ -152,7 +152,7 @@ fn image_path(url: &[u8], doc_dir: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// ![alt](url) or <img>: the picture (read now), at most max_width pixels
 /// wide, else its alt text with a glyph
-fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: c_int) {
+fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: i32) {
     // Natural size, shrunk to the view width (VS Code)
     let pix = image_from_data_uri(url, max_width)
         .or_else(|| image_path(url, doc_dir).and_then(|path| image_from_file(&path, max_width)));
@@ -286,7 +286,7 @@ fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option
         if !width.contains(&b'%') {
             let (w, _) = crate::glib::ascii_strtoll(width);
             if w > 0 {
-                max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as c_int;
+                max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as i32;
             }
         }
     }
@@ -780,7 +780,7 @@ impl Parser<'_> {
         let mut line = i + 1;
         let mut c = 0;
         while c < code.len() {
-            out.with(|m| md_out_mark_source(m, line as c_int));
+            out.with(|m| md_out_mark_source(m, line as i32));
             let len = match find_byte(&code, c, b'\n') {
                 Some(nl) => nl - c + 1,
                 None => code.len() - c,
@@ -1087,7 +1087,7 @@ pub fn markdown_parse(
 
     let mut i = 0usize;
     while i < num_lines {
-        out.with(|m| md_out_mark_source(m, i as c_int));
+        out.with(|m| md_out_mark_source(m, i as i32));
         let line = ps.lines[i];
         let trim = skip_spaces(line);
 

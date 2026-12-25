@@ -22,7 +22,6 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// Bytes of a local file read to sort or filter all of it
@@ -358,7 +357,7 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
         return false;
     }
     let Some(view) = text_view(app) else { return false };
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(iter) = view.iter_at_location(bx, by) else { return false };
     let offset = iter.offset();
     let column = t.columns.borrow().iter().find(|c| c.holds(offset)).map(|c| (c.sheet, c.column));
@@ -368,7 +367,7 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
 }
 
 /// Tab in the preview of a table: to its filter; true when handled
-pub fn preview_table_key(app: App, keyval: c_uint, state: gdk::ModifierType) -> bool {
+pub fn preview_table_key(app: App, keyval: u32, state: gdk::ModifierType) -> bool {
     let tab = keyval == gdk::Key::Tab.into_glib() || keyval == gdk::Key::KP_Tab.into_glib();
     let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
     let t = tables_of(app);

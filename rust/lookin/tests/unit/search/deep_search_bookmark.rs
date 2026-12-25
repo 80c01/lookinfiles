@@ -21,7 +21,6 @@ use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::*;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -105,7 +104,7 @@ fn world_free(w: World) {
 struct Answer {
     name: Option<&'static str>, // typed, None: kept
     toggle: bool,               // the check toggled
-    response: c_int,
+    response: i32,
     initial: Option<String>, // the name proposed
     hint_before: Option<String>,
     hint_after: Option<String>,
@@ -115,7 +114,7 @@ struct Answer {
     seen: i32,
 }
 
-fn answer(name: Option<&'static str>, toggle: bool, response: c_int) -> Answer {
+fn answer(name: Option<&'static str>, toggle: bool, response: i32) -> Answer {
     Answer { name, toggle, response, ..Answer::default() }
 }
 

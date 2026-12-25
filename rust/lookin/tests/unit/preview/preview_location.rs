@@ -18,7 +18,6 @@ use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
 use lookin::preview::preview_state::{preview_state_free, set_file as state_set_file};
 use std::cell::Cell;
-use std::ffi::c_uint;
 
 pub const SUITE: Suite =
     Suite { name: "preview_location", display: true, cases: &[("follow", follow)], init: Some(init), ..Suite::BASE };
@@ -47,7 +46,7 @@ fn current(app: App) -> Option<String> {
     preview_location_current(app).map(|p| String::from_utf8(p).unwrap())
 }
 
-fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
+fn key(app: App, keyval: u32, state: u32) -> bool {
     preview_location_key(app, keyval, state)
 }
 
@@ -78,7 +77,7 @@ fn follow() {
     // Nothing shown yet
     assert!(current(app).is_none());
     assert!(!preview_location_copy(app));
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, 0));
+    assert!(!key(app, gd::GDK_KEY_y as u32, 0));
 
     let mut doc = PreviewDoc::new();
     add_path(&mut doc, 0, "$");
@@ -104,11 +103,11 @@ fn follow() {
     assert_eq!(current(app).as_deref(), Some("$.a"));
 
     // Copied by y only, without modifiers
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_CONTROL_MASK));
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_SHIFT_MASK));
-    assert!(!key(app, gd::GDK_KEY_y as c_uint, gd::GDK_ALT_MASK));
-    assert!(!key(app, gd::GDK_KEY_x as c_uint, 0));
-    assert!(key(app, gd::GDK_KEY_y as c_uint, 0));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_CONTROL_MASK));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_SHIFT_MASK));
+    assert!(!key(app, gd::GDK_KEY_y as u32, gd::GDK_ALT_MASK));
+    assert!(!key(app, gd::GDK_KEY_x as u32, 0));
+    assert!(key(app, gd::GDK_KEY_y as u32, 0));
     assert_eq!(clipboard_text(&view).as_deref(), Some("$.a"));
     assert_eq!(notice(app).as_deref(), Some("Copied $.a"));
 

@@ -18,7 +18,7 @@ use crate::office::slide_render::slide_deck_preview;
 use crate::office::spreadsheet::{spreadsheet_append_sheets, SheetRequest};
 use crate::office::xls_reader::xls_reader_read;
 use crate::preview::preview_doc::{DocTable, OwnedDoc, TableView};
-use std::ffi::{c_double, c_int, c_uint, CStr};
+use std::ffi::{c_double, CStr};
 
 const MAX_STREAMS_LISTED: u32 = 200;
 
@@ -193,7 +193,7 @@ pub fn office97_preview(
     size: i64,
     max_text: usize,
     zoom: c_double,
-    max_drawn: c_uint,
+    max_drawn: u32,
     raw: bool,
     table: Option<&TableView>,
     cancel: Option<&::gio::Cancellable>,
@@ -248,7 +248,7 @@ pub fn office97_preview(
             let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", sheets.len() as u64);
             let subtitle = glib::printf(
                 &format,
-                &[Arg::S(book.format.as_bytes()), Arg::U(sheets.len() as c_uint), Arg::S(&size_text(size))],
+                &[Arg::S(book.format.as_bytes()), Arg::U(sheets.len() as u32), Arg::S(&size_text(size))],
             );
             doc.title(name, Some(&subtitle));
             if let Some(p) = ole_properties_read(ole) {
@@ -277,7 +277,7 @@ pub fn office97_preview(
             };
             // Title and subtitle with the slide count found
             let mut props = ole_properties_read(ole).unwrap_or_else(ole_properties_new);
-            props.slides = deck.slides.len() as c_int;
+            props.slides = deck.slides.len() as i32;
             let subtitle = subtitle_with_size(Some(&props), format, size);
             let title = props.title.as_deref().map(glib::until_nul).unwrap_or(name);
             slide_deck_preview(&deck, title, Some(&subtitle), max_drawn, zoom)

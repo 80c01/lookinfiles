@@ -20,10 +20,9 @@ use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE,
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
-const G_FILE_TEST_IS_DIR: c_int = glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+const G_FILE_TEST_IS_DIR: i32 = glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// The text of a translated message
 fn tr_text(msgid: &str) -> String {
@@ -66,7 +65,7 @@ fn box_with_margins() -> gtk4::Box {
 /// Present dlg, run focus_in (focus and selection), then wait in a nested
 /// main loop until a response that accept takes (true) is chosen; the
 /// response, the dialog destroyed
-fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(c_int) -> bool + 'static) -> c_int {
+fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(i32) -> bool + 'static) -> i32 {
     let main_loop = glib::MainLoop::new(None, false);
     let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
     let id = dlg.connect_response(glib::clone!(
@@ -101,7 +100,7 @@ fn run_dialog(
     entry_text: Option<&str>,
     select_stem: bool,
     ok_label: &str,
-) -> (c_int, Option<Vec<u8>>) {
+) -> (i32, Option<Vec<u8>>) {
     let dlg = AppDialog::new(Some(title), parent);
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
@@ -129,8 +128,7 @@ fn run_dialog(
             (Some(entry), Some(t)) => {
                 entry.grab_focus();
                 // Select the name without its extension, like file managers do
-                let end =
-                    t.rfind('.').filter(|&i| select_stem && i > 0).map_or(-1, |i| t[..i].chars().count() as c_int);
+                let end = t.rfind('.').filter(|&i| select_stem && i > 0).map_or(-1, |i| t[..i].chars().count() as i32);
                 entry.select_region(0, end);
             }
             _ => {
@@ -278,7 +276,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
         made,
         #[upgrade_or]
         true,
-        move |r: c_int| {
+        move |r: i32| {
             if r != APP_RESPONSE_OK {
                 return true;
             }

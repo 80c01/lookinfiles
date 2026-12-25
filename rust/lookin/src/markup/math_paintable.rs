@@ -25,13 +25,12 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
 
 const PANGO_SCALE: f64 = gtk4::pango::SCALE as f64;
 
-const FONT_ITALIC: c_uint = 1;
-const FONT_BOLD: c_uint = 2;
-const FONT_MONO: c_uint = 4;
+const FONT_ITALIC: u32 = 1;
+const FONT_BOLD: u32 = 2;
+const FONT_MONO: u32 = 4;
 
 // --- Boxes: drawing operations around a baseline (y = 0, down positive) ---
 
@@ -158,7 +157,7 @@ fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
 
 // --- Text ---
 
-fn text_layout(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> Layout {
+fn text_layout(c: &Ctx, text: &[u8], font: u32, size: f64) -> Layout {
     let l = pango::Layout::new(&c.pc);
     let mut fd = pango::FontDescription::new();
     let family = if font & FONT_MONO != 0 { fonts_family(FontRole::Code) } else { MATH_FAMILY.to_owned() };
@@ -204,7 +203,7 @@ fn layout_ink(l: &Layout) -> Ink {
 }
 
 /// Text on the baseline; italic letters keep their overhang (italic correction)
-fn text_box(c: &Ctx, text: &[u8], font: c_uint, size: f64) -> MBox {
+fn text_box(c: &Ctx, text: &[u8], font: u32, size: f64) -> MBox {
     let l = text_layout(c, text, font, size);
     let ink = layout_ink(&l);
     MBox {
@@ -876,7 +875,7 @@ pub fn math_paintable_new(
     tex: &[u8],
     display: bool,
     size_px: f64,
-) -> (gdk::Paintable, c_int) {
+) -> (gdk::Paintable, i32) {
     let pc = pc.cloned().unwrap_or_else(pango_cairo_context);
     // Serif math looks smaller than the sans text around it at the same size
     let c = Ctx { pc, base: fmax(size_px, 4.0) * 1.12, level: 0, display, stretch: 0.0 };

@@ -61,7 +61,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 // VimMode (vim_engine.rs)
@@ -73,10 +73,10 @@ use std::rc::{Rc, Weak};
 /// with its users, the focused view hosts it
 const SHARED_ENGINE_KEY: &str = "vim-shared-engine";
 /// The width of the pending keys
-const SHOWCMD_CHARS: c_int = 10;
+const SHOWCMD_CHARS: i32 = 10;
 
-fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn key(k: i32) -> u32 {
+    k as u32
 }
 
 fn message_fn() -> CodeNavMessageFunc {
@@ -235,7 +235,7 @@ fn wild_clear(tab: &Tab) {
     }
 }
 
-fn text_width(w: &gtk4::Label, text: &str) -> c_int {
+fn text_width(w: &gtk4::Label, text: &str) -> i32 {
     w.create_pango_layout(Some(text)).pixel_size().0
 }
 
@@ -246,15 +246,15 @@ fn wild_render(tab: &Tab) {
         (s.vim_wild_label.clone(), s.vim_statusline.clone(), s.vim_wild.clone(), s.vim_wild_index, s.vim_wild_first)
     });
     let (Some(label), Some(line), Some(wild)) = (label, line, wild) else { return };
-    let n = wild.len() as c_int;
+    let n = wild.len() as i32;
     let cur = index.max(0);
-    let item = |i: c_int| String::from_utf8_lossy(&wild[i as usize]).into_owned();
-    let widths: Vec<c_int> = (0..n).map(|i| text_width(&label, &item(i))).collect();
+    let item = |i: i32| String::from_utf8_lossy(&wild[i as usize]).into_owned();
+    let widths: Vec<i32> = (0..n).map(|i| text_width(&label, &item(i))).collect();
     let sep = text_width(&label, "  ");
     let arrow = text_width(&label, "< ");
     let mut avail = line.width() - 24;
     if avail <= 0 {
-        avail = c_int::MAX / 2; // not allocated yet: show everything
+        avail = i32::MAX / 2; // not allocated yet: show everything
     }
 
     if cur < first {
@@ -295,8 +295,8 @@ fn wild_render(tab: &Tab) {
         if i == index {
             markup.push_str(&format!(
                 "<span background=\"{}\" foreground=\"{}\">{}</span>",
-                palette_color(PAL_HIGHLIGHT as c_int).to_string_lossy(),
-                palette_color(PAL_HIGHLIGHT_FG as c_int).to_string_lossy(),
+                palette_color(PAL_HIGHLIGHT as i32).to_string_lossy(),
+                palette_color(PAL_HIGHLIGHT_FG as i32).to_string_lossy(),
                 escaped
             ));
         } else {
@@ -376,7 +376,7 @@ fn on_state_changed(tab: &Tab) {
 }
 
 /// 'scrolloff': the lines around the cursor on screen too
-fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, lines: c_int) {
+fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, lines: i32) {
     let page = view.visible_rect().height() / line_height(tab).max(1);
     let lines = lines.min((page - 1) / 2);
     if lines <= 0 {
@@ -514,7 +514,7 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
             set_echo(tab, "E474: Invalid argument: colorcolumn (one column, 1 to 1000)", true);
             return true;
         }
-        color_column::set(&view, if value.is_empty() { 0 } else { col as c_int });
+        color_column::set(&view, if value.is_empty() { 0 } else { col as i32 });
         return true;
     }
     if arg == b"wrap" {
@@ -538,7 +538,7 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
 }
 
 /// :w of lines (None: all), and what it wrote said
-fn write_lines(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], bang: bool) -> Result<(), ExError> {
+fn write_lines(tab: &Tab, lines: Option<(i32, i32)>, name: &[u8], bang: bool) -> Result<(), ExError> {
     let said = write(tab, lines, name, bang, vim_fixeol_enabled(tab))?;
     if !said.is_empty() {
         vim_echo(tab, &said);
@@ -707,7 +707,7 @@ fn on_jump_history(tab: &Tab, older: bool) -> bool {
     }
 }
 
-fn line_height(tab: &Tab) -> c_int {
+fn line_height(tab: &Tab) -> i32 {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return 16 };
     let (_, h) = view.line_yrange(&b.iter_at_mark(&b.get_insert()));
     if h > 0 {
@@ -717,7 +717,7 @@ fn line_height(tab: &Tab) -> c_int {
     }
 }
 
-fn on_scroll(tab: &Tab, how: ScrollCursor, lines: c_int) {
+fn on_scroll(tab: &Tab, how: ScrollCursor, lines: i32) {
     // zt and zb leave the lines of 'scrolloff'
     let margin = tab_view(tab).map_or(0.0, |v| {
         let (page, line) = (v.visible_rect().height(), line_height(tab));
@@ -745,7 +745,7 @@ fn on_scroll(tab: &Tab, how: ScrollCursor, lines: c_int) {
 }
 
 /// The first and last lines wholly visible
-fn on_visible_lines(tab: &Tab) -> Option<(c_int, c_int)> {
+fn on_visible_lines(tab: &Tab) -> Option<(i32, i32)> {
     let view = tab_view(tab)?;
     let r = view.visible_rect();
     if r.height() <= 0 {
@@ -947,7 +947,7 @@ fn wild_complete(tab: &Tab, typed: &[u8], back: bool) {
         wild_show(tab, true);
     }
     let line = get(tab, |s| {
-        let n = s.vim_wild.as_ref().map_or(0, Vec::len) as c_int;
+        let n = s.vim_wild.as_ref().map_or(0, Vec::len) as i32;
         let mut i = s.vim_wild_index + if back { -1 } else { 1 };
         if i >= n {
             i = -1;
@@ -973,7 +973,7 @@ fn insert_in_entry(tab: &Tab, text: &str) {
     entry.set_position(pos);
 }
 
-fn on_cl_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn on_cl_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let Some(e) = engine(tab) else { return false };
     let ctrl_down = state & gdk::GDK_CONTROL_MASK != 0;
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
@@ -1276,15 +1276,15 @@ impl VimHost for TabHost {
         let (handled, err) = on_ex_command(&self.tab()?, n.to_bytes(), bang, a.to_bytes());
         Some((handled, err.filter(|_| want_err)))
     }
-    fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+    fn write_lines(&self, l1: i32, l2: i32, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
         self.tab().map_or(Ok(()), |tab| write_lines(&tab, Some((l1, l2)), name, bang))
     }
-    fn scroll(&self, how: ScrollCursor, lines: c_int) {
+    fn scroll(&self, how: ScrollCursor, lines: i32) {
         if let Some(tab) = self.tab() {
             on_scroll(&tab, how, lines);
         }
     }
-    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+    fn visible_lines(&self) -> Option<(i32, i32)> {
         on_visible_lines(&self.tab()?)
     }
     fn clipboard_set(&self, text: &[u8]) {
@@ -1295,9 +1295,9 @@ impl VimHost for TabHost {
     fn file_name(&self) -> Option<Vec<u8>> {
         on_file_name(&self.tab()?)
     }
-    fn cmdline_left(&self, n: c_int) {
+    fn cmdline_left(&self, n: i32) {
         if let Some(entry) = self.tab().and_then(|t| cl_entry(&t)) {
-            entry.set_position((entry.text().chars().count() as c_int - n).max(0));
+            entry.set_position((entry.text().chars().count() as i32 - n).max(0));
         }
     }
     fn map_wait(&self, on: bool) {
@@ -1318,7 +1318,7 @@ impl VimHost for TabHost {
         });
         *self.map_timer.borrow_mut() = Some(id);
     }
-    fn jump_file(&self, path: &[u8], line: c_int, index: c_int) -> bool {
+    fn jump_file(&self, path: &[u8], line: i32, index: i32) -> bool {
         let Some(tab) = self.tab() else { return false };
         // The engine still runs its command: the other tab waits
         let (from, path) = (Rc::downgrade(&tab), path.to_vec());
@@ -1336,7 +1336,7 @@ impl VimHost for TabHost {
         code_complete_trigger(app, &tab);
         true
     }
-    fn open_file(&self, name: &[u8], line: Option<c_int>) -> bool {
+    fn open_file(&self, name: &[u8], line: Option<i32>) -> bool {
         self.tab().is_some_and(|t| open_named(&t, name, line))
     }
     fn toggle_comment(&self, text: &[u8]) -> Option<Vec<u8>> {
@@ -1368,7 +1368,7 @@ impl VimHost for TabHost {
         self.tab().is_some_and(|t| editor_latex_match_pair(&t, it))
     }
     /// Visual an / in: expand / shrink the selection
-    fn select_node(&self, grow: bool, count: c_int) -> bool {
+    fn select_node(&self, grow: bool, count: i32) -> bool {
         self.tab().is_some_and(|t| editor_expand_run(&t, grow, count))
     }
     fn goto_implementation(&self, type_definition: bool) -> bool {
@@ -1522,7 +1522,7 @@ pub fn vim_free(tab: &Tab) {
 }
 
 /// Whether Vim mode takes keyval before the window's shortcuts
-pub fn vim_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn vim_claims_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     if tab_engine(tab).is_none() {
         return false;
     }
@@ -1540,7 +1540,7 @@ fn set_ctrl_w(tab: &Tab, on: bool) {
 
 /// Ctrl+W w / W / h / l...: focus another panel; Ctrl+W c: close the tab,
 /// asking first when it has unsaved changes (nav_keys.rs)
-fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+fn handle_window_command(tab: &Tab, keyval: u32, state: u32) -> bool {
     // Split view keys (Ctrl held or not): s / S split below, v to the
     // right, o keeps only this view, q quits it (like :q)
     if state & gdk::GDK_ALT_MASK == 0 {
@@ -1602,7 +1602,7 @@ fn engine_idle(e: &VimEngine) -> bool {
 }
 
 /// A key pressed in tab's view, in Vim mode: whether the engine took it
-pub fn vim_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
+pub fn vim_handle_key(tab: &Tab, keyval: u32, state: u32) -> bool {
     let Some(e) = tab_engine(tab) else { return false };
     if with_state(tab, |st| st.vim_ctrl_w).unwrap_or(false) {
         return handle_window_command(tab, keyval, state);

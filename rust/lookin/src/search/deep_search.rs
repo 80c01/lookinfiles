@@ -15,7 +15,7 @@ use crate::search::text_search::TextMatcher;
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 
 pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
@@ -32,7 +32,7 @@ pub enum SearchEnd {
 }
 
 const MAX_HITS: u64 = 1_000_000; // DEEP_SEARCH_MAX_HITS
-const MAX_COUNT: c_uint = 9999; // DEEP_SEARCH_MAX_COUNT
+const MAX_COUNT: u32 = 9999; // DEEP_SEARCH_MAX_COUNT
 const REMOTE_BATCH_FILES: usize = 256; // files whose content one grep searches
 
 // DeepSearchState
@@ -47,12 +47,12 @@ pub struct DeepHit {
     pub is_link: bool,
     pub size: u64,
     pub mtime: i64,
-    pub matches: c_uint,
+    pub matches: u32,
     /// More matches than counted
     pub more: bool,
-    pub line: c_int,
-    pub column: c_int,
-    pub length: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub length: i32,
     pub text: Option<CString>,
 }
 

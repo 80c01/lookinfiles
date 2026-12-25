@@ -7,7 +7,6 @@ use lookin::formats::json_view::{
 };
 use lookin::preview::preview_doc::PreviewStyle;
 use lookin::preview::preview_doc::{PreviewFold, PreviewFoldPoint, FOLD_OPEN};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "json_view",
@@ -201,9 +200,9 @@ fn fold_text(doc: &Doc, point: &PreviewFoldPoint) -> String {
     doc.text().chars().skip(point.start as usize).take((point.end - point.start) as usize).collect()
 }
 
-fn offset_of(doc: &Doc, text: &str) -> c_int {
+fn offset_of(doc: &Doc, text: &str) -> i32 {
     let at = doc.text().find(text).expect("text in the document");
-    doc.text()[..at].chars().count() as c_int
+    doc.text()[..at].chars().count() as i32
 }
 
 fn fold_points() {
@@ -235,8 +234,8 @@ fn fold_points() {
     assert_eq!(outline, 3);
 }
 
-fn n_chars(doc: &Doc) -> c_int {
-    doc.text().chars().count() as c_int
+fn n_chars(doc: &Doc) -> i32 {
+    doc.text().chars().count() as i32
 }
 
 fn paths() {

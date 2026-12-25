@@ -9,14 +9,14 @@ use crate::latex::latex_root::{
     latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic,
 };
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 /// Candidate main documents read at most, and their size
 const ROOT_CANDIDATES: usize = 64;
 const ROOT_MAX_BYTES: u64 = 1024 * 1024;
 // GFileTest
-const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const FILE_TEST_IS_REGULAR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as i32;
+const FILE_TEST_EXISTS: i32 = gtk4::glib::ffi::G_FILE_TEST_EXISTS as i32;
 // LatexEngine
 
 /// The text of path up to its first NUL (vfs: a remote machine's over SFTP)

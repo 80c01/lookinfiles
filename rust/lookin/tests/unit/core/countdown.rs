@@ -3,7 +3,6 @@
 use crate::support::Suite;
 use glib::TimeZone;
 use lookin::core::countdown::{self as cd, Countdown, TimerExpiry, SECOND};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "countdown",
@@ -203,7 +202,7 @@ fn next_change() {
     assert_eq!(cd::next_change(10 * S, false), S);
 }
 
-fn until_in(tz: &TimeZone, hour: c_int, minute: c_int, now: i64) -> i64 {
+fn until_in(tz: &TimeZone, hour: i32, minute: i32, now: i64) -> i64 {
     cd::until(tz, hour, minute, now)
 }
 
@@ -234,7 +233,7 @@ fn until() {
 }
 
 fn parse_time() {
-    const GOOD: &[(&str, c_int, c_int)] = &[
+    const GOOD: &[(&str, i32, i32)] = &[
         ("14:30", 14, 30),
         (" 9:05 ", 9, 5),
         ("14h30", 14, 30),

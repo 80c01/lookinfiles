@@ -7,13 +7,13 @@
 
 use crate::glib;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_double, c_int, c_uint, CString};
+use std::ffi::{c_char, c_double, CString};
 use std::sync::Mutex;
 
 const SECTOR_BYTES: f64 = 512.0;
 const USEC_PER_SEC: f64 = gtk4::glib::ffi::G_USEC_PER_SEC as f64;
-pub const PROCS: c_int = 1 << 0;
-pub const MOUNTS: c_int = 1 << 1;
+pub const PROCS: i32 = 1 << 0;
+pub const MOUNTS: i32 = 1 << 1;
 
 /// SysCpuTimes: cumulated CPU times of /proc/stat, in clock ticks
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -71,13 +71,13 @@ pub struct SysMount {
 /// SysProc
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SysProc {
-    pub pid: c_int,
+    pub pid: i32,
     pub name: CString,
     pub state: c_char,
     pub cpu_ticks: u64,
     pub rss_pages: u64,
-    pub threads: c_uint,
-    pub uid: c_uint,
+    pub threads: u32,
+    pub uid: u32,
     pub user: CString,
     pub cpu_percent: c_double,
 }
@@ -89,8 +89,8 @@ pub struct SysSample {
     pub cpu: Vec<SysCpuTimes>, // all, then each CPU
     pub mem: SysMemInfo,
     pub load: [c_double; 3],
-    pub tasks_running: c_uint,
-    pub tasks_total: c_uint,
+    pub tasks_running: u32,
+    pub tasks_total: u32,
     pub uptime: c_double,
     pub net: Vec<SysNetDev>,
     pub disks: Vec<SysDiskDev>,
@@ -254,7 +254,7 @@ pub fn sysstat_mem_used(mem: &SysMemInfo) -> u64 {
 
 /// /proc/loadavg: the three loads (each set once read: some may be set
 /// on a failure), the tasks running and their total
-pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mut c_uint, total: &mut c_uint) -> bool {
+pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mut u32, total: &mut u32) -> bool {
     let text = glib::until_nul(text);
     let mut p = 0;
     for l in load.iter_mut() {
@@ -265,11 +265,11 @@ pub fn sysstat_parse_loadavg(text: &[u8], load: &mut [c_double; 3], running: &mu
         *l = v;
         p += read;
     }
-    let r = next_u64(text, &mut p) as c_uint;
+    let r = next_u64(text, &mut p) as u32;
     let mut t = 0;
     if at(text, p) == b'/' {
         p += 1;
-        t = next_u64(text, &mut p) as c_uint;
+        t = next_u64(text, &mut p) as u32;
     }
     *running = r;
     *total = t;
@@ -442,7 +442,7 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
         return false;
     }
     let mut p = 0;
-    let pid = next_u64(b, &mut p) as c_int;
+    let pid = next_u64(b, &mut p) as i32;
     if pid <= 0 {
         return false;
     }
@@ -482,7 +482,7 @@ pub fn sysstat_parse_pid_stat(text: &[u8], out: &mut SysProc) -> bool {
     out.name = name;
     out.state = state;
     out.cpu_ticks = utime.wrapping_add(stime);
-    out.threads = threads as c_uint;
+    out.threads = threads as u32;
     out.rss_pages = rss;
     true
 }
@@ -617,7 +617,7 @@ fn keep_sys_block(name: &[u8]) -> bool {
 }
 
 /// A snapshot of a /proc root (None: /proc); flags: PROCS, MOUNTS
-pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: c_int) -> SysSample {
+pub fn sysstat_sample(proc_root: Option<&[u8]>, flags: i32) -> SysSample {
     let real = proc_root.is_none_or(|r| glib::until_nul(r) == b"/proc");
     let root = proc_root_or_default(proc_root);
     let mut s = SysSample { time_us: gtk4::glib::monotonic_time(), ..Default::default() };
@@ -720,7 +720,7 @@ pub fn sysstat_sample_rates(cur: &mut SysSample, prev: Option<&SysSample>) {
     if let (Some(procs), Some(prev_procs)) = (c.procs.as_mut(), pv.procs.as_ref()) {
         let ncpu = if ncur > 1 { ncur - 1 } else { 1 };
         let elapsed = sysstat_cpu_elapsed(&pv.cpu[0], &c.cpu[0]);
-        let mut before: HashMap<c_int, &SysProc> = HashMap::new();
+        let mut before: HashMap<i32, &SysProc> = HashMap::new();
         for p in prev_procs {
             before.insert(p.pid, p);
         }

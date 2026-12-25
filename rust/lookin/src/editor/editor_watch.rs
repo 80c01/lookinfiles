@@ -32,14 +32,13 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
 const WATCH_DEBOUNCE_MS: u64 = 150;
 const BUFFER_WATCH_KEY: &str = "editor-buffer-watch";
 const BANNER_KEY: &str = "editor-watch-banner";
-const RESP_OVERWRITE: c_int = 1;
-const RESP_RELOAD: c_int = 2;
+const RESP_OVERWRITE: i32 = 1;
+const RESP_RELOAD: i32 = 2;
 
 /// What becomes of a save over a file changed on disk
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -800,7 +799,7 @@ fn new_dialog(app: App, title: std::ffi::CString) -> AppDialog {
     dlg
 }
 
-fn run_dialog(dlg: AppDialog) -> c_int {
+fn run_dialog(dlg: AppDialog) -> i32 {
     dlg.set_default_response(APP_RESPONSE_CANCEL);
     let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
     dlg.destroy();

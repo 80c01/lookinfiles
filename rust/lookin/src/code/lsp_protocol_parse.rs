@@ -9,7 +9,7 @@ use crate::code::lsp_protocol::Severity;
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of};
 use std::collections::HashSet;
-use std::ffi::{c_int, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
 // LspSeverity
 
@@ -28,7 +28,7 @@ impl Absent for J<'_> {
 }
 
 /// The kind of a value (KEYWORD for none)
-fn kind(v: J) -> c_int {
+fn kind(v: J) -> i32 {
     v.map_or(jv::KEYWORD, JsonValue::kind)
 }
 
@@ -38,11 +38,11 @@ fn member<'a>(v: J<'a>, key: &CStr) -> J<'a> {
 }
 
 /// Members of an object, items of an array (0 for none or a scalar)
-fn len(v: J) -> c_uint {
-    v.map_or(0, |v| v.len() as c_uint)
+fn len(v: J) -> u32 {
+    v.map_or(0, |v| v.len() as u32)
 }
 
-fn item(v: J, i: c_uint) -> J {
+fn item(v: J, i: u32) -> J {
     v.and_then(|v| v.item(i as usize))
 }
 
@@ -82,13 +82,13 @@ fn items(v: J) -> impl Iterator<Item = J> {
 }
 
 /// (gint) of a member's number
-fn int_of(v: J) -> c_int {
+fn int_of(v: J) -> i32 {
     c_int_of(number(v))
 }
 
 /// (guint) of a number as x86-64 gcc converts it (through a 64-bit integer)
-fn uint_of(v: J) -> c_uint {
-    c_i64_of(number(v)) as c_uint
+fn uint_of(v: J) -> u32 {
+    c_i64_of(number(v)) as u32
 }
 
 fn is_null(v: J) -> bool {
@@ -210,11 +210,11 @@ pub fn lsp_parse_capabilities(result: J) -> LspCapabilities {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspLocation {
     pub path: CString,
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
 }
 
-fn read_position(range: J) -> Option<(c_int, c_int)> {
+fn read_position(range: J) -> Option<(i32, i32)> {
     let start = member(range, c"start");
     if start.is_null() {
         return None;
@@ -323,10 +323,10 @@ pub struct LspSignature {
     pub label: CString,
     pub documentation: Option<CString>,
     /// The byte range of the active parameter in label, -1 when unknown
-    pub param_start: c_int,
-    pub param_end: c_int,
+    pub param_start: i32,
+    pub param_end: i32,
     /// How many signatures there are
-    pub count: c_uint,
+    pub count: u32,
 }
 
 /// The active signature of a signatureHelp answer, None for none
@@ -372,8 +372,8 @@ pub fn lsp_parse_signature_help(result: J) -> Option<LspSignature> {
                 let from = text.iter().position(|&c| c == b'(').unwrap_or(0);
                 if !name.is_empty() {
                     if let Some(hit) = text[from..].windows(name.len()).position(|w| w == &name[..]) {
-                        sig.param_start = (from + hit) as c_int;
-                        sig.param_end = sig.param_start + name.len() as c_int;
+                        sig.param_start = (from + hit) as i32;
+                        sig.param_end = sig.param_start + name.len() as i32;
                     }
                 }
             }
@@ -383,7 +383,7 @@ pub fn lsp_parse_signature_help(result: J) -> Option<LspSignature> {
 }
 
 /// The SymbolKind of an LSP SymbolKind
-pub fn lsp_symbol_kind(kind: c_int) -> SymbolKind {
+pub fn lsp_symbol_kind(kind: i32) -> SymbolKind {
     match kind {
         2..=4 => SymbolKind::Module,      // module, namespace, package
         5 | 11 => SymbolKind::Class,      // class, interface
@@ -405,8 +405,8 @@ pub struct LspSymbol {
     /// Of a workspace symbol (SymbolInformation)
     pub path: Option<CString>,
     pub kind: SymbolKind,
-    pub line: c_int,
-    pub column: c_int,
+    pub line: i32,
+    pub column: i32,
 }
 
 fn add_symbols(out: &mut Vec<LspSymbol>, list: J, container: Option<&CString>) {
@@ -444,10 +444,10 @@ pub fn lsp_parse_symbols(result: J) -> Vec<LspSymbol> {
 /// A problem a server or checker reports
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspDiagnostic {
-    pub line: c_int,
-    pub column: c_int,
-    pub end_line: c_int,
-    pub end_column: c_int,
+    pub line: i32,
+    pub column: i32,
+    pub end_line: i32,
+    pub end_column: i32,
     pub severity: Severity,
     pub message: CString,
     pub source: Option<CString>,
@@ -490,7 +490,7 @@ pub fn lsp_parse_diagnostics(params: J) -> Option<(CString, Vec<LspDiagnostic>)>
 // --- Completion ---
 
 /// A Range's four numbers
-fn read_range(range: J) -> Option<[c_int; 4]> {
+fn read_range(range: J) -> Option<[i32; 4]> {
     if range.is_null() || kind(range) != jv::OBJECT {
         return None;
     }
@@ -507,7 +507,7 @@ fn read_range(range: J) -> Option<[c_int; 4]> {
 }
 
 /// SymbolKind of an LSP CompletionItemKind
-fn completion_kind(k: c_int) -> SymbolKind {
+fn completion_kind(k: i32) -> SymbolKind {
     match k {
         2 | 4 => SymbolKind::Method,          // Method, Constructor
         3 => SymbolKind::Function,            // Function
@@ -533,10 +533,10 @@ pub struct LspCompletionItem {
     pub sort_text: Option<CString>,
     pub kind: SymbolKind,
     pub has_edit: bool,
-    pub edit_start_line: c_int,
-    pub edit_start_col: c_int,
-    pub edit_end_line: c_int,
-    pub edit_end_col: c_int,
+    pub edit_start_line: i32,
+    pub edit_start_col: i32,
+    pub edit_end_line: i32,
+    pub edit_end_col: i32,
     pub edit_text: Option<CString>,
 }
 
@@ -607,10 +607,10 @@ pub fn lsp_parse_completions(result: J) -> LspCompletionList {
 /// A replacement of a range of a text
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspTextEdit {
-    pub start_line: c_int,
-    pub start_col: c_int,
-    pub end_line: c_int,
-    pub end_col: c_int,
+    pub start_line: i32,
+    pub start_col: i32,
+    pub end_line: i32,
+    pub end_col: i32,
     pub new_text: CString,
 }
 
@@ -632,16 +632,16 @@ pub struct LspWorkspaceEdit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspPrepareRename {
     pub ok: bool,
-    pub start_line: c_int,
-    pub start_col: c_int,
-    pub end_line: c_int,
-    pub end_col: c_int,
+    pub start_line: i32,
+    pub start_col: i32,
+    pub end_line: i32,
+    pub end_col: i32,
     pub placeholder: Option<CString>,
 }
 
 /// The answer of prepareRename
 pub fn lsp_parse_prepare_rename(result: J) -> LspPrepareRename {
-    let with = |ok: bool, v: [c_int; 4], placeholder: Option<CString>| LspPrepareRename {
+    let with = |ok: bool, v: [i32; 4], placeholder: Option<CString>| LspPrepareRename {
         ok,
         start_line: v[0],
         start_col: v[1],

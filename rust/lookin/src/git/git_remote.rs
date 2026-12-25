@@ -13,12 +13,11 @@ use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_int, c_uint};
 
 // GitFileKind
 /// Repositories directly below a folder in none, scanned at most (as
 /// scan_git_statuses() looks at them)
-const CHILD_REPOS_MAX: c_uint = 50;
+const CHILD_REPOS_MAX: u32 = 50;
 
 const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
 const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%s\\0' \"${d%/.git}\"; done; exit 0";
@@ -32,12 +31,12 @@ fn exec(
     dir: &[u8],
     command: &[u8],
     cancel: Option<&gio::Cancellable>,
-) -> Result<(glib_rs::Bytes, c_int), glib_rs::Error> {
+) -> Result<(glib_rs::Bytes, i32), glib_rs::Error> {
     vfs_exec_output(dir, command, cancel)
 }
 
 /// exec() without the error
-fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(glib_rs::Bytes, c_int)> {
+fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(glib_rs::Bytes, i32)> {
     exec(dir, command, cancel).ok()
 }
 
@@ -170,10 +169,10 @@ pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
 
 /// The paths of the repositories named in CHILDREN_COMMAND output (NUL
 /// separated names below dir), max at most
-pub fn git_remote_parse_children(dir: &[u8], data: &[u8], max: c_uint) -> Vec<Vec<u8>> {
+pub fn git_remote_parse_children(dir: &[u8], data: &[u8], max: u32) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut p = 0;
-    while p < data.len() && (out.len() as c_uint) < max {
+    while p < data.len() && (out.len() as u32) < max {
         let Some(nul) = data[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break };
         let name = &data[p..nul];
         if !name.is_empty() && !name.contains(&b'/') {

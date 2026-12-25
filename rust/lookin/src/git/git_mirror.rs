@@ -12,7 +12,7 @@ use gtk4::gio;
 use gtk4::glib as glib_rs;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::io::Write;
 use std::sync::{Condvar, Mutex};
 
@@ -164,7 +164,7 @@ pub fn git_mirror_extract(
     input: &gio::InputStream,
     dir: &[u8],
     cancel: Option<&gio::Cancellable>,
-    files: &mut c_uint,
+    files: &mut u32,
 ) -> Result<(), glib_rs::Error> {
     *files = 0;
     let mut h = [0u8; TAR_BLOCK];
@@ -271,7 +271,7 @@ fn copy_files(
     names: Vec<u8>,
     gitdir: &[u8],
     cancel: Option<&gio::Cancellable>,
-    copied: &mut c_uint,
+    copied: &mut u32,
 ) -> Result<(), glib_rs::Error> {
     let mut p = vfs_spawn_process(top, TAR_COMMAND.to_bytes())?;
     let (stdin, stdout) = (p.try_stdin(), p.try_stdout());
@@ -307,11 +307,7 @@ fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_r
 
 /// Bring the local copy of the .git of the repository at top (a remote
 /// path) up to date, the files copied counted in copied
-pub fn git_mirror_sync(
-    top: &[u8],
-    cancel: Option<&gio::Cancellable>,
-    copied: &mut c_uint,
-) -> Result<(), glib_rs::Error> {
+pub fn git_mirror_sync(top: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut u32) -> Result<(), glib_rs::Error> {
     *copied = 0;
     let root = git_mirror_root(top);
     busy_enter(&root);
@@ -320,7 +316,7 @@ pub fn git_mirror_sync(
     res
 }
 
-fn sync(top: &[u8], root: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint) -> Result<(), glib_rs::Error> {
+fn sync(top: &[u8], root: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut u32) -> Result<(), glib_rs::Error> {
     let data = list(top, cancel)?;
     let gitdir = glib::build_filename(root, b".git");
     let manifest_path = glib::build_filename(root, MANIFEST_FILE);

@@ -3,7 +3,6 @@
 
 use crate::support::{tmp_dir, Suite};
 use lookin::git::git_stats::*;
-use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "git_stats",
@@ -15,7 +14,7 @@ pub const SUITE: Suite = Suite {
 /// 2026-11-16 was a Monday
 const MON_2026_11_16_UTC: i64 = 1794787200;
 
-fn add_one(s: &mut GitStats, time: i64, offset: c_int, who: &str) {
+fn add_one(s: &mut GitStats, time: i64, offset: i32, who: &str) {
     git_stats_add(s, time, offset, who.as_bytes());
 }
 
@@ -31,7 +30,7 @@ fn days() {
 }
 
 /// Month i of the statistics
-fn month(s: &GitStats, i: usize) -> c_uint {
+fn month(s: &GitStats, i: usize) -> u32 {
     s.months[i]
 }
 

@@ -39,10 +39,9 @@ use crate::vim::vim_text::push_n;
 use gtk4::glib::clone;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_int;
 use std::rc::Rc;
 
-pub const VIM_MAXCOL: c_int = c_int::MAX;
+pub const VIM_MAXCOL: i32 = i32::MAX;
 
 /// What fills a register
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -54,8 +53,8 @@ pub enum RegOp {
 /// One buffer change, for the engine's own undo list
 pub struct UndoOp {
     pub insert: bool,
-    pub offset: c_int, // char offset
-    pub chars: c_int,  // length in chars
+    pub offset: i32, // char offset
+    pub chars: i32,  // length in chars
     pub text: Vec<u8>,
 }
 
@@ -63,14 +62,14 @@ pub struct UndoOp {
 #[derive(Default)]
 pub struct UndoStep {
     pub ops: Vec<UndoOp>,
-    pub cursor: (c_int, c_int), // line and column before the first change
+    pub cursor: (i32, i32), // line and column before the first change
 }
 
 /// A match of :s and its replacement
 pub struct SubEdit {
-    pub start: c_int, // char offsets before any replacement, [start, end)
-    pub end: c_int,
-    pub line: c_int, // of the range, from 0
+    pub start: i32, // char offsets before any replacement, [start, end)
+    pub end: i32,
+    pub line: i32, // of the range, from 0
     pub text: Vec<u8>,
 }
 
@@ -78,26 +77,26 @@ pub struct SubEdit {
 #[derive(Default)]
 pub struct Confirm {
     pub edits: Vec<SubEdit>,
-    pub at: usize,           // the match asked about
-    pub delta: c_int,        // chars added by the replacements done
-    pub done: c_int,         // replacements done
-    pub lines: c_int,        // lines they changed
-    pub last_line: c_int,    // line of the last one (-1: none)
-    pub last: Option<c_int>, // its offset
-    pub next: Vec<u8>,       // the commands after "|", run once answered
+    pub at: usize,         // the match asked about
+    pub delta: i32,        // chars added by the replacements done
+    pub done: i32,         // replacements done
+    pub lines: i32,        // lines they changed
+    pub last_line: i32,    // line of the last one (-1: none)
+    pub last: Option<i32>, // its offset
+    pub next: Vec<u8>,     // the commands after "|", run once answered
 }
 
 /// A range of text an operator applies to
 #[derive(Clone, Copy, Default)]
 pub struct VimRange {
-    pub start: c_int, // char offsets, [start, end)
-    pub end: c_int,
+    pub start: i32, // char offsets, [start, end)
+    pub end: i32,
     pub ty: RegType, // charwise, linewise (whole lines) or blockwise
-    pub line1: c_int,
-    pub line2: c_int, // lines (block and linewise)
-    pub vcol1: c_int,
-    pub vcol2: c_int,  // block columns, inclusive (vcol2 VIM_MAXCOL: to the line end)
-    pub cursor: c_int, // offset where the cursor goes (charwise and linewise)
+    pub line1: i32,
+    pub line2: i32, // lines (block and linewise)
+    pub vcol1: i32,
+    pub vcol2: i32,  // block columns, inclusive (vcol2 VIM_MAXCOL: to the line end)
+    pub cursor: i32, // offset where the cursor goes (charwise and linewise)
 }
 
 pub struct VimEngine {
@@ -106,7 +105,7 @@ pub struct VimEngine {
     host: RefCell<Rc<dyn VimHost>>,
     pub opt: Options,
     pub held: RefCell<Vec<u32>>, // keys that may start a mapping
-    pub nomap: Cell<c_int>,      // > 0: keys are not mapped (., :normal)
+    pub nomap: Cell<i32>,        // > 0: keys are not mapped (., :normal)
     pub sourcing: Cell<bool>,    // running a vimrc: errors go to source_error
     pub source_error: RefCell<Option<Vec<u8>>>,
     pub id: u32,               // its number among the engines
@@ -119,34 +118,34 @@ pub struct VimEngine {
     pub cl_prompt: Cell<u32>,          // ':' '/' '?' (0: closed)
     pub cl_internal: Cell<bool>,       // typed through feed() (replay)
     pub cl_text: RefCell<Vec<u8>>,     // internal command line text
-    pub cl_left: Cell<c_int>,          // its cursor, in characters from the end
+    pub cl_left: Cell<i32>,            // its cursor, in characters from the end
     pub cl_return_mode: Cell<VimMode>, // mode under the command line
     pub cl_has_op: Cell<bool>,         // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
     pub cl_filter: Cell<Option<VimCmd>>, // the ! operator that opened it
-    pub cl_count: Cell<c_int>,           // [count]/ (0: none)
-    pub cl_origin: Cell<c_int>,          // cursor offset when the command line opened
-    pub hist_pos: Cell<c_int>,
+    pub cl_count: Cell<i32>,             // [count]/ (0: none)
+    pub cl_origin: Cell<i32>,            // cursor offset when the command line opened
+    pub hist_pos: Cell<i32>,
     pub cl_prefill: RefCell<Option<Vec<u8>>>, // text the command line opened with ('<,'>)
-    pub global_depth: Cell<c_int>,            // :global running
+    pub global_depth: Cell<i32>,              // :global running
 
     // Visual mode
     pub vis_anchor: RefCell<Option<gtk4::TextMark>>,
     pub vis_eol: Cell<bool>, // $ in Visual block mode
     pub last_vis_mode: Cell<VimMode>,
     pub last_vis_eol: Cell<bool>,
-    pub last_vis_cursor_off: Cell<c_int>, // offsets for gv (marks '< '> hold the range)
-    pub last_vis_anchor_off: Cell<c_int>,
+    pub last_vis_cursor_off: Cell<i32>, // offsets for gv (marks '< '> hold the range)
+    pub last_vis_anchor_off: Cell<i32>,
 
     // Column memory for j / k
-    pub curswant: Cell<c_int>,
+    pub curswant: Cell<i32>,
     pub want_eol: Cell<bool>,
-    pub last_cursor_off: Cell<c_int>, // cursor after the last command (-1: unknown)
+    pub last_cursor_off: Cell<i32>, // cursor after the last command (-1: unknown)
 
     // Undo grouping and Insert session
     pub change_open: Cell<bool>,
     pub ins_keys: RefCell<Vec<u8>>, // what was typed in this Insert session
-    pub ins_count: Cell<c_int>,
+    pub ins_count: Cell<i32>,
     pub ins_kind: Cell<u32>,
     pub ins_start: RefCell<Option<gtk4::TextMark>>,
     pub ins_ctrl_o: Cell<bool>,          // Ctrl-O: back to Insert after one command
@@ -158,51 +157,51 @@ pub struct VimEngine {
     pub replace_stack: RefCell<Vec<u8>>, // Replace mode: characters overwritten (0x1: appended)
     // Keyword completion (Ctrl-N / Ctrl-P)
     pub compl_words: RefCell<Option<Vec<Vec<u8>>>>,
-    pub compl_index: Cell<c_int>,
+    pub compl_index: Cell<i32>,
     pub compl_prefix: RefCell<Option<Vec<u8>>>,
-    pub compl_start: Cell<c_int>, // offset where the completed word starts
+    pub compl_start: Cell<i32>, // offset where the completed word starts
 
     // Block insert (Visual block I / A / c)
     pub blk_active: Cell<bool>,
-    pub blk_first: Cell<c_int>,
-    pub blk_last: Cell<c_int>,
-    pub blk_vcol: Cell<c_int>,
-    pub blk_left: Cell<c_int>, // column the cursor goes back to (-1: it stays)
+    pub blk_first: Cell<i32>,
+    pub blk_last: Cell<i32>,
+    pub blk_vcol: Cell<i32>,
+    pub blk_left: Cell<i32>, // column the cursor goes back to (-1: it stays)
     pub blk_append: Cell<bool>,
     pub blk_eol: Cell<bool>,
 
     pub dot_pending: RefCell<Option<Vec<u8>>>, // command that entered Insert mode, waiting for Esc
     pub dot_pending_visual: Cell<bool>,
-    pub replaying: Cell<c_int>, // > 0 while keys are replayed
+    pub replaying: Cell<i32>, // > 0 while keys are replayed
 
     // Marks, jumps
     pub marks: RefCell<Vec<Option<gtk4::TextMark>>>,
     pub jumps: RefCell<Vec<gtk4::TextMark>>,
-    pub jump_pos: Cell<c_int>,
+    pub jump_pos: Cell<i32>,
     pub changes: RefCell<Vec<gtk4::TextMark>>, // the places changed (g;)
-    pub change_pos: Cell<c_int>,
+    pub change_pos: Cell<i32>,
 
     // Search
-    pub hl_active: Cell<bool>,                 // hlsearch shown (until :noh)
-    pub buffer_dirty: Cell<bool>,              // buffer changed since the highlight
-    pub changed: Cell<Option<(c_int, c_int)>>, // between these offsets
-    pub highlight_all: Cell<bool>,             // to do again in the whole text
-    pub confirm: RefCell<Option<Confirm>>,     // :s///c waiting for an answer
-    pub confirm_stale: Cell<bool>,             // the text changed under it
+    pub hl_active: Cell<bool>,             // hlsearch shown (until :noh)
+    pub buffer_dirty: Cell<bool>,          // buffer changed since the highlight
+    pub changed: Cell<Option<(i32, i32)>>, // between these offsets
+    pub highlight_all: Cell<bool>,         // to do again in the whole text
+    pub confirm: RefCell<Option<Confirm>>, // :s///c waiting for an answer
+    pub confirm_stale: Cell<bool>,         // the text changed under it
 
     // Macros
-    pub macro_depth: Cell<c_int>,
+    pub macro_depth: Cell<i32>,
 
     pub tag_visual: gtk4::TextTag,
     pub tag_search: gtk4::TextTag,
     pub tag_incsearch: gtk4::TextTag,
-    pub self_edit: Cell<c_int>,             // > 0: changes made by the engine are not recorded
+    pub self_edit: Cell<i32>,               // > 0: changes made by the engine are not recorded
     pub undo_steps: RefCell<Vec<UndoStep>>, // steps [0, undo_pos) are applied
-    pub undo_pos: Cell<c_int>,
+    pub undo_pos: Cell<i32>,
     pub undo_cur: RefCell<Option<UndoStep>>, // step being recorded
     pub undoing: Cell<bool>,                 // applying undo / redo: not recorded
     pub ext_action: Cell<bool>,              // a user action of someone else (Org command, paste) is open
-    pub saved_pos: Cell<c_int>,              // undo_pos when the buffer was saved (-1: none)
+    pub saved_pos: Cell<i32>,                // undo_pos when the buffer was saved (-1: none)
     pub beeped: Cell<bool>,                  // the last command failed (stops a running macro)
     pub updating_visual: Cell<bool>,         // re-entrancy guard of the Visual highlight
 }
@@ -233,7 +232,7 @@ pub fn is_visual(m: VimMode) -> bool {
     m == VimMode::Visual || m == VimMode::VisualLine || m == VimMode::VisualBlock
 }
 
-pub fn count1(cmd: &VimCmd) -> c_int {
+pub fn count1(cmd: &VimCmd) -> i32 {
     if cmd.count > 0 {
         cmd.count
     } else {
@@ -260,11 +259,11 @@ pub fn chars(s: &[u8]) -> Vec<u32> {
     out
 }
 
-pub fn iter_at(e: &VimEngine, offset: c_int) -> It {
+pub fn iter_at(e: &VimEngine, offset: i32) -> It {
     at_offset(&e.buf, offset)
 }
 
-pub fn iter_line(e: &VimEngine, line: c_int) -> It {
+pub fn iter_line(e: &VimEngine, line: i32) -> It {
     at_line(&e.buf, line)
 }
 
@@ -312,7 +311,7 @@ pub fn opt_mark_iter(e: &VimEngine, mark: &RefCell<Option<gtk4::TextMark>>) -> O
     m.map(|m| at_mark(&e.buf, &m))
 }
 
-pub fn char_count(e: &VimEngine) -> c_int {
+pub fn char_count(e: &VimEngine) -> i32 {
     e.buf.char_count()
 }
 
@@ -349,7 +348,7 @@ pub fn host_file_name(e: &VimEngine) -> Option<Vec<u8>> {
 }
 
 /// The host's visible lines: (known, first, last) with the given defaults
-pub fn host_visible_lines(e: &VimEngine, first: c_int, last: c_int) -> (bool, c_int, c_int) {
+pub fn host_visible_lines(e: &VimEngine, first: i32, last: i32) -> (bool, i32, i32) {
     match host(e).visible_lines() {
         Some((f, l)) => (true, f, l),
         None => (false, first, last),
@@ -357,7 +356,7 @@ pub fn host_visible_lines(e: &VimEngine, first: c_int, last: c_int) -> (bool, c_
 }
 
 /// 'scrolloff', at most half of the lines on screen, first to last
-pub fn scroll_margin(e: &VimEngine, first: c_int, last: c_int) -> c_int {
+pub fn scroll_margin(e: &VimEngine, first: i32, last: i32) -> i32 {
     e.opt.get().scrolloff.clamp(0, ((last - first) / 2).max(0))
 }
 
@@ -407,11 +406,11 @@ pub fn cursor(e: &VimEngine) -> It {
     It(e.buf.iter_at_mark(&e.buf.get_insert()))
 }
 
-pub fn cursor_line(e: &VimEngine) -> c_int {
+pub fn cursor_line(e: &VimEngine) -> i32 {
     cursor(e).line()
 }
 
-pub fn last_line(e: &VimEngine) -> c_int {
+pub fn last_line(e: &VimEngine) -> i32 {
     e.buf.line_count() - 1
 }
 
@@ -428,7 +427,7 @@ pub fn remember_column(e: &VimEngine) {
     e.want_eol.set(false);
 }
 
-pub fn set_cursor_line(e: &VimEngine, mut line: c_int, nonblank: bool) {
+pub fn set_cursor_line(e: &VimEngine, mut line: i32, nonblank: bool) {
     if line < 0 {
         line = 0;
     }
@@ -455,14 +454,14 @@ pub fn clamp_cursor(e: &VimEngine) {
     }
 }
 
-pub fn line_text(e: &VimEngine, line: c_int) -> Vec<u8> {
+pub fn line_text(e: &VimEngine, line: i32) -> Vec<u8> {
     let s = iter_line(e, line);
     let mut t = s;
     line_end(&mut t);
     buf_slice(&e.buf, &s, &t)
 }
 
-pub fn slice(e: &VimEngine, a: c_int, b: c_int) -> Vec<u8> {
+pub fn slice(e: &VimEngine, a: i32, b: i32) -> Vec<u8> {
     let s = iter_at(e, a);
     let t = iter_at(e, b);
     buf_slice(&e.buf, &s, &t)
@@ -497,7 +496,7 @@ pub fn insert_at_cursor(e: &VimEngine, text: &[u8]) {
     place_cursor(e, &it);
 }
 
-fn make_indent(e: &VimEngine, mut width: c_int) -> Vec<u8> {
+fn make_indent(e: &VimEngine, mut width: i32) -> Vec<u8> {
     let mut s = Vec::new();
     if width < 0 {
         width = 0;
@@ -511,14 +510,14 @@ fn make_indent(e: &VimEngine, mut width: c_int) -> Vec<u8> {
 }
 
 /// Leading white space of a line as text
-pub fn line_indent_text(e: &VimEngine, line: c_int) -> Vec<u8> {
+pub fn line_indent_text(e: &VimEngine, line: i32) -> Vec<u8> {
     let s = iter_line(e, line);
     let mut t = s;
     first_nonblank(&mut t);
     buf_slice(&e.buf, &s, &t)
 }
 
-pub fn set_line_indent(e: &VimEngine, line: c_int, width: c_int) {
+pub fn set_line_indent(e: &VimEngine, line: i32, width: i32) {
     let mut s = iter_line(e, line);
     let mut t = s;
     first_nonblank(&mut t);

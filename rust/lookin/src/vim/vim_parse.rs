@@ -2,8 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::c_int;
-
 /// How far a command typed is
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ParseState {
@@ -55,7 +53,7 @@ const fn ctrl(c: u8) -> u32 {
 pub struct VimCmd {
     pub kind: CmdKind,
     pub reg: u32,
-    pub count: c_int,
+    pub count: i32,
     pub op: [u32; 2],
     pub key: [u32; 2],
     pub arg: u32,
@@ -325,11 +323,11 @@ fn parse_surround(keys: &[u32], mut p: usize, out: &mut VimCmd) -> ParseState {
     parse_pair(keys, p + used, out)
 }
 
-fn add_digit(count: c_int, d: u32) -> c_int {
+fn add_digit(count: i32, d: u32) -> i32 {
     if count > 99_999_999 {
         return count;
     }
-    count * 10 + (d as c_int - '0' as c_int)
+    count * 10 + (d as i32 - '0' as i32)
 }
 
 fn is_digit(k: u32, first_too: bool) -> bool {

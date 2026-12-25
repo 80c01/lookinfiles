@@ -60,7 +60,7 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -68,9 +68,9 @@ const CURRENT_TAG: &str = "debug-current-line";
 const STOP_WAIT_MS: u64 = 2000;
 
 /// g_file_test()'s tests
-const TEST_IS_REGULAR: c_int = 1;
-const TEST_IS_DIR: c_int = 4;
-const TEST_IS_EXECUTABLE: c_int = 8;
+const TEST_IS_REGULAR: i32 = 1;
+const TEST_IS_DIR: i32 = 4;
+const TEST_IS_EXECUTABLE: i32 = 8;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
@@ -80,7 +80,7 @@ use start::*;
 
 struct Breakpoint {
     path: Vec<u8>,                           // canonical
-    line: c_int,                             // 1-based, as last known
+    line: i32,                               // 1-based, as last known
     buffer: glib::WeakRef<gtk4::TextBuffer>, // the open tab's, or none
     mark: Option<gtk4::TextMark>,            // at the line's start in buffer
     verified: bool,                          // the adapter took it (true outside a session)
@@ -88,7 +88,7 @@ struct Breakpoint {
 
 impl Breakpoint {
     /// Its line: of its mark while its buffer lives, else the last known
-    fn line_now(&self) -> c_int {
+    fn line_now(&self) -> i32 {
         match (self.buffer.upgrade(), &self.mark) {
             (Some(buffer), Some(mark)) => buffer.iter_at_mark(mark).line() + 1,
             _ => self.line,
@@ -124,7 +124,7 @@ struct DebugSession {
     pending: RefCell<Option<Pending>>, // the build before debugging a compiled program
     // The session
     client: RefCell<Option<DapClient>>,
-    generation: Cell<c_uint>, // bumped at each start and end: older answers dropped
+    generation: Cell<u32>, // bumped at each start and end: older answers dropped
     state: Cell<DebugState>,
     adapter: Cell<DebugAdapter>,
     adapter_name: RefCell<String>,
@@ -137,9 +137,9 @@ struct DebugSession {
     stop_timeout: RefCell<Option<glib::SourceId>>,
     thread_id: Cell<i64>,
     frames: RefCell<Vec<DapFrame>>,              // of the last stop
-    frame: Cell<c_uint>,                         // the frame shown
+    frame: Cell<u32>,                            // the frame shown
     cur_buffer: glib::WeakRef<gtk4::TextBuffer>, // where the current line is shown
-    cur_line: Cell<c_int>,                       // 1-based, 0: none
+    cur_line: Cell<i32>,                         // 1-based, 0: none
 }
 
 impl DebugSession {
@@ -186,7 +186,7 @@ fn root_text(root: Option<&[u8]>) -> String {
 }
 
 /// g_file_test() of a path
-fn file_test(path: &[u8], test: c_int) -> bool {
+fn file_test(path: &[u8], test: i32) -> bool {
     ipynb_python::file_test(path, test)
 }
 
@@ -215,7 +215,7 @@ fn current_tab(app: App) -> Option<Tab> {
     editor_current_tab(app)
 }
 
-fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
+fn clamp(v: i32, low: i32, high: i32) -> i32 {
     // CLAMP(): high wins over low
     if v > high {
         high
@@ -230,7 +230,7 @@ fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
 
 /// A mark at the start of a 1-based line (made out of every borrow: it
 /// emits mark-set)
-fn line_mark(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextMark {
+fn line_mark(buffer: &gtk4::TextBuffer, line: i32) -> gtk4::TextMark {
     let lines = buffer.line_count();
     let it = buffer.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buffer.end_iter());
     buffer.create_mark(None, &it, true)
@@ -270,7 +270,7 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     let app = s.app;
     buffer.connect_changed(move |b| on_buffer_changed(app, b));
     let canon = crate::glib::canonicalize_filename(&path, None);
-    let lines: Vec<(usize, c_int)> = s
+    let lines: Vec<(usize, i32)> = s
         .breakpoints
         .borrow()
         .iter()
@@ -287,10 +287,10 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     }
 }
 
-fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: c_int) -> c_uint {
+fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: i32) -> u32 {
     let buffer = view.buffer();
     attach_buffer(s, &buffer);
-    let mut marks: c_uint = 0;
+    let mut marks: u32 = 0;
     for bp in s.breakpoints.borrow().iter() {
         if !bp.in_buffer(&buffer) || bp.line_now() != line + 1 {
             continue;
@@ -306,7 +306,7 @@ fn gutter_marks(s: &DebugSession, view: &gtk4::TextView, line: c_int) -> c_uint 
     marks
 }
 
-fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: c_int) {
+fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: i32) {
     let canon = crate::glib::canonicalize_filename(path, None);
     if let Some(buffer) = buffer {
         attach_buffer(s, buffer);
@@ -338,7 +338,7 @@ fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: c_int)
     diff_gutter::queue_draw_all();
 }
 
-fn on_gutter_click(s: &S, view: &gtk4::TextView, line: c_int) {
+fn on_gutter_click(s: &S, view: &gtk4::TextView, line: i32) {
     let buffer = view.buffer();
     if let Some(path) = buffer_path(s, &buffer) {
         toggle_at(s, &path, Some(&buffer), line + 1);
@@ -366,7 +366,7 @@ fn clear_current(s: &DebugSession) {
     diff_gutter::queue_draw_all();
 }
 
-fn show_current(s: &DebugSession, tab: &Tab, line: c_int) {
+fn show_current(s: &DebugSession, tab: &Tab, line: i32) {
     clear_current(s);
     let (_, Some(buf)) = tab_info(tab) else { return };
     if line <= 0 {
@@ -407,7 +407,7 @@ enum ReqData {
 /// Data of a request: dropped when the session it belongs to ended
 struct Req {
     s: S,
-    generation: c_uint,
+    generation: u32,
     data: ReqData,
 }
 
@@ -563,7 +563,7 @@ fn frame_file(f: &DapFrame) -> Option<&str> {
     f.path.as_deref().filter(|p| std::path::Path::new(p).exists())
 }
 
-fn show_frame(s: &S, index: c_uint) {
+fn show_frame(s: &S, index: u32) {
     let Some(f) = s.frames.borrow().get(index as usize).cloned() else { return };
     s.frame.set(index);
     match frame_file(&f).filter(|_| f.line > 0) {
@@ -578,7 +578,7 @@ fn show_frame(s: &S, index: c_uint) {
     request(s, "scopes", Some(dap_args_scopes(f.id)), on_scopes, ReqData::None);
 }
 
-fn select_frame(index: c_uint) {
+fn select_frame(index: u32) {
     if let Some(s) = current().filter(|s| s.state.get() == DebugState::Stopped) {
         show_frame(&s, index);
     }
@@ -608,7 +608,7 @@ fn on_stack(msg: Option<&DapMessage>, r: &Req) {
     }
     let rows: Vec<String> = frames.iter().map(frame_text).collect();
     // the first frame with a source shown (not a library)
-    let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as c_uint;
+    let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as u32;
     let strs: Vec<&str> = rows.iter().map(String::as_str).collect();
     debug_tab_set_frames(s.app, &strs, shown);
     show_frame(s, shown);
@@ -800,18 +800,18 @@ pub fn debug_active(app: App) -> bool {
     session_of(app).is_some_and(|s| s.running())
 }
 
-const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
-const KEY_F6: c_uint = gtk4::gdk::ffi::GDK_KEY_F6 as c_uint;
-const KEY_F9: c_uint = gtk4::gdk::ffi::GDK_KEY_F9 as c_uint;
-const KEY_F10: c_uint = gtk4::gdk::ffi::GDK_KEY_F10 as c_uint;
-const KEY_F11: c_uint = gtk4::gdk::ffi::GDK_KEY_F11 as c_uint;
+const KEY_F5: u32 = gtk4::gdk::ffi::GDK_KEY_F5 as u32;
+const KEY_F6: u32 = gtk4::gdk::ffi::GDK_KEY_F6 as u32;
+const KEY_F9: u32 = gtk4::gdk::ffi::GDK_KEY_F9 as u32;
+const KEY_F10: u32 = gtk4::gdk::ffi::GDK_KEY_F10 as u32;
+const KEY_F11: u32 = gtk4::gdk::ffi::GDK_KEY_F11 as u32;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
 
 /// The keys of debug_session.rs; true when taken (`tab`: the current one,
 /// if any)
-pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: c_uint, state: c_uint) -> bool {
+pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
     let Some(s) = session_of(app) else { return false };
     let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
     match keyval {

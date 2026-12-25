@@ -14,7 +14,6 @@ use crate::games::tarot_ai;
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::prelude::*;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 const NAMES: [&str; MAX_PLAYERS] = ["You", "Alice", "Bruno", "Clara", "David"];
@@ -383,10 +382,10 @@ impl TableGame for Table {
 fn on_players_chosen(tab: &Rc<CardTab<Table>>, players: usize) {
     tab.restart(Table::new(players));
     let app = tab.app();
-    app.settings_update(|s| s.tarot_players = players as c_int);
+    app.settings_update(|s| s.tarot_players = players as i32);
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
-    s.tarot_players = players as c_int;
+    s.tarot_players = players as i32;
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Tarot setting not saved: {} ]", e.message());
     }
@@ -394,7 +393,7 @@ fn on_players_chosen(tab: &Rc<CardTab<Table>>, players: usize) {
 
 /// The tarot tab; `app` is the application's data, alive as long as the tab
 pub fn game_tarot_create_tab(app: App) -> gtk::Widget {
-    let players = app.settings.get().tarot_players.clamp(3, MAX_PLAYERS as c_int) as usize;
+    let players = app.settings.get().tarot_players.clamp(3, MAX_PLAYERS as i32) as usize;
     let choice = gtk::DropDown::from_strings(&PLAYERS);
     choice.set_tooltip_text(Some("New game with this number of players"));
     choice.set_selected(players as u32 - 3);

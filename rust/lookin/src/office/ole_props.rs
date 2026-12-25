@@ -8,7 +8,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
 use crate::office::ole_reader::OleReader;
 use crate::preview::preview_doc::DocWriter;
-use std::ffi::{c_int, CStr, CString};
+use std::ffi::{CStr, CString};
 
 const PROPS_MAX_BYTES: usize = 1024 * 1024;
 
@@ -40,11 +40,11 @@ pub struct OleProperties {
     pub company: Option<Vec<u8>>,
     pub created: i64,
     pub modified: i64,
-    pub pages: c_int,
-    pub words: c_int,
-    pub chars: c_int,
-    pub slides: c_int,
-    pub notes: c_int,
+    pub pages: i32,
+    pub words: i32,
+    pub chars: i32,
+    pub slides: i32,
+    pub notes: i32,
     pub password: bool,
 }
 
@@ -92,7 +92,7 @@ fn convert(s: &[u8], from: &CStr) -> Option<Vec<u8>> {
 }
 
 /// 8-bit text in a Windows code page as UTF-8
-fn from_codepage(s: &[u8], codepage: c_int) -> Vec<u8> {
+fn from_codepage(s: &[u8], codepage: i32) -> Vec<u8> {
     let mut out = None;
     if codepage == 65001 {
         out = Some(glib::until_nul(s).to_vec());
@@ -117,7 +117,7 @@ fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
 }
 
 /// The string value at sec[p..] (the section ends at end), None when empty
-fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: c_int) -> Option<Vec<u8>> {
+fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: i32) -> Option<Vec<u8>> {
     if p + 8 > end {
         return None;
     }
@@ -190,12 +190,12 @@ fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OlePr
     }
     let end = size;
     // The code page first: it decodes the 8-bit strings
-    let mut codepage: c_int = 1252;
+    let mut codepage: i32 = 1252;
     for i in 0..count {
         let e = 8 + i * 8;
         let off = u32_at(sec, e + 4) as usize;
         if u32_at(sec, e) == 1 && off + 8 <= size && u32_at(sec, off) & 0xFFFF == VT_I2 {
-            codepage = u16_at(sec, off + 4) as c_int;
+            codepage = u16_at(sec, off + 4) as i32;
         }
     }
     for i in 0..count {
@@ -208,9 +208,9 @@ fn parse_section(data: &[u8], start: usize, doc_summary: bool, props: &mut OlePr
         let v = off;
         let kind = u32_at(sec, v) & 0xFFFF;
         let text = kind == VT_LPSTR || kind == VT_LPWSTR;
-        let mut num: c_int = -1;
+        let mut num: i32 = -1;
         if (kind == VT_I4 || kind == VT_I2) && v + 8 <= end {
-            num = if kind == VT_I4 { u32_at(sec, v + 4) as c_int } else { u16_at(sec, v + 4) as i16 as c_int };
+            num = if kind == VT_I4 { u32_at(sec, v + 4) as i32 } else { u16_at(sec, v + 4) as i16 as i32 };
         }
         let string = || string_value(sec, v, end, kind, codepage);
         let time = || if kind == VT_FILETIME && v + 12 <= end { Some(filetime(sec, v + 4)) } else { None };
@@ -296,20 +296,20 @@ fn format_time(t: i64) -> Option<Vec<u8>> {
 }
 
 /// "%d page" in the plural n asks for
-fn count_text(one: &str, many: &str, n: c_int) -> Vec<u8> {
+fn count_text(one: &str, many: &str, n: i32) -> Vec<u8> {
     let format = ntr(one, many, n as std::ffi::c_ulong as u64);
     glib::printf(&format, &[Arg::D(n)])
 }
 
-fn pages(n: c_int) -> Vec<u8> {
+fn pages(n: i32) -> Vec<u8> {
     count_text("%d page", "%d pages", n)
 }
 
-fn words(n: c_int) -> Vec<u8> {
+fn words(n: i32) -> Vec<u8> {
     count_text("%d word", "%d words", n)
 }
 
-fn slides(n: c_int) -> Vec<u8> {
+fn slides(n: i32) -> Vec<u8> {
     count_text("%d slide", "%d slides", n)
 }
 

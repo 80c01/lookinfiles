@@ -32,7 +32,7 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SY
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_double, c_int, c_uint, CStr, CString};
+use std::ffi::{c_double, CStr, CString};
 
 use crate::notes::notes_store::NOTES_STORE_TRASH;
 
@@ -189,7 +189,7 @@ fn apply_note_icon(row: &RowObj, type_: NoteType) {
 
 /// A count in the faint colour
 fn count_badge(n: usize) -> String {
-    format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(), n)
+    format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as i32).as_str(), n)
 }
 
 /// Text escaped for markup, as g_markup_printf_escaped() puts it
@@ -230,7 +230,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
             if !badge.is_empty() {
                 row.set_badge(format!(
                     "<span foreground=\"{}\" size=\"small\">{}</span>",
-                    esc(&palette_color(badge_role as c_int)),
+                    esc(&palette_color(badge_role as i32)),
                     esc(badge)
                 ));
             }
@@ -251,7 +251,7 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
     for tnote in &mgr.trash {
         // A translation keeps the two %s in their order
         let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
-        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1).replacen(
+        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as i32)), 1).replacen(
             "%s",
             &esc(&tnote.original_nb),
             1,
@@ -417,7 +417,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
 /* Keyboard Handler                                                          */
 /* ------------------------------------------------------------------------- */
 
-pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
+pub fn notes_handle_key(app: App, keyval: u32, state: gdk::GdkModifierType) -> bool {
     if app.sidebar_view.get() != SidebarView::Notes {
         return false;
     }
@@ -426,7 +426,7 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
         return false;
     }
 
-    match keyval as c_int {
+    match keyval as i32 {
         gdk::GDK_KEY_a => {
             if ctrl {
                 return false; // Ctrl+A: toggle bookmarks
@@ -440,7 +440,7 @@ pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -
             notes_new_notebook(app);
         }
         gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
-            if !ctrl && keyval as c_int == gdk::GDK_KEY_R {
+            if !ctrl && keyval as i32 == gdk::GDK_KEY_R {
                 notes_restore_selected(app);
             } else {
                 notes_edit_selected(app);
@@ -568,7 +568,7 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

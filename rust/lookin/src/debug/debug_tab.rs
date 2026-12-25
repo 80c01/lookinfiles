@@ -31,7 +31,7 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::rc::{Rc, Weak};
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
@@ -74,7 +74,7 @@ pub enum DebugOutput {
 pub struct DebugTabActions {
     pub act: Option<fn(action: DebugAction)>,
     /// A frame of the call stack chosen (its index)
-    pub select_frame: Option<fn(index: c_uint)>,
+    pub select_frame: Option<fn(index: u32)>,
     /// Read the children of reference into store (DebugVar items)
     pub fetch: Option<fn(reference: i64, store: &gio::ListStore)>,
     /// Evaluate an expression typed in the console
@@ -689,7 +689,7 @@ pub fn debug_tab_append(app: App, text: &[u8], kind: DebugOutput) {
 }
 
 /// The call stack ("name  file:line" each; empty: none), selected
-pub fn debug_tab_set_frames(app: App, frames: &[&str], selected: c_uint) {
+pub fn debug_tab_set_frames(app: App, frames: &[&str], selected: u32) {
     let Some(t) = session_tab(app) else { return };
     t.selecting.set(true);
     t.frames.splice(0, t.frames.n_items(), frames);

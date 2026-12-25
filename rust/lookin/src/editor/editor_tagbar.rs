@@ -28,7 +28,7 @@ use gtk4::glib::{SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, Widget};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -109,7 +109,7 @@ fn tagbar_wanted(tb: &Tagbar) -> bool {
 
 // --- Pane callbacks ---
 
-fn cursor_line(tb: &Tagbar) -> c_int {
+fn cursor_line(tb: &Tagbar) -> i32 {
     let Some(tab) = tb.tab() else { return -1 };
     let Some(buffer) = tab.buffer.get() else { return -1 };
     let mark = match tab.view_insert.get() {
@@ -500,7 +500,7 @@ fn place_tabs(tabs: &[Tab]) {
 
 /// Set the tagbar width (pixels, 0 = default) shared by the tabs and the
 /// preview, and move the handles of the editor tabs to it (not saved)
-pub fn editor_tagbar_set_width(app: App, width: c_int) {
+pub fn editor_tagbar_set_width(app: App, width: i32) {
     if app.editor_tagbar_width.get() == width {
         return;
     }
