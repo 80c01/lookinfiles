@@ -564,13 +564,13 @@ fn special_key(app_cursor: bool, keyval: gdk::Key, mods: gdk::ModifierType, out:
     true
 }
 
-/// Ctrl+key as a control character, -1 if none
-fn control_char(keyval: gdk::Key) -> i32 {
+/// Ctrl+key as a control character, if any
+fn control_char(keyval: gdk::Key) -> Option<u8> {
     let k = keyval.to_lower().into_glib();
     if (b'a' as u32..=b'z' as u32).contains(&k) {
-        return (k - b'a' as u32 + 1) as i32;
+        return Some((k - b'a' as u32 + 1) as u8);
     }
-    match char::from_u32(k).unwrap_or('\0') {
+    Some(match char::from_u32(k).unwrap_or('\0') {
         '@' | ' ' | '2' => 0,
         '[' | '3' => 27,
         '\\' | '4' => 28,
@@ -578,8 +578,8 @@ fn control_char(keyval: gdk::Key) -> i32 {
         '^' | '6' => 30,
         '_' | '-' | '7' | '/' => 31,
         '8' => 127,
-        _ => -1,
-    }
+        _ => return None,
+    })
 }
 
 fn scroll_view(t: &Terminal, lines: i32) {
@@ -617,9 +617,8 @@ fn on_key_pressed(
     let control = mods.contains(M::CONTROL_MASK);
     let alt = mods.contains(M::ALT_MASK);
     if !handled && control && !alt {
-        let c = control_char(keyval);
-        if c >= 0 {
-            out.push(c as u8);
+        if let Some(c) = control_char(keyval) {
+            out.push(c);
             handled = true;
         }
     }
@@ -1303,7 +1302,7 @@ impl Terminal {
     }
 
     /// A string property of the terminal (VTE_PROPERTY_ID_XTERM_TITLE: the
-    /// title the shell set), None if none
+    /// title the shell set), if any
     pub fn termprop_string_by_id(&self, prop: i32) -> Option<Vec<u8>> {
         if prop != VTE_PROPERTY_ID_XTERM_TITLE {
             return None;
@@ -1313,7 +1312,7 @@ impl Terminal {
         (!title.is_empty()).then(|| title.to_vec())
     }
 
-    /// The title the shell set (VTE_PROPERTY_ID_XTERM_TITLE), None if none
+    /// The title the shell set (VTE_PROPERTY_ID_XTERM_TITLE), if any
     pub fn xterm_title(&self) -> Option<Vec<u8>> {
         self.termprop_string_by_id(VTE_PROPERTY_ID_XTERM_TITLE)
     }

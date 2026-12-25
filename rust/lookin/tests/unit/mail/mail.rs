@@ -75,7 +75,7 @@ fn decode(raw: &[u8]) -> Option<String> {
     utf8(&mail_decode_header(raw)).map(str::to_string)
 }
 
-fn date(text: &str) -> i64 {
+fn date(text: &str) -> Option<i64> {
     mail_parse_date(text.as_bytes())
 }
 
@@ -105,11 +105,11 @@ fn encoded_words() {
 }
 
 fn dates() {
-    assert_eq!(date("Thu, 29 Oct 2026 18:02:00 +0100"), 1793293320);
-    assert_eq!(date("29 Oct 2026 17:02:00 GMT"), 1793293320);
-    assert_eq!(date("Thu, 29 Oct 26 12:02 EST"), 1793293320);
-    assert_eq!(date("yesterday"), -1);
-    assert_eq!(date(""), -1);
+    assert_eq!(date("Thu, 29 Oct 2026 18:02:00 +0100"), Some(1793293320));
+    assert_eq!(date("29 Oct 2026 17:02:00 GMT"), Some(1793293320));
+    assert_eq!(date("Thu, 29 Oct 26 12:02 EST"), Some(1793293320));
+    assert_eq!(date("yesterday"), None);
+    assert_eq!(date(""), None);
 }
 
 /// Unix time of a UTC date
@@ -119,15 +119,15 @@ fn utc(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> i64 {
 
 fn dates_edges() {
     // Two-digit years: below 50 is 20xx, else 19xx
-    assert_eq!(date("1 Jan 49 10:00"), utc(2049, 1, 1, 10, 0));
-    assert_eq!(date("1 Jan 50 10:00"), utc(1950, 1, 1, 10, 0));
+    assert_eq!(date("1 Jan 49 10:00"), Some(utc(2049, 1, 1, 10, 0)));
+    assert_eq!(date("1 Jan 50 10:00"), Some(utc(1950, 1, 1, 10, 0)));
     // Numeric zones and US zone names
-    assert_eq!(date("3 Mar 2026 10:00:00 -0530"), utc(2026, 3, 3, 15, 30));
-    assert_eq!(date("3 Mar 2026 10:00 PDT"), utc(2026, 3, 3, 17, 0));
+    assert_eq!(date("3 Mar 2026 10:00:00 -0530"), Some(utc(2026, 3, 3, 15, 30)));
+    assert_eq!(date("3 Mar 2026 10:00 PDT"), Some(utc(2026, 3, 3, 17, 0)));
     // No such day, no time, no month: not a date
-    assert_eq!(date("31 Feb 2026 10:00"), -1);
-    assert_eq!(date("3 Mar 2026"), -1);
-    assert_eq!(date("3 2026 10:00"), -1);
+    assert_eq!(date("31 Feb 2026 10:00"), None);
+    assert_eq!(date("3 Mar 2026"), None);
+    assert_eq!(date("3 2026 10:00"), None);
 }
 
 fn mime_edges() {
@@ -552,7 +552,7 @@ fn msg() {
     assert_eq!(s(&mm.from), Some("Ann Müller <ann@example.org>"));
     assert_eq!(s(&mm.to), Some("Bob; Carol"));
     assert_eq!(s(&mm.cc), Some("Team"));
-    assert_eq!(mm.date, 1793293320);
+    assert_eq!(mm.date, Some(1793293320));
     assert!(!mm.encrypted);
     drop(mm);
     drop(ole);
@@ -657,7 +657,7 @@ fn tnef() {
     let m = tnef_read(&d, 1 << 20).unwrap();
     assert_eq!(s(&m.subject), Some("Café menu"));
     assert_eq!(s(&m.from), Some("Chef Léon <leon@example.org>"));
-    assert_eq!(m.date, 1793179800); // 2026-10-28 09:30
+    assert_eq!(m.date, Some(1793179800)); // 2026-10-28 09:30
     let att = mail_message_attachments(&m);
     assert_eq!(att.len(), 2);
     let (p0, p1) = (att[0], att[1]);

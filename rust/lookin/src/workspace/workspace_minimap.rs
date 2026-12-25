@@ -125,7 +125,7 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
     for i in 0..num {
         let ws = ws_at(app, i);
         let is_active = i == current;
-        let is_hover = i == hover;
+        let is_hover = Some(i) == hover;
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
         let by = start_y;
 
@@ -216,33 +216,30 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: i32) {
     // Draw the '+' Add Workspace button at the right end (Ubuntu style)
     if num < MAX_WS {
         let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        add_button::draw(cr, ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, hover == num);
+        add_button::draw(cr, ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, hover == Some(num));
     }
 }
 
-/// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', or -1
-fn ws_index_at_x(app: App, x: f64) -> i32 {
+/// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', if any
+fn ws_index_at_x(app: App, x: f64) -> Option<i32> {
     let (num, _) = counts(app);
     for i in 0..num {
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
         if x >= bx && x <= bx + WS_CELL_W as f64 {
-            return i;
+            return Some(i);
         }
     }
     if num < MAX_WS {
         let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
         if x >= ax && x <= ax + WS_ADD_W as f64 {
-            return num;
+            return Some(num);
         }
     }
-    -1
+    None
 }
 
 fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
-    let idx = ws_index_at_x(app, x);
-    if idx < 0 {
-        return;
-    }
+    let Some(idx) = ws_index_at_x(app, x) else { return };
     if idx == counts(app).0 {
         if button == BUTTON_PRIMARY {
             workspace_add(app);
@@ -258,8 +255,8 @@ fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
     }
 }
 
-/// The workspace under the pointer becomes idx (-1: none)
-fn set_hover(app: App, area: &gtk4::DrawingArea, idx: i32) {
+/// The workspace under the pointer becomes idx, if any
+fn set_hover(app: App, area: &gtk4::DrawingArea, idx: Option<i32>) {
     let v = view(app);
     if idx != v.hover.get() {
         v.hover.set(idx);
@@ -313,7 +310,7 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
     motion.connect_leave(glib::clone!(
         #[weak]
         area,
-        move |_| set_hover(app, &area, -1)
+        move |_| set_hover(app, &area, None)
     ));
     area.add_controller(motion);
 

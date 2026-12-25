@@ -126,17 +126,17 @@ fn prop_string(ole: &mut OleReader, prefix: &[u8], id: u16) -> Option<Vec<u8>> {
     s.map(|v| glib::strip(&v).to_vec()).filter(|v| !v.is_empty())
 }
 
-/// A PT_SYSTIME of the fixed property table, as Unix time; -1 when absent
-fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> i64 {
-    let Ok(d) = ole.read(&[prefix, b"__properties_version1.0"].concat(), PROP_MAX) else { return -1 };
-    let mut t = -1;
+/// A PT_SYSTIME of the fixed property table, as Unix time; None when absent
+fn prop_time(ole: &mut OleReader, prefix: &[u8], id: u32, header: usize) -> Option<i64> {
+    let Ok(d) = ole.read(&[prefix, b"__properties_version1.0"].concat(), PROP_MAX) else { return None };
+    let mut t = None;
     let mut p = header;
     while p + 16 <= d.len() {
         let tag = u32_at(&d, p);
         if tag & 0xFFFF == PT_SYSTIME && tag >> 16 == id {
             let ft = u32_at(&d, p + 8) as u64 | ((u32_at(&d, p + 12) as u64) << 32);
             if ft != 0 {
-                t = (ft / 10_000_000) as i64 - 11_644_473_600;
+                t = Some((ft / 10_000_000) as i64 - 11_644_473_600);
             }
             break;
         }
@@ -224,12 +224,8 @@ pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage
     replace(&mut m.from, from);
     replace(&mut m.to, prop_string(ole, b"", 0x0E04));
     replace(&mut m.cc, prop_string(ole, b"", 0x0E03));
-    let mut t = prop_time(ole, b"", 0x0039, 32);
-    if t < 0 {
-        t = prop_time(ole, b"", 0x0E06, 32);
-    }
-    if t >= 0 {
-        m.date = t;
+    if let Some(t) = prop_time(ole, b"", 0x0039, 32).or_else(|| prop_time(ole, b"", 0x0E06, 32)) {
+        m.date = Some(t);
     }
     m.encrypted =
         klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));

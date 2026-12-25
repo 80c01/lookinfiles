@@ -419,12 +419,12 @@ pub fn preview_doc_kept_top(buffer: &gtk4::TextBuffer) -> Option<(Vec<u8>, i32)>
     rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY).map(|k| (k.path.clone(), k.offset))
 }
 
-/// Offset kept by preview_doc_keep_top() for the slides of path, or -1
+/// Offset kept by preview_doc_keep_top() for the slides of path, if any
 /// (forgotten)
-fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> i32 {
+fn take_kept_top(buffer: &gtk4::TextBuffer, doc: &PreviewDoc, path: Option<&[u8]>) -> Option<i32> {
     take_rust_data::<_, KeptTop>(buffer, KEPT_TOP_KEY)
         .filter(|k| doc.paged && Some(k.path.as_slice()) == path)
-        .map_or(-1, |k| k.offset)
+        .map(|k| k.offset)
 }
 
 /// Show doc in view: path is the previewed file (relative links and
@@ -457,7 +457,7 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     if doc.scroll_to_end {
         buffer.place_cursor(&buffer.end_iter());
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 1.0);
-    } else if kept_top >= 0 {
+    } else if let Some(kept_top) = kept_top {
         // The slides drawn at another zoom: the slide that was at the top
         buffer.place_cursor(&buffer.iter_at_offset(kept_top));
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.0);

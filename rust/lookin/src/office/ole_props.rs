@@ -38,8 +38,8 @@ pub struct OleProperties {
     pub category: Option<Vec<u8>>,
     pub manager: Option<Vec<u8>>,
     pub company: Option<Vec<u8>>,
-    pub created: i64,
-    pub modified: i64,
+    pub created: Option<i64>,
+    pub modified: Option<i64>,
     pub pages: i32,
     pub words: i32,
     pub chars: i32,
@@ -62,8 +62,8 @@ impl Default for OleProperties {
             category: None,
             manager: None,
             company: None,
-            created: -1,
-            modified: -1,
+            created: None,
+            modified: None,
             pages: -1,
             words: -1,
             chars: -1,
@@ -162,18 +162,14 @@ fn set_string(field: &mut Option<Vec<u8>>, value: Option<Vec<u8>>) {
     }
 }
 
-/// FILETIME (100 ns since 1601) as Unix time; -1 when zero or absurd
-fn filetime(p: &[u8], i: usize) -> i64 {
+/// FILETIME (100 ns since 1601) as Unix time; None when zero or absurd
+fn filetime(p: &[u8], i: usize) -> Option<i64> {
     let ft = u32_at(p, i) as u64 | ((u32_at(p, i + 4) as u64) << 32);
     if ft == 0 {
-        return -1;
+        return None;
     }
     let t = (ft / 10_000_000) as i64 - 11_644_473_600;
-    if t > 0 && t < 32_503_680_000 {
-        t
-    } else {
-        -1
-    }
+    (t > 0 && t < 32_503_680_000).then_some(t)
 }
 
 /// The section at data[start..]; offsets are summed without wrapping (in C
@@ -330,10 +326,10 @@ pub fn ole_properties_card(doc: &mut DocWriter, p: &OleProperties) {
     text(tr("Company"), &p.company);
     text(tr("Keywords"), &p.keywords);
     text(tr("Comments"), &p.comments);
-    if let Some(t) = (p.created >= 0).then(|| format_time(p.created)).flatten() {
+    if let Some(t) = p.created.and_then(format_time) {
         field(doc, &tr("Created"), &t);
     }
-    if let Some(t) = (p.modified >= 0).then(|| format_time(p.modified)).flatten() {
+    if let Some(t) = p.modified.and_then(format_time) {
         field(doc, &tr("Modified"), &t);
     }
     if let Some(v) = &p.last_author {
@@ -387,7 +383,7 @@ pub fn ole_properties_subtitle(p: Option<&OleProperties>, kind: &[u8]) -> Vec<u8
             desc.extend_from_slice(sep);
             desc.extend(slides(p.slides));
         }
-        if let Some(mut t) = (p.modified >= 0).then(|| format_time(p.modified)).flatten() {
+        if let Some(mut t) = p.modified.and_then(format_time) {
             t.truncate(10); // the date is enough
             desc.extend_from_slice(sep);
             desc.extend(glib::printf_s(&tr("modified %s"), &t));

@@ -83,19 +83,19 @@ fn share_sets() {
 }
 
 fn width() {
-    assert_eq!(split_ratio_width(260, 1900, 0, 0), 260);
+    assert_eq!(split_ratio_width(260, 1900, 0, 0), Some(260));
     // Kept within the room, and the end side keeps its minimum
-    assert_eq!(split_ratio_width(2500, 1900, 0, 0), 1900);
-    assert_eq!(split_ratio_width(260, 400, 0, 200), 200);
-    assert_eq!(split_ratio_width(100, 900, 150, 0), 150);
-    assert_eq!(split_ratio_width(0, 1900, 0, 0), -1);
-    assert_eq!(split_ratio_width(260, 0, 0, 0), -1);
+    assert_eq!(split_ratio_width(2500, 1900, 0, 0), Some(1900));
+    assert_eq!(split_ratio_width(260, 400, 0, 200), Some(200));
+    assert_eq!(split_ratio_width(100, 900, 150, 0), Some(150));
+    assert_eq!(split_ratio_width(0, 1900, 0, 0), None);
+    assert_eq!(split_ratio_width(260, 0, 0, 0), None);
 }
 
 fn fit() {
-    assert_eq!(split_ratio_fit(260, 1920, 0.4), 260);
+    assert_eq!(split_ratio_fit(260, 1920, 0.4), Some(260));
     // A very long name: at most 40 % of the window
-    assert_eq!(split_ratio_fit(1500, 1920, 0.4), 768);
-    assert_eq!(split_ratio_fit(0, 1920, 0.4), -1);
-    assert_eq!(split_ratio_fit(260, 0, 0.4), -1);
+    assert_eq!(split_ratio_fit(1500, 1920, 0.4), Some(768));
+    assert_eq!(split_ratio_fit(0, 1920, 0.4), None);
+    assert_eq!(split_ratio_fit(260, 0, 0.4), None);
 }

@@ -147,7 +147,7 @@ fn column_index(r: &[u8]) -> Option<i32> {
     Some(col - 1)
 }
 
-/// The column index of a cell reference ("C12" -> 2), -1 when there is none
+/// The column index of a cell reference ("C12" -> 2), None when there is none
 pub fn spreadsheet_column_index(r: &[u8]) -> Option<i32> {
     column_index(glib::until_nul(r))
 }

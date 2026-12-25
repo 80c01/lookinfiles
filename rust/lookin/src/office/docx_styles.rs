@@ -709,18 +709,18 @@ struct NumParse<'a> {
     styles: Option<&'a DocxStyles>,
     /// key of the abstract being read
     abs: Option<i32>,
-    lvl: i32,
+    lvl: Option<usize>,
     cur_num: Option<i32>,
-    override_lvl: i32,
+    override_lvl: Option<usize>,
     in_ppr: bool,
     in_rpr: bool,
 }
 
-/// A level index of an attribute, -1 when absent or out of range
-fn level_attr(attrs: Attrs, key: &[u8]) -> i32 {
+/// A level index of an attribute, None when absent or out of range
+fn level_attr(attrs: Attrs, key: &[u8]) -> Option<usize> {
     match attr_number(attrs, key) {
-        Some(n) if n >= 0.0 && n < MAX_LEVELS as f64 => glib::c_int_of(n),
-        _ => -1,
+        Some(n) if n >= 0.0 && n < MAX_LEVELS as f64 => Some(n as usize),
+        _ => None,
     }
 }
 
@@ -731,7 +731,7 @@ impl MarkupHandler for NumParse<'_> {
         let number = |key: &[u8]| attr_number(attrs, key);
         if name == b"w:abstractNum" {
             np.abs = None;
-            np.lvl = -1;
+            np.lvl = None;
             if let Some(n) = number(b"w:abstractNumId") {
                 let key = glib::c_int_of(n).wrapping_add(1);
                 let levels = std::array::from_fn(|_| Level {
@@ -746,10 +746,9 @@ impl MarkupHandler for NumParse<'_> {
             }
         } else if np.abs.is_some() && name == b"w:lvl" {
             np.lvl = level_attr(attrs, b"w:ilvl");
-        } else if let (Some(key), true) = (np.abs, np.lvl >= 0) {
+        } else if let (Some(key), Some(lvl)) = (np.abs, np.lvl) {
             let fonts = fonts_of(np.styles);
-            let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels
-                [np.lvl as usize];
+            let l = &mut np.num.abstracts.get_mut(&key).expect("the current abstract is in the table").levels[lvl];
             if name == b"w:pPr" {
                 np.in_ppr = true;
             } else if name == b"w:rPr" {
@@ -775,8 +774,8 @@ impl MarkupHandler for NumParse<'_> {
                 n.abstract_id = glib::c_int_of(number(b"w:val").unwrap_or_default());
             } else if name == b"w:lvlOverride" {
                 np.override_lvl = level_attr(attrs, b"w:ilvl");
-            } else if np.override_lvl >= 0 && name == b"w:startOverride" && number(b"w:val").is_some() {
-                n.start_override[np.override_lvl as usize] = glib::c_int_of(number(b"w:val").unwrap_or_default());
+            } else if let (Some(lvl), b"w:startOverride", Some(start)) = (np.override_lvl, name, number(b"w:val")) {
+                n.start_override[lvl] = glib::c_int_of(start);
             }
         }
         MarkupFlow::Go
@@ -786,9 +785,9 @@ impl MarkupHandler for NumParse<'_> {
         let np = self;
         match name {
             b"w:abstractNum" => np.abs = None,
-            b"w:lvl" => np.lvl = -1,
+            b"w:lvl" => np.lvl = None,
             b"w:num" => np.cur_num = None,
-            b"w:lvlOverride" => np.override_lvl = -1,
+            b"w:lvlOverride" => np.override_lvl = None,
             b"w:pPr" => np.in_ppr = false,
             b"w:rPr" => np.in_rpr = false,
             _ => {}
@@ -806,9 +805,9 @@ pub fn docx_numbering_read(zip: &ZipReader, part: Option<&[u8]>, styles: Option<
             num: &mut num,
             styles,
             abs: None,
-            lvl: -1,
+            lvl: None,
             cur_num: None,
-            override_lvl: -1,
+            override_lvl: None,
             in_ppr: false,
             in_rpr: false,
         };

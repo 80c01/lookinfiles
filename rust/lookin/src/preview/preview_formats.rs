@@ -378,7 +378,7 @@ fn append_inner_content(
     content: &[u8],
     inner_name: Option<&[u8]>,
     outer_name: &[u8],
-    inner_size: i64,
+    inner_size: Option<i64>,
 ) {
     let len = content.len();
     doc.section(tr("Content").as_bytes());
@@ -399,11 +399,11 @@ fn append_inner_content(
         let inner_input = Input {
             path: None,
             name: &name,
-            size: inner_size,
+            size: inner_size.unwrap_or(-1),
             kind,
             head: &utf8[..utf8.len().min(SNIFF_BYTES)],
             text: Some(utf8),
-            text_truncated: inner_size > len as i64,
+            text_truncated: inner_size > Some(len as i64),
             page: 0,
             fold: None,
             table: None,
@@ -467,11 +467,10 @@ fn archive_fields(doc: &mut DocWriter, input: &Input, l: &ArchiveListing) {
     if l.single {
         let inner_name = l.inner_name.as_deref().map(glib::until_nul);
         doc.field(tr("Original name").as_bytes(), inner_name.unwrap_or_default());
-        if l.inner_size >= 0 {
-            let inner = format_size(l.inner_size as u64);
+        if let Some(size) = l.inner_size {
+            let inner = format_size(size as u64);
             doc.field(tr("Original size").as_bytes(), &inner);
-            let saved =
-                if input.size >= 0 { format_percent_saved(input.size as u64, l.inner_size as u64) } else { None };
+            let saved = if input.size >= 0 { format_percent_saved(input.size as u64, size as u64) } else { None };
             doc.field(tr("Compression").as_bytes(), saved.as_deref().unwrap_or_default());
         }
         append_inner_content(doc, &l.inner_head, inner_name, input.name, l.inner_size);

@@ -153,10 +153,10 @@ fn properties() {
     assert_eq!(utf8(&p.author), Some("Ann Smith"));
     assert_eq!(utf8(&p.last_author), Some("Bob"));
     assert_eq!(utf8(&p.app_name), Some("Microsoft Office Word"));
-    assert_eq!(p.modified, 1793361600);
+    assert_eq!(p.modified, Some(1793361600));
     assert_eq!(p.pages, 3);
     assert_eq!(p.words, 512);
-    assert_eq!(p.created, -1);
+    assert_eq!(p.created, None);
     let subtitle = ole_properties_subtitle(Some(p), b"Word 97-2003 document");
     assert_eq!(utf8(&subtitle), Some("Word 97-2003 document · Ann Smith · 3 pages · 512 words · modified 2026-10-30"));
     let mut doc = OwnedDoc::new();

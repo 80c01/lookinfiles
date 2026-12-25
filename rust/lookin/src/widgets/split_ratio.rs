@@ -61,11 +61,11 @@ pub fn split_ratio_position(max: i32, share: f64, min_start: i32, min_end: i32) 
     keep_minimums(exact(max, share), max, min_start, min_end)
 }
 
-pub fn split_ratio_width(width: i32, max: i32, min_start: i32, min_end: i32) -> i32 {
+pub fn split_ratio_width(width: i32, max: i32, min_start: i32, min_end: i32) -> Option<i32> {
     if width <= 0 || max <= 0 {
-        return -1;
+        return None;
     }
-    keep_minimums(width, max, min_start, min_end)
+    Some(keep_minimums(width, max, min_start, min_end))
 }
 
 pub fn split_ratio_reachable(max: i32, share: f64, min_start: i32, min_end: i32) -> bool {
@@ -107,11 +107,11 @@ pub fn split_ratio_expand(max: i32, before_share: f64, min_start: i32, min_end: 
     split_ratio_position(max, share, min_start, min_end)
 }
 
-pub fn split_ratio_fit(natural: i32, total: i32, max_share: f64) -> i32 {
+pub fn split_ratio_fit(natural: i32, total: i32, max_share: f64) -> Option<i32> {
     if natural <= 0 || total <= 0 {
-        return -1;
+        return None;
     }
-    natural.min(exact(total, max_share))
+    Some(natural.min(exact(total, max_share)))
 }
 
 #[cfg(test)]
@@ -122,7 +122,7 @@ mod tests {
     fn odd_inputs_do_not_panic() {
         assert_eq!(split_ratio_position(100, f64::NAN, 0, 0), 0);
         assert_eq!(split_ratio_position(10, 0.5, 8, 8), 5);
-        assert_eq!(split_ratio_width(50, 100, 80, 80), 50);
+        assert_eq!(split_ratio_width(50, 100, 80, 80), Some(50));
         assert_eq!(split_ratio_collapsed(i32::MIN, 100), SIDE_START);
         assert!(!split_ratio_matches(i32::MIN, i32::MAX, 1.0, 0, 0));
     }

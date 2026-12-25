@@ -30,7 +30,7 @@ struct Item {
     flagged: bool,
     from: Option<Vec<u8>>,
     subject: Option<Vec<u8>>,
-    date: i64,
+    date: Option<i64>,
 }
 
 /// g_build_filename() of a folder and a name
@@ -114,7 +114,7 @@ fn list_files(dir: &[u8], maildir_new: bool, mh: bool, out: &mut Vec<Item>) {
             flagged: false,
             from: None,
             subject: None,
-            date: -1,
+            date: None,
         };
         if !mh {
             // Maildir names start with the delivery time
@@ -156,7 +156,7 @@ fn read_headers(it: &mut Item) {
     let msg = mail_message_parse(&buf[..len], 0);
     it.from = msg.from;
     it.subject = msg.subject;
-    it.date = if msg.date >= 0 { msg.date } else { it.mtime };
+    it.date = msg.date.or(Some(it.mtime));
 }
 
 /// MH "unseen: 1-3 7" sequence marks
@@ -182,11 +182,8 @@ fn mh_unseen(path: &[u8], items: &mut [Item]) {
     }
 }
 
-fn format_date(t: i64) -> Vec<u8> {
-    if t < 0 {
-        return Vec::new();
-    }
-    glib::format_local_time(t, c"%Y-%m-%d %H:%M").unwrap_or_default()
+fn format_date(t: Option<i64>) -> Vec<u8> {
+    t.and_then(|t| glib::format_local_time(t, c"%Y-%m-%d %H:%M")).unwrap_or_default()
 }
 
 /// The table of the newest max_messages messages of a mail folder, None
@@ -229,7 +226,7 @@ pub fn mail_dir_preview(
         read_headers(it);
     }
     for it in items.iter_mut() {
-        it.mtime = it.date; // sort by the message dates read
+        it.mtime = it.date.unwrap_or(-1); // sort by the message dates read
     }
     items.sort_by_key(|x| x.mtime);
 

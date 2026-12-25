@@ -32,9 +32,9 @@ pub struct X509Info {
     pub issuer: Vec<u8>,
     /// "0A:FF..."
     pub serial: Vec<u8>,
-    /// Unix times, -1 when unknown
-    pub not_before: i64,
-    pub not_after: i64,
+    /// Unix times, None when unknown
+    pub not_before: Option<i64>,
+    pub not_after: Option<i64>,
     /// "RSA 2048 bits", "EC P-256"...
     pub key: Vec<u8>,
     pub signature: Vec<u8>,
@@ -203,19 +203,19 @@ fn parse_name(mut name: Der) -> (Vec<u8>, Option<Vec<u8>>) {
     (parts.join(&b", "[..]), cn)
 }
 
-fn parse_time(tag: u32, t: Der) -> i64 {
+fn parse_time(tag: u32, t: Der) -> Option<i64> {
     if t.0.len() >= 32 {
-        return -1;
+        return None;
     }
     let widths: &[usize] = match tag {
         TAG_UTC_TIME => &[2, 2, 2, 2, 2, 2],
         TAG_GENERALIZED_TIME => &[4, 2, 2, 2, 2, 2],
-        _ => return -1,
+        _ => return None,
     };
     // sscanf(): the seconds stay 0 when missing
     let mut v = glib::scan_ints(t.0, widths);
     if v.len() < 5 {
-        return -1;
+        return None;
     }
     v.resize(6, 0);
     let mut year = v[0];
@@ -223,8 +223,8 @@ fn parse_time(tag: u32, t: Der) -> i64 {
         year += if year < 50 { 2000 } else { 1900 };
     }
     match gtk4::glib::DateTime::from_utc(year, v[1], v[2], v[3], v[4], v[5] as f64) {
-        Ok(dt) => dt.to_unix(),
-        Err(_) => -1,
+        Ok(dt) => Some(dt.to_unix()),
+        Err(_) => None,
     }
 }
 
@@ -410,7 +410,7 @@ pub fn x509_parse(der: &[u8]) -> Option<X509Info> {
     let mut cert = all.expect(TAG_SEQUENCE)?;
     let mut tbs = cert.expect(TAG_SEQUENCE)?;
     let sig_alg = cert.expect(TAG_SEQUENCE)?;
-    let mut info = X509Info { is_ca: -1, version: 1, not_before: -1, not_after: -1, ..Default::default() };
+    let mut info = X509Info { is_ca: -1, version: 1, ..Default::default() };
     if let Some(mut version) = tbs.expect(0xa0) {
         if let Some(v) = version.expect(TAG_INTEGER).filter(|v| v.0.len() == 1) {
             info.version = v.0[0] as u32 + 1;
@@ -495,10 +495,8 @@ fn pem_blocks(text: &[u8]) -> Vec<PemBlock> {
 
 // --- Display ---
 
-fn format_date(t: i64) -> Vec<u8> {
-    if t < 0 {
-        return b"unknown".to_vec();
-    }
+fn format_date(t: Option<i64>) -> Vec<u8> {
+    let Some(t) = t else { return b"unknown".to_vec() };
     let date = gtk4::glib::DateTime::from_unix_utc(t).ok().and_then(|dt| dt.format("%Y-%m-%d %H:%M UTC").ok());
     date.map(|d| d.as_bytes().to_vec()).unwrap_or_default()
 }
@@ -522,14 +520,12 @@ fn printf_d(format: &CStr, n: i32) -> Vec<u8> {
 fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
     field(doc, &tr("Valid from"), Some(&format_date(info.not_before)));
     field(doc, &tr("Valid until"), Some(&format_date(info.not_after)));
-    if info.not_after < 0 {
-        return;
-    }
-    let days = (info.not_after - now) / 86400;
-    let (status, style) = if info.not_before > now {
+    let Some(not_after) = info.not_after else { return };
+    let days = (not_after - now) / 86400;
+    let (status, style) = if info.not_before.is_some_and(|t| t > now) {
         (tr("not valid yet").into_bytes(), PreviewStyle::Warning)
-    } else if info.not_after < now {
-        let ago = (now - info.not_after) / 86400;
+    } else if not_after < now {
+        let ago = (now - not_after) / 86400;
         let status = if ago == 0 {
             tr("expired today").into_bytes()
         } else {

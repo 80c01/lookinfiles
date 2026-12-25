@@ -62,8 +62,8 @@ pub struct ArchiveListing {
     pub single: bool,
     /// Its name in the gzip header
     pub inner_name: Option<Vec<u8>>,
-    /// Its size from the gzip trailer, -1 when unknown
-    pub inner_size: i64,
+    /// Its size from the gzip trailer, None when unknown
+    pub inner_size: Option<i64>,
     /// Its first decompressed bytes (INNER_HEAD at most)
     pub inner_head: Vec<u8>,
     /// The main attributes of a JAR manifest
@@ -173,7 +173,7 @@ impl ArchiveListing {
             incomplete: false,
             single: false,
             inner_name: None,
-            inner_size: -1,
+            inner_size: None,
             inner_head: Vec::new(),
             manifest: None,
         }
@@ -469,17 +469,17 @@ fn gzip_name(head: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Original size from the gzip trailer (modulo 4 GiB)
-fn gzip_size(file: &gio::FileInputStream) -> i64 {
+fn gzip_size(file: &gio::FileInputStream) -> Option<i64> {
     let mut tail = [0u8; 4];
     if file.seek(-4, SeekType::End, Cancellable::NONE).is_err() {
-        return -1;
+        return None;
     }
     let (ok, got, _) = read_all(file.upcast_ref(), &mut tail, None);
     if !ok || got != 4 {
-        return -1;
+        return None;
     }
     let _ = file.seek(0, SeekType::Set, Cancellable::NONE);
-    u32::from_le_bytes(tail) as i64
+    Some(u32::from_le_bytes(tail) as i64)
 }
 
 /// A gzip decompressing stream over file

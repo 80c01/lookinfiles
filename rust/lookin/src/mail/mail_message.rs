@@ -218,7 +218,7 @@ fn scan_int(s: &[u8]) -> Option<(i32, &[u8])> {
     Some((glib::atoi(&s[start..i]), &s[i..]))
 }
 
-fn parse_date(text: &[u8]) -> i64 {
+fn parse_date(text: &[u8]) -> Option<i64> {
     let (mut day, mut month, mut year, mut hh, mut mm, mut ss) = (-1, -1, -1, -1, -1, 0);
     let mut zone: i32 = 0;
     for t in text.split(|&c| c == b' ' || c == b'\t' || c == b',') {
@@ -271,16 +271,16 @@ fn parse_date(text: &[u8]) -> i64 {
         }
     }
     if day < 0 || month < 0 || year < 0 || hh < 0 || mm < 0 {
-        return -1;
+        return None;
     }
     match gtk4::glib::DateTime::from_utc(year, month, day, hh, mm, ss as f64) {
-        Ok(dt) => dt.to_unix() - zone as i64 * 60,
-        Err(_) => -1,
+        Ok(dt) => Some(dt.to_unix() - zone as i64 * 60),
+        Err(_) => None,
     }
 }
 
-/// A Date header as Unix time, -1 when it is not a date
-pub fn mail_parse_date(text: &[u8]) -> i64 {
+/// A Date header as Unix time, None when it is not a date
+pub fn mail_parse_date(text: &[u8]) -> Option<i64> {
     parse_date(glib::until_nul(text))
 }
 
@@ -540,7 +540,7 @@ fn parse_message(data: &[u8], max_part: usize, depth: i32, count: &mut u32) -> M
         cc: decoded(b"Cc"),
         subject: decoded(b"Subject"),
         date_raw: date.map(<[u8]>::to_vec),
-        date: date.map_or(-1, parse_date),
+        date: date.and_then(parse_date),
         message_id: header_in(&headers, b"Message-ID").map(<[u8]>::to_vec),
         ..MailMessage::default()
     };

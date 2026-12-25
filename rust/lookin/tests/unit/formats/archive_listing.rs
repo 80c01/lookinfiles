@@ -195,7 +195,7 @@ fn gzip_single() {
     let l = list(&path, 100);
     assert!(l.get().single);
     assert_eq!(s(l.get().inner_name.as_deref()), Some("notes.txt"));
-    assert_eq!(l.get().inner_size, text.len() as i64);
+    assert_eq!(l.get().inner_size, Some(text.len() as i64));
     assert_eq!(l.get().inner_head, text.as_bytes());
     std::fs::remove_file(&path).unwrap();
 }

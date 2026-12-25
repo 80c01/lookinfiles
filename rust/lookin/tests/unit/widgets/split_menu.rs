@@ -57,8 +57,8 @@ fn world(sides: i32, def: i32, fit: i32) -> World {
             paned.set_position(pos);
         })),
         shares: Some(Box::new(move |_| h3.shares.get())),
-        default_pos: Some(Box::new(move |_| h4.def.get())),
-        fit: Some(Box::new(move |_| h5.fit.get())),
+        default_pos: Some(Box::new(move |_| Some(h4.def.get()).filter(|&p| p >= 0))),
+        fit: Some(Box::new(move |_| Some(h5.fit.get()).filter(|&p| p >= 0))),
     };
     let menu = SplitMenu::new(hooks);
     let overlay = gtk4::Overlay::new();

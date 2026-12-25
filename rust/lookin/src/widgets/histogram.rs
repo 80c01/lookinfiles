@@ -46,8 +46,8 @@ struct Bin {
 struct Histogram {
     area: glib::WeakRef<gtk4::DrawingArea>,
     bins: Vec<Bin>,
-    /// Group under the pointer, -1: none
-    hover: i32,
+    /// Group under the pointer, if any
+    hover: Option<usize>,
     /// Group chosen, -1: none
     selected: i32,
     /// Group with the keyboard focus
@@ -165,7 +165,7 @@ fn draw(hg: &Histogram, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, wid
         let sx = slot * i as f64;
         let cx = sx + slot / 2.0;
         let chosen = i as i32 == hg.selected;
-        if chosen || i as i32 == hg.hover {
+        if chosen || Some(i) == hg.hover {
             set_color(cr, if chosen { PAL_BG_SELECTED } else { PAL_BG_HOVER }, 1.0);
             cr.rectangle(sx, LEGEND_H, slot, height as f64 - LEGEND_H);
             let _ = cr.fill();
@@ -196,16 +196,16 @@ fn draw(hg: &Histogram, area: &gtk4::DrawingArea, cr: &gtk4::cairo::Context, wid
     let _ = cr.fill();
 }
 
-/// The group at x, -1 if none
-fn bin_at(hg: &Histogram, area: &gtk4::DrawingArea, x: f64) -> i32 {
+/// The group at x, if any
+fn bin_at(hg: &Histogram, area: &gtk4::DrawingArea, x: f64) -> Option<usize> {
     let width = area.width();
     if hg.bins.is_empty() || width <= 0 || x < 0.0 || x >= width as f64 {
-        return -1;
+        return None;
     }
-    (x * hg.bins.len() as f64 / width as f64) as i32
+    Some((x * hg.bins.len() as f64 / width as f64) as usize)
 }
 
-fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: i32) {
+fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: Option<usize>) {
     if s.borrow().hover == bin {
         return;
     }
@@ -315,7 +315,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
     let s: Shared = Rc::new(RefCell::new(Histogram {
         area: area.downgrade(),
         bins: Vec::new(),
-        hover: -1,
+        hover: None,
         selected: -1,
         cursor: 0,
         activate: None,
@@ -334,16 +334,13 @@ pub fn chart_new() -> gtk4::DrawingArea {
             let area = area.downcast_ref::<gtk4::DrawingArea>().unwrap();
             let hg = s.borrow();
             let bin = if keyboard {
-                hg.cursor
+                usize::try_from(hg.cursor).ok()
             } else if y as f64 >= LEGEND_H {
                 bin_at(&hg, area, x as f64)
             } else {
-                -1
+                None
             };
-            if bin < 0 || bin as usize >= hg.bins.len() {
-                return false;
-            }
-            let Some(tip) = &hg.bins[bin as usize].tip else { return false };
+            let Some(tip) = bin.and_then(|bin| hg.bins.get(bin)?.tip.as_ref()) else { return false };
             tooltip.set_text(Some(&tip.to_string_lossy()));
             true
         });
@@ -353,7 +350,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         motion.connect_motion(move |_, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { -1 };
+            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
             set_hover(&s, &area, bin);
         });
     }
@@ -361,7 +358,7 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         motion.connect_leave(move |_| {
             if let Some(area) = weak.upgrade() {
-                set_hover(&s, &area, -1);
+                set_hover(&s, &area, None);
             }
         });
     }
@@ -372,13 +369,11 @@ pub fn chart_new() -> gtk4::DrawingArea {
         let (s, weak) = (s.clone(), area.downgrade());
         click.connect_pressed(move |gesture, _, x, y| {
             let Some(area) = weak.upgrade() else { return };
-            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { -1 };
-            if s.borrow().activate.is_none() || bin < 0 {
-                return;
-            }
+            let bin = if y >= LEGEND_H { bin_at(&s.borrow(), &area, x) } else { None };
+            let Some(bin) = bin.filter(|_| s.borrow().activate.is_some()) else { return };
             gesture.set_state(gtk4::EventSequenceState::Claimed);
             area.grab_focus();
-            activate_bin(&s, bin);
+            activate_bin(&s, bin as i32);
         });
     }
     area.add_controller(click);
@@ -474,7 +469,7 @@ pub fn histogram_show(chart: &gtk4::Widget, groups: Vec<HistogramGroup>) {
         let n = groups.len() as i32;
         hg.bins =
             groups.into_iter().map(|g| Bin { label: g.label, tip: g.tip, count: g.count, size: g.size }).collect();
-        hg.hover = -1;
+        hg.hover = None;
         if hg.selected >= n {
             hg.selected = -1;
         }

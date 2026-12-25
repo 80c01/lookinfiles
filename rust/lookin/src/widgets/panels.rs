@@ -437,19 +437,16 @@ fn split_menu_shares(paned: &gtk4::Paned, app: App) -> Shares {
 
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
-fn split_menu_fit(paned: &gtk4::Paned, app: App) -> i32 {
+fn split_menu_fit(paned: &gtk4::Paned, app: App) -> Option<i32> {
     if !is_paned_of(&app.main_paned, paned) {
-        return -1;
+        return None;
     }
     split_ratio_fit(explorer_natural_width(app), workspace_width(app), SIDE_MAX_SHARE)
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
-fn split_menu_default(paned: &gtk4::Paned, app: App) -> i32 {
-    if !is_paned_of(&app.main_paned, paned) {
-        return -1;
-    }
-    explorer_default_width(app)
+fn split_menu_default(paned: &gtk4::Paned, app: App) -> Option<i32> {
+    is_paned_of(&app.main_paned, paned).then(|| explorer_default_width(app))
 }
 
 fn split_menu_apply(paned: &gtk4::Paned, pos: i32, app: App) {

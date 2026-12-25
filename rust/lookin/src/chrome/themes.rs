@@ -69,7 +69,7 @@ struct Current {
     name: Option<CString>,
     dark: bool,
     path: Option<CString>,
-    mtime: i64,
+    mtime: Option<i64>,
     family: [String; FONT_COUNT],
     size: [i32; FONT_COUNT],
 }
@@ -80,7 +80,7 @@ thread_local! {
             name: None,
             dark: true,
             path: None,
-            mtime: -1,
+            mtime: None,
             family: [String::new(), String::new()],
             size: [0, 0],
         })
@@ -124,14 +124,13 @@ fn printerr(text: &str) {
     glib::g_printerr!("{}", text);
 }
 
-/// Modification time of a file, -1 without one
-fn file_mtime(path: Option<&CStr>) -> i64 {
-    let Some(path) = path else { return -1 };
-    std::fs::metadata(crate::glib::path_from_bytes(path.to_bytes()))
+/// Modification time of a file, None without one
+fn file_mtime(path: Option<&CStr>) -> Option<i64> {
+    std::fs::metadata(crate::glib::path_from_bytes(path?.to_bytes()))
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(-1, |d| d.as_secs() as i64)
+        .map(|d| d.as_secs() as i64)
 }
 
 fn themes_current_name_c() -> CString {

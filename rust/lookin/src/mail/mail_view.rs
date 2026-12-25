@@ -45,8 +45,8 @@ pub struct MailMessage {
     pub cc: Option<Vec<u8>>,
     pub subject: Option<Vec<u8>>,
     pub date_raw: Option<Vec<u8>>,
-    /// Unix time, -1 when unknown
-    pub date: i64,
+    /// Unix time, None when unknown
+    pub date: Option<i64>,
     pub message_id: Option<Vec<u8>>,
     pub encrypted: bool,
     pub root: MailPart,
@@ -55,11 +55,8 @@ pub struct MailMessage {
 }
 
 /// A date as "2026-11-02 08:00" in local time; None when unknown
-pub fn mail_view_format_date(t: i64) -> Option<Vec<u8>> {
-    if t < 0 {
-        return None;
-    }
-    glib::format_local_time(t, c"%Y-%m-%d %H:%M")
+pub fn mail_view_format_date(t: Option<i64>) -> Option<Vec<u8>> {
+    glib::format_local_time(t?, c"%Y-%m-%d %H:%M")
 }
 
 fn attachment_label(p: &MailPart) -> Vec<u8> {

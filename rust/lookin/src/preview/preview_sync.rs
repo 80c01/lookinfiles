@@ -37,7 +37,7 @@ struct PreviewSync {
     keep: Cell<bool>,
     /// The place below is kept for the next preview of path
     restore: Cell<bool>,
-    /// Source line at the top of the view, or -1
+    /// Source line at the top of the view, if any
     restore_line: Cell<Option<i32>>,
     /// Else the offset at the top
     restore_offset: Cell<i32>,

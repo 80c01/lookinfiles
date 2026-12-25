@@ -89,7 +89,7 @@ pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 /// layout being applied after a switch (in the application's Ext)
 pub(crate) struct WorkspaceView {
     pub(crate) minimap: glib::WeakRef<gtk4::Widget>, // top-bar minimap (create_workspace_minimap()), or none
-    pub(crate) hover: Cell<i32>,                     // workspace under the pointer in the minimap, -1: none
+    pub(crate) hover: Cell<Option<i32>>,             // workspace under the pointer in the minimap, if any
     tick_id: Cell<Option<gtk4::TickCallbackId>>,     // tick callback applying split positions
     apply_frames: Cell<i32>,                         // frames since the positions started to be applied
     retry_count: Cell<i32>,                          // waits for the widgets to be allocated
@@ -99,7 +99,7 @@ impl Default for WorkspaceView {
     fn default() -> Self {
         WorkspaceView {
             minimap: glib::WeakRef::new(),
-            hover: Cell::new(-1),
+            hover: Cell::new(None),
             tick_id: Cell::new(None),
             apply_frames: Cell::new(0),
             retry_count: Cell::new(0),
@@ -189,7 +189,7 @@ pub fn workspaces_init(app: App) {
     let v = view_get(app);
     app.num_workspaces.set(1);
     app.current_ws.set(0);
-    v.hover.set(-1);
+    v.hover.set(None);
     app.switching_ws.set(false);
     app_layout_release(app);
     app.dir_scan_pending.set(false);

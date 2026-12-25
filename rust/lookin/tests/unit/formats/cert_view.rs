@@ -43,7 +43,7 @@ fn parse_der() {
     assert_eq!(s(&info.alt_names[0]), "DNS:lookin.example");
     assert_eq!(s(&info.alt_names[2]), "IP:192.0.2.10");
     assert_eq!(info.ext_key_usage.as_deref(), Some(&b"TLS Web Server Authentication"[..]));
-    assert_eq!(info.not_after - info.not_before, 3650 * 86400);
+    assert_eq!(info.not_after.unwrap() - info.not_before.unwrap(), 3650 * 86400);
     assert_eq!(info.sha256.len(), 32 * 3 - 1);
     assert_eq!(info.sha1.len(), 20 * 3 - 1);
     // Truncated: not a certificate
@@ -56,9 +56,9 @@ fn pem_and_der_display() {
     let info = x509_parse(&der).expect("a certificate");
 
     let mut a = Doc::new();
-    assert!(append(&mut a, &pem, info.not_before + 86400).is_ok());
+    assert!(append(&mut a, &pem, info.not_before.unwrap() + 86400).is_ok());
     let mut b = Doc::new();
-    assert!(append(&mut b, &der, info.not_before + 86400).is_ok());
+    assert!(append(&mut b, &der, info.not_before.unwrap() + 86400).is_ok());
     assert_eq!(a.text(), b.text());
     assert!(a.text().contains("Subject        CN=lookin.example"));
     assert!(a.text().contains("(self-signed)"));
@@ -66,10 +66,10 @@ fn pem_and_der_display() {
     assert!(a.text().contains("Alt names      DNS:lookin.example\n               DNS:www.lookin.example"));
 
     let mut expired = Doc::new();
-    let _ = append(&mut expired, &pem, info.not_after + 3 * 86400);
+    let _ = append(&mut expired, &pem, info.not_after.unwrap() + 3 * 86400);
     assert!(expired.text().contains("expired 3 days ago"));
     let mut soon = Doc::new();
-    let _ = append(&mut soon, &pem, info.not_after - 10 * 86400 - 60);
+    let _ = append(&mut soon, &pem, info.not_after.unwrap() - 10 * 86400 - 60);
     assert!(soon.text().contains("valid, expires in 10 days"));
 }
 

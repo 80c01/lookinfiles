@@ -138,7 +138,7 @@ fn assert_selection(f: &Fixture, from: i32, to: i32) {
     assert_eq!(selection(f).unwrap_or((cursor, cursor)), (from, to));
 }
 
-fn ci_find(hay: &str, needle: &str, start: i32) -> i32 {
+fn ci_find(hay: &str, needle: &str, start: i32) -> Option<i32> {
     utf8_ci_find_from(hay.as_bytes(), needle.as_bytes(), start)
 }
 
@@ -152,17 +152,17 @@ fn set_mode(f: &Fixture, mode: EditorMode) {
 }
 
 fn find_from() {
-    assert_eq!(ci_find("Hello World", "WORLD", 0), 6);
-    assert_eq!(ci_find("Hello World", "o", 5), 7);
-    assert_eq!(ci_find("Hello World", "o", 8), -1);
-    assert_eq!(ci_find("Café CAFÉ", "café", 1), 5); // offsets in characters
-    assert_eq!(ci_find("abc", "", 0), -1);
-    assert_eq!(ci_find("", "a", 0), -1);
-    assert_eq!(ci_find("abc", "abcd", 0), -1);
-    assert_eq!(ci_find("abc", "c", -1), -1);
-    assert_eq!(ci_find("abc", "c", 2), 2);
-    assert_eq!(ci_find("aab", "ab", 0), 1);
-    assert_eq!(ci_find("STRASSE", "straße", 0), -1); // by characters, not casefold
+    assert_eq!(ci_find("Hello World", "WORLD", 0), Some(6));
+    assert_eq!(ci_find("Hello World", "o", 5), Some(7));
+    assert_eq!(ci_find("Hello World", "o", 8), None);
+    assert_eq!(ci_find("Café CAFÉ", "café", 1), Some(5)); // offsets in characters
+    assert_eq!(ci_find("abc", "", 0), None);
+    assert_eq!(ci_find("", "a", 0), None);
+    assert_eq!(ci_find("abc", "abcd", 0), None);
+    assert_eq!(ci_find("abc", "c", -1), None);
+    assert_eq!(ci_find("abc", "c", 2), Some(2));
+    assert_eq!(ci_find("aab", "ab", 0), Some(1));
+    assert_eq!(ci_find("STRASSE", "straße", 0), None); // by characters, not casefold
 }
 
 fn explorer_notepad() {

@@ -202,13 +202,9 @@ fn prop_string(props: &[Prop], id: u16, charset: &[u8]) -> Option<Vec<u8>> {
     s.map(|v| glib::strip(&v).to_vec()).filter(|v| !v.is_empty())
 }
 
-fn filetime(d: &[u8]) -> i64 {
+fn filetime(d: &[u8]) -> Option<i64> {
     let ft = u32_at(d, 0) as u64 | ((u32_at(d, 4) as u64) << 32);
-    if ft != 0 {
-        (ft / 10_000_000) as i64 - 11_644_473_600
-    } else {
-        -1
-    }
+    (ft != 0).then(|| (ft / 10_000_000) as i64 - 11_644_473_600)
 }
 
 // --- Attributes ---
@@ -222,12 +218,12 @@ struct Attachment<'a> {
 }
 
 /// attDateSent: year, month, day, hour, minute, second, weekday
-fn dtr_time(d: &[u8]) -> i64 {
+fn dtr_time(d: &[u8]) -> Option<i64> {
     if d.len() < 12 {
-        return -1;
+        return None;
     }
     let f = |i| u16_at(d, i) as i32;
-    gtk4::glib::DateTime::from_utc(f(0), f(2), f(4), f(6), f(8), f(10) as f64).map_or(-1, |dt| dt.to_unix())
+    gtk4::glib::DateTime::from_utc(f(0), f(2), f(4), f(6), f(8), f(10) as f64).ok().map(|dt| dt.to_unix())
 }
 
 /// attFrom: a TRP (id, sizes) then the display name and the address
@@ -280,7 +276,7 @@ pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, Vec<u
     let len = data.len();
     let mut charset: Vec<u8> = b"windows-1252".to_vec();
     let (mut subject, mut from, mut klass, mut body) = (None, None, None, None);
-    let mut date = -1;
+    let mut date = None;
     let mut message_props: Option<Vec<Prop>> = None;
     let mut attachments: Vec<Attachment> = Vec::new();
     let mut p = 6;

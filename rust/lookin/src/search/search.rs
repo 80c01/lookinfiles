@@ -58,9 +58,9 @@ struct Search {
     term: RefCell<String>,                       // text of the open or last search, empty if none
     in_viewer: Cell<bool>,                       // '/' opened from the viewer, not the list
     backward: Cell<bool>,                        // bar opened backward (Emacs C-r)
-    origin_row: Cell<i32>,                       // explorer row position when the bar opened (C-g goes back)
+    origin_row: Cell<Option<i32>>,               // explorer row position when the bar opened (C-g goes back)
     origin_scroll: Cell<f64>,                    // viewer scroll when the bar opened
-    viewer_match: Cell<i32>,                     // last viewer match (char offset), -1 = none
+    viewer_match: Cell<Option<i32>>,             // last viewer match (char offset)
     viewer_match_len: Cell<i32>,                 // its length in characters
     pages: RefCell<Option<Weak<dyn PagesSearch>>>, // searched instead of the text while alive
 }
@@ -94,10 +94,10 @@ fn visible_row(app: App, position: u32) -> Option<RowObj> {
     tree_nav_tree(app)?.visible_row(position)
 }
 
-/// The position of the selected row among the visible ones, -1 if none
-fn selected_position(app: App) -> i32 {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return -1 };
-    tree.position(&row).map_or(-1, |p| p as i32)
+/// The position of the selected row among the visible ones, if any
+fn selected_position(app: App) -> Option<i32> {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return None };
+    tree.position(&row).map(|p| p as i32)
 }
 
 /// The text of the preview, or None
@@ -118,9 +118,9 @@ pub fn search_init(app: App) {
         term: RefCell::new(String::new()),
         in_viewer: Cell::new(false),
         backward: Cell::new(false),
-        origin_row: Cell::new(0),
+        origin_row: Cell::new(None),
         origin_scroll: Cell::new(0.0),
-        viewer_match: Cell::new(-1),
+        viewer_match: Cell::new(None),
         viewer_match_len: Cell::new(0),
         pages: RefCell::new(None),
     });
@@ -136,7 +136,7 @@ pub fn search_free(app: App) {
 /// The preview shows something else: the next search starts from the top
 pub fn search_forget_viewer_match(app: App) {
     if let Some(s) = search_of(app) {
-        s.viewer_match.set(-1);
+        s.viewer_match.set(None);
     }
 }
 
@@ -242,10 +242,10 @@ fn fold_chars(bytes: &[u8]) -> Vec<u32> {
     cv
 }
 
-fn folded_find_from(hcv: &[u32], ncv: &[u32], start: i32) -> i32 {
+fn folded_find_from(hcv: &[u32], ncv: &[u32], start: i32) -> Option<i32> {
     let (hlen, nlen) = (hcv.len() as i32, ncv.len() as i32);
     if nlen == 0 || hlen == 0 || nlen > hlen || start < 0 {
-        return -1;
+        return None;
     }
     let mut k = start;
     while k <= hlen - nlen {
@@ -255,16 +255,16 @@ fn folded_find_from(hcv: &[u32], ncv: &[u32], start: i32) -> i32 {
                 j += 1;
             }
             if j == nlen {
-                return k;
+                return Some(k);
             }
         }
         k += 1;
     }
-    -1
+    None
 }
 
 /// Case-insensitive search (char-wise folding) from a char-offset anchor
-pub fn utf8_ci_find_from(hay: &[u8], needle: &[u8], start: i32) -> i32 {
+pub fn utf8_ci_find_from(hay: &[u8], needle: &[u8], start: i32) -> Option<i32> {
     let hcv = fold_chars(crate::glib::until_nul(hay));
     let ncv = fold_chars(crate::glib::until_nul(needle));
     folded_find_from(&hcv, &ncv, start)
@@ -457,13 +457,14 @@ fn explorer_search(app: App, direction: i32) -> SearchResult {
     if n == 0 {
         return SearchResult::Failed;
     }
-    let cur = selected_position(app);
+    let selected = selected_position(app);
+    let cur = selected.unwrap_or(-1);
     for k in 1..=n {
         let idx = if direction > 0 { ((cur + k) % n + n) % n } else { ((cur - k) % n + n) % n };
         let row = visible_row(app, idx as u32);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
             tree_nav_select(app, &row);
-            let wrapped = cur >= 0 && if direction > 0 { idx <= cur } else { idx >= cur };
+            let wrapped = selected.is_some() && if direction > 0 { idx <= cur } else { idx >= cur };
             return if wrapped { SearchResult::Wrapped } else { SearchResult::Found };
         }
     }
@@ -488,16 +489,16 @@ pub fn do_search(app: App, direction: i32) {
 // ---------------------------------------------------------------------------
 
 /// Matches in the text (capped), and the 1-based index of the one at match
-fn count_matches(hcv: &[u32], ncv: &[u32], match_: i32, index: &mut i32) -> i32 {
+fn count_matches(hcv: &[u32], ncv: &[u32], match_: Option<i32>, index: &mut i32) -> i32 {
     let mut total = 0;
     *index = 0;
-    let mut m = folded_find_from(hcv, ncv, 0);
-    while m >= 0 && total < SEARCH_MAX_COUNT {
+    let mut next = folded_find_from(hcv, ncv, 0);
+    while let Some(m) = next.filter(|_| total < SEARCH_MAX_COUNT) {
         total += 1;
-        if m == match_ {
+        if next == match_ {
             *index = total;
         }
-        m = folded_find_from(hcv, ncv, m + 1);
+        next = folded_find_from(hcv, ncv, m + 1);
     }
     total
 }
@@ -532,18 +533,18 @@ fn viewer_tag_range(buf: &gtk4::TextBuffer, tag: &gtk4::TextTag, offset: i32, le
     buf.apply_tag(tag, &s, &e);
 }
 
-fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: i32) {
+fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: Option<i32>) {
     let all = viewer_tag(buf, VIEWER_MATCH_TAG, c"@editor_match");
     let current = viewer_tag(buf, VIEWER_CURRENT_TAG, c"@editor_match_current");
     let nlen = ncv.len() as i32;
     let mut count = 0;
-    let mut m = folded_find_from(hcv, ncv, 0);
-    while m >= 0 && count < VIEWER_MAX_TAGGED {
+    let mut next = folded_find_from(hcv, ncv, 0);
+    while let Some(m) = next.filter(|_| count < VIEWER_MAX_TAGGED) {
         viewer_tag_range(buf, &all, m, nlen);
         count += 1;
-        m = folded_find_from(hcv, ncv, m + nlen);
+        next = folded_find_from(hcv, ncv, m + nlen);
     }
-    if match_ >= 0 {
+    if let Some(match_) = match_ {
         viewer_tag_range(buf, &current, match_, nlen);
     }
 }
@@ -571,31 +572,30 @@ pub fn do_viewer_search(app: App, direction: i32) {
     drop(text);
     let ncv = fold_chars(s.term.borrow().as_bytes());
     let (hlen, nlen) = (hcv.len() as i32, ncv.len() as i32);
-    let vm = s.viewer_match.get();
-    let anchor = if vm >= 0 && vm < hlen { vm } else { -1 };
+    let anchor = s.viewer_match.get().filter(|&m| m < hlen);
 
-    let mut match_ = -1;
+    let mut match_ = None;
     let mut wrapped = false;
     if direction > 0 {
-        let from = if anchor >= 0 { anchor + 1 } else { 0 };
+        let from = anchor.map_or(0, |a| a + 1);
         match_ = folded_find_from(&hcv, &ncv, from);
-        if match_ < 0 && from > 0 {
+        if match_.is_none() && from > 0 {
             match_ = folded_find_from(&hcv, &ncv, 0);
-            wrapped = match_ >= 0;
+            wrapped = match_.is_some();
         }
     } else {
         // Last match before the anchor, else the last one of the text
-        let limit = if anchor >= 0 { anchor } else { hlen };
-        let mut last = -1;
-        let mut m = folded_find_from(&hcv, &ncv, 0);
-        while m >= 0 {
+        let limit = anchor.unwrap_or(hlen);
+        let mut last = None;
+        let mut next = folded_find_from(&hcv, &ncv, 0);
+        while let Some(m) = next {
             if m < limit {
-                match_ = m;
+                match_ = next;
             }
-            last = m;
-            m = folded_find_from(&hcv, &ncv, m + 1);
+            last = next;
+            next = folded_find_from(&hcv, &ncv, m + 1);
         }
-        if match_ < 0 && anchor >= 0 && last >= 0 {
+        if match_.is_none() && anchor.is_some() && last.is_some() {
             match_ = last;
             wrapped = true;
         }
@@ -608,9 +608,9 @@ pub fn do_viewer_search(app: App, direction: i32) {
     if tagged {
         viewer_tag_matches(&buf, &hcv, &ncv, match_);
     }
-    if match_ >= 0 {
-        let mut ms = buf.iter_at_offset(match_);
-        let me = buf.iter_at_offset(match_ + nlen);
+    if let Some(m) = match_ {
+        let mut ms = buf.iter_at_offset(m);
+        let me = buf.iter_at_offset(m + nlen);
         buf.select_range(&ms, if tagged { &ms } else { &me });
         s.viewer_match_len.set(nlen);
         if let Some(view) = text_view(app) {
@@ -622,7 +622,7 @@ pub fn do_viewer_search(app: App, direction: i32) {
         if nav_style(app) == NavStyle::Emacs {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
-        let result = if match_ < 0 {
+        let result = if match_.is_none() {
             SearchResult::Failed
         } else if wrapped {
             SearchResult::Wrapped
@@ -673,7 +673,7 @@ pub fn hide_search(app: App) {
         viewer_clear_tags(&buf);
         // Select the match the bar left (cancel_search resets it)
         let (m, len) = (s.viewer_match.get(), s.viewer_match_len.get());
-        if m >= 0 && m + len <= buf.end_iter().offset() {
+        if let Some(m) = m.filter(|m| m + len <= buf.end_iter().offset()) {
             buf.select_range(&buf.iter_at_offset(m), &buf.iter_at_offset(m + len));
         }
     }
@@ -725,13 +725,11 @@ fn cancel_search(app: App) {
         if let Some(vadj) = viewer_vadj(app) {
             vadj.set_value(s.origin_scroll.get());
         }
-        s.viewer_match.set(-1);
+        s.viewer_match.set(None);
     } else {
-        let origin = s.origin_row.get();
-        if origin >= 0 && (origin as u32) < n_visible(app) {
-            if let Some(row) = visible_row(app, origin as u32) {
-                tree_nav_select(app, &row);
-            }
+        let origin = s.origin_row.get().map(|origin| origin as u32).filter(|&origin| origin < n_visible(app));
+        if let Some(row) = origin.and_then(|origin| visible_row(app, origin)) {
+            tree_nav_select(app, &row);
         }
     }
     hide_search(app);
