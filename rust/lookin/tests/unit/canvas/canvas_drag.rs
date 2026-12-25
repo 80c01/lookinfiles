@@ -6,13 +6,13 @@
 //! pointer kept; files dropped. The controllers' signals are emitted (the
 //! drag's moves are relative to its start).
 
-use crate::support::canvas_page_test::{item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, page_test_surface, PageTest};
+use crate::support::canvas_page_test::{item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, PageTest};
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, Suite};
-use glib::gobject_ffi as gobject;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::gui::{self, controllers, emit, file_list};
+use crate::support::{setenv, Suite};
+use gtk4::glib::BoxedValue;
 use gtk4::prelude::*;
+use gtk4::{DropTarget, EventController, EventControllerMotion, GestureClick, GestureDrag, PropagationPhase, Widget};
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_drag::canvas_drag_remove_point;
 use lookin::canvas::canvas_draw::canvas_draw_get_points;
@@ -20,7 +20,6 @@ use lookin::canvas::canvas_item::{canvas_item_handle_side, canvas_item_is_grip, 
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -42,64 +41,38 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn controller(t: &PageTest, ty: glib::ffi::GType, button: u32) -> *mut gobject::GObject {
-    let mut found: *mut gobject::GObject = null_mut();
-    // SAFETY: the surface's controllers
-    unsafe {
-        let list = g::gtk_widget_observe_controllers(page_test_surface(t));
-        let mut i = 0;
-        while i < gtk4::gio::ffi::g_list_model_get_n_items(list) && found.is_null() {
-            let c = gtk4::gio::ffi::g_list_model_get_item(list, i) as *mut gobject::GObject;
-            if gobject::g_type_check_instance_is_a(c.cast(), ty) != 0
-                && (gobject::g_type_check_instance_is_a(c.cast(), g::gtk_gesture_single_get_type()) == 0
-                    || g::gtk_gesture_single_get_button(c.cast()) == button)
-            {
-                found = c;
-            }
-            gobject::g_object_unref(c);
-            i += 1;
-        }
-        gobject::g_object_unref(list.cast());
-    }
-    assert!(!found.is_null());
-    found
+fn controller<T: IsA<EventController> + IsA<gtk4::glib::Object>>(t: &PageTest, ok: impl Fn(&T) -> bool) -> T {
+    controllers::<T>(t.page.surface()).into_iter().find(ok).expect("a controller")
 }
 
 const PRIMARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as u32;
 
-fn drag_gesture(t: &PageTest) -> *mut gobject::GObject {
-    // SAFETY: a type getter
-    controller(t, unsafe { g::gtk_gesture_drag_get_type() }, PRIMARY)
+fn drag_gesture(t: &PageTest) -> GestureDrag {
+    controller(t, |c: &GestureDrag| c.button() == PRIMARY)
 }
 
-fn emit2(o: *mut gobject::GObject, signal: &str, a: f64, b: f64) {
-    let s = cstr(signal);
-    // SAFETY: a signal taking two doubles
-    unsafe { gobject::g_signal_emit_by_name(o, s.as_ptr(), a, b) };
+fn emit2(o: &impl IsA<EventController>, signal: &str, a: f64, b: f64) {
+    o.as_ref().emit_by_name::<()>(signal, &[&a, &b]);
 }
 
 fn begin(t: &PageTest, x: f64, y: f64) {
-    emit2(drag_gesture(t), "drag-begin", x, y);
+    emit2(&drag_gesture(t), "drag-begin", x, y);
 }
 
 fn update(t: &PageTest, dx: f64, dy: f64) {
-    emit2(drag_gesture(t), "drag-update", dx, dy);
+    emit2(&drag_gesture(t), "drag-update", dx, dy);
 }
 
 fn end(t: &PageTest, dx: f64, dy: f64) {
-    emit2(drag_gesture(t), "drag-end", dx, dy);
+    emit2(&drag_gesture(t), "drag-end", dx, dy);
     page_test_run(20);
 }
 
 fn pressed(t: &PageTest, n: c_int, x: f64, y: f64) {
     // The click gesture of the drag (button 1), not the menu's
-    // SAFETY: a type getter; the gesture's "pressed" takes (int, double,
-    // double)
-    unsafe {
-        let click = controller(t, g::gtk_gesture_click_get_type(), PRIMARY);
-        assert_eq!(g::gtk_event_controller_get_propagation_phase(click.cast()), g::GTK_PHASE_CAPTURE);
-        gobject::g_signal_emit_by_name(click, c"pressed".as_ptr(), n, x, y);
-    }
+    let click = controller(t, |c: &GestureClick| c.button() == PRIMARY);
+    assert_eq!(click.propagation_phase(), PropagationPhase::Capture);
+    gui::press(&click, n, x, y);
     page_test_run(20);
 }
 
@@ -176,9 +149,8 @@ fn select_only(p: &CanvasPage, it: &CanvasItemRef) {
     canvas_item_select(it);
 }
 
-fn focus(t: &PageTest) -> *mut GtkWidget {
-    // SAFETY: the test's window
-    unsafe { g::gtk_root_get_focus(t.win.cast()) }
+fn focus(t: &PageTest) -> Option<Widget> {
+    gui::focus(&t.win)
 }
 
 fn points(it: &CanvasItemRef) -> Vec<CanvasPoint> {
@@ -529,86 +501,69 @@ fn points_and_turn() {
     page_test_close(t);
 }
 
-unsafe extern "C" fn unref(o: glib::ffi::gpointer) {
-    gobject::g_object_unref(o.cast());
-}
-
 fn page_clicks() {
     if no_display() {
         return;
     }
     let t = open_page();
     let p: &CanvasPage = &t.page;
-    // SAFETY: the test's page and its items; the value and file list made
-    // and freed here
-    unsafe {
-        // A press on the empty page: a band may follow
-        canvas_item_select(&item(&t, 0));
-        pressed(&t, 1, 300.0, 30.0);
-        let sel = canvas_page_selected(p);
-        assert!(sel.is_empty());
-        begin(&t, 300.0, 30.0);
-        assert!(p.drag.borrow().band_pending);
-        assert_eq!(p.drag.borrow().band_x0, 300.0);
-        end(&t, 0.0, 0.0);
-        assert!(!p.drag.borrow().band_pending);
-        assert!(p.drag.borrow().band.is_none());
-        // A double click: a new text box there
-        let n = n_items(&t);
-        pressed(&t, 2, 310.0, 40.0);
-        assert!(p.drag.borrow().press_taken);
-        assert_eq!(n_items(&t), n + 1);
-        let it = item(&t, n);
-        assert_eq!(it.borrow().kind, CANVAS_BLOCK_TEXT);
-        assert_eq!(it.borrow().x, 310);
-        assert_eq!(it.borrow().y, 40);
-        begin(&t, 310.0, 40.0);
-        assert!(!p.drag.borrow().band_pending);
-        end(&t, 0.0, 0.0);
-        // Another tool: the clicks are its own
-        canvas_page_set_tool(p, CANVAS_TOOL_ELLIPSE);
-        pressed(&t, 2, 310.0, 200.0);
-        assert_eq!(n_items(&t), n + 1);
-        canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
-        // No note: nothing
-        let dir = p.dir.take();
-        pressed(&t, 2, 310.0, 200.0);
-        begin(&t, 310.0, 200.0);
-        assert!(!p.drag.borrow().band_pending);
-        end(&t, 0.0, 0.0);
-        *p.dir.borrow_mut() = dir.clone();
-        assert_eq!(n_items(&t), n + 1);
-        // The pointer over the page, then gone
-        let motion = controller(&t, g::gtk_event_controller_motion_get_type(), 0);
-        emit2(motion, "motion", 123.5, 45.25);
-        assert!(p.pointer_in.get());
-        assert_eq!(p.pointer_x.get(), 123.5);
-        assert_eq!(p.pointer_y.get(), 45.25);
-        gobject::g_signal_emit_by_name(motion, c"leave".as_ptr());
-        assert!(!p.pointer_in.get());
-        // Files dropped: the pictures, offset from each other
-        let png = t.base.join("drop.png");
-        page_test_png(&png, 30, 20, 0x00ff00ff);
-        let pc = cstr(png.to_str().unwrap());
-        let mut files = glib::ffi::g_slist_append(null_mut(), gtk4::gio::ffi::g_file_new_for_path(pc.as_ptr()).cast());
-        files = glib::ffi::g_slist_append(files, gtk4::gio::ffi::g_file_new_for_path(pc.as_ptr()).cast());
-        let mut v: gobject::GValue = std::mem::zeroed();
-        gobject::g_value_init(&mut v, gtk4::gdk::ffi::gdk_file_list_get_type());
-        gobject::g_value_take_boxed(&mut v, gtk4::gdk::ffi::gdk_file_list_new_from_list(files).cast());
-        glib::ffi::g_slist_free_full(files, Some(unref));
-        let mut ret: glib::ffi::gboolean = 0;
-        let drop = controller(&t, g::gtk_drop_target_get_type(), 0);
-        gobject::g_signal_emit_by_name(drop, c"drop".as_ptr(), &mut v as *mut gobject::GValue, 70.7f64, 80.2f64, &mut ret);
-        gobject::g_value_unset(&mut v);
-        assert_ne!(ret, 0);
-        assert_eq!(n_items(&t), n + 3);
-        let it = item(&t, n + 1);
-        assert_eq!(it.borrow().kind, CANVAS_BLOCK_IMAGE);
-        assert_eq!(it.borrow().x, 70);
-        assert_eq!(it.borrow().y, 80);
-        let it = item(&t, n + 2);
-        assert_eq!(it.borrow().x, 70 + CANVAS_NEW_OFFSET);
-        assert_eq!(it.borrow().y, 80 + CANVAS_NEW_OFFSET);
-    }
+    // A press on the empty page: a band may follow
+    canvas_item_select(&item(&t, 0));
+    pressed(&t, 1, 300.0, 30.0);
+    let sel = canvas_page_selected(p);
+    assert!(sel.is_empty());
+    begin(&t, 300.0, 30.0);
+    assert!(p.drag.borrow().band_pending);
+    assert_eq!(p.drag.borrow().band_x0, 300.0);
+    end(&t, 0.0, 0.0);
+    assert!(!p.drag.borrow().band_pending);
+    assert!(p.drag.borrow().band.is_none());
+    // A double click: a new text box there
+    let n = n_items(&t);
+    pressed(&t, 2, 310.0, 40.0);
+    assert!(p.drag.borrow().press_taken);
+    assert_eq!(n_items(&t), n + 1);
+    let it = item(&t, n);
+    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(it.borrow().x, 310);
+    assert_eq!(it.borrow().y, 40);
+    begin(&t, 310.0, 40.0);
+    assert!(!p.drag.borrow().band_pending);
+    end(&t, 0.0, 0.0);
+    // Another tool: the clicks are its own
+    canvas_page_set_tool(p, CANVAS_TOOL_ELLIPSE);
+    pressed(&t, 2, 310.0, 200.0);
+    assert_eq!(n_items(&t), n + 1);
+    canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
+    // No note: nothing
+    let dir = p.dir.take();
+    pressed(&t, 2, 310.0, 200.0);
+    begin(&t, 310.0, 200.0);
+    assert!(!p.drag.borrow().band_pending);
+    end(&t, 0.0, 0.0);
+    *p.dir.borrow_mut() = dir.clone();
+    assert_eq!(n_items(&t), n + 1);
+    // The pointer over the page, then gone
+    let motion = controller(&t, |_: &EventControllerMotion| true);
+    emit2(&motion, "motion", 123.5, 45.25);
+    assert!(p.pointer_in.get());
+    assert_eq!(p.pointer_x.get(), 123.5);
+    assert_eq!(p.pointer_y.get(), 45.25);
+    emit(&motion, "leave");
+    assert!(!p.pointer_in.get());
+    // Files dropped: the pictures, offset from each other
+    let png = t.base.join("drop.png");
+    page_test_png(&png, 30, 20, 0x00ff00ff);
+    let files = BoxedValue(file_list(&[&png, &png]));
+    let drop = controller(&t, |_: &DropTarget| true);
+    assert!(drop.emit_by_name::<bool>("drop", &[&files, &70.7, &80.2]));
+    assert_eq!(n_items(&t), n + 3);
+    let it = item(&t, n + 1);
+    assert_eq!(it.borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(it.borrow().x, 70);
+    assert_eq!(it.borrow().y, 80);
+    let it = item(&t, n + 2);
+    assert_eq!(it.borrow().x, 70 + CANVAS_NEW_OFFSET);
+    assert_eq!(it.borrow().y, 80 + CANVAS_NEW_OFFSET);
     page_test_close(t);
 }

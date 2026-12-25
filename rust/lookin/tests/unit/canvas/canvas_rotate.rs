@@ -8,6 +8,7 @@
 
 use crate::support::canvas_page_test::{page_test_close, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
+use crate::support::gui::blocked;
 use crate::support::setenv;
 use crate::support::Suite;
 use gtk4::prelude::*;
@@ -220,22 +221,7 @@ fn handle_centre(it: &CanvasItemRef) -> (f64, f64) {
 /// Run f with the page not told of focus changes (the window's
 /// notify::focus-widget handlers blocked)
 fn untold(t: &PageTest, f: impl FnOnce()) {
-    use gtk4::glib::gobject_ffi as go;
-    use gtk4::glib::translate::IntoGlib;
-    let notify = gtk4::glib::subclass::signal::SignalId::lookup("notify", gtk4::glib::Object::static_type()).expect("notify");
-    let detail = gtk4::glib::Quark::from_str("focus-widget");
-    let mask = go::G_SIGNAL_MATCH_ID | go::G_SIGNAL_MATCH_DETAIL;
-    // SAFETY: the test's live window; blocked then unblocked as many times
-    unsafe {
-        go::g_signal_handlers_block_matched(t.win.cast(), mask, notify.into_glib(), detail.into_glib(), std::ptr::null_mut(),
-                                            std::ptr::null_mut(), std::ptr::null_mut());
-    }
-    f();
-    // SAFETY: as above
-    unsafe {
-        go::g_signal_handlers_unblock_matched(t.win.cast(), mask, notify.into_glib(), detail.into_glib(), std::ptr::null_mut(),
-                                              std::ptr::null_mut(), std::ptr::null_mut());
-    }
+    blocked(&t.win, "notify", "focus-widget", f);
 }
 
 fn more() {

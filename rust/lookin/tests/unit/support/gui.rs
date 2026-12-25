@@ -235,6 +235,29 @@ pub fn set_prop(o: &impl IsA<gtk4::glib::Object>, name: &str, value: impl ToValu
     o.set_property_from_value(name, &value.to_value());
 }
 
+/// Run f with the handlers of o for a detailed signal ("notify", "title")
+/// blocked
+pub fn blocked(o: &impl IsA<gtk4::glib::Object>, signal: &str, detail: &str, f: impl FnOnce()) {
+    use gtk4::glib::gobject_ffi::{g_signal_handlers_block_matched, g_signal_handlers_unblock_matched};
+    use gtk4::glib::gobject_ffi::{G_SIGNAL_MATCH_DETAIL, G_SIGNAL_MATCH_ID};
+    use gtk4::glib::translate::IntoGlib;
+    use std::ptr::null_mut;
+    let id = gtk4::glib::subclass::signal::SignalId::lookup(signal, o.as_ref().type_()).expect("a signal").into_glib();
+    let detail = gtk4::glib::Quark::from_str(detail).into_glib();
+    let (o, mask) = (o.as_ref().as_ptr(), G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DETAIL);
+    // SAFETY: a live object; its handlers blocked, then unblocked as many times
+    unsafe { g_signal_handlers_block_matched(o, mask, id, detail, null_mut(), null_mut(), null_mut()) };
+    f();
+    // SAFETY: as above
+    unsafe { g_signal_handlers_unblock_matched(o, mask, id, detail, null_mut(), null_mut(), null_mut()) };
+}
+
+/// A list of files, as a drop gives it
+pub fn file_list(paths: &[&std::path::Path]) -> gtk4::glib::Value {
+    let files: Vec<_> = paths.iter().map(gtk4::gio::File::for_path).collect();
+    gdk::FileList::from_array(&files).to_value()
+}
+
 // --- Windows, drawings ---
 
 /// A window of the test holding w, presented and mapped (`win.destroy()` at
@@ -276,6 +299,14 @@ pub fn draw(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
     }
     surface.flush();
     surface
+}
+
+/// The pixel (x, y) of an ARGB32 surface: 0xAARRGGBB (premultiplied)
+pub fn surface_pixel(s: &gtk4::cairo::ImageSurface, x: i32, y: i32) -> u32 {
+    let at = (y * s.stride() + 4 * x) as usize;
+    let mut pixel = 0;
+    s.with_data(|d| pixel = u32::from_ne_bytes(d[at..at + 4].try_into().unwrap())).expect("the pixels");
+    pixel
 }
 
 /// A label with this text or markup in w and below

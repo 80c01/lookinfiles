@@ -5,8 +5,9 @@
 //! (palette from the theme).
 
 use crate::support::display::no_display;
+use crate::support::gui::surface_pixel;
 use crate::support::{setenv, Suite};
-use gtk4::cairo::ffi as cairo;
+use gtk4::cairo::{Context, Format, ImageSurface, LineCap, LineJoin, Matrix, SolidPattern};
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_rough_draw::*;
 use lookin::theme::palette::palette_rgb;
@@ -45,27 +46,20 @@ fn init() {
 }
 
 struct Pic {
-    surface: *mut cairo::cairo_surface_t,
-    cr: *mut cairo::cairo_t,
+    surface: ImageSurface,
+    cr: Context,
 }
 
 impl Pic {
     fn new() -> Pic {
-        // SAFETY: a new surface and its context
-        unsafe {
-            let surface = cairo::cairo_image_surface_create(cairo::FORMAT_A_RGB32, SIZE, SIZE);
-            Pic { surface, cr: cairo::cairo_create(surface) }
-        }
+        let surface = ImageSurface::create(Format::ARgb32, SIZE, SIZE).unwrap();
+        let cr = Context::new(&surface).unwrap();
+        Pic { surface, cr }
     }
 
     /// Pixel (x, y): alpha and colour (premultiplied, 0..255)
     fn pixel(&self, x: i32, y: i32) -> u32 {
-        // SAFETY: (x, y) inside the surface
-        unsafe {
-            cairo::cairo_surface_flush(self.surface);
-            let d = cairo::cairo_image_surface_get_data(self.surface);
-            (d.add((y * cairo::cairo_image_surface_get_stride(self.surface) + 4 * x) as usize) as *const u32).read_unaligned()
-        }
+        surface_pixel(&self.surface, x, y)
     }
 
     fn alpha(&self, x: i32, y: i32) -> u32 {
@@ -85,20 +79,11 @@ impl Pic {
     }
 
     fn line_width(&self) -> f64 {
-        // SAFETY: the live context
-        unsafe { cairo::cairo_get_line_width(self.cr) }
+        self.cr.line_width()
     }
 
-    fn matrix(&self) -> cairo::cairo_matrix_t {
-        let mut m = cairo::cairo_matrix_t { xx: 0.0, yx: 0.0, xy: 0.0, yy: 0.0, x0: 0.0, y0: 0.0 };
-        // SAFETY: the live context
-        unsafe { cairo::cairo_get_matrix(self.cr, &mut m) };
-        m
-    }
-
-    fn context(&self) -> gtk4::cairo::Context {
-        // SAFETY: the live context
-        unsafe { gtk4::cairo::Context::from_raw_none(self.cr) }
+    fn matrix(&self) -> Matrix {
+        self.cr.matrix()
     }
 
     fn draw(&self, b: &CanvasBlock, w: i32, h: i32) {
@@ -111,17 +96,7 @@ impl Pic {
             rough: b.rough,
             points: &b.points,
         };
-        canvas_rough_draw_shape(&self.context(), &shape, w, h);
-    }
-}
-
-impl Drop for Pic {
-    fn drop(&mut self) {
-        // SAFETY: freed once
-        unsafe {
-            cairo::cairo_destroy(self.cr);
-            cairo::cairo_surface_destroy(self.surface);
-        }
+        canvas_rough_draw_shape(&self.cr, &shape, w, h);
     }
 }
 
@@ -155,7 +130,7 @@ fn set_points(b: &mut CanvasBlock, xy: &[f64], n: usize) {
 }
 
 fn handles_of(p: &Pic, b: &CanvasBlock, w: i32, h: i32, active: i32) {
-    canvas_rough_draw_line_handles(&p.context(), &b.points, w, h, active);
+    canvas_rough_draw_line_handles(&p.cr, &b.points, w, h, active);
 }
 
 fn nothing() {
@@ -168,7 +143,7 @@ fn nothing() {
     p.draw(text, SIZE, SIZE);
     let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_SOLID, false);
     // No points: no handles
-    canvas_rough_draw_line_handles(&p.context(), &[], SIZE, SIZE, 0);
+    canvas_rough_draw_line_handles(&p.cr, &[], SIZE, SIZE, 0);
     // Too small inside its padding of 6 on each side: 14 wide is 2 inside
     p.draw(b, 14, SIZE);
     p.draw(b, SIZE, 14);
@@ -195,11 +170,8 @@ fn rect() {
     assert_near(p.red(6, 50), red_of(r, 0.95));
     // The state left: the stroke width, round caps and joins
     assert_eq!(p.line_width(), 2.0);
-    // SAFETY: the live context
-    unsafe {
-        assert_eq!(cairo::cairo_get_line_cap(p.cr), cairo::LINE_CAP_ROUND);
-        assert_eq!(cairo::cairo_get_line_join(p.cr), cairo::LINE_JOIN_ROUND);
-    }
+    assert_eq!(p.cr.line_cap(), LineCap::Round);
+    assert_eq!(p.cr.line_join(), LineJoin::Round);
     drop(p);
     // No stroke width: 2; a width of 5
     let p = Pic::new();
@@ -262,9 +234,7 @@ fn colors() {
         let p = Pic::new();
         p.draw(b, SIZE, SIZE);
         let (r, g, bl) = rgb(role);
-        let (mut sr, mut sg, mut sb, mut sa) = (0.0, 0.0, 0.0, 0.0);
-        // SAFETY: the live context's source
-        unsafe { cairo::cairo_pattern_get_rgba(cairo::cairo_get_source(p.cr), &mut sr, &mut sg, &mut sb, &mut sa) };
+        let (sr, sg, sb, sa) = SolidPattern::try_from(p.cr.source()).expect("a colour").rgba().unwrap();
         assert!((sr - r).abs() <= 1e-9);
         assert!((sg - g).abs() <= 1e-9);
         assert!((sb - bl).abs() <= 1e-9);
@@ -286,23 +256,22 @@ fn shapes() {
     assert_eq!(p.alpha(8, 8), 0);
     // Its scale undone
     let m = p.matrix();
-    assert_eq!(m.xx, 1.0);
-    assert_eq!(m.x0, 0.0);
+    assert_eq!(m.xx(), 1.0);
+    assert_eq!(m.x0(), 0.0);
     drop(p);
     // On a moved context: moved back as it was
     let p = Pic::new();
-    // SAFETY: the live context
-    unsafe { cairo::cairo_translate(p.cr, 10.0, 5.0) };
+    p.cr.translate(10.0, 5.0);
     p.draw(b, SIZE - 10, SIZE - 5);
     let m = p.matrix();
-    assert_eq!(m.x0, 10.0);
-    assert_eq!(m.y0, 5.0);
-    assert_eq!(m.yy, 1.0);
+    assert_eq!(m.x0(), 10.0);
+    assert_eq!(m.y0(), 5.0);
+    assert_eq!(m.yy(), 1.0);
     b.rough = true;
     p.draw(b, SIZE - 10, SIZE - 5);
     let m = p.matrix();
-    assert_eq!(m.x0, 10.0);
-    assert_eq!(m.xx, 1.0);
+    assert_eq!(m.x0(), 10.0);
+    assert_eq!(m.xx(), 1.0);
     b.rough = false;
     drop(p);
     // Diamond: closed (its last side drawn up to the top)
@@ -330,15 +299,8 @@ fn shapes() {
     clean.draw(b, SIZE, SIZE);
     b.rough = true;
     rough.draw(b, SIZE, SIZE);
-    // SAFETY: two surfaces of the same size
-    unsafe {
-        cairo::cairo_surface_flush(clean.surface);
-        cairo::cairo_surface_flush(rough.surface);
-        let n = (cairo::cairo_image_surface_get_stride(clean.surface) * SIZE) as usize;
-        let a = std::slice::from_raw_parts(cairo::cairo_image_surface_get_data(clean.surface), n);
-        let c = std::slice::from_raw_parts(cairo::cairo_image_surface_get_data(rough.surface), n);
-        assert_ne!(a, c);
-    }
+    let same = (0..SIZE).all(|y| (0..SIZE).all(|x| clean.pixel(x, y) == rough.pixel(x, y)));
+    assert!(!same);
     drop(clean);
     drop(rough);
 }

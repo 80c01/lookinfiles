@@ -12,9 +12,8 @@ use crate::support::canvas_page_test::{
     page_test_png, page_test_run, PageTest,
 };
 use crate::support::display::no_display;
-use crate::support::widget_tree::emit;
+use crate::support::gui::{self, click};
 use crate::support::{assert_expected_messages, expect_message, setenv, Suite};
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
@@ -65,9 +64,7 @@ fn frame_of(it: &CanvasItemRef) -> Option<gtk4::Widget> {
 }
 
 fn focus(t: &PageTest) -> Option<gtk4::Widget> {
-    // SAFETY: the test's window, alive until page_test_close()
-    let win: gtk4::Window = unsafe { from_glib_none(t.win.cast::<gtk4::ffi::GtkWindow>()) };
-    gtk4::prelude::RootExt::focus(&win)
+    gui::focus(&t.win)
 }
 
 /// The page surface as a widget
@@ -101,15 +98,13 @@ fn tooltip_from(w: &gtk4::Widget, start: &str) -> Option<String> {
 /// The indexes of the selected blocks, "0 2"
 fn selected(t: &PageTest, items: Vec<CanvasItemRef>) -> String {
     let mut s = String::new();
-    {
-        for it in items {
-            for k in 0..n_items(t) {
-                if Rc::ptr_eq(&item(t, k), &it) {
-                    if !s.is_empty() {
-                        s.push(' ');
-                    }
-                    s.push_str(&k.to_string());
+    for it in items {
+        for k in 0..n_items(t) {
+            if Rc::ptr_eq(&item(t, k), &it) {
+                if !s.is_empty() {
+                    s.push(' ');
                 }
+                s.push_str(&k.to_string());
             }
         }
     }
@@ -149,16 +144,14 @@ fn new_free() {
         return;
     }
     let app = app_new();
-    {
-        let p = canvas_page_new(app);
-        assert!(std::ptr::eq(p.app, app));
-        assert!(p.snap_grid.get());
-        assert!(!p.history.borrow().can_undo());
-        assert!(p.selection.borrow().is_empty());
-        assert!(p.dir.borrow().is_none());
-        assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
-        // (freed when dropped)
-    }
+    let p = canvas_page_new(app);
+    assert!(std::ptr::eq(p.app, app));
+    assert!(p.snap_grid.get());
+    assert!(!p.history.borrow().can_undo());
+    assert!(p.selection.borrow().is_empty());
+    assert!(p.dir.borrow().is_none());
+    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    // (freed when dropped)
 }
 
 fn selection() {
@@ -659,20 +652,19 @@ fn crop() {
     canvas_page_open_crop(p, Some(&item(&t, 6)));
     *p.dir.borrow_mut() = dir;
     page_test_run(50);
-    assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 0);
+    assert_eq!(page_test_count_class(&t.win, "dialog-scrim"), 0);
     // A picture: the Crop dialog; Apply sets its crop, with undo
     let pic = item(&t, 6);
     pic.borrow_mut().crop_x = 0.25;
     pic.borrow_mut().crop_w = 0.5;
     canvas_page_open_crop(p, Some(&pic));
     page_test_run(100);
-    assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 1);
+    assert_eq!(page_test_count_class(&t.win, "dialog-scrim"), 1);
     assert!(!p.history.borrow().can_undo());
-    let apply = page_test_button(t.win, "_Apply");
-    assert!(!apply.is_null());
-    emit(apply, "clicked");
+    let apply = page_test_button(&t.win, "_Apply").expect("Apply");
+    click(&apply);
     page_test_run(100);
-    assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 0);
+    assert_eq!(page_test_count_class(&t.win, "dialog-scrim"), 0);
     assert!((pic.borrow().crop_x - 0.25).abs() <= 1e-9);
     assert!((pic.borrow().crop_w - 0.5).abs() <= 1e-9);
     assert!((pic.borrow().crop_h - 1.0).abs() <= 1e-9);
@@ -687,8 +679,8 @@ fn crop() {
     canvas_page_remove_selected(p);
     assert_eq!(n_items(&t), 6);
     p.dirty.set(false);
-    let apply = page_test_button(t.win, "_Apply");
-    emit(apply, "clicked");
+    let apply = page_test_button(&t.win, "_Apply").expect("Apply");
+    click(&apply);
     page_test_run(100);
     assert!(!p.dirty.get());
     page_test_close(t);

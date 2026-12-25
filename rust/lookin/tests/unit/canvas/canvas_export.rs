@@ -4,11 +4,13 @@
 //! bare surface with a widget that is not a block (the background painted
 //! under the blocks, the SVG not scaled).
 
-use crate::support::canvas_page_test::{page_test_close, page_test_open, page_test_run, page_test_surface, PageTest};
+use crate::support::canvas_page_test::{page_test_close, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
-use crate::support::{cstr, setenv, tmp_dir, Suite};
-use gtk4::ffi as g;
-use gtk4::gdk_pixbuf::ffi as px;
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::gdk_pixbuf::Pixbuf;
+use gtk4::gio::IOErrorEnum;
+use gtk4::prelude::*;
+use gtk4::{Fixed, Label, Window};
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_export::canvas_export_picture;
 use lookin::canvas::canvas_item::{canvas_item_bounds, canvas_item_new};
@@ -16,7 +18,6 @@ use lookin::canvas::canvas_page::{canvas_page_deselect, canvas_page_remove_selec
 use lookin::canvas::canvas_page_private::{CANVAS_FILL_SOLID, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::theme::palette::palette_rgb;
 use std::path::Path;
-use std::ptr::null_mut;
 use std::rc::Weak;
 
 pub const SUITE: Suite = Suite {
@@ -46,22 +47,13 @@ fn open_page(x: i32, y: i32) -> PageTest {
 }
 
 /// canvas_export_picture(), the error's message when it fails
-fn export(surface: *mut g::GtkWidget, path: &Path, svg: bool) -> Result<(), (u32, i32, String)> {
-    // SAFETY: a live surface
-    let surface = unsafe { crate::support::raw_slots::borrow_c(surface) };
-    canvas_export_picture(&surface, path, svg).map_err(|e| {
-        use glib::translate::IntoGlib;
-        (e.domain().into_glib(), e.kind::<gtk4::gio::IOErrorEnum>().map_or(-1, |k| k.into_glib()), e.message().to_string())
-    })
+fn export(surface: &Fixed, path: &Path, svg: bool) -> Result<(), (Option<IOErrorEnum>, String)> {
+    canvas_export_picture(surface.upcast_ref(), path, svg).map_err(|e| (e.kind(), e.message().to_string()))
 }
 
-/// A picture read back (unref it)
-fn load(path: &Path) -> *mut px::GdkPixbuf {
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a C string
-    let pb = unsafe { px::gdk_pixbuf_new_from_file(p.as_ptr(), null_mut()) };
-    assert!(!pb.is_null());
-    pb
+/// A picture read back
+fn load(path: &Path) -> Pixbuf {
+    Pixbuf::from_file(path).expect("a picture")
 }
 
 fn bg() -> (i32, i32, i32) {
@@ -70,34 +62,25 @@ fn bg() -> (i32, i32, i32) {
 }
 
 /// The pixel at (x, y): its first channels
-fn pixel(pb: *mut px::GdkPixbuf, x: i32, y: i32) -> [i32; 4] {
-    // SAFETY: (x, y) inside the picture
-    unsafe {
-        let p = px::gdk_pixbuf_get_pixels(pb).add((y * px::gdk_pixbuf_get_rowstride(pb) + x * px::gdk_pixbuf_get_n_channels(pb)) as usize);
-        let a = if px::gdk_pixbuf_get_has_alpha(pb) != 0 { *p.add(3) as i32 } else { 255 };
-        [*p as i32, *p.add(1) as i32, *p.add(2) as i32, a]
-    }
+fn pixel(pb: &Pixbuf, x: i32, y: i32) -> [i32; 4] {
+    let (pixels, at) = (pb.read_pixel_bytes(), (y * pb.rowstride() + x * pb.n_channels()) as usize);
+    let p = |i: usize| pixels[at + i] as i32;
+    [p(0), p(1), p(2), if pb.has_alpha() { p(3) } else { 255 }]
 }
 
 /// The colour at (x, y) of pb is the page's background
-fn is_bg(pb: *mut px::GdkPixbuf, x: i32, y: i32) -> bool {
+fn is_bg(pb: &Pixbuf, x: i32, y: i32) -> bool {
     let (r, g, b) = bg();
     let p = pixel(pb, x, y);
     (p[0] - r).abs() <= 1 && (p[1] - g).abs() <= 1 && (p[2] - b).abs() <= 1
 }
 
-fn size(pb: *mut px::GdkPixbuf) -> (i32, i32) {
-    // SAFETY: a live picture
-    unsafe { (px::gdk_pixbuf_get_width(pb), px::gdk_pixbuf_get_height(pb)) }
+fn size(pb: &Pixbuf) -> (i32, i32) {
+    (pb.width(), pb.height())
 }
 
-fn unref<T>(p: *mut T) {
-    // SAFETY: a reference the case owns
-    unsafe { glib::gobject_ffi::g_object_unref(p.cast()) };
-}
-
-fn surface(t: &PageTest) -> *mut g::GtkWidget {
-    page_test_surface(t)
+fn surface(t: &PageTest) -> &Fixed {
+    t.page.surface()
 }
 
 fn png() {
@@ -107,7 +90,7 @@ fn png() {
     let t = open_page(100, 120);
     let path = t.base.join("out.png");
     assert_eq!(export(surface(&t), &path, false), Ok(()));
-    let pb = load(&path);
+    let pb = &load(&path);
     // The box (100, 120) - (340, 260), 24 around, twice as big
     assert_eq!(size(pb), ((240 + 48) * 2, (140 + 48) * 2));
     // The corner: the page's background
@@ -120,7 +103,6 @@ fn png() {
     // The filled rectangle drawn inside: not the background there
     let i = pixel(pb, (24 + 40) * 2, (24 + 30) * 2);
     assert!((i[0] - c[0]).abs() + (i[1] - c[1]).abs() + (i[2] - c[2]).abs() > 10);
-    unref(pb);
     page_test_close(t);
 }
 
@@ -132,9 +114,8 @@ fn edge_svg() {
     let t = open_page(10, 5);
     let path = t.base.join("out.png");
     assert!(export(surface(&t), &path, false).is_ok());
-    let pb = load(&path);
+    let pb = &load(&path);
     assert_eq!(size(pb), ((250 + 24) * 2, (145 + 24) * 2));
-    unref(pb);
     // SVG: at the page's scale
     let path = t.base.join("out.svg");
     assert_eq!(export(surface(&t), &path, true), Ok(()));
@@ -149,9 +130,7 @@ fn edge_svg() {
     canvas_page_select_all(&t.page);
     canvas_page_remove_selected(&t.page);
     let path = t.base.join("empty.png");
-    // SAFETY: a quark
-    let io = unsafe { gtk4::gio::ffi::g_io_error_quark() };
-    assert_eq!(export(surface(&t), &path, false), Err((io, gtk4::gio::ffi::G_IO_ERROR_FAILED, "The canvas is empty.".to_string())));
+    assert_eq!(export(surface(&t), &path, false), Err((Some(IOErrorEnum::Failed), "The canvas is empty.".to_string())));
     assert!(!path.exists());
     page_test_close(t);
 }
@@ -162,43 +141,37 @@ fn bare() {
     }
     // A surface that draws no background of its own, a widget that is not
     // a block first on it
-    // SAFETY: GTK started; the objects live until the end of the case
-    unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 400, 300);
-        let fixed = g::gtk_fixed_new();
-        g::gtk_window_set_child(win.cast(), fixed);
-        g::gtk_fixed_put(fixed.cast(), g::gtk_label_new(c"not a block".as_ptr()), 0.0, 0.0);
-        let mut doc = CanvasDoc::new();
-        let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
-        blk.fill_style = CANVAS_FILL_SOLID;
-        let fx: gtk4::Fixed = glib::translate::from_glib_none(fixed.cast::<g::GtkFixed>());
-        let it = canvas_item_new(Weak::new(), &fx, None, blk, None).expect("a block");
-        g::gtk_window_present(win.cast());
-        page_test_run(150);
-        let bx = canvas_item_bounds(&it);
-        let base = tmp_dir("canvas-export-XXXXXX");
-        let path = base.join("bare.png");
-        assert!(export(fixed, &path, false).is_ok());
-        let pb = load(&path);
-        // The box of the block alone, the page's background painted under it
-        assert_eq!(size(pb), ((bx.w + 48) * 2, (bx.h + 48) * 2));
-        assert!(is_bg(pb, 2, 2));
-        assert!(!is_bg(pb, (24 + 30) * 2, (24 + 20) * 2));
-        unref(pb);
-        std::fs::remove_file(&path).unwrap();
-        // SVG at the page's scale: the block not drawn past its place
-        let path = base.join("bare.svg");
-        assert!(export(fixed, &path, true).is_ok());
-        let pb = load(&path);
-        assert_eq!(size(pb).0, bx.w + 48);
-        assert!(is_bg(pb, 2, 2));
-        assert!(!is_bg(pb, 24 + 30, 24 + 20));
-        assert!(is_bg(pb, 24 + bx.w + 10, 24 + 20));
-        unref(pb);
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(&base).unwrap();
-        g::gtk_window_destroy(win.cast());
-        page_test_run(20);
-    }
+    let win = Window::new();
+    win.set_default_size(400, 300);
+    let fixed = &Fixed::new();
+    win.set_child(Some(fixed));
+    fixed.put(&Label::new(Some("not a block")), 0.0, 0.0);
+    let mut doc = CanvasDoc::new();
+    let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
+    blk.fill_style = CANVAS_FILL_SOLID;
+    let it = canvas_item_new(Weak::new(), fixed, None, blk, None).expect("a block");
+    win.present();
+    page_test_run(150);
+    let bx = canvas_item_bounds(&it);
+    let base = tmp_dir("canvas-export-XXXXXX");
+    let path = base.join("bare.png");
+    assert!(export(fixed, &path, false).is_ok());
+    let pb = &load(&path);
+    // The box of the block alone, the page's background painted under it
+    assert_eq!(size(pb), ((bx.w + 48) * 2, (bx.h + 48) * 2));
+    assert!(is_bg(pb, 2, 2));
+    assert!(!is_bg(pb, (24 + 30) * 2, (24 + 20) * 2));
+    std::fs::remove_file(&path).unwrap();
+    // SVG at the page's scale: the block not drawn past its place
+    let path = base.join("bare.svg");
+    assert!(export(fixed, &path, true).is_ok());
+    let pb = &load(&path);
+    assert_eq!(size(pb).0, bx.w + 48);
+    assert!(is_bg(pb, 2, 2));
+    assert!(!is_bg(pb, 24 + 30, 24 + 20));
+    assert!(is_bg(pb, 24 + bx.w + 10, 24 + 20));
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&base).unwrap();
+    win.destroy();
+    page_test_run(20);
 }

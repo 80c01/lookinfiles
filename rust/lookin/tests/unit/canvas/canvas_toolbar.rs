@@ -4,11 +4,11 @@
 //! on_tool, the menu's grid check and export items.
 
 use crate::support::display::no_display;
-use crate::support::widget_tree::{children, emit, find, has_class, is_type, sink, tooltip, unref};
-use crate::support::{borrowed, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::gui::{children, click, find, has_class, is, nth, tooltip};
+use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::{Align, Button, CheckButton, MenuButton, Separator, ToggleButton};
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
@@ -47,10 +47,6 @@ fn cbs(tag: isize) -> CanvasToolbarCallbacks {
     }
 }
 
-fn bar_of(tb: &CanvasToolbar) -> *mut GtkWidget {
-    glib::translate::ToGlibPtr::to_glib_none(tb.widget()).0
-}
-
 fn key(k: i32) -> c_int {
     canvas_tool_for_key(k as u32)
 }
@@ -78,75 +74,60 @@ fn keys() {
     assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), CANVAS_SHAPE_RECT);
 }
 
-fn toggle_active(w: *mut GtkWidget) -> bool {
-    // SAFETY: a toggle button
-    unsafe { g::gtk_toggle_button_get_active(w.cast()) != 0 }
-}
-
 fn bar() {
     if no_display() {
         return;
     }
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: GTK started; the toolbar and its widgets live until dropped below
-    unsafe {
-        let tb = CanvasToolbar::new(cbs(7));
-        let bar = bar_of(&tb);
-        assert!(has_class(bar, "canvas-island"));
-        assert_eq!(g::gtk_widget_get_halign(bar), g::GTK_ALIGN_CENTER);
-        // The tools, then the separators of the groups and the menu
-        let mut seps = 0;
-        for c in children(bar) {
-            if is_type(c, g::gtk_separator_get_type()) {
-                seps += 1;
-                assert!(has_class(c, "canvas-island-sep"));
-            }
-        }
-        assert_eq!(seps, 4);
-        let toggle = g::gtk_toggle_button_get_type();
-        let select = find(bar, toggle, CANVAS_TOOL_SELECT);
-        let rect = find(bar, toggle, CANVAS_TOOL_RECT);
-        let eraser = find(bar, toggle, CANVAS_TOOL_ERASER);
-        assert!(toggle_active(select));
-        assert_eq!(tooltip(rect).as_deref(), Some("Rectangle (R)"));
-        assert_eq!(tooltip(eraser).as_deref(), Some("Eraser (E)"));
-        assert!(has_class(rect, "canvas-tool"));
-        assert_eq!(g::gtk_widget_get_focus_on_click(rect), 0);
-        assert_eq!(calls(), "");
-        // set_tool: shown, no callback; out of range: nothing
-        tb.set_tool(CANVAS_TOOL_ERASER);
-        assert!(toggle_active(eraser));
-        assert!(!toggle_active(select));
-        tb.set_tool(CANVAS_TOOL_COUNT);
-        tb.set_tool(-1);
-        assert!(toggle_active(eraser));
-        assert_eq!(calls(), "");
-        // A click: on_tool
-        g::gtk_toggle_button_set_active(rect.cast(), 1);
-        assert_eq!(calls(), "tool 1 7;");
-        assert!(!toggle_active(eraser));
-        CALLS.with_borrow_mut(String::clear);
-        // The menu
-        let mb = find(bar, g::gtk_menu_button_get_type(), 0);
-        assert_eq!(tooltip(mb).as_deref(), Some("Grid and Export"));
-        let pop: *mut GtkWidget = g::gtk_menu_button_get_popover(mb.cast()).cast();
-        let grid = find(pop, g::gtk_check_button_get_type(), 0);
-        assert!(g::gtk_check_button_get_active(grid.cast()) != 0);
-        assert_eq!(borrowed(g::gtk_check_button_get_label(grid.cast())), Some("Snap to Grid"));
-        g::gtk_check_button_set_active(grid.cast(), 0);
-        let png = find(pop, g::gtk_button_get_type(), 0);
-        let svg = find(pop, g::gtk_button_get_type(), 1);
-        assert_eq!(borrowed(g::gtk_button_get_label(png.cast())), Some("Export as PNG"));
-        assert_eq!(borrowed(g::gtk_button_get_label(svg.cast())), Some("Export as SVG"));
-        emit(png, "clicked");
-        emit(svg, "clicked");
-        assert_eq!(calls(), "grid 0 7;export 0 7;export 1 7;");
-        sink(bar);
-        unref(bar);
-        drop(tb);
-        // Callbacks doing nothing: nothing called, nothing fails
-        let tb = CanvasToolbar::new(CanvasToolbarCallbacks::default());
-        g::gtk_toggle_button_set_active(find(bar_of(&tb), toggle, 3).cast(), 1);
-        drop(tb);
-    }
+    let tb = CanvasToolbar::new(cbs(7));
+    let bar = tb.widget();
+    assert!(has_class(bar, "canvas-island"));
+    assert_eq!(bar.halign(), Align::Center);
+    // The tools, then the separators of the groups and the menu
+    let seps: Vec<_> = children(bar).into_iter().filter(|c| is::<Separator>(c)).collect();
+    assert_eq!(seps.len(), 4);
+    assert!(seps.iter().all(|c| has_class(c, "canvas-island-sep")));
+    let toggle = |tool: c_int| nth::<ToggleButton>(bar, tool as usize);
+    let select = toggle(CANVAS_TOOL_SELECT);
+    let rect = toggle(CANVAS_TOOL_RECT);
+    let eraser = toggle(CANVAS_TOOL_ERASER);
+    assert!(select.is_active());
+    assert_eq!(tooltip(&rect).as_deref(), Some("Rectangle (R)"));
+    assert_eq!(tooltip(&eraser).as_deref(), Some("Eraser (E)"));
+    assert!(has_class(&rect, "canvas-tool"));
+    assert!(!rect.gets_focus_on_click());
+    assert_eq!(calls(), "");
+    // set_tool: shown, no callback; out of range: nothing
+    tb.set_tool(CANVAS_TOOL_ERASER);
+    assert!(eraser.is_active());
+    assert!(!select.is_active());
+    tb.set_tool(CANVAS_TOOL_COUNT);
+    tb.set_tool(-1);
+    assert!(eraser.is_active());
+    assert_eq!(calls(), "");
+    // A click: on_tool
+    rect.set_active(true);
+    assert_eq!(calls(), "tool 1 7;");
+    assert!(!eraser.is_active());
+    CALLS.with_borrow_mut(String::clear);
+    // The menu
+    let mb: MenuButton = find(bar).unwrap();
+    assert_eq!(tooltip(&mb).as_deref(), Some("Grid and Export"));
+    let pop = &mb.popover().unwrap();
+    let grid: CheckButton = find(pop).unwrap();
+    assert!(grid.is_active());
+    assert_eq!(grid.label().as_deref(), Some("Snap to Grid"));
+    grid.set_active(false);
+    let png: Button = nth(pop, 0);
+    let svg: Button = nth(pop, 1);
+    assert_eq!(png.label().as_deref(), Some("Export as PNG"));
+    assert_eq!(svg.label().as_deref(), Some("Export as SVG"));
+    click(&png);
+    click(&svg);
+    assert_eq!(calls(), "grid 0 7;export 0 7;export 1 7;");
+    drop(tb);
+    // Callbacks doing nothing: nothing called, nothing fails
+    let tb = CanvasToolbar::new(CanvasToolbarCallbacks::default());
+    nth::<ToggleButton>(tb.widget(), 3).set_active(true);
+    drop(tb);
 }

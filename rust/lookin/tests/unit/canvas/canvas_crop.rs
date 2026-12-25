@@ -2,19 +2,19 @@
 //! frame, the size label, a corner dragged, the frame moved, Reset, Apply,
 //! Cancel, the destroy notify).
 
-use crate::support::display::{no_display, render, window};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::gdk_pixbuf::ffi as px;
+use crate::support::display::no_display;
+use crate::support::gui::{all_of, controller, find, label_text, render, surface_pixel as pixel, window};
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::cairo::{Context, Format, ImageSurface, Operator};
+use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
+use gtk4::glib::Bytes;
+use gtk4::prelude::*;
+use gtk4::{DrawingArea, GestureDrag, Label, Window};
 use lookin::canvas::canvas_crop::*;
-use lookin::widgets::dialog::app_dialog_get_type;
-use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
-use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
+use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
     name: "canvas_crop",
@@ -61,51 +61,19 @@ fn on_done(id: isize) -> CanvasCropCallback {
     })
 }
 
-fn win_of(w: *mut GtkWidget) -> Option<gtk4::Window> {
-    // SAFETY: NULL or a live window
-    (!w.is_null()).then(|| unsafe { glib::translate::from_glib_none(w.cast::<g::GtkWindow>()) })
-}
-
 /// A picture w x h: its left half red, its right half blue, in a folder of
 /// its own (suites run at once by several runners never share it)
 fn picture_new(w: i32, h: i32) -> PathBuf {
     let path = tmp_dir("test-canvas-crop-XXXXXX").join("picture.png");
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a new pixbuf of w x h, its pixels written inside it
-    unsafe {
-        let pb = px::gdk_pixbuf_new(px::GDK_COLORSPACE_RGB, 0, 8, w, h);
-        let pixels = px::gdk_pixbuf_get_pixels(pb);
-        let stride = px::gdk_pixbuf_get_rowstride(pb);
-        for y in 0..h {
-            for x in 0..w {
-                let q = pixels.add((y * stride + 3 * x) as usize);
-                *q = if x < w / 2 { 255 } else { 0 };
-                *q.add(1) = 0;
-                *q.add(2) = if x < w / 2 { 0 } else { 255 };
-            }
-        }
-        assert!(px::gdk_pixbuf_save(pb, p.as_ptr(), c"png".as_ptr(), null_mut(), null::<c_char>()) != 0);
-        glib::gobject_ffi::g_object_unref(pb.cast());
-    }
+    let row: Vec<u8> = (0..w).flat_map(|x| if x < w / 2 { [255, 0, 0] } else { [0, 0, 255] }).collect();
+    let pixels = Bytes::from_owned(row.repeat(h as usize));
+    Pixbuf::from_bytes(&pixels, Colorspace::Rgb, false, 8, w, h, 3 * w).savev(&path, "png", &[]).expect("saved");
     path
 }
 
-fn pixel(s: *mut cairo::cairo_surface_t, x: i32, y: i32) -> u32 {
-    // SAFETY: (x, y) inside an ARGB32 image surface
-    unsafe {
-        cairo::cairo_surface_flush(s);
-        let d = cairo::cairo_image_surface_get_data(s).add((y * cairo::cairo_image_surface_get_stride(s) + 4 * x) as usize);
-        (d as *const u32).read_unaligned()
-    }
-}
-
-fn draw_img(cr: *mut cairo::cairo_t, path: Option<&str>, x: f64, y: f64, w: f64, h: f64, dw: i32, dh: i32) {
-    let (Some(path), false) = (path, cr.is_null()) else {
-        return;
-    };
-    // SAFETY: a live cairo context
-    let cr = unsafe { gtk4::cairo::Context::from_raw_none(cr) };
-    canvas_draw_cropped_image(&cr, std::path::Path::new(path), x, y, w, h, dw, dh);
+#[allow(clippy::too_many_arguments)]
+fn draw_img(cr: &Context, path: &str, x: f64, y: f64, w: f64, h: f64, dw: i32, dh: i32) {
+    canvas_draw_cropped_image(cr, Path::new(path), x, y, w, h, dw, dh);
 }
 
 fn draw() {
@@ -114,138 +82,82 @@ fn draw() {
     }
     let path = picture_new(40, 20);
     let p = path.to_str().unwrap();
-    // SAFETY: a new surface and context, destroyed at the end
-    unsafe {
-        let s = cairo::cairo_image_surface_create(cairo::FORMAT_A_RGB32, 10, 10);
-        let cr = cairo::cairo_create(s);
-        // Nothing: no cairo, no file, a missing one, no size
-        draw_img(null_mut(), Some(p), 0.0, 0.0, 1.0, 1.0, 10, 10);
-        draw_img(cr, None, 0.0, 0.0, 1.0, 1.0, 10, 10);
-        draw_img(cr, Some("/nonexistent/picture.png"), 0.0, 0.0, 1.0, 1.0, 10, 10);
-        draw_img(cr, Some(p), 0.0, 0.0, 1.0, 1.0, 0, 10);
-        draw_img(cr, Some(p), 0.0, 0.0, 1.0, 1.0, 10, -1);
-        assert_eq!(pixel(s, 5, 5), 0);
-        // The right half, scaled to the whole surface: blue
-        draw_img(cr, Some(p), 0.5, 0.0, 0.5, 1.0, 10, 10);
-        assert_eq!(pixel(s, 0, 0), 0xff0000ff);
-        assert_eq!(pixel(s, 9, 9), 0xff0000ff);
-        // The whole picture: red then blue
-        draw_img(cr, Some(p), 0.0, 0.0, 1.0, 1.0, 10, 10);
-        assert_eq!(pixel(s, 1, 5), 0xffff0000);
-        assert_eq!(pixel(s, 8, 5), 0xff0000ff);
-        // Out of the picture: clamped to its last column
-        draw_img(cr, Some(p), 1.5, -1.0, 2.0, 3.0, 10, 10);
-        assert_eq!(pixel(s, 1, 1), 0xff0000ff);
-        // Only the destination size is painted
-        cairo::cairo_set_operator(cr, cairo::OPERATOR_CLEAR);
-        cairo::cairo_paint(cr);
-        cairo::cairo_set_operator(cr, cairo::OPERATOR_OVER);
-        draw_img(cr, Some(p), 0.0, 0.0, 0.5, 1.0, 4, 3);
-        assert_eq!(pixel(s, 3, 2), 0xffff0000);
-        assert_eq!(pixel(s, 4, 2), 0);
-        assert_eq!(pixel(s, 3, 3), 0);
-        cairo::cairo_destroy(cr);
-        cairo::cairo_surface_destroy(s);
-    }
+    let s = &ImageSurface::create(Format::ARgb32, 10, 10).unwrap();
+    let cr = &Context::new(s).unwrap();
+    // Nothing: a missing file, no size
+    draw_img(cr, "/nonexistent/picture.png", 0.0, 0.0, 1.0, 1.0, 10, 10);
+    draw_img(cr, p, 0.0, 0.0, 1.0, 1.0, 0, 10);
+    draw_img(cr, p, 0.0, 0.0, 1.0, 1.0, 10, -1);
+    assert_eq!(pixel(s, 5, 5), 0);
+    // The right half, scaled to the whole surface: blue
+    draw_img(cr, p, 0.5, 0.0, 0.5, 1.0, 10, 10);
+    assert_eq!(pixel(s, 0, 0), 0xff0000ff);
+    assert_eq!(pixel(s, 9, 9), 0xff0000ff);
+    // The whole picture: red then blue
+    draw_img(cr, p, 0.0, 0.0, 1.0, 1.0, 10, 10);
+    assert_eq!(pixel(s, 1, 5), 0xffff0000);
+    assert_eq!(pixel(s, 8, 5), 0xff0000ff);
+    // Out of the picture: clamped to its last column
+    draw_img(cr, p, 1.5, -1.0, 2.0, 3.0, 10, 10);
+    assert_eq!(pixel(s, 1, 1), 0xff0000ff);
+    // Only the destination size is painted
+    cr.set_operator(Operator::Clear);
+    cr.paint().unwrap();
+    cr.set_operator(Operator::Over);
+    draw_img(cr, p, 0.0, 0.0, 0.5, 1.0, 4, 3);
+    assert_eq!(pixel(s, 3, 2), 0xffff0000);
+    assert_eq!(pixel(s, 4, 2), 0);
+    assert_eq!(pixel(s, 3, 3), 0);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(path.parent().unwrap());
 }
 
+/// The dialog and its parts
 struct Crop {
-    win: *mut GtkWidget,
-    dialog: *mut GtkWidget,
-    area: *mut GtkWidget,
-    size: *mut GtkWidget,
-    drag: *mut g::GtkGesture,
+    dialog: AppDialog,
+    area: DrawingArea,
+    size: Label,
+    drag: GestureDrag,
 }
 
-fn label_text(w: *mut GtkWidget) -> String {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }.unwrap_or("").to_string()
+fn settle(area: &DrawingArea) {
+    drop(render(area));
 }
 
-fn find(w: *mut GtkWidget, ty: glib::ffi::GType, text: Option<&str>) -> *mut GtkWidget {
-    // SAFETY: a live widget tree
-    unsafe {
-        let is = |t| glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), t) != 0;
-        if is(ty) && text.is_none_or(|t| is(g::gtk_label_get_type()) && label_text(w).contains(t)) {
-            return w;
-        }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = find(c, ty, text);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
-}
-
-fn settle(w: *mut GtkWidget) {
-    // SAFETY: a mapped widget
-    drop(unsafe { render(w) });
-}
-
-fn dialog_type() -> glib::ffi::GType {
-    app_dialog_get_type()
-}
-
-fn open_crop(c: &mut Crop, path: &str, x: f64, y: f64, w: f64, h: f64, id: isize) -> bool {
-    // SAFETY: GTK started; the window lives until the end of the case
-    unsafe {
-        if c.win.is_null() {
-            c.win = window(app_dialog_window_overlay_new(g::gtk_label_new(c"page".as_ptr())));
-        }
-        canvas_crop_dialog_show(win_of(c.win).as_ref(), Some(std::path::Path::new(path)), x, y, w, h, on_done(id));
-        let d = find(c.win, dialog_type(), None);
-        c.dialog = d;
-        if d.is_null() {
-            return false;
-        }
-        c.area = find(d, g::gtk_drawing_area_get_type(), None);
-        c.size = find(d, g::gtk_label_get_type(), Some("pixels"));
-        let ctl = g::gtk_widget_observe_controllers(c.area);
-        c.drag = null_mut();
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctl) {
-            let o = gtk4::gio::ffi::g_list_model_get_item(ctl, i);
-            if glib::gobject_ffi::g_type_check_instance_is_a(o.cast(), g::gtk_gesture_drag_get_type()) != 0 {
-                c.drag = o.cast();
-            }
-            glib::gobject_ffi::g_object_unref(o.cast());
-        }
-        glib::gobject_ffi::g_object_unref(ctl.cast());
-    }
-    settle(c.area);
-    true
+fn show_crop(win: &Window, path: &str, x: f64, y: f64, w: f64, h: f64, id: isize) -> Option<Crop> {
+    canvas_crop_dialog_show(Some(win), Some(Path::new(path)), x, y, w, h, on_done(id));
+    let dialog: AppDialog = find(win)?;
+    let area: DrawingArea = find(&dialog).expect("the area");
+    let size = all_of::<Label>(&dialog).into_iter().find(|l| l.text().contains("pixels")).expect("the size");
+    let drag = controller(&area);
+    settle(&area);
+    Some(Crop { dialog, area, size, drag })
 }
 
 fn size_text(c: &Crop) -> String {
-    label_text(c.size)
+    label_text(&c.size)
 }
 
 /// Where the picture (pw x ph) is shown in the area: scale and origin
 fn placement(c: &Crop, pw: i32, ph: i32) -> (f64, f64, f64) {
-    // SAFETY: the live area
-    let (w, h) = unsafe { (g::gtk_widget_get_width(c.area), g::gtk_widget_get_height(c.area)) };
-    let scale = ((w as f64 - 28.0) / pw as f64).min((h as f64 - 28.0) / ph as f64);
-    (scale, (w as f64 - pw as f64 * scale) / 2.0, (h as f64 - ph as f64 * scale) / 2.0)
+    let (w, h) = (c.area.width() as f64, c.area.height() as f64);
+    let scale = ((w - 28.0) / pw as f64).min((h - 28.0) / ph as f64);
+    (scale, (w - pw as f64 * scale) / 2.0, (h - ph as f64 * scale) / 2.0)
 }
 
 fn drag(c: &Crop, x: f64, y: f64, dx: f64, dy: f64) {
-    // SAFETY: the live drag gesture; its signals take two doubles
-    unsafe {
-        let o: *mut glib::gobject_ffi::GObject = c.drag.cast();
-        glib::gobject_ffi::g_signal_emit_by_name(o, c"drag-begin".as_ptr(), x, y);
-        glib::gobject_ffi::g_signal_emit_by_name(o, c"drag-update".as_ptr(), dx, dy);
-        glib::gobject_ffi::g_signal_emit_by_name(o, c"drag-end".as_ptr(), dx, dy);
-    }
+    c.drag.emit_by_name::<()>("drag-begin", &[&x, &y]);
+    c.drag.emit_by_name::<()>("drag-update", &[&dx, &dy]);
+    c.drag.emit_by_name::<()>("drag-end", &[&dx, &dy]);
 }
 
 fn respond(c: &Crop, r: c_int) {
-    // SAFETY: the live dialog
-    unsafe { app_dialog_response(c.dialog.cast(), r) };
+    c.dialog.response(r);
+}
+
+/// An answer that closes the dialog, its last references dropped with c
+fn close(c: Crop, r: c_int) {
+    respond(&c, r);
 }
 
 fn dialog() {
@@ -255,23 +167,19 @@ fn dialog() {
     calls_clear();
     let path = picture_new(40, 20);
     let p = path.to_str().unwrap();
-    let mut c = Crop { win: null_mut(), dialog: null_mut(), area: null_mut(), size: null_mut(), drag: null_mut() };
+    let win = window(window_overlay_new(Some(Label::new(Some("page")).upcast_ref())));
     // No picture, no window: no dialog, the data freed
-    assert!(!open_crop(&mut c, "/nonexistent/picture.png", 0.0, 0.0, 1.0, 1.0, 1));
+    assert!(show_crop(&win, "/nonexistent/picture.png", 0.0, 0.0, 1.0, 1.0, 1).is_none());
     canvas_crop_dialog_show(None, Some(&path), 0.0, 0.0, 1.0, 1.0, on_done(2));
-    canvas_crop_dialog_show(win_of(c.win).as_ref(), None, 0.0, 0.0, 1.0, 1.0, on_done(3));
+    canvas_crop_dialog_show(Some(&win), None, 0.0, 0.0, 1.0, 1.0, on_done(3));
     assert_eq!(calls(), "destroy 1;destroy 2;destroy 3;");
     calls_clear();
 
     // A frame of a quarter of the picture, its size shown
-    assert!(open_crop(&mut c, p, 0.25, 0.25, 0.5, 0.5, 4));
+    let c = show_crop(&win, p, 0.25, 0.25, 0.5, 0.5, 4).expect("the dialog");
     assert_eq!(size_text(&c), "20 × 10 pixels");
-    // SAFETY: the live area
-    unsafe {
-        assert!(g::gtk_widget_get_width(c.area) >= 360);
-        assert!(g::gtk_widget_get_height(c.area) >= 240);
-    }
-    assert!(!c.drag.is_null());
+    assert!(c.area.width() >= 360);
+    assert!(c.area.height() >= 240);
     let (scale, ox, oy) = placement(&c, 40, 20);
     // Its bottom right corner dragged half way in: 10 wide, 5 high
     let (bx, by) = (ox + 0.75 * 40.0 * scale, oy + 0.75 * 20.0 * scale);
@@ -283,10 +191,10 @@ fn dialog() {
     // Reset: the whole picture, the dialog still open
     respond(&c, APP_RESPONSE_REJECT);
     assert_eq!(size_text(&c), "40 × 20 pixels");
-    assert!(!find(c.win, dialog_type(), None).is_null());
+    assert!(find::<AppDialog>(&win).is_some());
     assert_eq!(calls(), "");
     // Top left corner dragged right and down by a quarter
-    settle(c.area);
+    settle(&c.area);
     drag(&c, ox - 4.0, oy + 4.0, 0.25 * 40.0 * scale, 0.25 * 20.0 * scale);
     assert_eq!(size_text(&c), "30 × 15 pixels");
     // The frame moved far left and up: kept in the picture
@@ -304,26 +212,25 @@ fn dialog() {
     // Above the frame, in the picture: nothing either
     drag(&c, ox + 0.7 * 40.0 * scale, oy + 0.1 * 20.0 * scale, -1000.0, 0.0);
     // Apply: the frame given back, the dialog gone
-    respond(&c, APP_RESPONSE_APPLY);
+    close(c, APP_RESPONSE_APPLY);
     assert_eq!(calls(), "done 0.500000 0.250000 0.500000 0.750000 4;destroy 4;");
-    assert!(find(c.win, dialog_type(), None).is_null());
+    assert!(find::<AppDialog>(&win).is_none());
     calls_clear();
 
     // A frame out of the picture: the whole picture; Cancel gives nothing
-    assert!(open_crop(&mut c, p, 0.5, 0.5, 0.75, 0.2, 5));
+    let c = show_crop(&win, p, 0.5, 0.5, 0.75, 0.2, 5).expect("the dialog");
     assert_eq!(size_text(&c), "40 × 20 pixels");
-    respond(&c, APP_RESPONSE_CANCEL);
+    close(c, APP_RESPONSE_CANCEL);
     assert_eq!(calls(), "destroy 5;");
     calls_clear();
     // OK applies too; a frame inside the picture but for rounding kept,
     // cut at its side
-    assert!(open_crop(&mut c, p, 0.5, 0.0, 0.50008, 1.0, 6));
+    let c = show_crop(&win, p, 0.5, 0.0, 0.50008, 1.0, 6).expect("the dialog");
     assert_eq!(size_text(&c), "20 × 20 pixels");
-    respond(&c, APP_RESPONSE_OK);
+    close(c, APP_RESPONSE_OK);
     assert_eq!(calls(), "done 0.500000 0.000000 0.500000 1.000000 6;destroy 6;");
 
-    // SAFETY: the case's window
-    unsafe { g::gtk_window_destroy(c.win.cast()) };
+    win.destroy();
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(path.parent().unwrap());
 }

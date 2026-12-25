@@ -56,31 +56,17 @@ pub fn volume_monitor() -> gtk4::gio::VolumeMonitor {
     VOLUME_MONITOR_GET.get().map_or_else(gtk4::gio::VolumeMonitor::get, |f| f())
 }
 
-extern "C" {
-    #[link_name = "gtk_gesture_set_state"]
-    fn real_gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32;
-}
-
 /// The state set on a gesture: canvas_menu claims its right click; the
 /// test of canvas_menu records it (a press made by hand has no sequence)
-pub static GESTURE_SET_STATE: Hook<unsafe fn(*mut c_void, i32) -> i32> = Hook::new();
+pub static GESTURE_SET_STATE: Hook<fn(&gtk4::Gesture, gtk4::EventSequenceState) -> bool> = Hook::new();
 
-/// # Safety
-/// As gtk_gesture_set_state()
-pub unsafe fn gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
-    match GESTURE_SET_STATE.get() {
-        Some(f) => unsafe { f(gesture, state) },
-        None => unsafe { real_gtk_gesture_set_state(gesture, state) },
-    }
-}
-
-/// gtk_gesture_set_state() of a gesture, through the hook
+/// The state of a gesture set, through the hook
 pub fn gesture_set_state(gesture: &impl gtk4::prelude::IsA<gtk4::Gesture>, state: gtk4::EventSequenceState) -> bool {
-    use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
-    let g: &gtk4::Gesture = gesture.as_ref();
-    let ptr: *mut gtk4::ffi::GtkGesture = g.to_glib_none().0;
-    // SAFETY: a live gesture and a state of the enum
-    unsafe { gtk_gesture_set_state(ptr.cast(), state.into_glib()) != 0 }
+    use gtk4::prelude::GestureExt;
+    match GESTURE_SET_STATE.get() {
+        Some(f) => f(gesture.as_ref(), state),
+        None => gesture.set_state(state),
+    }
 }
 
 /// The default application opened on a URI: bookmarks_menu opens a link

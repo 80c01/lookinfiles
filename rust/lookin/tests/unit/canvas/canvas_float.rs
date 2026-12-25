@@ -5,15 +5,14 @@
 //! separators.
 
 use crate::support::app::spin;
-use crate::support::display::{no_display, window};
-use crate::support::widget_tree::{emit, has_class, is_type, sink, tooltip, unref};
-use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
+use crate::support::display::no_display;
+use crate::support::gui::{click, has_class, last, to, tooltip, visible, window};
+use crate::support::{setenv, wait_for, Suite};
 use gtk4::prelude::*;
+use gtk4::{Align, Fixed, Label, Orientation, Overlay, Separator, Window};
 use lookin::canvas::canvas_float::*;
 use std::cell::Cell;
-use std::ptr::null_mut;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_float",
@@ -33,87 +32,65 @@ thread_local! {
 
 /// The bar at (start, top): waited for up to 3 s (a loaded machine lays
 /// the window out late)
-fn assert_at(b: *mut GtkWidget, start: i32, top: i32) {
-    // SAFETY: a live widget
-    unsafe {
-        for _ in 0..150 {
-            if g::gtk_widget_get_margin_start(b) == start && g::gtk_widget_get_margin_top(b) == top {
-                break;
-            }
-            spin(20);
-        }
-        assert_eq!(g::gtk_widget_get_margin_start(b), start);
-        assert_eq!(g::gtk_widget_get_margin_top(b), top);
-    }
+#[track_caller]
+fn assert_at(b: &gtk4::Box, start: i32, top: i32) {
+    wait_for(Duration::from_secs(3), || (b.margin_start(), b.margin_top()) == (start, top));
+    assert_eq!((b.margin_start(), b.margin_top()), (start, top));
 }
 
 fn on_click(data: isize) {
     CLICKED.set(CLICKED.get() + data);
 }
 
-/// The widget behind a pointer
-fn widget(w: *mut GtkWidget) -> gtk4::Widget {
-    // SAFETY: a live widget
-    unsafe { gtk4::glib::translate::from_glib_none(w) }
-}
-
 struct Fixture {
-    win: *mut GtkWidget,
-    page: *mut GtkWidget,
-    block: *mut GtkWidget,
-    obstacle: *mut GtkWidget,
-    bar: *mut GtkWidget,
+    win: Window,
+    page: Fixed,
+    block: gtk4::Box,
+    obstacle: gtk4::Box,
+    bar: gtk4::Box,
     f: CanvasFloat,
 }
 
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn show_for(f: &CanvasFloat, target: *mut GtkWidget) {
-    f.show_for((!target.is_null()).then(|| widget(target)).as_ref());
+/// A box of a size
+fn sized(orientation: Orientation, spacing: i32, w: i32, h: i32) -> gtk4::Box {
+    let bx = gtk4::Box::new(orientation, spacing);
+    bx.set_size_request(w, h);
+    bx
 }
 
 impl Fixture {
     fn setup() -> Fixture {
-        // SAFETY: GTK started; the widgets live in the window
-        unsafe {
-            let overlay = g::gtk_overlay_new();
-            g::gtk_widget_set_size_request(overlay, 600, 400);
-            let page = g::gtk_fixed_new();
-            g::gtk_overlay_set_child(overlay.cast(), page);
-            let block = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_widget_set_size_request(block, 120, 60);
-            g::gtk_fixed_put(page.cast(), block, 100.0, 200.0);
-            let obstacle = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_widget_set_size_request(obstacle, 150, 40);
-            g::gtk_widget_set_halign(obstacle, g::GTK_ALIGN_START);
-            g::gtk_widget_set_valign(obstacle, g::GTK_ALIGN_START);
-            g::gtk_widget_set_visible(obstacle, 0);
-            g::gtk_overlay_add_overlay(overlay.cast(), obstacle);
-            let bar = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 1);
-            g::gtk_widget_set_size_request(bar, 100, 30);
-            let f = CanvasFloat::new(&widget(bar));
-            g::gtk_overlay_add_overlay(overlay.cast(), bar);
-            let win = window(overlay);
-            spin(100);
-            Fixture { win, page, block, obstacle, bar, f }
-        }
+        let overlay = Overlay::new();
+        overlay.set_size_request(600, 400);
+        let page = Fixed::new();
+        overlay.set_child(Some(&page));
+        let block = sized(Orientation::Vertical, 0, 120, 60);
+        page.put(&block, 100.0, 200.0);
+        let obstacle = sized(Orientation::Horizontal, 0, 150, 40);
+        obstacle.set_halign(Align::Start);
+        obstacle.set_valign(Align::Start);
+        obstacle.set_visible(false);
+        overlay.add_overlay(&obstacle);
+        let bar = sized(Orientation::Horizontal, 1, 100, 30);
+        let f = CanvasFloat::new(&bar);
+        overlay.add_overlay(&bar);
+        let win = window(&overlay);
+        spin(100);
+        Fixture { win, page, block, obstacle, bar, f }
+    }
+
+    fn show(&self) {
+        self.f.show_for(Some(self.block.upcast_ref()));
     }
 
     fn move_block(&self, x: f64, y: f64) {
-        // SAFETY: the block is a child of the page
-        unsafe { g::gtk_fixed_move(self.page.cast(), self.block, x, y) };
+        self.page.move_(&self.block, x, y);
     }
 
     fn teardown(self) {
-        show_for(&self.f, null_mut());
-        // SAFETY: the fixture's window and bar, freed once
-        unsafe {
-            g::gtk_window_destroy(self.win.cast());
-            spin(30);
-        }
+        self.f.show_for(None);
+        self.win.destroy();
+        spin(30);
     }
 }
 
@@ -121,17 +98,12 @@ fn new() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK started
-    unsafe {
-        let b = sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
-        let f = CanvasFloat::new(&widget(b));
-        assert!(has_class(b, "canvas-float-bar"));
-        assert!(!visible(b));
-        assert_eq!(g::gtk_widget_get_halign(b), g::GTK_ALIGN_START);
-        assert_eq!(g::gtk_widget_get_valign(b), g::GTK_ALIGN_START);
-        drop(f);
-        unref(b);
-    }
+    let b = gtk4::Box::new(Orientation::Horizontal, 0);
+    let _f = CanvasFloat::new(&b);
+    assert!(has_class(&b, "canvas-float-bar"));
+    assert!(!visible(&b));
+    assert_eq!(b.halign(), Align::Start);
+    assert_eq!(b.valign(), Align::Start);
 }
 
 fn button() {
@@ -139,29 +111,22 @@ fn button() {
         return;
     }
     setenv("LANGUAGE", "C");
-    // SAFETY: GTK started; a "clicked" handler with its data
-    unsafe {
-        let bar = sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
-        let child = g::gtk_label_new(c"x".as_ptr());
-        let b = canvas_float_button(&widget(child), c"Delete Row", |_| on_click(3));
-        let b: *mut GtkWidget = gtk4::glib::object::ObjectType::as_ptr(&b).cast();
-        g::gtk_box_append(bar.cast(), b);
-        canvas_float_add_separator(widget(bar).downcast_ref::<gtk4::Box>().unwrap());
-        assert!(is_type(b, g::gtk_button_get_type()));
-        assert_eq!(g::gtk_button_get_child(b.cast()), child);
-        assert!(has_class(b, "canvas-fmt"));
-        assert_eq!(g::gtk_widget_get_focusable(b), 0);
-        assert_eq!(g::gtk_widget_get_focus_on_click(b), 0);
-        assert_eq!(tooltip(b).as_deref(), Some("Delete Row"));
-        let sep = g::gtk_widget_get_last_child(bar);
-        assert!(is_type(sep, g::gtk_separator_get_type()));
-        assert!(has_class(sep, "canvas-fmt-sep"));
-        assert_eq!(g::gtk_orientable_get_orientation(sep.cast()), g::GTK_ORIENTATION_VERTICAL);
-        CLICKED.set(0);
-        emit(b, "clicked");
-        assert_eq!(CLICKED.get(), 3);
-        unref(bar);
-    }
+    let bar = gtk4::Box::new(Orientation::Horizontal, 0);
+    let child = Label::new(Some("x"));
+    let b = canvas_float_button(&child, c"Delete Row", |_| on_click(3));
+    bar.append(&b);
+    canvas_float_add_separator(&bar);
+    assert!(b.child().as_ref() == Some(child.upcast_ref()));
+    assert!(has_class(&b, "canvas-fmt"));
+    assert!(!b.is_focusable());
+    assert!(!b.gets_focus_on_click());
+    assert_eq!(tooltip(&b).as_deref(), Some("Delete Row"));
+    let sep: Separator = to(last(&bar));
+    assert!(has_class(&sep, "canvas-fmt-sep"));
+    assert_eq!(sep.orientation(), Orientation::Vertical);
+    CLICKED.set(0);
+    click(&b);
+    assert_eq!(CLICKED.get(), 3);
 }
 
 fn place() {
@@ -169,40 +134,37 @@ fn place() {
         return;
     }
     let x = Fixture::setup();
-    show_for(&x.f, x.block);
+    x.show();
     spin(100);
-    assert!(visible(x.bar));
+    assert!(visible(&x.bar));
     // Above the block (200 - 30 - 6), at its left
-    assert_at(x.bar, 100, 164);
+    assert_at(&x.bar, 100, 164);
     // It follows the block
     x.move_block(300.0, 250.0);
     spin(150);
-    assert_at(x.bar, 300, 214);
+    assert_at(&x.bar, 300, 214);
     // No room above: below the block (10 + 60 + 6)
     x.move_block(2.0, 10.0);
     spin(150);
-    assert_at(x.bar, 8, 76);
-    // SAFETY: the fixture's widgets
-    unsafe {
-        // An obstacle too wide to pass on its right there: below it (70 + 40 + 6)
-        g::gtk_widget_set_size_request(x.obstacle, 560, 40);
-        g::gtk_widget_set_margin_top(x.obstacle, 70);
-        g::gtk_widget_set_visible(x.obstacle, 1);
-        spin(150);
-        assert_at(x.bar, 8, 116);
-        g::gtk_widget_set_visible(x.obstacle, 0);
-        g::gtk_widget_set_size_request(x.obstacle, 150, 40);
-        // An obstacle in the way above: moved right of it
-        x.move_block(20.0, 100.0);
-        g::gtk_widget_set_margin_top(x.obstacle, 50);
-        g::gtk_widget_set_visible(x.obstacle, 1);
-        spin(150);
-        assert_at(x.bar, 156, 64);
-        // The block goes: the bar hides
-        g::gtk_fixed_remove(x.page.cast(), x.block);
-    }
+    assert_at(&x.bar, 8, 76);
+    // An obstacle too wide to pass on its right there: below it (70 + 40 + 6)
+    x.obstacle.set_size_request(560, 40);
+    x.obstacle.set_margin_top(70);
+    x.obstacle.set_visible(true);
     spin(150);
-    assert!(!visible(x.bar));
+    assert_at(&x.bar, 8, 116);
+    x.obstacle.set_visible(false);
+    x.obstacle.set_size_request(150, 40);
+    // An obstacle in the way above: moved right of it
+    x.move_block(20.0, 100.0);
+    x.obstacle.set_margin_top(50);
+    x.obstacle.set_visible(true);
+    spin(150);
+    assert_at(&x.bar, 156, 64);
+    // The block goes: the bar hides
+    x.page.remove(&x.block);
+    spin(150);
+    assert!(!visible(&x.bar));
     x.teardown();
 }
 
@@ -211,15 +173,13 @@ fn hide() {
         return;
     }
     let x = Fixture::setup();
-    show_for(&x.f, x.block);
+    x.show();
     spin(50);
-    show_for(&x.f, null_mut());
-    assert!(!visible(x.bar));
-    // SAFETY: the fixture's bar
-    let m = unsafe { g::gtk_widget_get_margin_top(x.bar) };
+    x.f.show_for(None);
+    assert!(!visible(&x.bar));
+    let m = x.bar.margin_top();
     x.move_block(300.0, 300.0);
     spin(100);
-    // SAFETY: the fixture's bar
-    assert_eq!(unsafe { g::gtk_widget_get_margin_top(x.bar) }, m);
+    assert_eq!(x.bar.margin_top(), m);
     x.teardown();
 }
