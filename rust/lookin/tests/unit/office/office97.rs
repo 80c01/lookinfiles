@@ -258,7 +258,7 @@ fn build_file(
     match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
         Ok(d) => Some(Doc::from(d)),
         Err(e) => {
-            *err = e;
+            *err = e.failure();
             None
         }
     }

@@ -145,7 +145,7 @@ pub fn deep_search_store_load(path: &[u8]) -> Option<SavedDeepSearch> {
 
 /// Write a saved search to its file; the error of GLib when it fails
 /// (None: no detail)
-pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Option<gtk4::glib::Error>> {
+pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     let set_nonempty = |key: &str, val: &Option<String>| {
         if let Some(v) = val.as_deref().filter(|v| !v.is_empty()) {
@@ -198,7 +198,7 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
     if !s.one_filesystem {
         kf.set_boolean(GROUP, "one_filesystem", false);
     }
-    kf.save_to(path).map_err(Some)
+    kf.save_to(path)
 }
 
 /// The name a bookmark of the search gets by default

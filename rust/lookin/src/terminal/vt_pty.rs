@@ -49,6 +49,11 @@ fn argv_ok(argv: &[&CStr]) -> bool {
     true
 }
 
+/// The error of an empty argv
+fn no_program() -> gtk4::glib::Error {
+    gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidArgument, "no program")
+}
+
 // ---------------------------------------------------------------------------
 // POSIX: pty master read in the main loop
 // ---------------------------------------------------------------------------
@@ -222,8 +227,7 @@ mod unix {
     impl Pty {
         /// Run argv (the first in PATH with search_path) in a new pty of cols x
         /// rows, in cwd, with envv (None: this process's), output called with
-        /// what it writes; the pty and the process, or GLib's error (None: no
-        /// detail)
+        /// what it writes; the pty and the process, or GLib's error
         #[allow(clippy::too_many_arguments)]
         pub fn spawn(
             argv: &[&CStr],
@@ -233,9 +237,9 @@ mod unix {
             cols: c_int,
             rows: c_int,
             output: PtyOutput,
-        ) -> Result<(Pty, GPid), Option<g::Error>> {
+        ) -> Result<(Pty, GPid), g::Error> {
             if !argv_ok(argv) {
-                return Err(None);
+                return Err(super::no_program());
             }
             let arg0 = argv[0].to_bytes();
             let program = if search_path && !arg0.contains(&b'/') {
@@ -245,7 +249,7 @@ mod unix {
                 Some(argv[0].to_owned())
             };
             let Some(program) = program else {
-                return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_NOENT, &tr("%s: program not found"), &[arg0])));
+                return Err(spawn_error(g::ffi::G_SPAWN_ERROR_NOENT, &tr("%s: program not found"), &[arg0]));
             };
             let opened = posix_openpt(OFlag::O_RDWR | OFlag::O_NOCTTY).and_then(|m| {
                 grantpt(&m)?;
@@ -256,11 +260,11 @@ mod unix {
             let (master, slave) = match opened {
                 Ok(pair) => pair,
                 Err(e) => {
-                    return Err(Some(spawn_error(
+                    return Err(spawn_error(
                         g::ffi::G_SPAWN_ERROR_FAILED,
                         &tr("Cannot open a pseudo-terminal: %s"),
                         &[&glib::strerror(e as c_int)],
-                    )));
+                    ));
                 }
             };
             // Everything the child needs is prepared before fork()
@@ -284,11 +288,7 @@ mod unix {
                 Ok(ForkResult::Parent { child }) => child,
                 Err(e) => {
                     let format = tr("Cannot start %1$s: %2$s");
-                    return Err(Some(spawn_error(
-                        g::ffi::G_SPAWN_ERROR_FORK,
-                        &format,
-                        &[arg0, &glib::strerror(e as c_int)],
-                    )));
+                    return Err(spawn_error(g::ffi::G_SPAWN_ERROR_FORK, &format, &[arg0, &glib::strerror(e as c_int)]));
                 }
             };
             if let Ok(fl) = fcntl(&master, FcntlArg::F_GETFL) {
@@ -413,8 +413,7 @@ fn strv(items: &[&CStr]) -> Vec<*mut c_char> {
 impl Pty {
     /// Run argv (the first in PATH with search_path) in a new pty of cols x
     /// rows, in cwd, with envv (None: this process's), output called with
-    /// what it writes; the pty and the process, or GLib's error (None: no
-    /// detail)
+    /// what it writes; the pty and the process, or GLib's error
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         argv: &[&CStr],
@@ -424,9 +423,9 @@ impl Pty {
         cols: c_int,
         rows: c_int,
         output: PtyOutput,
-    ) -> Result<(Pty, GPid), Option<gtk4::glib::Error>> {
+    ) -> Result<(Pty, GPid), gtk4::glib::Error> {
         if !argv_ok(argv) {
-            return Err(None);
+            return Err(no_program());
         }
         let mut argv = strv(argv);
         let mut envv = envv.map(strv);
@@ -452,7 +451,11 @@ impl Pty {
                 Some(raw) => Ok((Pty { raw, output }, pid)),
                 None => {
                     drop(Box::from_raw(output));
-                    Err((!error.is_null()).then(|| gtk4::glib::translate::from_glib_full(error)))
+                    Err(if error.is_null() {
+                        gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "the terminal did not start")
+                    } else {
+                        gtk4::glib::translate::from_glib_full(error)
+                    })
                 }
             }
         }

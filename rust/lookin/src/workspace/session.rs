@@ -24,7 +24,6 @@ use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
 use crate::workspace::session_store::{session_default_path, session_load, session_save, Session, SessionWorkspace};
 use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
-use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -188,50 +187,86 @@ pub fn session_save_now(app: App) {
     let path = session_default_path();
     if !s.workspaces.is_empty() {
         if let Err(err) = session_save(&s, &path) {
-            let msg = err.as_ref().map_or("?", |e| e.message());
-            glib::g_printerr!("[ Could not save the session to {}: {} ]\n", String::from_utf8_lossy(&path), msg);
+            glib::g_printerr!(
+                "[ Could not save the session to {}: {} ]\n",
+                String::from_utf8_lossy(&path),
+                err.message()
+            );
         }
     }
 }
 
-/// Save workspace idx to path (a workspace bookmark); Err(None) for an index
-/// out of range or no application
-pub fn session_save_workspace(app: App, idx: i32, path: &[u8]) -> Result<(), Option<glib::Error>> {
+/// Why a workspace could not be saved, or a saved one opened
+#[derive(Debug)]
+pub enum WorkspaceError {
+    /// No workspace has this index, or the bookmark names no saved one
+    Unknown,
+    /// The workspace shows no folder: nothing to save
+    NoFolder,
+    /// The saved workspace is missing or unreadable
+    Unreadable,
+    /// The folder of the saved workspace is gone
+    FolderNotFound(Vec<u8>),
+    /// Every workspace is in use
+    AllInUse,
+    /// The remote machine could not be connected
+    NotConnected,
+    /// The file could not be written
+    Write(glib::Error),
+}
+
+impl std::fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let text = match self {
+            Self::Unknown | Self::NotConnected => tr("unknown error"),
+            Self::NoFolder => tr("This workspace has no folder"),
+            Self::Unreadable => tr("The saved workspace is missing or unreadable"),
+            Self::FolderNotFound(dir) => g::lossy(&g::printf_strs(&tr("Folder not found: %s"), &[dir])),
+            Self::AllInUse => {
+                g::lossy(&g::printf(&tr("All %d workspaces are in use"), &[g::Arg::D(MAX_VIRTUAL_LAYOUTS as i32)]))
+            }
+            Self::Write(e) => e.message().to_owned(),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for WorkspaceError {}
+
+/// Save workspace idx to path (a workspace bookmark)
+pub fn session_save_workspace(app: App, idx: i32, path: &[u8]) -> Result<(), WorkspaceError> {
     if idx < 0 || idx >= counts(app).0 {
-        return Err(None);
+        return Err(WorkspaceError::Unknown);
     }
     emit(app, AppEvent::LayoutChanged); // snapshot the current workspace
     let mut s = Session::new();
     if !capture_workspace(app, &mut s, idx) {
-        return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &tr("This workspace has no folder"))));
+        return Err(WorkspaceError::NoFolder);
     }
-    session_save(&s, path)
+    session_save(&s, path).map_err(WorkspaceError::Write)
 }
 
 /// Open the workspace saved in path in a new workspace, which is shown; Err
 /// (nothing opened) when the file is unreadable, its folder is gone or all
-/// workspaces are in use; Err(None) without the application or when a remote
-/// machine could not be connected
-pub fn session_open_workspace(app: App, path: &[u8]) -> Result<(), Option<glib::Error>> {
+/// workspaces are in use. A workspace is added, not restored, when its remote
+/// machine could not be connected.
+pub fn session_open_workspace(app: App, path: &[u8]) -> Result<(), WorkspaceError> {
     let Some(s) = session_load(path) else {
-        let msg = tr("The saved workspace is missing or unreadable");
-        return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &msg)));
+        return Err(WorkspaceError::Unreadable);
     };
     // session_load() never returns an empty one
     let sw: &SessionWorkspace = &s.workspaces[0];
     if sw.remote_id.is_none() && !is_dir(&sw.dir) {
-        let msg = g::printf_strs(&tr("Folder not found: %s"), &[&sw.dir]);
-        return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &String::from_utf8_lossy(&msg))));
+        return Err(WorkspaceError::FolderNotFound(sw.dir.clone()));
     }
     if counts(app).0 >= MAX_VIRTUAL_LAYOUTS as i32 {
-        let msg = g::printf(&tr("All %d workspaces are in use"), &[g::Arg::D(MAX_VIRTUAL_LAYOUTS as i32)]);
-        return Err(Some(glib::Error::new(gio::IOErrorEnum::Failed, &String::from_utf8_lossy(&msg))));
+        return Err(WorkspaceError::AllInUse);
     }
     add_or_switch(app, None);
     if apply_workspace(app, sw) {
         Ok(())
     } else {
-        Err(None)
+        Err(WorkspaceError::NotConnected)
     }
 }
 

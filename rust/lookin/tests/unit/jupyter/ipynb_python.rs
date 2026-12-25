@@ -242,7 +242,7 @@ fn chosen_of(file: &Path, dir: &Path) -> Option<String> {
     ip::chosen(ps(file).as_bytes(), ps(dir).as_bytes()).map(text)
 }
 
-fn choose(file: &Path, dir: &str, python: Option<&str>) -> Result<(), Option<glib::Error>> {
+fn choose(file: &Path, dir: &str, python: Option<&str>) -> Result<(), glib::Error> {
     ip::choose(ps(file).as_bytes(), dir.as_bytes(), python.map(str::as_bytes))
 }
 
@@ -257,7 +257,7 @@ fn choices() {
     assert_eq!(chosen_of(&file, &t.sub).as_deref(), Some("/other/python")); // the nearest
     assert!(choose(&file, ps(&t.sub), None).is_ok());
     assert_eq!(chosen_of(&file, &t.sub).as_deref(), Some("/opt/py/bin/python"));
-    assert!(matches!(choose(&file, "/a[b]", Some("/x")), Err(Some(_))));
+    assert!(choose(&file, "/a[b]", Some("/x")).is_err());
 }
 
 fn make_program(path: &Path) {

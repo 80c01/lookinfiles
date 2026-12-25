@@ -34,7 +34,7 @@ fn st<T: AsUtf8>(p: &Option<T>) -> Option<&str> {
 
 fn save(s: &SavedDeepSearch, path: &str) -> bool {
     let r = deep_search_store_save(s, path.as_bytes());
-    assert!(!matches!(r, Err(Some(_))));
+    assert!(r.is_ok());
     r.is_ok()
 }
 

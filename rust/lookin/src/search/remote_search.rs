@@ -185,16 +185,13 @@ pub fn remote_search_parse_lines(
     found
 }
 
-/// The output of command run in root, or the error (None: no detail)
+/// The output of command run in root, or the error
 fn exec(
     root: &[u8],
     cmd: &[u8],
     cancel: Option<&gtk4::gio::Cancellable>,
-) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
-    match vfs_exec_output(root, cmd, cancel) {
-        Ok((out, _status)) => Ok(out),
-        Err(e) => Err((!e.message().is_empty()).then_some(e)),
-    }
+) -> Result<gtk4::glib::Bytes, gtk4::glib::Error> {
+    vfs_exec_output(root, cmd, cancel).map(|(out, _status)| out)
 }
 
 /// The matches of query in the files of root, a remote folder (grep there,
@@ -209,7 +206,7 @@ pub fn remote_search_files(
     keep: Option<KeepFn>,
     cancel: Option<&gtk4::gio::Cancellable>,
     stats: &mut TextSearchStats,
-) -> Result<(Vec<TextMatch>, bool), Option<gtk4::glib::Error>> {
+) -> Result<(Vec<TextMatch>, bool), gtk4::glib::Error> {
     let out = exec(root, &remote_search_grep_command(query, opts, ignored), cancel)?;
     let cut = out.len() >= MAX_OUTPUT;
     Ok((remote_search_parse_lines(root, &out, query, opts, keep, stats), cut))
@@ -221,7 +218,7 @@ pub fn remote_search_all_files(
     root: &[u8],
     max: u32,
     cancel: Option<&gtk4::gio::Cancellable>,
-) -> Result<(Vec<Vec<u8>>, bool), Option<gtk4::glib::Error>> {
+) -> Result<(Vec<Vec<u8>>, bool), gtk4::glib::Error> {
     let out = exec(root, remote_search_list_command(false).as_bytes(), cancel)?;
     Ok(remote_search_parse_list(root, &out, None, max))
 }

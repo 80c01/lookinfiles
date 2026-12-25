@@ -140,7 +140,7 @@ pub fn session_load(path: &[u8]) -> Option<Session> {
 
 /// Save the session to path (its folder made); the error of GLib when it
 /// fails
-pub fn session_save(session: &Session, path: &[u8]) -> Result<(), Option<gtk4::glib::Error>> {
+pub fn session_save(session: &Session, path: &[u8]) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.set_integer("Session", "workspaces", session.workspaces.len() as i32);
     kf.set_integer("Session", "current", session.current.wrapping_add(1));
@@ -168,7 +168,7 @@ pub fn session_save(session: &Session, path: &[u8]) -> Result<(), Option<gtk4::g
             panels.write(&kf, g, false);
         }
     }
-    kf.save_to(path).map_err(Some)
+    kf.save_to(path)
 }
 
 /* Saved workspaces */
@@ -244,9 +244,9 @@ pub fn recent_list_load(path: &[u8]) -> RecentList {
 }
 
 /// Save the lists to path (its folder made); the error of GLib when it fails
-pub fn recent_list_save(recent: &RecentList, path: &[u8]) -> Result<(), Option<gtk4::glib::Error>> {
+pub fn recent_list_save(recent: &RecentList, path: &[u8]) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     kf.set_strings("Recent", "folders", &recent.folders);
     kf.set_strings("Recent", "files", &recent.files);
-    kf.save_to(path).map_err(Some)
+    kf.save_to(path)
 }

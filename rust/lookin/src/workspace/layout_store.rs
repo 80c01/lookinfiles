@@ -544,7 +544,7 @@ pub fn layout_store_save(
     path: &[u8],
     layouts: &[SavedLayout],
     default_layout: Option<&SavedLayout>,
-) -> Result<(), Option<gtk4::glib::Error>> {
+) -> Result<(), gtk4::glib::Error> {
     let kf = KeyFile::new();
     if let Some(d) = default_layout.filter(|d| d.is_customized()) {
         d.write(&kf, DEFAULT_GROUP, false);
@@ -553,7 +553,7 @@ pub fn layout_store_save(
         let group = format!("Layout {}", i + 1);
         l.write(&kf, &group, true);
     }
-    kf.save_to(path).map_err(Some)
+    kf.save_to(path)
 }
 
 /// Add layout, or replace the one of its name

@@ -1086,7 +1086,7 @@ fn spawn_now(
                 pid = child;
                 spawned = true;
             }
-            Err(e) => error = e,
+            Err(e) => error = Some(e),
         }
     }
     let no_pty = t.imp().pty.borrow().is_none();

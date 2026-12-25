@@ -132,19 +132,16 @@ pub fn deep_search_bookmark_save(app: App) {
         let path = deep_search_store_path(id.as_bytes());
         let target = deep_search_target_make(id.as_bytes());
         let saved_ok = match (&path, &target) {
-            (Some(path), Some(_)) => deep_search_store_save(saved, path),
-            _ => Err(None),
+            (Some(path), Some(_)) => deep_search_store_save(saved, path).map_err(|e| e.message().to_string()),
+            _ => Err(tr("unknown error")),
         };
         if let (Ok(()), Some(target)) = (&saved_ok, &target) {
             bookmarks_add_fixed_at(app, &name, target, folder_idx);
             // TRANSLATORS: %s is the bookmark name
             notice(app, Some(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name)), false);
         } else {
-            let reason = match &saved_ok {
-                Err(Some(err)) => err.message().as_bytes().to_vec(),
-                _ => tr_cstr("unknown error").as_bytes().to_vec(),
-            };
-            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
+            let reason = saved_ok.err().unwrap_or_default();
+            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), reason.as_bytes());
             bookmark_message(app, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }

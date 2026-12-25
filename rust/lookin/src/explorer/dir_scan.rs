@@ -144,10 +144,7 @@ fn is_remote(path: &[u8]) -> bool {
 }
 
 /// vfs_list_entries() of a remote folder: its entries, or the error
-fn remote_list(
-    path: &[u8],
-    cancellable: Option<&gio::Cancellable>,
-) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
+fn remote_list(path: &[u8], cancellable: Option<&gio::Cancellable>) -> Result<Vec<RemoteEntry>, gtk4::glib::Error> {
     Ok(vfs_list_entries(path, cancellable)?
         .into_iter()
         .map(|v| RemoteEntry { name: v.name, is_dir: v.is_dir, is_link: v.is_link, mtime: v.mtime, size: v.size })
@@ -192,12 +189,12 @@ fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&g
             }
         }
         Err(error) => {
-            if let Some(e) = error.filter(|e| !e.matches(gio::IOErrorEnum::Cancelled)) {
+            if !error.matches(gio::IOErrorEnum::Cancelled) {
                 gtk4::glib::g_log!(
                     gtk4::glib::LogLevel::Debug,
                     "SFTP listing of {}: {}",
                     String::from_utf8_lossy(&node.dirname),
-                    e.message()
+                    error.message()
                 );
             }
             node.unreadable = true; // never the empty local folder it is seen at

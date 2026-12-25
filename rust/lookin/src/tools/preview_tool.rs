@@ -85,7 +85,7 @@ fn run_bench(files: &[PathBuf]) -> i32 {
         let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);
         let failed = match &doc {
-            Err(error) => format!("  (failed: {})", error.as_ref().map_or("", |e| e.message())),
+            Err(error) => format!("  (failed: {error})"),
             Ok(_) => String::new(),
         };
         println!("{:<14} {:>9.1}  {}{}", label(kind), ms, path.display(), failed);

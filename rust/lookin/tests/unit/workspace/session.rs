@@ -15,7 +15,6 @@ use crate::support::display::no_display;
 use crate::support::gui::{focus, window};
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::gio::IOErrorEnum;
 use gtk4::prelude::*;
 use lookin::core::app_events::AppEvent;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -23,7 +22,9 @@ use lookin::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use lookin::core::view_modes::SidebarView;
 use lookin::core::view_modes::SortMode;
 use lookin::widgets::dialog::window_overlay_new;
-use lookin::workspace::session::{session_open_workspace, session_restore, session_save_now, session_save_workspace};
+use lookin::workspace::session::{
+    session_open_workspace, session_restore, session_save_now, session_save_workspace, WorkspaceError,
+};
 use lookin::workspace::session_store::session_default_path;
 use lookin::workspace::workspace::workspace_add;
 use std::cell::{Cell, RefCell};
@@ -244,12 +245,12 @@ fn save_now() {
 
 /// The error of a call kept in e (the first one stays, as in a GError
 /// location); true when it is Ok
-fn keep(e: &mut Option<glib::Error>, result: Result<(), Option<glib::Error>>) -> bool {
+fn keep(e: &mut Option<WorkspaceError>, result: Result<(), WorkspaceError>) -> bool {
     match result {
         Ok(()) => true,
         Err(err) => {
             if e.is_none() {
-                *e = err;
+                *e = Some(err);
             }
             false
         }
@@ -257,12 +258,8 @@ fn keep(e: &mut Option<glib::Error>, result: Result<(), Option<glib::Error>>) ->
 }
 
 /// The error's domain is G_IO_ERROR and its code code
-fn assert_io_error(e: &Option<glib::Error>, code: IOErrorEnum) {
-    assert_eq!(e.as_ref().expect("an error").kind::<IOErrorEnum>(), Some(code));
-}
-
-fn message(e: &Option<glib::Error>) -> String {
-    e.as_ref().unwrap().message().to_string()
+fn message(e: &Option<WorkspaceError>) -> String {
+    e.as_ref().unwrap().to_string()
 }
 
 fn save_workspace() {
@@ -272,13 +269,13 @@ fn save_workspace() {
     setup(2);
     let app = app();
     let out: Vec<u8> = path_in("saved.ini").to_str().unwrap().into();
-    let mut err: Option<glib::Error> = None;
+    let mut err: Option<WorkspaceError> = None;
     assert!(!keep(&mut err, session_save_workspace(app, -1, &out)));
     assert!(!keep(&mut err, session_save_workspace(app, 2, &out)));
-    assert!(err.is_none());
+    assert!(matches!(err.take(), Some(WorkspaceError::Unknown)));
     assert_eq!(CHANGED.get(), 0);
     assert!(!keep(&mut err, session_save_workspace(app, 1, &out)));
-    assert_io_error(&err, IOErrorEnum::NotFound);
+    assert!(matches!(err, Some(WorkspaceError::NoFolder)));
     assert_eq!(message(&err), "This workspace has no folder");
     err = None;
     assert!(session_save_workspace(app, 1, &out).is_err());
@@ -304,7 +301,7 @@ fn write_file(rel: &str, fmt: &str) {
 
 /// session_open_workspace(), its error kept in err; a path None is
 /// refused as the C refused NULL
-fn open(app: App, path: Option<&Path>, err: &mut Option<glib::Error>) -> bool {
+fn open(app: App, path: Option<&Path>, err: &mut Option<WorkspaceError>) -> bool {
     let Some(p) = path.map(|p| p.to_str().unwrap()) else { return false };
     keep(err, session_open_workspace(app, p.as_bytes()))
 }
@@ -317,18 +314,18 @@ fn open_workspace() {
     let app = app();
     app.workspaces[0].base_dir.set(Some(&bytes("a")));
     let missing = path_in("missing.ini");
-    let mut err: Option<glib::Error> = None;
+    let mut err: Option<WorkspaceError> = None;
     assert!(!open(app, None, &mut err));
     assert!(err.is_none());
     assert!(!open(app, Some(&missing), &mut err));
-    assert_io_error(&err, IOErrorEnum::NotFound);
+    assert!(matches!(err, Some(WorkspaceError::Unreadable)));
     assert_eq!(message(&err), "The saved workspace is missing or unreadable");
     err = None;
     write_file("garbage.ini", "not a [key file");
     assert!(!open(app, Some(&path_in("garbage.ini")), &mut None));
     write_file("gone.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
     assert!(!open(app, Some(&path_in("gone.ini")), &mut err));
-    assert_io_error(&err, IOErrorEnum::NotFound);
+    assert!(matches!(err, Some(WorkspaceError::FolderNotFound(_))));
     assert_eq!(message(&err), format!("Folder not found: {}/gone", d()));
     err = None;
     let num = || app.num_workspaces.get();
@@ -361,7 +358,7 @@ fn open_workspace() {
     // A machine unknown: added, not restored
     write_file("remote.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=/remote/x\nremote=m1\n");
     assert!(!open(app, Some(&path_in("remote.ini")), &mut err));
-    assert!(err.is_none());
+    assert!(matches!(err.take(), Some(WorkspaceError::NotConnected)));
     assert_eq!(num(), 4); // added in the start folder
     assert_eq!(text(&app.workspaces[3].base_dir).as_deref(), Some(d().as_str()));
     // All in use
@@ -370,7 +367,7 @@ fn open_workspace() {
     }
     let cur = current();
     assert!(!open(app, Some(&ok), &mut err));
-    assert_io_error(&err, IOErrorEnum::Failed);
+    assert!(matches!(err, Some(WorkspaceError::AllInUse)));
     assert_eq!(message(&err), format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use"));
     assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as i32);
     assert_eq!(current(), cur);

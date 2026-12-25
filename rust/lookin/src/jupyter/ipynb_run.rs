@@ -709,8 +709,7 @@ fn choose_python(t: &IpynbTab) {
         }
         let dir = t.dir.bytes().unwrap_or_default();
         if let Err(error) = ipynb_python::choose(&file, &dir, Some(text.as_bytes())) {
-            let message = error.as_ref().map_or(String::new(), |e| e.message().to_string());
-            problem = Some(fmt(tr_static("Not saved: %s"), &[&message]));
+            problem = Some(fmt(tr_static("Not saved: %s"), &[error.message()]));
             continue;
         }
         python_changed(t, &text);

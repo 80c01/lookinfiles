@@ -231,7 +231,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                 };
                 match preview_format_build(&input, Some(cancel)) {
                     Ok(doc) => td.doc = Some(doc),
-                    Err(e) => err = e,
+                    Err(e) => err = e.failure(),
                 }
             }
         }

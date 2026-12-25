@@ -75,8 +75,7 @@ struct LayoutsDialog {
 fn save_store(app: App, d: &LayoutsDialog) {
     let path = layout_store_default_path();
     if let Err(err) = layout_store_save(&path, &d.layouts, Some(&d.def)) {
-        let why = err.as_ref().map_or("", |e| e.message());
-        let msg = g::printf_strs(&tr("Could not save %1$s:\n%2$s"), &[&path, why.as_bytes()]);
+        let msg = g::printf_strs(&tr("Could not save %1$s:\n%2$s"), &[&path, err.message().as_bytes()]);
         notice(app, &tr("Layouts Not Saved"), &text(&msg));
     }
 }

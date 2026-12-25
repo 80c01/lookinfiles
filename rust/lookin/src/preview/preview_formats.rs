@@ -112,16 +112,53 @@ impl Input<'_> {
     }
 }
 
-/// What a builder gives: the document, or its error (None: no error said)
-pub(crate) type Built = Result<OwnedDoc, Option<gtk4::glib::Error>>;
+/// Why there is no structured preview
+#[derive(Debug)]
+pub enum BuildError {
+    /// The content is not of the format, or the work was cancelled: the
+    /// plain view is shown, nothing to say
+    NoPreview,
+    /// What failed, to show
+    Failed(gtk4::glib::Error),
+}
+
+impl BuildError {
+    /// What failed, if there is something to say
+    pub fn failure(self) -> Option<gtk4::glib::Error> {
+        match self {
+            Self::NoPreview => None,
+            Self::Failed(e) => Some(e),
+        }
+    }
+}
+
+impl From<gtk4::glib::Error> for BuildError {
+    fn from(e: gtk4::glib::Error) -> Self {
+        Self::Failed(e)
+    }
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::NoPreview => f.write_str("no preview"),
+            Self::Failed(e) => f.write_str(e.message()),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+/// What a builder gives: the document, or why there is none
+pub(crate) type Built = Result<OwnedDoc, BuildError>;
 
 /// An error of the GIO domain
-pub(crate) fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Option<gtk4::glib::Error> {
-    Some(gtk4::glib::Error::new(code, &String::from_utf8_lossy(glib::until_nul(message))))
+pub(crate) fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> BuildError {
+    BuildError::Failed(glib::io_error(code, message))
 }
 
 /// An error of invalid data
-pub(crate) fn invalid(message: &[u8]) -> Option<gtk4::glib::Error> {
+pub(crate) fn invalid(message: &[u8]) -> BuildError {
     io_error(gio::IOErrorEnum::InvalidData, message)
 }
 
@@ -147,8 +184,8 @@ pub(crate) fn count(n: u64) -> Vec<u8> {
 }
 
 /// The whole file at path (g_file_get_contents())
-pub(crate) fn get_contents(path: &[u8]) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
-    gtk4::glib::file_get_contents(glib::path_from_bytes(path)).map(|d| d.to_vec()).map_err(Some)
+pub(crate) fn get_contents(path: &[u8]) -> Result<Vec<u8>, BuildError> {
+    Ok(gtk4::glib::file_get_contents(glib::path_from_bytes(path))?.to_vec())
 }
 
 /// The size for people ("1.2 MB"), empty when unknown
@@ -232,7 +269,10 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     let selection = match view {
         Some(v) => {
             let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
-            Some(csv::csv_select(input.text_bytes(), sep, header, v, TABLE_MAX_ROWS, &cancelled).ok_or(None)?)
+            Some(
+                csv::csv_select(input.text_bytes(), sep, header, v, TABLE_MAX_ROWS, &cancelled)
+                    .ok_or(BuildError::NoPreview)?,
+            )
         }
         None => None,
     };
@@ -323,7 +363,7 @@ fn build_data(input: &Input) -> Built {
         Some(tree) if !input.raw => tree,
         _ => match data_builder_for(input.kind) {
             Some(build) => build,
-            None => return Err(None),
+            None => return Err(BuildError::NoPreview),
         },
     };
     let note = truncated_note(input);
@@ -332,7 +372,7 @@ fn build_data(input: &Input) -> Built {
     match result {
         Ok(()) => Ok(doc),
         // Empty: no error was recorded
-        Err(message) if message.is_empty() => Err(None),
+        Err(message) if message.is_empty() => Err(BuildError::NoPreview),
         Err(message) => Err(invalid(&message)),
     }
 }
@@ -440,7 +480,7 @@ fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built
     let format = match (format, &listing) {
         (Some(f), Ok(_)) => f,
         (Some(f), Err(e)) if e.matches(gio::IOErrorEnum::NotSupported) => f,
-        (_, Err(e)) => return Err(Some(e.clone())),
+        (_, Err(e)) => return Err(e.clone().into()),
         (None, Ok(l)) => l.format.clone(),
     };
     let mut out = mono_doc(false);
@@ -712,12 +752,8 @@ fn build_input(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     }
 }
 
-/// The structured preview of input, else its error (None: the builder gave
-/// none, the content is not of the format)
-pub fn preview_format_build(
-    input: &PreviewInput,
-    cancellable: Option<&gio::Cancellable>,
-) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
+/// The structured preview of input, else why there is none
+pub fn preview_format_build(input: &PreviewInput, cancellable: Option<&gio::Cancellable>) -> Built {
     build_input(&input.input(), cancellable)
 }
 
@@ -731,14 +767,14 @@ pub fn preview_format_build_file(
     raw: bool,
     cancellable: Option<&gio::Cancellable>,
     kind: Option<&mut FileKind>,
-) -> Result<OwnedDoc, Option<gtk4::glib::Error>> {
-    let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable).map_err(Some)?;
+) -> Built {
+    let stream = gio::File::for_path(glib::path_from_bytes(path)).read(cancellable)?;
     let size = std::fs::metadata(glib::path_from_bytes(path)).map_or(-1, |m| m.len() as i64);
     let cap = text_limit.max(SNIFF_BYTES);
     let mut data = vec![0u8; cap + 1];
     let read = |buf: &mut [u8]| match stream.read_all(buf, cancellable) {
         Ok((n, None)) => Ok(n),
-        Ok((_, Some(e))) | Err(e) => Err(Some(e)),
+        Ok((_, Some(e))) | Err(e) => Err(BuildError::Failed(e)),
     };
     let mut len = read(&mut data[..SNIFF_BYTES])?;
     let (path, name) = (path.to_vec(), glib::lossy(name));

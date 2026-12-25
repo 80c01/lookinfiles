@@ -387,25 +387,19 @@ fn load_choices(file: &[u8]) -> glib::KeyFile {
 }
 
 /// Python (None or empty: the default) chosen in file for dir; GLib's
-/// error when it fails (None: no detail)
-pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), Option<gtk4::glib::Error>> {
+/// error when it fails
+pub fn choose(file: &[u8], dir: &[u8], python: Option<&[u8]>) -> Result<(), gtk4::glib::Error> {
     let dir = glib::until_nul(dir);
     if dir.is_empty() || dir.iter().any(|ch| b"[]\n\r".contains(ch)) {
-        return Err(Some(gtk4::glib::Error::new(
-            gtk4::glib::KeyFileError::InvalidValue,
-            &String::from_utf8_lossy(dir),
-        )));
+        return Err(gtk4::glib::Error::new(gtk4::glib::KeyFileError::InvalidValue, &String::from_utf8_lossy(dir)));
     }
     let kf = load_choices(file);
     let Ok(group) = std::str::from_utf8(dir) else {
-        return Err(Some(gtk4::glib::Error::new(
-            gtk4::glib::KeyFileError::InvalidValue,
-            &String::from_utf8_lossy(dir),
-        )));
+        return Err(gtk4::glib::Error::new(gtk4::glib::KeyFileError::InvalidValue, &String::from_utf8_lossy(dir)));
     };
     match python.map(glib::until_nul).filter(|p| !p.is_empty()) {
         Some(p) => kf.set_string(group, KEY_PYTHON, p),
         None => kf.remove_group(group),
     }
-    kf.save_to(file).map_err(Some)
+    kf.save_to(file)
 }

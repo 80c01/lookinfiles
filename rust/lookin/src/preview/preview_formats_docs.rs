@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body, Built,
-    Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
+    get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body,
+    BuildError, Built, Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
 };
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::{
@@ -88,7 +88,7 @@ pub(super) fn build_database(input: &Input, cancellable: Option<&gio::Cancellabl
     let mut doc = titled_body(input, tr("SQLite database").as_bytes(), &OwnedDoc::new());
     let result =
         sqlite_view::sqlite_view_append(&mut doc.writer(), input.path_bytes(), input.head, input.table, cancellable);
-    result.map_err(Some)?;
+    result?;
     Ok(doc)
 }
 
@@ -96,7 +96,7 @@ pub(super) fn build_database(input: &Input, cancellable: Option<&gio::Cancellabl
 pub(super) fn build_parquet(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let mut body = OwnedDoc::new();
     let result = parquet_view::parquet_view_append_file(&mut body.writer(), &input_file(input), cancellable);
-    result.map_err(Some)?;
+    result?;
     Ok(titled_body(input, tr("Apache Parquet").as_bytes(), &body))
 }
 
@@ -108,7 +108,7 @@ fn font_sample() -> String {
 }
 
 pub(super) fn build_font(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let info = font_info::font_info_read_file(&input_file(input)).map_err(Some)?;
+    let info = font_info::font_info_read_file(&input_file(input))?;
     Ok(font_doc(input, &info))
 }
 
@@ -196,7 +196,7 @@ fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
 
 /// The text of the input, or the whole file when the text was cut (up to
 /// 32 MiB)
-fn whole_text<'a>(input: &Input<'a>) -> Result<Cow<'a, [u8]>, Option<gtk4::glib::Error>> {
+fn whole_text<'a>(input: &Input<'a>) -> Result<Cow<'a, [u8]>, BuildError> {
     match input.path {
         Some(path) if input.text_truncated && input.size <= 32 * 1024 * 1024 => Ok(Cow::Owned(get_contents(path)?)),
         _ => Ok(Cow::Borrowed(input.text.unwrap_or_default())),
@@ -210,7 +210,7 @@ pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
 }
 
 pub(super) fn build_ebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let (html, _) = epub::epub_file_to_html(input.path_bytes(), MAX_TEXT).map_err(Some)?;
+    let (html, _) = epub::epub_file_to_html(input.path_bytes(), MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
 
@@ -223,7 +223,7 @@ pub(super) fn build_presentation(input: &Input, _cancellable: Option<&gio::Cance
     } else {
         pptx::pptx_file_preview(path, name, Some(&size), input.zoom, drawn)
     };
-    preview.map(|(doc, _)| doc).map_err(Some)
+    Ok(preview?.0)
 }
 
 // --- Spreadsheets ---
@@ -232,8 +232,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
     let book = spreadsheet::spreadsheet_read(
         input.path_bytes(),
         &spreadsheet::SheetRequest::for_view(input.table, cancellable),
-    )
-    .map_err(Some)?;
+    )?;
     let mut doc = new_mono();
     let mut w = doc.writer();
     let size = size_text(input.size);
@@ -278,13 +277,13 @@ pub(super) fn build_notebook(input: &Input, _cancellable: Option<&gio::Cancellab
 const MAN_MAX_TEXT: usize = 2 * 1024 * 1024;
 
 /// Start of a gzipped file, decompressed (at most max bytes), valid UTF-8
-fn gunzip_text(path: &[u8], max: usize) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
-    let raw = gio::File::for_path(glib::path_from_bytes(path)).read(gio::Cancellable::NONE).map_err(Some)?;
+fn gunzip_text(path: &[u8], max: usize) -> Result<Vec<u8>, BuildError> {
+    let raw = gio::File::for_path(glib::path_from_bytes(path)).read(gio::Cancellable::NONE)?;
     let dec = gio::ZlibDecompressor::new(gio::ZlibCompressorFormat::Gzip);
     let stream = gio::ConverterInputStream::new(&raw, &dec);
     let mut data = vec![0u8; max];
     // (an error after some bytes: those bytes)
-    let len = stream.read_all(&mut data[..], gio::Cancellable::NONE).map_err(Some)?.0;
+    let len = stream.read_all(&mut data[..], gio::Cancellable::NONE)?.0;
     Ok(glib::until_nul(&glib::make_valid(&data[..len])).to_vec())
 }
 
@@ -472,12 +471,12 @@ pub(super) fn build_mail(input: &Input, _cancellable: Option<&gio::Cancellable>)
     let Some(path) = input.path else {
         return Err(io_error(gio::IOErrorEnum::NotSupported, tr("no file").as_bytes()));
     };
-    let map = glib::map_file(&glib::cstring(path)).map_err(Some)?;
+    let map = glib::map_file(&glib::cstring(path))?;
     let data: &[u8] = &map;
     if !data.is_empty() && mail_store::mail_store_looks_like(data) {
         // Outlook stores can be gigabytes: their header only
         let head = &data[..data.len().min(MAIL_STORE_HEADER_BYTES)];
-        return mail_store::mail_store_preview(head, input.name, data.len() as i64).ok_or(None);
+        return mail_store::mail_store_preview(head, input.name, data.len() as i64).ok_or(BuildError::NoPreview);
     }
     if !data.is_empty() && mail_box_looks_like(data) {
         return Ok(build_mailbox(input, data));
@@ -532,8 +531,8 @@ pub(super) fn build_ole(input: &Input, cancellable: Option<&gio::Cancellable>) -
         input.table,
         cancellable,
     ) {
-        Ok(doc) => doc.ok_or(None),
-        Err(e) => Err(Some(e)),
+        Ok(doc) => doc.ok_or(BuildError::NoPreview),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -541,14 +540,15 @@ pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellab
     let (path, name) = (input.path_bytes(), input.name);
     if !is_opendocument(input) {
         let size = size_text(input.size);
-        return docx::docx_file_preview(path, name, Some(&size), MAX_TEXT, !input.raw, input.zoom).map_err(Some);
+        return docx::docx_file_preview(path, name, Some(&size), MAX_TEXT, !input.raw, input.zoom)
+            .map_err(BuildError::Failed);
     }
     if !input.raw {
         let size = size_text(input.size);
-        return odt_reader::odt_file_pages(path, name, Some(&size), MAX_TEXT, input.zoom).map_err(Some);
+        return odt_reader::odt_file_pages(path, name, Some(&size), MAX_TEXT, input.zoom).map_err(BuildError::Failed);
     }
     // The text view (m)
-    let html = odf::odf_file_to_html(path, MAX_TEXT).map_err(Some)?;
+    let html = odf::odf_file_to_html(path, MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
 

@@ -91,14 +91,14 @@ fn input<'a>(path: &'a [u8], name: &'a str, kind: FileKind) -> PreviewInput<'a> 
 
 /// A built document, NULL on failure
 fn doc_of(
-    result: Result<lookin::preview::preview_doc::OwnedDoc, Option<glib::Error>>,
+    result: Result<lookin::preview::preview_doc::OwnedDoc, BuildError>,
     error: Option<&mut Option<glib::Error>>,
 ) -> Doc {
     match result {
         Ok(doc) => Doc(Some(doc.into_inner())),
         Err(e) => {
             if let Some(error) = error {
-                *error = e;
+                *error = e.failure();
             }
             Doc(None)
         }
@@ -111,7 +111,7 @@ fn registry() {
     assert!(!has_builder(FileKind::Text));
     assert!(!has_builder(FileKind::Image));
     let inp = input(b"/nonexistent", "x", FileKind::Text);
-    let error = preview_format_build(&inp, None).err().flatten().expect("an error");
+    let error = preview_format_build(&inp, None).err().and_then(BuildError::failure).expect("an error");
     assert!(error.matches(gio::IOErrorEnum::NotSupported));
 }
 

@@ -164,7 +164,7 @@ fn search_thread(j: &Job, cancel: &gio::Cancellable) -> Found {
                 found.cut_remote = cut;
             }
             Err(error) => {
-                found.failed = Some(error.map_or(Vec::new(), |e| e.message().as_bytes().to_vec()));
+                found.failed = Some(error.message().as_bytes().to_vec());
             }
         }
     } else {

@@ -277,7 +277,7 @@ fn build_file(path: &str, name: &str) -> (Doc, FileKind) {
     let doc = match preview_format_build_file(path.as_bytes(), name.as_bytes(), 1 << 20, false, None, Some(&mut kind)) {
         Ok(d) => Doc::from(d),
         Err(e) => {
-            assert!(e.is_none(), "error building {name}");
+            assert!(e.failure().is_none(), "error building {name}");
             Doc::none()
         }
     };
@@ -376,7 +376,7 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
     match preview_format_build(&input, None) {
         Ok(d) => Doc::from(d),
         Err(e) => {
-            assert!(e.is_none());
+            assert!(e.failure().is_none());
             Doc::none()
         }
     }
