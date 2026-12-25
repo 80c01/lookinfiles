@@ -1,0 +1,64 @@
+# Tests to do by hand
+
+What the automatic tests cannot check, or did not check yet, after the work
+on unsafe code of December 2026. Tick a line when it is done, with the
+date; add a line when a change ships without its manual test.
+
+Already checked on Linux at `889315e83`: `make check`, `make ui-test`,
+`make ui-shots` (441 screenshots compared with `71f506233`: only the clock
+and the instant of the capture differ).
+
+A failure: note the step, the message of the terminal, and the backtrace
+(`RUST_BACKTRACE=1`).
+
+## 1. Windows, `main`
+
+The Windows-only code (`*_windows.rs`, WebView2) is compiled by the
+"packages" workflow only, and nobody ran it since the change.
+
+- [ ] The "packages" workflow is green (it builds the Windows package).
+- [ ] The program starts, and `Ctrl+Q` quits it.
+- [ ] A terminal (`terminal/vt_pty_windows.rs`): type a command with accents,
+      resize the panel, `Ctrl+C`, close the tab while a command runs.
+- [ ] A browser tab (`preview/web_view.rs`): open a page, follow a link, go
+      back and forward, reload, close the tab.
+- [ ] The Machines view lists the disks and the WSL distributions; one opens.
+- [ ] The System Monitor shows figures that move.
+- [ ] Drag a tab to another panel, then with `Shift` held.
+
+## 2. Windows, branch `ssh-safe`, before its merge
+
+The steps are in [remote-todo.md](remote-todo.md#to-test-on-windows-then-merge).
+`ssh-safe` is behind `main`: bring it up to date first.
+
+- [ ] The six steps on Windows.
+- [ ] The same steps on Linux with `LOOKINFILES_SSH_LIBSSH=1`.
+
+## 3. A real OpenSSH server, `main`
+
+The unit tests use a server of their own.
+
+- [ ] Connect, browse, open and save a file, copy a large file both ways.
+- [ ] Cancel a copy halfway: no partial file left under the final name.
+- [ ] A build or test task (`F7`): its output, a failing one, Stop.
+- [ ] The Git tab and a search in the files of the machine.
+- [ ] Cut the network, then reconnect.
+
+## 4. Browser tabs with WebKitGTK, Linux
+
+- [ ] Open a page, follow a link, go back and forward, reload, zoom.
+- [ ] A link that opens a new window opens a tab.
+- [ ] Close the tab while the page loads; quit with a tab open.
+
+## 5. Real use, Linux
+
+Rewritten screens where the scenario shows little:
+
+- [ ] Debugger: a breakpoint, step, look at variables, stop.
+- [ ] A notebook: run cells, interrupt, restart the kernel, save.
+- [ ] Rename a symbol and list its references with a language server.
+- [ ] Notes and Canvas: create, edit, move the file, reopen.
+- [ ] A video with sound and subtitles: play, seek, change tab.
+- [ ] Workspaces: switch between two of them, quit, start again: the tabs,
+      splits and terminals are back.
+- [ ] The interface in French: dialogs and messages with numbers read well.
