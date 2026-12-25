@@ -50,9 +50,9 @@ mod vte_cases {
     use lookin::editor::editor_notebooks as nbs;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::terminal_add_tab;
-    use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
+    use lookin::widgets::pane_geometry::PaneZone;
     use lookin::workspace::editor_layout::*;
-    use std::ffi::{c_int, CStr};
+    use std::ffi::CStr;
 
     fn setup() {
         panels_app::setup(&Panels { workspaces: 1, ..Panels::BASE });
@@ -109,7 +109,7 @@ mod vte_cases {
         tab.container.get().expect("a tab's page")
     }
 
-    fn split(nb: &Notebook, side: c_int) -> Notebook {
+    fn split(nb: &Notebook, side: PaneZone) -> Notebook {
         nbs::split(app(), nb, side).expect("a new notebook")
     }
 
@@ -150,7 +150,7 @@ mod vte_cases {
         setup();
         assert_eq!(capture_panel(), ""); // nothing in the panel
         tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         add_terminal(&root());
         tool_page(&right, c"build");
         tab_in(&right);
@@ -215,7 +215,7 @@ mod vte_cases {
         }
         setup();
         let a = tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         let v = add_view(app(), &a, &right).expect("a tab");
         assert_eq!(n_editors(), 2);
         app().set_last_focused(Some(&v));
@@ -269,7 +269,7 @@ mod vte_cases {
         }
         setup();
         let (a, b) = (tab_in(&root()), tab_in(&root()));
-        let right = split(&root(), PANE_ZONE_BOTTOM);
+        let right = split(&root(), PaneZone::Bottom);
         let c = tab_in(&right);
         let vte = add_terminal(&right);
         let d = tab_in(&preview());
@@ -317,7 +317,7 @@ mod vte_cases {
         }
         setup();
         let a = tab_in(&root());
-        let right = split(&root(), PANE_ZONE_RIGHT);
+        let right = split(&root(), PaneZone::Right);
         let (b, c) = (tab_in(&right), tab_in(&right));
         apply_text("H:0.500([0],[0])");
         let (_, start, end) = top_split();

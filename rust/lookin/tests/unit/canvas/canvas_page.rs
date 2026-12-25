@@ -15,6 +15,9 @@ use crate::support::display::no_display;
 use crate::support::gui::{self, click};
 use crate::support::{assert_expected_messages, expect_message, setenv, Suite};
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeFill;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
@@ -121,12 +124,12 @@ fn assert_selected(t: &PageTest, want: &str) {
 fn open_page() -> PageTest {
     let t = {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+        doc.add_shape(300, 100, 60, 60, ShapeKind::Ellipse);
         doc.add_text(100, 300, 200, "Hello");
-        doc.add_shape(500, 300, 50, 50, CANVAS_SHAPE_RECT).locked = true;
-        doc.add_shape(600, 100, 40, 40, CANVAS_SHAPE_DIAMOND).group = 3;
-        doc.add_shape(700, 100, 40, 40, CANVAS_SHAPE_DIAMOND).group = 3;
+        doc.add_shape(500, 300, 50, 50, ShapeKind::Rect).locked = true;
+        doc.add_shape(600, 100, 40, 40, ShapeKind::Diamond).group = 3;
+        doc.add_shape(700, 100, 40, 40, ShapeKind::Diamond).group = 3;
         doc.add_image(50, 500, 60, 40, "media/0001.png");
         page_test_open(doc)
     };
@@ -411,8 +414,8 @@ fn blocks() {
     canvas_page_select_toggle(p, Some(&item(&t, 0)));
     let doc = canvas_page_selected_doc(p);
     assert_eq!(doc.blocks.len(), 2);
-    assert_eq!(block(&doc, 0).kind, CANVAS_BLOCK_SHAPE);
-    assert_eq!(block(&doc, 1).kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(block(&doc, 0).kind, BlockKind::Shape);
+    assert_eq!(block(&doc, 1).kind, BlockKind::Text);
     // Copies: new ids, offset, kept on the page, selected
     let top = item(&t, 6).borrow().id;
     assert_eq!(canvas_page_add_copies(p, &doc, -150, 10, Some(&t.dir)), 2);
@@ -432,10 +435,10 @@ fn blocks() {
     let img = doc.add_image(10, 10, 30, 30, "media/0001.png");
     img.id = 50;
     img.group = 3;
-    let sh = doc.add_shape(60, 10, 30, 30, CANVAS_SHAPE_RECT);
+    let sh = doc.add_shape(60, 10, 30, 30, ShapeKind::Rect);
     sh.id = 51;
     sh.group = 3;
-    let line = doc.add_shape(10, 60, 100, 100, CANVAS_SHAPE_ARROW);
+    let line = doc.add_shape(10, 60, 100, 100, ShapeKind::Arrow);
     line.id = 52;
     line.start_id = 50;
     line.end_id = 77;
@@ -464,7 +467,7 @@ fn blocks() {
     // Two groups copied: a new number each
     let mut doc = CanvasDoc::new();
     for i in 0..4 {
-        doc.add_shape(10 + 50 * i, 10, 30, 30, CANVAS_SHAPE_RECT).group = 1 + i / 2;
+        doc.add_shape(10 + 50 * i, 10, 30, 30, ShapeKind::Rect).group = 1 + i / 2;
     }
     assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, None), 4);
     assert_eq!(item(&t, 12).borrow().group, 5);
@@ -505,10 +508,10 @@ fn order_style() {
     assert!(is(0, &a));
     assert!(is(1, &b));
     // A style
-    let st = CanvasShapeStyle { stroke_color: "red", fill: CANVAS_FILL_SOLID, stroke_width: 3, rough: true };
+    let st = CanvasShapeStyle { stroke_color: "red", fill: ShapeFill::Solid, stroke_width: 3, rough: true };
     canvas_page_apply_style(&a, &st);
     assert_eq!(a.borrow().stroke_color, "red");
-    assert_eq!(a.borrow().fill_style, CANVAS_FILL_SOLID);
+    assert_eq!(a.borrow().fill_style, ShapeFill::Solid);
     assert_eq!(a.borrow().stroke_width, 3);
     assert!(a.borrow().rough);
     page_test_close(t);
@@ -548,7 +551,7 @@ fn new_blocks() {
     assert_eq!(y, oy + CANVAS_NEW_OFFSET);
     // A text box: typed in
     let it = canvas_page_new_text_box(p, 20, 30, "typed").expect("a text box");
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(it.borrow().kind, BlockKind::Text);
     assert_eq!(focus(&t), it.borrow().content_widget());
     assert_eq!(it.borrow().id, 8);
     assert!(p.history.borrow().can_undo());
@@ -556,14 +559,14 @@ fn new_blocks() {
     let mut style = p.style.get();
     style.stroke_width = 4;
     p.style.set(style);
-    let it = canvas_page_new_shape(p, 40, 50, 70, 80, CANVAS_SHAPE_ELLIPSE).expect("a shape");
-    assert_eq!(it.borrow().shape_type, CANVAS_SHAPE_ELLIPSE);
+    let it = canvas_page_new_shape(p, 40, 50, 70, 80, ShapeKind::Ellipse).expect("a shape");
+    assert_eq!(it.borrow().shape_type, ShapeKind::Ellipse);
     assert_eq!(it.borrow().stroke_width, 4);
     assert_eq!(it.borrow().w, 70);
     assert_eq!(focus(&t), frame_of(&it));
     // A table
     let it = canvas_page_new_table(p, 60, 70, 2, 4).expect("a table");
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TABLE);
+    assert_eq!(it.borrow().kind, BlockKind::Table);
     assert_eq!(focus(&t), frame_of(&it));
     let doc = page_test_doc(&t);
     let tb = block(&doc, doc.blocks.len() - 1);

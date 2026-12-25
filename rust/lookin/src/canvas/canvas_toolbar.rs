@@ -4,10 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
-    CANVAS_SHAPE_RECT,
-};
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
@@ -112,14 +109,14 @@ pub fn canvas_tool_draws(tool: CanvasTool) -> bool {
 }
 
 /// Shape type drawn by a shape tool or the pencil
-pub fn canvas_tool_shape(tool: CanvasTool) -> c_int {
+pub fn canvas_tool_shape(tool: CanvasTool) -> ShapeKind {
     match tool {
-        CANVAS_TOOL_DIAMOND => CANVAS_SHAPE_DIAMOND,
-        CANVAS_TOOL_ELLIPSE => CANVAS_SHAPE_ELLIPSE,
-        CANVAS_TOOL_ARROW => CANVAS_SHAPE_ARROW,
-        CANVAS_TOOL_LINE => CANVAS_SHAPE_LINE,
-        CANVAS_TOOL_PENCIL => CANVAS_SHAPE_FREEHAND,
-        _ => CANVAS_SHAPE_RECT,
+        CANVAS_TOOL_DIAMOND => ShapeKind::Diamond,
+        CANVAS_TOOL_ELLIPSE => ShapeKind::Ellipse,
+        CANVAS_TOOL_ARROW => ShapeKind::Arrow,
+        CANVAS_TOOL_LINE => ShapeKind::Line,
+        CANVAS_TOOL_PENCIL => ShapeKind::Freehand,
+        _ => ShapeKind::Rect,
     }
 }
 

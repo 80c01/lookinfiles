@@ -6,6 +6,7 @@
 use crate::canvas::canvas_clip::{
     canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste, canvas_clip_paste_picture,
 };
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_drag::canvas_drag_remove_point;
 use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text};
@@ -252,7 +253,7 @@ fn on_key_inner(p: &CanvasPage, keyval: c_uint, state: Mods) -> bool {
         let i = it.borrow();
         (i.kind, i.content_widget())
     };
-    if kind == CANVAS_BLOCK_TEXT && content.is_some_and(|c| c.has_focus()) {
+    if kind == BlockKind::Text && content.is_some_and(|c| c.has_focus()) {
         return text_key(p, &it, keyval, state);
     }
     // Typing inside a block (a table cell): keys are its own, Esc selects it

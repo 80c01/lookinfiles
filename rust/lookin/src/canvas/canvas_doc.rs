@@ -12,11 +12,15 @@ pub const CANVAS_PAGE_FILE: &str = "page.xml";
 pub const CANVAS_MEDIA_DIR: &str = "media";
 pub const CANVAS_EXT: &str = ".canvas";
 
-/// CanvasBlockKind
-pub const CANVAS_BLOCK_TEXT: i32 = 0;
-pub const CANVAS_BLOCK_IMAGE: i32 = 1;
-pub const CANVAS_BLOCK_SHAPE: i32 = 2;
-pub const CANVAS_BLOCK_TABLE: i32 = 3;
+/// What a block of a Canvas page holds
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BlockKind {
+    #[default]
+    Text,
+    Image,
+    Shape,
+    Table,
+}
 
 /// CanvasStyle
 pub const CANVAS_STYLE_BOLD: u32 = 1 << 0;
@@ -37,19 +41,27 @@ pub const CANVAS_STYLE_DANGER: u32 = 1 << 14;
 pub const CANVAS_STYLE_SUCCESS: u32 = 1 << 15;
 pub const CANVAS_STYLE_WARNING: u32 = 1 << 16;
 
-/// CanvasShapeType
-pub const CANVAS_SHAPE_RECT: i32 = 0;
-pub const CANVAS_SHAPE_ROUND_RECT: i32 = 1;
-pub const CANVAS_SHAPE_ELLIPSE: i32 = 2;
-pub const CANVAS_SHAPE_DIAMOND: i32 = 3;
-pub const CANVAS_SHAPE_LINE: i32 = 4;
-pub const CANVAS_SHAPE_ARROW: i32 = 5;
-pub const CANVAS_SHAPE_FREEHAND: i32 = 6;
+/// The form of a drawn shape
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ShapeKind {
+    #[default]
+    Rect,
+    RoundRect,
+    Ellipse,
+    Diamond,
+    Line,
+    Arrow,
+    Freehand,
+}
 
-/// CanvasFillStyle
-pub const CANVAS_FILL_NONE: i32 = 0;
-pub const CANVAS_FILL_SOLID: i32 = 1;
-pub const CANVAS_FILL_SKETCH: i32 = 2;
+/// How a shape is filled
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ShapeFill {
+    #[default]
+    None,
+    Solid,
+    Sketch,
+}
 
 #[path = "canvas_doc_export.rs"]
 mod export;
@@ -82,8 +94,49 @@ const STYLE_NAMES: [&str; 17] = [
     "c-success",
     "c-warning",
 ];
-const SHAPE_NAMES: [&str; 7] = ["rect", "round_rect", "ellipse", "diamond", "line", "arrow", "freehand"];
-const FILL_NAMES: [&str; 3] = ["none", "solid", "sketch"];
+impl ShapeKind {
+    const ALL: [ShapeKind; 7] = [
+        ShapeKind::Rect,
+        ShapeKind::RoundRect,
+        ShapeKind::Ellipse,
+        ShapeKind::Diamond,
+        ShapeKind::Line,
+        ShapeKind::Arrow,
+        ShapeKind::Freehand,
+    ];
+
+    /// Its name in page.xml
+    fn name(self) -> &'static str {
+        match self {
+            ShapeKind::Rect => "rect",
+            ShapeKind::RoundRect => "round_rect",
+            ShapeKind::Ellipse => "ellipse",
+            ShapeKind::Diamond => "diamond",
+            ShapeKind::Line => "line",
+            ShapeKind::Arrow => "arrow",
+            ShapeKind::Freehand => "freehand",
+        }
+    }
+
+    fn from_name(name: &[u8]) -> Option<ShapeKind> {
+        ShapeKind::ALL.into_iter().find(|k| k.name().as_bytes() == name)
+    }
+}
+
+impl ShapeFill {
+    /// Its name in page.xml
+    fn name(self) -> &'static str {
+        match self {
+            ShapeFill::None => "none",
+            ShapeFill::Solid => "solid",
+            ShapeFill::Sketch => "sketch",
+        }
+    }
+
+    fn from_name(name: &[u8]) -> Option<ShapeFill> {
+        [ShapeFill::None, ShapeFill::Solid, ShapeFill::Sketch].into_iter().find(|f| f.name().as_bytes() == name)
+    }
+}
 
 /// CanvasPoint (canvas_doc.rs)
 #[repr(C)]
@@ -110,7 +163,7 @@ pub struct CanvasRun {
 /// other kinds stay empty
 #[derive(Clone, Debug, Default)]
 pub struct CanvasBlock {
-    pub kind: i32,
+    pub kind: BlockKind,
     pub id: i32,
     pub locked: bool,
     pub group: i32,
@@ -128,9 +181,9 @@ pub struct CanvasBlock {
     pub crop_y: f64,
     pub crop_w: f64,
     pub crop_h: f64,
-    pub shape_type: i32,
+    pub shape_type: ShapeKind,
     pub stroke_color: String,
-    pub fill_style: i32,
+    pub fill_style: ShapeFill,
     pub stroke_width: i32,
     pub rough: bool,
     pub points: Vec<CanvasPoint>,
@@ -178,14 +231,14 @@ fn escape(s: &str) -> String {
 
 impl CanvasBlock {
     /// A block of a kind, with that kind's defaults
-    pub fn new(kind: i32, x: i32, y: i32, w: i32, h: i32) -> CanvasBlock {
+    pub fn new(kind: BlockKind, x: i32, y: i32, w: i32, h: i32) -> CanvasBlock {
         let mut b = CanvasBlock { kind, x, y, w, h, ..CanvasBlock::default() };
         match kind {
-            CANVAS_BLOCK_IMAGE => {
+            BlockKind::Image => {
                 b.crop_w = 1.0;
                 b.crop_h = 1.0;
             }
-            CANVAS_BLOCK_SHAPE => {
+            BlockKind::Shape => {
                 b.stroke_color = "fg".to_string();
                 b.stroke_width = 2;
                 b.rough = true;
@@ -197,7 +250,7 @@ impl CanvasBlock {
 
     /// Index of a cell in cells, None when outside the table
     fn cell_index(&self, row: i32, col: i32) -> Option<usize> {
-        if self.kind != CANVAS_BLOCK_TABLE || row < 0 || row >= self.table_rows || col < 0 || col >= self.table_cols {
+        if self.kind != BlockKind::Table || row < 0 || row >= self.table_rows || col < 0 || col >= self.table_cols {
             return None;
         }
         let idx = row.wrapping_mul(self.table_cols).wrapping_add(col) as usize;
@@ -218,14 +271,14 @@ impl CanvasBlock {
     /// Width of a column (120 outside the table)
     pub fn col_width(&self, col: i32) -> i32 {
         match usize::try_from(col).ok().and_then(|c| self.col_widths.get(c)) {
-            Some(&w) if self.kind == CANVAS_BLOCK_TABLE => w,
+            Some(&w) if self.kind == BlockKind::Table => w,
             _ => COL_WIDTH,
         }
     }
 
     /// Sets a column's width (40 at least); the table's width follows
     pub fn set_col_width(&mut self, col: i32, width: i32) {
-        if self.kind != CANVAS_BLOCK_TABLE || col < 0 || col as usize >= self.col_widths.len() {
+        if self.kind != BlockKind::Table || col < 0 || col as usize >= self.col_widths.len() {
             return;
         }
         self.col_widths[col as usize] = width.max(40);
@@ -233,7 +286,7 @@ impl CanvasBlock {
     }
 
     pub fn insert_row(&mut self, at_row: i32) {
-        if self.kind != CANVAS_BLOCK_TABLE {
+        if self.kind != BlockKind::Table {
             return;
         }
         let at = ((clamp(at_row, 0, self.table_rows) * self.table_cols) as usize).min(self.cells.len());
@@ -243,7 +296,7 @@ impl CanvasBlock {
     }
 
     pub fn insert_col(&mut self, at_col: i32) {
-        if self.kind != CANVAS_BLOCK_TABLE {
+        if self.kind != BlockKind::Table {
             return;
         }
         let at_col = clamp(at_col, 0, self.table_cols);
@@ -258,7 +311,7 @@ impl CanvasBlock {
     }
 
     pub fn delete_row(&mut self, row: i32) {
-        if self.kind != CANVAS_BLOCK_TABLE || self.table_rows <= 1 || row < 0 || row >= self.table_rows {
+        if self.kind != BlockKind::Table || self.table_rows <= 1 || row < 0 || row >= self.table_rows {
             return;
         }
         let end = ((row + 1) * self.table_cols) as usize;
@@ -270,7 +323,7 @@ impl CanvasBlock {
     }
 
     pub fn delete_col(&mut self, col: i32) {
-        if self.kind != CANVAS_BLOCK_TABLE || self.table_cols <= 1 || col < 0 || col >= self.table_cols {
+        if self.kind != BlockKind::Table || self.table_cols <= 1 || col < 0 || col >= self.table_cols {
             return;
         }
         for r in (0..self.table_rows).rev() {
@@ -287,7 +340,7 @@ impl CanvasBlock {
     /// Adds styles to the characters [start, end) of a text box, its runs
     /// merged again
     pub fn add_run(&mut self, start: i32, end: i32, styles: u32) {
-        if self.kind != CANVAS_BLOCK_TEXT {
+        if self.kind != BlockKind::Text {
             return;
         }
         let len = char_len(&self.text);
@@ -339,19 +392,19 @@ impl CanvasDoc {
     }
 
     pub fn add_text(&mut self, x: i32, y: i32, w: i32, text: &str) -> &mut CanvasBlock {
-        let mut b = CanvasBlock::new(CANVAS_BLOCK_TEXT, x, y, if w > 0 { w } else { DEFAULT_TEXT_WIDTH }, 0);
+        let mut b = CanvasBlock::new(BlockKind::Text, x, y, if w > 0 { w } else { DEFAULT_TEXT_WIDTH }, 0);
         b.text = text.to_string();
         self.push(b)
     }
 
     pub fn add_image(&mut self, x: i32, y: i32, w: i32, h: i32, src: &str) -> &mut CanvasBlock {
-        let mut b = CanvasBlock::new(CANVAS_BLOCK_IMAGE, x, y, w, h);
+        let mut b = CanvasBlock::new(BlockKind::Image, x, y, w, h);
         b.src = src.to_string();
         self.push(b)
     }
 
-    pub fn add_shape(&mut self, x: i32, y: i32, w: i32, h: i32, shape_type: i32) -> &mut CanvasBlock {
-        let mut b = CanvasBlock::new(CANVAS_BLOCK_SHAPE, x, y, w.max(16), h.max(16));
+    pub fn add_shape(&mut self, x: i32, y: i32, w: i32, h: i32, shape_type: ShapeKind) -> &mut CanvasBlock {
+        let mut b = CanvasBlock::new(BlockKind::Shape, x, y, w.max(16), h.max(16));
         b.shape_type = shape_type;
         self.push(b)
     }
@@ -360,7 +413,7 @@ impl CanvasDoc {
     pub fn add_table(&mut self, x: i32, y: i32, rows: i32, cols: i32) -> &mut CanvasBlock {
         let rows = clamp(rows, 1, 50);
         let cols = clamp(cols, 1, 20);
-        let mut b = CanvasBlock::new(CANVAS_BLOCK_TABLE, x, y, cols * COL_WIDTH, rows * 32);
+        let mut b = CanvasBlock::new(BlockKind::Table, x, y, cols * COL_WIDTH, rows * 32);
         b.table_rows = rows;
         b.table_cols = cols;
         b.cells = vec![String::new(); (rows * cols) as usize];
@@ -489,7 +542,7 @@ impl ParseState {
         let b = &mut self.doc.blocks[last];
         b.locked = attr_int(attrs, "locked") != 0;
         b.group = attr_int(attrs, "group").max(0);
-        if b.kind == CANVAS_BLOCK_SHAPE {
+        if b.kind == BlockKind::Shape {
             b.start_id = attr_int(attrs, "start").max(0);
             b.end_id = attr_int(attrs, "end").max(0);
             if let Some(angle) = attr(attrs, "angle") {
@@ -532,15 +585,14 @@ impl ParseState {
                 }
             }
             b"shape" => {
-                let kind = attr(attrs, "type");
-                let stype = SHAPE_NAMES.iter().position(|n| kind == Some(n.as_bytes())).unwrap_or(0) as i32;
+                let stype = attr(attrs, "type").and_then(ShapeKind::from_name).unwrap_or_default();
                 let b = doc.add_shape(x, y, w, h, stype);
                 if let Some(stroke) = attr_str(attrs, "stroke") {
                     b.stroke_color = stroke;
                 }
                 if let Some(fill) = attr(attrs, "fill") {
-                    if let Some(k) = FILL_NAMES.iter().position(|n| fill == n.as_bytes()) {
-                        b.fill_style = k as i32;
+                    if let Some(fill) = ShapeFill::from_name(fill) {
+                        b.fill_style = fill;
                     }
                 }
                 if let Some(label) = attr_str(attrs, "label").filter(|l| !l.is_empty()) {
@@ -723,7 +775,7 @@ fn ids(b: &CanvasBlock) -> String {
     if b.group > 0 {
         s += &format!(" group=\"{}\"", b.group);
     }
-    if b.kind == CANVAS_BLOCK_SHAPE && canvas_doc_angle(b.angle) != 0.0 {
+    if b.kind == BlockKind::Shape && canvas_doc_angle(b.angle) != 0.0 {
         s += &format!(" angle=\"{}\"", glib::ascii_formatd(c"%.1f", canvas_doc_angle(b.angle)));
     }
     s
@@ -737,7 +789,7 @@ fn number(format: &std::ffi::CStr, v: f64) -> String {
 
 fn append_block(out: &mut String, b: &CanvasBlock) {
     match b.kind {
-        CANVAS_BLOCK_TEXT => {
+        BlockKind::Text => {
             out.push_str("  <text");
             out.push_str(&ids(b));
             out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\"", b.x, b.y, b.w));
@@ -751,7 +803,7 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             append_text_body(out, b);
             out.push_str("</text>\n");
         }
-        CANVAS_BLOCK_IMAGE => {
+        BlockKind::Image => {
             out.push_str("  <image");
             out.push_str(&ids(b));
             out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" src=\"", b.x, b.y, b.w, b.h));
@@ -768,17 +820,17 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             }
             out.push_str("/>\n");
         }
-        CANVAS_BLOCK_SHAPE => {
+        BlockKind::Shape => {
             let points: Vec<String> =
                 b.points.iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect();
             out.push_str("  <shape");
             out.push_str(&ids(b));
             out.push_str(" type=\"");
-            out.push_str(&escape(SHAPE_NAMES.get(b.shape_type as usize).copied().unwrap_or("rect")));
+            out.push_str(&escape(b.shape_type.name()));
             out.push_str(&format!("\" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" stroke=\"", b.x, b.y, b.w, b.h));
             out.push_str(&escape(&b.stroke_color));
             out.push_str("\" fill=\"");
-            out.push_str(&escape(FILL_NAMES.get(b.fill_style as usize).copied().unwrap_or("none")));
+            out.push_str(&escape(b.fill_style.name()));
             out.push_str(&format!("\" stroke_width=\"{}\" rough=\"{}\" points=\"", b.stroke_width, b.rough as i32));
             out.push_str(&escape(&points.join(" ")));
             out.push('"');
@@ -790,7 +842,7 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             }
             out.push_str("/>\n");
         }
-        CANVAS_BLOCK_TABLE => {
+        BlockKind::Table => {
             let cw: Vec<String> = b.col_widths.iter().map(|w| w.to_string()).collect();
             out.push_str("  <table");
             out.push_str(&ids(b));
@@ -813,7 +865,6 @@ fn append_block(out: &mut String, b: &CanvasBlock) {
             }
             out.push_str("  </table>\n");
         }
-        _ => {}
     }
 }
 
@@ -844,7 +895,7 @@ impl CanvasDoc {
         let media = dir.join(CANVAS_MEDIA_DIR);
         let mut removed = 0;
         let used: Vec<&str> =
-            self.blocks.iter().filter(|b| b.kind == CANVAS_BLOCK_IMAGE).map(|b| b.src.as_str()).collect();
+            self.blocks.iter().filter(|b| b.kind == BlockKind::Image).map(|b| b.src.as_str()).collect();
         for name in dir_names(&media) {
             let rel = format!("{CANVAS_MEDIA_DIR}/{}", name.to_string_lossy());
             if !used.contains(&rel.as_str()) {

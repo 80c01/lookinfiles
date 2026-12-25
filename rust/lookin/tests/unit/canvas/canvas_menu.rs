@@ -17,6 +17,8 @@ use gtk4::prelude::*;
 use gtk4::{
     Align, Button, EventSequenceState, Fixed, Gesture, GestureClick, Label, Orientation, Popover, PositionType, Widget,
 };
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::test_hooks;
 use std::cell::RefCell;
@@ -99,13 +101,13 @@ fn pointing(t: &PageTest, pop: &Popover, x: f32, y: f32) -> (Point, Rectangle) {
     (on_root, r)
 }
 
-fn doc_blocks(t: &PageTest) -> (usize, Vec<(i32, i32, i32, Option<String>)>) {
+fn doc_blocks(t: &PageTest) -> (usize, Vec<(BlockKind, i32, i32, Option<String>)>) {
     let doc = page_test_doc(t);
     // (a shape without a label has no text)
     let b: Vec<_> = doc
         .blocks
         .iter()
-        .map(|b| (b.kind, b.x, b.y, (b.kind == CANVAS_BLOCK_TEXT || !b.text.is_empty()).then(|| b.text.clone())))
+        .map(|b| (b.kind, b.x, b.y, (b.kind == BlockKind::Text || !b.text.is_empty()).then(|| b.text.clone())))
         .collect();
     (b.len(), b)
 }
@@ -115,7 +117,7 @@ fn menu() {
         return;
     }
     let mut doc = CanvasDoc::new();
-    doc.add_shape(100, 100, 50, 50, CANVAS_SHAPE_RECT);
+    doc.add_shape(100, 100, 50, 50, ShapeKind::Rect);
     let t = page_test_open(doc);
     // GTK 4.14 under Xvfb (GitHub CI) lays this popover out on no monitor
     // and fails a GDK assertion; 4.18 does not
@@ -171,7 +173,7 @@ fn menu() {
     assert_eq!(n_popovers(&t), 0);
     let (n, b) = doc_blocks(&t);
     assert_eq!(n, 2);
-    assert_eq!(b[1], (CANVAS_BLOCK_TEXT, 300, 220, Some("from the menu".to_string())));
+    assert_eq!(b[1], (BlockKind::Text, 300, 220, Some("from the menu".to_string())));
     // Zoomed: the place on the root follows the scale
     p.ui().viewport.zoom_step(2);
     page_test_run(100);

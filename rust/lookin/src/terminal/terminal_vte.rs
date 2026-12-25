@@ -18,7 +18,6 @@ use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
 use crate::theme::palette::{
     palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG,
 };
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT};
 use crate::widgets::panels::update_active_panel_highlight;
 use crate::widgets::tab_drop;
 use gtk4::glib::WeakRef;

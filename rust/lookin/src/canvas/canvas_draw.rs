@@ -3,14 +3,14 @@
 //! its final geometry.
 
 #![forbid(unsafe_code)]
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::canvas::canvas_doc::{canvas_points_xy, CanvasPoint};
 use crate::canvas::canvas_geometry::{
     canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle, CANVAS_LINE_PAD,
 };
 use crate::canvas::canvas_item::canvas_item_place_of;
-use crate::canvas::canvas_page_private::{
-    CanvasItem, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE, MIN_SHAPE_SIZE,
-};
+use crate::canvas::canvas_page_private::{CanvasItem, MIN_SHAPE_SIZE};
 use gtk4::prelude::*;
 
 const DEFAULT_W: f64 = 160.0; // shape made by a click
@@ -20,7 +20,7 @@ const CLICK_SIZE: i32 = 6; // a drag smaller than this is a click
 const PENCIL_STEP: f64 = 2.0; // pencil points closer than this are dropped
 
 fn uses_points(i: &CanvasItem) -> bool {
-    matches!(i.shape_type, CANVAS_SHAPE_LINE | CANVAS_SHAPE_ARROW | CANVAS_SHAPE_FREEHAND)
+    matches!(i.shape_type, ShapeKind::Line | ShapeKind::Arrow | ShapeKind::Freehand)
 }
 
 fn redraw(i: &mut CanvasItem) {
@@ -37,7 +37,7 @@ fn fit_points(i: &mut CanvasItem) {
         return;
     };
     let (mut x0, mut y0, mut x1, mut y1);
-    if i.shape_type != CANVAS_SHAPE_FREEHAND {
+    if i.shape_type != ShapeKind::Freehand {
         (x0, y0, x1, y1) = canvas_curve_bounds(&canvas_points_xy(&i.points));
     } else {
         x0 = p0.x;
@@ -70,7 +70,7 @@ fn points_to_block(i: &mut CanvasItem) {
 /// Shape it dragged from (x0, y0) to (x1, y1), page coordinates. shift:
 /// square / circle, or a line turned to a multiple of 45 degrees.
 pub fn canvas_draw_update(it: Option<&mut CanvasItem>, x0: f64, y0: f64, mut x1: f64, mut y1: f64, shift: bool) {
-    let Some(i) = it.filter(|i| i.kind == CANVAS_BLOCK_SHAPE) else {
+    let Some(i) = it.filter(|i| i.kind == BlockKind::Shape) else {
         return;
     };
     if uses_points(i) {
@@ -93,7 +93,7 @@ pub fn canvas_draw_update(it: Option<&mut CanvasItem>, x0: f64, y0: f64, mut x1:
 
 /// Pencil stroke it: one more point (page coordinates)
 pub fn canvas_draw_add_point(it: Option<&mut CanvasItem>, x: f64, y: f64) {
-    let Some(i) = it.filter(|i| i.kind == CANVAS_BLOCK_SHAPE) else {
+    let Some(i) = it.filter(|i| i.kind == BlockKind::Shape) else {
         return;
     };
     if let Some(last) = i.points.last() {
@@ -109,14 +109,14 @@ pub fn canvas_draw_add_point(it: Option<&mut CanvasItem>, x: f64, y: f64) {
 /// The button is released: a click without a drag gives a shape of the
 /// default size; points become relative to the block
 pub fn canvas_draw_finish(it: Option<&mut CanvasItem>) {
-    let Some(i) = it.filter(|i| i.kind == CANVAS_BLOCK_SHAPE) else {
+    let Some(i) = it.filter(|i| i.kind == BlockKind::Shape) else {
         return;
     };
     if uses_points(i) {
         let (Some(&first), Some(&last)) = (i.points.first(), i.points.last()) else {
             return;
         };
-        if i.shape_type == CANVAS_SHAPE_FREEHAND {
+        if i.shape_type == ShapeKind::Freehand {
             // A single point: a dot
             if i.points.len() == 1 {
                 i.points.push(first);
@@ -141,7 +141,7 @@ pub fn canvas_draw_finish(it: Option<&mut CanvasItem>) {
 /// A line or an arrow: true if it is one
 pub fn canvas_draw_is_line(it: Option<&CanvasItem>) -> bool {
     it.is_some_and(|i| {
-        i.kind == CANVAS_BLOCK_SHAPE && (i.shape_type == CANVAS_SHAPE_LINE || i.shape_type == CANVAS_SHAPE_ARROW)
+        i.kind == BlockKind::Shape && (i.shape_type == ShapeKind::Line || i.shape_type == ShapeKind::Arrow)
     })
 }
 

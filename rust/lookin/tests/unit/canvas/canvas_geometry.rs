@@ -1,6 +1,8 @@
 //! canvas_geometry: grid snap and object alignment.
 
 use crate::support::Suite;
+use lookin::canvas::canvas_geometry::AlignTo;
+use lookin::canvas::canvas_geometry::OutlineShape;
 use lookin::canvas::canvas_geometry::*;
 use std::ffi::c_int;
 
@@ -78,7 +80,7 @@ fn snap_box() {
     assert!(!guides.active_y);
 }
 
-fn align(boxes: &mut [CanvasRect], op: c_int) {
+fn align(boxes: &mut [CanvasRect], op: AlignTo) {
     canvas_align_boxes(boxes, op);
 }
 
@@ -86,13 +88,13 @@ fn align_boxes() {
     let mut boxes = [r(10, 20, 100, 50), r(60, 80, 80, 40), r(30, 150, 50, 30)];
 
     // Left align: min x is 10
-    align(&mut boxes, CANVAS_ALIGN_LEFT);
+    align(&mut boxes, AlignTo::Left);
     assert_eq!(boxes[0].x, 10);
     assert_eq!(boxes[1].x, 10);
     assert_eq!(boxes[2].x, 10);
 
     // Top align: min y is 20
-    align(&mut boxes, CANVAS_ALIGN_TOP);
+    align(&mut boxes, AlignTo::Top);
     assert_eq!(boxes[0].y, 20);
     assert_eq!(boxes[1].y, 20);
     assert_eq!(boxes[2].y, 20);
@@ -109,13 +111,13 @@ fn align_boxes() {
     // Between 3 boxes, 2 gaps of 30.
     // Box 0 at 0, box 2 at 50, box 1 at 100: each box keeps its slot in
     // the array, so the caller maps the positions back to the right items.
-    align(&mut boxes, CANVAS_DISTRIBUTE_H);
+    align(&mut boxes, AlignTo::DistributeH);
     assert_eq!(boxes[0].x, 0);
     assert_eq!(boxes[1].x, 100);
     assert_eq!(boxes[2].x, 50);
 }
 
-fn grouped(boxes: &mut [CanvasRect], groups: &[c_int], op: c_int) {
+fn grouped(boxes: &mut [CanvasRect], groups: &[c_int], op: AlignTo) {
     assert_eq!(boxes.len(), groups.len());
     canvas_align_grouped(boxes, groups, op);
 }
@@ -123,7 +125,7 @@ fn grouped(boxes: &mut [CanvasRect], groups: &[c_int], op: c_int) {
 fn align_grouped() {
     // Blocks 0 and 2 grouped (box 10..90 x 0..60), block 1 on its own
     let mut boxes = [r(10, 0, 30, 20), r(200, 100, 40, 40), r(50, 40, 40, 20)];
-    grouped(&mut boxes, &[1, 0, 1], CANVAS_ALIGN_RIGHT);
+    grouped(&mut boxes, &[1, 0, 1], AlignTo::Right);
     // The group's right edge goes to 240: both its blocks move by 150
     assert_eq!(boxes[0].x, 160);
     assert_eq!(boxes[2].x, 200);
@@ -133,7 +135,7 @@ fn align_grouped() {
 
     // One group alone: nothing moves
     let mut one = [r(10, 0, 30, 20), r(50, 40, 40, 20)];
-    grouped(&mut one, &[3, 3], CANVAS_ALIGN_LEFT);
+    grouped(&mut one, &[3, 3], AlignTo::Left);
     assert_eq!(one[0].x, 10);
     assert_eq!(one[1].x, 50);
 }
@@ -180,7 +182,7 @@ fn map_coord() {
     assert_eq!(canvas_map_coord(5.0, 5.0, 0.0, 100.0, 40.0), 120.0);
 }
 
-fn edge(o: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: f64, x: &mut f64, y: &mut f64) -> bool {
+fn edge(o: OutlineShape, b: &CanvasRect, tx: f64, ty: f64, gap: f64, x: &mut f64, y: &mut f64) -> bool {
     canvas_edge_point(o, b, tx, ty, gap).map(|(ex, ey)| (*x, *y) = (ex, ey)).is_some()
 }
 
@@ -188,31 +190,31 @@ fn edge_point() {
     let b = r(0, 0, 100, 50);
     let (mut x, mut y) = (0.0, 0.0);
     // Right: the middle of the right side, for every outline, gap away
-    for o in CANVAS_OUTLINE_RECT..=CANVAS_OUTLINE_DIAMOND {
+    for o in [OutlineShape::Rect, OutlineShape::Ellipse, OutlineShape::Diamond] {
         assert!(edge(o, &b, 300.0, 25.0, 4.0, &mut x, &mut y));
         approx(x, 104.0, 1e-6);
         approx(y, 25.0, 1e-6);
     }
     // Rectangle: towards the bottom-right corner, the corner
-    assert!(edge(CANVAS_OUTLINE_RECT, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
+    assert!(edge(OutlineShape::Rect, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
     approx(x, 100.0, 1e-6);
     approx(y, 50.0, 1e-6);
     // Diamond: towards the same corner, half-way along the side
-    assert!(edge(CANVAS_OUTLINE_DIAMOND, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
+    assert!(edge(OutlineShape::Diamond, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
     approx(x, 75.0, 1e-6);
     approx(y, 37.5, 1e-6);
     // Ellipse: on the curve
-    assert!(edge(CANVAS_OUTLINE_ELLIPSE, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
+    assert!(edge(OutlineShape::Ellipse, &b, 150.0, 75.0, 0.0, &mut x, &mut y));
     let (ex, ey) = ((x - 50.0) / 50.0, (y - 25.0) / 25.0);
     approx(ex * ex + ey * ey, 1.0, 1e-6);
     // Above: the top side
-    assert!(edge(CANVAS_OUTLINE_RECT, &b, 50.0, -100.0, 0.0, &mut x, &mut y));
+    assert!(edge(OutlineShape::Rect, &b, 50.0, -100.0, 0.0, &mut x, &mut y));
     approx(x, 50.0, 1e-6);
     approx(y, 0.0, 1e-6);
     // The centre itself: no direction
     x = -1.0;
     y = -1.0;
-    assert!(!edge(CANVAS_OUTLINE_RECT, &b, 50.0, 25.0, 4.0, &mut x, &mut y));
+    assert!(!edge(OutlineShape::Rect, &b, 50.0, 25.0, 4.0, &mut x, &mut y));
     assert_eq!(x, -1.0);
 }
 

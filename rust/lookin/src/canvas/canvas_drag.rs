@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow, canvas_bind_release};
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_draw::{
     canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
     canvas_draw_update,
@@ -438,7 +439,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     if locked {
         deny(gesture);
         let edge = hit == frame || grip || side.is_some();
-        if edge || (kind != CANVAS_BLOCK_TEXT && kind != CANVAS_BLOCK_TABLE) {
+        if edge || (kind != BlockKind::Text && kind != BlockKind::Table) {
             canvas_item_select(&it);
         }
         return;
@@ -454,7 +455,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     }
     let corner = side.is_some();
     let (sx, sy) = side.unwrap_or((1, 1));
-    let move_ = grip || ((kind == CANVAS_BLOCK_IMAGE || kind == CANVAS_BLOCK_SHAPE) && !corner);
+    let move_ = grip || ((kind == BlockKind::Image || kind == BlockKind::Shape) && !corner);
     if !move_ && !corner {
         deny(gesture);
         return;
@@ -471,7 +472,7 @@ fn on_drag_begin(p: &CanvasPage, gesture: &Gesture, x: f64, y: f64) {
         d.sy = sy;
         d.x = i.x;
         d.y = i.y;
-        d.w = if kind == CANVAS_BLOCK_TEXT || kind == CANVAS_BLOCK_TABLE { canvas_item_box(&i).w } else { i.w };
+        d.w = if kind == BlockKind::Text || kind == BlockKind::Table { canvas_item_box(&i).w } else { i.w };
         d.h = i.h;
     }
     // Selected first: a block of a group brings its group along
@@ -581,9 +582,9 @@ fn on_drag_update(p: &CanvasPage, gesture: &gtk::GestureDrag, dx: f64, dy: f64) 
     };
     {
         let mut i = it.borrow_mut();
-        if i.kind == CANVAS_BLOCK_TEXT || i.kind == CANVAS_BLOCK_TABLE {
+        if i.kind == BlockKind::Text || i.kind == BlockKind::Table {
             i.w = (start.0.w + dx as c_int).max(MIN_TEXT_WIDTH);
-        } else if i.kind == CANVAS_BLOCK_SHAPE {
+        } else if i.kind == BlockKind::Shape {
             // By any corner or side, the opposite one kept in place (turned:
             // the pointer moves along its sides)
             let mut r = canvas_resize_box(&start.0, i.angle, start.1, start.2, dx, dy, MIN_SHAPE_SIZE, keep);
@@ -689,7 +690,7 @@ fn on_page_pressed(p: &CanvasPage, gesture: &Gesture, n_press: c_int, x: f64, y:
         if n_press == 2 && point_remove_at(p, &it, x, y) {
             p.drag.borrow_mut().press_taken = true;
             claim(gesture);
-        } else if n_press == 2 && kind == CANVAS_BLOCK_IMAGE {
+        } else if n_press == 2 && kind == BlockKind::Image {
             p.drag.borrow_mut().press_taken = true;
             canvas_page_open_crop(p, Some(&it));
         } else if n_press == 2 && label && !in_label {

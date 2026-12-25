@@ -8,15 +8,18 @@ use std::ffi::{c_int, c_uint};
 
 pub const CANVAS_DEFAULT_GRID: c_int = 16;
 
-/// CanvasAlignOp
-pub const CANVAS_ALIGN_LEFT: c_int = 0;
-pub const CANVAS_ALIGN_CENTER_H: c_int = 1;
-pub const CANVAS_ALIGN_RIGHT: c_int = 2;
-pub const CANVAS_ALIGN_TOP: c_int = 3;
-pub const CANVAS_ALIGN_MIDDLE_V: c_int = 4;
-pub const CANVAS_ALIGN_BOTTOM: c_int = 5;
-pub const CANVAS_DISTRIBUTE_H: c_int = 6;
-pub const CANVAS_DISTRIBUTE_V: c_int = 7;
+/// How the selected blocks are aligned or spread
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AlignTo {
+    Left,
+    CenterH,
+    Right,
+    Top,
+    MiddleV,
+    Bottom,
+    DistributeH,
+    DistributeV,
+}
 
 pub const CANVAS_LINE_PAD: c_int = 16;
 
@@ -26,27 +29,20 @@ pub const CANVAS_LINE_HANDLE: c_int = 8;
 /// Segments shorter than this have no middle handle
 pub const CANVAS_LINE_MID_MIN: c_int = 4 * CANVAS_LINE_HANDLE;
 
-/// CanvasOutline
-pub const CANVAS_OUTLINE_RECT: c_int = 0;
-pub const CANVAS_OUTLINE_ELLIPSE: c_int = 1;
-pub const CANVAS_OUTLINE_DIAMOND: c_int = 2;
+/// The outline a line stops at
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OutlineShape {
+    Rect,
+    Ellipse,
+    Diamond,
+}
 
 const SNAP_THRESHOLD: c_int = 6;
 const CURVE_SAMPLES: c_int = 24; // per segment, for bounds and distances
 
 // CanvasAlignOp
-const ALIGN_LEFT: c_int = 0;
-const ALIGN_CENTER_H: c_int = 1;
-const ALIGN_RIGHT: c_int = 2;
-const ALIGN_TOP: c_int = 3;
-const ALIGN_MIDDLE_V: c_int = 4;
-const ALIGN_BOTTOM: c_int = 5;
-const DISTRIBUTE_H: c_int = 6;
-const DISTRIBUTE_V: c_int = 7;
 
 // CanvasOutline
-const OUTLINE_ELLIPSE: c_int = 1;
-const OUTLINE_DIAMOND: c_int = 2;
 
 /// CanvasRect
 #[repr(C)]
@@ -184,7 +180,7 @@ fn distribute(rects: &mut [CanvasRect], vertical: bool, start: c_int, end: c_int
     }
 }
 
-fn align(rects: &mut [CanvasRect], op: c_int) {
+fn align(rects: &mut [CanvasRect], op: AlignTo) {
     if rects.len() < 2 {
         return;
     }
@@ -197,31 +193,30 @@ fn align(rects: &mut [CanvasRect], op: c_int) {
         max_b = max_b.max(r.y.wrapping_add(r.h));
     }
     match op {
-        ALIGN_LEFT => rects.iter_mut().for_each(|r| r.x = min_x),
-        ALIGN_CENTER_H => {
+        AlignTo::Left => rects.iter_mut().for_each(|r| r.x = min_x),
+        AlignTo::CenterH => {
             let center = min_x.wrapping_add(max_r) / 2;
             rects.iter_mut().for_each(|r| r.x = center.wrapping_sub(r.w / 2));
         }
-        ALIGN_RIGHT => rects.iter_mut().for_each(|r| r.x = max_r.wrapping_sub(r.w)),
-        ALIGN_TOP => rects.iter_mut().for_each(|r| r.y = min_y),
-        ALIGN_MIDDLE_V => {
+        AlignTo::Right => rects.iter_mut().for_each(|r| r.x = max_r.wrapping_sub(r.w)),
+        AlignTo::Top => rects.iter_mut().for_each(|r| r.y = min_y),
+        AlignTo::MiddleV => {
             let middle = min_y.wrapping_add(max_b) / 2;
             rects.iter_mut().for_each(|r| r.y = middle.wrapping_sub(r.h / 2));
         }
-        ALIGN_BOTTOM => rects.iter_mut().for_each(|r| r.y = max_b.wrapping_sub(r.h)),
-        DISTRIBUTE_H => distribute(rects, false, min_x, max_r),
-        DISTRIBUTE_V => distribute(rects, true, min_y, max_b),
-        _ => {}
+        AlignTo::Bottom => rects.iter_mut().for_each(|r| r.y = max_b.wrapping_sub(r.h)),
+        AlignTo::DistributeH => distribute(rects, false, min_x, max_r),
+        AlignTo::DistributeV => distribute(rects, true, min_y, max_b),
     }
 }
 
 /// Align (or distribute) the rects by op (CanvasAlignOp)
-pub fn canvas_align_boxes(rects: &mut [CanvasRect], op: c_int) {
+pub fn canvas_align_boxes(rects: &mut [CanvasRect], op: AlignTo) {
     align(rects, op);
 }
 
 /// Align the rects by op, those of a group (groups[i] > 0) moved as one box
-pub fn canvas_align_grouped(rects: &mut [CanvasRect], groups: &[c_int], op: c_int) {
+pub fn canvas_align_grouped(rects: &mut [CanvasRect], groups: &[c_int], op: AlignTo) {
     let count = rects.len().min(groups.len());
     if count < 2 {
         return;
@@ -402,7 +397,7 @@ pub fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to_len: f64) 
 
 /// Where the line from the centre of b to (tx, ty) leaves its outline
 /// (CanvasOutline), gap further; None when (tx, ty) is the centre
-pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: f64) -> Option<(f64, f64)> {
+pub fn canvas_edge_point(outline: OutlineShape, b: &CanvasRect, tx: f64, ty: f64, gap: f64) -> Option<(f64, f64)> {
     let (hw, hh) = (mx(b.w as f64 / 2.0, 1.0), mx(b.h as f64 / 2.0, 1.0));
     let (cx, cy) = (b.x as f64 + b.w as f64 / 2.0, b.y as f64 + b.h as f64 / 2.0);
     let (dx, dy) = (tx - cx, ty - cy);
@@ -412,8 +407,8 @@ pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: 
     }
     // t: the part of (dx, dy) from the centre to the outline
     let t = match outline {
-        OUTLINE_ELLIPSE => 1.0 / ((dx / hw) * (dx / hw) + (dy / hh) * (dy / hh)).sqrt(),
-        OUTLINE_DIAMOND => 1.0 / (dx.abs() / hw + dy.abs() / hh),
+        OutlineShape::Ellipse => 1.0 / ((dx / hw) * (dx / hw) + (dy / hh) * (dy / hh)).sqrt(),
+        OutlineShape::Diamond => 1.0 / (dx.abs() / hw + dy.abs() / hh),
         _ => {
             let tx_ = if dx.abs() > 1e-9 { hw / dx.abs() } else { f64::MAX };
             let ty_ = if dy.abs() > 1e-9 { hh / dy.abs() } else { f64::MAX };

@@ -10,10 +10,12 @@
 
 use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_drag::canvas_drag_attach;
 use crate::canvas::canvas_export::canvas_export_picture;
 use crate::canvas::canvas_format_bar::CanvasFormatBar;
 use crate::canvas::canvas_geometry::canvas_align_grouped;
+use crate::canvas::canvas_geometry::AlignTo;
 use crate::canvas::canvas_item::{
     canvas_item_box, canvas_item_centered, canvas_item_clear_text_selection, canvas_item_find, canvas_item_place,
     canvas_item_select, canvas_item_set_centered, canvas_item_set_dir, canvas_items,
@@ -23,6 +25,7 @@ use crate::canvas::canvas_menu::canvas_menu_attach;
 use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::canvas_rotate_new;
+use crate::canvas::canvas_table::TableEdit;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
 use crate::canvas::canvas_table_bar::CanvasTableBar;
 use crate::canvas::canvas_text::{
@@ -157,7 +160,7 @@ fn current_text(p: &CanvasPage) -> Option<(CanvasItemRef, gtk::TextBuffer)> {
     let it = canvas_page_current_item(p)?;
     let buffer = {
         let i = it.borrow();
-        if i.kind != CANVAS_BLOCK_TEXT {
+        if i.kind != BlockKind::Text {
             return None;
         }
         i.buffer.clone()?
@@ -200,7 +203,7 @@ fn on_format_center(p: &CanvasPage) {
 }
 
 /// A row or column added or deleted from the table bar: undone with Ctrl+Z
-fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
+fn on_table_action(p: &CanvasPage, action: TableEdit) {
     let Some(it) = canvas_page_current_item(p) else {
         return;
     };
@@ -208,7 +211,7 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
         let i = it.borrow();
         (i.kind, i.frame_widget(), i.content_widget())
     };
-    let (CANVAS_BLOCK_TABLE, Some(frame), Some(content)) = (kind, frame, content) else {
+    let (BlockKind::Table, Some(frame), Some(content)) = (kind, frame, content) else {
         return;
     };
     if !canvas_table_widget_can(&content, action) {
@@ -218,7 +221,7 @@ fn on_table_action(p: &CanvasPage, action: CanvasTableAction) {
     // What the frame adds around the cells (border, resize corner)
     let extra = (frame.height() - content.height()).max(0);
     canvas_table_widget_apply(&content, action);
-    if action == CANVAS_TABLE_ROW_ABOVE || action == CANVAS_TABLE_ROW_BELOW || action == CANVAS_TABLE_ROW_DELETE {
+    if action == TableEdit::RowAbove || action == TableEdit::RowBelow || action == TableEdit::RowDelete {
         // The frame height is a minimum: fit it to the rows left, so a
         // deleted row leaves no gap at the bottom
         let (min_h, _, _, _) = content.measure(gtk::Orientation::Vertical, -1);
@@ -237,7 +240,7 @@ fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
     }
     let mut changed = false;
     for it in canvas_page_selected(p) {
-        if it.borrow().kind != CANVAS_BLOCK_SHAPE {
+        if it.borrow().kind != BlockKind::Shape {
             continue;
         }
         if !changed {
@@ -253,7 +256,7 @@ fn on_props_shape_style(p: &CanvasPage, style: &CanvasShapeStyle) {
 }
 
 /// Align or distribute the selected blocks
-fn on_props_align(p: &CanvasPage, op: c_int) {
+fn on_props_align(p: &CanvasPage, op: AlignTo) {
     let sel = canvas_page_selected_movable(p);
     if sel.len() >= 2 {
         let mut rects: Vec<_> = sel.iter().map(|it| canvas_item_box(&it.borrow())).collect();

@@ -19,7 +19,7 @@ use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
+use crate::widgets::pane_geometry::PaneZone;
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{
@@ -92,7 +92,7 @@ impl Ctx {
     }
 
     fn split(self, nb: &Notebook, vertical: bool) -> Option<Notebook> {
-        split_notebook(self.0, nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT })
+        split_notebook(self.0, nb, if vertical { PaneZone::Bottom } else { PaneZone::Right })
     }
 
     fn new_notebook(self) -> Notebook {

@@ -18,6 +18,8 @@ use gtk4::gdk::{Clipboard, ContentProvider, Texture};
 use gtk4::glib::{Bytes, GString, MainContext, Priority, Type};
 use gtk4::prelude::WidgetExt;
 use lookin::canvas::canvas_clip::*;
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::canvas_item_select;
 use lookin::canvas::canvas_page::*;
@@ -66,8 +68,8 @@ fn clip_text(clip: &Clipboard) -> Option<String> {
 
 fn open_page() -> PageTest {
     let mut doc = CanvasDoc::new();
-    doc.add_shape(100, 120, 80, 60, CANVAS_SHAPE_RECT);
-    doc.add_shape(300, 200, 40, 40, CANVAS_SHAPE_ELLIPSE);
+    doc.add_shape(100, 120, 80, 60, ShapeKind::Rect);
+    doc.add_shape(300, 200, 40, 40, ShapeKind::Ellipse);
     doc.add_text(50, 400, 200, "Hello");
     page_test_open(doc)
 }
@@ -123,9 +125,9 @@ fn copy() {
     assert!(data.starts_with(&head));
     let doc = CanvasDoc::parse(&data.as_bytes()[head.len()..]).expect("blocks");
     assert_eq!(len(&doc), 2);
-    assert_eq!(block(&doc, 0).kind, CANVAS_BLOCK_SHAPE);
+    assert_eq!(block(&doc, 0).kind, BlockKind::Shape);
     assert_eq!(block(&doc, 0).x, 100);
-    assert_eq!(block(&doc, 1).kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(block(&doc, 1).kind, BlockKind::Text);
     // Their text for other applications
     let text = clip_text(clip).unwrap();
     assert!(text.contains("Hello"));
@@ -263,7 +265,7 @@ fn other_note() {
     page_test_png(&png, 6, 4, 0xff0000ff);
     let mut doc = CanvasDoc::new();
     doc.add_image(30, 40, 60, 40, "media/0001.png");
-    doc.add_shape(130, 40, 20, 20, CANVAS_SHAPE_DIAMOND);
+    doc.add_shape(130, 40, 20, 20, ShapeKind::Diamond);
     let xml = doc.to_xml();
     let data = format!("{}\n{}", other.to_str().unwrap(), xml);
     set_blocks(&clipboard(&t), data.as_bytes());
@@ -272,7 +274,7 @@ fn other_note() {
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 5);
     let img = block(&doc, 3);
-    assert_eq!(img.kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(img.kind, BlockKind::Image);
     assert_eq!(img.x, 200);
     assert_eq!(img.y, 300);
     assert_eq!(Some(img.src.as_str()), Some("media/0001.png"));
@@ -304,7 +306,7 @@ fn picture_text() {
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 4);
     let img = block(&doc, 3);
-    assert_eq!(img.kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(img.kind, BlockKind::Image);
     assert_eq!(img.x, 70);
     assert_eq!(img.y, 80);
     assert_eq!(img.w, 60);
@@ -315,7 +317,7 @@ fn picture_text() {
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 5);
-    assert_eq!(block(&doc, 4).kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(block(&doc, 4).kind, BlockKind::Image);
     assert_eq!(block(&doc, 4).x, 5);
     // Another note opened meanwhile: dropped
     assert!(canvas_clip_paste_picture(p, 5, 6));
@@ -332,7 +334,7 @@ fn picture_text() {
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 6);
     let b = block(&doc, 5);
-    assert_eq!(b.kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(b.kind, BlockKind::Text);
     assert_eq!(b.x, 90);
     assert_eq!(b.y, 110);
     assert_eq!(b.text, "pasted é text");
@@ -366,7 +368,7 @@ fn more() {
     assert!(!text.contains('<'));
     // Blocks with no note line at all: nothing pasted
     let mut doc = CanvasDoc::new();
-    doc.add_shape(10, 10, 30, 30, CANVAS_SHAPE_RECT);
+    doc.add_shape(10, 10, 30, 30, ShapeKind::Rect);
     let xml = doc.to_xml().replace('\n', " ");
     set_blocks(clip, xml.as_bytes());
     assert!(canvas_clip_paste(p));
@@ -392,7 +394,7 @@ fn more() {
     page_test_run(300);
     let doc = page_test_doc(&t);
     assert_eq!(len(&doc), 4);
-    assert_eq!(block(&doc, 3).kind, CANVAS_BLOCK_SHAPE);
+    assert_eq!(block(&doc, 3).kind, BlockKind::Shape);
     assert_eq!(block(&doc, 3).x, 400);
     // A picture, the page without a note: nothing; the note gone while
     // it is read: dropped, no file written

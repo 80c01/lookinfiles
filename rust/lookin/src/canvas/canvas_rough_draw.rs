@@ -4,7 +4,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::canvas::canvas_doc::BlockKind;
 use crate::canvas::canvas_doc::CanvasPoint;
+use crate::canvas::canvas_doc::ShapeFill;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::canvas::canvas_geometry::{
     canvas_curve_bounds, canvas_curve_controls, canvas_curve_point, canvas_map_coord,
 };
@@ -16,25 +19,15 @@ use gtk4::cairo;
 use std::f64::consts::PI;
 use std::ffi::c_int;
 
-const BLOCK_SHAPE: c_int = 2;
-const SHAPE_RECT: c_int = 0;
-const SHAPE_ROUND_RECT: c_int = 1;
-const SHAPE_ELLIPSE: c_int = 2;
-const SHAPE_DIAMOND: c_int = 3;
-const SHAPE_LINE: c_int = 4;
-const SHAPE_ARROW: c_int = 5;
-const SHAPE_FREEHAND: c_int = 6;
-const FILL_SOLID: c_int = 1;
-const FILL_SKETCH: c_int = 2;
 use crate::canvas::canvas_geometry::{CANVAS_LINE_MID_MIN, CANVAS_LINE_PAD};
 
-/// What a shape block draws: its kind (CanvasBlockKind: nothing but for a
+/// What a shape block draws: its kind (BlockKind: nothing but for a
 /// shape), its shape and style, and its points
 pub struct RoughShape<'a> {
-    pub kind: c_int,
-    pub shape_type: c_int,
+    pub kind: BlockKind,
+    pub shape_type: ShapeKind,
     pub stroke_color: &'a [u8], // a role name (empty: the foreground)
-    pub fill_style: c_int,
+    pub fill_style: ShapeFill,
     pub stroke_width: c_int,
     pub rough: bool,
     pub points: &'a [CanvasPoint],
@@ -102,11 +95,11 @@ fn ellipse_path(cr: &cairo::Context, cx: f64, cy: f64, sx: f64, sy: f64, a0: f64
     let _ = cr.restore();
 }
 
-fn build_shape_path(cr: &cairo::Context, shape: c_int, x: f64, y: f64, w: f64, h: f64) {
+fn build_shape_path(cr: &cairo::Context, shape: ShapeKind, x: f64, y: f64, w: f64, h: f64) {
     match shape {
-        SHAPE_RECT | SHAPE_ROUND_RECT => cr.rectangle(x, y, w, h),
-        SHAPE_ELLIPSE => ellipse_path(cr, x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0, 0.0, 2.0 * PI),
-        SHAPE_DIAMOND => {
+        ShapeKind::Rect | ShapeKind::RoundRect => cr.rectangle(x, y, w, h),
+        ShapeKind::Ellipse => ellipse_path(cr, x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0, 0.0, 2.0 * PI),
+        ShapeKind::Diamond => {
             cr.move_to(x + w / 2.0, y);
             cr.line_to(x + w, y + h / 2.0);
             cr.line_to(x + w / 2.0, y + h);
@@ -286,7 +279,7 @@ fn draw_point_stroke(cr: &cairo::Context, m: &PointMap) {
 
 /// Render a Canvas shape block with Cairo (hand-drawn sketch or clean style)
 pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int, height: c_int) {
-    if b.kind != BLOCK_SHAPE {
+    if b.kind != BlockKind::Shape {
         return;
     }
     let pad = 6.0;
@@ -304,27 +297,27 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
     let shape = b.shape_type;
 
     // Lines, arrows and pencil strokes drawn on the page follow their points
-    if shape == SHAPE_LINE || shape == SHAPE_ARROW || shape == SHAPE_FREEHAND {
-        if let Some(map) = point_map_init(b.points, shape != SHAPE_FREEHAND, width, height) {
+    if shape == ShapeKind::Line || shape == ShapeKind::Arrow || shape == ShapeKind::Freehand {
+        if let Some(map) = point_map_init(b.points, shape != ShapeKind::Freehand, width, height) {
             cr.set_source_rgba(r, g, bl, 0.95);
             cr.set_line_width(stroke_w);
             cr.set_line_cap(cairo::LineCap::Round);
             cr.set_line_join(cairo::LineJoin::Round);
-            if shape == SHAPE_FREEHAND {
+            if shape == ShapeKind::Freehand {
                 draw_point_stroke(cr, &map);
             } else {
-                draw_point_line(cr, &map, shape == SHAPE_ARROW, stroke_w, rough, j_amt);
+                draw_point_line(cr, &map, shape == ShapeKind::Arrow, stroke_w, rough, j_amt);
             }
             return;
         }
     }
 
     // Fill
-    if b.fill_style == FILL_SOLID {
+    if b.fill_style == ShapeFill::Solid {
         build_shape_path(cr, shape, x, y, w, h);
         cr.set_source_rgba(r, g, bl, 0.20);
         let _ = cr.fill();
-    } else if b.fill_style == FILL_SKETCH {
+    } else if b.fill_style == ShapeFill::Sketch {
         build_shape_path(cr, shape, x, y, w, h);
         cr.set_source_rgba(r, g, bl, 0.45);
         draw_sketch_fill(cr, x, y, w, h);
@@ -337,7 +330,7 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
     cr.set_line_join(cairo::LineJoin::Round);
 
     match shape {
-        SHAPE_RECT | SHAPE_ROUND_RECT => {
+        ShapeKind::Rect | ShapeKind::RoundRect => {
             if rough {
                 draw_rough_line(cr, x, y, x + w, y, j_amt);
                 draw_rough_line(cr, x + w, y, x + w, y + h, j_amt);
@@ -348,7 +341,7 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
             }
             let _ = cr.stroke();
         }
-        SHAPE_ELLIPSE => {
+        ShapeKind::Ellipse => {
             if rough {
                 ellipse_path(
                     cr,
@@ -373,7 +366,7 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
             }
             let _ = cr.stroke();
         }
-        SHAPE_DIAMOND => {
+        ShapeKind::Diamond => {
             if rough {
                 draw_rough_line(cr, x + w / 2.0, y, x + w, y + h / 2.0, j_amt);
                 draw_rough_line(cr, x + w, y + h / 2.0, x + w / 2.0, y + h, j_amt);
@@ -388,7 +381,7 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
             }
             let _ = cr.stroke();
         }
-        SHAPE_LINE => {
+        ShapeKind::Line => {
             if rough {
                 draw_rough_line(cr, x, y, x + w, y + h, j_amt);
             } else {
@@ -397,7 +390,7 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
             }
             let _ = cr.stroke();
         }
-        SHAPE_ARROW => {
+        ShapeKind::Arrow => {
             let ax2 = x + w;
             let ay2 = y + h;
             if rough {

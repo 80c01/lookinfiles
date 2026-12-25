@@ -21,6 +21,8 @@ use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
+use crate::widgets::pane_geometry::PaneDir;
+use crate::widgets::pane_geometry::PaneZone;
 use crate::widgets::pane_geometry::{pane_find_neighbor, PaneRect};
 use crate::widgets::tab_drop;
 use gtk4::glib;
@@ -30,12 +32,8 @@ use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
 // PaneZone (pane_geometry.rs)
-use crate::widgets::pane_geometry::{
-    PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP,
-};
 
 // PaneDirection (pane_geometry.rs)
-use crate::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP};
 
 const MOVABLE_PAGE_KEY: &str = "editor-movable-page";
 const PAGE_FILE_KEY: &str = "editor-page-file";
@@ -539,11 +537,11 @@ pub fn editor_move_tab_dedicated(app: App, tab: Option<&Tab>) {
 }
 
 /// Split editor notebook nb: a new empty notebook takes the `side` half of
-/// its place (PANE_ZONE_LEFT/RIGHT/TOP/BOTTOM). Returns it, or None.
-pub fn split(app: App, nb: &Notebook, side: c_int) -> Option<Notebook> {
+/// its place (PaneZone::Left/RIGHT/TOP/BOTTOM). Returns it, or None.
+pub fn split(app: App, nb: &Notebook, side: PaneZone) -> Option<Notebook> {
     let parent = nb.parent()?;
 
-    let orient = if side == PANE_ZONE_RIGHT || side == PANE_ZONE_LEFT {
+    let orient = if side == PaneZone::Right || side == PaneZone::Left {
         gtk4::Orientation::Horizontal
     } else {
         gtk4::Orientation::Vertical
@@ -569,7 +567,7 @@ pub fn split(app: App, nb: &Notebook, side: c_int) -> Option<Notebook> {
 
     let new_w: &Widget = new_nb.upcast_ref();
     let (start, end) =
-        if side == PANE_ZONE_RIGHT || side == PANE_ZONE_BOTTOM { (cur_w, new_w) } else { (new_w, cur_w) };
+        if side == PaneZone::Right || side == PaneZone::Bottom { (cur_w, new_w) } else { (new_w, cur_w) };
     new_paned.set_start_child(Some(start));
     new_paned.set_resize_start_child(true);
     new_paned.set_shrink_start_child(true);
@@ -581,7 +579,7 @@ pub fn split(app: App, nb: &Notebook, side: c_int) -> Option<Notebook> {
 }
 
 /// split()
-pub fn split_notebook(app: App, nb: &Notebook, side: c_int) -> Option<Notebook> {
+pub fn split_notebook(app: App, nb: &Notebook, side: PaneZone) -> Option<Notebook> {
     split(app, nb, side)
 }
 
@@ -595,13 +593,13 @@ pub fn editor_remove_empty_notebooks(app: App) {
 }
 
 /// The split side for a move: right, top or bottom (left goes down)
-fn side_of(dir: EditorMoveDirection) -> c_int {
+fn side_of(dir: EditorMoveDirection) -> PaneZone {
     if dir == EDITOR_MOVE_RIGHT {
-        PANE_ZONE_RIGHT
+        PaneZone::Right
     } else if dir == EDITOR_MOVE_UP {
-        PANE_ZONE_TOP
+        PaneZone::Top
     } else {
-        PANE_ZONE_BOTTOM
+        PaneZone::Bottom
     }
 }
 
@@ -664,13 +662,13 @@ pub fn neighbor_notebook(app: App, cur_nb: &Notebook, dir: EditorMoveDirection) 
         widgets.push(candidate);
     }
     let pdir = if dir == EDITOR_MOVE_RIGHT {
-        PANE_DIR_RIGHT
+        PaneDir::Right
     } else if dir == EDITOR_MOVE_LEFT {
-        PANE_DIR_LEFT
+        PaneDir::Left
     } else if dir == EDITOR_MOVE_UP {
-        PANE_DIR_UP
+        PaneDir::Up
     } else {
-        PANE_DIR_DOWN
+        PaneDir::Down
     };
     let idx = pane_find_neighbor(&cur, &rects, pdir);
     (idx >= 0).then(|| widgets[idx as usize].clone())
@@ -722,9 +720,9 @@ fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, in
 }
 
 /// A tab other than an editor tab (a terminal, a canvas) dropped on target
-fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
     let Some(source) = notebook_of_page(child) else { return };
-    if zone == PANE_ZONE_CENTER {
+    if zone == PaneZone::Center {
         if &source == target {
             target.reorder_child(child, pos(index));
             target.set_current_page(target.page_num(child));
@@ -945,7 +943,7 @@ pub fn remove_page(app: App, child: &Widget) {
 }
 
 /// A tab dragged with the mouse was dropped on target (see tab_drop.rs)
-fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
     let (target, child) = (target.clone(), child.clone());
     let Some(tab) = editor_tab_of_page(app, &child) else {
         // Terminal and Canvas tabs move like editor tabs; other pages stay
@@ -957,7 +955,7 @@ fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, inde
     let tab = &tab;
     let Some(source) = tab_notebook(app, tab) else { return };
 
-    if zone == PANE_ZONE_CENTER {
+    if zone == PaneZone::Center {
         if source == target {
             target.reorder_child(&child, pos(index));
             target.set_current_page(target.page_num(&child));

@@ -9,6 +9,7 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Align, Button, CheckButton, MenuButton, Separator, ToggleButton};
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
@@ -67,11 +68,11 @@ fn keys() {
     assert!(canvas_tool_draws(CANVAS_TOOL_PENCIL));
     assert!(!canvas_tool_draws(CANVAS_TOOL_TEXT));
     assert!(!canvas_tool_draws(-1));
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), CANVAS_SHAPE_DIAMOND);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), CANVAS_SHAPE_ARROW);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), CANVAS_SHAPE_LINE);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_PENCIL), CANVAS_SHAPE_FREEHAND);
-    assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), CANVAS_SHAPE_RECT);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_DIAMOND), ShapeKind::Diamond);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_ARROW), ShapeKind::Arrow);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_LINE), ShapeKind::Line);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_PENCIL), ShapeKind::Freehand);
+    assert_eq!(canvas_tool_shape(CANVAS_TOOL_TEXT), ShapeKind::Rect);
 }
 
 fn bar() {

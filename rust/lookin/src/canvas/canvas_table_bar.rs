@@ -8,23 +8,16 @@
 
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
 use crate::canvas::canvas_table::canvas_table_widget_can;
+use crate::canvas::canvas_table::TableEdit;
 use crate::gettext::N_;
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, CStr};
+use std::ffi::CStr;
 
-// CanvasTableAction
-const ROW_ABOVE: c_int = 0;
-const ROW_BELOW: c_int = 1;
-const ROW_DELETE: c_int = 2;
-const COL_LEFT: c_int = 3;
-const COL_RIGHT: c_int = 4;
-const COL_DELETE: c_int = 5;
-
-/// Called with the action of the button clicked (CanvasTableAction)
-pub type CanvasTableBarAction = Box<dyn Fn(c_int)>;
+/// Called with the action of the button clicked (TableEdit)
+pub type CanvasTableBarAction = Box<dyn Fn(TableEdit)>;
 
 pub struct CanvasTableBar {
     bx: gtk::Box,
@@ -40,19 +33,19 @@ impl CanvasTableBar {
         let on_action = std::rc::Rc::new(on_action);
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         let floating = CanvasFloat::new(&bx);
-        let add = |icon: &CStr, tip: &CStr, action: c_int| {
+        let add = |icon: &CStr, tip: &CStr, action: TableEdit| {
             let on_action = on_action.clone();
             let b = canvas_float_button(&icon_image(icon), tip, move |_| on_action(action));
             bx.append(&b);
             b
         };
-        add(c"canvas-row-add-above", N_(c"Insert Row Above"), ROW_ABOVE);
-        add(c"canvas-row-add-below", N_(c"Insert Row Below"), ROW_BELOW);
-        let del_row = add(c"canvas-row-delete", N_(c"Delete Row"), ROW_DELETE);
+        add(c"canvas-row-add-above", N_(c"Insert Row Above"), TableEdit::RowAbove);
+        add(c"canvas-row-add-below", N_(c"Insert Row Below"), TableEdit::RowBelow);
+        let del_row = add(c"canvas-row-delete", N_(c"Delete Row"), TableEdit::RowDelete);
         canvas_float_add_separator(&bx);
-        add(c"canvas-column-add-left", N_(c"Insert Column Left"), COL_LEFT);
-        add(c"canvas-column-add-right", N_(c"Insert Column Right"), COL_RIGHT);
-        let del_col = add(c"canvas-column-delete", N_(c"Delete Column"), COL_DELETE);
+        add(c"canvas-column-add-left", N_(c"Insert Column Left"), TableEdit::ColLeft);
+        add(c"canvas-column-add-right", N_(c"Insert Column Right"), TableEdit::ColRight);
+        let del_col = add(c"canvas-column-delete", N_(c"Delete Column"), TableEdit::ColDelete);
         CanvasTableBar { bx, del_row, del_col, floating }
     }
 
@@ -66,8 +59,8 @@ impl CanvasTableBar {
     /// it follows the block. None hides it.
     pub fn show_for(&self, target: Option<&gtk::Widget>, table: Option<&gtk::Widget>) {
         if let (Some(_), Some(t)) = (target, table) {
-            self.del_row.set_sensitive(canvas_table_widget_can(t, ROW_DELETE));
-            self.del_col.set_sensitive(canvas_table_widget_can(t, COL_DELETE));
+            self.del_row.set_sensitive(canvas_table_widget_can(t, TableEdit::RowDelete));
+            self.del_col.set_sensitive(canvas_table_widget_can(t, TableEdit::ColDelete));
         }
         self.floating.show_for(if table.is_none() { None } else { target });
     }

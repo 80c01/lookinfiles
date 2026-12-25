@@ -10,6 +10,7 @@ use gtk4::prelude::*;
 use gtk4::{Button, Fixed, Label, MenuButton, Orientation, Overlay, Separator, StateFlags, Widget};
 use lookin::canvas::canvas_format_bar::*;
 use lookin::canvas::canvas_page_private::*;
+use lookin::canvas::canvas_text::TextPreset;
 use std::cell::RefCell;
 use std::ffi::c_uint;
 
@@ -45,7 +46,7 @@ fn log(s: String) {
 fn cbs(tag: isize) -> CanvasFormatBarCallbacks {
     CanvasFormatBarCallbacks {
         on_style: Box::new(move |flag| log(format!("style {flag} {tag};"))),
-        on_preset: Box::new(move |preset: CanvasPreset| log(format!("preset {preset} {tag};"))),
+        on_preset: Box::new(move |preset| log(format!("preset {preset:?} {tag};"))),
         on_list: Box::new(move |p| log(format!("list [{p}] {tag};"))),
         on_indent: Box::new(move |step| log(format!("indent {step} {tag};"))),
         on_checkbox: Box::new(move || log(format!("checkbox {tag};"))),
@@ -177,15 +178,15 @@ fn callbacks() {
         assert_eq!(calls(), format!("style {flag} 7;"));
         calls_clear();
     }
-    const PRESETS: [(&str, CanvasPreset); 4] = [
-        ("Heading 1", CANVAS_PRESET_H1),
-        ("Heading 2", CANVAS_PRESET_H2),
-        ("Body Text", CANVAS_PRESET_BODY),
-        ("Quote", CANVAS_PRESET_QUOTE),
+    const PRESETS: [(&str, TextPreset); 4] = [
+        ("Heading 1", TextPreset::H1),
+        ("Heading 2", TextPreset::H2),
+        ("Body Text", TextPreset::Body),
+        ("Quote", TextPreset::Quote),
     ];
     for (label, preset) in PRESETS {
         click(item(w, "Paragraph Style (Ctrl+Alt+1, 2, 0, Q)", label));
-        assert_eq!(calls(), format!("preset {preset} 7;"));
+        assert_eq!(calls(), format!("preset {preset:?} 7;"));
         calls_clear();
     }
     click(by_tip(w, "Center Text"));

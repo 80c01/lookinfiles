@@ -4,18 +4,24 @@
 
 use std::ffi::c_int;
 
-/// PaneDirection
-pub const PANE_DIR_RIGHT: c_int = 0;
-pub const PANE_DIR_LEFT: c_int = 1;
-pub const PANE_DIR_UP: c_int = 2;
-pub const PANE_DIR_DOWN: c_int = 3;
+/// A direction from a pane
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PaneDir {
+    Right,
+    Left,
+    Up,
+    Down,
+}
 
-/// PaneZone
-pub const PANE_ZONE_CENTER: c_int = 0;
-pub const PANE_ZONE_LEFT: c_int = 1;
-pub const PANE_ZONE_RIGHT: c_int = 2;
-pub const PANE_ZONE_TOP: c_int = 3;
-pub const PANE_ZONE_BOTTOM: c_int = 4;
+/// Where a dragged tab is dropped in a pane
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PaneZone {
+    Center,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
 
 /// A pane's rectangle
 #[derive(Clone, Copy, PartialEq)]
@@ -25,18 +31,6 @@ pub struct PaneRect {
     pub width: f64,
     pub height: f64,
 }
-
-/// PaneDirection
-const DIR_RIGHT: c_int = 0;
-const DIR_LEFT: c_int = 1;
-const DIR_DOWN: c_int = 3;
-
-/// PaneZone
-const ZONE_CENTER: c_int = 0;
-const ZONE_LEFT: c_int = 1;
-const ZONE_RIGHT: c_int = 2;
-const ZONE_TOP: c_int = 3;
-const ZONE_BOTTOM: c_int = 4;
 
 /// PANE_ZONE_EDGE_FRACTION
 const EDGE_FRACTION: f64 = 0.25;
@@ -49,8 +43,8 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 
 /// The index in cands of the nearest pane in direction dir (PANE_DIR_*)
 /// from cur, -1 when none
-pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: c_int) -> c_int {
-    let horizontal = dir == DIR_RIGHT || dir == DIR_LEFT;
+pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: PaneDir) -> c_int {
+    let horizontal = dir == PaneDir::Right || dir == PaneDir::Left;
     let cur_cx = cur.x + cur.width / 2.0;
     let cur_cy = cur.y + cur.height / 2.0;
     let mut best: c_int = -1;
@@ -60,9 +54,9 @@ pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: c_int) -> c_i
             continue;
         }
         let gap = match dir {
-            DIR_RIGHT => c.x - (cur.x + cur.width),
-            DIR_LEFT => cur.x - (c.x + c.width),
-            DIR_DOWN => c.y - (cur.y + cur.height),
+            PaneDir::Right => c.x - (cur.x + cur.width),
+            PaneDir::Left => cur.x - (c.x + c.width),
+            PaneDir::Down => c.y - (cur.y + cur.height),
             _ => cur.y - (c.y + c.height),
         };
         if gap < -EDGE_EPSILON {
@@ -94,15 +88,17 @@ pub fn pane_find_neighbor(cur: &PaneRect, cands: &[PaneRect], dir: c_int) -> c_i
 }
 
 /// The drop zone (PANE_ZONE_*) of the point (x, y) in area
-pub fn pane_drop_zone(a: &PaneRect, x: f64, y: f64) -> c_int {
+pub fn pane_drop_zone(a: &PaneRect, x: f64, y: f64) -> PaneZone {
     if a.width <= 0.0 || a.height <= 0.0 {
-        return ZONE_CENTER;
+        return PaneZone::Center;
     }
     let fx = (x - a.x) / a.width;
     let fy = (y - a.y) / a.height;
-    let mut zone = ZONE_CENTER;
+    let mut zone = PaneZone::Center;
     let mut nearest = EDGE_FRACTION;
-    for (z, dist) in [(ZONE_LEFT, fx), (ZONE_RIGHT, 1.0 - fx), (ZONE_TOP, fy), (ZONE_BOTTOM, 1.0 - fy)] {
+    for (z, dist) in
+        [(PaneZone::Left, fx), (PaneZone::Right, 1.0 - fx), (PaneZone::Top, fy), (PaneZone::Bottom, 1.0 - fy)]
+    {
         if dist < nearest {
             nearest = dist;
             zone = z;
@@ -112,17 +108,17 @@ pub fn pane_drop_zone(a: &PaneRect, x: f64, y: f64) -> c_int {
 }
 
 /// The part of area a drop in zone covers
-pub fn pane_zone_rect(area: &PaneRect, zone: c_int) -> PaneRect {
+pub fn pane_zone_rect(area: &PaneRect, zone: PaneZone) -> PaneRect {
     let a = *area;
     let mut r = a;
     match zone {
-        ZONE_LEFT => r.width = a.width / 2.0,
-        ZONE_RIGHT => {
+        PaneZone::Left => r.width = a.width / 2.0,
+        PaneZone::Right => {
             r.width = a.width / 2.0;
             r.x = a.x + r.width;
         }
-        ZONE_TOP => r.height = a.height / 2.0,
-        ZONE_BOTTOM => {
+        PaneZone::Top => r.height = a.height / 2.0,
+        PaneZone::Bottom => {
             r.height = a.height / 2.0;
             r.y = a.y + r.height;
         }

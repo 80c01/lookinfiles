@@ -10,11 +10,14 @@ use std::ffi::{c_int, c_uint, CStr, CString};
 
 use TagVal::{D, I, S};
 
-/// CanvasPreset
-pub const CANVAS_PRESET_H1: c_int = 0;
-pub const CANVAS_PRESET_H2: c_int = 1;
-pub const CANVAS_PRESET_BODY: c_int = 2;
-pub const CANVAS_PRESET_QUOTE: c_int = 3;
+/// A style of paragraph
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TextPreset {
+    H1,
+    H2,
+    Body,
+    Quote,
+}
 
 /// Number of style tags recognized in CanvasStyle bit order
 pub const CANVAS_TEXT_STYLE_COUNT: c_uint = 17;
@@ -27,11 +30,7 @@ const STYLE_STRIKE: c_uint = 1 << 3;
 const STYLE_CODE: c_uint = 1 << 4;
 const STYLE_HIGHLIGHT: c_uint = 1 << 7;
 
-// CanvasPreset
-const PRESET_H1: c_int = 0;
-const PRESET_H2: c_int = 1;
-const PRESET_BODY: c_int = 2;
-const PRESET_QUOTE: c_int = 3;
+// TextPreset
 
 // fonts.rs
 use crate::theme::fonts::{FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_SMALL};
@@ -219,7 +218,7 @@ pub fn canvas_text_toggle_style(buffer: &TextBuffer, pending: Option<&mut c_uint
 
 /// Apply a style preset to the current paragraph or selection (H1, H2,
 /// Body, Quote)
-pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: c_int) {
+pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: TextPreset) {
     let (s, e) = buffer.selection_bounds().unwrap_or_else(|| {
         let mut s = cursor_iter(buffer);
         s.set_line_offset(0);
@@ -241,15 +240,14 @@ pub fn canvas_text_apply_preset(buffer: &TextBuffer, preset: c_int) {
         }
     };
     match preset {
-        PRESET_H1 => apply(&h1),
-        PRESET_H2 => apply(&h2),
-        PRESET_BODY => {}
-        PRESET_QUOTE => {
+        TextPreset::H1 => apply(&h1),
+        TextPreset::H2 => apply(&h2),
+        TextPreset::Body => {}
+        TextPreset::Quote => {
             apply(&muted);
             apply(&italic);
             canvas_text_indent(buffer, 1);
         }
-        _ => {}
     }
 }
 
@@ -454,10 +452,10 @@ pub fn canvas_text_key(view: &TextView, pending: Option<&mut c_uint>, keyval: c_
     }
     if ctrl && alt {
         let presets = [
-            (GDK_KEY_1, GDK_KEY_KP_1, PRESET_H1),
-            (GDK_KEY_2, GDK_KEY_KP_2, PRESET_H2),
-            (GDK_KEY_0, GDK_KEY_KP_0, PRESET_BODY),
-            (GDK_KEY_q, GDK_KEY_Q, PRESET_QUOTE),
+            (GDK_KEY_1, GDK_KEY_KP_1, TextPreset::H1),
+            (GDK_KEY_2, GDK_KEY_KP_2, TextPreset::H2),
+            (GDK_KEY_0, GDK_KEY_KP_0, TextPreset::Body),
+            (GDK_KEY_q, GDK_KEY_Q, TextPreset::Quote),
         ];
         for (key, kp_key, preset) in presets {
             if k == key || k == kp_key {

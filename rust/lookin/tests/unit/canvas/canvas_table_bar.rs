@@ -11,7 +11,6 @@ use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::canvas::canvas_table::canvas_table_widget_new;
 use lookin::canvas::canvas_table_bar::*;
 use std::cell::RefCell;
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_table_bar",
@@ -35,7 +34,7 @@ fn calls() -> String {
 
 /// A callback logging its action and tag
 fn on_action(tag: isize) -> CanvasTableBarAction {
-    Box::new(move |action: c_int| CALLS.with_borrow_mut(|c| c.push_str(&format!("{action} {tag};"))))
+    Box::new(move |action| CALLS.with_borrow_mut(|c| c.push_str(&format!("{} {tag};", action as i32))))
 }
 
 const TIPS: [Option<&str>; 7] = [

@@ -9,6 +9,8 @@
 
 use crate::canvas::canvas_bind::{canvas_bind_follow, canvas_bind_forget, canvas_bind_release};
 use crate::canvas::canvas_crop::canvas_crop_dialog_show;
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
 use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_history::CanvasHistory;
@@ -608,7 +610,7 @@ fn add_item(p: &CanvasPage, b: &CanvasBlock) -> Option<CanvasItemRef> {
     }
     let buffer = {
         let i = it.borrow();
-        if i.kind == CANVAS_BLOCK_TEXT {
+        if i.kind == BlockKind::Text {
             i.buffer.clone()
         } else {
             None
@@ -796,7 +798,7 @@ pub fn canvas_page_add_copies(
     let mut added = Vec::new();
     for b in &doc.blocks {
         let mut b = b.clone();
-        if let (CANVAS_BLOCK_IMAGE, Some(from_dir)) = (b.kind, other) {
+        if let (BlockKind::Image, Some(from_dir)) = (b.kind, other) {
             let Some(src) = copy_picture(&dir, from_dir, &b.src) else {
                 continue;
             };
@@ -990,7 +992,7 @@ pub fn canvas_page_new_shape(
     y: c_int,
     w: c_int,
     h: c_int,
-    shape_type: c_int,
+    shape_type: ShapeKind,
 ) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
     let it = add_item(p, CanvasDoc::new().add_shape(x, y, w, h, shape_type))?;
@@ -1068,7 +1070,7 @@ pub fn canvas_page_open_crop(p: &CanvasPage, it: Option<&CanvasItemRef>) {
         let i = it.borrow();
         (i.kind, i.src.clone(), i.frame_widget(), (i.crop_x, i.crop_y, i.crop_w, i.crop_h))
     };
-    if kind != CANVAS_BLOCK_IMAGE {
+    if kind != BlockKind::Image {
         return;
     }
     let (Some(root), Some(frame)) = (p.root().and_then(|r| r.root()), frame) else {
@@ -1081,8 +1083,8 @@ pub fn canvas_page_open_crop(p: &CanvasPage, it: Option<&CanvasItemRef>) {
 
 // --- Tool and properties ---------------------------------------------------
 
-fn closed_shape(shape_type: c_int) -> bool {
-    shape_type != CANVAS_SHAPE_LINE && shape_type != CANVAS_SHAPE_ARROW && shape_type != CANVAS_SHAPE_FREEHAND
+fn closed_shape(shape_type: ShapeKind) -> bool {
+    shape_type != ShapeKind::Line && shape_type != ShapeKind::Arrow && shape_type != ShapeKind::Freehand
 }
 
 /// The format bar shows the styles at the cursor of the current text box
@@ -1092,7 +1094,7 @@ pub fn canvas_page_update_format(p: &CanvasPage) {
     };
     let (buffer, pending, centered) = {
         let i = it.borrow();
-        if i.kind != CANVAS_BLOCK_TEXT {
+        if i.kind != BlockKind::Text {
             return;
         }
         (i.buffer.clone(), i.pending, canvas_item_centered(&i))
@@ -1117,19 +1119,19 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     let (kind, frame, content) = match &it {
         Some(it) => {
             let i = it.borrow();
-            (i.kind, i.frame_widget(), i.content_widget())
+            (Some(i.kind), i.frame_widget(), i.content_widget())
         }
-        None => (-1, None, None),
+        None => (None, None, None),
     };
-    let text = kind == CANVAS_BLOCK_TEXT;
+    let text = kind == Some(BlockKind::Text);
     ui.format_bar.show_for(if text { frame.as_ref() } else { None });
     canvas_page_update_format(p);
-    let table = kind == CANVAS_BLOCK_TABLE;
+    let table = kind == Some(BlockKind::Table);
     ui.table_bar.show_for(if table { frame.as_ref() } else { None }, if table { content.as_ref() } else { None });
     canvas_rotate_update(p);
     if canvas_tool_draws(tool) {
         ui.props.show_shape(&p.style.get(), closed_shape(canvas_tool_shape(tool)));
-    } else if let Some(it) = it.as_ref().filter(|_| kind == CANVAS_BLOCK_SHAPE) {
+    } else if let Some(it) = it.as_ref().filter(|_| kind == Some(BlockKind::Shape)) {
         let (style, shape_type) = {
             let i = it.borrow();
             (
@@ -1154,7 +1156,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
         sel.selected = all.len() as c_uint;
         sel.locked = !all.is_empty() && all.iter().all(|o| o.borrow().locked);
         sel.movable = align_units(&canvas_page_selected_movable(p));
-        sel.picture = all.len() == 1 && kind == CANVAS_BLOCK_IMAGE;
+        sel.picture = all.len() == 1 && kind == Some(BlockKind::Image);
         sel.groupable = canvas_page_can_group(p);
         sel.grouped = canvas_page_can_ungroup(p);
     }

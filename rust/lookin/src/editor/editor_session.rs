@@ -20,7 +20,7 @@ use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
+use crate::widgets::pane_geometry::PaneZone;
 use crate::workspace::tab_tree::{
     tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode,
 };
@@ -367,7 +367,7 @@ fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Notebook) {
         restore_notebook(r, node, nb);
         return;
     }
-    let side = if node.vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT };
+    let side = if node.vertical { PaneZone::Bottom } else { PaneZone::Right };
     let Some(second) = split(r.app, nb, side) else {
         restore_tree(r, node.first.as_deref(), nb);
         restore_tree(r, node.second.as_deref(), nb);

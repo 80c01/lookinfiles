@@ -5,18 +5,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeKind;
 use crate::canvas::canvas_draw::{
     canvas_draw_get_ends, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
 };
-use crate::canvas::canvas_geometry::{
-    canvas_edge_point, canvas_rotate_point, CanvasRect, CANVAS_OUTLINE_DIAMOND, CANVAS_OUTLINE_ELLIPSE,
-    CANVAS_OUTLINE_RECT,
-};
+use crate::canvas::canvas_geometry::OutlineShape;
+use crate::canvas::canvas_geometry::{canvas_edge_point, canvas_rotate_point, CanvasRect};
 use crate::canvas::canvas_item::canvas_item_find;
-use crate::canvas::canvas_page_private::{
-    CanvasItem, CanvasItemRef, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE,
-    CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE, CANVAS_SHAPE_RECT, CANVAS_SHAPE_ROUND_RECT,
-};
+use crate::canvas::canvas_page_private::{CanvasItem, CanvasItemRef};
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -27,12 +24,11 @@ const MOVE_EPSILON: f64 = 0.5;
 
 /// A block an end can be bound to: anything but lines, arrows and strokes
 fn bindable(it: &CanvasItem) -> bool {
-    !(it.kind == CANVAS_BLOCK_SHAPE
-        && matches!(it.shape_type, CANVAS_SHAPE_LINE | CANVAS_SHAPE_ARROW | CANVAS_SHAPE_FREEHAND))
+    !(it.kind == BlockKind::Shape && matches!(it.shape_type, ShapeKind::Line | ShapeKind::Arrow | ShapeKind::Freehand))
 }
 
 fn block_box(it: &CanvasItem) -> CanvasRect {
-    if it.kind == CANVAS_BLOCK_SHAPE {
+    if it.kind == BlockKind::Shape {
         return CanvasRect { x: it.x, y: it.y, w: it.w, h: it.h };
     }
     let (fw, fh) = it.frame_widget().map_or((0, 0), |f| (f.width(), f.height()));
@@ -41,11 +37,8 @@ fn block_box(it: &CanvasItem) -> CanvasRect {
 
 /// Angle of a turned shape, 0 for the other blocks
 fn block_angle(it: &CanvasItem) -> f64 {
-    let turned = it.kind == CANVAS_BLOCK_SHAPE
-        && matches!(
-            it.shape_type,
-            CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND
-        );
+    let turned = it.kind == BlockKind::Shape
+        && matches!(it.shape_type, ShapeKind::Rect | ShapeKind::RoundRect | ShapeKind::Ellipse | ShapeKind::Diamond);
     if turned {
         it.angle
     } else {
@@ -53,14 +46,14 @@ fn block_angle(it: &CanvasItem) -> f64 {
     }
 }
 
-fn block_outline(it: &CanvasItem) -> c_int {
-    if it.kind != CANVAS_BLOCK_SHAPE {
-        return CANVAS_OUTLINE_RECT;
+fn block_outline(it: &CanvasItem) -> OutlineShape {
+    if it.kind != BlockKind::Shape {
+        return OutlineShape::Rect;
     }
     match it.shape_type {
-        CANVAS_SHAPE_ELLIPSE => CANVAS_OUTLINE_ELLIPSE,
-        CANVAS_SHAPE_DIAMOND => CANVAS_OUTLINE_DIAMOND,
-        _ => CANVAS_OUTLINE_RECT,
+        ShapeKind::Ellipse => OutlineShape::Ellipse,
+        ShapeKind::Diamond => OutlineShape::Diamond,
+        _ => OutlineShape::Rect,
     }
 }
 
@@ -93,7 +86,7 @@ struct Block {
     id: c_int,
     r: CanvasRect,
     angle: f64,
-    outline: c_int,
+    outline: OutlineShape,
 }
 
 impl Block {

@@ -53,6 +53,7 @@ use crate::widgets::dialog::AppDialog;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
+use crate::widgets::pane_geometry::PaneZone;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -71,7 +72,6 @@ use crate::core::file_types::FILE_SNIFF_BYTES;
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // PaneZone (pane_geometry.rs)
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP};
 
 /// Opens a file in a page of its own; false: not its kind of file
 pub type EditorOpenHook = Option<fn(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool>;
@@ -712,13 +712,13 @@ pub fn editor_split_tab(app: App, tab: Option<&Tab>, dir: EditorMoveDirection) {
     }
     let Some(nb) = tab_notebook(app, tab).filter(|n| !is_preview(app, n)) else { return };
     let side = if dir == EDITOR_MOVE_LEFT {
-        PANE_ZONE_LEFT
+        PaneZone::Left
     } else if dir == EDITOR_MOVE_UP {
-        PANE_ZONE_TOP
+        PaneZone::Top
     } else if dir == EDITOR_MOVE_DOWN {
-        PANE_ZONE_BOTTOM
+        PaneZone::Bottom
     } else {
-        PANE_ZONE_RIGHT
+        PaneZone::Right
     };
     if let Some(new_nb) = split(app, &nb, side) {
         add_view(app, tab, &new_nb);

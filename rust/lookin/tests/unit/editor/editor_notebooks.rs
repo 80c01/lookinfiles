@@ -31,8 +31,8 @@ use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOV
 use lookin::editor::editor_notebooks::*;
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use lookin::gtk_glue::get_data_ptr;
+use lookin::widgets::pane_geometry::PaneZone;
 use std::cell::RefCell;
-use std::ffi::c_int;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -60,9 +60,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaneZone (widgets/pane_geometry.rs)
-use lookin::widgets::pane_geometry::{
-    PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP,
-};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -295,7 +292,7 @@ fn focused(w: &World, widget: &impl IsA<Widget>) -> bool {
     focus(&w.win).as_ref() == Some(widget.upcast_ref())
 }
 
-fn split_off(app: App, nb: &Notebook, side: c_int) -> Notebook {
+fn split_off(app: App, nb: &Notebook, side: PaneZone) -> Notebook {
     split_notebook(app, nb, side).expect("a notebook")
 }
 
@@ -444,12 +441,12 @@ fn split() {
     let w = world_new();
     let app = w.app;
     let nb = panel_notebook(app);
-    let sides: [(c_int, Orientation, bool); 5] = [
-        (PANE_ZONE_RIGHT, Orientation::Horizontal, false),
-        (PANE_ZONE_LEFT, Orientation::Horizontal, true),
-        (PANE_ZONE_BOTTOM, Orientation::Vertical, false),
-        (PANE_ZONE_TOP, Orientation::Vertical, true),
-        (PANE_ZONE_CENTER, Orientation::Vertical, true),
+    let sides: [(PaneZone, Orientation, bool); 5] = [
+        (PaneZone::Right, Orientation::Horizontal, false),
+        (PaneZone::Left, Orientation::Horizontal, true),
+        (PaneZone::Bottom, Orientation::Vertical, false),
+        (PaneZone::Top, Orientation::Vertical, true),
+        (PaneZone::Center, Orientation::Vertical, true),
     ];
     for (i, (side, orient, new_first)) in sides.into_iter().enumerate() {
         let par = parent(&nb);
@@ -476,14 +473,14 @@ fn split() {
         }
     }
     assert_eq!(n_notebooks(app), 6);
-    split_off(app, &nb, PANE_ZONE_BOTTOM);
+    split_off(app, &nb, PaneZone::Bottom);
     assert_eq!(orientation(&parent(&nb)), Orientation::Vertical);
     assert!(start_child(&parent(&nb)) == nb);
-    split_off(app, &nb, PANE_ZONE_RIGHT);
+    split_off(app, &nb, PaneZone::Right);
     assert_eq!(orientation(&parent(&nb)), Orientation::Horizontal);
     // In no parent: nothing
     let loose = Notebook::new();
-    assert!(split_notebook(app, &loose, PANE_ZONE_RIGHT).is_none());
+    assert!(split_notebook(app, &loose, PaneZone::Right).is_none());
     world_free(&w);
 }
 
@@ -508,8 +505,8 @@ fn cleanup() {
     // focus kept; editor_notebook the first one left
     let a = panel_notebook(app);
     let t = tab_new(app, "t", &a);
-    let b = split_off(app, &a, PANE_ZONE_RIGHT);
-    let c = split_off(app, &b, PANE_ZONE_BOTTOM);
+    let b = split_off(app, &a, PaneZone::Right);
+    let c = split_off(app, &b, PaneZone::Bottom);
     spin(30);
     slot(&t.view).grab_focus();
     app.editor_notebook.set(Some(b.upcast_ref()));
@@ -521,7 +518,7 @@ fn cleanup() {
     assert!(panel_nb(app) == a);
     assert!(focused(&w, &slot(&t.view)));
     // the start child going, as the end child: the other kept
-    let d = split_off(app, &c, PANE_ZONE_TOP);
+    let d = split_off(app, &c, PaneZone::Top);
     cleanup_notebook(app, d.upcast_ref());
     assert!(end_child(&top) == c);
     app.editor_notebook.set(Some(c.upcast_ref()));
@@ -534,7 +531,7 @@ fn cleanup() {
     spin(20);
     slot(&x.view).grab_focus();
     assert!(focused(&w, &slot(&x.view)));
-    let _e = split_off(app, &c, PANE_ZONE_RIGHT);
+    let _e = split_off(app, &c, PaneZone::Right);
     cleanup_notebook(app, c.upcast_ref());
     assert!(focus(&w.win).is_none());
     world_free(&w);
@@ -900,7 +897,7 @@ fn pages() {
     add(app, &r, "r");
     assert_pages(&nb, "q r*");
     assert!(panel_nb(app) == nb);
-    let nb2 = split_off(app, &nb, PANE_ZONE_RIGHT);
+    let nb2 = split_off(app, &nb, PaneZone::Right);
     let t = tab_new(app, "t", &nb2);
     app.set_last_focused(Some(&t));
     add(app, &page_new("s"), "s");
@@ -964,7 +961,7 @@ fn pages() {
     take_out_page(app, &q);
     assert_pages(&nb, "r s2 s3 f*");
     let only = page_new("only");
-    let nb3 = split_off(app, &nb2, PANE_ZONE_BOTTOM);
+    let nb3 = split_off(app, &nb2, PaneZone::Bottom);
     add_to(app, &nb3, &only, "o");
     assert_eq!(n_notebooks(app), 3);
     take_out_page(app, &only);
@@ -1005,7 +1002,7 @@ fn other_pages() {
     assert!(editor_has_dockable_tabs(app)); // in the panel
     list_set(&app.editors, &[t]);
     // Back: the panel's notebooks left empty go
-    let nb2 = split_off(app, &nb, PANE_ZONE_RIGHT);
+    let nb2 = split_off(app, &nb, PaneZone::Right);
     page_in("c", &nb2);
     let u = tab_new(app, "u", &nb2);
     editor_move_other_pages(app, false);
@@ -1167,7 +1164,7 @@ fn drops() {
     assert_eq!(n_notebooks(app), 1);
     assert!(parent(&a) == slot(&app.editor_box));
     // Its only tab near its own edge: nothing
-    let c = split_off(app, &a, PANE_ZONE_BOTTOM);
+    let c = split_off(app, &a, PaneZone::Bottom);
     move_tab_to(app, &v, &c, -1, true);
     spin(50);
     drag(&c, &slot(&v.container), &c, 0.97, 0.5);

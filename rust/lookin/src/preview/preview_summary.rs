@@ -5,10 +5,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE,
-    CANVAS_BLOCK_TEXT as BLOCK_TEXT,
-};
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
@@ -331,9 +329,9 @@ fn add_count(lines: &mut PreviewSummaryLines, label: &CStr, n: usize) {
 
 /// The block kinds and Markdown text of the Canvas page in dir, None when
 /// it cannot be read
-fn canvas_page(dir: &[u8]) -> Option<(Vec<c_int>, Vec<u8>)> {
+fn canvas_page(dir: &[u8]) -> Option<(Vec<BlockKind>, Vec<u8>)> {
     let doc = CanvasDoc::load(&glib::path_from_bytes(dir)).ok()?;
-    let kinds: Vec<c_int> = doc.blocks.iter().map(|b| b.kind).collect();
+    let kinds = doc.blocks.iter().map(|b| b.kind).collect();
     Some((kinds, doc.to_markdown("").into_bytes()))
 }
 
@@ -358,14 +356,14 @@ pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) ->
     let too_large = std::fs::metadata(fs_path.join("page.xml")).is_ok_and(|m| m.len() > (PREVIEW_BYTES as u64));
     let page = if too_large { None } else { canvas_page(path) };
     if let Some((kinds, _)) = &page {
-        let count = |k: c_int| kinds.iter().filter(|&&x| x == k).count();
-        add_count(&mut lines, &tr("Text boxes"), count(BLOCK_TEXT));
-        add_count(&mut lines, &tr("Pictures"), count(BLOCK_IMAGE));
-        if count(BLOCK_SHAPE) > 0 {
-            add_count(&mut lines, &tr("Shapes"), count(BLOCK_SHAPE));
+        let count = |k: BlockKind| kinds.iter().filter(|&&x| x == k).count();
+        add_count(&mut lines, &tr("Text boxes"), count(BlockKind::Text));
+        add_count(&mut lines, &tr("Pictures"), count(BlockKind::Image));
+        if count(BlockKind::Shape) > 0 {
+            add_count(&mut lines, &tr("Shapes"), count(BlockKind::Shape));
         }
-        if count(BLOCK_TABLE) > 0 {
-            add_count(&mut lines, &tr("Tables"), count(BLOCK_TABLE));
+        if count(BlockKind::Table) > 0 {
+            add_count(&mut lines, &tr("Tables"), count(BlockKind::Table));
         }
     }
     add_field(&mut lines, &tr("Location"), path);

@@ -14,6 +14,8 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk::ffi::GdkModifierType;
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_keys::canvas_keys_zoom_step;
@@ -107,10 +109,10 @@ fn grab(w: &impl IsA<gtk4::Widget>) {
 fn open_page() -> PageTest {
     {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+        doc.add_shape(300, 100, 60, 60, ShapeKind::Ellipse);
         doc.add_text(100, 300, 200, "Hello");
-        let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
+        let line = doc.add_shape(400, 300, 100, 100, ShapeKind::Line);
         let pts =
             [CanvasPoint { x: 10.0, y: 10.0 }, CanvasPoint { x: 50.0, y: 80.0 }, CanvasPoint { x: 90.0, y: 20.0 }];
         line.points.extend_from_slice(&pts[..3]);
@@ -192,7 +194,7 @@ fn page_keys() {
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_Return, CTRL));
     assert_eq!(n_items(&t), 5);
-    assert_eq!(item(&t, 4).borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(item(&t, 4).borrow().kind, BlockKind::Text);
     // Ctrl+Z: undone on the page; Ctrl+Shift+Z and Ctrl+Y: redone
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_z, CTRL));
@@ -296,7 +298,7 @@ fn block_keys() {
     // Delete on a line with its middle point active: that point
     let mut line: Option<CanvasItemRef> = None;
     for i in 0..n_items(&t) {
-        if item(&t, i).borrow().shape_type == CANVAS_SHAPE_LINE && item(&t, i).borrow().kind == CANVAS_BLOCK_SHAPE {
+        if item(&t, i).borrow().shape_type == ShapeKind::Line && item(&t, i).borrow().kind == BlockKind::Shape {
             line = Some(item(&t, i));
         }
     }
@@ -313,7 +315,7 @@ fn block_keys() {
     // Return: edits the block (the text box typed in)
     let mut text: Option<CanvasItemRef> = None;
     for i in 0..n_items(&t) {
-        if item(&t, i).borrow().kind == CANVAS_BLOCK_TEXT {
+        if item(&t, i).borrow().kind == BlockKind::Text {
             text = Some(item(&t, i));
         }
     }
@@ -385,7 +387,7 @@ fn typing() {
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
     let pic = item(&t, 4);
-    assert_eq!(pic.borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(pic.borrow().kind, BlockKind::Image);
     // Below the text box it was on
     assert_eq!(pic.borrow().x, 100);
     assert!(pic.borrow().y > 300 + 24);
@@ -436,8 +438,8 @@ fn more() {
     }
     let t = {
         let mut doc = CanvasDoc::new();
-        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+        doc.add_shape(300, 100, 60, 60, ShapeKind::Ellipse);
         doc.add_text(100, 300, 200, "Hello");
         let tb = doc.add_table(400, 300, 2, 2);
         tb.set_cell(0, 0, "cell");
@@ -477,7 +479,7 @@ fn more() {
     assert!(k!(&t, GDK_KEY_v, CTRL));
     page_test_run(300);
     assert_eq!(n_items(&t), 5);
-    assert_eq!(item(&t, 4).borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(item(&t, 4).borrow().kind, BlockKind::Image);
     // Space on a block: the view moved by the pointer
     canvas_item_select(&rect);
     assert!(k!(&t, GDK_KEY_space, 0));
@@ -515,7 +517,7 @@ fn more() {
     grab(p.surface());
     assert!(k!(&t, GDK_KEY_KP_Enter, CTRL));
     assert_eq!(n_items(&t), 6);
-    assert_eq!(item(&t, 5).borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(item(&t, 5).borrow().kind, BlockKind::Text);
     assert_ne!(item(&t, 5).borrow().x, 33);
     p.pointer_in.set(false);
     // V: back to Select; a letter with the zoom button focused: not

@@ -6,10 +6,11 @@
 use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_draw::*;
 use lookin::canvas::canvas_page_private::*;
-use std::ffi::c_int;
 use std::rc::Weak;
 
 pub const SUITE: Suite = Suite {
@@ -30,7 +31,7 @@ struct Item {
     fixed: gtk4::Fixed,
 }
 
-fn item_init(kind: c_int, shape: c_int) -> Item {
+fn item_init(kind: BlockKind, shape: ShapeKind) -> Item {
     let mut it = Box::new(CanvasItem::new(Weak::new(), kind));
     it.kind = kind;
     it.shape_type = shape;
@@ -109,7 +110,7 @@ fn box_() {
     if no_display() {
         return;
     }
-    let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_RECT);
+    let mut x = item_init(BlockKind::Shape, ShapeKind::Rect);
     // Dragged up and left: the box between both points
     update(&mut x.it, 300.0, 200.0, 100.0, 150.0, false);
     assert_box(&x.it, 100, 150, 200, 50);
@@ -136,7 +137,7 @@ fn box_() {
     assert!(points(&x.it).is_none());
     item_clear(x);
     // A text box or none: nothing
-    let mut x = item_init(CANVAS_BLOCK_TEXT, CANVAS_SHAPE_LINE);
+    let mut x = item_init(BlockKind::Text, ShapeKind::Line);
     x.it.x = 7;
     update(&mut x.it, 0.0, 0.0, 100.0, 100.0, false);
     add_point(&mut x.it, 3.0, 3.0);
@@ -157,7 +158,7 @@ fn line() {
     if no_display() {
         return;
     }
-    let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW);
+    let mut x = item_init(BlockKind::Shape, ShapeKind::Arrow);
     assert!(is_line(&x.it));
     // Two points, the block around them 16 away
     update(&mut x.it, 100.5, 200.25, 300.75, 250.0, false);
@@ -229,7 +230,7 @@ fn pencil() {
     if no_display() {
         return;
     }
-    let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_FREEHAND);
+    let mut x = item_init(BlockKind::Shape, ShapeKind::Freehand);
     assert!(!is_line(&x.it));
     add_point(&mut x.it, 100.0, 100.0);
     add_point(&mut x.it, 101.0, 101.0); // closer than 2: dropped
@@ -247,7 +248,7 @@ fn pencil() {
     assert!(points(&x.it).is_none());
     item_clear(x);
     // A single point: a dot of two
-    let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_FREEHAND);
+    let mut x = item_init(BlockKind::Shape, ShapeKind::Freehand);
     add_point(&mut x.it, 30.0, 40.0);
     finish(&mut x.it);
     assert_eq!(len(&x.it.points), 2);
@@ -256,7 +257,7 @@ fn pencil() {
     assert_box(&x.it, 14, 24, 32, 32);
     item_clear(x);
     // No points: finish does nothing
-    let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_LINE);
+    let mut x = item_init(BlockKind::Shape, ShapeKind::Line);
     x.it.w = 5;
     finish(&mut x.it);
     assert_eq!(x.it.w, 5);

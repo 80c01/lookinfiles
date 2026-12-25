@@ -9,7 +9,9 @@ use crate::support::display::no_display;
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
 use lookin::canvas::canvas_bind::*;
+use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points};
 use lookin::canvas::canvas_item::{canvas_item_attach, canvas_item_place};
 use lookin::canvas::canvas_page_private::*;
@@ -49,11 +51,11 @@ struct Page {
 }
 
 fn item_new(p: &mut Page, id: i32) -> Item {
-    let mut i = CanvasItem::new(Weak::new(), CANVAS_BLOCK_SHAPE);
+    let mut i = CanvasItem::new(Weak::new(), BlockKind::Shape);
     i.id = id;
     i.active_point = -1;
     i.stroke_width = 2;
-    i.kind = CANVAS_BLOCK_SHAPE;
+    i.kind = BlockKind::Shape;
     let frame = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let content = gtk4::DrawingArea::new();
     frame.append(&content);
@@ -69,7 +71,7 @@ fn place(it: &Item) {
     canvas_item_place(it);
 }
 
-fn block_new(p: &mut Page, id: i32, shape: i32, x: i32, y: i32, w: i32, h: i32) -> Item {
+fn block_new(p: &mut Page, id: i32, shape: ShapeKind, x: i32, y: i32, w: i32, h: i32) -> Item {
     let it = item_new(p, id);
     {
         let mut i = m(&it);
@@ -90,7 +92,7 @@ fn set_points(line: &Item, xy: &[f64]) {
 
 fn line_new(p: &mut Page, id: i32, xy: &[f64]) -> Item {
     let it = item_new(p, id);
-    m(&it).shape_type = CANVAS_SHAPE_ARROW;
+    m(&it).shape_type = ShapeKind::Arrow;
     set_points(&it, xy);
     it
 }
@@ -170,8 +172,8 @@ fn attach_rect() {
     }
     let mut p = page_init();
     // Two rectangles side by side, a line from one to the other
-    block_new(&mut p, 1, CANVAS_SHAPE_RECT, 100, 100, 100, 100);
-    block_new(&mut p, 2, CANVAS_SHAPE_RECT, 400, 100, 100, 100);
+    block_new(&mut p, 1, ShapeKind::Rect, 100, 100, 100, 100);
+    block_new(&mut p, 2, ShapeKind::Rect, 400, 100, 100, 100);
     let line = line_new(&mut p, 3, &[150.0, 130.0, 450.0, 170.0]);
     page_show(&p);
     attach(Some(&p.fixed), Some(&line));
@@ -218,11 +220,11 @@ fn attach_shapes() {
         return;
     }
     let mut p = page_init();
-    let ellipse = block_new(&mut p, 1, CANVAS_SHAPE_ELLIPSE, 100, 100, 200, 100);
+    let ellipse = block_new(&mut p, 1, ShapeKind::Ellipse, 100, 100, 200, 100);
     let text = item_new(&mut p, 2);
     {
         let mut t = m(&text);
-        t.kind = CANVAS_BLOCK_TEXT;
+        t.kind = BlockKind::Text;
         t.x = 450;
         t.y = 100;
         t.w = 50;
@@ -249,7 +251,7 @@ fn attach_shapes() {
     // A turned rectangle: bound where its turned box is
     {
         let mut el = m(&ellipse);
-        el.shape_type = CANVAS_SHAPE_RECT;
+        el.shape_type = ShapeKind::Rect;
         el.w = 200;
         el.h = 20;
         el.y = 140;
@@ -269,12 +271,12 @@ fn one_block() {
         return;
     }
     let mut p = page_init();
-    block_new(&mut p, 1, CANVAS_SHAPE_DIAMOND, 100, 100, 200, 200);
+    block_new(&mut p, 1, ShapeKind::Diamond, 100, 100, 200, 200);
     // A pencil stroke over the block: not a block to bind to
     let pencil = item_new(&mut p, 7);
     {
         let mut pc = m(&pencil);
-        pc.shape_type = CANVAS_SHAPE_FREEHAND;
+        pc.shape_type = ShapeKind::Freehand;
         pc.x = 150;
         pc.y = 150;
         pc.w = 100;
@@ -343,8 +345,8 @@ fn release_forget() {
         return;
     }
     let mut p = page_init();
-    let a = block_new(&mut p, 1, CANVAS_SHAPE_RECT, 0, 0, 50, 50);
-    let b = block_new(&mut p, 2, CANVAS_SHAPE_RECT, 200, 0, 50, 50);
+    let a = block_new(&mut p, 1, ShapeKind::Rect, 0, 0, 50, 50);
+    let b = block_new(&mut p, 2, ShapeKind::Rect, 200, 0, 50, 50);
     const XY: [f64; 4] = [25.0, 25.0, 225.0, 25.0];
     let l1 = line_new(&mut p, 3, &XY);
     let l2 = line_new(&mut p, 4, &XY);
@@ -391,13 +393,13 @@ fn outlines() {
     let mut p = page_init();
     // A circle: a start aimed down-right lands on the circle, not the
     // box's corner
-    block_new(&mut p, 1, CANVAS_SHAPE_ELLIPSE, 100, 100, 200, 200);
+    block_new(&mut p, 1, ShapeKind::Ellipse, 100, 100, 200, 200);
     let line = line_new(&mut p, 3, &[200.0, 200.0, 500.0, 500.0]);
     // A text box: its box's corner
     let text = item_new(&mut p, 2);
     {
         let mut t = m(&text);
-        t.kind = CANVAS_BLOCK_TEXT;
+        t.kind = BlockKind::Text;
         t.x = 400;
         t.y = 100;
         t.w = 100;
@@ -425,12 +427,12 @@ fn ends() {
         return;
     }
     let mut p = page_init();
-    let _zero = block_new(&mut p, 0, CANVAS_SHAPE_RECT, 0, 0, 60, 60);
-    block_new(&mut p, 2, CANVAS_SHAPE_RECT, 400, 100, 100, 100);
-    let turned = block_new(&mut p, 5, CANVAS_SHAPE_RECT, 100, 290, 200, 20);
+    let _zero = block_new(&mut p, 0, ShapeKind::Rect, 0, 0, 60, 60);
+    block_new(&mut p, 2, ShapeKind::Rect, 400, 100, 100, 100);
+    let turned = block_new(&mut p, 5, ShapeKind::Rect, 100, 290, 200, 20);
     m(&turned).angle = 45.0;
     place(&turned);
-    block_new(&mut p, 6, CANVAS_SHAPE_RECT, 600, 300, 100, 100);
+    block_new(&mut p, 6, ShapeKind::Rect, 600, 300, 100, 100);
     // The end bound, the start free: aimed at the start
     let line = line_new(&mut p, 3, &[100.0, 150.0, 450.0, 150.0]);
     page_show(&p);

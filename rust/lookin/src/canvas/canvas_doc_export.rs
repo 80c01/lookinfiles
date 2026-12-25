@@ -4,12 +4,12 @@
 #![forbid(unsafe_code)]
 
 use super::{at_char, char_len, clamp, CanvasBlock, CanvasDoc, CANVAS_EXT};
-use super::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE, CANVAS_BLOCK_TEXT};
 use super::{
     CANVAS_STYLE_BOLD as STYLE_BOLD, CANVAS_STYLE_CODE as STYLE_CODE, CANVAS_STYLE_HEADING as STYLE_HEADING,
     CANVAS_STYLE_HIGHLIGHT as STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC as STYLE_ITALIC,
     CANVAS_STYLE_STRIKE as STYLE_STRIKE, CANVAS_STYLE_SUBHEADING as STYLE_SUBHEADING,
 };
+use crate::canvas::canvas_doc::BlockKind;
 use gtk4::glib::Error;
 use std::path::{Path, PathBuf};
 
@@ -126,16 +126,16 @@ impl CanvasDoc {
         for b in sorted {
             let text = b.text.as_bytes();
             // A shape is written as its label, if it has one
-            if (b.kind == CANVAS_BLOCK_TEXT || b.kind == CANVAS_BLOCK_SHAPE) && text.is_empty() {
+            if (b.kind == BlockKind::Text || b.kind == BlockKind::Shape) && text.is_empty() {
                 continue;
             }
             if !out.is_empty() {
                 out.extend_from_slice(b"\n\n");
             }
             match b.kind {
-                CANVAS_BLOCK_TEXT => append_md_text(&mut out, b),
-                CANVAS_BLOCK_SHAPE => out.extend_from_slice(text),
-                CANVAS_BLOCK_TABLE => {
+                BlockKind::Text => append_md_text(&mut out, b),
+                BlockKind::Shape => out.extend_from_slice(text),
+                BlockKind::Table => {
                     for r in 0..b.table_rows {
                         out.push(b'|');
                         for c in 0..b.table_cols {
@@ -153,7 +153,7 @@ impl CanvasDoc {
                         }
                     }
                 }
-                CANVAS_BLOCK_IMAGE => {
+                BlockKind::Image => {
                     let link = format!("{media_prefix}{}", b.src);
                     // A link with spaces goes between angle brackets
                     if link.contains(' ') {
@@ -162,7 +162,6 @@ impl CanvasDoc {
                         out.extend_from_slice(format!("![]({link})").as_bytes());
                     }
                 }
-                _ => {}
             }
         }
         if !out.is_empty() {

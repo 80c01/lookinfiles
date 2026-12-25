@@ -7,7 +7,9 @@
 use crate::support::display::no_display;
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
+use lookin::canvas::canvas_doc::BlockKind;
 use lookin::canvas::canvas_doc::CanvasPoint;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points};
 use lookin::canvas::canvas_geometry::canvas_curve_point;
 use lookin::canvas::canvas_item::canvas_item_attach;
@@ -36,10 +38,10 @@ fn init() {
 }
 
 /// A line of the points xy (then of shape) put on fixed; its frame owns it
-fn item_init(fixed: &gtk4::Fixed, shape: c_int, xy: &[f64]) -> CanvasItemRef {
-    let mut i = CanvasItem::new(Weak::new(), CANVAS_BLOCK_SHAPE);
-    i.kind = CANVAS_BLOCK_SHAPE;
-    i.shape_type = CANVAS_SHAPE_LINE;
+fn item_init(fixed: &gtk4::Fixed, shape: ShapeKind, xy: &[f64]) -> CanvasItemRef {
+    let mut i = CanvasItem::new(Weak::new(), BlockKind::Shape);
+    i.kind = BlockKind::Shape;
+    i.shape_type = ShapeKind::Line;
     i.active_point = -1;
     i.stroke_width = 2;
     let frame = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -112,7 +114,7 @@ fn hits() {
     }
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 100.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &XY);
+    let x = item_init(&fixed, ShapeKind::Line, &XY);
     assert!(line_hits(Some(&x), 200.0, 100.0));
     assert!(line_hits(Some(&x), 200.0, 107.9));
     // Room of 8 for a thin stroke, of width / 2 + 6 for a thick one
@@ -124,7 +126,7 @@ fn hits() {
     assert!(!line_hits(Some(&x), 320.0, 100.0));
     // Not a line
     assert!(!line_hits(None, 200.0, 100.0));
-    x.borrow_mut().shape_type = CANVAS_SHAPE_RECT;
+    x.borrow_mut().shape_type = ShapeKind::Rect;
     assert!(!line_hits(Some(&x), 200.0, 100.0));
     item_clear(&x);
 }
@@ -136,7 +138,7 @@ fn handles() {
     let fixed = gtk4::Fixed::new();
     // A long segment, then a short one (no middle handle)
     const XY: [f64; 6] = [100.0, 100.0, 300.0, 100.0, 310.0, 100.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_ARROW, &XY);
+    let x = item_init(&fixed, ShapeKind::Arrow, &XY);
     let mut mid = 7;
     assert_eq!(handle_at(Some(&x), 103.0, 104.0, Some(&mut mid)), 0);
     assert_eq!(mid, 0);
@@ -162,7 +164,7 @@ fn handles() {
 
     // A segment of 24 (under 32): no middle handle, its ends too far
     const SHORT: [f64; 4] = [100.0, 100.0, 124.0, 100.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &SHORT);
+    let x = item_init(&fixed, ShapeKind::Line, &SHORT);
     assert_eq!(handle_at(Some(&x), 112.0, 100.0, Some(&mut mid)), -1);
     item_clear(&x);
 
@@ -170,13 +172,13 @@ fn handles() {
     // farther than the middle (the first segment's curve does not depend
     // on the last point)
     let mut four = [100.0, 100.0, 300.0, 100.0, 300.0, 300.0, 150.0, 250.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &four);
+    let x = item_init(&fixed, ShapeKind::Line, &four);
     let pts = get_points(&x);
     let (m0x, m0y) = curve_mid(&pts, 0);
     item_clear(&x);
     four[6] = m0x;
     four[7] = m0y + 4.0;
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &four);
+    let x = item_init(&fixed, ShapeKind::Line, &four);
     let pts = get_points(&x);
     let (m0x, m0y) = curve_mid(&pts, 0);
     let p3 = pts[3];
@@ -190,7 +192,7 @@ fn handles() {
 
     // Two points at the same place: the last one
     const TWIN: [f64; 8] = [100.0, 100.0, 200.0, 100.0, 200.0, 100.0, 100.0, 300.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &TWIN);
+    let x = item_init(&fixed, ShapeKind::Line, &TWIN);
     assert_eq!(handle_at(Some(&x), 200.0, 100.0, Some(&mut mid)), 2);
     assert_eq!(mid, 0);
     item_clear(&x);
@@ -219,7 +221,7 @@ fn insert_remove() {
     }
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 140.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &XY);
+    let x = item_init(&fixed, ShapeKind::Line, &XY);
     assert_eq!(insert(Some(&x), 1), -1);
     assert_eq!(insert(Some(&x), 0), 1);
     let three = [100.0, 100.0, 200.0, 120.0, 300.0, 140.0];
@@ -258,7 +260,7 @@ fn cursor() {
     }
     let fixed = gtk4::Fixed::new();
     const XY: [f64; 4] = [100.0, 100.0, 300.0, 100.0];
-    let x = item_init(&fixed, CANVAS_SHAPE_LINE, &XY);
+    let x = item_init(&fixed, ShapeKind::Line, &XY);
     // Not selected: move on the stroke, even on a point
     update_cursor(Some(&x), 100.0, 100.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("move"));
@@ -291,7 +293,7 @@ fn cursor() {
     update_cursor(Some(&x), 300.0, 100.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("pointer"));
     // Not a line: left alone
-    x.borrow_mut().shape_type = CANVAS_SHAPE_FREEHAND;
+    x.borrow_mut().shape_type = ShapeKind::Freehand;
     update_cursor(Some(&x), 200.0, 150.0);
     assert_eq!(cursor_of(&x).as_deref(), Some("pointer"));
     update_cursor(None, 0.0, 0.0);
@@ -317,8 +319,8 @@ fn pick() {
     fixed.put(&block, 0.0, 0.0);
     const A: [f64; 4] = [20.0, 20.0, 280.0, 280.0];
     const B: [f64; 4] = [20.0, 280.0, 280.0, 20.0];
-    let a = item_init(&fixed, CANVAS_SHAPE_LINE, &A);
-    let b = item_init(&fixed, CANVAS_SHAPE_ARROW, &B);
+    let a = item_init(&fixed, ShapeKind::Line, &A);
+    let b = item_init(&fixed, ShapeKind::Arrow, &B);
     win.present();
     for _ in 0..50 {
         iterate(false);

@@ -15,6 +15,8 @@ use crate::support::{setenv, Suite};
 use gtk4::glib::BoxedValue;
 use gtk4::prelude::*;
 use gtk4::{DropTarget, EventController, EventControllerMotion, GestureClick, GestureDrag, PropagationPhase, Widget};
+use lookin::canvas::canvas_doc::BlockKind;
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_drag::canvas_drag_remove_point;
 use lookin::canvas::canvas_draw::canvas_draw_get_points;
@@ -169,10 +171,10 @@ fn n_points(it: &CanvasItemRef) -> u32 {
 /// four points, 4: a locked rectangle
 fn open_page() -> PageTest {
     let mut doc = CanvasDoc::new();
-    doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
-    doc.add_shape(500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+    doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
+    doc.add_shape(500, 100, 60, 60, ShapeKind::Ellipse);
     doc.add_text(100, 400, 200, "Hello");
-    let line = doc.add_shape(400, 300, 120, 120, CANVAS_SHAPE_LINE);
+    let line = doc.add_shape(400, 300, 120, 120, ShapeKind::Line);
     let pts = [
         CanvasPoint { x: 16.0, y: 16.0 },
         CanvasPoint { x: 40.0, y: 100.0 },
@@ -180,7 +182,7 @@ fn open_page() -> PageTest {
         CanvasPoint { x: 104.0, y: 104.0 },
     ];
     line.points.extend_from_slice(&pts[..4]);
-    doc.add_shape(600, 400, 50, 50, CANVAS_SHAPE_RECT).locked = true;
+    doc.add_shape(600, 400, 50, 50, ShapeKind::Rect).locked = true;
     let t = page_test_open(doc);
     t.page.snap_grid.set(false);
     t
@@ -241,7 +243,7 @@ fn tools() {
     assert_eq!(n_items(&t), 6);
     let it = item(&t, 5);
     assert!(same(draw_item(p), &it));
-    assert_eq!(it.borrow().shape_type, CANVAS_SHAPE_RECT);
+    assert_eq!(it.borrow().shape_type, ShapeKind::Rect);
     end(&t, 0.0, 0.0);
     assert!(draw_item(p).is_none());
     assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
@@ -255,14 +257,14 @@ fn tools() {
     canvas_page_set_tool(p, CANVAS_TOOL_ARROW);
     begin(&t, 140.0, 130.0);
     let it = draw_item(p).expect("a block drawn");
-    assert_eq!(it.borrow().shape_type, CANVAS_SHAPE_ARROW);
+    assert_eq!(it.borrow().shape_type, ShapeKind::Arrow);
     end(&t, 0.0, 0.0);
     assert_eq!(it.borrow().start_id, item(&t, 0).borrow().id);
     // The pencil: a point at the press, the tool kept
     canvas_page_set_tool(p, CANVAS_TOOL_PENCIL);
     begin(&t, 30.0, 40.0);
     let it = draw_item(p).expect("a block drawn");
-    assert_eq!(it.borrow().shape_type, CANVAS_SHAPE_FREEHAND);
+    assert_eq!(it.borrow().shape_type, ShapeKind::Freehand);
     assert_eq!(n_points(&it), 1);
     end(&t, 0.0, 0.0);
     assert_eq!(p.tool.get(), CANVAS_TOOL_PENCIL);
@@ -274,7 +276,7 @@ fn tools() {
     assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
     assert_eq!(n_items(&t), n + 1);
     let it = item(&t, n);
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(it.borrow().kind, BlockKind::Text);
     assert_eq!(it.borrow().x, 33);
     assert_eq!(it.borrow().y, 500);
     end(&t, 0.0, 0.0);
@@ -282,7 +284,7 @@ fn tools() {
     begin(&t, 700.0, 40.0);
     assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
     let it = item(&t, n + 1);
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TABLE);
+    assert_eq!(it.borrow().kind, BlockKind::Table);
     assert_eq!(it.borrow().x, 700);
     let doc = page_test_doc(&t);
     let table = &doc.blocks[n + 1];
@@ -528,7 +530,7 @@ fn page_clicks() {
     assert!(p.drag.borrow().press_taken);
     assert_eq!(n_items(&t), n + 1);
     let it = item(&t, n);
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_TEXT);
+    assert_eq!(it.borrow().kind, BlockKind::Text);
     assert_eq!(it.borrow().x, 310);
     assert_eq!(it.borrow().y, 40);
     begin(&t, 310.0, 40.0);
@@ -563,7 +565,7 @@ fn page_clicks() {
     assert!(drop.emit_by_name::<bool>("drop", &[&files, &70.7, &80.2]));
     assert_eq!(n_items(&t), n + 3);
     let it = item(&t, n + 1);
-    assert_eq!(it.borrow().kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(it.borrow().kind, BlockKind::Image);
     assert_eq!(it.borrow().x, 70);
     assert_eq!(it.borrow().y, 80);
     let it = item(&t, n + 2);

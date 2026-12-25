@@ -9,6 +9,7 @@
 use super::*;
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
+use crate::widgets::pane_geometry::PaneZone;
 
 fn collect_notebooks(widget: &Widget, out: &mut Vec<Notebook>) {
     if let Some(nb) = widget.downcast_ref::<Notebook>() {
@@ -130,10 +131,10 @@ fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
     notebook_add(to, &vte, label, index);
 }
 
-/// Put `added` on the `side` half of cur's place (PANE_ZONE_LEFT/RIGHT/TOP/BOTTOM)
-fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: c_int) {
+/// Put `added` on the `side` half of cur's place (PaneZone::Left/RIGHT/TOP/BOTTOM)
+fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: PaneZone) {
     let Some(parent) = cur.parent() else { return };
-    let orient = if side == PANE_ZONE_RIGHT || side == PANE_ZONE_LEFT {
+    let orient = if side == PaneZone::Right || side == PaneZone::Left {
         gtk4::Orientation::Horizontal
     } else {
         gtk4::Orientation::Vertical
@@ -154,7 +155,7 @@ fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: c_int) {
             p.set_end_child(Some(&paned));
         }
     }
-    let after = side == PANE_ZONE_RIGHT || side == PANE_ZONE_BOTTOM;
+    let after = side == PaneZone::Right || side == PaneZone::Bottom;
     paned.set_start_child(Some(if after { &cur } else { added }));
     paned.set_end_child(Some(if after { added } else { &cur }));
     paned.set_resize_start_child(true);
@@ -353,11 +354,11 @@ pub(crate) fn notebook_new(app: App) -> Notebook {
 }
 
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
-fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: PaneZone, index: c_int) {
     let (target, child) = (target.clone(), child.clone());
     let Some(source) = is_term(&child).then(|| notebook_of(&child)).flatten() else { return };
     let mut layout_changed = false;
-    if zone == PANE_ZONE_CENTER {
+    if zone == PaneZone::Center {
         if source == target {
             target.reorder_child(&child, (index >= 0).then_some(index as u32));
             target.set_current_page(target.page_num(&child));
@@ -502,7 +503,7 @@ pub(crate) fn term_spawn_pane_in(app: App, new_row: bool, cwd: Option<&[u8]>) ->
                     b.append(&nb);
                 }
             }
-            Some(t) => term_split_beside(app, t.upcast_ref(), nb.upcast_ref(), PANE_ZONE_BOTTOM),
+            Some(t) => term_split_beside(app, t.upcast_ref(), nb.upcast_ref(), PaneZone::Bottom),
         }
         target = Some(nb);
     }

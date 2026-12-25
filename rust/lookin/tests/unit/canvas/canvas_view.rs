@@ -15,6 +15,7 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Button, Widget};
+use lookin::canvas::canvas_doc::ShapeKind;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_page::*;
@@ -77,7 +78,7 @@ fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
     let dir = t.base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let mut doc = CanvasDoc::new();
-    doc.add_shape(x, 10, 30, 30, CANVAS_SHAPE_RECT);
+    doc.add_shape(x, 10, 30, 30, ShapeKind::Rect);
     doc.save(&dir).unwrap();
     dir
 }
@@ -85,7 +86,7 @@ fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
 /// A rectangle, a text box, a table
 fn open_page() -> PageTest {
     let mut doc = CanvasDoc::new();
-    doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+    doc.add_shape(100, 100, 80, 60, ShapeKind::Rect);
     doc.add_text(100, 300, 200, "Hello");
     doc.add_table(400, 100, 2, 2);
     page_test_open(doc)

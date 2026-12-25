@@ -11,6 +11,7 @@ use crate::support::{setenv, Suite};
 use gtk4::gio::ThemedIcon;
 use gtk4::prelude::*;
 use gtk4::{Align, Button, Image, ToggleButton, Widget};
+use lookin::canvas::canvas_doc::ShapeFill;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::*;
 use lookin::theme::icons::icon_image;
@@ -49,9 +50,9 @@ fn log(s: String) {
 fn cbs(tag: isize) -> CanvasPropsCallbacks {
     CanvasPropsCallbacks {
         on_shape_style: Box::new(move |st| {
-            log(format!("style {} {} {} {} {tag};", st.stroke_color, st.fill, st.stroke_width, st.rough as i32))
+            log(format!("style {} {} {} {} {tag};", st.stroke_color, st.fill as i32, st.stroke_width, st.rough as i32))
         }),
-        on_align: Box::new(move |op| log(format!("align {op} {tag};"))),
+        on_align: Box::new(move |op| log(format!("align {} {tag};", op as i32))),
         on_order: Box::new(move |w| log(format!("order {w} {tag};"))),
         on_lock: Box::new(move || log(format!("lock {tag};"))),
         on_group: Box::new(move |group| log(format!("group {} {tag};", group as i32))),
@@ -87,7 +88,7 @@ fn active(c: &[ToggleButton]) -> String {
     s
 }
 
-fn style(color: &'static str, fill: c_int, width: c_int, rough: bool) -> CanvasShapeStyle {
+fn style(color: &'static str, fill: ShapeFill, width: c_int, rough: bool) -> CanvasShapeStyle {
     CanvasShapeStyle { stroke_color: color, fill, stroke_width: width, rough }
 }
 
@@ -101,7 +102,7 @@ fn names() {
     }
     let st = CanvasShapeStyle::default();
     assert_eq!(st.stroke_color, "fg");
-    assert_eq!(st.fill, CANVAS_FILL_NONE);
+    assert_eq!(st.fill, ShapeFill::None);
     assert_eq!(st.stroke_width, 2);
     assert!(st.rough);
     assert_eq!(color_name(Some("danger")), "error");
@@ -134,7 +135,7 @@ fn shape() {
     assert!(!c[0].is_focusable());
 
     // Shown: checked as the style, no callback
-    let mut st = style("danger", CANVAS_FILL_SKETCH, 3, false);
+    let mut st = style("danger", ShapeFill::Sketch, 3, false);
     props.show_shape(&st, true);
     assert!(visible(panel));
     assert_eq!(active(&c), "0001000 010 010 01");
@@ -142,7 +143,7 @@ fn shape() {
     // A width between two: the first nearest
     st.stroke_color = "muted";
     st.stroke_width = 0;
-    st.fill = CANVAS_FILL_SOLID;
+    st.fill = ShapeFill::Solid;
     st.rough = true;
     props.show_shape(&st, false);
     assert_eq!(active(&c), "0100000 001 100 10");

@@ -6,13 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{
-    CANVAS_BLOCK_SHAPE, CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID, CANVAS_SHAPE_RECT,
-};
-use crate::canvas::canvas_geometry::{
-    CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT, CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT,
-    CANVAS_ALIGN_TOP, CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V,
-};
+use crate::canvas::canvas_doc::BlockKind;
+use crate::canvas::canvas_doc::ShapeFill;
+use crate::canvas::canvas_doc::ShapeKind;
+use crate::canvas::canvas_geometry::AlignTo;
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
 use crate::gettext::{ctr, nc, tr, N_};
 use crate::gtk_glue::adopt;
@@ -40,28 +37,28 @@ const COLORS: [(&str, &CStr); 7] = [
     ("icon_purple", N_(c"Purple")),
 ];
 
-const FILLS: [(c_int, &CStr); 3] = [
-    (CANVAS_FILL_NONE, N_(c"No Fill")),
-    (CANVAS_FILL_SKETCH, N_(c"Hatched Fill")),
-    (CANVAS_FILL_SOLID, N_(c"Solid Fill")),
+const FILLS: [(ShapeFill, &CStr); 3] = [
+    (ShapeFill::None, N_(c"No Fill")),
+    (ShapeFill::Sketch, N_(c"Hatched Fill")),
+    (ShapeFill::Solid, N_(c"Solid Fill")),
 ];
 
 const WIDTHS: [(c_int, &CStr); 3] =
     [(1, nc("stroke width", c"Thin")), (2, nc("stroke width", c"Bold")), (4, nc("stroke width", c"Extra Bold"))];
 
 /// Align and distribute buttons: icon (lookin-<icon>), tooltip
-const ALIGNS: [(c_int, &CStr, &CStr); 6] = [
-    (CANVAS_ALIGN_LEFT, c"canvas-align-left", N_(c"Align Left")),
-    (CANVAS_ALIGN_CENTER_H, c"canvas-align-center-h", N_(c"Align Centers")),
-    (CANVAS_ALIGN_RIGHT, c"canvas-align-right", N_(c"Align Right")),
-    (CANVAS_ALIGN_TOP, c"canvas-align-top", N_(c"Align Top")),
-    (CANVAS_ALIGN_MIDDLE_V, c"canvas-align-middle-v", N_(c"Align Middles")),
-    (CANVAS_ALIGN_BOTTOM, c"canvas-align-bottom", N_(c"Align Bottom")),
+const ALIGNS: [(AlignTo, &CStr, &CStr); 6] = [
+    (AlignTo::Left, c"canvas-align-left", N_(c"Align Left")),
+    (AlignTo::CenterH, c"canvas-align-center-h", N_(c"Align Centers")),
+    (AlignTo::Right, c"canvas-align-right", N_(c"Align Right")),
+    (AlignTo::Top, c"canvas-align-top", N_(c"Align Top")),
+    (AlignTo::MiddleV, c"canvas-align-middle-v", N_(c"Align Middles")),
+    (AlignTo::Bottom, c"canvas-align-bottom", N_(c"Align Bottom")),
 ];
 
-const DISTRIBUTES: [(c_int, &CStr, &CStr); 2] = [
-    (CANVAS_DISTRIBUTE_H, c"canvas-distribute-h", N_(c"Distribute Horizontally")),
-    (CANVAS_DISTRIBUTE_V, c"canvas-distribute-v", N_(c"Distribute Vertically")),
+const DISTRIBUTES: [(AlignTo, &CStr, &CStr); 2] = [
+    (AlignTo::DistributeH, c"canvas-distribute-h", N_(c"Distribute Horizontally")),
+    (AlignTo::DistributeV, c"canvas-distribute-v", N_(c"Distribute Vertically")),
 ];
 
 /// Drawing order buttons: 2 front, 1 forward, -1 backward, -2 back
@@ -76,7 +73,7 @@ const ORDERS: [(c_int, &CStr, &CStr); 4] = [
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanvasShapeStyle {
     pub stroke_color: &'static str, // palette role name
-    pub fill: c_int,
+    pub fill: ShapeFill,
     pub stroke_width: c_int,
     pub rough: bool,
 }
@@ -84,14 +81,14 @@ pub struct CanvasShapeStyle {
 impl Default for CanvasShapeStyle {
     /// The default shape style
     fn default() -> Self {
-        CanvasShapeStyle { stroke_color: "fg", fill: CANVAS_FILL_NONE, stroke_width: 2, rough: true }
+        CanvasShapeStyle { stroke_color: "fg", fill: ShapeFill::None, stroke_width: 2, rough: true }
     }
 }
 
 /// What the panel's choices and buttons call
 pub struct CanvasPropsCallbacks {
     pub on_shape_style: Box<dyn Fn(&CanvasShapeStyle)>,
-    pub on_align: Box<dyn Fn(c_int)>,
+    pub on_align: Box<dyn Fn(AlignTo)>,
     pub on_order: Box<dyn Fn(c_int)>,
     pub on_lock: Box<dyn Fn()>,
     pub on_group: Box<dyn Fn(bool)>,
@@ -181,7 +178,7 @@ pub fn canvas_props_color_name(name: &str) -> &'static str {
 
 #[derive(Clone, Copy)]
 enum Preview {
-    Fill(c_int),
+    Fill(ShapeFill),
     Width(c_int),
     Style(bool),
 }
@@ -201,11 +198,11 @@ fn preview_new(kind: Preview) -> gtk::Widget {
             return;
         }
         let b = RoughShape {
-            kind: CANVAS_BLOCK_SHAPE,
-            shape_type: CANVAS_SHAPE_RECT,
+            kind: BlockKind::Shape,
+            shape_type: ShapeKind::Rect,
             stroke_color: b"fg",
             stroke_width: 1,
-            fill_style: if let Preview::Fill(f) = kind { f } else { CANVAS_FILL_NONE },
+            fill_style: if let Preview::Fill(f) = kind { f } else { ShapeFill::None },
             rough: matches!(kind, Preview::Style(true)),
             points: &[],
         };

@@ -12,7 +12,7 @@ use crate::canvas::canvas_doc::{
     CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE, CANVAS_STYLE_SUCCESS, CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING,
 };
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
-use crate::canvas::canvas_text::{CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2, CANVAS_PRESET_QUOTE};
+use crate::canvas::canvas_text::TextPreset;
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
@@ -36,7 +36,7 @@ const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
 /// prefix, an indent step, the checkbox, centred lines
 pub struct CanvasFormatBarCallbacks {
     pub on_style: Box<dyn Fn(c_uint)>,
-    pub on_preset: Box<dyn Fn(c_int)>,
+    pub on_preset: Box<dyn Fn(TextPreset)>,
     pub on_list: Box<dyn Fn(&str)>,
     pub on_indent: Box<dyn Fn(c_int)>,
     pub on_checkbox: Box<dyn Fn()>,
@@ -145,11 +145,11 @@ impl CanvasFormatBar {
             N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"),
             gtk::Orientation::Vertical,
         );
-        let preset_items: [(&CStr, c_int); 4] = [
-            (N_(c"Heading 1"), CANVAS_PRESET_H1),
-            (N_(c"Heading 2"), CANVAS_PRESET_H2),
-            (N_(c"Body Text"), CANVAS_PRESET_BODY),
-            (N_(c"Quote"), CANVAS_PRESET_QUOTE),
+        let preset_items: [(&CStr, TextPreset); 4] = [
+            (N_(c"Heading 1"), TextPreset::H1),
+            (N_(c"Heading 2"), TextPreset::H2),
+            (N_(c"Body Text"), TextPreset::Body),
+            (N_(c"Quote"), TextPreset::Quote),
         ];
         for (name, preset) in preset_items {
             let c = c.clone();
