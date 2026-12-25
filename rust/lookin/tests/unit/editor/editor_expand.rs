@@ -28,7 +28,9 @@ use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine, MODE_NORMAL, MODE_VISUAL};
+use lookin::vim::vim_engine::{
+    cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine, MODE_NORMAL, MODE_VISUAL,
+};
 use lookin::vim::vim_engine_visual::selection as vim_selection;
 use lookin::vim::vim_keys::KEY_ESC;
 use std::cell::{Cell, RefCell};

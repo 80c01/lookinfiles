@@ -11,7 +11,12 @@ use std::ffi::CString;
 pub const SUITE: Suite = Suite {
     name: "lsp_actions",
     display: false,
-    cases: &[("params", params), ("text_edits", text_edits), ("code_actions", code_actions), ("apply_edit", apply_edit)],
+    cases: &[
+        ("params", params),
+        ("text_edits", text_edits),
+        ("code_actions", code_actions),
+        ("apply_edit", apply_edit),
+    ],
     ..Suite::BASE
 };
 

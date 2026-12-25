@@ -61,10 +61,13 @@ impl Fixture {
         surface.put(&far, 1800.0, 1400.0);
         let (zooms, last) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0.0)));
         let (n, scale_seen) = (zooms.clone(), last.clone());
-        let v = CanvasViewport::new(&surface, Some(Box::new(move |scale| {
-            n.set(n.get() + 1);
-            scale_seen.set(scale);
-        })));
+        let v = CanvasViewport::new(
+            &surface,
+            Some(Box::new(move |scale| {
+                n.set(n.get() + 1);
+                scale_seen.set(scale);
+            })),
+        );
         let scroll: ScrolledWindow = to(v.widget());
         let win = Window::new();
         win.set_default_size(400, 300);

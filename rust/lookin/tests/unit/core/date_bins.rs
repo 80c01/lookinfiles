@@ -3,8 +3,9 @@
 
 use crate::support::Suite;
 use lookin::core::date_bins::{
-    date_bins_day_of, date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name, date_bins_next, date_bins_span,
-    date_bins_unit, DAY as DATE_BIN_DAY, MONTH as DATE_BIN_MONTH, YEAR as DATE_BIN_YEAR,
+    date_bins_day_of, date_bins_day_span, date_bins_days, date_bins_key, date_bins_label, date_bins_name,
+    date_bins_next, date_bins_span, date_bins_unit, DAY as DATE_BIN_DAY, MONTH as DATE_BIN_MONTH,
+    YEAR as DATE_BIN_YEAR,
 };
 
 pub const SUITE: Suite = Suite {

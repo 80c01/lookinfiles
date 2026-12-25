@@ -4,11 +4,11 @@
 //! drawing), an empty repository, a folder that is no repository, nothing
 //! read while hidden, a reload. Needs a display and git.
 
-use crate::support::gui::{nth, render, window};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{nth, render, window};
 use crate::support::Suite;
+use gtk4::prelude::*;
 use lookin::git::git_stats_view::*;
 
 pub const SUITE: Suite = Suite { name: "git_stats_view", display: true, cases: &[("view", view)], ..Suite::BASE };

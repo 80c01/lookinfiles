@@ -215,8 +215,14 @@ fn selection() {
     assert_eq!(tooltip(&a[7]).as_deref(), Some("Distribute Vertically"));
     assert_eq!(tooltip(&a[9]).as_deref(), Some("Bring Forward (Ctrl+])"));
 
-    let mut sel = CanvasPropsSelection { selected: 1, movable: 1, locked: false, groupable: false, grouped: false,
-                                         picture: true };
+    let mut sel = CanvasPropsSelection {
+        selected: 1,
+        movable: 1,
+        locked: false,
+        groupable: false,
+        grouped: false,
+        picture: true,
+    };
     props.show_selection(Some(&sel));
     assert!(visible(panel));
     assert!(!visible(align_box));
@@ -227,8 +233,8 @@ fn selection() {
     assert_eq!(icon_of(lock), icon_named(c"canvas-lock")); // "canvas-lock-symbolic" in C
 
     // Two boxes: align, not distribute; locked; group and ungroup
-    sel = CanvasPropsSelection { selected: 3, movable: 2, locked: true, groupable: true, grouped: true,
-                                picture: false };
+    sel =
+        CanvasPropsSelection { selected: 3, movable: 2, locked: true, groupable: true, grouped: true, picture: false };
     props.show_selection(Some(&sel));
     assert!(visible(align_box));
     assert!(!sensitive(&a[6]));

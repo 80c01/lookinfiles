@@ -12,8 +12,10 @@
 use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
 use crate::support::editor::list_set;
-use crate::support::gui::{all_of, child, children, click, controller, controllers, first, has_class, key_to, label_text as text, last, press, tooltip,
-                          visible};
+use crate::support::gui::{
+    all_of, child, children, click, controller, controllers, first, has_class, key_to, label_text as text, last, press,
+    tooltip, visible,
+};
 use crate::support::{poll, set_mtime, setenv, skip, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -237,14 +239,23 @@ fn branch_case() {
     );
     set_git(false, true, 1, 0);
     update();
-    assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\n1 commit ahead of upstream\nClick to view branches"));
+    assert_eq!(
+        tooltip(branch()).as_deref(),
+        Some("Git Branch: main\n1 commit ahead of upstream\nClick to view branches")
+    );
     set_git(false, true, 0, 3);
     update();
     assert_eq!(text(branch()), "⎇ main ↓3");
-    assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\n3 commits behind upstream\nClick to view branches"));
+    assert_eq!(
+        tooltip(branch()).as_deref(),
+        Some("Git Branch: main\n3 commits behind upstream\nClick to view branches")
+    );
     set_git(false, true, 0, 0);
     update();
-    assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\nUp to date with upstream\nClick to view branches"));
+    assert_eq!(
+        tooltip(branch()).as_deref(),
+        Some("Git Branch: main\nUp to date with upstream\nClick to view branches")
+    );
     // Another view: no branch, no sort
     app().sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     update();
@@ -350,7 +361,8 @@ fn preview_bar_case() {
     assert_eq!(tooltip(pv(0)), Some(full.clone()));
     assert_eq!(text(pv(3)), "3.0\u{a0}kB");
     assert!(visible(pv(4)));
-    let date = glib::DateTime::from_unix_local(1000000000).and_then(|t| t.format("Modified %Y-%m-%d %H:%M:%S")).unwrap();
+    let date =
+        glib::DateTime::from_unix_local(1000000000).and_then(|t| t.format("Modified %Y-%m-%d %H:%M:%S")).unwrap();
     assert_eq!(tooltip(pv(4)).as_deref(), Some(date.as_str()));
     assert_eq!(text(pv(5)), "BIN");
     assert!(!visible(pv(6)));
@@ -430,8 +442,7 @@ fn branches_case() {
     let current = find_button(&p, "Currently checked out branch").expect("the branch");
     assert!(find_button(&p, "Switch to remote tracking branch origin/dev").is_some());
     assert_eq!(n, 3);
-    
-    
+
     assert!(has_class(&current, "menu-item-current"));
     // Ctrl+Q: closed, quit asked
     clear_events();
@@ -446,7 +457,7 @@ fn branches_case() {
     click_on(branch());
     assert!(popover().is_some());
     let feature = find_button(&popover().unwrap(), "Switch to branch feature").expect("the branch");
-    
+
     clear_events();
     click(feature);
     // Until the checkout ends, either way (a loaded CI machine can take a

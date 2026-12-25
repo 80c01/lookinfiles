@@ -50,7 +50,11 @@ fn text(t: Option<Vec<u8>>) -> Option<String> {
 /// Append a row with a badge; containers can have children
 fn add_row(parent: &RowObj, type_: &'static str, name: &str, path: &str, badge: &str) -> RowObj {
     let container = type_ == "notebook" || type_ == "bm_folder" || type_ == "trash";
-    let row = if container { parent.append_container(type_, name, name, path) } else { parent.append(type_, name, name, path) };
+    let row = if container {
+        parent.append_container(type_, name, name, path)
+    } else {
+        parent.append(type_, name, name, path)
+    };
     let row = row.expect("a container");
     row.set_badge(badge);
     row
@@ -211,7 +215,13 @@ fn notebook() {
     let root = RowObj::new_root();
     let nb = add_row(&root, "notebook", "General", "/notes/General", "2");
     let n = add_row(&nb, "note", "short", "/notes/General/short.txt", "");
-    add_row(&nb, "note", "a much longer note title", "/notes/General/x.md", "<span foreground=\"#4ec9b0\" size=\"small\">md</span>");
+    add_row(
+        &nb,
+        "note",
+        "a much longer note title",
+        "/notes/General/x.md",
+        "<span foreground=\"#4ec9b0\" size=\"small\">md</span>",
+    );
     let s = summary_container(&nb).unwrap();
     assert!(s.contains("Notebook: General\n"));
     assert!(s.contains("/notes/General"));
@@ -320,7 +330,13 @@ fn bookmark_folder_and_trash() {
     assert!(s.contains("folder, 0 items\n"));
 
     let trash = add_row(&root, "trash", "Trash", "/notes/.trash", "");
-    add_row(&trash, "trash_note", "old idea", "/notes/.trash/old.txt", "<span foreground=\"#6e7681\" size=\"small\">from R&amp;D</span>");
+    add_row(
+        &trash,
+        "trash_note",
+        "old idea",
+        "/notes/.trash/old.txt",
+        "<span foreground=\"#6e7681\" size=\"small\">from R&amp;D</span>",
+    );
     let s = summary_container(&trash).unwrap();
     assert!(s.contains("Trash\n"));
     assert!(s.contains("old idea   from R&D")); // markup decoded

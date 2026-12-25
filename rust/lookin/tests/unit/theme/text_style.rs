@@ -9,19 +9,25 @@
 use crate::support::display::no_display;
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
+use lookin::theme::text_style::*;
 #[cfg(have_gsv)]
 use sourceview5::prelude::*;
-use lookin::theme::text_style::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
 #[cfg(have_gsv)]
-const CASES: &[(&str, fn())] =
-    &[("view", view), ("code_file", code_file), ("languages", languages), ("scheme", scheme), ("code_buffer", code_buffer)];
+const CASES: &[(&str, fn())] = &[
+    ("view", view),
+    ("code_file", code_file),
+    ("languages", languages),
+    ("scheme", scheme),
+    ("code_buffer", code_buffer),
+];
 #[cfg(not(have_gsv))]
 const CASES: &[(&str, fn())] = &[("view", view), ("code_file", code_file)];
 
-pub const SUITE: Suite = Suite { name: "text_style", display: true, cases: CASES, init: Some(init), fini: Some(fini), ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "text_style", display: true, cases: CASES, init: Some(init), fini: Some(fini), ..Suite::BASE };
 
 // PREVIEW_TEXT_PADDING_X / _Y and TEXT_SCROLLBAR_CLEARANCE (core/app_types.rs)
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};

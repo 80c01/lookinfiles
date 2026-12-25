@@ -9,14 +9,14 @@
 //! calls on NULL. Needs a display: skipped without one.
 
 use crate::support::app::{new_notebook, new_window, notebook, spin};
-use crate::support::gui::{buffer_text, click, click_of, has_label, nth, release, render, sensitive, tooltip};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{buffer_text, click, click_of, has_label, nth, release, render, sensitive, tooltip};
 use crate::support::{setenv, Suite};
 use glib::ffi as gffi;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
+use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::tasks::task_page::*;
 use lookin::tasks::task_parse::Message;
@@ -139,7 +139,14 @@ fn append(page: &Widget, text: &str) {
 type Msg = Message;
 
 fn msg(kind: c_int, file: Option<&str>, line: c_int, column: c_int, text: &str, output_line: u32) -> Msg {
-    Message { kind, file: file.map(|f| f.as_bytes().to_vec()), line, column, text: text.as_bytes().to_vec(), output_line }
+    Message {
+        kind,
+        file: file.map(|f| f.as_bytes().to_vec()),
+        line,
+        column,
+        text: text.as_bytes().to_vec(),
+        output_line,
+    }
 }
 
 fn add(page: &Widget, m: &Msg) {

@@ -9,7 +9,11 @@ use std::rc::Rc;
 pub const SUITE: Suite = Suite {
     name: "vim_engine_shell",
     display: false,
-    cases: if cfg!(windows) { &[] } else { &[("filter", filter), ("failure", failure), ("output", output), ("write_to", write_to)] },
+    cases: if cfg!(windows) {
+        &[]
+    } else {
+        &[("filter", filter), ("failure", failure), ("output", output), ("write_to", write_to)]
+    },
     ..Suite::BASE
 };
 

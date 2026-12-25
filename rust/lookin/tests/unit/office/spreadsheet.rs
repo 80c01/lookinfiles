@@ -2,7 +2,10 @@
 
 use crate::support::utf8::utf8;
 use crate::support::{numeric_locale, Suite};
-use lookin::office::spreadsheet::{spreadsheet_column_index, spreadsheet_column_name, spreadsheet_format_number, spreadsheet_read, Sheet, SheetRequest, Workbook};
+use lookin::office::spreadsheet::{
+    spreadsheet_column_index, spreadsheet_column_name, spreadsheet_format_number, spreadsheet_read, Sheet,
+    SheetRequest, Workbook,
+};
 
 pub const SUITE: Suite = Suite {
     name: "spreadsheet",

@@ -56,10 +56,10 @@ fn fini() {
 /// The fake server's symbols (JSON)
 fn server_symbols() -> String {
     const S: [(&str, Option<&str>, Option<&str>, i32); 4] = [
-        ("run", Some("void ()"), Some("Tool"), 6),  // method
-        ("Tool", None, None, 5),                    // class
-        ("helper", Some("int (int)"), None, 12),    // function
-        ("LIMIT", None, None, 14),                  // constant
+        ("run", Some("void ()"), Some("Tool"), 6), // method
+        ("Tool", None, None, 5),                   // class
+        ("helper", Some("int (int)"), None, 12),   // function
+        ("LIMIT", None, None, 14),                 // constant
     ];
     let mut out = String::from("[");
     for (i, (name, detail, container, kind)) in S.iter().enumerate() {

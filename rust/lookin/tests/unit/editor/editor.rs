@@ -24,20 +24,23 @@ use crate::support::{fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Notebook, Orientation, Paned, TextBuffer, Widget, Window, WrapMode};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
-                               APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LATEX_SAVED,
+    APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_slots::Slot;
 use lookin::core::app_types::{App, EditorMode, Tab};
-use lookin::widgets::diff_gutter;
 use lookin::editor::editor::*;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
-                                  EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use lookin::editor::editor_defs::{
+    EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT,
+    EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
+};
 use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
 use lookin::latex::latex_build::latex_build_exists;
 use lookin::preview::preview_state::{self, *};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
+use lookin::widgets::diff_gutter;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
@@ -128,9 +131,14 @@ fn on_stale(app: App) {
     let path = string(preview_state::path(app));
     if SEEN_PATH.with(|s| *s.borrow() != path) {
         let base = path.as_deref().map_or("-".to_string(), base_of);
-        push(&format!("[preview {} {} raw {} zoom {:.1}{}]", base,
-                      string(preview_state::name(app)).as_deref().unwrap_or("(null)"), preview_state_raw(app),
-                      preview_state_zoom(app), if preview_state_from_editor(app) != 0 { " from editor" } else { "" }));
+        push(&format!(
+            "[preview {} {} raw {} zoom {:.1}{}]",
+            base,
+            string(preview_state::name(app)).as_deref().unwrap_or("(null)"),
+            preview_state_raw(app),
+            preview_state_zoom(app),
+            if preview_state_from_editor(app) != 0 { " from editor" } else { "" }
+        ));
         SEEN_PATH.with(|s| *s.borrow_mut() = path);
     }
     on_event("stale");
@@ -726,7 +734,7 @@ fn open_at() {
     assert!(open_at_path(app, &gone, 0, 0).is_none());
     assert!(open_at_path(app, &dir().to_string_lossy(), 0, 0).is_none());
     assert_text(&app.buffer.get().unwrap(), ""); // not tried: nothing said
-    // A media file: previewed only
+                                                 // A media file: previewed only
     let png = path_in("pic.png");
     write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
     assert!(open_at_path(app, &png, 0, 0).is_none());
@@ -842,7 +850,7 @@ fn current_and_switch() {
     app.set_last_focused(Some(&stale));
     assert!(is_tab(editor_current_tab(app), &ta)); // the first
     assert!(app.last_focused().is_none()); // the stale one forgotten
-    // The panel's current page first when shown
+                                           // The panel's current page first when shown
     open_dedicated(app, "b.txt", Some(&b), None);
     other.grab_focus();
     set_page(&notebook(app), 1);
@@ -1093,7 +1101,7 @@ fn save() {
     events_clear();
     assert_ne!(editor_save_current(app), 0);
     events_are("[files]"); // (not a .tex file: nothing compiled)
-    // Cannot write: a notice
+                           // Cannot write: a notice
     let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
     tc.path.set(Some(gone.as_bytes()));
     editor_watch_record(&tc);

@@ -240,7 +240,7 @@ fn attach_shapes() {
     // On the ellipse (radius 100 across, drawn as a polygon), 6 out
     assert_near(&line, 0, 305.5, 150.0, 0.6);
     assert_near(&line, 1, 380.0, 150.0, 1.2); // (the block fitted to whole pixels)
-    // On the text frame's left side
+                                              // On the text frame's left side
     let e = point_of(&line, 2);
     assert!((e.x - 445.0).abs() <= 1e-6); // (the line fitted to whole pixels)
     assert!(e.y > 140.0);
@@ -468,7 +468,7 @@ fn ends() {
     attach(Some(&p.fixed), Some(&line));
     assert_eq!(m(&line).end_id, 2);
     assert_near(&line, 3, 394.5, 156.3, 1.0); // (the block now at y 110)
-    // Both ends bound to one block: left as drawn, even with a point out
+                                              // Both ends bound to one block: left as drawn, even with a point out
     set_points(&line, &[420.0, 130.0, 300.0, 150.0, 480.0, 170.0]);
     let (s0, s2) = (point_of(&line, 0), point_of(&line, 2));
     m(&line).start_id = 2;

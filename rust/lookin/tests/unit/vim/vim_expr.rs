@@ -5,7 +5,12 @@ use crate::support::Suite;
 use lookin::vim::vim_engine::VimEngine;
 use lookin::vim::vim_expr::{eval, Value};
 
-pub const SUITE: Suite = Suite { name: "vim_expr", display: false, cases: &[("values", values), ("errors", errors), ("typed", typed)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "vim_expr",
+    display: false,
+    cases: &[("values", values), ("errors", errors), ("typed", typed)],
+    ..Suite::BASE
+};
 
 fn lookup(name: &str, args: &[Value]) -> Option<Value> {
     match name {

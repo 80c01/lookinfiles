@@ -3,8 +3,12 @@
 use crate::support::Suite;
 use lookin::core::wsl_distros;
 
-pub const SUITE: Suite =
-    Suite { name: "wsl_distros", display: false, cases: &[("decode", decode_case), ("parse", parse), ("paths", paths)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "wsl_distros",
+    display: false,
+    cases: &[("decode", decode_case), ("parse", parse), ("paths", paths)],
+    ..Suite::BASE
+};
 
 /// text as wsl.exe writes it: UTF-16LE, "\r\n", with a byte order mark when bom
 fn utf16(text: &str, bom: bool) -> Vec<u8> {

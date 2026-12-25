@@ -76,7 +76,8 @@ fn buttons() {
         return;
     }
     let w = make_window();
-    let d = dialog_new(Some("Delete?"), Some(&w.window), &[("_Cancel", APP_RESPONSE_CANCEL), ("_Delete", APP_RESPONSE_OK)]);
+    let d =
+        dialog_new(Some("Delete?"), Some(&w.window), &[("_Cancel", APP_RESPONSE_CANCEL), ("_Delete", APP_RESPONSE_OK)]);
     assert!(d.has_css_class("dialog-scrim"));
     let ok = for_response(&d, APP_RESPONSE_OK);
     let cancel = for_response(&d, APP_RESPONSE_CANCEL);
@@ -170,10 +171,12 @@ fn escape() {
         .filter_map(|c| c.downcast::<gtk4::EventControllerKey>().ok())
         .next_back()
         .expect("a key controller");
-    let handled: bool = keys.emit_by_name("key-pressed", &[&gtk4::gdk::Key::a.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
+    let handled: bool =
+        keys.emit_by_name("key-pressed", &[&gtk4::gdk::Key::a.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
     assert!(!handled);
     assert_eq!(last.get(), 0);
-    let handled: bool = keys.emit_by_name("key-pressed", &[&gtk4::gdk::Key::Escape.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
+    let handled: bool = keys
+        .emit_by_name("key-pressed", &[&gtk4::gdk::Key::Escape.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()]);
     assert!(handled);
     assert_eq!(last.get(), APP_RESPONSE_DELETE_EVENT);
     d.destroy();
@@ -216,7 +219,11 @@ fn misuse() {
     // A window without the overlay: not shown, a critical
     let bare = gtk4::Window::new();
     let d = dialog_new(None, Some(&bare), &[]);
-    expect_message(None, glib::ffi::G_LOG_LEVEL_CRITICAL, "app_dialog_present: the parent window has no dialog overlay*");
+    expect_message(
+        None,
+        glib::ffi::G_LOG_LEVEL_CRITICAL,
+        "app_dialog_present: the parent window has no dialog overlay*",
+    );
     d.present();
     assert_expected_messages();
     assert!(!is_open(&bare));

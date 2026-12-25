@@ -3,9 +3,9 @@
 
 use crate::support::Suite;
 use lookin::core::diagnostics::{
-    diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local, diagnostics_family,
-    diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items, diagnostics_os_name,
-    diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
+    diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
+    diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
+    diagnostics_os_name, diagnostics_parse_version, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
 use std::ffi::{c_int, CStr};
 

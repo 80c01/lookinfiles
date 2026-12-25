@@ -4,12 +4,12 @@
 //! the game over, restart, the keys left to others (Ctrl+Q, unknown keys)
 //! and Ctrl+W closing the tab. Needs a display: skipped without one.
 
-use crate::support::gui::{click, first, last, next, parent, to};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::game_tab::*;
+use crate::support::gui::{click, first, last, next, parent, to};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::games::game_tetris::game_tetris_create_tab;
 
 pub const SUITE: Suite = Suite {

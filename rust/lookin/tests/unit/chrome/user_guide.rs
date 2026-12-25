@@ -125,7 +125,13 @@ fn resolve_link() {
     let from = "user-guide/editor.md";
     check_link(from, Some("vim.md"), USER_GUIDE_LINK_PAGE, Some("user-guide/vim.md"), None);
     check_link(from, Some("./vim.md#options"), USER_GUIDE_LINK_PAGE, Some("user-guide/vim.md"), Some("options"));
-    check_link(from, Some("../keyboard.md#editor-tabs"), USER_GUIDE_LINK_PAGE, Some("keyboard.md"), Some("editor-tabs"));
+    check_link(
+        from,
+        Some("../keyboard.md#editor-tabs"),
+        USER_GUIDE_LINK_PAGE,
+        Some("keyboard.md"),
+        Some("editor-tabs"),
+    );
     check_link(from, Some("#splitting"), USER_GUIDE_LINK_PAGE, Some(from), Some("splitting"));
     check_link(from, Some("README.md"), USER_GUIDE_LINK_PAGE, Some(USER_GUIDE_HOME), None);
     check_link("keyboard.md", Some("user-guide/README.md"), USER_GUIDE_LINK_PAGE, Some(USER_GUIDE_HOME), None);

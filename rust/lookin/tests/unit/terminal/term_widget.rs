@@ -180,15 +180,24 @@ mod t {
     fn spawn(wd: Option<&PathBuf>, args: &[&str], flags: glib::SpawnFlags) {
         let t = tw();
         let weak = t.downgrade();
-        t.spawn_async(PtyFlags::DEFAULT, wd.map(|d| d.to_str().unwrap()), args, &[], flags, || {}, -1,
-                      None::<&gio::Cancellable>, move |result| {
-                          assert!(weak.upgrade() == TERM.with_borrow(|t| t.clone()));
-                          if let Ok(pid) = &result {
-                              assert!(pid.0 != 0);
-                          }
-                          SPAWN_ERROR.set(result.err());
-                          SPAWNED.set(true);
-                      });
+        t.spawn_async(
+            PtyFlags::DEFAULT,
+            wd.map(|d| d.to_str().unwrap()),
+            args,
+            &[],
+            flags,
+            || {},
+            -1,
+            None::<&gio::Cancellable>,
+            move |result| {
+                assert!(weak.upgrade() == TERM.with_borrow(|t| t.clone()));
+                if let Ok(pid) = &result {
+                    assert!(pid.0 != 0);
+                }
+                SPAWN_ERROR.set(result.err());
+                SPAWNED.set(true);
+            },
+        );
     }
 
     fn run_prog() {

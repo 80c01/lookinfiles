@@ -5,14 +5,14 @@
 //! window's notice, the checks, the store set to NULL writing the changes.
 //! Needs a display: skipped without one.
 
-use crate::support::app::{spin, notice};
+use crate::support::app::{notice, spin};
+use crate::support::display::no_display;
 use crate::support::gui::{child, children, first, is, label_text, last, nth, strings, to, tooltip, visible, window};
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use crate::support::display::no_display;
-use crate::support::{setenv, tmp_dir, Suite};
 use lookin::debug::debug_config::*;
 use lookin::debug::debug_config_view::*;
 use std::cell::RefCell;
@@ -136,7 +136,10 @@ fn empty() {
     assert!(!to::<gtk4::Expander>(&view).is_expanded());
     assert_eq!(title(view), "Configuration");
     debug_config_view_refresh(view);
-    assert_eq!(label_text(empty_label(view)), "Open a file of the program to debug: its project's configuration shows here.");
+    assert_eq!(
+        label_text(empty_label(view)),
+        "Open a file of the program to debug: its project's configuration shows here."
+    );
     assert!(visible(empty_label(view)));
     // A file without a debugger
     let tab = new_tab(&put("t/readme.txt", ""));

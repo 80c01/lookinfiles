@@ -31,9 +31,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // FileKind of core/file_types.rs
-use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_HTML, FILE_KIND_IMAGE,
-                               FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_PDF, FILE_KIND_TEXT,
-                               FILE_KIND_VIDEO};
+use lookin::core::file_types::{
+    FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_HTML, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN, FILE_KIND_ORG,
+    FILE_KIND_PDF, FILE_KIND_TEXT, FILE_KIND_VIDEO,
+};
 const FILE_KIND_EXECUTABLE: c_int = 9;
 const FILE_KIND_DOCUMENT: c_int = 10;
 const FILE_KIND_SPREADSHEET: c_int = 11;
@@ -213,10 +214,14 @@ fn detect_text() {
     assert_eq!(detect("part.html", b"<div><svg width=\"1\"></svg></div>"), FILE_KIND_HTML);
     assert_eq!(detect("part.txt", b"<div>hi</div>"), FILE_KIND_TEXT);
     // SVG: the root element, after prolog, comments and doctype
-    assert_eq!(detect("logo", b"<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg>\n<svg xmlns=\"\">"), FILE_KIND_IMAGE);
+    assert_eq!(
+        detect("logo", b"<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg>\n<svg xmlns=\"\">"),
+        FILE_KIND_IMAGE
+    );
     assert_eq!(detect("logo.svg", b"<svg>"), FILE_KIND_IMAGE);
     assert_eq!(detect("icon.xpm", b"/* XPM */\nstatic char* x[] = {"), FILE_KIND_IMAGE);
-    assert_eq!(detect("data.xml", b"<?xml version=\"1.0\"?><root/>"), FILE_KIND_XML); // not an image
+    assert_eq!(detect("data.xml", b"<?xml version=\"1.0\"?><root/>"), FILE_KIND_XML);
+    // not an image
 }
 
 fn detect_binary() {
@@ -254,7 +259,10 @@ fn detect_binary() {
     assert_eq!(detect("pic.tga", b"\0\0\x02\0\0\0\0\0"), FILE_KIND_IMAGE);
     // ZIP archives: Word documents by name or by their first entries
     assert_eq!(detect("report.docx", b"PK\x03\x04\x14\0\x06\0"), FILE_KIND_DOCUMENT);
-    assert_eq!(detect("report", b"PK\x03\x04\x14\0\x06\0\x08\0\0\0[Content_Types].xml...PK\x03\x04word/_rels"), FILE_KIND_DOCUMENT);
+    assert_eq!(
+        detect("report", b"PK\x03\x04\x14\0\x06\0\x08\0\0\0[Content_Types].xml...PK\x03\x04word/_rels"),
+        FILE_KIND_DOCUMENT
+    );
     assert_eq!(detect("report", b"PK\x03\x04\x14\0\0\0\x08\0\0\0word/document.xml"), FILE_KIND_DOCUMENT);
     assert_eq!(detect("archive.zip", b"PK\x03\x04\x14\0\0\0\x08\0\0\0src/main.c"), FILE_KIND_ARCHIVE);
     assert_eq!(detect("notes.odt", b"PK\x03\x04\x14\0\0\0\0\0mimetype"), FILE_KIND_DOCUMENT);
@@ -271,8 +279,14 @@ fn detect_containers() {
     // ZIP-based formats: by name, then by the parts named in the first entries
     assert_eq!(detect("book", b"PK\x03\x04\x0a\0\0\0mimetypeapplication/epub+zip"), FILE_KIND_EBOOK);
     assert_eq!(detect("doc", b"PK\x03\x04\0\0mimetypeapplication/vnd.oasis.opendocument.text"), FILE_KIND_DOCUMENT);
-    assert_eq!(detect("calc", b"PK\x03\x04\0\0mimetypeapplication/vnd.oasis.opendocument.spreadsheet"), FILE_KIND_SPREADSHEET);
-    assert_eq!(detect("show", b"PK\x03\x04\0\0mimetypeapplication/vnd.oasis.opendocument.presentation"), FILE_KIND_PRESENTATION);
+    assert_eq!(
+        detect("calc", b"PK\x03\x04\0\0mimetypeapplication/vnd.oasis.opendocument.spreadsheet"),
+        FILE_KIND_SPREADSHEET
+    );
+    assert_eq!(
+        detect("show", b"PK\x03\x04\0\0mimetypeapplication/vnd.oasis.opendocument.presentation"),
+        FILE_KIND_PRESENTATION
+    );
     assert_eq!(detect("sheet", b"PK\x03\x04\0\0[Content_Types].xml..PK\x03\x04xl/workbook.xml"), FILE_KIND_SPREADSHEET);
     assert_eq!(detect("deck", b"PK\x03\x04\0\0[Content_Types].xml..PK\x03\x04ppt/slides"), FILE_KIND_PRESENTATION);
     assert_eq!(detect("data.xlsx", b"PK\x03\x04\0\0"), FILE_KIND_SPREADSHEET);
@@ -340,7 +354,10 @@ fn detect_text_formats() {
     assert_eq!(detect("changes", b"diff --git a/x b/x\n"), FILE_KIND_DIFF);
     assert_eq!(detect("changes.txt", b"--- a/x\n+++ b/x\n@@ -1 +1 @@\n"), FILE_KIND_DIFF);
     assert_eq!(detect("notes.txt", b"--- a list\nitem\n"), FILE_KIND_TEXT);
-    assert_eq!(detect("0001-fix.txt", b"From 0123456789abcdef0123456789abcdef01234567 Mon Sep 17 00:00:00 2001\n"), FILE_KIND_DIFF);
+    assert_eq!(
+        detect("0001-fix.txt", b"From 0123456789abcdef0123456789abcdef01234567 Mon Sep 17 00:00:00 2001\n"),
+        FILE_KIND_DIFF
+    );
     assert_eq!(detect("app.log", b"2026-01-01 INFO start\n"), FILE_KIND_LOG);
     assert_eq!(detect("app.log.1", b"2026-01-01 INFO start\n"), FILE_KIND_LOG);
     assert_eq!(detect("meeting", b"BEGIN:VCALENDAR\r\nVERSION:2.0"), FILE_KIND_CALENDAR);

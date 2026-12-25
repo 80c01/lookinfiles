@@ -4,10 +4,10 @@
 //! lines of a commit message plain, the tags made once). Needs a display for
 //! the text buffer.
 
-use gtk4::prelude::*;
-use crate::support::gui::{buffer_text, tags_at};
 use crate::support::display::no_display;
+use crate::support::gui::{buffer_text, tags_at};
 use crate::support::{setenv, Suite};
+use gtk4::prelude::*;
 use lookin::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
 
 pub const SUITE: Suite = Suite {
@@ -57,8 +57,20 @@ fn show() {
 diff --git a/f b/f\nindex 1..2\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n+new\n-old\n same";
     show_text(buf, Some(patch));
     const WANT: [&str; 14] = [
-        "diff_header", "diff_header", "diff_header", "", "", "", "diff_dim", "diff_dim", "diff_dim", "diff_dim",
-        "diff_hunk", "diff_add", "diff_del", "",
+        "diff_header",
+        "diff_header",
+        "diff_header",
+        "",
+        "",
+        "",
+        "diff_dim",
+        "diff_dim",
+        "diff_dim",
+        "diff_dim",
+        "diff_hunk",
+        "diff_add",
+        "diff_del",
+        "",
     ];
     for (i, want) in WANT.iter().enumerate() {
         assert_eq!(tag_of_line(buf, i as i32), *want);

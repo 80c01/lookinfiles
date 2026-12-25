@@ -3,13 +3,13 @@
 
 use crate::support::Suite;
 use gio::ffi::{
-    g_inet_address_new_loopback, g_inet_socket_address_new, g_socket_accept, g_socket_bind, g_socket_close, g_socket_connect,
-    g_socket_get_fd, g_socket_get_local_address, g_socket_listen, g_socket_new, g_socket_receive, g_socket_send, GSocket,
-    G_SOCKET_FAMILY_IPV4, G_SOCKET_PROTOCOL_TCP, G_SOCKET_TYPE_STREAM,
+    g_inet_address_new_loopback, g_inet_socket_address_new, g_socket_accept, g_socket_bind, g_socket_close,
+    g_socket_connect, g_socket_get_fd, g_socket_get_local_address, g_socket_listen, g_socket_new, g_socket_receive,
+    g_socket_send, GSocket, G_SOCKET_FAMILY_IPV4, G_SOCKET_PROTOCOL_TCP, G_SOCKET_TYPE_STREAM,
 };
 use glib::ffi::{
-    g_main_context_iteration, g_main_context_new, g_main_context_unref, g_source_attach, g_source_destroy, g_source_set_callback,
-    g_source_unref, gboolean, gpointer, GError, GMainContext, GSource, G_IO_IN, G_IO_OUT,
+    g_main_context_iteration, g_main_context_new, g_main_context_unref, g_source_attach, g_source_destroy,
+    g_source_set_callback, g_source_unref, gboolean, gpointer, GError, GMainContext, GSource, G_IO_IN, G_IO_OUT,
 };
 use glib::gobject_ffi::g_object_unref;
 use lookin::core::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};

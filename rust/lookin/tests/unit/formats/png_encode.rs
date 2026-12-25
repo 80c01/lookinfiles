@@ -5,7 +5,12 @@ use gtk4::gdk_pixbuf::{Pixbuf, PixbufLoader};
 use gtk4::prelude::PixbufLoaderExt;
 use lookin::formats::png_encode::png_encode_xrgb32;
 
-pub const SUITE: Suite = Suite { name: "png_encode", display: false, cases: &[("round_trip", round_trip), ("invalid", invalid)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "png_encode",
+    display: false,
+    cases: &[("round_trip", round_trip), ("invalid", invalid)],
+    ..Suite::BASE
+};
 
 // formats/png_encode.rs
 use lookin::formats::png_encode::PNG_ENCODE_FAST;

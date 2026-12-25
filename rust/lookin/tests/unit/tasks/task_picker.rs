@@ -5,14 +5,14 @@
 //! without a window nor over another dialog. Needs a display: skipped
 //! without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{click, nth, has_label, emit, key};
+use crate::support::app::spin;
+use crate::support::display::no_display;
+use crate::support::gui::{click, emit, has_label, key, nth};
+use crate::support::{cstr, setenv, Suite};
+use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::{cstr, setenv, Suite};
-use gtk4::gdk::ffi as gdk;
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -20,13 +20,8 @@ use lookin::widgets::dialog::{self, AppDialog};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 
-pub const SUITE: Suite = Suite {
-    name: "task_picker",
-    display: true,
-    cases: &[("show", show)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "task_picker", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
 
 use lookin::widgets::dialog::APP_RESPONSE_CANCEL;
 
@@ -67,8 +62,11 @@ fn world_new() -> World {
     win.set_child(Some(&dialog::window_overlay_new(Some(gtk4::Label::new(Some("x")).upcast_ref()))));
     win.present();
     app.window.set(Some(win.upcast_ref()));
-    let mut tasks = vec![task("make", None, "/p/proj"), task("make test", None, "/p/proj/sub"),
-                         task("Fast <b>", Some("./run --fast"), "/p/proj")];
+    let mut tasks = vec![
+        task("make", None, "/p/proj"),
+        task("make test", None, "/p/proj/sub"),
+        task("Fast <b>", Some("./run --fast"), "/p/proj"),
+    ];
     for i in 0..20 {
         tasks.push(task(&format!("target{i:02}"), None, "/p/proj"));
     }
@@ -125,7 +123,7 @@ fn show() {
     let sel = &selection_of(d);
     assert_eq!(n_items(sel), 23);
     assert_eq!(selected(sel), 2); // the one chosen
-    // The rows: label in bold, the command, else the folder when not the project's
+                                  // The rows: label in bold, the command, else the folder when not the project's
     spin(100);
     let rows = [("make", ""), ("make test", "/p/proj/sub"), ("Fast &lt;b&gt;", "./run --fast")];
     let subtle = palette_color(PAL_FG_SUBTLE as c_int);

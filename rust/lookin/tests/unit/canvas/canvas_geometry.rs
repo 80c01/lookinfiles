@@ -44,7 +44,16 @@ fn snap_coord() {
     assert_eq!(canvas_snap_coord(25, 1), 25);
 }
 
-fn snap(x: &mut i32, y: &mut i32, w: i32, h: i32, targets: &[CanvasRect], grid_on: bool, grid: i32, g: &mut CanvasGuides) {
+fn snap(
+    x: &mut i32,
+    y: &mut i32,
+    w: i32,
+    h: i32,
+    targets: &[CanvasRect],
+    grid_on: bool,
+    grid: i32,
+    g: &mut CanvasGuides,
+) {
     *g = canvas_snap_box(x, y, w, h, targets, grid_on, grid);
 }
 

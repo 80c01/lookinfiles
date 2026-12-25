@@ -1,8 +1,10 @@
 //! path_kind: path kinds read in a worker thread and kept.
 
 use crate::support::{wait_until, Suite};
-use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup, PATH_KIND_DIR as DIR, PATH_KIND_FILE as FILE,
-                              PATH_KIND_MISSING as MISSING, PATH_KIND_UNKNOWN as UNKNOWN};
+use lookin::core::path_kind::{
+    path_kind_check, path_kind_clear, path_kind_lookup, PATH_KIND_DIR as DIR, PATH_KIND_FILE as FILE,
+    PATH_KIND_MISSING as MISSING, PATH_KIND_UNKNOWN as UNKNOWN,
+};
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::rc::Rc;

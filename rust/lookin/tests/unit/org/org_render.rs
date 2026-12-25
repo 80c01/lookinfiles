@@ -42,13 +42,25 @@ fn parse(
     global: c_int,
     maps: &mut Vec<OrgLineInfo>,
 ) -> Box<MdOut> {
-    let (out, m) = org_render_parse(org.as_bytes(), doc_path.map(str::as_bytes), is_preview,
-                                    file_name.map(str::as_bytes), total, folded, global);
+    let (out, m) = org_render_parse(
+        org.as_bytes(),
+        doc_path.map(str::as_bytes),
+        is_preview,
+        file_name.map(str::as_bytes),
+        total,
+        folded,
+        global,
+    );
     *maps = m;
     out
 }
 
-fn render(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int, maps: &mut Vec<OrgLineInfo>) -> Box<MdOut> {
+fn render(
+    org: &str,
+    folded: Option<&std::collections::HashSet<c_int>>,
+    global: c_int,
+    maps: &mut Vec<OrgLineInfo>,
+) -> Box<MdOut> {
     parse(org, Some("/nonexistent/doc.org"), false, None, 0, folded, global, maps)
 }
 
@@ -96,7 +108,10 @@ fn heading() {
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
-    assert_eq!(text(&out), "▼  TODO  [#A] Fix it  :work:\n▼  DONE  Old code\t:x  :y:\n▼  CANCELLED  [#B] Gone :not tags\n  \n");
+    assert_eq!(
+        text(&out),
+        "▼  TODO  [#A] Fix it  :work:\n▼  DONE  Old code\t:x  :y:\n▼  CANCELLED  [#B] Gone :not tags\n  \n"
+    );
     check_span(&out, "org_todo", 0, " TODO ");
     check_span(&out, "org_prio_a", 0, "[#A] ");
     check_span(&out, "org_bold", 0, "it");

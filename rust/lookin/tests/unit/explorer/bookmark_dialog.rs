@@ -17,10 +17,14 @@ use gtk4::prelude::*;
 use gtk4::{glib, Button, DropDown, Entry, Grid, Label, ToggleButton, Window};
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::App;
-use lookin::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
-                                        bookmark_message, bookmark_normalize_target, BookmarkDialogSpec};
+use lookin::explorer::bookmark_dialog::{
+    bookmark_default_name, bookmark_display_location, bookmark_item_dialog, bookmark_message,
+    bookmark_normalize_target, BookmarkDialogSpec,
+};
 use lookin::notes::notebook_icons::NOTEBOOK_ICONS;
-use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
+use lookin::widgets::dialog::{
+    dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
+};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 
@@ -110,7 +114,9 @@ fn drive(win: &Window) {
         entries[1].set_text(location);
     }
     if a.current_dir {
-        click(all_of::<Button>(&dialog).into_iter().find(|b| b.label().as_deref() == Some("Current Directory")).unwrap());
+        click(
+            all_of::<Button>(&dialog).into_iter().find(|b| b.label().as_deref() == Some("Current Directory")).unwrap(),
+        );
     }
     if let Some(folder) = a.folder {
         nth::<DropDown>(&dialog, 0).set_selected(folder);
@@ -282,7 +288,13 @@ fn link_dialog() {
     // defaults to the file name, the folder chosen
     let answers1 = [
         Answer { location: Some("  "), response: APP_RESPONSE_OK, ..ANSWER },
-        Answer { location: Some("~/projects/lookin/"), folder: Some(2), show_after: true, response: APP_RESPONSE_OK, ..ANSWER },
+        Answer {
+            location: Some("~/projects/lookin/"),
+            folder: Some(2),
+            show_after: true,
+            response: APP_RESPONSE_OK,
+            ..ANSWER
+        },
     ];
     let w = setup(&answers1, Some("/tmp"));
     let mut spec = BookmarkDialogSpec {
@@ -311,13 +323,8 @@ fn link_dialog() {
     teardown(w);
 
     // "Current Directory" fills base_dir as shown, a name typed is trimmed
-    let answers2 = [Answer {
-        name: Some("  Mine  "),
-        current_dir: true,
-        show_after: true,
-        response: APP_RESPONSE_OK,
-        ..ANSWER
-    }];
+    let answers2 =
+        [Answer { name: Some("  Mine  "), current_dir: true, show_after: true, response: APP_RESPONSE_OK, ..ANSWER }];
     let base = under_home("w");
     let w = setup(&answers2, Some(&base));
     spec.target = Some(b"https://example.org/x");
@@ -357,7 +364,8 @@ fn link_dialog() {
     assert_eq!(take(&mut out.name).as_deref(), Some("00ff")); // its host
     teardown(w);
 
-    let answers5 = [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: APP_RESPONSE_OK, ..ANSWER }];
+    let answers5 =
+        [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: APP_RESPONSE_OK, ..ANSWER }];
     let w = setup(&answers5, None);
     spec.target = None;
     item_dialog(&w, &spec, &mut out);

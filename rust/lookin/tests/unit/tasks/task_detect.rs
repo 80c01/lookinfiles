@@ -15,7 +15,11 @@ pub const SUITE: Suite = Suite {
 
 fn make_targets_of(text: Option<&str>) -> String {
     let t = text.unwrap_or_default();
-    task_detect::make_targets(t.as_bytes()).iter().map(|n| std::str::from_utf8(n).unwrap()).collect::<Vec<_>>().join(",")
+    task_detect::make_targets(t.as_bytes())
+        .iter()
+        .map(|n| std::str::from_utf8(n).unwrap())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn make_targets() {
@@ -41,7 +45,11 @@ fn make_targets() {
 }
 
 fn npm_of(text: &str) -> String {
-    task_detect::npm_scripts(text.as_bytes()).iter().map(|n| String::from_utf8(n.clone()).unwrap()).collect::<Vec<_>>().join(",")
+    task_detect::npm_scripts(text.as_bytes())
+        .iter()
+        .map(|n| String::from_utf8(n.clone()).unwrap())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn npm_scripts() {
@@ -120,7 +128,11 @@ fn projects() {
     let s = labels(detect(Path::new(&dir), None));
     // Every processor: make -j<n> (plain make on a single one)
     let n = glib::num_processors();
-    let want_labels = if n > 1 { format!("make -j{n},make -j{n} all,make -j{n} test") } else { "make,make all,make test".to_string() };
+    let want_labels = if n > 1 {
+        format!("make -j{n},make -j{n} all,make -j{n} test")
+    } else {
+        "make,make all,make test".to_string()
+    };
     assert_eq!(s, want_labels);
 
     let dir = tmp.join("web");

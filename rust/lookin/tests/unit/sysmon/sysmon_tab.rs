@@ -6,17 +6,19 @@
 //! display: skipped without one.
 
 use crate::support::app::{new_notebook, notebook, spin};
-use crate::support::gui::{all, all_of, click, click_of, first, is, label_text, last, next, parent, release, tooltip, window};
+use crate::support::display::no_display;
+use crate::support::gui::{
+    all, all_of, click, click_of, first, is, label_text, last, next, parent, release, tooltip, window,
+};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
 use lookin::core::app_types::VirtualLayout;
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_tab::{
-    sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show, sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed,
-    sysmon_tab_workspace_shown,
+    sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show, sysmon_tab_workspace_hidden,
+    sysmon_tab_workspace_removed, sysmon_tab_workspace_shown,
 };
 use std::time::{Duration, Instant};
 

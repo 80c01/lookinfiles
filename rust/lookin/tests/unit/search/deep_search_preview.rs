@@ -7,20 +7,20 @@
 //! cancel; the page moved beside the preview previews the result selected.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{focus_in, window};
-use gtk4::prelude::*;
 use crate::support::app::{self, app_new, label_page, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{focus_in, window};
 use crate::support::{cstr, setenv, Suite};
+use gtk4::prelude::*;
+use lookin::core::app_events::APP_EVENT_PREVIEW_PATH;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_types::App;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
-use std::rc::Rc;
 use lookin::search::deep_search_preview::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
-use lookin::core::app_events::APP_EVENT_PREVIEW_PATH;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "deep_search_preview",
@@ -35,7 +35,6 @@ pub const SUITE: Suite = Suite {
     init: Some(init),
     ..Suite::BASE
 };
-
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -55,7 +54,7 @@ fn seen_clear() {
 
 fn on_preview_path(app: App) {
     let p = crate::support::text(&app.preview_request_path);
-        let p = p.as_deref().unwrap_or("(null)");
+    let p = p.as_deref().unwrap_or("(null)");
     let line = app.preview_request_line.get();
     SEEN.with_borrow_mut(|s| s.push_str(&format!("[{p} {line}]")));
 }

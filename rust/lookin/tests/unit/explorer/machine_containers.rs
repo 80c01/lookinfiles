@@ -24,12 +24,12 @@ use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_progra
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::machine_containers::{machine_containers_action_selected, machine_containers_activate_selected,
-                                           machine_containers_append, machine_containers_forget,
-                                           machine_containers_owns_selected, machine_containers_restore_expanded,
-                                           machine_containers_row_toggled, machine_containers_selected,
-                                           machine_containers_selected_machine_row, machine_containers_set_expanded,
-                                           machine_containers_terminal_selected, machine_containers_toggle_selected};
+use lookin::explorer::machine_containers::{
+    machine_containers_action_selected, machine_containers_activate_selected, machine_containers_append,
+    machine_containers_forget, machine_containers_owns_selected, machine_containers_restore_expanded,
+    machine_containers_row_toggled, machine_containers_selected, machine_containers_selected_machine_row,
+    machine_containers_set_expanded, machine_containers_terminal_selected, machine_containers_toggle_selected,
+};
 use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
 use lookin::explorer::tree_nav::tree_nav_tree;
 use std::cell::{Cell, RefCell};
@@ -258,7 +258,7 @@ fn rows_text(s: &mut String, row: &RowObj) {
         let c = row.child(i).expect("a child");
         s.push_str(&format!(" {} {}", c.type_name(), c.name()));
         if !c.badge().is_empty() {
-                        s.push_str(&format!(" [{}]", markup_text(&c.badge())));
+            s.push_str(&format!(" [{}]", markup_text(&c.badge())));
         }
         if c.n_children() > 0 {
             s.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
@@ -357,7 +357,9 @@ fn rows() {
     settle(500);
     assert!(take_log("local").starts_with("docker ps"));
     assert_eq!(take_log("remote"), "");
-    assert!(rebuild(true).starts_with(" local_machine host +{ containers Docker [0] +{ container_hint No containers } }"));
+    assert!(
+        rebuild(true).starts_with(" local_machine host +{ containers Docker [0] +{ container_hint No containers } }")
+    );
     // An error
     put("remote", "docker.ps", Some("\nCannot connect to the Docker daemon\n"));
     put("remote", "docker.ps.status", Some("1"));
@@ -392,7 +394,7 @@ fn disconnected_meanwhile() {
     assert_eq!(calls(), "");
     set_connected(true);
     assert_eq!(rebuild(false), before); // the answer dropped
-    // Asked again when expanded: listed then
+                                        // Asked again when expanded: listed then
     assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
     app().sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
@@ -450,7 +452,9 @@ fn hint_keys() {
     put("local", "docker.ps", Some(""));
     rebuild(true);
     settle(600);
-    assert!(rebuild(true).starts_with(" local_machine host +{ containers Docker [0] +{ container_hint No containers } }"));
+    assert!(
+        rebuild(true).starts_with(" local_machine host +{ containers Docker [0] +{ container_hint No containers } }")
+    );
     let group = find_row(CONTAINERS_ROW, Some("docker"), 0);
     assert!(select(&find_row("container_hint", Some("docker"), 0)));
     assert!(owns_selected());
@@ -583,7 +587,10 @@ fn selection_and_keys() {
     {
         // (the terminal's ssh is the fake one, run there: the remote fake docker)
         settle(100);
-        assert_eq!(take_log("remote"), "docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh\n");
+        assert_eq!(
+            take_log("remote"),
+            "docker exec -it a1 sh -c command -v bash >/dev/null 2>&1 && exec bash || exec sh\n"
+        );
     }
     // Its action runs there
     action(CONTAINER_STOP);

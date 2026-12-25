@@ -187,10 +187,16 @@ fn locations() {
 
 fn hover() {
     let h = |json: &str| lsp_parse_hover(parse(json).result()).map(|s| s.into_string().unwrap());
-    assert_eq!(h("{\"id\":1,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"### function `add`\\n\\nAdds.\"}}}").as_deref(),
-               Some("### function `add`\n\nAdds."));
-    assert_eq!(h("{\"id\":1,\"result\":{\"contents\":[{\"language\":\"python\",\"value\":\"def f(x)\"},\"Doc text\"]}}").as_deref(),
-               Some("```python\ndef f(x)\n```\n\nDoc text"));
+    assert_eq!(
+        h("{\"id\":1,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"### function `add`\\n\\nAdds.\"}}}")
+            .as_deref(),
+        Some("### function `add`\n\nAdds.")
+    );
+    assert_eq!(
+        h("{\"id\":1,\"result\":{\"contents\":[{\"language\":\"python\",\"value\":\"def f(x)\"},\"Doc text\"]}}")
+            .as_deref(),
+        Some("```python\ndef f(x)\n```\n\nDoc text")
+    );
     assert!(h("{\"id\":1,\"result\":{\"contents\":\"\"}}").is_none());
     assert!(h("{\"id\":1,\"result\":null}").is_none());
 }

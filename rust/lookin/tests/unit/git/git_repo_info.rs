@@ -90,7 +90,8 @@ fn read() {
         unsafe { git2::opts::set_search_path(level, &home) }.unwrap();
     }
     let global = home.join(".gitconfig");
-    std::fs::write(&global, "[user]\n\tname = Global Name\n\temail = me@global.org\n[github]\n\ttoken = abc123\n").unwrap();
+    std::fs::write(&global, "[user]\n\tname = Global Name\n\temail = me@global.org\n[github]\n\ttoken = abc123\n")
+        .unwrap();
     {
         let repo = git2::Repository::init(&dir).unwrap();
         let mut cfg = repo.config().unwrap();
@@ -174,7 +175,6 @@ fn read() {
 
         assert!(text(&info.repo_config).unwrap().ends_with("config"));
         assert_eq!(text(info.global_config.as_ref()), global.to_str());
-
     }
     assert!(git_repo_info_read(home.to_str().unwrap().as_bytes()).is_none());
     std::fs::remove_dir_all(&tmp).unwrap();

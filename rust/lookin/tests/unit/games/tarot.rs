@@ -176,7 +176,13 @@ fn handful() {
 
 /// The score of a deal whose tricks are given: (leader, cards), the last one
 /// played for real; seat 0 takes
-fn scored(players: usize, contract: Contract, aside: &[Card], tricks: &[(usize, &[Card])], more: impl FnOnce(&mut Tarot)) -> Outcome {
+fn scored(
+    players: usize,
+    contract: Contract,
+    aside: &[Card],
+    tricks: &[(usize, &[Card])],
+    more: impl FnOnce(&mut Tarot),
+) -> Outcome {
     let mut t = Tarot::new(players, 1);
     t.hands = Default::default();
     t.taker = 0;
@@ -246,7 +252,13 @@ fn score_petit_and_slam() {
     let o = scored(4, Contract::Guard, &[4], &[(0, &[9, 1, 2, 3]), (0, &[PETIT, trump(2), 5, 6])], |_| {});
     assert_eq!((o.petit_last, o.slam), (Some(false), None));
     // Every trick, the Excuse last: it takes it, the trump 1 counts before
-    let o = scored(4, Contract::Small, &[4], &[(0, &[9, 1, 2, 3]), (0, &[PETIT, 5, 6, 7]), (0, &[EXCUSE, 10, 11, 12])], |_| {});
+    let o = scored(
+        4,
+        Contract::Small,
+        &[4],
+        &[(0, &[9, 1, 2, 3]), (0, &[PETIT, 5, 6, 7]), (0, &[EXCUSE, 10, 11, 12])],
+        |_| {},
+    );
     assert_eq!((o.petit_last, o.slam, o.oudlers), (Some(true), Some(true), 2));
     // Every trick to the defenders
     let o = scored(4, Contract::Small, &[4], &[first], |_| {});
@@ -255,7 +267,8 @@ fn score_petit_and_slam() {
 }
 
 fn score_five() {
-    let tricks: &[(usize, &[Card])] = &[(3, &[card(0, 14), card(0, 1), card(0, 2), card(0, 3), card(0, 4)]), (1, &[card(1, 9), 1, 2, 3, 4])];
+    let tricks: &[(usize, &[Card])] =
+        &[(3, &[card(0, 14), card(0, 1), card(0, 2), card(0, 3), card(0, 4)]), (1, &[card(1, 9), 1, 2, 3, 4])];
     let o = scored(5, Contract::Small, &[20], tricks, |t| t.partner = Some(3));
     assert_eq!(o.made, 9 + 4 + 1);
     let each = 25 + 49;

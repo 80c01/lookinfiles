@@ -3,7 +3,9 @@
 use crate::support::Suite;
 use lookin::search::deep_query::TextSearchOptions;
 use lookin::search::remote_search::TextSearchStats;
-use lookin::search::text_search::{text_search_check, text_search_describe, text_search_files, TextFileMatch, TextMatch, TextMatcher};
+use lookin::search::text_search::{
+    text_search_check, text_search_describe, text_search_files, TextFileMatch, TextMatch, TextMatcher,
+};
 use std::ffi::c_int;
 use std::path::Path;
 
@@ -26,7 +28,12 @@ const TEXT_SEARCH_DONE: c_int = 0;
 use lookin::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESULTS_HIT};
 
 const fn opts(match_case: bool, whole_word: bool, regex: bool, fuzzy: bool) -> TextSearchOptions {
-    TextSearchOptions { match_case: match_case as c_int, whole_word: whole_word as c_int, regex: regex as c_int, fuzzy: fuzzy as c_int }
+    TextSearchOptions {
+        match_case: match_case as c_int,
+        whole_word: whole_word as c_int,
+        regex: regex as c_int,
+        fuzzy: fuzzy as c_int,
+    }
 }
 
 const ANY: TextSearchOptions = opts(false, false, false, false);
@@ -58,7 +65,13 @@ fn s(p: &[u8]) -> &str {
 }
 
 /// text_search_files(); the references are given to f
-fn with_refs<R>(query: &str, o: &TextSearchOptions, files: &Files, stats: Option<&mut TextSearchStats>, f: impl FnOnce(&[&TextMatch]) -> R) -> R {
+fn with_refs<R>(
+    query: &str,
+    o: &TextSearchOptions,
+    files: &Files,
+    stats: Option<&mut TextSearchStats>,
+    f: impl FnOnce(&[&TextMatch]) -> R,
+) -> R {
     let paths = files.0.borrow();
     let paths: Vec<&[u8]> = paths.iter().map(|p| p.as_bytes()).collect();
     let mut unused = TextSearchStats::default();
@@ -69,7 +82,10 @@ fn with_refs<R>(query: &str, o: &TextSearchOptions, files: &Files, stats: Option
 
 /// Results as "rel:line:column" joined by spaces
 fn list_of(root: &str, refs: &[&TextMatch]) -> String {
-    refs.iter().map(|r| format!("{}:{}:{}", &s(&r.path)[root.len() + 1..], r.line + 1, r.column)).collect::<Vec<_>>().join(" ")
+    refs.iter()
+        .map(|r| format!("{}:{}:{}", &s(&r.path)[root.len() + 1..], r.line + 1, r.column))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Results of query in files as "rel:line:column+length"
@@ -95,7 +111,8 @@ fn search_case() {
     let search = |files: &Files, q: &str, o: &TextSearchOptions| search(&root, files, q, o);
 
     // Any case by default, even with a capital; files in path order, binary skipped
-    let mut stats = TextSearchStats { stop: TEXT_SEARCH_MAX_BYTES_HIT, searched: 99, skipped_large: 99, too_complex: 99 };
+    let mut stats =
+        TextSearchStats { stop: TEXT_SEARCH_MAX_BYTES_HIT, searched: 99, skipped_large: 99, too_complex: 99 };
     with_refs("total", &ANY, &files, Some(&mut stats), |refs| {
         assert_eq!(list_of(&root, refs), "a/x.c:1:4 a/x.c:1:14 b.txt:1:4 b.txt:2:1");
         // The line as shown: the tab became a space, the column still points at the match
@@ -174,7 +191,7 @@ fn options() {
     assert_eq!(search("bar\\w*", &re), "w.txt:1:7+3 w.txt:1:11+6");
     assert_eq!(search("^été|été$", &re), "w.txt:2:0+5 w.txt:2:6+5");
     assert_eq!(search("x*", &re), "w.txt:1:22+1"); // empty matches dropped
-    // A regex special character is literal without the option
+                                                   // A regex special character is literal without the option
     assert_eq!(search("o_.", &ANY), "");
     assert_eq!(search("o_.", &re), "w.txt:1:20+3");
 

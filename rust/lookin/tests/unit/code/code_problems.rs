@@ -45,8 +45,15 @@ fn on_message(_tab: &Tab, message: &CStr) {
 }
 
 fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
-    LspDiagnostic { line, end_line: line, column: col, end_column: col + 1, severity: sev, message: cstr(message),
-                    source: source.map(cstr) }
+    LspDiagnostic {
+        line,
+        end_line: line,
+        column: col,
+        end_column: col + 1,
+        severity: sev,
+        message: cstr(message),
+        source: source.map(cstr),
+    }
 }
 
 fn store(app: App, path: &str, items: Vec<LspDiagnostic>) {
@@ -93,10 +100,14 @@ fn page() {
     let win = window(&bx);
     app.window.set(Some(&win));
 
-    store(app, "/q/open.c", vec![
-        diag(1, 5, LSP_SEVERITY_ERROR, "expected ';'\r\nhere", Some("clang")),
-        diag(0, 4, LSP_SEVERITY_WARNING, "unused x", None),
-    ]); // open in the workspace
+    store(
+        app,
+        "/q/open.c",
+        vec![
+            diag(1, 5, LSP_SEVERITY_ERROR, "expected ';'\r\nhere", Some("clang")),
+            diag(0, 4, LSP_SEVERITY_WARNING, "unused x", None),
+        ],
+    ); // open in the workspace
     store(app, "/p/sub/b.py", vec![diag(2, 0, LSP_SEVERITY_INFO, "note", Some(""))]); // under the folder
     store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
 
@@ -108,11 +119,14 @@ fn page() {
     assert_eq!(log(), "");
     assert_eq!(page_layout_key(&page), Some(c"problems"));
     assert!(page_is_movable(&page));
-    assert_page(app, concat!(
-        "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
-        "sub/b.py  (1)|info  note   (3:1)|",
-        "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|"
-    ));
+    assert_page(
+        app,
+        concat!(
+            "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
+            "sub/b.py  (1)|info  note   (3:1)|",
+            "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|"
+        ),
+    );
     let list: ListView = find(&page).unwrap();
     let sel: SingleSelection = list.model().and_downcast().unwrap();
     assert_eq!(sel.selected(), 1); // the first row
@@ -131,17 +145,23 @@ fn page() {
     // Filters: the warnings off, then a text
     let warn: ToggleButton = to(next(find::<ToggleButton>(&page).unwrap()));
     warn.set_active(false);
-    assert_page(app, concat!(
-        "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
-        "sub/b.py  (1)|info  note   (3:1)|open.c  (1)|error  expected ';' here   [clang] (2:6)|"
-    ));
+    assert_page(
+        app,
+        concat!(
+            "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
+            "sub/b.py  (1)|info  note   (3:1)|open.c  (1)|error  expected ';' here   [clang] (2:6)|"
+        ),
+    );
     let entry: SearchEntry = find(&page).unwrap();
     entry.set_text("CLANG");
     emit(&entry, "search-changed");
-    assert_page(app, concat!(
-        "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
-        "open.c  (1)|error  expected ';' here   [clang] (2:6)|"
-    ));
+    assert_page(
+        app,
+        concat!(
+            "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
+            "open.c  (1)|error  expected ';' here   [clang] (2:6)|"
+        ),
+    );
     entry.set_text("");
     emit(&entry, "search-changed");
     warn.set_active(true);
@@ -149,11 +169,14 @@ fn page() {
     // Another folder: what is under it
     app.base_dir.set(Some("/z".as_bytes()));
     code_problems_folder_changed(app);
-    assert_page(app, concat!(
-        "2 errors · 1 warning|Errors|Warnings|Info|Filter…|",
-        "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|",
-        "far.c  (1)|error  elsewhere   (1:1)|"
-    )); // by full path
+    assert_page(
+        app,
+        concat!(
+            "2 errors · 1 warning|Errors|Warnings|Info|Filter…|",
+            "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|",
+            "far.c  (1)|error  elsewhere   (1:1)|"
+        ),
+    ); // by full path
 
     // Stepping: forward from the start of the tab, wrapping; nothing in
     // a clean file
@@ -161,10 +184,13 @@ fn page() {
     assert!(code_problems_step(app, &tab, true, Some(on_message)));
     assert!(code_problems_step(app, &tab, true, Some(on_message)));
     assert!(code_problems_step(app, &tab, true, Some(on_message)));
-    assert_eq!(log(), concat!(
-        "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
-        "message [warning] unused x (1:5);"
-    ));
+    assert_eq!(
+        log(),
+        concat!(
+            "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
+            "message [warning] unused x (1:5);"
+        )
+    );
     assert_eq!(cursor(&tab), (0, 4));
     assert!(code_problems_step(app, &tab, false, None));
     assert_eq!(cursor(&tab), (1, 5));

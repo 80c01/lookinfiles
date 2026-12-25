@@ -7,7 +7,9 @@
 //! no note line or broken (a warning); blocks before a picture; no picture
 //! pasted without a note.
 
-use crate::support::canvas_page_test::{page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, PageTest};
+use crate::support::canvas_page_test::{
+    page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, PageTest,
+};
 use crate::support::display::no_display;
 use crate::support::gui::pixbuf;
 use crate::support::{assert_expected_messages, expect_message, setenv, Suite};
@@ -81,7 +83,7 @@ fn len(doc: &CanvasDoc) -> u32 {
 
 fn n_blocks(t: &PageTest) -> u32 {
     let doc = page_test_doc(t);
-    
+
     len(&doc)
 }
 
@@ -381,7 +383,10 @@ fn more() {
     // Blocks and a picture at once: the blocks are pasted
     let data = format!("{}\n{}", dir_str(&t), xml);
     let tex = &green_texture();
-    let both = [ContentProvider::for_bytes(CLIP_MIME, &Bytes::from(data.as_bytes())), ContentProvider::for_value(&tex.to_value())];
+    let both = [
+        ContentProvider::for_bytes(CLIP_MIME, &Bytes::from(data.as_bytes())),
+        ContentProvider::for_value(&tex.to_value()),
+    ];
     clip.set_content(Some(&ContentProvider::new_union(&both))).unwrap();
     assert!(canvas_clip_paste_at(p, 400, 300));
     page_test_run(300);

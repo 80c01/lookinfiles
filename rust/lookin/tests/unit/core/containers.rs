@@ -85,7 +85,10 @@ fn error_text_of(output: Option<&str>) -> String {
     text(containers::error_text(output.unwrap_or_default().as_bytes()))
 }
 fn error_text() {
-    assert_eq!(error_text_of(Some("\n  Cannot connect to the Docker daemon. Is it running?\nmore\n")), "Cannot connect to the Docker daemon. Is it running?");
+    assert_eq!(
+        error_text_of(Some("\n  Cannot connect to the Docker daemon. Is it running?\nmore\n")),
+        "Cannot connect to the Docker daemon. Is it running?"
+    );
     assert_eq!(error_text_of(None), "");
     let longer = "x".repeat(300);
     assert_eq!(error_text_of(Some(&longer)).chars().count(), 201);

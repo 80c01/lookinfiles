@@ -4,7 +4,11 @@
 use crate::support::Suite;
 use lookin::core::shell_command::{output_shown, output_text, shell_command};
 
-pub const SUITE: Suite = Suite { name: "shell_command", cases: &[("run", run), ("large_input", large_input), ("shown", shown)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "shell_command",
+    cases: &[("run", run), ("large_input", large_input), ("shown", shown)],
+    ..Suite::BASE
+};
 
 fn run() {
     type Case<'a> = (&'a str, Option<&'a str>, &'a str, Option<&'a str>);
@@ -32,8 +36,12 @@ fn large_input() {
         let ran = shell_command(command.as_bytes(), None, Some(input.as_bytes()));
         ran.unwrap_or_else(|e| panic!("{command}: {}", String::from_utf8_lossy(&e)))
     };
-    for (command, out) in [("head -n 1", "0123456789abcde\n"), ("printf x", "x"), ("wc -c | tr -d ' '", "1048576\n"),
-                           ("cat > /dev/null; echo end", "end\n")] {
+    for (command, out) in [
+        ("head -n 1", "0123456789abcde\n"),
+        ("printf x", "x"),
+        ("wc -c | tr -d ' '", "1048576\n"),
+        ("cat > /dev/null; echo end", "end\n"),
+    ] {
         let ran = run(command);
         assert_eq!(String::from_utf8_lossy(&ran.out), out, "{command}");
         assert!(ran.error.is_none(), "{command}");

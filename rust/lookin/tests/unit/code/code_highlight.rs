@@ -90,7 +90,7 @@ fn words() {
     spin(300);
     assert_eq!(w.marks(), "[4 9][15 20][38 43]"); // not "counter" nor "recount"
     assert_eq!(fake_lsp::count("initialize"), 0); // no server started
-    // An edit clears them, then they come back
+                                                  // An edit clears them, then they come back
     let b = buffer(&w.tab);
     b.insert(&mut b.end_iter(), "count\n");
     assert_eq!(w.marks(), "");

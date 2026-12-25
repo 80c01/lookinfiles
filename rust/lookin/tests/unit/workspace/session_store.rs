@@ -42,8 +42,15 @@ fn session_round_trip() {
     assert!(session_load(&p).is_none()); // no file yet
 
     let mut ses = Session::new();
-    ses.add_workspace(b"/w", &[b"/w/src", b"/w/odd;name"], Some(b"/w/src/a.c"), 1, 2, &[b"/w/src/a.c", b"/w/README.md"])
-        .view = 2;
+    ses.add_workspace(
+        b"/w",
+        &[b"/w/src", b"/w/odd;name"],
+        Some(b"/w/src/a.c"),
+        1,
+        2,
+        &[b"/w/src/a.c", b"/w/README.md"],
+    )
+    .view = 2;
     ses.add_workspace(b"/home/u", &[], None, 0, 0, &[]);
     ses.add_workspace(b"/e", &[], Some(b""), 0, 0, &[]).view = 1; // an empty selection is none
     assert!(ses.workspaces[2].selected.is_none());

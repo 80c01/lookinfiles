@@ -3,17 +3,22 @@
 //! column), none at 0 or past the view, hidden on a buffer change when
 //! asked, nothing for a view not wrapped. Needs a display.
 
+use crate::support::display::no_display;
 use crate::support::gui::{last, render, visible, window};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::Suite;
 use lookin::widgets::color_column::{get, hide_on_change, set, wrap};
 
 pub const SUITE: Suite = Suite {
     name: "color_column",
     display: true,
-    cases: &[("wrapping", wrapping), ("column", column), ("hidden_by_change", hidden_by_change), ("not_wrapped", not_wrapped)],
+    cases: &[
+        ("wrapping", wrapping),
+        ("column", column),
+        ("hidden_by_change", hidden_by_change),
+        ("not_wrapped", not_wrapped),
+    ],
     ..Suite::BASE
 };
 
@@ -120,4 +125,3 @@ fn not_wrapped() {
     hide_on_change(&view);
     set_text(&view, "x");
 }
-

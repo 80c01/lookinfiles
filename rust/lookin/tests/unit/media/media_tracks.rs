@@ -33,8 +33,16 @@ fn subtitles(video: &str, names: &[&str]) -> Vec<String> {
 
 fn subtitle_files() {
     let names = [
-        "Movie.mkv", "Movie.srt", "Movie.fr.srt", "Movie.en.ASS", "Movie.en.idx", "Movie 2.srt", "Moviesrt", "Other.srt",
-        "Movie.vtt", "Movie.mkv.srt",
+        "Movie.mkv",
+        "Movie.srt",
+        "Movie.fr.srt",
+        "Movie.en.ASS",
+        "Movie.en.idx",
+        "Movie 2.srt",
+        "Moviesrt",
+        "Other.srt",
+        "Movie.vtt",
+        "Movie.mkv.srt",
     ];
     let subs = subtitles("Movie.mkv", &names);
     let expected = ["Movie.srt", "Movie.vtt", "Movie.en.ASS", "Movie.fr.srt", "Movie.mkv.srt"];

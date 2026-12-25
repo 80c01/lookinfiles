@@ -42,16 +42,20 @@ enum V<'a> {
 fn tag_make(buf: &gtk4::TextBuffer, name: Option<&str>, ensure: bool, props: &[(&str, V)]) -> gtk4::TextTag {
     let name = name.map(cstr);
     let pnames: Vec<CString> = props.iter().map(|p| cstr(p.0)).collect();
-    let svalues: Vec<Option<CString>> = props.iter().map(|p| if let V::S(s) = p.1 { Some(cstr(s)) } else { None }).collect();
+    let svalues: Vec<Option<CString>> =
+        props.iter().map(|p| if let V::S(s) = p.1 { Some(cstr(s)) } else { None }).collect();
     let values: Vec<(&CStr, TagVal)> = props
         .iter()
         .enumerate()
         .map(|(i, (_, v))| {
-            (pnames[i].as_c_str(), match v {
-                V::S(_) => TagVal::S(svalues[i].as_deref().unwrap()),
-                V::I(n) => TagVal::I(*n),
-                V::D(d) => TagVal::D(*d),
-            })
+            (
+                pnames[i].as_c_str(),
+                match v {
+                    V::S(_) => TagVal::S(svalues[i].as_deref().unwrap()),
+                    V::I(n) => TagVal::I(*n),
+                    V::D(d) => TagVal::D(*d),
+                },
+            )
         })
         .collect();
     text_tag_create(buf, name.as_deref(), ensure, &values)

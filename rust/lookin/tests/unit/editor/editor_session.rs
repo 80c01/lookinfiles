@@ -213,7 +213,12 @@ fn watched() -> String {
         for t in tabs {
             if let Some(w) = editor_view_scroll_watch(&t) {
                 let name = { text(&t.name) }.unwrap_or_default();
-                s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
+                s.push_str(&format!(
+                    "{}{}:{}",
+                    if s.is_empty() { "" } else { " " },
+                    name,
+                    w.follow_cursor.get() as i32
+                ));
             }
         }
     });
@@ -439,8 +444,13 @@ fn capture_shown() {
     let frac = frac_text(150.0 / split.width() as f64);
     let preview = if cfg!(have_vte) { "[0,1,2,3,t,4*]" } else { "[0,1,2,3,4*]" };
     let editor = format!("H:{frac}([0*,5],[5*!])");
-    capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md $D/c.txt", Some(preview),
-            Some(&editor));
+    capture(
+        app,
+        0,
+        "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md $D/c.txt",
+        Some(preview),
+        Some(&editor),
+    );
 
     // The preview page current: no current tab; files already there kept
     set_current(pnb, 0);
@@ -473,12 +483,22 @@ fn capture_shown() {
     let bx = editor_box(app);
     app.editor_box.clear();
     if cfg!(have_webkit) {
-        capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
-                Some(&format!("[0,1,2,3{T},4]")), None);
+        capture(
+            app,
+            0,
+            "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
+            Some(&format!("[0,1,2,3{T},4]")),
+            None,
+        );
         // A browser tab current
         set_current(pnb, 2);
-        capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
-                Some(&format!("[0,1*,2,3{T},4]")), None);
+        capture(
+            app,
+            0,
+            "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
+            Some(&format!("[0,1*,2,3{T},4]")),
+            None,
+        );
     } else {
         capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1,2{T},3]")), None);
         // A Canvas page current
@@ -537,11 +557,21 @@ fn capture_hidden() {
     append(nb3, &file_page(&ipynb));
     app.set_last_focused(Some(&y)); // of the shown workspace: not marked
     if cfg!(have_webkit) {
-        capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
-                Some(&format!("[0,1,2,3,4{T}{T}]")), Some("V:0.250([5*],H:0.500([6*],[4*]))"));
+        capture(
+            app,
+            1,
+            "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
+            Some(&format!("[0,1,2,3,4{T}{T}]")),
+            Some("V:0.250([5*],H:0.500([6*],[4*]))"),
+        );
     } else {
-        capture(app, 1, "$D/x.c $D/g.canvas $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
-                Some(&format!("[0,1,2,3{T}{T}]")), Some("V:0.250([4*],H:0.500([5*],[3*]))"));
+        capture(
+            app,
+            1,
+            "$D/x.c $D/g.canvas $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
+            Some(&format!("[0,1,2,3{T}{T}]")),
+            Some("V:0.250([4*],H:0.500([5*],[3*]))"),
+        );
     }
 
     // A workspace with nothing
@@ -570,8 +600,18 @@ fn capture_hidden() {
 fn session_files() -> Vec<Vec<u8>> {
     let own = |n: &str| file_of(n).to_string().into_bytes();
     let web = |u: &str| u.as_bytes().to_vec();
-    vec![own("a.c"), own("b.md"), own("c.txt"), own("missing.c"), web("https://example.org/ok"),
-         web("https://example.org/fail"), own("g.canvas"), own("f.mp4"), own("e.ipynb"), own("d.bin")]
+    vec![
+        own("a.c"),
+        own("b.md"),
+        own("c.txt"),
+        own("missing.c"),
+        web("https://example.org/ok"),
+        web("https://example.org/fail"),
+        own("g.canvas"),
+        own("f.mp4"),
+        own("e.ipynb"),
+        own("d.bin"),
+    ]
 }
 
 fn restore(app: App, files: &[Vec<u8>], preview: Option<&str>, editor: Option<&str>) {
@@ -597,9 +637,14 @@ fn restore_preview() {
     restore(app, &files, Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
     wait_ms(30);
     // a.c and b.md opened in place; the panel stays hidden
-    assert_pages(app, app.notebook.get(),
-                 &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
-                          web("web:https://example.org/ok,web:https://example.org/fail,")));
+    assert_pages(
+        app,
+        app.notebook.get(),
+        &format!(
+            "[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
+            web("web:https://example.org/ok,web:https://example.org/fail,")
+        ),
+    );
     assert_eq!(text(&app.last_focused().expect("a tab").name).as_deref(), Some("b.md"));
     assert!(!editor_box(app).get_visible());
     assert!(editor_box(app).first_child().is_none());
@@ -609,12 +654,14 @@ fn restore_preview() {
     let cp = canvas_page_of(&notebook(app).nth_page(Some(canvas_at)).unwrap());
     assert!(cp.is_some());
     assert_eq!(cp.unwrap().ui().title.text(), "g");
-    assert_eq!(calls(),
-               "[hook $D/a.c][open $D/a.c][name a.c]\
+    assert_eq!(
+        calls(),
+        "[hook $D/a.c][open $D/a.c][name a.c]\
                 [hook $D/f.mp4]\
                 [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
                 [hook $D/d.bin][open $D/d.bin][name d.bin]\
-                [hook $D/b.md][open $D/b.md][name b.md]");
+                [hook $D/b.md][open $D/b.md][name b.md]"
+    );
     // The views restored put back on their cursor
     assert_watched("a.c:1 b.md:1");
     calls_clear();
@@ -661,8 +708,7 @@ fn restore_panel() {
     // again for the preview's own entry; the real Canvas page goes into
     // the panel's notebook, the target of editor_add_page_like_file()
     assert_pages(app, app.editor_notebook.get(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
-    assert_pages(app, v.start_child(),
-                 "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
+    assert_pages(app, v.start_child(), "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
     if cfg!(have_webkit) {
         assert_pages(app, v.end_child(), "[web:https://example.org/ok,tab:$D/a.c*]");
     } else {
@@ -674,8 +720,9 @@ fn restore_panel() {
         let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
         assert_eq!(t.buffer.get(), first.buffer.get());
     }
-    assert_eq!(calls(),
-               "[hook $D/a.c][open $D/a.c][name a.c]\
+    assert_eq!(
+        calls(),
+        "[hook $D/a.c][open $D/a.c][name a.c]\
                 [hook $D/c.txt][open $D/c.txt][name c.txt]\
                 [hook $D/b.md][open $D/b.md][name b.md]\
                 [hook $D/c.txt]\
@@ -683,7 +730,8 @@ fn restore_panel() {
                 [hook $D/f.mp4]\
                 [hook $D/a.c]\
                 [hook $D/e.ipynb][open $D/e.ipynb][name e.ipynb]\
-                [hook $D/c.txt]");
+                [hook $D/c.txt]"
+    );
     // The views moved to the panel; not the second views
     assert_watched("a.c:1 c.txt:1 b.md:1");
     calls_clear();
@@ -749,9 +797,11 @@ fn restore_old() {
     // No trees (older session files, or text not understood): the
     // editable files opened in order, no panel
     restore(app, &files, Some("garbage(("), Some(""));
-    assert_eq!(calls(),
-               "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
-                [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
+    assert_eq!(
+        calls(),
+        "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
+                [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]"
+    );
     assert!(editor_box(app).first_child().is_none());
     assert!(app.last_focused().is_none());
     world_clear(&w);

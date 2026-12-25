@@ -4,16 +4,16 @@
 //! file, the state (a copy, left as it was by later changes), freeing, and
 //! a NULL app.
 
-use lookin::core::app_types::App;
 use crate::support::Suite;
 use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_types::App;
 
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::set_file;
 use std::cell::Cell;
-use std::ffi::c_int;
 use std::collections::HashSet;
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_fold",
@@ -148,4 +148,3 @@ fn copy() {
     assert_eq!(global, 0);
     fold_free(app);
 }
-

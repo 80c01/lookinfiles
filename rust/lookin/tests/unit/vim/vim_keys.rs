@@ -3,8 +3,8 @@
 use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
 use lookin::vim::vim_keys::{
-    ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, vim_keys_append, KEY_BS, KEY_CR,
-    KEY_DEL, KEY_DOWN, KEY_ESC, KEY_HOME, KEY_INSERT, KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_UP,
+    ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, vim_keys_append, KEY_BS, KEY_CR, KEY_DEL,
+    KEY_DOWN, KEY_ESC, KEY_HOME, KEY_INSERT, KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_UP,
 };
 use std::ffi::{c_int, c_uint};
 

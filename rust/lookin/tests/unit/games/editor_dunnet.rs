@@ -8,14 +8,14 @@
 //! again. Needs a display: skipped without one.
 
 use crate::support::app::{new_notebook, spin};
+use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, to, window};
+use crate::support::{setenv, Suite};
+use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
-use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::games::editor_dunnet::*;
 use std::ffi::c_int;

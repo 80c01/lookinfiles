@@ -43,17 +43,17 @@ mod t {
     use gio::ffi as gi;
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
+    use gtk4::prelude::*;
     use lookin::core::sftp_client::Sftp;
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_link_exec::ssh_link_exec;
     use lookin::core::ssh_process::Process;
     use lookin::core::ssh_session::{ssh_exec_async, ssh_exec_sync, ssh_spawn, SshReply, SshTarget};
-    use gtk4::prelude::*;
     use std::cell::RefCell;
-    use std::rc::Rc;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     // SshLinkAskKind (src/core/ssh_link.h)
@@ -67,8 +67,13 @@ mod t {
     const SSH_OK: c_int = 0;
 
     extern "C" {
-        fn ssh_pki_export_privkey_file(key: Key, passphrase: *const c_char, auth_fn: *const c_void, auth_data: *mut c_void,
-                                       filename: *const c_char) -> c_int;
+        fn ssh_pki_export_privkey_file(
+            key: Key,
+            passphrase: *const c_char,
+            auth_fn: *const c_void,
+            auth_data: *mut c_void,
+            filename: *const c_char,
+        ) -> c_int;
         fn ssh_pki_export_pubkey_file(key: Key, filename: *const c_char) -> c_int;
         fn ssh_pki_generate(kind: c_int, parameter: c_int, pkey: *mut Key) -> c_int;
         fn ssh_key_free(k: Key);
@@ -135,7 +140,11 @@ mod t {
             let w = &mut *(data as *mut ConnectWait);
             w.done = true;
             w.ok = ok != 0;
-            w.err = if error_text.is_null() { None } else { Some(CStr::from_ptr(error_text).to_string_lossy().into_owned()) };
+            w.err = if error_text.is_null() {
+                None
+            } else {
+                Some(CStr::from_ptr(error_text).to_string_lossy().into_owned())
+            };
             gl::g_main_loop_quit(w.main_loop);
         }
     }
@@ -143,9 +152,15 @@ mod t {
     fn connect_wait(t: &SshTarget, ask: &mut AskFixture) -> (*mut SshLink, bool, Option<String>) {
         // SAFETY: t, ask and w live through the loop
         unsafe {
-            let mut w = ConnectWait { done: false, ok: false, err: None, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect(t, Some(on_test_ask), (ask as *mut AskFixture).cast(),
-                                        Some(on_ready), (&mut w as *mut ConnectWait).cast());
+            let mut w =
+                ConnectWait { done: false, ok: false, err: None, main_loop: gl::g_main_loop_new(null_mut(), 0) };
+            let link = ssh_link_connect(
+                t,
+                Some(on_test_ask),
+                (ask as *mut AskFixture).cast(),
+                Some(on_ready),
+                (&mut w as *mut ConnectWait).cast(),
+            );
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);
             }
@@ -166,7 +181,11 @@ mod t {
     /// The same callback for the modules' own signatures
     fn done_c() -> Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)> {
         // SAFETY: the same C ABI, pointer arguments only
-        Some(unsafe { std::mem::transmute::<unsafe extern "C" fn(*mut go::GObject, *mut gi::GAsyncResult, *mut c_void), _>(on_async_done) })
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "C" fn(*mut go::GObject, *mut gi::GAsyncResult, *mut c_void), _>(
+                on_async_done,
+            )
+        })
     }
 
     fn slot_ptr(slot: &mut *mut c_void) -> *mut c_void {
@@ -329,7 +348,16 @@ mod t {
     unsafe fn open_exec(link: *mut SshLink, cmd: &CStr) -> (*mut c_void, Err) {
         unsafe {
             let mut slot: *mut c_void = null_mut();
-            ssh_link_open_channel_async(link, SSH_CHANNEL_KIND_EXEC, cmd.as_ptr(), 0, 0, null_mut(), done_c(), slot_ptr(&mut slot));
+            ssh_link_open_channel_async(
+                link,
+                SSH_CHANNEL_KIND_EXEC,
+                cmd.as_ptr(),
+                0,
+                0,
+                null_mut(),
+                done_c(),
+                slot_ptr(&mut slot),
+            );
             let r = wait_async(&mut slot);
             let mut err: Err = null_mut();
             let ch = ssh_link_open_channel_finish(link, r, (&mut err as *mut Err).cast());
@@ -362,11 +390,20 @@ mod t {
                 assert!(!ch.is_null());
                 let mut buf = [0u8; 64];
                 let mut slot: *mut c_void = null_mut();
-                gi::g_input_stream_read_all_async(input(ch), buf.as_mut_ptr().cast(), buf.len() - 1, gl::G_PRIORITY_DEFAULT,
-                                                  null_mut(), done(), slot_ptr(&mut slot));
+                gi::g_input_stream_read_all_async(
+                    input(ch),
+                    buf.as_mut_ptr().cast(),
+                    buf.len() - 1,
+                    gl::G_PRIORITY_DEFAULT,
+                    null_mut(),
+                    done(),
+                    slot_ptr(&mut slot),
+                );
                 let r = wait_async(&mut slot);
                 let mut n: usize = 0;
-                assert!(gi::g_input_stream_read_all_finish(input(ch), r.cast(), &mut n, (&mut err as *mut Err).cast()) != 0);
+                assert!(
+                    gi::g_input_stream_read_all_finish(input(ch), r.cast(), &mut n, (&mut err as *mut Err).cast()) != 0
+                );
                 go::g_object_unref(r.cast());
                 assert_no_error(err);
                 assert_eq!(CStr::from_ptr(buf.as_ptr().cast()).to_bytes(), b"hello stdout\n");
@@ -416,7 +453,10 @@ mod t {
             assert_eq!(ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &mut k), SSH_OK);
             assert_eq!(ssh_pki_export_privkey_file(k, null(), null(), null_mut(), key_plain.as_ptr()), SSH_OK);
             assert_eq!(ssh_pki_export_pubkey_file(k, key_plain_pub.as_ptr()), SSH_OK);
-            assert_eq!(ssh_pki_export_privkey_file(k, c"my-passphrase".as_ptr(), null(), null_mut(), key_enc.as_ptr()), SSH_OK);
+            assert_eq!(
+                ssh_pki_export_privkey_file(k, c"my-passphrase".as_ptr(), null(), null_mut(), key_enc.as_ptr()),
+                SSH_OK
+            );
             assert_eq!(ssh_pki_export_pubkey_file(k, key_enc_pub.as_ptr()), SSH_OK);
             ssh_link_set_test_options(c"".as_ptr(), kh.as_ptr(), 0, 0);
         }
@@ -454,7 +494,12 @@ mod t {
         let srv = ssh_test_server_start("dave", None);
         ssh_test_server_set_kbdint(&srv, Some("111111"), Some("222222"));
         let t = target(c"dave", srv.port);
-        let mut ask = AskFixture { accept_hostkey: true, secret: Some(c"111111"), secret2: Some(c"222222"), ..Default::default() };
+        let mut ask = AskFixture {
+            accept_hostkey: true,
+            secret: Some(c"111111"),
+            secret2: Some(c"222222"),
+            ..Default::default()
+        };
         let (link, ok, _) = connect_wait(&t, &mut ask);
         assert!(ok);
         assert_eq!(ask.secret_count, 2);
@@ -552,8 +597,15 @@ mod t {
             assert_no_error(err);
             let mut buf = [0u8; 32];
             let mut slot: *mut c_void = null_mut();
-            gi::g_input_stream_read_async(input(ch), buf.as_mut_ptr().cast(), buf.len(), gl::G_PRIORITY_DEFAULT, null_mut(), done(),
-                                          slot_ptr(&mut slot));
+            gi::g_input_stream_read_async(
+                input(ch),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                done(),
+                slot_ptr(&mut slot),
+            );
             let r = wait_async(&mut slot);
             let n = gi::g_input_stream_read_finish(input(ch), r.cast(), (&mut err as *mut Err).cast());
             go::g_object_unref(r.cast());
@@ -592,10 +644,24 @@ mod t {
             let mut b2 = [0u8; 16];
             let mut r1: *mut c_void = null_mut();
             let mut r2: *mut c_void = null_mut();
-            gi::g_input_stream_read_async(input(ch1), b1.as_mut_ptr().cast(), b1.len(), gl::G_PRIORITY_DEFAULT, null_mut(), done(),
-                                          slot_ptr(&mut r1));
-            gi::g_input_stream_read_async(input(ch2), b2.as_mut_ptr().cast(), b2.len(), gl::G_PRIORITY_DEFAULT, null_mut(), done(),
-                                          slot_ptr(&mut r2));
+            gi::g_input_stream_read_async(
+                input(ch1),
+                b1.as_mut_ptr().cast(),
+                b1.len(),
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                done(),
+                slot_ptr(&mut r1),
+            );
+            gi::g_input_stream_read_async(
+                input(ch2),
+                b2.as_mut_ptr().cast(),
+                b2.len(),
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                done(),
+                slot_ptr(&mut r2),
+            );
 
             ssh_test_server_drop_connection(&srv);
 
@@ -763,7 +829,8 @@ mod t {
         assert!(ok);
 
         let t2 = t.clone();
-        let r = std::thread::Builder::new().name("spawn".into()).spawn(move || spawn_worker(&t2)).unwrap().join().unwrap();
+        let r =
+            std::thread::Builder::new().name("spawn".into()).spawn(move || spawn_worker(&t2)).unwrap().join().unwrap();
         assert!(r.ok);
         assert_eq!(r.got, 1024 * 1024 + 17);
         assert!(r.same);

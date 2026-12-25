@@ -11,8 +11,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextTag, TextView, TextWindowType};
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_text::*;
 use lookin::canvas::canvas_text::CANVAS_TEXT_STYLE_COUNT;
+use lookin::canvas::canvas_text::*;
 use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {

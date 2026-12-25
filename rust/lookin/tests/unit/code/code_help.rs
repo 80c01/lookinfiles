@@ -185,7 +185,7 @@ fn help() {
     answer(HOVER, 0, 0, 4, Some(&markdown("# Adds\\ntwo *numbers*")));
     assert!(shown(&w));
     assert_eq!(card(&w), "Adds two numbers"); // the heading as a bold line of the paragraph
-    // Escape hides; a modifier does not
+                                              // Escape hides; a modifier does not
     on_key(&w, gdk::GDK_KEY_Shift_L);
     assert!(shown(&w));
     on_key(&w, gdk::GDK_KEY_Escape);

@@ -7,17 +7,17 @@
 //! (not asked); the right-click menu; a reset empties the list.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{all_of, capture_key, to, window};
-use gtk4::prelude::*;
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::{local_noon, cstr, setenv, Suite};
+use crate::support::gui::{all_of, capture_key, to, window};
+use crate::support::{cstr, local_noon, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::DeepSearchRange;
 use lookin::search::deep_search_list::*;
-use std::ffi::{c_int, c_uint};
 use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -67,7 +67,17 @@ fn world_free(w: World) {
 }
 
 fn hit(path: &str, size: u64, mtime: i64, matches: c_uint, text: Option<&str>, line: c_int) -> DeepHit {
-    DeepHit { path: cstr(path), size, mtime, matches, text: text.map(cstr), line, column: 4, length: 2, ..DeepHit::default() }
+    DeepHit {
+        path: cstr(path),
+        size,
+        mtime,
+        matches,
+        text: text.map(cstr),
+        line,
+        column: 4,
+        length: 2,
+        ..DeepHit::default()
+    }
 }
 
 fn fill(w: &World, content: bool) {

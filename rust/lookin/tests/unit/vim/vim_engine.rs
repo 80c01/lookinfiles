@@ -10,10 +10,12 @@ use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
 use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
 use lookin::vim::vim_engine_state::{clipboard_changed, register};
 use lookin::vim::vim_engine_visual::{select as engine_select, selection};
-use std::rc::Rc;
-use lookin::vim::vim_keys::{ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB};
+use lookin::vim::vim_keys::{
+    ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB,
+};
 use std::cell::RefCell;
 use std::ffi::c_int;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "vim_engine",
@@ -82,7 +84,11 @@ impl VimHost for Host {
     }
     fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
         self.ex.borrow_mut().push_str(&format!("write{} {l1}-{l2} {};", if bang { "!" } else { "" }, text_of(name)));
-        if name.is_empty() { Err(b"E140".to_vec()) } else { Ok(()) }
+        if name.is_empty() {
+            Err(b"E140".to_vec())
+        } else {
+            Ok(())
+        }
     }
     fn visible_lines(&self) -> Option<(c_int, c_int)> {
         Some((self.first, self.last))
@@ -278,7 +284,7 @@ fn ex_bar() {
     check("|xa\nxb", ":g/x/s/a/Q/ | s/x/y/<CR>", "yQ\nyb");
     check("|a\nb", ":s/a/x/|s/x/y/|2s/b/z/<CR>", "y\nz");
     check("|a\na", ":s/a/x/ | 2s/a/y/<CR>u", "a\na"); // one undo step
-    // after the answers of :s///c
+                                                      // after the answers of :s///c
     check("|aa\nb", ":s/a/x/gc | 2d<CR>yn", "xa");
     check("|aa\nb", ":s/a/x/gc | 2d<CR>yq", "xa");
     let f = fx_new("|abc");
@@ -577,10 +583,12 @@ fn cursor_offset(e: &VimEngine) -> c_int {
 }
 
 fn host_navigation() {
-    let buf = plain_buffer("int foo;
+    let buf = plain_buffer(
+        "int foo;
 foo = 1;
 bar(foo);
-");
+",
+    );
     buf.place_cursor(&buf.iter_at_line_offset(2, 5).unwrap());
     let nav = Rc::new(NavHost { log: RefCell::new(String::new()), code: std::cell::Cell::new(true) });
     let eng = engine_new(&buf, nav.clone());
@@ -593,7 +601,7 @@ bar(foo);
     feed_keys(e, "[d");
     assert_eq!(*nav.log.borrow(), "def:foo;def:foo!;def:foo;diag:next;diag:prev;");
     assert_eq!(cursor_offset(e), start); // the host moves the cursor later
-    // Not a code file: gd searches the buffer as in Vim
+                                         // Not a code file: gd searches the buffer as in Vim
     nav.code.set(false);
     nav.log.borrow_mut().clear();
     feed_keys(e, "gd");

@@ -43,9 +43,38 @@ fn changes() {
     let e = VimEngine::new(&buffer("|one two\nthree one\n\nstone\none one\nend"), None);
     type_keys(&e, "/one<CR>");
     assert_eq!(ranges(&e).len(), 5);
-    let all = ["ggx", "u", "<C-r>", "u", "jJ", "u", "ccone two one<Esc>", "yyP", "3p", "dd", "2G2dd", "u", "u", "Goone<CR>x one<Esc>", "ggOnone<Esc>",
-               "gg0<C-v>jjIone<Esc>", "u", ":%s/one/on one/<CR>", "ggdG", "u", "qqA one<Esc>jq3@q", "u", ":2,3m0<CR>", ":g/two/d<CR>", "u", "ggxGx", "ggvGd",
-               "ione", "<CR>one<Esc>", "u"];
+    let all = [
+        "ggx",
+        "u",
+        "<C-r>",
+        "u",
+        "jJ",
+        "u",
+        "ccone two one<Esc>",
+        "yyP",
+        "3p",
+        "dd",
+        "2G2dd",
+        "u",
+        "u",
+        "Goone<CR>x one<Esc>",
+        "ggOnone<Esc>",
+        "gg0<C-v>jjIone<Esc>",
+        "u",
+        ":%s/one/on one/<CR>",
+        "ggdG",
+        "u",
+        "qqA one<Esc>jq3@q",
+        "u",
+        ":2,3m0<CR>",
+        ":g/two/d<CR>",
+        "u",
+        "ggxGx",
+        "ggvGd",
+        "ione",
+        "<CR>one<Esc>",
+        "u",
+    ];
     for keys in all {
         type_keys(&e, keys);
         if engine::mode(&e) == engine::VIM_MODE_NORMAL && !keys.starts_with(":%s") {

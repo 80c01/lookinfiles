@@ -23,12 +23,8 @@ fn paintable(frames: Option<Box<AnimationFrames>>) -> Paintable {
     lookin_animation_new(frames.expect("frames")).upcast()
 }
 
-pub const SUITE: Suite = Suite {
-    name: "animation",
-    display: true,
-    cases: &[("load", load), ("play", play)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "animation", display: true, cases: &[("load", load), ("play", play)], ..Suite::BASE };
 
 /// A GIF of frames frames of 4x2, each of one colour, delay_cs each
 fn write_gif(dir: &Path, name: &str, frames: u32, loops: i32, delay_cs: u32) -> PathBuf {

@@ -5,12 +5,12 @@
 //! of another month only moves the calendar; the arrows; Clear empties the
 //! entry. Needs a display: skipped without one.
 
-use crate::support::gui::{all_of, click, first, has_label, last, to, window};
-use gtk4::prelude::*;
-use gtk4::glib;
 use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, click, first, has_label, last, to, window};
 use crate::support::{setenv, Suite};
+use gtk4::glib;
+use gtk4::prelude::*;
 use lookin::search::deep_search_date::deep_search_calendar_button;
 use std::ffi::c_int;
 

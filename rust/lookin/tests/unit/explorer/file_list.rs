@@ -12,26 +12,33 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
-use crate::support::app::{app_new, new_window, notebook, notice, notice_clear, spin, text_view, viewer_box, with_tree};
+use crate::support::app::{
+    app_new, new_window, notebook, notice, notice_clear, spin, text_view, viewer_box, with_tree,
+};
 use crate::support::display::no_display;
 use crate::support::gui::{child as nth_child, markup_text, to, tooltip, visible};
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-                               APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+    APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::file_list::{cancel_git_status_scan, files_any_expanded, on_tree_row_toggled, populate_tree,
-                                  refresh_git_status_in_place, toggle_collapse_expand_files};
-use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_scans, check_listing, cycle_sort_mode,
-                                      go_back_directory, go_forward_directory, go_history_directory,
-                                      go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
-                                      refresh_listing_with_path, reload_directory, reveal_path_in_tree,
-                                      toggle_bookmarks_view, toggle_hidden_files, toggle_remote_view};
+use lookin::explorer::file_list::{
+    cancel_git_status_scan, files_any_expanded, on_tree_row_toggled, populate_tree, refresh_git_status_in_place,
+    toggle_collapse_expand_files,
+};
+use lookin::explorer::file_list_nav::{
+    activate_selected_entry, cancel_listing_scans, check_listing, cycle_sort_mode, go_back_directory,
+    go_forward_directory, go_history_directory, go_to_parent_directory, navigate_to_path, on_row_activated,
+    refresh_listing, refresh_listing_with_path, reload_directory, reveal_path_in_tree, toggle_bookmarks_view,
+    toggle_hidden_files, toggle_remote_view,
+};
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::preview_state;
 use std::cell::{Cell, RefCell};
@@ -55,8 +62,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
     ..Suite::BASE
 };
-
-
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -214,7 +219,7 @@ fn rows_text(s: &mut String, parent: &RowObj) {
         let dir = c.is("dir");
         s.push_str(&format!(" {}{}", c.label(), if dir { "/" } else { "" }));
         if !c.badge().is_empty() {
-                        s.push_str(&format!("[{}]", markup_text(&c.badge())));
+            s.push_str(&format!("[{}]", markup_text(&c.badge())));
         }
         if is_expanded(&c) {
             s.push_str("+{");
@@ -256,7 +261,8 @@ fn selected() -> String {
 }
 
 fn expanded_text() -> String {
-    let mut keys: Vec<String> = app().expanded_paths.borrow().iter().map(|k| rel(&String::from_utf8_lossy(k))).collect();
+    let mut keys: Vec<String> =
+        app().expanded_paths.borrow().iter().map(|k| rel(&String::from_utf8_lossy(k))).collect();
     keys.sort();
     keys.iter().map(|k| format!(" {k}")).collect()
 }
@@ -295,7 +301,12 @@ fn video_tab_shown() -> String {
     let nb = app().editor_box.get().unwrap().first_child().and_downcast::<Notebook>();
     let Some(nb) = nb else { return "none".to_string() };
     let label = nb.tab_label(&nb.nth_page(nb.current_page()).unwrap()).unwrap();
-    format!("[video {} {}] of {}", to::<Label>(nth_child(&label, 1)).label(), rel(&tooltip(&label).unwrap()), nb.n_pages())
+    format!(
+        "[video {} {}] of {}",
+        to::<Label>(nth_child(&label, 1)).label(),
+        rel(&tooltip(&label).unwrap()),
+        nb.n_pages()
+    )
 }
 
 fn setup(dir: &str) {
@@ -387,7 +398,9 @@ fn listing() {
     set_expanded(&find("d/b"), true);
     set_expanded(&find("d/locked"), true);
     settle();
-    assert_rows(" a/+{ sub/ x.txt } b/+{   (empty) } locked/+{   (cannot read directory) } f.txt movie.mp4 pic.png z.zip");
+    assert_rows(
+        " a/+{ sub/ x.txt } b/+{   (empty) } locked/+{   (cannot read directory) } f.txt movie.mp4 pic.png z.zip",
+    );
     // A subfolder expanded, then its parent collapsed: both forgotten, the
     // parent's rows dropped
     set_expanded(&find("d/a/sub"), true);

@@ -77,7 +77,10 @@ fn button() {
     let child = button.child().unwrap();
     icon_button_content(&button, c"edit-delete", None);
     assert!(button.child().as_ref() == Some(&child));
-    assert_names(&child, ". GThemedIcon lookin-set-edit-delete-symbolic lookin-set-edit-delete lookin-edit-delete-symbolic");
+    assert_names(
+        &child,
+        ". GThemedIcon lookin-set-edit-delete-symbolic lookin-set-edit-delete lookin-edit-delete-symbolic",
+    );
     // Another shape: a new child with a label, then kept with its text
     icon_button_content(&button, c"folder", Some(c"Open"));
     let child = button.child().unwrap();
@@ -134,7 +137,10 @@ fn glyphs() {
     // Unknown: the last glyph ("unknown", white)
     glyph_image_update(&image, Some(b"no-such-glyph"));
     assert!(image.has_css_class("ft-white"));
-    assert_names(&image, ". GThemedIcon lookin-set-ft-default-symbolic lookin-set-ft-default lookin-ft-default-symbolic");
+    assert_names(
+        &image,
+        ". GThemedIcon lookin-set-ft-default-symbolic lookin-set-ft-default lookin-ft-default-symbolic",
+    );
     let label = glyph_label(Some(b"home"), Some(c"Home"));
     assert_eq!(label_text(label.last_child()).as_deref(), Some("Home"));
 }

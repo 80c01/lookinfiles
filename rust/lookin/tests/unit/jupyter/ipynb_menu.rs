@@ -10,7 +10,9 @@
 
 use crate::support::display::no_display;
 use crate::support::gui::{children, click, click_of, is, label_text, press, to, visible};
-use crate::support::ipynb_test_tab::{build_cells, head_of, root, set_no_focus, set_on_build, spin, tab, take_calls, view_of, IPYNB_TEST_DOC};
+use crate::support::ipynb_test_tab::{
+    build_cells, head_of, root, set_no_focus, set_on_build, spin, tab, take_calls, view_of, IPYNB_TEST_DOC,
+};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::BUTTON_SECONDARY;
 use gtk4::prelude::*;
@@ -69,7 +71,11 @@ fn entry_text(entry: &Widget, i: usize) -> String {
 /// The entries of the menu: "label|keys" each, separators as "-"
 fn entries(popover: &Popover) -> String {
     let text = |c: &Widget| {
-        if is::<Separator>(c) { "-;".to_string() } else { format!("{}|{};", entry_text(c, 0), entry_text(c, 1)) }
+        if is::<Separator>(c) {
+            "-;".to_string()
+        } else {
+            format!("{}|{};", entry_text(c, 0), entry_text(c, 1))
+        }
     };
     children(popover.child().unwrap()).iter().map(text).collect()
 }
@@ -166,7 +172,7 @@ fn cell_menu() {
     assert!(t.running.contains(key(&t, 1)));
     ipynb_run_stop(&t);
     take_calls(); // the cells marked changed
-    // The commands of ipynb_select.rs on the cell clicked
+                  // The commands of ipynb_select.rs on the cell clicked
     choose(&t, 3, "Copy Cell");
     assert_calls("status(1 cell copied,0)");
     choose(&t, 0, "Paste Cells Below");

@@ -24,8 +24,9 @@ pub const SUITE: Suite = Suite {
 
 use lookin::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 // DirSummarySort (preview/dir_summary.rs)
-use lookin::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
-                                   DIR_SUMMARY_SORT_SIZE};
+use lookin::preview::dir_summary::{
+    DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME, DIR_SUMMARY_SORT_SIZE,
+};
 
 type Ds = DirSummary;
 

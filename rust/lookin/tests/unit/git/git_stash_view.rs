@@ -5,13 +5,13 @@
 //! notice, no stash and no tag, a folder that is no repository.
 //! Needs a display and git.
 
-use crate::support::gui::{buffer_text, controllers, key_to, nth, to, window};
-use gtk4::prelude::*;
 use crate::support::app::notice;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{buffer_text, controllers, key_to, nth, to, window};
 use crate::support::{wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
 use lookin::git::git_stash_view::*;
 use std::time::Duration;

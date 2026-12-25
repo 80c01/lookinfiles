@@ -27,8 +27,9 @@ use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_sessi
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
 use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
-use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK,
-                              APP_RESPONSE_YES};
+use lookin::widgets::dialog::{
+    dismiss_top, window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, OsStr};
 use std::io::Write;
@@ -118,7 +119,13 @@ fn ask(kind: Option<&str>, prompt: &[u8]) -> Option<Vec<u8>> {
         None => cmd.env_remove("SSH_ASKPASS_PROMPT"),
     };
     // A question nobody answers (no window to ask in) is given up
-    let out = cmd.arg("5").arg(askpass).arg(OsStr::from_bytes(prompt)).stderr(std::process::Stdio::inherit()).output().ok()?;
+    let out = cmd
+        .arg("5")
+        .arg(askpass)
+        .arg(OsStr::from_bytes(prompt))
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .ok()?;
     out.status.success().then_some(out.stdout)
 }
 
@@ -130,7 +137,20 @@ fn fake_ssh(args: &[String]) -> ! {
     let master = args[1..].iter().any(|a| a == "ControlMaster=yes");
     let control = args[1..].iter().find_map(|a| a.strip_prefix("ControlPath=")).map(str::to_string);
     let sftp = n >= 4 && args[n - 1] == "sftp" && args[n - 3] == "-s";
-    ssh_log(&home, &format!("{} {}", if master { "master" } else if sftp { "sftp" } else { "command" }, host));
+    ssh_log(
+        &home,
+        &format!(
+            "{} {}",
+            if master {
+                "master"
+            } else if sftp {
+                "sftp"
+            } else {
+                "command"
+            },
+            host
+        ),
+    );
     if !master && !sftp {
         let e = std::process::Command::new("/bin/sh").arg("-c").arg(&args[n - 1]).exec();
         eprintln!("{e}");
@@ -153,7 +173,10 @@ fn fake_ssh(args: &[String]) -> ! {
             std::process::exit(255);
         }
     } else if what.starts_with("confirm") {
-        let yes = ask(Some("confirm"), b"The authenticity of host can't be established.\nAre you sure you want to continue connecting (yes/no)? ");
+        let yes = ask(
+            Some("confirm"),
+            b"The authenticity of host can't be established.\nAre you sure you want to continue connecting (yes/no)? ",
+        );
         if yes.as_deref() != Some(b"yes\n".as_slice()) {
             eprint!("Host key verification failed.\r\n");
             std::process::exit(255);
@@ -581,7 +604,10 @@ fn notice() {
     // In the background: ssh's notice shown, trimmed and made valid UTF-8
     open_master(Some(&rm));
     wait_driven(400);
-    assert_eq!(notice_now().as_deref(), Some("Warning: Permanently added the host key \u{fffd} to the list of known hosts."));
+    assert_eq!(
+        notice_now().as_deref(),
+        Some("Warning: Permanently added the host key \u{fffd} to the list of known hosts.")
+    );
     assert_eq!(seen(), "");
     close(Some(&rm));
 }

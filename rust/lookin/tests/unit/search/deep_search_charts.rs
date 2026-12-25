@@ -6,12 +6,12 @@
 //! together; Show All; a reset (the handler not called); folders not
 //! counted. Needs a display: skipped without one.
 
-use crate::support::gui::{all_of, click, key, visible, window};
-use gtk4::prelude::*;
 use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, click, key, visible, window};
 use crate::support::{local_noon, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::*;
 use std::cell::RefCell;
@@ -103,8 +103,14 @@ fn sizes() {
     let w = world_new();
     assert!(!visible(&w.show_all));
     assert!(!activate(&w.sizes, 0)); // nothing counted: no bar
-    add(&w, &[hit(0, local_noon(2024, 3, 1), false), hit(500, local_noon(2024, 3, 2), false),
-                   hit(5000, local_noon(2024, 3, 3), false)]);
+    add(
+        &w,
+        &[
+            hit(0, local_noon(2024, 3, 1), false),
+            hit(500, local_noon(2024, 3, 2), false),
+            hit(5000, local_noon(2024, 3, 3), false),
+        ],
+    );
     // Bar 2: 1k to under 10k
     assert!(activate(&w.sizes, 2));
     assert_eq!(w.seen.borrow().calls, 1);
@@ -147,8 +153,14 @@ fn dates() {
     }
     let w = world_new();
     // Days of one month: a bar a day, from the first to the last
-    add(&w, &[hit(10, local_noon(2024, 3, 1), false), hit(10, local_noon(2024, 3, 5), false),
-                   hit(10, local_noon(2020, 1, 1), true) /* a folder: not counted */]);
+    add(
+        &w,
+        &[
+            hit(10, local_noon(2024, 3, 1), false),
+            hit(10, local_noon(2024, 3, 5), false),
+            hit(10, local_noon(2020, 1, 1), true), /* a folder: not counted */
+        ],
+    );
     assert!(activate(&w.dates, 4));
     assert_eq!(w.seen.borrow().range().first_day, 20240305);
     assert_eq!(w.seen.borrow().range().last_day, 20240305);

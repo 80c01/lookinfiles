@@ -6,18 +6,18 @@
 //! preview, Left going to the group, a clean work tree, the count alone
 //! while hidden. Needs a display and git.
 
-use crate::support::gui::{controllers, key_to, nth, to, window};
-use gtk4::prelude::*;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{controllers, key_to, nth, to, window};
 use crate::support::{wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH};
+use lookin::core::app_types::App;
 use lookin::git::git_changes::*;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
-use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH};
 
 pub const SUITE: Suite = Suite { name: "git_changes", display: true, cases: &[("view", view)], ..Suite::BASE };
 

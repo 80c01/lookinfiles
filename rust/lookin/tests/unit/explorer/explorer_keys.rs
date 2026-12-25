@@ -12,20 +12,30 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
-use crate::support::app::{app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree};
+use crate::support::app::{
+    app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree,
+};
 use crate::support::display::no_display;
 use crate::support::gui::{all_of, ancestor, first, focus_in, label_text, named, nth, to, visible};
 use crate::support::{setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
-use gtk4::{glib, Entry, Label, MediaControls, MediaFile, MediaStream, Orientation, ScrolledWindow, Stack, Video, Widget, Window};
+use gtk4::{
+    glib, Entry, Label, MediaControls, MediaFile, MediaStream, Orientation, ScrolledWindow, Stack, Video, Widget,
+    Window,
+};
 use lookin::chrome::help::create_help_panel;
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED,
-                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{App, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
-                              SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
-use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN, FILE_KIND_TEXT,
-                               FILE_KIND_VIDEO};
+use lookin::core::app_events::{
+    app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED,
+    APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
+};
+use lookin::core::app_types::{
+    App, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES,
+    SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
+};
+use lookin::core::file_types::{
+    FILE_KIND_AUDIO, FILE_KIND_BINARY, FILE_KIND_IMAGE, FILE_KIND_MARKDOWN, FILE_KIND_TEXT, FILE_KIND_VIDEO,
+};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
@@ -59,7 +69,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
     ..Suite::BASE
 };
-
 
 const SHIFT: u32 = gdk::GDK_SHIFT_MASK;
 const CTRL: u32 = gdk::GDK_CONTROL_MASK;
@@ -145,7 +154,11 @@ fn root() -> String {
 }
 
 fn at(r: &str) -> String {
-    if r.is_empty() { root() } else { format!("{}/{r}", root()) }
+    if r.is_empty() {
+        root()
+    } else {
+        format!("{}/{r}", root())
+    }
 }
 
 /// The editor's open hook (a file without a tab): the file opened, as a
@@ -225,7 +238,9 @@ fn setup() {
         APP.set(Some(app));
         app.num_workspaces.set(1);
         with_tree(app);
-        tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        tree_nav_tree(app)
+            .expect("a tree")
+            .connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         let viewer = viewer_box(app);
         keep(text_view(app));
         label_page(&notebook(app), "p", "Preview");
@@ -568,11 +583,24 @@ fn view_keys() {
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
-    const DIALOG_KEYS: [c_int; 7] = [gdk::GDK_KEY_a, gdk::GDK_KEY_A, gdk::GDK_KEY_r, gdk::GDK_KEY_F2, gdk::GDK_KEY_d,
-                                     gdk::GDK_KEY_Delete, gdk::GDK_KEY_KP_Delete];
-    const DIALOGS: [&str; 7] = ["[dialog New File]", "[dialog New Folder]", "[dialog Rename File]",
-                                "[dialog Rename File]", "[dialog Delete File]", "[dialog Delete File]",
-                                "[dialog Delete File]"];
+    const DIALOG_KEYS: [c_int; 7] = [
+        gdk::GDK_KEY_a,
+        gdk::GDK_KEY_A,
+        gdk::GDK_KEY_r,
+        gdk::GDK_KEY_F2,
+        gdk::GDK_KEY_d,
+        gdk::GDK_KEY_Delete,
+        gdk::GDK_KEY_KP_Delete,
+    ];
+    const DIALOGS: [&str; 7] = [
+        "[dialog New File]",
+        "[dialog New Folder]",
+        "[dialog Rename File]",
+        "[dialog Rename File]",
+        "[dialog Delete File]",
+        "[dialog Delete File]",
+        "[dialog Delete File]",
+    ];
     for (k, d) in DIALOG_KEYS.iter().zip(DIALOGS) {
         calls_clear();
         assert!(key(*k, 0));
@@ -597,7 +625,7 @@ fn view_keys() {
     assert_eq!(base_dir(), shown);
     assert_eq!(calls(), "");
     assert!(key(gdk::GDK_KEY_r, CTRL)); // the notes' key: nothing here
-    // e: a text file in the editor; not a picture
+                                        // e: a text file in the editor; not a picture
     calls_clear();
     assert!(key(gdk::GDK_KEY_e, 0));
     assert_eq!(calls(), "[editor a.txt]");
@@ -775,7 +803,7 @@ fn preview_keys() {
     shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
     assert!(!key(gdk::GDK_KEY_p, 0));
     assert!(key(gdk::GDK_KEY_space, 0)); // taken all the same
-    // m: raw, on a renderable kind only, the preview rendered again
+                                         // m: raw, on a renderable kind only, the preview rendered again
     shows(Some("/x/b.md"), Some("b.md"), FILE_KIND_MARKDOWN);
     calls_clear();
     assert!(key(gdk::GDK_KEY_m, 0));

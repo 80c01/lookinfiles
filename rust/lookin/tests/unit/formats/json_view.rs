@@ -2,7 +2,9 @@
 
 use crate::support::preview_doc::{fold_id, Doc, Fold};
 use crate::support::Suite;
-use lookin::formats::json_view::{json_view_append, json_view_append_folded, json_view_build_tree, JsonValue, JsonViewInfo, ARRAY, OBJECT};
+use lookin::formats::json_view::{
+    json_view_append, json_view_append_folded, json_view_build_tree, JsonValue, JsonViewInfo, ARRAY, OBJECT,
+};
 use lookin::preview::preview_doc::{PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1};
 use std::ffi::c_int;
 
@@ -33,7 +35,11 @@ const JSON_VIEW_MAX_LINES: usize = 10000;
 const PREVIEW_STYLE_KEYWORD: c_int = 14;
 
 /// The result of a view: true when it worked, the info and the error kept
-fn done(result: Result<JsonViewInfo, Vec<u8>>, info: Option<&mut JsonViewInfo>, error: Option<&mut Option<String>>) -> bool {
+fn done(
+    result: Result<JsonViewInfo, Vec<u8>>,
+    info: Option<&mut JsonViewInfo>,
+    error: Option<&mut Option<String>>,
+) -> bool {
     match result {
         Ok(i) => {
             if let Some(info) = info {
@@ -66,7 +72,11 @@ fn append_folded(
 }
 
 fn build_tree(doc: &mut Doc, json: &[u8], fold: Option<&PreviewFold>, error: Option<&mut Option<String>>) -> bool {
-    done(json_view_build_tree(&mut doc.writer(), json, false, fold, None).map(|()| JsonViewInfo::default()), None, error)
+    done(
+        json_view_build_tree(&mut doc.writer(), json, false, fold, None).map(|()| JsonViewInfo::default()),
+        None,
+        error,
+    )
 }
 
 fn pretty(json: &str, info: Option<&mut JsonViewInfo>) -> String {

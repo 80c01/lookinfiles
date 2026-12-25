@@ -4,19 +4,15 @@
 //! read while hidden, a reload after a commit. Needs a display
 //! and git.
 
-use crate::support::gui::{keyboard_tooltip_at, nth, tooltip_at, window};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{keyboard_tooltip_at, nth, tooltip_at, window};
 use crate::support::Suite;
+use gtk4::prelude::*;
 use lookin::git::git_code_view::*;
 
-pub const SUITE: Suite = Suite {
-    name: "git_code_view",
-    display: true,
-    cases: &[("view", view), ("many", many)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "git_code_view", display: true, cases: &[("view", view), ("many", many)], ..Suite::BASE };
 
 fn bar_tip(bar: &gtk4::DrawingArea, x: i32) -> bool {
     tooltip_at(bar, x, 6)
@@ -94,8 +90,10 @@ fn many() {
         return;
     }
     let root = gv::repo("many");
-    const EXTS: [&str; 18] =
-        ["c", "py", "rs", "js", "go", "java", "rb", "sh", "css", "html", "lua", "php", "kt", "swift", "zig", "ts", "toml", "pl"];
+    const EXTS: [&str; 18] = [
+        "c", "py", "rs", "js", "go", "java", "rb", "sh", "css", "html", "lua", "php", "kt", "swift", "zig", "ts",
+        "toml", "pl",
+    ];
     for (i, ext) in EXTS.iter().enumerate() {
         let f = format!("f{i}.{ext}");
         gv::write(&root, &f, "x\n");

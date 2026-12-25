@@ -12,7 +12,8 @@ use lookin::core::app_events::notice_get;
 use lookin::core::app_types::App;
 use lookin::core::path_copy::{self, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
-pub const SUITE: Suite = Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");

@@ -4,12 +4,12 @@
 //! git_tab_show_history() (a file: the History filtered; outside: a notice),
 //! the cleanup. Needs a display and git.
 
-use crate::support::gui::{key, nth, window};
-use gtk4::prelude::*;
 use crate::support::app::{new_notebook, notice};
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{key, nth, window};
 use crate::support::{wait_for, Suite};
+use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
 use lookin::git::git_tab::*;
 use std::time::Duration;

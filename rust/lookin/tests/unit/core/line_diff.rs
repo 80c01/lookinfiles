@@ -1,8 +1,10 @@
 //! line_diff: per-line change marks of a text against its previous version.
 
 use crate::support::Suite;
-use lookin::core::line_diff::{self, ADDED as LINE_DIFF_ADDED, DELETED_ABOVE as LINE_DIFF_DELETED_ABOVE, DELETED_BELOW as LINE_DIFF_DELETED_BELOW,
-                              MODIFIED as LINE_DIFF_MODIFIED};
+use lookin::core::line_diff::{
+    self, ADDED as LINE_DIFF_ADDED, DELETED_ABOVE as LINE_DIFF_DELETED_ABOVE, DELETED_BELOW as LINE_DIFF_DELETED_BELOW,
+    MODIFIED as LINE_DIFF_MODIFIED,
+};
 
 pub const SUITE: Suite = Suite {
     name: "line_diff",

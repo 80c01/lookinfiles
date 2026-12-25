@@ -222,7 +222,16 @@ fn garbage() {
         for _ in 0..n {
             // Bias towards block introducers so frames get parsed
             let r = range(0, 10);
-            put_byte(&mut a, if r == 0 { 0x2C } else if r == 1 { 0x21 } else { range(0, 256) as u32 });
+            put_byte(
+                &mut a,
+                if r == 0 {
+                    0x2C
+                } else if r == 1 {
+                    0x21
+                } else {
+                    range(0, 256) as u32
+                },
+            );
         }
         let mut gif = decoder(&a).expect("a decoder");
         let mut guard = 0;

@@ -53,7 +53,8 @@ fn buffer() {
     buf.set_enable_undo(true);
     buf.set_text("int a = b;\nint c;\n");
     // Given first to last: applied last first, so the places hold
-    let edits = [edit_new(0, 4, 0, 5, Some("alpha")), edit_new(0, 8, 0, 9, Some("beta")), edit_new(1, 4, 1, 5, Some("gamma"))];
+    let edits =
+        [edit_new(0, 4, 0, 5, Some("alpha")), edit_new(0, 8, 0, 9, Some("beta")), edit_new(1, 4, 1, 5, Some("gamma"))];
     assert_eq!(code_edits_apply_buffer(&buf, &edits, true), 3);
     assert_eq!(buffer_text(&buf, true), "int alpha = beta;\nint gamma;\n");
     // One undo takes all back

@@ -9,12 +9,12 @@
 //! the groups not searchable); a call on another widget. Needs a display:
 //! skipped without one.
 
-use crate::support::gui::{all_of, ancestor, controller, find_label, key_to, label_text, next, nth, tooltip, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, ancestor, controller, find_label, key_to, label_text, next, nth, tooltip, window};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::DeepSearchRequest;
 use lookin::core::disk_scan::{DiskScan, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
@@ -202,7 +202,10 @@ fn scan() {
 
     // An extension, an age, a size group: searched below the folder
     click(stats, ".c");
-    assert_eq!(tooltip(button(stats, ".c").unwrap()).as_deref(), Some(".c\nList These Files in Deep Search (Click / Enter)"));
+    assert_eq!(
+        tooltip(button(stats, ".c").unwrap()).as_deref(),
+        Some(".c\nList These Files in Deep Search (Click / Enter)")
+    );
     assert!(button(stats, "(none)").is_none());
     assert!(has_label(stats, "(none)"));
     click(stats, "Less than a day");
@@ -287,7 +290,10 @@ fn git() {
     assert!(has_label(stats, "History (.git)"));
     assert!(button(stats, "History (.git)").is_none());
     assert!(!has_label(stats, "Submodules, nested repositories"));
-    assert_eq!(tooltip(button(stats, "Tracked").unwrap()).as_deref(), Some("Count Only the Repository Files (Tracked and Untracked)"));
+    assert_eq!(
+        tooltip(button(stats, "Tracked").unwrap()).as_deref(),
+        Some("Count Only the Repository Files (Tracked and Untracked)")
+    );
     assert_eq!(tooltip(button(stats, "Ignored").unwrap()).as_deref(), Some("Count Only the Ignored Files"));
     click(stats, "Tracked");
     click(stats, "Ignored");

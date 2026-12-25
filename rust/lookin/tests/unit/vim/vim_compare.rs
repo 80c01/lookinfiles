@@ -15,7 +15,12 @@ fn unescape(s: &str) -> (String, usize) {
     let (mut out, mut at) = (String::new(), 0);
     let mut it = s.chars();
     while let Some(c) = it.next() {
-        match if c == '\\' { it.next() } else { out.push(c); continue } {
+        match if c == '\\' {
+            it.next()
+        } else {
+            out.push(c);
+            continue;
+        } {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
             Some('c') => at = out.chars().count(),
@@ -47,8 +52,14 @@ fn play(start: &str, keys: &str) -> String {
     let cur = engine::cursor(&e).0;
     let (reg, ty) = reg_get(&e, 0).unwrap_or_default();
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
-    format!("{}\t{},{}\t{mode}\t{}\t{}", escape(&text), cur.line() + 1, cur.line_offset() + 1, ["v", "V", "b"][ty as usize],
-            escape(&String::from_utf8_lossy(&reg)))
+    format!(
+        "{}\t{},{}\t{mode}\t{}\t{}",
+        escape(&text),
+        cur.line() + 1,
+        cur.line_offset() + 1,
+        ["v", "V", "b"][ty as usize],
+        escape(&String::from_utf8_lossy(&reg))
+    )
 }
 
 fn cases() {
@@ -57,7 +68,9 @@ fn cases() {
     let (mut played, mut wrong) = (0, 0);
     for line in file.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let mut fields = line.splitn(3, '\t');
-        let (Some(start), Some(keys), Some(expected)) = (fields.next(), fields.next(), fields.next()) else { panic!("bad case: {line}") };
+        let (Some(start), Some(keys), Some(expected)) = (fields.next(), fields.next(), fields.next()) else {
+            panic!("bad case: {line}")
+        };
         let got = play(start, keys);
         played += 1;
         if got != expected {

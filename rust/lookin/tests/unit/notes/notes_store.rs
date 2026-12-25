@@ -108,9 +108,23 @@ fn save_load() {
     let trash = trash_dir(&mgr);
     write_file(Path::new(&trash), "old.md", "old");
     let old_path = Path::new(&trash).join("old.md");
-    mgr.trash.push(TrashNoteItem::new(b"old.md", b"Old", old_path.to_str().unwrap().as_bytes(), b"Beta", 42, NOTE_TYPE_MARKDOWN));
+    mgr.trash.push(TrashNoteItem::new(
+        b"old.md",
+        b"Old",
+        old_path.to_str().unwrap().as_bytes(),
+        b"Beta",
+        42,
+        NOTE_TYPE_MARKDOWN,
+    ));
     let gone_path = Path::new(&trash).join("gone.txt");
-    mgr.trash.push(TrashNoteItem::new(b"gone.txt", b"Gone", gone_path.to_str().unwrap().as_bytes(), b"Beta", 43, NOTE_TYPE_TEXT));
+    mgr.trash.push(TrashNoteItem::new(
+        b"gone.txt",
+        b"Gone",
+        gone_path.to_str().unwrap().as_bytes(),
+        b"Beta",
+        43,
+        NOTE_TYPE_TEXT,
+    ));
     assert!(notes_store_save(&mgr).is_ok());
     drop(mgr);
 

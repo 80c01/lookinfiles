@@ -7,18 +7,18 @@
 //! Keys go to the key controllers as GTK would send them. Needs a display:
 //! skipped without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{all_of, capture_key, first, label_text, next, parent, to, visible, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
+use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, capture_key, first, label_text, next, parent, to, visible, window};
 use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::code::code_outline_tree::*;
-use std::rc::Rc;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "outline_pane",
@@ -77,7 +77,14 @@ fn callbacks(sh: &Rc<Shared>) -> OutlinePaneCallbacks {
     }
 }
 
-fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> CodeOutlineEntry {
+fn entry_new(
+    name: &str,
+    detail: Option<&str>,
+    container: Option<&str>,
+    kind: c_int,
+    line: c_int,
+    column: c_int,
+) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
 
@@ -109,8 +116,13 @@ fn world() -> World {
     let (s1, s2) = (shared.clone(), shared.clone());
     let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     outer.set_size_request(600, 400);
-    let (pane, paned) = OutlinePane::new(&gtk4::TextView::new(), move || s1.width.get(), move |w| s2.width.set(w),
-                                         "Loading", callbacks(&shared));
+    let (pane, paned) = OutlinePane::new(
+        &gtk4::TextView::new(),
+        move || s1.width.get(),
+        move |w| s2.width.set(w),
+        "Loading",
+        callbacks(&shared),
+    );
     outer.append(&paned);
     let host = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     outer.append(&host);
@@ -179,7 +191,11 @@ fn bar_prompt(w: &World) -> String {
 
 fn bar_echo(w: &World) -> String {
     let echo = next(first(bar(w)));
-    if echo.get_visible() { label_text(echo) } else { String::new() }
+    if echo.get_visible() {
+        label_text(echo)
+    } else {
+        String::new()
+    }
 }
 
 fn type_in_bar(w: &World, text: &str) {

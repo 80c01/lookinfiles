@@ -59,8 +59,8 @@ mod t {
     const SSH_ARGV_TTY: c_int = 1 << 0;
     const SSH_ARGV_NO_MUX: c_int = 1 << 2;
     // GSubprocessFlags (gio/gioenums.h)
-    const PIPES: gi::GSubprocessFlags = gi::G_SUBPROCESS_FLAGS_STDIN_PIPE | gi::G_SUBPROCESS_FLAGS_STDOUT_PIPE
-        | gi::G_SUBPROCESS_FLAGS_STDERR_PIPE;
+    const PIPES: gi::GSubprocessFlags =
+        gi::G_SUBPROCESS_FLAGS_STDIN_PIPE | gi::G_SUBPROCESS_FLAGS_STDOUT_PIPE | gi::G_SUBPROCESS_FLAGS_STDERR_PIPE;
 
     /// The relay program: a script running this binary for this suite
     static SELF_EXE: OnceLock<String> = OnceLock::new();
@@ -145,8 +145,13 @@ mod t {
         // SAFETY: t, ask and w live through the loop
         unsafe {
             let mut w = ConnectWait { done: false, ok: false, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect(t, Some(on_ask), (&mut ask as *mut AskCtx).cast(), Some(on_ready),
-                                        (&mut w as *mut ConnectWait).cast());
+            let link = ssh_link_connect(
+                t,
+                Some(on_ask),
+                (&mut ask as *mut AskCtx).cast(),
+                Some(on_ready),
+                (&mut w as *mut ConnectWait).cast(),
+            );
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);
             }
@@ -350,7 +355,11 @@ mod t {
 
     /// Connect, send text, read the reply line; the connection and its
     /// reader kept when asked
-    unsafe fn raw_handshake(port: u16, text: &str, keep: bool) -> (Option<String>, *mut gi::GSocketConnection, *mut gi::GDataInputStream) {
+    unsafe fn raw_handshake(
+        port: u16,
+        text: &str,
+        keep: bool,
+    ) -> (Option<String>, *mut gi::GSocketConnection, *mut gi::GDataInputStream) {
         unsafe {
             let client = gi::g_socket_client_new();
             gi::g_socket_client_set_enable_proxy(client, 0);
@@ -358,7 +367,16 @@ mod t {
             go::g_object_unref(client.cast());
             assert!(!conn.is_null());
             let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, text.as_ptr().cast_mut().cast(), text.len(), null_mut(), null_mut(), null_mut()) != 0);
+            assert!(
+                gi::g_output_stream_write_all(
+                    out,
+                    text.as_ptr().cast_mut().cast(),
+                    text.len(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut()
+                ) != 0
+            );
             let input = gi::g_data_input_stream_new(gi::g_io_stream_get_input_stream(conn.cast()));
             gi::g_data_input_stream_set_newline_type(input, gi::G_DATA_STREAM_NEWLINE_TYPE_LF);
             let line = owned(gi::g_data_input_stream_read_line(input, null_mut(), null_mut(), null_mut()).cast());
@@ -428,7 +446,18 @@ mod t {
 
     unsafe fn read_all(input: *mut gi::GInputStream, buf: &mut [u8]) -> usize {
         let mut got: usize = 0;
-        unsafe { assert!(gi::g_input_stream_read_all(input, buf.as_mut_ptr().cast(), buf.len(), &mut got, null_mut(), null_mut()) != 0) };
+        unsafe {
+            assert!(
+                gi::g_input_stream_read_all(
+                    input,
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    &mut got,
+                    null_mut(),
+                    null_mut()
+                ) != 0
+            )
+        };
         got
     }
 
@@ -467,7 +496,16 @@ mod t {
             wframe[5..7].copy_from_slice(&40u16.to_be_bytes());
             wframe[7..9].copy_from_slice(&120u16.to_be_bytes());
             let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, wframe.as_ptr().cast_mut().cast(), wframe.len(), null_mut(), null_mut(), null_mut()) != 0);
+            assert!(
+                gi::g_output_stream_write_all(
+                    out,
+                    wframe.as_ptr().cast_mut().cast(),
+                    wframe.len(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut()
+                ) != 0
+            );
 
             // Read 'O' frame with "resize:120x40\n"
             assert_eq!(read_o_frame(input.cast()), b"resize:120x40\n");
@@ -845,19 +883,46 @@ mod t {
                 fr.handshake.push('\n');
             }
             let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, reply.as_ptr().cast_mut().cast(), reply.len(), null_mut(), null_mut(), null_mut()) != 0);
+            assert!(
+                gi::g_output_stream_write_all(
+                    out,
+                    reply.as_ptr().cast_mut().cast(),
+                    reply.len(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut()
+                ) != 0
+            );
             if reply.starts_with("OK") {
                 loop {
                     let mut hdr = [0u8; 5];
                     let mut body = vec![0u8; 65536];
                     let mut got: usize = 0;
-                    if gi::g_input_stream_read_all(input.cast(), hdr.as_mut_ptr().cast(), 5, &mut got, null_mut(), null_mut()) == 0 || got < 5 {
+                    if gi::g_input_stream_read_all(
+                        input.cast(),
+                        hdr.as_mut_ptr().cast(),
+                        5,
+                        &mut got,
+                        null_mut(),
+                        null_mut(),
+                    ) == 0
+                        || got < 5
+                    {
                         break;
                     }
                     let len = read_be32(&hdr[1..]) as usize;
                     assert!(len <= body.len());
-                    assert!(gi::g_input_stream_read_all(input.cast(), body.as_mut_ptr().cast(), len, &mut got, null_mut(), null_mut()) != 0
-                        && got == len);
+                    assert!(
+                        gi::g_input_stream_read_all(
+                            input.cast(),
+                            body.as_mut_ptr().cast(),
+                            len,
+                            &mut got,
+                            null_mut(),
+                            null_mut()
+                        ) != 0
+                            && got == len
+                    );
                     if hdr[0] == b'E' {
                         break;
                     }
@@ -865,7 +930,14 @@ mod t {
                         fr.input.extend_from_slice(&body[..len]);
                     }
                 }
-                gi::g_output_stream_write_all(out, frames.as_ptr().cast_mut().cast(), frames.len(), null_mut(), null_mut(), null_mut());
+                gi::g_output_stream_write_all(
+                    out,
+                    frames.as_ptr().cast_mut().cast(),
+                    frames.len(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                );
             }
             go::g_object_unref(input.cast());
             gi::g_io_stream_close(conn.cast(), null_mut(), null_mut());
@@ -892,7 +964,12 @@ mod t {
             assert!(!p.is_null());
             let th = if port_text.is_none() {
                 let (l, r, fr) = (Listener(listener), reply.to_owned(), frames.to_vec());
-                Some(std::thread::Builder::new().name("fake-instance".into()).spawn(move || fake_instance_thread(l, r, fr)).unwrap())
+                Some(
+                    std::thread::Builder::new()
+                        .name("fake-instance".into())
+                        .spawn(move || fake_instance_thread(l, r, fr))
+                        .unwrap(),
+                )
             } else {
                 None
             };
@@ -927,8 +1004,10 @@ mod t {
     /// text (ticket stripped, command escaped), input, output, a negative
     /// exit status, an oversized frame, a refusal, a bad port
     pub fn helper_fake_instance() {
-        let frames: &[u8] = &[b'O', 0, 0, 0, 3, b'o', b'u', b't', b'R', 0, 0, 0, 3, b'e', b'r', b'r', b'X', 0, 0, 0, 4, 0xff, 0xff,
-                              0xff, 0xff];
+        let frames: &[u8] = &[
+            b'O', 0, 0, 0, 3, b'o', b'u', b't', b'R', 0, 0, 0, 3, b'e', b'r', b'r', b'X', 0, 0, 0, 4, 0xff, 0xff, 0xff,
+            0xff,
+        ];
         let ticket = write_helper_ticket("  tk \n");
         let (status, out, err, fi) = run_helper_fake(None, "OK\n", frames);
         assert_eq!(status, 255);

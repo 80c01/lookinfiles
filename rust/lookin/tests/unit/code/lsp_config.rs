@@ -2,8 +2,12 @@
 //! the command lines for a remote machine and their launch script.
 
 use crate::support::{tmp_dir, Suite};
-use lookin::code::code_symbol::{LANG_C, LANG_CPP, LANG_GO, LANG_JS, LANG_LATEX, LANG_MAKE, LANG_NONE, LANG_PYTHON, LANG_RUST};
-use lookin::code::lsp_config::{lsp_config_command, lsp_config_command_lines, lsp_config_key, lsp_config_launch_script};
+use lookin::code::code_symbol::{
+    LANG_C, LANG_CPP, LANG_GO, LANG_JS, LANG_LATEX, LANG_MAKE, LANG_NONE, LANG_PYTHON, LANG_RUST,
+};
+use lookin::code::lsp_config::{
+    lsp_config_command, lsp_config_command_lines, lsp_config_key, lsp_config_launch_script,
+};
 use std::ffi::c_int;
 use std::path::Path;
 

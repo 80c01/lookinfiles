@@ -113,8 +113,10 @@ fn copy_readable() {
     let script = format!("cd '{b}/src/.git' && find . -type f -print0 | tar --format=ustar -cf - --null -T -");
     let gitdir = base.join("copy").join(".git");
     let mut files: c_uint = 0;
-    let p = gio::Subprocess::newv(&[std::ffi::OsStr::new("sh"), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&script)],
-                                  gio::SubprocessFlags::STDOUT_PIPE);
+    let p = gio::Subprocess::newv(
+        &[std::ffi::OsStr::new("sh"), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&script)],
+        gio::SubprocessFlags::STDOUT_PIPE,
+    );
     assert!(p.is_ok());
     let p = p.unwrap();
     let mut err = None;

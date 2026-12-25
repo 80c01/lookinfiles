@@ -27,7 +27,13 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn rules(show_terminal: c_int, show_preview: c_int, terminal_below: c_int, explorer_frac: f64, show_tagbar: c_int) -> AutoRules {
+fn rules(
+    show_terminal: c_int,
+    show_preview: c_int,
+    terminal_below: c_int,
+    explorer_frac: f64,
+    show_tagbar: c_int,
+) -> AutoRules {
     AutoRules { show_terminal, show_preview, terminal_below, explorer_frac, show_tagbar }
 }
 
@@ -192,7 +198,10 @@ fn summary() {
     l.editor_dedicated = 1;
     assert_eq!(summary_of(&l), "Explorer · Preview · Editor Panel · Terminal (2 terminals, beside)");
     l.editor_splits = c("H:0.500([0],[t,t])");
-    assert_eq!(summary_of(&l), "Explorer · Preview · Editor Panel (2 panes, 2 terminals) · Terminal (2 terminals, beside)");
+    assert_eq!(
+        summary_of(&l),
+        "Explorer · Preview · Editor Panel (2 panes, 2 terminals) · Terminal (2 terminals, beside)"
+    );
 }
 
 fn write(kf: &KeyFile, group: &CStr, l: &SavedLayout) {

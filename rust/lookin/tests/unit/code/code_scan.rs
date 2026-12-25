@@ -158,85 +158,301 @@ fn has_word() {
 }
 
 fn c_functions() {
-    assert_scan(concat!("static int add(int a, int b) {\n    return a + b;\n}\n", "void run(void);\n", "gboolean\n", "gnu_style (const char *s)\n", "{\n  if (s) { return TRUE; }\n  return FALSE;\n}\n"), CODE_LANG_C, "function:add@1 function:run@4! function:gnu_style@6");
+    assert_scan(
+        concat!(
+            "static int add(int a, int b) {\n    return a + b;\n}\n",
+            "void run(void);\n",
+            "gboolean\n",
+            "gnu_style (const char *s)\n",
+            "{\n  if (s) { return TRUE; }\n  return FALSE;\n}\n"
+        ),
+        CODE_LANG_C,
+        "function:add@1 function:run@4! function:gnu_style@6",
+    );
     // Attributes and macros after the parameters, macro calls before
-    assert_scan(concat!("void log_msg(const char* fmt, ...) G_GNUC_PRINTF(1, 2);\n", "G_DEFINE_TYPE (Foo, foo, G_TYPE_OBJECT)\n", "static void foo_init (Foo *self) { }\n", "static gchar* name_of(int x) __attribute__((unused));\n"), CODE_LANG_C, "function:log_msg@1! function:foo_init@3 function:name_of@4!");
+    assert_scan(
+        concat!(
+            "void log_msg(const char* fmt, ...) G_GNUC_PRINTF(1, 2);\n",
+            "G_DEFINE_TYPE (Foo, foo, G_TYPE_OBJECT)\n",
+            "static void foo_init (Foo *self) { }\n",
+            "static gchar* name_of(int x) __attribute__((unused));\n"
+        ),
+        CODE_LANG_C,
+        "function:log_msg@1! function:foo_init@3 function:name_of@4!",
+    );
     // Function pointers
-    assert_scan(concat!("static void (*handler)(int sig);\n", "typedef gboolean (*FilterFunc)(gpointer item);\n"), CODE_LANG_C, "variable:handler@1 type:FilterFunc@2");
+    assert_scan(
+        concat!("static void (*handler)(int sig);\n", "typedef gboolean (*FilterFunc)(gpointer item);\n"),
+        CODE_LANG_C,
+        "variable:handler@1 type:FilterFunc@2",
+    );
 }
 
 fn c_types() {
-    assert_scan(concat!("typedef struct {\n    gchar* path;\n    gint line, column;\n    void (*free_fn)(gpointer);\n", "    unsigned flags : 3;\n} JumpItem;\n"), CODE_LANG_C, "field:path@2 field:line@3 field:column@3 field:free_fn@4 field:flags@5 type:JumpItem@6");
-    assert_scan(concat!("struct node {\n  struct node* next;\n  union { int i; float f; };\n};\n", "struct node;\nstruct node* make_node(void);\n"), CODE_LANG_C, "type:node@1 field:next@2 field:i@3 field:f@3 type:node@5! function:make_node@6!");
-    assert_scan(concat!("typedef enum {\n    MODE_A = 0,\n    MODE_B, /* comment */\n    MODE_C\n} Mode;\n", "enum color { RED = 1 << 0, GREEN };\n"), CODE_LANG_C, concat!("constant:MODE_A@2 constant:MODE_B@3 constant:MODE_C@4 type:Mode@5 type:color@6 ", "constant:RED@6 constant:GREEN@6"));
-    assert_scan("typedef struct _Foo Foo;\ntypedef unsigned long Size, *SizePtr;\n", CODE_LANG_C, "type:Foo@1 type:Size@2 type:SizePtr@2");
+    assert_scan(
+        concat!(
+            "typedef struct {\n    gchar* path;\n    gint line, column;\n    void (*free_fn)(gpointer);\n",
+            "    unsigned flags : 3;\n} JumpItem;\n"
+        ),
+        CODE_LANG_C,
+        "field:path@2 field:line@3 field:column@3 field:free_fn@4 field:flags@5 type:JumpItem@6",
+    );
+    assert_scan(
+        concat!(
+            "struct node {\n  struct node* next;\n  union { int i; float f; };\n};\n",
+            "struct node;\nstruct node* make_node(void);\n"
+        ),
+        CODE_LANG_C,
+        "type:node@1 field:next@2 field:i@3 field:f@3 type:node@5! function:make_node@6!",
+    );
+    assert_scan(
+        concat!(
+            "typedef enum {\n    MODE_A = 0,\n    MODE_B, /* comment */\n    MODE_C\n} Mode;\n",
+            "enum color { RED = 1 << 0, GREEN };\n"
+        ),
+        CODE_LANG_C,
+        concat!(
+            "constant:MODE_A@2 constant:MODE_B@3 constant:MODE_C@4 type:Mode@5 type:color@6 ",
+            "constant:RED@6 constant:GREEN@6"
+        ),
+    );
+    assert_scan(
+        "typedef struct _Foo Foo;\ntypedef unsigned long Size, *SizePtr;\n",
+        CODE_LANG_C,
+        "type:Foo@1 type:Size@2 type:SizePtr@2",
+    );
 }
 
 fn c_variables_and_macros() {
-    assert_scan(concat!("#include <stdio.h>\n#define MAX_LEN 64\n#  define SQUARE(x) ((x) * (x))\n", "static const char* const NAMES[] = {\n    \"a\", \"b\",\n};\n", "extern int verbose;\nint count = 0, *ptr, table[4];\n"), CODE_LANG_C, concat!("macro:MAX_LEN@2 macro:SQUARE@3 variable:NAMES@4 variable:verbose@7! ", "variable:count@8 variable:ptr@8 variable:table@8"));
+    assert_scan(
+        concat!(
+            "#include <stdio.h>\n#define MAX_LEN 64\n#  define SQUARE(x) ((x) * (x))\n",
+            "static const char* const NAMES[] = {\n    \"a\", \"b\",\n};\n",
+            "extern int verbose;\nint count = 0, *ptr, table[4];\n"
+        ),
+        CODE_LANG_C,
+        concat!(
+            "macro:MAX_LEN@2 macro:SQUARE@3 variable:NAMES@4 variable:verbose@7! ",
+            "variable:count@8 variable:ptr@8 variable:table@8"
+        ),
+    );
     // Multi-line macro, strings and comments with braces
-    assert_scan(concat!("#define BLOCK(x) do { \\\n  foo(x); \\\n} while (0)\n", "const char* s = \"{ not a block\";\n/* } */ // {\nint after;\n"), CODE_LANG_C, "macro:BLOCK@1 variable:s@4 variable:after@6");
+    assert_scan(
+        concat!(
+            "#define BLOCK(x) do { \\\n  foo(x); \\\n} while (0)\n",
+            "const char* s = \"{ not a block\";\n/* } */ // {\nint after;\n"
+        ),
+        CODE_LANG_C,
+        "macro:BLOCK@1 variable:s@4 variable:after@6",
+    );
 }
 
 fn c_preprocessor_branches() {
     // Only the first branch is read: braces stay balanced
-    assert_scan("#ifdef A\nvoid f(int a) {\n#else\nvoid f(void) {\n#endif\n}\nint g(void) { return 1; }\n", CODE_LANG_C, "function:f@2 function:g@7");
-    assert_scan("#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid api(void);\n#ifdef __cplusplus\n}\n#endif\n", CODE_LANG_C, "function:api@4!");
+    assert_scan(
+        "#ifdef A\nvoid f(int a) {\n#else\nvoid f(void) {\n#endif\n}\nint g(void) { return 1; }\n",
+        CODE_LANG_C,
+        "function:f@2 function:g@7",
+    );
+    assert_scan(
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid api(void);\n#ifdef __cplusplus\n}\n#endif\n",
+        CODE_LANG_C,
+        "function:api@4!",
+    );
     assert_scan("G_BEGIN_DECLS\ntypedef struct _Bar Bar;\nG_END_DECLS\n", CODE_LANG_C, "type:Bar@2");
 }
 
 fn c_locals_skipped() {
-    assert_scan("int f(void) {\n  int local = 1;\n  struct { int x; } s;\n  return local;\n}\nint g;\n", CODE_LANG_C, "function:f@1 variable:g@6");
+    assert_scan(
+        "int f(void) {\n  int local = 1;\n  struct { int x; } s;\n  return local;\n}\nint g;\n",
+        CODE_LANG_C,
+        "function:f@1 variable:g@6",
+    );
 }
 
 fn c_family_details() {
-    assert_scan("#if A\nint first;\n#else\n#if B\n#endif\nint skipped;\n#endif\nint after;\n", CODE_LANG_C, "variable:first@2 variable:after@8");
-    assert_scan("string v = @\"a \"\" b\n} int notme; \";\nint after;\n", CODE_LANG_CSHARP, "variable:v@1 variable:after@3");
-    assert_scan("String b = \"\"\"\n  { int notme; \\\"\"\" \"\"\";\nint after;\n", CODE_LANG_JAVA, "variable:b@1 variable:after@3");
-    assert_scan("auto r = R\"d(text )x\" ; int hidden; )d\";\nint after;\n", CODE_LANG_CPP, "variable:r@1 variable:after@2");
+    assert_scan(
+        "#if A\nint first;\n#else\n#if B\n#endif\nint skipped;\n#endif\nint after;\n",
+        CODE_LANG_C,
+        "variable:first@2 variable:after@8",
+    );
+    assert_scan(
+        "string v = @\"a \"\" b\n} int notme; \";\nint after;\n",
+        CODE_LANG_CSHARP,
+        "variable:v@1 variable:after@3",
+    );
+    assert_scan(
+        "String b = \"\"\"\n  { int notme; \\\"\"\" \"\"\";\nint after;\n",
+        CODE_LANG_JAVA,
+        "variable:b@1 variable:after@3",
+    );
+    assert_scan(
+        "auto r = R\"d(text )x\" ; int hidden; )d\";\nint after;\n",
+        CODE_LANG_CPP,
+        "variable:r@1 variable:after@2",
+    );
     assert_scan("bool lt = a <= b, ok;\nint x = c < d;\n", CODE_LANG_CPP, "variable:lt@1 variable:ok@1 variable:x@2");
-    assert_scan("class W {\npublic slots:\n  void on();\nprivate:\n  unsigned a : WIDTH;\n  int b : 2, c : 3;\n};\n", CODE_LANG_CPP, "class:W@1 method:on@3! field:a@5 field:b@6 field:c@6");
-    assert_scan("struct S { int (*ops[4])(void); } s1, *s2;\ntypedef enum { ONE } Num, *PNum;\nenum class M : int { A };\n", CODE_LANG_CPP, "type:S@1 field:ops@1 variable:s1@1 variable:s2@1 constant:ONE@2 type:Num@2 type:PNum@2 type:M@3 constant:A@3");
+    assert_scan(
+        "class W {\npublic slots:\n  void on();\nprivate:\n  unsigned a : WIDTH;\n  int b : 2, c : 3;\n};\n",
+        CODE_LANG_CPP,
+        "class:W@1 method:on@3! field:a@5 field:b@6 field:c@6",
+    );
+    assert_scan(
+        "struct S { int (*ops[4])(void); } s1, *s2;\ntypedef enum { ONE } Num, *PNum;\nenum class M : int { A };\n",
+        CODE_LANG_CPP,
+        "type:S@1 field:ops@1 variable:s1@1 variable:s2@1 constant:ONE@2 type:Num@2 type:PNum@2 type:M@3 constant:A@3",
+    );
 }
 
 fn cpp() {
-    assert_scan(concat!("namespace app {\nclass Widget : public Base {\npublic:\n  Widget(int w);\n", "  int width() const { return w_; }\nprivate:\n  int w_ = 0;\n  std::map<int, int> cache_;\n};\n", "Widget::Widget(int w) : Base(w), w_(w) {}\n", "template <typename T> T max_of(T a, T b) { return a > b ? a : b; }\n", "enum class Color : int { Red, Green };\nusing Id = unsigned;\n}\n"), CODE_LANG_CPP, concat!("module:app@1 class:Widget@2 method:Widget@4! method:width@5 field:w_@7 field:cache_@8 ", "method:Widget@10 function:max_of@11 type:Color@12 constant:Red@12 constant:Green@12 ", "type:Id@13"));
-    assert_scan("int n = 1'000'000;\nconst char* raw = R\"x(a { b)x\";\nint after;\n", CODE_LANG_CPP, "variable:n@1 variable:raw@2 variable:after@3");
+    assert_scan(
+        concat!(
+            "namespace app {\nclass Widget : public Base {\npublic:\n  Widget(int w);\n",
+            "  int width() const { return w_; }\nprivate:\n  int w_ = 0;\n  std::map<int, int> cache_;\n};\n",
+            "Widget::Widget(int w) : Base(w), w_(w) {}\n",
+            "template <typename T> T max_of(T a, T b) { return a > b ? a : b; }\n",
+            "enum class Color : int { Red, Green };\nusing Id = unsigned;\n}\n"
+        ),
+        CODE_LANG_CPP,
+        concat!(
+            "module:app@1 class:Widget@2 method:Widget@4! method:width@5 field:w_@7 field:cache_@8 ",
+            "method:Widget@10 function:max_of@11 type:Color@12 constant:Red@12 constant:Green@12 ",
+            "type:Id@13"
+        ),
+    );
+    assert_scan(
+        "int n = 1'000'000;\nconst char* raw = R\"x(a { b)x\";\nint after;\n",
+        CODE_LANG_CPP,
+        "variable:n@1 variable:raw@2 variable:after@3",
+    );
 }
 
 fn java_csharp() {
-    assert_scan(concat!("package a.b;\nimport java.util.*;\n@Entity\npublic class Shop<T> extends Base implements Api {\n", "  private final Map<String, Integer> stock = new HashMap<>();\n", "  @Override\n  public String name() { return \"x\"; }\n", "  enum Size { SMALL(1), LARGE(2); int v; Size(int v) { this.v = v; } }\n", "  interface Listener { void changed(int n); }\n}\n"), CODE_LANG_JAVA, concat!("class:Shop@4 field:stock@5 method:name@7 type:Size@8 constant:SMALL@8 constant:LARGE@8 ", "field:v@8 method:Size@8 class:Listener@9 method:changed@9!"));
-    assert_scan(concat!("using System;\nnamespace App.Core;\n[Serializable]\npublic partial class Cart {\n", "  public int Count { get; set; }\n  public void Add(Item i) { }\n}\n"), CODE_LANG_CSHARP, "module:Core@2 class:Cart@4 field:Count@5 method:Add@6");
+    assert_scan(
+        concat!(
+            "package a.b;\nimport java.util.*;\n@Entity\npublic class Shop<T> extends Base implements Api {\n",
+            "  private final Map<String, Integer> stock = new HashMap<>();\n",
+            "  @Override\n  public String name() { return \"x\"; }\n",
+            "  enum Size { SMALL(1), LARGE(2); int v; Size(int v) { this.v = v; } }\n",
+            "  interface Listener { void changed(int n); }\n}\n"
+        ),
+        CODE_LANG_JAVA,
+        concat!(
+            "class:Shop@4 field:stock@5 method:name@7 type:Size@8 constant:SMALL@8 constant:LARGE@8 ",
+            "field:v@8 method:Size@8 class:Listener@9 method:changed@9!"
+        ),
+    );
+    assert_scan(
+        concat!(
+            "using System;\nnamespace App.Core;\n[Serializable]\npublic partial class Cart {\n",
+            "  public int Count { get; set; }\n  public void Add(Item i) { }\n}\n"
+        ),
+        CODE_LANG_CSHARP,
+        "module:Core@2 class:Cart@4 field:Count@5 method:Add@6",
+    );
 }
 
 fn python() {
-    assert_scan(concat!("import os\nMAX = 3\nclass Shop:\n    \"\"\"Docs.\n    def fake(): pass\n    \"\"\"\n", "    def __init__(self):\n        self.items = []\n\n    async def load(self): pass\n", "def main(argv: list) -> int:\n    total: int = 0\n    return total\n"), CODE_LANG_PYTHON, "variable:MAX@2 class:Shop@3 method:__init__@7 field:items@8 method:load@10 function:main@11");
+    assert_scan(
+        concat!(
+            "import os\nMAX = 3\nclass Shop:\n    \"\"\"Docs.\n    def fake(): pass\n    \"\"\"\n",
+            "    def __init__(self):\n        self.items = []\n\n    async def load(self): pass\n",
+            "def main(argv: list) -> int:\n    total: int = 0\n    return total\n"
+        ),
+        CODE_LANG_PYTHON,
+        "variable:MAX@2 class:Shop@3 method:__init__@7 field:items@8 method:load@10 function:main@11",
+    );
 }
 
 fn shell() {
-    assert_scan(concat!("#!/bin/sh\n# helper() {\nhelper() {\n  local dir=\"$1\"\n}\nfunction clean_up {\n", "  :\n}\nexport PATH=\"$HOME/bin:$PATH\"\nCOUNT+=1\nif [ \"$a\" = b ]; then :; fi\n"), CODE_LANG_SHELL, "function:helper@3 variable:dir@4 function:clean_up@6 variable:PATH@9 variable:COUNT@10");
+    assert_scan(
+        concat!(
+            "#!/bin/sh\n# helper() {\nhelper() {\n  local dir=\"$1\"\n}\nfunction clean_up {\n",
+            "  :\n}\nexport PATH=\"$HOME/bin:$PATH\"\nCOUNT+=1\nif [ \"$a\" = b ]; then :; fi\n"
+        ),
+        CODE_LANG_SHELL,
+        "function:helper@3 variable:dir@4 function:clean_up@6 variable:PATH@9 variable:COUNT@10",
+    );
 }
 
 fn js() {
-    assert_scan(concat!("// function fake() {}\n/* class Fake {}\n*/\nexport async function load(url) {\n", "  const res = await fetch(url);\n}\nexport default class Store {\n", "  static create(opts) {\n    if (opts) { }\n  }\n}\n", "export interface Item { id: number }\ntype Id = string;\nlet count = 0;\n"), CODE_LANG_JS, concat!("function:load@4 variable:res@5 class:Store@7 method:create@8 type:Item@12 type:Id@13 ", "variable:count@14"));
+    assert_scan(
+        concat!(
+            "// function fake() {}\n/* class Fake {}\n*/\nexport async function load(url) {\n",
+            "  const res = await fetch(url);\n}\nexport default class Store {\n",
+            "  static create(opts) {\n    if (opts) { }\n  }\n}\n",
+            "export interface Item { id: number }\ntype Id = string;\nlet count = 0;\n"
+        ),
+        CODE_LANG_JS,
+        concat!(
+            "function:load@4 variable:res@5 class:Store@7 method:create@8 type:Item@12 type:Id@13 ",
+            "variable:count@14"
+        ),
+    );
 }
 
 fn go() {
-    assert_scan(concat!("package main\n\nconst (\n\tA = iota\n\tB\n)\n\ntype Point struct {\n\tX, Y int\n\tlabel string\n}\n", "type Shape interface {\n\tArea() float64\n}\n", "func (p *Point) Move(dx int) {}\nfunc main() {\n\tx := 1\n}\nvar debug = false\n"), CODE_LANG_GO, concat!("constant:A@4 constant:B@5 type:Point@8 field:X@9 field:label@10 type:Shape@12 ", "method:Area@13! method:Move@15 function:main@16 variable:debug@19"));
+    assert_scan(
+        concat!(
+            "package main\n\nconst (\n\tA = iota\n\tB\n)\n\ntype Point struct {\n\tX, Y int\n\tlabel string\n}\n",
+            "type Shape interface {\n\tArea() float64\n}\n",
+            "func (p *Point) Move(dx int) {}\nfunc main() {\n\tx := 1\n}\nvar debug = false\n"
+        ),
+        CODE_LANG_GO,
+        concat!(
+            "constant:A@4 constant:B@5 type:Point@8 field:X@9 field:label@10 type:Shape@12 ",
+            "method:Area@13! method:Move@15 function:main@16 variable:debug@19"
+        ),
+    );
 }
 
 fn rust() {
-    assert_scan(concat!("pub struct Config {\n    pub name: String,\n    retries: u32,\n}\nenum State {\n    Idle,\n", "    Busy(u32),\n}\nimpl Config {\n    pub fn new() -> Self { todo!() }\n}\n", "pub(crate) async fn run() {}\nconst MAX: usize = 4;\nmacro_rules! log { () => {} }\nmod net;\n"), CODE_LANG_RUST, concat!("type:Config@1 field:name@2 field:retries@3 type:State@5 constant:Idle@6 constant:Busy@7 ", "method:new@10 function:run@12 constant:MAX@13 macro:log@14 module:net@15"));
+    assert_scan(
+        concat!(
+            "pub struct Config {\n    pub name: String,\n    retries: u32,\n}\nenum State {\n    Idle,\n",
+            "    Busy(u32),\n}\nimpl Config {\n    pub fn new() -> Self { todo!() }\n}\n",
+            "pub(crate) async fn run() {}\nconst MAX: usize = 4;\nmacro_rules! log { () => {} }\nmod net;\n"
+        ),
+        CODE_LANG_RUST,
+        concat!(
+            "type:Config@1 field:name@2 field:retries@3 type:State@5 constant:Idle@6 constant:Busy@7 ",
+            "method:new@10 function:run@12 constant:MAX@13 macro:log@14 module:net@15"
+        ),
+    );
 }
 
 fn lua_ruby_make() {
-    assert_scan(concat!("local M = {}\nfunction M.start(x)\nend\nlocal function helper() end\nM.stop = function() end\n", "--[[ function fake() end ]]\nVERSION = \"1\"\n"), CODE_LANG_LUA, "variable:M@1 function:start@2 function:helper@4 function:stop@5 variable:VERSION@7");
-    assert_scan(concat!("module Shop\n  class Cart < Base\n    attr_reader :items\n    LIMIT = 10\n", "    def empty?\n    end\n    def self.build; end\n  end\nend\n"), CODE_LANG_RUBY, "module:Shop@1 class:Cart@2 field:items@3 constant:LIMIT@4 method:empty?@5 method:build@7");
-    assert_scan(concat!("CC = gcc\nBUILD_DIR := build\n.PHONY: all test\nall test: $(TARGET)\n\t@echo done\n", "$(BUILD_DIR)/%.o: src/%.c\nui-test: all\ndefine HELP\nendef\n"), CODE_LANG_MAKE, "variable:CC@1 variable:BUILD_DIR@2 target:all@4 target:test@4 target:ui-test@7 macro:HELP@8");
+    assert_scan(
+        concat!(
+            "local M = {}\nfunction M.start(x)\nend\nlocal function helper() end\nM.stop = function() end\n",
+            "--[[ function fake() end ]]\nVERSION = \"1\"\n"
+        ),
+        CODE_LANG_LUA,
+        "variable:M@1 function:start@2 function:helper@4 function:stop@5 variable:VERSION@7",
+    );
+    assert_scan(
+        concat!(
+            "module Shop\n  class Cart < Base\n    attr_reader :items\n    LIMIT = 10\n",
+            "    def empty?\n    end\n    def self.build; end\n  end\nend\n"
+        ),
+        CODE_LANG_RUBY,
+        "module:Shop@1 class:Cart@2 field:items@3 constant:LIMIT@4 method:empty?@5 method:build@7",
+    );
+    assert_scan(
+        concat!(
+            "CC = gcc\nBUILD_DIR := build\n.PHONY: all test\nall test: $(TARGET)\n\t@echo done\n",
+            "$(BUILD_DIR)/%.o: src/%.c\nui-test: all\ndefine HELP\nendef\n"
+        ),
+        CODE_LANG_MAKE,
+        "variable:CC@1 variable:BUILD_DIR@2 target:all@4 target:test@4 target:ui-test@7 macro:HELP@8",
+    );
 }
 
 fn only_name() {
-    assert_eq!(scan("int foo;\nint bar(void) { return foo; }\nvoid foo_x(void);\n", CODE_LANG_C, Some("foo")), "variable:foo@1");
+    assert_eq!(
+        scan("int foo;\nint bar(void) { return foo; }\nvoid foo_x(void);\n", CODE_LANG_C, Some("foo")),
+        "variable:foo@1"
+    );
     assert_eq!(scan("def a(): pass\n", CODE_LANG_PYTHON, Some("zzz")), "");
 }
 
@@ -278,8 +494,19 @@ fn local_definition() {
 fn robustness() {
     // Unbalanced and truncated input must not crash
     let bad = [
-        "}}}} int x;", "struct {", "void f(", "\"unterminated\nint y;", "/* open comment", "#define",
-        "enum { A, B", "typedef", "R\"(", "'", "class A : public", "", "\n\n\n",
+        "}}}} int x;",
+        "struct {",
+        "void f(",
+        "\"unterminated\nint y;",
+        "/* open comment",
+        "#define",
+        "enum { A, B",
+        "typedef",
+        "R\"(",
+        "'",
+        "class A : public",
+        "",
+        "\n\n\n",
     ];
     for b in bad {
         for l in CODE_LANG_C..=CODE_LANG_MAKE {

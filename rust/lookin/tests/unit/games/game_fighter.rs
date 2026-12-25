@@ -5,14 +5,14 @@
 //! left to others (Ctrl+Q, unknown keys) and Ctrl+W closing the tab. Needs
 //! a display: skipped without one.
 
-use crate::support::gui::{click, first, last, next};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::game_tab::*;
+use crate::support::gui::{click, first, last, next};
 use crate::support::{setenv, Suite};
-use lookin::games::game_rand::game_srand;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::games::game_fighter::game_fighter_create_tab;
+use lookin::games::game_rand::game_srand;
 
 pub const SUITE: Suite = Suite {
     name: "game_fighter",

@@ -12,7 +12,9 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{GestureClick, Label, Orientation, Widget, Window};
 use lookin::chrome::welcome_tab::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use std::cell::Cell;

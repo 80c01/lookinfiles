@@ -7,13 +7,7 @@ use std::ffi::{c_int, c_uint};
 pub const SUITE: Suite = Suite {
     name: "tex_math",
     display: false,
-    cases: &[
-        ("symbols", symbols),
-        ("structures", structures),
-        ("tables", tables),
-        ("tree", tree),
-        ("broken", broken),
-    ],
+    cases: &[("symbols", symbols), ("structures", structures), ("tables", tables), ("tree", tree), ("broken", broken)],
     ..Suite::BASE
 };
 
@@ -145,9 +139,29 @@ fn tree() {
 fn broken() {
     // Never NULL, never stuck
     const BROKEN: &[&[u8]] = &[
-        b"", b"{", b"}", b"\\frac", b"\\frac{a", b"x^", b"_", b"\\left(", b"\\right)", b"\\begin{matrix} a &",
-        b"\\end{matrix}", b"\\sqrt[", b"\\\\", b"&&", b"\\", b"{{{{", b"\\not", b"a'''", b"\xff\xfe",
-        b"\\text{", b"\\operatorname", b"x^^2", b"\\big",
+        b"",
+        b"{",
+        b"}",
+        b"\\frac",
+        b"\\frac{a",
+        b"x^",
+        b"_",
+        b"\\left(",
+        b"\\right)",
+        b"\\begin{matrix} a &",
+        b"\\end{matrix}",
+        b"\\sqrt[",
+        b"\\\\",
+        b"&&",
+        b"\\",
+        b"{{{{",
+        b"\\not",
+        b"a'''",
+        b"\xff\xfe",
+        b"\\text{",
+        b"\\operatorname",
+        b"x^^2",
+        b"\\big",
     ];
     for b in BROKEN {
         let t = parse_bytes(b);

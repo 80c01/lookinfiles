@@ -4,13 +4,13 @@
 //! on the fleet, restart, the keys left to others (Ctrl+Q, unknown keys)
 //! and Ctrl+W closing the tab. Needs a display: skipped without one.
 
-use crate::support::gui::{click, first, last, next, to};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::game_tab::*;
+use crate::support::gui::{click, first, last, next, to};
 use crate::support::{setenv, Suite};
-use lookin::games::game_rand::game_srand;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use lookin::games::game_rand::game_srand;
 use lookin::games::game_space::game_space_create_tab;
 
 pub const SUITE: Suite = Suite {
@@ -65,7 +65,10 @@ fn built() {
     assert!(w.area.is::<gtk4::DrawingArea>());
     assert!(w.area.is_focusable());
     let footer = &last(&w.tab);
-    assert_eq!(label(footer), "← / →: Steer Ship  |  Space: Fire Lasers  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab");
+    assert_eq!(
+        label(footer),
+        "← / →: Steer Ship  |  Space: Fire Lasers  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab"
+    );
     assert_eq!(footer.margin_bottom(), 6);
     world_free(&w);
 }
@@ -84,7 +87,7 @@ fn tick() {
     spin(20);
     let after = render(&w.area);
     assert_ne!(before, after); // the fleet and the stars moved
-    // Paused: no change, the status says so at no tick
+                               // Paused: no change, the status says so at no tick
     assert!(press(&w, gdk::GDK_KEY_P, 0));
     fire(&w, 3);
     spin(20);

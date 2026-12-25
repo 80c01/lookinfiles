@@ -47,11 +47,11 @@ const NAV_SEARCH_PREV: c_int = 18;
 use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV};
 const NAV_OPEN_DEDICATED: c_int = 21;
 const NAV_DISPLAY_DEDICATED: c_int = 22;
-use lookin::explorer::nav_keys::{NAV_QUICK_OPEN, NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV,
-                                 NAV_WORKSPACE_SYMBOLS};
+use lookin::explorer::nav_keys::{NAV_QUICK_OPEN, NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV, NAV_WORKSPACE_SYMBOLS};
 const NAV_SEARCH_KEY_NONE: c_int = 0;
-use lookin::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT,
-                                 NAV_SEARCH_KEY_PREV};
+use lookin::explorer::nav_keys::{
+    NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT, NAV_SEARCH_KEY_PREV,
+};
 
 fn lk(style: c_int, prefix: c_int, keyval: c_int, state: u32, next: Option<&mut c_int>) -> c_int {
     nav_keys_lookup(style, prefix, keyval as u32, state, next)
@@ -87,7 +87,8 @@ fn universal_keys() {
 
 /// Vim letter keys only in Vim mode (strict bindings)
 fn vim_letters_strict() {
-    let letters = [GDK_KEY_j, GDK_KEY_k, GDK_KEY_h, GDK_KEY_l, GDK_KEY_g, GDK_KEY_z, GDK_KEY_slash, GDK_KEY_n, GDK_KEY_N];
+    let letters =
+        [GDK_KEY_j, GDK_KEY_k, GDK_KEY_h, GDK_KEY_l, GDK_KEY_g, GDK_KEY_z, GDK_KEY_slash, GDK_KEY_n, GDK_KEY_N];
     for i in 0..letters.len() {
         assert_ne!(look(NAV_STYLE_VIM, letters[i], 0), NAV_NONE);
         assert_eq!(look(NAV_STYLE_NOTEPAD, letters[i], 0), NAV_NONE);
@@ -109,8 +110,10 @@ fn prefixes() {
     assert_eq!(look(NAV_STYLE_NOTEPAD, GDK_KEY_t, 0), NAV_NONE);
     assert_eq!(look(NAV_STYLE_EMACS, GDK_KEY_t, 0), NAV_NONE);
     // A modifier pressed alone keeps the prefix
-    assert_eq!(lk(NAV_STYLE_EMACS, NAV_PREFIX_CTRL_X, GDK_KEY_Control_L,
-                                    GDK_CONTROL_MASK, Some(&mut next)), NAV_PENDING);
+    assert_eq!(
+        lk(NAV_STYLE_EMACS, NAV_PREFIX_CTRL_X, GDK_KEY_Control_L, GDK_CONTROL_MASK, Some(&mut next)),
+        NAV_PENDING
+    );
     assert_eq!(next, NAV_PREFIX_CTRL_X);
     assert_eq!(lk(NAV_STYLE_VIM, NAV_PREFIX_NONE, GDK_KEY_Shift_L, 0, Some(&mut next)), NAV_NONE);
 }

@@ -3,15 +3,21 @@
 use crate::support::preview_doc::Doc;
 use crate::support::{setenv, Suite};
 use lookin::formats::card_view::{
-    card_view_append_calendar, card_view_append_contacts, card_view_append_desktop, vformat_param, vformat_parse, vformat_parse_time,
-    vformat_unescape,
+    card_view_append_calendar, card_view_append_contacts, card_view_append_desktop, vformat_param, vformat_parse,
+    vformat_parse_time, vformat_unescape,
 };
 use lookin::preview::preview_doc::DocWriter;
 
 pub const SUITE: Suite = Suite {
     name: "card_view",
     display: false,
-    cases: &[("content_lines", content_lines), ("times", times), ("calendar", calendar), ("contacts", contacts), ("desktop", desktop)],
+    cases: &[
+        ("content_lines", content_lines),
+        ("times", times),
+        ("calendar", calendar),
+        ("contacts", contacts),
+        ("desktop", desktop),
+    ],
     init: Some(init),
     ..Suite::BASE
 };

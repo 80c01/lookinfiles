@@ -175,7 +175,8 @@ fn place() {
 }
 
 fn store(app: App, path: &str, line: i32, sev: c_int, msg: &str) {
-    let d = LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
+    let d =
+        LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
     code_diag_store(app, path.as_bytes(), None, vec![d]);
 }
 

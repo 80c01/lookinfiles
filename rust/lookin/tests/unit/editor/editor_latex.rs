@@ -518,12 +518,8 @@ fn emacs() {
     assert_eq!(fold_prefix(w), 0);
     events_clear();
     // C-c C-f: fonts
-    let fonts: [(i32, &str); 4] = [
-        (gd::GDK_KEY_b, "textbf"),
-        (gd::GDK_KEY_i, "textit"),
-        (gd::GDK_KEY_e, "emph"),
-        (gd::GDK_KEY_T, "texttt"),
-    ];
+    let fonts: [(i32, &str); 4] =
+        [(gd::GDK_KEY_b, "textbf"), (gd::GDK_KEY_i, "textit"), (gd::GDK_KEY_e, "emph"), (gd::GDK_KEY_T, "texttt")];
     for (k, name) in fonts {
         set_text(buf(w), "|");
         key(w, gd::GDK_KEY_c, CTL);
@@ -541,8 +537,10 @@ fn emacs() {
     key(w, gd::GDK_KEY_c, CTL);
     key(w, gd::GDK_KEY_f, CTL);
     assert!(key(w, gd::GDK_KEY_g, 0));
-    events_are("[C-c-][C-c C-f-][Quit][C-c-][C-c C-f-][C-c C-f: C-b, C-i, C-e or C-t][C-c-][C-c C-f-]\
-                [C-c C-f: C-b, C-i, C-e or C-t]");
+    events_are(
+        "[C-c-][C-c C-f-][Quit][C-c-][C-c C-f-][C-c C-f: C-b, C-i, C-e or C-t][C-c-][C-c C-f-]\
+                [C-c C-f: C-b, C-i, C-e or C-t]",
+    );
     assert_text(w, "\\texttt{|}");
     // C-M-c is not C-c; another prefix or the minibuffer: nothing
     assert!(!key(w, gd::GDK_KEY_c, CTL | ALT));
@@ -678,8 +676,10 @@ fn notepad_dialogs() {
     assert!(chord(w, gd::GDK_KEY_e, CTL, None, 0));
     assert_eq!(w.st.np_chord_k, 0);
     assert_eq!(status_text(w), "");
-    assert_eq!(dialog_seen().as_deref(),
-               Some("[Insert Environment][Environment name (itemize, figure, align*...)][_Cancel][_Insert] entry itemize"));
+    assert_eq!(
+        dialog_seen().as_deref(),
+        Some("[Insert Environment][Environment name (itemize, figure, align*...)][_Cancel][_Insert] entry itemize")
+    );
     assert_text(w, "\\begin{itemize}\n    |\n\\end{itemize}");
     // Enter in the entry: the default response
     set_text(buf(w), "|");
@@ -691,16 +691,22 @@ fn notepad_dialogs() {
     assert!(chord(w, gd::GDK_KEY_e, CTL, Some("other"), 3));
     assert_text(w, "|");
     assert!(chord(w, gd::GDK_KEY_e, CTL, Some("bad name"), 0));
-    assert_eq!(dialog_seen().as_deref(),
-               Some("[Insert Environment][Environment name (itemize, figure, align*...)][_Cancel][_Insert] entry table"));
+    assert_eq!(
+        dialog_seen().as_deref(),
+        Some("[Insert Environment][Environment name (itemize, figure, align*...)][_Cancel][_Insert] entry table")
+    );
     events_are("[Not an environment name]");
     assert_text(w, "|");
     // Ctrl+K Ctrl+W: a command
     set_text(buf(w), "|word|");
     assert!(chord(w, gd::GDK_KEY_w, CTL, Some("\\textsc"), 0));
-    assert_eq!(dialog_seen().as_deref(),
-               Some("[Wrap in Command][Command name, without the backslash (emph, textbf, underline...)][_Cancel]\
-                     [_Wrap] entry emph"));
+    assert_eq!(
+        dialog_seen().as_deref(),
+        Some(
+            "[Wrap in Command][Command name, without the backslash (emph, textbf, underline...)][_Cancel]\
+                     [_Wrap] entry emph"
+        )
+    );
     assert_text(w, "\\textsc{word}|");
     set_text(buf(w), "|");
     assert!(chord(w, gd::GDK_KEY_W, CTL | SHF, None, 0));

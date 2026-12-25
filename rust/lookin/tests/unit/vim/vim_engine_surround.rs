@@ -5,8 +5,12 @@ use crate::support::Suite;
 use lookin::vim::vim_engine::{VimEngine, VimHost};
 use std::rc::Rc;
 
-pub const SUITE: Suite =
-    Suite { name: "vim_engine_surround", display: false, cases: &[("surround", surround), ("comments", comments)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "vim_engine_surround",
+    display: false,
+    cases: &[("surround", surround), ("comments", comments)],
+    ..Suite::BASE
+};
 
 struct Code;
 

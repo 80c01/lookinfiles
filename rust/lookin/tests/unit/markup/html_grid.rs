@@ -1,7 +1,9 @@
 //! html_grid: HTML tables as grids.
 
 use crate::support::Suite;
-use lookin::markup::html_grid::{html_grid_is_static, html_grid_markdown, html_grid_split, HtmlGrid, HtmlGridCell, HtmlGridPart};
+use lookin::markup::html_grid::{
+    html_grid_is_static, html_grid_markdown, html_grid_split, HtmlGrid, HtmlGridCell, HtmlGridPart,
+};
 
 pub const SUITE: Suite = Suite {
     name: "html_grid",

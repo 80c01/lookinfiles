@@ -7,12 +7,12 @@
 //! fixed tab never dragged; the calls the module refuses. Needs a display:
 //! skipped without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{children, controller, has_class, visible, window};
-use gtk4::prelude::*;
+use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{children, controller, has_class, visible, window};
 use crate::support::{setenv, Suite};
 use gtk4::graphene::Point;
+use gtk4::prelude::*;
 use lookin::widgets::tab_drop::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -84,7 +84,8 @@ fn world(can_split: bool, group1: &str) -> World {
             seen.borrow_mut().push_str(&s);
         });
         let (seen, nbs) = (calls.clone(), nb.each_ref().map(|n| n.downgrade()));
-        let on_done: DoneFn = Rc::new(move |source| seen.borrow_mut().push_str(&format!("done {};", nb_index(&nbs, source))));
+        let on_done: DoneFn =
+            Rc::new(move |source| seen.borrow_mut().push_str(&format!("done {};", nb_index(&nbs, source))));
         attach(n, can_split, on_drop, Some(on_done));
     }
     let overlay = gtk4::Overlay::new();
@@ -224,7 +225,7 @@ fn refused() {
     assert!(!shown);
     assert_eq!(take(&w), "done 0;");
     // An accept function takes it, then refuses it
-        assert!(set_accept(&w.nb[1], Some(on_accept(&w))));
+    assert!(set_accept(&w.nb[1], Some(on_accept(&w))));
     drag(&w, 0, 0, 1, 200.0, 200.0);
     assert_eq!(take(&w), "drop 1 a zone 0 index -1;done 0;");
     w.accept.set(false);

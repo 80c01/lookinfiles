@@ -19,7 +19,9 @@ use gtk4::{EventControllerKey, Label, Notebook, Orientation, PropagationPhase, W
 use lookin::core::app_types::App;
 use lookin::editor::editor_notebooks::{notebook_of_page, page_is_movable};
 use lookin::jupyter::ipynb_tab::*;
-use lookin::jupyter::ipynb_tab_cells::{ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell};
+use lookin::jupyter::ipynb_tab_cells::{
+    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell,
+};
 use lookin::jupyter::ipynb_tab_private::{tab_of_widget, IpynbTab};
 use lookin::jupyter::ipynb_tagbar::ipynb_tagbar_shown;
 use lookin::widgets::dialog::window_overlay_new;
@@ -210,7 +212,7 @@ fn open() {
     assert!(has_class(cell_of(&t, 0), "ipynb-current"));
     assert!(!has_class(cell_of(&t, 1), "ipynb-current"));
     // Opened again: the same tab
-        assert!(ipynb_tab_open(app, None, path.as_bytes(), true));
+    assert!(ipynb_tab_open(app, None, path.as_bytes(), true));
     spin(20);
     assert_calls("");
     assert_eq!(preview().n_pages(), 1);
@@ -255,7 +257,7 @@ fn cells() {
     assert!(!visible(&time));
     assert!(!has_class(&time, "ipynb-run-waiting"));
     ipynb_tab_refresh_cell(&t, 9); // out of range: nothing
-    // Enter on a rendered cell: its source, focused; rendered again
+                                   // Enter on a rendered cell: its source, focused; rendered again
     assert!(send_key(markdown_of(&t, 2), false, gd::GDK_KEY_Return, 0));
     assert!(visible(view_of(&t, 2)));
     assert!(!visible(markdown_of(&t, 2)));
@@ -443,7 +445,7 @@ fn save() {
     // Closed with the focus in it: gone, found no more
     assert!(ipynb_tab_close_shown(app) != 0);
     assert_calls("");
-        assert!(find_tab(&path).is_none());
+    assert!(find_tab(&path).is_none());
     assert_eq!(preview().n_pages(), 0);
     teardown();
 }

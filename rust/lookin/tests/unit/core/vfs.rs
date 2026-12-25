@@ -70,13 +70,13 @@ fn init() {
     let runtime = crate::support::tmp_dir("vfs-run-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap()); // the sockets' folder
     setenv("XDG_CACHE_HOME", runtime.to_str().unwrap()); // the copies'
-    // This program again, for this suite (its init then serves)
+                                                         // This program again, for this suite (its init then serves)
     let program = runtime.join("ssh-as-test");
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /vfs \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(program.to_str().unwrap());
-        ssh_session_set_program(Some(p.to_bytes()));
+    ssh_session_set_program(Some(p.to_bytes()));
     ROOT.set(crate::support::tmp_dir("vfs-XXXXXX")).unwrap();
     RUNTIME.set(runtime).unwrap();
 }
@@ -263,7 +263,8 @@ fn threads() {
         std::fs::write(dir.join(format!("f{i}")), "").unwrap();
     }
     mount("/virtual/m2", &dir);
-    let threads: Vec<_> = (0..4).map(|_| std::thread::Builder::new().name("lister".into()).spawn(list_in_thread).unwrap()).collect();
+    let threads: Vec<_> =
+        (0..4).map(|_| std::thread::Builder::new().name("lister".into()).spawn(list_in_thread).unwrap()).collect();
     for t in threads {
         assert_eq!(t.join().unwrap(), 5);
     }

@@ -60,7 +60,9 @@ mod t {
             return;
         }
         // SAFETY: a pending question
-        unsafe { ssh_link_reply(ask, if kind == SSH_LINK_ASK_CONFIRM { c"yes".as_ptr() } else { c"chan-pw".as_ptr() }) };
+        unsafe {
+            ssh_link_reply(ask, if kind == SSH_LINK_ASK_CONFIRM { c"yes".as_ptr() } else { c"chan-pw".as_ptr() })
+        };
     }
 
     struct ReadyWait {
@@ -91,7 +93,11 @@ mod t {
     /// The same callback for the module's own signatures
     fn done_c() -> Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)> {
         // SAFETY: the same C ABI, pointer arguments only
-        Some(unsafe { std::mem::transmute::<unsafe extern "C" fn(*mut go::GObject, *mut gi::GAsyncResult, *mut c_void), _>(on_done) })
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "C" fn(*mut go::GObject, *mut gi::GAsyncResult, *mut c_void), _>(
+                on_done,
+            )
+        })
     }
 
     /// The result the callback puts in slot (the slot is read afresh each
@@ -132,8 +138,13 @@ mod t {
         // SAFETY: the target and wait live through the loop
         unsafe {
             let mut w = ReadyWait { done: false, ok: false, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect(&t, Some(on_ask_auto), null_mut(), Some(on_ready_auto),
-                                        (&mut w as *mut ReadyWait).cast());
+            let link = ssh_link_connect(
+                &t,
+                Some(on_ask_auto),
+                null_mut(),
+                Some(on_ready_auto),
+                (&mut w as *mut ReadyWait).cast(),
+            );
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);
             }
@@ -159,8 +170,16 @@ mod t {
         unsafe {
             let mut slot: *mut c_void = null_mut();
             let c = cstr(cmd);
-            ssh_link_open_channel_async(link, SSH_CHANNEL_KIND_EXEC, c.as_ptr(), 0, 0, null_mut(), done_c(),
-                                        (&mut slot as *mut *mut c_void).cast());
+            ssh_link_open_channel_async(
+                link,
+                SSH_CHANNEL_KIND_EXEC,
+                c.as_ptr(),
+                0,
+                0,
+                null_mut(),
+                done_c(),
+                (&mut slot as *mut *mut c_void).cast(),
+            );
             let r = wait_res(&mut slot);
             let mut err: *mut gl::GError = null_mut();
             let ch = ssh_link_open_channel_finish(link, r, (&mut err as *mut *mut gl::GError).cast());
@@ -208,8 +227,15 @@ mod t {
 
     unsafe fn drain_next(d: &mut DrainState) {
         unsafe {
-            gi::g_input_stream_read_async(d.input, d.chunk.as_mut_ptr().cast(), d.chunk.len(), gl::G_PRIORITY_DEFAULT, null_mut(),
-                                          Some(on_drain_chunk), (d as *mut DrainState).cast());
+            gi::g_input_stream_read_async(
+                d.input,
+                d.chunk.as_mut_ptr().cast(),
+                d.chunk.len(),
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                Some(on_drain_chunk),
+                (d as *mut DrainState).cast(),
+            );
         }
     }
 
@@ -300,8 +326,15 @@ mod t {
                 gi::g_output_stream_close_async(w.out, gl::G_PRIORITY_DEFAULT, null_mut(), Some(on_close_stdin), me);
                 return;
             }
-            gi::g_output_stream_write_async(w.out, w.data[w.off..].as_ptr().cast_mut().cast(), w.data.len() - w.off, gl::G_PRIORITY_DEFAULT,
-                                            null_mut(), Some(on_write_chunk), me);
+            gi::g_output_stream_write_async(
+                w.out,
+                w.data[w.off..].as_ptr().cast_mut().cast(),
+                w.data.len() - w.off,
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                Some(on_write_chunk),
+                me,
+            );
         }
     }
 
@@ -404,8 +437,15 @@ mod t {
             let cancel = gi::g_cancellable_new();
             let mut buf = [0u8; 32];
             let mut slot: *mut c_void = null_mut();
-            gi::g_input_stream_read_async(input(ch), buf.as_mut_ptr().cast(), buf.len(), gl::G_PRIORITY_DEFAULT, cancel, done(),
-                                          (&mut slot as *mut *mut c_void).cast());
+            gi::g_input_stream_read_async(
+                input(ch),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                gl::G_PRIORITY_DEFAULT,
+                cancel,
+                done(),
+                (&mut slot as *mut *mut c_void).cast(),
+            );
             gi::g_cancellable_cancel(cancel);
             let r = wait_res(&mut slot);
             let mut err: *mut gl::GError = null_mut();
@@ -442,13 +482,28 @@ mod t {
         // SAFETY: the sync API on a worker thread; the channel is ours
         unsafe {
             let mut err: *mut gl::GError = null_mut();
-            let ch = ssh_link_open_channel_sync(link, SSH_CHANNEL_KIND_EXEC, c"echo".as_ptr(), 0, 0, null_mut(), (&mut err as *mut *mut gl::GError).cast());
+            let ch = ssh_link_open_channel_sync(
+                link,
+                SSH_CHANNEL_KIND_EXEC,
+                c"echo".as_ptr(),
+                0,
+                0,
+                null_mut(),
+                (&mut err as *mut *mut gl::GError).cast(),
+            );
             assert_no_error(err);
             assert!(!ch.is_null());
 
             let msg = b"sync-worker-payload";
             let mut written: usize = 0;
-            let ok = gi::g_output_stream_write_all(output(ch), msg.as_ptr().cast_mut().cast(), msg.len(), &mut written, null_mut(), &mut err);
+            let ok = gi::g_output_stream_write_all(
+                output(ch),
+                msg.as_ptr().cast_mut().cast(),
+                msg.len(),
+                &mut written,
+                null_mut(),
+                &mut err,
+            );
             assert_no_error(err);
             assert!(ok != 0);
             assert_eq!(written, msg.len());
@@ -458,7 +513,14 @@ mod t {
 
             let mut buf = [0u8; 64];
             let mut got: usize = 0;
-            let ok = gi::g_input_stream_read_all(input(ch), buf.as_mut_ptr().cast(), buf.len() - 1, &mut got, null_mut(), &mut err);
+            let ok = gi::g_input_stream_read_all(
+                input(ch),
+                buf.as_mut_ptr().cast(),
+                buf.len() - 1,
+                &mut got,
+                null_mut(),
+                &mut err,
+            );
             assert_no_error(err);
             assert!(ok != 0);
             assert_eq!(got, msg.len());
@@ -476,7 +538,8 @@ mod t {
     pub fn sync_worker_thread() {
         let f = fixture_new();
         let link = LinkPtr(f.link);
-        let worker = std::thread::Builder::new().name("sync-worker".into()).spawn(move || worker_sync_main(link)).unwrap();
+        let worker =
+            std::thread::Builder::new().name("sync-worker".into()).spawn(move || worker_sync_main(link)).unwrap();
         worker.join().unwrap();
         fixture_free(f);
     }
@@ -486,8 +549,16 @@ mod t {
         // SAFETY: as above
         unsafe {
             let mut slot: *mut c_void = null_mut();
-            ssh_link_open_channel_async(f.link, SSH_CHANNEL_KIND_SHELL, c"xterm-256color".as_ptr(), 80, 24, null_mut(), done_c(),
-                                        (&mut slot as *mut *mut c_void).cast());
+            ssh_link_open_channel_async(
+                f.link,
+                SSH_CHANNEL_KIND_SHELL,
+                c"xterm-256color".as_ptr(),
+                80,
+                24,
+                null_mut(),
+                done_c(),
+                (&mut slot as *mut *mut c_void).cast(),
+            );
             let r = wait_res(&mut slot);
             let mut err: *mut gl::GError = null_mut();
             let ch = ssh_link_open_channel_finish(f.link, r, (&mut err as *mut *mut gl::GError).cast());
@@ -495,8 +566,15 @@ mod t {
             assert_no_error(err);
 
             let mut buf = [0u8; 64];
-            gi::g_input_stream_read_all_async(input(ch), buf.as_mut_ptr().cast(), 10, gl::G_PRIORITY_DEFAULT, null_mut(), done(),
-                                              (&mut slot as *mut *mut c_void).cast());
+            gi::g_input_stream_read_all_async(
+                input(ch),
+                buf.as_mut_ptr().cast(),
+                10,
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                done(),
+                (&mut slot as *mut *mut c_void).cast(),
+            );
             let r = wait_res(&mut slot);
             let mut n: usize = 0;
             assert!(gi::g_input_stream_read_all_finish(input(ch), r.cast(), &mut n, &mut err) != 0);
@@ -506,8 +584,15 @@ mod t {
 
             ssh_channel_resize_pty(ch, 120, 40);
             buf = [0u8; 64];
-            gi::g_input_stream_read_all_async(input(ch), buf.as_mut_ptr().cast(), 14, gl::G_PRIORITY_DEFAULT, null_mut(), done(),
-                                              (&mut slot as *mut *mut c_void).cast());
+            gi::g_input_stream_read_all_async(
+                input(ch),
+                buf.as_mut_ptr().cast(),
+                14,
+                gl::G_PRIORITY_DEFAULT,
+                null_mut(),
+                done(),
+                (&mut slot as *mut *mut c_void).cast(),
+            );
             let r = wait_res(&mut slot);
             assert!(gi::g_input_stream_read_all_finish(input(ch), r.cast(), &mut n, &mut err) != 0);
             go::g_object_unref(r.cast());

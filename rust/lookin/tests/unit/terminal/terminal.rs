@@ -43,10 +43,13 @@ mod t {
     use crate::support::{owned, setenv, tmp_dir, unsetenv};
     use gtk4::gdk::ffi as gd;
     use gtk4::prelude::*;
-    use gtk4::{EventControllerKey, Label, Notebook, Orientation, PackType, Paned, PropagationPhase, ScrolledWindow, TextView,
-               Widget, Window};
-    use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED,
-                                   APP_EVENT_LAYOUT_REBUILT};
+    use gtk4::{
+        EventControllerKey, Label, Notebook, Orientation, PackType, Paned, PropagationPhase, ScrolledWindow, TextView,
+        Widget, Window,
+    };
+    use lookin::core::app_events::{
+        app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+    };
     use lookin::core::app_types::{App, VirtualLayout};
     use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
     use lookin::terminal::terminal::*;
@@ -129,12 +132,15 @@ mod t {
         DIR.set(d.clone());
         std::fs::create_dir(d.join("bin")).unwrap();
         std::fs::create_dir(d.join("sub")).unwrap();
-        write_script("bin/shell", "#!/bin/sh\n\
+        write_script(
+            "bin/shell",
+            "#!/bin/sh\n\
                                    printf '\\033]0;in %s\\007' \"$(basename \"$PWD\")\"\n\
                                    while IFS= read -r line; do\n  \
                                    echo \"$(basename \"$PWD\") $line\" >> \"$SHELL_LOG\"\n  \
                                    case \"$line\" in exit*) exit ${line#exit };; esac\n\
-                                   done\n");
+                                   done\n",
+        );
         write_script("bin/ssh", "#!/bin/sh\necho \"$*\" >> \"$SSH_LOG\"\nexit ${SSH_EXIT:-255}\n");
         setenv("SHELL", d.join("bin").join("shell").to_str().unwrap());
         let path = format!("{}:{}", d.join("bin").display(), std::env::var("PATH").unwrap_or_default());
@@ -374,7 +380,11 @@ mod t {
         let app = app();
         // A program that ends: its tab goes
         let sub_path = dir().join("sub");
-                terminal_open_command(app, &argv(&["sh", "-c", "pwd > \"$SHELL_LOG\""]), Some(sub_path.to_str().unwrap().as_bytes()));
+        terminal_open_command(
+            app,
+            &argv(&["sh", "-c", "pwd > \"$SHELL_LOG\""]),
+            Some(sub_path.to_str().unwrap().as_bytes()),
+        );
         assert!(wait_for(|| shell_log().exists()));
         assert!(wait_for(no_terminal));
         assert_eq!(log_text(&shell_log()), format!("{}\n", sub_path.display()));

@@ -44,7 +44,8 @@ fn s(b: &[u8]) -> &str {
 /// A kernel whose callbacks write to r; input requests are answered "Ada"
 fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
     let me: Rc<RefCell<Weak<IpynbKernel>>> = Rc::default();
-    let (r1, r2, r3, r4, r5, r6, r7, r8, r9) = (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone());
+    let (r1, r2, r3, r4, r5, r6, r7, r8, r9) =
+        (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone());
     let me2 = me.clone();
     let cb = IpynbKernelCallbacks {
         state_changed: Some(Box::new(move |state| r1.borrow_mut().state = state)),
@@ -58,9 +59,13 @@ fn new_kernel(r: &Shared) -> Rc<IpynbKernel> {
             r.failed = true;
             writeln!(r.log, "failed {} {}", s(code), s(message)).unwrap();
         })),
-        execute_input: Some(Box::new(move |cell, count| writeln!(r4.borrow_mut().log, "input {cell} {count}").unwrap())),
+        execute_input: Some(Box::new(move |cell, count| {
+            writeln!(r4.borrow_mut().log, "input {cell} {count}").unwrap()
+        })),
         output: Some(Box::new(move |cell, json| writeln!(r5.borrow_mut().log, "output {cell} {}", s(json)).unwrap())),
-        clear_output: Some(Box::new(move |cell, wait| writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as c_int).unwrap())),
+        clear_output: Some(Box::new(move |cell, wait| {
+            writeln!(r6.borrow_mut().log, "clear {cell} {}", wait as c_int).unwrap()
+        })),
         done: Some(Box::new(move |cell, status| {
             let mut r = r7.borrow_mut();
             r.done += 1;
@@ -146,7 +151,9 @@ fn execute() {
     k.execute(10, b"quit");
     assert!(wait_for(&r, has_failed));
     assert_eq!(r.borrow().state, IPYNB_KERNEL_OFF);
-    assert!(log(&r).ends_with("input 10 4\nfailed exited Traceback (most recent call last):\n  ...\nRuntimeError: gone\n"));
+    assert!(
+        log(&r).ends_with("input 10 4\nfailed exited Traceback (most recent call last):\n  ...\nRuntimeError: gone\n")
+    );
     drop(k);
 }
 

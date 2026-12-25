@@ -18,16 +18,20 @@ use crate::support::gui::{all, ancestor, children, controllers, emit, has_class,
 use crate::support::{diff_tab_spy, fake_lsp, set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::gdk;
 use gtk4::prelude::*;
-use gtk4::{Button, GestureClick, Image, Label, Notebook, Orientation, Paned, Popover, PositionType, Separator, TextView,
-           Widget, Window, WrapMode};
+use gtk4::{
+    Button, GestureClick, Image, Label, Notebook, Orientation, Paned, Popover, PositionType, Separator, TextView,
+    Widget, Window, WrapMode,
+};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::vfs::{vfs_mount, SshTarget};
 use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_init_tab;
 use lookin::editor::editor_notebooks::{move_page, page_set_movable};
-use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
-                                      editor_tab_label_connect, editor_tab_show_context_menu, EditorPageCloseFunc};
+use lookin::editor::editor_tab_menu::{
+    editor_page_show_context_menu, editor_page_show_context_menu_extra, editor_tab_label_connect,
+    editor_tab_show_context_menu, EditorPageCloseFunc,
+};
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::widgets::{diff_gutter, minimap};
@@ -77,8 +81,8 @@ struct World {
     app: App,
     tab: Tab,
     win: Window,
-    ed_nb: Notebook,      // an editor notebook (in the editor box)
-    outside_nb: Notebook, // a notebook outside it
+    ed_nb: Notebook,         // an editor notebook (in the editor box)
+    outside_nb: Notebook,    // a notebook outside it
     up_nb: Option<Notebook>, // an editor notebook above ed_nb
     minimap: RefCell<Option<Widget>>,
     dir: PathBuf,
@@ -153,8 +157,18 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     wait_ms(50);
     select_compare(None);
     events_clear();
-    World { app, tab: t, win, ed_nb, outside_nb, up_nb: None,
-            minimap: RefCell::new(None), dir, in_repo: in_repo_path, outside }
+    World {
+        app,
+        tab: t,
+        win,
+        ed_nb,
+        outside_nb,
+        up_nb: None,
+        minimap: RefCell::new(None),
+        dir,
+        in_repo: in_repo_path,
+        outside,
+    }
 }
 
 fn wait_allocated(w: &impl IsA<Widget>) {
@@ -214,7 +228,8 @@ fn items(pop: &Popover) -> Vec<Widget> {
 }
 
 fn menu_text(target: &impl IsA<Widget>) -> String {
-    popover_of(target).map_or("(none)".to_string(), |pop| items(&pop).iter().map(item_text).collect::<Vec<_>>().join(";"))
+    popover_of(target)
+        .map_or("(none)".to_string(), |pop| items(&pop).iter().map(item_text).collect::<Vec<_>>().join(";"))
 }
 
 fn item_text(item: &Widget) -> String {
@@ -236,9 +251,8 @@ fn assert_menu(target: &impl IsA<Widget>, expected: &str) {
 }
 
 fn click(target: &impl IsA<Widget>, prefix: &str) {
-    let starts = |b: &Button| {
-        children(b.child().unwrap()).iter().any(|c| c.is::<Label>() && label_text(c).starts_with(prefix))
-    };
+    let starts =
+        |b: &Button| children(b.child().unwrap()).iter().any(|c| c.is::<Label>() && label_text(c).starts_with(prefix));
     let items = items(&popover_of(target).expect("a menu"));
     let hit = items.into_iter().filter_map(|w| w.downcast().ok()).find(starts).expect("the item");
     emit(&hit, "clicked");
@@ -299,10 +313,14 @@ fn tab_menu_items() {
     let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
     // Editor notebook with one page, no neighbour: Move Left (to the preview) only
     SHOW(&w);
-    assert_menu(&tl(&w),
-                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
-                        "Split Right;Split Down;-;Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;",
-                        "Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"));
+    assert_menu(
+        &tl(&w),
+        concat!(
+            "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+            "Split Right;Split Down;-;Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;",
+            "Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"
+        ),
+    );
     let pop = popover_of(&tl(&w)).expect("a menu");
     assert!(pop.has_arrow());
     assert_eq!(pop.position(), PositionType::Bottom);
@@ -324,12 +342,16 @@ fn tab_menu_items() {
     minimap_new(&w);
     minimap::set_view_enabled(&minimap_of(&w), false);
     SHOW(&w);
-    assert_menu(&tl(&w),
-                concat!("Move Right [Ctrl+Alt+Right];Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
-                        "(Tab Mode);Notepad;Emacs;*Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;*Update Preview;-;",
-                        "Split Right [Ctrl+W v];Split Down [Ctrl+W s];-;Reload from Disk [:e!];Compare with Saved;",
-                        "Compare with HEAD;Select for Compare;Compare with “other.c”;Copy Name;Copy Git Relative Path;",
-                        "Copy Path;-;Close Tab [Ctrl+W]"));
+    assert_menu(
+        &tl(&w),
+        concat!(
+            "Move Right [Ctrl+Alt+Right];Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
+            "(Tab Mode);Notepad;Emacs;*Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;*Update Preview;-;",
+            "Split Right [Ctrl+W v];Split Down [Ctrl+W s];-;Reload from Disk [:e!];Compare with Saved;",
+            "Compare with HEAD;Select for Compare;Compare with “other.c”;Copy Name;Copy Git Relative Path;",
+            "Copy Path;-;Close Tab [Ctrl+W]"
+        ),
+    );
     close_menu(&tl(&w));
 
     // The preview notebook: every move but toward the preview's side; Org-mode
@@ -339,11 +361,15 @@ fn tab_menu_items() {
     let own = text(&w.tab.path);
     select_compare(own.as_deref()); // itself: no Compare with
     SHOW(&w);
-    assert_menu(&tl(&w),
-                concat!("Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;(Tab Mode);Notepad;",
-                        "*Emacs (Org-mode);Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;Update Preview;-;",
-                        "Split Right [C-x 3];Split Down [C-x 2];-;Reload from Disk [M-x revert-buffer];Compare with Saved;",
-                        "Compare with HEAD;Select for Compare;Copy Name;Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"));
+    assert_menu(
+        &tl(&w),
+        concat!(
+            "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;(Tab Mode);Notepad;",
+            "*Emacs (Org-mode);Vim;-;*Line Numbers [Ctrl+Alt+N];*Wrap Lines;Minimap;Update Preview;-;",
+            "Split Right [C-x 3];Split Down [C-x 2];-;Reload from Disk [M-x revert-buffer];Compare with Saved;",
+            "Compare with HEAD;Select for Compare;Copy Name;Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"
+        ),
+    );
     close_menu(&tl(&w));
     // The editor panel left of the preview: the preview is right
     w.app.num_workspaces.set(1);
@@ -352,8 +378,10 @@ fn tab_menu_items() {
     w.tab.mode.set(EDITOR_MODE_EMACS);
     SHOW(&w);
     let t = menu_text(&tl(&w));
-    assert!(t.starts_with(concat!("Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
-                                  "(Tab Mode);Notepad;*Emacs;Vim")));
+    assert!(t.starts_with(concat!(
+        "Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
+        "(Tab Mode);Notepad;*Emacs;Vim"
+    )));
     close_menu(&tl(&w));
     // No notebook of its own: the target notebook's moves (the editor
     // panel's first notebook, one page, ed_nb below it)
@@ -386,9 +414,13 @@ fn tab_menu_items() {
     // Outside a work tree: no HEAD nor relative path
     let w = world_new(false, EDITOR_MODE_NOTEPAD);
     SHOW(&w);
-    assert_menu(&tl(&w),
-                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
-                        "Split Right;Split Down;-;Reload from Disk;Select for Compare;Copy Name;Copy Path;-;Close Tab [Ctrl+W]"));
+    assert_menu(
+        &tl(&w),
+        concat!(
+            "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+            "Split Right;Split Down;-;Reload from Disk;Select for Compare;Copy Name;Copy Path;-;Close Tab [Ctrl+W]"
+        ),
+    );
     close_menu(&tl(&w));
     // A remote file: Compare with HEAD when the explorer's Git state covers it
     set_path(&w, "/virtual/tab-menu/src/x.c");
@@ -396,7 +428,10 @@ fn tab_menu_items() {
     let t = menu_text(&tl(&w));
     assert!(!t.contains("Compare with HEAD"));
     close_menu(&tl(&w));
-    git_state_put(&w.app.ext, Some(git_state_make(Default::default(), Some(b"/virtual/tab-menu"), false, 0, 0, None).into()));
+    git_state_put(
+        &w.app.ext,
+        Some(git_state_make(Default::default(), Some(b"/virtual/tab-menu"), false, 0, 0, None).into()),
+    );
     SHOW(&w);
     let t = menu_text(&tl(&w));
     assert!(t.contains("Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
@@ -404,7 +439,10 @@ fn tab_menu_items() {
     // Not remote: the Git state alone does not offer it
     set_path(&w, "/elsewhere/tab-menu/x.c");
     git_state_put(&w.app.ext, None);
-    git_state_put(&w.app.ext, Some(git_state_make(Default::default(), Some(b"/elsewhere/tab-menu"), false, 0, 0, None).into()));
+    git_state_put(
+        &w.app.ext,
+        Some(git_state_make(Default::default(), Some(b"/elsewhere/tab-menu"), false, 0, 0, None).into()),
+    );
     SHOW(&w);
     let t = menu_text(&tl(&w));
     assert!(!t.contains("Compare with HEAD"));
@@ -412,9 +450,13 @@ fn tab_menu_items() {
     // A buffer: no file items
     w.tab.is_buffer.set(true);
     SHOW(&w);
-    assert_menu(&tl(&w),
-                concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
-                        "Split Right;Split Down;-;Close Tab [Ctrl+W]"));
+    assert_menu(
+        &tl(&w),
+        concat!(
+            "Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",
+            "Split Right;Split Down;-;Close Tab [Ctrl+W]"
+        ),
+    );
     close_menu(&tl(&w));
     world_free(w);
 }
@@ -468,12 +510,19 @@ fn tab_menu_actions() {
         assert_eq!(diff_gutter::line_numbers(&view(&w.tab)), if i == 2 { !numbers } else { numbers });
         // The modes: the tab's (the real editor_set_tab_mode())
         if (4..=6).contains(&i) {
-            assert_eq!(w.tab.mode.get(),
-                       if i == 4 { EDITOR_MODE_EMACS } else if i == 5 { EDITOR_MODE_VIM } else { EDITOR_MODE_NOTEPAD });
+            assert_eq!(
+                w.tab.mode.get(),
+                if i == 4 {
+                    EDITOR_MODE_EMACS
+                } else if i == 5 {
+                    EDITOR_MODE_VIM
+                } else {
+                    EDITOR_MODE_NOTEPAD
+                }
+            );
         }
         // Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap)
-        assert_eq!(view(&w.tab).wrap_mode(),
-                   if i >= 3 { WrapMode::WordChar } else { WrapMode::None });
+        assert_eq!(view(&w.tab).wrap_mode(), if i >= 3 { WrapMode::WordChar } else { WrapMode::None });
     }
     // Copies: the notice says what
     SHOW(&w);
@@ -544,7 +593,7 @@ fn tab_menu_actions() {
     SHOW(&w);
     click(&tl(&w), "Reload from Disk");
     assert_eq!(tab_text(&w.tab), "new disk"); // the reload drops the last newline
-    // Close Tab: the real editor_close_tab(), its page gone
+                                              // Close Tab: the real editor_close_tab(), its page gone
     buffer(&w.tab).set_modified(false);
     let page = w.tab.container.get().unwrap();
     assert!(w.ed_nb.page_num(&page).is_some());
@@ -680,8 +729,10 @@ fn page_menu() {
     for mv in MOVES {
         notebook(w.app).set_current_page(Some(1));
         editor_page_show_context_menu(w.app, child, target, Some(closing()));
-        assert_menu(target,
-                    "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
+        assert_menu(
+            target,
+            "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]",
+        );
         click(target, mv);
         let nb = w.app.editor_notebook.get().and_downcast::<Notebook>().expect("a notebook");
         assert_eq!(panel_nb.get_or_insert_with(|| nb.clone()), &nb); // made once

@@ -23,7 +23,8 @@ use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
-    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
+    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
+};
 use lookin::widgets::dialog::{window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
@@ -344,16 +345,20 @@ fn reload() {
     place(&t, 0, 0);
     assert!(reload_tab(w.app, &t, true));
     assert_eq!(cursor(&t), 0);
-    check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0][changed 1][changed 1]\
-                 [r.txt: Reverted buffer 'r.txt' 0]");
+    check_calls(
+        "[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0][changed 1][changed 1]\
+                 [r.txt: Reverted buffer 'r.txt' 0]",
+    );
     // Notepad, without notice; without app: only this tab's fields
     t.mode.set(EDITOR_MODE_NOTEPAD);
     t.name.clear();
     put("r.txt", b"n\r\n");
     assert!(reload_tab(w.app, &t, true));
     assert!(reload_tab(w.app, &t, false));
-    let want = format!("[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
-                       text(&t.path).as_deref().unwrap_or(""));
+    let want = format!(
+        "[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
+        text(&t.path).as_deref().unwrap_or("")
+    );
     check_calls(&want);
     t.name.set(Some(b"r.txt"));
     world_free(&w);
@@ -472,12 +477,14 @@ fn banner_buttons() {
     let mut shown = String::new();
     assert!(banner_text(&t, &mut shown).is_some());
     click(button(&t, 0)); // Compare
-    // Not UTF-8: converted (too short to tell Latin-1: a replacement character)
+                          // Not UTF-8: converted (too short to tell Latin-1: a replacement character)
     let mut out = String::new();
     assert!(diff_tab_spy::take(&w.win, &mut out));
     calls_push(&out);
-    check_calls("[diff b.txt (Disk ↔ Buffer)|b.txt (On Disk)|b.txt (Current Buffer)|+1  -1  · 1 hunk|\
-                 disk \u{fffd}|mine]");
+    check_calls(
+        "[diff b.txt (Disk ↔ Buffer)|b.txt (On Disk)|b.txt (Current Buffer)|+1  -1  · 1 hunk|\
+                 disk \u{fffd}|mine]",
+    );
     click(button(&t, 2)); // Keep Mine
     assert!(banner_text(&t, &mut shown).is_none());
     check_tab(w.app, &t, false);
@@ -585,8 +592,10 @@ fn before_save() {
     put("v.txt", b"v2\n");
     ANSWER.set(0);
     assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
-    check_calls("{“v.txt” has changed on disk since it was opened. Overwrite it with your changes, or reload from \
-                 disk?}<_Cancel><_Reload><_Overwrite>");
+    check_calls(
+        "{“v.txt” has changed on disk since it was opened. Overwrite it with your changes, or reload from \
+                 disk?}<_Cancel><_Reload><_Overwrite>",
+    );
     ANSWER.set(-1);
     assert_eq!(before(w.app, &t), EDITOR_WATCH_SAVE_CANCEL);
     calls_clear();
@@ -625,8 +634,10 @@ fn reload_interactive() {
     ANSWER.set(1);
     editor_watch_reload_interactive(w.app, &t);
     check_text(&t, "disk");
-    check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
-                 [i.txt: Reloaded i.txt (changed on disk) 0]");
+    check_calls(
+        "{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
+                 [i.txt: Reloaded i.txt (changed on disk) 0]",
+    );
     // A note, saved by itself: no question
     set_text(&t, "mine");
     t.is_buffer.set(true);

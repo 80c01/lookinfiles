@@ -82,9 +82,7 @@ fn serve() -> bool {
 fn serve_until_quiet(expected: &str) {
     let mut last = Instant::now();
     let cap = last + Duration::from_secs(5);
-    let came = || {
-        OPENED.with_borrow(|o| expected.split(' ').filter(|n| !n.is_empty()).all(|n| o.contains(n)))
-    };
+    let came = || OPENED.with_borrow(|o| expected.split(' ').filter(|n| !n.is_empty()).all(|n| o.contains(n)));
     while (!came() || last.elapsed() < Duration::from_millis(300)) && Instant::now() < cap {
         while iterate(false) {}
         if serve() {

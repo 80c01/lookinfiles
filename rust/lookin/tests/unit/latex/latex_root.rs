@@ -83,7 +83,8 @@ fn choose() {
 
     // \input forms: with ./ and .tex, without braces; not in a comment
     let up = ["../thesis.tex", "../main.tex"];
-    let up_texts = ["\\documentclass{book}\n\\input{./chapters/one.tex}\n", "\\documentclass{book}\n% \\input{chapters/two}\n"];
+    let up_texts =
+        ["\\documentclass{book}\n\\input{./chapters/one.tex}\n", "\\documentclass{book}\n% \\input{chapters/two}\n"];
     let one = ["chapters/one", "chapters/one"];
     assert_eq!(choose_of(&up, &up_texts, &one, 2), 0);
     let two_stem = ["chapters/two", "chapters/two"];

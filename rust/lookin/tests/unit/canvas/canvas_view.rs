@@ -6,7 +6,9 @@
 //! middle click.
 
 use crate::support::app::{label_page, notebook};
-use crate::support::canvas_page_test::{item_frame, open_note, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_run, PageTest};
+use crate::support::canvas_page_test::{
+    item_frame, open_note, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_run, PageTest,
+};
 use crate::support::display::no_display;
 use crate::support::gui::{self, all_of, click, click_of, release};
 use crate::support::{setenv, Suite};
@@ -174,7 +176,7 @@ fn save_close() {
     let want = format!("{base2}{}", &moved[base_s.len()..]);
     assert_eq!(dir_text(p).as_deref(), Some(want.as_str()));
     assert_eq!(label_text(&p.ui().title), "Moved"); // not the note itself
-    // A path that is a prefix but no folder of it: nothing
+                                                    // A path that is a prefix but no folder of it: nothing
     let half = &want.as_bytes()[..want.len() - 2];
     canvas_view_path_moved(app, half, b"/elsewhere", Some("No"));
     assert_eq!(dir_text(p).as_deref(), Some(want.as_str()));

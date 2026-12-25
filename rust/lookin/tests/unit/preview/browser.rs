@@ -27,26 +27,36 @@ use gtk4::prelude::*;
 #[cfg(have_webkit)]
 use gtk4::Widget;
 use gtk4::{Entry, Label, Notebook, Orientation, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED,
-                               APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
-                               APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED,
+    APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+    APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_types::App;
-use lookin::preview::browser::{browser_available, browser_close_shown, browser_new_tab_in, browser_open,
-                               browser_open_in};
+use lookin::preview::browser::{
+    browser_available, browser_close_shown, browser_new_tab_in, browser_open, browser_open_in,
+};
 #[cfg(have_webkit)]
-use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, browser_workspace_removed,
-                               browser_workspace_shown};
+use lookin::preview::browser::{
+    browser_page_uri, browser_workspace_hidden, browser_workspace_removed, browser_workspace_shown,
+};
 use lookin::test_hooks::{CLICK_BUTTON, URI_LAUNCHER_LAUNCH};
 use std::cell::{Cell, RefCell};
 
 #[cfg(have_webkit)]
-const CASES: &[(&str, fn())] = &[("open", open), ("page", page), ("windows", windows), ("close", close),
-                                 ("workspaces", workspaces), ("no_engine", no_engine)];
+const CASES: &[(&str, fn())] = &[
+    ("open", open),
+    ("page", page),
+    ("windows", windows),
+    ("close", close),
+    ("workspaces", workspaces),
+    ("no_engine", no_engine),
+];
 #[cfg(not(have_webkit))]
 const CASES: &[(&str, fn())] = &[("no_engine", no_engine)];
 
-pub const SUITE: Suite = Suite { name: "browser", display: true, cases: CASES, init: Some(init), fini: Some(fini),
-                                 ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "browser", display: true, cases: CASES, init: Some(init), fini: Some(fini), ..Suite::BASE };
 
 thread_local! {
     /// events, notices, launches
@@ -188,9 +198,9 @@ mod engine {
     use gtk4::{Button, GestureClick, Popover, PropagationPhase};
     #[cfg(have_webview2)]
     use lookin::capi::web_engine::web_engine_load;
+    use lookin::gtk_glue::get_data_ptr;
     #[cfg(not(have_webview2))]
     use lookin::preview::web_engine::web_engine_load;
-    use lookin::gtk_glue::get_data_ptr;
 
     pub fn use_fake() {
         crate::support::setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
@@ -406,8 +416,7 @@ fn page() {
     assert!(focus_in(&f.win, view_of(a)));
     entry(a).set_text("");
     emit(&entry(a), "activate"); // nothing
-    assert_eq!(view_calls(a),
-               "load https://example.org/b;load https://example.org/x;load https://example.org/typed;");
+    assert_eq!(view_calls(a), "load https://example.org/b;load https://example.org/x;load https://example.org/typed;");
     clear_calls(a);
     // The buttons: loads 4, loading: Stop
     click(bar_child(a, 0));
@@ -514,8 +523,10 @@ fn windows() {
     // An address for the default application; a file not shown
     load(a, "fake:external");
     load(a, "fake:file");
-    expect("[chrome][rebuilt][launch fake:external][notice Not shown in the tab, opened with the default application: \
-            fake:file][launch fake:file]");
+    expect(
+        "[chrome][rebuilt][launch fake:external][notice Not shown in the tab, opened with the default application: \
+            fake:file][launch fake:file]",
+    );
     teardown(f);
 }
 
@@ -552,9 +563,9 @@ fn close() {
     gesture(tab_of(nb, b), BUTTON_MIDDLE, "released");
     assert_eq!(n_pages(nb), 1);
     expect("[chrome][rebuilt][chrome][rebuilt][chrome][rebuilt]"); // the panels updated after each
-    // The tab menu: Add Bookmark… (after the menu), Close. GTK 4.14 under
-    // Xvfb (GitHub CI) lays a popover out on no monitor and fails a GDK
-    // assertion (see rust/lookin/tests/unit/canvas/canvas_menu.rs)
+                                                                   // The tab menu: Add Bookmark… (after the menu), Close. GTK 4.14 under
+                                                                   // Xvfb (GitHub CI) lays a popover out on no monitor and fails a GDK
+                                                                   // assertion (see rust/lookin/tests/unit/canvas/canvas_menu.rs)
     if gtk4::minor_version() < 18 {
         teardown(f);
         return;
@@ -659,7 +670,10 @@ fn no_engine() {
             return;
         }
         // The module is opened once per process: a subprocess without it
-        crate::support::setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/not-there"));
+        crate::support::setenv(
+            "LOOKINFILES_MODULEDIR",
+            concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/not-there"),
+        );
         crate::support::trap_subprocess(0);
         crate::support::trap_assert(crate::support::TRAP_PASSED, None);
     }

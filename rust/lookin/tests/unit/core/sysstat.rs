@@ -2,9 +2,10 @@
 
 use crate::support::{tmp_dir, Suite};
 use lookin::core::sysstat::{
-    sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill, sysstat_parse_cpu, sysstat_parse_diskstats,
-    sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_parse_mounts, sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample,
-    sysstat_sample_rates, SysCpuTimes, SysMemInfo, SysMount, SysProc, SysSample,
+    sysstat_available, sysstat_cpu_elapsed, sysstat_cpu_percent, sysstat_mem_used, sysstat_mount_fill,
+    sysstat_parse_cpu, sysstat_parse_diskstats, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_parse_mounts,
+    sysstat_parse_netdev, sysstat_parse_pid_stat, sysstat_sample, sysstat_sample_rates, SysCpuTimes, SysMemInfo,
+    SysMount, SysProc, SysSample,
 };
 use std::ffi::{c_char, c_int, CStr};
 use std::path::Path;
@@ -139,8 +140,7 @@ fn netdev() {
 }
 
 fn diskstats() {
-    let text =
-        "   7       0 loop0 10 0 20 0 0 0 0 0 0 0 0\n   \
+    let text = "   7       0 loop0 10 0 20 0 0 0 0 0 0 0 0\n   \
          8       0 sda 100 5 2000 30 50 2 1000 40 0 70 70 0 0 0 0\n   \
          8       1 sda1 90 5 1800 30 50 2 1000 40 0 60 60\n \
          259       0 nvme0n1 1 0 8 0 2 0 16 0 0 5 5\n";
@@ -163,8 +163,7 @@ fn diskstats() {
 }
 
 fn mounts() {
-    let text =
-        "proc /proc proc rw 0 0\n\
+    let text = "proc /proc proc rw 0 0\n\
          /dev/sda2 / ext4 rw,relatime 0 0\n\
          tmpfs /tmp tmpfs rw 0 0\n\
          /dev/sda1 /boot/efi vfat rw 0 0\n\
@@ -192,8 +191,7 @@ fn mounts() {
 fn pid_stat() {
     let mut p = SysProc::default();
     // A name with a space and a parenthesis
-    let text =
-        "1234 (my (app) x) S 1 1234 1234 0 -1 4194560 500 0 0 0 \
+    let text = "1234 (my (app) x) S 1 1234 1234 0 -1 4194560 500 0 0 0 \
          250 150 0 0 20 0 7 0 12345 100000000 2048 18446744073709551615\n";
     assert!(sysstat_parse_pid_stat(text.as_bytes(), &mut p));
     assert_eq!(p.pid, 1234);

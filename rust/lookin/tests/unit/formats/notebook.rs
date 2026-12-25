@@ -35,7 +35,9 @@ fn fixture() {
     assert_eq!(info.language.as_deref(), Some(&b"python"[..]));
     assert_eq!(info.kernel.as_deref(), Some(&b"Python 3"[..]));
     assert!(md.starts_with("# Sales analysis\n\nMonthly totals, **by region**:\n- north\n- south\n\n"));
-    assert!(md.contains("*In [1]:*\n\n```python\nimport math\ntotal = sum([12, 30, 8])\nprint(\"total:\", total)\n```\n\n"));
+    assert!(
+        md.contains("*In [1]:*\n\n```python\nimport math\ntotal = sum([12, 30, 8])\nprint(\"total:\", total)\n```\n\n")
+    );
     assert!(md.contains("```\ntotal: 50\n```\n\n"));
     assert!(md.contains("*Out [2]:*\n\n```\n7.0710678118654755\n```"));
     // The image data is one line (Jupyter's line breaks removed)

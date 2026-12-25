@@ -4,15 +4,20 @@
 
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
-use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
+use crate::support::slide::{
+    opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
+    SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR,
+};
+use crate::support::utf8::utf8;
 use crate::support::{cstr, tmp_dir, Suite};
 use lookin::office::office97::office97_preview;
-use lookin::preview::preview_doc::TableView;
-use crate::support::utf8::utf8;
-use lookin::preview::preview_doc::OwnedDoc;
-use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
+use lookin::office::ole_props::{
+    ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties,
+};
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
+use lookin::preview::preview_doc::OwnedDoc;
+use lookin::preview::preview_doc::TableView;
 use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
 use std::ffi::{c_int, c_uint};
@@ -91,8 +96,10 @@ const fn prop(id: u32, kind: u32, text: &'static [u8], number: u32, filetime: u6
 
 /// A SummaryInformation (doc_summary false) property set stream
 fn property_set(doc_summary: bool, props: &[Prop]) -> Vec<u8> {
-    const SUMMARY: [u8; 16] = [0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9];
-    const DOC: [u8; 16] = [0x02, 0xD5, 0xCD, 0xD5, 0x9C, 0x2E, 0x1B, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2B, 0x2C, 0xF9, 0xAE];
+    const SUMMARY: [u8; 16] =
+        [0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9];
+    const DOC: [u8; 16] =
+        [0x02, 0xD5, 0xCD, 0xD5, 0x9C, 0x2E, 0x1B, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2B, 0x2C, 0xF9, 0xAE];
     let mut values: Vec<u8> = Vec::new();
     let mut offsets: Vec<u32> = Vec::new();
     let n = props.len() as u32;
@@ -255,7 +262,13 @@ fn not_compound() {
     assert!(preview_file(path.path(), "broken.doc", 23, false).is_err());
 }
 
-fn build_file(path: &str, name: &str, raw: bool, kind: Option<&mut c_int>, err: &mut Option<glib::Error>) -> Option<Doc> {
+fn build_file(
+    path: &str,
+    name: &str,
+    raw: bool,
+    kind: Option<&mut c_int>,
+    err: &mut Option<glib::Error>,
+) -> Option<Doc> {
     match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
         Ok(d) => Some(Doc::from(d)),
         Err(e) => {
@@ -597,7 +610,7 @@ fn word_fixture() {
     // Headings: the style's font and size (14 pt over 11 pt)
     assert_eq!(arg(span_on(&doc, PREVIEW_STYLE_SCALE, "Next steps")), Some("1.273"));
     assert!(span_on(&doc, PREVIEW_STYLE_OUTLINE2, "Next steps").is_some()); // Heading 2: in the tagbar
-    // Nested list item indented further
+                                                                            // Nested list item indented further
     let outer = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Faster previews"));
     let inner = layout(span_on(&doc, PREVIEW_STYLE_PARAGRAPH, "Headings, lists"));
     assert!(inner.left > outer.left);
@@ -745,7 +758,7 @@ fn biff8_workbook(encrypted: bool, date1904: bool) -> Vec<u8> {
     k = cell_head(&mut c, 2, 0, 1);
     put_f64(&mut c[k..], 46000.0);
     rec(&mut g, 0x0203, &c[..k + 8]); // A3 date
-    // MULRK D2:E2
+                                      // MULRK D2:E2
     let mut mul = [0u8; 32];
     ob_put16(&mut mul, 1);
     ob_put16(&mut mul[2..], 3);
@@ -763,7 +776,7 @@ fn biff8_workbook(encrypted: bool, date1904: bool) -> Vec<u8> {
     c[k] = 0x07;
     c[k + 1] = 1;
     rec(&mut g, 0x0205, &c[..k + 2]); // C3 #DIV/0!
-    // D3: a formula with a string result, then its STRING record
+                                      // D3: a formula with a string result, then its STRING record
     k = cell_head(&mut c, 2, 3, 0);
     c[k..k + 8].fill(0);
     c[k] = 0;
@@ -872,7 +885,8 @@ fn excel_fixture() {
     let path = fixture_path("budget.xls");
     let size = std::fs::metadata(&path).unwrap().len() as i64;
     let income = TableView { sheet: Some(1), ..TableView::default() };
-    let doc = office97_preview(&cstr(&path), b"budget.xls", size, 65536, 1.0, OFFICE97_MAX_DRAWN, false, Some(&income), None);
+    let doc =
+        office97_preview(&cstr(&path), b"budget.xls", size, 65536, 1.0, OFFICE97_MAX_DRAWN, false, Some(&income), None);
     let income = Doc::from(doc.unwrap().unwrap());
     assert!(income.text().contains("-3.25") && !income.text().contains("Groceries"));
 }
@@ -991,7 +1005,15 @@ fn ppt_synthetic() {
 }
 
 /// An OfficeArt shape: FSP, OPT (id, value pairs), anchor, then extra records
-fn art_shape(a: &mut Vec<u8>, kind: u32, flags: u32, props: &[u32], anchor_type: u16, anchor: Option<&[u8]>, extra: Option<&[u8]>) {
+fn art_shape(
+    a: &mut Vec<u8>,
+    kind: u32,
+    flags: u32,
+    props: &[u32],
+    anchor_type: u16,
+    anchor: Option<&[u8]>,
+    extra: Option<&[u8]>,
+) {
     let mut sp: Vec<u8> = Vec::new();
     let mut fsp = [0u8; 8];
     ob_put32(&mut fsp, 1024);
@@ -1156,4 +1178,3 @@ fn ppt_truncated() {
         let _doc = presentation_preview(&stream[..cut]);
     }
 }
-

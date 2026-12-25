@@ -339,7 +339,7 @@ fn rows_text(out: &mut String, row: &RowObj) {
         let c = row.child(i).expect("a child");
         out.push_str(&format!(" {} {}", c.type_name(), c.name()));
         if !c.badge().is_empty() {
-                        out.push_str(&format!(" [{}]", markup_text(&c.badge()).replace(&dirs().remote_root, "<u>")));
+            out.push_str(&format!(" [{}]", markup_text(&c.badge()).replace(&dirs().remote_root, "<u>")));
         }
         if c.n_children() > 0 {
             out.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
@@ -457,7 +457,7 @@ fn rows() {
     assert!(find(None, Some("/")).is_none());
     spin(200);
     assert_eq!(take_log(), ""); // kept
-    // find
+                                // find
     let d = find(Some("rem_a"), Some(&U("/data")));
     assert_eq!(&d.expect("disk").source, b"/dev/sdb1");
     assert!(find(Some("rem_a"), Some("/proc")).is_none());

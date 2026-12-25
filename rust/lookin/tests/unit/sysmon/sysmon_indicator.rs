@@ -5,12 +5,12 @@
 //! skipped without one.
 
 use crate::support::app::{new_notebook, spin};
-use crate::support::gui::{first, click as click_on, has_class, label_text, last, to, tooltip, window};
+use crate::support::display::no_display;
+use crate::support::gui::{click as click_on, first, has_class, label_text, last, to, tooltip, window};
+use crate::support::{setenv, skip, unsetenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::{setenv, skip, unsetenv, Suite};
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 use lookin::sysmon::sysmon_tab::sysmon_tab_is_open;

@@ -4,8 +4,8 @@
 use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::markup::tex_symbols::{
-    tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function, tex_symbol_negated,
-    TexSymbol,
+    tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
+    tex_symbol_negated, TexSymbol,
 };
 use std::ffi::c_int;
 

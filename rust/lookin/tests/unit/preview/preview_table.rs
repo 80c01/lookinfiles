@@ -220,7 +220,14 @@ fn show_sheet(f: &Fixture, sheet: Option<u32>) {
     f.view.buffer().set_text("A\nname\nbob\n");
     let mut doc = PreviewDoc::new();
     if sheet != Some(1) {
-        doc.columns.push(PreviewColumn { start: 0, end: 1, name: b"name".to_vec(), label: Some((2, 6)), sheet: 0, column: 0 });
+        doc.columns.push(PreviewColumn {
+            start: 0,
+            end: 1,
+            name: b"name".to_vec(),
+            label: Some((2, 6)),
+            sheet: 0,
+            column: 0,
+        });
     }
     doc.sheets = vec![b"One".to_vec(), b"Two".to_vec()];
     doc.sheet = sheet;

@@ -27,15 +27,13 @@ use std::collections::HashSet;
 use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
-pub const SUITE: Suite = Suite {
-    name: "preview_media",
-    display: true,
-    cases: &[("players", players), ("image", image)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "preview_media", display: true, cases: &[("players", players), ("image", image)], ..Suite::BASE };
 
 fn page(app: App) -> String {
-    app.preview_stack.get().map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
+    app.preview_stack
+        .get()
+        .map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
 }
 
 struct Fixture {
@@ -168,7 +166,7 @@ fn players() {
     assert_eq!(page(f.app), "text");
     assert_files(&f, "-", "-");
     no_pdf_message(f.app, "Doc.pdf"); // the PDF not previewed again
-    // Without a stack: the players stop all the same
+                                      // Without a stack: the players stop all the same
     show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
     let stack = f.app.preview_stack.get();
     f.app.preview_stack.clear();
@@ -193,8 +191,8 @@ fn image() {
     // The explorer: the image selected between two images, then a text
     // file; the neighbours are pipes (their opening is a decoding ahead)
     let names = ["up.png", "pic.png", "down.png", "down2.png"];
-    let paths: Vec<String> = names.iter().enumerate()
-        .map(|(i, n)| if i == 1 { png.clone() } else { format!("{dir}/{n}") }).collect();
+    let paths: Vec<String> =
+        names.iter().enumerate().map(|(i, n)| if i == 1 { png.clone() } else { format!("{dir}/{n}") }).collect();
     let tree = new_tree(f.app);
     let root = tree.root();
     let mut rows: Vec<RowObj> = Vec::new();

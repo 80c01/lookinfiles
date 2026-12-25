@@ -4,12 +4,14 @@
 //! the timers off, the popover's pages and actions, a right click pausing.
 //! Needs a display: skipped without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{all_of, child, children, click, click_of, emit, is, label_text, nth, press, to, tooltip, visible, window};
+use crate::support::app::spin;
+use crate::support::display::no_display;
+use crate::support::gui::{
+    all_of, child, children, click, click_of, emit, is, label_text, nth, press, to, tooltip, visible, window,
+};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
 use lookin::core::settings_store::Settings;
 use std::ffi::c_int;
@@ -203,7 +205,11 @@ fn popover() {
     spin(50);
     let popover = popover_of(&child(pill, 0));
     let page = &visible_page(popover);
-    let entry = &children(page).iter().filter_map(|row| row.first_child()?.downcast::<gtk4::Entry>().ok()).next_back().expect("an entry");
+    let entry = &children(page)
+        .iter()
+        .filter_map(|row| row.first_child()?.downcast::<gtk4::Entry>().ok())
+        .next_back()
+        .expect("an entry");
     let has_error = || entry.has_css_class("error");
     entry.set_text("nonsense");
     click(find_button(page, "_Until"));

@@ -28,17 +28,22 @@ use gtk4::ffi as g;
 use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
-use gtk4::{Image, ImageType, Justification, Label, Notebook, Orientation, PolicyType, ScrolledWindow, TextBuffer,
-           TextView, Widget, Window, WrapMode};
+use gtk4::{
+    Image, ImageType, Justification, Label, Notebook, Orientation, PolicyType, ScrolledWindow, TextBuffer, TextView,
+    Widget, Window, WrapMode,
+};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use lookin::core::app_types::{App, EditorTab, Tab};
-use lookin::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER, EDITOR_MODE_EMACS,
-                                  EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use lookin::editor::editor_defs::{
+    CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE,
+    EDITOR_MODE_VIM,
+};
 use lookin::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use lookin::editor::editor_modes::*;
 use lookin::editor::editor_modes_private::{
     mode_state, mode_state_put, mode_state_take, EMACS_MINI_GOTO_LINE, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X,
-    EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE};
+    EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE,
+};
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};
 use lookin::vim::vim_engine::VimOptions;
 use std::cell::RefCell;
@@ -610,7 +615,7 @@ fn save_as_case() {
     assert!(save_as(w.app, &t, &dd));
     assert_eq!(label(&st.vim_cl_echo), "\"d.txt\" 1L, 4B written"); // (the buffer's count)
     assert_eq!(file_text(&dd).as_deref(), Some("body\n")); // fixeol
-    // Empty: refused
+                                                           // Empty: refused
     assert!(!save_as(w.app, &t, ""));
     assert_eq!(text(&t.path).as_deref(), Some(dd.as_str()));
     world_free(w);
@@ -757,7 +762,7 @@ fn status() {
         t.path.set(w.dir.join("a.py").to_str().map(str::as_bytes));
         editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         let lang = crate::support::gui::prop::<gtk4::glib::Object>(&buffer(&t), "language");
-            assert_eq!(crate::support::gui::prop::<String>(&lang, "id"), "python3");
+        assert_eq!(crate::support::gui::prop::<String>(&lang, "id"), "python3");
         editor_modes_refresh_git(w.app);
         assert!(label(&st.vim_sl_info).contains("  python  "));
         t.path.clear();
@@ -1001,8 +1006,11 @@ fn message_label() {
     let t = w.tab.clone();
     let st = st_of(&w);
     // The labels of the Notepad bar shrink with an ellipsis
-    for (l, at) in [(&st.np_file_label, EllipsizeMode::Start), (&st.np_status_label, EllipsizeMode::End),
-                    (&st.np_info_label, EllipsizeMode::End)] {
+    for (l, at) in [
+        (&st.np_file_label, EllipsizeMode::Start),
+        (&st.np_status_label, EllipsizeMode::End),
+        (&st.np_info_label, EllipsizeMode::End),
+    ] {
         assert_eq!(l.as_ref().unwrap().ellipsize(), at);
     }
     // Each mode its own place, the diagnostic flag cleared

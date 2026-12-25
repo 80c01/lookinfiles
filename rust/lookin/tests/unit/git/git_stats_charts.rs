@@ -3,22 +3,17 @@
 //! under the bars, never for the keyboard), the bars of months and of years
 //! drawn, a call on another widget. Needs a display.
 
+use crate::support::display::no_display;
 use crate::support::gui::{keyboard_tooltip_at, render, tooltip_at, window};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
 use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart};
 use std::ffi::c_int;
 
-pub const SUITE: Suite = Suite {
-    name: "git_stats_charts",
-    display: true,
-    cases: &[("charts", charts)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "git_stats_charts", display: true, cases: &[("charts", charts)], init: Some(init), ..Suite::BASE };
 
 // GitChartKind (git/git_stats_charts.rs)
 use lookin::git::git_stats_charts::{GIT_CHART_CALENDAR, GIT_CHART_MONTHS, GIT_CHART_PUNCH};
@@ -50,8 +45,11 @@ fn charts() {
     }
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.set_size_request(900, -1);
-    let (cal, punch, months) =
-        (&git_stats_chart_new(GIT_CHART_CALENDAR), &git_stats_chart_new(GIT_CHART_PUNCH), &git_stats_chart_new(GIT_CHART_MONTHS));
+    let (cal, punch, months) = (
+        &git_stats_chart_new(GIT_CHART_CALENDAR),
+        &git_stats_chart_new(GIT_CHART_PUNCH),
+        &git_stats_chart_new(GIT_CHART_MONTHS),
+    );
     bx.append(cal);
     bx.append(punch);
     bx.append(months);

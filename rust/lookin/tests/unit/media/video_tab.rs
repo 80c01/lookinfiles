@@ -15,8 +15,10 @@
 
 use crate::support::app::{app_new, keep, new_notebook, notebook, spin};
 use crate::support::display::no_display;
-use crate::support::gui::{ancestor, click_of, controller, first, focus_in, has_class, is, key_to, label_text, last, named, next,
-                          release, to, tooltip, visible, window};
+use crate::support::gui::{
+    ancestor, click_of, controller, first, focus_in, has_class, is, key_to, label_text, last, named, next, release, to,
+    tooltip, visible, window,
+};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
 use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -25,11 +27,14 @@ use gtk4::{pango, Entry, Label, MediaFile, Notebook, Orientation, Widget};
 use lookin::core::app_types::{App, VirtualLayout};
 use lookin::editor::editor::{attach_tabs, detach_tabs};
 use lookin::editor::editor_notebooks::{page_file as file_of_page, panel_notebooks};
-use lookin::media::media_player::{media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
-                                  MEDIA_TRACK_SUBTITLE};
+use lookin::media::media_player::{
+    media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
+};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};
-use lookin::media::video_tab::{video_tab_close_shown, video_tab_open, video_tab_open_in, video_tab_workspace_hidden,
-                               video_tab_workspace_removed, video_tab_workspace_shown};
+use lookin::media::video_tab::{
+    video_tab_close_shown, video_tab_open, video_tab_open_in, video_tab_workspace_hidden, video_tab_workspace_removed,
+    video_tab_workspace_shown,
+};
 use lookin::preview::preview_state::preview_state_free;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
@@ -172,8 +177,14 @@ fn fixture_init() -> Fixture {
     let editor = gtk4::Box::new(Orientation::Vertical, 0);
     editor.set_hexpand(true);
     app.editor_box.set(Some(editor.upcast_ref()));
-    let paned = gtk4::Paned::builder().start_child(&viewer).end_child(&editor).shrink_start_child(false)
-        .shrink_end_child(false).position(450).hexpand(true).build();
+    let paned = gtk4::Paned::builder()
+        .start_child(&viewer)
+        .end_child(&editor)
+        .shrink_start_child(false)
+        .shrink_end_child(false)
+        .position(450)
+        .hexpand(true)
+        .build();
     root.append(&paned);
     app.editor_paned.set(Some(paned.upcast_ref()));
     let entry = Entry::new();
@@ -577,7 +588,7 @@ fn workspaces(f: &Fixture) {
     assert!(notebook_of(&current(&editor(app))) == editor_nb(app));
     assert_eq!(enb.n_pages(), 0);
     assert_eq!(video_pages(app).len(), 3); // a, c, the notes
-    // Shown again: the kept tabs appended, movable
+                                           // Shown again: the kept tabs appended, movable
     switch_ws(f);
     assert!(ws(app, 0).video_pages.is_empty());
     assert_eq!(pnb.n_pages(), 2);
@@ -586,13 +597,13 @@ fn workspaces(f: &Fixture) {
     assert!(pnb.tab_is_detachable(a));
     assert!(pnb.tab_label(a).is_some());
     assert_eq!(ws(app, 1).video_pages.len(), 1); // c
-    // Removed: the shown workspace's preview tabs closed with it
+                                                 // Removed: the shown workspace's preview tabs closed with it
     drop(page);
     video_tab_workspace_removed(app, ws(app, 0));
     assert!(ws(app, 0).video_pages.is_empty());
     assert_eq!(pnb.n_pages(), 1);
     assert_eq!(video_pages(app).len(), 2); // c, the notes
-    // Another one's: its kept tabs dropped
+                                           // Another one's: its kept tabs dropped
     video_tab_workspace_removed(app, ws(app, 1));
     assert!(ws(app, 1).video_pages.is_empty());
     assert_eq!(video_pages(app).len(), 1); // the notes, in their panel

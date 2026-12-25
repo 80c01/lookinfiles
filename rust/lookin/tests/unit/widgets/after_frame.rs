@@ -99,7 +99,11 @@ fn after_paint() {
     let win = window_with(&l);
     let frames = Rc::new(Cell::new(0));
     let clock = win.frame_clock().expect("a frame clock");
-    let id = clock.connect_after_paint(glib::clone!(#[strong] frames, move |_| frames.set(frames.get() + 1)));
+    let id = clock.connect_after_paint(glib::clone!(
+        #[strong]
+        frames,
+        move |_| frames.set(frames.get() + 1)
+    ));
     // At rest: 200 ms without a frame
     let mut quiet = Instant::now();
     let mut seen = frames.get();

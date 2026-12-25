@@ -1,7 +1,9 @@
 //! latex_synctex: SyncTeX places of a source line.
 
 use crate::support::{tmp_dir, Suite};
-use lookin::latex::latex_synctex::{edit_arg, parse_edit as parse_edit_output, parse_view as parse_view_output, synctex_file};
+use lookin::latex::latex_synctex::{
+    edit_arg, parse_edit as parse_edit_output, parse_view as parse_view_output, synctex_file,
+};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -87,7 +89,11 @@ SyncTeX result end\n";
     assert_eq!(input.take().as_deref(), Some("/doc/chapters/one.tex"));
     assert_eq!(line, 41);
     // A relative input, from the folder of the PDF
-    assert!(parse_edit(Some("SyncTeX result begin\nInput:./intro.tex\nLine:3\nSyncTeX result end\n"), &mut input, &mut line));
+    assert!(parse_edit(
+        Some("SyncTeX result begin\nInput:./intro.tex\nLine:3\nSyncTeX result end\n"),
+        &mut input,
+        &mut line
+    ));
     assert_eq!(input.take().as_deref(), Some("/doc/intro.tex"));
     assert_eq!(line, 2);
     assert!(!parse_edit(None, &mut input, &mut line));
@@ -116,5 +122,4 @@ fn file() {
     std::fs::remove_file(&gz).unwrap();
     std::fs::remove_file(&plain).unwrap();
     std::fs::remove_dir(&dir).unwrap();
-
 }

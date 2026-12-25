@@ -7,18 +7,19 @@
 //! skipped without one.
 
 use crate::support::app::{app_new, new_tree, spin};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
+use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{bottom_selected_row, center_selected_row, explorer_set_view, page_down_rows, page_up_rows,
-                                 select_first_row, select_last_row, select_next_row, select_prev_row, top_selected_row,
-                                 tree_nav_block_selection_handler, tree_nav_reveal, tree_nav_reveal_quietly, tree_nav_select,
-                                 tree_nav_select_by_name, tree_nav_select_by_path, tree_nav_selected_row, tree_nav_tree,
-                                 tree_nav_unblock_selection_handler};
+use lookin::explorer::tree_nav::{
+    bottom_selected_row, center_selected_row, explorer_set_view, page_down_rows, page_up_rows, select_first_row,
+    select_last_row, select_next_row, select_prev_row, top_selected_row, tree_nav_block_selection_handler,
+    tree_nav_reveal, tree_nav_reveal_quietly, tree_nav_select, tree_nav_select_by_name, tree_nav_select_by_path,
+    tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
+};
 use std::cell::Cell;
 
 pub const SUITE: Suite = Suite {
@@ -211,7 +212,7 @@ fn reveal() {
     assert!(tree_nav_reveal_quietly(app, &fx.inn));
     assert_eq!(selected(&fx).as_deref(), Some("in"));
     assert_eq!(HANDLED.get(), before); // quietly
-    // Rebuilt while expanding: the row is gone, nothing selected
+                                       // Rebuilt while expanding: the row is gone, nothing selected
     tree(&fx).collapse_all();
     tree(&fx).unselect_all();
     REBUILD.set(true);

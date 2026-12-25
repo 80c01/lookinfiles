@@ -10,7 +10,7 @@
 use crate::support::app::{app_new, new_notebook};
 use crate::support::display::no_display;
 use crate::support::editor::{list_set, tab_new};
-use crate::support::gui::{all_of, buffer_text, capture_key, click_of, last, label_text};
+use crate::support::gui::{all_of, buffer_text, capture_key, click_of, label_text, last};
 use crate::support::mode_state::{part, Planted};
 use crate::support::{set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
@@ -659,8 +659,11 @@ fn save() {
     w.tab.final_break.set(Some(c"\n"));
     w.tab.line_ending.set(Some(c"Unix (LF)"));
     list_set(&w.app.editors, std::slice::from_ref(&w.tab));
-    set_contents(&path, "older text
-");
+    set_contents(
+        &path,
+        "older text
+",
+    );
     editor_watch_record(&w.tab); // as opened from it: no conflict
     buf(w).set_modified(true);
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
@@ -817,7 +820,7 @@ fn keys() {
     events_are("");
     status_is(w, "");
     text_is(w, "two\n// one\nthree"); // the line of the cursor
-    // Code navigation without a language server: messages
+                                      // Code navigation without a language server: messages
     assert!(key(w, gd::GDK_KEY_minus, c | gd::GDK_ALT_MASK));
     message_is(w, "No previous location");
     assert!(key(w, gd::GDK_KEY_minus, c | gd::GDK_SHIFT_MASK));

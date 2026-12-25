@@ -81,7 +81,7 @@ fn comment() {
     assert!(toggle(&tab));
     check_text(b, "// int a;\n//   int b;\nint c;\n");
     assert_eq!(cursor(b), 0); // at a line start: stays
-    // All commented: uncommented
+                              // All commented: uncommented
     place(b, 0, 22);
     assert!(toggle(&tab));
     check_text(b, "int a;\n  int b;\nint c;\n");
@@ -131,7 +131,7 @@ fn move_() {
     check_text(b, "one\nthree\ntwo");
     assert_eq!(cursor(b), 11);
     assert!(!mv(&tab, 1)); // at the bottom
-    // A selection of two lines moves as one, the selection with it
+                           // A selection of two lines moves as one, the selection with it
     place(b, 0, 6);
     assert!(mv(&tab, 1));
     check_text(b, "two\none\nthree");

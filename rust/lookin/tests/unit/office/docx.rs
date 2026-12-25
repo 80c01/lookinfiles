@@ -6,8 +6,9 @@ use crate::support::{cstr, Suite};
 use lookin::formats::zip_reader::ZipReader;
 use lookin::office::docx::{docx_file_preview, docx_is_document, docx_to_preview};
 use lookin::office::docx_styles::{
-    docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps,
-    DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD, RP_SIZE as DOCX_RP_SIZE,
+    docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para,
+    docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD,
+    RP_SIZE as DOCX_RP_SIZE,
 };
 use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
@@ -160,10 +161,10 @@ const CORE: &str = "<cp:coreProperties xmlns:cp=\"x\" xmlns:dc=\"http://purl.org
 
 /// 1x1 PNG
 const PNG: [u8; 70] = [
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-    0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf,
-    0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
-    0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d,
+    0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
 fn make_docx(body: &str, with_parts: bool) -> Vec<u8> {
@@ -203,7 +204,14 @@ fn zip_of(bytes: Vec<u8>) -> Result<ZipReader, glib::Error> {
     ZipReader::from_bytes(&glib::Bytes::from_owned(bytes))
 }
 
-fn to_preview(zip: &ZipReader, name: &str, size: Option<&str>, max_text: usize, pages: bool, zoom: f64) -> Result<Doc, glib::Error> {
+fn to_preview(
+    zip: &ZipReader,
+    name: &str,
+    size: Option<&str>,
+    max_text: usize,
+    pages: bool,
+    zoom: f64,
+) -> Result<Doc, glib::Error> {
     let doc = docx_to_preview(zip, name.as_bytes(), size.map(str::as_bytes), max_text, pages, zoom)?;
     Ok(Doc::from(doc))
 }
@@ -288,7 +296,9 @@ fn paragraphs_and_escaping() {
 fn title_header_footer() {
     let doc = convert_full(&p("Body"), true, 1 << 20);
     // The document's title and author; the default header, not the first-page one
-    assert!(doc.text().starts_with("Café report\nWord document · Ada <\"Countess\"> Lovelace · 4 kB\n\nConfidential\n────"));
+    assert!(doc
+        .text()
+        .starts_with("Café report\nWord document · Ada <\"Countess\"> Lovelace · 4 kB\n\nConfidential\n────"));
     assert!(!doc.text().contains("First page only"));
     assert!(doc.text().ends_with("Body\n────────────────────────\nPage 1\n"));
     assert!(span_on(&doc, PREVIEW_STYLE_DIM, "Confidential").is_some());
@@ -300,7 +310,13 @@ fn title_header_footer() {
 fn headings() {
     // Heading styles without formatting: Word's default sizes, inherited
     let doc = convert_full(
-        &[styled("Titre1", "One"), styled("MonTitre", "Inherited"), styled("Plan", "Outline"), styled("Unknown", "Body")].concat(),
+        &[
+            styled("Titre1", "One"),
+            styled("MonTitre", "Inherited"),
+            styled("Plan", "Outline"),
+            styled("Unknown", "Body"),
+        ]
+        .concat(),
         true,
         1 << 20,
     );
@@ -418,7 +434,11 @@ fn paragraph_mark_properties_ignored() {
 }
 
 fn lists() {
-    let doc = convert_full(&[item(1, 0, "a"), item(1, 1, "a.1"), item(1, 0, "b"), styled("Puces", "styled"), p("after")].concat(), true, 1 << 20);
+    let doc = convert_full(
+        &[item(1, 0, "a"), item(1, 1, "a.1"), item(1, 0, "b"), styled("Puces", "styled"), p("after")].concat(),
+        true,
+        1 << 20,
+    );
     // Symbol and Courier New bullets as Unicode
     assert_eq!(body_text(&doc), format!("•{GAP}a\n◦{GAP}a.1\n•{GAP}b\n•{GAP}styled\nafter\n"));
     let l = layout(&doc, &format!("•{GAP}a"));
@@ -430,12 +450,28 @@ fn lists() {
 
 fn numbered_lists() {
     assert_body(
-        &[item(2, 0, "one"), item(2, 1, "sub"), item(2, 0, "two"), p("break"), item(2, 0, "three"), item(2, 1, "restarted")].concat(),
+        &[
+            item(2, 0, "one"),
+            item(2, 1, "sub"),
+            item(2, 0, "two"),
+            p("break"),
+            item(2, 0, "three"),
+            item(2, 1, "restarted"),
+        ]
+        .concat(),
         &format!("1.{GAP}one\na.{GAP}sub\n2.{GAP}two\nbreak\n3.{GAP}three\na.{GAP}restarted\n"),
     );
     // Level texts with other levels, start values and overrides
     assert_body(
-        &[item(3, 0, "x"), item(3, 1, "y"), item(3, 1, "z"), item(4, 0, "own"), item(1, 0, "bullet"), item(0, 0, "numId 0 is no list")].concat(),
+        &[
+            item(3, 0, "x"),
+            item(3, 1, "y"),
+            item(3, 1, "z"),
+            item(4, 0, "own"),
+            item(1, 0, "bullet"),
+            item(0, 0, "numId 0 is no list"),
+        ]
+        .concat(),
         &format!("III){GAP}x\nIII.1.{GAP}y\nIII.2.{GAP}z\nX){GAP}own\n•{GAP}bullet\nnumId 0 is no list\n"),
     );
 }
@@ -658,7 +694,13 @@ fn styles_api() {
         xml.push_str(&format!(
             "<w:style w:styleId=\"L{i}\"><w:basedOn w:val=\"L{}\"/><w:rPr>{}</w:rPr></w:style>",
             i + 1,
-            if i == 16 { "<w:i/>" } else if i == 15 { "<w:b/>" } else { "" }
+            if i == 16 {
+                "<w:i/>"
+            } else if i == 15 {
+                "<w:b/>"
+            } else {
+                ""
+            }
         ));
     }
     xml.push_str("</w:styles>");

@@ -18,7 +18,9 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{glib, Entry, Label, Orientation, Paned, Widget, Window};
 use lookin::chrome::ui::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use lookin::core::app_types::App;
 use lookin::widgets::dialog::{self, window_overlay_new};
 use lookin::workspace::session_store::session_default_path;

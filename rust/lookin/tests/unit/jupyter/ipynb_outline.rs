@@ -4,8 +4,8 @@ use crate::support::Suite;
 use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEntry};
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
-use std::ffi::{c_int, c_uint};
 use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_outline",
@@ -23,9 +23,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbCellType and IpynbCellFlag of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW,
-                                 IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
-                                 IPYNB_FLAG_SOURCE_HIDDEN};
+use lookin::jupyter::ipynb_doc::{
+    IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
+    IPYNB_FLAG_SOURCE_HIDDEN,
+};
 
 /// A notebook
 struct Nb(RefCell<Box<IpynbDoc>>);
@@ -222,7 +223,7 @@ fn flags() {
     assert!(doc.json().contains("\"source_hidden\": true"));
     assert!(doc.set_flag(2, IPYNB_FLAG_SOURCE_HIDDEN as c_int, false));
     assert!(doc.flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int)); // left alone
-    // Cleared: the notebook as it was
+                                                              // Cleared: the notebook as it was
     assert!(doc.set_flag(1, IPYNB_FLAG_HEADING_COLLAPSED as c_int, false));
     assert!(doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));
     assert!(!doc.set_flag(2, IPYNB_FLAG_OUTPUTS_HIDDEN as c_int, false));

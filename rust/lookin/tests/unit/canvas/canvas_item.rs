@@ -570,8 +570,15 @@ fn more() {
     let media = dir.join("media");
     std::fs::create_dir_all(&media).unwrap();
     let png = media.join("two.png");
-    let pb = gtk4::gdk_pixbuf::Pixbuf::from_bytes(&gtk4::glib::Bytes::from(&[255u8, 0, 0, 0, 0, 255]),
-                                                  gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 2, 1, 6);
+    let pb = gtk4::gdk_pixbuf::Pixbuf::from_bytes(
+        &gtk4::glib::Bytes::from(&[255u8, 0, 0, 0, 0, 255]),
+        gtk4::gdk_pixbuf::Colorspace::Rgb,
+        false,
+        8,
+        2,
+        1,
+        6,
+    );
     pb.savev(&png, "png", &[]).expect("saved");
     // Its right half cropped: blue all over; its height at least 24
     let b = d.add_image(10, 10, 60, 10, "media/two.png");

@@ -19,8 +19,10 @@ use gtk4::prelude::*;
 use gtk4::{gdk, gio, Widget};
 use lookin::core::app_types::App;
 use lookin::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_VIDEO};
-use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
-                           video_preview_seek_key, video_preview_stop, video_preview_toggle_play};
+use lookin::media::video::{
+    render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
+    video_preview_seek_key, video_preview_stop, video_preview_toggle_play,
+};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw, set_detected};
 use std::cell::RefCell;
 use std::ffi::c_int;

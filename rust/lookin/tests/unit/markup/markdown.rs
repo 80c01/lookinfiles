@@ -77,7 +77,10 @@ fn tags() {
     let disc = tag(&buf, "md_list_disc");
     assert_eq!(disc.property::<i32>("rise"), gtk4::pango::SCALE);
     assert_eq!(disc.property::<f64>("scale"), 0.62);
-    assert_eq!(tag(&buf, "md_math_display").property::<gtk4::Justification>("justification"), gtk4::Justification::Center);
+    assert_eq!(
+        tag(&buf, "md_math_display").property::<gtk4::Justification>("justification"),
+        gtk4::Justification::Center
+    );
     assert_eq!(tag(&buf, "md_table_header").property::<i32>("weight"), gtk4::pango::ffi::PANGO_WEIGHT_BOLD);
     // List tags: marker at text_x - width, text at the tab stop
     let ol2 = tag(&buf, "md_li_ol_d2");

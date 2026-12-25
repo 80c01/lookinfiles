@@ -72,7 +72,7 @@ fn teardown(f: Fixture) {
     let app = f.app;
     f.win.destroy();
     drop(f); // (what it holds would keep the widgets)
-    // The bar gone with its box: the calls do nothing
+             // The bar gone with its box: the calls do nothing
     assert!(!preview_full_has_bar(app));
     assert!(!wanted(app, Some("/a")));
     update(app, Some("/a"), 1, 2);

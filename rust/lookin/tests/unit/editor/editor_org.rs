@@ -23,8 +23,9 @@ use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
-use lookin::editor::editor_modes_private::{mode_state_take, ModeState, EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X,
-                                           EMACS_PREFIX_NONE};
+use lookin::editor::editor_modes_private::{
+    mode_state_take, ModeState, EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
+};
 use lookin::editor::editor_org::{
     orgmode_editor_add_command_names, orgmode_editor_claims_key, orgmode_editor_command, orgmode_editor_handle_key,
     orgmode_editor_init, orgmode_editor_is_org, orgmode_editor_reset_visibility,
@@ -138,8 +139,12 @@ fn flush_prompt() {
     }
     {
         let st = st.borrow();
-        events_push(&format!("[prompt '{}' '{}' {}]", text, st.emacs_mb_entry.as_ref().unwrap().text(),
-                             st.emacs_prompt_data.as_deref().unwrap_or("-")));
+        events_push(&format!(
+            "[prompt '{}' '{}' {}]",
+            text,
+            st.emacs_mb_entry.as_ref().unwrap().text(),
+            st.emacs_prompt_data.as_deref().unwrap_or("-")
+        ));
         if let Some(completions) = &st.emacs_completions {
             events_push(&format!("[completions {}", st.emacs_complete_word));
             for c in completions {
@@ -343,7 +348,7 @@ fn folding() {
     orgmode_editor_init(&w.tab);
     assert_hidden(w, "0011101111");
     cursor_is(w, 1, 0); // the cursor left the hidden lines
-    // TAB on a folded heading: its children, then the subtree, then folded
+                        // TAB on a folded heading: its children, then the subtree, then folded
     assert!(key(w, gd::GDK_KEY_Tab, 0));
     echo_is("CHILDREN");
     assert_hidden(w, "0000101111");
@@ -594,8 +599,10 @@ fn todo_priority_tags() {
     w.tab.mode.set(EDITOR_MODE_NOTEPAD);
     w.tab.name.set(Some(b"b.org"));
     assert!(command(w, "org-set-tags-command"));
-    assert_eq!(w.st.np_status_label.as_ref().unwrap().label(),
-               "This Org command asks a question: use the Emacs or Org-mode editor mode");
+    assert_eq!(
+        w.st.np_status_label.as_ref().unwrap().label(),
+        "This Org command asks a question: use the Emacs or Org-mode editor mode"
+    );
     // Not Emacs: C-c is not a prefix
     assert!(!key(w, gd::GDK_KEY_c, gd::GDK_CONTROL_MASK));
     world_free(w);
@@ -656,13 +663,19 @@ fn dates() {
     cc(w, gd::GDK_KEY_x, true);
     echo_is("C-c C-x-");
     assert!(key(w, gd::GDK_KEY_i, 0));
-    assert_text(w, "* Task[2026-11-04 Wed 10:07]\n:LOGBOOK:\nCLOCK: [2026-11-04 Wed 10:07]\n:END:\n\
-                    At <2027-12-26 Sun 10:02> ok");
+    assert_text(
+        w,
+        "* Task[2026-11-04 Wed 10:07]\n:LOGBOOK:\nCLOCK: [2026-11-04 Wed 10:07]\n:END:\n\
+                    At <2027-12-26 Sun 10:02> ok",
+    );
     cc(w, gd::GDK_KEY_x, true);
     assert!(key(w, gd::GDK_KEY_o, 0));
-    assert_text(w, "* Task[2026-11-04 Wed 10:07]\n:LOGBOOK:\n\
+    assert_text(
+        w,
+        "* Task[2026-11-04 Wed 10:07]\n:LOGBOOK:\n\
                     CLOCK: [2026-11-04 Wed 10:07]--[2026-11-04 Wed 10:07] =>  0:00\n:END:\n\
-                    At <2027-12-26 Sun 10:02> ok");
+                    At <2027-12-26 Sun 10:02> ok",
+    );
     cc(w, gd::GDK_KEY_x, true);
     assert!(key(w, gd::GDK_KEY_z, 0));
     echo_is("C-c C-x z is undefined");
@@ -727,9 +740,12 @@ fn links_navigation() {
     std::fs::write(dir.join("other.org"), "* x\n").expect("written");
     std::fs::write(dir.join("pic.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").expect("written");
     std::fs::create_dir(dir.join("sub")).expect("made");
-    let w = &world_new("a.org", EDITOR_MODE_ORGMODE,
-                      "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
-                       [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend");
+    let w = &world_new(
+        "a.org",
+        EDITOR_MODE_ORGMODE,
+        "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
+                       [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend",
+    );
     w.tab.path.set(dir.join("a.org").to_str().map(str::as_bytes));
     let links: [(i32, &str, Option<&str>); 8] = [
         (3, "[launch https://e.org]", Some("https://e.org")),
@@ -760,7 +776,7 @@ fn links_navigation() {
     cursor_at(w, 1, 24);
     cc(w, gd::GDK_KEY_o, false);
     cursor_is(w, 2, 0); // the internal link
-    // Navigation
+                        // Navigation
     cc(w, gd::GDK_KEY_n, false);
     cursor_is(w, 3, 0);
     cc(w, gd::GDK_KEY_u, false);

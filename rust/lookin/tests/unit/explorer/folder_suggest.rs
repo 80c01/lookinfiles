@@ -5,11 +5,11 @@
 //! first; for no text, all of them, most recent first. Needs a display:
 //! skipped without one.
 
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::gui::{children, find, strings, window};
 use crate::support::{iterate, setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
+use lookin::core::app_types::App;
 use lookin::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use lookin::explorer::nav_history::nav_history_folder_changed;
 use std::cell::RefCell;
@@ -86,7 +86,11 @@ fn assert_typed(entry: &gtk4::Entry, text: &str, expected: &str) {
         }
         let focus = entry.state_flags().contains(gtk4::StateFlags::FOCUS_WITHIN);
         let active = entry.root().and_downcast::<gtk4::Window>().is_some_and(|w| w.is_active());
-        states.push(format!("shown \"{}\", open {}, focus {focus}, window active {active}", shown(entry), is_open(entry)));
+        states.push(format!(
+            "shown \"{}\", open {}, focus {focus}, window active {active}",
+            shown(entry),
+            is_open(entry)
+        ));
         // The X server may take the focus from the window (no window manager
         // under Xvfb): the suggestions close, and typing opens none
         if let Some(win) = entry.root().and_downcast::<gtk4::Window>() {

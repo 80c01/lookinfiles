@@ -17,7 +17,9 @@ use crate::support::media_test_files::media_test_init;
 use crate::support::{iterate, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{MediaControls, MediaFile, Stack, TextBuffer, Video};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
@@ -64,7 +66,9 @@ fn clear() {
 }
 
 fn page(app: App) -> String {
-    app.preview_stack.get().map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
+    app.preview_stack
+        .get()
+        .map_or("-".into(), |s| to::<Stack>(s).visible_child_name().map_or("(null)".into(), String::from))
 }
 
 /// The line the last load opened on, -1: its top (no line asked for)

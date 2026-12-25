@@ -8,8 +8,8 @@ use gtk4::gio::IOErrorEnum;
 use gtk4::glib::Error;
 use lookin::formats::parquet_codec::{parquet_codec_supported, parquet_decompress};
 use lookin::formats::parquet_meta::{
-    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, parquet_page_header_parse, ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode,
-    ParquetPageHeader, ParquetRowGroup,
+    parquet_codec_name, parquet_encoding_name, parquet_leaf_type, parquet_meta_parse, parquet_page_header_parse,
+    ParquetChunk, ParquetLeaf, ParquetMeta, ParquetNode, ParquetPageHeader, ParquetRowGroup,
 };
 use lookin::formats::parquet_pages::{parquet_column_read, parquet_format_value};
 use lookin::formats::parquet_view::{parquet_view_append_bytes, parquet_view_append_file};
@@ -172,7 +172,15 @@ impl Cells {
     }
 }
 
-fn column_read(meta: &ParquetMeta, leaf: u32, b: &Bytes, file_size: usize, max_rows: u32, cells: &mut Cells, error: Option<&mut Option<Error>>) -> bool {
+fn column_read(
+    meta: &ParquetMeta,
+    leaf: u32,
+    b: &Bytes,
+    file_size: usize,
+    max_rows: u32,
+    cells: &mut Cells,
+    error: Option<&mut Option<Error>>,
+) -> bool {
     let mut read = |offset: u64, buf: &mut [u8]| b.read(offset, buf);
     match parquet_column_read(meta, leaf, &mut read, file_size as u64, max_rows, &mut cells.0) {
         Ok(()) => true,
@@ -223,7 +231,8 @@ fn meta() {
     assert!(st(&m.created_by).unwrap().starts_with("parquet-cpp-arrow"));
     assert_eq!(m.leaves.len(), 9);
     let labels = ["id", "city", "fare", "paid", "pickup", "day", "tip", "tags", "seats"];
-    let types = ["int64", "string", "double", "bool", "timestamp[us, UTC]", "date", "decimal(10, 2)", "list<string>", "uint8"];
+    let types =
+        ["int64", "string", "double", "bool", "timestamp[us, UTC]", "date", "decimal(10, 2)", "list<string>", "uint8"];
     for i in 0..9 {
         assert_eq!(utf8(&meta.leaf(i).label), Some(labels[i]));
         assert_eq!(meta.leaf_type(i).as_deref(), Some(types[i]));
@@ -249,7 +258,8 @@ fn header_parse(data: &[u8], h: &mut ParquetPageHeader) -> usize {
 
 fn page_header() {
     // type 0, sizes 10 / 8, DataPageHeader { num_values 3, PLAIN, RLE, RLE }
-    const HEADER: [u8; 17] = [0x15, 0x00, 0x15, 0x14, 0x15, 0x10, 0x2C, 0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00];
+    const HEADER: [u8; 17] =
+        [0x15, 0x00, 0x15, 0x14, 0x15, 0x10, 0x2C, 0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00];
     let mut h = ParquetPageHeader::default();
     assert_eq!(header_parse(&HEADER, &mut h), HEADER.len());
     assert_eq!(h.kind, PARQUET_PAGE_DATA);
@@ -462,7 +472,10 @@ fn meta_limits() {
         assert_eq!(meta.leaf(0).max_rep, 10);
         assert_eq!(meta.leaf(0).max_def, 10);
         assert_eq!(meta.leaf(0).rep_def[7], 8);
-        assert_eq!(meta.leaf_type(0).as_deref(), Some("list<list<list<list<list<list<list<list<list<…<int32>>>>>>>>>>"));
+        assert_eq!(
+            meta.leaf_type(0).as_deref(),
+            Some("list<list<list<list<list<list<list<list<list<…<int32>>>>>>>>>>")
+        );
         assert_eq!(utf8(&meta.leaf(0).label), Some("g.g.g.g.g.g.g.g.g.g.v"));
     }
 
@@ -660,11 +673,20 @@ fn format_value() {
     check_value(&b, b"tab\there", "tab here");
     check_value(&b, b"\x00\x01\xFF", "0x0001ff");
     let u = ParquetNode { type_length: 16, logical: PARQUET_LOGICAL_UUID, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
-    check_value(&u, b"\x12\x34\x56\x78\x9a\xbc\xde\xf0\x01\x23\x45\x67\x89\xab\xcd\xef", "12345678-9abc-def0-0123-456789abcdef");
+    check_value(
+        &u,
+        b"\x12\x34\x56\x78\x9a\xbc\xde\xf0\x01\x23\x45\x67\x89\xab\xcd\xef",
+        "12345678-9abc-def0-0123-456789abcdef",
+    );
     let h = ParquetNode { type_length: 2, logical: PARQUET_LOGICAL_FLOAT16, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&h, b"\x00\x3C", "1");
     check_value(&h, b"\x00\xC1", "-2.5");
-    let dec = ParquetNode { type_length: 5, logical: PARQUET_LOGICAL_DECIMAL, scale: 3, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    let dec = ParquetNode {
+        type_length: 5,
+        logical: PARQUET_LOGICAL_DECIMAL,
+        scale: 3,
+        ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY)
+    };
     check_value(&dec, b"\xFF\xFF\xFF\xFF\x85", "-0.123");
     check_value(&dec, b"\x00\x00\x01\x00\x00", "65.536");
 

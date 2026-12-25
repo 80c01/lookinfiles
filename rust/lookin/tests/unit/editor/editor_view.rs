@@ -20,8 +20,10 @@ use crate::support::{fake_lsp, iterate, setenv, Suite};
 use gtk4::gdk::{ffi as gd, Rectangle};
 use gtk4::glib::ControlFlow;
 use gtk4::prelude::*;
-use gtk4::{Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase,
-           ScrolledWindow, TextBuffer, TextMark, WrapMode};
+use gtk4::{
+    Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase,
+    ScrolledWindow, TextBuffer, TextMark, WrapMode,
+};
 use lookin::core::app_types::{App, Tab};
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -30,7 +32,8 @@ use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::{mode_state, ModeState};
 use lookin::editor::editor_view::{
     active_of, editor_view_activate, editor_view_active, editor_view_build, editor_view_queue_revalidate,
-    editor_view_release, editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, set_active, ScrollWatch};
+    editor_view_release, editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, set_active, ScrollWatch,
+};
 use lookin::gtk_glue::{disconnect_handlers_of, get_data_ptr, set_data_ptr};
 use lookin::widgets::{color_column, diff_gutter};
 use std::cell::Cell;
@@ -407,8 +410,8 @@ fn cursor_clear() {
     let b = &buffer_new(&text);
     let t = tab_new(app, "long", EDITOR_MODE_NOTEPAD, b);
     let p = tab_new(app, "passive", EDITOR_MODE_NOTEPAD, b); // a split: passive
-    // (the modes' bars hidden: their labels, refreshed as the cursor
-    // moves, would change the width of the views)
+                                                             // (the modes' bars hidden: their labels, refreshed as the cursor
+                                                             // moves, would change the width of the views)
     np_box(&t).set_visible(false);
     np_box(&p).set_visible(false);
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -486,8 +489,7 @@ fn cursor_clear() {
     let vmax = v.upper() - v.page_size();
     assert_eq!(
         value(&t, true),
-        vmax.min((c.y() + c.height() + PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE) as f64
-            - v.page_size())
+        vmax.min((c.y() + c.height() + PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE) as f64 - v.page_size())
     );
     place(&t, 20, 0);
     let c = cursor_at(&t, 20, 0);

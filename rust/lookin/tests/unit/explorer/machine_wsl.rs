@@ -6,12 +6,14 @@
 //! Needs a display: skipped without one.
 
 use crate::support::app::{app_new, new_tree, notice};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::{iterate, setenv, Suite};
 use gtk4::prelude::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
+};
+use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::machine_wsl::*;
@@ -151,7 +153,7 @@ fn expanded() {
     assert!(is_expanded(&f.tree, &f.wsl));
     assert!(!is_expanded(&f.tree, &f.wsl2));
     assert!(!is_expanded(&f.tree, &f.wsl3)); // a remote machine's
-    // Collapsed: remembered, not expanded again
+                                             // Collapsed: remembered, not expanded again
     assert!(toggled(&f.wsl, false));
     set_expanded(&f.tree, &f.wsl, false);
     restore(f.app, &root);

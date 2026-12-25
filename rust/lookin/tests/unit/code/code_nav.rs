@@ -19,8 +19,8 @@ use crate::support::{fake_lsp, iterate, set_contents, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::{
-    code_nav_back, code_nav_backend_label, code_nav_find, CodeNavFoundFunc, code_nav_forward, code_nav_goto_definition,
-    code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember,
+    code_nav_back, code_nav_backend_label, code_nav_find, code_nav_forward, code_nav_goto_definition,
+    code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember, CodeNavFoundFunc,
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::{editor_set_open_hook, editor_tab_of_path};
@@ -187,8 +187,13 @@ fn on_message(tab: &Tab, message: &CStr) {
     log_push(";");
 }
 
-fn on_found(t: &Tab, m: Option<&lookin::code::code_index::CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>,
-            data: usize) {
+fn on_found(
+    t: &Tab,
+    m: Option<&lookin::code::code_index::CodeMatch>,
+    doc: Option<&CStr>,
+    root: Option<&CStr>,
+    data: usize,
+) {
     assert!(std::rc::Rc::ptr_eq(t, &tab()));
     log_push(&format!("found {} ", data as i32));
     if let Some(m) = m {
@@ -280,7 +285,10 @@ fn is_code() {
         let out = std::process::Command::new(name).arg("--version").output();
         out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Universal Ctags"))
     });
-    assert_eq!(code_nav_backend_label(&tab()).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
+    assert_eq!(
+        code_nav_backend_label(&tab()).as_deref(),
+        Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] })
+    );
     tab().mode.set(EDITOR_MODE_ORGMODE);
     assert!(!is_code_of(&tab()));
     assert!(code_nav_backend_label(&tab()).is_none());
@@ -416,9 +424,8 @@ fn server() {
 }
 
 fn nav_find(name: &str, with_found: bool, data: usize) -> bool {
-    let func: Option<CodeNavFoundFunc> = with_found.then(|| -> CodeNavFoundFunc {
-        Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data))
-    });
+    let func: Option<CodeNavFoundFunc> = with_found
+        .then(|| -> CodeNavFoundFunc { Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data)) });
     code_nav_find(app(), &tab(), name.as_bytes(), func)
 }
 

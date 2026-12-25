@@ -27,12 +27,14 @@ use gtk4::{Adjustment, ScrolledWindow, TextView, Widget, Window};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_PREVIEW_STALE};
 use lookin::core::app_types::App;
 use lookin::core::file_types::{FILE_KIND_PDF, FILE_KIND_TEXT};
-use lookin::preview::pdf::{pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit,
-                           pdf_preview_show_point, render_pdf_preview};
+use lookin::gtk_glue::get_data_ptr;
+use lookin::preview::pdf::{
+    pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit, pdf_preview_show_point,
+    render_pdf_preview,
+};
 use lookin::preview::preview_full::{preview_full_reset, preview_full_wrap};
 use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_raw};
 use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
-use lookin::gtk_glue::get_data_ptr;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::time::Duration;
@@ -56,13 +58,8 @@ pub const SUITE: Suite = Suite {
 };
 
 #[cfg(not(have_poppler))]
-pub const SUITE: Suite = Suite {
-    name: "pdf",
-    display: true,
-    cases: &[("disabled", disabled)],
-    init: Some(init),
-    fini: Some(fini),
-};
+pub const SUITE: Suite =
+    Suite { name: "pdf", display: true, cases: &[("disabled", disabled)], init: Some(init), fini: Some(fini) };
 
 // What the crate leaves out of cairo-pdf.h and cairo-ps.h
 const CAIRO_PDF_METADATA_TITLE: c_int = 0;
@@ -73,8 +70,13 @@ type RawSurface = *mut gtk4::cairo::ffi::cairo_surface_t;
 
 extern "C" {
     fn cairo_pdf_surface_set_metadata(surface: RawSurface, metadata: c_int, utf8: *const c_char);
-    fn cairo_pdf_surface_add_outline(surface: RawSurface, parent_id: c_int, utf8: *const c_char,
-                                     link_attribs: *const c_char, flags: c_int) -> c_int;
+    fn cairo_pdf_surface_add_outline(
+        surface: RawSurface,
+        parent_id: c_int,
+        utf8: *const c_char,
+        link_attribs: *const c_char,
+        flags: c_int,
+    ) -> c_int;
     fn cairo_ps_surface_create(filename: *const c_char, width: f64, height: f64) -> RawSurface;
 }
 
@@ -148,8 +150,16 @@ fn in_dir(w: &World, name: &str) -> String {
 
 /// n pages (A4), words of text each (none on page blank, -1: none), title /
 /// author None: none, the outline of doc.pdf when outline
-fn make_pdf(w: &World, name: &str, n: i32, words: i32, blank: i32, title: Option<&str>, author: Option<&str>,
-            outline: bool) {
+fn make_pdf(
+    w: &World,
+    name: &str,
+    n: i32,
+    words: i32,
+    blank: i32,
+    title: Option<&str>,
+    author: Option<&str>,
+    outline: bool,
+) {
     let s = pdf_surface(in_dir(w, name), 595.0, 842.0);
     if let Some(t) = title {
         set_metadata(&s, CAIRO_PDF_METADATA_TITLE, t);
@@ -256,12 +266,14 @@ mod poppler_cases {
     use super::*;
     use crate::support::gui::{ancestor, nth, to};
     use gtk4::TextSearchFlags;
-    use lookin::widgets::minimap_render::texture_source;
     use lookin::preview::pdf::pdf_preview_goto_page;
     use lookin::preview::pdf_page::PdfPage;
     use lookin::preview::pdf_select::{select_range, selection};
     use lookin::preview::preview_state::preview_state_set_zoom;
-    use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
+    use lookin::search::search::{
+        do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search,
+    };
+    use lookin::widgets::minimap_render::texture_source;
 
     /// The pictures of the buffer, in order, with the offset of each
     pub fn pictures(w: &World) -> (Vec<PdfPage>, Vec<c_int>) {
@@ -776,8 +788,10 @@ fn disabled() {
     show(&w, "doc.pdf", false);
     assert!(old.is_cancelled());
     assert!(!w.app.preview_cancellable.is_set());
-    assert_eq!(buffer_text(&w),
-               "[ PDF preview disabled for doc.pdf:\n  install libpoppler-glib-dev then rebuild (make). ]");
+    assert_eq!(
+        buffer_text(&w),
+        "[ PDF preview disabled for doc.pdf:\n  install libpoppler-glib-dev then rebuild (make). ]"
+    );
     assert!(!pdf_preview_jump(w.app, 1));
     assert!(!pdf_preview_show_point(w.app, 0, 0.0, 0.0));
     assert_eq!(pdf_preview_point_align(w.app, 0, 0.0), -1.0);

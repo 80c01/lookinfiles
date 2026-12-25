@@ -309,7 +309,10 @@ fn selection() {
     assert!(local_machine_owns_selected(app()));
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
     assert!(local_machine_owns_selected(app()));
-    assert_eq!(local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
+    assert_eq!(
+        local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()),
+        Some(data.as_str())
+    );
     tree().unselect_all();
     assert!(!local_machine_owns_selected(app()));
 }
@@ -403,7 +406,7 @@ fn disks() {
     cancel_listing_scans(app);
     assert_eq!(fake::log_text(), "[mount KEY op 1]");
     assert_eq!(calls(), "[chrome][reload /media/key][chrome][chrome]"); // the files view then: no redraw; the folder read
-    // The eject: the notice
+                                                                        // The eject: the notice
     rebuild();
     clear_calls();
     fake::log_clear();
@@ -462,7 +465,8 @@ fn monitor() {
         return;
     }
     setup();
-    let v: *mut FakeVolume = fake::disk_add_volume("KEY", None, None, "drive-removable-media-usb", Some("/x"), true, false);
+    let v: *mut FakeVolume =
+        fake::disk_add_volume("KEY", None, None, "drive-removable-media-usb", Some("/x"), true, false);
     rebuild();
     clear_calls();
     // A burst of signals: one redraw, 200 ms later

@@ -341,20 +341,29 @@ fn remote_commands() {
     assert_eq!(text(git_stage_remote_command(&paths)), "git add -A -- 'a b.txt' 'it'\\''s' 2>&1");
     assert_eq!(text(git_unstage_remote_command(&paths)), "git reset -q -- 'a b.txt' 'it'\\''s' 2>&1");
     assert_eq!(text(git_discard_remote_command(&paths)), "git checkout -q -- 'a b.txt' 'it'\\''s' 2>&1");
-    assert_eq!(text(git_commit_remote_command(true)),
-               "git commit -q --cleanup=strip --amend -F - 2>&1 && git rev-parse --short HEAD");
+    assert_eq!(
+        text(git_commit_remote_command(true)),
+        "git commit -q --cleanup=strip --amend -F - 2>&1 && git rev-parse --short HEAD"
+    );
 }
 
 fn write_wait(fx: &Fixture, op: c_int, paths: Option<&[&str]>, message: Option<&str>) -> String {
     let r = fx.root();
     let out: std::rc::Rc<std::cell::RefCell<Option<Vec<u8>>>> = Default::default();
     let to = out.clone();
-    git_write_async(r.to_bytes(), op, &list(paths.unwrap_or_default()), message.map(str::as_bytes), None, move |result| {
-        let mut error = Error::new();
-        let v = error.take(result);
-        error.assert_none();
-        *to.borrow_mut() = v;
-    });
+    git_write_async(
+        r.to_bytes(),
+        op,
+        &list(paths.unwrap_or_default()),
+        message.map(str::as_bytes),
+        None,
+        move |result| {
+            let mut error = Error::new();
+            let v = error.take(result);
+            error.assert_none();
+            *to.borrow_mut() = v;
+        },
+    );
     while out.borrow().is_none() {
         // SAFETY: the default main context
         crate::support::iterate(true);

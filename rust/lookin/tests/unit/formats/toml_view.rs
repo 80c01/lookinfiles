@@ -28,7 +28,13 @@ const PREVIEW_STYLE_KEYWORD: c_int = 14;
 const PREVIEW_STYLE_OUTLINE2: c_int = STYLE_OUTLINE1 + 1;
 
 /// toml_view_append() of text bytes: (ok, error message)
-fn append(doc: &mut Doc, text: &[u8], cut: bool, fold: Option<&PreviewFold>, info: Option<&mut TomlViewInfo>) -> (bool, Option<String>) {
+fn append(
+    doc: &mut Doc,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    info: Option<&mut TomlViewInfo>,
+) -> (bool, Option<String>) {
     match toml_view_append(&mut doc.writer(), text, cut, fold) {
         Ok(i) => {
             if let Some(info) = info {
@@ -129,8 +135,20 @@ fn paths_and_folds() {
 
 fn errors() {
     const BAD: &[&str] = &[
-        "", "\n\n", "key: value\n", "key = some words\n", "[section\n", "a = \"open\n", "a = [1, 2\n",
-        "a =\n", "a = 1 2\n", "[[a]\n", "= 1\n", "a = {b = 1\n", "a = yes\n", "plain text\n",
+        "",
+        "\n\n",
+        "key: value\n",
+        "key = some words\n",
+        "[section\n",
+        "a = \"open\n",
+        "a = [1, 2\n",
+        "a =\n",
+        "a = 1 2\n",
+        "[[a]\n",
+        "= 1\n",
+        "a = {b = 1\n",
+        "a = yes\n",
+        "plain text\n",
     ];
     for bad in BAD {
         let mut doc = Doc::new();

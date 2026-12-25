@@ -57,7 +57,7 @@ fn init() {
     let runtime = tmp_dir("preview-source-run-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap()); // the sockets' folder
     setenv("XDG_CACHE_HOME", runtime.to_str().unwrap()); // the copies'
-    // This program again, for this suite (its init then serves)
+                                                         // This program again, for this suite (its init then serves)
     let program = runtime.join("ssh-as-test");
     let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /preview_source \"$@\"\n", exe.display())).unwrap();

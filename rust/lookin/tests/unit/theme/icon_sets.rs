@@ -125,7 +125,11 @@ fn user_set() {
     assert_eq!(search_with(dir), 1);
     // A user folder without icons: warned about, the built-in set used
     make_set("phosphor", false);
-    expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "icon set \"phosphor\": * has no lookin-set-<icon>.svg file, ignored");
+    expect_message(
+        None,
+        glib::ffi::G_LOG_LEVEL_WARNING,
+        "icon set \"phosphor\": * has no lookin-set-<icon>.svg file, ignored",
+    );
     use_set("phosphor");
     assert_expected_messages();
     assert_eq!(current().as_deref(), Some("phosphor"));

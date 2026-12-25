@@ -8,17 +8,17 @@
 //! calls on NULL. Needs a display: skipped without one.
 
 use crate::support::app::{new_notebook, new_window, notebook, notice, notice_serial, spin};
+use crate::support::display::no_display;
 use crate::support::gui::{buffer_text, click, emit, nth};
+use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{setenv, tmp_dir, Suite};
 use lookin::core::app_types::App;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog;
-use std::os::unix::ffi::OsStrExt;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
+use std::os::unix::ffi::OsStrExt;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -188,7 +188,7 @@ fn no_task() {
     wait_notice(app, before);
     assert_eq!(notice(app).as_deref(), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
     task_run_latex_saved(app); // nothing saved: nothing
-    // Calls on NULL
+                               // Calls on NULL
     world_free(&w);
 }
 
@@ -313,7 +313,7 @@ fn run() {
     assert_ne!(notice_serial(app), before); // at once: no search
     assert_eq!(notice(app).as_deref(), Some("Running long…"));
     assert_eq!(told(), "[c 1 failed][d 1 failed]"); // d's run replaced
-    // The Build page's Run Again: replaces the run (stopped)
+                                                    // The Build page's Run Again: replaces the run (stopped)
     click(nth::<gtk4::Button>(build_page(app), 0));
     assert_eq!(notice(app).as_deref(), Some("Running long…"));
     spin(100);

@@ -298,7 +298,10 @@ fn matcher() {
     let p = &mut new_parser("/proj");
     assert!(!add_matcher(p, "("));
     assert!(!add_matcher(p, "^(?<file>.*)$"));
-    assert!(add_matcher(p, "^\\[(?<severity>\\w+)\\] (?<file>\\S+) line (?<line>\\d+)(?:, col (?<column>\\d+))?: (?<message>.*)$"));
+    assert!(add_matcher(
+        p,
+        "^\\[(?<severity>\\w+)\\] (?<file>\\S+) line (?<line>\\d+)(?:, col (?<column>\\d+))?: (?<message>.*)$"
+    ));
     feed(p, "[WARN] lib/a.lua line 4, col 2: shadowed name");
     feed(p, "[ERROR] lib/b.lua line 9: nil call");
     feed(p, "src/c.c:1:2: error: still the built-in ones");

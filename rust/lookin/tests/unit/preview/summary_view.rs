@@ -13,19 +13,21 @@ use lookin::preview::preview_summary::*;
 use lookin::preview::summary_view::summary_view_render;
 use std::ffi::c_int;
 
-pub const SUITE: Suite = Suite {
-    name: "summary_view",
-    display: true,
-    cases: &[("render", render)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "summary_view", display: true, cases: &[("render", render)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn add(lines: &mut Vec<PreviewSummaryLine>, kind: c_int, text: &str, detail: Option<&str>, glyph: Option<&str>, file_icon: Option<&str>) {
+fn add(
+    lines: &mut Vec<PreviewSummaryLine>,
+    kind: c_int,
+    text: &str,
+    detail: Option<&str>,
+    glyph: Option<&str>,
+    file_icon: Option<&str>,
+) {
     lines.push(PreviewSummaryLine {
         kind,
         text: text.as_bytes().to_vec(),
@@ -146,9 +148,19 @@ fn render() {
     add(&mut lines, PREVIEW_SUMMARY_FIELD, "Only", Some("field"), None, None);
     add(&mut lines, PREVIEW_SUMMARY_NOTE, "note", None, None, None);
     add(&mut lines, PREVIEW_SUMMARY_HEADING, "Head", None, None, None);
-    add(&mut lines, PREVIEW_SUMMARY_ITEM, "a name longer than forty characters for the column, surely", None, None, None);
+    add(
+        &mut lines,
+        PREVIEW_SUMMARY_ITEM,
+        "a name longer than forty characters for the column, surely",
+        None,
+        None,
+        None,
+    );
     summary_view_render(view, Some(&lines));
-    assert_eq!(slice(buffer), "Only\tfield\n\n  note\n\nHead\n  a name longer than forty characters for the column, surely\n");
+    assert_eq!(
+        slice(buffer),
+        "Only\tfield\n\n  note\n\nHead\n  a name longer than forty characters for the column, surely\n"
+    );
     // Long names: only their first 40 characters place the column
     let items = tab_of(buffer, "sum_tabs_items");
     let forty: String = "a name longer than forty characters for the column, surely".chars().take(40).collect();

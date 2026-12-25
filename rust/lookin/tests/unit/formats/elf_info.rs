@@ -4,7 +4,10 @@
 
 use crate::support::utf8::utf8;
 use crate::support::{skip, Suite};
-use lookin::formats::elf_info::{elf_info_format, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file, elf_info_type_name, ElfInfo};
+use lookin::formats::elf_info::{
+    elf_info_format, elf_info_is_elf, elf_info_machine_name, elf_info_read_data, elf_info_read_file,
+    elf_info_type_name, ElfInfo,
+};
 
 pub const SUITE: Suite = Suite {
     name: "elf_info",
@@ -45,7 +48,11 @@ impl ElfBuilder {
     }
 
     fn addr_size(&self) -> usize {
-        if self.is_64 { 8 } else { 4 }
+        if self.is_64 {
+            8
+        } else {
+            4
+        }
     }
 
     /// Append raw bytes (zeros for None), aligned on 8; returns their offset
@@ -203,12 +210,12 @@ fn build_elf(spec: &ElfSpec) -> Vec<u8> {
         // (name, type, link, off, size, entsize)
         let sh: [(u32, u32, u32, usize, usize, usize); 7] = [
             (0, 0, 0, 0, 0, 0),
-            (1, 3, 0, str_off, str_len, 0),                     // .dynstr
-            (9, 6, 1, dyn_off, n_dyn * dynent, dynent),         // .dynamic
+            (1, 3, 0, str_off, str_len, 0),             // .dynstr
+            (9, 6, 1, dyn_off, n_dyn * dynent, dynent), // .dynamic
             (18, if spec.symtab { 2 } else { 11 }, 1, sym_off, (n_syms + 1) * syment, syment),
-            (26, 7, 0, note_off, note.len(), 0),                // .note
-            (32, 3, 0, shstr_off, shstr.len(), 0),              // .shstrtab
-            (42, 1, 0, 0, 0, 0),                                // .debug_info
+            (26, 7, 0, note_off, note.len(), 0),   // .note
+            (32, 3, 0, shstr_off, shstr.len(), 0), // .shstrtab
+            (42, 1, 0, 0, 0, 0),                   // .debug_info
         ];
         shnum = if spec.debug { 7 } else { 6 };
         sh_off = b.append(None, shnum * shentsize);
@@ -270,12 +277,12 @@ fn build_elf(spec: &ElfSpec) -> Vec<u8> {
 
 const NEEDED: &[&str] = &["libfoo.so.1", "libc.so.6"];
 const SYMS: &[TestSym] = &[
-    TestSym { name: "zeta", info: 0x12, other: 0, shndx: 5 },        // global function
-    TestSym { name: "alpha", info: 0x11, other: 0, shndx: 5 },       // global object
-    TestSym { name: "weak_fn", info: 0x22, other: 0, shndx: 5 },     // weak function
-    TestSym { name: "undef_fn", info: 0x12, other: 0, shndx: 0 },    // undefined: imported
-    TestSym { name: "hidden_fn", info: 0x12, other: 2, shndx: 5 },   // hidden visibility
-    TestSym { name: "local_fn", info: 0x02, other: 0, shndx: 5 },    // local binding
+    TestSym { name: "zeta", info: 0x12, other: 0, shndx: 5 }, // global function
+    TestSym { name: "alpha", info: 0x11, other: 0, shndx: 5 }, // global object
+    TestSym { name: "weak_fn", info: 0x22, other: 0, shndx: 5 }, // weak function
+    TestSym { name: "undef_fn", info: 0x12, other: 0, shndx: 0 }, // undefined: imported
+    TestSym { name: "hidden_fn", info: 0x12, other: 2, shndx: 5 }, // hidden visibility
+    TestSym { name: "local_fn", info: 0x02, other: 0, shndx: 5 }, // local binding
     TestSym { name: "LIB_1.0", info: 0x11, other: 0, shndx: 0xfff1 }, // version name: absolute, size 0
 ];
 
@@ -378,7 +385,15 @@ fn pie_64_little_endian() {
 }
 
 fn library_32_big_endian() {
-    let spec = ElfSpec { is_64: false, big_endian: true, machine: 20, interp: None, soname: Some("libbar.so.2"), debug: true, ..pie_spec() };
+    let spec = ElfSpec {
+        is_64: false,
+        big_endian: true,
+        machine: 20,
+        interp: None,
+        soname: Some("libbar.so.2"),
+        debug: true,
+        ..pie_spec()
+    };
     let elf = build_elf(&spec);
     let info = read_data(&elf, None);
     assert!(info.ok());

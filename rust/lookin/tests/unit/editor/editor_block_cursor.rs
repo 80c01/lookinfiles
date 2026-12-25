@@ -16,16 +16,13 @@ use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Widget, Window};
 use lookin::core::app_types::{EditorTab, Tab};
-use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
+use lookin::editor::editor_block_cursor::{
+    emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set,
+};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 
-pub const SUITE: Suite = Suite {
-    name: "editor_block_cursor",
-    display: true,
-    cases: &[("block", block)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "editor_block_cursor", display: true, cases: &[("block", block)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");

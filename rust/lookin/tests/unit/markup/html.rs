@@ -111,7 +111,10 @@ fn lists() {
          <ul><li><input type=\"checkbox\" checked> done</li><li><input type=checkbox> todo</li></ul>\
          <ul><li>first<p>second para</p></li></ul>",
     );
-    assert_eq!(out.text(), "• a\n◦ b\n▪ c\n3. three\n4. four\na. x\nI. y\nII. z\n☑ done\n☐ todo\n• first\nsecond para\n");
+    assert_eq!(
+        out.text(),
+        "• a\n◦ b\n▪ c\n3. three\n4. four\na. x\nI. y\nII. z\n☑ done\n☐ todo\n• first\nsecond para\n"
+    );
     check(&out, "html_li_ul_d0", "• a|• first");
     check(&out, "html_li_ul_d2", "▪ c");
     check(&out, "html_li_task_d0", "☑ done|☐ todo");

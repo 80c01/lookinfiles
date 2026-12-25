@@ -8,19 +8,22 @@
 //! a note given (-n: the Notes view). Needs a display for the runs: skipped
 //! without one.
 
+use crate::support::display::no_display;
 use crate::support::gui::{all_of, to};
+use crate::support::{
+    cstr, setenv, subprocess, tmp_dir, trap_assert, trap_subprocess, Suite, TRAP_FAILED, TRAP_PASSED, TRAP_STDERR,
+    TRAP_STDOUT, TRAP_STDOUT_UNMATCHED,
+};
+use glib::ffi as gffi;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::{cstr, setenv, tmp_dir, Suite, subprocess, trap_assert, trap_subprocess, TRAP_FAILED, TRAP_PASSED, TRAP_STDERR, TRAP_STDOUT, TRAP_STDOUT_UNMATCHED};
-use glib::ffi as gffi;
 use lookin::app::main_app::lookin_main;
 use lookin::core::app_events::{app_emit, APP_EVENT_QUIT};
+use lookin::core::app_types::App;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
 use std::path::PathBuf;
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "main_app",
@@ -168,8 +171,18 @@ fn check_folder_run(app: App) {
     print(&format!("size {w}x{h}\n"));
     let work = root().join("work");
     let work = work.to_str().unwrap();
-    print(&format!("base {} start {}\n", (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32, (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32));
-    print(&format!("panels {} {} {} {}\n", a.left_vbox.get().unwrap().get_visible() as i32, a.viewer_box.get().unwrap().get_visible() as i32, a.editor_box.get().unwrap().get_visible() as i32, a.term_scroll.get().unwrap().get_visible() as i32));
+    print(&format!(
+        "base {} start {}\n",
+        (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32,
+        (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32
+    ));
+    print(&format!(
+        "panels {} {} {} {}\n",
+        a.left_vbox.get().unwrap().get_visible() as i32,
+        a.viewer_box.get().unwrap().get_visible() as i32,
+        a.editor_box.get().unwrap().get_visible() as i32,
+        a.term_scroll.get().unwrap().get_visible() as i32
+    ));
     print(&format!(
         "names {} {} {} {}\n",
         a.tree_view.get().unwrap().widget_name(),
@@ -183,9 +196,13 @@ fn check_folder_run(app: App) {
         "wired {} {} {}\n",
         a.selection_changed_id.borrow().is_some() as i32,
         (a.help_window.is_set()) as i32,
-        (a.workspace_hbox.is_set() && a.help_window.get().unwrap().parent() == a.workspace_hbox.get().map(|b| b.upcast())) as i32
+        (a.workspace_hbox.is_set()
+            && a.help_window.get().unwrap().parent() == a.workspace_hbox.get().map(|b| b.upcast())) as i32
     ));
-    print(&format!("buffer {}\n", (a.buffer.get() == Some(to::<gtk4::TextView>(a.text_view.get().unwrap()).buffer())) as i32));
+    print(&format!(
+        "buffer {}\n",
+        (a.buffer.get() == Some(to::<gtk4::TextView>(a.text_view.get().unwrap()).buffer())) as i32
+    ));
     print(&format!(
         "prgname {} app {} theme {}\n",
         s(glib::prgname()),

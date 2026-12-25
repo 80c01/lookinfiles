@@ -61,7 +61,9 @@ fn log_clear() {
 }
 
 fn on_message(tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap())));
+    LOG.with_borrow_mut(|l| {
+        l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap()))
+    });
 }
 
 fn on_files(_app: App) {

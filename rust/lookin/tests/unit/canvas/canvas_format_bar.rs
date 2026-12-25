@@ -208,8 +208,10 @@ fn callbacks() {
     click(by_tip(w, "Increase Indent"));
     click(item(w, "Paragraph Style (Ctrl+Alt+1, 2, 0, Q)", "Quote"));
     drop(bar);
-    let some = CanvasFormatBarCallbacks { on_center: Box::new(|| log("center 3;".to_string())),
-                                          ..CanvasFormatBarCallbacks::default() };
+    let some = CanvasFormatBarCallbacks {
+        on_center: Box::new(|| log("center 3;".to_string())),
+        ..CanvasFormatBarCallbacks::default()
+    };
     let bar = CanvasFormatBar::new(some);
     let w = bar.widget();
     click(by_tip(w, "Bold (Ctrl+B)"));

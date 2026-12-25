@@ -6,16 +6,16 @@
 //! (their controllers called as GTK would). Needs a display: skipped
 //! without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{self, capture_key, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::Tab;
-use lookin::core::app_types::App;
+use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{self, capture_key, window};
 use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::*;
+use lookin::core::app_types::App;
+use lookin::core::app_types::Tab;
 use lookin::widgets::focus_route::{self, *};
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
@@ -38,8 +38,7 @@ pub const SUITE: Suite = Suite {
 
 // NavAction, NavPrefix (nav_keys.rs)
 const NAV_DOWN: c_int = 3;
-use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE,
-                                 NAV_TAB_NEXT};
+use lookin::explorer::nav_keys::{NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_NONE, NAV_TAB_CLOSE, NAV_TAB_NEXT};
 const NAV_PREFIX_G: c_int = 1;
 
 struct World {
@@ -159,22 +158,7 @@ fn world() -> World {
     app.window.set(Some(win.upcast_ref()));
     let moved = win.connect_focus_widget_notify(move |_| focus_changed(app));
     spin(50);
-    World {
-        app,
-        win,
-        moved,
-        explorer,
-        preview_nb,
-        list_page,
-        list,
-        filter,
-        sel,
-        marked,
-        editor_nb,
-        tabs,
-        terms,
-        term,
-    }
+    World { app, win, moved, explorer, preview_nb, list_page, list, filter, sel, marked, editor_nb, tabs, terms, term }
 }
 
 fn world_free(w: World) {
@@ -362,7 +346,7 @@ fn preview_back() {
     assert!(back(&w));
     assert!(view(&w, 1).has_focus());
     assert!(!back(&w)); // once
-    // The focus left the preview: no way back
+                        // The focus left the preview: no way back
     preview_from(&w, &w.explorer);
     spin(10);
     view(&w, 1).grab_focus();

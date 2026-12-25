@@ -13,7 +13,9 @@ use crate::support::{setenv, Suite};
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::prelude::*;
 use gtk4::{Label, Popover, TextBuffer, Window};
-use lookin::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide, ipynb_complete_key, ipynb_complete_release, ipynb_complete_reply};
+use lookin::jupyter::ipynb_complete::{
+    ipynb_complete_attach, ipynb_complete_hide, ipynb_complete_key, ipynb_complete_release, ipynb_complete_reply,
+};
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use std::ffi::c_int;
@@ -23,7 +25,12 @@ use std::time::{Duration, Instant};
 pub const SUITE: Suite = Suite {
     name: "ipynb_complete",
     display: true,
-    cases: &[("list", list), ("one_match", one_match), ("where_it_asks", where_it_asks), ("answers_dropped", answers_dropped)],
+    cases: &[
+        ("list", list),
+        ("one_match", one_match),
+        ("where_it_asks", where_it_asks),
+        ("answers_dropped", answers_dropped),
+    ],
     ..Suite::BASE
 };
 
@@ -39,7 +46,11 @@ const DOC: &str = concat!(
 /// A kernel whose bridge says it is idle (idle: else it says nothing)
 fn kernel_new(idle: bool) -> Option<std::rc::Rc<IpynbKernel>> {
     let k = IpynbKernel::new(IpynbKernelCallbacks::default());
-    let script = if idle { "printf '%s\\n' '{\"ev\": \"status\", \"state\": \"idle\"}'; cat > /dev/null" } else { "cat > /dev/null" };
+    let script = if idle {
+        "printf '%s\\n' '{\"ev\": \"status\", \"state\": \"idle\"}'; cat > /dev/null"
+    } else {
+        "cat > /dev/null"
+    };
     let tmp = glib::tmp_dir();
     assert!(k.start(&[b"sh", b"-c", script.as_bytes()], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
     let end = Instant::now() + Duration::from_secs(10);

@@ -24,11 +24,12 @@ use gtk4::prelude::*;
 use gtk4::{glib, DropDown, Entry, Window};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_OPEN_WORKSPACE_BOOKMARK};
 use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use lookin::explorer::bookmarks::{bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context,
-                                  bookmarks_add_requested, bookmarks_add_session, bookmarks_any_expanded,
-                                  bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_folder_names,
-                                  bookmarks_free, bookmarks_init, bookmarks_loaded, bookmarks_move_selected,
-                                  bookmarks_refresh, bookmarks_toggle_collapse_expand, bookmarks_toggle_sort};
+use lookin::explorer::bookmarks::{
+    bookmarks_add, bookmarks_add_fixed_at, bookmarks_add_from_context, bookmarks_add_requested, bookmarks_add_session,
+    bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_folder_names, bookmarks_free,
+    bookmarks_init, bookmarks_loaded, bookmarks_move_selected, bookmarks_refresh, bookmarks_toggle_collapse_expand,
+    bookmarks_toggle_sort,
+};
 use lookin::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
@@ -37,7 +38,9 @@ use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::LAUNCH_DEFAULT_FOR_URI;
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
+use lookin::widgets::dialog::{
+    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT,
+};
 use lookin::workspace::session_store::session_snapshot_path;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_uint;
@@ -315,12 +318,18 @@ fn load() {
     assert_eq!(inner.glyph(), "folder");
     assert_eq!(find_label("Work").glyph(), "starred");
     set_expanded(&inner, true);
-    assert_rows(" Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
+    assert_rows(
+        " Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>",
+    );
     // A folder expanded inside a collapsed one: some expanded
     set_expanded(&find_label("Work"), false);
     assert!(bookmarks_any_expanded(app()));
     // Malformed: what came before the error kept
-    expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "Bookmarks file *malformed; entries after the error were skipped");
+    expect_message(
+        None,
+        glib::ffi::G_LOG_LEVEL_WARNING,
+        "Bookmarks file *malformed; entries after the error were skipped",
+    );
     setup(Some("<bookmarks><folder name=\"A\"><bookmark name=\"x\" target=\"/x\"/></folder><oops></bookmarks>"));
     assert_expected_messages();
     assert_rows(" A/(1)");
@@ -331,11 +340,13 @@ fn load() {
     bookmarks_init(app());
     bookmarks_refresh(app());
     assert_rows(" Old/ tmp</tmp> etc</etc>");
-    assert_eq!(read_config("bookmarks.xml"),
-               "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bookmarks version=\"2\">\n  \
+    assert_eq!(
+        read_config("bookmarks.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bookmarks version=\"2\">\n  \
                 <folder name=\"Old\" icon=\"folder\" expanded=\"false\"/>\n  \
                 <bookmark name=\"tmp\" target=\"/tmp\"/>\n  \
-                <bookmark name=\"etc\" target=\"/etc\"/>\n</bookmarks>\n");
+                <bookmark name=\"etc\" target=\"/etc\"/>\n</bookmarks>\n"
+    );
     bookmarks_free(app());
     assert!(!bookmarks_loaded(app()));
     bookmarks_free(app());
@@ -356,8 +367,10 @@ fn add() {
     assert_eq!(folder_names().1, 1);
     let app = app();
     bookmarks_add_fixed_at(app, b"Search", b"lookinfiles-search://deadbeef", 3);
-    assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(2)+{ Web<https://example.org/> Search<Saved search> } \
-                 notes.txt<~/notes.txt> Saved<Saved workspace>");
+    assert_rows(
+        " Work/(2)+{ Docs<~/docs> Inner/ } Shut/(2)+{ Web<https://example.org/> Search<Saved search> } \
+                 notes.txt<~/notes.txt> Saved<Saved workspace>",
+    );
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
     set_expanded(&find_label("Shut"), false);
@@ -366,17 +379,21 @@ fn add() {
     assert_eq!(folder_names().1, 3);
     app.sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     bookmarks_refresh(app);
-    assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
-                 Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace>");
+    assert_rows(
+        " Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
+                 Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace>",
+    );
     // Out of range: the top level
     bookmarks_add_fixed_at(app, b"Top", b"lookinfiles-search://00ff00ff", 99);
     assert_eq!(selected(), "Top");
     // Through the dialog: named, in the second folder
     set_script("nMine;f2;o");
     bookmarks_add(app);
-    assert_rows(" Work/(2)+{ Docs<~/docs> Inner/(1)+{ Mine<~> } } Shut/(3)+{ Web<https://example.org/> \
+    assert_rows(
+        " Work/(2)+{ Docs<~/docs> Inner/(1)+{ Mine<~> } } Shut/(3)+{ Web<https://example.org/> \
                  Search<Saved search> Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace> \
-                 Top<Saved search>");
+                 Top<Saved search>",
+    );
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
     app.sidebar_view.set(SIDEBAR_VIEW_FILES);
@@ -414,8 +431,10 @@ fn edit() {
     bookmarks_toggle_collapse_expand(app);
     assert!(bookmarks_any_expanded(app));
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"true\">"));
-    assert_rows(" Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1)+{ Web<https://example.org/> } \
-                 notes.txt<~/notes.txt> Saved<Saved workspace>");
+    assert_rows(
+        " Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1)+{ Web<https://example.org/> } \
+                 notes.txt<~/notes.txt> Saved<Saved workspace>",
+    );
     // Collapsed all: the selection on its top folder
     select_label("Web");
     bookmarks_toggle_collapse_expand(app);

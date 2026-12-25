@@ -13,8 +13,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // NoteType (notes/note_types.rs)
-use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG,
-                                NOTE_TYPE_TEXT};
+use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 
 fn b(s: Option<&str>) -> &[u8] {
     s.unwrap_or_default().as_bytes()

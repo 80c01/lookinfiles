@@ -161,8 +161,10 @@ fn items() {
     assert!(right_click(&f));
     let rows = rows_of(&f);
     let minimap_on = minimap_viewer_enabled(f.app) != 0;
-    let want = format!("|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
-                       if minimap_on { "[x]" } else { "[ ]" });
+    let want = format!(
+        "|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
+        if minimap_on { "[x]" } else { "[ ]" }
+    );
     assert_eq!(rows, want);
     assert!(visible(popover_of(&f).unwrap()));
     // Each row does its action, the menu closed

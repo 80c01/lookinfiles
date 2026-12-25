@@ -5,8 +5,11 @@ use crate::support::Suite;
 use gtk4::glib::GString;
 use lookin::editor::emacs_regex::{compile, expand, has_upper, matches, quote, Match};
 
-pub const SUITE: Suite =
-    Suite { name: "emacs_regex", cases: &[("syntax", syntax), ("errors", errors), ("found", found), ("replacement", replacement)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "emacs_regex",
+    cases: &[("syntax", syntax), ("errors", errors), ("found", found), ("replacement", replacement)],
+    ..Suite::BASE
+};
 
 fn all(pattern: &str, text: &str, from: i32, cut: bool) -> Vec<Match> {
     let re = compile(pattern).unwrap_or_else(|e| panic!("{pattern}: {e}"));
@@ -70,11 +73,20 @@ fn syntax() {
 }
 
 fn errors() {
-    for (pattern, said) in [("\\(a", "Unmatched ( or \\("), ("a\\)", "Unmatched ) or \\)"), ("[a", "Unmatched [ or [^"),
-                            ("[]", "Unmatched [ or [^"), ("a\\", "Trailing backslash"), ("a\\{2", "Unmatched \\{"),
-                            ("a\\{x\\}", "Invalid content of \\{\\}"), ("\\1", "Invalid regular expression"),
-                            ("[z-a]", "Invalid regular expression"), ("\\sx", "Invalid syntax designator"),
-                            ("\\cg", "\\c is not supported"), ("\\_x", "Invalid regular expression")] {
+    for (pattern, said) in [
+        ("\\(a", "Unmatched ( or \\("),
+        ("a\\)", "Unmatched ) or \\)"),
+        ("[a", "Unmatched [ or [^"),
+        ("[]", "Unmatched [ or [^"),
+        ("a\\", "Trailing backslash"),
+        ("a\\{2", "Unmatched \\{"),
+        ("a\\{x\\}", "Invalid content of \\{\\}"),
+        ("\\1", "Invalid regular expression"),
+        ("[z-a]", "Invalid regular expression"),
+        ("\\sx", "Invalid syntax designator"),
+        ("\\cg", "\\c is not supported"),
+        ("\\_x", "Invalid regular expression"),
+    ] {
         assert_eq!(compile(pattern).err().as_deref(), Some(said), "{pattern}");
     }
 }
@@ -96,8 +108,16 @@ fn found() {
 
 fn replacement() {
     let groups = [Some("ab".to_string()), None, Some("b".to_string())];
-    for (rep, want) in [("<\\&>", Some("<ab>")), ("\\2\\1\\3-", Some("b-")), ("\\#", Some("7")), ("\\\\&", Some("\\&")),
-                        ("a\\nb\\t", Some("a\nb\t")), ("$1&", Some("$1&")), ("\\q", None), ("a\\", None)] {
+    for (rep, want) in [
+        ("<\\&>", Some("<ab>")),
+        ("\\2\\1\\3-", Some("b-")),
+        ("\\#", Some("7")),
+        ("\\\\&", Some("\\&")),
+        ("a\\nb\\t", Some("a\nb\t")),
+        ("$1&", Some("$1&")),
+        ("\\q", None),
+        ("a\\", None),
+    ] {
         assert_eq!(expand(rep, &groups, 7).as_deref(), want, "{rep}");
     }
 }

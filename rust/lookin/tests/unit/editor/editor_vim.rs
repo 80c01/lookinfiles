@@ -18,13 +18,16 @@ use crate::support::editor::{is_tab, list_push, list_remove, list_tabs, source_b
 use crate::support::gui::{all_of, buffer_text, children, first, focus, focus_in, label_text, parent, to};
 use crate::support::mode_state::{part, Planted};
 use crate::support::{iterate, set_contents, setenv, skip, text, tmp_dir, wait_for, Suite};
-use gtk4::gdk::ffi as gd;
 use glib::{self, ControlFlow};
+use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
-use gtk4::{Adjustment, Align, Entry, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextIter,
-           TextView, Widget, Window, WrapMode};
-use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
-                               APP_EVENT_FOCUS_PREV_PANEL};
+use gtk4::{
+    Adjustment, Align, Entry, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextIter,
+    TextView, Widget, Window, WrapMode,
+};
+use lookin::core::app_events::{
+    app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
+};
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::{self, editor_close_tab, editor_set_open_hook};
 use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_VIM};
@@ -1055,7 +1058,8 @@ fn files() {
     echo_is(w, "\"c.txt\" 3L, 14B written", false);
     assert_eq!(std::fs::read_to_string(&c_path).expect("written"), "one\ntwo\nthree\n");
     // a part of the text
-    for (range, text) in [("1,2", "one\ntwo\n"), ("2,3", "two\nthree\n"), ("3", "three\n"), ("%", "one\ntwo\nthree\n")] {
+    for (range, text) in [("1,2", "one\ntwo\n"), ("2,3", "two\nthree\n"), ("3", "three\n"), ("%", "one\ntwo\nthree\n")]
+    {
         ex(w, &format!("{range}w! {d}/c.txt"));
         assert_eq!(std::fs::read_to_string(&c_path).expect("written"), text, "{range}");
     }
@@ -1371,7 +1375,7 @@ fn cmdline() {
     cl_key(w, gd::GDK_KEY_r, ctrl);
     cl_key(w, gd::GDK_KEY_0, 0);
     assert_eq!(cl_text(w), "alpha beta"); // the line break dropped
-    // an empty register, a modifier alone
+                                          // an empty register, a modifier alone
     cl_type(w, "");
     cl_key(w, gd::GDK_KEY_r, ctrl);
     assert!(cl_key(w, gd::GDK_KEY_z, 0));
@@ -1394,7 +1398,7 @@ fn cmdline() {
     cl_key(w, gd::GDK_KEY_r, ctrl);
     cl_key(w, gd::GDK_KEY_w, ctrl);
     assert_eq!(cl_text(w), "x beta"); // from the word start
-    // without an engine: nothing
+                                      // without an engine: nothing
     cl_key(w, gd::GDK_KEY_Escape, 0);
     vim_deactivate(&t);
     assert!(!cl_key(w, gd::GDK_KEY_Escape, 0));
@@ -1480,7 +1484,7 @@ fn window_keys() {
     events_are("");
     idle_asking(w);
     events_are("[close a.txt]"); // asks itself, modified or not
-    // an unknown key ends it
+                                 // an unknown key ends it
     key(w, gd::GDK_KEY_w, ctrl);
     vecho(&t, Some("^W"));
     assert!(key(w, gd::GDK_KEY_z, 0));

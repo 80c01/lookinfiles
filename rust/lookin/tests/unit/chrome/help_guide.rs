@@ -9,8 +9,10 @@
 
 use crate::support::app::{app_new, notebook, notice, spin, viewer_box};
 use crate::support::display::no_display;
-use crate::support::gui::{buffer_text, capture_key, child, click, controllers, emit, find, first, focus, focus_in, label_text,
-                          release, sensitive, to, window};
+use crate::support::gui::{
+    buffer_text, capture_key, child, click, controllers, emit, find, first, focus, focus_in, label_text, release,
+    sensitive, to, window,
+};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;

@@ -2,8 +2,9 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY,
-    SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH, SLIDE_GEOM_PENTAGON, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
+    opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
+    SLIDE_ALIGN_JUSTIFY, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH,
+    SLIDE_GEOM_PENTAGON, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
@@ -205,7 +206,9 @@ fn preview() {
     let (doc, n) = file_preview("tests/fixtures/preview/deck.pptx", "deck.pptx", Some("8 kB")).expect("a preview");
     assert_eq!(n, 3);
     assert!(doc.text().starts_with("deck.pptx\nPowerPoint presentation · 3 slides · 8 kB\n"));
-    assert!(doc.text().contains(&format!("Slide 2 · What changed\n{PREVIEW_DOC_IMAGE_CHAR}\nMention the colour fixes.")));
+    assert!(doc
+        .text()
+        .contains(&format!("Slide 2 · What changed\n{PREVIEW_DOC_IMAGE_CHAR}\nMention the colour fixes.")));
     // SAFETY: the GArray of PreviewImage the document keeps
     let images: &[PreviewImage] = &doc.get().images;
     assert_eq!(images.len(), 3);

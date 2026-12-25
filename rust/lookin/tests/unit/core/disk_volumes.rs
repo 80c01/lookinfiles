@@ -3,8 +3,8 @@
 
 use crate::support::{cstr, Suite};
 use lookin::core::disk_volumes::{
-    disk_volume_compare, disk_volume_glyph, disk_volume_kind_guess, disk_volume_kind_name, disk_volumes_find, disk_volumes_list,
-    DiskVolume, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM,
+    disk_volume_compare, disk_volume_glyph, disk_volume_kind_guess, disk_volume_kind_name, disk_volumes_find,
+    disk_volumes_list, DiskVolume, FIXED, NETWORK, OPTICAL, REMOVABLE, SYSTEM,
 };
 
 pub const SUITE: Suite = Suite {

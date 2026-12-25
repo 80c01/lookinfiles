@@ -5,26 +5,21 @@
 //! repository; a folder that is no repository. Needs a display
 //! and git.
 
-use crate::support::gui::{click, emit, nth, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{click, emit, nth, window};
 use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use gtk4::Widget;
+use lookin::core::app_events::APP_EVENT_EDIT_PATH;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use lookin::core::app_types::App;
 use lookin::git::git_repo_view::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use lookin::core::app_events::APP_EVENT_EDIT_PATH;
 
-pub const SUITE: Suite = Suite {
-    name: "git_repo_view",
-    display: true,
-    cases: &[("view", view)],
-    init: Some(init),
-    fini: Some(fini),
-};
+pub const SUITE: Suite =
+    Suite { name: "git_repo_view", display: true, cases: &[("view", view)], init: Some(init), fini: Some(fini) };
 
 // AppEventType (core/app_events.rs)
 

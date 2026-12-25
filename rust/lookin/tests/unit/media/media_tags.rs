@@ -1,7 +1,9 @@
 //! media_tags: ID3, FLAC, MP4 tags and audio details.
 
 use crate::support::Suite;
-use lookin::media::media_tags::{media_tags_format_duration, media_tags_read_file, media_tags_technical_line, MediaTags};
+use lookin::media::media_tags::{
+    media_tags_format_duration, media_tags_read_file, media_tags_technical_line, MediaTags,
+};
 
 pub const SUITE: Suite = Suite {
     name: "media_tags",

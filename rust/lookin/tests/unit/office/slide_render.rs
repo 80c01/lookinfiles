@@ -2,8 +2,8 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    shape_text, text, Slide, SlideDeck, SlideParagraph, SlideShape, SlideTable, SLIDE_ANCHOR_BOTTOM, SLIDE_GEOM_ELLIPSE,
-    SLIDE_NO_COLOR,
+    shape_text, text, Slide, SlideDeck, SlideParagraph, SlideShape, SlideTable, SLIDE_ANCHOR_BOTTOM,
+    SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR,
 };
 use crate::support::Suite;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
