@@ -58,7 +58,7 @@ fn setup(mode: EditorMode, text: &str) -> Fixture {
     buffer.set_text(text);
     app.buffer.set(Some(&buffer));
     let view = gtk4::TextView::with_buffer(&buffer);
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     search_init(app);
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     let bars = [app.tree_view.get().unwrap(), view.clone().upcast()].map(|content| {

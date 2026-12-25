@@ -178,14 +178,6 @@ fn ensure_css() {
 
 // --- The application's data ---
 
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
-fn diag_page(app: App) -> Option<gtk::Widget> {
-    app.diagnostics_page.get()
-}
-
 fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
     app.diagnostics_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
@@ -195,7 +187,7 @@ fn emit(app: App, event: AppEvent) {
 }
 
 fn tab_state(app: App) -> Option<Rc<DiagTab>> {
-    diag_page(app).and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
+    app.diagnostics_page.get().and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
 }
 
 /// The id of the machine of the workspace's terminals, None: this computer
@@ -873,7 +865,7 @@ fn fill_machines(tab: &DiagTab) {
 // --- The page ---
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (diag_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.diagnostics_page.get(), app.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_diag_page(app, None);
@@ -887,7 +879,7 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &DiagTab) {
-    let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
@@ -902,8 +894,8 @@ fn insert_page(app: App, tab: &DiagTab) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = diag_page(app)?;
-    let nb = notebook(app)?;
+    let page = app.diagnostics_page.get()?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -923,7 +915,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     if tab.is_some() {
         return tab;
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1043,7 +1035,7 @@ pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
         emit(app, AppEvent::ChromeChanged);
         emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     tab.list.grab_focus();
@@ -1056,7 +1048,7 @@ pub fn diagnostics_tab_is_open(app: App) -> bool {
 
 /// Close the Diagnostics tab when it is the page shown
 pub fn diagnostics_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (diag_page(app), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.diagnostics_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -1077,7 +1069,7 @@ pub fn diagnostics_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && !app.diagnostics_page.is_set() {
+        if app.notebook.get().is_some() && !app.diagnostics_page.is_set() {
             insert_page(app, &tab);
         }
     }

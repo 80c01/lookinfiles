@@ -176,7 +176,7 @@ fn menu() {
     // tab
     let preview_nb = Notebook::new();
     preview_nb.append_page(&Label::new(Some("preview")), None::<&Widget>);
-    t.app.notebook.set(Some(preview_nb.upcast_ref()));
+    t.app.notebook.set(Some(&preview_nb));
     let dir = tmp_dir("test_ipynb_bar-XXXXXX");
     let path = dir.join("Saved.ipynb");
     t.path.put(path.to_str());

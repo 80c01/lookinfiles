@@ -67,7 +67,7 @@ fn world_new() -> World {
     app.default_editor_mode.set(EditorMode::Notepad);
     app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     let nb = notebook(app);
@@ -267,11 +267,11 @@ fn workspaces() {
     launcher_tab_open_in(app, &nb);
     settle();
     // Hidden: both go aside; shown: back at their places
-    launcher_tab_workspace_hidden(app, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     assert_eq!(ws(app, 0).launcher_pages.len(), 2);
-    launcher_tab_workspace_shown(app, ws(app, 0));
+    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 4);
     assert!(launcher_at(app, 2).is_some());
@@ -280,10 +280,10 @@ fn workspaces() {
     // Removed: another workspace's tabs only; the current workspace's tabs go
     launcher_tab_workspace_removed(app, ws(app, 1));
     assert_eq!(nb.n_pages(), 4);
-    launcher_tab_workspace_hidden(app, ws(app, 0));
+    launcher_tab_workspace_hidden(&app.notebook, ws(app, 0));
     launcher_tab_workspace_removed(app, ws(app, 0));
     assert!(no_pages(app));
-    launcher_tab_workspace_shown(app, ws(app, 0));
+    launcher_tab_workspace_shown(&app.notebook, ws(app, 0));
     settle();
     assert_eq!(nb.n_pages(), 2);
     // A middle click on the label closes it

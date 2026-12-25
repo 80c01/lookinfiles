@@ -34,6 +34,7 @@ use crate::canvas::canvas_text::{
 };
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_defs::app_window;
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
@@ -330,11 +331,6 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     nb.page_num(page).is_some().then_some(nb)
 }
 
-/// The preview notebook of the application
-fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// In the window: a tab of the workspace shown
 fn page_shown(p: &CanvasPage) -> bool {
     app_window(p.app).is_some_and(|w| {
@@ -616,7 +612,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
 /// notebook when the application has no editor panel: the caller puts it in one)
 pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option<gtk::Widget> {
     adopt();
-    app_notebook(app)?;
+    app.notebook.get()?;
     let mut p = find_page(app, dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one
@@ -708,7 +704,9 @@ pub fn canvas_view_close_shown(app: App) -> bool {
     let mut p = focused_page(app);
     if p.is_none() {
         // Else the current page of the preview notebook
-        p = app_notebook(app)
+        p = app
+            .notebook
+            .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
             .and_then(|page| canvas_page_of(&page))
             .filter(|p| p.root().is_some_and(|r| r.is_mapped()));
@@ -730,9 +728,9 @@ pub fn canvas_view_claims_key(app: App, keyval: u32, state: gdk::GdkModifierType
 
 /// Canvas tabs of the preview notebook leave it with their workspace (ws NULL
 /// or one of its workspaces)
-pub fn canvas_view_workspace_hidden(app: App, ws: &VirtualLayout) {
+pub fn canvas_view_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let w = ws;
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for i in (0..nb.n_pages()).rev() {
@@ -747,12 +745,12 @@ pub fn canvas_view_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 /// ... and come back with it (as canvas_view_workspace_hidden())
-pub fn canvas_view_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn canvas_view_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let w = ws;
     if w.canvas_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = notebook.get() else {
         return;
     };
     for root in widget_array(&w.canvas_pages) {
@@ -775,7 +773,7 @@ pub fn canvas_view_workspace_removed(app: App, ws: &VirtualLayout) {
         cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize])
     };
     if current {
-        canvas_view_workspace_hidden(app, ws);
+        canvas_view_workspace_hidden(&app.notebook, ws);
     }
     {
         let w = ws;

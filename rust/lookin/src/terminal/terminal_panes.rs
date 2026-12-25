@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::core::app_events::AppEvent;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::widgets::pane_geometry::PaneZone;
@@ -602,15 +603,10 @@ fn on_term_child_exited(app: App, term: &Term, status: i32) {
 // Terminal tabs of the preview notebook, kept by their workspace
 // ---------------------------------------------------------------------------
 
-/// The preview notebook
-fn preview_notebook(app: App) -> Option<Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// The workspace is hidden: its terminal tabs of the preview notebook leave
 /// with it
-pub fn terminal_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let (Some(nb), Some(t)) = (preview_notebook(app), ws_term(ws)) else { return };
+pub fn terminal_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let (Some(nb), Some(t)) = (notebook.get(), ws_term(ws)) else { return };
     let mut p = nb.n_pages() as i32 - 1;
     while p >= 0 {
         if let Some(page) = nb.nth_page(Some(p as u32)).filter(is_term) {
@@ -631,7 +627,7 @@ pub fn terminal_workspace_shown(app: App, ws: &VirtualLayout) {
     if let (Some(stack), Some(b)) = (term_stack(app), &box_) {
         stack.set_visible_child(b);
     }
-    let Some(nb) = preview_notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let Some(tabs) = t.borrow_mut().preview_tabs.take() else { return };
     for (vte, label) in &tabs {
         nb.append_page(vte, Some(label));
@@ -655,7 +651,7 @@ pub fn terminal_workspace_removed(app: App, ws: &VirtualLayout) {
         return;
     }
     if cur_ws(app).is_some_and(|c| std::ptr::eq(ws, c)) {
-        terminal_workspace_hidden(app, ws);
+        terminal_workspace_hidden(&app.notebook, ws);
     }
     let box_ = ws_term(ws).and_then(|t| t.borrow().box_.clone());
     if let (Some(stack), Some(b)) = (term_stack(app), box_) {

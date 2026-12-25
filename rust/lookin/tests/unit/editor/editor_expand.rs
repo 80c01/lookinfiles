@@ -145,7 +145,7 @@ struct World {
 /// A window with a new view of the tab
 fn view_window(tab: &Tab, buffer: &TextBuffer) -> Option<Window> {
     let view = TextView::with_buffer(buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     Some(window(&view))
 }
 

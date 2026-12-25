@@ -97,7 +97,7 @@ pub fn bookmarks_activate_selected(app: App) {
         if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
             let reason = e.message();
             let msg = crate::glib::printf_strs(tr_static("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
-            bookmark_message(app, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
+            bookmark_message(&app.window, &tr("Open Bookmark"), &text(&msg), &tr("_Close"), None);
         }
         return;
     }
@@ -108,7 +108,7 @@ pub fn bookmarks_activate_selected(app: App) {
             tr_static("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"),
             &[&name, &target],
         );
-        if bookmark_message(app, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep"))) {
+        if bookmark_message(&app.window, &tr("Missing Location"), &text(&msg), &tr("_Remove"), Some(&tr("_Keep"))) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
             if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {

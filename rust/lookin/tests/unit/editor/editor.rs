@@ -214,8 +214,8 @@ fn shows(app: App, path: Option<&str>, kind: FileKind) {
 }
 
 /// The widget of a slot of the app or of a tab
-fn slot(s: &Slot<Widget>) -> Widget {
-    s.get().expect("a widget")
+fn slot<W: IsA<Widget>>(s: &Slot<W>) -> Widget {
+    s.widget().expect("a widget")
 }
 
 /// The notebook of a tab
@@ -492,7 +492,7 @@ fn open() {
     let c = file_in("c.txt", Some("c"));
     open_file(app, "c.txt", &c);
     assert!(find_tab(app, &c).is_none());
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     // Just the limit: opened
     let mut full = String::new();
     while full.len() < 2 * 1024 * 1024 {
@@ -582,7 +582,7 @@ fn hook_and_dedicated() {
     let nb = notebook(app);
     app.notebook.clear();
     editor_set_dedicated(app, true); // no preview notebook: nothing
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     assert!(nb_of(&ta) == notebook(app));
     world_free();
 }
@@ -631,7 +631,7 @@ fn buffers() {
     app.notebook.clear();
     app.set_last_focused(None);
     assert!(open_buffer(app, b"*other*", EditorMode::Emacs).is_none());
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     // A note: saved as it changes
     let cfg_dir = lookin::core::app_paths::app_notes_path().to_string_lossy().into_owned();
     let cfg = format!("{cfg_dir}/test_editor-notes.txt");

@@ -227,8 +227,8 @@ fn positions_before_shown() {
     main.set_end_child(Some(&right));
     window.set_child(Some(&main));
     app.window.set(Some(window.upcast_ref()));
-    app.main_paned.set(Some(main.upcast_ref()));
-    app.right_paned.set(Some(right.upcast_ref()));
+    app.main_paned.set(Some(&main));
+    app.right_paned.set(Some(&right));
     let ws = &app.workspaces[0];
     ws.term_vis.set(true);
     ws.right_orient.set(g::GTK_ORIENTATION_HORIZONTAL);

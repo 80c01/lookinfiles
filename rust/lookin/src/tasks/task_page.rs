@@ -54,11 +54,6 @@ struct MsgData {
 // The application
 // ---------------------------------------------------------------------------
 
-/// The preview notebook
-fn preview_notebook(app: App) -> Option<Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 fn is_preview(app: App, nb: &Notebook) -> bool {
     app.notebook.get().as_ref() == Some(nb.upcast_ref())
 }
@@ -269,7 +264,7 @@ fn on_menu_close(page: &Widget) {
 /// Put the page in the preview notebook, after the Git tab and the result
 /// pages; it moves from there like an editor tab
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
-    let Some(nb) = preview_notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
@@ -654,7 +649,7 @@ pub fn task_page_step(app: App, forward: bool) -> bool {
 /// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<Widget> {
     let (page, _) = app_page(app)?;
-    let nb = preview_notebook(app)?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if RootExt::focus(&root).is_some_and(|focus| focus.is_ancestor(&page)) {
             root.set_focus(None::<&Widget>);
@@ -700,7 +695,7 @@ pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
 
 /// page has the focus, or is the current page of the preview notebook, and shows
 fn page_shown(app: App, page: &Widget) -> bool {
-    let Some(nb) = preview_notebook(app) else { return false };
+    let Some(nb) = app.notebook.get() else { return false };
     let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| &f == page || f.is_ancestor(page));
     if !focused && nb.current_page() != nb.page_num(page) {

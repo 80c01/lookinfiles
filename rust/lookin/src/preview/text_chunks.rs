@@ -179,7 +179,7 @@ fn load_next(app: App) {
 
 /// Watch the preview's scrolling (once, at startup)
 pub fn text_chunks_attach(app: App) {
-    let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() else { return };
+    let Some(view) = app.text_view.get() else { return };
     if let Some(vadj) = view.vadjustment() {
         // Near the end of what is shown: load more
         vadj.connect_value_changed(move |adj| {

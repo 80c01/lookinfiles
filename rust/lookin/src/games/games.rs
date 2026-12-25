@@ -7,6 +7,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::view_modes::SidebarView;
 use crate::explorer::explorer_row::RowObj;
@@ -55,11 +56,6 @@ fn history_reset() {
 
 fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
-}
-
-/// The application's preview notebook
-fn notebook_of(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_then(|w| w.downcast().ok())
 }
 
 pub fn games_init(app: App) {
@@ -173,7 +169,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
-    if let Some(nb) = notebook_of(app) {
+    if let Some(nb) = app.notebook.get() {
         nb.set_current_page(Some(0));
     }
 
@@ -565,8 +561,8 @@ pub fn games_activate_selected(app: App) {
 }
 
 /// A game tab closed
-pub fn games_close_tab(app: App, page: &gtk::Widget) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_close_tab(notebook: &Slot<gtk4::Notebook>, page: &gtk::Widget) {
+    let Some(nb) = notebook.get() else { return };
     if let Some(i) = nb.page_num(page) {
         nb.remove_page(Some(i));
     }
@@ -582,19 +578,19 @@ pub fn games_tab_id(page: &gtk::Widget) -> Option<String> {
 }
 
 /// The tab shown closed when it is a game's: whether it was
-pub fn games_tab_close_shown(app: App) -> bool {
-    let Some(nb) = notebook_of(app) else { return false };
+pub fn games_tab_close_shown(notebook: &Slot<gtk4::Notebook>) -> bool {
+    let Some(nb) = notebook.get() else { return false };
     let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) else { return false };
     if is_game_tab(&page) {
-        games_close_tab(app, &page);
+        games_close_tab(notebook, &page);
         return true;
     }
     false
 }
 
 /// The game tabs of a workspace hidden: kept aside with it
-pub fn games_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if !is_game_tab(&page) {
@@ -607,8 +603,8 @@ pub fn games_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 /// The game tabs of a workspace shown again
-pub fn games_workspace_shown(app: App, ws: &VirtualLayout) {
-    let Some(nb) = notebook_of(app) else { return };
+pub fn games_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for page in ws.game_pages.take() {
         let label = rust_data::<_, gtk::Widget>(&page, "game-tab-label");
         nb.append_page(&page, label.as_deref());
@@ -621,14 +617,14 @@ pub fn games_workspace_removed(app: App, ws: &VirtualLayout) {
         && app.current_ws.get() < app.num_workspaces.get()
         && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
-        games_workspace_hidden(app, ws);
+        games_workspace_hidden(&app.notebook, ws);
     }
     ws.game_pages.clear();
 }
 
 /// A game launched in a tab, or its tab shown when it is open
 pub fn games_launch(app: App, game_id: &[u8]) {
-    let Some(nb) = notebook_of(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let id = String::from_utf8_lossy(game_id).into_owned();
 
     // Already open in a tab: shown
@@ -671,7 +667,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(page) = page.upgrade() {
-            games_close_tab(app, &page);
+            games_close_tab(&app.notebook, &page);
         }
     });
     tab_header.add_controller(mclick);

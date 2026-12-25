@@ -192,7 +192,7 @@ fn check_folder_run(app: App) {
         a.preview_stack.get().unwrap().widget_name()
     ));
     // Preview first, then the Welcome tab of a first launch
-    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.get()) >= 2) as i32));
+    print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.widget()) >= 2) as i32));
     print(&format!(
         "wired {} {} {}\n",
         a.selection_changed_id.borrow().is_some() as i32,
@@ -248,7 +248,7 @@ fn check_file_run(app: App) {
         a.viewer_box.get().unwrap().get_visible() as i32,
         a.editor_box.get().unwrap().get_visible() as i32
     ));
-    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.get())));
+    print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.widget())));
     print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
     a.window.get().unwrap().close();
 }

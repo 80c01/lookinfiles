@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
@@ -16,14 +17,9 @@ use crate::workspace::session_store::{
 };
 use gtk4::prelude::*;
 
-/// The main window of the application
-fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get()
-}
-
 /// Name of the bookmark to create; None when cancelled
-fn ask_name(app: App, initial: &str) -> Option<String> {
-    let dlg = AppDialog::new(Some(&tr("Save Workspace as Bookmark")), app_window(app).as_ref());
+fn ask_name(window: &Slot<gtk4::Window>, initial: &str) -> Option<String> {
+    let dlg = AppDialog::new(Some(&tr("Save Workspace as Bookmark")), window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
@@ -77,11 +73,17 @@ pub fn session_bookmark_save(app: App) {
     let dir = if ws == app.current_ws.get() { app.base_dir.get() } else { app.workspaces[ws as usize].base_dir.get() }
         .unwrap_or_default();
     if dir.is_empty() {
-        bookmark_message(app, &tr("Save Workspace"), &tr("This workspace has no folder to save."), &tr("_Close"), None);
+        bookmark_message(
+            &app.window,
+            &tr("Save Workspace"),
+            &tr("This workspace has no folder to save."),
+            &tr("_Close"),
+            None,
+        );
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();
-    let Some(name) = ask_name(app, &initial) else { return };
+    let Some(name) = ask_name(&app.window, &initial) else { return };
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
@@ -93,7 +95,7 @@ pub fn session_bookmark_save(app: App) {
         Err(e) => {
             let reason = e.to_string();
             let msg = g::printf_strs(&tr("Could not save the workspace:\n%s"), &[reason.as_bytes()]);
-            bookmark_message(app, &tr("Save Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+            bookmark_message(&app.window, &tr("Save Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }
 }
@@ -107,6 +109,6 @@ pub fn session_bookmark_open(app: App) {
     if let Err(e) = result {
         let reason = e.to_string();
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);
-        bookmark_message(app, &tr("Open Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+        bookmark_message(&app.window, &tr("Open Workspace"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
     }
 }

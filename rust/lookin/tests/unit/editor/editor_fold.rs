@@ -218,7 +218,7 @@ fn view_init(app: App, buffer: &TextBuffer, path: &str, mode: EditorMode) -> (Ta
     st.reset(&t);
     st.plant(&t);
     let view = TextView::with_buffer(buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     diff_gutter::attach(&view, true);
     list_push(&app.editors, &t);
     (t, st, view)

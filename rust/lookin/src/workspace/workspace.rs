@@ -78,7 +78,7 @@ use crate::workspace::layout_store::{
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
 use gtk4::prelude::*;
-use gtk4::{glib, Notebook, Orientation, Paned, Widget};
+use gtk4::{glib, Orientation, Paned, Widget};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -127,15 +127,7 @@ pub(crate) fn view_of(app: App) -> Option<Rc<WorkspaceView>> {
     app.ext.get::<WorkspaceView>()
 }
 
-fn paned_of(p: &Slot<Widget>) -> Option<Paned> {
-    p.get().and_downcast()
-}
-
-fn notebook_of(p: &Slot<Widget>) -> Option<Notebook> {
-    p.get().and_downcast()
-}
-
-fn set_visible(p: &Slot<Widget>, visible: bool) {
+fn set_visible<W: IsA<Widget>>(p: &Slot<W>, visible: bool) {
     if let Some(w) = p.get() {
         w.set_visible(visible);
     }
@@ -225,9 +217,9 @@ pub fn workspace_save_current(app: App) {
     ws.preview_minimap.set(minimap_viewer_enabled(app));
     ws.editor_dedicated.set(app.editor_dedicated.get());
     let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
-        notebook_of(&app.editor_notebook)
+        app.editor_notebook.get()
     } else {
-        notebook_of(&app.notebook)
+        app.notebook.get()
     };
     if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
         ws.notebook_page.set(cur_page as i32);
@@ -243,7 +235,7 @@ pub fn workspace_save_current(app: App) {
         ws.selected_path.set(tree_nav_selected_row(app).map(|r| r.path_bytes()).as_deref());
     }
 
-    if let Some(right) = paned_of(&app.right_paned) {
+    if let Some(right) = app.right_paned.get() {
         ws.right_orient.set(if right.orientation() == Orientation::Vertical {
             gtk::GTK_ORIENTATION_VERTICAL
         } else {
@@ -299,7 +291,7 @@ fn apply_ws_positions_now(app: App) -> bool {
         return true;
     }
     let ws = ws_at(app, app.current_ws.get());
-    let main_paned = paned_of(&app.main_paned);
+    let main_paned = app.main_paned.get();
     let mut ready = true;
     let (mut mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
     let mut total_w = workspace_width(app);
@@ -319,7 +311,7 @@ fn apply_ws_positions_now(app: App) -> bool {
     if ws.main_frac.get() <= 0.0 {
         // The explorer's default width: absolute, then kept as a share like
         // a width the user chose
-        let def_w = explorer_default_width(app);
+        let def_w = explorer_default_width(&app.left_vbox);
         if def_w > 0 && total_w > 0 {
             target_file_w = def_w;
             ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
@@ -348,8 +340,8 @@ fn apply_ws_positions_now(app: App) -> bool {
         }
     }
 
-    let editor_paned = paned_of(&app.editor_paned);
-    let right_paned = paned_of(&app.right_paned);
+    let editor_paned = app.editor_paned.get();
+    let right_paned = app.right_paned.get();
     if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
         let mut ew = editor_paned.width();
         if ew <= 40 {
@@ -503,7 +495,7 @@ fn show_ws_panels(app: App, ws: &VirtualLayout) {
     set_visible(&app.viewer_box, ws.preview_vis.get());
     set_visible(&app.editor_box, ws.editor_dedicated.get());
     editor_swap_place(app);
-    if let Some(right) = paned_of(&app.right_paned) {
+    if let Some(right) = app.right_paned.get() {
         right.set_orientation(orientation(ws.right_orient.get()));
         right.set_visible(ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get());
     }
@@ -521,7 +513,7 @@ fn show_ws_panels(app: App, ws: &VirtualLayout) {
 fn tabs_workspace_hidden(app: App, ws: &VirtualLayout) {
     project_search_workspace_hidden(app, ws);
     help_guide_workspace_hidden(app, ws);
-    launcher_tab_workspace_hidden(app, ws);
+    launcher_tab_workspace_hidden(&app.notebook, ws);
     sysmon_tab_workspace_hidden(app, ws);
     diagnostics_tab_workspace_hidden(app, ws);
     welcome_tab_workspace_hidden(app, ws);
@@ -532,13 +524,13 @@ fn tabs_workspace_hidden(app: App, ws: &VirtualLayout) {
     task_page_workspace_hidden(app, ws);
     debug_tab_workspace_hidden(app, ws);
     browser_workspace_hidden(app, ws);
-    canvas_view_workspace_hidden(app, ws);
-    video_tab_workspace_hidden(app, ws);
-    ipynb_tab_workspace_hidden(app, ws);
-    diff_tab_workspace_hidden(app, ws);
-    games_workspace_hidden(app, ws);
+    canvas_view_workspace_hidden(&app.notebook, ws);
+    video_tab_workspace_hidden(&app.notebook, ws);
+    ipynb_tab_workspace_hidden(&app.notebook, ws);
+    diff_tab_workspace_hidden(&app.notebook, ws);
+    games_workspace_hidden(&app.notebook, ws);
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_hidden(app, ws);
+    crate::terminal::terminal::terminal_workspace_hidden(&app.notebook, ws);
 }
 
 /// ... and shown again
@@ -555,12 +547,12 @@ fn tabs_workspace_shown(app: App, ws: &VirtualLayout) {
     task_page_workspace_shown(app, ws);
     debug_tab_workspace_shown(app, ws);
     browser_workspace_shown(app, ws);
-    launcher_tab_workspace_shown(app, ws);
-    canvas_view_workspace_shown(app, ws);
-    video_tab_workspace_shown(app, ws);
-    ipynb_tab_workspace_shown(app, ws);
-    diff_tab_workspace_shown(app, ws);
-    games_workspace_shown(app, ws);
+    launcher_tab_workspace_shown(&app.notebook, ws);
+    canvas_view_workspace_shown(&app.notebook, ws);
+    video_tab_workspace_shown(&app.notebook, ws);
+    ipynb_tab_workspace_shown(&app.notebook, ws);
+    diff_tab_workspace_shown(&app.notebook, ws);
+    games_workspace_shown(&app.notebook, ws);
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_shown(app, ws);
 }
@@ -633,7 +625,7 @@ pub fn workspace_switch(app: App, idx: i32) {
     }
     preview_tagbar_set_wanted(app, ws.preview_tagbar.get());
     minimap_viewer_set_enabled(app, ws.preview_minimap.get());
-    if let Some(notebook) = notebook_of(&app.notebook) {
+    if let Some(notebook) = app.notebook.get() {
         if app.editor_dedicated.get() {
             // The dedicated panel's notebooks kept their own current tab
             notebook.set_current_page(Some(0));
@@ -653,7 +645,7 @@ pub fn workspace_switch(app: App, idx: i32) {
     let files_view = app.sidebar_view.get() == SidebarView::Files;
     // Selecting a row below goes back to the Preview tab: the workspace's
     // editor tab is put back in front after it
-    let page = match notebook_of(&app.notebook) {
+    let page = match app.notebook.get() {
         Some(notebook) if !app.editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as i32),
         _ => -1,
     };
@@ -686,7 +678,7 @@ pub fn workspace_switch(app: App, idx: i32) {
     } else {
         select_first_row(app);
     }
-    if let Some(notebook) = notebook_of(&app.notebook).filter(|nb| page > 0 && page < nb.n_pages() as i32) {
+    if let Some(notebook) = app.notebook.get().filter(|nb| page > 0 && page < nb.n_pages() as i32) {
         notebook.set_current_page(Some(page as u32));
     }
 
@@ -698,13 +690,13 @@ pub fn workspace_switch(app: App, idx: i32) {
         layout_history_workspace_changed(app);
     }
 
-    let text_view = app.text_view.get().filter(|_| ws.preview_vis.get());
+    let text_view = app.text_view.widget().filter(|_| ws.preview_vis.get());
     let focus = if ws.files_vis.get() && app.tree_view.is_set() {
         app.tree_view.get()
     } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
         let cur_tab = editor_current_tab(app);
         match cur_tab.filter(|t| t.view.is_set()) {
-            Some(t) => t.view.get(),
+            Some(t) => t.view.widget(),
             None => text_view,
         }
     } else {

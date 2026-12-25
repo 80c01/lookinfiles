@@ -8,6 +8,7 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_layout_begin, notice};
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::{page_set_movable, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
@@ -80,8 +81,8 @@ fn tab_of(page: &gtk4::Widget) -> Option<Rc<BrowserTab>> {
 }
 
 /// The default application for uri (the system browser for web pages)
-fn launch_external(app: App, uri: &[u8]) {
-    crate::test_hooks::launch_uri(std::str::from_utf8(uri).unwrap_or_default(), app.window.get().as_ref());
+fn launch_external(window: &Slot<gtk4::Window>, uri: &[u8]) {
+    crate::test_hooks::launch_uri(std::str::from_utf8(uri).unwrap_or_default(), window.get().as_ref());
 }
 
 /// true when built with a web engine (browser tabs available)
@@ -105,7 +106,7 @@ fn notebook_of(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// The application's preview notebook
 fn preview_notebook(app: App) -> gtk4::Notebook {
-    app.notebook.get().and_downcast().expect("the preview notebook")
+    app.notebook.get().expect("the preview notebook")
 }
 
 /// The tab holding the keyboard focus
@@ -325,7 +326,7 @@ impl WebViewEvents for BrowserTab {
             let msg = printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri);
             notice(self.app, Some(&msg), false);
         }
-        launch_external(self.app, uri);
+        launch_external(&self.app.window, uri);
     }
 
     fn notice(&self, message: &[u8]) {
@@ -577,7 +578,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
 /// No engine: an address goes to the default browser, an empty tab says why
 fn open_without_engine(app: App, uri: Option<&[u8]>) {
     if let Some(uri) = uri {
-        launch_external(app, uri);
+        launch_external(&app.window, uri);
         return;
     }
     #[cfg(windows)]

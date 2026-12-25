@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
@@ -135,19 +136,9 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
     basename(target).to_vec()
 }
 
-/// The application's window
-fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get()
-}
-
-/// The folder files are listed from
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 /// remote_path_display() of base_dir
 fn base_dir_shown(app: App) -> Option<String> {
-    base_dir(app).map(|b| text(&remote_path::display(app, &b)))
+    app.base_dir.get().map(|b| text(&remote_path::display(app, &b)))
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
@@ -200,8 +191,14 @@ fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 
 /// Message / confirmation dialog (no cancel button when cancel_label is
 /// None); true when ok_label was chosen
-pub fn bookmark_message(app: App, title: &str, message: &str, ok_label: &str, cancel_label: Option<&str>) -> bool {
-    let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
+pub fn bookmark_message(
+    window: &Slot<gtk4::Window>,
+    title: &str,
+    message: &str,
+    ok_label: &str,
+    cancel_label: Option<&str>,
+) -> bool {
+    let dlg = AppDialog::new(Some(title), window.get().as_ref());
     if let Some(cancel) = cancel_label {
         dlg.add_button(cancel, APP_RESPONSE_CANCEL);
     }
@@ -234,7 +231,7 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
 /// response for cancel, without outputs.
 pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option<BookmarkDialogOut>) {
     let is_folder = spec.is_folder;
-    let dlg = AppDialog::new(Some(spec.title), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(spec.title), app.window.get().as_ref());
     if spec.allow_remove {
         let rm = dlg.add_button(&tr("_Remove Bookmark"), APP_RESPONSE_REJECT);
         rm.add_css_class("destructive-action");
@@ -292,7 +289,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option
         } else {
             let cur_btn = gtk4::Button::with_label(&tr("Current Directory"));
             cur_btn.set_tooltip_text(base_dir_shown(app).as_deref());
-            let dir = base_dir(app);
+            let dir = app.base_dir.get();
             cur_btn.connect_clicked(glib::clone!(
                 #[weak]
                 entry,
@@ -326,7 +323,7 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (i32, Option
         } else {
             target_entry
                 .as_ref()
-                .and_then(|e| bookmark_normalize_target(Some(e.text().as_bytes()), base_dir(app).as_deref()))
+                .and_then(|e| bookmark_normalize_target(Some(e.text().as_bytes()), app.base_dir.get().as_deref()))
         };
         let mut name = strip(name_entry.text().as_bytes()).to_vec();
         if name.is_empty() {

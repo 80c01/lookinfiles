@@ -318,12 +318,12 @@ fn may_close() {
     drive_end(id);
     // confirm_quit asks the same of every notebook page
     let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
-    assert!(!ipynb_tab_confirm_quit(t.app));
+    assert!(!ipynb_tab_confirm_quit(&t.app.ipynb_pages));
     drive_end(id);
     assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
     // Close Without Saving: given up
     let id = drive_with(&[(None, APP_RESPONSE_NO)]);
-    assert!(ipynb_tab_confirm_quit(t.app));
+    assert!(ipynb_tab_confirm_quit(&t.app.ipynb_pages));
     drive_end(id);
     assert!(!t.dirty.get());
     // Save…: saved where typed

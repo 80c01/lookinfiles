@@ -142,7 +142,7 @@ pub fn deep_search_bookmark_save(app: App) {
         } else {
             let reason = saved_ok.err().unwrap_or_default();
             let msg = printf_s(tr_cstr("Could not save the search:\n%s"), reason.as_bytes());
-            bookmark_message(app, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
+            bookmark_message(&app.window, &tr("Save Search"), &String::from_utf8_lossy(&msg), &tr("_Close"), None);
         }
     }
 }
@@ -158,7 +158,13 @@ pub fn deep_search_bookmark_open(app: App) {
         .and_then(|path| deep_search_store_load(&path));
     match saved {
         None => {
-            bookmark_message(app, &tr("Open Search"), &tr("Could not open this saved search."), &tr("_Close"), None);
+            bookmark_message(
+                &app.window,
+                &tr("Open Search"),
+                &tr("Could not open this saved search."),
+                &tr("_Close"),
+                None,
+            );
         }
         Some(saved) => deep_search_tab_run_saved(app, &saved),
     }

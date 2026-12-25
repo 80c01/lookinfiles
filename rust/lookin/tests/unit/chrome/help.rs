@@ -75,12 +75,12 @@ fn world_new(mode: EditorMode) -> World {
     left.append(&tree);
     app.left_vbox.set(Some(left.upcast_ref()));
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     let viewer = gtk4::Box::new(Orientation::Vertical, 0);
     viewer.append(&text);
     app.viewer_box.set(Some(viewer.upcast_ref()));
     let paned = gtk4::Paned::builder().start_child(&left).end_child(&viewer).hexpand(true).build();
-    app.main_paned.set(Some(paned.upcast_ref()));
+    app.main_paned.set(Some(&paned));
     let hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     app.workspace_hbox.set(Some(hbox.upcast_ref()));
     // A field first: where GTK would put the focus left by the panel
@@ -206,7 +206,7 @@ fn toggle() {
     settle();
     assert!(press(app, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(help(app)));
-    assert!(focus(w) == app.text_view.get());
+    assert!(focus(w) == app.text_view.widget());
     // The close button
     toggle_help_panel(app);
     settle();

@@ -68,11 +68,6 @@ fn history_of(app: App) -> Option<Rc<HistoryCell>> {
     Some(app.workspaces[app.current_ws.get() as usize].ext.get_or_init::<HistoryCell>())
 }
 
-/// The folder the explorer shows (app->base_dir)
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 /// The entry of dir holding path (dir/a/b -> "a"), or None
 fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
     let (dir, path) = (dir?, path?);
@@ -141,7 +136,7 @@ fn current_index(h: &FolderHistory) -> u32 {
 /// Step until an existing folder (deleted ones are skipped)
 fn walk(app: App, back: bool) -> Option<Vec<u8>> {
     let h = history_of(app)?;
-    let base = base_dir(app)?;
+    let base = app.base_dir.get()?;
     loop {
         let path = {
             let folders = &mut h.borrow_mut().folders;
@@ -168,7 +163,7 @@ pub fn nav_history_forward(app: App) -> Option<Vec<u8>> {
 /// Several folders back / forward at once: the folder to show
 pub fn nav_history_go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
     let h = history_of(app)?;
-    let base = base_dir(app)?;
+    let base = app.base_dir.get()?;
     if steps == 0 {
         return None;
     }

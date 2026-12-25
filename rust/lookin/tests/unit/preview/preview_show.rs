@@ -116,7 +116,7 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     let view = text_view(app);
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
     audio_preview_init(app);
     video_preview_init(app);
     app_events_subscribe(app, AppEvent::LayoutChanged, Some(on_layout));
@@ -324,7 +324,7 @@ fn folder() {
     f.buffer.set_text("");
     show_path(app, Some(&dir), 3);
     assert!(overview_of(&f, &base));
-    app.preview_stack.set(Some(f.stack.upcast_ref()));
+    app.preview_stack.set(Some(&f.stack));
     assert_players(app, "-", "-");
     let _ = std::fs::remove_file(&movie);
     teardown(f);

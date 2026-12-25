@@ -230,7 +230,7 @@ fn workspaces() {
     }
     drop(q);
     page_test_run(30);
-    canvas_view_workspace_hidden(app, ws);
+    canvas_view_workspace_hidden(&app.notebook, ws);
     assert_eq!(nb.n_pages(), 0);
     assert!(!ws.canvas_pages.is_empty());
     assert!(ws.canvas_pages.snapshot() == [root(&p), root2]);
@@ -239,7 +239,7 @@ fn workspaces() {
     assert!(canvas_view_close_path(app, second.to_str().unwrap().as_bytes()));
     assert_eq!(ws.canvas_pages.len() as u32, 1);
     // Shown: back, with its tab
-    canvas_view_workspace_shown(app, ws);
+    canvas_view_workspace_shown(&app.notebook, ws);
     assert!(ws.canvas_pages.is_empty());
     assert_eq!(nb.n_pages(), 1);
     let r = root(&p);
@@ -248,7 +248,7 @@ fn workspaces() {
     assert!(nb.tab_is_detachable(&r));
     // Opened from another workspace: the hidden page closes, a new one
     // opens
-    canvas_view_workspace_hidden(app, ws);
+    canvas_view_workspace_hidden(&app.notebook, ws);
     let it = item(&t, 0);
     it.borrow_mut().x += 8;
     p.dirty.set(true);

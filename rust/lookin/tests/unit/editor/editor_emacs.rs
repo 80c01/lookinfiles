@@ -162,11 +162,11 @@ fn world_new(name: Option<&str>, text: &str) -> Rc<World> {
     t.view_bound.set(Some(&b.create_mark(None, &start, false)));
     b.set_modified(false);
     let view = TextView::with_buffer(&b);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_vexpand(true);
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&scroll);
     let tab_label = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -239,7 +239,7 @@ fn log_split(w: &World) {
         return;
     };
     assert!(buffer(&twin) == buffer(&w.tab));
-    let nb = twin.nb.get();
+    let nb = twin.nb.widget();
     let paned = to::<Paned>(parent(nb.as_ref().unwrap()));
     assert_eq!(paned.end_child(), nb);
     let side = if paned.orientation() == Orientation::Horizontal { "right" } else { "down" };
@@ -1128,7 +1128,7 @@ fn prefixes() {
         nb.append_page(&Label::new(Some("p")), None::<&Widget>);
     }
     w.tab.container.set(nb.nth_page(Some(1)).as_ref());
-    w.tab.nb.set(Some(nb.upcast_ref()));
+    w.tab.nb.set(Some(&nb));
     nb.set_current_page(Some(1));
     for (keyval, mods, ev, e) in cx {
         let modified = buf(w).is_modified();

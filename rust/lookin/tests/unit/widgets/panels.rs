@@ -55,7 +55,7 @@ fn nav_style() {
     assert_eq!(app_nav_style(app), NavStyle::Emacs);
     app.default_editor_mode.set(EditorMode::Notepad);
     assert_eq!(app_nav_style(app), NavStyle::Notepad);
-    assert_eq!(explorer_default_width(app), 0);
+    assert_eq!(explorer_default_width(&app.left_vbox), 0);
     assert!(!panels_resizing(app));
     panels_free(app);
 }
@@ -70,7 +70,7 @@ fn width() {
     // measured yet (400)
     let main_paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     let help = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    app.main_paned.set(Some(main_paned.upcast_ref()));
+    app.main_paned.set(Some(&main_paned));
     app.help_window.set(Some(help.upcast_ref()));
     assert_eq!(workspace_width(app), 400);
     help.set_visible(false);
@@ -215,7 +215,7 @@ fn drag() {
     let left_vbox = sized(100);
     app.left_vbox.set(Some(left_vbox.upcast_ref()));
     let main_paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
-    app.main_paned.set(Some(main_paned.upcast_ref()));
+    app.main_paned.set(Some(&main_paned));
     let other = gtk4::Paned::new(gtk4::Orientation::Horizontal);
     other.set_start_child(Some(&sized(50)));
     other.set_end_child(Some(&sized(50)));

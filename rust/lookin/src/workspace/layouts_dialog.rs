@@ -26,11 +26,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The main window of the application
-fn app_window(app: App) -> Option<gtk4::Window> {
-    app.window.get()
-}
-
 fn margins(w: &impl IsA<gtk4::Widget>) {
     w.set_margin_top(14);
     w.set_margin_bottom(14);
@@ -39,7 +34,7 @@ fn margins(w: &impl IsA<gtk4::Widget>) {
 }
 
 fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
-    let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(title), app.window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
     let label = gtk4::Label::new(Some(message));
@@ -55,7 +50,7 @@ fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
 }
 
 fn notice(app: App, title: &str, message: &str) {
-    let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(title), app.window.get().as_ref());
     dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
@@ -94,7 +89,7 @@ fn is_default_name(name: &str) -> bool {
 /// Ask a name and save the current layout under it ("Default" replaces the
 /// default layout). Returns the list index saved to (0 = default), or -1.
 fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> i32 {
-    let dlg = AppDialog::new(Some(&tr("Save Layout")), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(&tr("Save Layout")), app.window.get().as_ref());
     dlg.add_button(&tr("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Save"), APP_RESPONSE_OK);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
@@ -284,7 +279,7 @@ pub fn layouts_show_dialog(app: App) {
         presets: Vec::new(),
     }));
 
-    let dlg = AppDialog::new(Some(&tr("Workspace Layouts")), app_window(app).as_ref());
+    let dlg = AppDialog::new(Some(&tr("Workspace Layouts")), app.window.get().as_ref());
     dlg.add_button(&tr("_Delete"), RESPONSE_DELETE).add_css_class("destructive-action");
     dlg.add_button(&tr("_Save Current…"), RESPONSE_SAVE);
     dlg.add_button(&tr("_Close"), APP_RESPONSE_CLOSE);

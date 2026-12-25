@@ -500,7 +500,7 @@ mod t {
         assert!(pnb.tab_label(&b) == label);
         assert_eq!(pane_count(), 1);
         // The workspace hidden: its preview terminals leave with it, in order
-        terminal_workspace_hidden(app, ws(0));
+        terminal_workspace_hidden(&app.notebook, ws(0));
         assert_eq!(pnb.n_pages(), 1);
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 2);
         app.current_ws.set(1);
@@ -509,7 +509,7 @@ mod t {
         let box1 = workspace_box(ws(1)).unwrap();
         assert!(to::<gtk4::Stack>(box1.parent().unwrap()).visible_child().as_ref() == Some(box1.upcast_ref()));
         assert_eq!(term_all_panes(app).len(), 0);
-        terminal_workspace_hidden(app, ws(1));
+        terminal_workspace_hidden(&app.notebook, ws(1));
         app.current_ws.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
@@ -589,7 +589,7 @@ mod t {
         c.grab_focus();
         spin(20);
         assert!(terminal_last_focused(app).as_ref() == Some(&c));
-        terminal_workspace_hidden(app, ws(0));
+        terminal_workspace_hidden(&app.notebook, ws(0));
         app.current_ws.set(1);
         terminal_workspace_shown(app, ws(1));
         terminal_open(app, false, None);
@@ -609,7 +609,7 @@ mod t {
         assert!(panel().get_visible());
         assert_eq!(pane_count(), 1);
         // Back to it: one pane left, the closed one forgotten
-        terminal_workspace_hidden(app, ws(1));
+        terminal_workspace_hidden(&app.notebook, ws(1));
         app.current_ws.set(0);
         terminal_workspace_shown(app, ws(0));
         assert_eq!(pane_count(), 1);

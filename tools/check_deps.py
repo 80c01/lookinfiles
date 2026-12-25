@@ -320,7 +320,7 @@ RULES = {
     "split_menu": "i18n,palette,split_ratio",
     "ui_labels": "",
     "outline_pane": "code_outline_tree,code_symbol,icons,panels,i18n,nav_keys,outline_keys",
-    "focus_route": "view_modes,app_types,app_events,nav_keys,panels",
+    "focus_route": "app_slots,view_modes,app_types,app_events,nav_keys,panels",
     "icons": "file_type_icons,palette",
     "icon_sets": "app_paths,theme_store",
     "icon_picker": "icons",

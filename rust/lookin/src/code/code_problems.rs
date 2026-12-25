@@ -381,7 +381,7 @@ fn ensure_css() {
 /// Put the page in app.notebook, after the Git, References and Search
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: App, pp: &ProblemsPage) {
-    let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let Some(page) = pp.page.upgrade() else { return };
     let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
@@ -632,7 +632,7 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 /// Close the Problems tab if it has the focus or is the current page of
 /// app.notebook (Ctrl+W); true when closed
 pub fn code_problems_close_shown(app: App) -> bool {
-    let (Some(nb), Some(w)) = (app.notebook.get().and_downcast::<gtk4::Notebook>(), app.problems_page.get()) else {
+    let (Some(nb), Some(w)) = (app.notebook.get(), app.problems_page.get()) else {
         return false;
     };
     let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));

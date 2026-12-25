@@ -105,10 +105,10 @@ fn world() -> World {
     row.append(&explorer);
 
     let preview_nb = gtk4::Notebook::new();
-    app.notebook.set(Some(preview_nb.upcast_ref()));
+    app.notebook.set(Some(&preview_nb));
     let preview = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let text_view = gtk4::TextView::new();
-    app.text_view.set(Some(text_view.upcast_ref()));
+    app.text_view.set(Some(&text_view));
     mark_nav(&text_view);
     preview.append(&text_view);
     preview_nb.append_page(&preview, None::<&Widget>);
@@ -143,7 +143,7 @@ fn world() -> World {
         container.append(&view);
         editor_nb.append_page(&container, None::<&Widget>);
         t.container.set(Some(container.upcast_ref()));
-        t.view.set(Some(view.upcast_ref()));
+        t.view.set(Some(&view));
         crate::support::editor::list_push(&app.editors, t);
     }
     row.append(&editor_nb);
@@ -177,7 +177,7 @@ fn tab(w: &World, i: usize) -> Tab {
 }
 
 fn view(w: &World, i: usize) -> Widget {
-    w.tabs[i].view.get().unwrap()
+    w.tabs[i].view.widget().unwrap()
 }
 
 fn container(w: &World, i: usize) -> Widget {
@@ -185,7 +185,7 @@ fn container(w: &World, i: usize) -> Widget {
 }
 
 fn text_view(w: &World) -> Widget {
-    w.app.text_view.get().unwrap()
+    w.app.text_view.widget().unwrap()
 }
 
 fn focus_in(w: &World, wid: &impl AsRef<Widget>) -> bool {
@@ -304,17 +304,17 @@ fn return_case() {
 
     // Held (calls nest): the preview focused is not recorded; the pane
     // before the tab is then still the explorer
-    hold_history(w.app, true);
-    hold_history(w.app, true);
-    hold_history(w.app, false);
+    hold_history(&w.app.window, true);
+    hold_history(&w.app.window, true);
+    hold_history(&w.app.window, false);
     text_view(&w).grab_focus();
     spin(10);
-    hold_history(w.app, false);
-    hold_history(w.app, false); // never below 0:
-    hold_history(w.app, true); // held again
+    hold_history(&w.app.window, false);
+    hold_history(&w.app.window, false); // never below 0:
+    hold_history(&w.app.window, true); // held again
     w.term.grab_focus(); // not recorded
     spin(10);
-    hold_history(w.app, false);
+    hold_history(&w.app.window, false);
     view(&w, 1).grab_focus();
     spin(10);
     let t2 = return_target(&w, 1);

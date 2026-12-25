@@ -142,7 +142,7 @@ fn setup(n: i32) {
     left.append(&app.tree_view.get().unwrap());
     app.left_vbox.set(Some(left.upcast_ref()));
     let view = gtk4::TextView::new();
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&hold(view.buffer())));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     bx.append(&left);
@@ -420,7 +420,7 @@ fn restore() {
     assert_eq!(current(), 0);
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus(&win()) == app().text_view.get());
+    assert!(focus(&win()) == app().text_view.widget());
     teardown();
     // A machine unknown counts as shown
     setup(1);
@@ -433,7 +433,7 @@ fn restore() {
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 0 - 0 0 0");
-    assert!(focus(&win()) == app().text_view.get());
+    assert!(focus(&win()) == app().text_view.widget());
     teardown();
     // At most MAX_VIRTUAL_LAYOUTS
     setup(1);

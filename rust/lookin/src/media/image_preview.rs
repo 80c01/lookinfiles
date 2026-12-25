@@ -44,16 +44,6 @@ struct ImageRequest {
     size: ImageDecodeSize,
 }
 
-/// The preview's text view
-fn text_view(app: App) -> gtk4::TextView {
-    app.text_view.get().and_downcast().expect("the preview's text view")
-}
-
-/// The preview's buffer
-fn buffer_of(app: App) -> gtk4::TextBuffer {
-    app.buffer.get().expect("the preview's buffer")
-}
-
 /// Whether c is the preview's current cancellable
 fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
     app.preview_cancellable.ptr() == c.to_glib_none().0
@@ -85,8 +75,8 @@ fn preview_size(app: App, render_raw: bool, zoom: f64) -> ImageDecodeSize {
     ImageDecodeSize {
         render_raw,
         zoom: if zoom > 0.0 { zoom } else { 1.0 },
-        box_w: text_view(app).width(),
-        box_h: text_view(app).height(),
+        box_w: app.preview_view().width(),
+        box_h: app.preview_view().height(),
     }
 }
 
@@ -168,7 +158,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     }
     preview_busy_stop(app); // the picture is ready
     viewer_language(app.buffer.get().as_ref(), None, None);
-    let view = text_view(app);
+    let view = app.preview_view();
     view_monospace(&view, false);
     view.set_wrap_mode(gtk4::WrapMode::None);
     view_text_padding(&view);
@@ -179,7 +169,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
         vadj.set_value(vadj.lower());
     }
 
-    let buffer = buffer_of(app);
+    let buffer = app.preview_buffer();
     buffer.set_text("");
     search_forget_viewer_match(app);
 
@@ -287,7 +277,7 @@ fn set_zoom(app: App, zoom: f64) {
         return;
     }
     if state(app).slides && app.text_view.is_set() {
-        preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
+        preview_doc_keep_top(&app.preview_view(), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);
     app_emit(app, AppEvent::PreviewStale);
@@ -334,7 +324,7 @@ fn on_copy_image(app: App) {
         let texture = work.await.ok().flatten();
         let msg = match texture {
             Some(texture) => {
-                text_view(app).clipboard().set_texture(&texture);
+                app.preview_view().clipboard().set_texture(&texture);
                 printf(&tr("Copied image “%s”"), &[Arg::S(&name)])
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),

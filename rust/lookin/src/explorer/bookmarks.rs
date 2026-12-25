@@ -200,11 +200,6 @@ fn view_is(app: App, view: SidebarView) -> bool {
     explorer_view(app) == view
 }
 
-/// The folder files are listed from, None when unset
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 // ---- Persistence (XML) --------------------------------------------------
 
 fn bm_config_file(basename: &str) -> PathBuf {
@@ -713,7 +708,7 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
             printf_s(tr_static("Delete the bookmark “%s”?"), &name)
         };
         let title = if folder { tr("Delete Folder") } else { tr("Delete Bookmark") };
-        if !bookmark_message(app, &title, &text(&msg), &tr("_Delete"), Some(&tr("_Cancel"))) {
+        if !bookmark_message(&app.window, &title, &text(&msg), &tr("_Delete"), Some(&tr("_Cancel"))) {
             return;
         }
     }
@@ -804,7 +799,7 @@ pub fn bookmarks_add(app: App) {
         return;
     }
     let parent = bm_context_folder(app);
-    bm_add_dialog(app, base_dir(app).as_deref(), None, &parent);
+    bm_add_dialog(app, app.base_dir.get().as_deref(), None, &parent);
 }
 
 /// The folder a new internal link goes to: the folder of the selection in
@@ -896,7 +891,7 @@ pub fn bookmarks_add_from_context(app: App) {
             .map(|r| r.path_bytes())
             .filter(|p| !p.is_empty());
     }
-    let target = target.or_else(|| base_dir(app));
+    let target = target.or_else(|| app.base_dir.get());
     bm_add_link(app, target.as_deref(), None);
 }
 

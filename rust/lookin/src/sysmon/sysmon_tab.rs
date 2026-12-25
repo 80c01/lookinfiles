@@ -130,16 +130,6 @@ fn text(b: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(b)
 }
 
-/// The page of app, None when it has none
-fn sysmon_page(app: App) -> Option<gtk::Widget> {
-    app.sysmon_page.get()
-}
-
-/// The preview notebook of app
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// app.sysmon_page = page (no reference: the notebook holds it)
 fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
     app.sysmon_page.set(page);
@@ -154,7 +144,7 @@ fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {
 }
 
 fn tab_state(app: App) -> Option<Rc<Tab>> {
-    sysmon_page(app).and_then(|p| tab_of(&p))
+    app.sysmon_page.get().and_then(|p| tab_of(&p))
 }
 
 /// "12.3 MB/s"
@@ -703,7 +693,7 @@ fn stop(tab: &Tab) {
 }
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (sysmon_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.sysmon_page.get(), app.notebook.get()) else { return };
     if let Some(tab) = tab_of(&closed) {
         stop(&tab);
     }
@@ -720,7 +710,7 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &Tab) {
-    let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) else { return };
     let num = |p: gtk::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page, &app.help_page].into_iter().filter_map(|p| p.get()) {
@@ -733,7 +723,7 @@ fn insert_page(app: App, tab: &Tab) {
 
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let (page, nb) = (sysmon_page(app)?, notebook(app)?);
+    let (page, nb) = (app.sysmon_page.get()?, app.notebook.get()?);
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -765,7 +755,7 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     if let Some(tab) = tab_state(app) {
         return Some(tab);
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -970,7 +960,7 @@ pub fn sysmon_tab_show(app: App) {
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.notebook.get(), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     if let Some(view) = sysmon_procs_view(&tab.procs) {
@@ -987,7 +977,7 @@ pub fn sysmon_tab_is_open(app: App) -> bool {
 /// the top bar chart). Returns true if it was closed.
 ///
 pub fn sysmon_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (sysmon_page(app), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.sysmon_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -1008,7 +998,7 @@ pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     }
     let page = ws.sysmon_page.take().expect("a page held");
     if let Some(tab) = tab_of(&page) {
-        if notebook(app).is_some() && !app.sysmon_page.is_set() {
+        if app.notebook.get().is_some() && !app.sysmon_page.is_set() {
             insert_page(app, &tab);
         }
     }

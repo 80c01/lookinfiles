@@ -321,7 +321,7 @@ fn setup(dir: &str) {
         let viewer = viewer_box(app);
         let stack = gtk4::Stack::new();
         stack.add_named(&text_view(app), Some("text"));
-        app.preview_stack.set(Some(stack.upcast_ref()));
+        app.preview_stack.set(Some(&stack));
         notebook(app).append_page(&stack, None::<&Label>);
         notebook(app).append_page(&Label::new(Some("x")), None::<&Label>);
         let bx = gtk4::Box::new(Orientation::Horizontal, 0);

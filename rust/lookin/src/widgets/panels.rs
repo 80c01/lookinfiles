@@ -78,7 +78,7 @@ fn panels_get(app: App) -> Rc<Panels> {
     let hooks = SplitMenuHooks {
         sides: Some(Box::new(move |p| split_menu_sides(p, app))),
         apply: Some(Box::new(move |p, pos| split_menu_apply(p, pos, app))),
-        shares: Some(Box::new(move |p| split_menu_shares(p, app))),
+        shares: Some(Box::new(move |p| split_menu_shares(p, &app.main_paned))),
         default_pos: Some(Box::new(move |p| split_menu_default(p, app))),
         fit: Some(Box::new(move |p| split_menu_fit(p, app))),
     };
@@ -102,11 +102,6 @@ fn panels_get(app: App) -> Rc<Panels> {
 /// panels_free())
 pub fn panels_has_state(app: App) -> bool {
     panels_of(app).is_some()
-}
-
-/// The paned is the one of that AppData field
-fn is_paned_of(slot: &Slot<gtk4::Widget>, paned: &gtk4::Paned) -> bool {
-    slot.get().as_ref() == Some(paned.upcast_ref())
 }
 
 /// A workspace switch or a held layout: the paneds move on their own
@@ -142,8 +137,8 @@ pub fn app_nav_style(app: App) -> NavStyle {
 }
 
 /// f: the main window in or out of full screen
-pub fn fullscreen_toggle(app: App) {
-    let Some(window) = app.window.get() else { return };
+pub fn fullscreen_toggle(window: &Slot<gtk4::Window>) {
+    let Some(window) = window.get() else { return };
     let full = crate::test_hooks::window_is_fullscreen(&window);
     crate::test_hooks::window_set_fullscreen(&window, !full);
 }
@@ -347,7 +342,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
     }
     let Some(ws) = current_layout(app) else { return };
 
-    if is_paned_of(&app.main_paned, paned) {
+    if app.main_paned.is(paned) {
         let (files, preview, dedicated, term) =
             (ws.files_vis.get(), ws.preview_vis.get(), ws.editor_dedicated.get(), ws.term_vis.get());
         if files && (preview || dedicated || term) {
@@ -362,7 +357,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                     ws.main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
                     (ws.right_orient.get() == HORIZONTAL, ws.right_frac.get())
                 };
-                let right = app.right_paned.get().and_then(|w| w.downcast::<gtk4::Paned>().ok());
+                let right = app.right_paned.get();
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
                     let rw = mw - pos;
                     if rw > 40 {
@@ -374,7 +369,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 }
             }
         }
-    } else if is_paned_of(&app.editor_paned, paned) {
+    } else if app.editor_paned.is(paned) {
         if ws.preview_vis.get() && ws.editor_dedicated.get() {
             let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
@@ -383,7 +378,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 ws.editor_frac.set(clamp(if ws.editor_first.get() { 1.0 - start } else { start }, lo, hi));
             }
         }
-    } else if is_paned_of(&app.right_paned, paned) {
+    } else if app.right_paned.is(paned) {
         let (shown, vertical) = (
             (ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(),
             ws.right_orient.get() == VERTICAL,
@@ -413,22 +408,22 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> i32 {
     if panels_resizing(app) {
         return -1;
     }
-    if is_paned_of(&app.editor_paned, paned) {
+    if app.editor_paned.is(paned) {
         let editor_first = current_layout(app).is_some_and(|ws| ws.editor_first.get());
         return if editor_first { SIDE_START } else { SIDE_END };
     }
-    if is_paned_of(&app.main_paned, paned) {
+    if app.main_paned.is(paned) {
         return SIDE_END; // the explorer is the start side
     }
-    if is_paned_of(&app.right_paned, paned) {
+    if app.right_paned.is(paned) {
         return SIDE_START; // the terminal panel is the end side
     }
     SIDE_START | SIDE_END
 }
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
-fn split_menu_shares(paned: &gtk4::Paned, app: App) -> Shares {
-    if is_paned_of(&app.main_paned, paned) {
+fn split_menu_shares(paned: &gtk4::Paned, main_paned: &Slot<gtk4::Paned>) -> Shares {
+    if main_paned.is(paned) {
         Shares::Side
     } else {
         Shares::Even
@@ -438,15 +433,15 @@ fn split_menu_shares(paned: &gtk4::Paned, app: App) -> Shares {
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
 fn split_menu_fit(paned: &gtk4::Paned, app: App) -> Option<i32> {
-    if !is_paned_of(&app.main_paned, paned) {
+    if !app.main_paned.is(paned) {
         return None;
     }
-    split_ratio_fit(explorer_natural_width(app), workspace_width(app), SIDE_MAX_SHARE)
+    split_ratio_fit(explorer_natural_width(&app.left_vbox), workspace_width(app), SIDE_MAX_SHARE)
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
 fn split_menu_default(paned: &gtk4::Paned, app: App) -> Option<i32> {
-    is_paned_of(&app.main_paned, paned).then(|| explorer_default_width(app))
+    app.main_paned.is(paned).then(|| explorer_default_width(&app.left_vbox))
 }
 
 fn split_menu_apply(paned: &gtk4::Paned, pos: i32, app: App) {
@@ -456,8 +451,8 @@ fn split_menu_apply(paned: &gtk4::Paned, pos: i32, app: App) {
 }
 
 /// Default width of the explorer in pixels (0 without an explorer)
-pub fn explorer_default_width(app: App) -> i32 {
-    if app.left_vbox.get().is_some() {
+pub fn explorer_default_width(left_vbox: &Slot<gtk4::Widget>) -> i32 {
+    if left_vbox.get().is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
         0
@@ -466,8 +461,8 @@ pub fn explorer_default_width(app: App) -> i32 {
 
 /// Width the explorer needs for its widest visible row and its bars (0 when
 /// hidden or not laid out yet)
-pub fn explorer_natural_width(app: App) -> i32 {
-    let Some(left) = app.left_vbox.get() else {
+pub fn explorer_natural_width(left_vbox: &Slot<gtk4::Widget>) -> i32 {
+    let Some(left) = left_vbox.get() else {
         return 0;
     };
     adopt();

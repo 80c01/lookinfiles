@@ -46,13 +46,13 @@ pub struct EditorTab {
     pub name: Bytes,
     pub is_buffer: Cell<bool>,
     pub container: Slot<Widget>,
-    pub scroll: Slot<Widget>,
-    pub view: Slot<Widget>,
+    pub scroll: Slot<gtk4::ScrolledWindow>,
+    pub view: Slot<gtk4::TextView>,
     pub window: Slot<Widget>,
     pub buffer: Slot<TextBuffer>,
     pub tab_label: Slot<Widget>,
     pub minimap: Slot<Widget>,
-    pub nb: Slot<Widget>,
+    pub nb: Slot<gtk4::Notebook>,
     /// None: a tab made without one (the tests')
     pub app: Cell<Option<App>>,
     pub mode: Cell<EditorMode>,
@@ -134,7 +134,7 @@ pub struct AppData {
     pub start_dir: Bytes,
     pub tree: Slot<Object>, // the ExplorerTree
     pub tree_view: Slot<Widget>,
-    pub text_view: Slot<Widget>,
+    pub text_view: Slot<gtk4::TextView>,
     pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
@@ -159,10 +159,10 @@ pub struct AppData {
 
     pub term_scroll: Slot<Widget>,
 
-    pub notebook: Slot<Widget>,
-    pub editor_notebook: Slot<Widget>,
+    pub notebook: Slot<gtk4::Notebook>,
+    pub editor_notebook: Slot<gtk4::Notebook>,
     pub editor_box: Slot<Widget>,
-    pub editor_paned: Slot<Widget>,
+    pub editor_paned: Slot<gtk4::Paned>,
     pub editor_dedicated: Cell<bool>,
     pub editors: RefCell<Vec<Tab>>,
     /// The tab focused last (dead once closed)
@@ -186,7 +186,7 @@ pub struct AppData {
     pub disk_usage_page: Slot<Widget>,
     pub deep_search_page: Slot<Widget>,
 
-    pub preview_stack: Slot<Widget>,
+    pub preview_stack: Slot<gtk4::Stack>,
 
     pub help_window: Slot<Widget>,
     pub workspace_hbox: Slot<Widget>,
@@ -197,8 +197,8 @@ pub struct AppData {
     pub viewer_minimap: Slot<Widget>,
 
     pub viewer_box: Slot<Widget>,
-    pub main_paned: Slot<Widget>,
-    pub right_paned: Slot<Widget>,
+    pub main_paned: Slot<gtk4::Paned>,
+    pub right_paned: Slot<gtk4::Paned>,
 
     pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
     pub num_workspaces: Cell<i32>,
@@ -503,6 +503,16 @@ impl AppData {
     /// The tab focused last, None when none or closed
     pub fn last_focused(&self) -> Option<Tab> {
         self.last_focused_editor.borrow().upgrade()
+    }
+
+    /// The buffer of the preview's text view, there as long as the window
+    pub fn preview_buffer(&self) -> TextBuffer {
+        self.buffer.get().expect("the preview's buffer")
+    }
+
+    /// The preview's text view, there as long as the window
+    pub fn preview_view(&self) -> gtk4::TextView {
+        self.text_view.get().expect("the preview's text view")
     }
 
     /// The tabs of workspace i (a snapshot). Those of the workspace shown are

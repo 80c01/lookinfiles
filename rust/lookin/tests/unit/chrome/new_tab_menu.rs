@@ -62,7 +62,7 @@ fn world_new() -> World {
     app.default_editor_mode.set(EditorMode::Emacs);
     app.settings_update(|s| s.update_preview = true);
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let viewer = viewer_box(app);
     label_page(&notebook(app), "preview", "Preview");

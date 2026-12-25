@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::is_video_file;
 use crate::editor::editor_notebooks::{add_page, add_page_to, move_page_to, page_set_file, remove_page};
@@ -58,11 +59,6 @@ thread_local! {
 /// The video pages open (app.video_pages), in order
 fn app_pages(app: App) -> Vec<gtk4::Widget> {
     widget_array(&app.video_pages)
-}
-
-/// The preview notebook of the application
-fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
 }
 
 fn ensure_css() {
@@ -470,7 +466,7 @@ pub fn video_tab_close_shown(app: App) -> bool {
     let mut vt = focused_tab(app);
     if vt.is_none() {
         // Else the current page of the preview notebook
-        vt = app_notebook(app).and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
+        vt = app.notebook.get().and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
         if vt.as_ref().is_some_and(|t| !t.root().is_some_and(|r| r.is_mapped())) {
             vt = None;
         }
@@ -486,8 +482,8 @@ pub fn video_tab_close_shown(app: App) -> bool {
 
 /// Video tabs of the preview notebook leave it with their workspace (ws NULL
 /// or one of its workspaces)
-pub fn video_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = app_notebook(app) else { return };
+pub fn video_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if tab_of(&page).is_some() {
@@ -499,11 +495,11 @@ pub fn video_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 
 /// Video tabs come back with their workspace (as
 /// video_tab_workspace_hidden())
-pub fn video_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn video_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     if ws.video_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else { return };
+    let Some(nb) = notebook.get() else { return };
     for root in widget_array(&ws.video_pages) {
         let Some(vt) = tab_of(&root) else { continue };
         nb.append_page(&root, Some(&vt.tab_label));
@@ -517,7 +513,7 @@ pub fn video_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn video_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
     if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
-        video_tab_workspace_hidden(app, ws);
+        video_tab_workspace_hidden(&app.notebook, ws);
     }
     widget_array_free(&ws.video_pages);
 }

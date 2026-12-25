@@ -124,11 +124,6 @@ pub fn preview_tagbar_made(app: App) -> bool {
     state(app).is_some()
 }
 
-/// The preview's cancellable of app, if any
-fn preview_cancellable(app: App) -> Option<gio::Cancellable> {
-    app.preview_cancellable.get()
-}
-
 // ---------------------------------------------------------------------------
 // Headings of the buffer
 // ---------------------------------------------------------------------------
@@ -256,7 +251,7 @@ impl PreviewTagbar {
         let rect = view.visible_rect();
         let (it, _) = view.line_at_y(rect.y() + 1);
         let top = it.line();
-        let current = preview_cancellable(self.app);
+        let current = self.app.preview_cancellable.get();
         if *self.jump_owner.borrow() != current {
             self.jump_line.set(-1); // another preview
         }
@@ -274,7 +269,7 @@ impl PreviewTagbar {
 
     fn go_to(&self, entry: &CodeOutlineEntry) {
         self.jump_line.set(entry.line);
-        self.jump_owner.replace(preview_cancellable(self.app));
+        self.jump_owner.replace(self.app.preview_cancellable.get());
         let Some(view) = self.view() else { return };
         let buffer = view.buffer();
         let it = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());

@@ -10,7 +10,6 @@ use crate::core::app_events::{emit, layout_begin};
 use crate::core::app_types::App;
 use crate::core::app_types::VirtualLayout;
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
-use gtk4::prelude::*;
 
 /// The current workspace's layout
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
@@ -20,7 +19,7 @@ fn current_ws(app: App) -> Option<&'static VirtualLayout> {
 
 /// The paned holding the preview and the editor panel, with both
 fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
-    Some((app.editor_paned.get().and_downcast()?, app.viewer_box.get()?, app.editor_box.get()?))
+    Some((app.editor_paned.get()?, app.viewer_box.get()?, app.editor_box.get()?))
 }
 
 /// The editor panel is left of the preview in the current workspace

@@ -132,10 +132,10 @@ fn tab_on(w: &World, name: &str, buffer: &TextBuffer) -> Tab {
     t.final_break.set(Some("\n"));
     t.line_ending.set(Some("Unix (LF)"));
     let view = TextView::with_buffer(buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let container = gtk4::Box::new(Orientation::Vertical, 0);
     container.append(&scroll);
     t.container.set(Some(container.upcast_ref()));
@@ -167,7 +167,7 @@ fn check_calls(want: &str) {
 }
 
 fn banner(t: &Tab) -> Option<Widget> {
-    t.container.get().unwrap().first_child().filter(|b| Some(b) != t.scroll.get().as_ref())
+    t.container.get().unwrap().first_child().filter(|b| Some(b) != t.scroll.widget().as_ref())
 }
 
 fn banner_text(t: &Tab, shown: &mut String) -> Option<String> {

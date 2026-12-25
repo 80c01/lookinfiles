@@ -548,7 +548,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     preview_folding_shown(app, None, None);
     preview_location_shown(app, None, None);
     preview_table_shown(app, if error { None } else { doc }, &td.full);
-    let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get().and_downcast::<gtk4::TextView>()) else {
+    let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get()) else {
         return;
     };
     set_data_ptr(&buffer, c"minimap_paged", std::ptr::null_mut());

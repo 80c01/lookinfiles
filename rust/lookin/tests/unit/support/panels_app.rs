@@ -124,7 +124,7 @@ pub fn setup(p: &Panels) -> App {
     viewer.set_hexpand(true);
     label_page(&crate::support::app::notebook(app), "preview", "Preview");
     let text = gtk4::TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&keep(text.buffer())));
     viewer.append(&text);
     bx.append(&viewer);
@@ -164,7 +164,7 @@ pub fn setup(p: &Panels) -> App {
     if p.dedicated {
         app.editor_dedicated.set(true);
         let nb = editor_notebook(app);
-        app.editor_notebook.set(Some(nb.upcast_ref()));
+        app.editor_notebook.set(Some(&nb));
         editor.append(&nb);
     }
     for e in AppEvent::ALL {

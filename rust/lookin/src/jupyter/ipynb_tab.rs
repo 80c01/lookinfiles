@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_read};
 use crate::editor::editor_notebooks::{add_like_file, add_page_to, page_set_file, panel_add_page, take_out_page};
@@ -79,14 +80,9 @@ fn ensure_css() {
 
 // --- The tabs of the application ---
 
-/// The pages of the notebook tabs (app.ipynb_pages), in order
-fn page_list(app: App) -> Vec<gtk4::Widget> {
-    app.ipynb_pages.snapshot()
-}
-
 /// The tabs of the application, closed ones too
 fn tabs(app: App) -> Vec<Rc<IpynbTab>> {
-    page_list(app).iter().filter_map(tab_of_widget).collect()
+    app.ipynb_pages.snapshot().iter().filter_map(tab_of_widget).collect()
 }
 
 /// page (a tab's) added to app.ipynb_pages, not held
@@ -96,11 +92,6 @@ fn pages_add(app: App, page: &gtk4::Widget) {
 
 fn pages_remove(app: App, page: &gtk4::Widget) {
     app.ipynb_pages.remove(page);
-}
-
-/// The notebook of the editor area (app.notebook)
-fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast::<gtk4::Notebook>()
 }
 
 /// The notebook holding page, if any
@@ -123,7 +114,8 @@ pub fn ipynb_tab_find_path(app: App, path: &[u8]) -> Option<Rc<IpynbTab>> {
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<IpynbTab>> {
     let focus = app_window(app).and_then(|w| GtkWindowExt::focus(&w))?;
-    page_list(app)
+    app.ipynb_pages
+        .snapshot()
         .into_iter()
         .find(|root| &focus == root || focus.is_ancestor(root))
         .and_then(|root| tab_of_widget(&root))
@@ -564,7 +556,9 @@ pub fn ipynb_tab_close_shown(app: App) -> bool {
     let mut t = focused_tab(app);
     if t.is_none() {
         // Else the current page of the preview notebook
-        t = app_notebook(app)
+        t = app
+            .notebook
+            .get()
             .and_then(|nb| nb.nth_page(nb.current_page()))
             .and_then(|page| tab_of_widget(&page))
             .filter(|t| t.root.widget().is_some_and(|r| r.is_mapped()));
@@ -576,8 +570,8 @@ pub fn ipynb_tab_close_shown(app: App) -> bool {
     true
 }
 
-pub fn ipynb_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let Some(nb) = app_notebook(app) else { return };
+pub fn ipynb_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let Some(nb) = notebook.get() else { return };
     let mut i = nb.n_pages() as i32 - 1;
     while i >= 0 {
         if let Some(page) = nb.nth_page(Some(i as u32)).filter(|p| tab_of_widget(p).is_some()) {
@@ -589,11 +583,11 @@ pub fn ipynb_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     }
 }
 
-pub fn ipynb_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn ipynb_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     if ws.ipynb_pages.is_empty() {
         return;
     }
-    let Some(nb) = app_notebook(app) else { return };
+    let Some(nb) = notebook.get() else { return };
     for root in ws.ipynb_pages.take() {
         let Some(t) = tab_of_widget(&root) else { continue };
         nb.append_page(&root, t.tab_label.opt().as_ref());
@@ -607,7 +601,7 @@ pub fn ipynb_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     ipynb_tab_save_all(app);
     let cur = app.current_ws.get();
     if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
-        ipynb_tab_workspace_hidden(app, ws);
+        ipynb_tab_workspace_hidden(&app.notebook, ws);
     }
     ws.ipynb_pages.clear();
 }

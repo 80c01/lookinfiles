@@ -87,7 +87,7 @@ fn world_new() -> World {
     let wrap = preview_busy_wrap(scroller.upcast_ref());
     win.set_child(Some(&wrap));
     preview_busy_attach(app, &wrap);
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
     app_events_subscribe(app, AppEvent::PreviewStale, Some(on_stale));
     win.present();

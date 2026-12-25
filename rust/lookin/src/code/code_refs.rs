@@ -368,7 +368,7 @@ fn on_menu_close(page: &gtk4::Widget) {
 /// Put the page in the notebook, right after the Git tab and the other
 /// result page (editor tabs follow); it moves from there like an editor tab
 fn insert_page(app: App, rp: &RefsPage) {
-    let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = git_page.as_ref().map_or(0, num);
@@ -769,7 +769,7 @@ pub fn code_refs_workspace_removed(app: App, ws: &VirtualLayout) {
 /// page has the focus, or is the current page of the preview notebook,
 /// and shows
 fn page_shown(app: App, w: &gtk4::Widget) -> bool {
-    let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return false };
+    let Some(nb) = app.notebook.get() else { return false };
     let focus = app.window.get().and_downcast::<gtk4::Window>().and_then(|win| GtkWindowExt::focus(&win));
     let focused = focus.is_some_and(|f| f == *w || f.is_ancestor(w));
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(w)) {

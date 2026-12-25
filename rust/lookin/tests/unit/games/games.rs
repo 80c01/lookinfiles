@@ -344,17 +344,17 @@ fn launch() {
     spin(30);
     assert!(focus(&w) == Some(focus_of(&chess)));
     // Closing the tab shown: only a game's
-    assert!(games_tab_close_shown(app));
+    assert!(games_tab_close_shown(&app.notebook));
     assert_eq!(n_pages(nb), 3);
     assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_solitaire"));
     nb.set_current_page(Some(0));
-    assert!(!games_tab_close_shown(app));
+    assert!(!games_tab_close_shown(&app.notebook));
     assert_eq!(n_pages(nb), 3);
     // By page; another widget: nothing
     let other = gtk4::Label::new(Some("other"));
-    games_close_tab(app, other.upcast_ref());
+    games_close_tab(&app.notebook, other.upcast_ref());
     assert_eq!(n_pages(nb), 3);
-    games_close_tab(app, &page(&w, 2));
+    games_close_tab(&app.notebook, &page(&w, 2));
     assert_eq!(n_pages(nb), 2);
     // A middle click on the tab's header
     launch_game(app, Some("game:zork"));
@@ -418,20 +418,20 @@ fn workspaces() {
     launch_game(app, Some("game:zork"));
     let header = header_of(&w, 2);
     // Hidden: the game tabs kept with the workspace, in order
-    games_workspace_hidden(app, ws(app, 0));
+    games_workspace_hidden(&app.notebook, ws(app, 0));
     assert_eq!(n_pages(nb), 2);
     let kept = ws(app, 0).game_pages.snapshot();
     assert_eq!(kept.len(), 2);
     assert_eq!(id_of(&kept[0]).as_deref(), Some("game:chess"));
     assert_eq!(id_of(&kept[1]).as_deref(), Some("game:zork"));
     // Shown: back, with their headers
-    games_workspace_shown(app, ws(app, 0));
+    games_workspace_shown(&app.notebook, ws(app, 0));
     assert!(ws(app, 0).game_pages.is_empty());
     assert_eq!(n_pages(nb), 4);
     assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
     assert_eq!(page_id(&w, 3).as_deref(), Some("game:zork"));
     assert!(header_of(&w, 2) == header);
-    games_workspace_shown(app, ws(app, 1));
+    games_workspace_shown(&app.notebook, ws(app, 1));
     assert_eq!(n_pages(nb), 4);
     // Another workspace removed: the tabs shown stay
     games_workspace_removed(app, ws(app, 1));

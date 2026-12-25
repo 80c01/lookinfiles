@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::open_untitled;
@@ -158,10 +159,6 @@ fn app_of_item(item: Option<glib::Object>) -> Option<&'static LauncherApp> {
 
 fn tab_of(page: &gtk::Widget) -> Option<Rc<LauncherTab>> {
     rust_data::<_, LauncherTab>(page, LAUNCHER_KEY)
-}
-
-fn preview_notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
 }
 
 fn ensure_css() {
@@ -505,7 +502,7 @@ pub fn launcher_tab_close_shown(app: App) -> bool {
         w = cur.parent();
     }
     if lt.is_none() {
-        if let Some(nb) = preview_notebook(app) {
+        if let Some(nb) = app.notebook.get() {
             if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
                 lt = tab_of(&page).filter(|_| page.is_mapped());
             }
@@ -517,8 +514,8 @@ pub fn launcher_tab_close_shown(app: App) -> bool {
 }
 
 /// The Applications tabs of the preview notebook, in their order
-fn preview_pages(app: App) -> Vec<gtk::Widget> {
-    let Some(nb) = preview_notebook(app) else { return Vec::new() };
+fn preview_pages(notebook: &Slot<gtk4::Notebook>) -> Vec<gtk::Widget> {
+    let Some(nb) = notebook.get() else { return Vec::new() };
     (0..nb.n_pages()).filter_map(|i| nb.nth_page(Some(i))).filter(|p| tab_of(p).is_some()).collect()
 }
 
@@ -538,17 +535,17 @@ fn detach_page(page: gtk::Widget) -> gtk::Widget {
     page
 }
 
-pub fn launcher_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
-    let pages = preview_pages(app);
+pub fn launcher_tab_workspace_hidden(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
+    let pages = preview_pages(notebook);
     for page in pages {
         // The list holds the page (a reference of its own)
         ws.launcher_pages.push_held(&detach_page(page));
     }
 }
 
-pub fn launcher_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+pub fn launcher_tab_workspace_shown(notebook: &Slot<gtk4::Notebook>, ws: &VirtualLayout) {
     let pages = ws.launcher_pages.take();
-    if let Some(nb) = preview_notebook(app) {
+    if let Some(nb) = notebook.get() {
         for page in pages {
             let Some(lt) = tab_of(&page) else { continue };
             let at = lt.hidden_at.get().min(nb.n_pages() as i32);
@@ -564,7 +561,7 @@ pub fn launcher_tab_workspace_removed(app: App, ws: &VirtualLayout) {
         && app.current_ws.get() < app.num_workspaces.get()
         && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
-        for page in preview_pages(app) {
+        for page in preview_pages(&app.notebook) {
             drop(detach_page(page));
         }
     }

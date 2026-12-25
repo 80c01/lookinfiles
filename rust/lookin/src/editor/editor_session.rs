@@ -13,7 +13,7 @@ use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
 use crate::editor::editor_notebooks::{
-    editor_remove_empty_notebooks, move_page, move_tab, new_notebook, notebook_in, page_file, panel_notebooks, split,
+    editor_remove_empty_notebooks, move_page, move_tab, new_notebook, page_file, panel_notebooks, split,
 };
 use crate::editor::editor_view::editor_view_watch_scroll;
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
@@ -180,13 +180,13 @@ pub fn editor_session_capture(app: App, ws: i32, files: &mut Vec<Vec<u8>>) -> (O
 
     // The preview notebook: its pages when shown; otherwise its editor
     // tabs, taken out in order, are those of the workspace's list
-    let notebook = notebook_in(&app.notebook);
+    let notebook = app.notebook.get();
     let preview = if shown {
         notebook.and_then(|nb| capture_notebook(&c, &nb))
     } else {
         let mut nb = tab_tree_notebook_new();
         for t in &editors {
-            if t.nb.is_set() && notebook_in(&t.nb) == notebook {
+            if t.nb.is_set() && t.nb.get() == notebook {
                 add_tab(&c, &mut nb, &info(t), false);
             }
         }
@@ -254,7 +254,9 @@ fn notebook_file_page(nb: &Notebook, path: &[u8]) -> Option<Widget> {
 /// The page opened for path in place of an editor tab (a Jupyter
 /// notebook), moved to nb; None when there is none
 fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
-    let page = notebook_in(&app.notebook)
+    let page = app
+        .notebook
+        .get()
         .and_then(|p| notebook_file_page(&p, path))
         .or_else(|| panel_notebooks(app).iter().find_map(|n| notebook_file_page(n, path)))?;
     if notebook_file_page(nb, path).as_ref() != Some(&page) {
@@ -275,7 +277,7 @@ struct Restore {
 /// file opened and its tab moved there, or a second view of it when it is
 /// already open in another editor notebook. None when it cannot be edited.
 fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
-    let in_nb = |t: &Tab| notebook_in(&t.nb).as_ref() == Some(nb);
+    let in_nb = |t: &Tab| t.nb.get().as_ref() == Some(nb);
     let Some(open) = editor_tab_of_path(app, path) else {
         editor_open(app, crate::glib::basename(path), path);
         let tab = editor_tab_of_path(app, path)?;
@@ -291,7 +293,7 @@ fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
         return Some(t); // one view of a file per notebook
     }
     // The preview notebook has no split views
-    if notebook_in(&app.notebook).as_ref() != Some(nb) {
+    if app.notebook.get().as_ref() != Some(nb) {
         add_view(app, &open, nb)
     } else {
         None
@@ -382,16 +384,16 @@ fn panel_notebook(app: App) -> Option<Notebook> {
         if let Some(b) = editor_box.downcast_ref::<gtk4::Box>() {
             b.append(&nb);
         }
-        app.editor_notebook.set(Some(nb.upcast_ref()));
+        app.editor_notebook.set(Some(&nb));
     }
     panel_notebooks(app).into_iter().next()
 }
 
 /// Diagnostic (LOOKIN_DEBUG_VIEWS=1): state of every editor view some time
 /// after a restore
-fn dump_views(app: App) {
-    for t in tabs_of(&app.editors) {
-        let Some(v) = t.view.get().and_downcast::<gtk4::TextView>() else { continue };
+fn dump_views(editors: &RefCell<Vec<Tab>>) {
+    for t in tabs_of(editors) {
+        let Some(v) = t.view.get() else { continue };
         let a = v.vadjustment();
         let vis = v.visible_rect();
         let buffer = v.buffer();
@@ -459,7 +461,7 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
         restore_tree(&mut r, panel.as_ref(), &first);
         editor_remove_empty_notebooks(app);
     }
-    if let (Some(preview), Some(nb)) = (preview.as_ref(), notebook_in(&app.notebook)) {
+    if let (Some(preview), Some(nb)) = (preview.as_ref(), app.notebook.get()) {
         restore_notebook(&mut r, preview, &nb);
         if preview.current < 0 {
             nb.set_current_page(Some(0)); // the preview
@@ -475,7 +477,7 @@ pub fn editor_session_restore(app: App, files: &[&[u8]], preview_tabs: Option<&[
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {
-            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || dump_views(app));
+            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || dump_views(&app.editors));
         }
     }
 }

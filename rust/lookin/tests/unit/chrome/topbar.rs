@@ -283,7 +283,7 @@ fn pills() {
     click(&files);
     assert!(!visible(app.left_vbox.get().unwrap()));
     assert!(!has_class(&files, "pill-active"));
-    assert!(focus(&world().win) == app.text_view.get());
+    assert!(focus(&world().win) == app.text_view.widget());
     assert!(events().contains("[rebuilt]"));
     // The preview is the last panel: kept
     click(&preview);

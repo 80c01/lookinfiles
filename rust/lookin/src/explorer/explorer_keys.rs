@@ -183,7 +183,7 @@ fn open_selected_dedicated(app: App, focus_editor: bool) {
 
 /// The next / previous tab of the preview notebook; the focus stays
 fn step_preview_tab(app: App, step: i32) {
-    if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+    if let Some(nb) = app.notebook.get() {
         focus_route::step_tab(app, &nb, step, false);
     }
 }
@@ -426,7 +426,7 @@ fn handle_action_key(app: App, keyval: u32, state: u32) -> bool {
             if ctrl {
                 return false;
             }
-            fullscreen_toggle(app);
+            fullscreen_toggle(&app.window);
             true
         }
         KEY_M | KEY_M_UPPER => {

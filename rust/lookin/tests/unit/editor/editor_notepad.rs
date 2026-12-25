@@ -92,7 +92,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> World {
     buffer.place_cursor(&buffer.start_iter());
     tab.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let tab_label = gtk4::Box::new(Orientation::Horizontal, 0);
     tab_label.append(&Image::new());
     tab_label.append(&Label::new(None));

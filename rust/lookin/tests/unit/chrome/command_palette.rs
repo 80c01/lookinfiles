@@ -160,7 +160,7 @@ fn setup() {
     app.settings.set(Settings::default());
     let tab = tab_new(None, None);
     let view = gtk4::TextView::new();
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     tab.name.set(Some(b"tab.txt"));
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.append(&view);

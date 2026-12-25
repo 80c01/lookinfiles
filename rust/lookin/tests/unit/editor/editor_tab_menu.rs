@@ -140,7 +140,7 @@ fn world_new(in_repo: bool, mode: EditorMode) -> World {
     t.view_insert.set(Some(&b.create_mark(None, &b.start_iter(), false)));
     t.view_bound.set(Some(&b.create_mark(None, &b.start_iter(), false)));
     let view = TextView::with_buffer(&b);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     diff_gutter::attach(&view, true);
     let label = label_new("tab");
     t.tab_label.set(Some(label.upcast_ref()));
@@ -149,7 +149,7 @@ fn world_new(in_repo: bool, mode: EditorMode) -> World {
     page.append(&view);
     append(&ed_nb, &page, Some(&label));
     t.container.set(Some(page.upcast_ref()));
-    t.nb.set(Some(ed_nb.upcast_ref()));
+    t.nb.set(Some(&ed_nb));
     list_set(&app.editors, std::slice::from_ref(&t));
     win.set_child(Some(&root));
     win.present();
@@ -397,10 +397,10 @@ fn tab_menu_items() {
     let t = menu_text(&tl(&w));
     assert!(t.starts_with("(Tab Mode);Notepad;*Emacs;Vim;-;"));
     close_menu(&tl(&w));
-    w.app.notebook.set(Some(preview.upcast_ref()));
+    w.app.notebook.set(Some(&preview));
     editor_box(&w).set_visible(true);
     // A lone page of an editor notebook moving away from the preview, no neighbour: not offered
-    w.tab.nb.set(Some(w.ed_nb.upcast_ref()));
+    w.tab.nb.set(Some(&w.ed_nb));
     w.ed_nb.remove_page(Some(1));
     remove_up_neighbor(&mut w);
     wait_allocated(&w.ed_nb);
@@ -498,7 +498,7 @@ fn tab_menu_actions() {
             assert_eq!(text(&twin.path).as_deref(), text(&w.tab.path).as_deref());
             assert_eq!(twin.buffer.get(), w.tab.buffer.get());
             let paned = parent(twin.nb.get().unwrap()).downcast::<Paned>().expect("a split");
-            assert_eq!(paned.end_child(), twin.nb.get());
+            assert_eq!(paned.end_child(), twin.nb.widget());
             assert_eq!(paned.orientation(), if i == 0 { Orientation::Horizontal } else { Orientation::Vertical });
             editor_close_tab(w.app, &twin);
             assert_eq!(editors_len(w.app), 1);
@@ -620,7 +620,7 @@ fn tab_menu_moves() {
         SHOW(&w);
         click(&tl(&w), mv);
         events_are("");
-        let nb = w.tab.nb.get().and_downcast::<Notebook>().unwrap();
+        let nb = w.tab.nb.get().unwrap();
         assert!(is_tab(w.app.last_focused(), &w.tab));
         assert_eq!(nb.tab_label(&page), w.tab.tab_label.get());
         assert!(nb.tab_is_reorderable(&page));
@@ -733,7 +733,7 @@ fn page_menu() {
             "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]",
         );
         click(target, mv);
-        let nb = w.app.editor_notebook.get().and_downcast::<Notebook>().expect("a notebook");
+        let nb = w.app.editor_notebook.get().expect("a notebook");
         assert_eq!(panel_nb.get_or_insert_with(|| nb.clone()), &nb); // made once
         assert_eq!(parent(&nb), editor_box(&w));
         assert_current_in(child, &nb);

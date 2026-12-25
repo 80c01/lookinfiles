@@ -196,13 +196,8 @@ fn org_preview(app: App) -> bool {
 fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
     {
         let view = app.text_view.get()?.downcast().ok()?;
-        Some((view, preview_buffer(app)?))
+        Some((view, app.buffer.get()?))
     }
-}
-
-/// The preview's buffer, None if not built
-fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app.buffer.get()
 }
 
 /// The path of the previewed file
@@ -280,7 +275,7 @@ pub fn orgmode_handle_viewer_key(app: App, keyval: u32, state: gdk::GdkModifierT
         return false;
     }
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-    let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
+    let cursor_info = || app.buffer.get().and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
     if keyval == gdk::GDK_KEY_ISO_Left_Tab as u32

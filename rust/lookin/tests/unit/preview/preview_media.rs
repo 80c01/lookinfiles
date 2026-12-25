@@ -62,7 +62,7 @@ fn setup() -> Fixture {
     let stack = Stack::new();
     stack.add_named(&text_view(app), Some("text"));
     win.set_child(Some(&stack));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
     app.window.set(Some(&win));
     audio_preview_init(app);
     video_preview_init(app);

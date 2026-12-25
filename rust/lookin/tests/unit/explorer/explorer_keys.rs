@@ -301,7 +301,7 @@ fn media_begin() -> Media {
     let app = app();
     let stack = Stack::new();
     stack.add_named(&Label::new(Some("text")), Some("text"));
-    app.preview_stack.set(Some(stack.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
     audio_preview_init(app);
     video_preview_init(app);
     let controls: MediaControls = to(named(&stack, "audio-controls").unwrap());

@@ -67,8 +67,8 @@ fn fixture_init() -> Fixture {
     let stack = gtk4::Stack::new();
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
-    app.preview_stack.set(Some(stack.upcast_ref()));
-    app.text_view.set(Some(view.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
     audio_preview_init(app);
     let win = window(&stack);

@@ -371,7 +371,7 @@ pub(crate) unsafe fn main_window_build(
     profile::mark("explorer views");
     populate_tree(app, start_dir, false, SortMode::Name);
     profile::mark("tree");
-    app.text_view.set(Some(text_view.upcast_ref()));
+    app.text_view.set(Some(&text_view));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
     code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
@@ -386,9 +386,9 @@ pub(crate) unsafe fn main_window_build(
     app_emit(app, AppEvent::ChromeChanged);
     profile::mark("top bar");
 
-    app.notebook.set(Some(notebook.upcast_ref()));
+    app.notebook.set(Some(&notebook));
     focus_route::attach_notebook(app, &notebook);
-    app.preview_stack.set(Some(preview_stack.upcast_ref()));
+    app.preview_stack.set(Some(&preview_stack));
     preview_busy_attach(app, &preview_page);
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
@@ -508,11 +508,11 @@ pub(crate) unsafe fn main_window_build(
     ui::wire_focus_tracking(app);
 
     app.left_vbox.set(Some(left_vbox.upcast_ref()));
-    app.main_paned.set(Some(main_paned.upcast_ref()));
+    app.main_paned.set(Some(&main_paned));
     app.viewer_box.set(Some(viewer_box.upcast_ref()));
-    app.editor_paned.set(Some(editor_paned.upcast_ref()));
+    app.editor_paned.set(Some(&editor_paned));
     app.editor_box.set(Some(editor_box.upcast_ref()));
-    app.editor_notebook.set(Some(editor_notebook.upcast_ref()));
+    app.editor_notebook.set(Some(&editor_notebook));
     focus_route::attach_notebook(app, &editor_notebook);
     app.editor_dedicated.set(false);
     ui::layout_build(app, gtk4::Orientation::Horizontal);

@@ -120,7 +120,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 
 ## Step 4: layer 1 (foundation): 96.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 159 modules of layer 1 (docs/architecture.md) since the end of step 3 (8709 then, 336 now). 143 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 161 modules of layer 1 (docs/architecture.md) since the end of step 3 (8709 then, 336 now). 145 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -149,6 +149,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 159 modules of lay
 | core/memory_trim.rs | 3 | 1 | 0 | 0 | in progress |
 | core/module_path.rs | 1 | 0 | 5 | 0 | safe |
 | core/nav_keys.rs | 0 | 0 | 0 | 0 | safe |
+| core/parse_error.rs | 0 | 0 | 0 | 0 | safe |
 | core/path_globs.rs | 3 | 0 | 5 | 0 | safe |
 | core/path_kind.rs | 4 | 0 | 5 | 0 | safe |
 | core/proc_query.rs | 6 | 0 | 10 | 0 | safe |
@@ -271,6 +272,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 159 modules of lay
 | vim/vim_engine_goto.rs | 0 | 0 | 0 | 0 | safe |
 | vim/vim_engine_shell.rs | 0 | 0 | 0 | 0 | safe |
 | vim/vim_engine_surround.rs | 0 | 0 | 0 | 0 | safe |
+| vim/vim_error.rs | 0 | 0 | 0 | 0 | safe |
 | vim/vim_expr.rs | 0 | 0 | 0 | 0 | safe |
 | vim/vim_host.rs | 0 | 0 | 0 | 0 | safe |
 | vim/vim_keys.rs | 6 | 0 | 5 | 0 | safe |
@@ -286,7 +288,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 159 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 94.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 365 modules above layer 1 since the crates of step 5 came in (27477 then, 1648 now). 318 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 363 modules above layer 1 since the crates of step 5 came in (27477 then, 1648 now). 316 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -295,7 +297,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 365 modules above 
 | chrome/ | 13 | 12 | 1817 | 1 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 30 | 2978 | 3 |
-| core/ | 25 | 9 | 1816 | 1234 |
+| core/ | 24 | 8 | 1816 | 1234 |
 | debug/ | 8 | 7 | 1160 | 1 |
 | diskuse/ | 7 | 7 | 761 | 0 |
 | editor/ | 44 | 40 | 2646 | 5 |
@@ -316,7 +318,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 365 modules above 
 | terminal/ | 7 | 5 | 741 | 85 |
 | theme/ | 5 | 5 | 244 | 0 |
 | tools/ | 3 | 2 | 14 | 5 |
-| vim/ | 17 | 17 | 405 | 0 |
+| vim/ | 16 | 16 | 405 | 0 |
 | widgets/ | 20 | 17 | 1493 | 7 |
 | workspace/ | 11 | 11 | 636 | 0 |
 

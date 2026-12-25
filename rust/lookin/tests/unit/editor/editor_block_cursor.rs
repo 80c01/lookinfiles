@@ -45,7 +45,7 @@ fn world_init(text: &str) -> World {
     st.plant(&tab);
     tab.mode.set(EditorMode::Emacs);
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_size_request(300, 200);

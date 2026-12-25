@@ -69,10 +69,6 @@ fn emit(app: App, event: AppEvent) {
     crate::core::app_events::emit(app, event);
 }
 
-fn view(app: App) -> SidebarView {
-    app.sidebar_view.get()
-}
-
 fn save(app: App) {
     remote_save(app);
 }
@@ -198,7 +194,7 @@ pub fn remote_rescan(app: App) {
 /// the given type ("remote" or "remote_folder") and id, else the first row
 pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
     let Some(tree) = tree_nav_tree(app) else { return };
-    if view(app) != SidebarView::Remote {
+    if app.sidebar_view.get() != SidebarView::Remote {
         return;
     }
     // A pending directory scan would overwrite the remote listing
@@ -230,7 +226,7 @@ pub(crate) fn remote_refresh_select(app: App, select: Option<(&str, &[u8])>) {
 }
 
 fn refresh(app: App) {
-    if tree_nav_tree(app).is_none() || view(app) != SidebarView::Remote {
+    if tree_nav_tree(app).is_none() || app.sidebar_view.get() != SidebarView::Remote {
         return;
     }
     let sel = tree_nav_selected_row(app).map(|s| (s.type_name(), s.path_bytes()));

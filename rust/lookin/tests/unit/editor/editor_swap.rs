@@ -67,7 +67,7 @@ impl Fixture {
         let (viewer, editor) = (side(), side());
         paned.set_start_child(viewer.as_ref());
         paned.set_end_child(editor.as_ref());
-        app.editor_paned.set(Some(paned.upcast_ref()));
+        app.editor_paned.set(Some(&paned));
         app.viewer_box.set(viewer.as_ref());
         app.editor_box.set(editor.as_ref());
         Fixture { app, paned, viewer, editor }

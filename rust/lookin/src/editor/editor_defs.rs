@@ -93,7 +93,7 @@ pub fn tab_unsaved(tab: &EditorTab) -> bool {
 
 /// The text view of a tab
 pub fn tab_view(tab: &EditorTab) -> Option<gtk4::TextView> {
-    tab.view.get().and_downcast()
+    tab.view.get()
 }
 
 /// The editor tabs of the application, in app->editors order (a snapshot)
@@ -137,7 +137,7 @@ pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
 
 /// The scrolled window of a tab's view (None without one)
 pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
-    tab.scroll.get().and_downcast()
+    tab.scroll.get()
 }
 
 /// The final line break of a tab's file ("" for none)

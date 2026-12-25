@@ -243,7 +243,7 @@ fn setup() {
         buffer.set_text("a\nb\nc\nd\ne\nf\ng\nh\ni\nj");
         t.buffer.set(Some(&buffer));
         let view = TextView::with_buffer(&buffer);
-        t.view.set(Some(view.upcast_ref()));
+        t.view.set(Some(&view));
         let sw = ScrolledWindow::new();
         sw.set_size_request(100, 300);
         sw.set_child(Some(&view));
@@ -252,7 +252,7 @@ fn setup() {
         nb.set_show_tabs(false);
         nb.set_show_border(false);
         nb.append_page(&sw, None::<&Label>);
-        t.nb.set(Some(nb.upcast_ref()));
+        t.nb.set(Some(&nb));
         t.container.set(Some(sw.upcast_ref()));
         bx.append(&nb);
         list_push(&app.editors, &t);

@@ -281,7 +281,7 @@ fn focus_preview_tab(app: App) {
             app_emit(app, AppEvent::LayoutRebuilt);
         }
     }
-    let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
+    let Some(nb) = app.notebook.get() else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {

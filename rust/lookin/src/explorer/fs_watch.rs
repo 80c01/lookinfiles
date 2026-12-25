@@ -8,6 +8,8 @@
 
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
+use crate::core::app_types::ExpandedPaths;
+use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
@@ -73,11 +75,8 @@ fn preview_path(app: App) -> Option<Vec<u8>> {
 
 /// Whether an editor tab has path open (paused: only one whose Update
 /// Preview is unchecked)
-fn editor_has(app: App, path: &[u8], paused: bool) -> bool {
-    app.editors
-        .borrow()
-        .iter()
-        .any(|tab| (!paused || tab.preview_paused.get()) && tab.path.get().as_deref() == Some(path))
+fn editor_has(editors: &RefCell<Vec<Tab>>, path: &[u8], paused: bool) -> bool {
+    editors.borrow().iter().any(|tab| (!paused || tab.preview_paused.get()) && tab.path.get().as_deref() == Some(path))
 }
 
 fn deferred_refresh(app: App) {
@@ -107,9 +106,9 @@ fn deferred_refresh(app: App) {
         // Do not overwrite preview if the viewed file is an open buffer being
         // edited, nor when its editor tab keeps it (tab menu: Update Preview
         // unchecked)
-        let mut keep_preview = editor_has(app, &shown, true);
+        let mut keep_preview = editor_has(&app.editors, &shown, true);
         if !keep_preview && shown.starts_with(&path_bytes(&glib::user_config_dir())) {
-            keep_preview = editor_has(app, &shown, false);
+            keep_preview = editor_has(&app.editors, &shown, false);
         }
         if !keep_preview {
             emit(app, AppEvent::PreviewStale);
@@ -355,8 +354,8 @@ fn is_dir_or_remote(p: &[u8]) -> bool {
 
 /// The expanded directories (app->expanded_paths) still there; the others
 /// are pruned from it
-fn expanded_dirs(app: App) -> Vec<Vec<u8>> {
-    let set = app.expanded_paths.clone();
+fn expanded_dirs(expanded_paths: &ExpandedPaths) -> Vec<Vec<u8>> {
+    let set = expanded_paths.clone();
     // Prune non-existent directory paths from expanded_paths; the paths
     // are tested outside the borrow
     let all: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
@@ -376,7 +375,7 @@ pub fn sync_directory_monitors(app: App) {
     if let Some(base) = app.base_dir.get().as_deref().filter(|b| is_dir_or_remote(b)) {
         needed.push(base.to_vec());
     }
-    for p in expanded_dirs(app) {
+    for p in expanded_dirs(&app.expanded_paths) {
         if !needed.contains(&p) {
             needed.push(p);
         }

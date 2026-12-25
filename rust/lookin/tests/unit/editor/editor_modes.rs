@@ -139,11 +139,11 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     b.place_cursor(&b.start_iter());
     t.buffer.set(Some(&b));
     let view = TextView::with_buffer(&b);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_vexpand(true);
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let container = gtk4::Box::new(Orientation::Vertical, 0);
     container.append(&scroll);
     t.container.set(Some(container.upcast_ref()));
@@ -157,7 +157,7 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     nb.append_page(&Label::new(Some("first")), None::<&Widget>);
     nb.append_page(&container, Some(&tab_label));
     nb.append_page(&Label::new(Some("third")), None::<&Widget>);
-    t.nb.set(Some(nb.upcast_ref()));
+    t.nb.set(Some(&nb));
     list_set(&app.editors, std::slice::from_ref(&t));
     editor_modes_init_watch_hooks();
     editor_modes_init_tab(app, &t);
@@ -882,7 +882,7 @@ fn keys() {
     t.nb.clear(); // the notebook holding the page, whatever tab->nb says
     editor_modes_step_tab(&t, -1); // around
     assert_eq!(page(&w), 2);
-    t.nb.set(Some(w.nb.upcast_ref()));
+    t.nb.set(Some(&w.nb));
     let loose = Label::new(Some("loose"));
     let container = t.container.get();
     t.container.set(Some(loose.upcast_ref()));
@@ -894,7 +894,7 @@ fn keys() {
     t.container.clear();
     editor_modes_step_tab(&t, 1);
     t.container.set(container.as_ref());
-    t.nb.set(Some(w.nb.upcast_ref()));
+    t.nb.set(Some(&w.nb));
     w.nb.set_current_page(Some(1));
     // Without a state
     let saved = mode_state_take(&t).expect("a state");
@@ -1104,7 +1104,7 @@ fn watch_hooks() {
     editor_watch_check_tab(w.app, &t, false);
     assert_text(&w, "new");
     let banner = &first(t.container.get().unwrap());
-    assert_ne!(Some(banner), t.scroll.get().as_ref());
+    assert_ne!(Some(banner), t.scroll.widget().as_ref());
     assert!(visible(banner));
     editor_modes_apply_mode(no_events(), &t, EditorMode::Emacs);
     assert!(!visible(banner));

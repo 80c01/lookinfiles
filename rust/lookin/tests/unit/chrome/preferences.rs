@@ -130,7 +130,7 @@ fn setup() {
     search_init(app);
     app.settings.set(Settings::default());
     let text = TextView::new();
-    app.text_view.set(Some(text.upcast_ref()));
+    app.text_view.set(Some(&text));
     app.buffer.set(Some(&text.buffer()));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
     bx.append(&topbar_new(

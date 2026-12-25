@@ -367,7 +367,7 @@ fn texts() {
     let nb = notebook(&w);
     w.app.notebook.clear();
     open_texts(w.app, Some("t"), None, Some(LEFT), None, Some(RIGHT), None);
-    w.app.notebook.set(Some(nb.upcast_ref()));
+    w.app.notebook.set(Some(&nb));
     assert_eq!(n_pages(&w), 1);
 
     open_texts(
@@ -798,14 +798,14 @@ fn workspaces() {
     open_texts(w.app, Some("two"), None, Some("a\n"), None, Some("c\n"), None);
     let two = last_tab(&w);
     assert_eq!(n_pages(&w), 3);
-    diff_tab_workspace_hidden(w.app, ws(&w, 0));
+    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
     assert_eq!(n_pages(&w), 1);
     assert_eq!(ws_pages(&w, 0).len(), 2);
     assert!(ws_page(&w, 0, 0) == one);
     assert!(ws_page(&w, 0, 1) == two);
     assert_eq!(diff_pages_len(&w), 2); // still alive
-    diff_tab_workspace_shown(w.app, ws(&w, 1)); // nothing kept there
-    diff_tab_workspace_shown(w.app, ws(&w, 0));
+    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 1)); // nothing kept there
+    diff_tab_workspace_shown(&w.app.notebook, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(n_pages(&w), 3);
     let nb = notebook(&w);
@@ -829,7 +829,7 @@ fn workspaces() {
     // Hidden tabs removed with their workspace
     open_texts(w.app, Some("three"), None, Some("a\n"), None, Some("b\n"), None);
     last_tab(&w);
-    diff_tab_workspace_hidden(w.app, ws(&w, 0));
+    diff_tab_workspace_hidden(&w.app.notebook, ws(&w, 0));
     w.app.current_ws.set(1);
     diff_tab_workspace_removed(w.app, ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());

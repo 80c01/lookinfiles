@@ -85,10 +85,10 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
     // Clear right pane
     audio_preview_stop(app);
     video_preview_stop(app);
-    if let Some(stack) = app.preview_stack.get().and_downcast::<gtk4::Stack>() {
+    if let Some(stack) = app.preview_stack.get() {
         stack.set_visible_child_name("text");
     }
-    if let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() {
+    if let Some(view) = app.text_view.get() {
         view.set_wrap_mode(gtk4::WrapMode::None);
         view_text_padding(&view);
         view_monospace(&view, false);
@@ -272,7 +272,7 @@ fn activate_file(app: App, name: &[u8], path: &[u8]) {
             app_emit(app, AppEvent::ChromeChanged);
             app_emit(app, AppEvent::LayoutRebuilt);
         }
-        if let Some(notebook) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+        if let Some(notebook) = app.notebook.get() {
             notebook.set_current_page(Some(0));
         }
     } else {

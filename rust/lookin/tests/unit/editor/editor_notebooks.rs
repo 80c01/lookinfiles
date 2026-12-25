@@ -122,8 +122,8 @@ fn fixed_page(name: &str) -> Widget {
 }
 
 /// The widget of a slot of the app or of a tab
-fn slot(s: &Slot<Widget>) -> Widget {
-    s.get().expect("a widget")
+fn slot<W: IsA<Widget>>(s: &Slot<W>) -> Widget {
+    s.widget().expect("a widget")
 }
 
 /// The notebook of a tab
@@ -183,7 +183,7 @@ fn world_new() -> World {
     root.append(&terms);
     app.left_vbox.set(Some(left.upcast_ref()));
     app.tree_view.set(Some(tree.upcast_ref()));
-    app.editor_paned.set(Some(paned.upcast_ref()));
+    app.editor_paned.set(Some(&paned));
     app.viewer_box.set(Some(viewer.upcast_ref()));
     app.editor_box.set(Some(editors.upcast_ref()));
     app.term_scroll.set(Some(terms.upcast_ref()));
@@ -215,12 +215,12 @@ fn tab_new(app: App, name: &str, nb: &Notebook) -> Tab {
     t.container.set(Some(container.upcast_ref()));
     let view = TextView::new();
     container.append(&view);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     let label = keep(label_new(name));
     t.tab_label.set(Some(label.upcast_ref()));
     nb.append_page(&container, Some(&label));
     page_set_draggable(nb, container.upcast_ref());
-    t.nb.set(Some(nb.upcast_ref()));
+    t.nb.set(Some(nb));
     list_push(&app.editors, &t);
     t
 }
@@ -403,7 +403,7 @@ fn target() {
     let a = panel_notebook(app);
     let b = panel_notebook(app);
     assert!(target_notebook(app).as_ref() == Some(&a)); // the first
-    app.editor_notebook.set(Some(b.upcast_ref()));
+    app.editor_notebook.set(Some(&b));
     assert!(target_notebook(app).as_ref() == Some(&b));
     slot(&app.editor_box).set_visible(false); // hidden: the preview
     assert!(target_notebook(app).as_ref() == Some(&notebook(app)));
@@ -417,7 +417,7 @@ fn target() {
     assert!(target_notebook(app).as_ref() == Some(&b));
     assert!(is_tab(app.last_focused(), &t));
     assert!(tab_notebook(app, &t).as_ref() == Some(&b));
-    t.nb.set(Some(a.upcast_ref()));
+    t.nb.set(Some(&a));
     remove_tab(app, &t); // closed: forgotten
     assert!(target_notebook(app).as_ref() == Some(&b));
     assert!(app.last_focused().is_none());
@@ -428,7 +428,7 @@ fn target() {
     to::<gtk4::Box>(slot(&app.editor_box)).remove(&b);
     app.notebook.clear();
     assert!(target_notebook(app).is_none());
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 
@@ -495,7 +495,7 @@ fn cleanup() {
     cleanup_notebook(app, loose.upcast_ref());
     // In the box: removed, editor_notebook cleared
     let a = panel_notebook(app);
-    app.editor_notebook.set(Some(a.upcast_ref()));
+    app.editor_notebook.set(Some(&a));
     cleanup_notebook(app, a.upcast_ref());
     assert!(slot(&app.editor_box).first_child().is_none());
     assert!(!app.editor_notebook.is_set());
@@ -507,7 +507,7 @@ fn cleanup() {
     let c = split_off(app, &b, PaneZone::Bottom);
     spin(30);
     slot(&t.view).grab_focus();
-    app.editor_notebook.set(Some(b.upcast_ref()));
+    app.editor_notebook.set(Some(&b));
     cleanup_notebook(app, b.upcast_ref()); // in a paned in a paned
     let top = first(slot(&app.editor_box));
     assert!(is_paned(&top));
@@ -519,7 +519,7 @@ fn cleanup() {
     let d = split_off(app, &c, PaneZone::Top);
     cleanup_notebook(app, d.upcast_ref());
     assert!(end_child(&top) == c);
-    app.editor_notebook.set(Some(c.upcast_ref()));
+    app.editor_notebook.set(Some(&c));
     cleanup_notebook(app, a.upcast_ref());
     assert!(first(slot(&app.editor_box)) == c);
     assert!(c.next_sibling().is_none());
@@ -570,7 +570,7 @@ fn visibility() {
     assert!(visible(slot(&app.editor_box)));
     nb.remove_page(Some(0));
     // A tab in a notebook outside the box counts
-    t.nb.set(Some(w.term_nb.upcast_ref()));
+    t.nb.set(Some(&w.term_nb));
     app.workspaces[0].editor_dedicated.set(false);
     app.current_ws.set(2); // no such workspace (two): its flags untouched
     editor_update_panel_visibilities(app);
@@ -786,7 +786,7 @@ fn dedicated() {
     editor_move_tab_dedicated(app, Some(&u));
     assert_pages(&first, "t u*");
     assert!(!app.editor_notebook.is_set());
-    app.editor_notebook.set(Some(first.upcast_ref()));
+    app.editor_notebook.set(Some(&first));
     // Back to the preview; the empty notebook goes
     editor_move_tab_dedicated(app, Some(&u));
     editor_move_tab_dedicated(app, Some(&t));
@@ -798,7 +798,7 @@ fn dedicated() {
     let preview = notebook(app);
     app.notebook.clear();
     editor_move_tab_dedicated(app, Some(&t));
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 
@@ -904,7 +904,7 @@ fn pages() {
     add(app, &page_new("s2"), "s2");
     assert_pages(&nb, "q r s2*");
     remove_tab(app, &t); // closed: not that one
-    t.nb.set(Some(nb2.upcast_ref()));
+    t.nb.set(Some(&nb2));
     app.editor_notebook.clear();
     add(app, &page_new("s3"), "s3");
     assert_pages(&nb, "q r s2 s3*");
@@ -1099,7 +1099,7 @@ fn page_directions() {
     spin(50);
     assert!(move_page_direction(app, &q, EDITOR_MOVE_LEFT));
     assert!(notebook_of_page(&q).as_ref() == Some(&a));
-    app.notebook.set(Some(preview.upcast_ref()));
+    app.notebook.set(Some(&preview));
     world_free(&w);
 }
 

@@ -6,6 +6,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
+use crate::core::app_slots::PageList;
 use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
@@ -305,8 +306,8 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
 }
 
 /// Whether the app may quit: every notebook without a file asked first
-pub fn ipynb_tab_confirm_quit(app: App) -> bool {
-    for page in app.ipynb_pages.snapshot() {
+pub fn ipynb_tab_confirm_quit(ipynb_pages: &PageList<gtk4::Widget>) -> bool {
+    for page in ipynb_pages.snapshot() {
         if let Some(t) = tab_of_widget(&page) {
             if !ipynb_save_may_close(&t) {
                 return false;

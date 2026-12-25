@@ -71,7 +71,7 @@ impl Ctx {
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
-        self.0.editor_notebook.set(Some(nb.upcast_ref::<Widget>()));
+        self.0.editor_notebook.set(Some(nb));
     }
 
     fn notebooks(self) -> Vec<Notebook> {
@@ -134,7 +134,7 @@ impl PartialEq for Tab {
 
 impl Tab {
     /// (container, notebook, buffer)
-    fn fields(&self) -> (Option<Widget>, Option<Widget>, Option<gtk4::TextBuffer>) {
+    fn fields(&self) -> (Option<Widget>, Option<Notebook>, Option<gtk4::TextBuffer>) {
         (self.0.container.get(), self.0.nb.get(), self.0.buffer.get())
     }
 
@@ -147,7 +147,7 @@ impl Tab {
     }
 
     fn in_notebook(&self, nb: &Notebook) -> bool {
-        self.fields().1.as_ref() == Some(nb.upcast_ref::<Widget>())
+        self.fields().1.as_ref() == Some(nb)
     }
 
     fn notebook(&self) -> Option<Notebook> {

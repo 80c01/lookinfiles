@@ -130,7 +130,7 @@ pub fn focus_adjacent_panel(step: i32, app: App) {
         nbs.extend(panel_notebooks(app));
     }
     if shown(app.viewer_box.get()) {
-        if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+        if let Some(nb) = app.notebook.get() {
             let at = if editor_swap_active(app) { nbs.len() } else { 0 };
             nbs.insert(at, nb);
         }
@@ -203,7 +203,7 @@ pub fn close_shown_tab(app: App) {
             || disk_usage_tab_close_shown(app)
             || deep_search_tab_close_shown(app)
             || browser_close_shown(app)
-            || games_tab_close_shown(app)
+            || games_tab_close_shown(&app.notebook)
         {
             return;
         }
@@ -245,7 +245,7 @@ pub fn ui_confirm_quit(app: App) -> bool {
             return false;
         }
     }
-    if !ipynb_tab_confirm_quit(app) {
+    if !ipynb_tab_confirm_quit(&app.ipynb_pages) {
         return false;
     }
     canvas_view_save(app);
@@ -660,14 +660,9 @@ fn sync_viewer_shrink(right_paned: &gtk4::Paned) {
     right_paned.set_shrink_start_child(right_paned.orientation() == gtk4::Orientation::Horizontal);
 }
 
-/// The pane pair of the viewer and the terminal, once built
-fn right_paned(app: App) -> Option<gtk4::Paned> {
-    app.right_paned.get().and_downcast()
-}
-
 /// Assemble viewer and terminal into a pane pair with given orientation
 pub fn layout_build(app: App, orientation: gtk4::Orientation) {
-    if let Some(paned) = right_paned(app) {
+    if let Some(paned) = app.right_paned.get() {
         paned.set_orientation(orientation);
         app_emit(app, AppEvent::LayoutRebuilt);
         return;
@@ -676,7 +671,7 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
     let paned = gtk4::Paned::new(orientation);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    let center_child = app.editor_paned.get().or_else(|| app.viewer_box.get());
+    let center_child = app.editor_paned.widget().or_else(|| app.viewer_box.get());
     paned.set_start_child(center_child.as_ref());
     paned.set_resize_start_child(false);
     sync_viewer_shrink(&paned);
@@ -691,11 +686,11 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
         term_scroll.set_size_request(120, 80);
     }
 
-    app.right_paned.set(Some(paned.upcast_ref())); // held by main_paned below
+    app.right_paned.set(Some(&paned)); // held by main_paned below
 
     wire_paned_controllers(&paned, app);
 
-    if let Some(main_paned) = app.main_paned.get().and_downcast::<gtk4::Paned>() {
+    if let Some(main_paned) = app.main_paned.get() {
         main_paned.set_end_child(Some(&paned));
         main_paned.set_resize_end_child(true);
         main_paned.set_shrink_end_child(true);
@@ -708,7 +703,7 @@ pub fn layout_build(app: App, orientation: gtk4::Orientation) {
 /// Ctrl+Shift+L: stack terminal pane under viewer or place it beside it
 pub fn layout_toggle(app: App) {
     app_emit(app, AppEvent::LayoutChanged);
-    let next_orient = if right_paned(app).is_some_and(|p| p.orientation() == gtk4::Orientation::Horizontal) {
+    let next_orient = if app.right_paned.get().is_some_and(|p| p.orientation() == gtk4::Orientation::Horizontal) {
         gtk4::Orientation::Vertical
     } else {
         gtk4::Orientation::Horizontal

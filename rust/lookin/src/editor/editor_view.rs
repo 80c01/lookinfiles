@@ -31,6 +31,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::{c_double, c_void, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -102,7 +103,7 @@ pub fn editor_view_activate(tab: &Tab) {
 
 /// Another view of the buffer moved the cursor: this view stays where it is
 fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
-    active_of(buffer).is_some_and(|a| a.view.get().as_ref() != Some(view))
+    active_of(buffer).is_some_and(|a| !a.view.is(view))
 }
 
 fn on_editor_focus_enter(tab: &Tab) {
@@ -471,8 +472,8 @@ pub fn editor_view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) -> gtk4
     scroll.set_vexpand(true);
 
     tab.buffer.set(Some(buffer));
-    tab.scroll.set(Some(scroll.upcast_ref()));
-    tab.view.set(Some(view.upcast_ref()));
+    tab.scroll.set(Some(&scroll));
+    tab.view.set(Some(&view));
     let mark_at = |mark: &gtk4::TextMark| buffer.create_mark(None, &buffer.iter_at_mark(mark), false);
     tab.view_insert.set(Some(&mark_at(&buffer.get_insert())));
     tab.view_bound.set(Some(&mark_at(&buffer.selection_bound())));
@@ -551,7 +552,7 @@ pub fn editor_view_release(tab: &Tab) {
     }
     if active_of(&buffer).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
         // The view left takes its own cursor back
-        let twin = tab.app.get().and_then(|app| editor_view_twin(app, tab));
+        let twin = tab.app.get().and_then(|app| editor_view_twin(&app.editors, tab));
         set_active(&buffer, twin.as_ref());
         if let Some(twin) = twin {
             twin.view_passive.set(false);
@@ -567,7 +568,7 @@ pub fn editor_view_release(tab: &Tab) {
 }
 
 /// Another view of tab's buffer (a split file), or None
-pub fn editor_view_twin(app: App, tab: &Tab) -> Option<Tab> {
+pub fn editor_view_twin(editors: &RefCell<Vec<Tab>>, tab: &Tab) -> Option<Tab> {
     let buffer = tab.buffer.get()?;
-    app.editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.get().as_ref() == Some(&buffer)).cloned()
+    editors.borrow().iter().find(|t| !Rc::ptr_eq(t, tab) && t.buffer.get().as_ref() == Some(&buffer)).cloned()
 }

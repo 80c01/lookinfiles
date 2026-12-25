@@ -64,7 +64,7 @@ fn setup(editor: bool) -> Fixture {
         tab.buffer.set(Some(&ebuf));
         tab.path.set(Some(PATH.as_bytes()));
         let eview = TextView::with_buffer(&ebuf);
-        tab.view.set(Some(eview.upcast_ref()));
+        tab.view.set(Some(&eview));
         bx.append(&scrolled(&eview));
         list_set(&app.editors, std::slice::from_ref(&tab));
     }

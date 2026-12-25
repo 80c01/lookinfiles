@@ -166,11 +166,11 @@ fn tab_new(app: App, path: Option<&str>, nb: &Notebook) -> Tab {
     let buffer = source_buffer(); // a second view shares it
     t.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     container.append(&view);
     let label = Label::new(Some(name));
     t.tab_label.set(Some(label.upcast_ref()));
-    t.nb.set(Some(nb.upcast_ref()));
+    t.nb.set(Some(nb));
     nb.append_page(&container, Some(&label));
     TABS.with(|v| v.borrow_mut().push(t.clone()));
     t
@@ -539,7 +539,7 @@ fn capture_hidden() {
         for _ in 0..2 {
             notebook(app).append_page(&terminal_new(), Some(&Label::new(Some("t"))));
         }
-        terminal_workspace_hidden(app, ws);
+        terminal_workspace_hidden(&app.notebook, ws);
     }
     // Its panel, set aside (not allocated): the share kept, or one half
     let (nb1, nb2, nb3) = (&Notebook::new(), &Notebook::new(), &Notebook::new());
@@ -588,7 +588,7 @@ fn capture_hidden() {
     let nb = notebook(app);
     app.notebook.clear();
     capture(app, 0, "", None, None);
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     *app.editors.borrow_mut() = editors;
     world_clear(&w);
 }
@@ -638,7 +638,7 @@ fn restore_preview() {
     // a.c and b.md opened in place; the panel stays hidden
     assert_pages(
         app,
-        app.notebook.get(),
+        app.notebook.widget(),
         &format!(
             "[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
             web("web:https://example.org/ok,web:https://example.org/fail,")
@@ -696,7 +696,7 @@ fn restore_panel() {
     // The panel's first notebook made, split twice
     assert_eq!(n_notebooks(app), 3);
     let h = first(editor_box(app)).downcast::<Paned>().expect("a split");
-    assert_eq!(app.editor_notebook.get(), h.start_child());
+    assert_eq!(app.editor_notebook.widget(), h.start_child());
     assert_eq!(paned_frac_data(&h), Some(0.3));
     let v = h.end_child().and_downcast::<Paned>().expect("a split");
     assert_eq!(v.orientation(), Orientation::Vertical);
@@ -706,14 +706,14 @@ fn restore_panel() {
     // Jupyter page opened in the preview and moved to the panel, opened
     // again for the preview's own entry; the real Canvas page goes into
     // the panel's notebook, the target of editor_add_page_like_file()
-    assert_pages(app, app.editor_notebook.get(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
+    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
     assert_pages(app, v.start_child(), "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
     if cfg!(have_webkit) {
         assert_pages(app, v.end_child(), "[web:https://example.org/ok,tab:$D/a.c*]");
     } else {
         assert_pages(app, v.end_child(), "[tab:$D/a.c*]");
     }
-    assert_pages(app, app.notebook.get(), "[preview*,file:$D/e.ipynb]");
+    assert_pages(app, app.notebook.widget(), "[preview*,file:$D/e.ipynb]");
     assert!(crate::support::editor::is_tab(app.last_focused(), &list_tabs(&app.editors)[0]));
     for t in list_tabs(&app.editors) {
         let first = editor_tab_of_path(app, &t.path.get().unwrap()).expect("a tab");
@@ -742,12 +742,12 @@ fn restore_panel() {
     let app = w.app;
     let files = session_files();
     restore(app, &files, None, Some("[1]"));
-    assert_pages(app, app.editor_notebook.get(), "[tab:$D/b.md!*]");
+    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/b.md!*]");
     calls_clear();
     restore(app, &files, None, Some("[9,0]"));
     assert_eq!(n_notebooks(app), 1);
     assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
-    assert_pages(app, app.editor_notebook.get(), "[tab:$D/b.md,tab:$D/a.c!*]");
+    assert_pages(app, app.editor_notebook.widget(), "[tab:$D/b.md,tab:$D/a.c!*]");
     assert!(editor_box(app).get_visible());
     editor_session_set_page_hook(None);
     world_clear(&w);
@@ -761,7 +761,7 @@ fn restore_current(preview: &str, expected: &str) {
     append(&notebook(app), &Label::new(Some("other")));
     set_current(&notebook(app), 1);
     restore(app, &files, Some(preview), None);
-    assert_pages(app, app.notebook.get(), expected);
+    assert_pages(app, app.notebook.widget(), expected);
     calls_clear();
     world_clear(&w);
 }

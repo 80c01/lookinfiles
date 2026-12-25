@@ -207,7 +207,7 @@ pub fn defer_close(tab: &Tab) {
 pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     let Some(app) = tab.app.get() else { return Err(ExError::default()) };
-    let twin = editor_view_twin(app, tab).is_some();
+    let twin = editor_view_twin(&app.editors, tab).is_some();
     if !twin && !force && tab_unsaved(tab) {
         return Err("E37: No write since last change (add ! to override)".into());
     }

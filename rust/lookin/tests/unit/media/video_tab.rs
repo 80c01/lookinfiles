@@ -169,8 +169,8 @@ fn fixture_init() -> Fixture {
     let view = gtk4::TextView::new();
     stack.add_named(&view, Some("text"));
     nb.append_page(&stack, Some(&Label::new(Some("Preview"))));
-    app.preview_stack.set(Some(stack.upcast_ref()));
-    app.text_view.set(Some(view.upcast_ref()));
+    app.preview_stack.set(Some(&stack));
+    app.text_view.set(Some(&view));
     app.buffer.set(Some(&keep(view.buffer())));
     let editor = gtk4::Box::new(Orientation::Vertical, 0);
     editor.set_hexpand(true);
@@ -184,7 +184,7 @@ fn fixture_init() -> Fixture {
         .hexpand(true)
         .build();
     root.append(&paned);
-    app.editor_paned.set(Some(paned.upcast_ref()));
+    app.editor_paned.set(Some(&paned));
     let entry = Entry::new();
     root.append(&entry);
     video_preview_init(app);
@@ -517,13 +517,13 @@ fn ws(app: App, i: usize) -> &'static VirtualLayout {
 fn switch_ws(f: &Fixture) {
     let app = f.app;
     let cur = app.current_ws.get() as usize;
-    video_tab_workspace_hidden(app, ws(app, cur));
+    video_tab_workspace_hidden(&app.notebook, ws(app, cur));
     ws(app, cur).editor_panel.set(detach_tabs(app));
     app.current_ws.set((1 - cur) as i32);
     let panel = ws(app, 1 - cur).editor_panel.get();
     ws(app, 1 - cur).editor_panel.clear();
     attach_tabs(app, Vec::new(), panel);
-    video_tab_workspace_shown(app, ws(app, 1 - cur));
+    video_tab_workspace_shown(&app.notebook, ws(app, 1 - cur));
 }
 
 fn workspaces(f: &Fixture) {
@@ -619,8 +619,8 @@ fn null_case() {
     tab_open(bare, "a.mkv", "/a.mkv");
     assert!(video_pages(bare).is_empty());
     assert!(!close_shown(bare));
-    video_tab_workspace_hidden(bare, ws(bare, 0));
-    video_tab_workspace_shown(bare, ws(bare, 0));
+    video_tab_workspace_hidden(&bare.notebook, ws(bare, 0));
+    video_tab_workspace_shown(&bare.notebook, ws(bare, 0));
     video_tab_workspace_removed(bare, ws(bare, 0));
     assert!(ws(bare, 0).video_pages.is_empty());
 }

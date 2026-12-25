@@ -144,11 +144,11 @@ fn viewer() {
     assert!(!minimap_viewer_is_hidden(app));
     minimap_update_visibility(app); // before it exists: nothing
     let (view, sw, row) = view_row();
-    app.text_view.set(Some(view.upcast_ref()));
+    app.text_view.set(Some(&view));
     let nb = gtk4::Notebook::new();
     nb.append_page(&row, Some(&gtk4::Label::new(Some("Preview"))));
     nb.append_page(&gtk4::Label::new(Some("other")), Some(&gtk4::Label::new(Some("Git"))));
-    app.notebook.set(Some(nb.upcast_ref()));
+    app.notebook.set(Some(&nb));
     let minimap = minimap_viewer_new(app);
     assert!(app.viewer_minimap.get().as_ref() == Some(&minimap));
     row.append(&minimap);

@@ -36,7 +36,7 @@ fn buffer_of(tab: &Tab) -> Option<gtk::TextBuffer> {
 
 /// The text view of tab
 fn view_of(tab: &Tab) -> Option<gtk::TextView> {
-    tab.view.get().and_downcast()
+    tab.view.get()
 }
 
 fn dunnet_buffer_get(tab: &Tab) -> Option<Rc<RefCell<DunnetBuffer>>> {

@@ -59,12 +59,8 @@ struct SidebarHeader {
 /// The header of the application (None: not made yet)
 type HeaderSlot = Held<Rc<SidebarHeader>>;
 
-fn tree_view(app: App) -> Option<gtk::Widget> {
-    app.tree_view.get()
-}
-
 fn grab_tree(app: App) {
-    if let Some(tree) = tree_view(app) {
+    if let Some(tree) = app.tree_view.get() {
         tree.grab_focus();
     }
 }
@@ -404,7 +400,7 @@ pub fn sidebar_header_new(app: App) -> gtk::Box {
     // The header of an earlier call replaced
     app.ext.get_or_init::<HeaderSlot>().set(Some(h));
     set_rust_data(&header, "collapse-buttons", cb.clone());
-    if let Some(tree) = tree_view(app) {
+    if let Some(tree) = app.tree_view.get() {
         // Disconnected when the header goes (it holds cb)
         let weak_header = header.downgrade();
         let id = tree.connect_notify_local(Some("model"), move |view, _| {

@@ -13,6 +13,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::preview::preview_doc::{PreviewColumn, PreviewDoc, TableSort, TableView};
@@ -70,10 +71,6 @@ struct PreviewTables {
 
 fn tables_of(app: App) -> Rc<PreviewTables> {
     app.ext.get_or_init()
-}
-
-fn text_view(app: App) -> Option<gtk4::TextView> {
-    app.text_view.get().and_downcast()
 }
 
 impl PreviewTables {
@@ -187,7 +184,7 @@ fn change(app: App, to_top: bool, edit: impl FnOnce(&mut TableView)) {
     }
     // (another sheet has other columns)
     let same_sheet = view.sheet == before.sheet;
-    let across = text_view(app).filter(|_| same_sheet).and_then(|v| v.hadjustment()).map_or(0.0, |a| a.value());
+    let across = app.text_view.get().filter(|_| same_sheet).and_then(|v| v.hadjustment()).map_or(0.0, |a| a.value());
     t.pending.replace(Some(Pending { path: path.clone(), across, to_top }));
     if view == TableView::default() {
         t.files.borrow_mut().remove(&path);
@@ -232,7 +229,7 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
         }
     });
     let to_table = move || {
-        if let Some(view) = text_view(app) {
+        if let Some(view) = app.text_view.get() {
             view.grab_focus();
         }
     };
@@ -302,7 +299,7 @@ pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     t.sheet.set(sheet);
     let Some(b) = t.bar() else { return };
     if !shown {
-        leave_bar(app, &b);
+        leave_bar(&app.text_view, &b);
         return;
     }
     if !same {
@@ -315,16 +312,16 @@ pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     b.bar.set_visible(true);
     if t.pending.borrow().as_ref().is_some_and(|p| p.path == path) {
         let across = t.pending.take().map_or(0.0, |p| p.across);
-        if let Some(adj) = text_view(app).and_then(|v| v.hadjustment()) {
+        if let Some(adj) = app.text_view.get().and_then(|v| v.hadjustment()) {
             adj.set_value(across);
         }
     }
 }
 
 /// Hide the bar; the focus it had goes to the preview
-fn leave_bar(app: App, b: &Bar) {
+fn leave_bar(text_view: &Slot<gtk4::TextView>, b: &Bar) {
     if b.bar.focus_child().is_some() {
-        if let Some(view) = text_view(app) {
+        if let Some(view) = text_view.get() {
             view.grab_focus();
         }
     }
@@ -341,7 +338,7 @@ pub fn preview_table_reset(app: App, path: Option<&[u8]>) {
     t.columns.replace(Vec::new());
     t.pending.replace(None);
     if let Some(b) = t.bar() {
-        leave_bar(app, &b);
+        leave_bar(&app.text_view, &b);
     }
 }
 
@@ -352,7 +349,7 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
     if t.shown_path.borrow().is_none() {
         return false;
     }
-    let Some(view) = text_view(app) else { return false };
+    let Some(view) = app.text_view.get() else { return false };
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(iter) = view.iter_at_location(bx, by) else { return false };
     let offset = iter.offset();

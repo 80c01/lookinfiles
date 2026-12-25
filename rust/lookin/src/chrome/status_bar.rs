@@ -99,10 +99,6 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
@@ -163,7 +159,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ch
             notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
-            if base_dir(app).as_deref() == Some(dir) {
+            if app.base_dir.get().as_deref() == Some(dir) {
                 reload_directory(app, dir);
             }
             emit(app, AppEvent::GitStatusChanged);
@@ -245,7 +241,7 @@ fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk:
             if is_head {
                 return;
             }
-            if let Some(dir) = base_dir(app) {
+            if let Some(dir) = app.base_dir.get() {
                 start_branch_switch(app, dir, name.clone());
             }
         }
@@ -338,7 +334,7 @@ fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
 }
 
 fn show_git_branches_popover(app: App) {
-    let Some(dir) = base_dir(app) else { return };
+    let Some(dir) = app.base_dir.get() else { return };
     if bars_of(app).and_then(|b| b.branch).is_none() {
         return;
     }
@@ -355,7 +351,7 @@ fn show_git_branches_popover(app: App) {
             let branches = gio::spawn_blocking(move || git_remote_list_branches(&d, None)).await.ok().flatten();
             // Still the folder shown, and no popover opened meanwhile
             let Some(branches) = branches else { return };
-            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some) || base_dir(app).as_deref() != Some(&dir[..]) {
+            if GIT_BRANCHES_POPOVER.with_borrow(Option::is_some) || app.base_dir.get().as_deref() != Some(&dir[..]) {
                 return;
             }
             popup_branches(app, branches);
@@ -568,7 +564,7 @@ fn sort_tip(mode: SortMode) -> &'static str {
 
 /// The branch of the explorer bar (files view only, like the Git tab)
 fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
-    let dir = base_dir(app);
+    let dir = app.base_dir.get();
     let remote = files_view && dir.as_deref().is_some_and(vfs_is_remote);
     let git = git_state_in(&app.ext);
     // A remote machine's branch comes with its scan (git ran there)
@@ -757,7 +753,7 @@ pub fn update_status_bar(app: App) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get().and_downcast::<gtk::Notebook>()) {
+    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get()) {
         bar.set_visible(nb.current_page() == Some(0));
     }
 

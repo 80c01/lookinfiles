@@ -93,7 +93,7 @@ fn setup() -> App {
     app.term_scroll.set(Some(terminal.upcast_ref()));
     PANELS.set([Some(viewer), Some(terminal)]);
     let paned = Paned::builder().start_child(&left).position(200).build();
-    app.main_paned.set(Some(paned.upcast_ref()));
+    app.main_paned.set(Some(&paned));
     let win = window(window_overlay_new(Some(paned.upcast_ref())));
     win.set_default_size(800, 500);
     app.window.set(Some(&win));
@@ -125,8 +125,8 @@ fn layout() {
     }
     let app = setup();
     layout_build(app, Orientation::Horizontal);
-    let rp: Paned = app.right_paned.get().and_downcast().unwrap();
-    assert!(app.main_paned.get().and_downcast::<Paned>().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
+    let rp: Paned = app.right_paned.get().unwrap();
+    assert!(app.main_paned.get().unwrap().end_child().as_ref() == Some(rp.upcast_ref()));
     assert!(rp.start_child() == app.viewer_box.get());
     assert!(rp.end_child() == app.term_scroll.get());
     assert!(!rp.resizes_start_child());
@@ -176,13 +176,13 @@ fn focus_case() {
     app.tree_view.get().unwrap().grab_focus();
     focus_next_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     focus_next_panel(app); // two panels: back to the explorer
     spin(30);
     assert!(focus_in(&win(), app.tree_view.get().unwrap()));
     focus_prev_panel(app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     // Alt+Left / Alt+Right: the same cycle
     assert!(key(app, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
     spin(30);
@@ -191,10 +191,10 @@ fn focus_case() {
     app.left_vbox.get().unwrap().set_visible(false);
     focus_adjacent_panel(1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     focus_adjacent_panel(-1, app);
     spin(30);
-    assert!(focus_of() == app.text_view.get());
+    assert!(focus_of() == app.text_view.widget());
     // Nothing to close
     close_shown_tab(app);
     assert_eq!(notebook(app).n_pages(), 1);

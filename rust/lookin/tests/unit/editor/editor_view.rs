@@ -21,8 +21,8 @@ use gtk4::gdk::{ffi as gd, Rectangle};
 use gtk4::glib::ControlFlow;
 use gtk4::prelude::*;
 use gtk4::{
-    Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase,
-    ScrolledWindow, TextBuffer, TextMark, WrapMode,
+    Adjustment, EventControllerFocus, EventControllerKey, EventControllerLegacy, Label, PropagationPhase, TextBuffer,
+    TextMark, WrapMode,
 };
 use lookin::core::app_types::{App, Tab};
 use lookin::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, TEXT_SCROLLBAR_CLEARANCE};
@@ -169,7 +169,7 @@ fn build() {
     assert_eq!(v.buffer(), *b);
     #[cfg(have_gsv)]
     assert!(v.type_().is_a(gtk4::glib::Type::from_name("GtkSourceView").unwrap()));
-    assert_eq!(t.scroll.get().and_downcast::<ScrolledWindow>().unwrap().child().as_ref(), Some(v.upcast_ref()));
+    assert_eq!(t.scroll.get().unwrap().child().as_ref(), Some(v.upcast_ref()));
     assert!(v.is_editable());
     assert_eq!(v.left_margin(), PREVIEW_TEXT_PADDING_X);
     assert_eq!(v.right_margin(), PREVIEW_TEXT_PADDING_X + TEXT_SCROLLBAR_CLEARANCE);
@@ -191,7 +191,7 @@ fn build() {
     assert!(t.view_insert.is_set());
     assert!(!t.view_passive.get());
     assert!(Rc::ptr_eq(&editor_view_active(&t), &t));
-    assert!(editor_view_twin(app, &t).is_none());
+    assert!(editor_view_twin(&app.editors, &t).is_none());
     assert!(capture::<EventControllerKey>(&t).is_some());
     assert!(capture::<EventControllerLegacy>(&t).is_some());
     // A new view watched from the start (not following the cursor)
@@ -233,8 +233,8 @@ fn split() {
     assert_eq!(offset_of(b, &c.view_insert.get().unwrap()), 3);
     assert_eq!(offset_of(b, &c.view_bound.get().unwrap()), 5);
     assert!(Rc::ptr_eq(&editor_view_active(&c), &a));
-    assert!(is_tab(editor_view_twin(app, &a), &c));
-    assert!(is_tab(editor_view_twin(app, &c), &a));
+    assert!(is_tab(editor_view_twin(&app.editors, &a), &c));
+    assert!(is_tab(editor_view_twin(&app.editors, &c), &a));
     // No view with the cursor recorded: the tab itself
     set_active(b, None);
     assert!(Rc::ptr_eq(&editor_view_active(&c), &c));
@@ -604,7 +604,7 @@ fn watch_scroll() {
     let held = view(&t);
     t.view.clear();
     watch(&t, false);
-    t.view.set(Some(held.upcast_ref()));
+    t.view.set(Some(&held));
 
     // Shown: watched for its first 60 frames, then left
     t.container.get().unwrap().set_size_request(300, 300);

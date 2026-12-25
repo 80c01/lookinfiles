@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::nav_keys::nav_keys_search_lookup;
 use crate::core::nav_keys::NavStyle;
@@ -99,15 +100,6 @@ fn selected_position(app: App) -> Option<i32> {
     tree.position(&row).map(|p| p as i32)
 }
 
-/// The text of the preview, or None
-fn viewer_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app.buffer.get()
-}
-
-fn text_view(app: App) -> Option<gtk4::TextView> {
-    app.text_view.get().and_downcast()
-}
-
 /// Search state: created before the bars, freed at exit (`app` the
 /// application)
 pub fn search_init(app: App) {
@@ -176,8 +168,8 @@ fn active_bar(app: App) -> Option<AppSearchBar> {
 }
 
 /// Vertical scroll of the preview
-fn viewer_vadj(app: App) -> Option<gtk4::Adjustment> {
-    text_view(app).and_then(|v| v.vadjustment())
+fn viewer_vadj(text_view: &Slot<gtk4::TextView>) -> Option<gtk4::Adjustment> {
+    text_view.get().and_then(|v| v.vadjustment())
 }
 
 fn bar_open(app: App) -> bool {
@@ -558,7 +550,7 @@ pub fn do_viewer_search(app: App, direction: i32) {
         pages.find(&term, direction > 0, s.in_viewer.get() && bar_open(app));
         return;
     }
-    let Some(buf) = viewer_buffer(app) else { return };
+    let Some(buf) = app.buffer.get() else { return };
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
     if text.is_empty() {
         if s.in_viewer.get() {
@@ -612,7 +604,7 @@ pub fn do_viewer_search(app: App, direction: i32) {
         let me = buf.iter_at_offset(m + nlen);
         buf.select_range(&ms, if tagged { &ms } else { &me });
         s.viewer_match_len.set(nlen);
-        if let Some(view) = text_view(app) {
+        if let Some(view) = app.text_view.get() {
             view.scroll_to_iter(&mut ms, 0.0, true, 0.0, 0.5);
         }
         s.viewer_match.set(match_);
@@ -650,7 +642,7 @@ pub fn show_search(app: App, from_viewer: bool, backward: bool) {
     // Where C-g (Emacs) goes back to
     let origin = selected_position(app);
     s.origin_row.set(origin);
-    s.origin_scroll.set(viewer_vadj(app).map_or(0.0, |v| v.value()));
+    s.origin_scroll.set(viewer_vadj(&app.text_view).map_or(0.0, |v| v.value()));
     let Some(sb) = active_bar(app) else { return };
     style_bar(app, &sb);
     sb.bar.set_visible(true);
@@ -668,7 +660,7 @@ pub fn hide_search(app: App) {
     let pages = pages_search(app).filter(|_| s.in_viewer.get());
     if let Some(pages) = pages {
         pages.close();
-    } else if let Some(buf) = viewer_buffer(app).filter(|_| s.in_viewer.get()) {
+    } else if let Some(buf) = app.buffer.get().filter(|_| s.in_viewer.get()) {
         viewer_clear_tags(&buf);
         // Select the match the bar left (cancel_search resets it)
         let (m, len) = (s.viewer_match.get(), s.viewer_match_len.get());
@@ -677,7 +669,7 @@ pub fn hide_search(app: App) {
         }
     }
     // Return to the panel that opened the bar
-    let back = if s.in_viewer.get() { app.text_view.get() } else { app.tree_view.get() };
+    let back = if s.in_viewer.get() { app.text_view.widget() } else { app.tree_view.get() };
     if let Some(w) = back {
         w.grab_focus();
     }
@@ -717,11 +709,11 @@ fn cancel_search(app: App) {
         if let Some(pages) = pages_search(app) {
             pages.cancel();
         }
-        if let Some(buf) = viewer_buffer(app) {
+        if let Some(buf) = app.buffer.get() {
             let it = buf.iter_at_mark(&buf.get_insert());
             buf.select_range(&it, &it);
         }
-        if let Some(vadj) = viewer_vadj(app) {
+        if let Some(vadj) = viewer_vadj(&app.text_view) {
             vadj.set_value(s.origin_scroll.get());
         }
         s.viewer_match.set(None);

@@ -117,19 +117,9 @@ impl Drop for DeepSearchTab {
     }
 }
 
-/// The page of the application, or None
-fn app_page(app: App) -> Option<gtk4::Widget> {
-    app.deep_search_page.get()
-}
-
-/// The preview notebook of the application, or None
-fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 /// Whether nb is the preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app_notebook(app).as_ref() == Some(nb)
+    app.notebook.get().as_ref() == Some(nb)
 }
 
 fn ensure_css() {
@@ -161,7 +151,7 @@ fn page_state(page: &gtk4::Widget) -> Option<Rc<DeepSearchTab>> {
 }
 
 fn tab_state(app: App) -> Option<Rc<DeepSearchTab>> {
-    app_page(app).and_then(|p| page_state(&p))
+    app.deep_search_page.get().and_then(|p| page_state(&p))
 }
 
 /// app->deep_search_page set to page (None: no page)
@@ -458,8 +448,8 @@ fn remove_page(app: App, page: &gtk4::Widget) {
 }
 
 fn close_page(app: App) {
-    let Some(closed) = app_page(app) else { return };
-    if app_notebook(app).is_none() {
+    let Some(closed) = app.deep_search_page.get() else { return };
+    if app.notebook.get().is_none() {
         return;
     }
     if let Some(dt) = page_state(&closed) {
@@ -514,7 +504,7 @@ fn on_menu_bookmark(app: App) {
 /// Put the page in the preview notebook: after the result pages and the
 /// tool tabs, else at the end; it moves from there like an editor tab
 fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
-    let Some(nb) = app_notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let a = app;
     let after_pages =
         [a.refs_page.get(), a.search_page.get(), a.help_page.get(), a.sysmon_page.get(), a.disk_usage_page.get()];
@@ -530,8 +520,8 @@ fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
 /// notebook with its tab; in the editor panel or a terminal pane, it
 /// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
-    let page = app_page(app)?;
-    app_notebook(app)?;
+    let page = app.deep_search_page.get()?;
+    app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -585,7 +575,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
     if let Some(dt) = tab_state(app) {
         return Some(dt);
     }
-    app_notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     page.add_css_class("deep-search");
@@ -850,7 +840,7 @@ pub fn deep_search_tab_sync_folder(app: App) {
 
 /// Close the tab if it is the current page of the preview notebook
 pub fn deep_search_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app_page(app), app_notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.deep_search_page.get(), app.notebook.get()) else { return false };
     let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| f == page || f.is_ancestor(&page));
     if !focused && nb.current_page() != nb.page_num(&page) {
@@ -879,7 +869,7 @@ pub fn deep_search_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     let layout = ws;
     let Some(page) = ws_take(layout) else { return }; // the ref the workspace held
     if let Some(dt) = page_state(&page) {
-        if app_notebook(app).is_some() && app_page(app).is_none() {
+        if app.notebook.get().is_some() && app.deep_search_page.get().is_none() {
             if deep_search_page_notebook(&page).is_some() {
                 // Back with the editor panel or the terminal panes
                 set_app_page(app, Some(&page));
@@ -919,7 +909,7 @@ pub fn deep_search_tab_workspace_removed(app: App, ws: &VirtualLayout) {
 /// The tab, opened with the current folder when closed, not shown nor focused
 /// (held by its notebook); None without a preview
 pub fn deep_search_tab_open(app: App) -> Option<gtk4::Widget> {
-    let fresh = app_page(app).is_none();
+    let fresh = app.deep_search_page.get().is_none();
     let dt = ensure_page(app)?;
     if fresh {
         if let Some(base) = base_dir(app) {

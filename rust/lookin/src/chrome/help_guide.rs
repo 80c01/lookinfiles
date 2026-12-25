@@ -103,14 +103,6 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw widgets ---
 
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
-fn help_page(app: App) -> Option<gtk::Widget> {
-    app.help_page.get()
-}
-
 fn set_help_page(app: App, page: Option<&gtk::Widget>) {
     app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
@@ -120,7 +112,7 @@ fn emit(app: App, event: AppEvent) {
 }
 
 fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
-    help_page(app).and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
+    app.help_page.get().and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
 }
 
 fn is_results(page: Option<&[u8]>) -> bool {
@@ -479,7 +471,7 @@ fn scroll_end(hg: &HelpGuide, top: bool) {
 }
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (help_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_help_page(app, None);
@@ -525,7 +517,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         NavAction::PanelPrev => emit(app, AppEvent::FocusPrevPanel),
         NavAction::TabClose => emit(app, AppEvent::CloseTab),
         NavAction::TabNext | NavAction::TabPrev => {
-            if let Some(nb) = notebook(app) {
+            if let Some(nb) = app.notebook.get() {
                 focus_route::step_tab(app, &nb, if action == NavAction::TabNext { 1 } else { -1 }, true);
             }
         }
@@ -592,7 +584,7 @@ fn header_button(
 /// Put the page in the notebook: after the Git tab and the result pages,
 /// before the editor tabs
 fn insert_page(app: App, hg: &HelpGuide) {
-    let (Some(nb), Some(page)) = (notebook(app), hg.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), hg.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
@@ -610,8 +602,8 @@ fn insert_page(app: App, hg: &HelpGuide) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = help_page(app)?;
-    let nb = notebook(app)?;
+    let page = app.help_page.get()?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -633,7 +625,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     if hg.is_some() {
         return hg;
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -820,7 +812,7 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
         emit(app, AppEvent::ChromeChanged);
         emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(p)) = (notebook(app), hg.page.upgrade()) {
+    if let (Some(nb), Some(p)) = (app.notebook.get(), hg.page.upgrade()) {
         nb.set_current_page(nb.page_num(&p));
     }
     hg.view.grab_focus();
@@ -833,7 +825,7 @@ pub fn help_guide_is_open(app: App) -> bool {
 
 /// Close the Help tab when it is the page shown: whether it was
 pub fn help_guide_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (help_page(app), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.help_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -854,7 +846,7 @@ pub fn help_guide_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && !app.help_page.is_set() {
+        if app.notebook.get().is_some() && !app.help_page.is_set() {
             insert_page(app, &hg);
         }
     }

@@ -75,16 +75,11 @@ fn preview_path(app: App) -> Option<Vec<u8>> {
     preview_state::path(app)
 }
 
-/// The editor tabs of the application
-fn editor_tabs(app: App) -> Vec<Tab> {
-    app.editors.borrow().clone()
-}
-
 /// The editor tab of buffer that has its cursor (a split view shares it)
 fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
     let buffer = buffer?;
     let mut found: Option<Tab> = None;
-    for t in editor_tabs(app) {
+    for t in app.editors.borrow().clone() {
         if t.buffer.get().as_ref() == Some(buffer) && t.view.is_set() && is_tex(tab_path(&t).as_deref()) {
             if !t.view_passive.get() {
                 return Some(t);
@@ -317,8 +312,8 @@ impl LatexSync {
     /// The focus went into a .tex editor tab: follow its cursor
     fn on_focus_changed(&self, window: &gtk4::Window) {
         let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else { return };
-        for t in editor_tabs(self.app) {
-            if t.view.get().as_ref() == Some(&focus) && is_tex(tab_path(&t).as_deref()) {
+        for t in self.app.editors.borrow().clone() {
+            if t.view.is(&focus) && is_tex(tab_path(&t).as_deref()) {
                 self.track_tab(&t);
                 return;
             }

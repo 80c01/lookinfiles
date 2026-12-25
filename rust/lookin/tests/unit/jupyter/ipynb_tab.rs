@@ -381,11 +381,11 @@ fn untitled() {
     assert_eq!(t.views.len(), 1);
     // Workspaces: the tabs kept while another shows
     let ws = &app.workspaces[0];
-    ipynb_tab_workspace_hidden(app, ws);
+    ipynb_tab_workspace_hidden(&app.notebook, ws);
     assert_eq!(nb.n_pages(), 0);
     assert_eq!(ws.ipynb_pages.len(), 3);
     assert!(tab_of_widget(&ws.ipynb_pages.snapshot()[0]).is_some_and(|p| Rc::ptr_eq(&p, &t)));
-    ipynb_tab_workspace_shown(app, ws);
+    ipynb_tab_workspace_shown(&app.notebook, ws);
     assert!(ws.ipynb_pages.is_empty());
     assert_eq!(nb.n_pages(), 3);
     assert!(Rc::ptr_eq(&tab_at(nb, 0), &t));
@@ -393,7 +393,7 @@ fn untitled() {
     ipynb_tab_set_tagbar_shown(app, true);
     assert!(ipynb_tagbar_shown(&t));
     assert!(ipynb_tab_tagbar_list(root(&t).upcast_ref()).is_some());
-    assert!(ipynb_tab_tagbar_list(&app.notebook.get().unwrap()).is_none());
+    assert!(ipynb_tab_tagbar_list(&app.notebook.widget().unwrap()).is_none());
     ipynb_tab_set_tagbar_shown(app, false);
     assert!(!ipynb_tagbar_shown(&t));
     // Closing the page shown (nothing to save)

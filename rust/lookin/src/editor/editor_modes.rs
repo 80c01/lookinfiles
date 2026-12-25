@@ -1245,7 +1245,7 @@ pub fn editor_modes_claims_key(app: App, keyval: u32, state: gdk::GdkModifierTyp
     let Some(tab) = &app.last_focused() else { return false };
     // Only the tab whose view has the focus
     let focus = GtkWindowExt::focus(&window);
-    if focus.is_none() || focus != tab.view.get() || mode_state(tab).is_none() {
+    if focus.is_none() || focus != tab.view.widget() || mode_state(tab).is_none() {
         return false;
     }
     (tab.mode.get() == EditorMode::Vim && vim_claims_key(tab, keyval, state))
@@ -1258,8 +1258,7 @@ pub fn editor_modes_claims_key(app: App, keyval: u32, state: gdk::GdkModifierTyp
 pub fn editor_modes_step_tab(tab: &Tab, step: i32) {
     let Some(container) = tab_container(tab) else { return };
     // The notebook holding the page now (a dragged tab changed notebook)
-    let nb =
-        container.ancestor(gtk4::Notebook::static_type()).or_else(|| tab.nb.get()).and_downcast::<gtk4::Notebook>();
+    let nb = container.ancestor(gtk4::Notebook::static_type()).and_downcast().or_else(|| tab.nb.get());
     if let (Some(app), Some(nb)) = (tab.app.get(), nb) {
         focus_route::step_tab(app, &nb, step, true);
     }

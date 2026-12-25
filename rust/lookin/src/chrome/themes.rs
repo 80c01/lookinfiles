@@ -109,11 +109,6 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The application's window (None without one)
-fn app_window(app: App) -> Option<gtk::Window> {
-    app.window.get()
-}
-
 fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
@@ -220,7 +215,7 @@ pub fn themes_refresh(app: App, dark: bool) {
     #[cfg(have_vte)]
     terminal_refresh_theme();
     refresh_editor_tabs(app);
-    if let Some(window) = app_window(app) {
+    if let Some(window) = app.window.get() {
         queue_draw_tree(window.upcast_ref());
     }
     // Rows and previews written with colours: rebuilt
@@ -291,7 +286,7 @@ fn message_label(message: &str) -> gtk::Label {
 
 /// An AppDialog with the title and the buttons (label, response)
 fn dialog_new(title: &str, app: App, buttons: &[(&str, i32)]) -> AppDialog {
-    let window = app_window(app);
+    let window = app.window.get();
     let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
         dlg.add_button(label, response);
@@ -361,7 +356,7 @@ fn prompt_name(app: App, initial: &str) -> Option<String> {
 
 fn show_theme_error(app: App) {
     let message = THEME_ERROR.take();
-    let Some(window) = app_window(app) else { return };
+    let Some(window) = app.window.get() else { return };
     if let Some(message) = message {
         if !app_dialog::is_open(&window) {
             notice(app, s(tr_static("Theme Not Applied")), &message);

@@ -162,7 +162,7 @@ fn on_closed(s: &Rc<Switcher>) {
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
-    let (total, natural) = (workspace_width(app), explorer_natural_width(app));
+    let (total, natural) = (workspace_width(app), explorer_natural_width(&app.left_vbox));
     if natural > 0 && total > 0 {
         (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0
     } else {
@@ -192,7 +192,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     layouts.extend(named.iter().cloned());
     let first_preset = layouts.len();
     // Auto: the open files in a grid fitted to the window
-    let area = app.main_paned.get().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
+    let area = app.main_paned.widget().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
     let files = editor_layout_file_count(app);
     let st = &app.settings.get();
     let place = st.auto_terminal_place;

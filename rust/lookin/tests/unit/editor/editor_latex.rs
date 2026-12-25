@@ -178,7 +178,7 @@ fn world_new(text: &str, path: Option<&str>, mode: EditorMode) -> World {
     tab.mode.set(mode);
     st.plant(&tab);
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let sw = ScrolledWindow::new();
     sw.set_child(Some(&view));
     sw.set_size_request(360, 200);
@@ -968,7 +968,7 @@ fn linked_vim_and_views() {
     st2.plant(&tab2);
     // Its own view
     let view2 = TextView::with_buffer(&w.buffer);
-    tab2.view.set(Some(view2.upcast_ref()));
+    tab2.view.set(Some(&view2));
     editor_latex_attach(&tab2);
     editor_latex_attach(&tab2);
     cursor_at(w, 8);

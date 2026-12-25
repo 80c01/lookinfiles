@@ -182,7 +182,7 @@ fn world_new(name: &str, mode: EditorMode, text: &str) -> World {
     buffer.place_cursor(&buffer.start_iter());
     tab.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     win.set_child(Some(&view));
     let tab_label = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     tab_label.append(&gtk4::Image::new());

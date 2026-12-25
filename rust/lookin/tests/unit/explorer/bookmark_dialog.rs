@@ -224,7 +224,7 @@ fn answering<R>(w: &World, f: impl FnOnce() -> R) -> R {
 }
 
 fn msg(w: &World, ok: &str, cancel: Option<&str>) -> bool {
-    answering(w, || bookmark_message(w.app, "Title", "Text", ok, cancel))
+    answering(w, || bookmark_message(&w.app.window, "Title", "Text", ok, cancel))
 }
 
 fn message() {

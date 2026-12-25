@@ -13,11 +13,6 @@ use crate::gettext::tr;
 use gtk4::gio;
 use gtk4::prelude::*;
 
-/// The preview's buffer, None without one (tests)
-fn buffer_of(app: App) -> Option<gtk4::TextBuffer> {
-    app.buffer.get()
-}
-
 /// Cancel the preview's task, if any, and forget its cancellable
 fn cancel_preview(app: App) {
     if let Some(old) = app.preview_cancellable.take() {
@@ -98,7 +93,7 @@ mod with_poppler {
     /// The preview's text view (borrowed: it may be floating in a test),
     /// None without one (tests)
     fn view_of(app: App) -> Option<gtk4::TextView> {
-        app.text_view.get().and_downcast::<gtk4::TextView>()
+        app.text_view.get()
     }
 
     /// c is the preview's cancellable now
@@ -267,7 +262,7 @@ mod with_poppler {
             return;
         }
         preview_busy_stop(app); // the first pages are ready
-        let (Some(buffer), Some(view)) = (buffer_of(app), view_of(app)) else { return };
+        let (Some(buffer), Some(view)) = (app.buffer.get(), view_of(app)) else { return };
         let kept = keep(app, task);
 
         viewer_language(Some(&buffer), None, None); // taken off
@@ -723,7 +718,7 @@ mod without_poppler {
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),
             name,
         );
-        if let Some(buffer) = buffer_of(app) {
+        if let Some(buffer) = app.buffer.get() {
             buffer.set_text(&String::from_utf8_lossy(&msg));
         }
     }

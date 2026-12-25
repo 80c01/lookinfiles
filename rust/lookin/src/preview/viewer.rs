@@ -8,6 +8,7 @@ use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
+use crate::core::app_slots::Slot;
 use crate::core::app_types::App;
 use crate::core::file_types::FileKind;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
@@ -77,14 +78,9 @@ use std::cell::{Cell, RefCell};
 const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
 
-/// The preview's text view
-fn text_view_of(app: App) -> gtk4::TextView {
-    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
-}
-
 /// Scroll the viewer by lines (of the height of its first line)
 pub fn viewer_scroll_lines(app: App, lines: i32) {
-    let view = text_view_of(app);
+    let view = app.preview_view();
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
     let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
@@ -93,13 +89,13 @@ pub fn viewer_scroll_lines(app: App, lines: i32) {
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
 pub fn viewer_scroll_page(app: App, direction: i32) {
-    let Some(adj) = text_view_of(app).vadjustment() else { return };
+    let Some(adj) = app.preview_view().vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
 
 /// Scroll the viewer to its top or its end
 pub fn viewer_goto(app: App, top: bool) {
-    let view = text_view_of(app);
+    let view = app.preview_view();
     let buffer = view.buffer();
     let mut it = if top { buffer.start_iter() } else { buffer.end_iter() };
     view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top { 0.0 } else { 1.0 });
@@ -107,7 +103,7 @@ pub fn viewer_goto(app: App, top: bool) {
 
 /// The next (1) or previous (-1) tab of the preview notebook, with the focus
 fn step_tab(app: App, step: i32) {
-    if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+    if let Some(nb) = app.notebook.get() {
         focus_route::step_tab(app, &nb, step, true);
     }
 }
@@ -241,7 +237,7 @@ pub fn on_viewer_key_press(app: App, keyval: u32, state: gdk::GdkModifierType) -
             if ctrl {
                 return false;
             }
-            fullscreen_toggle(app);
+            fullscreen_toggle(&app.window);
             true
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
@@ -474,18 +470,18 @@ pub fn viewer_explorer_focused(app: App) {
 /// tab back in front of any page of its notebook (editor tab, Disk Usage,
 /// System Monitor, Git...); a refresh (reloading_selection, blocked handler,
 /// reveal_row_quietly) leaves the current page alone
-fn bring_preview_forward(app: App) {
+fn bring_preview_forward(notebook: &Slot<gtk4::Notebook>) {
     if RELOADING_SELECTION.with(|r| r.get()) {
         return;
     }
-    if let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+    if let Some(nb) = notebook.get() {
         nb.set_current_page(Some(0));
     }
 }
 
 /// Bring the Preview page in front (unless the selected row is re-rendered)
 pub fn viewer_show_preview_page(app: App) {
-    bring_preview_forward(app);
+    bring_preview_forward(&app.notebook);
 }
 
 /// Cancel the preview's work in progress
@@ -509,7 +505,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
     preview_media_leave_players(app);
     cancel_preview(app);
     if let Some(buffer) = app.buffer.get() {
-        let view = text_view_of(app);
+        let view = app.preview_view();
         match summary {
             Summary::Lines(lines) => {
                 viewer_language(Some(&buffer), None, None);
@@ -525,7 +521,7 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
                 view_monospace(&view, true); // summary columns are space-aligned
                                              // A canvas: the page as the Canvas tab draws it; else the
                                              // text summary with its pictures
-                if canvas && !canvas_preview_show(app, Some(full)) {
+                if canvas && !canvas_preview_show(&app.preview_stack, Some(full)) {
                     render_canvas_summary(&buffer, &view, text, Some(full));
                 } else {
                     buffer.set_text(&String::from_utf8_lossy(text));
@@ -586,7 +582,7 @@ fn row_summary(app: App, row: &RowObj, type_: &str, name: &[u8], full: &[u8], ca
 /// Preview the selected row now
 fn show_selected_row(app: App) {
     let Some(selected) = tree_nav_selected_row(app) else { return };
-    bring_preview_forward(app);
+    bring_preview_forward(&app.notebook);
     let path = selected.path_bytes();
     if !preview_state::is_path(app, &path) {
         text_chunks_stop(app); // another entry: no more chunks of the previous file

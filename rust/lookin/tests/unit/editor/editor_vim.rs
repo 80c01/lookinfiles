@@ -155,7 +155,7 @@ fn add_view(w: &World, window: bool) {
     st.plant(t);
     t.buffer.set(Some(&w.buffer));
     let view = TextView::with_buffer(&w.buffer);
-    t.view.set(Some(view.upcast_ref()));
+    t.view.set(Some(&view));
     // the view's own cursor, as editor_view_build() keeps it (a split's
     // view closed gives it back)
     let start = w.buffer.start_iter();
@@ -164,7 +164,7 @@ fn add_view(w: &World, window: bool) {
     let scroll = ScrolledWindow::new();
     scroll.set_child(Some(&view));
     scroll.set_size_request(300, 80);
-    t.scroll.set(Some(scroll.upcast_ref()));
+    t.scroll.set(Some(&scroll));
     let holder = gtk4::Box::new(Orientation::Vertical, 0);
     holder.append(&color_column::wrap(&scroll, &view));
     t.window.set(window.then_some(holder.upcast_ref()));
@@ -321,7 +321,7 @@ fn idle() {
     let Some(w) = the_world() else { return };
     let Some(twin) = made_view(&w) else { return };
     assert_eq!(twin.buffer.get().as_ref(), Some(&w.buffer));
-    let nb = twin.nb.get();
+    let nb = twin.nb.widget();
     let paned = to::<Paned>(parent(nb.as_ref().unwrap()));
     assert_eq!(paned.end_child(), nb);
     let side = if paned.orientation() == Orientation::Horizontal { "right" } else { "down" };
@@ -405,7 +405,7 @@ fn badge(w: &World) -> String {
 
 /// The focus is on t0's view
 fn view_focused(w: &World) -> bool {
-    focus(&w.win) == w.tab[0].view.get()
+    focus(&w.win) == w.tab[0].view.widget()
 }
 
 fn cl_entry(w: &World) -> Entry {

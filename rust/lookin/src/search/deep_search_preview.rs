@@ -40,13 +40,9 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
     nb.page_num(page).is_some().then_some(nb)
 }
 
-fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
-    app.viewer_box.get()
-}
-
 /// Show the preview panel when hidden
 pub fn deep_search_show_preview_panel(app: App) {
-    let viewer = viewer_box_of(app);
+    let viewer = app.viewer_box.get();
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
@@ -56,12 +52,12 @@ pub fn deep_search_show_preview_panel(app: App) {
 }
 
 impl Inner {
-    fn preview_notebook(&self) -> Option<gtk4::Widget> {
+    fn preview_notebook(&self) -> Option<gtk4::Notebook> {
         self.app.notebook.get()
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        viewer_box_of(self.app)
+        self.app.viewer_box.get()
     }
 
     /// Out of the preview notebook: a preview does not hide the results
@@ -69,7 +65,7 @@ impl Inner {
         let Some(page) = self.page.upgrade() else { return false };
         match deep_search_page_notebook(&page) {
             None => false,
-            Some(nb) => self.preview_notebook().as_ref() != Some(nb.upcast_ref::<gtk4::Widget>()),
+            Some(nb) => self.preview_notebook().as_ref() != Some(&nb),
         }
     }
 

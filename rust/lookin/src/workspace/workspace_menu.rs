@@ -12,14 +12,9 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::rc::Rc;
 
-/// The number of workspaces (`app` the application)
-fn num_workspaces(app: App) -> i32 {
-    app.num_workspaces.get()
-}
-
 /// Run an item's action: Save as Bookmark (save) or Close Workspace
 fn run_action(app: App, idx: i32, save: bool, close: &dyn Fn(App, i32)) {
-    if idx >= num_workspaces(app) {
+    if idx >= app.num_workspaces.get() {
         return;
     }
     if save {
@@ -76,7 +71,7 @@ pub fn workspace_menu_popup(
     idx: i32,
     close: impl Fn(App, i32) + 'static,
 ) {
-    if idx < 0 || idx >= num_workspaces(app) {
+    if idx < 0 || idx >= app.num_workspaces.get() {
         return;
     }
     let current = app.current_ws.get();
@@ -100,7 +95,7 @@ pub fn workspace_menu_popup(
         &popover,
         &tr("Close Workspace"),
         (idx == current).then_some("Alt+-"),
-        num_workspaces(app) > 1,
+        app.num_workspaces.get() > 1,
         move || run_action(app, idx, false, &*close),
     );
 

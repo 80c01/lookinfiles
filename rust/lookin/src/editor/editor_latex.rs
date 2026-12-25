@@ -759,7 +759,7 @@ fn mirror(b: &TextBuffer, lv: &LatexView, at: &mut TextIter) {
 
 thread_local! {
     /// The view of each tab with a LaTeX state
-    static VIEWS: RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::Widget>)>> = const { RefCell::new(Vec::new()) };
+    static VIEWS: RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::TextView>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The tab goes away: its view (which may stay alive a while) forgets the

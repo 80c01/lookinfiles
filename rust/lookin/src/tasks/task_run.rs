@@ -593,11 +593,6 @@ fn on_exited(r: Rc<Run>) {
     maybe_finish(&r);
 }
 
-/// The editor tabs of the application
-fn editor_tabs(app: App) -> Vec<Tab> {
-    app.editors.borrow().clone()
-}
-
 /// tab edits a file under dir and is not saved
 fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
     if tab.is_buffer.get() || !tab.buffer.get().is_some_and(|b| b.is_modified()) {
@@ -608,8 +603,8 @@ fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
 }
 
 /// Unsaved editor tabs of files under dir
-fn unsaved_under(app: App, dir: &[u8]) -> u32 {
-    editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as u32
+fn unsaved_under(editors: &RefCell<Vec<Tab>>, dir: &[u8]) -> u32 {
+    editors.borrow().clone().into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as u32
 }
 
 /// Save the edited tabs of files under dir; returns how many were saved
@@ -792,7 +787,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.current = Some(r);
     }
 
-    let unsaved = unsaved_under(app, project);
+    let unsaved = unsaved_under(&app.editors, project);
     let label = &def.label;
     let msg = if unsaved > 0 {
         printf_su(

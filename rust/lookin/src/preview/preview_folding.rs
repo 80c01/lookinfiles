@@ -101,15 +101,6 @@ pub fn preview_folding_made(app: App) -> bool {
     folding_of(app).is_some()
 }
 
-/// The buffer and view of the preview
-fn buffer_of(app: App) -> gtk4::TextBuffer {
-    app.buffer.get().expect("the preview's buffer")
-}
-
-fn view_of(app: App) -> gtk4::TextView {
-    app.text_view.get().and_downcast().expect("the preview's text view")
-}
-
 /// A copy of the fold state of a file for the preview worker, None if it
 /// was never changed
 pub fn preview_folding_state(app: App, path: &[u8]) -> Option<PreviewFold> {
@@ -146,7 +137,7 @@ fn update_marks(app: App) {
                 return;
             }
         }
-        let buffer = buffer_of(app);
+        let buffer = app.preview_buffer();
         let scope = tag_make(&buffer, "fold_scope", true, &[("paragraph-background", S("@bg_block"))]);
         let line = tag_make(&buffer, "fold_cursor_line", true, &[("paragraph-background", S("@bg_hover"))]);
         let (start, end) = buffer.bounds();
@@ -198,7 +189,7 @@ pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[
         }
         return;
     };
-    let (buffer, view) = (buffer_of(app), view_of(app));
+    let (buffer, view) = (app.preview_buffer(), app.preview_view());
     let target = {
         let mut f = cell.borrow_mut();
         f.shown_path = Some(path.to_vec());
@@ -282,7 +273,7 @@ fn shown_folding(app: App) -> Option<Folding> {
 /// Fold or open the block starting at start (id), keeping the cursor on it
 fn toggle_point(app: App, cell: &Folding, start: i32, id: &[u8]) {
     {
-        let (buffer, view) = (buffer_of(app), view_of(app));
+        let (buffer, view) = (app.preview_buffer(), app.preview_view());
         {
             let mut f = cell.borrow_mut();
             f.shown_fold().toggle(id);
@@ -296,7 +287,7 @@ fn toggle_point(app: App, cell: &Folding, start: i32, id: &[u8]) {
 /// block (PREVIEW_FOLD_MARK_*), folds or opens it; true when handled
 pub fn preview_folding_click(app: App, x: f64, y: f64) -> bool {
     let Some(f) = shown_folding(app) else { return false };
-    let view = view_of(app);
+    let view = app.preview_view();
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as i32, y as i32);
     let Some(mut iter) = view.iter_at_location(bx, by) else { return false };
     let c = iter.char();
@@ -326,7 +317,7 @@ pub fn preview_folding_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierTy
     if !back && !tab {
         return false;
     }
-    let buffer = buffer_of(app);
+    let buffer = app.preview_buffer();
     let mut iter = buffer.iter_at_mark(&buffer.get_insert());
     iter.set_line_offset(0); // blocks start at the start of their line
     let offset = iter.offset();
@@ -338,7 +329,7 @@ pub fn preview_folding_key(app: App, keyval: u32, state: gdk::ffi::GdkModifierTy
         }
         return true;
     }
-    let view = view_of(app);
+    let view = app.preview_view();
     {
         let mut f = f.borrow_mut();
         let fold = f.shown_fold();

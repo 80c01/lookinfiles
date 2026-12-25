@@ -634,13 +634,8 @@ fn tab_state(app: App) -> Option<Tab> {
     page_state(&app.disk_usage_page.get()?)
 }
 
-/// The preview notebook
-fn notebook(app: App) -> Option<gtk4::Notebook> {
-    app.notebook.get().and_downcast()
-}
-
 fn close_page(app: App) {
-    let Some(nb) = notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let Some(closed) = app.disk_usage_page.get() else { return };
     if let Some(dt) = page_state(&closed) {
         stop_scan(&dt);
@@ -658,7 +653,7 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
-    let Some(nb) = notebook(app) else { return };
+    let Some(nb) = app.notebook.get() else { return };
     let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page].into_iter().filter_map(|p| p.get()) {
@@ -672,7 +667,7 @@ fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let page = app.disk_usage_page.get()?;
-    let nb = notebook(app)?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -731,7 +726,7 @@ fn ensure_page(app: App) -> Option<Tab> {
         if let Some(dt) = tab_state(app) {
             return Some(dt);
         }
-        notebook(app)?;
+        app.notebook.get()?;
         ensure_css();
         let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         let tab = Rc::new_cyclic(|me: &Weak<DiskUsageTab>| {
@@ -927,7 +922,7 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    if let (Some(nb), Some(page)) = (notebook(app), dt.w.page.upgrade()) {
+    if let (Some(nb), Some(page)) = (app.notebook.get(), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
     }
     if let Some(view) = disk_usage_list_view(&dt.w.list) {
@@ -938,7 +933,7 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
 /// Close the tab if it is the current page of the preview notebook
 /// (Ctrl+W). Returns true if it was closed.
 pub fn disk_usage_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }

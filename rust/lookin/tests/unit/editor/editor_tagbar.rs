@@ -173,7 +173,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Tab {
     buffer.place_cursor(&buffer.start_iter());
     tab.buffer.set(Some(&buffer));
     let view = TextView::with_buffer(&buffer);
-    tab.view.set(Some(view.upcast_ref()));
+    tab.view.set(Some(&view));
     let sw = ScrolledWindow::new();
     sw.set_child(Some(&view));
     sw.set_hexpand(true);

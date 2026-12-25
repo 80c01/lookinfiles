@@ -86,14 +86,6 @@ fn ensure_css() {
 
 // --- The application's raw widgets ---
 
-fn notebook(app: App) -> Option<gtk::Notebook> {
-    app.notebook.get().and_downcast::<gtk::Notebook>()
-}
-
-fn welcome_page(app: App) -> Option<gtk::Widget> {
-    app.welcome_page.get()
-}
-
 fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
     app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
@@ -103,7 +95,7 @@ fn emit(app: App, event: AppEvent) {
 }
 
 fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
-    welcome_page(app).and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
+    app.welcome_page.get().and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
 
 /// The keys listed for the global mode (Org-mode: Emacs)
@@ -173,7 +165,7 @@ fn sync_values(st: &WelcomeTab) {
 // --- The page ---
 
 fn close_page(app: App) {
-    let (Some(closed), Some(nb)) = (welcome_page(app), notebook(app)) else { return };
+    let (Some(closed), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return };
     let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_welcome_page(app, None);
@@ -186,7 +178,7 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook, right after the Git tab
 fn insert_page(app: App, st: &WelcomeTab) {
-    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
     let git_page = git_tab_page(app);
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
@@ -199,8 +191,8 @@ fn insert_page(app: App, st: &WelcomeTab) {
 
 /// Take the page out of the notebook with its tab (held by the value)
 fn detach_page(app: App) -> Option<gtk::Widget> {
-    let page = welcome_page(app)?;
-    let nb = notebook(app)?;
+    let page = app.welcome_page.get()?;
+    let nb = app.notebook.get()?;
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
             root.set_focus(None::<&gtk::Widget>);
@@ -302,7 +294,7 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     if st.is_some() {
         return st;
     }
-    notebook(app)?;
+    app.notebook.get()?;
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -382,13 +374,13 @@ pub fn welcome_tab_show(app: App) {
         app_emit(app, AppEvent::ChromeChanged);
         app_emit(app, AppEvent::LayoutRebuilt);
     }
-    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    let (Some(nb), Some(page)) = (app.notebook.get(), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));
     focus_route::focus_page(app, &page);
 }
 
 pub fn welcome_tab_close_shown(app: App) -> bool {
-    let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return false };
+    let (Some(page), Some(nb)) = (app.welcome_page.get(), app.notebook.get()) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
     }
@@ -409,7 +401,7 @@ pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && !app.welcome_page.is_set() {
+        if app.notebook.get().is_some() && !app.welcome_page.is_set() {
             insert_page(app, &st);
         }
     }

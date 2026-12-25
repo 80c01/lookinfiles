@@ -49,13 +49,13 @@ pub fn audio_preview_ready(app: App) -> bool {
 
 /// The preview pane's stack
 pub(crate) fn preview_stack(app: App) -> Option<gtk4::Stack> {
-    app.preview_stack.get().and_downcast()
+    app.preview_stack.get()
 }
 
 /// The viewer's text view and buffer
 fn viewer_text(app: App) -> (gtk4::TextView, gtk4::TextBuffer) {
-    let view = app.text_view.get().and_downcast().expect("the preview's text view");
-    (view, app.buffer.get().expect("the preview's buffer"))
+    let view = app.preview_view();
+    (view, app.preview_buffer())
 }
 
 fn set_label(label: &gtk4::Label, text: &[u8]) {

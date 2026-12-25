@@ -103,10 +103,6 @@ fn lossy(b: &[u8]) -> String {
 
 // --- The application's raw fields ---
 
-fn base_dir(app: App) -> Option<Vec<u8>> {
-    app.base_dir.get()
-}
-
 fn emit(app: App, event: AppEvent) {
     app_emit(app, event);
 }
@@ -124,13 +120,13 @@ fn visible_or_none(w: &Slot<gtk::Widget>) -> bool {
     w.get().is_none_or(|w| w.get_visible())
 }
 
-fn set_visible(w: &Slot<gtk::Widget>, on: bool) {
+fn set_visible<W: IsA<gtk::Widget>>(w: &Slot<W>, on: bool) {
     if let Some(w) = w.get() {
         w.set_visible(on);
     }
 }
 
-fn grab(w: &Slot<gtk::Widget>) {
+fn grab<W: IsA<gtk::Widget>>(w: &Slot<W>) {
     if let Some(w) = w.get() {
         w.grab_focus();
     }
@@ -188,7 +184,7 @@ fn is_drive_root(b: &[u8]) -> bool {
 }
 
 fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
-    let current = base_dir(app);
+    let current = app.base_dir.get();
     #[cfg(windows)]
     if current.as_deref() == Some(target) && is_drive_root(target) {
         show_drive_switcher(btn.upcast_ref(), app);
@@ -702,7 +698,7 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
 pub fn update_path_label(app: App) {
     const SORT_NAMES: [&str; SortMode::ALL.len()] = ["name", "date", "size", "ext"];
     let t = bar_of(app);
-    let base = base_dir(app);
+    let base = app.base_dir.get();
     let a = app;
 
     if let Some(label) = &t.path_label {

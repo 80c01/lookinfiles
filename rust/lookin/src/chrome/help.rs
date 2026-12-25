@@ -602,7 +602,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
 pub fn toggle_help_panel(app: App) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = app;
-    if let Some(paned) = a.main_paned.get().and_downcast::<gtk::Paned>() {
+    if let Some(paned) = a.main_paned.get() {
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
             let total_w = workspace_width(app);
