@@ -7,20 +7,18 @@
 //! and buttons, the input row, the kernels listed in the menu, a kernel
 //! that cannot start, run_stop. Needs a display.
 
-use crate::support::raw::SetC as _;
 use crate::support::display::no_display;
-use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
-use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::gobject_ffi as go;
-use gtk4::ffi as g;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use crate::support::gui::{ancestor, child, children, click, emit, first, has_class, label_text, parent, sensitive, tooltip, visible};
+use crate::support::ipynb_test_tab::{root, spin, tab};
+use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
+use gtk4::{Button, MenuButton, Popover, Window};
 use lookin::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop};
 use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING};
 use std::cell::RefCell;
-use std::ffi::c_uint;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_run",
@@ -95,59 +93,43 @@ fn make_folder() {
     FOLDER.set(Some(folder));
 }
 
-unsafe fn setup() -> (*mut IpynbTab, *mut g::GtkWidget, *mut g::GtkWidget) {
+fn setup() -> (Rc<IpynbTab>, Window, MenuButton) {
     setenv("LANGUAGE", "C");
     make_folder();
-    unsafe {
-        let (t, win) = tab(Some(DOC));
-        let dir = cstr(folder().to_str().unwrap());
-        (*t).dir.set_c(dir.as_ptr());
-        let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        let root: gtk4::Widget = from_glib_none((*t).root.get());
-        let root = root.downcast::<gtk4::Box>().unwrap();
-        root.prepend(&bar);
-        let kernel_button = ipynb_run_bar(&*t, &bar);
-        bar.append(&kernel_button);
-        root.append(&ipynb_run_input_row_new(&*t));
-        // Held by the bar
-        let kernel_button: *mut g::GtkWidget = kernel_button.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-        g::gtk_box_append((*t).root.get().cast(), (*t).kernel_state.get());
-        spin(20);
-        (t, win, kernel_button)
-    }
+    let (t, win) = tab(Some(DOC));
+    t.dir.put(folder().to_str());
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let root = root(&t);
+    root.prepend(&bar);
+    let kernel_button = ipynb_run_bar(&t, &bar);
+    bar.append(&kernel_button);
+    root.append(&ipynb_run_input_row_new(&t));
+    root.append(&t.kernel_state.w());
+    spin(20);
+    (t, win, kernel_button)
 }
 
-unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
-    unsafe {
-        ipynb_run_stop(&*t);
-        assert!((*t).kernel.borrow().is_none());
-        assert_eq!((*t).timing_source.get(), 0);
-        assert_eq!((*t).running.len() as u32, 0);
-        if (*t).save_source.get() != 0 {
-            (*t).save_source.remove();
-        }
-        g::gtk_window_destroy(win.cast());
-    }
+fn teardown(t: &IpynbTab, win: &Window) {
+    ipynb_run_stop(t);
+    assert!(t.kernel.borrow().is_none());
+    assert_eq!(t.timing_source.get(), 0);
+    assert_eq!(t.running.len(), 0);
+    t.save_source.remove();
+    win.destroy();
     spin(20);
     let _ = std::fs::remove_dir_all(folder());
     FOLDER.set(None);
 }
 
-fn iterate_blocking() {
-    // SAFETY: the default main context, on the main thread
-    crate::support::iterate(true);
+/// Until cond(), at most 10 s
+fn wait(cond: impl FnMut() -> bool) -> bool {
+    wait_for(Duration::from_secs(10), cond)
 }
 
 /// Spin until no cell runs (at most 10 s)
-unsafe fn wait_idle(t: *mut IpynbTab) {
-    let end = Instant::now() + Duration::from_secs(10);
-    unsafe {
-        while ((*t).running.len() as u32 > 0 || (*t).kernel.borrow().is_none() || (*t).kernel.borrow().as_ref().unwrap().state() != IPYNB_KERNEL_IDLE)
-            && Instant::now() < end
-        {
-            iterate_blocking();
-        }
-    }
+fn wait_idle(t: &IpynbTab) {
+    let idle = || t.kernel.borrow().as_ref().is_some_and(|k| k.state() == IPYNB_KERNEL_IDLE);
+    wait(|| t.running.is_empty() && idle());
     spin(30);
 }
 
@@ -156,188 +138,148 @@ fn has(text: Option<&str>, part: &str) -> bool {
 }
 
 /// The state of the cell at index, its text checked to start with mark
-unsafe fn state_of(t: *mut IpynbTab, index: c_uint, mark: Option<&str>) -> IpynbRunState {
-    unsafe {
-        let (s, text) = ipynb_run_state(&*t, index);
-        match mark {
-            None => assert!(text.is_none()),
-            Some(m) => assert!(text.expect("a mark").starts_with(m)),
-        }
-        s
+#[track_caller]
+fn state_of(t: &IpynbTab, index: u32, mark: Option<&str>) -> IpynbRunState {
+    let (s, text) = ipynb_run_state(t, index);
+    match mark {
+        None => assert!(text.is_none()),
+        Some(m) => assert!(text.expect("a mark").starts_with(m)),
     }
+    s
 }
 
-fn label<'a>(w: *mut g::GtkWidget) -> Option<&'a str> {
-    // SAFETY: a live label
-    gtk_str(unsafe { g::gtk_label_get_text(w.cast()) })
-}
-
-fn sensitive(w: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_sensitive(w) != 0 }
-}
-
-fn visible(w: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-unsafe fn json_of(t: *mut IpynbTab) -> Option<String> {
-    unsafe { Some(String::from_utf8((*t).doc.borrow().to_json()).unwrap()) }
+fn json_of(t: &IpynbTab) -> Option<String> {
+    Some(String::from_utf8(t.doc.borrow().to_json()).unwrap())
 }
 
 fn run() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; the tab of the case, live until its window goes
-    unsafe {
-        let (t, win, _kernel_button) = setup();
-        assert_eq!(label((*t).kernel_state.get()), Some("No kernel"));
-        assert!(!sensitive((*t).restart_button.get())); // nothing to restart
-        assert!(!sensitive((*t).interrupt_button.get()));
-        assert_eq!(state_of(t, 0, None), IPYNB_RUN_NONE);
-        // Run: waiting at once, then the output and the count
-        ipynb_run_cell(&*t, 0);
-        assert!((*t).kernel.borrow().is_some());
-        assert_eq!(state_of(t, 0, Some("waiting")), IPYNB_RUN_WAITING);
-        assert!((*t).dirty.get() != 0);
-        wait_idle(t);
-        assert_eq!(state_of(t, 0, Some("✓")), IPYNB_RUN_OK);
-        let json = json_of(t);
-        assert!(has(json.as_deref(), "out 1"));
-        assert!(has(json.as_deref(), "\"execution_count\": 1"));
-        assert_eq!(label((*t).kernel_state.get()), Some("Kernel idle (x/.venv)"));
-        assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).kernel_state.get())), Some("/x/.venv/bin/python"));
-        assert!(sensitive((*t).restart_button.get()));
-        assert_eq!((*t).doc.borrow().kernel().map(|k| k.to_str().unwrap()), Some("Python 3"));
+    let (t, win, _kernel_button) = setup();
+    assert_eq!(label_text(t.kernel_state.w()), "No kernel");
+    assert!(!sensitive(t.restart_button.w())); // nothing to restart
+    assert!(!sensitive(t.interrupt_button.w()));
+    assert_eq!(state_of(&t, 0, None), IPYNB_RUN_NONE);
+    // Run: waiting at once, then the output and the count
+    ipynb_run_cell(&t, 0);
+    assert!(t.kernel.borrow().is_some());
+    assert_eq!(state_of(&t, 0, Some("waiting")), IPYNB_RUN_WAITING);
+    assert!(t.dirty.get() != 0);
+    wait_idle(&t);
+    assert_eq!(state_of(&t, 0, Some("✓")), IPYNB_RUN_OK);
+    let json = json_of(&t);
+    assert!(has(json.as_deref(), "out 1"));
+    assert!(has(json.as_deref(), "\"execution_count\": 1"));
+    assert_eq!(label_text(t.kernel_state.w()), "Kernel idle (x/.venv)");
+    assert_eq!(tooltip(t.kernel_state.w()).as_deref(), Some("/x/.venv/bin/python"));
+    assert!(sensitive(t.restart_button.w()));
+    assert_eq!(t.doc.borrow().kernel().map(|k| k.to_str().unwrap()), Some("Python 3"));
 
-        // An error: its mark; the count of the cell given by the kernel
-        ipynb_run_cell(&*t, 1);
-        wait_idle(t);
-        assert_eq!(state_of(t, 1, Some("✗")), IPYNB_RUN_ERROR);
-        assert_eq!((*t).doc.borrow().execution_count(1), 2);
-        // A Markdown cell is not sent; out of range: nothing
-        ipynb_run_cell(&*t, 2);
-        ipynb_run_cell(&*t, 9);
-        assert_eq!((*t).running.len() as u32, 0);
-        assert_eq!(state_of(t, 2, None), IPYNB_RUN_NONE);
+    // An error: its mark; the count of the cell given by the kernel
+    ipynb_run_cell(&t, 1);
+    wait_idle(&t);
+    assert_eq!(state_of(&t, 1, Some("✗")), IPYNB_RUN_ERROR);
+    assert_eq!(t.doc.borrow().execution_count(1), 2);
+    // A Markdown cell is not sent; out of range: nothing
+    ipynb_run_cell(&t, 2);
+    ipynb_run_cell(&t, 9);
+    assert_eq!(t.running.len(), 0);
+    assert_eq!(state_of(&t, 2, None), IPYNB_RUN_NONE);
 
-        // A line asked: the input row, then Enter sends it
-        ipynb_run_cell(&*t, 3);
-        let end = Instant::now() + Duration::from_secs(10);
-        while !visible((*t).input_row.get()) && Instant::now() < end {
-            iterate_blocking();
-        }
-        assert!(visible((*t).input_row.get()));
-        assert_eq!(label((*t).input_prompt.get()), Some("Name: "));
-        assert!(visible((*t).input_entry.get()));
-        assert!(!visible((*t).input_password.get()));
-        assert_eq!(state_of(t, 3, Some("●")), IPYNB_RUN_RUNNING);
-        g::gtk_editable_set_text((*t).input_entry.get().cast(), c"me".as_ptr());
-        go::g_signal_emit_by_name((*t).input_entry.get().cast(), c"activate".as_ptr());
-        assert!(!visible((*t).input_row.get()));
-        wait_idle(t);
-        assert_eq!(state_of(t, 3, Some("✓")), IPYNB_RUN_OK);
-        assert!(has(json_of(t).as_deref(), "got"));
-        teardown(t, win);
-    }
+    // A line asked: the input row, then Enter sends it
+    ipynb_run_cell(&t, 3);
+    assert!(wait(|| visible(t.input_row.w())));
+    assert_eq!(label_text(t.input_prompt.w()), "Name: ");
+    assert!(visible(t.input_entry.w()));
+    assert!(!visible(t.input_password.w()));
+    assert_eq!(state_of(&t, 3, Some("●")), IPYNB_RUN_RUNNING);
+    t.input_entry.w().set_text("me");
+    emit(&t.input_entry.w(), "activate");
+    assert!(!visible(t.input_row.w()));
+    wait_idle(&t);
+    assert_eq!(state_of(&t, 3, Some("✓")), IPYNB_RUN_OK);
+    assert!(has(json_of(&t).as_deref(), "got"));
+    teardown(&t, &win);
 }
 
 fn run_from() {
     if no_display() {
         return;
     }
-    // SAFETY: as in run()
-    unsafe {
-        let (t, win, kernel_button) = setup();
-        (*t).doc.borrow_mut().set_source(3, b"fine");
-        // Run All: every code cell, in order
-        go::g_signal_emit_by_name(g::gtk_widget_get_first_child(g::gtk_widget_get_parent(kernel_button)).cast(), c"clicked".as_ptr());
-        wait_idle(t);
-        assert_eq!((*t).doc.borrow().execution_count(0), 1);
-        assert_eq!((*t).doc.borrow().execution_count(1), 2);
-        assert_eq!((*t).doc.borrow().execution_count(3), 3);
-        // From the second: its outputs cleared first, the first left
-        ipynb_run_from(&*t, 3);
-        wait_idle(t);
-        assert_eq!((*t).doc.borrow().execution_count(0), 1);
-        assert_eq!((*t).doc.borrow().execution_count(3), 4);
-        let json = json_of(t);
-        assert!(!has(json.as_deref(), "out 3"));
-        assert!(has(json.as_deref(), "out 4"));
-        // A cell running until interrupted, run_stop while it runs
-        (*t).doc.borrow_mut().set_source(0, b"slow");
-        ipynb_run_cell(&*t, 0);
-        spin(300);
-        assert_eq!((*t).running.len() as u32, 1);
-        assert_eq!(label((*t).kernel_state.get()), Some("Kernel busy (x/.venv)"));
-        assert!(sensitive((*t).interrupt_button.get()));
-        go::g_signal_emit_by_name((*t).interrupt_button.get().cast(), c"clicked".as_ptr());
-        wait_idle(t);
-        assert_eq!(state_of(t, 0, Some("✗")), IPYNB_RUN_ERROR);
-        ipynb_run_cell(&*t, 0);
-        spin(300);
-        ipynb_run_stop(&*t);
-        assert!((*t).kernel.borrow().is_none());
-        assert_eq!((*t).running.len() as u32, 0);
-        assert_eq!(state_of(t, 0, None), IPYNB_RUN_NONE);
-        teardown(t, win);
-    }
+    let (t, win, kernel_button) = setup();
+    t.doc.borrow_mut().set_source(3, b"fine");
+    // Run All: every code cell, in order
+    click(first(parent(&kernel_button)));
+    wait_idle(&t);
+    assert_eq!(t.doc.borrow().execution_count(0), 1);
+    assert_eq!(t.doc.borrow().execution_count(1), 2);
+    assert_eq!(t.doc.borrow().execution_count(3), 3);
+    // From the second: its outputs cleared first, the first left
+    ipynb_run_from(&t, 3);
+    wait_idle(&t);
+    assert_eq!(t.doc.borrow().execution_count(0), 1);
+    assert_eq!(t.doc.borrow().execution_count(3), 4);
+    let json = json_of(&t);
+    assert!(!has(json.as_deref(), "out 3"));
+    assert!(has(json.as_deref(), "out 4"));
+    // A cell running until interrupted, run_stop while it runs
+    t.doc.borrow_mut().set_source(0, b"slow");
+    ipynb_run_cell(&t, 0);
+    spin(300);
+    assert_eq!(t.running.len(), 1);
+    assert_eq!(label_text(t.kernel_state.w()), "Kernel busy (x/.venv)");
+    assert!(sensitive(t.interrupt_button.w()));
+    click(t.interrupt_button.w());
+    wait_idle(&t);
+    assert_eq!(state_of(&t, 0, Some("✗")), IPYNB_RUN_ERROR);
+    ipynb_run_cell(&t, 0);
+    spin(300);
+    ipynb_run_stop(&t);
+    assert!(t.kernel.borrow().is_none());
+    assert_eq!(t.running.len(), 0);
+    assert_eq!(state_of(&t, 0, None), IPYNB_RUN_NONE);
+    teardown(&t, &win);
 }
 
 fn kernels() {
     if no_display() {
         return;
     }
-    // SAFETY: as in run()
-    unsafe {
-        let (t, win, kernel_button) = setup();
-        // The menu lists the kernels, then the Python entry
-        g::gtk_menu_button_popup(kernel_button.cast());
-        let end = Instant::now() + Duration::from_secs(10);
-        while (*t).list_cancel.borrow().is_none() && Instant::now() < end {
-            iterate_blocking();
-        }
-        while (*t).list_cancel.borrow().is_some() && Instant::now() < end {
-            iterate_blocking();
-        }
-        let mut items = String::new();
-        let mut c = g::gtk_widget_get_first_child((*t).kernel_menu.get());
-        while !c.is_null() {
-            if go::g_type_check_instance_is_a(c.cast(), g::gtk_button_get_type()) != 0 {
-                items.push_str(&format!("[{}]", gtk_str(g::gtk_button_get_label(c.cast())).unwrap_or("(null)")));
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        assert_eq!(items, "[Python 3][R][Python Interpreter…]");
-        // R chosen: the notebook's kernel, started at once
-        let r = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child((*t).kernel_menu.get()));
-        go::g_signal_emit_by_name(r.cast(), c"clicked".as_ptr());
-        assert_eq!((*t).doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("ir"));
-        assert!((*t).dirty.get() != 0);
-        assert!((*t).kernel.borrow().is_some());
-        assert_eq!(label((*t).kernel_state.get()), Some("Kernel starting…"));
-        assert!(!visible(g::gtk_widget_get_ancestor((*t).kernel_menu.get(), g::gtk_popover_get_type())));
-        // The bridge says which kernel started
-        wait_idle(t);
-        assert_eq!((*t).doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("python3"));
-        ipynb_run_stop(&*t);
+    let (t, win, kernel_button) = setup();
+    // The menu lists the kernels, then the Python entry
+    kernel_button.popup();
+    wait(|| t.list_cancel.borrow().is_some());
+    wait(|| t.list_cancel.borrow().is_none());
+    let menu = t.kernel_menu.w();
+    let buttons = children(&menu).into_iter().filter_map(|c| c.downcast::<Button>().ok());
+    let items: String = buttons.map(|b| format!("[{}]", b.label().unwrap())).collect();
+    assert_eq!(items, "[Python 3][R][Python Interpreter…]");
+    // R chosen: the notebook's kernel, started at once
+    click(child(&menu, 1));
+    assert_eq!(t.doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("ir"));
+    assert!(t.dirty.get() != 0);
+    assert!(t.kernel.borrow().is_some());
+    assert_eq!(label_text(t.kernel_state.w()), "Kernel starting…");
+    assert!(!visible(ancestor::<Popover>(&menu).unwrap()));
+    // The bridge says which kernel started
+    wait_idle(&t);
+    assert_eq!(t.doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("python3"));
+    ipynb_run_stop(&t);
 
-        // No Python at all: the kernel cannot start, the label says why
-        let venv = folder().join(".venv");
-        let away = folder().join("moved");
-        std::fs::rename(&venv, &away).unwrap();
-        let path = std::env::var("PATH").unwrap_or_default();
-        setenv("PATH", folder().to_str().unwrap());
-        ipynb_run_cell(&*t, 0);
-        setenv("PATH", &path);
-        assert!((*t).kernel.borrow().is_none());
-        assert_eq!((*t).running.len() as u32, 0);
-        assert!(g::gtk_widget_has_css_class((*t).kernel_state.get(), c"ipynb-error".as_ptr()) != 0);
-        assert_eq!(label((*t).kernel_state.get()), Some("Running cells needs Python 3"));
-        assert!(!sensitive((*t).restart_button.get()));
-        let _ = std::fs::rename(&away, &venv);
-        teardown(t, win);
-    }
+    // No Python at all: the kernel cannot start, the label says why
+    let venv = folder().join(".venv");
+    let away = folder().join("moved");
+    std::fs::rename(&venv, &away).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    setenv("PATH", folder().to_str().unwrap());
+    ipynb_run_cell(&t, 0);
+    setenv("PATH", &path);
+    assert!(t.kernel.borrow().is_none());
+    assert_eq!(t.running.len(), 0);
+    assert!(has_class(t.kernel_state.w(), "ipynb-error"));
+    assert_eq!(label_text(t.kernel_state.w()), "Running cells needs Python 3");
+    assert!(!sensitive(t.restart_button.w()));
+    let _ = std::fs::rename(&away, &venv);
+    teardown(&t, &win);
 }

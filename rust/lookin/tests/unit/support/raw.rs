@@ -9,14 +9,12 @@ use lookin::core::app_types::App;
 use lookin::glib::{cstr, Gboolean};
 use lookin::gtk_glue::adopt;
 use crate::support::raw_slots::{borrow_c, to_c};
-use lookin::jupyter::ipynb_tab::ipynb_tab_find_path;
-use lookin::jupyter::ipynb_tab_private::{tab_of_widget, IpynbTab};
 use lookin::theme::text_style;
 use lookin::widgets::diff_gutter::{self, ClickFunc, LineFunc};
 use lookin::widgets::{color_column, filler_lines, minimap};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::rc::Rc;
 
 type MarkFunc = Option<unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void) -> c_uint>;
@@ -178,25 +176,4 @@ pub unsafe fn diff_gutter_set_mark_funcs(marks: MarkFunc, click: GutterClickFunc
 
 pub unsafe fn diff_gutter_set_fold_funcs(view: *mut GtkWidget, fold: MarkFunc, click: GutterClickFunc, data: *mut c_void) {
     diff_gutter::set_fold_funcs(&*borrow_c(view), fold.map(|f| line_func(f, data)), click.map(|f| click_func(f, data)));
-}
-
-// --- Notebook tabs (owned by their page) ---
-
-pub unsafe fn ipynb_tab_of(root: *mut GtkWidget) -> *mut IpynbTab {
-    widget(root).and_then(|w| tab_of_widget(&w)).map_or(null_mut(), |t| Rc::as_ptr(&t).cast_mut())
-}
-
-pub unsafe fn ipynb_tab_find(app: App, path: *const c_char) -> *mut IpynbTab {
-    cstr(path).and_then(|p| ipynb_tab_find_path(app, p)).map_or(null_mut(), |t| Rc::as_ptr(&t).cast_mut())
-}
-
-/// A text of a notebook tab set from a C string (NULL: none)
-pub trait SetC {
-    unsafe fn set_c(&self, s: *const c_char);
-}
-
-impl SetC for lookin::jupyter::ipynb_tab_private::Str {
-    unsafe fn set_c(&self, s: *const c_char) {
-        self.put_bytes(cstr(s));
-    }
 }

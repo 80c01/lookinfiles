@@ -9,17 +9,16 @@
 //! Needs a display.
 
 use crate::support::display::no_display;
-use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, set_on_build, spin, tab, take_calls, IPYNB_TEST_DOC};
-use crate::support::{owned, setenv, Suite};
-use gio::ffi as gi;
-use glib::gobject_ffi as go;
-use gtk4::ffi as g;
+use crate::support::gui::{children, click, click_of, is, label_text, press, to, visible};
+use crate::support::ipynb_test_tab::{build_cells, head_of, root, set_no_focus, set_on_build, spin, tab, take_calls, view_of, IPYNB_TEST_DOC};
+use crate::support::{setenv, Suite};
+use gtk4::gdk::BUTTON_SECONDARY;
+use gtk4::prelude::*;
+use gtk4::{Button, Popover, PositionType, Separator, TextView, Widget};
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
 use lookin::jupyter::ipynb_run::ipynb_run_stop;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use std::ffi::{c_char, c_uint, c_void};
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_menu",
@@ -40,313 +39,225 @@ fn assert_calls(expected: &str) {
     assert_eq!(take_calls(), expected);
 }
 
-unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
-    unsafe {
-        assert!(i < (*t).views.len());
-        (*t).views.raw(i as usize)
-    }
-}
-
-unsafe fn head_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
-    unsafe { g::gtk_widget_get_first_child(g::gtk_widget_get_parent(view_of(t, i))) }
-}
-
 /// The cells made again (support/ipynb_test_tab.rs): their menu and extra menu
-unsafe fn attach_menus(t: *mut IpynbTab) {
-    unsafe {
-        for i in 0..(*t).views.len() {
-            ipynb_menu_attach(&*t, i, &*glib::translate::from_glib_borrow::<_, gtk4::Widget>(head_of(t, i)));
-            ipynb_menu_add_text(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::TextView>(view_of(t, i).cast()));
-        }
+fn attach_menus(t: &IpynbTab) {
+    for i in 0..t.views.len() {
+        ipynb_menu_attach(t, i, &head_of(t, i));
+        ipynb_menu_add_text(t, i, &view_of(t, i));
     }
 }
 
-fn is_a(w: *mut c_void, t: glib::ffi::GType) -> bool {
-    // SAFETY: a live instance
-    unsafe { go::g_type_check_instance_is_a(w.cast(), t) != 0 }
+fn popover_of(t: &IpynbTab) -> Option<Popover> {
+    children(root(t)).into_iter().filter_map(|c| c.downcast().ok()).last()
 }
 
-unsafe fn popover_of(t: *mut IpynbTab) -> *mut g::GtkWidget {
-    unsafe {
-        let mut found = null_mut();
-        let mut c = g::gtk_widget_get_first_child((*t).root.get());
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_popover_get_type()) {
-                found = c;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        found
-    }
+#[track_caller]
+fn menu_of(t: &IpynbTab) -> Popover {
+    popover_of(t).expect("a menu")
 }
 
-unsafe fn right_click(t: *mut IpynbTab, index: c_uint) {
-    unsafe {
-        let ctl = g::gtk_widget_observe_controllers(head_of(t, index));
-        let mut gesture: *mut g::GtkGesture = null_mut();
-        for i in 0..gi::g_list_model_get_n_items(ctl) {
-            let c = gi::g_list_model_get_item(ctl, i);
-            if is_a(c.cast(), g::gtk_gesture_click_get_type()) {
-                gesture = c.cast();
-            }
-            go::g_object_unref(c.cast());
-        }
-        go::g_object_unref(ctl.cast());
-        assert!(!gesture.is_null());
-        assert_eq!(g::gtk_gesture_single_get_button(gesture.cast()), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint);
-        go::g_signal_emit_by_name(gesture.cast(), c"pressed".as_ptr(), 1i32, 5.0f64, 5.0f64);
-    }
+fn right_click(t: &IpynbTab, index: u32) {
+    press(&click_of(head_of(t, index), BUTTON_SECONDARY as i32), 1, 5.0, 5.0);
 }
 
-fn label<'a>(w: *mut g::GtkWidget) -> Option<&'a str> {
-    // SAFETY: a live label
-    gtk_str(unsafe { g::gtk_label_get_text(w.cast()) })
+/// The label of an entry, or its keys (1: "" for none)
+fn entry_text(entry: &Widget, i: usize) -> String {
+    let row = to::<Button>(entry.clone()).child().unwrap();
+    children(&row).get(i).map(label_text).unwrap_or_default()
 }
 
 /// The entries of the menu: "label|keys" each, separators as "-"
-unsafe fn entries(popover: *mut g::GtkWidget) -> String {
-    unsafe {
-        let mut s = String::new();
-        let bx = g::gtk_popover_get_child(popover.cast());
-        let mut c = g::gtk_widget_get_first_child(bx);
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_separator_get_type()) {
-                s.push_str("-;");
-            } else {
-                let row = g::gtk_button_get_child(c.cast());
-                let text = g::gtk_widget_get_first_child(row);
-                let badge = g::gtk_widget_get_next_sibling(text);
-                s.push_str(&format!("{}|{};", label(text).unwrap(), if badge.is_null() { "" } else { label(badge).unwrap() }));
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        s
-    }
+fn entries(popover: &Popover) -> String {
+    let text = |c: &Widget| {
+        if is::<Separator>(c) { "-;".to_string() } else { format!("{}|{};", entry_text(c, 0), entry_text(c, 1)) }
+    };
+    children(popover.child().unwrap()).iter().map(text).collect()
 }
 
-unsafe fn entry(popover: *mut g::GtkWidget, name: &str) -> *mut g::GtkWidget {
-    unsafe {
-        let bx = g::gtk_popover_get_child(popover.cast());
-        let mut c = g::gtk_widget_get_first_child(bx);
-        while !c.is_null() {
-            if is_a(c.cast(), g::gtk_button_get_type()) {
-                let text = g::gtk_widget_get_first_child(g::gtk_button_get_child(c.cast()));
-                if label(text) == Some(name) {
-                    return c;
-                }
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        null_mut()
-    }
+#[track_caller]
+fn entry(popover: &Popover, name: &str) -> Widget {
+    let mut buttons = children(popover.child().unwrap()).into_iter().filter(|c| is::<Button>(c));
+    buttons.find(|b| entry_text(b, 0) == name).unwrap_or_else(|| panic!("no entry {name}"))
 }
 
-unsafe fn choose(t: *mut IpynbTab, index: c_uint, name: &str) {
-    unsafe {
-        right_click(t, index);
-        let popover = popover_of(t);
-        assert!(!popover.is_null());
-        let item = entry(popover, name);
-        assert!(!item.is_null(), "no entry {name}");
-        go::g_signal_emit_by_name(item.cast(), c"clicked".as_ptr());
-        spin(20);
-        assert!(popover_of(t).is_null()); // closed and gone
-    }
+#[track_caller]
+fn choose(t: &IpynbTab, index: u32, name: &str) {
+    right_click(t, index);
+    click(entry(&menu_of(t), name));
+    spin(20);
+    assert!(popover_of(t).is_none()); // closed and gone
 }
 
-unsafe fn source_of(t: *mut IpynbTab, i: c_uint) -> Option<String> {
-    unsafe { Some(String::from_utf8((*t).doc.borrow().source(i)).unwrap()) }
+fn source_of(t: &IpynbTab, i: u32) -> String {
+    String::from_utf8(t.doc.borrow().source(i).to_vec()).unwrap()
 }
 
-unsafe fn n_cells(t: *mut IpynbTab) -> c_uint {
-    unsafe { (*t).doc.borrow().n_cells() as u32 }
+fn n_cells(t: &IpynbTab) -> u32 {
+    t.doc.borrow().n_cells() as u32
 }
 
-unsafe fn key(t: *mut IpynbTab, i: c_uint) -> *mut c_void {
-    unsafe { (*t).doc.borrow().cell_key(i) as usize as *mut c_void }
+fn key(t: &IpynbTab, i: u32) -> u32 {
+    t.doc.borrow().cell_key(i)
 }
 
 fn cell_menu() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; the tab of the case, live until its window goes
-    unsafe {
-        let (t, win) = tab(Some(IPYNB_TEST_DOC));
-        set_on_build(Some(attach_menus));
-        set_no_focus(true);
-        attach_menus(t);
-        spin(50);
-        right_click(t, 1);
-        let popover = popover_of(t);
-        assert!(!popover.is_null());
-        assert!(g::gtk_widget_get_visible(popover) != 0);
-        assert_eq!(g::gtk_popover_get_position(popover.cast()), g::GTK_POS_RIGHT);
-        assert_eq!(g::gtk_popover_get_has_arrow(popover.cast()), 0);
-        assert_eq!(
-            entries(popover),
-            "Run Cell|Ctrl+Enter;Run This Cell and the Ones Below|;-;Copy Cell|Ctrl+Shift+C;\
-             Cut Cell|Ctrl+Shift+X;Paste Cells Below|Ctrl+Shift+V;Merge with the Next Cell|Ctrl+Shift+M;-;\
-             Insert Code Cell Above|Alt+Shift+Enter;Insert Code Cell Below|Alt+Enter;Move Cell Up|Alt+Up;\
-             Move Cell Down|Alt+Down;-;Delete Cell|Alt+Delete;"
-        );
-        g::gtk_popover_popdown(popover.cast());
-        spin(20);
-        assert!(popover_of(t).is_null());
-        // Cells 1 to 3 selected (ipynb_select.rs): the menu of cell 2 is theirs
-        (*t).anchor.set((*t).doc.borrow().cell_key(1));
-        (*t).current.set(3);
-        right_click(t, 2);
-        assert_eq!(
-            entries(popover_of(t)),
-            "Run Cells|Ctrl+Enter;Run This Cell and the Ones Below|;-;Copy Cells|Ctrl+Shift+C;\
-             Cut Cells|Ctrl+Shift+X;Paste Cells Below|Ctrl+Shift+V;Merge Cells|Ctrl+Shift+M;-;\
-             Insert Code Cell Above|Alt+Shift+Enter;Insert Code Cell Below|Alt+Enter;Move Cells Up|Alt+Up;\
-             Move Cells Down|Alt+Down;-;Delete Cells|Alt+Delete;"
-        );
-        g::gtk_popover_popdown(popover_of(t).cast());
-        spin(20);
-        assert_calls("");
-        // Insert drops the selection
-        let n = n_cells(t);
-        choose(t, 2, "Insert Code Cell Above");
-        assert_calls("status(Modified,0) rebuild(2)");
-        assert_eq!((*t).anchor.get(), 0);
-        assert_eq!(n_cells(t), n + 1);
-        assert_eq!((*t).doc.borrow().cell_type(2), (IPYNB_CELL_CODE as i32));
-        choose(t, 2, "Insert Code Cell Below");
-        assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(n_cells(t), n + 2);
-        for _ in 2..4 {
-            (*t).doc.borrow_mut().remove_cell(2); // as it was
-        }
-        build_cells(t);
-        // Run: the code cells sent to a kernel (one that starts and stays silent)
-        let k = IpynbKernel::new(IpynbKernelCallbacks::default());
-        let tmp = glib::tmp_dir();
-        assert!(k.start(&[b"sh", b"-c", b"cat > /dev/null"], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
-        (*t).kernel.replace(Some(std::rc::Rc::new(k)));
-        choose(t, 3, "Run Cell");
-        assert_eq!((*t).running.len() as u32, 1);
-        assert!((*t).running.contains(key(t, 3) as usize as u32));
-        choose(t, 0, "Run This Cell and the Ones Below");
-        assert_eq!((*t).running.len() as u32, 2);
-        assert!((*t).running.contains(key(t, 1) as usize as u32));
-        ipynb_run_stop(&*t);
-        take_calls(); // the cells marked changed
-        // The commands of ipynb_select.rs on the cell clicked
-        choose(t, 3, "Copy Cell");
-        assert_calls("status(1 cell copied,0)");
-        choose(t, 0, "Paste Cells Below");
-        assert_calls("status(Modified,0) rebuild(1)");
-        (*t).anchor.set(0);
-        assert_eq!(source_of(t, 1).as_deref(), Some("x = 1\ny = 2"));
-        choose(t, 1, "Cut Cell");
-        assert_calls("status(1 cell copied,0) status(Modified,0) rebuild(1)");
-        assert_eq!(n_cells(t), 4);
-        choose(t, 2, "Merge with the Next Cell");
-        assert_calls("status(2 cells merged,0) status(Modified,0) rebuild(2)");
-        assert_eq!(n_cells(t), 3);
-        choose(t, 1, "Move Cell Up");
-        assert_calls("status(Modified,0) rebuild(0)");
-        choose(t, 1, "Move Cell Down");
-        assert_calls("status(Modified,0) rebuild(2)");
-        assert_eq!(source_of(t, 0).as_deref(), Some("print('hello')"));
-        choose(t, 0, "Delete Cell");
-        assert_calls("status(Modified,0) rebuild(0)");
-        assert_eq!(n_cells(t), 2);
-        // The tab closed: no menu; closed while it shows: the entry does nothing
-        (*t).closed.set(1);
-        right_click(t, 1);
-        assert!(popover_of(t).is_null());
-        (*t).closed.set(0);
-        right_click(t, 1);
-        (*t).closed.set(1);
-        go::g_signal_emit_by_name(entry(popover_of(t), "Delete Cell").cast(), c"clicked".as_ptr());
-        spin(20);
-        assert_calls("");
-        assert!(popover_of(t).is_null());
-        assert_eq!(n_cells(t), 2);
-        (*t).save_source.remove(); // marked changed
-        g::gtk_window_destroy(win.cast());
+    let (t, win) = tab(Some(IPYNB_TEST_DOC));
+    set_on_build(Some(attach_menus));
+    set_no_focus(true);
+    attach_menus(&t);
+    spin(50);
+    right_click(&t, 1);
+    let popover = menu_of(&t);
+    assert!(visible(&popover));
+    assert_eq!(popover.position(), PositionType::Right);
+    assert!(!popover.has_arrow());
+    assert_eq!(
+        entries(&popover),
+        "Run Cell|Ctrl+Enter;Run This Cell and the Ones Below|;-;Copy Cell|Ctrl+Shift+C;\
+         Cut Cell|Ctrl+Shift+X;Paste Cells Below|Ctrl+Shift+V;Merge with the Next Cell|Ctrl+Shift+M;-;\
+         Insert Code Cell Above|Alt+Shift+Enter;Insert Code Cell Below|Alt+Enter;Move Cell Up|Alt+Up;\
+         Move Cell Down|Alt+Down;-;Delete Cell|Alt+Delete;"
+    );
+    popover.popdown();
+    drop(popover);
+    spin(20);
+    assert!(popover_of(&t).is_none());
+    // Cells 1 to 3 selected (ipynb_select.rs): the menu of cell 2 is theirs
+    t.anchor.set(t.doc.borrow().cell_key(1));
+    t.current.set(3);
+    right_click(&t, 2);
+    assert_eq!(
+        entries(&menu_of(&t)),
+        "Run Cells|Ctrl+Enter;Run This Cell and the Ones Below|;-;Copy Cells|Ctrl+Shift+C;\
+         Cut Cells|Ctrl+Shift+X;Paste Cells Below|Ctrl+Shift+V;Merge Cells|Ctrl+Shift+M;-;\
+         Insert Code Cell Above|Alt+Shift+Enter;Insert Code Cell Below|Alt+Enter;Move Cells Up|Alt+Up;\
+         Move Cells Down|Alt+Down;-;Delete Cells|Alt+Delete;"
+    );
+    menu_of(&t).popdown();
+    spin(20);
+    assert_calls("");
+    // Insert drops the selection
+    let n = n_cells(&t);
+    choose(&t, 2, "Insert Code Cell Above");
+    assert_calls("status(Modified,0) rebuild(2)");
+    assert_eq!(t.anchor.get(), 0);
+    assert_eq!(n_cells(&t), n + 1);
+    assert_eq!(t.doc.borrow().cell_type(2), IPYNB_CELL_CODE as i32);
+    choose(&t, 2, "Insert Code Cell Below");
+    assert_calls("status(Modified,0) rebuild(3)");
+    assert_eq!(n_cells(&t), n + 2);
+    for _ in 2..4 {
+        t.doc.borrow_mut().remove_cell(2); // as it was
     }
+    build_cells(&t);
+    // Run: the code cells sent to a kernel (one that starts and stays silent)
+    let k = IpynbKernel::new(IpynbKernelCallbacks::default());
+    let tmp = glib::tmp_dir();
+    assert!(k.start(&[b"sh", b"-c", b"cat > /dev/null"], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
+    t.kernel.replace(Some(std::rc::Rc::new(k)));
+    choose(&t, 3, "Run Cell");
+    assert_eq!(t.running.len(), 1);
+    assert!(t.running.contains(key(&t, 3)));
+    choose(&t, 0, "Run This Cell and the Ones Below");
+    assert_eq!(t.running.len(), 2);
+    assert!(t.running.contains(key(&t, 1)));
+    ipynb_run_stop(&t);
+    take_calls(); // the cells marked changed
+    // The commands of ipynb_select.rs on the cell clicked
+    choose(&t, 3, "Copy Cell");
+    assert_calls("status(1 cell copied,0)");
+    choose(&t, 0, "Paste Cells Below");
+    assert_calls("status(Modified,0) rebuild(1)");
+    t.anchor.set(0);
+    assert_eq!(source_of(&t, 1), "x = 1\ny = 2");
+    choose(&t, 1, "Cut Cell");
+    assert_calls("status(1 cell copied,0) status(Modified,0) rebuild(1)");
+    assert_eq!(n_cells(&t), 4);
+    choose(&t, 2, "Merge with the Next Cell");
+    assert_calls("status(2 cells merged,0) status(Modified,0) rebuild(2)");
+    assert_eq!(n_cells(&t), 3);
+    choose(&t, 1, "Move Cell Up");
+    assert_calls("status(Modified,0) rebuild(0)");
+    choose(&t, 1, "Move Cell Down");
+    assert_calls("status(Modified,0) rebuild(2)");
+    assert_eq!(source_of(&t, 0), "print('hello')");
+    choose(&t, 0, "Delete Cell");
+    assert_calls("status(Modified,0) rebuild(0)");
+    assert_eq!(n_cells(&t), 2);
+    // The tab closed: no menu; closed while it shows: the entry does nothing
+    t.closed.set(1);
+    right_click(&t, 1);
+    assert!(popover_of(&t).is_none());
+    t.closed.set(0);
+    right_click(&t, 1);
+    t.closed.set(1);
+    click(entry(&menu_of(&t), "Delete Cell"));
+    spin(20);
+    assert_calls("");
+    assert!(popover_of(&t).is_none());
+    assert_eq!(n_cells(&t), 2);
+    t.save_source.remove(); // marked changed
+    win.destroy();
 }
 
-unsafe fn extra_menu(view: *mut g::GtkWidget) -> String {
-    unsafe {
-        let menu = g::gtk_text_view_get_extra_menu(view.cast());
-        assert!(!menu.is_null());
-        assert_eq!(gi::g_menu_model_get_n_items(menu), 1);
-        let section = gi::g_menu_model_get_item_link(menu, 0, c"section".as_ptr());
-        assert!(!section.is_null());
-        let (mut lbl, mut action): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-        gi::g_menu_model_get_item_attribute(section, 0, c"label".as_ptr(), c"s".as_ptr(), &mut lbl);
-        gi::g_menu_model_get_item_attribute(section, 0, c"action".as_ptr(), c"s".as_ptr(), &mut action);
-        let text = format!("{} {}", owned(lbl).unwrap_or_else(|| "(null)".into()), owned(action).unwrap_or_else(|| "(null)".into()));
-        go::g_object_unref(section.cast());
-        text
-    }
+fn extra_menu(view: &TextView) -> String {
+    let menu = view.extra_menu();
+    assert_eq!(menu.n_items(), 1);
+    let section = menu.item_link(0, "section").expect("a section");
+    let text = |name| section.item_attribute_value(0, name, None).and_then(|v| v.get::<String>()).expect("a text");
+    format!("{} {}", text("label"), text("action"))
 }
 
-unsafe fn place_cursor(view: *mut g::GtkWidget, offset: Option<i32>) {
-    unsafe {
-        let buffer = g::gtk_text_view_get_buffer(view.cast());
-        let mut at: g::GtkTextIter = std::mem::zeroed();
-        match offset {
-            Some(o) => g::gtk_text_buffer_get_iter_at_offset(buffer, &mut at, o),
-            None => g::gtk_text_buffer_get_start_iter(buffer, &mut at),
-        }
-        g::gtk_text_buffer_place_cursor(buffer, &at);
-    }
+fn place_cursor(view: &TextView, offset: i32) {
+    let b = view.buffer();
+    b.place_cursor(&b.iter_at_offset(offset));
 }
 
-unsafe fn split_at(view: *mut g::GtkWidget) {
-    unsafe {
-        g::gtk_widget_activate_action(view, c"cell.split".as_ptr(), null());
-    }
+fn split_at(view: &TextView) {
+    let _ = view.activate_action("cell.split", None);
 }
 
 fn split() {
     if no_display() {
         return;
     }
-    // SAFETY: as in cell_menu()
-    unsafe {
-        let (t, win) = tab(Some(IPYNB_TEST_DOC));
-        set_on_build(Some(attach_menus));
-        set_no_focus(true);
-        attach_menus(t);
-        assert_eq!(extra_menu(view_of(t, 3)), "Split Cell cell.split");
-        // "x = 1\ny = 2" split at the start of its second line
-        let view = view_of(t, 3);
-        place_cursor(view, Some(6));
-        let n = n_cells(t);
-        split_at(view);
-        assert_eq!(n_cells(t), n + 1);
-        assert_eq!(source_of(t, 3).as_deref(), Some("x = 1"));
-        assert_eq!(source_of(t, 4).as_deref(), Some("y = 2"));
-        assert_calls("status(Modified,0) rebuild(4)");
-        assert!((*t).dirty.get() != 0);
-        // A Markdown cell being edited: no longer once split
-        (*t).editing.add(key(t, 0) as usize as u32);
-        let view = view_of(t, 0);
-        place_cursor(view, Some(8));
-        split_at(view);
-        assert_eq!((*t).editing.contains(key(t, 1) as usize as u32), false);
-        assert_eq!((*t).editing.len() as u32, 0);
-        assert_calls("status(Modified,0) rebuild(1)");
-        // At the very start: nothing to split
-        let view = view_of(t, 2);
-        place_cursor(view, None);
-        let n = n_cells(t);
-        split_at(view);
-        assert_calls("status(Nothing to split here,0)");
-        assert_eq!(n_cells(t), n);
-        // Closed: nothing
-        (*t).closed.set(1);
-        split_at(view);
-        assert_calls("");
-        (*t).save_source.remove(); // the save after the splits
-        g::gtk_window_destroy(win.cast());
-    }
+    let (t, win) = tab(Some(IPYNB_TEST_DOC));
+    set_on_build(Some(attach_menus));
+    set_no_focus(true);
+    attach_menus(&t);
+    assert_eq!(extra_menu(&view_of(&t, 3)), "Split Cell cell.split");
+    // "x = 1\ny = 2" split at the start of its second line
+    let view = &view_of(&t, 3);
+    place_cursor(view, 6);
+    let n = n_cells(&t);
+    split_at(view);
+    assert_eq!(n_cells(&t), n + 1);
+    assert_eq!(source_of(&t, 3), "x = 1");
+    assert_eq!(source_of(&t, 4), "y = 2");
+    assert_calls("status(Modified,0) rebuild(4)");
+    assert!(t.dirty.get() != 0);
+    // A Markdown cell being edited: no longer once split
+    t.editing.add(key(&t, 0));
+    let view = &view_of(&t, 0);
+    place_cursor(view, 8);
+    split_at(view);
+    assert!(!t.editing.contains(key(&t, 1)));
+    assert_eq!(t.editing.len(), 0);
+    assert_calls("status(Modified,0) rebuild(1)");
+    // At the very start: nothing to split
+    let view = &view_of(&t, 2);
+    place_cursor(view, 0);
+    let n = n_cells(&t);
+    split_at(view);
+    assert_calls("status(Nothing to split here,0)");
+    assert_eq!(n_cells(&t), n);
+    // Closed: nothing
+    t.closed.set(1);
+    split_at(view);
+    assert_calls("");
+    t.save_source.remove(); // the save after the splits
+    win.destroy();
 }
