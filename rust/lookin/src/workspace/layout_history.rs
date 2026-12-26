@@ -10,14 +10,16 @@
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
-use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_states_same,
-                                   editor_tagbar_states_take, EditorTagbarStates};
+use crate::editor::editor_tagbar::{
+    editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, EditorTagbarStates,
+};
 use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
-use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot,
-                                      editor_snapshot_same_panes, EditorSnapshot};
+use crate::workspace::editor_layout::{
+    editor_layout_restore, editor_layout_snapshot, editor_snapshot_same_panes, EditorSnapshot,
+};
 use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutHistoryStack};
 use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layouts::{layouts_apply_panels, layouts_capture, layouts_preview_active};
@@ -130,10 +132,13 @@ fn notify_chrome(app: App) {
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let st = state_get(app);
     let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
-    let e = Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
-                                  tagbars: editor_tagbar_states_take(app),
-                                  #[cfg(have_vte)]
-                                  terms: term_snapshot_take(app) });
+    let e = Rc::new(LayoutEntry {
+        panels: Box::new(layouts_capture(app, b"")),
+        editor: editor_layout_snapshot(app),
+        tagbars: editor_tagbar_states_take(app),
+        #[cfg(have_vte)]
+        terms: term_snapshot_take(app),
+    });
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
@@ -180,8 +185,7 @@ fn record_now(app: App, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 fn quiet(app: App, st: &LayoutHistoryState) -> bool {
-    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app)
-    || layouts_preview_active()
+    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app) || layouts_preview_active()
 }
 
 /// The settle timeout (`app` the application's data)
@@ -329,4 +333,3 @@ pub fn layout_history_can_go(app: App, back: Gboolean) -> Gboolean {
     let stack = h.stack.borrow();
     (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
 }
-

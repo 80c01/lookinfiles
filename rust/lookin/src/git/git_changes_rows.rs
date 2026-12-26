@@ -96,8 +96,8 @@ pub fn row_setup(li: &gtk4::ListItem, on_menu: impl Fn(&gtk4::GestureClick, &gtk
     li.set_child(Some(&expander));
 }
 
-const STATUS_CLASSES: [&str; 5] = ["git-st-modified", "git-st-added", "git-st-deleted", "git-st-renamed",
-                                   "git-st-conflict"];
+const STATUS_CLASSES: [&str; 5] =
+    ["git-st-modified", "git-st-added", "git-st-deleted", "git-st-renamed", "git-st-conflict"];
 
 fn status_class(status: u8) -> &'static str {
     match status {
@@ -116,8 +116,13 @@ pub fn row_labels(expander: &gtk4::TreeExpander) -> Option<[gtk4::Label; 5]> {
     let dir = name.next_sibling()?;
     let added = dir.next_sibling()?;
     let removed = added.next_sibling()?;
-    Some([status.downcast().ok()?, name.downcast().ok()?, dir.downcast().ok()?, added.downcast().ok()?,
-          removed.downcast().ok()?])
+    Some([
+        status.downcast().ok()?,
+        name.downcast().ok()?,
+        dir.downcast().ok()?,
+        added.downcast().ok()?,
+        removed.downcast().ok()?,
+    ])
 }
 
 /// The status label loses the colour of the file shown before

@@ -5,12 +5,14 @@
 #![forbid(unsafe_code)]
 
 use crate::code::code_scan::code_scan_text;
-use crate::code::code_symbol::{code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in,
-                               code_text_has_word, CodeSymbol};
+use crate::code::code_symbol::{
+    code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in, code_text_has_word, CodeSymbol,
+};
 use crate::code::code_tags::CodeTagsIndex;
 use crate::git::git_utils::{find_git_root, list_files_by_kind};
-use crate::glib::{build_filename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, until_nul,
-                  utf8_valid};
+use crate::glib::{
+    build_filename, canonicalize_filename, cstring, dirname, make_valid, path_from_bytes, until_nul, utf8_valid,
+};
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::cmp::Ordering;
@@ -126,7 +128,8 @@ fn on_git_file(root: &[u8], l: &Listing, out: &mut Out, rel: &[u8]) -> bool {
 }
 
 fn skipped_dir(name: &[u8], ignored: bool) -> bool {
-    const SKIP: [&[u8]; 9] = [b"node_modules", b"build", b"target", b"dist", b"out", b"__pycache__", b"venv", b"vendor", b"_build"];
+    const SKIP: [&[u8]; 9] =
+        [b"node_modules", b"build", b"target", b"dist", b"out", b"__pycache__", b"venv", b"vendor", b"_build"];
     if name == b".git" {
         return true;
     }
@@ -208,8 +211,13 @@ pub fn code_index_all_files(root: Option<&[u8]>, cancellable: Option<&Cancellabl
 
 /// The files under root that keep (relative path) keeps, at most max_files;
 /// ignored: also those git ignores, hidden and build folders
-pub fn code_index_some_files(root: Option<&[u8]>, ignored: bool, keep: Option<&dyn Fn(&[u8]) -> bool>, max_files: c_uint,
-                             cancellable: Option<&Cancellable>) -> CodeFiles {
+pub fn code_index_some_files(
+    root: Option<&[u8]>,
+    ignored: bool,
+    keep: Option<&dyn Fn(&[u8]) -> bool>,
+    max_files: c_uint,
+    cancellable: Option<&Cancellable>,
+) -> CodeFiles {
     let Some(root) = root else { return (Vec::new(), false) };
     let l = Listing { family: LANG_NONE, ignored, keep, max_files };
     list_files(root, &l, cancellable)
@@ -234,7 +242,11 @@ fn compare_ranked(x: &Ranked, y: &Ranked) -> Ordering {
 /// The text of a file: an open buffer (texts), else the file when it is
 /// regular and not too large (None: skipped). Err(()) when it is larger
 /// than the budget.
-fn read_text<'a>(texts: Option<&'a CodeTexts>, path: &[u8], budget: usize) -> Result<Option<std::borrow::Cow<'a, [u8]>>, ()> {
+fn read_text<'a>(
+    texts: Option<&'a CodeTexts>,
+    path: &[u8],
+    budget: usize,
+) -> Result<Option<std::borrow::Cow<'a, [u8]>>, ()> {
     if let Some(text) = texts.and_then(|t| t.get(path)) {
         return Ok(Some(until_nul(text).into()));
     }
@@ -268,7 +280,13 @@ fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: &[u8], symbol: Code
 
 /// Scan one file (or its open buffer) for the name; false when the byte
 /// budget is spent
-fn scan_file(q: &CodeQuery, path: &[u8], ranked: &mut Vec<Ranked>, origin_dir: Option<&[u8]>, budget: &mut usize) -> bool {
+fn scan_file(
+    q: &CodeQuery,
+    path: &[u8],
+    ranked: &mut Vec<Ranked>,
+    origin_dir: Option<&[u8]>,
+    budget: &mut usize,
+) -> bool {
     let Ok(text) = read_text(q.texts, path, *budget) else {
         return false;
     };
@@ -290,7 +308,11 @@ fn scan_file(q: &CodeQuery, path: &[u8], ranked: &mut Vec<Ranked>, origin_dir: O
 /// The definitions (or declarations) of q.name: the origin file first,
 /// then its folder, then files (None: only the origin file); and whether
 /// the scan stopped at the byte budget
-pub fn code_index_find(q: &CodeQuery, files: Option<&[Vec<u8>]>, cancellable: Option<&Cancellable>) -> (Vec<CodeMatch>, bool) {
+pub fn code_index_find(
+    q: &CodeQuery,
+    files: Option<&[Vec<u8>]>,
+    cancellable: Option<&Cancellable>,
+) -> (Vec<CodeMatch>, bool) {
     let mut truncated = false;
     if q.name.is_empty() {
         return (Vec::new(), false);
@@ -376,7 +398,11 @@ fn references_in(path: &[u8], text: &[u8], name: &[u8], lang: c_int, out: &mut V
             if text[q] == b'\n' {
                 line += 1;
                 line_start = q + 1;
-            } else if text[q] == name[0] && &text[q..q + n] == name && (q == 0 || !word_byte(lang, text[q - 1])) && (q + n == end || !word_byte(lang, text[q + n])) {
+            } else if text[q] == name[0]
+                && &text[q..q + n] == name
+                && (q == 0 || !word_byte(lang, text[q - 1]))
+                && (q + n == end || !word_byte(lang, text[q + n]))
+            {
                 hit = Some(q);
                 break;
             }
@@ -412,8 +438,14 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: Option<&[u8]>) -> 
 /// The whole-word occurrences of name in the origin file then files (the
 /// open buffers' texts first), the origin file first then by path, line
 /// and column; and whether the search stopped at a limit
-pub fn code_index_references(name: &[u8], lang: c_int, origin_path: Option<&[u8]>, texts: Option<&CodeTexts>,
-                             files: &[Vec<u8>], cancellable: Option<&Cancellable>) -> (Vec<CodeReference>, bool) {
+pub fn code_index_references(
+    name: &[u8],
+    lang: c_int,
+    origin_path: Option<&[u8]>,
+    texts: Option<&CodeTexts>,
+    files: &[Vec<u8>],
+    cancellable: Option<&Cancellable>,
+) -> (Vec<CodeReference>, bool) {
     let mut truncated = false;
     let name = until_nul(name);
     if name.is_empty() {
@@ -480,14 +512,30 @@ fn cmp_search_ranked(x: &SearchRanked, y: &SearchRanked) -> Ordering {
     let (xs, ys) = (&x.m.symbol, &y.m.symbol);
     x.rank
         .cmp(&y.rank)
-        .then_with(|| if xs.declaration != ys.declaration { if xs.declaration { Ordering::Greater } else { Ordering::Less } } else { Ordering::Equal })
+        .then_with(|| {
+            if xs.declaration != ys.declaration {
+                if xs.declaration {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                }
+            } else {
+                Ordering::Equal
+            }
+        })
         .then_with(|| xs.name.cmp(&ys.name))
         .then_with(|| x.m.path.cmp(&y.m.path))
         .then(xs.line.cmp(&ys.line))
 }
 
-fn add_search_hit(ranked: &mut Vec<SearchRanked>, path: &[u8], sym: CodeSymbol, q_low: &[u8], kinds: c_uint,
-                  counts: Option<&mut [c_uint; SYM_N_KINDS]>) {
+fn add_search_hit(
+    ranked: &mut Vec<SearchRanked>,
+    path: &[u8],
+    sym: CodeSymbol,
+    q_low: &[u8],
+    kinds: c_uint,
+    counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+) {
     let rank = match_query_rank(Some(sym.name.as_bytes()), q_low);
     let kind = sym.kind;
     if let Some(counts) = counts.filter(|_| rank >= 0 && (kind as c_uint as usize) < SYM_N_KINDS) {
@@ -504,10 +552,17 @@ fn add_search_hit(ranked: &mut Vec<SearchRanked>, path: &[u8], sym: CodeSymbol, 
 /// stopped at the byte budget. kind_counts (when given) gets the matches
 /// of each kind, whatever kinds keeps.
 #[allow(clippy::too_many_arguments)]
-pub fn code_index_search_symbols(query: &[u8], kinds: c_uint, lang: c_int, tags: Option<&CodeTagsIndex>,
-                                 texts: Option<&CodeTexts>, files: Option<&[Vec<u8>]>, limit: c_uint,
-                                 cancellable: Option<&Cancellable>, mut kind_counts: Option<&mut [c_uint; SYM_N_KINDS]>)
-                                 -> (Vec<CodeMatch>, bool) {
+pub fn code_index_search_symbols(
+    query: &[u8],
+    kinds: c_uint,
+    lang: c_int,
+    tags: Option<&CodeTagsIndex>,
+    texts: Option<&CodeTexts>,
+    files: Option<&[Vec<u8>]>,
+    limit: c_uint,
+    cancellable: Option<&Cancellable>,
+    mut kind_counts: Option<&mut [c_uint; SYM_N_KINDS]>,
+) -> (Vec<CodeMatch>, bool) {
     let mut truncated = false;
     if let Some(k) = kind_counts.as_deref_mut() {
         *k = [0; SYM_N_KINDS];

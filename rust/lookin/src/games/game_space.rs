@@ -8,12 +8,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
-use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED,
-                            PAL_ICON_YELLOW, PAL_LINK, PAL_SUCCESS};
-use crate::gtk_glue::{set_rust_data};
+use crate::games::game_rand::game_rand;
+use crate::gtk_glue::set_rust_data;
+use crate::theme::palette::{
+    palette_rgb, PAL_BG_VIEW, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW,
+    PAL_LINK, PAL_SUCCESS,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -23,7 +25,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
-
 
 const SPACE_WIDTH: f32 = 640.0;
 const SPACE_HEIGHT: f32 = 480.0;
@@ -395,7 +396,8 @@ fn space_tick(tab: &SpaceTab) {
     g.step();
 
     // Update labels
-    tab.score_label.set_text(&format!("Score: {}   High: {}   Lives: {}   Wave: {}", g.score, g.high_score, g.lives, g.wave));
+    tab.score_label
+        .set_text(&format!("Score: {}   High: {}   Lives: {}   Wave: {}", g.score, g.high_score, g.lives, g.wave));
 
     if g.game_over {
         tab.status_label.set_text("GAME OVER - Press R to Restart");
@@ -414,7 +416,6 @@ fn rgb_of(role: usize) -> (f64, f64, f64) {
 }
 
 fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: c_int, height: c_int) {
-
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -502,8 +503,7 @@ fn space_draw_func(g: &SpaceGame, cr: &cairo::Context, width: c_int, height: c_i
                 let hp = bunker.health[r][c];
                 if hp > 0 {
                     cr.set_source_rgba(bun_r, bun_g, bun_b, (hp as f32 / 3.0) as f64);
-                    cr.rectangle((bunker.x + c as f32 * 12.0) as f64, (380.0 + r as f32 * 10.0) as f64,
-                                           11.0, 9.0);
+                    cr.rectangle((bunker.x + c as f32 * 12.0) as f64, (380.0 + r as f32 * 10.0) as f64, 11.0, 9.0);
                     let _ = cr.fill();
                 }
             }
@@ -616,8 +616,14 @@ pub fn game_space_create_tab(app: App) -> gtk::Widget {
     area.set_hexpand(true);
     area.set_focusable(true);
 
-    let tab = Rc::new(SpaceTab { app, area: area.clone(), score_label, status_label, timer: RefCell::new(None),
-                                 game: RefCell::new(game) });
+    let tab = Rc::new(SpaceTab {
+        app,
+        area: area.clone(),
+        score_label,
+        status_label,
+        timer: RefCell::new(None),
+        game: RefCell::new(game),
+    });
     let weak = Rc::downgrade(&tab);
 
     header.append(&header_button("Pause (P)", &weak, |g| g.paused = !g.paused));
@@ -649,7 +655,9 @@ pub fn game_space_create_tab(app: App) -> gtk::Widget {
     bx.append(&area);
 
     // Footer
-    let footer = gtk::Label::new(Some("← / →: Steer Ship  |  Space: Fire Lasers  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab"));
+    let footer = gtk::Label::new(Some(
+        "← / →: Steer Ship  |  Space: Fire Lasers  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab",
+    ));
     footer.set_margin_bottom(6);
     bx.append(&footer);
 

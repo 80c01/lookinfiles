@@ -151,7 +151,10 @@ fn is_remote(path: &CStr) -> bool {
 }
 
 /// vfs_list_entries() of a remote folder: its entries, or the error
-fn remote_list(path: &CStr, cancellable: Option<&gio::Cancellable>) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
+fn remote_list(
+    path: &CStr,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
     Ok(vfs_list_entries(path.to_bytes(), cancellable)?
         .into_iter()
         .map(|v| RemoteEntry { name: v.name, is_dir: v.is_dir, is_link: v.is_link, mtime: v.mtime, size: v.size })
@@ -197,7 +200,12 @@ fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&g
         }
         Err(error) => {
             if let Some(e) = error.filter(|e| !e.matches(gio::IOErrorEnum::Cancelled)) {
-                gtk4::glib::g_log!(gtk4::glib::LogLevel::Debug, "SFTP listing of {}: {}", node.dirname.to_string_lossy(), e.message());
+                gtk4::glib::g_log!(
+                    gtk4::glib::LogLevel::Debug,
+                    "SFTP listing of {}: {}",
+                    node.dirname.to_string_lossy(),
+                    e.message()
+                );
             }
             node.unreadable = true; // never the empty local folder it is seen at
         }
@@ -207,7 +215,13 @@ fn read_remote(node: &mut DirScanNode, show_hidden: bool, cancellable: Option<&g
 
 /// The listing of dirname (made canonical), sorted by sort (SORT_*), with
 /// the levels of the folders in expanded read too; partial when cancelled
-pub fn dir_scan_read(dirname: &[u8], show_hidden: bool, sort: c_int, expanded: Option<&PathSet>, cancellable: Option<&gio::Cancellable>) -> DirScanNode {
+pub fn dir_scan_read(
+    dirname: &[u8],
+    show_hidden: bool,
+    sort: c_int,
+    expanded: Option<&PathSet>,
+    cancellable: Option<&gio::Cancellable>,
+) -> DirScanNode {
     // Canonical once here: an entry's path is then dirname/name as it is
     let dirname = glib::cstring(&glib::canonicalize_filename(dirname, None));
     let mut n = DirScanNode { dirname, unreadable: false, entries: Vec::new(), children: Vec::new() };
@@ -270,7 +284,13 @@ pub type DirScanReady = Box<dyn FnOnce(Option<DirScanNode>)>;
 
 /// dir_scan_read() on a worker thread; ready called in the thread-default
 /// main context with the listing
-pub fn dir_scan_read_async(dirname: &[u8], show_hidden: bool, sort: c_int, expanded: Option<PathSet>, ready: DirScanReady) {
+pub fn dir_scan_read_async(
+    dirname: &[u8],
+    show_hidden: bool,
+    sort: c_int,
+    expanded: Option<PathSet>,
+    ready: DirScanReady,
+) {
     let dirname = dirname.to_vec();
     let worker = gio::spawn_blocking(move || dir_scan_read(&dirname, show_hidden, sort, expanded.as_ref(), None));
     gtk4::glib::MainContext::ref_thread_default().spawn_local(async move {
@@ -280,7 +300,13 @@ pub fn dir_scan_read_async(dirname: &[u8], show_hidden: bool, sort: c_int, expan
 
 /// Every folder under base (not base itself) added to out, breadth first,
 /// until max_rows entries were seen; a link to a folder stays closed
-pub fn dir_scan_collect_expand_all(base: &[u8], show_hidden: bool, max_rows: c_uint, out: &mut PathSet, cancellable: Option<&gio::Cancellable>) {
+pub fn dir_scan_collect_expand_all(
+    base: &[u8],
+    show_hidden: bool,
+    max_rows: c_uint,
+    out: &mut PathSet,
+    cancellable: Option<&gio::Cancellable>,
+) {
     let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
     queue.push_back(base.to_vec());
     let mut rows: c_uint = 0;

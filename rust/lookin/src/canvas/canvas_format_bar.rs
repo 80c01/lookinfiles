@@ -6,11 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::canvas::canvas_doc::{
+    CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER, CANVAS_STYLE_HIGHLIGHT,
+    CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO, CANVAS_STYLE_MUTED, CANVAS_STYLE_SERIF,
+    CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE, CANVAS_STYLE_SUCCESS, CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING,
+};
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
-use crate::canvas::canvas_doc::{CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER,
-                                CANVAS_STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO,
-                                CANVAS_STYLE_MUTED, CANVAS_STYLE_SERIF, CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE,
-                                CANVAS_STYLE_SUCCESS, CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING};
 use crate::canvas::canvas_text::{CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2, CANVAS_PRESET_QUOTE};
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
@@ -21,7 +22,6 @@ use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
-
 
 /// Text colours: style flags, and the palette role showing them
 const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
@@ -46,9 +46,14 @@ pub struct CanvasFormatBarCallbacks {
 impl Default for CanvasFormatBarCallbacks {
     /// Callbacks doing nothing
     fn default() -> Self {
-        CanvasFormatBarCallbacks { on_style: Box::new(|_| {}), on_preset: Box::new(|_| {}), on_list: Box::new(|_| {}),
-                                   on_indent: Box::new(|_| {}), on_checkbox: Box::new(|| {}),
-                                   on_center: Box::new(|| {}) }
+        CanvasFormatBarCallbacks {
+            on_style: Box::new(|_| {}),
+            on_preset: Box::new(|_| {}),
+            on_list: Box::new(|_| {}),
+            on_indent: Box::new(|_| {}),
+            on_checkbox: Box::new(|| {}),
+            on_center: Box::new(|| {}),
+        }
     }
 }
 
@@ -135,8 +140,11 @@ fn pop_item(pop_box: &gtk::Box, label: &CStr, on_clicked: impl Fn() + 'static) -
 impl CanvasFormatBar {
     fn build(&mut self, c: Cbs) {
         let row = self.bx.clone();
-        let (presets, pop_box) = menu_button(&icon_image(c"format-text-rich"),
-                                             N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"), gtk::Orientation::Vertical);
+        let (presets, pop_box) = menu_button(
+            &icon_image(c"format-text-rich"),
+            N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"),
+            gtk::Orientation::Vertical,
+        );
         let preset_items: [(&CStr, c_int); 4] = [
             (N_(c"Heading 1"), CANVAS_PRESET_H1),
             (N_(c"Heading 2"), CANVAS_PRESET_H2),
@@ -199,10 +207,8 @@ impl CanvasFormatBar {
         self.center_button = Some(center.upcast());
         canvas_float_add_separator(&row);
 
-        let lists: [(&CStr, &CStr, &'static str); 2] = [
-            (c"view-list-bullet", N_(c"Bullet List"), "- "),
-            (c"view-list-ordered", N_(c"Numbered List"), "1. "),
-        ];
+        let lists: [(&CStr, &CStr, &'static str); 2] =
+            [(c"view-list-bullet", N_(c"Bullet List"), "- "), (c"view-list-ordered", N_(c"Numbered List"), "1. ")];
         for (icon, tip, prefix) in lists {
             let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
@@ -213,10 +219,8 @@ impl CanvasFormatBar {
         row.append(&canvas_float_button(&icon_image(c"object-select"), N_(c"Task Checkbox (Ctrl+Space)"), move |_| {
             (c2.on_checkbox)();
         }));
-        let indents: [(&CStr, &CStr, c_int); 2] = [
-            (c"format-indent-less", N_(c"Decrease Indent"), -1),
-            (c"format-indent-more", N_(c"Increase Indent"), 1),
-        ];
+        let indents: [(&CStr, &CStr, c_int); 2] =
+            [(c"format-indent-less", N_(c"Decrease Indent"), -1), (c"format-indent-more", N_(c"Increase Indent"), 1)];
         for (icon, tip, step) in indents {
             let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {

@@ -4,12 +4,12 @@
 //! nothing staged said, Amend offering HEAD's message, Esc leaving, an error
 //! shown. Needs a display and git.
 
-use crate::support::gui::{buffer_text, controllers, key_to, nth, sensitive, window};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::git_view as gv;
+use crate::support::gui::{buffer_text, controllers, key_to, nth, sensitive, window};
 use crate::support::{wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::git::git_commit_box::*;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;

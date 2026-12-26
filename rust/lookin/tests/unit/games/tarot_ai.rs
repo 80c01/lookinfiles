@@ -25,7 +25,8 @@ fn games() {
             if let Some(o) = &t.outcome {
                 assert!(t.hands.iter().all(Vec::is_empty));
                 assert!((0..=182).contains(&o.made), "{}", o.made);
-                let mut cards: Vec<Card> = t.tricks.iter().flat_map(|t| t.cards.clone()).chain(t.aside.clone()).collect();
+                let mut cards: Vec<Card> =
+                    t.tricks.iter().flat_map(|t| t.cards.clone()).chain(t.aside.clone()).collect();
                 cards.sort_unstable();
                 assert!(cards.iter().copied().eq(0..DECK as u8));
                 taken += 1;

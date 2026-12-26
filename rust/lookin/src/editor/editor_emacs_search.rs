@@ -32,7 +32,11 @@ impl Search {
                 let (mut it, limit) = (b.iter_at_offset(from), end.map(|e| b.iter_at_offset(e)));
                 while out.len() < max {
                     let Some((s, mut e)) = it.forward_search(q, isearch_flags(q), limit.as_ref()) else { break };
-                    out.push(Match { start: s.offset(), end: e.offset(), groups: vec![Some(b.text(&s, &e, true).to_string())] });
+                    out.push(Match {
+                        start: s.offset(),
+                        end: e.offset(),
+                        groups: vec![Some(b.text(&s, &e, true).to_string())],
+                    });
                     if s == e && !e.forward_char() {
                         break;
                     }
@@ -84,5 +88,9 @@ impl Search {
 
 /// Whether a query has a capital: the case then matters
 pub fn capital(query: &str, regexp: bool) -> bool {
-    if regexp { has_upper(query) } else { query.chars().any(char::is_uppercase) }
+    if regexp {
+        has_upper(query)
+    } else {
+        query.chars().any(char::is_uppercase)
+    }
 }

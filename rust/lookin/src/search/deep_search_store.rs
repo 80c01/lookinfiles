@@ -184,8 +184,14 @@ pub fn deep_search_store_save(s: &SavedDeepSearch, path: &[u8]) -> Result<(), Op
         KIND_FOLDERS => kf.set_string(GROUP, c"type", c"folders"),
         _ => {}
     }
-    for (key, val) in [(c"min_size", &s.min_size), (c"max_size", &s.max_size), (c"after", &s.after),
-                       (c"before", &s.before), (c"exclude", &s.exclude), (c"depth", &s.depth)] {
+    for (key, val) in [
+        (c"min_size", &s.min_size),
+        (c"max_size", &s.max_size),
+        (c"after", &s.after),
+        (c"before", &s.before),
+        (c"exclude", &s.exclude),
+        (c"depth", &s.depth),
+    ] {
         set_nonempty(key, val);
     }
     if s.hidden {

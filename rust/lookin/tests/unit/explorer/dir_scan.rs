@@ -50,7 +50,13 @@ fn remove_tree(path: &str) {
     let _ = std::fs::remove_dir_all(path);
 }
 
-fn read(dir: &str, hidden: bool, sort: c_int, expanded: Option<&PathSet>, cancel: Option<&gio::Cancellable>) -> DirScanNode {
+fn read(
+    dir: &str,
+    hidden: bool,
+    sort: c_int,
+    expanded: Option<&PathSet>,
+    cancel: Option<&gio::Cancellable>,
+) -> DirScanNode {
     dir_scan_read(dir.as_bytes(), hidden, sort, expanded, cancel)
 }
 
@@ -146,7 +152,13 @@ fn read_async() {
     let expanded = path_set(&[join(&dir, "sub")]);
     let got: Rc<RefCell<Option<DirScanNode>>> = Rc::default();
     let into = got.clone();
-    dir_scan_read_async(dir.as_bytes(), false, DIR_SCAN_SORT_NAME, Some(expanded), Box::new(move |n| *into.borrow_mut() = n));
+    dir_scan_read_async(
+        dir.as_bytes(),
+        false,
+        DIR_SCAN_SORT_NAME,
+        Some(expanded),
+        Box::new(move |n| *into.borrow_mut() = n),
+    );
     crate::support::wait_until(|| got.borrow().is_some());
     let node = got.borrow_mut().take().unwrap();
     assert_eq!(node.entries.len(), 2);

@@ -5,7 +5,9 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 #[cfg(not(windows))]
-use super::sysstat::{sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample};
+use super::sysstat::{
+    sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample,
+};
 use super::sysstat::{SysCpuTimes, SysMemInfo, SysSample};
 use std::ffi::{c_double, c_int, c_uint, CString};
 

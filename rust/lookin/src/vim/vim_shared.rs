@@ -35,7 +35,7 @@ pub struct VimOptions {
     pub softtabstop: c_int,
     pub textwidth: c_int,
     pub fixendofline: Gboolean,
-    pub scrolloff: c_int, // lines kept above and below the cursor
+    pub scrolloff: c_int,  // lines kept above and below the cursor
     pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
 }
 
@@ -108,13 +108,13 @@ pub struct FileMark {
 
 pub struct VimShared {
     next_id: Cell<u32>,
-    pub options: Cell<VimOptions>, // the global ones, and the others for a new file
+    pub options: Cell<VimOptions>,        // the global ones, and the others for a new file
     pub view_sets: RefCell<Vec<Vec<u8>>>, // :set of the host's options, for a new tab
     pub maps: RefCell<Maps>,
 
     // Registers
-    pub regs: RefCell<Vec<Reg>>,            // 128
-    pub clip_own: RefCell<Option<Vec<u8>>>, // text we put on the clipboard ourselves
+    pub regs: RefCell<Vec<Reg>>,                    // 128
+    pub clip_own: RefCell<Option<Vec<u8>>>,         // text we put on the clipboard ourselves
     pub file_marks: RefCell<Vec<Option<FileMark>>>, // A-Z
 
     files: RefCell<[Vec<u8>; 2]>, // the file edited and the one before it
@@ -123,7 +123,7 @@ pub struct VimShared {
     pub last_pat: RefCell<Option<Z>>,
     pub last_fwd: Cell<bool>,
     pub last_offset: Cell<SearchOffset>, // of the last / or ?
-    pub last_star: Cell<bool>, // last_pat comes from * or #: no smartcase
+    pub last_star: Cell<bool>,           // last_pat comes from * or #: no smartcase
     pub sub_pat: RefCell<Option<Vec<u8>>>,
     pub sub_rep: RefCell<Option<Vec<u8>>>,
     pub sub_flags: RefCell<Option<Vec<u8>>>,

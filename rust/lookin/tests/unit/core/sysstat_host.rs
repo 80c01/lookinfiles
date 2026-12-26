@@ -3,11 +3,12 @@
 use crate::support::Suite;
 use lookin::core::sysstat::{sysstat_mem_used, sysstat_sample_rates, SysMemInfo};
 use lookin::core::sysstat_host::{
-    sysstat_host_available, sysstat_host_cpu, sysstat_host_has_load, sysstat_host_load, sysstat_host_mem, sysstat_host_os,
-    sysstat_host_sample,
+    sysstat_host_available, sysstat_host_cpu, sysstat_host_has_load, sysstat_host_load, sysstat_host_mem,
+    sysstat_host_os, sysstat_host_sample,
 };
 
-pub const SUITE: Suite = Suite { name: "sysstat_host", display: false, cases: &[("os", os), ("sample", sample)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "sysstat_host", display: false, cases: &[("os", os), ("sample", sample)], ..Suite::BASE };
 
 // SysSampleFlags (core/sysstat.rs)
 const SYSSTAT_PROCS: i32 = 1 << 0;

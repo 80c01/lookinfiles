@@ -25,11 +25,33 @@ fn has_suffix_ci(name: &[u8], suffix: &[u8]) -> bool {
     name.len() > suffix.len() && name[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }
 
-const ZIP_EXTS: &[&[u8]] = &[b".zip", b".jar", b".war", b".ear", b".apk", b".aar", b".whl", b".nupkg", b".vsix", b".xpi", b".cbz"];
+const ZIP_EXTS: &[&[u8]] =
+    &[b".zip", b".jar", b".war", b".ear", b".apk", b".aar", b".whl", b".nupkg", b".vsix", b".xpi", b".cbz"];
 
 #[cfg(have_libarchive)]
 const LIBARCHIVE_EXTS: &[&[u8]] = &[
-    b".tar", b".tgz", b".tbz", b".tbz2", b".txz", b".tzst", b".tar.gz", b".tar.bz2", b".tar.xz", b".tar.zst", b".tar.lz", b".tar.lzma", b".tar.lz4", b".tar.z", b".7z", b".rar", b".cbr", b".iso", b".cpio", b".cab", b".deb", b".rpm",
+    b".tar",
+    b".tgz",
+    b".tbz",
+    b".tbz2",
+    b".txz",
+    b".tzst",
+    b".tar.gz",
+    b".tar.bz2",
+    b".tar.xz",
+    b".tar.zst",
+    b".tar.lz",
+    b".tar.lzma",
+    b".tar.lz4",
+    b".tar.z",
+    b".7z",
+    b".rar",
+    b".cbr",
+    b".iso",
+    b".cpio",
+    b".cab",
+    b".deb",
+    b".rpm",
 ];
 #[cfg(not(have_libarchive))]
 const LIBARCHIVE_EXTS: &[&[u8]] = &[];
@@ -42,7 +64,8 @@ pub fn archive_extract_can_browse(name: &[u8]) -> bool {
 /// The entry path without empty, "." and ".." components (none if it has a
 /// ".." or nothing is left); on Windows '\\' separates too and ':' is refused
 pub fn archive_extract_clean_path(entry: &[u8]) -> Option<Vec<u8>> {
-    let unified: Vec<u8> = if cfg!(windows) { entry.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect() } else { entry.to_vec() };
+    let unified: Vec<u8> =
+        if cfg!(windows) { entry.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect() } else { entry.to_vec() };
     let mut kept: Vec<&[u8]> = Vec::new();
     for part in unified.split(|&c| c == b'/') {
         if part.is_empty() || part == b"." {
@@ -70,7 +93,11 @@ fn size_mtime(path: &[u8]) -> Option<(i64, i64)> {
     }
     #[cfg(not(unix))]
     {
-        let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+        let secs = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
         Some((m.len() as i64, secs))
     }
 }
@@ -235,7 +262,13 @@ mod libarchive {
         cancellable.is_some_and(|c| c.is_cancelled())
     }
 
-    pub(super) fn extract(archive: &[u8], entry: &[u8], dest: &[u8], max_size: u64, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+    pub(super) fn extract(
+        archive: &[u8],
+        entry: &[u8],
+        dest: &[u8],
+        max_size: u64,
+        cancellable: Option<&Cancellable>,
+    ) -> Result<(), Error> {
         let path = glib::cstring(archive);
         let mut a = match Reader::open(&path) {
             Ok(a) => a,
@@ -257,7 +290,10 @@ mod libarchive {
                 return Err(error(IOErrorEnum::Failed, &format_s(&tr("not a regular file: %s"), entry)));
             }
             if let Some(size) = e.size.filter(|&s| s as u64 > max_size) {
-                return Err(error(IOErrorEnum::Failed, &format_s(&tr("entry too large (%s)"), &glib::format_size(size as u64))));
+                return Err(error(
+                    IOErrorEnum::Failed,
+                    &format_s(&tr("entry too large (%s)"), &glib::format_size(size as u64)),
+                ));
             }
             let mut buf: Vec<u8> = Vec::new();
             let mut chunk = vec![0u8; CHUNK];
@@ -284,7 +320,13 @@ mod libarchive {
 
 /// Writes the entry of an archive to dest (its folders created), when it
 /// holds at most max_size bytes; or why it cannot
-pub fn archive_extract_entry(archive: &[u8], entry: &[u8], dest: &[u8], max_size: u64, cancellable: Option<&Cancellable>) -> Result<(), Error> {
+pub fn archive_extract_entry(
+    archive: &[u8],
+    entry: &[u8],
+    dest: &[u8],
+    max_size: u64,
+    cancellable: Option<&Cancellable>,
+) -> Result<(), Error> {
     let Ok(mut f) = std::fs::File::open(glib::path_from_bytes(archive)) else {
         return Err(error(IOErrorEnum::Failed, &format_s(&tr("cannot open %s"), archive)));
     };

@@ -142,7 +142,9 @@ pub fn git_read_tags(root: &[u8]) -> Option<Vec<GitTagInfo>> {
         true
     });
     // Newest first; the same date (tags made together): the greatest name first
-    list.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| 0.cmp(&glib::utf8_collate(a.name.to_bytes(), b.name.to_bytes()))));
+    list.sort_by(|a, b| {
+        b.time.cmp(&a.time).then_with(|| 0.cmp(&glib::utf8_collate(a.name.to_bytes(), b.name.to_bytes())))
+    });
     Some(list)
 }
 

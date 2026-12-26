@@ -12,7 +12,12 @@ use std::path::Path;
 pub const SUITE: Suite = Suite {
     name: "code_tags",
     display: false,
-    cases: &[("parse_function", parse_function), ("parse_kinds", parse_kinds), ("index", index), ("index_fake_ctags", index_fake_ctags)],
+    cases: &[
+        ("parse_function", parse_function),
+        ("parse_kinds", parse_kinds),
+        ("index", index),
+        ("index_fake_ctags", index_fake_ctags),
+    ],
     ..Suite::BASE
 };
 
@@ -22,14 +27,12 @@ fn parse(line: &str) -> Option<(String, CodeSymbol)> {
 }
 
 fn parse_function() {
-    let (path, sy) = parse(
-        concat!(
-            "{\"_type\": \"tag\", \"name\": \"append\", \"path\": \"/p/src/a.c\", ",
-            "\"pattern\": \"/^static void append(JumpList* list, gint line) {$/\", \"line\": 38, ",
-            "\"typeref\": \"typename:void\", \"kind\": \"function\", ",
-            "\"signature\": \"(JumpList * list,gint line)\", \"end\": 48}"
-        ),
-    )
+    let (path, sy) = parse(concat!(
+        "{\"_type\": \"tag\", \"name\": \"append\", \"path\": \"/p/src/a.c\", ",
+        "\"pattern\": \"/^static void append(JumpList* list, gint line) {$/\", \"line\": 38, ",
+        "\"typeref\": \"typename:void\", \"kind\": \"function\", ",
+        "\"signature\": \"(JumpList * list,gint line)\", \"end\": 48}"
+    ))
     .expect("a symbol");
     assert_eq!(path, "/p/src/a.c");
     assert_eq!(sy.name.to_str().ok(), Some("append"));
@@ -49,13 +52,11 @@ fn parse_kinds() {
     assert_eq!(sym.kind, CODE_SYM_FUNCTION);
     assert!(sym.declaration);
     // Escaped slashes and a member with a type
-    let (_, sy) = parse(
-        concat!(
-            "{\"_type\": \"tag\", \"name\": \"items\", \"path\": \"a.c\", ",
-            "\"pattern\": \"/^    GArray* items;  \\\\/* list *\\\\/$/\", \"line\": 6, ",
-            "\"typeref\": \"typename:GArray *\", \"kind\": \"member\", \"scope\": \"JumpList\"}"
-        ),
-    )
+    let (_, sy) = parse(concat!(
+        "{\"_type\": \"tag\", \"name\": \"items\", \"path\": \"a.c\", ",
+        "\"pattern\": \"/^    GArray* items;  \\\\/* list *\\\\/$/\", \"line\": 6, ",
+        "\"typeref\": \"typename:GArray *\", \"kind\": \"member\", \"scope\": \"JumpList\"}"
+    ))
     .expect("a symbol");
     assert_eq!(sy.kind, CODE_SYM_FIELD);
     assert_eq!(sy.text.to_str().ok(), Some("GArray* items;  /* list */"));
@@ -63,8 +64,12 @@ fn parse_kinds() {
     assert_eq!(sy.column, 12);
     // Not symbols: pseudo tags, headers, anonymous structs, garbage
     assert!(parse("{\"_type\": \"ptag\", \"name\": \"JSON_OUTPUT_VERSION\"}").is_none());
-    assert!(parse("{\"_type\": \"tag\", \"name\": \"stdio.h\", \"path\": \"a.c\", \"line\": 1, \"kind\": \"header\"}").is_none());
-    assert!(parse("{\"_type\": \"tag\", \"name\": \"__anon1a2b\", \"path\": \"a.c\", \"line\": 1, \"kind\": \"struct\"}").is_none());
+    assert!(parse("{\"_type\": \"tag\", \"name\": \"stdio.h\", \"path\": \"a.c\", \"line\": 1, \"kind\": \"header\"}")
+        .is_none());
+    assert!(parse(
+        "{\"_type\": \"tag\", \"name\": \"__anon1a2b\", \"path\": \"a.c\", \"line\": 1, \"kind\": \"struct\"}"
+    )
+    .is_none());
     assert!(parse("not json").is_none());
 }
 

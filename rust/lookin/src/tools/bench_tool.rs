@@ -16,9 +16,9 @@
 //! by name), BENCH_ROWS_MS (rows of the listing), BENCH_ROW_BYTES (heap per
 //! row, listing included), BENCH_SLIDES_MS (preview of the presentation).
 
-use crate::glib;
 use crate::explorer::dir_scan::{dir_scan_read, DirScanNode, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
 use crate::explorer::explorer_row::RowObj;
+use crate::glib;
 use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;

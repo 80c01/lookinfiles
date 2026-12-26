@@ -12,8 +12,8 @@ use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::prelude::*;
 
-use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_MISSING, PATH_KIND_UNKNOWN};
 use crate::core::app_types::SIDEBAR_VIEW_BOOKMARKS;
+use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_MISSING, PATH_KIND_UNKNOWN};
 
 /// A URL target ("https://..."), not a path
 pub fn bookmark_target_is_uri(target: &[u8]) -> bool {

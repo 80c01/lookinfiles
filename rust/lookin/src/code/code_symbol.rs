@@ -60,7 +60,14 @@ pub struct CodeSymbol {
 impl CodeSymbol {
     /// A symbol: name (up to a NUL), its line_text (up to a NUL; made
     /// valid UTF-8, tabs and CR as spaces, trimmed)
-    pub fn new(name: &[u8], kind: c_int, declaration: bool, line: c_int, column: c_int, line_text: &[u8]) -> CodeSymbol {
+    pub fn new(
+        name: &[u8],
+        kind: c_int,
+        declaration: bool,
+        line: c_int,
+        column: c_int,
+        line_text: &[u8],
+    ) -> CodeSymbol {
         let mut raw = glib::make_valid(glib::until_nul(line_text));
         // Tabs and trailing CR would show as odd characters in a one-line message
         for b in raw.iter_mut() {
@@ -81,44 +88,85 @@ impl CodeSymbol {
 }
 
 const EXTENSIONS: &[(&[u8], c_int)] = &[
-    (b"c", LANG_C), (b"h", LANG_C),
-    (b"cc", LANG_CPP), (b"cpp", LANG_CPP), (b"cxx", LANG_CPP), (b"c++", LANG_CPP),
-    (b"hh", LANG_CPP), (b"hpp", LANG_CPP), (b"hxx", LANG_CPP), (b"h++", LANG_CPP),
-    (b"ipp", LANG_CPP), (b"tpp", LANG_CPP), (b"inl", LANG_CPP), (b"ino", LANG_CPP),
+    (b"c", LANG_C),
+    (b"h", LANG_C),
+    (b"cc", LANG_CPP),
+    (b"cpp", LANG_CPP),
+    (b"cxx", LANG_CPP),
+    (b"c++", LANG_CPP),
+    (b"hh", LANG_CPP),
+    (b"hpp", LANG_CPP),
+    (b"hxx", LANG_CPP),
+    (b"h++", LANG_CPP),
+    (b"ipp", LANG_CPP),
+    (b"tpp", LANG_CPP),
+    (b"inl", LANG_CPP),
+    (b"ino", LANG_CPP),
     (b"java", LANG_JAVA),
     (b"cs", LANG_CSHARP),
-    (b"py", LANG_PYTHON), (b"pyw", LANG_PYTHON), (b"pyi", LANG_PYTHON),
-    (b"sh", LANG_SHELL), (b"bash", LANG_SHELL), (b"zsh", LANG_SHELL),
-    (b"ksh", LANG_SHELL), (b"dash", LANG_SHELL),
-    (b"js", LANG_JS), (b"mjs", LANG_JS), (b"cjs", LANG_JS), (b"jsx", LANG_JS),
-    (b"ts", LANG_JS), (b"tsx", LANG_JS), (b"mts", LANG_JS), (b"cts", LANG_JS),
+    (b"py", LANG_PYTHON),
+    (b"pyw", LANG_PYTHON),
+    (b"pyi", LANG_PYTHON),
+    (b"sh", LANG_SHELL),
+    (b"bash", LANG_SHELL),
+    (b"zsh", LANG_SHELL),
+    (b"ksh", LANG_SHELL),
+    (b"dash", LANG_SHELL),
+    (b"js", LANG_JS),
+    (b"mjs", LANG_JS),
+    (b"cjs", LANG_JS),
+    (b"jsx", LANG_JS),
+    (b"ts", LANG_JS),
+    (b"tsx", LANG_JS),
+    (b"mts", LANG_JS),
+    (b"cts", LANG_JS),
     (b"go", LANG_GO),
     (b"rs", LANG_RUST),
     (b"lua", LANG_LUA),
-    (b"rb", LANG_RUBY), (b"rake", LANG_RUBY), (b"gemspec", LANG_RUBY),
-    (b"mk", LANG_MAKE), (b"mak", LANG_MAKE),
-    (b"m", LANG_OBJC), (b"mm", LANG_OBJC),
-    (b"php", LANG_PHP), (b"phtml", LANG_PHP),
-    (b"pl", LANG_PERL), (b"pm", LANG_PERL),
-    (b"kt", LANG_KOTLIN), (b"kts", LANG_KOTLIN),
+    (b"rb", LANG_RUBY),
+    (b"rake", LANG_RUBY),
+    (b"gemspec", LANG_RUBY),
+    (b"mk", LANG_MAKE),
+    (b"mak", LANG_MAKE),
+    (b"m", LANG_OBJC),
+    (b"mm", LANG_OBJC),
+    (b"php", LANG_PHP),
+    (b"phtml", LANG_PHP),
+    (b"pl", LANG_PERL),
+    (b"pm", LANG_PERL),
+    (b"kt", LANG_KOTLIN),
+    (b"kts", LANG_KOTLIN),
     (b"swift", LANG_SWIFT),
-    (b"scala", LANG_SCALA), (b"sc", LANG_SCALA),
+    (b"scala", LANG_SCALA),
+    (b"sc", LANG_SCALA),
     (b"dart", LANG_DART),
     (b"hs", LANG_HASKELL),
-    (b"ex", LANG_ELIXIR), (b"exs", LANG_ELIXIR),
-    (b"erl", LANG_ERLANG), (b"hrl", LANG_ERLANG),
+    (b"ex", LANG_ELIXIR),
+    (b"exs", LANG_ELIXIR),
+    (b"erl", LANG_ERLANG),
+    (b"hrl", LANG_ERLANG),
     (b"jl", LANG_JULIA),
     (b"r", LANG_R),
     (b"tcl", LANG_TCL),
-    (b"tex", LANG_LATEX), (b"ltx", LANG_LATEX), (b"latex", LANG_LATEX),
-    (b"sty", LANG_LATEX), (b"cls", LANG_LATEX), (b"bib", LANG_LATEX),
+    (b"tex", LANG_LATEX),
+    (b"ltx", LANG_LATEX),
+    (b"latex", LANG_LATEX),
+    (b"sty", LANG_LATEX),
+    (b"cls", LANG_LATEX),
+    (b"bib", LANG_LATEX),
 ];
 
 const NAMES: &[(&[u8], c_int)] = &[
-    (b"Makefile", LANG_MAKE), (b"makefile", LANG_MAKE), (b"GNUmakefile", LANG_MAKE),
-    (b"Rakefile", LANG_RUBY), (b"Gemfile", LANG_RUBY),
-    (b".bashrc", LANG_SHELL), (b".bash_profile", LANG_SHELL), (b".profile", LANG_SHELL),
-    (b".zshrc", LANG_SHELL), (b".kshrc", LANG_SHELL),
+    (b"Makefile", LANG_MAKE),
+    (b"makefile", LANG_MAKE),
+    (b"GNUmakefile", LANG_MAKE),
+    (b"Rakefile", LANG_RUBY),
+    (b"Gemfile", LANG_RUBY),
+    (b".bashrc", LANG_SHELL),
+    (b".bash_profile", LANG_SHELL),
+    (b".profile", LANG_SHELL),
+    (b".zshrc", LANG_SHELL),
+    (b".kshrc", LANG_SHELL),
 ];
 
 /// g_strstrip(): without the ASCII spaces of GLib around (not \v,
@@ -334,7 +382,11 @@ fn word_at(line: &[u8], index: usize, lang: c_int) -> Option<(usize, usize)> {
         e += utf8_skip(line[e]);
     }
     // Ruby predicates and bang methods: empty? save!
-    if (lang == LANG_RUBY || lang == LANG_ELIXIR) && e < lim && (line[e] == b'?' || line[e] == b'!') && (e + 1 >= lim || line[e + 1] != b'=') {
+    if (lang == LANG_RUBY || lang == LANG_ELIXIR)
+        && e < lim
+        && (line[e] == b'?' || line[e] == b'!')
+        && (e + 1 >= lim || line[e + 1] != b'=')
+    {
         e += 1;
     }
     // Makefile words do not start or end with '-'
@@ -370,6 +422,8 @@ pub fn code_text_has_word(text: &[u8], word: &[u8], lang: c_int) -> bool {
     }
     let w = word.len();
     (0..=len - w).any(|i| {
-        text[i..i + w] == *word && (i == 0 || !ascii_word_byte(lang, text[i - 1])) && (i + w == len || !ascii_word_byte(lang, text[i + w]))
+        text[i..i + w] == *word
+            && (i == 0 || !ascii_word_byte(lang, text[i - 1]))
+            && (i + w == len || !ascii_word_byte(lang, text[i + w]))
     })
 }

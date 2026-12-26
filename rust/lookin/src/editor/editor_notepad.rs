@@ -5,12 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use std::rc::{Rc, Weak};
-use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
-use crate::editor::editor_save::{editor_named_path, editor_save_soon};
-use crate::editor::editor_modes::{editor_mode_align_text, editor_mode_goto_line, editor_save_tab_as, mode_message};
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_goto::code_goto_implementation;
@@ -23,10 +17,16 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
+use crate::core::vfs::vfs_file_test;
+use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, editor_lines_move,
-                                  editor_lines_toggle_comment};
+use crate::editor::editor_lines::{
+    editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
+};
+use crate::editor::editor_modes::{editor_mode_align_text, editor_mode_goto_line, editor_save_tab_as, mode_message};
 use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState};
+use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, Gboolean, FALSE, TRUE};
@@ -40,6 +40,7 @@ use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
 use std::ffi::{c_int, c_uint, CStr};
+use std::rc::{Rc, Weak};
 
 // While the find bar is open, matches are tagged (palette roles
 // editor_match and editor_match_current) rather than selected: the
@@ -353,9 +354,11 @@ fn show_find(np: Np, is_replace: bool) {
         entry.set_text(&text);
         np.set(|st| st.np_setting = FALSE);
     }
-    for (bar, visible) in [(np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), false),
-                           (np.widget(|s| s.np_find_bar.clone().map(Cast::upcast)), true),
-                           (np.widget(|s| s.np_replace_box.clone().map(Cast::upcast)), is_replace)] {
+    for (bar, visible) in [
+        (np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), false),
+        (np.widget(|s| s.np_find_bar.clone().map(Cast::upcast)), true),
+        (np.widget(|s| s.np_replace_box.clone().map(Cast::upcast)), is_replace),
+    ] {
         if let Some(bar) = bar {
             bar.set_visible(visible);
         }
@@ -476,8 +479,8 @@ fn on_save_as_confirm(np: Np) {
     let path = editor_named_path(app, np.tab, path.as_bytes()).unwrap_or_else(|| path.as_bytes().to_vec());
     let is = |test: c_int| vfs_file_test(&path, test);
     if tab_path(np.tab).as_deref() != Some(&path[..])
-       && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int)
-       && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+        && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int)
+        && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int)
     {
         confirm_replace(np, path);
     } else {
@@ -550,7 +553,13 @@ pub fn notepad_reset(tab: &Tab) {
         return;
     }
     close_find(np);
-    for bar in [np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), np.widget(|s| s.np_save_bar.clone().map(Cast::upcast))].into_iter().flatten() {
+    for bar in [
+        np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)),
+        np.widget(|s| s.np_save_bar.clone().map(Cast::upcast)),
+    ]
+    .into_iter()
+    .flatten()
+    {
         bar.set_visible(false);
     }
 }
@@ -682,7 +691,12 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     add_entry_keys(&replace_entry, np, on_entry_key);
     row2.append(&Label::new(Some(&tr_text("Replace:"))));
     row2.append(&replace_entry);
-    row2.append(&button(&tr_text("Replace"), &tr_text("Replace the match and find the next one (Enter)"), np, on_replace));
+    row2.append(&button(
+        &tr_text("Replace"),
+        &tr_text("Replace the match and find the next one (Enter)"),
+        np,
+        on_replace,
+    ));
     row2.append(&button(&tr_text("Replace All"), &tr_text("Replace every match"), np, on_replace_all));
 
     // Formatting quick buttons in notepad bar
@@ -773,10 +787,19 @@ pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
 }
 
 fn is_modifier_keyval(keyval: c_uint) -> bool {
-    [gdk::GDK_KEY_Control_L, gdk::GDK_KEY_Control_R, gdk::GDK_KEY_Shift_L, gdk::GDK_KEY_Shift_R, gdk::GDK_KEY_Alt_L,
-     gdk::GDK_KEY_Alt_R, gdk::GDK_KEY_Super_L, gdk::GDK_KEY_Super_R, gdk::GDK_KEY_ISO_Level3_Shift]
-        .iter()
-        .any(|&k| keyval == key(k))
+    [
+        gdk::GDK_KEY_Control_L,
+        gdk::GDK_KEY_Control_R,
+        gdk::GDK_KEY_Shift_L,
+        gdk::GDK_KEY_Shift_R,
+        gdk::GDK_KEY_Alt_L,
+        gdk::GDK_KEY_Alt_R,
+        gdk::GDK_KEY_Super_L,
+        gdk::GDK_KEY_Super_R,
+        gdk::GDK_KEY_ISO_Level3_Shift,
+    ]
+    .iter()
+    .any(|&k| keyval == key(k))
 }
 
 /// keyval is one of the two letters (lower and upper case)

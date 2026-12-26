@@ -12,8 +12,10 @@
 use crate::support::app::app_new;
 use crate::support::editor::{list_push, tab_new};
 use crate::support::{iterate, setenv, tmp_dir, Suite};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_GIT_STATUS_CHANGED,
-                               APP_EVENT_PREVIEW_STALE};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_GIT_STATUS_CHANGED,
+    APP_EVENT_PREVIEW_STALE,
+};
 use lookin::core::app_types::App;
 use lookin::explorer::fs_watch::*;
 use lookin::preview::preview_state;
@@ -184,7 +186,7 @@ fn folders() {
     run_for(50_000, false);
     fs_watch_forget_dir_changes(app);
     assert_events("G"); // its writing still told
-    // Collapsed: no longer watched; expanded again: watched
+                        // Collapsed: no longer watched; expanded again: watched
     remove_all_expanded(app);
     monitor_directory(app);
     put("w/a/in2.c", "x");
@@ -227,7 +229,7 @@ fn preview() {
     tab.preview_paused.set(false);
     put("p/shown.md", "and again");
     assert_events("GP"); // a tab not paused, outside the configuration
-    // Removed: stale too
+                         // Removed: stale too
     remove_file("p/shown.md");
     assert_events("GP");
     // No preview: not stale
@@ -287,7 +289,7 @@ fn git() {
     set_base(app, Some("repo/src"));
     sync_directory_monitors(app);
     sync_directory_monitors(app); // the same .git: kept;
-    // .git written: the git status, not the files
+                                  // .git written: the git status, not the files
     put("repo/.git/index", "x");
     assert_events("G");
     put("repo/.git/index.lock", "x");

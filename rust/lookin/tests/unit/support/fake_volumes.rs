@@ -63,7 +63,11 @@ fn dup(s: Option<&str>) -> *mut c_char {
 
 fn text<'a>(p: *const c_char) -> &'a str {
     // SAFETY: the strings of the fakes are valid or NULL
-    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap() }
+    if p.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_str().unwrap()
+    }
 }
 
 unsafe extern "C" fn mount_finalize(o: *mut gobject::GObject) {
@@ -105,7 +109,11 @@ unsafe extern "C" fn volume_class_init(klass: gffi::gpointer, _data: gffi::gpoin
 unsafe extern "C" fn mount_get_root(mount: *mut gio::GMount) -> *mut gio::GFile {
     unsafe {
         let m = mount as *mut FakeMount;
-        if (*m).path.is_null() { gio::g_file_new_for_uri(c"sftp://host/x".as_ptr()) } else { gio::g_file_new_for_path((*m).path) }
+        if (*m).path.is_null() {
+            gio::g_file_new_for_uri(c"sftp://host/x".as_ptr())
+        } else {
+            gio::g_file_new_for_path((*m).path)
+        }
     }
 }
 
@@ -124,7 +132,11 @@ unsafe extern "C" fn mount_get_uuid(_mount: *mut gio::GMount) -> *const c_char {
 unsafe extern "C" fn mount_get_volume(mount: *mut gio::GMount) -> *mut gio::GVolume {
     unsafe {
         let v = (*(mount as *mut FakeMount)).volume;
-        if v.is_null() { null_mut() } else { gobject::g_object_ref(v.cast()).cast() }
+        if v.is_null() {
+            null_mut()
+        } else {
+            gobject::g_object_ref(v.cast()).cast()
+        }
     }
 }
 
@@ -173,7 +185,8 @@ unsafe fn task_finish(task: *mut gio::GTask, what: &str) {
     let fail = STATE.with_borrow(|s| s.fail);
     unsafe {
         if fail == 2 {
-            let e = gffi::g_error_new_literal(gio::g_io_error_quark(), gio::G_IO_ERROR_FAILED_HANDLED, c"handled".as_ptr());
+            let e =
+                gffi::g_error_new_literal(gio::g_io_error_quark(), gio::G_IO_ERROR_FAILED_HANDLED, c"handled".as_ptr());
             gio::g_task_return_error(task, e);
         } else if fail == 1 {
             let msg = cstr(&format!("{what}: target is busy"));
@@ -228,7 +241,11 @@ unsafe extern "C" fn mount_eject_op(
     }
 }
 
-unsafe extern "C" fn mount_finish(_m: *mut gio::GMount, res: *mut gio::GAsyncResult, error: *mut *mut gffi::GError) -> gffi::gboolean {
+unsafe extern "C" fn mount_finish(
+    _m: *mut gio::GMount,
+    res: *mut gio::GAsyncResult,
+    error: *mut *mut gffi::GError,
+) -> gffi::gboolean {
     unsafe { gio::g_task_propagate_boolean(res.cast(), error) }
 }
 
@@ -267,7 +284,11 @@ unsafe extern "C" fn volume_get_drive(_volume: *mut gio::GVolume) -> *mut gio::G
 unsafe extern "C" fn volume_get_mount(volume: *mut gio::GVolume) -> *mut gio::GMount {
     unsafe {
         let m = (*(volume as *mut FakeVolume)).mount;
-        if m.is_null() { null_mut() } else { gobject::g_object_ref(m.cast()).cast() }
+        if m.is_null() {
+            null_mut()
+        } else {
+            gobject::g_object_ref(m.cast()).cast()
+        }
     }
 }
 
@@ -282,11 +303,22 @@ unsafe extern "C" fn volume_can_eject(volume: *mut gio::GVolume) -> gffi::gboole
 unsafe extern "C" fn volume_get_identifier(volume: *mut gio::GVolume, kind: *const c_char) -> *mut c_char {
     unsafe {
         let v = volume as *mut FakeVolume;
-        if !kind.is_null() && CStr::from_ptr(kind) == c"unix-device" { gffi::g_strdup((*v).device) } else { null_mut() }
+        if !kind.is_null() && CStr::from_ptr(kind) == c"unix-device" {
+            gffi::g_strdup((*v).device)
+        } else {
+            null_mut()
+        }
     }
 }
 
-unsafe fn mount_new(name: *const c_char, path: *const c_char, icon: *const c_char, can_unmount: bool, can_eject: bool, volume: *mut FakeVolume) -> *mut FakeMount {
+unsafe fn mount_new(
+    name: *const c_char,
+    path: *const c_char,
+    icon: *const c_char,
+    can_unmount: bool,
+    can_eject: bool,
+    volume: *mut FakeVolume,
+) -> *mut FakeMount {
     unsafe {
         let m = gobject::g_object_new(types().0, null()) as *mut FakeMount;
         (*m).name = gffi::g_strdup(name);
@@ -320,7 +352,11 @@ unsafe extern "C" fn volume_mount(
     }
 }
 
-unsafe extern "C" fn volume_mount_finish(_v: *mut gio::GVolume, res: *mut gio::GAsyncResult, error: *mut *mut gffi::GError) -> gffi::gboolean {
+unsafe extern "C" fn volume_mount_finish(
+    _v: *mut gio::GVolume,
+    res: *mut gio::GAsyncResult,
+    error: *mut *mut gffi::GError,
+) -> gffi::gboolean {
     unsafe { gio::g_task_propagate_boolean(res.cast(), error) }
 }
 
@@ -381,7 +417,11 @@ fn types() -> (usize, usize, usize) {
             None,
             0,
         );
-        let info = gobject::GInterfaceInfo { interface_init: Some(mount_iface_init), interface_finalize: None, interface_data: null_mut() };
+        let info = gobject::GInterfaceInfo {
+            interface_init: Some(mount_iface_init),
+            interface_finalize: None,
+            interface_data: null_mut(),
+        };
         gobject::g_type_add_interface_static(mount, gio::g_mount_get_type(), &info);
         let volume = gobject::g_type_register_static_simple(
             gobject::g_object_get_type(),
@@ -392,7 +432,11 @@ fn types() -> (usize, usize, usize) {
             None,
             0,
         );
-        let info = gobject::GInterfaceInfo { interface_init: Some(volume_iface_init), interface_finalize: None, interface_data: null_mut() };
+        let info = gobject::GInterfaceInfo {
+            interface_init: Some(volume_iface_init),
+            interface_finalize: None,
+            interface_data: null_mut(),
+        };
         gobject::g_type_add_interface_static(volume, gio::g_volume_get_type(), &info);
         let monitor = gobject::g_type_register_static_simple(
             gio::g_volume_monitor_get_type(),
@@ -426,7 +470,14 @@ pub fn install() {
 }
 
 /// A mounted disk (with a volume when volume_device is given)
-pub fn disk_add_mount(name: &str, path: Option<&str>, icon: &str, can_unmount: bool, can_eject: bool, volume_device: Option<&str>) -> *mut FakeMount {
+pub fn disk_add_mount(
+    name: &str,
+    path: Option<&str>,
+    icon: &str,
+    can_unmount: bool,
+    can_eject: bool,
+    volume_device: Option<&str>,
+) -> *mut FakeMount {
     unsafe {
         fake_monitor_get();
         let mut v: *mut FakeVolume = null_mut();
@@ -441,7 +492,14 @@ pub fn disk_add_mount(name: &str, path: Option<&str>, icon: &str, can_unmount: b
             STATE.with_borrow_mut(|s| s.volumes.push(v));
         }
         let (n, p, i) = (cstr(name), path.map(cstr), cstr(icon));
-        let m = mount_new(n.as_ptr(), p.as_ref().map_or(null(), |p: &CString| p.as_ptr()), i.as_ptr(), can_unmount, can_eject, v);
+        let m = mount_new(
+            n.as_ptr(),
+            p.as_ref().map_or(null(), |p: &CString| p.as_ptr()),
+            i.as_ptr(),
+            can_unmount,
+            can_eject,
+            v,
+        );
         if !v.is_null() {
             (*v).mount = m;
         }
@@ -450,7 +508,15 @@ pub fn disk_add_mount(name: &str, path: Option<&str>, icon: &str, can_unmount: b
 }
 
 /// A disk not mounted that mounts at mount_path
-pub fn disk_add_volume(name: &str, uuid: Option<&str>, device: Option<&str>, icon: &str, mount_path: Option<&str>, can_mount: bool, can_eject: bool) -> *mut FakeVolume {
+pub fn disk_add_volume(
+    name: &str,
+    uuid: Option<&str>,
+    device: Option<&str>,
+    icon: &str,
+    mount_path: Option<&str>,
+    can_mount: bool,
+    can_eject: bool,
+) -> *mut FakeVolume {
     unsafe {
         fake_monitor_get();
         let v = gobject::g_object_new(types().1, null()) as *mut FakeVolume;

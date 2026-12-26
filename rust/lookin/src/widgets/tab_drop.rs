@@ -51,9 +51,9 @@ struct TabDrop {
     on_done: Option<DoneFn>,
     accept: RefCell<Option<AcceptFn>>,
     swap: RefCell<Option<SwapFn>>,
-    pages_untargetable: Cell<bool>,                // while a tab drag is over nb
+    pages_untargetable: Cell<bool>,                         // while a tab drag is over nb
     dest: RefCell<Option<glib::WeakRef<gtk4::DropTarget>>>, // while a tab drag is over nb
-    x: Cell<f64>,                                  // last pointer position over nb
+    x: Cell<f64>,                                           // last pointer position over nb
     y: Cell<f64>,
     poll: RefCell<Option<SourceId>>, // refreshes the highlight when Shift changes
     shift: Cell<bool>,               // Shift state at the last refresh
@@ -147,7 +147,8 @@ fn indicator_for(nb: &Widget) -> Option<(gtk4::Overlay, Rc<Indicator>)> {
     widget.set_can_focus(false);
     widget.set_visible(false);
     overlay.add_overlay(&widget);
-    let ind = Rc::new(Indicator { widget, label, rect: Cell::new(PaneRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) });
+    let ind =
+        Rc::new(Indicator { widget, label, rect: Cell::new(PaneRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) });
     set_data_ptr(&overlay, INDICATOR_KEY, ind.widget.as_ptr().cast());
     set_rust_data(&overlay, INDICATOR, ind.clone());
     let weak = Rc::downgrade(&ind);
@@ -233,15 +234,23 @@ fn tab_bar_index(nb: &Notebook, child: &Widget, x: f64) -> (c_int, PaneRect) {
         };
         if i >= first && x < r.x + r.width / 2.0 {
             index = i;
-            bar = Some(PaneRect { x: r.x - 6.0 - INSERT_BAR_WIDTH / 2.0, y: r.y, width: INSERT_BAR_WIDTH,
-                                  height: r.height });
+            bar = Some(PaneRect {
+                x: r.x - 6.0 - INSERT_BAR_WIDTH / 2.0,
+                y: r.y,
+                width: INSERT_BAR_WIDTH,
+                height: r.height,
+            });
             break;
         }
         last = Some(r);
     }
     let bar = bar.unwrap_or(match last {
-        Some(l) => PaneRect { x: l.x + l.width + 6.0 - INSERT_BAR_WIDTH / 2.0, y: l.y, width: INSERT_BAR_WIDTH,
-                              height: l.height },
+        Some(l) => PaneRect {
+            x: l.x + l.width + 6.0 - INSERT_BAR_WIDTH / 2.0,
+            y: l.y,
+            width: INSERT_BAR_WIDTH,
+            height: l.height,
+        },
         None => PaneRect { x: 0.0, y: 0.0, width: INSERT_BAR_WIDTH, height: 24.0 },
     });
     // The dragged page leaves its slot first when it is moved within nb
@@ -497,18 +506,18 @@ fn on_dropped(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, value: &glib::Value, x:
 // find_target() and apply_drop() as above.
 
 struct InternalDrag {
-    td: Weak<TabDrop>,                 // the notebook the tab is dragged from
-    child: RefCell<Option<Widget>>,    // the pressed page
+    td: Weak<TabDrop>,              // the notebook the tab is dragged from
+    child: RefCell<Option<Widget>>, // the pressed page
     start_x: Cell<f64>,
     start_y: Cell<f64>,
-    last_x: Cell<f64>,                 // pointer, in td.nb coordinates
+    last_x: Cell<f64>, // pointer, in td.nb coordinates
     last_y: Cell<f64>,
     dragging: Cell<bool>,
-    over: RefCell<Option<Notebook>>,   // notebook under the pointer
-    over_x: Cell<f64>,                 // pointer, in `over` coordinates
+    over: RefCell<Option<Notebook>>, // notebook under the pointer
+    over_x: Cell<f64>,               // pointer, in `over` coordinates
     over_y: Cell<f64>,
-    shift: Cell<bool>,                 // Shift state at the last refresh
-    poll: RefCell<Option<SourceId>>,   // refreshes the highlight when Shift changes
+    shift: Cell<bool>,                          // Shift state at the last refresh
+    poll: RefCell<Option<SourceId>>,            // refreshes the highlight when Shift changes
     saved_cursor: RefCell<Option<gdk::Cursor>>, // cursor of the window before the drag
 }
 

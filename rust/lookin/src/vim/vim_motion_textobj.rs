@@ -2,13 +2,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{unichar_isalnum, unichar_isalpha};
-use super::vim_motion::{cls_at, find_partner, first_nonblank, is_blank, line_end, on_newline, sentence, sentence_starts_at};
+use super::vim_motion::{
+    cls_at, find_partner, first_nonblank, is_blank, line_end, on_newline, sentence, sentence_starts_at,
+};
 use super::vim_text::{push_char, It};
+use crate::glib::{unichar_isalnum, unichar_isalpha};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::ffi::c_int;
-
 
 fn has_selection(start: &It, end: &It) -> bool {
     start < end
@@ -266,7 +267,15 @@ fn line_blank_before(it: &It) -> bool {
     true
 }
 
-fn textobj_block(open_c: u32, close_c: u32, around: bool, mut count: c_int, start: &mut It, end: &mut It, linewise: &mut bool) -> bool {
+fn textobj_block(
+    open_c: u32,
+    close_c: u32,
+    around: bool,
+    mut count: c_int,
+    start: &mut It,
+    end: &mut It,
+    linewise: &mut bool,
+) -> bool {
     let visual = has_selection(start, end);
     let cursor = *start;
     for _ in 0..50 {

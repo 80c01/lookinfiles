@@ -8,9 +8,11 @@ use crate::core::app_types::App;
 use crate::gettext::{ctr, tr};
 use crate::glib::{self as g, strip};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
-use crate::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_find,
-                                     layout_store_load, layout_store_load_default, layout_store_presets,
-                                     layout_store_put, layout_store_remove, layout_store_save, SavedLayout};
+use crate::workspace::layout_store::{
+    layout_store_builtin_default, layout_store_default_path, layout_store_find, layout_store_load,
+    layout_store_load_default, layout_store_presets, layout_store_put, layout_store_remove, layout_store_save,
+    SavedLayout,
+};
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -104,9 +106,11 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int
     dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     margins(&bx);
-    // TRANSLATORS: %s is the name of the default layout ("Default")
-    let prompt = g::printf_strs(&tr("Save the panels of this workspace as (“%s” for new workspaces):"),
-                                &[default_name_shown().as_bytes()]);
+    let prompt = g::printf_strs(
+        // TRANSLATORS: %s is the name of the default layout ("Default")
+        &tr("Save the panels of this workspace as (“%s” for new workspaces):"),
+        &[default_name_shown().as_bytes()],
+    );
     let label = gtk4::Label::new(Some(&text(&prompt)));
     label.set_xalign(0.0);
     label.set_wrap(true);
@@ -281,8 +285,11 @@ pub fn layouts_show_dialog(app: App) {
         return;
     }
     let path = layout_store_default_path();
-    let d = Rc::new(RefCell::new(LayoutsDialog { def: layout_store_load_default(&path), layouts: layout_store_load(&path),
-                                                 presets: Vec::new() }));
+    let d = Rc::new(RefCell::new(LayoutsDialog {
+        def: layout_store_load_default(&path),
+        layouts: layout_store_load(&path),
+        presets: Vec::new(),
+    }));
 
     let dlg = AppDialog::new(Some(&tr_text("Workspace Layouts")), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Delete"), RESPONSE_DELETE).add_css_class("destructive-action");
@@ -314,11 +321,21 @@ pub fn layouts_show_dialog(app: App) {
     bx.append(&scroll);
     dlg.content_area().append(&bx);
 
-    let selected_id = list.connect_row_selected(glib::clone!(#[weak] dlg, #[strong] d, move |_, row| {
-        update_buttons(&dlg, &d.borrow(), row.map_or(-1, |r| r.index()));
-    }));
+    let selected_id = list.connect_row_selected(glib::clone!(
+        #[weak]
+        dlg,
+        #[strong]
+        d,
+        move |_, row| {
+            update_buttons(&dlg, &d.borrow(), row.map_or(-1, |r| r.index()));
+        }
+    ));
     // Double click or Enter on a row applies it; a single click only selects it
-    list.connect_row_activated(glib::clone!(#[weak] dlg, move |_, _| dlg.response(APP_RESPONSE_OK)));
+    list.connect_row_activated(glib::clone!(
+        #[weak]
+        dlg,
+        move |_, _| dlg.response(APP_RESPONSE_OK)
+    ));
     fill_list(&list, &d, 0);
 
     let mut to_apply: Option<SavedLayout> = None;

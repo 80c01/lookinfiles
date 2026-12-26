@@ -5,7 +5,8 @@ use lookin::tasks::task_choice::{task_choice_load, task_choice_save};
 use lookin::tasks::task_def::{task_def_equal, TaskDef};
 use std::collections::HashMap;
 
-pub const SUITE: Suite = Suite { name: "task_choice", display: false, cases: &[("round_trip", round_trip)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "task_choice", display: false, cases: &[("round_trip", round_trip)], ..Suite::BASE };
 
 fn lookup<'a>(t: &'a HashMap<Vec<u8>, TaskDef>, key: &str) -> Option<&'a TaskDef> {
     t.get(key.as_bytes())
@@ -17,7 +18,10 @@ fn round_trip() {
 
     let mut chosen = task_choice_load(&path); // missing: empty
     assert_eq!(chosen.len(), 0);
-    chosen.insert(b"/home/u/proj".to_vec(), TaskDef::new(b"make -j8 test", &["make", "-j8", "test; with = signs"], b"/home/u/proj"));
+    chosen.insert(
+        b"/home/u/proj".to_vec(),
+        TaskDef::new(b"make -j8 test", &["make", "-j8", "test; with = signs"], b"/home/u/proj"),
+    );
     let mut own = TaskDef::new(b"fast tests", &["sh", "-c", "./run.sh --fast"], b"/home/u/web/tests");
     own.env = vec![c"CC=clang".into(), c"V=1".into()];
     chosen.insert(b"/home/u/web".to_vec(), own.clone());

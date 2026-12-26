@@ -29,16 +29,18 @@ fn web_engine_available() -> lookin::glib::Gboolean {
     // SAFETY: no argument
     unsafe { web_engine::web_engine_available() }
 }
-#[cfg(have_webkit)]
-use web_engine::{web_engine_can_go_forward, web_engine_go_back, web_engine_go_forward, web_engine_progress,
-                 web_engine_reload, web_engine_stop, web_engine_title};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;
+#[cfg(have_webkit)]
+use web_engine::{
+    web_engine_can_go_forward, web_engine_go_back, web_engine_go_forward, web_engine_progress, web_engine_reload,
+    web_engine_stop, web_engine_title,
+};
 
 #[cfg(have_webkit)]
-const CASES: &[(&str, fn())] = &[("found", found), ("missing", missing), ("not_module", not_module), ("abi", abi),
-                                 ("no_table", no_table)];
+const CASES: &[(&str, fn())] =
+    &[("found", found), ("missing", missing), ("not_module", not_module), ("abi", abi), ("no_table", no_table)];
 #[cfg(not(have_webkit))]
 const CASES: &[(&str, fn())] = &[("none", none)];
 
@@ -65,8 +67,14 @@ unsafe extern "C" fn on_notice(data: *mut c_void, message: *const c_char) {
     NOTICES.with_borrow_mut(|n| n.push_str(&format!("{} {};", d.unwrap_or(""), m.unwrap_or(""))));
 }
 
-static CBS: Callbacks =
-    Callbacks { changed: None, create: None, ready_to_show: None, close: None, external: None, notice: Some(on_notice) };
+static CBS: Callbacks = Callbacks {
+    changed: None,
+    create: None,
+    ready_to_show: None,
+    close: None,
+    external: None,
+    notice: Some(on_notice),
+};
 
 type W = *mut g::GtkWidget;
 
@@ -109,7 +117,11 @@ mod engine {
         // SAFETY: the stand-in view's string, if any
         unsafe {
             let s: *mut glib::GString = gobject::g_object_get_data(view.cast(), c"calls".as_ptr()).cast();
-            if s.is_null() { "(none)".to_string() } else { borrowed((*s).str).unwrap_or("").to_string() }
+            if s.is_null() {
+                "(none)".to_string()
+            } else {
+                borrowed((*s).str).unwrap_or("").to_string()
+            }
         }
     }
 
@@ -257,10 +269,22 @@ fn in_subprocess(body: fn(), stderr_pattern: &std::ffi::CStr) {
         }
         glib::g_test_trap_subprocess(std::ptr::null(), 60 * 1_000_000, glib::G_TEST_SUBPROCESS_DEFAULT);
         // g_test_trap_assert_passed(), g_test_trap_assert_stderr() (gtestutils.h)
-        glib::g_test_trap_assertions(c"lookin".as_ptr(), c"web_engine.rs".as_ptr(), line!() as i32,
-                                     c"in_subprocess".as_ptr(), 0, std::ptr::null());
-        glib::g_test_trap_assertions(c"lookin".as_ptr(), c"web_engine.rs".as_ptr(), line!() as i32,
-                                     c"in_subprocess".as_ptr(), 4, stderr_pattern.as_ptr());
+        glib::g_test_trap_assertions(
+            c"lookin".as_ptr(),
+            c"web_engine.rs".as_ptr(),
+            line!() as i32,
+            c"in_subprocess".as_ptr(),
+            0,
+            std::ptr::null(),
+        );
+        glib::g_test_trap_assertions(
+            c"lookin".as_ptr(),
+            c"web_engine.rs".as_ptr(),
+            line!() as i32,
+            c"in_subprocess".as_ptr(),
+            4,
+            stderr_pattern.as_ptr(),
+        );
     }
 }
 
@@ -282,14 +306,18 @@ fn not_module() {
 
 #[cfg(have_webkit)]
 fn abi() {
-    in_subprocess(engine::abi_body,
-                  c"lookinfiles: browser tabs: cannot use /*/abi/lookinfiles-webkit.so: another version of the module\n");
+    in_subprocess(
+        engine::abi_body,
+        c"lookinfiles: browser tabs: cannot use /*/abi/lookinfiles-webkit.so: another version of the module\n",
+    );
 }
 
 #[cfg(have_webkit)]
 fn no_table() {
-    in_subprocess(engine::no_table_body,
-                  c"lookinfiles: browser tabs: cannot use /*/none/lookinfiles-webkit.so: another version of the module\n");
+    in_subprocess(
+        engine::no_table_body,
+        c"lookinfiles: browser tabs: cannot use /*/none/lookinfiles-webkit.so: another version of the module\n",
+    );
 }
 
 #[cfg(not(have_webkit))]

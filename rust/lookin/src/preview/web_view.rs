@@ -149,8 +149,11 @@ impl WebView {
         // SAFETY: related an engine's view or NULL; the table is static; the
         // data is a number, only given back to the callbacks; a new widget
         WebView(unsafe {
-            from_glib_none(engine::web_engine_new(related.map_or(null_mut(), WebView::ptr),
-                                                  (&CALLBACKS as *const Callbacks).cast(), data))
+            from_glib_none(engine::web_engine_new(
+                related.map_or(null_mut(), WebView::ptr),
+                (&CALLBACKS as *const Callbacks).cast(),
+                data,
+            ))
         })
     }
 

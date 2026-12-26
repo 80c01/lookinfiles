@@ -8,14 +8,18 @@
 
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::gui::{child, children, click, controller, emit, find, first, focus as focus_of, focus_in, has_class, key_to,
-                          label_text, to, visible, window};
+use crate::support::gui::{
+    child, children, click, controller, emit, find, first, focus as focus_of, focus_in, has_class, key_to, label_text,
+    to, visible, window,
+};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{Label, Orientation, SearchEntry, Widget, Window};
 use lookin::chrome::help::{create_help_panel, toggle_help_panel};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use std::cell::Cell;

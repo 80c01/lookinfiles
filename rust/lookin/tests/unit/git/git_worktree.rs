@@ -102,7 +102,12 @@ fn unref(changes: Changes) {
     drop(changes);
 }
 
-fn read_changes(fx: &Fixture, max: c_uint, cancel: Option<&gtk4::gio::Cancellable>, more: Option<&mut bool>) -> Changes {
+fn read_changes(
+    fx: &Fixture,
+    max: c_uint,
+    cancel: Option<&gtk4::gio::Cancellable>,
+    more: Option<&mut bool>,
+) -> Changes {
     let r = fx.root();
     let read = git_read_changes(r.to_bytes(), max, cancel);
     if let Some(more) = more {

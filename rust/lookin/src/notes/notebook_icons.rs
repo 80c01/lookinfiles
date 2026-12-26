@@ -9,11 +9,28 @@ pub const BOOKMARK_FOLDER_ICON_DEFAULT: &CStr = c"folder";
 
 /// NOTEBOOK_ICONS: the icons offered
 pub static NOTEBOOK_ICONS: [&CStr; 22] = [
-    c"notebook", c"folder-documents", c"emoji-objects", c"applications-science", c"starred",
-    c"applications-engineering", c"applications-graphics", c"applications-games", c"emoji-travel",
-    c"document-edit", c"folder", c"emoji-flags", c"emoji-food", c"system-lock-screen",
-    c"emoji-nature", c"emoji-people", c"emoji-activities", c"emoji-symbols", c"x-office-calendar",
-    c"folder-music", c"folder-pictures", c"weather-clear",
+    c"notebook",
+    c"folder-documents",
+    c"emoji-objects",
+    c"applications-science",
+    c"starred",
+    c"applications-engineering",
+    c"applications-graphics",
+    c"applications-games",
+    c"emoji-travel",
+    c"document-edit",
+    c"folder",
+    c"emoji-flags",
+    c"emoji-food",
+    c"system-lock-screen",
+    c"emoji-nature",
+    c"emoji-people",
+    c"emoji-activities",
+    c"emoji-symbols",
+    c"x-office-calendar",
+    c"folder-music",
+    c"folder-pictures",
+    c"weather-clear",
 ];
 
 const NOTEBOOK_DEFAULT: &CStr = c"notebook";
@@ -21,11 +38,24 @@ const FOLDER_DEFAULT: &CStr = c"folder";
 
 /// Emoji presets of older versions -> icon
 const LEGACY: [(&str, &CStr); 18] = [
-    ("📓", c"notebook"), ("💼", c"folder-documents"), ("💡", c"emoji-objects"), ("📚", c"folder-documents"),
-    ("🔬", c"applications-science"), ("🎯", c"starred"), ("🛠", c"applications-engineering"),
-    ("🎨", c"applications-graphics"), ("⭐", c"starred"), ("🚀", c"emoji-travel"), ("📝", c"document-edit"),
-    ("📁", c"folder"), ("🏷️", c"emoji-flags"), ("☕", c"emoji-food"), ("🔒", c"system-lock-screen"),
-    ("🌍", c"emoji-nature"), ("❤️", c"emoji-people"), ("📅", c"x-office-calendar"),
+    ("📓", c"notebook"),
+    ("💼", c"folder-documents"),
+    ("💡", c"emoji-objects"),
+    ("📚", c"folder-documents"),
+    ("🔬", c"applications-science"),
+    ("🎯", c"starred"),
+    ("🛠", c"applications-engineering"),
+    ("🎨", c"applications-graphics"),
+    ("⭐", c"starred"),
+    ("🚀", c"emoji-travel"),
+    ("📝", c"document-edit"),
+    ("📁", c"folder"),
+    ("🏷️", c"emoji-flags"),
+    ("☕", c"emoji-food"),
+    ("🔒", c"system-lock-screen"),
+    ("🌍", c"emoji-nature"),
+    ("❤️", c"emoji-people"),
+    ("📅", c"x-office-calendar"),
 ];
 
 /// stored as one of NOTEBOOK_ICONS (its static string), or None

@@ -22,7 +22,9 @@ use lookin::editor::editor::editor_set_open_hook;
 use lookin::theme::fonts::{fonts_family, fonts_size, FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{
+    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};

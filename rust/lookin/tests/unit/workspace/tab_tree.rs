@@ -6,10 +6,15 @@ use lookin::workspace::tab_tree::*;
 pub const SUITE: Suite = Suite {
     name: "tab_tree",
     display: false,
-    cases: &[("round_trip", round_trip), ("fields", fields), ("build", build), ("invalid", invalid), ("counts", counts)],
+    cases: &[
+        ("round_trip", round_trip),
+        ("fields", fields),
+        ("build", build),
+        ("invalid", invalid),
+        ("counts", counts),
+    ],
     ..Suite::BASE
 };
-
 
 fn parse(text: &str) -> Option<TabTreeNode> {
     tab_tree_parse(text.as_bytes())
@@ -76,8 +81,21 @@ fn build() {
 
 fn invalid() {
     let bad = [
-        "", "[]", "[", "[0,]", "[,0]", "[a]", "[0]x", "H:0.5([0])", "H:([0],[1])", "X:0.5([0],[1])", "H:0.5([0],[1]",
-        "[99999999999]", "T", "[tt]", "[t1]",
+        "",
+        "[]",
+        "[",
+        "[0,]",
+        "[,0]",
+        "[a]",
+        "[0]x",
+        "H:0.5([0])",
+        "H:([0],[1])",
+        "X:0.5([0],[1])",
+        "H:0.5([0],[1]",
+        "[99999999999]",
+        "T",
+        "[tt]",
+        "[t1]",
     ];
     for text in bad {
         assert!(parse(text).is_none(), "{text}");

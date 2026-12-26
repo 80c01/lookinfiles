@@ -4,7 +4,9 @@ use crate::support::preview_doc::DocRead;
 use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::formats::text_outline::TextOutline;
-use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1};
+use lookin::preview::preview_doc::{
+    OwnedDoc, OwnedFold, PreviewFold, PreviewFoldPoint, FOLD_OPEN, STYLE_KEY, STYLE_OUTLINE1,
+};
 
 pub const SUITE: Suite = Suite {
     name: "text_outline",

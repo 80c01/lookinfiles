@@ -23,8 +23,8 @@ fn terminal_type() -> gtk4::glib::ffi::GType {
     return unsafe { vte_terminal_get_type() };
     #[cfg(have_builtin_term)]
     {
-        use gtk4::prelude::*;
         use gtk4::glib::translate::IntoGlib;
+        use gtk4::prelude::*;
         lookin::terminal::term_widget::Terminal::static_type().into_glib()
     }
 }

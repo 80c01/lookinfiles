@@ -3,7 +3,8 @@
 use crate::support::Suite;
 use lookin::core::memory_trim::{count, set_delay_ms, soon};
 
-pub const SUITE: Suite = Suite { name: "memory_trim", display: false, cases: &[("debounced", debounced)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "memory_trim", display: false, cases: &[("debounced", debounced)], ..Suite::BASE };
 
 /// Run the main loop for ms milliseconds
 fn run_for(ms: u64) {

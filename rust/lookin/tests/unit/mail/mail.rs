@@ -11,8 +11,8 @@ use lookin::core::file_types::{file_kind_detect, file_kind_from_name, file_kind_
 use lookin::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBox, MailBoxEntry};
 use lookin::mail::mail_dir::{mail_dir_kind, mail_dir_preview};
 use lookin::mail::mail_message::{
-    mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header, mail_message_parse,
-    mail_parse_date, mail_part_text, mail_to_utf8,
+    mail_decode_header, mail_message_attachments, mail_message_body, mail_message_find_cid, mail_message_header,
+    mail_message_parse, mail_parse_date, mail_part_text, mail_to_utf8,
 };
 use lookin::mail::mail_msg::{mail_msg_decompress_rtf, mail_msg_read};
 use lookin::mail::mail_store::mail_store_preview;
@@ -99,7 +99,10 @@ fn data_of(p: &MailPart) -> &[u8] {
 }
 
 fn encoded_words() {
-    assert_eq!(decode(b"=?UTF-8?B?QW5uIE3DvGxsZXI=?= <ann@example.org>").as_deref(), Some("Ann Müller <ann@example.org>"));
+    assert_eq!(
+        decode(b"=?UTF-8?B?QW5uIE3DvGxsZXI=?= <ann@example.org>").as_deref(),
+        Some("Ann Müller <ann@example.org>")
+    );
     // Adjacent encoded words: the space between them is dropped
     assert_eq!(decode(b"=?UTF-8?Q?R=C3=A9union_de?= =?UTF-8?Q?_lundi?= ok").as_deref(), Some("Réunion de lundi ok"));
     assert_eq!(decode(b"=?iso-8859-1*fr?q?Fran=E7ois?=").as_deref(), Some("François"));
@@ -522,7 +525,10 @@ fn mail_dirs() {
     assert!(t.find("First") < t.find("Second"));
     drop(doc);
     // Messages in cur/ have no extension: detected by content
-    assert_eq!(file_kind_of_path(b"tests/fixtures/mail/Maildir/new/1793200000.M3P1.host", b"1793200000.M3P1.host"), FILE_KIND_MAIL);
+    assert_eq!(
+        file_kind_of_path(b"tests/fixtures/mail/Maildir/new/1793200000.M3P1.host", b"1793200000.M3P1.host"),
+        FILE_KIND_MAIL
+    );
 }
 
 // --- Outlook .msg ---
@@ -597,8 +603,9 @@ fn decompress(data: &[u8]) -> Option<Vec<u8>> {
 fn msg_rtf() {
     // The compressed example of MS-OXRTFCP
     const LZFU: [u8; 49] = [
-        0x2d, 0x00, 0x00, 0x00, 0x2b, 0x00, 0x00, 0x00, 0x4c, 0x5a, 0x46, 0x75, 0xf1, 0xc5, 0xc7, 0xa7, 0x03, 0x00, 0x0a, 0x00, 0x72, 0x63, 0x70, 0x67, 0x31,
-        0x32, 0x35, 0x42, 0x32, 0x0a, 0xf3, 0x20, 0x68, 0x65, 0x6c, 0x09, 0x00, 0x20, 0x62, 0x77, 0x05, 0xb0, 0x6c, 0x64, 0x7d, 0x0a, 0x80, 0x0f, 0xa0,
+        0x2d, 0x00, 0x00, 0x00, 0x2b, 0x00, 0x00, 0x00, 0x4c, 0x5a, 0x46, 0x75, 0xf1, 0xc5, 0xc7, 0xa7, 0x03, 0x00,
+        0x0a, 0x00, 0x72, 0x63, 0x70, 0x67, 0x31, 0x32, 0x35, 0x42, 0x32, 0x0a, 0xf3, 0x20, 0x68, 0x65, 0x6c, 0x09,
+        0x00, 0x20, 0x62, 0x77, 0x05, 0xb0, 0x6c, 0x64, 0x7d, 0x0a, 0x80, 0x0f, 0xa0,
     ];
     let r = decompress(&LZFU).unwrap();
     assert_eq!(r, b"{\\rtf1\\ansi\\ansicpg1252\\pard hello world}\r\n");

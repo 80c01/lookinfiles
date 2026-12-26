@@ -49,8 +49,15 @@ fn move_down(t: &IpynbTab, index: c_uint) {
 }
 
 /// An entry: its label, then its keys in a badge, as in the editor tab menu
-fn add_item(t: Tab, bx: &gtk4::Box, popover: &gtk4::Popover, index: c_uint, label: &str, keys: Option<&str>,
-            run: CellAction) {
+fn add_item(
+    t: Tab,
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    index: c_uint,
+    label: &str,
+    keys: Option<&str>,
+    run: CellAction,
+) {
     let button = gtk4::Button::new();
     button.set_widget_name("tab-context-btn");
     button.set_has_frame(false);
@@ -106,10 +113,10 @@ fn show_cell_menu(tab: &IpynbTab, index: c_uint, widget: &gtk4::Widget, x: f64, 
     bx.set_margin_top(4);
     bx.set_margin_bottom(4);
 
-    let pick = |one: std::ffi::CString, more: std::ffi::CString| {
-        if many { more } else { one }.to_string_lossy().into_owned()
-    };
-    let item = |label: &str, keys: Option<&str>, run: CellAction| add_item(t.clone(), &bx, &popover, index, label, keys, run);
+    let pick =
+        |one: std::ffi::CString, more: std::ffi::CString| if many { more } else { one }.to_string_lossy().into_owned();
+    let item =
+        |label: &str, keys: Option<&str>, run: CellAction| add_item(t.clone(), &bx, &popover, index, label, keys, run);
     item(&pick(tr("Run Cell"), tr("Run Cells")), Some("Ctrl+Enter"), run_cells);
     item(&tr("Run This Cell and the Ones Below").to_string_lossy(), None, ipynb_run_from);
     add_separator(&bx);

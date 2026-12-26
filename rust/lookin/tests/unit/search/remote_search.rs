@@ -3,7 +3,8 @@
 use crate::support::Suite;
 use lookin::search::deep_query::TextSearchOptions;
 use lookin::search::remote_search::{
-    remote_search_grep_command, remote_search_list_command, remote_search_parse_lines, remote_search_parse_list, TextSearchStats,
+    remote_search_grep_command, remote_search_list_command, remote_search_parse_lines, remote_search_parse_list,
+    TextSearchStats,
 };
 use lookin::search::text_search::TextMatch;
 
@@ -39,13 +40,25 @@ fn list() {
 }
 
 /// grep -nH --null: path NUL line ':' text
-const LINES: &[u8] = b"./src/a.c\x003:int Foo = foo();\nsrc/a.c\x0010:food\nnotes.txt\x001:foo\nb.c\x002:x foo\nb.c\x007:cut sho";
+const LINES: &[u8] =
+    b"./src/a.c\x003:int Foo = foo();\nsrc/a.c\x0010:food\nnotes.txt\x001:foo\nb.c\x002:x foo\nb.c\x007:cut sho";
 
-fn parse_lines(query: &str, opts: &TextSearchOptions, keep: bool, stats: Option<&mut TextSearchStats>) -> Vec<TextMatch> {
+fn parse_lines(
+    query: &str,
+    opts: &TextSearchOptions,
+    keep: bool,
+    stats: Option<&mut TextSearchStats>,
+) -> Vec<TextMatch> {
     let mut unused = TextSearchStats::default();
     let mut k = keep_no_txt;
-    remote_search_parse_lines(b"/r", LINES, query.as_bytes(), opts, if keep { Some(&mut k) } else { None },
-                              stats.unwrap_or(&mut unused))
+    remote_search_parse_lines(
+        b"/r",
+        LINES,
+        query.as_bytes(),
+        opts,
+        if keep { Some(&mut k) } else { None },
+        stats.unwrap_or(&mut unused),
+    )
 }
 
 fn lines() {

@@ -16,7 +16,8 @@ use lookin::canvas::canvas_preview::canvas_preview_show;
 use lookin::core::app_types::App;
 use std::path::{Path, PathBuf};
 
-pub const SUITE: Suite = Suite { name: "canvas_preview", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "canvas_preview", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");

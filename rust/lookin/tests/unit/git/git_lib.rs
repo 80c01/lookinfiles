@@ -2,13 +2,20 @@
 //! git's default date format.
 
 use crate::support::{tmp_dir, Suite};
-use lookin::git::git_lib::{git_lib_diff_patch, git_lib_object_short_id, git_lib_patch_text, git_lib_repo, git_lib_signature_date};
+use lookin::git::git_lib::{
+    git_lib_diff_patch, git_lib_object_short_id, git_lib_patch_text, git_lib_repo, git_lib_signature_date,
+};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "git_lib",
     display: false,
-    cases: &[("patch_line", patch_line), ("signature_date", signature_date), ("repo", repo), ("diff_patch", diff_patch)],
+    cases: &[
+        ("patch_line", patch_line),
+        ("signature_date", signature_date),
+        ("repo", repo),
+        ("diff_patch", diff_patch),
+    ],
     ..Suite::BASE
 };
 
@@ -35,7 +42,12 @@ fn patch_line() {
     let mut out = Vec::new();
     let out = &mut out;
     // Empty on both sides: no "---" / "+++", up to the first empty row
-    print(out, &delta, GIT_DIFF_LINE_FILE_HDR, "diff --git a/e b/e\nnew file mode 100644\n--- /dev/null\n+++ b/e\n+++x\n\nafter\n");
+    print(
+        out,
+        &delta,
+        GIT_DIFF_LINE_FILE_HDR,
+        "diff --git a/e b/e\nnew file mode 100644\n--- /dev/null\n+++ b/e\n+++x\n\nafter\n",
+    );
     delta.new_size = 3;
     print(out, &delta, GIT_DIFF_LINE_FILE_HDR, "--- a/f\n+++ b/f\n");
     print(out, &delta, GIT_DIFF_LINE_HUNK_HDR, "@@ -1 +1 @@ \t\r\n");

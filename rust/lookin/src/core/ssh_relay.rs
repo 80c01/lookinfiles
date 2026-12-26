@@ -107,7 +107,8 @@ struct State {
     server: Option<Running>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { program: None, ticket_ttl: None, ticket_seq: 0, tickets: Vec::new(), server: None });
+static STATE: Mutex<State> =
+    Mutex::new(State { program: None, ticket_ttl: None, ticket_seq: 0, tickets: Vec::new(), server: None });
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -342,7 +343,12 @@ fn relay_thread(events: Arc<EventQueue<Event>>, started: mpsc::Sender<Result<u16
                 return;
             }
         };
-        let server = Rc::new(Server { events: Arc::clone(&events), conns: RefCell::default(), live: Cell::new(0), next_id: Cell::new(1) });
+        let server = Rc::new(Server {
+            events: Arc::clone(&events),
+            conns: RefCell::default(),
+            live: Cell::new(0),
+            next_id: Cell::new(1),
+        });
         let accepting = Rc::clone(&server);
         service.connect_incoming(move |_, sock, _| {
             conn::accept(&accepting, sock);
@@ -377,7 +383,10 @@ pub fn ssh_relay_serve() -> Result<(), glib::Error> {
         }
         failed => {
             let _ = thread.join();
-            Err(failed.ok().and_then(Result::err).unwrap_or_else(|| glib::Error::new(gio::IOErrorEnum::Failed, "cannot use a main context")))
+            Err(failed
+                .ok()
+                .and_then(Result::err)
+                .unwrap_or_else(|| glib::Error::new(gio::IOErrorEnum::Failed, "cannot use a main context")))
         }
     }
 }

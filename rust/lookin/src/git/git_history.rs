@@ -68,7 +68,6 @@ fn row_ref(b: &glib::BoxedAnyObject) -> Ref<'_, CommitRow> {
     b.borrow::<CommitRow>()
 }
 
-
 /// What changes while the view lives
 struct State {
     /// filter words (git_log_words()), None: every commit
@@ -310,8 +309,10 @@ fn on_selection_changed(inner: &Rc<Inner>) {
     // this order
     let format = tr("[%s] %s  •  %s  (%s, %s)");
     let when = exact_date(ci);
-    let header = printf_strs(&format, &[ci.short_hash.to_bytes(), ci.subject.to_bytes(), ci.author.to_bytes(),
-                                        ci.date.to_bytes(), when.as_bytes()]);
+    let header = printf_strs(
+        &format,
+        &[ci.short_hash.to_bytes(), ci.subject.to_bytes(), ci.author.to_bytes(), ci.date.to_bytes(), when.as_bytes()],
+    );
     inner.header_label.set_text(&lossy(&header));
     drop(row);
 
@@ -591,7 +592,12 @@ fn copy_hash_key(app: App) -> &'static str {
 /// Ctrl+C (Notepad), y (Vim), M-w (Emacs) in the list: copy the hash of the
 /// selected commit. After the navigation keys (focus_route::attach_list()),
 /// which let these through.
-fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+fn on_list_copy_key(
+    inner: &Inner,
+    list: &gtk4::Widget,
+    keyval: gdk::Key,
+    state: gdk::ModifierType,
+) -> glib::Propagation {
     use gdk::ModifierType as M;
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     let key = keyval.to_lower();
@@ -609,8 +615,13 @@ fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state:
     glib::Propagation::Stop
 }
 
-fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, label: &str, hint: Option<&str>,
-             on_click: impl Fn() + 'static) {
+fn menu_item(
+    menu: &gtk4::Box,
+    popover: &gtk4::Popover,
+    label: &str,
+    hint: Option<&str>,
+    on_click: impl Fn() + 'static,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -624,10 +635,14 @@ fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, label: &str, hint: Optio
         row.append(&key);
     }
     btn.set_child(Some(&row));
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        on_click();
-        popover.popdown();
-    }));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            on_click();
+            popover.popdown();
+        }
+    ));
     menu.append(&btn);
 }
 
@@ -641,7 +656,8 @@ fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem
     inner.selection.set_selected(li.position());
     view.grab_focus();
 
-    let at = cell.compute_point(&view, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
+    let at =
+        cell.compute_point(&view, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
     let popover = gtk4::Popover::new();
     popover.set_parent(&view);
     popover.set_has_arrow(false);
@@ -651,8 +667,11 @@ fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
-                   (tr_text("Copy Short Hash"), None, Copy::ShortHash), (tr_text("Copy Message"), None, Copy::Message)];
+    let entries = [
+        (tr_text("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
+        (tr_text("Copy Short Hash"), None, Copy::ShortHash),
+        (tr_text("Copy Message"), None, Copy::Message),
+    ];
     for (label, hint, kind) in entries {
         let (commit, view) = (commit.clone(), view.clone());
         menu_item(&bx, &popover, &label, hint, move || copy_commit(app, &view, &row_ref(&commit), kind));
@@ -687,9 +706,13 @@ enum Field {
 }
 
 /// A column of the list from its factory's setup and bind
-fn add_factory_column(view: &gtk4::ColumnView, title: &str, setup: impl Fn(&gtk4::ListItem) + 'static,
-                      bind: impl Fn(&gtk4::ListItem) + 'static, unbind: Option<Box<dyn Fn(&gtk4::ListItem)>>)
-                      -> gtk4::ColumnViewColumn {
+fn add_factory_column(
+    view: &gtk4::ColumnView,
+    title: &str,
+    setup: impl Fn(&gtk4::ListItem) + 'static,
+    bind: impl Fn(&gtk4::ListItem) + 'static,
+    unbind: Option<Box<dyn Fn(&gtk4::ListItem)>>,
+) -> gtk4::ColumnViewColumn {
     let factory = gtk4::SignalListItemFactory::new();
     factory.connect_setup(move |_, obj| {
         if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
@@ -716,27 +739,35 @@ fn add_factory_column(view: &gtk4::ColumnView, title: &str, setup: impl Fn(&gtk4
 /// Column cells: a label showing one GitCommitInfo string field
 fn add_column(weak: &Weak<Inner>, view: &gtk4::ColumnView, title: &str, field: Field, css_class: &'static str) {
     let w = weak.clone();
-    let column = add_factory_column(view, title, move |li| {
-        let label = gtk4::Label::new(None);
-        label.set_xalign(0.0);
-        label.add_css_class(css_class);
-        attach_cell_menu(&w, label.upcast_ref(), li);
-        li.set_child(Some(&label));
-    }, move |li| {
-        let Some(label) = li.child().and_downcast::<gtk4::Label>() else { return };
-        let commit = commit_of(li.item());
-        let row = commit.as_ref().map(row_ref);
-        let info = row.as_ref().map(|r| &r.info);
-        label.set_text(&info.map_or_else(String::new, |ci| text(match field {
-            Field::ShortHash => &ci.short_hash,
-            Field::Author => &ci.author,
-            Field::Date => &ci.date,
-        })));
-        // The Date column: the full date in its tooltip
-        if field == Field::Date {
-            label.set_tooltip_text(info.map(exact_date).as_deref());
-        }
-    }, None);
+    let column = add_factory_column(
+        view,
+        title,
+        move |li| {
+            let label = gtk4::Label::new(None);
+            label.set_xalign(0.0);
+            label.add_css_class(css_class);
+            attach_cell_menu(&w, label.upcast_ref(), li);
+            li.set_child(Some(&label));
+        },
+        move |li| {
+            let Some(label) = li.child().and_downcast::<gtk4::Label>() else { return };
+            let commit = commit_of(li.item());
+            let row = commit.as_ref().map(row_ref);
+            let info = row.as_ref().map(|r| &r.info);
+            label.set_text(&info.map_or_else(String::new, |ci| {
+                text(match field {
+                    Field::ShortHash => &ci.short_hash,
+                    Field::Author => &ci.author,
+                    Field::Date => &ci.date,
+                })
+            }));
+            // The Date column: the full date in its tooltip
+            if field == Field::Date {
+                label.set_tooltip_text(info.map(exact_date).as_deref());
+            }
+        },
+        None,
+    );
     column.set_resizable(true);
     column.set_expand(false);
 }
@@ -744,33 +775,42 @@ fn add_column(weak: &Weak<Inner>, view: &gtk4::ColumnView, title: &str, field: F
 /// Message column: branch/tag pills followed by the commit subject
 fn add_message_column(weak: &Weak<Inner>, view: &gtk4::ColumnView) {
     let w = weak.clone();
-    let column = add_factory_column(view, &tr_text("Message"), move |li| {
-        let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        let refs = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        refs.set_valign(gtk4::Align::Center);
-        refs.set_visible(false);
-        bx.append(&refs);
-        let subject = gtk4::Label::new(None);
-        subject.set_xalign(0.0);
-        subject.set_ellipsize(pango::EllipsizeMode::End);
-        subject.set_hexpand(true);
-        subject.add_css_class("git-subject");
-        bx.append(&subject);
-        attach_cell_menu(&w, bx.upcast_ref(), li);
-        li.set_child(Some(&bx));
-    }, |li| {
-        let Some(bx) = li.child() else { return };
-        let (Some(refs), Some(subject)) = (bx.first_child().and_downcast::<gtk4::Box>(),
-                                           bx.last_child().and_downcast::<gtk4::Label>()) else { return };
-        let commit = commit_of(li.item());
-        let row = commit.as_ref().map(row_ref);
-        populate_refs_box(&refs, row.as_ref().map_or(&[][..], |r| &r.refs[..]), GIT_ROW_MAX_REFS);
-        subject.set_text(&row.as_ref().map_or_else(String::new, |r| text(&r.info.subject)));
-    }, Some(Box::new(|li: &gtk4::ListItem| {
-        if let Some(refs) = li.child().and_then(|bx| bx.first_child()).and_downcast::<gtk4::Box>() {
-            populate_refs_box(&refs, &[], 0);
-        }
-    })));
+    let column = add_factory_column(
+        view,
+        &tr_text("Message"),
+        move |li| {
+            let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            let refs = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+            refs.set_valign(gtk4::Align::Center);
+            refs.set_visible(false);
+            bx.append(&refs);
+            let subject = gtk4::Label::new(None);
+            subject.set_xalign(0.0);
+            subject.set_ellipsize(pango::EllipsizeMode::End);
+            subject.set_hexpand(true);
+            subject.add_css_class("git-subject");
+            bx.append(&subject);
+            attach_cell_menu(&w, bx.upcast_ref(), li);
+            li.set_child(Some(&bx));
+        },
+        |li| {
+            let Some(bx) = li.child() else { return };
+            let (Some(refs), Some(subject)) =
+                (bx.first_child().and_downcast::<gtk4::Box>(), bx.last_child().and_downcast::<gtk4::Label>())
+            else {
+                return;
+            };
+            let commit = commit_of(li.item());
+            let row = commit.as_ref().map(row_ref);
+            populate_refs_box(&refs, row.as_ref().map_or(&[][..], |r| &r.refs[..]), GIT_ROW_MAX_REFS);
+            subject.set_text(&row.as_ref().map_or_else(String::new, |r| text(&r.info.subject)));
+        },
+        Some(Box::new(|li: &gtk4::ListItem| {
+            if let Some(refs) = li.child().and_then(|bx| bx.first_child()).and_downcast::<gtk4::Box>() {
+                populate_refs_box(&refs, &[], 0);
+            }
+        })),
+    );
     column.set_resizable(true);
     column.set_expand(true);
 }
@@ -873,7 +913,9 @@ pub fn git_history_new(app: App) -> GitHistory {
 
     // TRANSLATORS: button of the History view; a toggles it
     let all_button = gtk4::ToggleButton::with_label(&tr_text("All Branches"));
-    all_button.set_tooltip_text(Some(&tr_text("The commits of every branch and tag, not only those of the current branch (a)")));
+    all_button.set_tooltip_text(Some(&tr_text(
+        "The commits of every branch and tag, not only those of the current branch (a)",
+    )));
     all_button.set_focus_on_click(false);
     all_button.set_valign(gtk4::Align::Center);
     list_head.append(&all_button);
@@ -881,7 +923,9 @@ pub fn git_history_new(app: App) -> GitHistory {
     let filter = gtk4::SearchEntry::new();
     filter.set_search_delay(250);
     filter.set_placeholder_text(Some(&tr_text("Filter the commits")));
-    filter.set_tooltip_text(Some(&tr_text("Only the commits whose message, author or hash hold every word, in the whole history")));
+    filter.set_tooltip_text(Some(&tr_text(
+        "Only the commits whose message, author or hash hold every word, in the whole history",
+    )));
     filter.set_width_chars(24);
     filter.set_margin_top(4);
     filter.set_margin_end(12);
@@ -955,9 +999,20 @@ pub fn git_history_new(app: App) -> GitHistory {
         graph_column,
         all_button: all_button.clone(),
         state: RefCell::new(State {
-            words: None, path: None, current_root: None, selected_hash: None, cancellable: None,
-            show_cancellable: None, log_stale: false, reading: false, reading_more: false, more: false,
-            wanted: GIT_LOG_PAGE, graph: None, graph_lanes: 0, all_branches: false,
+            words: None,
+            path: None,
+            current_root: None,
+            selected_hash: None,
+            cancellable: None,
+            show_cancellable: None,
+            log_stale: false,
+            reading: false,
+            reading_more: false,
+            more: false,
+            wanted: GIT_LOG_PAGE,
+            graph: None,
+            graph_lanes: 0,
+            all_branches: false,
         }),
     });
     let weak = Rc::downgrade(&inner);

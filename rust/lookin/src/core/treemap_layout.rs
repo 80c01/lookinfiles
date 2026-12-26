@@ -63,7 +63,13 @@ pub fn squarify(weights: &[f64], area: TreemapRect, out: &mut [TreemapRect]) {
             let cw = if r.h > 0.0 { sum / r.h } else { 0.0 };
             let mut y = r.y;
             for k in i..end {
-                let h = if k + 1 == end { r.y + r.h - y } else if cw > 0.0 { areas[k] / cw } else { 0.0 };
+                let h = if k + 1 == end {
+                    r.y + r.h - y
+                } else if cw > 0.0 {
+                    areas[k] / cw
+                } else {
+                    0.0
+                };
                 out[index[k]] = TreemapRect { x: r.x, y, w: cw, h };
                 y += h;
             }
@@ -74,7 +80,13 @@ pub fn squarify(weights: &[f64], area: TreemapRect, out: &mut [TreemapRect]) {
             let rh = if r.w > 0.0 { sum / r.w } else { 0.0 };
             let mut x = r.x;
             for k in i..end {
-                let w = if k + 1 == end { r.x + r.w - x } else if rh > 0.0 { areas[k] / rh } else { 0.0 };
+                let w = if k + 1 == end {
+                    r.x + r.w - x
+                } else if rh > 0.0 {
+                    areas[k] / rh
+                } else {
+                    0.0
+                };
                 out[index[k]] = TreemapRect { x, y: r.y, w, h: rh };
                 x += w;
             }

@@ -51,8 +51,15 @@ impl Session {
     }
 
     /// Add a workspace (an empty selection is none); the new one
-    pub fn add_workspace(&mut self, dir: &[u8], expanded: &[&[u8]], selected: Option<&[u8]>, show_hidden: Gboolean,
-                         sort_mode: c_int, tabs: &[&[u8]]) -> &mut SessionWorkspace {
+    pub fn add_workspace(
+        &mut self,
+        dir: &[u8],
+        expanded: &[&[u8]],
+        selected: Option<&[u8]>,
+        show_hidden: Gboolean,
+        sort_mode: c_int,
+        tabs: &[&[u8]],
+    ) -> &mut SessionWorkspace {
         self.workspaces.push(SessionWorkspace {
             dir: cstring(dir),
             expanded: cstrings(expanded),
@@ -103,8 +110,14 @@ pub fn session_load(path: &CStr) -> Option<Session> {
         let g = group.as_c_str();
         let Some(dir) = kf.string(g, c"dir").filter(|d| !d.is_empty()) else { continue };
         let selected = kf.string(g, c"selected");
-        let ws = s.add_workspace(&dir, &[], selected.as_deref(), kf.boolean(g, c"hidden").unwrap_or(false) as Gboolean,
-                                 kf.integer(g, c"sort").unwrap_or(0), &[]);
+        let ws = s.add_workspace(
+            &dir,
+            &[],
+            selected.as_deref(),
+            kf.boolean(g, c"hidden").unwrap_or(false) as Gboolean,
+            kf.integer(g, c"sort").unwrap_or(0),
+            &[],
+        );
         ws.expanded = get_list(&kf, g, c"expanded");
         ws.tabs = get_list(&kf, g, c"tabs");
         ws.view = kf.integer(g, c"view").unwrap_or(0);

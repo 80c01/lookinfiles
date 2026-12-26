@@ -30,7 +30,8 @@ pub struct Message {
 /// g_path_is_absolute(): "/..." (and on Windows "\\...", "C:\\..." or "C:/...")
 fn path_is_absolute(p: &[u8]) -> bool {
     let sep = |c: Option<&u8>| c == Some(&b'/') || (cfg!(windows) && c == Some(&b'\\'));
-    sep(p.first()) || (cfg!(windows) && p.first().is_some_and(u8::is_ascii_alphabetic) && p.get(1) == Some(&b':') && sep(p.get(2)))
+    sep(p.first())
+        || (cfg!(windows) && p.first().is_some_and(u8::is_ascii_alphabetic) && p.get(1) == Some(&b':') && sep(p.get(2)))
 }
 
 /// A rust panic waiting for its text on the next line
@@ -204,7 +205,6 @@ pub fn clean_line(line: &[u8]) -> Vec<u8> {
     out
 }
 
-
 /// The number of group n ("" or none: 0), as (gint)g_ascii_strtoll()
 fn int_of(s: Option<Vec<u8>>) -> c_int {
     match s {
@@ -244,7 +244,8 @@ fn looks_like_file(file: &[u8]) -> bool {
         return false;
     }
     let ext = &file[dot + 1..];
-    ext.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'+' || c == b'-') && ext[0].is_ascii_alphabetic()
+    ext.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'+' || c == b'-')
+        && ext[0].is_ascii_alphabetic()
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -366,7 +367,14 @@ impl TaskParser {
             let kind = match lower.as_deref() {
                 None | Some(b"") => MSG_ERROR,
                 Some(w) if w.starts_with(b"warn") => MSG_WARNING,
-                Some(w) if w.starts_with(b"note") || w.starts_with(b"info") || w.starts_with(b"hint") || w.starts_with(b"remark") => MSG_NOTE,
+                Some(w)
+                    if w.starts_with(b"note")
+                        || w.starts_with(b"info")
+                        || w.starts_with(b"hint")
+                        || w.starts_with(b"remark") =>
+                {
+                    MSG_NOTE
+                }
                 Some(_) => MSG_ERROR,
             };
             let body = m.fetch_named(c"message").filter(|b| !b.is_empty()).unwrap_or_else(|| text.to_bytes().to_vec());

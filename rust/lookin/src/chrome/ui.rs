@@ -3,11 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
-use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::command_palette::command_palette_show;
 use crate::chrome::diagnostics_tab::diagnostics_tab_close_shown;
+use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::launcher_tab::launcher_tab_close_shown;
 use crate::chrome::preferences::preferences_show;
 use crate::chrome::themes::themes_zoom;
@@ -15,17 +14,22 @@ use crate::chrome::welcome_tab::welcome_tab_close_shown;
 use crate::code::code_problems::code_problems_close_shown;
 use crate::code::code_refs::code_refs_close_shown;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_events::{app_emit, notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-                              APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{
+    app_emit, notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
+};
+use crate::core::app_types::App;
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
-use crate::editor::editor_save::editor_save_soon;
-use crate::editor::editor::{editor_close_tab, editor_confirm_discard_workspace, editor_current_tab,
-                            editor_toggle_line_numbers};
-use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use crate::editor::editor::{
+    editor_close_tab, editor_confirm_discard_workspace, editor_current_tab, editor_toggle_line_numbers,
+};
+use crate::editor::editor_defs::{
+    EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
+};
 use crate::editor::editor_modes::{editor_modes_cancel_pending, editor_modes_claims_key};
-use crate::editor::editor_notebooks::{panel_notebooks, move_page_direction, editor_move_tab_direction};
+use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, panel_notebooks};
+use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_swap::editor_swap_active;
 use crate::editor::editor_tagbar::editor_tagbar_list;
 use crate::explorer::file_list_nav::toggle_remote_view;
@@ -33,7 +37,9 @@ use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::games::games::games_tab_close_shown;
 use crate::gettext::tr;
 use crate::jupyter::ipynb_save::ipynb_tab_confirm_quit;
-use crate::jupyter::ipynb_tab::{ipynb_tab_close_shown, ipynb_tab_save_all, ipynb_tab_save_focused, ipynb_tab_tagbar_list};
+use crate::jupyter::ipynb_tab::{
+    ipynb_tab_close_shown, ipynb_tab_save_all, ipynb_tab_save_focused, ipynb_tab_tagbar_list,
+};
 use crate::media::video_tab::video_tab_close_shown;
 use crate::notes::notes::notes_root_dir;
 use crate::notes::notes_actions::notes_edit_selected;
@@ -64,11 +70,12 @@ use std::ffi::{c_int, c_uint};
 const TRUE: gffi::gboolean = 1;
 const FALSE: gffi::gboolean = 0;
 
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_NOTES};
-use crate::explorer::nav_keys::{NAV_NONE, NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_CTRL_W, NAV_PREFIX_NONE,
-                                NAV_QUICK_OPEN, NAV_STYLE_VIM, NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV,
-                                NAV_WORKSPACE_SYMBOLS};
 use crate::chrome::preferences::PREFERENCES_APPEARANCE;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_NOTES};
+use crate::explorer::nav_keys::{
+    NAV_NONE, NAV_PANEL_NEXT, NAV_PANEL_PREV, NAV_PREFIX_CTRL_W, NAV_PREFIX_NONE, NAV_QUICK_OPEN, NAV_STYLE_VIM,
+    NAV_TAB_CLOSE, NAV_TAB_NEXT, NAV_TAB_PREV, NAV_WORKSPACE_SYMBOLS,
+};
 
 const CONTROL: u32 = gdk::GDK_CONTROL_MASK;
 const ALT: u32 = gdk::GDK_ALT_MASK;
@@ -190,25 +197,25 @@ pub fn close_shown_tab(app: App) {
     let focused = info.tab.filter(|_| info.area == FOCUS_AREA_EDITOR);
     if focused.is_none() {
         if launcher_tab_close_shown(app) != FALSE
-           || canvas_view_close_shown(app) != FALSE
-           || video_tab_close_shown(app) != FALSE
-           || ipynb_tab_close_shown(app) != FALSE
-           || diff_tab_close_shown(app) != FALSE
-           || help_guide_close_shown(app)
-           || sysmon_tab_close_shown(app) != FALSE
-           || diagnostics_tab_close_shown(app)
-           || welcome_tab_close_shown(app) != FALSE
-           || disk_usage_tab_close_shown(app) != FALSE
-           || deep_search_tab_close_shown(app)
-           || browser_close_shown(app) != FALSE
-           || games_tab_close_shown(app)
+            || canvas_view_close_shown(app) != FALSE
+            || video_tab_close_shown(app) != FALSE
+            || ipynb_tab_close_shown(app) != FALSE
+            || diff_tab_close_shown(app) != FALSE
+            || help_guide_close_shown(app)
+            || sysmon_tab_close_shown(app) != FALSE
+            || diagnostics_tab_close_shown(app)
+            || welcome_tab_close_shown(app) != FALSE
+            || disk_usage_tab_close_shown(app) != FALSE
+            || deep_search_tab_close_shown(app)
+            || browser_close_shown(app) != FALSE
+            || games_tab_close_shown(app)
         {
             return;
         }
         if code_problems_close_shown(app) != FALSE
-           || code_refs_close_shown(app) != FALSE
-           || task_page_close_shown(app) != FALSE
-           || debug_tab_close_shown(app)
+            || code_refs_close_shown(app) != FALSE
+            || task_page_close_shown(app) != FALSE
+            || debug_tab_close_shown(app)
         {
             return;
         }
@@ -306,7 +313,8 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // taken here, so that Ctrl+W waits for its second key instead of
     // closing the tab at once, and that key never reaches the widget
     if info.area == FOCUS_AREA_PAGE && !info.nav_keys && app_nav_style(app) == NAV_STYLE_VIM {
-        let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]);
+        let ctrl_w =
+            state & (CONTROL | ALT | SHIFT) == CONTROL && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]);
         if ctrl_w || app.nav_prefix.get() == NAV_PREFIX_CTRL_W {
             let mut next = NAV_PREFIX_NONE;
             let action = nav_keys_lookup(NAV_STYLE_VIM, app.nav_prefix.get(), keyval, state, Some(&mut next));
@@ -354,8 +362,9 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+PgDn / Ctrl+PgUp in a terminal: its pane's next / previous tab
     #[cfg(have_vte)]
     if state & (CONTROL | SHIFT | ALT) == CONTROL
-       && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
-       && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
+        && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
+        && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
+            != FALSE
     {
         return TRUE;
     }
@@ -363,8 +372,11 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+Shift+F: search the files of the project, on the Notes page the
     // notes (Search tab); before the navigation keys: Vim's Ctrl+F pages
     // down whatever Shift
-    if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
-       && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
+    if !is_emacs_tab
+        && state & CONTROL != 0
+        && state & SHIFT != 0
+        && state & ALT == 0
+        && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
     {
         if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             project_search_show_notes(app, Some(&notes_root_dir()), notes_search_area(app));
@@ -375,7 +387,8 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN {
+    if info.nav_keys && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN
+    {
         app.nav_prefix.set(NAV_PREFIX_NONE);
         quick_open_show(app);
         return TRUE;
@@ -383,7 +396,7 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys
-       && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
+        && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
         app.nav_prefix.set(NAV_PREFIX_NONE);
         code_workspace_symbols_show(app, None, None);
@@ -480,8 +493,11 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     // Ctrl+Shift+B: a new browser tab (Emacs tabs keep it: C-S-b selects
     // backward)
-    if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
-       && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
+    if !is_emacs_tab
+        && state & CONTROL != 0
+        && state & SHIFT != 0
+        && state & ALT == 0
+        && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
     {
         browser_open(app, None);
         return TRUE;
@@ -491,13 +507,17 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // themselves)
     let focused = window_focus(app);
     let in_build = app.build_page.get().is_some_and(|b| focused.is_some_and(|f| f.is_ancestor(&b)));
-    if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state) {
+    if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state)
+    {
         return TRUE;
     }
 
     // Ctrl+Shift+P: the command palette (a terminal keeps it)
-    if state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
+    if state & CONTROL != 0
+        && state & SHIFT != 0
+        && state & ALT == 0
+        && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint])
+        && !focus_in_terminal(app)
     {
         command_palette_show(app);
         return TRUE;
@@ -506,8 +526,11 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+P: quick open (Vim and Emacs tabs keep Ctrl+P; Emacs C-p in the
     // explorer is a navigation key, handled above)
     // A terminal keeps Ctrl+P (the shell's previous command)
-    if !is_modal_tab && state & CONTROL != 0 && state & (SHIFT | ALT) == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
+    if !is_modal_tab
+        && state & CONTROL != 0
+        && state & (SHIFT | ALT) == 0
+        && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint])
+        && !focus_in_terminal(app)
     {
         quick_open_show(app);
         return TRUE;
@@ -516,8 +539,12 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     // Ctrl+Alt+O: symbols of the project of the explorer's folder (editor
     // tabs have their own key, for the project of their file; a terminal
     // keeps it)
-    if info.area != FOCUS_AREA_EDITOR && state & CONTROL != 0 && state & ALT != 0 && state & SHIFT == 0
-       && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app)
+    if info.area != FOCUS_AREA_EDITOR
+        && state & CONTROL != 0
+        && state & ALT != 0
+        && state & SHIFT == 0
+        && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint])
+        && !focus_in_terminal(app)
     {
         code_workspace_symbols_show(app, None, None);
         return TRUE;
@@ -526,8 +553,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     if !is_modal_tab {
         // Ctrl+S: save current editor tab; Ctrl+W: close current editor tab
         // A terminal keeps Ctrl+S (the shell's forward history search)
-        if state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
-           && !focus_in_terminal(app)
+        if state & CONTROL != 0
+            && state & SHIFT == 0
+            && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
+            && !focus_in_terminal(app)
         {
             if ipynb_tab_save_focused(app) != FALSE {
                 return TRUE;
@@ -535,7 +564,10 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
             return editor_save_soon(app, true, |_, _| ()) as gffi::gboolean;
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
-        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app) {
+        if state & CONTROL != 0
+            && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint])
+            && !focus_in_terminal(app)
+        {
             close_shown_tab(app);
             return TRUE;
         }
@@ -595,8 +627,11 @@ pub fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
     }
 
     // Ctrl+R or F2: rename current note / notebook if notes view is active
-    if (!is_emacs_tab && state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
-       || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
+    if (!is_emacs_tab
+        && state & CONTROL != 0
+        && state & SHIFT == 0
+        && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
+        || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
     {
         if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             notes_edit_selected(app);

@@ -347,7 +347,7 @@ fn commands() {
     assert_hidden(w, "1-4");
     assert_eq!(cursor_line(w), 0);
     assert!(!run(w, EDITOR_FOLD_CLOSE)); // all closed
-    // Open: the outer one; the inner stays closed
+                                         // Open: the outer one; the inner stays closed
     assert!(run(w, EDITOR_FOLD_OPEN));
     assert_hidden(w, "2-2");
     assert!(!run_at(w, 0, EDITOR_FOLD_OPEN)); // not folded
@@ -378,7 +378,7 @@ fn commands() {
     assert!(run(w, EDITOR_FOLD_OPEN_EVERYTHING));
     assert_hidden(w, "");
     assert!(run(w, EDITOR_FOLD_OPEN_EVERYTHING)); // ranges there
-    // Next and previous: range starts and ends, over closed folds
+                                                  // Next and previous: range starts and ends, over closed folds
     put(w, 0, 3);
     assert!(run(w, EDITOR_FOLD_NEXT));
     assert_eq!(cursor_line(w), 1);
@@ -501,8 +501,8 @@ fn edits() {
     assert_hidden(w, "");
     insert(w, &mut a, "\n");
     wait_reading(); // read again
-    // Line breaks above move the ranges before they are read again (not
-    // one typed at the start of a range's own line)
+                    // Line breaks above move the ranges before they are read again (not
+                    // one typed at the start of a range's own line)
     let mut it = iter_at(w, 6, 0);
     insert(w, &mut it, "\n\n");
     assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));

@@ -17,7 +17,18 @@ pub const SUITE: Suite = Suite {
 };
 
 const ICONS: [&CStr; 13] = [
-    c"folder", c"notebook", c"trash", c"home", c"root", c"canvas", c"image", c"note", c"tip", c"author", c"link", c"remote",
+    c"folder",
+    c"notebook",
+    c"trash",
+    c"home",
+    c"root",
+    c"canvas",
+    c"image",
+    c"note",
+    c"tip",
+    c"author",
+    c"link",
+    c"remote",
     c"missing",
 ];
 

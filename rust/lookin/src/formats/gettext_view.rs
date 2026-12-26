@@ -2,9 +2,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocTable, DocWriter};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use std::ffi::c_uint;
 
 /// Messages shown in the table (GETTEXT_VIEW_MAX_ROWS)
@@ -80,7 +80,8 @@ pub fn parse_mo(data: &[u8]) -> Option<Catalog> {
         let id_len = glib::until_nul(id_room).len();
         let id = glib::make_valid(&id_room[..id_len]);
         // The C read the plural as a C string, past olen when it had to
-        let plural = (id_len + 1 < id_room.len()).then(|| glib::make_valid(c_at(data, ooff as usize + id_start + id_len + 1)));
+        let plural =
+            (id_len + 1 < id_room.len()).then(|| glib::make_valid(c_at(data, ooff as usize + id_start + id_len + 1)));
         let t = &data[toff as usize..(toff + tlen) as usize];
         let translation = glib::make_valid(glib::until_nul(t));
         c.add(Message { context, id, plural, translation, fuzzy: false });
@@ -207,7 +208,8 @@ pub fn parse_po(text: &[u8]) -> Option<Catalog> {
 /// The value of a header field, any case
 pub fn header_field(header: Option<&[u8]>, field: &[u8]) -> Option<Vec<u8>> {
     header?.split(|&b| b == b'\n').find_map(|line| {
-        let matches = line.len() > field.len() && line[..field.len()].eq_ignore_ascii_case(field) && line[field.len()] == b':';
+        let matches =
+            line.len() > field.len() && line[..field.len()].eq_ignore_ascii_case(field) && line[field.len()] == b':';
         matches.then(|| glib::strip(&line[field.len() + 1..]).to_vec()).filter(|v| !v.is_empty())
     })
 }
@@ -242,7 +244,10 @@ pub fn gettext_view_append(doc: &mut DocWriter, catalog: &Catalog) {
     let fuzzy = items.iter().filter(|m| m.fuzzy).count() as c_uint;
     let translated = items.iter().filter(|m| !m.fuzzy && !glib::until_nul(&m.translation).is_empty()).count() as c_uint;
     let total = items.len() as c_uint;
-    let counts = glib::printf_u(&tr("%1$u translated, %2$u fuzzy, %3$u untranslated"), &[translated, fuzzy, total - translated - fuzzy]);
+    let counts = glib::printf_u(
+        &tr("%1$u translated, %2$u fuzzy, %3$u untranslated"),
+        &[translated, fuzzy, total - translated - fuzzy],
+    );
     doc.field(tr("Messages").as_bytes(), total.to_string().as_bytes());
     doc.field(b"", &counts);
     doc.append(b"\n");
@@ -259,7 +264,11 @@ pub fn gettext_view_append(doc: &mut DocWriter, catalog: &Catalog) {
             Some(ctx) => [id, b" [", glib::until_nul(ctx), b"]"].concat(),
             None => id.to_vec(),
         };
-        let translation = if m.fuzzy { glib::printf_s(&fuzzy_format, &m.translation) } else { glib::until_nul(&m.translation).to_vec() };
+        let translation = if m.fuzzy {
+            glib::printf_s(&fuzzy_format, &m.translation)
+        } else {
+            glib::until_nul(&m.translation).to_vec()
+        };
         t.add_row(&[original, translation]);
     }
     doc.add_table(&t);

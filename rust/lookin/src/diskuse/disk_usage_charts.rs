@@ -9,12 +9,15 @@
 
 use crate::core::app_types::DeepSearchRequest;
 use crate::core::disk_scan::{DiskFolder, DiskNode, DiskTally};
-use crate::core::disk_stats::{disk_age_criteria, disk_age_label, disk_age_name, disk_group_tip, disk_size_criteria,
-                              disk_size_label, disk_size_name};
+use crate::core::disk_stats::{
+    disk_age_criteria, disk_age_label, disk_age_name, disk_group_tip, disk_size_criteria, disk_size_label,
+    disk_size_name,
+};
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::widgets::histogram::{histogram_chart, histogram_off_activate, histogram_on_activate, histogram_pair,
-                                histogram_show, HistogramGroup};
+use crate::widgets::histogram::{
+    histogram_chart, histogram_off_activate, histogram_on_activate, histogram_pair, histogram_show, HistogramGroup,
+};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr, CString};
@@ -63,8 +66,14 @@ pub fn disk_usage_charts_search_tip(tip: &CStr) -> CString {
 
 /// One histogram of the groups of node; with searchable, the tooltip of a
 /// group holding files tells the click
-fn fill(chart: &gtk4::Widget, node: &DiskNode, tallies: &[DiskTally], name: fn(c_int) -> &'static CStr,
-        label: fn(c_int) -> &'static CStr, searchable: bool) {
+fn fill(
+    chart: &gtk4::Widget,
+    node: &DiskNode,
+    tallies: &[DiskTally],
+    name: fn(c_int) -> &'static CStr,
+    label: fn(c_int) -> &'static CStr,
+    searchable: bool,
+) {
     let groups = tallies.iter().enumerate().map(|(i, t)| {
         let mut tip = crate::glib::cstring(&disk_group_tip(name(i as c_int), t, node.n_files, node.size));
         if searchable && t.count > 0 {
@@ -151,7 +160,11 @@ pub fn disk_usage_charts_show(charts: &gtk4::Widget, folder: Option<&DiskFolder>
     c.charts.set_visible(files);
     c.note.set_visible(!files);
     let Some(n) = &n.filter(|_| files) else {
-        c.note.set_text(&if folder.is_none() { tr_text("The charts come once the folder is read") } else { tr_text("(no file)") });
+        c.note.set_text(&if folder.is_none() {
+            tr_text("The charts come once the folder is read")
+        } else {
+            tr_text("(no file)")
+        });
         return;
     };
     fill(&c.sizes, n, &n.sizes, disk_size_name, disk_size_label, searchable);

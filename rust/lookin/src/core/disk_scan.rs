@@ -282,7 +282,9 @@ fn keep_largest<T>(list: &mut Vec<T>, item: T, size_of: fn(&T) -> u64, max: usiz
 /// Lower-case extension of a file name ("" for none or a long one)
 fn extension_key(name: &[u8]) -> Vec<u8> {
     match name.iter().rposition(|&c| c == b'.') {
-        Some(dot) if dot > 0 && dot + 1 < name.len() && name.len() - dot - 1 <= EXT_MAX => name[dot + 1..].to_ascii_lowercase(),
+        Some(dot) if dot > 0 && dot + 1 < name.len() && name.len() - dot - 1 <= EXT_MAX => {
+            name[dot + 1..].to_ascii_lowercase()
+        }
         _ => Vec::new(),
     }
 }
@@ -663,7 +665,8 @@ impl DiskScan {
             // The root itself is followed when it is a link: it is what was asked
             std::fs::metadata(glib::path_from_bytes(&self.root)).map(|m| stat_of(&m)).map_err(|e| message_of(&e))
         };
-        let root = root.and_then(|st| if st.kind == DiskKind::Dir { Ok(st) } else { Err(glib::strerror(libc::ENOTDIR)) });
+        let root =
+            root.and_then(|st| if st.kind == DiskKind::Dir { Ok(st) } else { Err(glib::strerror(libc::ENOTDIR)) });
         match root {
             Err(message) => {
                 self.tree.node_mut(DiskTree::ROOT).unreadable = true;

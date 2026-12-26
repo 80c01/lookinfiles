@@ -33,9 +33,13 @@ use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
 use lookin::explorer::remote_session::{remote_session_close, remote_session_shutdown};
-use lookin::explorer::remote_store::{find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef};
+use lookin::explorer::remote_store::{
+    find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef,
+};
 use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{
+    window_overlay_new, AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
@@ -290,7 +294,7 @@ fn rows_text(out: &mut String, parent: &RowObj) {
         }
         out.push_str(&format!(" {}{}", c.label(), if row_is(&c, "remote_folder") { "/" } else { "" }));
         if !c.badge().is_empty() {
-                        out.push_str(&format!("<{}>", markup_text(&c.badge())));
+            out.push_str(&format!("<{}>", markup_text(&c.badge())));
         }
         if row_is(&c, "remote") && c.glyph() == "remote-connected" {
             out.push('*');
@@ -449,7 +453,9 @@ fn rows() {
     assert_eq!(path(&row_of("Prod")), "rfold_1");
     // "(empty)" under an empty folder
     expand(&row_of("Spare"), true);
-    assert_rows(&format!(" L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/+{{   (empty) }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"));
+    assert_rows(&format!(
+        " L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/+{{   (empty) }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"
+    ));
     let saved = read_config("remotes.xml");
     assert!(saved.contains("name=\"Spare\" icon=\"folder\" expanded=\"true\""), "{saved}");
     // The selection kept by a refresh, by its type and id
@@ -492,7 +498,9 @@ fn collapse() {
     assert!(saved.contains("name=\"Prod\" icon=\"starred\" expanded=\"false\""), "{saved}");
     toggle_all(app());
     assert!(any_expanded(app()));
-    assert_rows(&format!(" L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/+{{   (empty) }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"));
+    assert_rows(&format!(
+        " L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/+{{   (empty) }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"
+    ));
     assert_eq!(selected(), "Prod");
     // The local machine's Disks selected: the local machine once collapsed
     select_label("Disks");
@@ -527,7 +535,12 @@ fn dialogs() {
     assert_eq!(rm.identity_file_bytes().as_deref(), Some(&b"~/.ssh/k"[..]));
     assert!(!rm.from_ssh_config);
     let saved = read_config("remotes.xml");
-    assert!(saved.contains(&format!("host=\"{PREFIX}new\" user=\"\" port=\"22\" path=\"~\" key=\"~/.ssh/k\" folder=\"rfold_2\"")), "{saved}");
+    assert!(
+        saved.contains(&format!(
+            "host=\"{PREFIX}new\" user=\"\" port=\"22\" path=\"~\" key=\"~/.ssh/k\" folder=\"rfold_2\""
+        )),
+        "{saved}"
+    );
     // No host: nothing added; Cancel: nothing
     calls_clear();
     set_script("e1=;o");
@@ -547,7 +560,12 @@ fn dialogs() {
     calls_clear();
     set_script("c");
     call(remote_delete_selected);
-    assert_eq!(calls(), format!("[dialog Remove Remote Machine: Are you sure you want to remove remote machine 'Gamma' ({PREFIX}new)?]"));
+    assert_eq!(
+        calls(),
+        format!(
+            "[dialog Remove Remote Machine: Are you sure you want to remove remote machine 'Gamma' ({PREFIX}new)?]"
+        )
+    );
     set_script("o");
     call(remote_delete_selected);
     assert!(find_in(&top(), "Gamma").is_none());
@@ -567,8 +585,13 @@ fn dialogs() {
     calls_clear();
     set_script("o");
     call(remote_delete_selected);
-    assert_eq!(calls(), "[dialog Delete Remote Folder: Delete the folder “Live”? Its 1 machine moves to the top level.][chrome]");
-    assert_rows(&format!(" L Spare/+{{   (empty) }} Box/+{{   (empty) }} Alpha<u@{PREFIX}ok:22> Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"));
+    assert_eq!(
+        calls(),
+        "[dialog Delete Remote Folder: Delete the folder “Live”? Its 1 machine moves to the top level.][chrome]"
+    );
+    assert_rows(&format!(
+        " L Spare/+{{   (empty) }} Box/+{{   (empty) }} Alpha<u@{PREFIX}ok:22> Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"
+    ));
     assert_eq!(selected(), host_name());
     select_label("Box");
     calls_clear();
@@ -766,7 +789,10 @@ fn keys_and_menu() {
         assert!(calls().contains(&expected), "{}", calls());
     }
     tree().unselect_all();
-    assert_eq!(menu_text(), "Add Remote Machine… (a)|New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|Collapse / Expand All");
+    assert_eq!(
+        menu_text(),
+        "Add Remote Machine… (a)|New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|Collapse / Expand All"
+    );
     click_menu(3);
     assert!(!any_expanded(app));
     // The menus closed go away (one popover left per right-click before)

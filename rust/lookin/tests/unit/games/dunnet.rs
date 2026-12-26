@@ -56,7 +56,6 @@ fn opening_and_dig_cpu() {
     contains(d, "get cpu", "Taken.");
     contains(d, "examine cpu", "2 Megabytes of");
     contains(d, "i", "A computer board");
-
 }
 
 fn hazards_and_restart() {
@@ -77,7 +76,6 @@ fn hazards_and_restart() {
     contains(d, "se", "ferocious bear");
     contains(d, "se", "tearing your head off");
     assert!(is_over(d));
-
 }
 
 fn full_walkthrough_to_victory() {
@@ -223,5 +221,4 @@ fn full_walkthrough_to_victory() {
     contains(d, "put mona in pedestal", "Congratulations!");
     assert_eq!(score(d), DunnetState::max_score());
     assert!(is_over(d));
-
 }

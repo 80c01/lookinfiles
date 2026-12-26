@@ -2,11 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 use crate::glib::{self, cstring};
-use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic};
+use crate::latex::latex_root::{
+    latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic,
+};
 use crate::tasks::task_def::TaskDef;
 use std::ffi::{c_int, CStr, CString};
-use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 
 /// Candidate main documents read at most, and their size
 const ROOT_CANDIDATES: usize = 64;
@@ -36,12 +38,20 @@ fn find_program(program: &CStr) -> Option<CString> {
 /// The .tex files of dir, sorted
 fn tex_files(dir: &[u8]) -> Vec<Vec<u8>> {
     let mut names: Vec<Vec<u8>> = if vfs_is_remote(dir) {
-        vfs_list_entries(dir, None).unwrap_or_default().into_iter()
-            .filter(|e| !e.is_dir && e.name.ends_with(b".tex")).map(|e| e.name).collect()
+        vfs_list_entries(dir, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| !e.is_dir && e.name.ends_with(b".tex"))
+            .map(|e| e.name)
+            .collect()
     } else {
-        std::fs::read_dir(glib::path_from_bytes(dir)).into_iter().flatten().flatten()
+        std::fs::read_dir(glib::path_from_bytes(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
             .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
-            .filter(|n| n.ends_with(b".tex")).collect()
+            .filter(|n| n.ends_with(b".tex"))
+            .collect()
     };
     names.sort();
     names
@@ -106,8 +116,13 @@ pub fn task_latex_root(path: &[u8]) -> Option<Vec<u8>> {
     if c.names.is_empty() && parent != dir && vfs_mount_of(&dir).as_ref() != Some(&dir) {
         add_candidates(&parent, b"../", path, &stem_up, &mut c);
     }
-    let candidates: Vec<(&[u8], &[u8], &[u8])> =
-        c.names.iter().zip(&c.texts).zip(&c.stems).map(|((n, t), s)| (n.as_slice(), t.as_slice(), s.as_slice())).collect();
+    let candidates: Vec<(&[u8], &[u8], &[u8])> = c
+        .names
+        .iter()
+        .zip(&c.texts)
+        .zip(&c.stems)
+        .map(|((n, t), s)| (n.as_slice(), t.as_slice(), s.as_slice()))
+        .collect();
     let i = latex_root_choose(&candidates);
     (i >= 0).then(|| glib::canonicalize_filename(&c.names[i as usize], Some(&dir)))
 }

@@ -12,8 +12,10 @@ use std::ffi::{c_int, CStr, CString};
 
 const PROPS_MAX_BYTES: usize = 1024 * 1024;
 
-const FMTID_SUMMARY: [u8; 16] = [0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9];
-const FMTID_DOC_SUMMARY: [u8; 16] = [0x02, 0xD5, 0xCD, 0xD5, 0x9C, 0x2E, 0x1B, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2B, 0x2C, 0xF9, 0xAE];
+const FMTID_SUMMARY: [u8; 16] =
+    [0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9];
+const FMTID_DOC_SUMMARY: [u8; 16] =
+    [0x02, 0xD5, 0xCD, 0xD5, 0x9C, 0x2E, 0x1B, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2B, 0x2C, 0xF9, 0xAE];
 
 // Variant types
 const VT_I2: u32 = 2;
@@ -132,7 +134,8 @@ fn string_value(sec: &[u8], p: usize, end: usize, kind: u32, codepage: c_int) ->
         if codepage == 1200 {
             // Unicode code page: the "8-bit" string is UTF-16 (in the
             // machine's byte order, as C reads it)
-            let units: Vec<u16> = sec[s..s + len / 2 * 2].chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> =
+                sec[s..s + len / 2 * 2].chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect();
             utf16_to_utf8(&units)
         } else {
             Some(from_codepage(&sec[s..s + len], codepage))

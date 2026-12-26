@@ -24,14 +24,17 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
+use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
-use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter,
-                                  dir_summary_pad, dir_summary_strlen, DirSummary};
-use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
-                                  DIR_SUMMARY_SORT_SIZE};
+use crate::preview::dir_summary::{
+    dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter, dir_summary_pad,
+    dir_summary_strlen, DirSummary,
+};
+use crate::preview::dir_summary::{
+    DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME, DIR_SUMMARY_SORT_SIZE,
+};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::OwnedDoc;
 use crate::preview::preview_doc_view::preview_doc_show;
@@ -129,11 +132,19 @@ fn read_readme(job: &mut DirPreviewJob) {
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     match file_kind_from_name(readme.to_bytes()) {
         FILE_KIND_MARKDOWN => {
-            job.readme_md = Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
+            job.readme_md =
+                Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
         }
         FILE_KIND_ORG => {
-            let (md, lines) = org_render_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size,
-                                               None, ORG_GLOBAL_SHOW_ALL);
+            let (md, lines) = org_render_parse(
+                &text,
+                Some(&path),
+                truncated,
+                Some(readme.to_bytes()),
+                job.readme_size,
+                None,
+                ORG_GLOBAL_SHOW_ALL,
+            );
             job.readme_md = Some(md);
             job.readme_lines = lines;
         }
@@ -240,11 +251,16 @@ enum Val<'a> {
 fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
     let props: Vec<(&CStr, TagVal)> = props
         .iter()
-        .map(|(n, v)| (*n, match v {
-            Val::Int(i) => TagVal::I(*i),
-            Val::Double(d) => TagVal::D(*d),
-            Val::Str(s) => TagVal::S(s),
-        }))
+        .map(|(n, v)| {
+            (
+                *n,
+                match v {
+                    Val::Int(i) => TagVal::I(*i),
+                    Val::Double(d) => TagVal::D(*d),
+                    Val::Str(s) => TagVal::S(s),
+                },
+            )
+        })
         .collect();
     text_tag_create(buffer, Some(name), false, &props);
 }
@@ -263,25 +279,34 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     if buffer.tag_table().lookup("dir_title").is_some() {
         return;
     }
-    tag_create(buffer, c"dir_title", &[
-        (c"weight", Val::Int(600)),
-        (c"scale", Val::Double(FONT_SCALE_TITLE)),
-        (c"foreground", Val::Str(c"@fg_strong")),
-        (c"pixels-below-lines", Val::Int(2)),
-    ]);
+    tag_create(
+        buffer,
+        c"dir_title",
+        &[
+            (c"weight", Val::Int(600)),
+            (c"scale", Val::Double(FONT_SCALE_TITLE)),
+            (c"foreground", Val::Str(c"@fg_strong")),
+            (c"pixels-below-lines", Val::Int(2)),
+        ],
+    );
     tag_create(buffer, c"dir_dim", &[(c"foreground", Val::Str(c"@fg_subtle"))]);
-    tag_create(buffer, c"dir_table", &[
-        (c"family", Val::Str(c"@font_code")),
-        (c"wrap-mode", Val::Int(gtk4::ffi::GTK_WRAP_NONE)),
-    ]);
+    tag_create(
+        buffer,
+        c"dir_table",
+        &[(c"family", Val::Str(c"@font_code")), (c"wrap-mode", Val::Int(gtk4::ffi::GTK_WRAP_NONE))],
+    );
     buffer.create_tag(Some("dir_folder"), &[("weight", &600i32)]);
-    tag_create(buffer, c"dir_section", &[
-        (c"weight", Val::Int(600)),
-        (c"foreground", Val::Str(c"@fg_strong")),
-        (c"paragraph-background", Val::Str(c"@bg_block")),
-        (c"pixels-above-lines", Val::Int(6)),
-        (c"pixels-below-lines", Val::Int(6)),
-    ]);
+    tag_create(
+        buffer,
+        c"dir_section",
+        &[
+            (c"weight", Val::Int(600)),
+            (c"foreground", Val::Str(c"@fg_strong")),
+            (c"paragraph-background", Val::Str(c"@bg_block")),
+            (c"pixels-above-lines", Val::Int(6)),
+            (c"pixels-below-lines", Val::Int(6)),
+        ],
+    );
     tag_create(buffer, c"dir_plain", &[(c"family", Val::Str(c"@font_code"))]);
     for (name, role) in GIT_TAGS {
         tag_create(buffer, name, &[(c"foreground", Val::Str(role))]);
@@ -325,8 +350,10 @@ fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, 
 fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     if s.truncated {
-        out.extend_from_slice(&printf_u(&tr("%1$u+ entries (only the first %2$u are read)"),
-                                        &[DIR_SUMMARY_SCAN_LIMIT, DIR_SUMMARY_SCAN_LIMIT]));
+        out.extend_from_slice(&printf_u(
+            &tr("%1$u+ entries (only the first %2$u are read)"),
+            &[DIR_SUMMARY_SCAN_LIMIT, DIR_SUMMARY_SCAN_LIMIT],
+        ));
     } else {
         // Zero counts are left out, unless both are zero
         if s.n_files > 0 || s.n_dirs == 0 {
@@ -355,8 +382,7 @@ fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
 fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
     {
         let git = git_state_in(&app.ext);
-        let pairs: Vec<(&[u8], &[u8])> =
-            git.iter().flat_map(|g| g.statuses()).map(|(k, v)| (&k[..], &v[..])).collect();
+        let pairs: Vec<(&[u8], &[u8])> = git.iter().flat_map(|g| g.statuses()).map(|(k, v)| (&k[..], &v[..])).collect();
         let c = dir_summary_count_git(&pairs, &job.full);
         let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
         out.extend_from_slice(branch);
@@ -379,8 +405,7 @@ fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
     }
 }
 
-fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob,
-                       now: i64) {
+fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob, now: i64) {
     let Some(s) = job.summary.as_ref() else { return };
     let all = &s.entries[..];
     let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
@@ -486,7 +511,9 @@ fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
 
 /// Same overview read twice (mail folders are never cached)
 fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
-    a.unreadable == b.unreadable && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref()) && a.branch == b.branch
+    a.unreadable == b.unreadable
+        && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref())
+        && a.branch == b.branch
         && a.readme_text == b.readme_text
 }
 
@@ -520,12 +547,20 @@ fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option
     BUTTONS.with(|b| {
         let mut b = b.borrow_mut();
         b.retain(|f| f.view.upgrade().is_some() && f.bx.upgrade().is_some());
-        b.iter().find(|f| f.view.upgrade().as_ref() == Some(view)).and_then(|f| Some((f.bx.upgrade()?, f.folder.clone())))
+        b.iter()
+            .find(|f| f.view.upgrade().as_ref() == Some(view))
+            .and_then(|f| Some((f.bx.upgrade()?, f.folder.clone())))
     })
 }
 
-fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<Option<Vec<u8>>>>,
-                 open: fn(App, &[u8]), app: App) -> gtk4::Button {
+fn folder_button(
+    icon: &CStr,
+    text: &CStr,
+    tooltip: &CStr,
+    folder: &Rc<RefCell<Option<Vec<u8>>>>,
+    open: fn(App, &[u8]),
+    app: App,
+) -> gtk4::Button {
     let button = gtk4::Button::new();
     icon_button_content(&button, icon, Some(text));
     button.set_tooltip_text(tooltip.to_str().ok());
@@ -541,7 +576,11 @@ fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<O
 
 /// Anything else shown in the preview text: the buttons go
 fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
-    buffer.connect_changed(glib::clone!(#[weak] bx, move |_| bx.set_visible(false)));
+    buffer.connect_changed(glib::clone!(
+        #[weak]
+        bx,
+        move |_| bx.set_visible(false)
+    ));
 }
 
 /// Put the Search and Disk Usage buttons over content (the preview's text
@@ -552,10 +591,22 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     theme_add_css_str(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
     let folder = Rc::new(RefCell::new(None));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    bx.append(&folder_button(c"edit-find", &ctr("action", "Search"), &tr("Search in This Folder (Shift+F)"), &folder,
-                             deep_search_tab_show, app));
-    bx.append(&folder_button(c"drive-harddisk", &tr("Disk Usage"), &tr("Disk Usage of This Folder (Shift+S)"), &folder,
-                             disk_usage_tab_show, app));
+    bx.append(&folder_button(
+        c"edit-find",
+        &ctr("action", "Search"),
+        &tr("Search in This Folder (Shift+F)"),
+        &folder,
+        deep_search_tab_show,
+        app,
+    ));
+    bx.append(&folder_button(
+        c"drive-harddisk",
+        &tr("Disk Usage"),
+        &tr("Disk Usage of This Folder (Shift+S)"),
+        &folder,
+        disk_usage_tab_show,
+        app,
+    ));
     bx.set_halign(gtk4::Align::End);
     bx.set_valign(gtk4::Align::Start);
     bx.set_margin_top(8);
@@ -565,10 +616,14 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
         let view = view_of(app);
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
-        view.connect_buffer_notify(glib::clone!(#[weak] bx, move |view| {
-            bx.set_visible(false);
-            hide_on_change(&view.buffer(), &bx);
-        }));
+        view.connect_buffer_notify(glib::clone!(
+            #[weak]
+            bx,
+            move |view| {
+                bx.set_visible(false);
+                hide_on_change(&view.buffer(), &bx);
+            }
+        ));
     }
     let overlay = gtk4::Overlay::new();
     overlay.set_hexpand(true);
@@ -595,7 +650,10 @@ fn show_folder_buttons(view: &gtk4::TextView, full: &[u8]) {
 
 fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
     {
-        if cancellable.is_cancelled() || app.preview_cancellable.get().as_ref() != Some(cancellable) || job.summary.is_none() {
+        if cancellable.is_cancelled()
+            || app.preview_cancellable.get().as_ref() != Some(cancellable)
+            || job.summary.is_none()
+        {
             return;
         }
         let ready_us = profile::start();
@@ -613,8 +671,12 @@ fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
         }
         if start_us != 0 && profile::enabled() {
             let end_us = glib::monotonic_time();
-            let text = format!("preview {label} [Folder]: {} ms (worker {} ms, display {} ms)", profile::ms(end_us - start_us, 1),
-                               profile::ms(ready_us - start_us, 1), profile::ms(end_us - ready_us, 1));
+            let text = format!(
+                "preview {label} [Folder]: {} ms (worker {} ms, display {} ms)",
+                profile::ms(end_us - start_us, 1),
+                profile::ms(ready_us - start_us, 1),
+                profile::ms(end_us - ready_us, 1)
+            );
             profile::log(text.as_bytes());
         }
     }

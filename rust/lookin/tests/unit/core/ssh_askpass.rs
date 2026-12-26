@@ -3,8 +3,8 @@
 
 use crate::support::{cstr, setenv, unsetenv, Suite};
 use lookin::core::ssh_askpass::{
-    ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_reply, ssh_askpass_request, ssh_askpass_serve, ssh_askpass_stop, Request,
-    SSH_ASKPASS_CONFIRM, SSH_ASKPASS_NOTICE, SSH_ASKPASS_SECRET,
+    ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_reply, ssh_askpass_request, ssh_askpass_serve,
+    ssh_askpass_stop, Request, SSH_ASKPASS_CONFIRM, SSH_ASKPASS_NOTICE, SSH_ASKPASS_SECRET,
 };
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};

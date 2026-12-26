@@ -1,9 +1,9 @@
 //! ipynb_doc: notebooks held for editing.
 
 use crate::support::Suite;
-use std::cell::RefCell;
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_doc_outputs::*;
+use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
@@ -31,9 +31,10 @@ pub const SUITE: Suite = Suite {
 const FIXTURE: &str = "tests/fixtures/jupyter/roundtrip.ipynb";
 
 // IpynbCellType and IpynbOutputKind of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_OUTPUT_ERROR,
-                                 IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN,
-                                 IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
+use lookin::jupyter::ipynb_doc::{
+    IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW, IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
+    IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT,
+};
 
 /// The text of an output, as UTF-8
 trait OutputText {
@@ -396,10 +397,15 @@ fn copy_paste() {
     assert_eq!(doc.key(0), key);
     assert_ne!(doc.key(1), key);
     assert_ne!(doc.key(2), doc.key(1));
-    let ids = glib::Regex::split_simple("\"id\": \"", doc.json(), glib::RegexCompileFlags::empty(), glib::RegexMatchFlags::empty())
-        .iter()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
+    let ids = glib::Regex::split_simple(
+        "\"id\": \"",
+        doc.json(),
+        glib::RegexCompileFlags::empty(),
+        glib::RegexMatchFlags::empty(),
+    )
+    .iter()
+    .map(|s| s.to_string())
+    .collect::<Vec<_>>();
     assert_eq!(ids.len(), 4); // three ids
     assert_ne!(ids[1], ids[2]);
     let head = |s: &str| s.as_bytes()[..s.len().min(8)].to_vec();
@@ -502,11 +508,14 @@ fn kernel_info() {
         assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3 (ipykernel)"));
         assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
     }
-    assert!(doc.json().contains(" \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3 (ipykernel)\",\n"));
+    assert!(doc
+        .json()
+        .contains(" \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3 (ipykernel)\",\n"));
 }
 
 fn cell_markdown() {
-    let nb = "{\"cells\": [{\"cell_type\": \"markdown\", \"metadata\": {}, \"source\": [\"![p](attachment:shot.png)\"], \
+    let nb =
+        "{\"cells\": [{\"cell_type\": \"markdown\", \"metadata\": {}, \"source\": [\"![p](attachment:shot.png)\"], \
               \"attachments\": {\"shot.png\": {\"image/png\": \"iVBORw==\\n\"}}}], \
               \"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 5}";
     let doc = parse(nb.as_bytes()).expect("a notebook");

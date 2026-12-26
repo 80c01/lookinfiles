@@ -13,8 +13,9 @@
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
-use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo,
-                                 GitTagInfo};
+use crate::git::git_stash_tags::{
+    git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo, GitTagInfo,
+};
 use crate::git::git_utils::git_relative_date;
 use crate::glib::printf_strs;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
@@ -162,7 +163,6 @@ fn exact_date(time: i64) -> String {
         .map_or_else(String::new, |t| t.to_string())
 }
 
-
 impl Inner {
     fn cancel_show(&self) {
         if let Some(c) = self.show_cancellable.take() {
@@ -211,8 +211,10 @@ impl Inner {
         // ("2026-11-21 08:19")
         let format = tr("%s  •  %s  (%s, %s)");
         let name = item.name().unwrap_or_default();
-        let t = printf_strs(&format, &[name.as_bytes(), message.to_bytes(), relative_date(time).as_bytes(),
-                                       exact_date(time).as_bytes()]);
+        let t = printf_strs(
+            &format,
+            &[name.as_bytes(), message.to_bytes(), relative_date(time).as_bytes(), exact_date(time).as_bytes()],
+        );
         self.header_label.set_text(&String::from_utf8_lossy(&t));
     }
 
@@ -280,7 +282,9 @@ fn on_selection_changed(inner: &Rc<Inner>) {
         Tag(Vec<u8>),
     }
     let what = match &*item {
-        Item::Stash(st) => Show::Stash(st.hash.to_bytes().to_vec(), st.untracked_hash.as_ref().map(|u| u.to_bytes().to_vec())),
+        Item::Stash(st) => {
+            Show::Stash(st.hash.to_bytes().to_vec(), st.untracked_hash.as_ref().map(|u| u.to_bytes().to_vec()))
+        }
         Item::Tag(t) => Show::Tag(t.name.to_bytes().to_vec()),
         Item::Group { .. } => return,
     };
@@ -335,14 +339,16 @@ fn on_read_done(inner: &Rc<Inner>, stashes: Option<Vec<GitStashInfo>>, tags: Opt
     inner.selection.set_selected(INVALID);
     inner.block_selection(false);
 
-    inner.show_summary(if !readable {
-        Some(tr_text("The stashes and tags of this repository cannot be read."))
-    } else if none {
-        Some(tr_text("No stash and no tag in this repository"))
-    } else {
-        None
-    }
-    .as_deref());
+    inner.show_summary(
+        if !readable {
+            Some(tr_text("The stashes and tags of this repository cannot be read."))
+        } else if none {
+            Some(tr_text("No stash and no tag in this repository"))
+        } else {
+            None
+        }
+        .as_deref(),
+    );
     let row = inner.row_to_select();
     if row != INVALID {
         inner.selection.set_selected(row); // shows its content
@@ -464,7 +470,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     if none && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
         dir = 1;
     }
-    
+
     let copy = match nav_style(inner.app) {
         NAV_STYLE_VIM => {
             if none && keyval == gdk::Key::h {
@@ -509,8 +515,13 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     glib::Propagation::Stop
 }
 
-fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, label: &str, hint: Option<&str>,
-             on_click: impl Fn() + 'static) {
+fn menu_item(
+    menu: &gtk4::Box,
+    popover: &gtk4::Popover,
+    label: &str,
+    hint: Option<&str>,
+    on_click: impl Fn() + 'static,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -524,10 +535,14 @@ fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, label: &str, hint: Optio
         row.append(&key);
     }
     btn.set_child(Some(&row));
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        on_click();
-        popover.popdown();
-    }));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            on_click();
+            popover.popdown();
+        }
+    ));
     menu.append(&btn);
 }
 
@@ -544,7 +559,8 @@ fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem,
     inner.selection.set_selected(li.position());
     list.grab_focus();
 
-    let at = bx.compute_point(&list, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
+    let at =
+        bx.compute_point(&list, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
     let popover = gtk4::Popover::new();
     popover.set_parent(&list);
     popover.set_has_arrow(false);
@@ -554,8 +570,11 @@ fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem,
 
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Name"), Some(copy_key(app)), Copy::Name), (tr_text("Copy Hash"), None, Copy::Hash),
-                   (tr_text("Copy Message"), None, Copy::Message)];
+    let entries = [
+        (tr_text("Copy Name"), Some(copy_key(app)), Copy::Name),
+        (tr_text("Copy Hash"), None, Copy::Hash),
+        (tr_text("Copy Message"), None, Copy::Message),
+    ];
     for (label, hint, kind) in entries {
         let (b, list) = (b.clone(), list.clone());
         menu_item(&menu, &popover, &label, hint, move || copy_item(app, &list, &item_ref(&b), kind));
@@ -673,7 +692,11 @@ fn on_row_bind(weak: &Weak<Inner>, li: &gtk4::ListItem) {
             message.set_tooltip_text(Some(&text(&s.message)));
         }
         Item::Tag(t) => {
-            name.set_tooltip_text(Some(&if t.annotated { tr_text("Annotated tag") } else { tr_text("Lightweight tag") }));
+            name.set_tooltip_text(Some(&if t.annotated {
+                tr_text("Annotated tag")
+            } else {
+                tr_text("Lightweight tag")
+            }));
             message.set_text(&text(&t.subject));
             message.set_tooltip_text(Some(&text(&t.message)));
             hash.set_text(&t.short_hash.as_deref().map(text).unwrap_or_default());

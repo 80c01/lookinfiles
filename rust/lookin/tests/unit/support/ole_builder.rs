@@ -3,7 +3,6 @@
 //! ones in the mini stream. The sibling trees are degenerate (right links
 //! only), which readers must accept: tests/ole_builder.h.
 
-
 pub const OB_END: u32 = 0xFFFFFFFE;
 pub const OB_FREE: u32 = 0xFFFFFFFF;
 pub const OB_FATSECT: u32 = 0xFFFFFFFD;
@@ -42,7 +41,8 @@ impl Default for OleBuilder {
 
 impl OleBuilder {
     pub fn new() -> Self {
-        let root = ObEntry { name: "Root Entry".into(), parent: -1, kind: 5, data: Vec::new(), start: 0, child: 0, right: 0 };
+        let root =
+            ObEntry { name: "Root Entry".into(), parent: -1, kind: 5, data: Vec::new(), start: 0, child: 0, right: 0 };
         OleBuilder { entries: vec![root] }
     }
 
@@ -58,7 +58,15 @@ impl OleBuilder {
             let s = match self.find(part, parent) {
                 Some(s) => s,
                 None => {
-                    self.entries.push(ObEntry { name: part.to_string(), parent, kind: 1, data: Vec::new(), start: 0, child: 0, right: 0 });
+                    self.entries.push(ObEntry {
+                        name: part.to_string(),
+                        parent,
+                        kind: 1,
+                        data: Vec::new(),
+                        start: 0,
+                        child: 0,
+                        right: 0,
+                    });
                     self.entries.len() - 1
                 }
             };
@@ -185,7 +193,16 @@ impl OleBuilder {
             ob_put32(&mut d[0x48..], e.right);
             ob_put32(&mut d[0x4C..], e.child);
             ob_put32(&mut d[0x74..], if e.kind == 1 { 0 } else { e.start });
-            ob_put32(&mut d[0x78..], if e.kind == 2 { e.data.len() as u32 } else if e.kind == 5 { mini_len } else { 0 });
+            ob_put32(
+                &mut d[0x78..],
+                if e.kind == 2 {
+                    e.data.len() as u32
+                } else if e.kind == 5 {
+                    mini_len
+                } else {
+                    0
+                },
+            );
         }
         for (i, &m) in minifat.iter().enumerate() {
             let at = sector(minifat_start + i as u32 / 128) + (i % 128) * 4;

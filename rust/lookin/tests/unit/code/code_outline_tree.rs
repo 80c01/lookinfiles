@@ -90,7 +90,14 @@ fn tree_text(entries: &[CodeOutlineEntry], sort: c_int) -> String {
     s
 }
 
-fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> CodeOutlineEntry {
+fn entry_new(
+    name: &str,
+    detail: Option<&str>,
+    container: Option<&str>,
+    kind: c_int,
+    line: c_int,
+    column: c_int,
+) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
 
@@ -115,7 +122,10 @@ fn sample_symbols() -> Vec<CodeOutlineEntry> {
 fn tree_symbols() {
     let e = sample_symbols();
     assert_eq!(tree_text(&e, CODE_OUTLINE_BY_LINE), "MAX Point(x y) helper orphan main");
-    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_KIND), "[Types](Point(x y)) [Functions](helper main) [Macros](MAX) [Fields](orphan)");
+    assert_eq!(
+        tree_text(&e, CODE_OUTLINE_BY_KIND),
+        "[Types](Point(x y)) [Functions](helper main) [Macros](MAX) [Fields](orphan)"
+    );
 }
 
 fn tree_headings() {

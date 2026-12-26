@@ -167,8 +167,8 @@ fn overview() {
     make(&w, "proj/.git/HEAD", Some("ref: refs/heads/main\n"), 0);
     make(&w, "proj/README.md", Some("# Title\n\nSome *text*.\n"), OLD);
     // The explorer's git status: a.c modified, b.txt untracked
-    let statuses = [("a.c", "M"), ("b.txt", "U")]
-        .map(|(name, letter)| (format!("{top}/{name}").into_bytes(), letter.into()));
+    let statuses =
+        [("a.c", "M"), ("b.txt", "U")].map(|(name, letter)| (format!("{top}/{name}").into_bytes(), letter.into()));
     let git = git_state_make(statuses.into(), Some(top.as_bytes()), false, 0, 0, None);
     git_state_put(&w.app.ext, Some(git.into()));
     show(&w, &top);

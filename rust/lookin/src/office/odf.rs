@@ -82,53 +82,53 @@ impl MarkupHandler for StylesParse {
 
 impl StylesParse {
     fn start_element(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) {
-    let p = self;
-    match name {
-        b"style:style" => {
-            let Some(sname) = attr(attrs, b"name") else { return };
-            let mut heading = attr(attrs, b"default-outline-level").map_or(0, atoi);
-            // Built-in names: "Title", "Subtitle", "Heading_20_1"
-            if sname == b"Title" {
-                heading = 1;
-            } else if sname == b"Subtitle" {
-                heading = 2;
+        let p = self;
+        match name {
+            b"style:style" => {
+                let Some(sname) = attr(attrs, b"name") else { return };
+                let mut heading = attr(attrs, b"default-outline-level").map_or(0, atoi);
+                // Built-in names: "Title", "Subtitle", "Heading_20_1"
+                if sname == b"Title" {
+                    heading = 1;
+                } else if sname == b"Subtitle" {
+                    heading = 2;
+                }
+                let s = OdfStyle { flags: 0, parent: attr(attrs, b"parent-style-name").map(<[u8]>::to_vec), heading };
+                p.styles.insert(sname.to_vec(), s);
+                p.current = Some(sname.to_vec());
             }
-            let s = OdfStyle { flags: 0, parent: attr(attrs, b"parent-style-name").map(<[u8]>::to_vec), heading };
-            p.styles.insert(sname.to_vec(), s);
-            p.current = Some(sname.to_vec());
-        }
-        b"style:text-properties" => {
-            let Some(cur) = p.current.as_ref().and_then(|c| p.styles.get_mut(c)) else { return };
-            if let Some(weight) = attr(attrs, b"font-weight") {
-                cur.flags |= STYLE_BOLD_SET;
-                if weight == b"bold" || atoi(weight) >= 600 {
-                    cur.flags |= STYLE_BOLD;
+            b"style:text-properties" => {
+                let Some(cur) = p.current.as_ref().and_then(|c| p.styles.get_mut(c)) else { return };
+                if let Some(weight) = attr(attrs, b"font-weight") {
+                    cur.flags |= STYLE_BOLD_SET;
+                    if weight == b"bold" || atoi(weight) >= 600 {
+                        cur.flags |= STYLE_BOLD;
+                    }
+                }
+                if let Some(style) = attr(attrs, b"font-style") {
+                    cur.flags |= STYLE_ITALIC_SET;
+                    if style == b"italic" || style == b"oblique" {
+                        cur.flags |= STYLE_ITALIC;
+                    }
+                }
+                if attr(attrs, b"text-underline-style").is_some_and(|u| u != b"none") {
+                    cur.flags |= STYLE_UNDERLINE;
+                }
+                if attr(attrs, b"text-line-through-style").is_some_and(|s| s != b"none") {
+                    cur.flags |= STYLE_STRIKE;
                 }
             }
-            if let Some(style) = attr(attrs, b"font-style") {
-                cur.flags |= STYLE_ITALIC_SET;
-                if style == b"italic" || style == b"oblique" {
-                    cur.flags |= STYLE_ITALIC;
+            b"text:list-style" => p.current_list = attr(attrs, b"name").map(<[u8]>::to_vec),
+            b"text:list-level-style-number" => {
+                if let Some(list) = &p.current_list {
+                    let level = attr(attrs, b"level");
+                    if level.is_none_or(|l| l == b"1") {
+                        p.numbered.insert(list.clone());
+                    }
                 }
             }
-            if attr(attrs, b"text-underline-style").is_some_and(|u| u != b"none") {
-                cur.flags |= STYLE_UNDERLINE;
-            }
-            if attr(attrs, b"text-line-through-style").is_some_and(|s| s != b"none") {
-                cur.flags |= STYLE_STRIKE;
-            }
+            _ => {}
         }
-        b"text:list-style" => p.current_list = attr(attrs, b"name").map(<[u8]>::to_vec),
-        b"text:list-level-style-number" => {
-            if let Some(list) = &p.current_list {
-                let level = attr(attrs, b"level");
-                if level.is_none_or(|l| l == b"1") {
-                    p.numbered.insert(list.clone());
-                }
-            }
-        }
-        _ => {}
-    }
     }
 }
 
@@ -192,7 +192,12 @@ impl BodyParse<'_> {
     /// Opening tags for style flags; returns the matching closing tags
     fn open_flags(&mut self, flags: u32) -> Vec<u8> {
         let mut close: Vec<u8> = Vec::new();
-        for (bit, open, end) in [(STYLE_BOLD, "<b>", "</b>"), (STYLE_ITALIC, "<i>", "</i>"), (STYLE_UNDERLINE, "<u>", "</u>"), (STYLE_STRIKE, "<s>", "</s>")] {
+        for (bit, open, end) in [
+            (STYLE_BOLD, "<b>", "</b>"),
+            (STYLE_ITALIC, "<i>", "</i>"),
+            (STYLE_UNDERLINE, "<u>", "</u>"),
+            (STYLE_STRIKE, "<s>", "</s>"),
+        ] {
             if flags & bit != 0 {
                 self.out.extend_from_slice(open.as_bytes());
                 close.splice(0..0, end.bytes());
@@ -267,123 +272,131 @@ impl MarkupHandler for BodyParse<'_> {
 
 impl BodyParse<'_> {
     fn start_element(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) {
-    let b = self;
-    if b.skip > 0 || b.truncated {
-        b.skip += (b.skip > 0) as c_int;
-        return;
-    }
-    if matches!(name, b"text:note" | b"office:annotation" | b"text:tracked-changes" | b"presentation:notes" | b"text:sequence-decls" | b"office:forms") {
-        b.skip = 1;
-        return;
-    }
-    let style = attr(attrs, b"style-name");
-    match name {
-        b"text:h" => b.heading(attr(attrs, b"outline-level").map_or(1, atoi)),
-        b"text:p" => {
-            let mut heading = 0;
-            let flags = resolve_flags(&b.styles.styles, style, Some(&mut heading));
-            let inline_par = b.list_depth > 0 || b.cell_depth > 0;
-            if heading > 0 && !inline_par {
-                b.heading(heading);
-            } else {
-                if !inline_par {
-                    b.out.extend_from_slice(b"<p>");
+        let b = self;
+        if b.skip > 0 || b.truncated {
+            b.skip += (b.skip > 0) as c_int;
+            return;
+        }
+        if matches!(
+            name,
+            b"text:note"
+                | b"office:annotation"
+                | b"text:tracked-changes"
+                | b"presentation:notes"
+                | b"text:sequence-decls"
+                | b"office:forms"
+        ) {
+            b.skip = 1;
+            return;
+        }
+        let style = attr(attrs, b"style-name");
+        match name {
+            b"text:h" => b.heading(attr(attrs, b"outline-level").map_or(1, atoi)),
+            b"text:p" => {
+                let mut heading = 0;
+                let flags = resolve_flags(&b.styles.styles, style, Some(&mut heading));
+                let inline_par = b.list_depth > 0 || b.cell_depth > 0;
+                if heading > 0 && !inline_par {
+                    b.heading(heading);
+                } else {
+                    if !inline_par {
+                        b.out.extend_from_slice(b"<p>");
+                    }
+                    let mut closer = b.open_flags(flags);
+                    closer.extend_from_slice(if inline_par { b" " } else { b"</p>\n" });
+                    b.closers.push(closer);
                 }
-                let mut closer = b.open_flags(flags);
-                closer.extend_from_slice(if inline_par { b" " } else { b"</p>\n" });
+            }
+            b"text:span" => {
+                let closer = b.open_flags(resolve_flags(&b.styles.styles, style, None));
                 b.closers.push(closer);
             }
-        }
-        b"text:span" => {
-            let closer = b.open_flags(resolve_flags(&b.styles.styles, style, None));
-            b.closers.push(closer);
-        }
-        b"text:a" => {
-            let href = attr(attrs, b"href").unwrap_or_default();
-            b.out.extend_from_slice(b"<a href=\"");
-            b.out.extend(escape(href));
-            b.out.extend_from_slice(b"\">");
-            b.push(b"</a>");
-        }
-        b"text:list" => {
-            let in_numbered = |s: Option<&[u8]>| s.is_some_and(|s| b.styles.numbered.contains(s));
-            let mut numbered = in_numbered(style);
-            if b.list_depth > 0 {
-                if let Some(last) = b.list_closers.last() {
-                    numbered = last.starts_with("</ol") || in_numbered(style);
+            b"text:a" => {
+                let href = attr(attrs, b"href").unwrap_or_default();
+                b.out.extend_from_slice(b"<a href=\"");
+                b.out.extend(escape(href));
+                b.out.extend_from_slice(b"\">");
+                b.push(b"</a>");
+            }
+            b"text:list" => {
+                let in_numbered = |s: Option<&[u8]>| s.is_some_and(|s| b.styles.numbered.contains(s));
+                let mut numbered = in_numbered(style);
+                if b.list_depth > 0 {
+                    if let Some(last) = b.list_closers.last() {
+                        numbered = last.starts_with("</ol") || in_numbered(style);
+                    }
                 }
+                b.out.extend_from_slice(if numbered { b"<ol>\n" } else { b"<ul>\n" });
+                b.list_closers.push(if numbered { "</ol>\n" } else { "</ul>\n" });
+                b.list_depth += 1;
+                b.push(b"");
             }
-            b.out.extend_from_slice(if numbered { b"<ol>\n" } else { b"<ul>\n" });
-            b.list_closers.push(if numbered { "</ol>\n" } else { "</ul>\n" });
-            b.list_depth += 1;
-            b.push(b"");
-        }
-        b"text:list-item" | b"text:list-header" => {
-            b.out.extend_from_slice(b"<li>");
-            b.push(b"</li>\n");
-        }
-        b"table:table" => {
-            b.out.extend_from_slice(b"<table>\n");
-            b.push(b"</table>\n");
-        }
-        b"table:table-header-rows" => {
-            b.in_header_rows = true;
-            b.push(b"");
-        }
-        b"table:table-row" => {
-            b.out.extend_from_slice(b"<tr>");
-            b.push(b"</tr>\n");
-        }
-        b"table:table-cell" => {
-            let header = b.in_header_rows;
-            b.out.extend_from_slice(if header { b"<th>" } else { b"<td>" });
-            b.push(if header { b"</th>" } else { b"</td>" });
-            b.cell_depth += 1;
-        }
-        b"draw:image" => {
-            b.append_image(attr(attrs, b"href"));
-            b.push(b"");
-        }
-        b"text:s" => {
-            let n = attr(attrs, b"c").map_or(1, |c| atoi(c).min(100));
-            for _ in 0..n {
-                b.out.extend_from_slice(b"&#160;");
+            b"text:list-item" | b"text:list-header" => {
+                b.out.extend_from_slice(b"<li>");
+                b.push(b"</li>\n");
             }
-            b.push(b"");
+            b"table:table" => {
+                b.out.extend_from_slice(b"<table>\n");
+                b.push(b"</table>\n");
+            }
+            b"table:table-header-rows" => {
+                b.in_header_rows = true;
+                b.push(b"");
+            }
+            b"table:table-row" => {
+                b.out.extend_from_slice(b"<tr>");
+                b.push(b"</tr>\n");
+            }
+            b"table:table-cell" => {
+                let header = b.in_header_rows;
+                b.out.extend_from_slice(if header { b"<th>" } else { b"<td>" });
+                b.push(if header { b"</th>" } else { b"</td>" });
+                b.cell_depth += 1;
+            }
+            b"draw:image" => {
+                b.append_image(attr(attrs, b"href"));
+                b.push(b"");
+            }
+            b"text:s" => {
+                let n = attr(attrs, b"c").map_or(1, |c| atoi(c).min(100));
+                for _ in 0..n {
+                    b.out.extend_from_slice(b"&#160;");
+                }
+                b.push(b"");
+            }
+            b"text:tab" => {
+                b.out.extend_from_slice(b"&#160;&#160;&#160;&#160;");
+                b.push(b"");
+            }
+            b"text:line-break" => {
+                b.out.extend_from_slice(b"<br>");
+                b.push(b"");
+            }
+            _ => b.push(b""),
         }
-        b"text:tab" => {
-            b.out.extend_from_slice(b"&#160;&#160;&#160;&#160;");
-            b.push(b"");
-        }
-        b"text:line-break" => {
-            b.out.extend_from_slice(b"<br>");
-            b.push(b"");
-        }
-        _ => b.push(b""),
-    }
     }
 
     fn end_element(&mut self, name: &[u8]) {
-    let b = self;
-    if b.skip > 0 {
-        b.skip -= 1;
-        return;
-    }
-    if b.truncated {
-        return;
-    }
-    match name {
-        b"text:list" if !b.list_closers.is_empty() => {
-            if let Some(closer) = b.list_closers.pop() {
-                b.out.extend_from_slice(closer.as_bytes());
-            }
-            b.list_depth -= 1;
+        let b = self;
+        if b.skip > 0 {
+            b.skip -= 1;
+            return;
         }
-        b"table:table-header-rows" => b.in_header_rows = false,
-        b"table:table-cell" => b.cell_depth -= 1,
-        _ => {}
-    }
-    b.pop();
+        if b.truncated {
+            return;
+        }
+        match name {
+            b"text:list" if !b.list_closers.is_empty() => {
+                if let Some(closer) = b.list_closers.pop() {
+                    b.out.extend_from_slice(closer.as_bytes());
+                }
+                b.list_depth -= 1;
+            }
+            b"table:table-header-rows" => b.in_header_rows = false,
+            b"table:table-cell" => b.cell_depth -= 1,
+            _ => {}
+        }
+        b.pop();
     }
 }
 
@@ -427,13 +440,29 @@ impl MarkupHandler for MetaParse {
 pub fn odf_file_to_html(path: &[u8], max_text: usize) -> Result<Vec<u8>, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     if !zip.has(b"content.xml") {
-        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an OpenDocument file (no content.xml)").as_bytes()));
+        return Err(glib::io_error(
+            ::gio::IOErrorEnum::InvalidData,
+            tr("not an OpenDocument file (no content.xml)").as_bytes(),
+        ));
     }
     let mut sp = StylesParse::default();
     let _ = zip_xml_read(&zip, b"styles.xml", MAX_PART, true, &mut sp);
     // Automatic styles of content.xml override the named ones
     let _ = zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut sp);
-    let mut b = BodyParse { zip: &zip, styles: &sp, out: Vec::new(), max_text, text_len: 0, truncated: false, skip: 0, closers: Vec::new(), list_depth: 0, list_closers: Vec::new(), in_header_rows: false, cell_depth: 0 };
+    let mut b = BodyParse {
+        zip: &zip,
+        styles: &sp,
+        out: Vec::new(),
+        max_text,
+        text_len: 0,
+        truncated: false,
+        skip: 0,
+        closers: Vec::new(),
+        list_depth: 0,
+        list_closers: Vec::new(),
+        in_header_rows: false,
+        cell_depth: 0,
+    };
     zip_xml_read(&zip, b"content.xml", MAX_PART, false, &mut b)?;
     let mut m = MetaParse::default();
     let _ = zip_xml_read(&zip, b"meta.xml", 1024 * 1024, true, &mut m);

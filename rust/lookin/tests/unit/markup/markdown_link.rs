@@ -15,12 +15,7 @@ use std::cell::RefCell;
 pub const SUITE: Suite = Suite {
     name: "markdown_link",
     display: true,
-    cases: &[
-        ("off_until_attached", off_until_attached),
-        ("record", record),
-        ("label", label),
-        ("click", click),
-    ],
+    cases: &[("off_until_attached", off_until_attached), ("record", record), ("label", label), ("click", click)],
     init: Some(init),
     ..Suite::BASE
 };
@@ -75,7 +70,11 @@ fn module_controller<T: IsA<gtk4::EventController> + IsA<gtk4::glib::Object>>(vi
     let list = view.observe_controllers();
     (0..list.n_items()).filter_map(|i| list.item(i)).find_map(|c| {
         let primary = c.downcast_ref::<gtk4::GestureClick>().is_none_or(|g| g.button() == gtk4::gdk::BUTTON_PRIMARY);
-        if primary { c.downcast::<T>().ok() } else { None }
+        if primary {
+            c.downcast::<T>().ok()
+        } else {
+            None
+        }
     })
 }
 

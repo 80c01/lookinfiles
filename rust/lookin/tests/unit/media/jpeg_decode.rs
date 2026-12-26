@@ -1,8 +1,8 @@
 //! jpeg_decode (C, src/media/jpeg_decode.c, through its binding in capi.rs):
 //! progressive JPEGs decoded at the size shown.
 
-use crate::support::{cstr, skip, tmp_dir, Suite};
 use crate::support::gui::pixbuf;
+use crate::support::{cstr, skip, tmp_dir, Suite};
 use gtk4::gdk_pixbuf::Pixbuf;
 use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk4::prelude::*;

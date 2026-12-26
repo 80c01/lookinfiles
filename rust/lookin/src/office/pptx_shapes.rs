@@ -8,9 +8,16 @@
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{zip_xml_read, zip_xml_rels};
 use crate::glib::{self, MarkupFlow, MarkupHandler};
-use crate::office::pptx_build::{LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY, KIND_OTHER,
-                                 KIND_TITLE, MAX_LEVELS};
-use crate::office::pptx_theme::{Attrs, B_ANCHOR, B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET, LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL, LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES, add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of};
+use crate::office::pptx_build::{
+    LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, KIND_BODY, KIND_OTHER,
+    KIND_TITLE, MAX_LEVELS,
+};
+use crate::office::pptx_theme::{
+    add_c, change_luminance, clamp_c, local, mul_c, parse_color, pptx_tint, shade, sub_c, u32_of, Attrs, B_ANCHOR,
+    B_BOTTOM, B_LEFT, B_RIGHT, B_SCALE, B_TOP, B_WRAP, LS_AFTER, LS_ALIGN, LS_BASELINE, LS_BEFORE, LS_BOLD, LS_BULLET,
+    LS_BULLET_COLOR, LS_BULLET_FONT, LS_BULLET_SCALE, LS_COLOR, LS_FONT, LS_INDENT, LS_ITALIC, LS_LINE, LS_MARL,
+    LS_SIZE, LS_STRIKE, LS_UNDERLINE, SCHEME_NAMES,
+};
 use crate::office::slide_render::SlidePathStep;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
@@ -22,9 +29,10 @@ const EMU_PER_PT: f64 = 12700.0;
 use crate::office::slide_render::SLIDE_NO_COLOR;
 
 // SlideAlign, SlideAnchor, SlideGeometry, SlidePathOp (slide_render.rs)
-use crate::office::slide_render::{SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT,
-                                  SLIDE_ALIGN_RIGHT, SLIDE_ANCHOR_BOTTOM, SLIDE_ANCHOR_MIDDLE,
-                                  SLIDE_ANCHOR_TOP};
+use crate::office::slide_render::{
+    SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY, SLIDE_ALIGN_LEFT, SLIDE_ALIGN_RIGHT, SLIDE_ANCHOR_BOTTOM,
+    SLIDE_ANCHOR_MIDDLE, SLIDE_ANCHOR_TOP,
+};
 const GEOM_RECT: c_int = 0;
 const GEOM_ROUND_RECT: c_int = 1;
 const GEOM_ELLIPSE: c_int = 2;
@@ -48,7 +56,20 @@ const PATH_CLOSE: c_int = 3;
 
 /// Logical colours of the colour map, in the order of SCHEME_NAMES for the
 /// last eight
-const MAP_NAMES: [&[u8]; C_COUNT] = [b"tx1", b"bg1", b"tx2", b"bg2", b"accent1", b"accent2", b"accent3", b"accent4", b"accent5", b"accent6", b"hlink", b"folHlink"];
+const MAP_NAMES: [&[u8]; C_COUNT] = [
+    b"tx1",
+    b"bg1",
+    b"tx2",
+    b"bg2",
+    b"accent1",
+    b"accent2",
+    b"accent3",
+    b"accent4",
+    b"accent5",
+    b"accent6",
+    b"hlink",
+    b"folHlink",
+];
 
 // ---- Shape tree parser ----
 
@@ -186,7 +207,12 @@ fn shape_of<'b>(tree: &'b mut PptxTree, cur: &'b mut Option<PShape>, at: ShapeAt
 }
 
 /// The text properties at a place
-fn ls_of<'b>(tree: &'b mut PptxTree, cur: &'b mut Option<PShape>, shape: ShapeAt, at: LsAt) -> Option<&'b mut LevelStyle> {
+fn ls_of<'b>(
+    tree: &'b mut PptxTree,
+    cur: &'b mut Option<PShape>,
+    shape: ShapeAt,
+    at: LsAt,
+) -> Option<&'b mut LevelStyle> {
     if let LsAt::Style(k, l) = at {
         return Some(&mut tree.styles[k][l]);
     }
@@ -329,11 +355,15 @@ impl Parse<'_> {
             ColorAt::Bg => Some((&mut tree.bg, None)),
             ColorAt::BgEnd => Some((&mut tree.bg_end, None)),
             ColorAt::LsColor(sh, ls) => ls_of(tree, cur, sh, ls).map(|l| (&mut l.color, Some((&mut l.set, LS_COLOR)))),
-            ColorAt::LsBullet(sh, ls) => ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LS_BULLET_COLOR)))),
+            ColorAt::LsBullet(sh, ls) => {
+                ls_of(tree, cur, sh, ls).map(|l| (&mut l.bullet_color, Some((&mut l.set, LS_BULLET_COLOR))))
+            }
             ColorAt::Fill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill, None)),
             ColorAt::FillEnd(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.fill_end, None)),
             ColorAt::Line(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.shape.line, None)),
-            ColorAt::CellFill(sh, c) => shape_of(tree, cur, sh).and_then(|s| cell_of(s, c)).map(|c| (&mut c.fill, None)),
+            ColorAt::CellFill(sh, c) => {
+                shape_of(tree, cur, sh).and_then(|s| cell_of(s, c)).map(|c| (&mut c.fill, None))
+            }
             ColorAt::RefFill(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_fill, None)),
             ColorAt::RefLine(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_line, None)),
             ColorAt::RefFont(sh) => shape_of(tree, cur, sh).map(|s| (&mut s.ref_font, None)),
@@ -341,7 +371,16 @@ impl Parse<'_> {
     }
 
     fn start_color(&mut self, local: &[u8], a: Attrs) -> bool {
-        const PRESET: [(&[u8], u32); 8] = [(b"black", 0x000000), (b"white", 0xFFFFFF), (b"red", 0xFF0000), (b"green", 0x008000), (b"blue", 0x0000FF), (b"yellow", 0xFFFF00), (b"gray", 0x808080), (b"orange", 0xFFA500)];
+        const PRESET: [(&[u8], u32); 8] = [
+            (b"black", 0x000000),
+            (b"white", 0xFFFFFF),
+            (b"red", 0xFF0000),
+            (b"green", 0x008000),
+            (b"blue", 0x0000FF),
+            (b"yellow", 0xFFFF00),
+            (b"gray", 0x808080),
+            (b"orange", 0xFFA500),
+        ];
         let rgb = match local {
             b"srgbClr" => parse_color(a.get(b"val")),
             b"schemeClr" => Some(self.scheme_color(a.get(b"val"))),
@@ -502,7 +541,12 @@ impl Parse<'_> {
             };
             b.set |= B_ANCHOR;
         }
-        for (key, bit, field) in [(&b"lIns"[..], B_LEFT, &mut b.left), (b"tIns", B_TOP, &mut b.top), (b"rIns", B_RIGHT, &mut b.right), (b"bIns", B_BOTTOM, &mut b.bottom)] {
+        for (key, bit, field) in [
+            (&b"lIns"[..], B_LEFT, &mut b.left),
+            (b"tIns", B_TOP, &mut b.top),
+            (b"rIns", B_RIGHT, &mut b.right),
+            (b"bIns", B_BOTTOM, &mut b.bottom),
+        ] {
             if let Some(v) = a.strtod(key) {
                 *field = v / EMU_PER_PT;
                 b.set |= bit;
@@ -667,7 +711,15 @@ impl Parse<'_> {
         // The last colour follows its shape into the tree
         if let Some(c) = &mut self.color {
             let sh = match c {
-                ColorAt::LsColor(sh, _) | ColorAt::LsBullet(sh, _) | ColorAt::Fill(sh) | ColorAt::FillEnd(sh) | ColorAt::Line(sh) | ColorAt::CellFill(sh, _) | ColorAt::RefFill(sh) | ColorAt::RefLine(sh) | ColorAt::RefFont(sh) => sh,
+                ColorAt::LsColor(sh, _)
+                | ColorAt::LsBullet(sh, _)
+                | ColorAt::Fill(sh)
+                | ColorAt::FillEnd(sh)
+                | ColorAt::Line(sh)
+                | ColorAt::CellFill(sh, _)
+                | ColorAt::RefFill(sh)
+                | ColorAt::RefLine(sh)
+                | ColorAt::RefFont(sh) => sh,
                 ColorAt::Bg | ColorAt::BgEnd => return,
             };
             if matches!(sh, ShapeAt::Cur) {
@@ -734,7 +786,9 @@ impl Parse<'_> {
             }
             b"ln" if self.up(1) == b"spPr" => self.cur().shape.line_width = a.num(b"w", 9525.0) / EMU_PER_PT,
             b"gradFill" => self.stops = 0,
-            b"lin" if self.inside(b"gradFill") && self.up(2) == b"spPr" => self.cur().shape.gradient_angle = a.num(b"ang", 0.0) / 60000.0,
+            b"lin" if self.inside(b"gradFill") && self.up(2) == b"spPr" => {
+                self.cur().shape.gradient_angle = a.num(b"ang", 0.0) / 60000.0
+            }
             b"blip" => {
                 if let Some(pic) = self.read_picture(a.get(b"embed")) {
                     self.cur().shape.picture = Some(pic);
@@ -751,7 +805,9 @@ impl Parse<'_> {
                     None
                 };
             }
-            b"tbl" | b"tblPr" | b"tableStyleId" | b"gridCol" | b"tr" | b"tc" | b"tcPr" => self.start_table_element(local, a),
+            b"tbl" | b"tblPr" | b"tableStyleId" | b"gridCol" | b"tr" | b"tc" | b"tcPr" => {
+                self.start_table_element(local, a)
+            }
             b"bodyPr" if self.cell.is_none() => self.start_body_props(a),
             b"normAutofit" if self.cell.is_none() => {
                 let b = &mut self.cur().body;
@@ -932,7 +988,8 @@ impl MarkupHandler for Parse<'_> {
             self.tree.show_master_sp = !matches!(a.get(b"showMasterSp"), Some(b"0" | b"false"));
             return MarkupFlow::Go;
         }
-        if local.starts_with(b"lvl") && local.ends_with(b"pPr") && local.len() > 3 && (b'1'..=b'9').contains(&local[3]) {
+        if local.starts_with(b"lvl") && local.ends_with(b"pPr") && local.len() > 3 && (b'1'..=b'9').contains(&local[3])
+        {
             let lvl = (local[3] - b'1') as usize;
             self.ls = match self.up(1) {
                 b"titleStyle" => Some(LsAt::Style(KIND_TITLE as usize, lvl)),

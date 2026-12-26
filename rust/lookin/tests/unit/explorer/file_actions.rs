@@ -43,7 +43,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
 };
 
-
 const HOST: &str = "file-actions-test-host";
 const REMOTE: &str = "/virtual/fa";
 
@@ -279,10 +278,13 @@ fn create() {
     // Nothing selected: in base_dir, shown with '~'; the name trimmed
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("  n.txt  "), None, 0)]);
     assert_eq!(got.as_deref(), Some("/w/n.txt"));
-    assert_eq!(dialogs, "[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> { 0-0} {~/w 0-0}][open n.txt /w/n.txt]");
+    assert_eq!(
+        dialogs,
+        "[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> { 0-0} {~/w 0-0}][open n.txt /w/n.txt]"
+    );
     assert!(there("w/n.txt"));
     assert_eq!(expanded_size(&w), 0); // base_dir: not expanded
-    // A file there already: kept as it is
+                                      // A file there already: kept as it is
     let f = at("w/f.txt");
     std::fs::write(&f, "keep").unwrap();
     let (got, _) = act(w.app, file_action_new_file, &[(Some("f.txt"), None, 0)]);
@@ -294,7 +296,13 @@ fn create() {
     let (got, dialogs) = act(
         w.app,
         file_action_new_folder,
-        &[(Some("a/b"), None, 0), (Some(".."), None, 0), (Some("sub"), Some("~/w/missing"), 0), (None, Some("~/w/f.txt"), 0), (None, Some("d"), 0)],
+        &[
+            (Some("a/b"), None, 0),
+            (Some(".."), None, 0),
+            (Some("sub"), Some("~/w/missing"), 0),
+            (None, Some("~/w/f.txt"), 0),
+            (None, Some("d"), 0),
+        ],
     );
     assert_eq!(got.as_deref(), Some("/w/d/sub"));
     assert_eq!(
@@ -316,13 +324,19 @@ fn create() {
     select(&w, &row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));
-    assert!(dialogs.starts_with("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> { 0-0} {~/w/d 0-0}]"), "{dialogs}");
+    assert!(
+        dialogs.starts_with("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> { 0-0} {~/w/d 0-0}]"),
+        "{dialogs}"
+    );
     assert!(expanded(&w, "")); // root: not base_dir
-    // "~" only before a separator: a sibling of HOME as it is
+                               // "~" only before a separator: a sibling of HOME as it is
     let sibling = format!("{}2/f", root());
     select(&w, &row(&w, "file", &sibling));
     let (_, dialogs) = act(w.app, file_action_new_file, &[(None, None, 1)]);
-    assert_eq!(dialogs, format!("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> {{ 0-0}} {{{}2 0-0}}]", root()));
+    assert_eq!(
+        dialogs,
+        format!("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> {{ 0-0}} {{{}2 0-0}}]", root())
+    );
     select(&w, &row(&w, "file", "w/d/sub"));
     // Cancel, dismissed, no app: nothing
     let (got, _) = act(w.app, file_action_new_folder, &[(Some("never"), None, 1)]);
@@ -370,17 +384,26 @@ fn rename() {
     // Refused: a path, a name taken; blank: nothing
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("x/y"), None, 0)]);
     assert_eq!(got, None);
-    assert!(dialogs.ends_with("[after 'Cannot Rename' 'A name cannot contain “/” or be “.” or “..”.' <_Close>]"), "{dialogs}");
+    assert!(
+        dialogs.ends_with("[after 'Cannot Rename' 'A name cannot contain “/” or be “.” or “..”.' <_Close>]"),
+        "{dialogs}"
+    );
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("taken"), None, 0)]);
     assert_eq!(got, None);
-    assert!(dialogs.ends_with("[after 'Cannot Rename' '“taken” already exists in this folder.' <_Close>]"), "{dialogs}");
+    assert!(
+        dialogs.ends_with("[after 'Cannot Rename' '“taken” already exists in this folder.' <_Close>]"),
+        "{dialogs}"
+    );
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("   "), None, 0)]);
     assert_eq!(got, None);
     assert_eq!(dialogs, "[ 'Rename Folder' 'Rename “folder.d” to:' <_Cancel> <_Rename*> {folder.d 0-8}]");
     assert!(there("r/folder.d"));
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("x\\y"), None, 0)]);
     assert_eq!(got, None);
-    assert!(dialogs.ends_with("[after 'Cannot Rename' 'A name cannot contain “/” or be “.” or “..”.' <_Close>]"), "{dialogs}");
+    assert!(
+        dialogs.ends_with("[after 'Cannot Rename' 'A name cannot contain “/” or be “.” or “..”.' <_Close>]"),
+        "{dialogs}"
+    );
     assert!(there("r/folder.d"));
     // Not a file of the files view, base_dir: no dialog
     select(&w, &row(&w, "bookmark", "r/taken"));

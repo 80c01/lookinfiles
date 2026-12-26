@@ -4,7 +4,9 @@
 //! nothing pasted on a page closed at the click; no menu on a closed page
 //! or one with no note.
 
-use crate::support::canvas_page_test::{page_test_close, page_test_doc, page_test_has_monitor, page_test_open, page_test_run, PageTest};
+use crate::support::canvas_page_test::{
+    page_test_close, page_test_doc, page_test_has_monitor, page_test_open, page_test_run, PageTest,
+};
 use crate::support::display::no_display;
 use crate::support::gui::{self, children, click, controllers, find, focus, has_class, label_text, next, parent, to};
 use crate::support::{setenv, skip, Suite};
@@ -12,18 +14,15 @@ use gtk4::gdk::prelude::*;
 use gtk4::gdk::{ContentProvider, Rectangle, BUTTON_SECONDARY};
 use gtk4::graphene::Point;
 use gtk4::prelude::*;
-use gtk4::{Align, Button, EventSequenceState, Fixed, Gesture, GestureClick, Label, Orientation, Popover, PositionType, Widget};
+use gtk4::{
+    Align, Button, EventSequenceState, Fixed, Gesture, GestureClick, Label, Orientation, Popover, PositionType, Widget,
+};
 use lookin::canvas::canvas_doc::*;
 use lookin::test_hooks;
 use std::cell::RefCell;
 
-pub const SUITE: Suite = Suite {
-    name: "canvas_menu",
-    display: true,
-    cases: &[("menu", menu)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "canvas_menu", display: true, cases: &[("menu", menu)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -103,7 +102,8 @@ fn pointing(t: &PageTest, pop: &Popover, x: f32, y: f32) -> (Point, Rectangle) {
 fn doc_blocks(t: &PageTest) -> (usize, Vec<(i32, i32, i32, Option<String>)>) {
     let doc = page_test_doc(t);
     // (a shape without a label has no text)
-    let b: Vec<_> = doc.blocks
+    let b: Vec<_> = doc
+        .blocks
         .iter()
         .map(|b| (b.kind, b.x, b.y, (b.kind == CANVAS_BLOCK_TEXT || !b.text.is_empty()).then(|| b.text.clone())))
         .collect();

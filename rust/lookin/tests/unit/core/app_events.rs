@@ -1,13 +1,14 @@
 //! app_events: the event bus: subscriptions in order, emits, the handlers'
 //! limit, notices, the layout hold, and the events numbered without a gap.
 
-use lookin::core::app_types::App;
 use crate::support::{assert_expected_messages, expect_message, Suite};
 use lookin::core::app_events::{
-    self, notice_get,
-    app_emit, app_events_exist, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
-    app_layout_release, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-    APP_EVENT_COUNT, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
+    self, app_emit, app_events_exist, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held,
+    app_layout_hold, app_layout_release, notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT,
+    APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME,
+    APP_EVENT_STATUS_CHANGED,
+};
+use lookin::core::app_types::App;
 use std::cell::RefCell;
 use std::ffi::c_int;
 

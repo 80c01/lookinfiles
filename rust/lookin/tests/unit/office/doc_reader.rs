@@ -205,7 +205,14 @@ fn new_ole(file: &glib::Bytes) -> OleReader {
 type Error = Option<glib::Error>;
 
 /// The document of a reader (None on an error)
-fn preview_of(ole: &mut OleReader, title: &str, subtitle: &str, max_text: usize, encrypted: Option<&mut c_int>, error: Option<&mut Error>) -> Option<Doc> {
+fn preview_of(
+    ole: &mut OleReader,
+    title: &str,
+    subtitle: &str,
+    max_text: usize,
+    encrypted: Option<&mut c_int>,
+    error: Option<&mut Error>,
+) -> Option<Doc> {
     match doc_reader_preview(ole, title.as_bytes(), Some(subtitle.as_bytes()), max_text, false, 1.0) {
         Ok(doc) => {
             if let Some(e) = encrypted {
@@ -258,7 +265,8 @@ fn char_flags() {
     const HIDE: &[u8] = &[0x3C, 0x08, 1];
     const SUB: &[u8] = &[0x48, 0x2A, 2, 0x0C, 0x2A, 40, 0x42, 0x2A, 6];
     const RGB: &[u8] = &[0x70, 0x68, 1, 2, 3, 0xFF];
-    let chpx = [run(0, 6, 0, FLIP), run(6, 12, 0, KEEP), run(12, 18, 0, HIDE), run(18, 24, 0, SUB), run(24, 30, 0, RGB)];
+    let chpx =
+        [run(0, 6, 0, FLIP), run(6, 12, 0, KEEP), run(12, 18, 0, HIDE), run(18, 24, 0, SUB), run(24, 30, 0, RGB)];
     let d = DocSpec { text: b"plain bold+ HIDE! lower auto\r", chpx: &chpx, stsh: Some(&st), ..Default::default() };
     let mut error = None;
     let doc = read_spec(&d, 1000, None, Some(&mut error));
@@ -396,7 +404,12 @@ fn errors() {
     let bad = [
         Bad { byte0: 0x00, len: 4096, code: gio::IOErrorEnum::InvalidData, message: "not a Word document" },
         Bad { byte0: 0xEC, len: 16, code: gio::IOErrorEnum::InvalidData, message: "the document header is truncated" },
-        Bad { byte0: 0xEC, len: 40, code: gio::IOErrorEnum::InvalidData, message: "the text of the document cannot be found" },
+        Bad {
+            byte0: 0xEC,
+            len: 40,
+            code: gio::IOErrorEnum::InvalidData,
+            message: "the text of the document cannot be found",
+        },
     ];
     for b in &bad {
         let mut w = [0u8; 4096];

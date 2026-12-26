@@ -1,8 +1,9 @@
 //! The LSP messages of formatting and code actions (code/lsp_actions.rs)
 #![forbid(unsafe_code)]
 
-use crate::code::lsp_protocol::{self, lsp_parse_workspace_edit, lsp_path_to_uri, LspDiagnostic, LspTextEdit,
-                                LspWorkspaceEdit};
+use crate::code::lsp_protocol::{
+    self, lsp_parse_workspace_edit, lsp_path_to_uri, LspDiagnostic, LspTextEdit, LspWorkspaceEdit,
+};
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib;
 use std::ffi::{c_int, CString};
@@ -33,7 +34,16 @@ fn append_document(s: &mut Vec<u8>, path: &[u8]) {
 }
 
 fn append_range(s: &mut Vec<u8>, sl: c_int, sc: c_int, el: c_int, ec: c_int) {
-    s.extend(format!("\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}", sl.max(0), sc.max(0), el.max(0), ec.max(0)).bytes());
+    s.extend(
+        format!(
+            "\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}",
+            sl.max(0),
+            sc.max(0),
+            el.max(0),
+            ec.max(0)
+        )
+        .bytes(),
+    );
 }
 
 fn append_options(s: &mut Vec<u8>, tab_size: c_int, insert_spaces: bool) {
@@ -54,8 +64,15 @@ pub fn lsp_params_formatting(path: &[u8], tab_size: c_int, insert_spaces: bool) 
 
 /// The parameters of textDocument/rangeFormatting
 #[allow(clippy::too_many_arguments)]
-pub fn lsp_params_range_formatting(path: &[u8], start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int,
-                                   tab_size: c_int, insert_spaces: bool) -> Vec<u8> {
+pub fn lsp_params_range_formatting(
+    path: &[u8],
+    start_line: c_int,
+    start_col: c_int,
+    end_line: c_int,
+    end_col: c_int,
+    tab_size: c_int,
+    insert_spaces: bool,
+) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
@@ -68,8 +85,14 @@ pub fn lsp_params_range_formatting(path: &[u8], start_line: c_int, start_col: c_
 
 /// The parameters of textDocument/codeAction, with the diagnostics of the
 /// range (server columns)
-pub fn lsp_params_code_action(path: &[u8], start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int,
-                              diagnostics: &[LspDiagnostic]) -> Vec<u8> {
+pub fn lsp_params_code_action(
+    path: &[u8],
+    start_line: c_int,
+    start_col: c_int,
+    end_line: c_int,
+    end_col: c_int,
+    diagnostics: &[LspDiagnostic],
+) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
@@ -145,7 +168,10 @@ pub fn lsp_parse_text_edits(result: Option<&JsonValue>) -> Option<Vec<LspTextEdi
     for i in 0..result.len() {
         let item = result.item(i);
         let Some(range) = get(item, b"range") else { continue };
-        let (Some((sl, sc)), Some((el, ec))) = (read_position(range.get(b"start")), read_position(range.get(b"end"))) else { continue };
+        let (Some((sl, sc)), Some((el, ec))) = (read_position(range.get(b"start")), read_position(range.get(b"end")))
+        else {
+            continue;
+        };
         let new_text = dup_string(item, b"newText").unwrap_or_default();
         out.push(LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text });
     }

@@ -15,8 +15,15 @@ use std::rc::Rc;
 pub const SUITE: Suite = Suite {
     name: "vim_map",
     display: false,
-    cases: &[("commands", commands), ("list", list), ("typed", typed), ("waiting", waiting), ("command_line", command_line), ("vimrc", vimrc),
-             ("options_shared", options_shared)],
+    cases: &[
+        ("commands", commands),
+        ("list", list),
+        ("typed", typed),
+        ("waiting", waiting),
+        ("command_line", command_line),
+        ("vimrc", vimrc),
+        ("options_shared", options_shared),
+    ],
     ..Suite::BASE
 };
 
@@ -24,12 +31,25 @@ fn commands() {
     let all = MAP_NORMAL | MAP_VISUAL | MAP_PENDING;
     let map = |remap| MapKind::Map { remap };
     for (name, bang, want) in [
-        ("map", false, Some((all, map(true)))), ("map", true, Some((MAP_INSERT, map(true)))), ("nn", false, Some((MAP_NORMAL, map(false)))),
-        ("nnoremap", false, Some((MAP_NORMAL, map(false)))), ("no", false, Some((all, map(false)))), ("noremap", false, Some((all, map(false)))),
-        ("xnoremap", false, Some((MAP_VISUAL, map(false)))), ("ino", false, Some((MAP_INSERT, map(false)))), ("imap", false, Some((MAP_INSERT, map(true)))),
-        ("ounmap", false, Some((MAP_PENDING, MapKind::Unmap))), ("unmap", false, Some((all, MapKind::Unmap))),
-        ("mapclear", false, Some((all, MapKind::Clear))), ("nmapclear", false, Some((MAP_NORMAL, MapKind::Clear))),
-        ("normal", false, None), ("nohlsearch", false, None), ("marks", false, None), ("only", false, None), ("cmap", false, None), ("number", false, None),
+        ("map", false, Some((all, map(true)))),
+        ("map", true, Some((MAP_INSERT, map(true)))),
+        ("nn", false, Some((MAP_NORMAL, map(false)))),
+        ("nnoremap", false, Some((MAP_NORMAL, map(false)))),
+        ("no", false, Some((all, map(false)))),
+        ("noremap", false, Some((all, map(false)))),
+        ("xnoremap", false, Some((MAP_VISUAL, map(false)))),
+        ("ino", false, Some((MAP_INSERT, map(false)))),
+        ("imap", false, Some((MAP_INSERT, map(true)))),
+        ("ounmap", false, Some((MAP_PENDING, MapKind::Unmap))),
+        ("unmap", false, Some((all, MapKind::Unmap))),
+        ("mapclear", false, Some((all, MapKind::Clear))),
+        ("nmapclear", false, Some((MAP_NORMAL, MapKind::Clear))),
+        ("normal", false, None),
+        ("nohlsearch", false, None),
+        ("marks", false, None),
+        ("only", false, None),
+        ("cmap", false, None),
+        ("number", false, None),
     ] {
         assert_eq!(map_command(name.as_bytes(), bang), want, "{name}");
     }
@@ -104,7 +124,11 @@ impl VimHost for Wait {
         self.messages.borrow_mut().push_str(&String::from_utf8_lossy(text));
     }
     fn ex_command(&self, name: &[u8], _bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
-        self.line.borrow_mut().push_str(&format!("{} {};", String::from_utf8_lossy(name), String::from_utf8_lossy(args)));
+        self.line.borrow_mut().push_str(&format!(
+            "{} {};",
+            String::from_utf8_lossy(name),
+            String::from_utf8_lossy(args)
+        ));
         Some((!args.starts_with(b"bad"), None))
     }
 }
@@ -177,5 +201,8 @@ fn options_shared() {
     // Search options are the same everywhere, the others for new files
     assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (0, 4));
     let (c, _) = hosted("|c", &shared);
-    assert_eq!((c.opt.get().ignorecase, c.opt.get().shiftwidth, c.opt.get().tabstop, a.opt.get().tabstop), (0, 3, 8, 5));
+    assert_eq!(
+        (c.opt.get().ignorecase, c.opt.get().shiftwidth, c.opt.get().tabstop, a.opt.get().tabstop),
+        (0, 3, 8, 5)
+    );
 }

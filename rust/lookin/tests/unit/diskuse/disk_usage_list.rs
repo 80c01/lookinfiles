@@ -10,15 +10,17 @@
 //! Needs a display: skipped without one.
 
 use crate::support::app::{notice, spin};
-use crate::support::gui::{all_of, ancestor, child, children, click, click_of, has_class, is, key, label_text, parent, press, render,
-                          to, tooltip, visible};
+use crate::support::disk_tree::{name_of, TestTree, ROOT};
+use crate::support::display::no_display;
+use crate::support::gui::{
+    all_of, ancestor, child, children, click, click_of, has_class, is, key, label_text, parent, press, render, to,
+    tooltip, visible,
+};
+use crate::support::{cstr, setenv, wait_for, Suite};
+use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::disk_tree::{name_of, TestTree, ROOT};
-use crate::support::{cstr, setenv, wait_for, Suite};
-use gtk4::gdk::ffi as gdk;
 use lookin::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
@@ -200,7 +202,9 @@ fn rows() {
     assert_eq!(view.widget_name(), "disk-usage-list");
     assert!(has_class(view, "data-table"));
     let cols = to::<gtk4::ColumnView>(view).columns();
-    let titles: Vec<_> = (0..cols.n_items()).map(|i| cols.item(i).and_downcast::<gtk4::ColumnViewColumn>().unwrap().title().unwrap()).collect();
+    let titles: Vec<_> = (0..cols.n_items())
+        .map(|i| cols.item(i).and_downcast::<gtk4::ColumnViewColumn>().unwrap().title().unwrap())
+        .collect();
     assert_eq!(titles, ["Name", "Share", "Size", "Files", "Last Change"]);
     assert!(selected_name(list).is_none());
     let root = folder_new();
@@ -419,7 +423,7 @@ fn progress() {
     show_progress(list, &snap);
     assert_eq!(selected_name(list).as_deref(), Some("a"));
     assert!(cells(view).contains("|3 files|25.0%|250 bytes|")); // nothing new: as it was
-    // Without the root's files: cleared, all shown again
+                                                                // Without the root's files: cleared, all shown again
     snap.top_total = 0;
     snap.root_files_count = 0;
     snap.root_files_size = 0;

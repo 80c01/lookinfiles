@@ -7,8 +7,8 @@
 use super::mail_view::{MailMessage, MailPart};
 use crate::gettext::tr;
 use crate::glib;
-use crate::office::ole_reader::OleReader;
 use crate::mail::mail_message::{mail_message_parse, mail_to_utf8};
+use crate::office::ole_reader::OleReader;
 
 const PROP_MAX: usize = 4 * 1024 * 1024;
 
@@ -25,7 +25,8 @@ fn u32_at(p: &[u8], i: usize) -> u32 {
 
 // --- Compressed RTF ---
 
-const RTF_PREBUF: &[u8] = b"{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \
+const RTF_PREBUF: &[u8] =
+    b"{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \
 \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \
 \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx";
 
@@ -230,7 +231,8 @@ pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage
     if t >= 0 {
         m.date = t;
     }
-    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
+    m.encrypted =
+        klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
 
     // Body: plain text, else HTML, else the compressed RTF
     if let Some(body) = body {
@@ -253,13 +255,17 @@ pub fn mail_msg_read(ole: &mut OleReader, max_part: usize) -> Result<MailMessage
 
     // Attachments
     for i in 0..ole.n_entries() {
-        let Some(info) = ole.info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else { continue };
+        let Some(info) = ole.info(i).filter(|info| info.depth == 0 && info.type_ == OLE_ENTRY_STORAGE) else {
+            continue;
+        };
         let entry_name = info.name.to_bytes().to_vec();
         if !entry_name.starts_with(b"__attach_version1.0_#") {
             continue;
         }
         let prefix = [&entry_name[..], b"/"].concat();
-        let name = prop_string(ole, &prefix, 0x3707).or_else(|| prop_string(ole, &prefix, 0x3704)).or_else(|| prop_string(ole, &prefix, 0x3001));
+        let name = prop_string(ole, &prefix, 0x3707)
+            .or_else(|| prop_string(ole, &prefix, 0x3704))
+            .or_else(|| prop_string(ole, &prefix, 0x3001));
         let mime = prop_string(ole, &prefix, 0x370E);
         let idx = ole.index_of(&[&prefix[..], b"__substg1.0_37010102"].concat());
         let size = idx.and_then(|i| ole.info(i)).map_or(0, |di| di.size);

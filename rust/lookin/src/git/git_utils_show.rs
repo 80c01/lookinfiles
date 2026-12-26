@@ -184,7 +184,8 @@ fn append_diffstat(out: &mut Vec<u8>, diff: &git2::Diff) {
         number_width = number_width.max(3); // "Bin"
     }
     let width = 80.max(16 + 6 + number_width);
-    let mut graph_width = if (max_change as i32).wrapping_add(4) > bin_width { max_change as i32 } else { bin_width - 4 };
+    let mut graph_width =
+        if (max_change as i32).wrapping_add(4) > bin_width { max_change as i32 } else { bin_width - 4 };
     let mut name_width = max_len;
     if name_width + number_width + 6 + graph_width > width {
         if graph_width > width * 3 / 8 - number_width - 6 {
@@ -245,7 +246,9 @@ fn append_diffstat(out: &mut Vec<u8>, diff: &git2::Diff) {
             }
         }
         let sum = l.added + l.deleted;
-        out.extend_from_slice(format!(" {:>w$}{}", sum, if sum > 0 { " " } else { "" }, w = number_width.max(0) as usize).as_bytes());
+        out.extend_from_slice(
+            format!(" {:>w$}{}", sum, if sum > 0 { " " } else { "" }, w = number_width.max(0) as usize).as_bytes(),
+        );
         out.extend(std::iter::repeat_n(b'+', add));
         out.extend(std::iter::repeat_n(b'-', del));
         out.push(b'\n');

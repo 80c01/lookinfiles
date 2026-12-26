@@ -11,7 +11,13 @@ use std::path::{Path, PathBuf};
 pub const SUITE: Suite = Suite {
     name: "disk_stats",
     display: false,
-    cases: &[("ages", ages), ("size_groups", size_groups), ("kinds", kinds), ("format", format), ("criteria", criteria)],
+    cases: &[
+        ("ages", ages),
+        ("size_groups", size_groups),
+        ("kinds", kinds),
+        ("format", format),
+        ("criteria", criteria),
+    ],
     ..Suite::BASE
 };
 

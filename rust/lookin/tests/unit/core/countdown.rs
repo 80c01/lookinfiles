@@ -187,7 +187,7 @@ fn inverted() {
     assert!(!inv(61 * S, true));
     assert!(inv(60 * S, true));
     assert!(inv(11 * S - S / 4, true)); // steady before the last 10 s
-    // Last 10 s: reverse in the first half of each second shown
+                                        // Last 10 s: reverse in the first half of each second shown
     assert!(inv(10 * S, true));
     assert!(inv(9 * S + S / 2 + 1, true));
     assert!(!inv(9 * S + S / 2, true));
@@ -225,7 +225,7 @@ fn until() {
     // Daylight saving: 2024-03-31 in Paris skips 02:00-03:00
     let paris = TimeZone::new(Some("Europe/Paris"));
     let before = 1711843200 * S; // 2024-03-31 00:00 UTC, 01:00 in Paris
-    // (UTC without the zones of the system)
+                                 // (UTC without the zones of the system)
     if paris.abbreviation(paris.find_interval(glib::TimeType::Universal, before / S)) == "CET" {
         let at = until_in(&paris, 4, 0, before); // 02:00 UTC after the change
         assert_eq!(at, before + 2 * 3600 * S);
@@ -258,8 +258,10 @@ fn parse_time() {
         assert_eq!(h, hour);
         assert_eq!(m, minute);
     }
-    const BAD: &[&str] =
-        &["", "pm", "24:00", "14:60", "14:3", "14h3", "13 pm", "0am", "12345", "14:30:00", "ab", "-1", "14 30", "14:30 xm"];
+    const BAD: &[&str] = &[
+        "", "pm", "24:00", "14:60", "14:3", "14h3", "13 pm", "0am", "12345", "14:30:00", "ab", "-1", "14 30",
+        "14:30 xm",
+    ];
     for &text in BAD {
         assert!(cd::parse_time(text.as_bytes()).is_none(), "{text}");
     }

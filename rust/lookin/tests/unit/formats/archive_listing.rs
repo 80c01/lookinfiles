@@ -3,7 +3,9 @@
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::{tmp_dir, Suite};
 use gio::prelude::*;
-use lookin::formats::archive_listing::{archive_list, archive_listing_can_list, archive_listing_format_name, ArchiveEntry, ArchiveListing};
+use lookin::formats::archive_listing::{
+    archive_list, archive_listing_can_list, archive_listing_format_name, ArchiveEntry, ArchiveListing,
+};
 use std::cell::RefCell;
 use std::ffi::c_int;
 use std::path::PathBuf;
@@ -11,7 +13,13 @@ use std::path::PathBuf;
 pub const SUITE: Suite = Suite {
     name: "archive",
     display: false,
-    cases: &[("zip", zip), ("tar", tar), ("gzip_single", gzip_single), ("ar", ar), ("other_compressions", other_compressions)],
+    cases: &[
+        ("zip", zip),
+        ("tar", tar),
+        ("gzip_single", gzip_single),
+        ("ar", ar),
+        ("other_compressions", other_compressions),
+    ],
     init: Some(init),
     fini: Some(fini),
     ..Suite::BASE

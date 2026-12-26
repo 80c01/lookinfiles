@@ -4,9 +4,9 @@
 use crate::support::Suite;
 use gtk4::glib::translate::IntoGlib;
 use lookin::core::sftp_proto::{
-    sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8,
-    sftp_packet_begin, sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init, sftp_status_error,
-    SftpAttrs,
+    sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_data, sftp_get_str, sftp_get_u32, sftp_get_u64,
+    sftp_get_u8, sftp_packet_begin, sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64,
+    sftp_reader_init, sftp_status_error, SftpAttrs,
 };
 
 pub const SUITE: Suite = Suite {
@@ -24,9 +24,9 @@ const SFTP_ATTR_EXTENDED: u32 = 0x8000_0000;
 const SFTP_S_IFDIR: u32 = 0o040000;
 
 // GIOErrorEnum (gio/gioenums.h)
+use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_FAILED;
 use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
 
 fn attrs_new(flags: u32, permissions: u32) -> SftpAttrs {
     SftpAttrs { flags, size: 0, uid: 0, gid: 0, permissions, atime: 0, mtime: 0 }
@@ -43,8 +43,8 @@ fn write() {
     sftp_put_attrs(&mut b, None);
     let bytes = sftp_packet_finish(b);
     let want: &[u8] = &[
-        0, 0, 0, 35, SFTP_OPEN, 1, 2, 3, 4, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0, 0, 0, 2, b'a', b'b', 0, 0, 0, 0, 0, 0, 0, 4, 0,
-        0, 0x01, 0xa4, 0, 0, 0, 0,
+        0, 0, 0, 35, SFTP_OPEN, 1, 2, 3, 4, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0, 0, 0, 2, b'a', b'b', 0,
+        0, 0, 0, 0, 0, 0, 4, 0, 0, 0x01, 0xa4, 0, 0, 0, 0,
     ];
     assert_eq!(&bytes[..], want);
 }

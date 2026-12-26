@@ -14,26 +14,25 @@
 
 #![forbid(unsafe_code)]
 
-use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
+use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
+use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
-use crate::theme::icons::{icon_button, icon_label};
 use crate::gettext::tr_static_cstr;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
-use gtk4::prelude::*;
 use gtk4::glib::subclass::prelude::*;
+use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
-
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
 const TAB_KEY: &str = "lookin-debug-tab";
@@ -102,7 +101,7 @@ mod imp {
         pub(super) kind: RefCell<Option<String>>,
         pub(super) reference: Cell<i64>,
         pub(super) children: RefCell<Option<gio::ListStore>>, // read on the first unfold
-        pub(super) unfold: Cell<bool>,                       // a scope unfolded when shown
+        pub(super) unfold: Cell<bool>,                        // a scope unfolded when shown
     }
 
     #[glib::object_subclass]
@@ -147,7 +146,7 @@ impl DebugVar {
 
 struct DebugTab {
     page: glib::WeakRef<gtk4::Widget>, // the page owns this state
-    label: gtk4::Widget,  // the notebook tab's (owned ref)
+    label: gtk4::Widget,               // the notebook tab's (owned ref)
     status: gtk4::Label,
     config: gtk4::Widget, // the Configuration section
     buttons: Vec<gtk4::Widget>,
@@ -288,7 +287,6 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
     tr_static_cstr(msgid)
 }
 
-
 fn frame_factory() -> gtk4::SignalListItemFactory {
     let f = gtk4::SignalListItemFactory::new();
     f.connect_setup(|_, item| {
@@ -302,8 +300,11 @@ fn frame_factory() -> gtk4::SignalListItemFactory {
     });
     f.connect_bind(|_, item| {
         let Some(item) = item.downcast_ref::<gtk4::ListItem>() else { return };
-        let (Some(s), Some(label)) = (item.item().and_downcast::<gtk4::StringObject>(),
-                                      item.child().and_downcast::<gtk4::Label>()) else { return };
+        let (Some(s), Some(label)) =
+            (item.item().and_downcast::<gtk4::StringObject>(), item.child().and_downcast::<gtk4::Label>())
+        else {
+            return;
+        };
         label.set_text(&s.string());
     });
     f
@@ -338,9 +339,11 @@ fn var_factory() -> gtk4::SignalListItemFactory {
         let Some(expander) = item.child().and_downcast::<gtk4::TreeExpander>() else { return };
         expander.set_list_row(Some(&row));
         let Some(bx) = expander.child() else { return };
-        let labels: Vec<gtk4::Label> = [bx.first_child(), bx.first_child().and_then(|n| n.next_sibling()),
-                                        bx.last_child()]
-            .into_iter().map(|w| w.and_downcast::<gtk4::Label>().expect("a label")).collect();
+        let labels: Vec<gtk4::Label> =
+            [bx.first_child(), bx.first_child().and_then(|n| n.next_sibling()), bx.last_child()]
+                .into_iter()
+                .map(|w| w.and_downcast::<gtk4::Label>().expect("a label"))
+                .collect();
         let d = v.imp();
         let value = d.value.borrow().clone();
         let shown = match value {
@@ -384,7 +387,9 @@ fn ensure_tags(buf: &gtk4::TextBuffer) {
     if buf.tag_table().lookup("debug-error").is_some() {
         return;
     }
-    for (name, role) in [(c"debug-error", c"@error"), (c"debug-info", c"@fg_subtle"), (c"debug-result", c"@accent_text")] {
+    for (name, role) in
+        [(c"debug-error", c"@error"), (c"debug-info", c"@fg_subtle"), (c"debug-result", c"@accent_text")]
+    {
         text_tag_create(buf, Some(name), false, &[(c"foreground", TagVal::S(role))]);
     }
 }
@@ -506,19 +511,35 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     page.append(&paned);
 
     let label: gtk4::Widget = icon_label(c"media-playback-start", Some(tr_static_cstr("Debug"))).upcast();
-    let t = Rc::new(DebugTab { page: page.upcast_ref::<gtk4::Widget>().downgrade(), label: label.clone(), status, config, buttons, frames,
-                               frame_sel: frame_sel.clone(), vars, console, console_view, console_end,
-                               entry: entry.clone(), selecting: Cell::new(false) });
+    let t = Rc::new(DebugTab {
+        page: page.upcast_ref::<gtk4::Widget>().downgrade(),
+        label: label.clone(),
+        status,
+        config,
+        buttons,
+        frames,
+        frame_sel: frame_sel.clone(),
+        vars,
+        console,
+        console_view,
+        console_end,
+        entry: entry.clone(),
+        selecting: Cell::new(false),
+    });
     let weak: Weak<DebugTab> = Rc::downgrade(&t);
-    frame_sel.connect_selected_notify(glib::clone!(#[strong] weak, move |sel| {
-        let Some(t) = weak.upgrade() else { return };
-        let pos = sel.selected();
-        let Some(select) = actions().select_frame else { return };
-        if t.selecting.get() || pos == gtk4::INVALID_LIST_POSITION {
-            return;
+    frame_sel.connect_selected_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |sel| {
+            let Some(t) = weak.upgrade() else { return };
+            let pos = sel.selected();
+            let Some(select) = actions().select_frame else { return };
+            if t.selecting.get() || pos == gtk4::INVALID_LIST_POSITION {
+                return;
+            }
+            select(pos);
         }
-        select(pos);
-    }));
+    ));
     entry.connect_activate(move |entry| {
         let text = entry.text();
         let Some(evaluate) = actions().evaluate else { return };
@@ -539,12 +560,21 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     label.add_controller(mclick);
     let rclick = gtk4::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
-    rclick.connect_pressed(glib::clone!(#[weak] page, move |g, _, _, _| {
-        g.set_state(gtk4::EventSequenceState::Claimed);
-        let Some(label) = g.widget() else { return };
-        // The tab menu, as for an editor tab: move, close
-        editor_page_show_context_menu(app, page.upcast_ref(), &label, Some(std::rc::Rc::new(move |_| debug_tab_close(app))));
-    }));
+    rclick.connect_pressed(glib::clone!(
+        #[weak]
+        page,
+        move |g, _, _, _| {
+            g.set_state(gtk4::EventSequenceState::Claimed);
+            let Some(label) = g.widget() else { return };
+            // The tab menu, as for an editor tab: move, close
+            editor_page_show_context_menu(
+                app,
+                page.upcast_ref(),
+                &label,
+                Some(std::rc::Rc::new(move |_| debug_tab_close(app))),
+            );
+        }
+    ));
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
     page_set_layout_key(page.upcast_ref(), c"debug");
@@ -773,7 +803,9 @@ pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn debug_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let current = {
         let a = app;
-        a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
+        a.current_ws.get() >= 0
+            && a.current_ws.get() < a.num_workspaces.get()
+            && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     };
     if current {
         if let Some(w) = detach_page(app) {

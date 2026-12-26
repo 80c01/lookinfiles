@@ -26,7 +26,6 @@ pub const SUITE: Suite = Suite {
 // CodeOutlineSort (code/code_outline_tree.rs)
 const CODE_OUTLINE_BY_KIND: i32 = 0;
 
-
 /// Symbols as "kind:name@line:column" (1-based line), separated by spaces
 fn symbols(text: &[u8], only: Option<&str>) -> String {
     let syms = code_scan_tex(text, only.map(str::as_bytes));
@@ -76,7 +75,10 @@ fn definitions() {
         "macro:R@1:13 macro:vec@2:15 macro:foo@3:5 macro:Tr@4:22 macro:pair@5:21"
     );
     assert_eq!(
-        symbols(b"\\newenvironment{proofsketch}{}{}\n\\newtheorem{lemma}{Lemma}\n\\newtheorem*{remark}{Remark}\n", None),
+        symbols(
+            b"\\newenvironment{proofsketch}{}{}\n\\newtheorem{lemma}{Lemma}\n\\newtheorem*{remark}{Remark}\n",
+            None
+        ),
         "env:proofsketch@1:16 env:lemma@2:12 env:remark@3:13"
     );
     assert_eq!(symbols(b"\\begin{thebibliography}{9}\n\\bibitem[Knuth]{knuth84} D. Knuth\n", None), "bib:knuth84@2:16");

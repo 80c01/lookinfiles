@@ -28,9 +28,8 @@ fn parse() {
     assert!(s.has_upstream());
     assert_eq!((s.ahead(), s.behind()), (2, 1));
     assert!(s.has_changes());
-    let has = |path: &str, mark: &str| {
-        s.badge(path.as_bytes()).is_some_and(|b| String::from_utf8_lossy(b).contains(mark))
-    };
+    let has =
+        |path: &str, mark: &str| s.badge(path.as_bytes()).is_some_and(|b| String::from_utf8_lossy(b).contains(mark));
     assert!(has("/m/proj/src/a.c", ">M<"));
     assert!(has("/m/proj/src", ">M<")); // rolled up
     assert!(has("/m/proj/notes", ">U<"));

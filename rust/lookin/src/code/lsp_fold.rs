@@ -27,7 +27,8 @@ pub fn lsp_fold_parse(result: Option<&JsonValue>, n_lines: c_int) -> Option<Vec<
     };
     let mut ranges = Vec::new();
     for item in (0..result.len()).filter_map(|i| result.item(i)) {
-        let mut r = FoldRange { start: item.whole_member(b"startLine"), end: item.whole_member(b"endLine"), kind: KIND_REGION };
+        let mut r =
+            FoldRange { start: item.whole_member(b"startLine"), end: item.whole_member(b"endLine"), kind: KIND_REGION };
         if r.start < 0 || r.end < 0 {
             continue;
         }
@@ -42,4 +43,3 @@ pub fn lsp_fold_parse(result: Option<&JsonValue>, n_lines: c_int) -> Option<Vec<
     fold_ranges_normalize(&mut ranges, n_lines);
     Some(ranges)
 }
-

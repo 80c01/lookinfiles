@@ -10,17 +10,17 @@
 //! Alt, another view), the context menu's items. Needs a display: skipped
 //! without one.
 
-use crate::support::app::{spin};
 use crate::support::app::new_window;
-use crate::support::gui::{all_of, click_of, find, nth, press, visible};
-use gtk4::prelude::*;
-use lookin::core::app_types::App;
+use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, click_of, find, nth, press, visible};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use lookin::core::app_types::App;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_reveal};
+use lookin::explorer::tree_nav::{tree_nav_reveal, tree_nav_selected_row, tree_nav_tree};
 use lookin::notes::notes::*;
 use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};

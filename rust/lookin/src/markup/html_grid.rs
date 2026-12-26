@@ -97,7 +97,9 @@ fn shows_something(h: &[u8], start: usize, end: usize) -> bool {
         kept.push(h[p]);
         p += 1;
     }
-    html_text::find_case(&kept, b"<img", None).is_some() || html_text::find_case(&kept, b"<svg", None).is_some() || !html_text::strip(&kept).is_empty()
+    html_text::find_case(&kept, b"<img", None).is_some()
+        || html_text::find_case(&kept, b"<svg", None).is_some()
+        || !html_text::strip(&kept).is_empty()
 }
 
 /// A span attribute of the tag from p to gt: 1 when absent or invalid
@@ -195,7 +197,17 @@ impl TableReader {
 /// The table at p ("<table"), and where reading stopped (past its
 /// "</table>")
 fn read_table(h: &[u8], mut p: usize, max_rows: u32) -> (HtmlGrid, usize) {
-    let mut r = TableReader { table: HtmlGrid::default(), max_rows, row: Vec::new(), row_open: false, row_head: false, cell: 0, pending: None, busy: Vec::new(), body_rows: 0 };
+    let mut r = TableReader {
+        table: HtmlGrid::default(),
+        max_rows,
+        row: Vec::new(),
+        row_open: false,
+        row_head: false,
+        cell: 0,
+        pending: None,
+        busy: Vec::new(),
+        body_rows: 0,
+    };
     let mut depth = 0;
     let mut in_head = false;
     while p < h.len() {
@@ -234,7 +246,14 @@ fn read_table(h: &[u8], mut p: usize, max_rows: u32) -> (HtmlGrid, usize) {
                         r.row_open = true;
                         r.row_head = in_head;
                     }
-                    r.pending = Some(HtmlGridCell { text: Vec::new(), row: 0, col: 0, rows: span_attr(h, p, gt, b"rowspan"), cols: span_attr(h, p, gt, b"colspan"), header: name[1] == b'h' });
+                    r.pending = Some(HtmlGridCell {
+                        text: Vec::new(),
+                        row: 0,
+                        col: 0,
+                        rows: span_attr(h, p, gt, b"rowspan"),
+                        cols: span_attr(h, p, gt, b"colspan"),
+                        header: name[1] == b'h',
+                    });
                     r.cell = gt + 1;
                 }
             } else if name == b"caption" && !closing {
@@ -379,7 +398,10 @@ fn append_table(md: &mut Vec<u8>, t: &HtmlGrid) {
     md.push(b'\n');
     if t.more_rows > 0 {
         md.push(b'*');
-        let more = glib::printf_u(&ntr("… (%u more row not shown)", "… (%u more rows not shown)", t.more_rows as u64), &[t.more_rows]);
+        let more = glib::printf_u(
+            &ntr("… (%u more row not shown)", "… (%u more rows not shown)", t.more_rows as u64),
+            &[t.more_rows],
+        );
         append_escaped(md, &more, false);
         md.extend_from_slice(b"*\n\n");
     }
@@ -418,7 +440,23 @@ fn put_space(out: &mut Vec<u8>, space: bool) {
 
 /// The HTML between tables as Markdown
 fn append_text(md: &mut Vec<u8>, h: &[u8]) {
-    const BLOCKS: [&[u8]; 15] = [b"p", b"div", b"br", b"ul", b"ol", b"dl", b"pre", b"blockquote", b"hr", b"section", b"article", b"header", b"footer", b"figure", b"table"];
+    const BLOCKS: [&[u8]; 15] = [
+        b"p",
+        b"div",
+        b"br",
+        b"ul",
+        b"ol",
+        b"dl",
+        b"pre",
+        b"blockquote",
+        b"hr",
+        b"section",
+        b"article",
+        b"header",
+        b"footer",
+        b"figure",
+        b"table",
+    ];
     let mut out = Vec::new();
     let mut space = false;
     let mut p = 0;

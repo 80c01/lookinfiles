@@ -5,13 +5,13 @@
 //! entry selected; calls on another widget. Needs a display:
 //! skipped without one.
 
-use crate::support::gui::{child, controller, first, key_to, last, nth, press, render, to, tooltip, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use crate::support::display::no_display;
 use crate::support::disk_tree::{name_of, TestTree, ROOT};
+use crate::support::display::no_display;
+use crate::support::gui::{child, controller, first, key_to, last, nth, press, render, to, tooltip, window};
 use crate::support::{cstr, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::disk_scan::{DiskFolder, DiskTally};
 use lookin::diskuse::disk_usage_views::*;
 use lookin::diskuse::disk_usage_wheel::DiskUsageWheelHandlers;
@@ -144,7 +144,10 @@ fn handlers() {
         return;
     }
     calls_clear();
-    let views = &disk_usage_views_new(clicks(), Some(Rc::new(|r| call(format!("search {}", r.folder.unwrap().to_str().unwrap())))));
+    let views = &disk_usage_views_new(
+        clicks(),
+        Some(Rc::new(|r| call(format!("search {}", r.folder.unwrap().to_str().unwrap())))),
+    );
     views.set_size_request(400, 440);
     let win = window(views);
     let a = folder_new();

@@ -103,7 +103,12 @@ type Output = (c_int, Vec<u8>, Vec<u8>);
 
 /// Open an exec channel of command on link and run it here (not the main
 /// thread)
-fn run_here(link: &SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Output, glib::Error> {
+fn run_here(
+    link: &SshLink,
+    command: &CStr,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<Output, glib::Error> {
     let ch = link.open_channel_sync(ChannelKind::Exec(command.to_owned()), None, cancel)?;
     let run = collect(&ch, input, cancel);
     if let Some(e) = run.error {
@@ -122,12 +127,19 @@ fn run_here(link: &SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::C
 /// Run command on link: write input to its stdin, then close it; its exit
 /// status, stdout and stderr. On the main thread it waits for a worker
 /// thread (the channel's blocking calls refuse the main thread).
-pub fn ssh_link_exec(link: &SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Output, glib::Error> {
+pub fn ssh_link_exec(
+    link: &SshLink,
+    command: &CStr,
+    input: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<Output, glib::Error> {
     if !glib::MainContext::default().is_owner() {
         return run_here(link, command, input, cancel);
     }
     std::thread::scope(|s| {
-        let worker = std::thread::Builder::new().name("ssh-exec".into()).spawn_scoped(s, || run_here(link, command, input, cancel));
+        let worker = std::thread::Builder::new()
+            .name("ssh-exec".into())
+            .spawn_scoped(s, || run_here(link, command, input, cancel));
         let failed = || glib::Error::new(gio::IOErrorEnum::Failed, "");
         worker.expect("thread").join().unwrap_or_else(|_| Err(failed()))
     })

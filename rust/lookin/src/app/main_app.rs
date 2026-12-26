@@ -9,14 +9,11 @@
 
 use super::main_window::{main_window_build, APP_NAME, APP_VERSION};
 use crate::canvas::canvas_view::canvas_view_open_dir;
-use crate::chrome::ui;
-use crate::workspace::workspace;
-use crate::workspace::session;
-use crate::chrome::{preferences, topbar};
-use crate::workspace::layout_history;
 use crate::chrome::sidebar::sidebar_free;
 use crate::chrome::status_bar::status_bar_free;
+use crate::chrome::ui;
 use crate::chrome::welcome_tab::welcome_tab_show;
+use crate::chrome::{preferences, topbar};
 use crate::code::code_diag::code_diag_shutdown;
 use crate::code::code_intel::code_intel_shutdown;
 use crate::core::app_events::app_events_free;
@@ -27,10 +24,10 @@ use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
-use crate::widgets::ui_labels::ui_labels;
 use crate::debug::debug_session::debug_free;
-use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers,
-                            editor_set_dedicated};
+use crate::editor::editor::{
+    editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers, editor_set_dedicated,
+};
 use crate::editor::editor_watch::editor_watch_free;
 use crate::editor::file_save::file_save_wait;
 use crate::explorer::bookmarks::bookmarks_free;
@@ -40,8 +37,8 @@ use crate::explorer::fs_watch::fs_watch_free;
 use crate::explorer::remote_session::remote_session_shutdown;
 use crate::explorer::remote_store::remote_free;
 use crate::explorer::tree_nav::{select_first_row, tree_nav_select_by_path};
-use crate::gettext::tr;
 use crate::games::game_rand::game_rand_start;
+use crate::gettext::tr;
 use crate::git::git_state::git_state_take;
 use crate::git::git_tab::git_tab_cleanup;
 use crate::latex::latex_build::latex_build_free;
@@ -54,28 +51,32 @@ use crate::notes::notes_actions::notes_find_or_create;
 use crate::org::org_fold::org_fold_free;
 use crate::preview::diff_tab::diff_tab_free;
 use crate::preview::preview_folding::preview_folding_free;
-use crate::preview::preview_table::preview_table_free;
 use crate::preview::preview_location::preview_location_free;
 use crate::preview::preview_state::preview_state_free;
 use crate::preview::preview_sync::preview_sync_free;
+use crate::preview::preview_table::preview_table_free;
 use crate::search::search::search_free;
 use crate::theme::theme::theme_apply_saved;
 use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
-use gtk4::prelude::*;
+use crate::widgets::ui_labels::ui_labels;
+use crate::workspace::layout_history;
+use crate::workspace::session;
+use crate::workspace::workspace;
 use gtk4::glib;
+use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
 
 const TRUE: c_int = 1;
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
+use crate::tasks::task_run::task_run_free;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_free;
-use crate::tasks::task_run::task_run_free;
 
 #[cfg(have_gsv)]
 extern "C" {
@@ -318,7 +319,10 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             let val = val.unwrap_or_default();
             match parse_size(val) {
                 Some((w, h)) => (win_width, win_height) = (w, h),
-                None => printerr(&tr("[ Invalid size '%s': expected format WIDTHxHEIGHT (e.g. --size 1920x1080) ]\n"), &[val]),
+                None => printerr(
+                    &tr("[ Invalid size '%s': expected format WIDTHxHEIGHT (e.g. --size 1920x1080) ]\n"),
+                    &[val],
+                ),
             }
         } else {
             printerr(&tr("%s: unknown option '%s'\n"), &[name, arg]);
@@ -379,14 +383,19 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             start_dir = crate::glib::dirname(&file);
             start_file = Some(file);
         } else {
-            printerr(&tr("[ '%s' is not a file or a directory: showing %s instead ]\n"),
-                     &[t, &cwd]);
+            printerr(&tr("[ '%s' is not a file or a directory: showing %s instead ]\n"), &[t, &cwd]);
         }
     }
 
     game_rand_start(); // before a session opens its tabs
-    let built = main_window_build(win_width, win_height, &start_dir, default_editor_mode, &prefs,
-                                  args.first().map(Vec::as_slice));
+    let built = main_window_build(
+        win_width,
+        win_height,
+        &start_dir,
+        default_editor_mode,
+        &prefs,
+        args.first().map(Vec::as_slice),
+    );
     let app = built.app;
     let window = built.window;
     let main_loop = app.main_loop.get().expect("the main loop of main_window_build()");
@@ -419,8 +428,11 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
                         title.truncate(dot);
                     }
-                    canvas_view_open_dir(app, &crate::glib::path_from_bytes(&note_path),
-                                         Some(&String::from_utf8_lossy(&title)));
+                    canvas_view_open_dir(
+                        app,
+                        &crate::glib::path_from_bytes(&note_path),
+                        Some(&String::from_utf8_lossy(&title)),
+                    );
                 } else {
                     open_start_file(app, &note_path);
                 }

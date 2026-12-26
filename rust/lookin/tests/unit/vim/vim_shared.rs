@@ -51,7 +51,7 @@ fn shared_state() {
     type_keys(&b, ":s/one/1/<CR>");
     type_keys(&a, "@:");
     assert_eq!(shown(&a), "|two!\nthree"); // no "one" left there
-    // An engine of its own shares nothing
+                                           // An engine of its own shares nothing
     let c = VimEngine::new(&buffer("|z"), None);
     assert!(register(&c, 'q' as u32).is_none());
 }
@@ -59,7 +59,10 @@ fn shared_state() {
 fn macro_keys() {
     let e = VimEngine::new(&buffer("|a\nb"), None);
     type_keys(&e, "qqAx y<C-w>z<CR>w<Tab>v<BS><Esc>jq");
-    assert_eq!(register(&e, 'q' as u32).unwrap().0, lookin::vim::vim_keys::from_notation(b"Ax y<C-w>z<CR>w<Tab>v<BS><Esc>j"));
+    assert_eq!(
+        register(&e, 'q' as u32).unwrap().0,
+        lookin::vim::vim_keys::from_notation(b"Ax y<C-w>z<CR>w<Tab>v<BS><Esc>j")
+    );
     type_keys(&e, "@q");
     let text = shown(&e).replace('|', "");
     assert_eq!(text, "ax z\nw   \nbx z\nw   ");

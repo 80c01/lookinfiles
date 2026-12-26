@@ -15,8 +15,9 @@ use crate::support::media_test_files::{media_test_init, media_test_make, MediaTe
 use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, MenuButton};
-use lookin::media::media_player::{media_player_get_track, media_player_new, media_player_set_track,
-                                  MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
+use lookin::media::media_player::{
+    media_player_get_track, media_player_new, media_player_set_track, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
+};
 use lookin::media::track_menu::track_menu_new;
 
 pub const SUITE: Suite = Suite {

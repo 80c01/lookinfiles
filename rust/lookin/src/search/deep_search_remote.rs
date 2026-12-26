@@ -73,8 +73,12 @@ pub fn deep_remote_parse_entry(record: &[u8]) -> Option<DeepRemoteEntry<'_>> {
 }
 
 /// The matches in the lines grep printed ("path\0line:text\n"), by path
-pub fn deep_remote_parse_matches(d: &[u8], query: &[u8], opts: &TextSearchOptions,
-                                 max_count: c_uint) -> HashMap<Vec<u8>, DeepRemoteMatch> {
+pub fn deep_remote_parse_matches(
+    d: &[u8],
+    query: &[u8],
+    opts: &TextSearchOptions,
+    max_count: c_uint,
+) -> HashMap<Vec<u8>, DeepRemoteMatch> {
     let mut found: HashMap<Vec<u8>, DeepRemoteMatch> = HashMap::new();
     let Some(mut tm) = TextMatcher::new(query, opts) else { return found };
     let mut refs = Vec::new();

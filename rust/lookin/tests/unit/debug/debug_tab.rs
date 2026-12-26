@@ -7,12 +7,12 @@
 //! skipped without one.
 
 use crate::support::app::{new_notebook, notebook, spin};
+use crate::support::display::no_display;
 use crate::support::gui::{all_of, buffer_text, click, emit, label_text, nth, sensitive, tags_at, window};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
 use lookin::core::app_types::VirtualLayout;
 use lookin::debug::debug_tab::*;
 use std::cell::RefCell;
@@ -76,7 +76,12 @@ fn setup() -> Fixture {
     let win = window(&nb);
     win.set_default_size(900, 700);
     app.window.set(Some(win.upcast_ref()));
-    let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch), evaluate: Some(evaluate) };
+    let a = DebugTabActions {
+        act: Some(act),
+        select_frame: Some(select_frame),
+        fetch: Some(fetch),
+        evaluate: Some(evaluate),
+    };
     debug_tab_set_actions(Some(&a));
     CALLS.with(|c| c.borrow_mut().clear());
     Fixture { app, win }

@@ -10,12 +10,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::games::game_rand::game_rand;
-use crate::games::solitaire_deal::{find_deal, Level};
-use crate::games::solitaire_win::{Place, WinShow};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
+use crate::games::game_rand::game_rand;
+use crate::games::solitaire_deal::{find_deal, Level};
+use crate::games::solitaire_win::{Place, WinShow};
 use crate::gtk_glue::set_rust_data;
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
@@ -28,7 +28,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Subgame {
@@ -104,9 +103,9 @@ struct CardsGame {
     sol_waste: CardPile,
     sol_sel_pile: i32, // 0..6 tableau, 7 waste
     sol_sel_idx: i32,
-    sol_level: Option<Level>, // None: any deal, that may not be winnable
+    sol_level: Option<Level>,   // None: any deal, that may not be winnable
     sol_history: Vec<SolTable>, // before each move, to undo it
-    sol_win: Option<WinShow>, // the game is won
+    sol_win: Option<WinShow>,   // the game is won
 
     // Memory Match
     mem_cards: [Card; 16],
@@ -267,7 +266,8 @@ impl CardsGame {
             None => init_deck_52(&mut self.sol_deck),
             Some(level) => {
                 let deck = find_deal(level, crand() as u32);
-                self.sol_deck = deck.map(|c| Card { suit: i32::from(c / 13), rank: i32::from(c % 13) + 1, face_up: false });
+                self.sol_deck =
+                    deck.map(|c| Card { suit: i32::from(c / 13), rank: i32::from(c % 13) + 1, face_up: false });
             }
         }
         self.sol_deal();
@@ -275,7 +275,12 @@ impl CardsGame {
     }
 
     fn sol_table(&self) -> SolTable {
-        SolTable { tableau: self.sol_tableau, foundations: self.sol_foundations, stock: self.sol_stock, waste: self.sol_waste }
+        SolTable {
+            tableau: self.sol_tableau,
+            foundations: self.sol_foundations,
+            stock: self.sol_stock,
+            waste: self.sol_waste,
+        }
     }
 
     /// Run a move, kept to be undone when it changed something
@@ -290,7 +295,8 @@ impl CardsGame {
 
     fn sol_undo(&mut self) {
         let Some(t) = self.sol_history.pop() else { return };
-        (self.sol_tableau, self.sol_foundations, self.sol_stock, self.sol_waste) = (t.tableau, t.foundations, t.stock, t.waste);
+        (self.sol_tableau, self.sol_foundations, self.sol_stock, self.sol_waste) =
+            (t.tableau, t.foundations, t.stock, t.waste);
         self.sol_sel_pile = -1;
         self.sol_win = None;
     }
@@ -479,8 +485,13 @@ fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Ca
     fd.set_size((w * 0.28 * pango::SCALE as f32) as c_int);
     layout.set_font_description(Some(&fd));
 
-    show_text(cr, &layout, &format!("{}{}", rank_to_str(c.rank), suit_to_str(c.suit)), (x + 6.0) as f64,
-              (y + 6.0) as f64);
+    show_text(
+        cr,
+        &layout,
+        &format!("{}{}", rank_to_str(c.rank), suit_to_str(c.suit)),
+        (x + 6.0) as f64,
+        (y + 6.0) as f64,
+    );
 
     // Centre suit glyph
     fd.set_size((w * 0.45 * pango::SCALE as f32) as c_int);
@@ -554,10 +565,18 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_i
             };
             show_text(cr, &layout, &format!("Dealer's Hand ({dealer})"), 40.0, 60.0);
 
-            show_text(cr, &layout,
-                      &format!("Your Hand ({})\nChips: ${}\nBet: ${}", bj_calc_hand(&g.bj_player[..g.bj_player_count]),
-                               g.bj_chips, g.bj_bet),
-                      40.0, 220.0);
+            show_text(
+                cr,
+                &layout,
+                &format!(
+                    "Your Hand ({})\nChips: ${}\nBet: ${}",
+                    bj_calc_hand(&g.bj_player[..g.bj_player_count]),
+                    g.bj_chips,
+                    g.bj_bet
+                ),
+                40.0,
+                220.0,
+            );
 
             // Action buttons area at the bottom
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
@@ -629,8 +648,7 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_i
                 let cx = ox + (i % 4) as f32 * 90.0;
                 let cy = oy + (i / 4) as f32 * 115.0;
                 let mut card = g.mem_cards[i];
-                card.face_up =
-                    g.mem_matched[i] || i as i32 == g.mem_first_flipped || i as i32 == g.mem_second_flipped;
+                card.face_up = g.mem_matched[i] || i as i32 == g.mem_first_flipped || i as i32 == g.mem_second_flipped;
                 draw_playing_card(cr, cx, cy, cw, ch, &card, false);
             }
         }
@@ -642,7 +660,9 @@ impl CardsGame {
     fn sol_click(&mut self, n_press: c_int, x: f64, y: f64, width: c_int) -> bool {
         let cw = 65.0f32;
         let ch = 90.0f32;
-        let inside = |left: f32, top: f32| x >= left as f64 && x <= (left + cw) as f64 && y >= top as f64 && y <= (top + ch) as f64;
+        let inside = |left: f32, top: f32| {
+            x >= left as f64 && x <= (left + cw) as f64 && y >= top as f64 && y <= (top + ch) as f64
+        };
 
         // Click on the stock: draw a card
         if inside(40.0, 20.0) {
@@ -843,8 +863,13 @@ fn cards_changed(tab: &CardsTab) {
         let animated = tab.area.settings().is_gtk_enable_animations();
         g.sol_win = Some(WinShow::new(crand() as u32, animated));
         if animated {
-            tab.area.add_tick_callback(glib::clone!(#[weak(rename_to = game)] tab.game, #[upgrade_or] glib::ControlFlow::Break,
-                move |area, clock| win_tick(&game, area, clock.frame_time())));
+            tab.area.add_tick_callback(glib::clone!(
+                #[weak(rename_to = game)]
+                tab.game,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move |area, clock| win_tick(&game, area, clock.frame_time())
+            ));
         }
     }
     let title = subgame_title(g.kind);

@@ -31,7 +31,13 @@ fn pal(name: &str) -> c_int {
 }
 
 /// A new paintable of tex (no context: the default one)
-fn new(pc: Option<&gtk4::pango::Context>, tex: &str, display: bool, size: f64, descent: Option<&mut c_int>) -> gdk::Paintable {
+fn new(
+    pc: Option<&gtk4::pango::Context>,
+    tex: &str,
+    display: bool,
+    size: f64,
+    descent: Option<&mut c_int>,
+) -> gdk::Paintable {
     let (p, d) = math_paintable_new(pc, tex.as_bytes(), display, size);
     if let Some(descent) = descent {
         *descent = d;

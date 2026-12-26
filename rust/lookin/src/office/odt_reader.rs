@@ -11,8 +11,10 @@ use crate::glib;
 use crate::office::doc_pages::doc_pages_preview;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::odp_styles::{
-    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_parse, odp_node_text, odp_styles_font, odp_styles_list, odp_styles_page_margins,
-    odp_styles_page_size, OdpCascade, OdpList, OdpNode, OdpStyles, LIST_LEVELS,
+    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get,
+    odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label,
+    odp_node_parse, odp_node_text, odp_styles_font, odp_styles_list, odp_styles_page_margins, odp_styles_page_size,
+    OdpCascade, OdpList, OdpNode, OdpStyles, LIST_LEVELS,
 };
 use crate::preview::preview_doc::OwnedDoc;
 use std::ffi::{c_int, c_uint};
@@ -231,7 +233,15 @@ fn list_label(ls: &mut ListState, para: &mut DocPara, margin: f64) -> (Option<Ve
     let mut label_font = None;
     match l {
         Some(l) if l.numbered => {
-            ls.counters[lv] = if ls.counters[lv] == 0 { if l.start > 0 { l.start } else { 1 } } else { ls.counters[lv].wrapping_add(1) };
+            ls.counters[lv] = if ls.counters[lv] == 0 {
+                if l.start > 0 {
+                    l.start
+                } else {
+                    1
+                }
+            } else {
+                ls.counters[lv].wrapping_add(1)
+            };
             label = Some(odp_list_label(l, ls.counters[lv]));
         }
         None => label = Some("\u{2022}".as_bytes().to_vec()),
@@ -434,7 +444,16 @@ fn read_story(base: &mut Ctx, master: Option<&OdpNode>, element: &[u8], font: Op
     if story.attr(b"style:display") == Some(b"false") {
         return None;
     }
-    let mut ctx = Ctx { zip: base.zip, styles: base.styles, w: DocBuilder::new(font, base.default_size), max_text: MAX_STORY_TEXT, truncated: false, image_bytes: base.image_bytes, default_size: base.default_size, last_space: base.last_space };
+    let mut ctx = Ctx {
+        zip: base.zip,
+        styles: base.styles,
+        w: DocBuilder::new(font, base.default_size),
+        max_text: MAX_STORY_TEXT,
+        truncated: false,
+        image_bytes: base.image_bytes,
+        default_size: base.default_size,
+        last_space: base.last_space,
+    };
     let mut none = NO_LIST;
     write_blocks(&mut ctx, Some(story), &mut none, false);
     base.image_bytes = ctx.image_bytes;
@@ -444,7 +463,10 @@ fn read_story(base: &mut Ctx, master: Option<&OdpNode>, element: &[u8], font: Op
 /// A text document of an archive, up to max_text characters
 pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, ::glib::Error> {
     if !zip.has(b"content.xml") {
-        return Err(glib::io_error(::gio::IOErrorEnum::InvalidData, tr("not an OpenDocument file (no content.xml)").to_bytes()));
+        return Err(glib::io_error(
+            ::gio::IOErrorEnum::InvalidData,
+            tr("not an OpenDocument file (no content.xml)").to_bytes(),
+        ));
     }
     let content = odp_node_parse(zip, b"content.xml", MAX_PART, false)?.expect("a part that is not optional");
     let styles_root = odp_node_parse(zip, b"styles.xml", MAX_PART, true).ok().flatten();
@@ -460,7 +482,16 @@ pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, 
     let (face, is_family) = odp_cascade_get_either(&normal, b"style:font-name", b"fo:font-family");
     let font = if is_family { odp_first_family(face) } else { odp_styles_font(&styles, face).map(<[u8]>::to_vec) };
     let size = odp_cascade_font_size(&normal, DEFAULT_SIZE);
-    let mut ctx = Ctx { zip, styles: &styles, w: DocBuilder::new(font.as_deref(), size), max_text: max_text.max(1), truncated: false, image_bytes: 0, default_size: size, last_space: true };
+    let mut ctx = Ctx {
+        zip,
+        styles: &styles,
+        w: DocBuilder::new(font.as_deref(), size),
+        max_text: max_text.max(1),
+        truncated: false,
+        image_bytes: 0,
+        default_size: size,
+        last_space: true,
+    };
 
     let mut page = DocPageSetup::default();
     let master = master_name(&styles);
@@ -484,12 +515,26 @@ pub fn odt_reader_read(zip: &ZipReader, max_text: usize) -> Result<OdtDocument, 
     let mut none = NO_LIST;
     write_blocks(&mut ctx, content.find(b"office:text"), &mut none, true);
     let author = meta_text(meta.as_ref(), b"dc:creator").or_else(|| meta_text(meta.as_ref(), b"meta:initial-creator"));
-    Ok(OdtDocument { body: ctx.w.finish_model(), header, footer, page, title: meta_text(meta.as_ref(), b"dc:title"), author, truncated: ctx.truncated })
+    Ok(OdtDocument {
+        body: ctx.w.finish_model(),
+        header,
+        footer,
+        page,
+        title: meta_text(meta.as_ref(), b"dc:title"),
+        author,
+        truncated: ctx.truncated,
+    })
 }
 
 /// The pages of a text document of an archive (size_text: the file's
 /// size, in the subtitle)
-pub fn odt_reader_pages(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, max_text: usize, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+pub fn odt_reader_pages(
+    zip: &ZipReader,
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    max_text: usize,
+    zoom: f64,
+) -> Result<OwnedDoc, ::glib::Error> {
     let o = odt_reader_read(zip, max_text)?;
     let mut subtitle = tr("OpenDocument text").into_bytes();
     if let Some(a) = &o.author {
@@ -502,11 +547,26 @@ pub fn odt_reader_pages(zip: &ZipReader, name: &[u8], size_text: Option<&[u8]>, 
     }
     let title = o.title.as_deref().unwrap_or(name);
     let note = o.truncated.then(|| tr("Document truncated: only the beginning is shown."));
-    Ok(doc_pages_preview(title, Some(&subtitle), &o.page, o.header.as_ref(), &o.body, o.footer.as_ref(), note.as_ref().map(|n| n.to_bytes()), zoom))
+    Ok(doc_pages_preview(
+        title,
+        Some(&subtitle),
+        &o.page,
+        o.header.as_ref(),
+        &o.body,
+        o.footer.as_ref(),
+        note.as_ref().map(|n| n.to_bytes()),
+        zoom,
+    ))
 }
 
 /// The pages of a text document file (see odt_reader_pages())
-pub fn odt_file_pages(path: &[u8], name: &[u8], size_text: Option<&[u8]>, max_text: usize, zoom: f64) -> Result<OwnedDoc, ::glib::Error> {
+pub fn odt_file_pages(
+    path: &[u8],
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    max_text: usize,
+    zoom: f64,
+) -> Result<OwnedDoc, ::glib::Error> {
     let zip = ZipReader::open(path)?;
     odt_reader_pages(&zip, name, size_text, max_text, zoom)
 }

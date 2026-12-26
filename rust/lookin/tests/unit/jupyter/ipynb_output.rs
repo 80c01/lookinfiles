@@ -13,8 +13,10 @@ use crate::support::{setenv, Suite};
 use glib::Bytes;
 use gtk4::gdk::{MemoryFormat, MemoryTexture};
 use gtk4::prelude::*;
-use gtk4::{Align, ContentFit, EventControllerScroll, EventControllerScrollFlags, Grid, Label, Orientation, Picture, PolicyType,
-           PropagationPhase, ScrolledWindow, TextView, Viewport, Widget, Window};
+use gtk4::{
+    Align, ContentFit, EventControllerScroll, EventControllerScrollFlags, Grid, Label, Orientation, Picture,
+    PolicyType, PropagationPhase, ScrolledWindow, TextView, Viewport, Widget, Window,
+};
 use lookin::jupyter::ipynb_output::{ipynb_output_new, IpynbOutput};
 
 pub const SUITE: Suite = Suite {
@@ -26,8 +28,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // IpynbOutputKind of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
-                                 IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
+use lookin::jupyter::ipynb_doc::{
+    IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH,
+    IPYNB_OUTPUT_TEXT,
+};
 
 fn init() {
     setenv("LANGUAGE", "C");
@@ -147,7 +151,9 @@ fn table() {
         return;
     }
     let (win, _outer, bx) = window_box();
-    let mut html = String::from("<p>before</p><table><caption>Cap</caption><thead><tr><th></th><th>a</th><th>b</th></tr></thead><tbody>");
+    let mut html = String::from(
+        "<p>before</p><table><caption>Cap</caption><thead><tr><th></th><th>a</th><th>b</th></tr></thead><tbody>",
+    );
     html += "<tr><th>0</th><td>x</td></tr>";
     html += "<tr><th>1</th><td>this cell is far longer than sixty characters, so the grid cuts it</td><td>z</td></tr>";
     for i in 2..205 {
@@ -206,7 +212,9 @@ fn wheel() {
     spin(500);
     // Its own: vertical only, in the capture phase (not the scrolled window's)
     let mut wheels = controllers::<EventControllerScroll>(&f);
-    wheels.retain(|c| c.propagation_phase() == PropagationPhase::Capture && c.flags() == EventControllerScrollFlags::VERTICAL);
+    wheels.retain(|c| {
+        c.propagation_phase() == PropagationPhase::Capture && c.flags() == EventControllerScrollFlags::VERTICAL
+    });
     let wheel = wheels.pop().expect("the wheel");
     let adj = outer.vadjustment();
     assert_eq!(adj.value(), 0.0);

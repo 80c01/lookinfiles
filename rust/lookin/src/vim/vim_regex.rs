@@ -2,10 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::{unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_text::{byte, get_char, index_to_offset, iter_at_offset, next, offset_to_index, push_char};
 use super::vim_text::{gstring, It};
 use crate::glib::until_nul;
+use crate::glib::{unichar_isupper, unichar_tolower, unichar_toupper};
 use gtk4::glib::{GStr, GString, MatchInfo, Regex, RegexCompileFlags, RegexMatchFlags};
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -259,7 +259,8 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
         let at = i;
         i = next(p, i);
         if !escaped && (c == b'^' as u32 || c == b'$' as u32) {
-            let special = level != MAGIC_VERY_NO || (c == b'^' as u32 && at == 0) || (c == b'$' as u32 && byte(p, i) == 0);
+            let special =
+                level != MAGIC_VERY_NO || (c == b'^' as u32 && at == 0) || (c == b'$' as u32 && byte(p, i) == 0);
             if special {
                 out.push(c as u8);
             } else {
@@ -443,7 +444,14 @@ pub fn match_offsets(buf: &gtk4::TextBuffer, re: &Regex) -> Vec<(c_int, c_int)> 
 /// Search buf for re, from the position after (forward) or before
 /// (backward) `from`; wrapped tells whether the search went past an end.
 /// The match bounds.
-pub fn search(buf: &gtk4::TextBuffer, re: &Regex, from: &It, forward: bool, wrap: bool, wrapped: &mut bool) -> Option<(It, It)> {
+pub fn search(
+    buf: &gtk4::TextBuffer,
+    re: &Regex,
+    from: &It,
+    forward: bool,
+    wrap: bool,
+    wrapped: &mut bool,
+) -> Option<(It, It)> {
     *wrapped = false;
     let text = buffer_text(buf);
     let bytes = text.as_bytes();
@@ -498,7 +506,13 @@ pub fn count(buf: &gtk4::TextBuffer, re: &Regex, at: Option<&It>) -> (c_int, c_i
 
 /// Apply tag to every match in some lines, first to last (None: in the whole
 /// text), once removed from them; max_matches at most
-pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextTag, max_matches: c_int, lines: Option<(c_int, c_int)>) {
+pub fn tag_matches(
+    buf: &gtk4::TextBuffer,
+    re: Option<&Regex>,
+    tag: &gtk4::TextTag,
+    max_matches: c_int,
+    lines: Option<(c_int, c_int)>,
+) {
     let (mut s, mut e) = buf.bounds();
     if let Some((first, last)) = lines {
         s.set_line(first.max(0)); // past the end: the last line
@@ -531,7 +545,6 @@ pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextT
         let _ = mi.next();
     }
 }
-
 
 /// g_regex_match(): re matches somewhere in text
 pub fn is_match(re: &Regex, text: &[u8]) -> bool {

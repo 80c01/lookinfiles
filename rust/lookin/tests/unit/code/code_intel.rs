@@ -24,7 +24,8 @@ use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
     code_intel_completion_triggers, code_intel_definition, code_intel_detach, code_intel_hover, code_intel_provides,
     code_intel_request_with, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
-    code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CodeIntelLocationsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
+    code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CodeIntelLocationsFunc,
+    CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
 use lookin::core::app_types::{App, Tab};
@@ -169,8 +170,8 @@ fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) 
     let destroy = std::rc::Rc::new(Destroy(n));
     let for_params = destroy.clone();
     let params = move |path: &CStr, _utf8| {
-        (for_params.0 != 0).then(|| format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", path.to_str().unwrap())
-                                    .into_bytes())
+        (for_params.0 != 0)
+            .then(|| format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", path.to_str().unwrap()).into_bytes())
     };
     let answer = Box::new(move |_app, _tab: &Tab, result: Option<&JsonValue>, utf8: bool| {
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());

@@ -35,9 +35,22 @@ const MD_OBJECT_CODE: c_int = 3;
 const MD_OBJECT_MATH: c_int = 4;
 
 /// markdown_parse() with NULL for the strings not given
-fn parse(md: &str, doc_path: Option<&str>, is_preview: bool, file_name: Option<&str>, total: i64, widget_tables: bool) -> Out {
-    Out(markdown_parse(md.as_bytes(), doc_path.map(str::as_bytes), is_preview, file_name.map(str::as_bytes), total,
-                       widget_tables))
+fn parse(
+    md: &str,
+    doc_path: Option<&str>,
+    is_preview: bool,
+    file_name: Option<&str>,
+    total: i64,
+    widget_tables: bool,
+) -> Out {
+    Out(markdown_parse(
+        md.as_bytes(),
+        doc_path.map(str::as_bytes),
+        is_preview,
+        file_name.map(str::as_bytes),
+        total,
+        widget_tables,
+    ))
 }
 
 fn md(text: &str) -> Out {
@@ -185,15 +198,20 @@ fn image_forms() {
     let uri = glib::filename_to_uri(&png, None).unwrap();
     let by_uri = format!("![x]({uri})");
     let shown = [
-        "![x](a.png)", "![x](./a.png \"title\")", "![x](<my pic.png>)", "![x](my%20pic.png)",
-        "![x](a.png?raw=true)", "<img src=\"a.png\">", "<p align=\"center\">\n  <img width=\"2\" src='a.png'/>\n</p>",
+        "![x](a.png)",
+        "![x](./a.png \"title\")",
+        "![x](<my pic.png>)",
+        "![x](my%20pic.png)",
+        "![x](a.png?raw=true)",
+        "<img src=\"a.png\">",
+        "<p align=\"center\">\n  <img width=\"2\" src='a.png'/>\n</p>",
         &by_uri,
     ];
     for s in shown {
         assert_eq!(count_images(s, doc), 1, "{s}");
     }
     assert_eq!(count_images("![x](https://example.com/a.png)", doc), 0); // never fetched
-    // A badge: a picture inside a link
+                                                                         // A badge: a picture inside a link
     let badge = parse("[![b](a.png)](https://example.com/ci) after", Some(doc), false, None, 0, true);
     assert!(find_object(&badge, MD_OBJECT_IMAGE).is_some());
     assert!(badge.has_span("md_link", OBJ));

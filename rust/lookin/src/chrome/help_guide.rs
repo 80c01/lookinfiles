@@ -9,9 +9,11 @@ use crate::chrome::user_guide::USER_GUIDE_HOME;
 use crate::chrome::user_guide::{self, USER_GUIDE_LINK_APP, USER_GUIDE_LINK_PAGE, USER_GUIDE_LINK_WEB};
 use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_search_page};
 use crate::core::app_events::APP_EVENT_SHOW_WELCOME;
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB,
-                              APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_events::{
+    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
+    APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT,
+};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::explorer::nav_keys as nav;
 use crate::games::games::games_check_help_key;
 use crate::gettext::{tr, tr_static_cstr};
@@ -19,7 +21,9 @@ use crate::git::git_tab::git_tab_page;
 use crate::glib::printf_s;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
-use crate::markup::markdown_link::{markdown_link_activate, markdown_link_attach, markdown_link_count, markdown_link_get};
+use crate::markup::markdown_link::{
+    markdown_link_activate, markdown_link_attach, markdown_link_count, markdown_link_get,
+};
 use crate::preview::browser::browser_open;
 use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
@@ -69,8 +73,8 @@ struct HelpGuide {
     title: gtk::Label,                // header label: the title of the page shown
     back_btn: gtk::Button,
     forward_btn: gtk::Button,
-    view: gtk::TextView, // the rendered page
-    label: gtk::Widget,  // tab label (kept while the page is detached)
+    view: gtk::TextView,     // the rendered page
+    label: gtk::Widget,      // tab label (kept while the page is detached)
     entry: gtk::SearchEntry, // the search field of the header
     st: RefCell<GuideState>,
     scroll: Rc<Cell<u32>>, // number of the last scroll asked: stops the one that settles
@@ -86,7 +90,9 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css_str(c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }");
+    theme_add_css_str(
+        c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }",
+    );
 }
 
 fn s(text: &'static CStr) -> &'static str {
@@ -148,7 +154,11 @@ fn scroll_to_place(hg: &HelpGuide, iter: &gtk::TextIter, top: bool, margin: f64)
         still.set(if now == last.replace(now) { still.get() + 1 } else { 0 });
         frames.set(frames.get() + 1);
         view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
-        if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+        if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
     });
 }
 
@@ -293,7 +303,13 @@ fn step_match(hg: &HelpGuide, step: i32) {
         let mut i = if step > 0 { 0 } else { n - 1 };
         for k in 0..n {
             if matches[k as usize].0 >= top {
-                i = if step > 0 { k } else if k > 0 { k - 1 } else { n - 1 };
+                i = if step > 0 {
+                    k
+                } else if k > 0 {
+                    k - 1
+                } else {
+                    n - 1
+                };
                 break;
             }
         }
@@ -333,8 +349,8 @@ fn go_to(hg: &HelpGuide, page: &[u8], anchor: Option<&[u8]>, offset: i32, push: 
         load_page(hg, page);
     }
     set_highlight(hg, highlight);
-    let iter = anchor.and_then(|a| find_anchor(hg, a))
-                     .unwrap_or_else(|| hg.view.buffer().iter_at_offset(offset.max(0)));
+    let iter =
+        anchor.and_then(|a| find_anchor(hg, a)).unwrap_or_else(|| hg.view.buffer().iter_at_offset(offset.max(0)));
     scroll_to_place(hg, &iter, true, 0.0);
     update_buttons(hg);
 }
@@ -350,7 +366,11 @@ fn search_guide(hg: &HelpGuide, query: &str) {
 fn step_history(hg: &HelpGuide, step: i32) {
     let empty = {
         let st = hg.st.borrow();
-        if step < 0 { st.back.is_empty() } else { st.forward.is_empty() }
+        if step < 0 {
+            st.back.is_empty()
+        } else {
+            st.forward.is_empty()
+        }
     };
     if empty {
         return;
@@ -383,8 +403,14 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
     let (kind, page, anchor) = user_guide::resolve_link(if results { None } else { current.as_deref() }, url);
     match kind {
         USER_GUIDE_LINK_PAGE => {
-            go_to(hg, page.as_deref().unwrap_or_default(), anchor.as_deref(), 0, true,
-                  if results { highlight.as_deref() } else { None });
+            go_to(
+                hg,
+                page.as_deref().unwrap_or_default(),
+                anchor.as_deref(),
+                0,
+                true,
+                if results { highlight.as_deref() } else { None },
+            );
         }
         USER_GUIDE_LINK_WEB => {
             browser_open(hg.app, Some(url)); // a browser tab, or the default browser
@@ -418,7 +444,13 @@ fn select_link(hg: &HelpGuide, step: i32) {
         for k in 0..n {
             let s = markdown_link_get(&buffer, k as u32).map_or_else(|| buffer.start_iter(), |(_, s, _)| s);
             if s >= top {
-                i = if step > 0 { k } else if k > 0 { k - 1 } else { n - 1 };
+                i = if step > 0 {
+                    k
+                } else if k > 0 {
+                    k - 1
+                } else {
+                    n - 1
+                };
                 break;
             }
         }
@@ -472,8 +504,13 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     }
     let mut next = nav::PREFIX_NONE;
     let action = {
-        let action = nav::nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(),
-                                          Some(&mut next));
+        let action = nav::nav_keys_lookup(
+            app_nav_style(app),
+            app.nav_prefix.get(),
+            keyval.into_glib(),
+            state.bits(),
+            Some(&mut next),
+        );
         app.nav_prefix.set(next);
         action
     };
@@ -536,8 +573,13 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
 }
 
 /// A header button calling f with the guide
-fn header_button(bar: &gtk::Box, icon: &CStr, tooltip: &'static CStr, weak: &Weak<HelpGuide>,
-                 f: impl Fn(&HelpGuide) + 'static) -> gtk::Button {
+fn header_button(
+    bar: &gtk::Box,
+    icon: &CStr,
+    tooltip: &'static CStr,
+    weak: &Weak<HelpGuide>,
+    f: impl Fn(&HelpGuide) + 'static,
+) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     let weak = weak.clone();
     btn.connect_clicked(move |_| {
@@ -610,8 +652,10 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     bar.add_css_class("help-guide-header");
 
     let hg = Rc::new_cyclic(|weak: &Weak<HelpGuide>| {
-        let back_btn = header_button(&bar, c"go-previous", tr_static_cstr("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
-        let forward_btn = header_button(&bar, c"go-next", tr_static_cstr("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
+        let back_btn =
+            header_button(&bar, c"go-previous", tr_static_cstr("Back (Shift+H)"), weak, |hg| step_history(hg, -1));
+        let forward_btn =
+            header_button(&bar, c"go-next", tr_static_cstr("Forward (Shift+L)"), weak, |hg| step_history(hg, 1));
         header_button(&bar, c"go-home", tr_static_cstr("Contents of the User Guide"), weak, |hg| {
             go_to(hg, USER_GUIDE_HOME.to_bytes(), None, 0, true, None);
             hg.view.grab_focus();
@@ -640,21 +684,30 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     entry.set_width_chars(18);
     entry.set_valign(gtk::Align::Center);
     // Enter in the search field: the results page, the keys back to the page
-    entry.connect_activate(glib::clone!(#[strong] weak, move |entry| {
-        if let Some(hg) = weak.upgrade() {
-            search_guide(&hg, &entry.text());
-            hg.view.grab_focus();
+    entry.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            if let Some(hg) = weak.upgrade() {
+                search_guide(&hg, &entry.text());
+                hg.view.grab_focus();
+            }
         }
-    }));
+    ));
     // Escape in the search field: back to the page
-    entry.connect_stop_search(glib::clone!(#[strong] weak, move |_| {
-        if let Some(hg) = weak.upgrade() {
-            hg.view.grab_focus();
+    entry.connect_stop_search(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(hg) = weak.upgrade() {
+                hg.view.grab_focus();
+            }
         }
-    }));
+    ));
     bar.append(&entry);
-    header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak,
-                  |hg| toggle_help_panel(hg.app));
+    header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak, |hg| {
+        toggle_help_panel(hg.app)
+    });
     header_button(&bar, c"window-close", tr_static_cstr("Close Help"), &weak, |hg| close_page(hg.app));
     page.append(&bar);
 
@@ -664,35 +717,50 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     view_monospace(&view, false);
     view_text_padding(&view);
     viewer_background(&view);
-    markdown_link_attach(&view, glib::clone!(#[strong] weak, move |_, url| {
-        if let Some(hg) = weak.upgrade() {
-            on_link(&hg, url);
-        }
-    }));
+    markdown_link_attach(
+        &view,
+        glib::clone!(
+            #[strong]
+            weak,
+            move |_, url| {
+                if let Some(hg) = weak.upgrade() {
+                    on_link(&hg, url);
+                }
+            }
+        ),
+    );
     focus_route::mark_nav(&view);
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        match weak.upgrade() {
-            Some(hg) => on_key(&hg, keyval, state),
-            None => glib::Propagation::Proceed,
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            match weak.upgrade() {
+                Some(hg) => on_key(&hg, keyval, state),
+                None => glib::Propagation::Proceed,
+            }
         }
-    }));
+    ));
     view.add_controller(keys);
     // The mouse's back / forward buttons
     let side = gtk::GestureClick::new();
     side.set_button(0);
-    side.connect_pressed(glib::clone!(#[strong] weak, move |gesture, _, _, _| {
-        let button = gesture.current_button();
-        if button != 8 && button != 9 {
-            gesture.set_state(gtk::EventSequenceState::Denied);
-            return;
+    side.connect_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |gesture, _, _, _| {
+            let button = gesture.current_button();
+            if button != 8 && button != 9 {
+                gesture.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(hg) = weak.upgrade() {
+                step_history(&hg, if button == 8 { -1 } else { 1 });
+            }
         }
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        if let Some(hg) = weak.upgrade() {
-            step_history(&hg, if button == 8 { -1 } else { 1 });
-        }
-    }));
+    ));
     view.add_controller(side);
 
     let scroll = gtk::ScrolledWindow::new();
@@ -705,12 +773,16 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     // The wheel: the user goes elsewhere
     let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
     wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
-    wheel.connect_scroll(glib::clone!(#[strong] weak, move |_, _, _| {
-        if let Some(hg) = weak.upgrade() {
-            stop_settling(&hg);
+    wheel.connect_scroll(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, _| {
+            if let Some(hg) = weak.upgrade() {
+                stop_settling(&hg);
+            }
+            glib::Propagation::Proceed
         }
-        glib::Propagation::Proceed
-    }));
+    ));
     scroll.add_controller(wheel);
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&scroll);

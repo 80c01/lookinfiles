@@ -2,15 +2,17 @@
 //! in a thread at the other end of a socket pair, working on the files of a
 //! temporary folder (POSIX calls, as OpenSSH's sftp-server).
 
-use crate::support::sftp_test_server::{server_main, zero_attrs, Server, SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_FAILURE,
-                                       SFTP_NO_SUCH_FILE, SFTP_STAT};
+use crate::support::sftp_test_server::{
+    server_main, zero_attrs, Server, SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_FAILURE, SFTP_NO_SUCH_FILE, SFTP_STAT,
+};
 use crate::support::{cstr, Suite};
 use gio::{prelude::*, IOErrorEnum};
 use glib::{Bytes, Error};
 use lookin::core::sftp_client::{Sftp, SftpStat};
 use lookin::core::sftp_proto::{
-    sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin,
-    sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init, sftp_status_error, SftpAttrs,
+    sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8,
+    sftp_packet_begin, sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init,
+    sftp_status_error, SftpAttrs,
 };
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -143,7 +145,8 @@ fn proto() {
     sftp_put_u32(&mut b, 7);
     sftp_put_str(&mut b, b"/a b");
     sftp_put_u64(&mut b, 0x0102030405060708);
-    let a = SftpAttrs { flags: SFTP_ATTR_SIZE | SFTP_ATTR_PERMISSIONS, size: 42, permissions: 0o100644, ..zero_attrs() };
+    let a =
+        SftpAttrs { flags: SFTP_ATTR_SIZE | SFTP_ATTR_PERMISSIONS, size: 42, permissions: 0o100644, ..zero_attrs() };
     sftp_put_attrs(&mut b, Some(&a));
     let d = sftp_packet_finish(b);
     let n = d.len();

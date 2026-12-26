@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_events::notice;
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::git::git_utils::git_relative_path;
 use gtk4::prelude::*;

@@ -245,7 +245,6 @@ fn read_ahead_behind(fx: &Fixture) {
     assert!(ahead_behind(Some(&sub), &mut ahead, &mut behind));
     assert_eq!(ahead, 1);
     assert_eq!(behind, 0);
-
 }
 
 fn scan_statuses(fx: &Fixture) {
@@ -299,7 +298,6 @@ fn read_head_blob(fx: &Fixture) {
 
     let outside = make_path(fx, "c.txt", Some("x\n"));
     assert!(head_blob(&outside, &mut len).is_none());
-
 }
 
 type Log = Option<Vec<GitCommitInfo>>;
@@ -316,7 +314,15 @@ fn txt(s: &std::ffi::CString) -> &str {
 }
 
 /// git_read_log() on dir: skip, max, words, path, all branches, more
-fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: &Words, path: Option<&str>, all: bool, more: Option<&mut bool>) -> Log {
+fn read_log_of(
+    dir: &str,
+    skip: c_uint,
+    max: c_uint,
+    words: &Words,
+    path: Option<&str>,
+    all: bool,
+    more: Option<&mut bool>,
+) -> Log {
     let read = git_read_log(dir.as_bytes(), skip, max, words.as_deref(), path.map(str::as_bytes), all, None);
     if let Some(m) = more {
         *m = read.as_ref().is_some_and(|r| r.1);
@@ -472,7 +478,6 @@ fn read_log_filtered(fx: &Fixture) {
     assert!(!more);
     unref(log);
     strfreev(words);
-
 }
 
 /// With a path, only the commits that changed it (a file or a folder)
@@ -510,7 +515,6 @@ fn read_log_path(fx: &Fixture) {
     let log = read_log_of(&repo_dir, 0, 10, &None, Some("missing.txt"), false, None);
     assert_eq!(len(&log), 0);
     unref(log);
-
 }
 
 fn show(dir: &str, rev: &str) -> Option<String> {
@@ -690,5 +694,4 @@ fn checkout_branch(fx: &Fixture) {
     // Checkout invalid branch fails
     assert!(!checkout(Some(&repo_dir), "nonexistent", &mut err));
     assert!(err.is_some());
-
 }

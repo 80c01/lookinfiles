@@ -9,7 +9,7 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_
 use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
@@ -17,9 +17,7 @@ use crate::core::diagnostics::{
 };
 use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
-use crate::explorer::remote_store::{
-    active_machine, machine_copy, remote_machines, RemoteMachine,
-};
+use crate::explorer::remote_store::{active_machine, machine_copy, remote_machines, RemoteMachine};
 use crate::gettext::{ntr, tr, tr_found, tr_static_cstr, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{path_bytes, printf_s, printf_strs, printf_u, shell_quote, strip};
@@ -247,7 +245,10 @@ fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
         };
     }
     if item.id.to_bytes() == b"jupyter" {
-        return tr("Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)").into_bytes();
+        return tr(
+            "Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)",
+        )
+        .into_bytes();
     }
     let programs = programs_text(&item.programs);
     if row.command.is_some() {
@@ -655,7 +656,8 @@ fn show_info(tab: &DiagTab, os_name: Option<&[u8]>) {
     let s = {
         let st = tab.st.borrow();
         let missing =
-            st.items.iter().flat_map(|v| v.iter()).filter(|it| it.found.is_none() && item_shown(&st, it)).count() as u32;
+            st.items.iter().flat_map(|v| v.iter()).filter(|it| it.found.is_none() && item_shown(&st, it)).count()
+                as u32;
         let mut s: Vec<u8> = match os_name {
             Some(n) => n.to_vec(),
             None if st.machine_id.is_none() => tr("This computer").into_bytes(),
@@ -677,8 +679,13 @@ fn show_info(tab: &DiagTab, os_name: Option<&[u8]>) {
 }
 
 /// Show the results of the checks
-fn show_results(tab: &DiagTab, items: Vec<DiagItem>, relevant: Option<HashSet<Vec<u8>>>, family: c_int,
-                os_name: Option<&[u8]>) {
+fn show_results(
+    tab: &DiagTab,
+    items: Vec<DiagItem>,
+    relevant: Option<HashSet<Vec<u8>>>,
+    family: c_int,
+    os_name: Option<&[u8]>,
+) {
     tab.store.remove_all();
     {
         let mut st = tab.st.borrow_mut();
@@ -720,7 +727,13 @@ fn transport_detail(transport: c_int) -> Vec<u8> {
 }
 
 fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
-    diagnostics_add_info(items, SECTION_CONNECTION, b"ssh-transport", N_(c"SSH transport"), &transport_detail(transport));
+    diagnostics_add_info(
+        items,
+        SECTION_CONNECTION,
+        b"ssh-transport",
+        N_(c"SSH transport"),
+        &transport_detail(transport),
+    );
 }
 
 struct RemoteJob {
@@ -757,7 +770,8 @@ fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>
     let os_name = os_release.as_deref().and_then(diagnostics_os_name);
     let unknown = tr("unknown system");
     let transport = transport_short(job.transport);
-    let shown = printf_strs(c"%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.to_bytes())]);
+    let shown =
+        printf_strs(c"%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.to_bytes())]);
     let family = diagnostics_family(os_release.as_deref().unwrap_or_default());
     show_results(&tab, std::mem::take(&mut job.items), None, family, Some(&shown));
 }
@@ -783,7 +797,9 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     let command = crate::glib::cstring(&diagnostics_remote_command(&items));
     let generation = tab.st.borrow().generation;
     let job = RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport };
-    ssh_exec_async(&rm.target(), command.to_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
+    ssh_exec_async(&rm.target(), command.to_bytes(), b"", Some(&tab.cancel), move |reply| {
+        on_remote_checked(job, reply)
+    });
 }
 
 fn run_checks(tab: &Rc<DiagTab>) {

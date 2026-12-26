@@ -1,8 +1,8 @@
 //! A Deep Search asked by another tab (search/deep_search_request.rs)
 
 use crate::core::app_types::App;
-use crate::search::deep_search_tab::deep_search_tab_run_saved;
 use crate::search::deep_search_store::SavedDeepSearch;
+use crate::search::deep_search_tab::deep_search_tab_run_saved;
 
 use crate::search::deep_query::DEEP_KIND_FILES;
 

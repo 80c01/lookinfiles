@@ -101,7 +101,8 @@ fn not_a_certificate() {
 /// without seconds decode the same
 fn times_and_base64() {
     let pem = String::from_utf8(fixture("server.crt")).unwrap();
-    let joined: String = pem.lines().map(|l| if l.starts_with("-----") { format!("\n{l}\n") } else { format!("{l} \t") }).collect();
+    let joined: String =
+        pem.lines().map(|l| if l.starts_with("-----") { format!("\n{l}\n") } else { format!("{l} \t") }).collect();
     let mut a = Doc::new();
     let mut b = Doc::new();
     assert!(append(&mut a, pem.as_bytes(), 0).is_ok());

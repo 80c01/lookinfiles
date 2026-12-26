@@ -2,19 +2,19 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::ssh_process::Stopper;
+use crate::core::ssh_session::ssh_session_quote;
+use crate::core::vfs::{vfs_exec_bytes, vfs_mount_of, vfs_remote_dir, vfs_spawn_process};
 use crate::gettext::tr;
 use crate::glib;
 use crate::tasks::task_def::TaskDef;
+use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::core::ssh_process::Stopper;
-use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::{vfs_exec_bytes, vfs_mount_of, vfs_remote_dir, vfs_spawn_process};
-use gtk4::prelude::*;
 
 const PID_MARK: &[u8] = b"@@lookinfiles-task ";
 /// Output read at a time
@@ -269,7 +269,8 @@ impl TaskRemote {
             places: Mutex::new(None),
         });
         let thread_shared = Arc::clone(&shared);
-        let spawned = std::thread::Builder::new().name("task-remote".into()).spawn(move || remote_thread(&thread_shared));
+        let spawned =
+            std::thread::Builder::new().name("task-remote".into()).spawn(move || remote_thread(&thread_shared));
         if spawned.is_err() {
             post(&shared, Event::Done(-1, None));
         }

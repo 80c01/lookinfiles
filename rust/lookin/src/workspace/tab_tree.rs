@@ -41,7 +41,12 @@ pub fn tab_tree_notebook_add(notebook: &mut TabTreeNode, file: u32) -> u32 {
 
 /// A split of first and second (frac clamped); the one there is when the
 /// other is None
-pub fn tab_tree_split_new(vertical: bool, frac: f64, first: Option<TabTreeNode>, second: Option<TabTreeNode>) -> Option<TabTreeNode> {
+pub fn tab_tree_split_new(
+    vertical: bool,
+    frac: f64,
+    first: Option<TabTreeNode>,
+    second: Option<TabTreeNode>,
+) -> Option<TabTreeNode> {
     let (first, second) = match (first, second) {
         (Some(f), Some(s)) => (f, s),
         (f, s) => return f.or(s),
@@ -68,7 +73,9 @@ pub fn tab_tree_notebook_count(node: Option<&TabTreeNode>) -> u32 {
 pub fn tab_tree_terminal_count(node: Option<&TabTreeNode>) -> u32 {
     match node {
         None => 0,
-        Some(n) if !n.is_notebook => tab_tree_terminal_count(n.first.as_deref()) + tab_tree_terminal_count(n.second.as_deref()),
+        Some(n) if !n.is_notebook => {
+            tab_tree_terminal_count(n.first.as_deref()) + tab_tree_terminal_count(n.second.as_deref())
+        }
         Some(n) => n.tabs.iter().filter(|&&t| t == TERMINAL).count() as u32,
     }
 }

@@ -2,15 +2,15 @@
 //! XML) (code/code_lint.rs)
 #![forbid(unsafe_code)]
 
-use crate::glib;
-use crate::preview::preview_doc::OwnedDoc;
-use std::ffi::{c_int, CStr};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::file_types::file_kind_from_name;
 use crate::formats::json_view::json_view_append;
 use crate::formats::toml_view::toml_view_append;
 use crate::formats::xml_view::xml_view_append;
 use crate::formats::yaml_view::yaml_view_append;
+use crate::glib;
+use crate::preview::preview_doc::OwnedDoc;
+use std::ffi::{c_int, CStr};
 
 const MAX_BYTES: usize = 512 * 1024;
 // FileKind
@@ -20,7 +20,6 @@ const KIND_TOML: c_int = 21;
 const KIND_YAML: c_int = 22;
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
-
 
 fn source_name(kind: c_int) -> Option<&'static CStr> {
     match kind {
@@ -181,8 +180,15 @@ pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
             None => (0, 0, Vec::new()),
         };
         let (col, end_col) = resolve_span(t, line, char_col);
-        out.push(LspDiagnostic { line, column: col, end_line: line, end_column: end_col, severity: SEVERITY_ERROR,
-                                 message: glib::cstring(&msg), source: Some(src.to_owned()) });
+        out.push(LspDiagnostic {
+            line,
+            column: col,
+            end_line: line,
+            end_column: end_col,
+            severity: SEVERITY_ERROR,
+            message: glib::cstring(&msg),
+            source: Some(src.to_owned()),
+        });
     }
     out
 }

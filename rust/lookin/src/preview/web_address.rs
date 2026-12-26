@@ -77,7 +77,8 @@ pub fn web_address_to_uri(text: &[u8]) -> Option<Vec<u8>> {
     } else if t[0] == b'/' || t.starts_with(b"~/") || t == b"~" {
         let path = if t[0] == b'~' {
             let home = ::glib::home_dir();
-            glib::path_bytes(&home.join(glib::path_from_bytes(t[1..].strip_prefix(b"/").unwrap_or(&t[1..])))).into_owned()
+            glib::path_bytes(&home.join(glib::path_from_bytes(t[1..].strip_prefix(b"/").unwrap_or(&t[1..]))))
+                .into_owned()
         } else {
             t.to_vec()
         };
@@ -99,7 +100,8 @@ pub fn web_address_to_uri(text: &[u8]) -> Option<Vec<u8>> {
 
 /// Whether the URI is a web page (http or https)
 pub fn web_address_is_web(uri: &[u8]) -> bool {
-    uri.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"http://")) || uri.get(..8).is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
+    uri.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"http://"))
+        || uri.get(..8).is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
 }
 
 /// Whether the web view shows the URI itself (a URI without a scheme too)

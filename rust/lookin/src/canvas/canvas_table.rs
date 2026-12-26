@@ -207,8 +207,13 @@ pub fn canvas_table_widget_new(b: &CanvasBlock, on_change: Option<CanvasTableCha
     ensure_css();
     let box_ = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     box_.add_css_class("canvas-table-box");
-    let st = CanvasTableState { block: RefCell::new(b.clone()), on_change, grid: RefCell::new(None),
-                                rebuilding: Cell::new(false), cur: Cell::new((-1, -1)) };
+    let st = CanvasTableState {
+        block: RefCell::new(b.clone()),
+        on_change,
+        grid: RefCell::new(None),
+        rebuilding: Cell::new(false),
+        cur: Cell::new((-1, -1)),
+    };
     set_rust_data(&box_, TABLE_STATE_KEY, Rc::new(st));
     canvas_table_widget_rebuild(&box_);
     box_.upcast()

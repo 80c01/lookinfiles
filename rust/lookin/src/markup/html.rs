@@ -143,7 +143,8 @@ impl Ctx<'_> {
 
     fn pop_tag(&mut self, tag: Active) {
         let name = self.tag_name(tag).to_owned();
-        if let Some(i) = (0..self.active_tags.len()).rev().find(|&i| self.tag_name(self.active_tags[i]) == name.as_c_str())
+        if let Some(i) =
+            (0..self.active_tags.len()).rev().find(|&i| self.tag_name(self.active_tags[i]) == name.as_c_str())
         {
             self.active_tags.remove(i);
         }
@@ -321,7 +322,8 @@ fn render_html_table(ctx: &mut Ctx, p: usize) -> usize {
             // Detect if cell is numeric for right alignment
             let mut is_num = false;
             if !clean.is_empty() {
-                let s = clean.iter().position(|&c| !matches!(c, b' ' | b'$' | b'+' | b'-' | 0xC2)).unwrap_or(clean.len());
+                let s =
+                    clean.iter().position(|&c| !matches!(c, b' ' | b'$' | b'+' | b'-' | 0xC2)).unwrap_or(clean.len());
                 is_num = clean.get(s).is_some_and(u8::is_ascii_digit);
             }
             row_cells.push(TableCell { text: clean, is_num });
@@ -863,8 +865,13 @@ fn skipped_element(t: &[u8], p: usize) -> Option<&'static [u8]> {
 
 /// Parse HTML into text, tags and objects (no widgets: any thread). Each
 /// string is read up to a NUL, as the C did.
-pub fn html_parse(html_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
-                  total_size: i64) -> Box<MdOut> {
+pub fn html_parse(
+    html_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
+    total_size: i64,
+) -> Box<MdOut> {
     let t = g::until_nul(html_text);
     let mut ctx = Ctx {
         out: md_out_new(),
@@ -895,9 +902,10 @@ pub fn html_parse(html_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, f
 
     if is_preview {
         let total = g::format_size(total_size.max(0) as u64);
-        let hdr = g::printf(&tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n"),
-                            &[g::Arg::S(file_name.unwrap_or(b"(null)")), g::Arg::S(&total),
-                              g::Arg::D((PREVIEW_BYTES as c_int) / 1024)]);
+        let hdr = g::printf(
+            &tr("[ PREVIEW ] %1$s (%2$s in all)\nShowing the first %3$d KB of this large file.\n\n"),
+            &[g::Arg::S(file_name.unwrap_or(b"(null)")), g::Arg::S(&total), g::Arg::D((PREVIEW_BYTES as c_int) / 1024)],
+        );
         ctx.insert_tag_text(&hdr, c"html_preview_header");
         let mut hr = HR_LINE.to_vec();
         hr.push(b'\n');
@@ -969,7 +977,10 @@ pub fn html_parse(html_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, f
                 name_start += 1;
             }
             let mut name_end = name_start;
-            while at(t, name_end) != 0 && !c_isspace(at(t, name_end)) && at(t, name_end) != b'>' && at(t, name_end) != b'/'
+            while at(t, name_end) != 0
+                && !c_isspace(at(t, name_end))
+                && at(t, name_end) != b'>'
+                && at(t, name_end) != b'/'
             {
                 name_end += 1;
             }
@@ -1026,8 +1037,15 @@ pub fn html_parse(html_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, f
 }
 
 /// Parse and show HTML in buffer (view: None or its view)
-pub fn render_html_to_buffer(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, html_text: &[u8],
-                             doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>, total_size: i64) {
+pub fn render_html_to_buffer(
+    buffer: &gtk4::TextBuffer,
+    view: Option<&gtk4::TextView>,
+    html_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
+    total_size: i64,
+) {
     let out = html_parse(html_text, doc_path, is_preview, file_name, total_size);
     md_out_show(buffer, view, &out);
 }

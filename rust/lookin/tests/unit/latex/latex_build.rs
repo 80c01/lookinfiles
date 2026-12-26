@@ -20,8 +20,9 @@ use glib::subclass::signal::SignalId;
 use gtk4::gio::Cancellable;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, Window};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE,
-                               APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_types::{App, Tab};
 use lookin::explorer::fs_watch::watch_file;
 use lookin::latex::latex_build::*;

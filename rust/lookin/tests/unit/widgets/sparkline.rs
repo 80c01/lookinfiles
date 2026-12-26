@@ -3,10 +3,10 @@
 //! the drawing (a line from the right edge, the grid), calls on what is not
 //! a chart. Needs a display.
 
-use crate::support::gui::{window, render};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
+use crate::support::gui::{render, window};
 use crate::support::Suite;
+use gtk4::prelude::*;
 use lookin::theme::palette::{PAL_ACCENT, PAL_BORDER};
 use lookin::widgets::sparkline::*;
 

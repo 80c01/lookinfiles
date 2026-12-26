@@ -2,8 +2,8 @@
 //! discovery, remotes.xml persistence, folders, disk mounts. HOME and the
 //! XDG directories point to a temporary directory.
 
-use lookin::core::app_types::App;
 use crate::support::Suite;
+use lookin::core::app_types::App;
 use lookin::explorer::remote_store::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -69,7 +69,6 @@ fn reset_files() {
     let _ = std::fs::remove_file(tmp_home().join(".ssh").join("config"));
     let _ = std::fs::remove_file(config_dir().join("remotes.xml"));
 }
-
 
 fn new_app() -> App {
     let app = crate::support::app::app_new();
@@ -315,7 +314,7 @@ fn parse_edges() {
     let first = remote_folders(app)[0].clone();
     assert_eq!(first.borrow().name, b"Folder");
     assert!(first.borrow().expanded); // only "false" folds
-    // A folder added goes last
+                                      // A folder added goes last
     let added = add_folder(app, None, None).unwrap();
     assert!(Rc::ptr_eq(remote_folders(app).last().unwrap(), &added));
     let icon: &CStr = added.borrow().icon;

@@ -60,8 +60,18 @@ impl Form {
 
     /// The fields that take text
     fn fields(&self) -> [&gtk4::Entry; 10] {
-        [&self.folder, &self.name, &self.extensions, &self.content, &self.min_size, &self.max_size, &self.after,
-         &self.before, &self.exclude, &self.depth]
+        [
+            &self.folder,
+            &self.name,
+            &self.extensions,
+            &self.content,
+            &self.min_size,
+            &self.max_size,
+            &self.after,
+            &self.before,
+            &self.exclude,
+            &self.depth,
+        ]
     }
 }
 
@@ -101,8 +111,12 @@ fn read_size(f: &Form, field: &gtk4::Entry, out: &mut i64) -> bool {
         *out = size;
         return true;
     }
-    // TRANSLATORS: %s is the size typed
-    show_error(f, Some(widget(field)), Some(printf_s(&tr("Not a size: %s (sizes look like 42, 500k, 10M, 2G)"), &text)));
+    show_error(
+        f,
+        Some(widget(field)),
+        // TRANSLATORS: %s is the size typed
+        Some(printf_s(&tr("Not a size: %s (sizes look like 42, 500k, 10M, 2G)"), &text)),
+    );
     false
 }
 
@@ -113,9 +127,12 @@ fn read_date(f: &Form, field: &gtk4::Entry, now: &glib::DateTime, end_of_day: bo
         *out = date;
         return true;
     }
-    // TRANSLATORS: %s is the date typed; keep today, yesterday and the units in English, they are what is read
-    show_error(f, Some(widget(field)), Some(printf_s(&tr("Not a date: %s (dates look like 2026-11-01, today, yesterday, 7d, 3h, 2w, 6m, 1y)"),
-                                                     &text)));
+    show_error(
+        f,
+        Some(widget(field)),
+        // TRANSLATORS: %s is the date typed; keep today, yesterday and the units in English, they are what is read
+        Some(printf_s(&tr("Not a date: %s (dates look like 2026-11-01, today, yesterday, 7d, 3h, 2w, 6m, 1y)"), &text)),
+    );
     false
 }
 
@@ -154,8 +171,11 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
         std::str::from_utf8(depth).ok().and_then(|d| d.parse::<i64>().ok()).filter(|l| (1..=10000).contains(l))
     };
     let Some(levels) = levels else {
-        show_error(f, Some(widget(&f.depth)),
-                   Some(tr("The depth is a number of levels: 1 for the folder's own entries").to_bytes().to_vec()));
+        show_error(
+            f,
+            Some(widget(&f.depth)),
+            Some(tr("The depth is a number of levels: 1 for the folder's own entries").to_bytes().to_vec()),
+        );
         return false;
     };
     q.max_depth = levels as c_int;
@@ -312,7 +332,9 @@ pub(crate) fn on_page_key(dt: &DeepSearchTab, keyval: gdk::Key, state: gdk::Modi
     }
     // Down in a field: to the results
     let focus = dt.page().and_then(|p| p.root()).and_then(|r| r.focus());
-    if (keyval == gdk::Key::Down || keyval == gdk::Key::KP_Down) && is_field(f, focus.as_ref()) && dt.results().count() > 0
+    if (keyval == gdk::Key::Down || keyval == gdk::Key::KP_Down)
+        && is_field(f, focus.as_ref())
+        && dt.results().count() > 0
     {
         dt.results().view().grab_focus();
         return Propagation::Stop;
@@ -405,8 +427,12 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(dt.app, &dt.form)));
 
     let bx = form_row(&grid, 1, 0, &tr("Name"), 1);
-    let name = field_new(tab, &tr("Part of the name, or *.jpg"),
-                         &tr("A part of the name, any case; with * or ? a pattern of the whole name (IMG_????.jpg)"), 0);
+    let name = field_new(
+        tab,
+        &tr("Part of the name, or *.jpg"),
+        &tr("A part of the name, any case; with * or ? a pattern of the whole name (IMG_????.jpg)"),
+        0,
+    );
     bx.append(&name);
     let bx = form_row(&grid, 1, 2, &tr("Extensions"), 1);
     let extensions = field_new(tab, &tr("c, h, md"), &tr("Extensions separated by commas, any case"), 0);
@@ -430,13 +456,16 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
         families.push(file_family_name(f).to_string_lossy().into_owned());
     }
     let family = drop_down(&families.iter().map(String::as_str).collect::<Vec<_>>());
-    family.set_tooltip_text(Some(&tr("A category of files, from their extension, instead of extensions").to_string_lossy()));
+    family.set_tooltip_text(Some(
+        &tr("A category of files, from their extension, instead of extensions").to_string_lossy(),
+    ));
     let t = tab.clone();
     family.connect_selected_notify(move |_| with_tab(&t, |dt| on_family_changed(&dt.form)));
     bx.append(&family);
 
     let bx = form_row(&grid, 2, 0, &tr("Contains"), 1);
-    let content = field_new(tab, &tr("Text in the file"), &tr("A text the file holds (files only; binary files are skipped)"), 0);
+    let content =
+        field_new(tab, &tr("Text in the file"), &tr("A text the file holds (files only; binary files are skipped)"), 0);
     bx.append(&content);
     let toggles = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     toggles.add_css_class("linked");
@@ -501,7 +530,22 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     error.set_visible(false);
     page.append(&error);
     Form {
-        folder, use_current, name, extensions, family, content, options, kind, min_size, max_size, after, before,
-        exclude, depth, hidden, one_fs, error,
+        folder,
+        use_current,
+        name,
+        extensions,
+        family,
+        content,
+        options,
+        kind,
+        min_size,
+        max_size,
+        after,
+        before,
+        exclude,
+        depth,
+        hidden,
+        one_fs,
+        error,
     }
 }

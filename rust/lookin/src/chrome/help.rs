@@ -4,8 +4,9 @@
 #![forbid(unsafe_code)]
 
 use crate::chrome::user_guide_search::user_guide_matches_all;
-use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-                              APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::{
+    app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use crate::core::app_types::App;
 use crate::explorer::nav_keys::{nav_keys_lookup, nav_style_name, SEARCH, SEARCH_BACKWARD};
 use crate::games::games::games_check_help_key;
@@ -532,8 +533,11 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
     let style = nav_style(app);
     // TRANSLATORS: %s is Notepad, Vim or Emacs
     let mode = tr("(%s mode)").to_string_lossy().replacen("%s", &nav_style_name(style).to_string_lossy(), 1);
-    let title = format!("<b>{}</b> {}", glib::markup_escape_text(&tr("Keyboard Shortcuts").to_string_lossy()),
-                        glib::markup_escape_text(&mode));
+    let title = format!(
+        "<b>{}</b> {}",
+        glib::markup_escape_text(&tr("Keyboard Shortcuts").to_string_lossy()),
+        glib::markup_escape_text(&mode)
+    );
     st.title.set_markup(&title);
 
     let grid = gtk::Grid::new();
@@ -717,14 +721,21 @@ pub fn create_help_panel(app: App) -> gtk::Widget {
     // Filter: only the keys whose section, key or description hold every word
     let filter = gtk::SearchEntry::new();
     filter.set_placeholder_text(Some(&tr("Filter shortcuts").to_string_lossy()));
-    filter.set_tooltip_text(Some(&tr("Show only the shortcuts that hold every word (the search key of your mode: Ctrl+F, / or C-s)").to_string_lossy()));
+    filter.set_tooltip_text(Some(
+        &tr("Show only the shortcuts that hold every word (the search key of your mode: Ctrl+F, / or C-s)")
+            .to_string_lossy(),
+    ));
     filter.set_margin_top(8);
     filter.set_margin_start(14);
     filter.set_margin_end(14);
     panel.append(&filter);
 
-    let st = Rc::new(HelpPanel { scroll: scroll.clone(), title: title_label, filter: filter.clone(),
-                                 filter_changed: std::cell::RefCell::new(None) });
+    let st = Rc::new(HelpPanel {
+        scroll: scroll.clone(),
+        title: title_label,
+        filter: filter.clone(),
+        filter_changed: std::cell::RefCell::new(None),
+    });
     let weak = Rc::downgrade(&st);
     let id = filter.connect_search_changed(move |_| {
         if let Some(st) = weak.upgrade() {

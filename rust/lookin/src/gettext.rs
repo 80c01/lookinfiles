@@ -11,7 +11,12 @@ const DOMAIN: &std::ffi::CStr = c"lookinfiles";
 extern "C" {
     fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
     fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;
-    fn g_dngettext(domain: *const c_char, msgid: *const c_char, msgid_plural: *const c_char, n: std::ffi::c_ulong) -> *const c_char;
+    fn g_dngettext(
+        domain: *const c_char,
+        msgid: *const c_char,
+        msgid_plural: *const c_char,
+        n: std::ffi::c_ulong,
+    ) -> *const c_char;
 }
 
 /// The translation of msgid (msgid itself when there is none)
@@ -42,7 +47,8 @@ fn tr_static(msgid: &'static str) -> *const c_char {
     use std::sync::Mutex;
     static IDS: Mutex<Option<HashMap<&'static str, CString>>> = Mutex::new(None);
     let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
-    let id = ids.get_or_insert_with(HashMap::new).entry(msgid).or_insert_with(|| CString::new(msgid).unwrap_or_default());
+    let id =
+        ids.get_or_insert_with(HashMap::new).entry(msgid).or_insert_with(|| CString::new(msgid).unwrap_or_default());
     // SAFETY: C strings; id lives as long as the program
     unsafe { g_dgettext(DOMAIN.as_ptr(), id.as_ptr()) }
 }
@@ -62,7 +68,10 @@ fn ctr_static(context: &'static str, msgid: &'static str) -> *const c_char {
     type Ids = HashMap<(&'static str, &'static str), (CString, CString)>;
     static IDS: Mutex<Option<Ids>> = Mutex::new(None);
     let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
-    let (ctx, id) = ids.get_or_insert_with(HashMap::new).entry((context, msgid)).or_insert_with(|| (CString::new(context).unwrap_or_default(), CString::new(msgid).unwrap_or_default()));
+    let (ctx, id) = ids
+        .get_or_insert_with(HashMap::new)
+        .entry((context, msgid))
+        .or_insert_with(|| (CString::new(context).unwrap_or_default(), CString::new(msgid).unwrap_or_default()));
     // SAFETY: C strings; they live as long as the program
     unsafe { g_dpgettext2(DOMAIN.as_ptr(), ctx.as_ptr(), id.as_ptr()) }
 }
@@ -89,7 +98,10 @@ pub fn ntr(msgid: &str, msgid_plural: &str, n: u64) -> CString {
     let (id, plural) = (CString::new(msgid).unwrap_or_default(), CString::new(msgid_plural).unwrap_or_default());
     // SAFETY: C strings; the result is one of them or a string of the
     // catalog, copied before they go
-    unsafe { std::ffi::CStr::from_ptr(g_dngettext(DOMAIN.as_ptr(), id.as_ptr(), plural.as_ptr(), n as std::ffi::c_ulong)).to_owned() }
+    unsafe {
+        std::ffi::CStr::from_ptr(g_dngettext(DOMAIN.as_ptr(), id.as_ptr(), plural.as_ptr(), n as std::ffi::c_ulong))
+            .to_owned()
+    }
 }
 
 /// `NC_("context", "...")` of C: marks msgid for translation in context

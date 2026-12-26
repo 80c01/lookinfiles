@@ -17,7 +17,9 @@ use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Window};
 use lookin::editor::editor_notebooks::{page_file, page_set_file};
 use lookin::jupyter::ipynb_doc::IpynbDoc;
-use lookin::jupyter::ipynb_save::{ipynb_save_as, ipynb_save_may_close, ipynb_tab_confirm_quit, ipynb_tab_mark_changed, ipynb_tab_save_now};
+use lookin::jupyter::ipynb_save::{
+    ipynb_save_as, ipynb_save_may_close, ipynb_tab_confirm_quit, ipynb_tab_mark_changed, ipynb_tab_save_now,
+};
 use lookin::jupyter::ipynb_tab_private::{IpynbTab, IPYNB_TAB_MAX_CHARS};
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::RefCell;

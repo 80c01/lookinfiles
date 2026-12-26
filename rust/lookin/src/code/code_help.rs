@@ -13,28 +13,28 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
-use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
-use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
-use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::code::code_diag::code_diag_at;
 use crate::code::code_highlight::{code_highlight_attach, code_highlight_detach};
 use crate::code::code_index::CodeMatch;
+use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_lint::code_lint_source_name;
+use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
 use crate::code::lsp_protocol::LspSignature;
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::glib;
-use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
-use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -76,9 +76,9 @@ struct CodeHelp {
     serial: Cell<c_uint>,     // of the latest request: older answers are dropped
     anchor_line: Cell<c_int>, // where the card points (word start)
     anchor_index: Cell<c_int>,
-    word: RefCell<CString>,   // identifier of a help request
-    call: RefCell<CString>,   // function of a signature request
-    argument: Cell<c_int>,    // argument under the cursor in that call
+    word: RefCell<CString>,                         // identifier of a help request
+    call: RefCell<CString>,                         // function of a signature request
+    argument: Cell<c_int>,                          // argument under the cursor in that call
     mouse_rect: Cell<(c_int, c_int, c_int, c_int)>, // word under the mouse (widget coordinates)
     mouse_x: Cell<f64>,
     mouse_y: Cell<f64>,
@@ -119,8 +119,11 @@ fn ensure_css() {
 
 /// g_unichar_isspace()
 fn unichar_isspace(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | '\x0c' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}'
-             | '\u{202f}' | '\u{205f}' | '\u{3000}')
+    matches!(
+        c,
+        '\t' | '\n' | '\r' | '\x0c' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
 }
 
 /// The line of an iterator, from its start to its end
@@ -273,8 +276,12 @@ impl CodeHelp {
         let r = view.iter_location(&it);
         let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
         let Some(at) = view.compute_point(&container, &graphene::Point::new(wx as f32, wy as f32)) else { return };
-        card.popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as c_int, at.y() as c_int, r.width().max(1),
-                                                                 r.height().max(1))));
+        card.popover.set_pointing_to(Some(&gdk::Rectangle::new(
+            at.x() as c_int,
+            at.y() as c_int,
+            r.width().max(1),
+            r.height().max(1),
+        )));
         self.showing.set(kind);
         card.popover.popup();
     }
@@ -365,7 +372,6 @@ fn strip(s: &[u8]) -> &[u8] {
     let end = s.iter().rposition(|c| !sp(c)).map_or(start, |e| e + 1);
     &s[start..end]
 }
-
 
 /// Markdown special characters escaped
 fn append_escaped(out: &mut Vec<u8>, s: &[u8]) {
@@ -481,8 +487,9 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
         md.extend_from_slice(b"\n\n");
     }
     let kind_name = code_symbol_kind_name(sym.kind).to_bytes();
-    // TRANSLATORS: %s is a symbol kind, e.g. "function"
-    let what = if sym.declaration { g::printf(&tr("%s declaration"), &[Arg::S(kind_name)]) } else { kind_name.to_vec() };
+    let what =
+        // TRANSLATORS: %s is a symbol kind, e.g. "function"
+        if sym.declaration { g::printf(&tr("%s declaration"), &[Arg::S(kind_name)]) } else { kind_name.to_vec() };
     md.push(b'*');
     md.extend_from_slice(&what);
     md.extend_from_slice("* · ".as_bytes());
@@ -702,8 +709,11 @@ fn on_hover_timer(hp: &H) {
         return;
     }
     let Some(view) = hp.view() else { return };
-    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, hp.mouse_x.get() as c_int,
-                                                hp.mouse_y.get() as c_int);
+    let (bx, by) = view.window_to_buffer_coords(
+        gtk4::TextWindowType::Widget,
+        hp.mouse_x.get() as c_int,
+        hp.mouse_y.get() as c_int,
+    );
     let Some(it) = view.iter_at_location(bx, by) else { return };
     // Only over the text itself, not the empty space after a line
     let r = view.iter_location(&it);
@@ -739,11 +749,21 @@ fn on_motion(hp: &H, mods: gdk::ModifierType, x: f64, y: f64) {
 }
 
 fn is_modifier(keyval: c_uint) -> bool {
-    matches!(keyval as c_int,
-             gdkffi::GDK_KEY_Shift_L | gdkffi::GDK_KEY_Shift_R | gdkffi::GDK_KEY_Control_L | gdkffi::GDK_KEY_Control_R
-             | gdkffi::GDK_KEY_Alt_L | gdkffi::GDK_KEY_Alt_R | gdkffi::GDK_KEY_Meta_L | gdkffi::GDK_KEY_Meta_R
-             | gdkffi::GDK_KEY_Super_L | gdkffi::GDK_KEY_Super_R | gdkffi::GDK_KEY_ISO_Level3_Shift
-             | gdkffi::GDK_KEY_Caps_Lock)
+    matches!(
+        keyval as c_int,
+        gdkffi::GDK_KEY_Shift_L
+            | gdkffi::GDK_KEY_Shift_R
+            | gdkffi::GDK_KEY_Control_L
+            | gdkffi::GDK_KEY_Control_R
+            | gdkffi::GDK_KEY_Alt_L
+            | gdkffi::GDK_KEY_Alt_R
+            | gdkffi::GDK_KEY_Meta_L
+            | gdkffi::GDK_KEY_Meta_R
+            | gdkffi::GDK_KEY_Super_L
+            | gdkffi::GDK_KEY_Super_R
+            | gdkffi::GDK_KEY_ISO_Level3_Shift
+            | gdkffi::GDK_KEY_Caps_Lock
+    )
 }
 
 /// A key reached the tab (before the mode): help cards close, Escape
@@ -755,9 +775,12 @@ pub fn code_help_on_key(tab: &Tab, keyval: c_uint) {
         return;
     }
     let (showing, asked) = (h.showing.get(), h.asked.get());
-    if (keyval as c_int == gdkffi::GDK_KEY_Escape || showing == CardKind::Help || showing == CardKind::Mouse
-        || asked == CardKind::Help || asked == CardKind::Mouse)
-       && (showing != CardKind::None || asked != CardKind::None)
+    if (keyval as c_int == gdkffi::GDK_KEY_Escape
+        || showing == CardKind::Help
+        || showing == CardKind::Mouse
+        || asked == CardKind::Help
+        || asked == CardKind::Mouse)
+        && (showing != CardKind::None || asked != CardKind::None)
     {
         h.hide();
     }
@@ -807,78 +830,118 @@ pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     });
     set_rust_data(&view, HELP_KEY, h.clone());
     let weak: Weak<CodeHelp> = Rc::downgrade(&h);
-    let id = view.connect_destroy(glib::clone!(#[strong] weak, move |_| {
-        if let Some(h) = weak.upgrade() {
-            h.view_destroyed();
+    let id = view.connect_destroy(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(h) = weak.upgrade() {
+                h.view_destroyed();
+            }
         }
-    }));
+    ));
     h.destroy_handler.replace(Some(id));
 
     let motion = gtk4::EventControllerMotion::new();
-    motion.connect_motion(glib::clone!(#[strong] weak, move |ctrl, x, y| {
-        if let Some(h) = weak.upgrade() {
-            on_motion(&h, ctrl.current_event_state(), x, y);
+    motion.connect_motion(glib::clone!(
+        #[strong]
+        weak,
+        move |ctrl, x, y| {
+            if let Some(h) = weak.upgrade() {
+                on_motion(&h, ctrl.current_event_state(), x, y);
+            }
         }
-    }));
-    motion.connect_leave(glib::clone!(#[strong] weak, move |_| {
-        if let Some(h) = weak.upgrade() {
-            h.cancel_hover();
-            h.hide_kind(CardKind::Mouse);
+    ));
+    motion.connect_leave(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(h) = weak.upgrade() {
+                h.cancel_hover();
+                h.hide_kind(CardKind::Mouse);
+            }
         }
-    }));
+    ));
     view.add_controller(motion);
 
     let press = gtk4::GestureClick::new();
     press.set_button(0);
     press.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    press.connect_pressed(glib::clone!(#[strong] weak, move |_, _, _, _| {
-        if let Some(h) = weak.upgrade() {
-            h.cancel_hover();
-            h.hide_kind(CardKind::Mouse);
-            h.hide_kind(CardKind::Help);
+    press.connect_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, _, _| {
+            if let Some(h) = weak.upgrade() {
+                h.cancel_hover();
+                h.hide_kind(CardKind::Mouse);
+                h.hide_kind(CardKind::Help);
+            }
         }
-    }));
+    ));
     view.add_controller(press);
 
     let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);
-    scroll.connect_scroll(glib::clone!(#[strong] weak, move |_, _, _| {
-        if let Some(h) = weak.upgrade() {
-            h.cancel_hover();
-            if h.showing.get() != CardKind::None {
-                h.hide();
+    scroll.connect_scroll(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, _| {
+            if let Some(h) = weak.upgrade() {
+                h.cancel_hover();
+                if h.showing.get() != CardKind::None {
+                    h.hide();
+                }
             }
+            glib::Propagation::Proceed
         }
-        glib::Propagation::Proceed
-    }));
+    ));
     view.add_controller(scroll);
 
     let focus = gtk4::EventControllerFocus::new();
-    focus.connect_leave(glib::clone!(#[strong] weak, move |_| {
-        if let Some(h) = weak.upgrade() {
-            h.cancel_hover();
-            h.hide();
+    focus.connect_leave(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(h) = weak.upgrade() {
+                h.cancel_hover();
+                h.hide();
+            }
         }
-    }));
+    ));
     view.add_controller(focus);
 
     // Before the default handler (the C ran after it): it only starts a
     // timer, and gtk4-rs gives the text with its length here
-    let inserted = buffer.connect_insert_text(glib::clone!(#[strong] weak, move |_, _, text| {
-        if let Some(h) = weak.upgrade() {
-            on_insert_text(&h, text.as_bytes(), text.len() as c_int);
+    let inserted = buffer.connect_insert_text(glib::clone!(
+        #[strong]
+        weak,
+        move |_, _, text| {
+            if let Some(h) = weak.upgrade() {
+                on_insert_text(&h, text.as_bytes(), text.len() as c_int);
+            }
         }
-    }));
-    let deleted = buffer.connect_local("delete-range", true, glib::clone!(#[strong] weak, move |_| {
-        if let Some(h) = weak.upgrade().filter(|h| h.showing.get() == CardKind::Signature) {
-            schedule_signature(&h);
+    ));
+    let deleted = buffer.connect_local(
+        "delete-range",
+        true,
+        glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(h) = weak.upgrade().filter(|h| h.showing.get() == CardKind::Signature) {
+                    schedule_signature(&h);
+                }
+                None
+            }
+        ),
+    );
+    let moved = buffer.connect_cursor_position_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(h) = weak.upgrade() {
+                on_cursor_moved(&h);
+            }
         }
-        None
-    }));
-    let moved = buffer.connect_cursor_position_notify(glib::clone!(#[strong] weak, move |_| {
-        if let Some(h) = weak.upgrade() {
-            on_cursor_moved(&h);
-        }
-    }));
+    ));
     h.buffer_handlers.replace(vec![inserted, deleted, moved]);
     code_highlight_attach(app, tab);
 }

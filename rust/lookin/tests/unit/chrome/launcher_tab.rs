@@ -8,7 +8,9 @@
 
 use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
 use crate::support::display::no_display;
-use crate::support::gui::{controller, controllers, emit, find, has_class, key_to, label_text, last, release, visible, window};
+use crate::support::gui::{
+    controller, controllers, emit, find, has_class, key_to, label_text, last, release, visible, window,
+};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -134,7 +136,7 @@ fn list() {
     assert_eq!(nb.n_pages(), 3);
     assert_eq!(nb.current_page(), Some(2));
     let page = launcher_at(app, 2).unwrap();
-        assert!(nb.tab_is_reorderable(&page));
+    assert!(nb.tab_is_reorderable(&page));
     let sel = sel_of(&page);
     assert_eq!(sel.n_items(), 8);
     assert_eq!(id_at(&page, 0), "web");

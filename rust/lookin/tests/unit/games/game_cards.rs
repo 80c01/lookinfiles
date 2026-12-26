@@ -5,15 +5,15 @@
 //! pair), the keys left to others (Ctrl+Q, unknown keys) and Ctrl+W
 //! closing the tab. Needs a display: skipped without one.
 
-use crate::support::gui::{controller, first, key_to, last, next, to, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::game_tab::{button_label, closed, label, markup, on_close, render, set_closed, spin};
+use crate::support::gui::{controller, first, key_to, last, next, to, window};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_types::App;
 use lookin::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use lookin::games::game_cards::game_cards_create_tab;
 use lookin::games::game_rand::{game_rand, game_srand};
@@ -303,7 +303,7 @@ fn solitaire_undo() {
     assert_eq!(render(&w.area), start);
     assert!(!sol.undo.is_sensitive());
     assert!(press(&w, gdk::GDK_KEY_u, 0)); // nothing left: nothing done
-    // A new game: nothing of the last one comes back
+                                           // A new game: nothing of the last one comes back
     click(&w, 1, 50.0, 50.0);
     assert!(press(&w, gdk::GDK_KEY_r, 0));
     assert!(!sol.undo.is_sensitive());

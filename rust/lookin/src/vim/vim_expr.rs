@@ -22,7 +22,8 @@ impl Value {
     /// A text counts for the number it starts with
     fn number(&self) -> Value {
         let Value::Text(s) = self else { return self.clone() };
-        let digits: String = s.char_indices().take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-')).map(|(_, c)| c).collect();
+        let digits: String =
+            s.char_indices().take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-')).map(|(_, c)| c).collect();
         Value::Int(digits.parse().unwrap_or(0))
     }
 
@@ -48,7 +49,11 @@ impl Value {
 fn float_text(f: f64) -> String {
     let trimmed = |s: &str| {
         let s = s.trim_end_matches('0');
-        if s.ends_with('.') { format!("{s}0") } else { s.to_string() }
+        if s.ends_with('.') {
+            format!("{s}0")
+        } else {
+            s.to_string()
+        }
     };
     if !f.is_finite() {
         return f.to_string().to_lowercase();

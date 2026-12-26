@@ -313,12 +313,15 @@ fn listing() {
     write_zip("m.zip", zb);
     expand(&arc, true);
     wait_listed(&arc);
-    assert_rows(&arc, "arc_dir 'e1' e1 * ~folder\n\
+    assert_rows(
+        &arc,
+        "arc_dir 'e1' e1 * ~folder\n\
          \x20 - '  (empty)'\n\
          arc_dir 'e2' e2 * ~folder\n\
          \x20 arc_dir 'sub' e2/sub * ~folder\n\
          \x20   - '  (empty)'\n\
-         arc_file 'only.txt' only.txt\n");
+         arc_file 'only.txt' only.txt\n",
+    );
     // Collapsed while listing: kept as it is, then listed
     expand(&arc, false);
     expand(&arc, true);
@@ -368,7 +371,7 @@ fn errors() {
     assert!(label.starts_with("- '  (") && label.ends_with(")'\n"), "{label}");
     assert!(!label.contains("reading"));
     assert!(!loaded(&b)); // read again next time
-    // Read again while expanded: its note reused (the selection kept)
+                          // Read again while expanded: its note reused (the selection kept)
     let note = child(&b, 0);
     assert!(select(&note));
     assert!(toggled(&b, true));
@@ -406,8 +409,7 @@ fn buffer_starts(prefix: &str) -> bool {
 
 /// The path archive_tree_resolve() gives (None while in flight)
 fn resolve_row(row: &RowObj) -> Option<String> {
-    archive_tree_resolve(app(), row)
-        .map(|p| String::from_utf8(p).unwrap())
+    archive_tree_resolve(app(), row).map(|p| String::from_utf8(p).unwrap())
 }
 
 /// Resolved once extracted (NULL while in flight)

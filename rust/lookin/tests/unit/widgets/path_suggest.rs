@@ -4,11 +4,11 @@
 //! entry removed with the focus while its folder is read (nothing shown, no
 //! crash). Needs a display: skipped without one.
 
-use crate::support::gui::{find, key, next, nth, parent, strings, to, window};
-use gtk4::prelude::*;
 use crate::support::display::no_display;
+use crate::support::gui::{find, key, next, nth, parent, strings, to, window};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::widgets::path_suggest as ps;
 use std::cell::RefCell;
 use std::ffi::c_int;
@@ -229,4 +229,3 @@ fn removed() {
     run_loop();
     win.destroy();
 }
-

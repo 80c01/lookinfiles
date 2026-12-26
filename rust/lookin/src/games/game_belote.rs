@@ -81,7 +81,9 @@ impl Table {
     /// The lines of the score
     fn outcome_lines(&self) -> Vec<String> {
         let g = &self.game;
-        let Some(o) = &g.outcome else { return vec!["Everybody passed".into(), "A new deal, by the next player".into()] };
+        let Some(o) = &g.outcome else {
+            return vec!["Everybody passed".into(), "A new deal, by the next player".into()];
+        };
         let took = format!("{} took {}", NAMES[g.taker], suit_name(g.trump));
         let mut lines = Vec::new();
         if let Some(s) = g.winner() {
@@ -141,7 +143,9 @@ impl TableGame for Table {
         match g.phase {
             Phase::Bidding if g.turn == ME => {
                 let mut v = vec![("Pass".to_string(), Action::Bid(None), true)];
-                v.extend(g.takeable().into_iter().map(|s| (format!("Take {}", suit_name(s)), Action::Bid(Some(s)), true)));
+                v.extend(
+                    g.takeable().into_iter().map(|s| (format!("Take {}", suit_name(s)), Action::Bid(Some(s)), true)),
+                );
                 v
             }
             Phase::Over => {
@@ -211,7 +215,14 @@ impl TableGame for Table {
         if g.phase == Phase::Bidding {
             // The card turned up
             let (cx, cy) = l.centre();
-            draw_card(cr, l, (cx - l.card_w / 2.0, cy - l.card_h / 2.0), &face(g.turned, NO_TRUMP), Frame::Marked, g.passes >= PLAYERS);
+            draw_card(
+                cr,
+                l,
+                (cx - l.card_w / 2.0, cy - l.card_h / 2.0),
+                &face(g.turned, NO_TRUMP),
+                Frame::Marked,
+                g.passes >= PLAYERS,
+            );
         }
         let best = g.trick.best(g.trump).map(|(_, c)| c);
         for (seat, c) in g.trick.played() {

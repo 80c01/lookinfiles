@@ -9,7 +9,9 @@
 
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
-use crate::support::editor::{buffer, cursor, cursor_at_line, list_set, overlay, popover, popover_shown, tab_text, text_tab};
+use crate::support::editor::{
+    buffer, cursor, cursor_at_line, list_set, overlay, popover, popover_shown, tab_text, text_tab,
+};
 use crate::support::gui::{children, has_class, key, label_text};
 use crate::support::{fake_lsp, setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -62,7 +64,9 @@ fn log_clear() {
 }
 
 fn on_message(tab: &Tab, message: &CStr) {
-    LOG.with_borrow_mut(|l| l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap())));
+    LOG.with_borrow_mut(|l| {
+        l.push_str(&format!("message {}: {};", text(&tab.name).unwrap(), message.to_str().unwrap()))
+    });
 }
 
 struct World {
@@ -197,7 +201,7 @@ fn format() {
     assert_eq!(log(), "message main.c: Formatted: 2 changes;");
     assert_eq!(tab_text(&w.tab), "int x;\ny;\n");
     assert_eq!(cursor(&w.tab), (1, 2)); // the end of the shorter line
-    // A failure
+                                        // A failure
     log_clear();
     fmt(&w, true);
     answer(FORMAT, 1, None, &[]);
@@ -253,7 +257,7 @@ fn actions() {
     assert_eq!(log(), "");
     let p = shown(&w);
     assert_eq!(rows_of(&p), "1 Fix quickfix|2 Organize|3 Extract refactor.extract (dim)"); // disabled last
-    // 1: its edit, then its command
+                                                                                           // 1: its edit, then its command
     log_clear();
     assert!(key(&p, gdk::GDK_KEY_1, 0));
     assert_eq!(log(), "message main.c: Applied: Fix;");

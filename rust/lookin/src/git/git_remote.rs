@@ -24,12 +24,16 @@ const CHILD_REPOS_MAX: c_uint = 50;
 const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
 const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%s\\0' \"${d%/.git}\"; done; exit 0";
 const BRANCHES_COMMAND: &[u8] = b"git for-each-ref --format='%(HEAD)%09%(refname)' refs/heads refs/remotes 2>/dev/null";
-const FILES_COMMAND: &[u8] = b"git ls-files -z -c 2>/dev/null && printf '\\001\\0' && git ls-files -z -o --exclude-standard 2>/dev/null";
+const FILES_COMMAND: &[u8] =
+    b"git ls-files -z -c 2>/dev/null && printf '\\001\\0' && git ls-files -z -o --exclude-standard 2>/dev/null";
 
 /// The output of command run in dir and its exit
 /// status; the error when it could not run
-fn exec(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>)
-        -> Result<(glib_rs::Bytes, c_int), glib_rs::Error> {
+fn exec(
+    dir: &[u8],
+    command: &[u8],
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(glib_rs::Bytes, c_int), glib_rs::Error> {
     vfs_exec_output(dir, command, cancel)
 }
 
@@ -215,9 +219,11 @@ pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], c_int) ->
 
 /// The files of the work tree at top on a remote machine, as
 /// git_remote_parse_files() gives them; false when they cannot be listed
-pub fn git_remote_list_files_by_kind(top: &[u8], func: &mut dyn FnMut(&[u8], c_int) -> bool,
-                                     cancel: Option<&gio::Cancellable>)
-                                     -> bool {
+pub fn git_remote_list_files_by_kind(
+    top: &[u8],
+    func: &mut dyn FnMut(&[u8], c_int) -> bool,
+    cancel: Option<&gio::Cancellable>,
+) -> bool {
     let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };
     status == 0 && git_remote_parse_files(&out, func)
 }

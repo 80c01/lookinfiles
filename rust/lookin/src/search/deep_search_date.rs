@@ -76,11 +76,23 @@ pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::Me
     button.set_tooltip_text(Some(&tr("Pick a Day").to_string_lossy()));
     let cal = gtk4::Calendar::new();
     let state = Rc::new(Cal::default());
-    cal.connect_day_selected(glib::clone!(#[strong] state, #[weak] entry, #[weak] button, move |cal| {
-        on_calendar_day(cal, &state, &entry, &button);
-    }));
+    cal.connect_day_selected(glib::clone!(
+        #[strong]
+        state,
+        #[weak]
+        entry,
+        #[weak]
+        button,
+        move |cal| {
+            on_calendar_day(cal, &state, &entry, &button);
+        }
+    ));
     // The arrows moved to another month or year
-    let moved = glib::clone!(#[strong] state, move |cal: &gtk4::Calendar| state.shown.set(shown_month(cal)));
+    let moved = glib::clone!(
+        #[strong]
+        state,
+        move |cal: &gtk4::Calendar| state.shown.set(shown_month(cal))
+    );
     cal.connect_prev_month(moved.clone());
     cal.connect_next_month(moved.clone());
     cal.connect_prev_year(moved.clone());
@@ -90,16 +102,28 @@ pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::Me
     icon_button_content(&clear, c"edit-clear", Some(&tip));
     clear.set_halign(gtk4::Align::End);
     // Clear: no date in the field
-    clear.connect_clicked(glib::clone!(#[weak] entry, #[weak] button, move |_| {
-        entry.set_text("");
-        button.popdown();
-    }));
+    clear.connect_clicked(glib::clone!(
+        #[weak]
+        entry,
+        #[weak]
+        button,
+        move |_| {
+            entry.set_text("");
+            button.popdown();
+        }
+    ));
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     bx.append(&cal);
     bx.append(&clear);
     let popover = gtk4::Popover::new();
     popover.set_child(Some(&bx));
-    popover.connect_show(glib::clone!(#[weak] cal, #[weak] entry, move |_| on_calendar_shown(&cal, &state, &entry)));
+    popover.connect_show(glib::clone!(
+        #[weak]
+        cal,
+        #[weak]
+        entry,
+        move |_| on_calendar_shown(&cal, &state, &entry)
+    ));
     button.set_popover(Some(&popover));
     button
 }

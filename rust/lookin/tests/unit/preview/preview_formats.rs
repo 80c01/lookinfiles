@@ -115,7 +115,10 @@ fn input<'a>(path: &'a CStr, name: &'a CStr, kind: c_int) -> PreviewInput<'a> {
 }
 
 /// A built document, NULL on failure
-fn doc_of(result: Result<lookin::preview::preview_doc::OwnedDoc, Option<glib::Error>>, error: Option<&mut Option<glib::Error>>) -> Doc {
+fn doc_of(
+    result: Result<lookin::preview::preview_doc::OwnedDoc, Option<glib::Error>>,
+    error: Option<&mut Option<glib::Error>>,
+) -> Doc {
     match result {
         Ok(doc) => Doc(Some(doc.into_inner())),
         Err(e) => {
@@ -145,7 +148,9 @@ fn hex_dump() {
     let data: Vec<u8> = (0..20).map(|i| b'A' + i).collect();
     let doc = hex("blob", FILE_KIND_BINARY, 100, &data, None);
     assert!(doc.d().monospace);
-    assert!(doc.text().starts_with("[ Binary file ] blob (100 bytes)\nShowing the first 20 bytes.\n\n00000000  41 42 43"));
+    assert!(doc
+        .text()
+        .starts_with("[ Binary file ] blob (100 bytes)\nShowing the first 20 bytes.\n\n00000000  41 42 43"));
     let doc2 = hex("a.zip", FILE_KIND_ARCHIVE, 20, &data, Some("damaged"));
     assert!(doc2.text().starts_with("[ Archive file ] a.zip (20 bytes)\nCannot show the content: damaged.\n\n"));
     let empty = hex("e", FILE_KIND_BINARY, 0, &[], None);
@@ -153,7 +158,14 @@ fn hex_dump() {
 }
 
 /// preview_format_build_file(); kind and error filled when given
-fn build_file(path: &str, name: &str, limit: usize, raw: bool, kind: Option<&mut c_int>, error: Option<&mut Option<glib::Error>>) -> Doc {
+fn build_file(
+    path: &str,
+    name: &str,
+    limit: usize,
+    raw: bool,
+    kind: Option<&mut c_int>,
+    error: Option<&mut Option<glib::Error>>,
+) -> Doc {
     doc_of(preview_format_build_file(path.as_bytes(), name.as_bytes(), limit, raw, None, kind), error)
 }
 
@@ -248,7 +260,8 @@ fn csv_table() {
     assert_eq!(names, [b"name".as_slice(), b"qty"]);
     // Where the header cells are in the text
     let chars: Vec<char> = doc.text().chars().collect();
-    let cell = |i: usize| chars[doc.d().columns[i].start as usize..doc.d().columns[i].end as usize].iter().collect::<String>();
+    let cell =
+        |i: usize| chars[doc.d().columns[i].start as usize..doc.d().columns[i].end as usize].iter().collect::<String>();
     assert_eq!((cell(0).as_str(), cell(1).as_str()), ("name", "qty"));
 
     view.cycle(0, 1);
@@ -271,7 +284,7 @@ fn csv_table() {
     let none = csv_view(text, false, &view);
     assert!(none.text().contains("0 rows match the filter."));
     assert_eq!(none.d().columns.len(), 2); // the header still there to click
-    // No header row: letters
+                                           // No header row: letters
     let letters = csv_view("1,2\n3,4\n", false, &TableView::default());
     assert!(letters.text().contains("A │ B\n"), "{}", letters.text());
 }
@@ -445,7 +458,9 @@ fn sheet_table() {
     let second = page.d().columns.iter().find(|c| c.sheet == 1).expect("its columns");
     assert!(second.column == 0 && second.start > page.d().columns[3].end);
     // Filtered: only the sheets with a row found
-    let filter = |text: &str| sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { filter: text.to_string(), ..TableView::default() });
+    let filter = |text: &str| {
+        sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { filter: text.to_string(), ..TableView::default() })
+    };
     let found = filter("office");
     assert!(found.text().contains("1 row matches the filter.") && !found.d().columns.iter().any(|c| c.sheet == 1));
     let nothing = filter("nowhere");
@@ -465,7 +480,11 @@ fn sheet_table() {
     let notes = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { sheet: Some(1), ..TableView::default() });
     assert!(notes.text().contains("Approved") && !notes.text().contains("Office rent"));
     assert_eq!(notes.d().sheet, Some(1));
-    let empty = sheet_view(&fixtures.join("stock.ods"), FILE_KIND_SPREADSHEET, &TableView { sheet: Some(1), ..TableView::default() });
+    let empty = sheet_view(
+        &fixtures.join("stock.ods"),
+        FILE_KIND_SPREADSHEET,
+        &TableView { sheet: Some(1), ..TableView::default() },
+    );
     assert!(empty.text().contains("(empty)"));
     assert_eq!((empty.d().columns.len(), empty.d().sheets.len()), (0, 2));
     // .xls
@@ -475,14 +494,29 @@ fn sheet_table() {
 
     // French texts: the values of the file order them; a title above, no
     // names; more rows than shown, the last ones found too
-    let cell = |kind: &str, value: &str, text: &str| format!("<table:table-cell office:value-type=\"{kind}\" {value}><text:p>{text}</text:p></table:table-cell>");
+    let cell = |kind: &str, value: &str, text: &str| {
+        format!("<table:table-cell office:value-type=\"{kind}\" {value}><text:p>{text}</text:p></table:table-cell>")
+    };
     let mut rows = format!("<table:table-row>{}</table:table-row>", cell("string", "", "Ventes"));
-    for (date, shown, amount) in [("2026-10-29", "29/10/2026", "1250.5"), ("2025-12-31", "31/12/2025", "9"), ("2026-02-01", "01/02/2026", "80")] {
-        rows += &format!("<table:table-row>{}{}</table:table-row>", cell("date", &format!("office:date-value=\"{date}\""), shown),
-                         cell("currency", &format!("office:value=\"{amount}\""), &format!("{} €", amount.replace('.', ","))));
+    for (date, shown, amount) in
+        [("2026-10-29", "29/10/2026", "1250.5"), ("2025-12-31", "31/12/2025", "9"), ("2026-02-01", "01/02/2026", "80")]
+    {
+        rows += &format!(
+            "<table:table-row>{}{}</table:table-row>",
+            cell("date", &format!("office:date-value=\"{date}\""), shown),
+            cell("currency", &format!("office:value=\"{amount}\""), &format!("{} €", amount.replace('.', ",")))
+        );
     }
-    rows += &format!("<table:table-row table:number-rows-repeated=\"2000\">{}{}</table:table-row>", cell("string", "", "x"), cell("float", "office:value=\"100\"", "100"));
-    rows += &format!("<table:table-row>{}{}</table:table-row>", cell("string", "", "dernier"), cell("float", "office:value=\"1\"", "1"));
+    rows += &format!(
+        "<table:table-row table:number-rows-repeated=\"2000\">{}{}</table:table-row>",
+        cell("string", "", "x"),
+        cell("float", "office:value=\"100\"", "100")
+    );
+    rows += &format!(
+        "<table:table-row>{}{}</table:table-row>",
+        cell("string", "", "dernier"),
+        cell("float", "office:value=\"1\"", "1")
+    );
     let content = format!("<office:document-content xmlns:office=\"o\" xmlns:table=\"t\" xmlns:text=\"x\"><office:body><office:spreadsheet>\
 <table:table table:name=\"A\">{rows}</table:table><table:table table:name=\"B\"/></office:spreadsheet></office:body></office:document-content>");
     let mut zip = ZipBuilder::new(false);
@@ -497,7 +531,8 @@ fn sheet_table() {
     let amounts = sheet_view(&path, FILE_KIND_SPREADSHEET, &sort_by(0, 1, false));
     assert_eq!(row_numbers(&amounts)[..4], [2005, 3, 4, 5]);
     assert_eq!(row_numbers(&sheet_view(&path, FILE_KIND_SPREADSHEET, &sort_by(0, 1, true)))[..2], [2, 5]);
-    let one = sheet_view(&path, FILE_KIND_SPREADSHEET, &TableView { filter: "DERNIER".to_string(), ..TableView::default() });
+    let one =
+        sheet_view(&path, FILE_KIND_SPREADSHEET, &TableView { filter: "DERNIER".to_string(), ..TableView::default() });
     assert_eq!(row_numbers(&one), [2005]);
     assert!(one.text().contains("1 row matches the filter."));
     // Cut at the first rows: the next sheets still named

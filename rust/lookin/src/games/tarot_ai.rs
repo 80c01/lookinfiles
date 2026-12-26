@@ -103,7 +103,9 @@ fn choose_discard(t: &Tarot) -> Vec<Card> {
                 3 * half_points(c) + 24 / len
             }
         };
-        let Some(best) = hand.iter().copied().filter(|&c| t.can_discard(&chosen, c)).max_by_key(|&c| worth(c)) else { break };
+        let Some(best) = hand.iter().copied().filter(|&c| t.can_discard(&chosen, c)).max_by_key(|&c| worth(c)) else {
+            break;
+        };
         hand.retain(|&c| c != best);
         chosen.push(best);
     }
@@ -135,7 +137,8 @@ impl View<'_> {
                 }
             }
         }
-        let mine = |c: &Card| t.hands[me].contains(c) || (me == t.taker && t.contract.shows_dog() && t.aside.contains(c));
+        let mine =
+            |c: &Card| t.hands[me].contains(c) || (me == t.taker && t.contract.shows_dog() && t.aside.contains(c));
         let unseen = (0..DECK as u8).filter(|c| !mine(c) && !played.contains(c)).collect();
         View { t, me, unseen, void }
     }
@@ -208,7 +211,13 @@ impl View<'_> {
 
         if c == EXCUSE {
             // Safe but in the last trick; it saves a card worth more
-            let keep = if last { 9.0 } else if tricks_left == 2 { -9.0 } else { 2.5 };
+            let keep = if last {
+                9.0
+            } else if tricks_left == 2 {
+                -9.0
+            } else {
+                2.5
+            };
             return trick_worth - keep;
         }
         let mut worth = trick_worth + p * f64::from(half_points(c));

@@ -10,8 +10,10 @@
 
 use super::async_stream::Reply;
 use super::event_queue::{EventQueue, Timer};
-use super::ssh_channel::{connection_closed, io_error, ChannelCore, ChannelHost, ChannelKind, ChannelRequest, NewChannel, Opening, PtySize,
-                         SshChannel};
+use super::ssh_channel::{
+    connection_closed, io_error, ChannelCore, ChannelHost, ChannelKind, ChannelRequest, NewChannel, Opening, PtySize,
+    SshChannel,
+};
 use super::ssh_lib::{Key, Poller, Secret, Session};
 use super::ssh_target::SshTarget;
 pub(crate) use super::ssh_trace::ssh_trace_sample;
@@ -189,12 +191,22 @@ struct Options {
     keepalive_ms: u32,
 }
 
-static OPTIONS: Mutex<Options> =
-    Mutex::new(Options { config_file: None, known_hosts: None, try_agent: true, try_default_keys: true, keepalive_ms: KEEPALIVE_DEFAULT_MS });
+static OPTIONS: Mutex<Options> = Mutex::new(Options {
+    config_file: None,
+    known_hosts: None,
+    try_agent: true,
+    try_default_keys: true,
+    keepalive_ms: KEEPALIVE_DEFAULT_MS,
+});
 
 /// For the tests: the configuration file ("": none) and the known_hosts
 /// file (None: the user's), whether to try the agent and the keys of ~/.ssh
-pub fn ssh_link_set_test_options(config_file: Option<&CStr>, known_hosts: Option<&CStr>, try_agent: bool, try_default_keys: bool) {
+pub fn ssh_link_set_test_options(
+    config_file: Option<&CStr>,
+    known_hosts: Option<&CStr>,
+    try_agent: bool,
+    try_default_keys: bool,
+) {
     let mut o = lock(&OPTIONS);
     o.config_file = config_file.map(CStr::to_owned);
     o.known_hosts = known_hosts.map(CStr::to_owned);
@@ -252,7 +264,11 @@ impl SshLink {
     /// Connect to a machine. `ask` gets the questions (and the notices,
     /// without an SshLinkAsk), then `ready` the outcome, both from the main
     /// loop and never once the link is closed. None without a host.
-    pub fn connect(target: &SshTarget, ask: Option<AskFunc>, ready: impl FnOnce(Result<(), String>) + Send + 'static) -> Option<SshLink> {
+    pub fn connect(
+        target: &SshTarget,
+        ask: Option<AskFunc>,
+        ready: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> Option<SshLink> {
         if target.host().is_empty() {
             return None;
         }
@@ -306,7 +322,12 @@ impl SshLink {
         }
     }
 
-    fn new_channel(&self, kind: ChannelKind, size: Option<PtySize>, opened: impl FnOnce(SshChannel) -> Option<Opening>) {
+    fn new_channel(
+        &self,
+        kind: ChannelKind,
+        size: Option<PtySize>,
+        opened: impl FnOnce(SshChannel) -> Option<Opening>,
+    ) {
         let id = self.0.next_channel.fetch_add(1, Ordering::SeqCst);
         // the channel goes to `opened`, which may keep it in the reply
         let host: Arc<dyn ChannelHost> = Arc::clone(&self.0) as Arc<dyn ChannelHost>;
@@ -330,8 +351,13 @@ impl SshLink {
 
     /// Open a channel and give it to `done`, called by the thread of the
     /// link (or at once by this one): it must not block
-    pub fn open_channel_async(&self, kind: ChannelKind, size: Option<PtySize>, cancel: Option<&gio::Cancellable>,
-                              done: impl FnOnce(Result<SshChannel, glib::Error>) + Send + 'static) {
+    pub fn open_channel_async(
+        &self,
+        kind: ChannelKind,
+        size: Option<PtySize>,
+        cancel: Option<&gio::Cancellable>,
+        done: impl FnOnce(Result<SshChannel, glib::Error>) + Send + 'static,
+    ) {
         if let Some(Err(e)) = cancel.map(|c| c.set_error_if_cancelled()) {
             done(Err(e));
             return;
@@ -347,10 +373,17 @@ impl SshLink {
     }
 
     /// Open a channel and wait for it (a worker thread)
-    pub fn open_channel_sync(&self, kind: ChannelKind, size: Option<PtySize>, cancel: Option<&gio::Cancellable>)
-                             -> Result<SshChannel, glib::Error> {
+    pub fn open_channel_sync(
+        &self,
+        kind: ChannelKind,
+        size: Option<PtySize>,
+        cancel: Option<&gio::Cancellable>,
+    ) -> Result<SshChannel, glib::Error> {
         if glib::MainContext::default().is_owner() || self.0.events.is_owner() {
-            return Err(glib::Error::new(gio::IOErrorEnum::WouldBlock, "an SSH channel opened in the main or link thread"));
+            return Err(glib::Error::new(
+                gio::IOErrorEnum::WouldBlock,
+                "an SSH channel opened in the main or link thread",
+            ));
         }
         Reply::wait(|reply| self.open_channel_async(kind, size, cancel, move |r| reply.send(r)))
     }
@@ -656,7 +689,8 @@ impl LinkThread {
         self.keepalive_timer = None;
         self.login.forget_keys();
         if !self.channels.is_empty() {
-            let closed = io_error(gio::IOErrorEnum::BrokenPipe, &tr("the SSH connection to the remote machine was closed"));
+            let closed =
+                io_error(gio::IOErrorEnum::BrokenPipe, &tr("the SSH connection to the remote machine was closed"));
             for mut core in std::mem::take(&mut self.channels) {
                 core.fail(error.unwrap_or(&closed));
             }

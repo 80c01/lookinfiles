@@ -12,6 +12,55 @@ use std::time::{Duration, Instant};
 /// A suite still running after this long is killed and fails
 const TIMEOUT: Duration = Duration::from_secs(600);
 
+/// The suites that mostly wait (for a timer, a file watch), their cases shared
+/// between this many processes, each case still whole and in order; started
+/// first
+const SPLIT: &[(&str, usize)] = &[
+    ("files_menu", 8),
+    ("file_list", 6),
+    ("explorer_keys", 6),
+    ("editor_fold", 5),
+    ("path_suggest", 4),
+    ("fs_watch", 4),
+    ("machine_containers", 2),
+    ("editor_emacs", 2),
+    ("task_run", 2),
+    ("media_player", 2),
+    ("editor_view", 2),
+];
+
+/// A suite to run, or one share of its cases
+#[derive(Clone, Copy)]
+struct Part {
+    suite: &'static Suite,
+    index: usize,
+    of: usize,
+}
+
+impl Part {
+    fn all(suite: &'static Suite) -> impl Iterator<Item = Part> {
+        let of = SPLIT.iter().find(|(name, _)| *name == suite.name).map_or(1, |&(_, n)| n.min(suite.cases.len()));
+        (0..of).map(move |index| Part { suite, index, of })
+    }
+
+    /// The -p arguments of its cases
+    fn paths(&self) -> Vec<String> {
+        if self.of == 1 {
+            return vec!["-p".to_string(), format!("/{}", self.suite.name)];
+        }
+        let cases = self.suite.cases.iter().skip(self.index).step_by(self.of);
+        cases.flat_map(|(case, _)| ["-p".to_string(), format!("/{}/{case}", self.suite.name)]).collect()
+    }
+
+    /// What the results call it: "files_menu 2/8"
+    fn label(&self) -> String {
+        match self.of {
+            1 => self.suite.name.to_string(),
+            of => format!("{} {}/{of}", self.suite.name, self.index + 1),
+        }
+    }
+}
+
 /// The first display number tried for the xvfb-run of a parallel slot:
 /// parallel `xvfb-run -a` may otherwise pick the same
 const XVFB_BASE: usize = 120;
@@ -41,8 +90,11 @@ impl Display {
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                         let pid = std::fs::read_to_string(&claim).ok().and_then(|p| p.trim().parse::<i32>().ok());
                         // SAFETY: signal 0 only checks that the process exists
-                        let gone = pid.is_some_and(|p| p > 0 && unsafe { libc::kill(p, 0) } != 0
-                                                   && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
+                        let gone = pid.is_some_and(|p| {
+                            p > 0
+                                && unsafe { libc::kill(p, 0) } != 0
+                                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+                        });
                         if gone && std::fs::remove_file(&claim).is_ok() {
                             continue; // its runner is gone: try it again
                         }
@@ -79,7 +131,7 @@ pub fn repo_root() -> PathBuf {
 }
 
 struct Running {
-    suite: &'static Suite,
+    part: Part,
     child: Child,
     log: PathBuf,
     start: Instant,
@@ -95,9 +147,12 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let mut todo: Vec<&'static Suite> =
-        suites.iter().copied().filter(|s| names.is_empty() || names.contains(&s.name)).collect();
+    let chosen = suites.iter().copied().filter(|s| names.is_empty() || names.contains(&s.name));
+    let suites_run = chosen.clone().count();
+    let mut todo: Vec<Part> = chosen.flat_map(Part::all).collect();
+    // The last one starts first
     todo.reverse();
+    todo.sort_by_key(|p| p.of > 1);
     if todo.is_empty() {
         println!("unit: no suite");
         return ExitCode::SUCCESS;
@@ -111,22 +166,25 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
     // suites run in parallel on one display take each other's focus and
     // active window, so what a window draws (its :backdrop state, the focus
     // ring) changes under a suite
-    let xvfb = Command::new("sh").args(["-c", "command -v xvfb-run"]).stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+    let xvfb = Command::new("sh")
+        .args(["-c", "command -v xvfb-run"])
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut running: Vec<Running> = Vec::new();
     let mut free: Vec<usize> = (0..jobs).rev().collect();
     // The display of each slot, claimed when first needed
     let mut displays: Vec<Option<Display>> = (0..jobs).map(|_| None).collect();
-    let (mut passed, mut failed) = (0, Vec::new());
-    let total = todo.len();
+    let mut failed: Vec<&str> = Vec::new();
     while !todo.is_empty() || !running.is_empty() {
         while let (Some(_), Some(&slot)) = (todo.last(), free.last()) {
-            let suite = todo.pop().unwrap();
+            let part = todo.pop().unwrap();
             free.pop();
-            let log = logs.join(format!("{}.log", suite.name));
+            let log = logs.join(format!("{}-{}.log", part.suite.name, part.index));
             let out = File::create(&log).expect("log file");
             let err = out.try_clone().expect("log file");
-            let mut cmd = if suite.display && xvfb {
+            let mut cmd = if part.suite.display && xvfb {
                 if displays[slot].is_none() {
                     let after = displays.iter().flatten().map(|d| d.number + 1).max().unwrap_or(XVFB_BASE);
                     displays[slot] = Some(Display::claim(after));
@@ -138,12 +196,12 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             } else {
                 Command::new(&exe)
             };
-            cmd.args(["-p", &format!("/{}", suite.name)]).current_dir(&root).stdout(out).stderr(err).stdin(Stdio::null());
+            cmd.args(part.paths()).current_dir(&root).stdout(out).stderr(err).stdin(Stdio::null());
             // A process group of its own: a suite that times out is killed
             // with what it started (xvfb-run's Xvfb, helper programs)
             std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
             let child = cmd.spawn().expect("start a suite");
-            running.push(Running { suite, child, log, start: Instant::now(), slot });
+            running.push(Running { part, child, log, start: Instant::now(), slot });
         }
         std::thread::sleep(Duration::from_millis(10));
         let mut i = 0;
@@ -169,23 +227,24 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
             let text = std::fs::read_to_string(&r.log).unwrap_or_default();
             let skipped = text.lines().filter(|l| l.contains("# SKIP")).count();
             if ok {
-                passed += 1;
                 let note = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
-                println!("ok {} ({secs:.1} s{note})", r.suite.name);
+                println!("ok {} ({secs:.1} s{note})", r.part.label());
             } else {
                 let why = if secs > TIMEOUT.as_secs_f64() { " (timed out)" } else { "" };
-                println!("FAIL {}{why}\n{text}", r.suite.name);
-                failed.push(r.suite.name);
+                println!("FAIL {}{why}\n{text}", r.part.label());
+                if !failed.contains(&r.part.suite.name) {
+                    failed.push(r.part.suite.name);
+                }
             }
             let _ = std::fs::remove_file(&r.log);
         }
     }
     let _ = std::fs::remove_dir(&logs);
     if failed.is_empty() {
-        println!("unit: {passed} suites passed");
+        println!("unit: {suites_run} suites passed");
         ExitCode::SUCCESS
     } else {
-        println!("unit: {} of {total} suites failed: {}", failed.len(), failed.join(" "));
+        println!("unit: {} of {suites_run} suites failed: {}", failed.len(), failed.join(" "));
         ExitCode::FAILURE
     }
 }

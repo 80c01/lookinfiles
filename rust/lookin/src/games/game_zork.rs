@@ -21,7 +21,6 @@ use std::cell::RefCell;
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
 
-
 const MAX_ITEMS: usize = 20;
 const MAX_HISTORY: usize = 30;
 
@@ -89,16 +88,29 @@ impl ZorkGame {
         self.items[0] = item("mailbox", "A small mailbox.", ROOM_WEST_OF_HOUSE, false);
         self.items[1] = item("leaflet", "'WELCOME TO ZORK!\nZORK is a game of adventure, danger, and low cunning. In it you will explore some of the most amazing territory ever seen by mortals.'", -3, true);
         self.items[2] = item("brass lantern", "A battery-powered brass lantern.", ROOM_LIVING_ROOM, true);
-        self.items[3] = item("elvish sword", "An ancient elvish sword of great antiquity. It faintly glows with blue light when dangers lurk nearby.", ROOM_LIVING_ROOM, true);
-        self.items[4] = item("persian rug", "An ornate oriental rug lying in the center of the living room.", ROOM_LIVING_ROOM, false);
+        self.items[3] = item(
+            "elvish sword",
+            "An ancient elvish sword of great antiquity. It faintly glows with blue light when dangers lurk nearby.",
+            ROOM_LIVING_ROOM,
+            true,
+        );
+        self.items[4] = item(
+            "persian rug",
+            "An ornate oriental rug lying in the center of the living room.",
+            ROOM_LIVING_ROOM,
+            false,
+        );
         self.items[5] = item("trap door", "A closed wooden trap door beneath the rug.", ROOM_LIVING_ROOM, false);
         self.items[6] = item("bottle of water", "A clear glass bottle filled with cool water.", ROOM_KITCHEN, true);
         self.items[7] = item("sack of garlic", "A smelly clove sack of fresh garlic.", ROOM_KITCHEN, true);
-        self.items[8] = item("trophy case", "A glass trophy case for displaying precious treasures.", ROOM_LIVING_ROOM, false);
-        self.items[9] = item("nasty troll", "A ferocious armed troll brandishing a bloody axe!", ROOM_TROLL_ROOM, false);
+        self.items[8] =
+            item("trophy case", "A glass trophy case for displaying precious treasures.", ROOM_LIVING_ROOM, false);
+        self.items[9] =
+            item("nasty troll", "A ferocious armed troll brandishing a bloody axe!", ROOM_TROLL_ROOM, false);
         self.items[10] = item("bloody axe", "A heavy battle axe stained with dried blood.", ROOM_TROLL_ROOM, false);
         self.items[11] = item("platinum bar", "A heavy bar of pure glittering platinum!", ROOM_MAZE, true);
-        self.items[12] = item("gold coins", "A leather pouch filled with rare ancient gold coins!", ROOM_CANYON_VIEW, true);
+        self.items[12] =
+            item("gold coins", "A leather pouch filled with rare ancient gold coins!", ROOM_CANYON_VIEW, true);
     }
 
     fn is_dark_room(&self) -> bool {
@@ -573,12 +585,26 @@ pub fn game_zork_create_tab(app: App) -> gtk::Widget {
     entry.set_hexpand(true);
     entry.set_placeholder_text(Some("Type a command (e.g. look, n, s, take lamp, open mailbox, help)..."));
 
-    let game = Rc::new(RefCell::new(ZorkGame { app, text_view: tv, text_buf, entry: entry.clone(), score_label,
-                                               current_room: ROOM_WEST_OF_HOUSE, score: 0, moves: 0,
-                                               lantern_lit: false, rug_moved: false, trapdoor_open: false,
-                                               mailbox_open: false, window_open: false, troll_alive: true,
-                                               game_over: false, items: [Item::default(); MAX_ITEMS],
-                                               history: Vec::new(), history_pos: 0 }));
+    let game = Rc::new(RefCell::new(ZorkGame {
+        app,
+        text_view: tv,
+        text_buf,
+        entry: entry.clone(),
+        score_label,
+        current_room: ROOM_WEST_OF_HOUSE,
+        score: 0,
+        moves: 0,
+        lantern_lit: false,
+        rug_moved: false,
+        trapdoor_open: false,
+        mailbox_open: false,
+        window_open: false,
+        troll_alive: true,
+        game_over: false,
+        items: [Item::default(); MAX_ITEMS],
+        history: Vec::new(),
+        history_pos: 0,
+    }));
     game.borrow_mut().init_items();
     let weak: Weak<RefCell<ZorkGame>> = Rc::downgrade(&game);
     let w = weak.clone();

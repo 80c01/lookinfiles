@@ -216,7 +216,7 @@ fn family() {
     assert!(m(&q, "drawing.svg", false, 0, 0));
     assert!(!m(&q, "clip.mp4", false, 0, 0));
     assert!(!m(&q, "pictures", true, 0, 0)); // folders have none
-    // With the name: both
+                                             // With the name: both
     q.name = dup("holiday");
     assert!(m(&q, "holiday-1.png", false, 0, 0));
     assert!(!m(&q, "holiday.mp4", false, 0, 0));

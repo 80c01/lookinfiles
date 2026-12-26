@@ -17,7 +17,9 @@ fn lookup(e: &VimEngine, name: &str, args: &[Value]) -> Option<Value> {
         ("line", ".") => Some(Value::Int(cur.line() as i64 + 1)),
         ("line", "$") => Some(Value::Int(last_line(e) as i64 + 1)),
         ("col", ".") => Some(Value::Int(cur.0.line_index() as i64 + 1)),
-        ("expand", "%") => Some(Value::Text(String::from_utf8_lossy(&host_file_name(e).unwrap_or_default()).into_owned())),
+        ("expand", "%") => {
+            Some(Value::Text(String::from_utf8_lossy(&host_file_name(e).unwrap_or_default()).into_owned()))
+        }
         ("strftime", format) => {
             let now = gtk4::glib::DateTime::now_local().ok()?;
             now.format(format).ok().map(|s| Value::Text(s.to_string()))

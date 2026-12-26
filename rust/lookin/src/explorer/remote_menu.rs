@@ -22,10 +22,9 @@ use crate::explorer::machine_wsl::{
     machine_wsl_terminal_selected,
 };
 use crate::explorer::remote::{
-    connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected,
-    remote_disconnect_machine, remote_edit_dialog, remote_get_selected, remote_get_selected_folder,
-    remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand,
-    SIDEBAR_VIEW_REMOTE,
+    connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected, remote_disconnect_machine,
+    remote_edit_dialog, remote_get_selected, remote_get_selected_folder, remote_new_folder_dialog,
+    remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand, SIDEBAR_VIEW_REMOTE,
 };
 use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree, tree_nav_view};
 use crate::gettext::tr;
@@ -33,11 +32,11 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 
+use crate::core::containers::CONTAINER_RESTART;
 use crate::explorer::local_machine::LOCAL_DISKS_ROW;
+use crate::explorer::machine_containers::CONTAINERS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
 use crate::explorer::machine_wsl::MACHINE_WSL_ROW;
-use crate::explorer::machine_containers::CONTAINERS_ROW;
-use crate::core::containers::CONTAINER_RESTART;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
 const KEY_RETURN: c_uint = 0xff0d;
 const KEY_KP_ENTER: c_uint = 0xff8d;
@@ -211,8 +210,14 @@ fn run_ctx_action(app: App, action: c_int) {
     }
 }
 
-fn add_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, label: &str, shortcut: Option<&str>,
-                 action: c_int) {
+fn add_menu_item(
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    app: App,
+    label: &str,
+    shortcut: Option<&str>,
+    action: c_int,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     btn.add_css_class("context-menu-item");
@@ -321,7 +326,11 @@ fn menu_entries(app: App) -> Vec<Entry> {
         }
         sep!();
     }
-    if disks || selected_is(app, MACHINE_DISKS_ROW) || selected_is(app, MACHINE_WSL_ROW) || selected_is(app, CONTAINERS_ROW) {
+    if disks
+        || selected_is(app, MACHINE_DISKS_ROW)
+        || selected_is(app, MACHINE_WSL_ROW)
+        || selected_is(app, CONTAINERS_ROW)
+    {
         it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
         sep!();
     }
@@ -331,7 +340,11 @@ fn menu_entries(app: App) -> Vec<Entry> {
         it!(tr_text("Delete Folder"), Some("Delete"), ACT_DELETE);
         sep!();
     }
-    it!(if folder.is_none() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") }, Some("a"), ACT_ADD);
+    it!(
+        if folder.is_none() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") },
+        Some("a"),
+        ACT_ADD
+    );
     it!(tr_text("New Folder…"), Some("Shift+A"), ACT_NEW_FOLDER);
     it!(tr_text("Re-scan ~/.ssh/config"), Some("F5"), ACT_RESCAN);
     it!(tr_text("Collapse / Expand All"), None, ACT_COLLAPSE);

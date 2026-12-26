@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_events::notice;
+use crate::core::app_types::App;
 use crate::editor::editor::editor_goto;
 use crate::gettext::tr;
 use crate::glib::{basename, printf_strs};

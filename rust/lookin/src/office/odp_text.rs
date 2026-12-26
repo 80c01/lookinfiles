@@ -7,8 +7,9 @@
 
 use crate::glib;
 use crate::office::odp_styles::{
-    odp_cascade_add, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_color, odp_first_family, odp_length, odp_list_label, odp_percent, odp_styles_font, odp_styles_list, odp_styles_template_part, OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles,
-    LIST_LEVELS,
+    odp_cascade_add, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either, odp_color,
+    odp_first_family, odp_length, odp_list_label, odp_percent, odp_styles_font, odp_styles_list,
+    odp_styles_template_part, OdpCascade, OdpList, OdpListLevel, OdpNode, OdpStyles, LIST_LEVELS,
 };
 use crate::office::slide_render::{SlideParagraph, SlideRun, SlideTable};
 use std::ffi::{c_int, c_uint};
@@ -167,7 +168,11 @@ fn add_inline<'a>(inl: &mut Inline<'_, 'a>, node: &OdpNode, c: &OdpCascade<'a>) 
             add_text(inl, c, ctx.date_time.unwrap_or_default(), true);
         } else if n.is(b"presentation:header") {
             add_text(inl, c, ctx.header.unwrap_or_default(), true);
-        } else if n.is(b"text:note") || n.is(b"office:annotation") || n.is(b"office:annotation-end") || n.is(b"text:bookmark-ref") {
+        } else if n.is(b"text:note")
+            || n.is(b"office:annotation")
+            || n.is(b"office:annotation-end")
+            || n.is(b"text:bookmark-ref")
+        {
             continue;
         } else {
             add_inline(inl, n, c); // text:a, fields, bookmarks...
@@ -345,7 +350,11 @@ fn collect<'n>(node: &'n OdpNode, name: &[u8], out: &mut Vec<&'n OdpNode>) {
     for n in &node.children {
         if n.is(name) {
             out.push(n);
-        } else if n.name.as_deref().is_some_and(|nm| nm.starts_with(b"table:table-") && (nm.ends_with(b"-rows") || nm.ends_with(b"-columns"))) {
+        } else if n
+            .name
+            .as_deref()
+            .is_some_and(|nm| nm.starts_with(b"table:table-") && (nm.ends_with(b"-rows") || nm.ends_with(b"-columns")))
+        {
             collect(n, name, out);
         }
     }
@@ -389,7 +398,11 @@ fn template_part(table: &OdpNode, r: u32, c: u32, rows: u32, cols: u32) -> &'sta
 
 fn cell_fill(c: &OdpCascade) -> u32 {
     if let Some(fill) = odp_cascade_get(c, b"draw:fill") {
-        return if fill == b"solid" { odp_color(odp_cascade_get(c, b"draw:fill-color"), SLIDE_NO_COLOR) } else { SLIDE_NO_COLOR };
+        return if fill == b"solid" {
+            odp_color(odp_cascade_get(c, b"draw:fill-color"), SLIDE_NO_COLOR)
+        } else {
+            SLIDE_NO_COLOR
+        };
     }
     odp_color(odp_cascade_get(c, b"fo:background-color"), SLIDE_NO_COLOR)
 }
@@ -495,7 +508,8 @@ pub fn odp_text_table(ctx: &OdpTextContext, table: &OdpNode, width: f64, height:
                 }
                 let mut cc = OdpCascade::new();
                 odp_cascade_add(&mut cc, ctx.styles, b"table-cell", style);
-                let mut part = odp_styles_template_part(ctx.styles, template_name, template_part(table, r, c, nrows, cols));
+                let mut part =
+                    odp_styles_template_part(ctx.styles, template_name, template_part(table, r, c, nrows, cols));
                 if part.is_none() {
                     part = odp_styles_template_part(ctx.styles, template_name, b"body");
                 }

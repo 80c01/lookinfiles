@@ -13,10 +13,13 @@ use crate::support::{setenv, Suite};
 use gtk4::pango::Underline;
 use gtk4::prelude::*;
 use gtk4::{ScrolledWindow, TextBuffer, TextTag, TextView, Window};
-use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffSpan, SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL,
-                                 SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
-use lookin::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane,
-                                       DiffUnified};
+use lookin::formats::side_diff::{
+    side_diff_compute, SideDiffDoc, SideDiffSpan, SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED,
+    SIDE_DIFF_REMOVED,
+};
+use lookin::preview::diff_tab_render::{
+    diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified,
+};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -238,7 +241,6 @@ fn unified() {
     last = diff_render_unified(&doc, u);
     assert_eq!(last.src_lines[0], 1);
     assert!(!last.src_right[0]);
-
 }
 
 fn gutter() {

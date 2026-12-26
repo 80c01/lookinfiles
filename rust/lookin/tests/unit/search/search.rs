@@ -10,17 +10,17 @@
 //! explorer search cleared, the viewer match forgotten. Needs a display:
 //! skipped without one.
 
-use crate::support::gui::{capture_key, click, first, focus_in, has_class, is, label_text, next, nth, visible, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
 use crate::support::app::{app_new, spin, with_tree};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{capture_key, click, first, focus_in, has_class, is, label_text, next, nth, visible, window};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
+use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::RowObj;
-use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
+use lookin::explorer::tree_nav::{tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use lookin::search::search::*;
 use std::ffi::{c_int, c_uint};
 

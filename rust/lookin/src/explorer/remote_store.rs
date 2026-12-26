@@ -183,7 +183,6 @@ pub fn set_current_remote(app: App, id: Option<&[u8]>) {
         let cur = &app.workspaces[app.current_ws.get() as usize];
         cur.remote_id.set(id);
     }
-    
 }
 
 /// root without its trailing '/' (but "/")
@@ -275,7 +274,12 @@ impl RemoteMachine {
     /// Where ssh connects for the machine
     pub fn target(&self) -> SshTarget {
         let text = |s: &Option<CString>| s.as_ref().map(|c| c.as_bytes().to_vec());
-        SshTarget::new(&text(&self.host).unwrap_or_default(), text(&self.user).as_deref(), self.port, text(&self.identity_file).as_deref())
+        SshTarget::new(
+            &text(&self.host).unwrap_or_default(),
+            text(&self.user).as_deref(),
+            self.port,
+            text(&self.identity_file).as_deref(),
+        )
     }
 
     /// The mounts of the machine: (local folder, remote root), its
@@ -431,7 +435,8 @@ fn parse_ssh_config(app: App) {
             continue;
         }
         // Filter non-empty tokens
-        let clean: Vec<&[u8]> = line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|t| !t.is_empty()).collect();
+        let clean: Vec<&[u8]> =
+            line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|t| !t.is_empty()).collect();
         if clean.len() < 2 {
             continue;
         }
@@ -512,7 +517,6 @@ pub fn remote_free(app: App) {
     drop(app.ext.take::<RemoteStore>());
     app.current_remote_id.clear();
     app.current_remote_id.clear();
-    
 }
 
 fn escape(s: &[u8]) -> Vec<u8> {

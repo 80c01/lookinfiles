@@ -6,9 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Weak;
-use crate::core::app_types::Tab;
-use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, CodeOutlineEntry};
@@ -16,15 +13,18 @@ use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_protocol::LspSymbol;
+use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::core::file_types::is_markdown_file;
-use crate::gettext::tr;
 use crate::editor::editor_defs::{tab_buffer, tab_name, tab_open_anywhere, tab_path};
-use gtk4::{gio, glib};
+use crate::gettext::tr;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
+use std::rc::Weak;
 use std::time::Duration;
 
 /// CODE_LANG_NONE, CODE_LANG_LATEX
@@ -168,8 +168,14 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
     let mut entries: Vec<CodeOutlineEntry> = symbols
         .iter()
         .map(|s| {
-            CodeOutlineEntry::new(&text(&s.name), s.detail.as_deref().map(text).as_deref(),
-                                  s.container.as_deref().map(text).as_deref(), s.kind, s.line, s.column)
+            CodeOutlineEntry::new(
+                &text(&s.name),
+                s.detail.as_deref().map(text).as_deref(),
+                s.container.as_deref().map(text).as_deref(),
+                s.kind,
+                s.line,
+                s.column,
+            )
         })
         .collect();
     code_outline_sort(&mut entries);
@@ -178,14 +184,14 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         (q.app, q.tab.upgrade())
     };
     let Some(tab) = tab else { return };
-    let source = code_intel_server_label(app, &tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app, &tab)
+        .map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 
 /// Collect the outline of tab and call func on the UI thread, unless tab
 /// was closed or cancellable cancelled meanwhile
-pub fn code_outline_collect(app: App, tab: &Tab, cancellable: Option<&gio::Cancellable>,
-                            func: CodeOutlineFunc) {
+pub fn code_outline_collect(app: App, tab: &Tab, cancellable: Option<&gio::Cancellable>, func: CodeOutlineFunc) {
     let r = Rc::new(RefCell::new(Request {
         app,
         tab: Rc::downgrade(tab),

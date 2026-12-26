@@ -47,8 +47,7 @@ fn on_read(app: App, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error
         None
     };
     if let Some(msg) = msg {
-        let buffer: Option<gtk4::TextBuffer> =
-            app.buffer.get();
+        let buffer: Option<gtk4::TextBuffer> = app.buffer.get();
         if let Some(buffer) = buffer {
             buffer.set_text(&msg);
         }

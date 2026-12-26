@@ -8,12 +8,13 @@
 
 use crate::core::app_types::{App, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
-use crate::editor::editor_notebooks::{editor_notebooks, editor_remove_empty_notebooks,
-                                      move_page_to, move_tab_to, notebook_new, page_is_movable, page_layout_key,
-                                      split_notebook};
-use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
 use crate::editor::editor_notebooks::notebook_of_page;
+use crate::editor::editor_notebooks::{
+    editor_notebooks, editor_remove_empty_notebooks, move_page_to, move_tab_to, notebook_new, page_is_movable,
+    page_layout_key, split_notebook,
+};
+use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
@@ -21,8 +22,10 @@ use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
-use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new,
-                                 tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
+use crate::workspace::tab_tree::{
+    tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_terminal_count,
+    tab_tree_to_string, TabTreeNode,
+};
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
@@ -250,7 +253,7 @@ fn capture_widget(app: Ctx, w: Option<Widget>) -> Option<TabTreeNode> {
 }
 
 /// Shape of the current workspace's editor panel; "" when it is not shown
-/// or holds no tab. 
+/// or holds no tab.
 pub fn editor_layout_capture(app: App) -> Vec<u8> {
     let app = Ctx(app);
     let (editor_box, _, dedicated) = app.fields();
@@ -313,15 +316,19 @@ fn tool_place(page: &Widget, tools: &[u8]) -> Option<c_int> {
 }
 
 /// The tool pages of the editor panel that tools puts in the preview go
-/// there 
+/// there
 pub fn editor_layout_place_tools(app: App, tools: &[u8]) {
     let app = Ctx(app);
     let Some(preview) = app.preview() else { return };
     if tools.is_empty() {
         return;
     }
-    let moving: Vec<Widget> = app.notebooks().iter().flat_map(pages_of)
-        .filter(|page| tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW)).collect();
+    let moving: Vec<Widget> = app
+        .notebooks()
+        .iter()
+        .flat_map(pages_of)
+        .filter(|page| tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW))
+        .collect();
     for page in &moving {
         move_to_preview(app, &preview, page);
     }
@@ -379,8 +386,13 @@ fn panel_root(app: Ctx) -> Option<Notebook> {
 }
 
 /// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
-fn build<'a>(app: Ctx, node: Option<&'a TabTreeNode>, nb: &Notebook, leaves: &mut Vec<Notebook>,
-             nodes: &mut Vec<&'a TabTreeNode>) {
+fn build<'a>(
+    app: Ctx,
+    node: Option<&'a TabTreeNode>,
+    nb: &Notebook,
+    leaves: &mut Vec<Notebook>,
+    nodes: &mut Vec<&'a TabTreeNode>,
+) {
     let Some(node) = node else { return };
     if node.is_notebook {
         leaves.push(nb.clone());
@@ -458,8 +470,14 @@ struct Held {
 
 /// Gather every tab of the panel in root, split it as tree describes and
 /// place the tabs (see editor_layout_apply_spare())
-fn rebuild(app: Ctx, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare: Option<&mut Vec<Widget>>,
-           tools: &[u8]) {
+fn rebuild(
+    app: Ctx,
+    tree: &TabTreeNode,
+    root: &Notebook,
+    held: Held,
+    mut spare: Option<&mut Vec<Widget>>,
+    tools: &[u8],
+) {
     let Held { files, ranks, terms, mut others, mut currents, mut focused } = held;
     #[cfg(have_vte)]
     let wanted = tab_tree_terminal_count(Some(tree));
@@ -565,7 +583,8 @@ fn rebuild(app: Ctx, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
 
     // The pages current before stay current, the focused view last
     for page in &currents {
-        let nb = page.parent().and_then(|p| p.ancestor(Notebook::static_type())).and_then(|w| w.downcast::<Notebook>().ok());
+        let nb =
+            page.parent().and_then(|p| p.ancestor(Notebook::static_type())).and_then(|w| w.downcast::<Notebook>().ok());
         if let Some(nb) = nb {
             show_page(&nb, page);
         }
@@ -603,8 +622,14 @@ pub fn editor_layout_apply_spare(app: App, text: &[u8], spare: Option<&mut Vec<W
     if app.editor_box().is_none() {
         return;
     }
-    let mut held = Held { files: Vec::new(), ranks: Vec::new(), terms: Vec::new(), others: Vec::new(),
-                          currents: Vec::new(), focused: app.focused() };
+    let mut held = Held {
+        files: Vec::new(),
+        ranks: Vec::new(),
+        terms: Vec::new(),
+        others: Vec::new(),
+        currents: Vec::new(),
+        focused: app.focused(),
+    };
 
     // What the panel holds now: file tabs with the rank of their source
     // pane among those holding files, terminals, current pages
@@ -627,7 +652,8 @@ pub fn editor_layout_apply_spare(app: App, text: &[u8], spare: Option<&mut Vec<W
     }
     // The tool pages of the preview that tools puts in a pane
     if let Some(nb) = app.preview() {
-        let placed = pages_of(&nb).into_iter().filter(|page| matches!(tool_place(page, tools), Some(place) if place >= 0));
+        let placed =
+            pages_of(&nb).into_iter().filter(|page| matches!(tool_place(page, tools), Some(place) if place >= 0));
         held.others.extend(placed);
     }
     let wanted = tab_tree_terminal_count(Some(&tree));

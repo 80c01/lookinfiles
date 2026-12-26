@@ -26,9 +26,9 @@ fn init() {
 }
 
 // FONT_SCALE_H1, FONT_SCALE_H5 and FontRole FONT_CODE (theme/fonts.rs)
-use lookin::theme::fonts::FONT_SCALE_H1;
 use lookin::markup::html_tags::FONT_SCALE_H5;
 use lookin::theme::fonts::FONT_CODE;
+use lookin::theme::fonts::FONT_SCALE_H1;
 
 /// PAL_<NAME> (src/theme/palette.h): the index of the role in ROLES
 fn pal(name: &str) -> c_int {

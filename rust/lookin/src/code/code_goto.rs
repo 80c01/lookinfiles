@@ -7,15 +7,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::code::code_index::code_index_project_root;
-use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
-                              code_intel_server_label, CODE_INTEL_START};
+use crate::code::code_intel::{
+    code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
+    code_intel_server_label, CODE_INTEL_START,
+};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_refs_find::code_refs_show_implementations;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::{lsp_params_position, lsp_parse_locations, LspLocation};
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
@@ -23,7 +25,6 @@ use crate::glib::{cstring, printf, Arg};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr, CString};
-
 
 struct Goto {
     serial: c_uint,
@@ -68,7 +69,10 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
     // Byte columns; the word under the cursor is not a destination
     locs.retain_mut(|loc: &mut LspLocation| {
         loc.column = code_intel_byte_index(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
-        !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin && loc.line == g.line && loc.column >= g.start && loc.column <= g.end)
+        !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin
+            && loc.line == g.line
+            && loc.column >= g.start
+            && loc.column <= g.end)
     });
     let name = g.name.to_bytes();
     let mut told = tab.clone();
@@ -92,7 +96,10 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
                 tr("Implementation of %1$s: %2$s:%3$d (%4$s)")
             };
             let label = server.unwrap_or_else(|| tr("language server"));
-            let text = printf(&format, &[Arg::S(g.name.to_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.to_bytes())]);
+            let text = printf(
+                &format,
+                &[Arg::S(g.name.to_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.to_bytes())],
+            );
             told = dest;
             text
         } else {
@@ -109,8 +116,7 @@ fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: 
 /// identifier at the cursor of tab. False (and a message) when the tab is
 /// not code; true otherwise, with a message when there is no identifier or
 /// no server to ask.
-pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool,
-                                message: CodeNavMessageFunc) -> bool {
+pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool, message: CodeNavMessageFunc) -> bool {
     let Some(buffer) = tab_buffer(tab) else { return false };
     if !code_nav_is_code(tab) {
         tell(message, tab, &tr("No code navigation for this file type"));
@@ -132,11 +138,15 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool,
     let type_ = type_definition;
     let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
     if !code_intel_provides(app, tab, CODE_INTEL_START, Some(provider)) {
-        tell(message, tab, &if type_ {
-                 tr("No language server gives type definitions for this file")
-             } else {
-                 tr("No language server gives implementations for this file")
-             });
+        tell(
+            message,
+            tab,
+            &if type_ {
+                tr("No language server gives type definitions for this file")
+            } else {
+                tr("No language server gives implementations for this file")
+            },
+        );
         return true;
     }
     let serial = GOTO_SERIAL.with(|c| {
@@ -159,7 +169,8 @@ pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool,
         let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
     };
-    let func = Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
+    let func =
+        Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
     let id = code_intel_request_with(app, tab, CODE_INTEL_START, Some(provider), method, params, func);
     if id == 0 {
         tell(message, tab, &tr("The language server did not answer"));

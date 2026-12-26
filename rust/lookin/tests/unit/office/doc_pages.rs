@@ -100,7 +100,16 @@ fn preview(
     note: Option<&str>,
     zoom: f64,
 ) -> Doc {
-    Doc::from(doc_pages_preview(title.as_bytes(), subtitle.map(str::as_bytes), page, header, body, footer, note.map(str::as_bytes), zoom))
+    Doc::from(doc_pages_preview(
+        title.as_bytes(),
+        subtitle.map(str::as_bytes),
+        page,
+        header,
+        body,
+        footer,
+        note.map(str::as_bytes),
+        zoom,
+    ))
 }
 
 fn images(doc: &Doc) -> &[PreviewImage] {
@@ -328,8 +337,17 @@ fn limits() {
     assert!(pictures(&zoomed) < DOC_PAGES_MAX_DRAWN);
     assert!(pictures(&zoomed) >= 1);
     assert_eq!(images(&zoomed)[0].width, 2857); // 595.3 pt x 4.8
-    // A page setup out of range is put back to a usable one
-    let broken = DocPageSetup { width: 0.0, height: -5.0, top: 900.0, bottom: 900.0, left: 500.0, right: 500.0, header: 2000.0, footer: 2000.0 };
+                                                // A page setup out of range is put back to a usable one
+    let broken = DocPageSetup {
+        width: 0.0,
+        height: -5.0,
+        top: 900.0,
+        bottom: 900.0,
+        left: 500.0,
+        right: 500.0,
+        header: 2000.0,
+        footer: 2000.0,
+    };
     assert_eq!(count(&broken, None, &body, None), 31);
 }
 

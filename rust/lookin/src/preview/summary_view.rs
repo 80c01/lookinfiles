@@ -9,9 +9,10 @@
 
 use crate::markup::html_tags::{tag_make, TagVal};
 use crate::preview::preview_summary::PREVIEW_SUMMARY_NAME_MAX;
-use crate::preview::preview_summary::{PreviewSummaryLine, PREVIEW_SUMMARY_FIELD, PREVIEW_SUMMARY_HEADING,
-                                      PREVIEW_SUMMARY_ITEM, PREVIEW_SUMMARY_KEY, PREVIEW_SUMMARY_NOTE,
-                                      PREVIEW_SUMMARY_TEXT, PREVIEW_SUMMARY_TITLE};
+use crate::preview::preview_summary::{
+    PreviewSummaryLine, PREVIEW_SUMMARY_FIELD, PREVIEW_SUMMARY_HEADING, PREVIEW_SUMMARY_ITEM, PREVIEW_SUMMARY_KEY,
+    PREVIEW_SUMMARY_NOTE, PREVIEW_SUMMARY_TEXT, PREVIEW_SUMMARY_TITLE,
+};
 use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{glyph_paintable_new, text_insert_file_icon_at, text_insert_glyph_at};
 use gtk4::pango;
@@ -37,13 +38,30 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
         return;
     }
     // Same look as the directory preview header and sections
-    tag_make(buffer, c"sum_title", false,
-             &[(c"weight", I(600)), (c"scale", D(FONT_SCALE_TITLE)), (c"foreground", S(c"@fg_strong")),
-               (c"pixels-below-lines", I(4))]);
+    tag_make(
+        buffer,
+        c"sum_title",
+        false,
+        &[
+            (c"weight", I(600)),
+            (c"scale", D(FONT_SCALE_TITLE)),
+            (c"foreground", S(c"@fg_strong")),
+            (c"pixels-below-lines", I(4)),
+        ],
+    );
     tag_make(buffer, c"sum_dim", false, &[(c"foreground", S(c"@fg_subtle"))]);
-    tag_make(buffer, c"sum_section", false,
-             &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong")), (c"paragraph-background", S(c"@bg_block")),
-               (c"pixels-above-lines", I(6)), (c"pixels-below-lines", I(6))]);
+    tag_make(
+        buffer,
+        c"sum_section",
+        false,
+        &[
+            (c"weight", I(600)),
+            (c"foreground", S(c"@fg_strong")),
+            (c"paragraph-background", S(c"@bg_block")),
+            (c"pixels-above-lines", I(6)),
+            (c"pixels-below-lines", I(6)),
+        ],
+    );
     tag_make(buffer, c"sum_key", false, &[(c"weight", I(600)), (c"foreground", S(c"@fg_strong"))]);
     tag_make(buffer, c"sum_row", false, &[(c"pixels-above-lines", I(2)), (c"pixels-below-lines", I(2))]);
     // Their tab stops are set for each summary

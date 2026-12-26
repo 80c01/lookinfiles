@@ -5,11 +5,11 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_int, c_uint};
 use crate::markup::tex_symbols::{
     tex_symbol_accent, tex_symbol_big_op, tex_symbol_find, tex_symbol_find_text, tex_symbol_function,
     tex_symbol_negated,
 };
+use std::ffi::{c_int, c_uint};
 
 const MAX_DEPTH: i32 = 64;
 
@@ -203,7 +203,8 @@ fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
         Variant::BoldItalic => font = FONT_BOLD | if upper || lower { FONT_ITALIC } else { 0 },
         Variant::Mono => font = FONT_MONO,
         Variant::Bb => {
-            let h = if upper { hole(b"CHNPQRZ", &[0x2102, 0x210D, 0x2115, 0x2119, 0x211A, 0x211D, 0x2124]) } else { None };
+            let h =
+                if upper { hole(b"CHNPQRZ", &[0x2102, 0x210D, 0x2115, 0x2119, 0x211A, 0x211D, 0x2124]) } else { None };
             mapped = match h {
                 Some(cp) => cp,
                 None if upper => 0x1D538 + (c - b'A') as u32,
@@ -214,7 +215,10 @@ fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
         }
         Variant::Cal => {
             let h = if upper || lower {
-                hole(b"BEFHILMRego", &[0x212C, 0x2130, 0x2131, 0x210B, 0x2110, 0x2112, 0x2133, 0x211B, 0x212F, 0x210A, 0x2134])
+                hole(
+                    b"BEFHILMRego",
+                    &[0x212C, 0x2130, 0x2131, 0x210B, 0x2110, 0x2112, 0x2133, 0x211B, 0x212F, 0x210A, 0x2134],
+                )
             } else {
                 None
             };
@@ -243,11 +247,11 @@ fn styled_char(c: u8, v: Variant, out: &mut Vec<u8>) -> c_uint {
 /// Class of a character typed as such
 fn char_class(c: u32) -> c_int {
     match c {
-        0x2B | 0x2D | 0x2A => return BIN,                         // + - *
-        0x3D | 0x3C | 0x3E | 0x3A => return REL,                  // = < > :
-        0x28 | 0x5B => return OPEN,                               // ( [
-        0x29 | 0x5D | 0x21 | 0x3F => return CLOSE,                // ) ] ! ?
-        0x2C | 0x3B => return PUNCT,                              // , ;
+        0x2B | 0x2D | 0x2A => return BIN,          // + - *
+        0x3D | 0x3C | 0x3E | 0x3A => return REL,   // = < > :
+        0x28 | 0x5B => return OPEN,                // ( [
+        0x29 | 0x5D | 0x21 | 0x3F => return CLOSE, // ) ] ! ?
+        0x2C | 0x3B => return PUNCT,               // , ;
         _ => {}
     }
     // A Unicode symbol typed directly: its class as a command
@@ -1011,7 +1015,7 @@ impl Parser {
             return Some(atom_new(&rest, ORD, 0));
         }
         self.depth += 1;
-        
+
         let result = if c == b'{' {
             self.p += 1;
             let row = self.parse_row();

@@ -6,7 +6,9 @@
 //! pointer kept; files dropped. The controllers' signals are emitted (the
 //! drag's moves are relative to its start).
 
-use crate::support::canvas_page_test::{item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, PageTest};
+use crate::support::canvas_page_test::{
+    item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_png, page_test_run, PageTest,
+};
 use crate::support::display::no_display;
 use crate::support::gui::{self, controllers, emit, file_list};
 use crate::support::{setenv, Suite};
@@ -16,7 +18,9 @@ use gtk4::{DropTarget, EventController, EventControllerMotion, GestureClick, Ges
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_drag::canvas_drag_remove_point;
 use lookin::canvas::canvas_draw::canvas_draw_get_points;
-use lookin::canvas::canvas_item::{canvas_item_handle_side, canvas_item_is_grip, canvas_item_select, canvas_item_set_locked};
+use lookin::canvas::canvas_item::{
+    canvas_item_handle_side, canvas_item_is_grip, canvas_item_select, canvas_item_set_locked,
+};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use std::ffi::c_int;

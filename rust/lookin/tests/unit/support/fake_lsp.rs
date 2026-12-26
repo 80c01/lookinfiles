@@ -11,10 +11,10 @@
 //! configuration folder, cleanup() in its fini; code_intel_shutdown() ends a
 //! case's servers.
 
-use lookin::core::app_types::App;
-use lookin::core::app_types::Tab;
 use super::{cstr, iterate, setenv, tmp_dir};
 use lookin::code::code_intel::{code_intel_provides, CODE_INTEL_READY, CODE_INTEL_START};
+use lookin::core::app_types::App;
+use lookin::core::app_types::Tab;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -201,8 +201,28 @@ pub fn ready(app: App, tab: &Tab) {
 /// new AppData, or after code_intel_shutdown())
 pub fn serve(keys: Option<&str>) {
     const ALL: [&str; 22] = [
-        "c", "cpp", "objective-c", "java", "csharp", "python", "shellscript", "javascript", "go", "rust", "lua", "ruby", "php", "perl",
-        "kotlin", "swift", "scala", "dart", "haskell", "elixir", "erlang", "latex",
+        "c",
+        "cpp",
+        "objective-c",
+        "java",
+        "csharp",
+        "python",
+        "shellscript",
+        "javascript",
+        "go",
+        "rust",
+        "lua",
+        "ruby",
+        "php",
+        "perl",
+        "kotlin",
+        "swift",
+        "scala",
+        "dart",
+        "haskell",
+        "elixir",
+        "erlang",
+        "latex",
     ];
     let (d, config, name) = STATE.with_borrow(|s| {
         let s = s.as_ref().unwrap();

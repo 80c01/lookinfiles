@@ -2,7 +2,9 @@
 //! the non-blocking authentication (agent, keys, keyboard-interactive,
 //! password), with the prompts it asks.
 
-use super::super::ssh_lib::{Auth, KnownHost, Step, AUTH_METHOD_INTERACTIVE, AUTH_METHOD_PASSWORD, AUTH_METHOD_PUBLICKEY};
+use super::super::ssh_lib::{
+    Auth, KnownHost, Step, AUTH_METHOD_INTERACTIVE, AUTH_METHOD_PASSWORD, AUTH_METHOD_PUBLICKEY,
+};
 use super::super::ssh_trace::ssh_trace_session;
 use super::*;
 use crate::glib::{build_filename, cstring, path_bytes, path_from_bytes, printf_strs, strip};
@@ -261,7 +263,8 @@ impl LinkThread {
             }
             AuthStep::KeyOffer => match answer {
                 Auth::Success => {
-                    self.login.step = if self.login.private_key.is_none() { AuthStep::KeyLoad } else { AuthStep::KeySign };
+                    self.login.step =
+                        if self.login.private_key.is_none() { AuthStep::KeyLoad } else { AuthStep::KeySign };
                 }
                 Auth::Error => self.key_failed(),
                 _ => self.login.next_key(),
@@ -431,7 +434,8 @@ impl LinkThread {
                 match answer {
                     None => login.next_key(),
                     Some(passphrase) => {
-                        login.private_key = login.key_paths.get(login.key).and_then(|path| Key::read_private(path, Some(&passphrase)));
+                        login.private_key =
+                            login.key_paths.get(login.key).and_then(|path| Key::read_private(path, Some(&passphrase)));
                         login.passphrase_tries += 1;
                         login.step = if login.private_key.is_some() { AuthStep::KeySign } else { AuthStep::KeyLoad };
                     }
@@ -526,7 +530,8 @@ impl LinkThread {
         session.set_nodelay();
         ssh_trace_session(&session);
         self.session = Some(session);
-        self.connect_timer = Some(self.timer(Duration::from_millis(CONNECT_TIMEOUT_MS.into()), false, || Event::ConnectTimeout));
+        self.connect_timer =
+            Some(self.timer(Duration::from_millis(CONNECT_TIMEOUT_MS.into()), false, || Event::ConnectTimeout));
         self.drive_connect();
     }
 }

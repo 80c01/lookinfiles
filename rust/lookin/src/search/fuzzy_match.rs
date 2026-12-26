@@ -18,7 +18,7 @@ struct Fuzzy<'a> {
     q: Vec<u8>,
     exact_case: bool,
     p: &'a [u8],
-    base: usize,      // offset of the file name in p
+    base: usize,       // offset of the file name in p
     matched: Vec<i32>, // n * m: best score with q[i] matched at p[j]
     best: Vec<i32>,    // n * m: best score with q[0..i] matched in p[0..j]
 }

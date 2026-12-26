@@ -8,21 +8,21 @@
 //! folders (not the one shown) then the recent files.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{capture_key, children, find, label_text, next, nth, window};
-use gtk4::prelude::*;
 use crate::support::app::{app_new, label_page, notebook, notice, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{capture_key, children, find, label_text, next, nth, window};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::App;
 use lookin::explorer::nav_history::{nav_history_file_opened, nav_history_folder_changed};
 use lookin::search::quick_open::{quick_open_show, quick_open_show_recent};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -133,7 +133,11 @@ fn type_text(w: &World, text: &str) {
     let entry = nth::<gtk4::SearchEntry>(dialog(w), 0);
     let searched = Rc::new(Cell::new(false));
     let (seen, want) = (searched.clone(), text.to_owned());
-    let id = entry.connect_search_changed(move |e| if e.text() == want { seen.set(true) });
+    let id = entry.connect_search_changed(move |e| {
+        if e.text() == want {
+            seen.set(true)
+        }
+    });
     entry.set_text(text);
     let end = Instant::now() + Duration::from_secs(5);
     while !searched.get() && Instant::now() < end {
@@ -248,7 +252,7 @@ fn recent() {
     let (gc, uc) = (cstr(&guide), cstr(&util));
     nav_history_file_opened(w.app, Some(gc.to_bytes()));
     nav_history_file_opened(w.app, Some(uc.to_bytes())); // the most recent
-    // Nothing typed: the recent files of the project first, most recent first
+                                                         // Nothing typed: the recent files of the project first, most recent first
     show(w.app);
     wait_listed(&w);
     assert_eq!(wait_row(&w, 0, "src/util.c").as_deref(), Some("src/util.c"));

@@ -5,14 +5,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_draw::{canvas_draw_get_ends, canvas_draw_get_points, canvas_draw_is_line,
-                                 canvas_draw_set_points};
-use crate::canvas::canvas_geometry::{canvas_edge_point, canvas_rotate_point, CanvasRect, CANVAS_OUTLINE_DIAMOND,
-                                     CANVAS_OUTLINE_ELLIPSE, CANVAS_OUTLINE_RECT};
+use crate::canvas::canvas_draw::{
+    canvas_draw_get_ends, canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points,
+};
+use crate::canvas::canvas_geometry::{
+    canvas_edge_point, canvas_rotate_point, CanvasRect, CANVAS_OUTLINE_DIAMOND, CANVAS_OUTLINE_ELLIPSE,
+    CANVAS_OUTLINE_RECT,
+};
 use crate::canvas::canvas_item::canvas_item_find;
-use crate::canvas::canvas_page_private::{CanvasItem, CanvasItemRef, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND,
-                                         CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
-                                         CANVAS_SHAPE_RECT, CANVAS_SHAPE_ROUND_RECT};
+use crate::canvas::canvas_page_private::{
+    CanvasItem, CanvasItemRef, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE,
+    CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE, CANVAS_SHAPE_RECT, CANVAS_SHAPE_ROUND_RECT,
+};
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -23,7 +27,8 @@ const MOVE_EPSILON: f64 = 0.5;
 
 /// A block an end can be bound to: anything but lines, arrows and strokes
 fn bindable(it: &CanvasItem) -> bool {
-    !(it.kind == CANVAS_BLOCK_SHAPE && matches!(it.shape_type, CANVAS_SHAPE_LINE | CANVAS_SHAPE_ARROW | CANVAS_SHAPE_FREEHAND))
+    !(it.kind == CANVAS_BLOCK_SHAPE
+        && matches!(it.shape_type, CANVAS_SHAPE_LINE | CANVAS_SHAPE_ARROW | CANVAS_SHAPE_FREEHAND))
 }
 
 fn block_box(it: &CanvasItem) -> CanvasRect {
@@ -37,7 +42,10 @@ fn block_box(it: &CanvasItem) -> CanvasRect {
 /// Angle of a turned shape, 0 for the other blocks
 fn block_angle(it: &CanvasItem) -> f64 {
     let turned = it.kind == CANVAS_BLOCK_SHAPE
-        && matches!(it.shape_type, CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND);
+        && matches!(
+            it.shape_type,
+            CANVAS_SHAPE_RECT | CANVAS_SHAPE_ROUND_RECT | CANVAS_SHAPE_ELLIPSE | CANVAS_SHAPE_DIAMOND
+        );
     if turned {
         it.angle
     } else {
@@ -125,8 +133,13 @@ fn block_at(surface: &gtk::Widget, x: f64, y: f64) -> c_int {
         let r = block_box(&it);
         // A turned shape: the point turned back with it
         let (mut px, mut py) = (x, y);
-        canvas_rotate_point(r.x as f64 + r.w as f64 / 2.0, r.y as f64 + r.h as f64 / 2.0, -block_angle(&it), &mut px,
-                            &mut py);
+        canvas_rotate_point(
+            r.x as f64 + r.w as f64 / 2.0,
+            r.y as f64 + r.h as f64 / 2.0,
+            -block_angle(&it),
+            &mut px,
+            &mut py,
+        );
         if px >= r.x as f64 - BIND_MARGIN
             && px <= (r.x + r.w) as f64 + BIND_MARGIN
             && py >= r.y as f64 - BIND_MARGIN

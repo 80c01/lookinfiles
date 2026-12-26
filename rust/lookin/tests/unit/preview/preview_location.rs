@@ -19,13 +19,8 @@ use lookin::preview::preview_state::{preview_state_free, set_file as state_set_f
 use std::cell::Cell;
 use std::ffi::c_uint;
 
-pub const SUITE: Suite = Suite {
-    name: "preview_location",
-    display: true,
-    cases: &[("follow", follow)],
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "preview_location", display: true, cases: &[("follow", follow)], init: Some(init), ..Suite::BASE };
 
 fn init() {
     setenv("LANGUAGE", "C");

@@ -4,11 +4,13 @@
 
 #![forbid(unsafe_code)]
 use crate::canvas::canvas_doc::{canvas_points_xy, CanvasPoint};
-use crate::canvas::canvas_geometry::{canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle,
-                                     CANVAS_LINE_PAD};
+use crate::canvas::canvas_geometry::{
+    canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle, CANVAS_LINE_PAD,
+};
 use crate::canvas::canvas_item::canvas_item_place_of;
-use crate::canvas::canvas_page_private::{CanvasItem, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_FREEHAND,
-                                         CANVAS_SHAPE_LINE, MIN_SHAPE_SIZE};
+use crate::canvas::canvas_page_private::{
+    CanvasItem, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE, MIN_SHAPE_SIZE,
+};
 use gtk4::prelude::*;
 
 const DEFAULT_W: f64 = 160.0; // shape made by a click
@@ -161,11 +163,15 @@ pub fn canvas_draw_get_points(it: Option<&CanvasItem>) -> Option<Vec<CanvasPoint
     let pad = CANVAS_LINE_PAD as f64;
     let tw = max0(i.w as f64 - 2.0 * pad);
     let th = max0(i.h as f64 - 2.0 * pad);
-    Some(i.points
-          .iter()
-          .map(|a| CanvasPoint { x: i.x as f64 + canvas_map_coord(a.x, bx0, bx1 - bx0, pad, tw),
-                                 y: i.y as f64 + canvas_map_coord(a.y, by0, by1 - by0, pad, th) })
-          .collect())
+    Some(
+        i.points
+            .iter()
+            .map(|a| CanvasPoint {
+                x: i.x as f64 + canvas_map_coord(a.x, bx0, bx1 - bx0, pad, tw),
+                y: i.y as f64 + canvas_map_coord(a.y, by0, by1 - by0, pad, th),
+            })
+            .collect(),
+    )
 }
 
 /// Ends (x0, y0, x1, y1) of a line or an arrow, page coordinates, as drawn;

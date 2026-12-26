@@ -14,8 +14,8 @@ use gtk4::prelude::*;
 use gtk4::{ListView, Paned, SingleSelection, Window};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use lookin::jupyter::ipynb_tagbar::{
-    ipynb_tagbar_timers, ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown,
-    ipynb_tagbar_shown, ipynb_tagbar_toggle, ipynb_tagbar_wrap,
+    ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release,
+    ipynb_tagbar_set_shown, ipynb_tagbar_shown, ipynb_tagbar_timers, ipynb_tagbar_toggle, ipynb_tagbar_wrap,
 };
 use std::rc::Rc;
 

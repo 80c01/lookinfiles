@@ -6,8 +6,8 @@
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
-use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_history::{history_add, history_step};
+use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_search::Search;
 use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
 use crate::editor::emacs_regex::quote;
@@ -88,7 +88,11 @@ pub fn isearch_query(tab: &Tab) -> String {
 
 /// The prompt the searches of this kind are remembered under
 fn history(is: Is) -> &'static str {
-    if is.regexp { "Regexp I-search: " } else { "I-search: " }
+    if is.regexp {
+        "Regexp I-search: "
+    } else {
+        "I-search: "
+    }
 }
 
 /// Search from offset from; forward finds a match starting at or after it,
@@ -249,7 +253,8 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
     isearch_push(tab);
     let mut is = is_get(tab);
     if q.is_empty() {
-        let last = get(tab, |s| if is.regexp { s.emacs_last_regexp.clone() } else { s.emacs_last_search.clone() }).unwrap_or_default();
+        let last = get(tab, |s| if is.regexp { s.emacs_last_regexp.clone() } else { s.emacs_last_search.clone() })
+            .unwrap_or_default();
         if last.is_empty() {
             set(tab, |s| {
                 if let Some(v) = s.emacs_is_steps.as_mut() {
@@ -314,17 +319,20 @@ fn isearch_backspace(tab: &Tab) {
     let Some(step) = get(tab, |s| s.emacs_is_steps.as_mut().and_then(Vec::pop)) else { return };
     isearch_set_query(tab, &step.query);
     let Is { origin, regexp, .. } = is_get(tab);
-    is_set(tab, Is {
-        origin,
-        regexp,
-        base: step.base,
-        ms: step.ms,
-        me: step.me,
-        has: step.has != FALSE,
-        failing: step.failing != FALSE,
-        wrapped: step.wrapped != FALSE,
-        forward: step.forward != FALSE,
-    });
+    is_set(
+        tab,
+        Is {
+            origin,
+            regexp,
+            base: step.base,
+            ms: step.ms,
+            me: step.me,
+            has: step.has != FALSE,
+            failing: step.failing != FALSE,
+            wrapped: step.wrapped != FALSE,
+            forward: step.forward != FALSE,
+        },
+    );
     isearch_update(tab);
 }
 
@@ -389,7 +397,9 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
         if !q.is_empty() {
             let is = is_get(tab);
             history_add(history(is), &q);
-            set(tab, |s| *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone()));
+            set(tab, |s| {
+                *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone())
+            });
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC),
         // that of an active region where it is
@@ -465,8 +475,8 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         return IsearchKey::Used;
     }
     let motion = MOVES.iter().any(|m| key(m.0) == keyval)
-                 || keyval == key(gdk::GDK_KEY_Tab)
-                 || keyval == key(gdk::GDK_KEY_ISO_Left_Tab);
+        || keyval == key(gdk::GDK_KEY_Tab)
+        || keyval == key(gdk::GDK_KEY_ISO_Left_Tab);
     if ctrl || alt || motion {
         // Leave the search at the match, then run the key in the buffer
         emacs_isearch_exit(tab, TRUE);

@@ -4,30 +4,36 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_events::{
+    app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
+    APP_EVENT_LAYOUT_REBUILT,
+};
+use crate::core::app_slots::Slot;
+use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current, editor_switch_page};
-use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
-                              APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::App;
-use crate::editor::editor_defs::{app_tabs, tab_container, tab_minimap, tab_view, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use crate::editor::editor_defs::{
+    app_tabs, tab_container, tab_minimap, tab_view, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT,
+    EDITOR_MOVE_UP,
+};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::core::app_slots::Slot;
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
 use crate::widgets::pane_geometry::{pane_find_neighbor, PaneRect};
 use crate::widgets::tab_drop;
-use std::rc::Rc;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
 use std::ffi::{c_int, CStr};
+use std::rc::Rc;
 
 // PaneZone (pane_geometry.rs)
-use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
-                                    PANE_ZONE_TOP};
+use crate::widgets::pane_geometry::{
+    PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP,
+};
 
 // PaneDirection (pane_geometry.rs)
 use crate::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP};
@@ -221,10 +227,11 @@ pub fn enable_tab_drop(app: App, notebook: &Notebook) {
     // The preview notebook only takes tabs; editor notebooks also split
     let split = !is_preview(app, notebook);
     // The application outlives its notebooks
-    let (on_drop, on_done, swap): (tab_drop::DropFn, tab_drop::DoneFn, tab_drop::SwapFn) =
-        (Rc::new(move |target, child, zone, index| on_tab_dropped(app, target, child, zone, index)),
-         Rc::new(move |source| editor_cleanup_after_drop(app, source)),
-         Rc::new(move |target, child, do_it| editor_swap_tabs(app, target, child, do_it)));
+    let (on_drop, on_done, swap): (tab_drop::DropFn, tab_drop::DoneFn, tab_drop::SwapFn) = (
+        Rc::new(move |target, child, zone, index| on_tab_dropped(app, target, child, zone, index)),
+        Rc::new(move |source| editor_cleanup_after_drop(app, source)),
+        Rc::new(move |target, child, do_it| editor_swap_tabs(app, target, child, do_it)),
+    );
     tab_drop::attach(notebook, split, on_drop, Some(on_done));
     tab_drop::set_accept(notebook, Some(Rc::new(editor_accepts_tab)));
     tab_drop::set_swap(notebook, Some(swap));
@@ -379,9 +386,9 @@ pub fn update_panel_visibilities(app: App) {
     // The dedicated panel was the only one shown (explorer hidden while
     // editing): bring the explorer back rather than leave an empty window
     let hidden_explorer = app.left_vbox.get().filter(|l| !l.get_visible());
-    if let Some(left) = hidden_explorer.filter(|_| {
-        !dedicated && !app.switching_ws.get() && !shown(&app.viewer_box) && !shown(&app.term_scroll)
-    }) {
+    if let Some(left) = hidden_explorer
+        .filter(|_| !dedicated && !app.switching_ws.get() && !shown(&app.viewer_box) && !shown(&app.term_scroll))
+    {
         app_layout_hold(app);
         left.set_visible(true);
         with_ws(&|ws| ws.files_vis.set(true));
@@ -421,7 +428,8 @@ pub fn on_notebook_page_reordered(app: App, notebook: &gtk4::Notebook) {
 /// The current page of nb was removed: off the Git tab of the preview
 pub fn after_current_removed(app: App, nb: &Notebook, was_current: bool) {
     let Some(git_page) = git_tab_page(app) else { return };
-    if was_current && is_preview(app, nb) && nb.current_page().is_some() && nb.current_page() == nb.page_num(&git_page) {
+    if was_current && is_preview(app, nb) && nb.current_page().is_some() && nb.current_page() == nb.page_num(&git_page)
+    {
         nb.set_current_page(Some(0));
     }
 }
@@ -434,7 +442,6 @@ fn take_page(nb: &Notebook, child: &Widget, page: Option<u32>) {
         nb.remove_page(page);
     }
 }
-
 
 /// Move tab into new_nb at target_pos (-1: append). During a tab drag GTK
 /// still uses the notebook left, so editor_cleanup_after_drop() removes it
@@ -562,7 +569,8 @@ pub fn split(app: App, nb: &Notebook, side: c_int) -> Option<Notebook> {
     }
 
     let new_w: &Widget = new_nb.upcast_ref();
-    let (start, end) = if side == PANE_ZONE_RIGHT || side == PANE_ZONE_BOTTOM { (cur_w, new_w) } else { (new_w, cur_w) };
+    let (start, end) =
+        if side == PANE_ZONE_RIGHT || side == PANE_ZONE_BOTTOM { (cur_w, new_w) } else { (new_w, cur_w) };
     new_paned.set_start_child(Some(start));
     new_paned.set_resize_start_child(true);
     new_paned.set_shrink_start_child(true);

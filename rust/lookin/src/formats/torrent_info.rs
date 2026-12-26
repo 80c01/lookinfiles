@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{DocTable, DocWriter, STYLE_PLAIN};
 use std::collections::HashMap;
 
 const MAX_DEPTH: u32 = 24;
@@ -148,7 +148,9 @@ fn parse(data: &[u8]) -> Result<TorrentInfo, std::ffi::CString> {
     if data.len() < 10 {
         return Err(tr("file too small for torrent"));
     }
-    let Some(Value::Dict(d)) = (Reader { data, pos: 0 }).value(0) else { return Err(tr("invalid bencode root dictionary")) };
+    let Some(Value::Dict(d)) = (Reader { data, pos: 0 }).value(0) else {
+        return Err(tr("invalid bencode root dictionary"));
+    };
     let Some(Value::Dict(info)) = d.get(&b"info"[..]) else { return Err(tr("torrent missing 'info' dictionary")) };
 
     let mut trackers = Vec::new();
@@ -225,7 +227,10 @@ pub fn torrent_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u
     doc.field(tr("Files").as_bytes(), format!("{n} {}", if n == 1 { "file" } else { "files" }).as_bytes());
     if i.piece_length > 0 {
         let format = ntr("%1$s (%2$u piece)", "%1$s (%2$u pieces)", i.n_pieces as u64);
-        doc.field(tr("Piece size").as_bytes(), &glib::printf_su(&format, &glib::format_size(i.piece_length), &[i.n_pieces]));
+        doc.field(
+            tr("Piece size").as_bytes(),
+            &glib::printf_su(&format, &glib::format_size(i.piece_length), &[i.n_pieces]),
+        );
     }
     if i.creation_date > 0 {
         if let Some(text) = glib::format_local_time(i.creation_date, c"%Y-%m-%d %H:%M") {

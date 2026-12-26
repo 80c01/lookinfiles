@@ -49,7 +49,8 @@ pub(crate) fn goto_dialog(app: App) {
     bx.append(&entry);
     drop(pages); // the preview may change while the dialog is shown
 
-    let number = (dlg.run(Some(&entry)) == APP_RESPONSE_OK).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
+    let number =
+        (dlg.run(Some(&entry)) == APP_RESPONSE_OK).then(|| entry.text().trim().parse::<usize>().ok()).flatten();
     dlg.destroy();
     if let (Some(number), Some(pages)) = (number, pages_of(app)) {
         goto_page(&pages, number);

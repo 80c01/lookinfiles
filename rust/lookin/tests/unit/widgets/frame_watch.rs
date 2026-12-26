@@ -2,9 +2,9 @@
 //! are logged, the first one marked "first frame", then "startup done"; a
 //! slow paint names its phase. Needs a display.
 
-use gtk4::prelude::*;
 use crate::support::display::no_display;
 use crate::support::{tmp_dir, Suite};
+use gtk4::prelude::*;
 use lookin::core::profile;
 use lookin::widgets::frame_watch;
 use std::cell::Cell;

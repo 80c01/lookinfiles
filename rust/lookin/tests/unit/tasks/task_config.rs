@@ -5,12 +5,8 @@ use lookin::tasks::task_config::task_config_parse;
 use lookin::tasks::task_def::TaskDef;
 use std::ffi::{CStr, CString};
 
-pub const SUITE: Suite = Suite {
-    name: "task_config",
-    display: false,
-    cases: &[("tasks", tasks), ("errors", errors)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "task_config", display: false, cases: &[("tasks", tasks), ("errors", errors)], ..Suite::BASE };
 
 fn task(tasks: &[TaskDef], i: u32) -> &TaskDef {
     assert!((i as usize) < tasks.len());

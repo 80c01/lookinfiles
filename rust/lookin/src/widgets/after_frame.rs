@@ -60,8 +60,11 @@ fn wait_schedule(state: &WaitRc) {
 /// is painted, or after max_wait_ms if none comes.
 /// None without running func when widget has no frame clock. Dropping the
 /// handle without cancel() lets the run happen.
-pub fn after_frame(widget: &impl IsA<gtk4::Widget>, max_wait_ms: u32, func: impl FnOnce() + 'static)
-                   -> Option<FrameWait> {
+pub fn after_frame(
+    widget: &impl IsA<gtk4::Widget>,
+    max_wait_ms: u32,
+    func: impl FnOnce() + 'static,
+) -> Option<FrameWait> {
     let clock = widget.frame_clock()?;
     let state: WaitRc = std::rc::Rc::new(std::cell::RefCell::new(WaitState {
         func: Some(Box::new(func)),
@@ -70,13 +73,23 @@ pub fn after_frame(widget: &impl IsA<gtk4::Widget>, max_wait_ms: u32, func: impl
         wait: None,
         idle: None,
     }));
-    let paint = clock.connect_after_paint(glib::clone!(#[strong] state, move |_| wait_schedule(&state)));
-    let wait = glib::timeout_add_local(Duration::from_millis(max_wait_ms as u64), glib::clone!(#[strong] state,
-        move || {
-            state.borrow_mut().wait = None; // the source ends with this run
-            wait_schedule(&state);
-            ControlFlow::Break
-        }));
+    let paint = clock.connect_after_paint(glib::clone!(
+        #[strong]
+        state,
+        move |_| wait_schedule(&state)
+    ));
+    let wait = glib::timeout_add_local(
+        Duration::from_millis(max_wait_ms as u64),
+        glib::clone!(
+            #[strong]
+            state,
+            move || {
+                state.borrow_mut().wait = None; // the source ends with this run
+                wait_schedule(&state);
+                ControlFlow::Break
+            }
+        ),
+    );
     {
         let mut s = state.borrow_mut();
         s.paint = Some(paint);

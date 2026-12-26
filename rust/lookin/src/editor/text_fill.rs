@@ -57,7 +57,7 @@ fn paragraph(lines: &[&str], width: usize) -> String {
     let mut out = format!("{first}{bullet}");
     let mut column = out.chars().count();
     let mut start = true; // no word on this line yet
-    // Two blanks after a sentence stay, and are put where lines are joined
+                          // Two blanks after a sentence stay, and are put where lines are joined
     let wide = lines.iter().any(|l| {
         let w: Vec<_> = words(l).collect();
         w.windows(2).any(|w| w[1].0 > 1 && ends_sentence(w[0].1))
@@ -138,7 +138,9 @@ fn kept(text: &str) -> impl Iterator<Item = usize> + '_ {
 pub fn follow(text: &str, at: usize, filled: &str) -> usize {
     let before = kept(text).take_while(|&i| i < at).count();
     let to = |n: usize| kept(filled).nth(n);
-    let Some(next) = kept(text).nth(before) else { return filled.chars().count().min(to(before.max(1) - 1).map_or(at, |i| i + 1)) };
+    let Some(next) = kept(text).nth(before) else {
+        return filled.chars().count().min(to(before.max(1) - 1).map_or(at, |i| i + 1));
+    };
     let Some(last) = before.checked_sub(1).and_then(|n| kept(text).nth(n)) else {
         return if next == at { to(0).unwrap_or(at) } else { at.min(to(0).unwrap_or(0)) };
     };

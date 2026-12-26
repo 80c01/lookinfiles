@@ -108,7 +108,7 @@ mod player {
             pub playbin: RefCell<Option<gst::Element>>, // None until the first file, or when GStreamer has no playbin
             pub bus_watch: RefCell<Option<gst::bus::BusWatchGuard>>,
             pub tick: RefCell<Option<glib::SourceId>>,
-            pub next: Arc<Mutex<Next>>, // the streaming thread writes it
+            pub next: Arc<Mutex<Next>>,               // the streaming thread writes it
             pub frame: RefCell<Option<gdk::Texture>>, // shown
             pub width: Cell<i32>,
             pub height: Cell<i32>,
@@ -119,12 +119,12 @@ mod player {
             pub restore_seek: Cell<bool>, // after a reload: back to restore_pos
             pub restore_pos: Cell<i64>,   // ns
             pub restore_play: Cell<bool>,
-            pub dir: RefCell<Option<PathBuf>>,          // directory of the file
-            pub sub_files: RefCell<Vec<Vec<u8>>>,       // subtitle files beside it (names in dir)
-            pub sub_file_loaded: Cell<Option<usize>>,   // index in sub_files set as playbin's suburi
+            pub dir: RefCell<Option<PathBuf>>,        // directory of the file
+            pub sub_files: RefCell<Vec<Vec<u8>>>,     // subtitle files beside it (names in dir)
+            pub sub_file_loaded: Cell<Option<usize>>, // index in sub_files set as playbin's suburi
             pub sub_uri_loaded: RefCell<Option<String>>,
-            pub sel_embedded: Cell<c_int>, // subtitles chosen: a stream of the file,
-            pub sel_file: Cell<c_int>,     // or a subtitle file, or neither (-1: off)
+            pub sel_embedded: Cell<c_int>,   // subtitles chosen: a stream of the file,
+            pub sel_file: Cell<c_int>,       // or a subtitle file, or neither (-1: off)
             pub text: Arc<Mutex<TextState>>, // the text sink's streaming thread writes it
             pub subtitle: RefCell<Option<String>>, // markup drawn over the frame
             pub sub_layout: RefCell<Option<(LayoutKey, pango::Layout)>>,
@@ -402,8 +402,8 @@ mod player {
     /// The layout of a subtitle (kept while the same one is drawn)
     fn subtitle_layout(p: &Imp, markup: &str, width: f64, size: f64) -> pango::Layout {
         let family = fonts_family(FONT_UI);
-        let key: LayoutKey = (markup.to_owned(), (width * pango::SCALE as f64) as i32,
-                              (size * pango::SCALE as f64) as i32, family);
+        let key: LayoutKey =
+            (markup.to_owned(), (width * pango::SCALE as f64) as i32, (size * pango::SCALE as f64) as i32, family);
         if let Some((k, layout)) = p.sub_layout.borrow().as_ref() {
             if *k == key {
                 return layout.clone();
@@ -445,8 +445,12 @@ mod player {
         let x0 = ((width - avail) / 2.0) as f32;
         let y0 = (height - margin - pad) as f32 - logical.height() as f32;
         let pad = pad as f32;
-        let rect = graphene::Rect::new(x0 + logical.x() as f32 - pad, y0 + logical.y() as f32 - pad,
-                                       logical.width() as f32 + 2.0 * pad, logical.height() as f32 + 2.0 * pad);
+        let rect = graphene::Rect::new(
+            x0 + logical.x() as f32 - pad,
+            y0 + logical.y() as f32 - pad,
+            logical.width() as f32 + 2.0 * pad,
+            logical.height() as f32 + 2.0 * pad,
+        );
         snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(rect, pad / 2.0));
         snapshot.append_color(&rgba(PAL_SHADOW, SUB_BOX_ALPHA), &rect);
         snapshot.pop();
@@ -579,8 +583,8 @@ mod player {
         let title = get("title");
         let language =
             lang_name.or_else(|| code.as_deref().map(|c| gst_tag::language_name(c).unwrap_or_else(|| c.to_string())));
-        let label = media_track_label(language.as_deref().map(str::as_bytes), title.as_deref().map(str::as_bytes),
-                                      shown_index);
+        let label =
+            media_track_label(language.as_deref().map(str::as_bytes), title.as_deref().map(str::as_bytes), shown_index);
         String::from_utf8_lossy(&label).into_owned()
     }
 
@@ -713,8 +717,10 @@ mod player {
 
     fn on_async_done(p: &Imp, playbin: &gst::Element) {
         let obj = p.obj();
-        if (p.seeking.get() || p.restore_seek.get()) && !p.reloading.get() && obj.is_prepared() &&
-           seek_in_flight(playbin)
+        if (p.seeking.get() || p.restore_seek.get())
+            && !p.reloading.get()
+            && obj.is_prepared()
+            && seek_in_flight(playbin)
         {
             return;
         }
@@ -947,7 +953,8 @@ mod player {
         }
         let base = path.file_name().map(|b| crate::glib::path_bytes(std::path::Path::new(b)).into_owned());
         let list: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
-        let files = subtitle_files(base.as_deref().unwrap_or_default(), &list).into_iter().map(<[u8]>::to_vec).collect();
+        let files =
+            subtitle_files(base.as_deref().unwrap_or_default(), &list).into_iter().map(<[u8]>::to_vec).collect();
         p.dir.replace(Some(dir));
         p.sub_files.replace(files);
     }
@@ -956,12 +963,17 @@ mod player {
         let obj = p.obj();
         let gfile = obj.file();
         let Some(path) = gfile.as_ref().and_then(|f| f.path()) else {
-            obj.set_error(glib::Error::new(gio::IOErrorEnum::NotSupported, &tr("Only local files can be played").to_string_lossy()));
+            obj.set_error(glib::Error::new(
+                gio::IOErrorEnum::NotSupported,
+                &tr("Only local files can be played").to_string_lossy(),
+            ));
             return;
         };
         let Some(playbin) = ensure_playbin(p) else {
-            obj.set_error(glib::Error::new(gio::IOErrorEnum::NotSupported,
-                                           "GStreamer has no playbin (install gstreamer1.0-plugins-base)"));
+            obj.set_error(glib::Error::new(
+                gio::IOErrorEnum::NotSupported,
+                "GStreamer has no playbin (install gstreamer1.0-plugins-base)",
+            ));
             return;
         };
         p.eos.set(false);
@@ -1038,10 +1050,11 @@ mod player {
 
     fn player_seek(p: &Imp, timestamp: i64) {
         let playbin = playbin(p);
-        if !p.opened.get() || p.reloading.get() ||
-           !playbin.is_some_and(|pb| {
-               seek_to(&pb, gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, timestamp.wrapping_mul(USECOND))
-           })
+        if !p.opened.get()
+            || p.reloading.get()
+            || !playbin.is_some_and(|pb| {
+                seek_to(&pb, gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, timestamp.wrapping_mul(USECOND))
+            })
         {
             p.obj().seek_failed();
             return;
@@ -1224,8 +1237,11 @@ pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: c_int) -> bool
 
 /// Call callback(stream) when the tracks or the current ones change, while
 /// object lives
-pub fn media_player_connect_tracks_changed<F: Fn(&gtk4::MediaStream) + 'static>(stream: &gtk4::MediaStream,
-                                                                                 object: &glib::Object, callback: F) {
+pub fn media_player_connect_tracks_changed<F: Fn(&gtk4::MediaStream) + 'static>(
+    stream: &gtk4::MediaStream,
+    object: &glib::Object,
+    callback: F,
+) {
     #[cfg(have_gstreamer)]
     if player_of(stream).is_some() {
         let closure = glib::RustClosure::new_local(move |values| {

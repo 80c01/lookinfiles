@@ -2,12 +2,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{
-    fold_is_folded, text_width, DocWriter, PreviewFold, FOLD_AUTO, FOLD_MARK_CLOSED, FOLD_MARK_OPEN, FOLD_OPEN, STYLE_COMMENT, STYLE_DIM, STYLE_KEY,
-    STYLE_OUTLINE1,
-};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{
+    fold_is_folded, text_width, DocWriter, PreviewFold, FOLD_AUTO, FOLD_MARK_CLOSED, FOLD_MARK_OPEN, FOLD_OPEN,
+    STYLE_COMMENT, STYLE_DIM, STYLE_KEY, STYLE_OUTLINE1,
+};
 use std::ffi::{c_int, c_uint};
 
 /// DATA_TREE_MAX_LINES
@@ -48,7 +48,15 @@ fn copy(s: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 fn node_new(kind: c_int, key: Option<&[u8]>, path: Option<&[u8]>) -> Node {
-    Node { kind, key: copy(key), path: copy(path), value: None, style: 0, children: (kind != VALUE).then(Vec::new), cut: false }
+    Node {
+        kind,
+        key: copy(key),
+        path: copy(path),
+        value: None,
+        style: 0,
+        children: (kind != VALUE).then(Vec::new),
+        cut: false,
+    }
 }
 
 impl Node {
@@ -242,7 +250,13 @@ impl Printer<'_, '_, '_> {
         let n = node.n_children();
         let count = match &node.value {
             Some(v) => v.clone(),
-            None if n == 0 => if node.kind == OBJECT { b"{}".to_vec() } else { b"[]".to_vec() },
+            None if n == 0 => {
+                if node.kind == OBJECT {
+                    b"{}".to_vec()
+                } else {
+                    b"[]".to_vec()
+                }
+            }
             None if node.kind == OBJECT => glib::printf_u(&ntr("%u key", "%u keys", n as u64), &[n]),
             None => glib::printf_u(&ntr("%u item", "%u items", n as u64), &[n]),
         };

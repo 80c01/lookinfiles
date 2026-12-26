@@ -5,10 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
+use crate::core::app_types::App;
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
@@ -26,7 +26,14 @@ fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) 
     let mut entries = Vec::new();
     for s in syms.iter().take_while(|_| !cancel.is_cancelled()) {
         let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-        let mut e = CodeOutlineEntry::new(&s.name.to_string_lossy(), detail.as_deref(), None, s.kind, s.line + first_line, s.column);
+        let mut e = CodeOutlineEntry::new(
+            &s.name.to_string_lossy(),
+            detail.as_deref(),
+            None,
+            s.kind,
+            s.line + first_line,
+            s.column,
+        );
         e.declaration = s.declaration;
         entries.push(e);
     }

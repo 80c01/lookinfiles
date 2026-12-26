@@ -5,10 +5,13 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_doc::CanvasPoint;
-use crate::canvas::canvas_geometry::{canvas_curve_bounds, canvas_curve_controls, canvas_curve_point,
-                                     canvas_map_coord};
-use crate::theme::palette::{palette_lookup, palette_rgb, PAL_ACCENT, PAL_BG_VIEW, PAL_ERROR, PAL_FG,
-                            PAL_FG_SUBTLE, PAL_FOCUS_RING, PAL_SUCCESS, PAL_WARNING};
+use crate::canvas::canvas_geometry::{
+    canvas_curve_bounds, canvas_curve_controls, canvas_curve_point, canvas_map_coord,
+};
+use crate::theme::palette::{
+    palette_lookup, palette_rgb, PAL_ACCENT, PAL_BG_VIEW, PAL_ERROR, PAL_FG, PAL_FG_SUBTLE, PAL_FOCUS_RING,
+    PAL_SUCCESS, PAL_WARNING,
+};
 use gtk4::cairo;
 use std::f64::consts::PI;
 use std::ffi::c_int;
@@ -81,7 +84,14 @@ fn draw_rough_line(cr: &cairo::Context, x1: f64, y1: f64, x2: f64, y2: f64, amou
     let ox2 = x2 + jitter(y2, amount * 0.7);
     let oy2 = y2 + jitter(x2, amount * 0.7);
     cr.move_to(ox1, oy1);
-    cr.curve_to(mx + jitter(my, amount * 0.5), my + jitter(mx, amount * 0.5), (ox1 + ox2) / 2.0, (oy1 + oy2) / 2.0, ox2, oy2);
+    cr.curve_to(
+        mx + jitter(my, amount * 0.5),
+        my + jitter(mx, amount * 0.5),
+        (ox1 + ox2) / 2.0,
+        (oy1 + oy2) / 2.0,
+        ox2,
+        oy2,
+    );
 }
 
 fn ellipse_path(cr: &cairo::Context, cx: f64, cy: f64, sx: f64, sy: f64, a0: f64, a1: f64) {
@@ -169,8 +179,10 @@ fn max0(v: f64) -> f64 {
 fn point_map_get(m: &PointMap, i: usize) -> (f64, f64) {
     let p = &m.pts[i];
     let pad = CANVAS_LINE_PAD as f64;
-    (canvas_map_coord(p.x, m.bx, m.bw, pad, max0(m.width - 2.0 * pad)),
-     canvas_map_coord(p.y, m.by, m.bh, pad, max0(m.height - 2.0 * pad)))
+    (
+        canvas_map_coord(p.x, m.bx, m.bw, pad, max0(m.width - 2.0 * pad)),
+        canvas_map_coord(p.y, m.by, m.bh, pad, max0(m.height - 2.0 * pad)),
+    )
 }
 
 /// The points placed in the block, x0, y0, x1, y1...
@@ -184,11 +196,16 @@ fn point_map_all(m: &PointMap) -> Vec<f64> {
     xy
 }
 
-fn draw_arrow_head(cr: &cairo::Context, fx: f64, fy: f64, tx: f64, ty: f64, stroke_w: f64, rough: bool,
-                          j_amt: f64) {
+fn draw_arrow_head(cr: &cairo::Context, fx: f64, fy: f64, tx: f64, ty: f64, stroke_w: f64, rough: bool, j_amt: f64) {
     let angle = (ty - fy).atan2(tx - fx);
     let hl = stroke_w * 6.0;
-    let head_len = if hl > 24.0 { 24.0 } else if hl < 10.0 { 10.0 } else { hl };
+    let head_len = if hl > 24.0 {
+        24.0
+    } else if hl < 10.0 {
+        10.0
+    } else {
+        hl
+    };
     let a1 = angle + PI * 0.85;
     let a2 = angle - PI * 0.85;
     if rough {
@@ -250,7 +267,14 @@ fn draw_point_stroke(cr: &cairo::Context, m: &PointMap) {
         let (x, y) = point_map_get(m, i);
         let mx = (px + x) / 2.0;
         let my = (py + y) / 2.0;
-        cr.curve_to(cx + 2.0 / 3.0 * (px - cx), cy + 2.0 / 3.0 * (py - cy), mx + 2.0 / 3.0 * (px - mx), my + 2.0 / 3.0 * (py - my), mx, my);
+        cr.curve_to(
+            cx + 2.0 / 3.0 * (px - cx),
+            cy + 2.0 / 3.0 * (py - cy),
+            mx + 2.0 / 3.0 * (px - mx),
+            my + 2.0 / 3.0 * (py - my),
+            mx,
+            my,
+        );
         cx = mx;
         cy = my;
         px = x;
@@ -326,11 +350,24 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
         }
         SHAPE_ELLIPSE => {
             if rough {
-                ellipse_path(cr, x + w / 2.0, y + h / 2.0, (w / 2.0) + jitter(x, j_amt), (h / 2.0) + jitter(y, j_amt),
-                             0.0, 2.0 * PI);
-                ellipse_path(cr, x + w / 2.0 + jitter(y, j_amt * 0.5), y + h / 2.0 + jitter(x, j_amt * 0.5),
-                             (w / 2.0) - jitter(y, j_amt * 0.6), (h / 2.0) - jitter(x, j_amt * 0.6), 0.1,
-                             2.0 * PI + 0.2);
+                ellipse_path(
+                    cr,
+                    x + w / 2.0,
+                    y + h / 2.0,
+                    (w / 2.0) + jitter(x, j_amt),
+                    (h / 2.0) + jitter(y, j_amt),
+                    0.0,
+                    2.0 * PI,
+                );
+                ellipse_path(
+                    cr,
+                    x + w / 2.0 + jitter(y, j_amt * 0.5),
+                    y + h / 2.0 + jitter(x, j_amt * 0.5),
+                    (w / 2.0) - jitter(y, j_amt * 0.6),
+                    (h / 2.0) - jitter(x, j_amt * 0.6),
+                    0.1,
+                    2.0 * PI + 0.2,
+                );
             } else {
                 ellipse_path(cr, x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0, 0.0, 2.0 * PI);
             }
@@ -382,8 +419,13 @@ pub fn canvas_rough_draw_shape(cr: &cairo::Context, b: &RoughShape, width: c_int
 const HANDLE_R: f64 = 5.0;
 const MID_HANDLE_R: f64 = 3.5;
 
-pub fn canvas_rough_draw_line_handles(cr: &cairo::Context, points: &[CanvasPoint], width: c_int, height: c_int,
-                                      active: c_int) {
+pub fn canvas_rough_draw_line_handles(
+    cr: &cairo::Context,
+    points: &[CanvasPoint],
+    width: c_int,
+    height: c_int,
+    active: c_int,
+) {
     let Some(map) = point_map_init(points, true, width, height) else { return };
     let n = map.pts.len();
     let xy = point_map_all(&map);

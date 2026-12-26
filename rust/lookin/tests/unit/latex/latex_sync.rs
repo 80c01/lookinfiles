@@ -463,9 +463,9 @@ fn insert_line(t: usize) -> (c_int, c_int) {
 
 #[cfg(have_poppler)]
 fn ctrl_click_poppler() {
-    use lookin::preview::pdf_page::PdfPage;
     use lookin::latex::latex_synctex::edit_arg;
     use lookin::preview::pdf::pdf_preview_show_point;
+    use lookin::preview::pdf_page::PdfPage;
     setup();
     let app = app();
     latex_sync_attach_preview(app); // not initialised: nothing
@@ -474,8 +474,8 @@ fn ctrl_click_poppler() {
     latex_sync_attach_preview(app);
     focus(1);
     focus(0); // doc.tex followed
-    // A point of the second page's picture (its left half), in the view's
-    // coordinates, and that point in PDF points
+              // A point of the second page's picture (its left half), in the view's
+              // coordinates, and that point in PDF points
     assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
     let mut it = preview_buffer().start_iter();
     let mut pages = Vec::new();
@@ -529,4 +529,3 @@ fn ctrl_click_poppler() {
     latex_sync_free(app);
     teardown();
 }
-

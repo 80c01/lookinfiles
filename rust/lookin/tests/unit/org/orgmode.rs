@@ -6,29 +6,30 @@
 //! maps, and the viewer keys (Tab, Shift+Tab, t, Space; modifiers, a raw
 //! preview and another file ignored).
 
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{setenv, tmp_dir, Suite};
 use glib::translate::IntoGlib;
+use gtk4::gdk::ffi::{
+    GDK_KEY_ISO_Left_Tab, GDK_KEY_Return, GDK_KEY_Tab, GDK_KEY_a, GDK_KEY_space, GDK_KEY_t, GDK_ALT_MASK,
+    GDK_CONTROL_MASK, GDK_SHIFT_MASK,
+};
 use gtk4::prelude::*;
+use lookin::core::app_events::app_events_subscribe;
+use lookin::core::app_types::App;
 use lookin::gtk_glue::{rust_data, set_rust_data};
 use lookin::org::org_render::OrgLineInfo;
-use gtk4::gdk::ffi::{
-    GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_KEY_ISO_Left_Tab, GDK_KEY_Return, GDK_KEY_Tab, GDK_KEY_a, GDK_KEY_space, GDK_KEY_t,
-    GDK_SHIFT_MASK,
-};
-use lookin::core::app_events::app_events_subscribe;
 
+use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
-    ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key, orgmode_heading_level,
-    orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line, render_orgmode_to_buffer, LINE_MAPS_KEY,
+    ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key,
+    orgmode_heading_level, orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line,
+    render_orgmode_to_buffer, LINE_MAPS_KEY,
 };
 use lookin::preview::preview_state::{preview_state_set_raw, set_file};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;
-use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "orgmode",
@@ -46,8 +47,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // PangoWeight / PangoUnderline values (pango.h)
-use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE;
+use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
 
 thread_local! {
     static TMP_DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -149,7 +150,10 @@ fn tags() {
     assert_eq!(h1.property::<f64>("scale"), 1.35);
     assert_eq!(h1.property::<c_int>("weight"), PANGO_WEIGHT_BOLD);
     assert!(lookup("org_cancelled").property::<bool>("strikethrough"));
-    assert_eq!(lookup("org_timestamp").property::<gtk4::pango::Underline>("underline").into_glib(), PANGO_UNDERLINE_SINGLE);
+    assert_eq!(
+        lookup("org_timestamp").property::<gtk4::pango::Underline>("underline").into_glib(),
+        PANGO_UNDERLINE_SINGLE
+    );
     let src = lookup("org_src_block");
     assert_eq!(src.property::<c_int>("left-margin"), 24);
     assert_eq!(src.property::<c_int>("right-margin"), 24);
@@ -167,9 +171,25 @@ fn line_maps(buf: &gtk4::TextBuffer) -> Option<std::rc::Rc<Vec<OrgLineInfo>>> {
     rust_data(buf, LINE_MAPS_KEY)
 }
 
-fn render_to(buf: &gtk4::TextBuffer, text: &str, path: Option<&str>, name: Option<&str>, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) {
-    render_orgmode_to_buffer(buf, None, text.as_bytes(), path.map(str::as_bytes), false,
-                             name.map(str::as_bytes), 0, folded, global);
+fn render_to(
+    buf: &gtk4::TextBuffer,
+    text: &str,
+    path: Option<&str>,
+    name: Option<&str>,
+    folded: Option<&std::collections::HashSet<c_int>>,
+    global: c_int,
+) {
+    render_orgmode_to_buffer(
+        buf,
+        None,
+        text.as_bytes(),
+        path.map(str::as_bytes),
+        false,
+        name.map(str::as_bytes),
+        0,
+        folded,
+        global,
+    );
 }
 
 fn render() {

@@ -105,7 +105,9 @@ pub fn scan_dir(dir: &Path) -> DiskScan {
 fn child<'a>(s: &'a DiskScan, names: &[&str]) -> Option<&'a DiskNode> {
     names
         .iter()
-        .try_fold(DiskTree::ROOT, |id, name| s.tree().children(id).find(|(_, c)| c.name == name.as_bytes()).map(|(id, _)| id))
+        .try_fold(DiskTree::ROOT, |id, name| {
+            s.tree().children(id).find(|(_, c)| c.name == name.as_bytes()).map(|(id, _)| id)
+        })
         .map(|id| s.tree().node(id))
 }
 
@@ -298,7 +300,14 @@ fn filter() {
     // a.txt b.log docs/ empty/ docs/r.md docs/deep/: not below deep
     let mut seen: Vec<(String, bool)> = seen.try_iter().collect();
     seen.sort();
-    let expected = [("a.txt", false), ("b.log", false), ("docs", true), ("docs/deep", true), ("docs/r.md", false), ("empty", true)];
+    let expected = [
+        ("a.txt", false),
+        ("b.log", false),
+        ("docs", true),
+        ("docs/deep", true),
+        ("docs/r.md", false),
+        ("empty", true),
+    ];
     assert_eq!(seen, expected.map(|(n, d)| (n.to_string(), d)));
 }
 

@@ -58,20 +58,119 @@ struct CScan<'a> {
 
 /// Words that are never a symbol name
 const KEYWORDS: &[&[u8]] = &[
-    b"_Alignas", b"_Alignof", b"_Atomic", b"_Bool", b"_Complex", b"_Noreturn", b"_Static_assert",
-    b"_Thread_local", b"__asm", b"__asm__", b"__attribute", b"__attribute__", b"__declspec",
-    b"__extension__", b"__inline", b"__inline__", b"__restrict", b"__restrict__", b"__typeof__",
-    b"__volatile__", b"abstract", b"alignas", b"alignof", b"asm", b"async", b"auto", b"await", b"bool",
-    b"break", b"byte", b"case", b"catch", b"char", b"class", b"const", b"consteval", b"constexpr",
-    b"constinit", b"continue", b"decltype", b"default", b"defined", b"delegate", b"delete", b"do",
-    b"double", b"else", b"enum", b"event", b"explicit", b"export", b"extends", b"extern", b"false",
-    b"final", b"float", b"for", b"friend", b"goto", b"if", b"implements", b"import", b"inline", b"int",
-    b"interface", b"internal", b"long", b"mutable", b"namespace", b"native", b"new", b"noexcept",
-    b"null", b"nullptr", b"operator", b"override", b"package", b"partial", b"private", b"protected",
-    b"public", b"readonly", b"record", b"register", b"restrict", b"return", b"sealed", b"short",
-    b"signed", b"sizeof", b"static", b"static_assert", b"struct", b"switch", b"synchronized",
-    b"template", b"this", b"throw", b"throws", b"transient", b"true", b"try", b"typedef", b"typename",
-    b"typeof", b"union", b"unsigned", b"using", b"var", b"virtual", b"void", b"volatile", b"while",
+    b"_Alignas",
+    b"_Alignof",
+    b"_Atomic",
+    b"_Bool",
+    b"_Complex",
+    b"_Noreturn",
+    b"_Static_assert",
+    b"_Thread_local",
+    b"__asm",
+    b"__asm__",
+    b"__attribute",
+    b"__attribute__",
+    b"__declspec",
+    b"__extension__",
+    b"__inline",
+    b"__inline__",
+    b"__restrict",
+    b"__restrict__",
+    b"__typeof__",
+    b"__volatile__",
+    b"abstract",
+    b"alignas",
+    b"alignof",
+    b"asm",
+    b"async",
+    b"auto",
+    b"await",
+    b"bool",
+    b"break",
+    b"byte",
+    b"case",
+    b"catch",
+    b"char",
+    b"class",
+    b"const",
+    b"consteval",
+    b"constexpr",
+    b"constinit",
+    b"continue",
+    b"decltype",
+    b"default",
+    b"defined",
+    b"delegate",
+    b"delete",
+    b"do",
+    b"double",
+    b"else",
+    b"enum",
+    b"event",
+    b"explicit",
+    b"export",
+    b"extends",
+    b"extern",
+    b"false",
+    b"final",
+    b"float",
+    b"for",
+    b"friend",
+    b"goto",
+    b"if",
+    b"implements",
+    b"import",
+    b"inline",
+    b"int",
+    b"interface",
+    b"internal",
+    b"long",
+    b"mutable",
+    b"namespace",
+    b"native",
+    b"new",
+    b"noexcept",
+    b"null",
+    b"nullptr",
+    b"operator",
+    b"override",
+    b"package",
+    b"partial",
+    b"private",
+    b"protected",
+    b"public",
+    b"readonly",
+    b"record",
+    b"register",
+    b"restrict",
+    b"return",
+    b"sealed",
+    b"short",
+    b"signed",
+    b"sizeof",
+    b"static",
+    b"static_assert",
+    b"struct",
+    b"switch",
+    b"synchronized",
+    b"template",
+    b"this",
+    b"throw",
+    b"throws",
+    b"transient",
+    b"true",
+    b"try",
+    b"typedef",
+    b"typename",
+    b"typeof",
+    b"union",
+    b"unsigned",
+    b"using",
+    b"var",
+    b"virtual",
+    b"void",
+    b"volatile",
+    b"while",
 ];
 
 fn is_keyword(w: &[u8]) -> bool {
@@ -112,7 +211,10 @@ fn comment_end(t: &[u8], from: usize, max: usize) -> Option<usize> {
     if max < 2 {
         return None;
     }
-    (0..=max - 2).take_while(|&p| t[from + p] != 0).find(|&p| t[from + p] == b'*' && t[from + p + 1] == b'/').map(|p| from + p)
+    (0..=max - 2)
+        .take_while(|&p| t[from + p] != 0)
+        .find(|&p| t[from + p] == b'*' && t[from + p + 1] == b'/')
+        .map(|p| from + p)
 }
 
 // ---- Output ----
@@ -530,7 +632,9 @@ impl CScan<'_> {
                 pe = eq;
             }
             if bitfields {
-                if let Some(j) = (part..pe).find(|&j| s[j] == b':' && (j + 1 >= pe || s[j + 1] != b':') && (j == part || s[j - 1] != b':')) {
+                if let Some(j) = (part..pe)
+                    .find(|&j| s[j] == b':' && (j + 1 >= pe || s[j + 1] != b':') && (j == part || s[j - 1] != b':'))
+                {
                     pe = j;
                 }
             }
@@ -582,7 +686,20 @@ impl CScan<'_> {
 
         let flen = ident_len(s, b, e);
         let first = &s[b..b + flen];
-        const SKIPPED: [&[u8]; 12] = [b"return", b"goto", b"break", b"continue", b"import", b"package", b"static_assert", b"_Static_assert", b"friend", b"case", b"throw", b"delete"];
+        const SKIPPED: [&[u8]; 12] = [
+            b"return",
+            b"goto",
+            b"break",
+            b"continue",
+            b"import",
+            b"package",
+            b"static_assert",
+            b"_Static_assert",
+            b"friend",
+            b"case",
+            b"throw",
+            b"delete",
+        ];
         if SKIPPED.contains(&first) {
             return BODY;
         }
@@ -779,7 +896,12 @@ impl CScan<'_> {
             }
             return len - 1;
         }
-        if q == b'"' && i + 2 < len && t[i + 1] == b'"' && t[i + 2] == b'"' && (self.lang == LANG_JAVA || self.lang == LANG_CSHARP) {
+        if q == b'"'
+            && i + 2 < len
+            && t[i + 1] == b'"'
+            && t[i + 2] == b'"'
+            && (self.lang == LANG_JAVA || self.lang == LANG_CSHARP)
+        {
             // Text block """ ... """
             let mut j = i + 3;
             while j + 2 < len {
@@ -842,7 +964,10 @@ impl CScan<'_> {
                     pp.nest -= 1;
                 }
             }
-        } else if word == b"define" && !pp.skipping && (self.lang == LANG_C || self.lang == LANG_CPP || self.lang == LANG_CSHARP) {
+        } else if word == b"define"
+            && !pp.skipping
+            && (self.lang == LANG_C || self.lang == LANG_CPP || self.lang == LANG_CSHARP)
+        {
             while j < len && (t[j] == b' ' || t[j] == b'\t') {
                 j += 1;
             }
@@ -888,8 +1013,19 @@ struct PpState {
 
 /// Access specifiers that end with ':' in a class body
 const ACCESS_LABELS: [&[u8]; 13] = [
-    b"public", b"protected", b"private", b"internal", b"signals", b"Q_SIGNALS", b"Q_SLOTS", b"public slots", b"protected slots",
-    b"private slots", b"public Q_SLOTS", b"protected Q_SLOTS", b"private Q_SLOTS",
+    b"public",
+    b"protected",
+    b"private",
+    b"internal",
+    b"signals",
+    b"Q_SIGNALS",
+    b"Q_SLOTS",
+    b"public slots",
+    b"protected slots",
+    b"private slots",
+    b"public Q_SLOTS",
+    b"protected Q_SLOTS",
+    b"private Q_SLOTS",
 ];
 
 fn scan(sc: &mut CScan) {
@@ -925,7 +1061,12 @@ fn scan(sc: &mut CScan) {
             i = sc.directive(i, &mut pp) - 1;
         } else {
             line_blank = false;
-            let separator = c == b'\'' && lang == LANG_CPP && i > 0 && text[i - 1].is_ascii_hexdigit() && i + 1 < len && text[i + 1].is_ascii_hexdigit();
+            let separator = c == b'\''
+                && lang == LANG_CPP
+                && i > 0
+                && text[i - 1].is_ascii_hexdigit()
+                && i + 1 < len
+                && text[i + 1].is_ascii_hexdigit();
             if separator {
                 // digit separator: 1'000'000
             } else if c == b'"' || c == b'\'' {
@@ -1001,7 +1142,11 @@ fn statement_char(sc: &mut CScan, ctx: BlkKind, c: u8, i: usize) {
             }
         }
         b':' => {
-            if ctx == BlkKind::Struct && sc.paren == 0 && (i + 1 >= text.len() || text[i + 1] != b':') && (i == 0 || text[i - 1] != b':') {
+            if ctx == BlkKind::Struct
+                && sc.paren == 0
+                && (i + 1 >= text.len() || text[i + 1] != b':')
+                && (i == 0 || text[i - 1] != b':')
+            {
                 // Access specifiers: public: protected: private: (Qt: public slots:)
                 let label = &sc.acc[..sc.acc.iter().position(|&b| b == 0).unwrap_or(sc.acc.len())];
                 if ACCESS_LABELS.contains(&label.trim_ascii()) {

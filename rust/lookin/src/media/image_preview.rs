@@ -3,35 +3,37 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_busy::preview_busy_stop;
-use crate::preview::preview_doc_view::preview_doc_keep_top;
-use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw, preview_state_set_zoom,
-                                 preview_state_slides, preview_state_zoom};
-use crate::search::search::search_forget_viewer_match;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
-use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
-                                 ImageDecoded};
 use crate::media::audio::new_preview_cancellable;
-use gtk4::glib::translate::ToGlibPtr;
-use gtk4::prelude::*;
+use crate::media::image_decode::{
+    image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize, ImageDecoded,
+};
+use crate::preview::preview_busy::preview_busy_stop;
+use crate::preview::preview_doc_view::preview_doc_keep_top;
+use crate::preview::preview_state::{
+    self, preview_state_kind, preview_state_raw, preview_state_set_zoom, preview_state_slides, preview_state_zoom,
+};
+use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::text_insert_file_icon_at;
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_language};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
 pub const PREVIEW_ZOOM_MIN: f64 = 0.1;
 pub const PREVIEW_ZOOM_MAX: f64 = 8.0;
+use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 use crate::preview::preview_doc::PREVIEW_DOC_IMAGE_ZOOM_MAX;
 use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
-use crate::core::file_types::{FILE_KIND_IMAGE, FILE_KIND_PDF};
 
 /// PangoWeight
 use gtk4::pango::ffi::PANGO_WEIGHT_BOLD;
@@ -70,8 +72,12 @@ struct State {
 }
 
 fn state(app: App) -> State {
-    State { path: preview_state::path(app), kind: preview_state_kind(app), zoom: preview_state_zoom(app),
-            slides: preview_state_slides(app) != FALSE }
+    State {
+        path: preview_state::path(app),
+        kind: preview_state_kind(app),
+        zoom: preview_state_zoom(app),
+        slides: preview_state_slides(app) != FALSE,
+    }
 }
 
 fn state_zoom(app: App) -> f64 {
@@ -100,11 +106,16 @@ enum Val {
 fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&'static CStr, Val)]) {
     let props: Vec<(&CStr, TagVal)> = props
         .iter()
-        .map(|(n, v)| (*n, match v {
-            Val::Int(i) => TagVal::I(*i),
-            Val::Double(d) => TagVal::D(*d),
-            Val::Str(s) => TagVal::S(s),
-        }))
+        .map(|(n, v)| {
+            (
+                *n,
+                match v {
+                    Val::Int(i) => TagVal::I(*i),
+                    Val::Double(d) => TagVal::D(*d),
+                    Val::Str(s) => TagVal::S(s),
+                },
+            )
+        })
         .collect();
     text_tag_create(buffer, Some(name), false, &props);
 }
@@ -119,26 +130,38 @@ fn ensure_image_tags(buffer: &gtk4::TextBuffer) {
         tag_create(buffer, c"img_center", &[(c"justification", Val::Int(center))]);
     }
     if !has_tag(buffer, c"img_header") {
-        tag_create(buffer, c"img_header", &[
-            (c"justification", Val::Int(center)),
-            (c"weight", Val::Int(PANGO_WEIGHT_BOLD)),
-            (c"scale", Val::Double(FONT_SCALE_TITLE)),
-            (c"foreground", Val::Str(c"@fg_strong")),
-        ]);
+        tag_create(
+            buffer,
+            c"img_header",
+            &[
+                (c"justification", Val::Int(center)),
+                (c"weight", Val::Int(PANGO_WEIGHT_BOLD)),
+                (c"scale", Val::Double(FONT_SCALE_TITLE)),
+                (c"foreground", Val::Str(c"@fg_strong")),
+            ],
+        );
     }
     if !has_tag(buffer, c"img_sub") {
-        tag_create(buffer, c"img_sub", &[
-            (c"justification", Val::Int(center)),
-            (c"foreground", Val::Str(c"@fg_subtle")),
-            (c"scale", Val::Double(FONT_SCALE_SMALL)),
-        ]);
+        tag_create(
+            buffer,
+            c"img_sub",
+            &[
+                (c"justification", Val::Int(center)),
+                (c"foreground", Val::Str(c"@fg_subtle")),
+                (c"scale", Val::Double(FONT_SCALE_SMALL)),
+            ],
+        );
     }
     if !has_tag(buffer, c"img_details") {
-        tag_create(buffer, c"img_details", &[
-            (c"justification", Val::Int(center)),
-            (c"foreground", Val::Str(c"@fg_muted")),
-            (c"pixels-below-lines", Val::Int(2)),
-        ]);
+        tag_create(
+            buffer,
+            c"img_details",
+            &[
+                (c"justification", Val::Int(center)),
+                (c"foreground", Val::Str(c"@fg_muted")),
+                (c"pixels-below-lines", Val::Int(2)),
+            ],
+        );
     }
 }
 
@@ -178,10 +201,13 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
 
     let resized = d.orig_w != d.target_w || d.orig_h != d.target_h;
-    let animated = if d.animation.is_some() { tr("  •  animated").to_string_lossy().into_owned() } else { String::new() };
+    let animated =
+        if d.animation.is_some() { tr("  •  animated").to_string_lossy().into_owned() } else { String::new() };
     let mode_hint = if rq.size.zoom != 1.0 {
-        String::from_utf8_lossy(&printf(&tr("  [%.0f %%, press 0 to fit]"),
-                                        &[Arg::F(100.0 * d.target_w as f64 / d.orig_w as f64)]))
+        String::from_utf8_lossy(&printf(
+            &tr("  [%.0f %%, press 0 to fit]"),
+            &[Arg::F(100.0 * d.target_w as f64 / d.orig_w as f64)],
+        ))
         .into_owned()
     } else if d.is_fitted {
         tr("  [fitted, press m for 1:1, + / - to zoom]").to_string_lossy().into_owned()
@@ -190,8 +216,15 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     } else {
         tr("  [1:1 scale]").to_string_lossy().into_owned()
     };
-    let meta = format!("{}  •  {} × {} px  •  {}{}{}\n\n", d.fmt_upper.as_deref().unwrap_or("(null)"), d.orig_w,
-                       d.orig_h, d.size_str.as_deref().unwrap_or("(null)"), animated, mode_hint);
+    let meta = format!(
+        "{}  •  {} × {} px  •  {}{}{}\n\n",
+        d.fmt_upper.as_deref().unwrap_or("(null)"),
+        d.orig_w,
+        d.orig_h,
+        d.size_str.as_deref().unwrap_or("(null)"),
+        animated,
+        mode_hint
+    );
     buffer.insert_with_tags_by_name(&mut iter, &meta, &["img_sub"]);
 
     let paintable: Option<gtk4::gdk::Paintable> = match d.animation {
@@ -217,8 +250,12 @@ pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
     let cancellable = new_preview_cancellable(app);
 
     let raw = preview_state_raw(app) != FALSE;
-    let rq = ImageRequest { app, name: name.to_vec(), cancellable: cancellable.clone(),
-                            size: preview_size(app, raw, state_zoom(app)) };
+    let rq = ImageRequest {
+        app,
+        name: name.to_vec(),
+        cancellable: cancellable.clone(),
+        size: preview_size(app, raw, state_zoom(app)),
+    };
     let size = rq.size;
     image_decode_async(full, name, &size, Some(&cancellable), move |d| on_image_preview_ready(&rq, d));
 }
@@ -241,7 +278,13 @@ fn zoomable(app: App) -> bool {
 fn set_zoom(app: App, zoom: f64) {
     let max = if state(app).slides { PREVIEW_DOC_IMAGE_ZOOM_MAX } else { PREVIEW_ZOOM_MAX };
     // CLAMP(): the low bound wins when they cross, as in C
-    let mut zoom = if zoom > max { max } else if zoom < PREVIEW_ZOOM_MIN { PREVIEW_ZOOM_MIN } else { zoom };
+    let mut zoom = if zoom > max {
+        max
+    } else if zoom < PREVIEW_ZOOM_MIN {
+        PREVIEW_ZOOM_MIN
+    } else {
+        zoom
+    };
     if (zoom - 1.0).abs() < 0.01 {
         zoom = 1.0;
     }
@@ -276,8 +319,7 @@ pub fn image_preview_zoom_key(app: App, keyval: c_uint) -> bool {
     true
 }
 
-fn on_preview_scroll(app: App, controller: &gtk4::EventControllerScroll, dy: f64)
-                            -> gtk4::glib::Propagation {
+fn on_preview_scroll(app: App, controller: &gtk4::EventControllerScroll, dy: f64) -> gtk4::glib::Propagation {
     let state = controller.current_event_state();
     if !state.contains(gtk4::gdk::ModifierType::CONTROL_MASK) || !zoomable(app) || dy == 0.0 {
         return gtk4::glib::Propagation::Proceed;
@@ -332,14 +374,19 @@ pub fn image_preview_attach_menu(app: App, view: &gtk4::TextView) {
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    click.connect_pressed(gtk4::glib::clone!(#[weak] action, move |_, _, _, _| action.set_enabled(image_shown(app))));
+    click.connect_pressed(gtk4::glib::clone!(
+        #[weak]
+        action,
+        move |_, _, _, _| action.set_enabled(image_shown(app))
+    ));
     view.add_controller(click);
 }
 
 /// Ctrl+wheel over the preview zooms images and PDFs (`app` the AppData)
 pub fn image_preview_attach_zoom(app: App, view: &gtk4::Widget) {
-    let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL |
-                                                  gtk4::EventControllerScrollFlags::DISCRETE);
+    let scroll = gtk4::EventControllerScroll::new(
+        gtk4::EventControllerScrollFlags::VERTICAL | gtk4::EventControllerScrollFlags::DISCRETE,
+    );
     scroll.set_propagation_phase(gtk4::PropagationPhase::Capture);
     scroll.connect_scroll(move |controller, _dx, dy| on_preview_scroll(app, controller, dy));
     view.add_controller(scroll);

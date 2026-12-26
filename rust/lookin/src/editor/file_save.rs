@@ -7,8 +7,8 @@
 
 use crate::core::vfs;
 use crate::glib;
-use std::ffi::c_int;
 use std::cell::RefCell;
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -55,30 +55,38 @@ impl Drop for Turn {
 /// Run work (a write) in a worker thread, after the writes asked before;
 /// done gets its result on this thread: at once when it is there within
 /// patience, else from the main loop
-pub fn file_save_in_worker<T: Send + 'static>(patience: Duration, work: impl FnOnce() -> T + Send + 'static,
-                                              done: impl FnOnce(T) + 'static) {
+pub fn file_save_in_worker<T: Send + 'static>(
+    patience: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(T) + 'static,
+) {
     let slot = Arc::new((Mutex::new(None), Condvar::new()));
     let done = Rc::new(RefCell::new(Some(done)));
     let turn = Turn::take();
     let (filled, later, late) = (slot.clone(), slot.clone(), done.clone());
-    crate::mainloop::run_in_thread(move || {
-        turn.wait();
-        let result = work();
-        drop(turn);
-        *filled.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
-        filled.1.notify_all();
-    }, move |()| {
-        let result = later.0.lock().unwrap_or_else(PoisonError::into_inner).take();
-        let done = late.borrow_mut().take();
-        if let Some((done, result)) = done.zip(result) {
-            done(result);
-        }
-    });
+    crate::mainloop::run_in_thread(
+        move || {
+            turn.wait();
+            let result = work();
+            drop(turn);
+            *filled.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+            filled.1.notify_all();
+        },
+        move |()| {
+            let result = later.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let done = late.borrow_mut().take();
+            if let Some((done, result)) = done.zip(result) {
+                done(result);
+            }
+        },
+    );
     if patience.is_zero() {
         return;
     }
     let slot_now = slot.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let result = slot.1.wait_timeout_while(slot_now, patience, |r| r.is_none())
+    let result = slot
+        .1
+        .wait_timeout_while(slot_now, patience, |r| r.is_none())
         .map_or_else(|e| e.into_inner().0.take(), |(mut r, _)| r.take());
     if let Some(result) = result {
         let done = done.borrow_mut().take();
@@ -99,7 +107,8 @@ fn resolve_links(path: &[u8]) -> PathBuf {
     let mut current = glib::path_from_bytes(path);
     for _ in 0..32 {
         let Ok(target) = std::fs::read_link(&current) else { break };
-        current = if target.is_absolute() { target } else { current.parent().map_or(target.clone(), |d| d.join(&target)) };
+        current =
+            if target.is_absolute() { target } else { current.parent().map_or(target.clone(), |d| d.join(&target)) };
     }
     current
 }
@@ -157,8 +166,12 @@ pub fn file_save_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error>
 }
 
 /// file_save_text() in a worker thread (file_save_in_worker())
-pub fn file_save_text_soon(path: Vec<u8>, text: Vec<u8>, patience: Duration,
-                           done: impl FnOnce(Result<(), gtk4::glib::Error>) + 'static) {
+pub fn file_save_text_soon(
+    path: Vec<u8>,
+    text: Vec<u8>,
+    patience: Duration,
+    done: impl FnOnce(Result<(), gtk4::glib::Error>) + 'static,
+) {
     file_save_in_worker(patience, move || write_text(&path, &text), done);
 }
 

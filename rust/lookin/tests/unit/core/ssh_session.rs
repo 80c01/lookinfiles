@@ -334,7 +334,8 @@ fn transport() {
 const NO: Option<&gio::Cancellable> = None;
 
 fn sh(script: &str) -> gio::Subprocess {
-    let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    let flags =
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     gio::Subprocess::newv(&["sh".as_ref(), "-c".as_ref(), script.as_ref()], flags).unwrap()
 }
 

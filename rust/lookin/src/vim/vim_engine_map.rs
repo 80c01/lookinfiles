@@ -15,7 +15,12 @@ const MAX_STEPS: usize = 1000;
 /// The mode of the mappings for the next key (None: the key is an argument,
 /// as after f or Ctrl-R)
 fn map_mode(e: &VimEngine) -> Option<u8> {
-    if confirm_pending(e) || e.mode.get() == MODE_CMDLINE || e.ins_ctrl_r.get() || e.ins_ctrl_x.get() || e.ins_ctrl_v.get() {
+    if confirm_pending(e)
+        || e.mode.get() == MODE_CMDLINE
+        || e.ins_ctrl_r.get()
+        || e.ins_ctrl_x.get()
+        || e.ins_ctrl_v.get()
+    {
         return None;
     }
     if is_insert(e.mode.get()) {
@@ -186,11 +191,15 @@ fn let_leader(e: &VimEngine, line: &[u8]) -> bool {
     let Some(rest) = line.strip_prefix(b"let ") else { return false };
     let rest = rest.trim_ascii_start();
     let rest = rest.strip_prefix(b"g:").unwrap_or(rest);
-    let Some(value) = rest.strip_prefix(b"mapleader").or_else(|| rest.strip_prefix(b"maplocalleader")) else { return false };
+    let Some(value) = rest.strip_prefix(b"mapleader").or_else(|| rest.strip_prefix(b"maplocalleader")) else {
+        return false;
+    };
     let Some(value) = value.trim_ascii_start().strip_prefix(b"=") else { return false };
     let value = value.trim_ascii();
     let text = match value {
-        [b'"', inner @ .., b'"'] => String::from_utf8_lossy(inner).replace("\\<", "<").replace("\\\\", "\\").into_bytes(),
+        [b'"', inner @ .., b'"'] => {
+            String::from_utf8_lossy(inner).replace("\\<", "<").replace("\\\\", "\\").into_bytes()
+        }
         [b'\'', inner @ .., b'\''] => inner.to_vec(),
         _ => return false,
     };

@@ -4,8 +4,8 @@
 //! was left, recent folders and files saved in recent.ini. HOME and the XDG
 //! directories point to a temporary directory.
 
-use lookin::core::app_types::App;
 use crate::support::Suite;
+use lookin::core::app_types::App;
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
 use lookin::workspace::session_store::{recent_default_path, recent_list_load};
@@ -15,12 +15,7 @@ use std::path::PathBuf;
 pub const SUITE: Suite = Suite {
     name: "nav_history",
     display: false,
-    cases: &[
-        ("back_forward", back_forward),
-        ("shown", shown),
-        ("selection", selection),
-        ("recent", recent),
-    ],
+    cases: &[("back_forward", back_forward), ("shown", shown), ("selection", selection), ("recent", recent)],
     init: Some(init),
     fini: Some(fini),
 };
@@ -104,7 +99,11 @@ fn joined(list: Vec<Vec<u8>>) -> String {
         .iter()
         .map(|p| {
             let s = std::str::from_utf8(p).unwrap();
-            if s.len() > n { s[n..].to_owned() } else { s.to_owned() }
+            if s.len() > n {
+                s[n..].to_owned()
+            } else {
+                s.to_owned()
+            }
         })
         .collect();
     parts.join(" ")

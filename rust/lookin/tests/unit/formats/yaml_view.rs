@@ -33,7 +33,14 @@ fn new_info() -> YamlViewInfo {
     YamlViewInfo::default()
 }
 
-fn append(doc: &mut Doc, yaml: &[u8], cut: bool, fold: Option<&PreviewFold>, info: Option<&mut YamlViewInfo>, error: Option<&mut Option<String>>) -> bool {
+fn append(
+    doc: &mut Doc,
+    yaml: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    info: Option<&mut YamlViewInfo>,
+    error: Option<&mut Option<String>>,
+) -> bool {
     match yaml_view_append(&mut doc.writer(), yaml, cut, fold) {
         Ok(i) => {
             if let Some(info) = info {
@@ -176,7 +183,8 @@ fn documents_and_sequences() {
     assert_eq!(doc.styled(PREVIEW_STYLE_KEYWORD), "%YAML 1.2|---|---|...");
 
     // Ansible style: a root sequence; - - nested; a value on the next line
-    let play = view("- hosts: all\n  tasks:\n  - name:\n      install it\n  - - a\n    - b\n", false, None, Some(&mut info));
+    let play =
+        view("- hosts: all\n  tasks:\n  - name:\n      install it\n  - - a\n    - b\n", false, None, Some(&mut info));
     assert_eq!(info.root, b's');
     assert_eq!(info.n_root, 1);
     assert_eq!(play.path_of("install"), Some("[0].tasks[0].name"));
@@ -186,8 +194,17 @@ fn documents_and_sequences() {
 
 fn errors() {
     const BAD: &[&str] = &[
-        "", "\n  \n", "a:\n\tb: 1\n", "a: 1\n  b: 2\n", "a:\n  b: 1\n c: 2\n", "a: 1\nplain line\n",
-        "? complex\n: key\n", "a: \"open\n", "a: [1, 2\n", "a: 'x' trailing\n", "- a\nb: 1\n",
+        "",
+        "\n  \n",
+        "a:\n\tb: 1\n",
+        "a: 1\n  b: 2\n",
+        "a:\n  b: 1\n c: 2\n",
+        "a: 1\nplain line\n",
+        "? complex\n: key\n",
+        "a: \"open\n",
+        "a: [1, 2\n",
+        "a: 'x' trailing\n",
+        "- a\nb: 1\n",
     ];
     for bad in BAD {
         let mut doc = Doc::new();
@@ -238,7 +255,14 @@ fn auto_level() {
 
 type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
 
-fn build_with(f: BuildFn, doc: &mut Doc, text: &[u8], cut: bool, note: Option<&str>, error: Option<&mut Option<String>>) -> bool {
+fn build_with(
+    f: BuildFn,
+    doc: &mut Doc,
+    text: &[u8],
+    cut: bool,
+    note: Option<&str>,
+    error: Option<&mut Option<String>>,
+) -> bool {
     match f(&mut doc.writer(), text, cut, None, note.map(str::as_bytes)) {
         Ok(()) => true,
         Err(m) => {

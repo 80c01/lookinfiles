@@ -5,12 +5,12 @@
 //! timer, and the hooks saying no. The pointer is the handle's motion
 //! controller called as GTK would. Needs a display: skipped without one.
 
-use crate::support::app::{spin};
+use crate::support::app::spin;
+use crate::support::display::no_display;
 use crate::support::gui::{child, children, click, controllers, emit, tooltip, visible, window};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::Suite;
 use lookin::widgets::split_menu::*;
 use lookin::widgets::split_ratio::{SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START};
 use std::cell::{Cell, RefCell};
@@ -230,7 +230,7 @@ fn reset() {
     w.h.fit.set(-1);
     w.menu.reset(w.paned.upcast_ref());
     assert!((position(&w) - max_position(&w) / 2).abs() <= 1); // then a half
-    // An end side that may not shrink: a half of the room with it
+                                                               // An end side that may not shrink: a half of the room with it
     let end = w.paned.end_child().unwrap();
     end.set_size_request(100, -1);
     w.paned.set_shrink_end_child(false);

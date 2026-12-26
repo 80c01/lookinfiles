@@ -14,7 +14,7 @@
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_slots::Slot;
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{adopt, set_paned_frac_data};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
@@ -387,7 +387,10 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
             }
         }
     } else if is_paned_of(&app.right_paned, paned) {
-        let (shown, vertical) = ((ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(), ws.right_orient.get() == VERTICAL);
+        let (shown, vertical) = (
+            (ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(),
+            ws.right_orient.get() == VERTICAL,
+        );
         if shown {
             let (len, pos) = length_and_position(paned, vertical);
             if len > 40 && (exact || (pos > 0 && pos < len)) {

@@ -17,12 +17,14 @@
 use crate::support::app::{app_new, keep, new_notebook, notebook, spin};
 use crate::support::display::no_display;
 use crate::support::editor::{is_tab, list_push, list_remove, list_set};
-use crate::support::gui::{controllers, focus, first, is, parent, to, visible, window};
+use crate::support::gui::{controllers, first, focus, is, parent, to, visible, window};
 use crate::support::{setenv, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{glib, graphene, Button, GestureDrag, Label, Notebook, Orientation, Paned, TextView, Widget, Window};
-use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout_release, APP_EVENT_CHROME_CHANGED,
-                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use lookin::core::app_events::{
+    app_events_subscribe, app_layout_held, app_layout_release, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
+    APP_EVENT_LAYOUT_REBUILT,
+};
 use lookin::core::app_slots::Slot;
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
@@ -58,8 +60,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaneZone (widgets/pane_geometry.rs)
-use lookin::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
-                                     PANE_ZONE_TOP};
+use lookin::widgets::pane_geometry::{
+    PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP,
+};
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
@@ -328,7 +331,7 @@ fn page_data() {
     assert_eq!(page_layout_key(p), Some(c"problems"));
     #[cfg(have_vte)]
     assert!(page_is_movable(&crate::support::vte_terminal::terminal_new())); // a terminal always moves
-    // The notebook of a page: not of a widget inside one
+                                                                             // The notebook of a page: not of a widget inside one
     let nb = Notebook::new();
     let page = gtk4::Box::new(Orientation::Vertical, 0);
     let inner = label_new("inner");
@@ -460,7 +463,7 @@ fn split() {
         assert_eq!(orientation(&paned), orient);
         let p = to::<Paned>(&paned);
         let (first, second) = if new_first { (&made, &nb) } else { (&nb, &made) };
-            assert!(start_child(&paned) == *first && end_child(&paned) == *second);
+        assert!(start_child(&paned) == *first && end_child(&paned) == *second);
         assert!(p.resizes_start_child() && p.resizes_end_child());
         assert!(p.shrinks_start_child() && p.shrinks_end_child());
         // the paned took nb's place
@@ -526,7 +529,7 @@ fn cleanup() {
     assert!(first(slot(&app.editor_box)) == c);
     assert!(c.next_sibling().is_none());
     assert!(panel_nb(app) == c); // not the one removed
-    // The focus in the notebook removed: none after
+                                 // The focus in the notebook removed: none after
     let x = tab_new(app, "x", &c);
     spin(20);
     slot(&x.view).grab_focus();
@@ -601,9 +604,12 @@ fn visibility() {
     assert!(!visible(slot(&app.editor_paned))); // neither preview nor panel
     assert_log("chrome;rebuilt;");
     // Not while a workspace switches; not when another panel shows
-    let cases: [(bool, bool, bool, bool); 4] =
-        [(true, false, false, false), (false, true, false, false), (false, false, true, false),
-         (false, false, false, true)];
+    let cases: [(bool, bool, bool, bool); 4] = [
+        (true, false, false, false),
+        (false, true, false, false),
+        (false, false, true, false),
+        (false, false, false, true),
+    ];
     for (switching, viewer, terms, left) in cases {
         slot(&app.left_vbox).set_visible(left);
         app.workspaces[0].files_vis.set(false);
@@ -841,7 +847,7 @@ fn directions() {
     assert!(neighbor_notebook(app, &a, EDITOR_MOVE_UP).is_none());
     assert!(neighbor_notebook(app, &a, EDITOR_MOVE_DOWN).is_none());
     assert!(neighbor_notebook(app, &notebook(app), EDITOR_MOVE_RIGHT).as_ref() == Some(&a)); // from outside
-    // Up and down: splits of b, the neighbours above and below
+                                                                                             // Up and down: splits of b, the neighbours above and below
     let v = tab_new(app, "v", &b);
     editor_move_tab_direction(app, Some(&v), EDITOR_MOVE_UP);
     let c = nb_of(&v);
@@ -929,7 +935,7 @@ fn pages() {
     log_clear();
     add_like(app, &page_new("h"), "h");
     assert_eq!(log_now(), "chrome;rebuilt;"); // the preview shown already
-    // No editor box: nothing
+                                              // No editor box: nothing
     let bx = slot(&app.editor_box);
     app.editor_box.clear();
     let none = page_new("none");
@@ -989,7 +995,7 @@ fn other_pages() {
     assert_ne!(editor_has_dockable_tabs(app), 0);
     list_set(&app.editors, std::slice::from_ref(&t));
     page_set_movable(&slot(&t.container)); // still a tab: never taken
-    // To the panel: the pages but the tabs; the preview on its first page
+                                           // To the panel: the pages but the tabs; the preview on its first page
     set_current(&notebook(app), 2);
     editor_move_other_pages(app, 1);
     let nb = panel_nb(app);

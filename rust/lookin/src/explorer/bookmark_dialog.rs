@@ -161,19 +161,29 @@ fn run_modal(dlg: &AppDialog, required: Option<&gtk4::Entry>, focus: Option<&gtk
     let main_loop = glib::MainLoop::new(None, false);
     let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
     let required = required.map(|e| e.downgrade());
-    let id = dlg.connect_response(glib::clone!(#[strong] main_loop, #[strong] response, move |_, r| {
-        if r == APP_RESPONSE_OK {
-            if let Some(e) = required.as_ref().and_then(|w| w.upgrade()).filter(|e| e.text().bytes().all(|c| c.is_ascii_whitespace())) {
-                e.add_css_class("error");
-                e.grab_focus();
-                return; // keep the dialog open
+    let id = dlg.connect_response(glib::clone!(
+        #[strong]
+        main_loop,
+        #[strong]
+        response,
+        move |_, r| {
+            if r == APP_RESPONSE_OK {
+                if let Some(e) = required
+                    .as_ref()
+                    .and_then(|w| w.upgrade())
+                    .filter(|e| e.text().bytes().all(|c| c.is_ascii_whitespace()))
+                {
+                    e.add_css_class("error");
+                    e.grab_focus();
+                    return; // keep the dialog open
+                }
+            }
+            response.set(r);
+            if main_loop.is_running() {
+                main_loop.quit();
             }
         }
-        response.set(r);
-        if main_loop.is_running() {
-            main_loop.quit();
-        }
-    }));
+    ));
     dlg.present();
     if let Some(f) = focus {
         f.grab_focus();
@@ -261,8 +271,8 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (c_int, Opti
     let mut target_entry = None;
     let mut picker = None;
     // A saved workspace or search keeps its target: only its name and folder change
-    let fixed_target = !is_folder
-        && spec.target.is_some_and(|t| session_target_id(t).is_some() || deep_search_target_id(t).is_some());
+    let fixed_target =
+        !is_folder && spec.target.is_some_and(|t| session_target_id(t).is_some() || deep_search_target_id(t).is_some());
     if is_folder {
         bx.append(&field_label(&tr_text("Icon")));
         let p = icon_picker::new(&NOTEBOOK_ICONS, spec.icon, None);
@@ -288,11 +298,15 @@ pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (c_int, Opti
             let cur_btn = gtk4::Button::with_label(&tr_text("Current Directory"));
             cur_btn.set_tooltip_text(base_dir_shown(app).as_deref());
             let dir = base_dir(app);
-            cur_btn.connect_clicked(glib::clone!(#[weak] entry, move |_| {
-                if let Some(dir) = &dir {
-                    entry.set_text(&text(&bookmark_display_location(Some(dir))));
+            cur_btn.connect_clicked(glib::clone!(
+                #[weak]
+                entry,
+                move |_| {
+                    if let Some(dir) = &dir {
+                        entry.set_text(&text(&bookmark_display_location(Some(dir))));
+                    }
                 }
-            }));
+            ));
             row.append(&cur_btn);
         }
         bx.append(&row);

@@ -152,8 +152,11 @@ pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
     }
     let Some(group) = local_row.append_container(WSL, "WSL", "WSL", "") else { return };
     group.set_glyph("computer");
-    group.set_badge(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(),
-                            distros.len()));
+    group.set_badge(format!(
+        "<span foreground=\"{}\">{}</span>",
+        palette_color(PAL_FG_FAINT as c_int).as_str(),
+        distros.len()
+    ));
     for d in &distros {
         append_distro_row(&group, d);
     }

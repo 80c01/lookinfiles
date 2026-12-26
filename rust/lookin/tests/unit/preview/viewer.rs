@@ -18,17 +18,19 @@ use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
 use gtk4::{Label, Notebook, Orientation, ScrolledWindow, TextBuffer, TextView, Window, WrapMode};
-use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED,
-                               APP_EVENT_STATUS_CHANGED};
+use lookin::core::app_events::{
+    app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED,
+};
 use lookin::core::app_types::{App, PREVIEW_BYTES, PREVIEW_THRESHOLD};
 use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::fs_watch::watch_file;
 use lookin::explorer::tree_nav::tree_nav_tree;
-use lookin::preview::preview_state::{self, preview_state_free, preview_state_kind, preview_state_page, preview_state_pages,
-                                     preview_state_raw, preview_state_set_from_editor, preview_state_set_raw,
-                                     preview_state_set_zoom, preview_state_zoom};
+use lookin::preview::preview_state::{
+    self, preview_state_free, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
+    preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom, preview_state_zoom,
+};
 use lookin::preview::viewer::*;
 use lookin::preview::viewer_text::load_file_content;
 use lookin::widgets::color_column;
@@ -264,7 +266,7 @@ fn files() {
     let bigbin = make(&w, "big.bin", &bigbin_data);
     load(&w, &bigbin);
     assert!(text_of(&w).contains("Showing the first 65.5")); // then a no-break space, "kB"
-    // Missing
+                                                             // Missing
     let missing = format!("{}/missing.txt", w.dir);
     load(&w, &missing);
     assert_text(&w, "[ Cannot read: missing.txt ]");
@@ -276,8 +278,7 @@ fn files() {
         i += 1;
     }
     let bp = make(&w, "big.txt", big.as_bytes());
-    let size =
-        format!("[ PREVIEW ] big.txt ({} bytes total)\nLarge file: {} bytes shown, ", big.len(), PREVIEW_BYTES);
+    let size = format!("[ PREVIEW ] big.txt ({} bytes total)\nLarge file: {} bytes shown, ", big.len(), PREVIEW_BYTES);
     load(&w, &bp);
     let t = text_of(&w);
     assert!(t.starts_with(&size), "{:?}", &t[..t.len().min(200)]);
@@ -401,7 +402,7 @@ fn keys() {
     viewer_goto(w.app, 1);
     wait_for(Duration::from_secs(3), || value() <= 20.0);
     assert!(value() <= 20.0); // its first line in view (under the padding)
-    // End: the last line; Home: the first
+                              // End: the last line; Home: the first
     assert!(key(&w, gd::GDK_KEY_End, 0));
     wait_for(Duration::from_secs(3), || value() >= upper() / 2.0);
     assert!(value() >= upper() / 2.0);

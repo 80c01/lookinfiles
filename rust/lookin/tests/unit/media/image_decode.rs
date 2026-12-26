@@ -90,8 +90,13 @@ fn size(raw: bool, zoom: f64, box_w: c_int, box_h: c_int) -> ImageDecodeSize {
     ImageDecodeSize { render_raw: raw, zoom, box_w, box_h }
 }
 
-fn start(path: &std::path::Path, name: &str, size: &ImageDecodeSize, cancellable: Option<&gtk4::gio::Cancellable>,
-         rq: &mut Request) {
+fn start(
+    path: &std::path::Path,
+    name: &str,
+    size: &ImageDecodeSize,
+    cancellable: Option<&gtk4::gio::Cancellable>,
+    rq: &mut Request,
+) {
     let guard = Destroyed(rq.0.clone());
     image_decode_async(path.to_str().unwrap().as_bytes(), name.as_bytes(), size, cancellable, move |d| {
         let mut s = guard.0.borrow_mut();
@@ -287,8 +292,10 @@ fn errors() {
     let path = write_file("x.avif", &avif);
     let mut rq = Request::new();
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    assert_eq!(rq.got().error_msg.as_deref(),
-               Some("[ x.avif: no image loader for AVIF is installed (package libavif-gdk-pixbuf) ]"));
+    assert_eq!(
+        rq.got().error_msg.as_deref(),
+        Some("[ x.avif: no image loader for AVIF is installed (package libavif-gdk-pixbuf) ]")
+    );
     assert!(rq.got().texture.is_none());
     rq.clear();
     let path = write_file("t.png", b"plain text");

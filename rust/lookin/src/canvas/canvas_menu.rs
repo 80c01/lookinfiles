@@ -61,12 +61,16 @@ fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
     // Where the menu was opened, in page coordinates
     let (mx, my) = (x as c_int, y as c_int);
     let weak = p.this.clone();
-    paste.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        popover.popdown();
-        if let Some(p) = weak.upgrade().filter(|p| !p.closed.get()) {
-            canvas_clip_paste_at(&p, mx, my);
+    paste.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            if let Some(p) = weak.upgrade().filter(|p| !p.closed.get()) {
+                canvas_clip_paste_at(&p, mx, my);
+            }
         }
-    }));
+    ));
     box_.append(&paste);
     popover.set_child(Some(&box_));
     popover.popup();

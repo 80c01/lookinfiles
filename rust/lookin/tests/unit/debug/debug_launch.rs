@@ -2,8 +2,8 @@
 //! debugpy), the launch arguments of each adapter, the programs of a
 //! project, a virtual environment's debugpy and the Python chosen.
 
-use lookin::debug::debug_launch::*;
 use crate::support::{tmp_dir, Suite};
+use lookin::debug::debug_launch::*;
 use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -32,7 +32,10 @@ fn set_installed(programs: Option<&'static [&'static str]>) {
 
 fn fake_find(program: &[u8]) -> Option<Vec<u8>> {
     let program = std::str::from_utf8(program).unwrap();
-    INSTALLED.with(|i| i.get()).is_some_and(|l| l.contains(&program)).then(|| format!("/usr/bin/{program}").into_bytes())
+    INSTALLED
+        .with(|i| i.get())
+        .is_some_and(|l| l.contains(&program))
+        .then(|| format!("/usr/bin/{program}").into_bytes())
 }
 
 fn kind() {
@@ -208,8 +211,13 @@ fn venv() {
 
 fn python_of(chosen: Option<&str>, root: &Path, src: &Path, choices: Option<&Path>) -> Option<String> {
     let b = |p: &Path| p.to_str().unwrap().as_bytes().to_vec();
-    let found = debug_launch_python(chosen.map(str::as_bytes), Some(&b(root)), Some(&b(src)), choices.map(b).as_deref(),
-                                    &fake_find);
+    let found = debug_launch_python(
+        chosen.map(str::as_bytes),
+        Some(&b(root)),
+        Some(&b(src)),
+        choices.map(b).as_deref(),
+        &fake_find,
+    );
     found.map(|p| String::from_utf8(p).unwrap())
 }
 
@@ -232,7 +240,7 @@ fn python() {
     put(&python, b"#!", 0o755, 1000);
     assert_eq!(python_of(Some(""), &root, &src, None).as_deref(), Some(python_s));
     assert_eq!(python_of(Some(".venv"), &root, &src, None).as_deref(), Some(python_s)); // its folder, relative
-    // The Python chosen for the notebooks of the folder
+                                                                                        // The Python chosen for the notebooks of the folder
     let choices = root.join("jupyter.ini");
     let ini = format!("[{}]\npython=/opt/other/python\n", root.display());
     put(&choices, ini.as_bytes(), 0o644, 1000);

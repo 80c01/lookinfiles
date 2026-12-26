@@ -3,7 +3,9 @@
 use crate::support::preview_doc::{fold_id, DocRead};
 use crate::support::Suite;
 use lookin::formats::xml_view::{xml_view_append, xml_view_build, xml_view_build_tree, XmlViewInfo};
-use lookin::preview::preview_doc::{DocWriter, OwnedDoc, OwnedFold, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1};
+use lookin::preview::preview_doc::{
+    DocWriter, OwnedDoc, OwnedFold, PreviewFold, STYLE_COMMENT, STYLE_KEY, STYLE_OUTLINE1,
+};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -32,7 +34,14 @@ fn new_info() -> XmlViewInfo {
     XmlViewInfo::default()
 }
 
-fn append(doc: &mut OwnedDoc, xml: &[u8], cut: bool, fold: Option<&PreviewFold>, info: Option<&mut XmlViewInfo>, error: Option<&mut Option<String>>) -> bool {
+fn append(
+    doc: &mut OwnedDoc,
+    xml: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    info: Option<&mut XmlViewInfo>,
+    error: Option<&mut Option<String>>,
+) -> bool {
     match xml_view_append(&mut doc.writer(), xml, cut, fold) {
         Ok(i) => {
             if let Some(info) = info {
@@ -126,8 +135,19 @@ fn styles() {
 
 fn errors() {
     const BAD: &[&str] = &[
-        "", "plain text", "<a>", "<a></b>", "</a>", "<a b></a>", "<a b=1></a>", "<a b=\"1\"c=\"2\"/>",
-        "<a>x</a> trailing", "<a><!-- open</a>", "<![CDATA[x]]>", "<a>1 < 2</a>", "<!-- only a comment -->",
+        "",
+        "plain text",
+        "<a>",
+        "<a></b>",
+        "</a>",
+        "<a b></a>",
+        "<a b=1></a>",
+        "<a b=\"1\"c=\"2\"/>",
+        "<a>x</a> trailing",
+        "<a><!-- open</a>",
+        "<![CDATA[x]]>",
+        "<a>1 < 2</a>",
+        "<!-- only a comment -->",
     ];
     for bad in BAD {
         let mut doc = OwnedDoc::new();
@@ -225,7 +245,14 @@ fn auto_level() {
 
 type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
 
-fn build_with(f: BuildFn, doc: &mut OwnedDoc, text: &[u8], cut: bool, note: Option<&str>, error: Option<&mut Option<String>>) -> bool {
+fn build_with(
+    f: BuildFn,
+    doc: &mut OwnedDoc,
+    text: &[u8],
+    cut: bool,
+    note: Option<&str>,
+    error: Option<&mut Option<String>>,
+) -> bool {
     match f(&mut doc.writer(), text, cut, None, note.map(str::as_bytes)) {
         Ok(()) => true,
         Err(m) => {

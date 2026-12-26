@@ -85,7 +85,14 @@ fn clear_grid(grid: &gtk4::Grid) {
 }
 
 /// A label in grid at col, row; selectable values can be copied
-fn cell(grid: &gtk4::Grid, text: &str, css_class: Option<&str>, col: c_int, row: c_int, selectable: bool) -> gtk4::Label {
+fn cell(
+    grid: &gtk4::Grid,
+    text: &str,
+    css_class: Option<&str>,
+    col: c_int,
+    row: c_int,
+    selectable: bool,
+) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.set_xalign(0.0);
     label.set_selectable(selectable);
@@ -186,7 +193,8 @@ fn show_branches(v: &Inner, info: Option<&GitRepoInfo>) {
     for (i, b) in branches.iter().enumerate() {
         let row = i as c_int;
         let head = b.is_head;
-        let name = cell(grid, &lossy(&b.name), Some(if head { "git-repo-head" } else { "git-repo-value" }), 0, row, true);
+        let name =
+            cell(grid, &lossy(&b.name), Some(if head { "git-repo-head" } else { "git-repo-value" }), 0, row, true);
         if head {
             name.set_tooltip_text(Some(&tr_text("Checked out")));
         }
@@ -202,11 +210,22 @@ fn show_branches(v: &Inner, info: Option<&GitRepoInfo>) {
         } else {
             let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             if b.ahead > 0 {
-                count_label(&bx, "↑", b.ahead, "git-repo-ahead", ntr("%u commit to push", "%u commits to push", b.ahead as u64));
+                count_label(
+                    &bx,
+                    "↑",
+                    b.ahead,
+                    "git-repo-ahead",
+                    ntr("%u commit to push", "%u commits to push", b.ahead as u64),
+                );
             }
             if b.behind > 0 {
-                count_label(&bx, "↓", b.behind, "git-repo-behind",
-                            ntr("%u commit to pull", "%u commits to pull", b.behind as u64));
+                count_label(
+                    &bx,
+                    "↓",
+                    b.behind,
+                    "git-repo-behind",
+                    ntr("%u commit to pull", "%u commits to pull", b.behind as u64),
+                );
             }
             grid.attach(&bx, 2, row, 1, 1);
         }
@@ -372,7 +391,8 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     let edit_repo = icon_button(c"document-edit", Some(tr("Open .git/config in an Editor Tab").as_c_str()));
     icon_button_content(&edit_repo, c"document-edit", Some(tr("Edit .git/config").as_c_str()));
     bar.append(&edit_repo);
-    let edit_global = icon_button(c"document-edit", Some(tr("Open the Global Config File in an Editor Tab").as_c_str()));
+    let edit_global =
+        icon_button(c"document-edit", Some(tr("Open the Global Config File in an Editor Tab").as_c_str()));
     icon_button_content(&edit_global, c"document-edit", Some(tr("Edit Global Config").as_c_str()));
     bar.append(&edit_global);
     bx.append(&bar);
@@ -385,8 +405,18 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     scroll.set_child(Some(&bx));
     focus_route::mark_focus(&scroll);
 
-    let v = Rc::new(Inner { app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
-                            state: RefCell::new(State::default()) });
+    let v = Rc::new(Inner {
+        app,
+        widget: scroll,
+        status,
+        identity,
+        remotes,
+        branches,
+        config,
+        filter,
+        edit_global,
+        state: RefCell::new(State::default()),
+    });
     let weak = Rc::downgrade(&v);
     v.filter.connect_search_changed(move |_| {
         if let Some(v) = weak.upgrade() {

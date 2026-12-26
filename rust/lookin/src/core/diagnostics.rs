@@ -38,7 +38,16 @@ struct Packages {
 }
 
 #[allow(clippy::too_many_arguments)]
-const fn pk(key: &'static str, apt: Option<&'static str>, dnf: Option<&'static str>, pacman: Option<&'static str>, zypper: Option<&'static str>, apk: Option<&'static str>, brew: Option<&'static str>, any: Option<&'static str>) -> Packages {
+const fn pk(
+    key: &'static str,
+    apt: Option<&'static str>,
+    dnf: Option<&'static str>,
+    pacman: Option<&'static str>,
+    zypper: Option<&'static str>,
+    apk: Option<&'static str>,
+    brew: Option<&'static str>,
+    any: Option<&'static str>,
+) -> Packages {
     Packages { key, apt, dnf, pacman, zypper, apk, brew, any }
 }
 
@@ -51,24 +60,105 @@ const fn s(v: &'static str) -> Option<&'static str> {
 static PACKAGES: &[Packages] = &[
     // Built-in libraries: the development packages the build looks for
     pk("vte", s("libvte-2.91-gtk4-dev"), s("vte291-gtk4-devel"), s("vte4"), N, N, N, N),
-    pk("gtksourceview", s("libgtksourceview-5-dev"), s("gtksourceview5-devel"), s("gtksourceview5"), s("gtksourceview5-devel"), s("gtksourceview5-dev"), s("gtksourceview5"), N),
-    pk("poppler", s("libpoppler-glib-dev"), s("poppler-glib-devel"), s("poppler-glib"), N, s("poppler-dev"), s("poppler"), N),
-    pk("sqlite", s("libsqlite3-dev"), s("sqlite-devel"), s("sqlite"), s("sqlite3-devel"), s("sqlite-dev"), s("sqlite"), N),
-    pk("libarchive", s("libarchive-dev"), s("libarchive-devel"), s("libarchive"), s("libarchive-devel"), s("libarchive-dev"), s("libarchive"), N),
+    pk(
+        "gtksourceview",
+        s("libgtksourceview-5-dev"),
+        s("gtksourceview5-devel"),
+        s("gtksourceview5"),
+        s("gtksourceview5-devel"),
+        s("gtksourceview5-dev"),
+        s("gtksourceview5"),
+        N,
+    ),
+    pk(
+        "poppler",
+        s("libpoppler-glib-dev"),
+        s("poppler-glib-devel"),
+        s("poppler-glib"),
+        N,
+        s("poppler-dev"),
+        s("poppler"),
+        N,
+    ),
+    pk(
+        "sqlite",
+        s("libsqlite3-dev"),
+        s("sqlite-devel"),
+        s("sqlite"),
+        s("sqlite3-devel"),
+        s("sqlite-dev"),
+        s("sqlite"),
+        N,
+    ),
+    pk(
+        "libarchive",
+        s("libarchive-dev"),
+        s("libarchive-devel"),
+        s("libarchive"),
+        s("libarchive-devel"),
+        s("libarchive-dev"),
+        s("libarchive"),
+        N,
+    ),
     pk("zstd", s("libzstd-dev"), s("libzstd-devel"), s("zstd"), s("libzstd-devel"), s("zstd-dev"), s("zstd"), N),
-    pk("libjpeg", s("libjpeg-dev"), s("libjpeg-turbo-devel"), s("libjpeg-turbo"), s("libjpeg8-devel"), s("libjpeg-turbo-dev"), s("jpeg-turbo"), N),
+    pk(
+        "libjpeg",
+        s("libjpeg-dev"),
+        s("libjpeg-turbo-devel"),
+        s("libjpeg-turbo"),
+        s("libjpeg8-devel"),
+        s("libjpeg-turbo-dev"),
+        s("jpeg-turbo"),
+        N,
+    ),
     pk("webp", s("libwebp-dev"), s("libwebp-devel"), s("libwebp"), s("libwebp-devel"), s("libwebp-dev"), s("webp"), N),
     pk("webkit", s("libwebkitgtk-6.0-dev"), s("webkitgtk6.0-devel"), s("webkitgtk-6.0"), N, N, N, N),
-    pk("gstreamer", s("libgstreamer-plugins-base1.0-dev"), s("gstreamer1-plugins-base-devel"), s("gst-plugins-base-libs"), s("gstreamer-plugins-base-devel"), s("gst-plugins-base-dev"), s("gst-plugins-base"), N),
+    pk(
+        "gstreamer",
+        s("libgstreamer-plugins-base1.0-dev"),
+        s("gstreamer1-plugins-base-devel"),
+        s("gst-plugins-base-libs"),
+        s("gstreamer-plugins-base-devel"),
+        s("gst-plugins-base-dev"),
+        s("gst-plugins-base"),
+        N,
+    ),
     pk("libssh", s("libssh-dev"), s("libssh-devel"), s("libssh"), s("libssh-devel"), s("libssh-dev"), s("libssh"), N),
     // Programs
     pk("ctags", s("universal-ctags"), s("ctags"), s("ctags"), s("ctags"), s("ctags"), s("universal-ctags"), N),
-    pk("latex", s("latexmk texlive-latex-recommended"), s("latexmk"), s("texlive-binextra texlive-latex"), s("texlive-latexmk"), s("texlive"), s("tectonic"), N),
-    pk("gs", s("ghostscript"), s("ghostscript"), s("ghostscript"), s("ghostscript"), s("ghostscript"), s("ghostscript"), N),
+    pk(
+        "latex",
+        s("latexmk texlive-latex-recommended"),
+        s("latexmk"),
+        s("texlive-binextra texlive-latex"),
+        s("texlive-latexmk"),
+        s("texlive"),
+        s("tectonic"),
+        N,
+    ),
+    pk(
+        "gs",
+        s("ghostscript"),
+        s("ghostscript"),
+        s("ghostscript"),
+        s("ghostscript"),
+        s("ghostscript"),
+        s("ghostscript"),
+        N,
+    ),
     pk("dvips", s("texlive-binaries"), s("texlive-dvips"), s("texlive-basic"), s("texlive-dvips"), s("texlive"), N, N),
     pk("ssh", s("openssh-client"), s("openssh-clients"), s("openssh"), s("openssh-clients"), s("openssh-client"), N, N),
     pk("python", s("python3"), s("python3"), s("python"), s("python3"), s("python3"), s("python"), N),
-    pk("jupyter", s("python3-ipykernel python3-jupyter-client"), s("python3-ipykernel"), s("python-ipykernel"), N, N, N, s("pip install jupyter_client ipykernel")),
+    pk(
+        "jupyter",
+        s("python3-ipykernel python3-jupyter-client"),
+        s("python3-ipykernel"),
+        s("python-ipykernel"),
+        N,
+        N,
+        N,
+        s("pip install jupyter_client ipykernel"),
+    ),
     pk("git", s("git"), s("git"), s("git"), s("git"), s("git"), s("git"), N),
     pk("find", s("findutils"), s("findutils"), s("findutils"), s("findutils"), s("findutils"), N, N),
     pk("grep", s("grep"), s("grep"), s("grep"), s("grep"), s("grep"), N, N),
@@ -76,7 +166,16 @@ static PACKAGES: &[Packages] = &[
     pk("c", s("build-essential"), s("gcc gcc-c++"), s("base-devel"), s("gcc gcc-c++"), s("build-base"), N, N),
     pk("make", s("make"), s("make"), s("make"), s("make"), s("make"), s("make"), N),
     pk("cmake", s("cmake"), s("cmake"), s("cmake"), s("cmake"), s("cmake"), s("cmake"), N),
-    pk("meson", s("meson ninja-build"), s("meson ninja-build"), s("meson ninja"), s("meson ninja"), s("meson"), s("meson"), N),
+    pk(
+        "meson",
+        s("meson ninja-build"),
+        s("meson ninja-build"),
+        s("meson ninja"),
+        s("meson ninja"),
+        s("meson"),
+        s("meson"),
+        N,
+    ),
     pk("rust", s("cargo"), s("cargo"), s("rust"), s("cargo"), s("cargo"), s("rust"), N),
     pk("go", s("golang-go"), s("golang"), s("go"), s("go"), s("go"), s("go"), N),
     pk("java", s("default-jdk"), s("java-latest-openjdk-devel"), s("jdk-openjdk"), N, N, s("openjdk"), N),
@@ -84,12 +183,48 @@ static PACKAGES: &[Packages] = &[
     pk("node", s("nodejs npm"), s("nodejs npm"), s("nodejs npm"), s("nodejs npm"), s("nodejs npm"), s("node"), N),
     // Language servers, by program
     pk("clangd", s("clangd"), s("clang-tools-extra"), s("clang"), N, s("clang-extra-tools"), s("llvm"), N),
-    pk("pylsp", s("python3-pylsp"), s("python3-lsp-server"), s("python-lsp-server"), N, N, N, s("pipx install python-lsp-server")),
+    pk(
+        "pylsp",
+        s("python3-pylsp"),
+        s("python3-lsp-server"),
+        s("python-lsp-server"),
+        N,
+        N,
+        N,
+        s("pipx install python-lsp-server"),
+    ),
     pk("pyright-langserver", N, N, s("pyright"), N, N, s("pyright"), s("npm install -g pyright")),
     pk("jedi-language-server", N, N, N, N, N, N, s("pipx install jedi-language-server")),
-    pk("typescript-language-server", N, N, s("typescript-language-server"), N, N, s("typescript-language-server"), s("npm install -g typescript-language-server typescript")),
-    pk("bash-language-server", N, N, s("bash-language-server"), N, N, s("bash-language-server"), s("npm install -g bash-language-server")),
-    pk("gopls", s("gopls"), s("golang-x-tools-gopls"), s("gopls"), N, N, s("gopls"), s("go install golang.org/x/tools/gopls@latest")),
+    pk(
+        "typescript-language-server",
+        N,
+        N,
+        s("typescript-language-server"),
+        N,
+        N,
+        s("typescript-language-server"),
+        s("npm install -g typescript-language-server typescript"),
+    ),
+    pk(
+        "bash-language-server",
+        N,
+        N,
+        s("bash-language-server"),
+        N,
+        N,
+        s("bash-language-server"),
+        s("npm install -g bash-language-server"),
+    ),
+    pk(
+        "gopls",
+        s("gopls"),
+        s("golang-x-tools-gopls"),
+        s("gopls"),
+        N,
+        N,
+        s("gopls"),
+        s("go install golang.org/x/tools/gopls@latest"),
+    ),
     pk("rust-analyzer", N, N, s("rust-analyzer"), N, N, s("rust-analyzer"), s("rustup component add rust-analyzer")),
     pk("lua-language-server", N, N, s("lua-language-server"), N, N, s("lua-language-server"), N),
     pk("solargraph", N, N, N, N, N, N, s("gem install solargraph")),
@@ -120,7 +255,14 @@ struct Check {
     version_arg: Option<&'static str>, // compilers: what prints their version
 }
 
-const fn ck(id: &'static str, section: c_int, feature: &'static CStr, programs: &'static [&'static str], place: u8, version_arg: Option<&'static str>) -> Check {
+const fn ck(
+    id: &'static str,
+    section: c_int,
+    feature: &'static CStr,
+    programs: &'static [&'static str],
+    place: u8,
+    version_arg: Option<&'static str>,
+) -> Check {
     Check { id, section, feature, programs, place, version_arg }
 }
 
@@ -136,7 +278,14 @@ static CHECKS: &[Check] = &[
     ck("webkit", SECTION_BUILT_IN, N_(c"Browser tabs"), &[], WHERE_LOCAL, None),
     ck("gstreamer", SECTION_BUILT_IN, N_(c"Audio and subtitle tracks of videos"), &[], WHERE_LOCAL, None),
     ck("libssh", SECTION_BUILT_IN, N_(c"Shared SSH connections (libssh)"), &[], WHERE_LOCAL, None),
-    ck("ctags", SECTION_PROGRAMS, N_(c"Code outline and Go to Definition without a language server"), &["ctags", "universal-ctags", "ctags-universal"], WHERE_LOCAL, None),
+    ck(
+        "ctags",
+        SECTION_PROGRAMS,
+        N_(c"Code outline and Go to Definition without a language server"),
+        &["ctags", "universal-ctags", "ctags-universal"],
+        WHERE_LOCAL,
+        None,
+    ),
     ck("latex", SECTION_PROGRAMS, N_(c"LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], WHERE_LOCAL, None),
     ck("gs", SECTION_PROGRAMS, N_(c"PostScript and EPS preview"), &["gs"], WHERE_LOCAL, None),
     ck("dvips", SECTION_PROGRAMS, N_(c"DVI preview"), &["dvips"], WHERE_LOCAL, None),
@@ -181,11 +330,23 @@ fn spawn_sync(argv: &[&[u8]], quiet: bool) -> Option<Spawned> {
     ptrs.push(null_mut());
     let (mut out, mut err, mut status) = (null_mut(), null_mut(), 0);
     let flags = if quiet { SPAWN_STDOUT_TO_DEV_NULL | SPAWN_STDERR_TO_DEV_NULL } else { 0 };
-    let (out_at, err_at) = if quiet { (null_mut(), null_mut()) } else { (std::ptr::addr_of_mut!(out), std::ptr::addr_of_mut!(err)) };
+    let (out_at, err_at) =
+        if quiet { (null_mut(), null_mut()) } else { (std::ptr::addr_of_mut!(out), std::ptr::addr_of_mut!(err)) };
     // SAFETY: a NULL-terminated argv of live C strings; the output and the
     // error, when asked for, are new strings handed over to take()
     unsafe {
-        let ok = gtk4::glib::ffi::g_spawn_sync(null(), ptrs.as_mut_ptr(), null_mut(), flags as _, None, null_mut(), out_at, err_at, &mut status, null_mut());
+        let ok = gtk4::glib::ffi::g_spawn_sync(
+            null(),
+            ptrs.as_mut_ptr(),
+            null_mut(),
+            flags as _,
+            None,
+            null_mut(),
+            out_at,
+            err_at,
+            &mut status,
+            null_mut(),
+        );
         let (out, err) = (glib::take(out.cast()), glib::take(err.cast()));
         (ok != 0).then(|| Spawned { out, err, success: g_spawn_check_wait_status(status, null_mut()) != 0 })
     }
@@ -236,7 +397,12 @@ fn first_word(line: &[u8]) -> Option<Vec<u8>> {
 
 /// The item "lsp-<key>" of the language servers of a language: the
 /// programs of its command lines, none (no item) when no line parses
-pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(items: &mut Vec<DiagItem>, key: &[u8], language: &CStr, lines: &[L]) {
+pub fn diagnostics_add_lang_server<L: AsRef<[u8]>>(
+    items: &mut Vec<DiagItem>,
+    key: &[u8],
+    language: &CStr,
+    lines: &[L],
+) {
     let mut programs: Vec<Vec<u8>> = Vec::new();
     for line in lines {
         let Some(first) = first_word(c_text(line.as_ref())) else { continue };
@@ -346,17 +512,45 @@ pub fn diagnostics_parse_version(line: &[u8]) -> Option<Vec<u8>> {
 /// The build tool of a file name ("*.ext" patterns or whole names)
 fn build_tool_of(name: &[u8]) -> Option<&'static CStr> {
     const TOOLS: &[(&[u8], &CStr)] = &[
-        (b"*.c", c"c"), (b"*.h", c"c"), (b"*.cc", c"c"), (b"*.cpp", c"c"), (b"*.cxx", c"c"), (b"*.hpp", c"c"), (b"*.hh", c"c"), (b"*.m", c"c"),
-        (b"Makefile", c"make"), (b"makefile", c"make"), (b"GNUmakefile", c"make"), (b"*.mk", c"make"),
-        (b"CMakeLists.txt", c"cmake"), (b"*.cmake", c"cmake"), (b"meson.build", c"meson"),
-        (b"*.rs", c"rust"), (b"Cargo.toml", c"rust"), (b"*.go", c"go"), (b"go.mod", c"go"),
-        (b"*.java", c"java"), (b"pom.xml", c"java"), (b"build.gradle", c"java"), (b"*.cs", c"dotnet"),
-        (b"*.csproj", c"dotnet"), (b"*.sln", c"dotnet"), (b"*.fs", c"dotnet"), (b"package.json", c"node"),
-        (b"*.js", c"node"), (b"*.mjs", c"node"), (b"*.cjs", c"node"), (b"*.ts", c"node"),
-        (b"*.jsx", c"node"), (b"*.tsx", c"node"),
+        (b"*.c", c"c"),
+        (b"*.h", c"c"),
+        (b"*.cc", c"c"),
+        (b"*.cpp", c"c"),
+        (b"*.cxx", c"c"),
+        (b"*.hpp", c"c"),
+        (b"*.hh", c"c"),
+        (b"*.m", c"c"),
+        (b"Makefile", c"make"),
+        (b"makefile", c"make"),
+        (b"GNUmakefile", c"make"),
+        (b"*.mk", c"make"),
+        (b"CMakeLists.txt", c"cmake"),
+        (b"*.cmake", c"cmake"),
+        (b"meson.build", c"meson"),
+        (b"*.rs", c"rust"),
+        (b"Cargo.toml", c"rust"),
+        (b"*.go", c"go"),
+        (b"go.mod", c"go"),
+        (b"*.java", c"java"),
+        (b"pom.xml", c"java"),
+        (b"build.gradle", c"java"),
+        (b"*.cs", c"dotnet"),
+        (b"*.csproj", c"dotnet"),
+        (b"*.sln", c"dotnet"),
+        (b"*.fs", c"dotnet"),
+        (b"package.json", c"node"),
+        (b"*.js", c"node"),
+        (b"*.mjs", c"node"),
+        (b"*.cjs", c"node"),
+        (b"*.ts", c"node"),
+        (b"*.jsx", c"node"),
+        (b"*.tsx", c"node"),
     ];
     let dot = name.iter().rposition(|&c| c == b'.');
-    TOOLS.iter().find(|(p, _)| if p[0] == b'*' { dot.is_some_and(|d| d != 0 && name[d..] == p[1..]) } else { name == *p }).map(|(_, id)| *id)
+    TOOLS
+        .iter()
+        .find(|(p, _)| if p[0] == b'*' { dot.is_some_and(|d| d != 0 && name[d..] == p[1..]) } else { name == *p })
+        .map(|(_, id)| *id)
 }
 
 /// The id of the build tool of a file name ("c", "make"...)
@@ -450,7 +644,19 @@ pub fn diagnostics_remote_command(items: &[DiagItem]) -> Vec<u8> {
         let arg = shell_quote(version_arg.to_bytes());
         for program in &item.programs {
             let q = shell_quote(program.to_bytes());
-            for piece in [&b"if command -v "[..], &q, b" >/dev/null; then v=$(", &q, b" ", &arg, b" 2>&1 | head -n 1); printf '%s\\t%s\\t%s\\n' ", &q, b" \"$(command -v ", &q, b")\" \"$v\"; fi; "] {
+            for piece in [
+                &b"if command -v "[..],
+                &q,
+                b" >/dev/null; then v=$(",
+                &q,
+                b" ",
+                &arg,
+                b" 2>&1 | head -n 1); printf '%s\\t%s\\t%s\\n' ",
+                &q,
+                b" \"$(command -v ",
+                &q,
+                b")\" \"$v\"; fi; ",
+            ] {
                 s.extend_from_slice(piece);
             }
         }
@@ -553,7 +759,13 @@ pub fn diagnostics_remote_apply(items: &mut [DiagItem], output: &[u8]) -> Option
         } else if id == b"jupyter" {
             jupyter.clone()
         } else {
-            let found = item.programs.iter().find_map(|p| paths.iter().find(|(q, _)| *q == p.to_bytes()).map(|(_, path)| path.as_slice()).filter(|path| !path.is_empty()));
+            let found = item.programs.iter().find_map(|p| {
+                paths
+                    .iter()
+                    .find(|(q, _)| *q == p.to_bytes())
+                    .map(|(_, path)| path.as_slice())
+                    .filter(|path| !path.is_empty())
+            });
             found.map(<[u8]>::to_vec)
         };
         item.found = found.map(|f| cstring(&f));
@@ -583,10 +795,22 @@ fn os_value(os_release: &[u8], key: &[u8]) -> Option<Vec<u8>> {
 /// Package manager of one os-release id ("ubuntu", "rhel"...)
 fn family_of_id(id: &[u8]) -> c_int {
     const IDS: &[(&[u8], c_int)] = &[
-        (b"debian", FAMILY_APT), (b"ubuntu", FAMILY_APT), (b"linuxmint", FAMILY_APT), (b"pop", FAMILY_APT), (b"raspbian", FAMILY_APT),
-        (b"fedora", FAMILY_DNF), (b"rhel", FAMILY_DNF), (b"centos", FAMILY_DNF), (b"rocky", FAMILY_DNF), (b"almalinux", FAMILY_DNF),
-        (b"arch", FAMILY_PACMAN), (b"manjaro", FAMILY_PACMAN), (b"endeavouros", FAMILY_PACMAN),
-        (b"suse", FAMILY_ZYPPER), (b"opensuse", FAMILY_ZYPPER), (b"alpine", FAMILY_APK),
+        (b"debian", FAMILY_APT),
+        (b"ubuntu", FAMILY_APT),
+        (b"linuxmint", FAMILY_APT),
+        (b"pop", FAMILY_APT),
+        (b"raspbian", FAMILY_APT),
+        (b"fedora", FAMILY_DNF),
+        (b"rhel", FAMILY_DNF),
+        (b"centos", FAMILY_DNF),
+        (b"rocky", FAMILY_DNF),
+        (b"almalinux", FAMILY_DNF),
+        (b"arch", FAMILY_PACMAN),
+        (b"manjaro", FAMILY_PACMAN),
+        (b"endeavouros", FAMILY_PACMAN),
+        (b"suse", FAMILY_ZYPPER),
+        (b"opensuse", FAMILY_ZYPPER),
+        (b"alpine", FAMILY_APK),
     ];
     let id = c_text(id);
     if let Some((_, f)) = IDS.iter().find(|(i, _)| i.eq_ignore_ascii_case(id)) {
@@ -603,7 +827,11 @@ fn family(os_release: &[u8]) -> c_int {
         return f;
     }
     let like = os_value(os_release, b"ID_LIKE").unwrap_or_default();
-    like.split(|&c| c == b' ').filter(|i| !i.is_empty()).map(family_of_id).find(|&f| f != FAMILY_UNKNOWN).unwrap_or(FAMILY_UNKNOWN)
+    like.split(|&c| c == b' ')
+        .filter(|i| !i.is_empty())
+        .map(family_of_id)
+        .find(|&f| f != FAMILY_UNKNOWN)
+        .unwrap_or(FAMILY_UNKNOWN)
 }
 
 /// The package manager of an os-release text (DiagFamily)

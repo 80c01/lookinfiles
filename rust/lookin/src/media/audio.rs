@@ -27,17 +27,16 @@ const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 /// Audio player state, created by audio_preview_init()
 struct AudioPreview {
     controls: gtk4::MediaControls,
-    title: gtk4::Label,    // title label
-    meta: gtk4::Label,     // format, size and duration label
-    status: gtk4::Label,   // warning / error label
-    icon: gtk4::Widget,    // note icon, hidden when there is a cover
-    cover: gtk4::Image,    // embedded cover art
-    tag_line: gtk4::Label, // album / year / track / genre
+    title: gtk4::Label,                     // title label
+    meta: gtk4::Label,                      // format, size and duration label
+    status: gtk4::Label,                    // warning / error label
+    icon: gtk4::Widget,                     // note icon, hidden when there is a cover
+    cover: gtk4::Image,                     // embedded cover art
+    tag_line: gtk4::Label,                  // album / year / track / genre
     details: RefCell<Option<Vec<u8>>>,      // technical line from the tags (codec, rate...)
     stream: gtk4::MediaStream,              // the session's stream: previews swap its file
     current_path: RefCell<Option<Vec<u8>>>, // file loaded in the player
 }
-
 
 fn audio_of(app: App) -> Option<Rc<AudioPreview>> {
     app.ext.with(|a: &Option<Rc<AudioPreview>>| a.clone())
@@ -81,10 +80,11 @@ fn stat_of(path: &[u8]) -> FileStat {
     }
     #[cfg(not(unix))]
     {
-        let mtime = m.modified()
-                     .ok()
-                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                     .map_or(0, |d| d.as_secs() as i64);
+        let mtime = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
         // The bits the C runtime's stat() gives
         FileStat { size: m.len(), mode: if m.permissions().readonly() { 0o444 } else { 0o666 }, mtime }
     }
@@ -131,8 +131,8 @@ impl AudioPreview {
             let default = tr("Audio playback error");
             let m = err.message();
             let err_msg = if m.is_empty() { default.as_bytes() } else { m.as_bytes() };
-            let msg = printf(&tr("Media playback warning: %s (press 'm' to inspect raw file details)"),
-                             &[Arg::S(err_msg)]);
+            let msg =
+                printf(&tr("Media playback warning: %s (press 'm' to inspect raw file details)"), &[Arg::S(err_msg)]);
             set_label(&self.status, &msg);
             self.status.set_visible(true);
         }
@@ -154,7 +154,6 @@ impl AudioPreview {
         }
     }
 }
-
 
 fn label_new(text: &str, name: &str) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
@@ -241,10 +240,18 @@ pub fn audio_preview_init(app: App) {
     // GTK stream per file is never freed by its GStreamer backend, and the
     // pipelines left behind kept running until one aborted the process.
     let stream = media_player_new();
-    let a = Rc::new(AudioPreview { controls: audio_controls.clone(), title: audio_title, meta: audio_meta,
-                                    status: audio_status, icon: icon_label.upcast(), cover, tag_line: audio_tags,
-                                    details: RefCell::new(None), stream: stream.clone(),
-                                    current_path: RefCell::new(None) });
+    let a = Rc::new(AudioPreview {
+        controls: audio_controls.clone(),
+        title: audio_title,
+        meta: audio_meta,
+        status: audio_status,
+        icon: icon_label.upcast(),
+        cover,
+        tag_line: audio_tags,
+        details: RefCell::new(None),
+        stream: stream.clone(),
+        current_path: RefCell::new(None),
+    });
     let old = app.ext.with_mut(|p: &mut Option<Rc<AudioPreview>>| p.replace(a));
     drop(old);
     // The handlers reach the state through the application's Ext (None once freed)
@@ -386,8 +393,15 @@ fn detect_audio(buf: &[u8]) -> Option<&'static str> {
 /// (format_line: the translated "Format:" or "Container:" line, modified:
 /// the "Modified:" line's format, player_hint: the line naming the player;
 /// `app` an AppData with its preview widgets)
-pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, format_line: &CStr,
-                                modified_line: &CStr, player_hint: &CStr) {
+pub(crate) fn raw_header(
+    app: App,
+    name: &[u8],
+    full: &[u8],
+    out: &mut Vec<u8>,
+    format_line: &CStr,
+    modified_line: &CStr,
+    player_hint: &CStr,
+) {
     if let Some(stack) = preview_stack(app) {
         stack.set_visible_child_name("text");
     }
@@ -414,8 +428,10 @@ pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, 
     out.extend_from_slice(&printf(&tr("File:         %s\n"), &[Arg::S(name)]));
     out.extend_from_slice(&printf(&tr("Path:         %s\n"), &[Arg::S(full)]));
     out.extend_from_slice(&printf(format_line, &[Arg::S(&ext_upper)]));
-    out.extend_from_slice(&printf(&tr("Size:         %1$s (%2$s bytes)\n"),
-                                  &[Arg::S(size_str.as_bytes()), Arg::S(st.size.to_string().as_bytes())]));
+    out.extend_from_slice(&printf(
+        &tr("Size:         %1$s (%2$s bytes)\n"),
+        &[Arg::S(size_str.as_bytes()), Arg::S(st.size.to_string().as_bytes())],
+    ));
     out.extend_from_slice(&printf(&tr("Permissions:  0%o\n"), &[Arg::U(st.mode & 0o777)]));
     out.extend_from_slice(&printf(modified_line, &[Arg::S(&time_str)]));
     out.extend_from_slice(tr("Mode:         Text / Raw mode active\n").as_bytes());
@@ -435,8 +451,15 @@ pub(crate) fn raw_show(app: App, out: &[u8]) {
 fn render_audio_raw(app: App, name: &[u8], full: &[u8]) {
     audio_preview_stop(app);
     let mut out = Vec::new();
-    raw_header(app, name, full, &mut out, &tr("Format:       %s\n"), c"Modified:     %s\n",
-               &tr("              Press 'm' to switch to interactive audio player\n"));
+    raw_header(
+        app,
+        name,
+        full,
+        &mut out,
+        &tr("Format:       %s\n"),
+        c"Modified:     %s\n",
+        &tr("              Press 'm' to switch to interactive audio player\n"),
+    );
     // Read first 512 bytes for hex dump and inspection
     header_dump(&mut out, full, Some(detect_audio));
     raw_show(app, &out);
@@ -447,15 +470,21 @@ fn render_audio_raw(app: App, name: &[u8], full: &[u8]) {
 /// Worker: the tags of path and their cover art
 fn audio_tags_read(path: &[u8]) -> (Option<MediaTags>, Option<gtk4::gdk::Texture>) {
     let tags = media_tags_read_file(path);
-    let cover = tags.as_ref()
-                    .and_then(|t| t.cover.as_deref())
-                    .and_then(|c| pixbuf_from_bytes(c, 480))
-                    .map(|pix| texture_new_for_pixbuf(&pix));
+    let cover = tags
+        .as_ref()
+        .and_then(|t| t.cover.as_deref())
+        .and_then(|c| pixbuf_from_bytes(c, 480))
+        .map(|pix| texture_new_for_pixbuf(&pix));
     (tags, cover)
 }
 
-fn on_audio_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellable,
-                              tg: Option<MediaTags>, cover: Option<gtk4::gdk::Texture>) {
+fn on_audio_tags_ready(
+    app: App,
+    path: &[u8],
+    cancellable: &gtk4::gio::Cancellable,
+    tg: Option<MediaTags>,
+    cover: Option<gtk4::gdk::Texture>,
+) {
     let Some(a) = audio_of(app) else { return };
     if cancellable.is_cancelled() || a.current_path.borrow().as_deref() != Some(path) {
         return;

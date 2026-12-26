@@ -106,7 +106,11 @@ impl Render {
 
     /// New line info for the next preview line
     fn line_info_new(&self, file_line: usize) -> OrgLineInfo {
-        OrgLineInfo { buffer_line: md_out_line(&self.out.borrow()), file_line: file_line as c_int, ..Default::default() }
+        OrgLineInfo {
+            buffer_line: md_out_line(&self.out.borrow()),
+            file_line: file_line as c_int,
+            ..Default::default()
+        }
     }
 
     /// [[target][label]] whose target is a picture: the picture (read now),

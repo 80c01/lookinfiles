@@ -2,7 +2,9 @@
 
 use crate::support::Suite;
 use lookin::theme::fonts::{fonts_family, fonts_reset, fonts_set, fonts_size};
-use lookin::theme::palette::{palette_color, palette_default, palette_name, palette_reset, palette_rgb, palette_set, ROLES};
+use lookin::theme::palette::{
+    palette_color, palette_default, palette_name, palette_reset, palette_rgb, palette_set, ROLES,
+};
 use lookin::theme::theme_store::*;
 use std::ffi::{c_int, CString};
 use std::path::Path;
@@ -250,7 +252,11 @@ fn default_color(name: &str) -> Option<&'static str> {
 
 fn apply_inheritance() {
     let dir = make_dir();
-    write_file(&dir, "base.ini", "[Theme]\nname=Base\ndark=false\n[Colors]\nfg=#111111\naccent=#222222\n[Fonts]\ncode=Hack\ncode_size=15\n");
+    write_file(
+        &dir,
+        "base.ini",
+        "[Theme]\nname=Base\ndark=false\n[Colors]\nfg=#111111\naccent=#222222\n[Fonts]\ncode=Hack\ncode_size=15\n",
+    );
     write_file(&dir, "child.ini", "[Theme]\nname=Child\ninherits=Base\n[Colors]\naccent=#333333\n");
     let themes = list_themes(Some(&dir), None);
     let mut dark = 1;
@@ -393,7 +399,11 @@ fn choice() {
 
 /// WCAG relative luminance and contrast ratio of two palette roles
 fn channel(c: f64) -> f64 {
-    if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.03928 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn luminance(role: c_int) -> f64 {
@@ -409,20 +419,32 @@ fn contrast(a: c_int, b: c_int) -> f64 {
 /// Apply a theme and check that its main text is readable
 fn assert_readable(themes: &Themes, name: &str) {
     const PAIRS: [(&str, &str, f64); 25] = [
-        ("fg_text", "bg_view", 4.5), ("fg", "bg_window", 4.5),
-        ("fg", "bg_bar", 4.5), ("fg", "bg_raised", 4.5),
-        ("fg", "bg_input", 4.5), ("fg_muted", "bg_bar", 4.5),
-        ("fg_subtle", "bg_view", 4.5), ("fg_bright", "bg_selected", 4.5),
-        ("accent_fg", "bg_view", 4.5), ("accent_text", "accent", 4.5),
-        ("link", "bg_view", 4.5), ("error", "bg_view", 4.5),
-        ("warning", "bg_view", 4.5), ("syn_comment", "bg_view", 4.5),
-        ("syn_keyword", "bg_view", 4.5), ("syn_string", "bg_view", 4.5),
-        ("syn_function", "bg_view", 4.5), ("term_fg", "bg_terminal", 4.5),
-        ("diff_added_fg", "diff_added_bg", 4.5), ("diff_removed_fg", "diff_removed_bg", 4.5),
+        ("fg_text", "bg_view", 4.5),
+        ("fg", "bg_window", 4.5),
+        ("fg", "bg_bar", 4.5),
+        ("fg", "bg_raised", 4.5),
+        ("fg", "bg_input", 4.5),
+        ("fg_muted", "bg_bar", 4.5),
+        ("fg_subtle", "bg_view", 4.5),
+        ("fg_bright", "bg_selected", 4.5),
+        ("accent_fg", "bg_view", 4.5),
+        ("accent_text", "accent", 4.5),
+        ("link", "bg_view", 4.5),
+        ("error", "bg_view", 4.5),
+        ("warning", "bg_view", 4.5),
+        ("syn_comment", "bg_view", 4.5),
+        ("syn_keyword", "bg_view", 4.5),
+        ("syn_string", "bg_view", 4.5),
+        ("syn_function", "bg_view", 4.5),
+        ("term_fg", "bg_terminal", 4.5),
+        ("diff_added_fg", "diff_added_bg", 4.5),
+        ("diff_removed_fg", "diff_removed_bg", 4.5),
         ("highlight_fg", "highlight", 4.5),
         // Bold badges: large-text level
-        ("badge_fg", "badge_red", 3.0), ("badge_fg", "badge_green", 3.0),
-        ("badge_fg", "badge_blue", 3.0), ("badge_fg", "badge_orange", 3.0),
+        ("badge_fg", "badge_red", 3.0),
+        ("badge_fg", "badge_green", 3.0),
+        ("badge_fg", "badge_blue", 3.0),
+        ("badge_fg", "badge_orange", 3.0),
     ];
     let mut error = None;
     assert!(themes.apply(name, None, Some(&mut error)));
@@ -452,8 +474,15 @@ fn builtin_contrast() {
 /// The themes of themes/ are built in: they parse, are complete (every
 /// colour and font), and keep their text readable.
 fn bundled_themes() {
-    const NAMES: [&str; 7] =
-        ["1970s Phosphor", "1980s Text Mode", "1990s Desktop", "2000s Glossy", "2010s Flat Dark", "2020s Pastel", "Dark LightRed"];
+    const NAMES: [&str; 7] = [
+        "1970s Phosphor",
+        "1980s Text Mode",
+        "1990s Desktop",
+        "2000s Glossy",
+        "2010s Flat Dark",
+        "2020s Pastel",
+        "Dark LightRed",
+    ];
     let themes = list_themes(None, None);
     for name in NAMES {
         let t = themes.find(name);

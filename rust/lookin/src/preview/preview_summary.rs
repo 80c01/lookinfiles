@@ -5,7 +5,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE, CANVAS_BLOCK_TEXT as BLOCK_TEXT};
+use crate::canvas::canvas_doc::{
+    CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE,
+    CANVAS_BLOCK_TEXT as BLOCK_TEXT,
+};
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
@@ -20,7 +23,9 @@ use crate::glib::{self, cstring};
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
 use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
-use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions};
+use crate::search::deep_search_store::{
+    deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions,
+};
 use std::ffi::{c_int, c_long, CStr, CString};
 
 /// Item name column (longer names are not padded)
@@ -65,8 +70,19 @@ fn non_empty(s: Option<&[u8]>) -> Option<Vec<u8>> {
     s.filter(|v| !v.is_empty()).map(<[u8]>::to_vec)
 }
 
-fn add_line<'a>(lines: &'a mut PreviewSummaryLines, kind: c_int, text: &[u8], detail: Option<&[u8]>) -> &'a mut PreviewSummaryLine {
-    lines.push(PreviewSummaryLine { kind, text: text.to_vec(), detail: non_empty(detail), glyph: None, file_icon: None });
+fn add_line<'a>(
+    lines: &'a mut PreviewSummaryLines,
+    kind: c_int,
+    text: &[u8],
+    detail: Option<&[u8]>,
+) -> &'a mut PreviewSummaryLine {
+    lines.push(PreviewSummaryLine {
+        kind,
+        text: text.to_vec(),
+        detail: non_empty(detail),
+        glyph: None,
+        file_icon: None,
+    });
     lines.last_mut().expect("the line just added")
 }
 
@@ -126,10 +142,19 @@ pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<Previe
     let unknown = tr("Unknown");
     let name = rm.name_bytes().unwrap_or_else(|| unknown.to_bytes().to_vec());
     let connected = rm.is_connected;
-    add_title(&mut lines, &glib::printf_s(&tr("Remote Machine: %s"), &name), if connected { c"remote-connected" } else { c"remote" });
-    add_field(&mut lines, &tr("Status"), if connected { tr("Connected (files over SFTP)") } else { tr("Disconnected") }.to_bytes());
+    add_title(
+        &mut lines,
+        &glib::printf_s(&tr("Remote Machine: %s"), &name),
+        if connected { c"remote-connected" } else { c"remote" },
+    );
+    add_field(
+        &mut lines,
+        &tr("Status"),
+        if connected { tr("Connected (files over SFTP)") } else { tr("Disconnected") }.to_bytes(),
+    );
     let none = tr("(none)");
-    let (host, user, path, identity) = (rm.host_bytes(), rm.user_bytes(), rm.remote_path_bytes(), rm.identity_file_bytes());
+    let (host, user, path, identity) =
+        (rm.host_bytes(), rm.user_bytes(), rm.remote_path_bytes(), rm.identity_file_bytes());
     add_field(&mut lines, &tr("Host"), host.as_deref().unwrap_or(none.to_bytes()));
     let default = tr("(default)");
     add_field(&mut lines, &tr("User"), nonempty(user.as_deref()).unwrap_or(default.to_bytes()));
@@ -138,14 +163,23 @@ pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<Previe
     if let Some(identity) = nonempty(identity.as_deref()) {
         add_field(&mut lines, &tr("Identity Key"), identity);
     }
-    add_field(&mut lines, &tr("Source"),
-              if rm.from_ssh_config { tr("Auto-discovered from ~/.ssh/config") } else { tr("Configured manually") }.to_bytes());
+    add_field(
+        &mut lines,
+        &tr("Source"),
+        if rm.from_ssh_config { tr("Auto-discovered from ~/.ssh/config") } else { tr("Configured manually") }
+            .to_bytes(),
+    );
     add_shortcuts(&mut lines, &keys);
     Some(lines)
 }
 
-pub fn preview_summary_local_lines(host: Option<&[u8]>, user: Option<&[u8]>, home: Option<&[u8]>, system: Option<&[u8]>,
-                                   current: bool) -> PreviewSummaryLines {
+pub fn preview_summary_local_lines(
+    host: Option<&[u8]>,
+    user: Option<&[u8]>,
+    home: Option<&[u8]>,
+    system: Option<&[u8]>,
+    current: bool,
+) -> PreviewSummaryLines {
     let keys = [
         (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the files of this computer in Explorer")),
         (key("t"), tr("Open a terminal on this computer")),
@@ -155,8 +189,12 @@ pub fn preview_summary_local_lines(host: Option<&[u8]>, user: Option<&[u8]>, hom
     let unknown = tr("Unknown");
     let host = nonempty(host).unwrap_or(unknown.to_bytes());
     add_title(&mut lines, &glib::printf_s(&tr("Local Machine: %s"), host), c"computer");
-    add_field(&mut lines, &tr("Status"),
-              if current { tr("Browsed in this workspace") } else { tr("Available (a remote machine is browsed here)") }.to_bytes());
+    add_field(
+        &mut lines,
+        &tr("Status"),
+        if current { tr("Browsed in this workspace") } else { tr("Available (a remote machine is browsed here)") }
+            .to_bytes(),
+    );
     let none = tr("(none)");
     add_field(&mut lines, &tr("User"), nonempty(user).unwrap_or(none.to_bytes()));
     add_field(&mut lines, &tr("Home Folder"), nonempty(home).unwrap_or(none.to_bytes()));
@@ -169,8 +207,10 @@ pub fn preview_summary_local_lines(host: Option<&[u8]>, user: Option<&[u8]>, hom
 
 pub fn preview_summary_remote_disk_lines(machine: Option<&[u8]>, d: Option<&Disk>) -> Option<PreviewSummaryLines> {
     let d = d?;
-    let keys = [(ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")),
-                (key("t"), tr("Open an SSH terminal in the disk"))];
+    let keys = [
+        (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")),
+        (key("t"), tr("Open an SSH terminal in the disk")),
+    ];
     let mut lines = Vec::new();
     add_title(&mut lines, &glib::printf_s(&tr("Disk: %s"), &d.name), disk_volume_glyph(d.kind));
     add_field(&mut lines, &tr("Kind"), disk_volume_kind_name(d.kind).to_bytes());
@@ -194,8 +234,11 @@ pub fn preview_summary_remote_disk_lines(machine: Option<&[u8]>, d: Option<&Disk
     Some(lines)
 }
 
-pub fn preview_summary_container_info_lines(engine: Option<&[u8]>, machine: Option<&[u8]>, c: Option<&Container>)
-                                            -> Option<PreviewSummaryLines> {
+pub fn preview_summary_container_info_lines(
+    engine: Option<&[u8]>,
+    machine: Option<&[u8]>,
+    c: Option<&Container>,
+) -> Option<PreviewSummaryLines> {
     let c = c?;
     let keys = [
         (key("Enter / t"), tr("Open a terminal in the container")),
@@ -203,7 +246,11 @@ pub fn preview_summary_container_info_lines(engine: Option<&[u8]>, machine: Opti
         (ctr_static_cstr("key", "Right-click"), tr("Start, stop, restart")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("Container: %s"), c.name.to_bytes()), if c.running { c"container-running" } else { c"container" });
+    add_title(
+        &mut lines,
+        &glib::printf_s(&tr("Container: %s"), c.name.to_bytes()),
+        if c.running { c"container-running" } else { c"container" },
+    );
     add_field(&mut lines, &tr("Image"), c.image.to_bytes());
     add_field(&mut lines, &tr("Status"), if !c.status.is_empty() { &c.status } else { &c.state }.to_bytes());
     if !c.ports.is_empty() {
@@ -226,13 +273,19 @@ pub fn preview_summary_container_info_lines(engine: Option<&[u8]>, machine: Opti
 pub fn preview_summary_wsl_lines(d: Option<&Distro>) -> Option<PreviewSummaryLines> {
     let d = d?;
     let keys = [
-        (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the distribution's files in Explorer (starts it)")),
+        (
+            ctr_static_cstr("key", "Enter / c / Double-click"),
+            tr("Browse the distribution's files in Explorer (starts it)"),
+        ),
         (key("t"), tr("Open a terminal in the distribution")),
         (ctr_static_cstr("key", "Right-click"), tr("Stop the distribution (wsl --terminate)")),
     ];
     let mut lines = Vec::new();
-    add_title(&mut lines, &glib::printf_s(&tr("WSL Distribution: %s"), &d.name),
-              if d.running { c"computer-running" } else { c"computer" });
+    add_title(
+        &mut lines,
+        &glib::printf_s(&tr("WSL Distribution: %s"), &d.name),
+        if d.running { c"computer-running" } else { c"computer" },
+    );
     add_field(&mut lines, &tr("Status"), if d.running { tr("Running") } else { tr("Stopped") }.to_bytes());
     if d.version > 0 {
         add_field(&mut lines, &tr("Version"), format!("WSL {}", d.version).as_bytes());
@@ -367,7 +420,10 @@ fn format_search_options(opts: &TextSearchOptions) -> Option<Vec<u8>> {
     (!s.is_empty()).then_some(s)
 }
 
-pub fn preview_summary_search_lines(name: Option<&[u8]>, saved: Option<&SavedDeepSearch>) -> Option<PreviewSummaryLines> {
+pub fn preview_summary_search_lines(
+    name: Option<&[u8]>,
+    saved: Option<&SavedDeepSearch>,
+) -> Option<PreviewSummaryLines> {
     let saved = saved?;
     fn p(o: &Option<CString>) -> Option<&[u8]> {
         o.as_deref().map(CStr::to_bytes)
@@ -642,8 +698,13 @@ pub fn preview_summary_remote(rm: Option<&RemoteMachine>) -> Option<Vec<u8>> {
     to_text(preview_summary_remote_lines(rm))
 }
 
-pub fn preview_summary_local(host: Option<&[u8]>, user: Option<&[u8]>, home: Option<&[u8]>, system: Option<&[u8]>,
-                             current: bool) -> Vec<u8> {
+pub fn preview_summary_local(
+    host: Option<&[u8]>,
+    user: Option<&[u8]>,
+    home: Option<&[u8]>,
+    system: Option<&[u8]>,
+    current: bool,
+) -> Vec<u8> {
     preview_summary_to_text(&preview_summary_local_lines(host, user, home, system, current))
 }
 
@@ -651,7 +712,11 @@ pub fn preview_summary_remote_disk(machine: Option<&[u8]>, d: Option<&Disk>) -> 
     to_text(preview_summary_remote_disk_lines(machine, d))
 }
 
-pub fn preview_summary_container_info(engine: Option<&[u8]>, machine: Option<&[u8]>, c: Option<&Container>) -> Option<Vec<u8>> {
+pub fn preview_summary_container_info(
+    engine: Option<&[u8]>,
+    machine: Option<&[u8]>,
+    c: Option<&Container>,
+) -> Option<Vec<u8>> {
     to_text(preview_summary_container_info_lines(engine, machine, c))
 }
 

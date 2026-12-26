@@ -32,9 +32,9 @@ extern "system" {
 }
 
 struct State {
-    armed: bool,               // the thread may wait for the socket again
-    fired: bool,               // it saw the socket ready since the last prepare
-    ctx: *mut GMainContext,    // the source's, known from its first prepare
+    armed: bool,            // the thread may wait for the socket again
+    fired: bool,            // it saw the socket ready since the last prepare
+    ctx: *mut GMainContext, // the source's, known from its first prepare
 }
 
 /// Shared by the source and the thread

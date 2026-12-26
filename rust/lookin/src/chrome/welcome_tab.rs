@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -67,8 +67,8 @@ const KEYS: [WelcomeKey; 11] = [
 struct WelcomeTab {
     app: App,
     page: glib::WeakRef<gtk::Widget>, // the notebook page (app->welcome_page)
-    label: gtk::Widget,                // tab label (kept while the page is detached)
-    mode_pill: gtk::Button,            // picture of the top-bar mode pill
+    label: gtk::Widget,               // tab label (kept while the page is detached)
+    mode_pill: gtk::Button,           // picture of the top-bar mode pill
     keys_title: gtk::Label,
     mode_hint: gtk::Label, // what the keys of the global mode are
     keys: gtk::Grid,       // KEYS in the global mode
@@ -283,7 +283,8 @@ fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Gri
         &grid,
         0,
         &pill_picture(c"dialog-question", Some(&tr("Help").to_string_lossy())),
-        &tr("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?).").to_string_lossy(),
+        &tr("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?).")
+            .to_string_lossy(),
     );
     howto_row(
         &grid,
@@ -293,7 +294,10 @@ fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Gri
     );
 
     let last = text_label(
-        Some(&tr("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup.").to_string_lossy()),
+        Some(
+            &tr("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup.")
+                .to_string_lossy(),
+        ),
         "welcome-hint",
     );
     last.set_margin_top(14);

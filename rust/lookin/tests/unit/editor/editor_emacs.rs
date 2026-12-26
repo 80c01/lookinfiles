@@ -13,16 +13,19 @@
 use crate::support::app::{app_new, new_notebook};
 use crate::support::display::no_display;
 use crate::support::editor::{buffer, is_tab, list_set, list_tabs, source_buffer, tab_new, view};
-use crate::support::gui::{all_of, buffer_text, capture_key, children, click_of, focus_in, label_text, next, parent, prop,
-                          to};
+use crate::support::gui::{
+    all_of, buffer_text, capture_key, children, click_of, focus_in, label_text, next, parent, prop, to,
+};
 use crate::support::mode_state::{part, Planted};
 use crate::support::{iterate, set_contents, set_mtime, setenv, text, tmp_dir, Suite};
-use gtk4::gdk::ffi as gd;
 use glib::{self, ControlFlow};
+use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
-use gtk4::{Entry, GestureClick, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextView,
-           Viewport, Widget, Window, WrapMode};
+use gtk4::{
+    Entry, GestureClick, Image, Label, Notebook, Orientation, Paned, ScrolledWindow, TextBuffer, TextView, Viewport,
+    Widget, Window, WrapMode,
+};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::editor_close_tab;
@@ -33,8 +36,9 @@ use lookin::editor::editor_fold::editor_fold_release;
 use lookin::editor::editor_modes_private::*;
 use lookin::editor::editor_notepad::notepad_build_ui;
 use lookin::editor::editor_vim::{vim_build_ui, vim_free};
-use lookin::editor::editor_watch::{editor_watch_free, editor_watch_is_saving, editor_watch_record,
-                                   editor_watch_set_hooks, EditorWatchHooks};
+use lookin::editor::editor_watch::{
+    editor_watch_free, editor_watch_is_saving, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks,
+};
 use lookin::editor::file_save::Turn;
 use lookin::gtk_glue::rust_data;
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
@@ -204,8 +208,8 @@ fn world_free(w: &World) {
         editor_close_tab(w.app, &t);
     }
     editor_watch_free(w.app); // (save watches the file)
-    // The test's own tab: its fold timers stopped, or they would read this
-    // world's app in a later test's loop
+                              // The test's own tab: its fold timers stopped, or they would read this
+                              // world's app in a later test's loop
     editor_fold_release(&w.tab);
     w.app.editors.borrow_mut().clear();
     vim_free(&w.tab);
@@ -412,8 +416,14 @@ fn build() {
     assert_eq!(part!(s.emacs_modeline).spacing(), 6);
     assert_eq!(part!(s.emacs_minibuffer).spacing(), 0);
     // the modeline: status, name, position, line / column, VC, modes, dashes
-    let order = [part!(s.emacs_ml_status), part!(s.emacs_ml_bufname), part!(s.emacs_ml_pos), part!(s.emacs_ml_linecol),
-                 part!(s.emacs_ml_vc), part!(s.emacs_ml_modes)];
+    let order = [
+        part!(s.emacs_ml_status),
+        part!(s.emacs_ml_bufname),
+        part!(s.emacs_ml_pos),
+        part!(s.emacs_ml_linecol),
+        part!(s.emacs_ml_vc),
+        part!(s.emacs_ml_modes),
+    ];
     let shown = children(part!(s.emacs_modeline));
     assert_eq!(shown.len(), order.len() + 1);
     assert!(order.iter().zip(&shown).all(|(o, c)| o == c));
@@ -548,7 +558,7 @@ fn prompt() {
     assert!(focus_in(&w.win, mb_entry(w)));
     assert_eq!(st.emacs_prompt_data.as_deref(), Some("d1"));
     assert!(st.emacs_completions.is_none()); // none for a prompt
-    // another prompt replaces it (its data freed)
+                                             // another prompt replaces it (its data freed)
     prompt_(w, "Other: ", None, answer_cb(), Some("again"));
     assert_eq!(entry(w), "");
     activate(w, "yes");
@@ -821,7 +831,7 @@ fn mx_case() {
     let expected = text_of(w);
     activate(w, &target);
     events_come(w, "[save t0]"); // (written: the files changed)
-    // written there, the tab that file now
+                                 // written there, the tab that file now
     let written = std::fs::read_to_string(&target).expect("written");
     assert_eq!(written, expected);
     assert_eq!(text(&w.tab.path).as_deref(), Some(target.as_str()));
@@ -916,7 +926,7 @@ fn save_busy_disk() {
     assert_eq!(on_disk(), "one");
     assert_eq!(echo(w), format!("Wrote {name}"));
     assert!(buffer.is_modified()); // "two " is not written
-    // saved twice while the disk is busy: the last text, no question asked
+                                   // saved twice while the disk is busy: the last text, no question asked
     let busy = Turn::take();
     save();
     buffer.insert_at_cursor("three ");
@@ -1070,9 +1080,13 @@ fn prefixes() {
     assert!(key(w, gd::GDK_KEY_x, ctrl));
     assert_eq!(echo(w), "C-x-");
     assert_eq!(st.emacs_prefix, EMACS_PREFIX_CTRL_X);
-    const MODS: [i32; 5] =
-        [gd::GDK_KEY_Shift_L, gd::GDK_KEY_Control_R, gd::GDK_KEY_Alt_L, gd::GDK_KEY_Hyper_R,
-         gd::GDK_KEY_ISO_Level3_Shift];
+    const MODS: [i32; 5] = [
+        gd::GDK_KEY_Shift_L,
+        gd::GDK_KEY_Control_R,
+        gd::GDK_KEY_Alt_L,
+        gd::GDK_KEY_Hyper_R,
+        gd::GDK_KEY_ISO_Level3_Shift,
+    ];
     for m in MODS {
         assert!(!key(w, m, 0));
     }
@@ -1346,7 +1360,7 @@ fn kill_yank() {
     assert!(key(w, gd::GDK_KEY_K, ctrl));
     assert_text(w, "one three four");
     assert_eq!(clipboard_text(w).as_deref(), Some("two\n")); // kills in a row make one
-    // C-d, M-d, M-DEL
+                                                             // C-d, M-d, M-DEL
     assert!(key(w, gd::GDK_KEY_d, ctrl));
     assert_text(w, "one hree four");
     assert!(key(w, gd::GDK_KEY_D, alt));
@@ -1431,8 +1445,12 @@ fn kill_yank() {
     close_mb(w);
     assert!(!key(w, gd::GDK_KEY_5, alt));
     // code keys: messages without a server
-    let code: [(i32, gd::GdkModifierType); 4] = [(gd::GDK_KEY_period, alt), (gd::GDK_KEY_question, alt),
-                                                  (gd::GDK_KEY_comma, alt), (gd::GDK_KEY_comma, alt | ctrl)];
+    let code: [(i32, gd::GdkModifierType); 4] = [
+        (gd::GDK_KEY_period, alt),
+        (gd::GDK_KEY_question, alt),
+        (gd::GDK_KEY_comma, alt),
+        (gd::GDK_KEY_comma, alt | ctrl),
+    ];
     for (k, m) in code {
         emacs_echo_(w, Some("-"));
         assert!(key(w, k, m));
@@ -1518,7 +1536,9 @@ fn press(keys: &str) {
     let w = &the_world().expect("the world");
     for name in keys.split_whitespace() {
         let (mut mods, mut k) = (0, name);
-        while let Some((m, rest)) = k.split_once('-').filter(|(m, rest)| ["C", "M", "S"].contains(m) && !rest.is_empty()) {
+        while let Some((m, rest)) =
+            k.split_once('-').filter(|(m, rest)| ["C", "M", "S"].contains(m) && !rest.is_empty())
+        {
             mods |= match m {
                 "C" => gd::GDK_CONTROL_MASK,
                 "M" => gd::GDK_ALT_MASK,
@@ -1619,17 +1639,24 @@ fn commands() {
     let (ctrl, alt) = (gd::GDK_CONTROL_MASK, gd::GDK_ALT_MASK);
     let claims = |k: i32, mods| emacs_claims_key(&w.tab, k as u32, mods);
     assert!(claims(gd::GDK_KEY_t, ctrl) && claims(gd::GDK_KEY_t, alt));
-    assert!(!claims(gd::GDK_KEY_T, ctrl | gd::GDK_SHIFT_MASK) && !claims(gd::GDK_KEY_1, alt) && !claims(gd::GDK_KEY_t, 0));
+    assert!(
+        !claims(gd::GDK_KEY_T, ctrl | gd::GDK_SHIFT_MASK) && !claims(gd::GDK_KEY_1, alt) && !claims(gd::GDK_KEY_t, 0)
+    );
     press("C-x");
     assert!(claims(gd::GDK_KEY_l, ctrl));
     press("C-g");
     assert!(!claims(gd::GDK_KEY_l, ctrl));
     // what is at point, the words counted, an argument shown, unknown keys
-    for (keys, said) in [("C-x =", "Char: a (97, #o141, #x61) point=1 of 2 (0%) column=0"),
-                         ("M-x c o u n t - w o r d s RET", "Buffer has 1 line, 1 word, and 2 characters"),
-                         ("C-u - 1 2", "C-u - 12-"), ("C-g C-u C-u", "C-u C-u-"),
-                         ("C-g C-x C-q", "C-x C-q is undefined"), ("M-g z", "M-g z is undefined"),
-                         ("C-e C-t C-t C-a C-t", "Beginning of buffer"), ("M-t", "Don't have two things to transpose")] {
+    for (keys, said) in [
+        ("C-x =", "Char: a (97, #o141, #x61) point=1 of 2 (0%) column=0"),
+        ("M-x c o u n t - w o r d s RET", "Buffer has 1 line, 1 word, and 2 characters"),
+        ("C-u - 1 2", "C-u - 12-"),
+        ("C-g C-u C-u", "C-u C-u-"),
+        ("C-g C-x C-q", "C-x C-q is undefined"),
+        ("M-g z", "M-g z is undefined"),
+        ("C-e C-t C-t C-a C-t", "Beginning of buffer"),
+        ("M-t", "Don't have two things to transpose"),
+    ] {
         press(keys);
         assert_eq!(echo(w), said, "{keys}");
     }
@@ -1813,8 +1840,8 @@ fn commands() {
         ("a|bc\ndef", "C-x SPC C-n C-f M-w C-a C-k C-y", "abc\ndef|"), // another kill since
         ("a|bc\ndef", "C-x SPC C-n C-f C-t X Y RET", "aXYc\ndXY|f"),
         ("a|bc\ndef", "C-x SPC C-n C-f C-o", "a| bc\nd ef"),
-        ("a|bc\ndef", "C-x SPC C-n C-f x", "abc\ndex|f"),  // typing ends it
-        ("a|bc\ndef", "C-x SPC C-n C-f C-g C-w", "a|f"),   // the plain region again
+        ("a|bc\ndef", "C-x SPC C-n C-f x", "abc\ndex|f"), // typing ends it
+        ("a|bc\ndef", "C-x SPC C-n C-f C-g C-w", "a|f"),  // the plain region again
         ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC", "a^bc\nde|f"),
         ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC C-w", "a|f"),
         // C-x C-x: the corners in turn
@@ -1842,7 +1869,12 @@ fn unescape(s: &str) -> (String, c_int) {
     let (mut out, mut at) = (String::new(), 0);
     let mut it = s.chars();
     while let Some(c) = it.next() {
-        match if c == '\\' { it.next() } else { out.push(c); continue } {
+        match if c == '\\' {
+            it.next()
+        } else {
+            out.push(c);
+            continue;
+        } {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
             Some('c') => at = out.chars().count() as c_int,
@@ -1863,7 +1895,8 @@ fn compare() {
     use lookin::editor::editor_emacs_kill::{kill_text, last_kill};
     let escape = |s: &str| s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n");
     let random = std::env::var("EMACS_CASES").ok();
-    let file = std::fs::read_to_string(random.as_deref().unwrap_or("tests/fixtures/emacs/cases.txt")).expect("the cases");
+    let file =
+        std::fs::read_to_string(random.as_deref().unwrap_or("tests/fixtures/emacs/cases.txt")).expect("the cases");
     let (mut played, mut wrong) = (0, 0);
     for line in file.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let f: Vec<&str> = line.splitn(3, '\t').collect();
@@ -1879,7 +1912,12 @@ fn compare() {
         press(keys);
         let mark = get(&w.tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != 0));
         let mark = mark.map_or("-".to_string(), |m| m.buffer().unwrap().iter_at_mark(&m).offset().to_string());
-        let got = format!("{}\t{}\t{mark}\t{}", escape(&text_of(w)), cursor(w), escape(&last_kill(&w.tab).unwrap_or_default()));
+        let got = format!(
+            "{}\t{}\t{mark}\t{}",
+            escape(&text_of(w)),
+            cursor(w),
+            escape(&last_kill(&w.tab).unwrap_or_default())
+        );
         world_free(w);
         played += 1;
         if got != expected {
@@ -1901,15 +1939,15 @@ fn syntax() {
         ("|a/b-c d", "C-M-f", "a/b-c| d"),
         ("|don't", "M-c", "Don't|"),
     ]);
-    check_in("a.c", &[
-        ("|l'x'", "M-f", "l|'x'"),
-        ("|a->b", "C-M-f", "a|->b"),
-    ]);
-    check_in("a.json", &[
-        ("|(a \")\" b) c", "C-M-f", "(a \")\" b)| c"),
-        ("(a \")\" b)| c", "C-M-b", "|(a \")\" b) c"),
-        ("\"a\\\"b\"| c", "C-M-b", "|\"a\\\"b\" c"),
-    ]);
+    check_in("a.c", &[("|l'x'", "M-f", "l|'x'"), ("|a->b", "C-M-f", "a|->b")]);
+    check_in(
+        "a.json",
+        &[
+            ("|(a \")\" b) c", "C-M-f", "(a \")\" b)| c"),
+            ("(a \")\" b)| c", "C-M-b", "|(a \")\" b) c"),
+            ("\"a\\\"b\"| c", "C-M-b", "|\"a\\\"b\" c"),
+        ],
+    );
 }
 
 /// Where Emacs gave something else than was thought (tools/emacs_expected.py)
@@ -1959,14 +1997,28 @@ fn rectangle_mode() {
     // the characters tagged, "." the others
     let tagged = || -> String {
         let tag = b.tag_table().lookup("emacs_rectangle");
-        text_of(w).chars().enumerate()
-            .map(|(i, c)| if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as c_int).has_tag(t)) { c } else { '.' })
+        text_of(w)
+            .chars()
+            .enumerate()
+            .map(|(i, c)| {
+                if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as c_int).has_tag(t)) {
+                    c
+                } else {
+                    '.'
+                }
+            })
             .collect()
     };
     cursor_at(w, 1);
-    for (keys, want) in [("C-x SPC", "....\n.\n...."), ("C-f C-f", ".bc.\n.\n...."), ("C-n", ".bc.\n.\n...."),
-                         ("C-n", ".bc.\n.\n.gh."), ("C-b C-b C-b", "a...\n e\nf..."), ("C-x C-x", "a...\n e\nf..."),
-                         ("C-x SPC", "....\n.\n....")] {
+    for (keys, want) in [
+        ("C-x SPC", "....\n.\n...."),
+        ("C-f C-f", ".bc.\n.\n...."),
+        ("C-n", ".bc.\n.\n...."),
+        ("C-n", ".bc.\n.\n.gh."),
+        ("C-b C-b C-b", "a...\n e\nf..."),
+        ("C-x C-x", "a...\n e\nf..."),
+        ("C-x SPC", "....\n.\n...."),
+    ] {
         press(keys);
         assert_eq!(tagged(), want.replace(' ', ""), "{keys}");
         assert_eq!(b.has_selection(), rectangle(&w.tab).is_none(), "{keys}"); // the plain region at the end
@@ -2311,7 +2363,7 @@ fn isearch_exit() {
     isearch_exit_(w, true);
     assert_eq!(echo(w), "");
     assert_eq!(st.emacs_last_search.as_deref(), Some("bar")); // an empty query keeps it
-    // C-s with nothing searched before: nothing
+                                                              // C-s with nothing searched before: nothing
     st.edit(|s| s.emacs_last_search = None);
     st.edit(|s| s.emacs_last_search = None);
     search(w, true);

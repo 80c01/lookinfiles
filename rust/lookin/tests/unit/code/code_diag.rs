@@ -51,8 +51,24 @@ fn opt(s: Option<&str>) -> Option<std::ffi::CString> {
     s.map(cstr)
 }
 
-fn diag(line: i32, col: i32, end_line: i32, end_col: i32, sev: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
-    LspDiagnostic { line, column: col, end_line, end_column: end_col, severity: sev, message: cstr(message), source: opt(source) }
+fn diag(
+    line: i32,
+    col: i32,
+    end_line: i32,
+    end_col: i32,
+    sev: c_int,
+    message: &str,
+    source: Option<&str>,
+) -> LspDiagnostic {
+    LspDiagnostic {
+        line,
+        column: col,
+        end_line,
+        end_column: end_col,
+        severity: sev,
+        message: cstr(message),
+        source: opt(source),
+    }
 }
 
 /// The ranges of a tag, as character offsets "s-e s-e"
@@ -116,7 +132,7 @@ fn store() {
     let d = vec![
         diag(1, 4, 1, 7, LSP_SEVERITY_WARNING, "unused *bar*", Some("clang")),
         diag(0, 9, 0, 9, LSP_SEVERITY_ERROR, "expected ';'\nafter y", None), // line end
-        diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None),                    // a word
+        diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None),                   // a word
     ];
     code_diag_store(app, b"/p/a.c", None, d);
     assert_eq!(log(), "status;diags;");
@@ -178,7 +194,13 @@ fn store() {
     let s: String = all
         .iter()
         .map(|x| {
-            format!("{} {}:{} {};", x.path.to_str().unwrap(), x.diag.line, x.diag.column, x.diag.message.to_str().unwrap())
+            format!(
+                "{} {}:{} {};",
+                x.path.to_str().unwrap(),
+                x.diag.line,
+                x.diag.column,
+                x.diag.message.to_str().unwrap()
+            )
         })
         .collect();
     assert_eq!(

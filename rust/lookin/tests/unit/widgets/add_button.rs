@@ -5,8 +5,8 @@
 use crate::support::display::no_display;
 use crate::support::Suite;
 use gtk4::cairo;
-use lookin::theme::palette::*;
 use gtk4::prelude::*;
+use lookin::theme::palette::*;
 use lookin::widgets::add_button;
 
 pub const SUITE: Suite = Suite {

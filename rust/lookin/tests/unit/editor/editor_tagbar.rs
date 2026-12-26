@@ -18,13 +18,17 @@
 use crate::support::app::{app_new, spin};
 use crate::support::display::no_display;
 use crate::support::editor::{is_tab, list_push, list_remove, tab_new};
-use crate::support::gui::{click, controllers, find, focus, focus_in, has_class, key_to, label_text, last, parent, to,
-                          tooltip, visible, window};
+use crate::support::gui::{
+    click, controllers, find, focus, focus_in, has_class, key_to, label_text, last, parent, to, tooltip, visible,
+    window,
+};
 use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::prelude::*;
-use gtk4::{Button, EventControllerKey, Label, ListView, Orientation, Paned, ScrolledWindow, SingleSelection, TextBuffer,
-           TextView, Widget, Window};
+use gtk4::{
+    Button, EventControllerKey, Label, ListView, Orientation, Paned, ScrolledWindow, SingleSelection, TextBuffer,
+    TextView, Widget, Window,
+};
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::app_types::{App, Tab as EditorTab};
@@ -42,13 +46,7 @@ use std::time::{Duration, Instant};
 pub const SUITE: Suite = Suite {
     name: "editor_tagbar",
     display: true,
-    cases: &[
-        ("show", show),
-        ("follow", follow),
-        ("activate", activate),
-        ("vim", vim),
-        ("states", states),
-    ],
+    cases: &[("show", show), ("follow", follow), ("activate", activate), ("vim", vim), ("states", states)],
     init: Some(init),
     fini: Some(fini),
     ..Suite::BASE
@@ -325,7 +323,7 @@ fn show() {
     assert!(focus_in(&w.win, list_of(&c)));
     check_calls("[layout][layout]");
     assert_ne!(w.app.settings.get().tagbar, 0); // this tab only
-    // The preference: every tab, here and in another workspace
+                                                // The preference: every tab, here and in another workspace
     move_to_ws1(&w, &md);
     editor_tagbar_set_shown(w.app, 0);
     assert_eq!(w.app.settings.get().tagbar, 0);
@@ -434,7 +432,7 @@ fn follow() {
     wait_rows(&txt, 2);
     spin(700);
     check_calls("[symbols plain.c][symbols plain.c]"); // set_text: a deletion (shown), an insertion (later)
-    // Release: nothing followed any more
+                                                       // Release: nothing followed any more
     assert!(!editor_tagbar_ptr(&txt.tab).is_null());
     editor_tagbar_release(&txt.tab);
     assert!(editor_tagbar_ptr(&txt.tab).is_null());

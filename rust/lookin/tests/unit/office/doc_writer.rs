@@ -266,7 +266,14 @@ fn page() {
     w.image(Some(&glib::Bytes::from_static(b"x")), 72.0, Some(b"a.png"));
     w.image(None, 0.0, Some(b"chart.emf"));
     let body = w.finish();
-    let doc = Doc::from(doc_writer_page(b"Report", Some(b"Word document"), Some(&header), Some(&body), None, Some(b"Truncated.")));
+    let doc = Doc::from(doc_writer_page(
+        b"Report",
+        Some(b"Word document"),
+        Some(&header),
+        Some(&body),
+        None,
+        Some(b"Truncated."),
+    ));
     let body = Doc::from(body);
     // SAFETY: the GArray of PreviewImage the document keeps
     let images: &[PreviewImage] = &body.get().images[..];

@@ -314,14 +314,22 @@ impl PreviewDoc {
         self.text.push_str(&other.text);
         self.n_chars = self.n_chars.wrapping_add(other.n_chars);
         for s in &other.spans {
-            self.spans.push(PreviewSpan { start: s.start.wrapping_add(base), end: s.end.wrapping_add(base), ..s.clone() });
+            self.spans.push(PreviewSpan {
+                start: s.start.wrapping_add(base),
+                end: s.end.wrapping_add(base),
+                ..s.clone()
+            });
         }
         for i in &other.images {
             self.images.push(PreviewImage { offset: i.offset.wrapping_add(base), ..i.clone() });
         }
         self.font_files.extend(other.font_files.iter().cloned());
         for f in &other.folds {
-            self.folds.push(PreviewFoldPoint { start: base.wrapping_add(f.start), end: base.wrapping_add(f.end), ..f.clone() });
+            self.folds.push(PreviewFoldPoint {
+                start: base.wrapping_add(f.start),
+                end: base.wrapping_add(f.end),
+                ..f.clone()
+            });
         }
         for p in &other.paths {
             self.paths.push(PreviewPathPoint { start: base.wrapping_add(p.start), path: p.path.clone() });
@@ -395,14 +403,32 @@ impl PreviewDoc {
     /// An image (the bytes of a PNG, a JPEG...) shown at most max_width
     /// pixels wide
     pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: c_int) {
-        self.images.push(PreviewImage { offset: self.n_chars, data: data.clone(), max_width, width: 0, height: 0, stride: 0 });
+        self.images.push(PreviewImage {
+            offset: self.n_chars,
+            data: data.clone(),
+            max_width,
+            width: 0,
+            height: 0,
+            stride: 0,
+        });
         self.append(IMAGE_CHAR);
     }
 
     /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
     /// max_width pixels wide; nothing when the bytes are too few
-    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
-        if width <= 0 || height <= 0 || stride < width.wrapping_mul(4) || data.len() < (stride as usize).wrapping_mul(height as usize) {
+    pub fn add_pixels(
+        &mut self,
+        data: &gtk4::glib::Bytes,
+        width: c_int,
+        height: c_int,
+        stride: c_int,
+        max_width: c_int,
+    ) {
+        if width <= 0
+            || height <= 0
+            || stride < width.wrapping_mul(4)
+            || data.len() < (stride as usize).wrapping_mul(height as usize)
+        {
             return;
         }
         self.images.push(PreviewImage { offset: self.n_chars, data: data.clone(), max_width, width, height, stride });
@@ -589,7 +615,12 @@ impl TableView {
             return String::new();
         }
         let sheet = self.sheet.map_or_else(String::new, |s| s.to_string());
-        let sorts: String = self.sorts.iter().map(|(t, s)| format!("{t}:{}{},", s.column, if s.descending { "d" } else { "a" })).collect::<Vec<_>>().concat();
+        let sorts: String = self
+            .sorts
+            .iter()
+            .map(|(t, s)| format!("{t}:{}{},", s.column, if s.descending { "d" } else { "a" }))
+            .collect::<Vec<_>>()
+            .concat();
         format!("{sheet}/{sorts}/{}/{}", self.filter.trim().len(), self.filter.trim())
     }
 }
@@ -637,14 +668,26 @@ pub fn symbol_text(text: Option<&[u8]>, font: Option<&[u8]>) -> Vec<u8> {
     };
     let mut c = first as u32;
     let font = font.map(glib::until_nul);
-    let font_is = |name: &[u8]| font.is_some_and(|f| f.len() >= name.len() && f[..name.len()].eq_ignore_ascii_case(name));
+    let font_is =
+        |name: &[u8]| font.is_some_and(|f| f.len() >= name.len() && f[..name.len()].eq_ignore_ascii_case(name));
     let mut symbol = font_is(b"Symbol") || font_is(b"Wingdings");
     if (0xF000..=0xF0FF).contains(&c) {
         c -= 0xF000;
         symbol = true;
     }
     if symbol {
-        const SYMBOLS: [(u32, &str); 10] = [(0xB7, "•"), (0xA7, "▪"), (0x6E, "■"), (0x71, "❑"), (0x76, "❖"), (0xD8, "➢"), (0xFC, "✓"), (0xA8, "◆"), (0x6C, "●"), (0x77, "◆")];
+        const SYMBOLS: [(u32, &str); 10] = [
+            (0xB7, "•"),
+            (0xA7, "▪"),
+            (0x6E, "■"),
+            (0x71, "❑"),
+            (0x76, "❖"),
+            (0xD8, "➢"),
+            (0xFC, "✓"),
+            (0xA8, "◆"),
+            (0x6C, "●"),
+            (0x77, "◆"),
+        ];
         return SYMBOLS.iter().find(|s| s.0 == c).map_or(BULLET, |s| s.1.as_bytes()).to_vec();
     }
     if c == u32::from(b'o') && font_is(b"Courier") {

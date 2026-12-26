@@ -90,17 +90,29 @@ fn commit_info(c: &git2::Commit, hash: &[u8], now: i64) -> GitCommitInfo {
 /// their parents): the first max of those that hold every word and changed
 /// path, after skip of them, and whether there are more; None if root is no
 /// work tree or when cancelled
-pub fn git_read_log(root: &[u8], skip: c_uint, max: c_uint, words: Option<&[Vec<u8>]>, path: Option<&[u8]>,
-                    all_branches: bool, cancellable: Option<&gio::Cancellable>)
-                    -> Option<(Vec<GitCommitInfo>, bool)> {
+pub fn git_read_log(
+    root: &[u8],
+    skip: c_uint,
+    max: c_uint,
+    words: Option<&[Vec<u8>]>,
+    path: Option<&[u8]>,
+    all_branches: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> Option<(Vec<GitCommitInfo>, bool)> {
     let repo = git_lib_repo(root)?;
     let path = path.map(|p| glib::path_from_bytes(glib::until_nul(p)));
     read_log(&repo, skip, max, words, path.as_deref(), all_branches, cancellable)
 }
 
-fn read_log(repo: &git2::Repository, mut skip: c_uint, max: c_uint, words: Option<&[Vec<u8>]>, path: Option<&Path>,
-            all_branches: bool, cancellable: Option<&gio::Cancellable>)
-            -> Option<(Vec<GitCommitInfo>, bool)> {
+fn read_log(
+    repo: &git2::Repository,
+    mut skip: c_uint,
+    max: c_uint,
+    words: Option<&[Vec<u8>]>,
+    path: Option<&Path>,
+    all_branches: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> Option<(Vec<GitCommitInfo>, bool)> {
     let mut commits = Vec::new();
     let mut more = false;
     let Ok(mut walk) = repo.revwalk() else { return Some((commits, more)) };

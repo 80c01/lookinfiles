@@ -32,7 +32,6 @@ pub const SUITE: Suite = Suite {
     fini: None,
 };
 
-
 thread_local! {
     static SAVES: Cell<i32> = const { Cell::new(0) };
     static CLOSES: Cell<i32> = const { Cell::new(0) };

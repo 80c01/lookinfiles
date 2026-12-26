@@ -99,7 +99,7 @@ pub(super) struct RoomDef {
 }
 
 pub(super) struct ObjDef {
-    pub(super) id_word: &'static str,         // primary noun
+    pub(super) id_word: &'static str,          // primary noun
     pub(super) alt_word: Option<&'static str>, // secondary noun
     pub(super) extra_word: Option<&'static str>,
     pub(super) room_desc: &'static str,

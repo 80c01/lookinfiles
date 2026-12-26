@@ -20,9 +20,14 @@ pub struct GitState {
 /// A new state of statuses (full path -> badge markup; empty: none) for
 /// the work tree at root (None: none), with the branch read with it (None:
 /// not read)
-pub fn git_state_make(statuses: HashMap<Vec<u8>, Vec<u8>>, root: Option<&[u8]>, has_upstream: bool, ahead: u32,
-                      behind: u32, branch: Option<&[u8]>)
-                      -> GitState {
+pub fn git_state_make(
+    statuses: HashMap<Vec<u8>, Vec<u8>>,
+    root: Option<&[u8]>,
+    has_upstream: bool,
+    ahead: u32,
+    behind: u32,
+    branch: Option<&[u8]>,
+) -> GitState {
     GitState {
         statuses,
         root: root.map(<[u8]>::to_vec),

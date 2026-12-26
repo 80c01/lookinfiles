@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
+use crate::preview::preview_doc::{DocWriter, OwnedDoc};
 
 /// Bytes of the file start to pass in
 pub const MAIL_STORE_HEADER_BYTES: usize = 1024;

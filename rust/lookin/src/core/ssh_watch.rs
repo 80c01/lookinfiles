@@ -4,15 +4,15 @@
 //! WSAPoll() for the real state.
 
 use ::glib::ffi::{gboolean, gpointer, GSource, GSourceFunc, GSourceFuncs};
-use std::ffi::{c_int, c_uint};
 use ::glib::translate::from_glib_full;
+use std::ffi::{c_int, c_uint};
 #[cfg(windows)]
 use std::ptr::null_mut;
 
-use gtk4::glib::ffi::G_IO_IN;
-use gtk4::glib::ffi::G_IO_OUT;
 use gtk4::glib::ffi::G_IO_ERR;
 use gtk4::glib::ffi::G_IO_HUP;
+use gtk4::glib::ffi::G_IO_IN;
+use gtk4::glib::ffi::G_IO_OUT;
 const G_SOURCE_REMOVE: gboolean = 0;
 
 #[repr(C)]
@@ -87,14 +87,22 @@ impl SocketWatch {
     /// errors always), `ready` called by ctx; None when it cannot. The
     /// socket is never closed: it must outlive the watch, else ctx polls
     /// another one.
-    pub fn new(fd: i64, cond: c_uint, ctx: &::glib::MainContext, ready: impl Fn() + Send + 'static) -> Option<SocketWatch> {
+    pub fn new(
+        fd: i64,
+        cond: c_uint,
+        ctx: &::glib::MainContext,
+        ready: impl Fn() + Send + 'static,
+    ) -> Option<SocketWatch> {
         if fd < 0 {
             return None;
         }
         // SAFETY: the source of WATCH_FUNCS is an SshWatch, all zeros is a
         // valid one until start() fills it; the closure goes with the source
         unsafe {
-            let source = ::glib::ffi::g_source_new(std::ptr::addr_of!(WATCH_FUNCS).cast_mut(), std::mem::size_of::<SshWatch>() as c_uint);
+            let source = ::glib::ffi::g_source_new(
+                std::ptr::addr_of!(WATCH_FUNCS).cast_mut(),
+                std::mem::size_of::<SshWatch>() as c_uint,
+            );
             (*source.cast::<SshWatch>()).want = cond & (G_IO_IN | G_IO_OUT);
             if !host::start(source, fd) {
                 return None; // start() freed it

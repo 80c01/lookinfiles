@@ -2,22 +2,67 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, DocWriter, OwnedDoc};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, DocWriter, OwnedDoc};
 use std::ffi::c_int;
 
 /// Special characters: \(xx and \[name]
 const SPECIALS: &[(&[u8], &str)] = &[
-    (b"em", "—"), (b"en", "–"), (b"hy", "-"), (b"bu", "•"), (b"co", "©"), (b"rg", "®"),
-    (b"tm", "™"), (b"aq", "'"), (b"dq", "\""), (b"lq", "“"), (b"rq", "”"), (b"oq", "‘"),
-    (b"cq", "’"), (b"ga", "`"), (b"ha", "^"), (b"ti", "~"), (b"rs", "\\"), (b"mi", "−"),
-    (b"pl", "+"), (b"mu", "×"), (b"di", "÷"), (b"+-", "±"), (b"<=", "≤"), (b">=", "≥"),
-    (b"!=", "≠"), (b"->", "→"), (b"<-", "←"), (b"de", "°"), (b"sc", "§"), (b"ps", "¶"),
-    (b"Fo", "«"), (b"Fc", "»"), (b"lB", "["), (b"rB", "]"), (b"lC", "{"), (b"rC", "}"),
-    (b"ba", "|"), (b"or", "|"), (b"at", "@"), (b"sh", "#"), (b"Eu", "€"), (b"eu", "€"),
-    (b"a'", "á"), (b"e'", "é"), (b"e`", "è"), (b"a`", "à"), (b"o:", "ö"), (b"u:", "ü"),
-    (b"a:", "ä"), (b"ss", "ß"), (b",c", "ç"), (b"~n", "ñ"), (b"sl", "/"), (b"fm", "′"),
+    (b"em", "—"),
+    (b"en", "–"),
+    (b"hy", "-"),
+    (b"bu", "•"),
+    (b"co", "©"),
+    (b"rg", "®"),
+    (b"tm", "™"),
+    (b"aq", "'"),
+    (b"dq", "\""),
+    (b"lq", "“"),
+    (b"rq", "”"),
+    (b"oq", "‘"),
+    (b"cq", "’"),
+    (b"ga", "`"),
+    (b"ha", "^"),
+    (b"ti", "~"),
+    (b"rs", "\\"),
+    (b"mi", "−"),
+    (b"pl", "+"),
+    (b"mu", "×"),
+    (b"di", "÷"),
+    (b"+-", "±"),
+    (b"<=", "≤"),
+    (b">=", "≥"),
+    (b"!=", "≠"),
+    (b"->", "→"),
+    (b"<-", "←"),
+    (b"de", "°"),
+    (b"sc", "§"),
+    (b"ps", "¶"),
+    (b"Fo", "«"),
+    (b"Fc", "»"),
+    (b"lB", "["),
+    (b"rB", "]"),
+    (b"lC", "{"),
+    (b"rC", "}"),
+    (b"ba", "|"),
+    (b"or", "|"),
+    (b"at", "@"),
+    (b"sh", "#"),
+    (b"Eu", "€"),
+    (b"eu", "€"),
+    (b"a'", "á"),
+    (b"e'", "é"),
+    (b"e`", "è"),
+    (b"a`", "à"),
+    (b"o:", "ö"),
+    (b"u:", "ü"),
+    (b"a:", "ä"),
+    (b"ss", "ß"),
+    (b",c", "ç"),
+    (b"~n", "ñ"),
+    (b"sl", "/"),
+    (b"fm", "′"),
 ];
 
 fn special(name: &[u8]) -> Option<&'static str> {
@@ -71,7 +116,22 @@ struct Man {
 
 impl Man {
     fn new() -> Self {
-        Man { doc: OwnedDoc::new(), font: Font::R, prev_font: Font::R, font_start: 0, par_start: -1, par_indent: 0, base: 0, body: 0, nofill: false, tag_next: false, in_table: false, need_space: false, any: false, after_heading: false }
+        Man {
+            doc: OwnedDoc::new(),
+            font: Font::R,
+            prev_font: Font::R,
+            font_start: 0,
+            par_start: -1,
+            par_indent: 0,
+            base: 0,
+            body: 0,
+            nofill: false,
+            tag_next: false,
+            in_table: false,
+            need_space: false,
+            any: false,
+            after_heading: false,
+        }
     }
 
     fn offset(&mut self) -> c_int {

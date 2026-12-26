@@ -2,8 +2,8 @@
 
 use crate::support::Suite;
 use lookin::theme::fonts::{
-    fonts_css_family, fonts_expand, fonts_family, fonts_mark_base, fonts_math_family, fonts_reset, fonts_set, fonts_size,
-    fonts_valid_family, fonts_zoom_percent,
+    fonts_css_family, fonts_expand, fonts_family, fonts_mark_base, fonts_math_family, fonts_reset, fonts_set,
+    fonts_size, fonts_valid_family, fonts_zoom_percent,
 };
 use std::ffi::c_int;
 

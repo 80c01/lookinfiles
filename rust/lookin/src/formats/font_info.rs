@@ -67,7 +67,8 @@ fn find_table<'a>(data: &'a [u8], base: usize, woff: bool, tag: &[u8; 4]) -> Opt
             if &data[e..e + 4] != tag {
                 continue;
             }
-            let (off, comp, orig) = (be32(&data[e + 4..]) as usize, be32(&data[e + 8..]) as usize, be32(&data[e + 12..]) as usize);
+            let (off, comp, orig) =
+                (be32(&data[e + 4..]) as usize, be32(&data[e + 8..]) as usize, be32(&data[e + 12..]) as usize);
             if off + comp > len || orig > MAX_FONT_FILE {
                 return None;
             }
@@ -191,7 +192,8 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
             info.n_fonts = be32(&data[8..]);
             base = if len >= 16 { be32(&data[12..]) as usize } else { len };
             flavor = if base + 4 <= len { be32(&data[base..]) } else { 0 };
-            info.format = if flavor == OTTO { tr("OpenType collection") } else { tr("TrueType collection") }.into_bytes();
+            info.format =
+                if flavor == OTTO { tr("OpenType collection") } else { tr("TrueType collection") }.into_bytes();
         }
         b"true" => info.format = b"TrueType".to_vec(),
         _ if flavor == 0x00010000 => info.format = b"TrueType".to_vec(),
@@ -206,7 +208,17 @@ fn parse(data: &[u8]) -> Result<Parsed, std::ffi::CString> {
             v.drain(..8);
         }
     }
-    info.names = [get(16).or_else(|| get(1)), get(17).or_else(|| get(2)), get(4), version, get(9), get(8), get(0), get(13), get(14)];
+    info.names = [
+        get(16).or_else(|| get(1)),
+        get(17).or_else(|| get(2)),
+        get(4),
+        version,
+        get(9),
+        get(8),
+        get(0),
+        get(13),
+        get(14),
+    ];
     if let Some(maxp) = find_table(data, base, woff, b"maxp").filter(|t| t.len() >= 6) {
         info.n_glyphs = be16(&maxp[4..]);
     }
@@ -239,7 +251,9 @@ pub fn font_info_parse(bytes: &[u8]) -> Result<FontInfo, Vec<u8>> {
 
 /// The details of a font file (32 MiB at most), or why there are none
 pub fn font_info_read_file(file: &gtk4::gio::File) -> Result<FontInfo, gtk4::glib::Error> {
-    let invalid = |message: CString| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidData, message.to_str().unwrap_or_default());
+    let invalid = |message: CString| {
+        gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::InvalidData, message.to_str().unwrap_or_default())
+    };
     let info = file.query_info("standard::size", gtk4::gio::FileQueryInfoFlags::NONE, gtk4::gio::Cancellable::NONE)?;
     if info.size() > MAX_FONT_FILE as i64 {
         return Err(invalid(tr("font file too large")));

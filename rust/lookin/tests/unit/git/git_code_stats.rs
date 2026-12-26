@@ -145,8 +145,12 @@ fn commit_all(repo: &git2::Repository, paths: &[&str]) {
 }
 
 /// The statistics read, None if none (unchanged set when the tree is unless)
-fn stats_read(dir: &str, unless: Option<&[u8]>, unchanged: &mut bool, cancel: Option<&gtk4::gio::Cancellable>)
-              -> Option<GitCodeStats> {
+fn stats_read(
+    dir: &str,
+    unless: Option<&[u8]>,
+    unchanged: &mut bool,
+    cancel: Option<&gtk4::gio::Cancellable>,
+) -> Option<GitCodeStats> {
     *unchanged = false;
     match git_code_stats_read(dir.as_bytes(), unless, cancel) {
         GitCodeRead::Counted(s) => Some(s),

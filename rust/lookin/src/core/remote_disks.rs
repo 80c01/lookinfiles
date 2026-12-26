@@ -21,8 +21,21 @@ pub struct Disk {
     pub kind: c_int,
 }
 
-const NETWORK_FS: [&str; 13] =
-    ["nfs", "nfs4", "cifs", "smb3", "smbfs", "afpfs", "fuse.sshfs", "sshfs", "fuse.rclone", "9p", "ceph", "glusterfs", "davfs"];
+const NETWORK_FS: [&str; 13] = [
+    "nfs",
+    "nfs4",
+    "cifs",
+    "smb3",
+    "smbfs",
+    "afpfs",
+    "fuse.sshfs",
+    "sshfs",
+    "fuse.rclone",
+    "9p",
+    "ceph",
+    "glusterfs",
+    "davfs",
+];
 const POOL_FS: [&str; 4] = ["zfs", "btrfs", "apfs", "hfs"];
 
 fn in_list(s: Option<&[u8]>, list: &[&str]) -> bool {
@@ -41,7 +54,18 @@ fn network_source(source: Option<&[u8]>) -> bool {
 pub fn keep(target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>) -> bool {
     let Some(target) = target.filter(|t| t.first() == Some(&b'/')) else { return false };
     if target != b"/" {
-        const HIDDEN: [&str; 10] = ["/proc", "/sys", "/dev", "/snap", "/boot", "/var/lib/docker", "/var/lib/containers", "/var/snap", "/System", "/private"];
+        const HIDDEN: [&str; 10] = [
+            "/proc",
+            "/sys",
+            "/dev",
+            "/snap",
+            "/boot",
+            "/var/lib/docker",
+            "/var/lib/containers",
+            "/var/snap",
+            "/System",
+            "/private",
+        ];
         if HIDDEN.iter().any(|h| under(target, h)) || (under(target, "/run") && !under(target, "/run/media")) {
             return false;
         }
@@ -117,7 +141,14 @@ fn to_u64(s: Option<&[u8]>) -> u64 {
     }
 }
 
-fn add_disk(out: &mut Vec<Disk>, target: Option<&[u8]>, source: Option<&[u8]>, fstype: Option<&[u8]>, size: u64, avail: u64) {
+fn add_disk(
+    out: &mut Vec<Disk>,
+    target: Option<&[u8]>,
+    source: Option<&[u8]>,
+    fstype: Option<&[u8]>,
+    size: u64,
+    avail: u64,
+) {
     if !keep(target, source, fstype) {
         return;
     }
@@ -183,7 +214,14 @@ pub fn parse(output: &[u8]) -> Vec<Disk> {
         if line.starts_with(b"TARGET=\"") {
             let pairs = read_pairs(line);
             let get = |k: &[u8]| pairs.get(k).map(Vec::as_slice);
-            add_disk(&mut out, get(b"TARGET"), get(b"SOURCE"), get(b"FSTYPE"), to_u64(get(b"SIZE")), to_u64(get(b"AVAIL")));
+            add_disk(
+                &mut out,
+                get(b"TARGET"),
+                get(b"SOURCE"),
+                get(b"FSTYPE"),
+                to_u64(get(b"SIZE")),
+                to_u64(get(b"AVAIL")),
+            );
         } else if !line.is_empty() && !line.starts_with(b"Filesystem") {
             add_df_line(&mut out, line);
         }

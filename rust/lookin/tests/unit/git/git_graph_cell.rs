@@ -2,11 +2,11 @@
 //! cell drawing nothing without a row and something with one, the row copied
 //! (freed by the caller at once), NULL clearing it. Needs a display.
 
+use crate::support::display::no_display;
 use crate::support::gui::{render, window};
+use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{setenv, Suite};
 use lookin::git::git_graph::{GitGraph, GitGraphRow};
 use lookin::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 

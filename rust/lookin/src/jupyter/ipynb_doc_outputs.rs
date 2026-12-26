@@ -6,10 +6,11 @@
 use crate::formats::notebook::notebook_strip_ansi;
 use crate::gettext::{ntr, tr};
 use crate::glib;
-use crate::jupyter::ipynb_doc::{get, text_of, IpynbDoc, Node, NodeType, IPYNB_OUTPUT_ERROR as OUTPUT_ERROR,
-                                IPYNB_OUTPUT_HTML as OUTPUT_HTML, IPYNB_OUTPUT_IMAGE as OUTPUT_IMAGE,
-                                IPYNB_OUTPUT_MARKDOWN as OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH as OUTPUT_MATH,
-                                IPYNB_OUTPUT_TEXT as OUTPUT_TEXT};
+use crate::jupyter::ipynb_doc::{
+    get, text_of, IpynbDoc, Node, NodeType, IPYNB_OUTPUT_ERROR as OUTPUT_ERROR, IPYNB_OUTPUT_HTML as OUTPUT_HTML,
+    IPYNB_OUTPUT_IMAGE as OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN as OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH as OUTPUT_MATH,
+    IPYNB_OUTPUT_TEXT as OUTPUT_TEXT,
+};
 use crate::markup::html_grid::html_grid_is_static;
 use std::ffi::{c_int, c_uint};
 
@@ -150,7 +151,9 @@ pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) 
         let o = match t {
             Some(b"stream") => {
                 let err = out.get_string(b"name") == Some(b"stderr");
-                text_of(out.get(b"text")).map(|text| output_text(if err { OUTPUT_ERROR } else { OUTPUT_TEXT }, glib::until_nul(&text), max_lines))
+                text_of(out.get(b"text")).map(|text| {
+                    output_text(if err { OUTPUT_ERROR } else { OUTPUT_TEXT }, glib::until_nul(&text), max_lines)
+                })
             }
             Some(b"error") => {
                 let mut text = Vec::new();
@@ -163,7 +166,12 @@ pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) 
                     text.extend_from_slice(line);
                 }
                 if text.is_empty() {
-                    text = [out.get_string(b"ename").unwrap_or(b"Error"), b": ", out.get_string(b"evalue").unwrap_or_default()].concat();
+                    text = [
+                        out.get_string(b"ename").unwrap_or(b"Error"),
+                        b": ",
+                        out.get_string(b"evalue").unwrap_or_default(),
+                    ]
+                    .concat();
                 }
                 Some(output_text(OUTPUT_ERROR, &text, max_lines))
             }

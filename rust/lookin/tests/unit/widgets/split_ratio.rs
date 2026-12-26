@@ -19,7 +19,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-
 fn position_of_shares() {
     assert_eq!(split_ratio_position(900, 1.0 / 3.0, 0, 0), 300);
     assert_eq!(split_ratio_position(900, 0.5, 0, 0), 450);

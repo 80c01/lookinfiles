@@ -5,22 +5,28 @@
 //! its numbers; a companion that goes away; nothing for a view without a
 //! gutter. Needs a display: skipped without one.
 
-use crate::support::app::{spin};
+use crate::support::app::spin;
+use crate::support::display::no_display;
 use crate::support::gui::{first, is, render, window};
+use crate::support::{tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{tmp_dir, wait_for, Suite};
 use lookin::widgets::diff_gutter::*;
 use std::ffi::c_int;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "diff_gutter",
     display: true,
-    cases: &[("attached", attached), ("numbers", numbers), ("columns", columns), ("marks", marks), ("no_gutter", no_gutter)],
+    cases: &[
+        ("attached", attached),
+        ("numbers", numbers),
+        ("columns", columns),
+        ("marks", marks),
+        ("no_gutter", no_gutter),
+    ],
     init: Some(init),
     ..Suite::BASE
 };
@@ -103,7 +109,7 @@ fn numbers() {
     assert!(!line_numbers(&v.view));
     set_line_numbers(&v.view, 0);
     assert!(line_numbers(&v.view));
-        let layout = v.view.create_pango_layout(Some("0"));
+    let layout = v.view.create_pango_layout(Some("0"));
     let digit = layout.pixel_size().0;
     // Two digits at least, padding of 8 on each side
     assert_eq!(width_of(&v.view), 8 + 2 * digit + 8 + DIFF_GUTTER_WIDTH);

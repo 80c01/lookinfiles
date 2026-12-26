@@ -67,7 +67,10 @@ fn messages() {
     assert_eq!(st.thread_id, 2);
     assert!(st.all_threads);
 
-    let m = parse("{\"seq\":8,\"type\":\"event\",\"event\":\"output\",\"body\":{\"category\":\"stdout\",\"output\":\"hi\\n\"}}").unwrap();
+    let m = parse(
+        "{\"seq\":8,\"type\":\"event\",\"event\":\"output\",\"body\":{\"category\":\"stdout\",\"output\":\"hi\\n\"}}",
+    )
+    .unwrap();
     let (out, cat) = dap_parse_output(m.body());
     assert_eq!(out.as_deref(), Some("hi\n"));
     assert_eq!(cat.as_deref(), Some("stdout"));
@@ -83,7 +86,8 @@ fn messages() {
     let m = parse("{\"seq\":12,\"type\":\"event\",\"event\":\"breakpoint\",\"body\":{}}").unwrap();
     assert!(dap_parse_breakpoint_event(m.body()).is_none());
 
-    let m = parse("{\"seq\":10,\"type\":\"request\",\"command\":\"runInTerminal\",\"arguments\":{\"args\":[]}}").unwrap();
+    let m =
+        parse("{\"seq\":10,\"type\":\"request\",\"command\":\"runInTerminal\",\"arguments\":{\"args\":[]}}").unwrap();
     assert_eq!(m.kind, DAP_MSG_REQUEST);
     assert_eq!(m.command.as_deref(), Some("runInTerminal"));
     assert!(m.arguments().is_some());

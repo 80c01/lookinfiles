@@ -9,14 +9,14 @@
 //! a display: skipped without one.
 
 use crate::support::app::{new_notebook, notice, spin};
+use crate::support::display::no_display;
 use crate::support::gui::{all_of, buffer_text, emit, nth, strings, tags_at, window};
+use crate::support::{setenv, tmp_dir, Suite};
+use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use crate::support::display::no_display;
-use crate::support::{setenv, tmp_dir, Suite};
-use gtk4::gdk::ffi as gdk;
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
@@ -218,7 +218,7 @@ fn session() {
         spin(20);
     }
     assert_eq!(vars.n_items(), 3); // Locals, x, p
-    // An expression: the fake reverses it
+                                   // An expression: the fake reverses it
     let entry = all_of::<gtk4::Entry>(page).into_iter().find(|e| e.has_css_class("debug-eval")).unwrap();
     entry.set_text("abc");
     emit(&entry, "activate");

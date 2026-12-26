@@ -215,10 +215,10 @@ fn server() {
             "{\"label\":\"Count\",\"sortText\":\"b\",\"kind\":3,", // prefix: 0
             "\"textEdit\":{\"range\":{\"start\":{\"line\":0,\"character\":2},",
             "\"end\":{\"line\":0,\"character\":3}},\"newText\":\"Counted\"}},", // "C": extended to the cursor
-            "{\"label\":\"Code\",\"sortText\":\"a\",\"kind\":7,", // prefix: 0, sorted first
+            "{\"label\":\"Code\",\"sortText\":\"a\",\"kind\":7,",               // prefix: 0, sorted first
             "\"documentation\":\"  Line one\\nline two  \"},",
             "{\"label\":\"decode\",\"kind\":2},", // substring: 2
-            "{\"label\":\"other\",\"kind\":5}]}" // left out
+            "{\"label\":\"other\",\"kind\":5}]}"  // left out
         )),
     );
     fake_lsp::spin_until(|| shown(&w));

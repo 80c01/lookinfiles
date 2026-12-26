@@ -7,13 +7,13 @@ use crate::support::Suite;
 use lookin::org::org_doc::{
     org_clock_in, org_clock_out, org_collect_tags, org_entry_end, org_expand_template, org_fold_kind, org_get_tags,
     org_heading_at, org_heading_build, org_heading_next, org_heading_parent, org_heading_parse, org_insert_heading,
-    org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote, org_set_planning,
-    org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_new, org_todo_cycle, org_todo_is_done,
-    org_toggle_heading, Lines, OrgHeading, OrgPos, OrgSwap, OrgTodoConfig,
+    org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote,
+    org_set_planning, org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_new, org_todo_cycle,
+    org_todo_is_done, org_toggle_heading, Lines, OrgHeading, OrgPos, OrgSwap, OrgTodoConfig,
 };
 use lookin::org::org_list::{
-    org_ctrl_c_minus, org_cycle_bullet, org_indent_item, org_insert_item, org_item_parse, org_move_item, org_toggle_checkbox,
-    org_update_statistics,
+    org_ctrl_c_minus, org_cycle_bullet, org_indent_item, org_insert_item, org_item_parse, org_move_item,
+    org_toggle_checkbox, org_update_statistics,
 };
 use lookin::org::org_time::Now;
 use std::ffi::c_int;
@@ -206,7 +206,13 @@ fn todo_cycle() {
     check("* DONE Task‸\n", op_todo, 1, true, "* Task‸\n");
     check("* Task‸\n", op_todo, -1, true, "* DONE Task‸\n");
     // Custom sequence, cursor anywhere in the entry
-    check("#+TODO: TODO NEXT | DONE\n* NEXT Task\nbody‸\n", op_todo, 1, true, "#+TODO: TODO NEXT | DONE\n* DONE Task\nbody‸\n");
+    check(
+        "#+TODO: TODO NEXT | DONE\n* NEXT Task\nbody‸\n",
+        op_todo,
+        1,
+        true,
+        "#+TODO: TODO NEXT | DONE\n* DONE Task\nbody‸\n",
+    );
     // Tags stay aligned
     let want = format!("* TODO Task‸{:63}:x:\n", "");
     check("* Task‸ :x:\n", op_todo, 1, true, &want);
@@ -262,7 +268,8 @@ fn links() {
     assert_eq!(org_link_format(b"file:a.org", Some(b"A")), b"[[file:a.org][A]]");
     assert_eq!(org_link_format(b"x", Some(b"")), b"[[x]]");
 
-    let lines = lines_vec("* TODO Intro :a:\n** Details\n:PROPERTIES:\n:CUSTOM_ID: det\n:END:\n<<here>> text\n#+NAME: tbl\n");
+    let lines =
+        lines_vec("* TODO Intro :a:\n** Details\n:PROPERTIES:\n:CUSTOM_ID: det\n:END:\n<<here>> text\n#+NAME: tbl\n");
     assert_eq!(org_link_find_internal(&lines, None, b"*Details"), 1);
     let cfg = config_new(&lines);
     assert_eq!(org_link_find_internal(&lines, Some(&cfg), b"*Intro"), 0);
@@ -306,21 +313,57 @@ fn toggle_heading() {
 }
 
 fn todo_logdone_and_repeat() {
-    check("#+STARTUP: logdone\n* TODO Task‸\n", op_todo, 1, true, "#+STARTUP: logdone\n* DONE Task‸\nCLOSED: [2026-10-29 Thu 09:30]\n");
-    check("* DONE Task‸\nCLOSED: [2026-10-29 Thu 09:30] SCHEDULED: <2026-10-28 Wed>\n", op_todo, -1, true, "* TODO Task‸\nSCHEDULED: <2026-10-28 Wed>\n");
+    check(
+        "#+STARTUP: logdone\n* TODO Task‸\n",
+        op_todo,
+        1,
+        true,
+        "#+STARTUP: logdone\n* DONE Task‸\nCLOSED: [2026-10-29 Thu 09:30]\n",
+    );
+    check(
+        "* DONE Task‸\nCLOSED: [2026-10-29 Thu 09:30] SCHEDULED: <2026-10-28 Wed>\n",
+        op_todo,
+        -1,
+        true,
+        "* TODO Task‸\nSCHEDULED: <2026-10-28 Wed>\n",
+    );
     check("* DONE Task‸\nCLOSED: [2026-10-29 Thu 09:30]\nbody\n", op_todo, -1, true, "* TODO Task‸\nbody\n");
     // A repeating entry is not closed: its date moves on
-    check("* TODO Water plants‸\nSCHEDULED: <2026-10-27 Tue +1w>\n", op_todo, 1, true, "* TODO Water plants‸\nSCHEDULED: <2026-11-03 Tue +1w>\n");
+    check(
+        "* TODO Water plants‸\nSCHEDULED: <2026-10-27 Tue +1w>\n",
+        op_todo,
+        1,
+        true,
+        "* TODO Water plants‸\nSCHEDULED: <2026-11-03 Tue +1w>\n",
+    );
 }
 
 fn todo_log_state() {
     // '!' logs entering the state, newest line first, after planning
     check("#+TODO: TODO RUNNING(r!) | DONE\n* TODO Task‸\nSCHEDULED: <2026-10-30 Fri>\nbody\n", op_todo, 1, true, "#+TODO: TODO RUNNING(r!) | DONE\n* RUNNING Task‸\nSCHEDULED: <2026-10-30 Fri>\n- State \"RUNNING\"    from \"TODO\"       [2026-10-29 Thu 09:30]\nbody\n");
     // "/!" logs leaving it; no keyword before gives an empty "from"
-    check("#+TODO: TODO(t/!) | DONE\n* TODO Task‸\n", op_todo, 1, true, "#+TODO: TODO(t/!) | DONE\n* DONE Task‸\n- State \"DONE\"       from \"TODO\"       [2026-10-29 Thu 09:30]\n");
-    check("#+TODO: TODO(!) | DONE\n* Task‸\n", op_todo, 1, true, "#+TODO: TODO(!) | DONE\n* TODO Task‸\n- State \"TODO\"       from              [2026-10-29 Thu 09:30]\n");
+    check(
+        "#+TODO: TODO(t/!) | DONE\n* TODO Task‸\n",
+        op_todo,
+        1,
+        true,
+        "#+TODO: TODO(t/!) | DONE\n* DONE Task‸\n- State \"DONE\"       from \"TODO\"       [2026-10-29 Thu 09:30]\n",
+    );
+    check(
+        "#+TODO: TODO(!) | DONE\n* Task‸\n",
+        op_todo,
+        1,
+        true,
+        "#+TODO: TODO(!) | DONE\n* TODO Task‸\n- State \"TODO\"       from              [2026-10-29 Thu 09:30]\n",
+    );
     // Unflagged keywords log nothing
-    check("#+TODO: TODO RUNNING(r!) | DONE\n* RUNNING Task‸\n", op_todo, 1, true, "#+TODO: TODO RUNNING(r!) | DONE\n* DONE Task‸\n");
+    check(
+        "#+TODO: TODO RUNNING(r!) | DONE\n* RUNNING Task‸\n",
+        op_todo,
+        1,
+        true,
+        "#+TODO: TODO RUNNING(r!) | DONE\n* DONE Task‸\n",
+    );
     // logdrawer: into a :LOGBOOK: drawer, after the property drawer
     check("#+STARTUP: logdrawer\n#+TODO: TODO RUNNING(!) | DONE(!)\n* TODO Task‸\n:PROPERTIES:\n:ID: 1\n:END:\n", op_todo, 1, true, "#+STARTUP: logdrawer\n#+TODO: TODO RUNNING(!) | DONE(!)\n* RUNNING Task‸\n:PROPERTIES:\n:ID: 1\n:END:\n:LOGBOOK:\n- State \"RUNNING\"    from \"TODO\"       [2026-10-29 Thu 09:30]\n:END:\n");
     check("#+STARTUP: logdrawer\n#+TODO: TODO RUNNING(!) | DONE(!)\n* RUNNING Task‸\n:LOGBOOK:\n- State \"RUNNING\"    from \"TODO\"       [2026-10-28 Wed 08:00]\n:END:\n", op_todo, 1, true, "#+STARTUP: logdrawer\n#+TODO: TODO RUNNING(!) | DONE(!)\n* DONE Task‸\n:LOGBOOK:\n- State \"DONE\"       from \"RUNNING\"    [2026-10-29 Thu 09:30]\n- State \"RUNNING\"    from \"TODO\"       [2026-10-28 Wed 08:00]\n:END:\n");
@@ -334,14 +377,38 @@ fn priority() {
 }
 
 fn planning() {
-    check("* Task‸\nbody\n", op_schedule, Some("<2026-11-02 Mon>"), true, "* Task‸\nSCHEDULED: <2026-11-02 Mon>\nbody\n");
-    check("* Task\nSCHEDULED: <2026-11-02 Mon>\nbody‸\n", op_deadline, Some("<2026-11-05 Thu>"), true, "* Task\nDEADLINE: <2026-11-05 Thu> SCHEDULED: <2026-11-02 Mon>\nbody‸\n");
+    check(
+        "* Task‸\nbody\n",
+        op_schedule,
+        Some("<2026-11-02 Mon>"),
+        true,
+        "* Task‸\nSCHEDULED: <2026-11-02 Mon>\nbody\n",
+    );
+    check(
+        "* Task\nSCHEDULED: <2026-11-02 Mon>\nbody‸\n",
+        op_deadline,
+        Some("<2026-11-05 Thu>"),
+        true,
+        "* Task\nDEADLINE: <2026-11-05 Thu> SCHEDULED: <2026-11-02 Mon>\nbody‸\n",
+    );
     check("* Task\nSCHEDULED: <2026-11-02 Mon>\nbody‸\n", op_schedule, None, true, "* Task\nbody‸\n");
 }
 
 fn clock() {
-    check("* Task‸\nbody\n", op_clock_in, None, true, "* Task‸\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]\n:END:\nbody\n");
-    check("* Task\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]\n:END:\nbody‸\n", op_clock_out, None, true, "* Task\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]--[2026-10-29 Thu 11:05] =>  1:35\n:END:\nbody‸\n");
+    check(
+        "* Task‸\nbody\n",
+        op_clock_in,
+        None,
+        true,
+        "* Task‸\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]\n:END:\nbody\n",
+    );
+    check(
+        "* Task\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]\n:END:\nbody‸\n",
+        op_clock_out,
+        None,
+        true,
+        "* Task\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]--[2026-10-29 Thu 11:05] =>  1:35\n:END:\nbody‸\n",
+    );
     check("* Task‸\n", op_clock_out, None, false, "* Task‸\n");
     // A second clock goes on top of the logbook
     check("* Task‸\nSCHEDULED: <2026-11-02 Mon>\n:LOGBOOK:\nCLOCK: [2026-10-28 Wed 10:00]--[2026-10-28 Wed 11:00] =>  1:00\n:END:\n", op_clock_in, None, true, "* Task‸\nSCHEDULED: <2026-11-02 Mon>\n:LOGBOOK:\nCLOCK: [2026-10-29 Thu 09:30]\nCLOCK: [2026-10-28 Wed 10:00]--[2026-10-28 Wed 11:00] =>  1:00\n:END:\n");
@@ -390,16 +457,40 @@ fn checkbox() {
     check("- [ ] p‸\n  - [ ] a\n  - [X] b\n", op_checkbox, None, true, "- [X] p‸\n  - [X] a\n  - [X] b\n");
     // Cookies
     check("* Tasks [/]\n- [ ] a‸\n- [ ] b\n", op_checkbox, None, true, "* Tasks [1/2]\n- [X] a‸\n- [ ] b\n");
-    check("- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n", op_checkbox, None, true, "- list [50%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n");
+    check(
+        "- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n",
+        op_checkbox,
+        None,
+        true,
+        "- list [50%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n  - [ ] d\n",
+    );
     check("- no box‸\n", op_checkbox, None, false, "- no box‸\n");
     // A child partly done: the parent is partly done, even with none done
-    check("- [X] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [X] b‸\n", op_checkbox, None, true, "- [-] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [ ] b‸\n");
+    check(
+        "- [X] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [X] b‸\n",
+        op_checkbox,
+        None,
+        true,
+        "- [-] p\n  - [-] a\n    - [X] x\n    - [ ] y\n  - [ ] b‸\n",
+    );
     // Percentages round down
-    check("- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n", op_checkbox, None, true, "- list [66%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n");
+    check(
+        "- list [%]\n  - [ ] a‸\n  - [X] b\n  - [ ] c\n",
+        op_checkbox,
+        None,
+        true,
+        "- list [66%]\n  - [X] a‸\n  - [X] b\n  - [ ] c\n",
+    );
 }
 
 fn todo_statistics() {
-    check("* Project [/]\n** TODO a‸\n** DONE b\n** c\n", op_todo, 1, true, "* Project [2/2]\n** DONE a‸\n** DONE b\n** c\n");
+    check(
+        "* Project [/]\n** TODO a‸\n** DONE b\n** c\n",
+        op_todo,
+        1,
+        true,
+        "* Project [2/2]\n** DONE a‸\n** DONE b\n** c\n",
+    );
 }
 
 fn templates() {

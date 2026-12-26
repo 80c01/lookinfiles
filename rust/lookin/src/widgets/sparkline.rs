@@ -145,7 +145,12 @@ fn redraw(chart: &impl IsA<gtk4::Widget>) {
 /// A chart keeping the last capacity values (at least 2) of each series
 pub fn new(capacity: u32) -> gtk4::DrawingArea {
     gtk_glue::adopt();
-    let s: Shared = Rc::new(RefCell::new(Sparkline { capacity: capacity.max(2) as usize, series: Vec::new(), max: 0.0, grid: false }));
+    let s: Shared = Rc::new(RefCell::new(Sparkline {
+        capacity: capacity.max(2) as usize,
+        series: Vec::new(),
+        max: 0.0,
+        grid: false,
+    }));
     let area = gtk4::DrawingArea::new();
     area.add_css_class("sparkline");
     let d = s.clone();

@@ -55,8 +55,17 @@ fn is_code() {
     for y in yes {
         assert!(mx_is_code(Some(y)), "{y}");
     }
-    let no = ["", "imenu", "lsp-find-", "flymake-", "LSP-RENAME", " lsp-rename", "lsp-rename ", "lsp-find-definition",
-              "save-buffer"];
+    let no = [
+        "",
+        "imenu",
+        "lsp-find-",
+        "flymake-",
+        "LSP-RENAME",
+        " lsp-rename",
+        "lsp-rename ",
+        "lsp-find-definition",
+        "save-buffer",
+    ];
     for n in no {
         assert!(!mx_is_code(Some(n)), "{n}");
     }
@@ -151,8 +160,10 @@ fn tagbar() {
         return;
     }
     let w = World::new();
-    let tab = w.open_file("main.c",
-                          "static int helper(int x) {\n    return x;\n}\n\nint main(void) {\n    return helper(1);\n}\n");
+    let tab = w.open_file(
+        "main.c",
+        "static int helper(int x) {\n    return x;\n}\n\nint main(void) {\n    return helper(1);\n}\n",
+    );
     let before = shown(&tab);
     run_code(&tab, Some("imenu-list-smart-toggle"));
     spin(30);

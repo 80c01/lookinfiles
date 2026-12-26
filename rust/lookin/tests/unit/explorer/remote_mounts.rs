@@ -59,7 +59,10 @@ fn dir_in_runtime() {
 }
 
 fn parse_list(text: Option<&str>, root: &str) -> Vec<String> {
-    remote_mounts_parse(text.unwrap_or_default().as_bytes(), root.as_bytes()).into_iter().map(|p| String::from_utf8(p).unwrap()).collect()
+    remote_mounts_parse(text.unwrap_or_default().as_bytes(), root.as_bytes())
+        .into_iter()
+        .map(|p| String::from_utf8(p).unwrap())
+        .collect()
 }
 
 fn parse() {

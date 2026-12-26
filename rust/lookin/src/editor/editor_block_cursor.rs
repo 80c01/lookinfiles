@@ -9,9 +9,8 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Weak;
-use crate::core::app_types::Tab;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_modes_private::{mode_state, with_state};
 use crate::editor::editor_view::editor_view_queue_revalidate;
@@ -23,6 +22,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::rc::Weak;
 
 const BLOCK_CURSOR_TAG_NAME: &str = "emacs_block_cursor";
 const BLOCK_KEY: &str = "emacs-block-cursor-tab";
@@ -145,8 +145,12 @@ fn block_cursor_update(tab: &Tab) {
             return;
         }
         let tag = tag.get_or_insert_with(|| {
-            text_tag_create(&b, Some(c"emacs_block_cursor"), false,
-                            &[(c"background", TagVal::S(c"@editor_cursor")), (c"foreground", TagVal::S(c"@bg_view"))])
+            text_tag_create(
+                &b,
+                Some(c"emacs_block_cursor"),
+                false,
+                &[(c"background", TagVal::S(c"@editor_cursor")), (c"foreground", TagVal::S(c"@bg_view"))],
+            )
         });
         tag.set_priority(table.size() - 1);
         let it = b.iter_at_mark(&b.get_insert());
@@ -183,26 +187,36 @@ pub fn emacs_block_cursor_set(tab: &Tab, on: Gboolean) {
     // Once per view: the views of a split file share the buffer
     if rust_data::<_, Block>(&view, BLOCK_KEY).is_none_or(|b| b.tab.borrow().upgrade().is_none()) {
         let (moved, changed, gone) = (Rc::downgrade(tab), Rc::downgrade(tab), Rc::downgrade(tab));
-        let ids = vec![b.connect_notify_local(Some("cursor-position"), move |_, _| {
-                           if let Some(tab) = moved.upgrade() {
-                               block_cursor_update(&tab);
-                           }
-                       }),
-                       b.connect_local("changed", true, move |_| {
-                           if let Some(tab) = changed.upgrade() {
-                               block_cursor_update(&tab);
-                           }
-                           None
-                       })];
+        let ids = vec![
+            b.connect_notify_local(Some("cursor-position"), move |_, _| {
+                if let Some(tab) = moved.upgrade() {
+                    block_cursor_update(&tab);
+                }
+            }),
+            b.connect_local("changed", true, move |_| {
+                if let Some(tab) = changed.upgrade() {
+                    block_cursor_update(&tab);
+                }
+                None
+            }),
+        ];
         // The state forgets the view when it goes (a weak pointer in the C)
         let view_gone = view.add_weak_ref_notify_local(move || {
             if let Some(tab) = gone.upgrade() {
                 with_state(&tab, |st| st.emacs_block_view = None);
             }
         });
-        set_rust_data(&view, BLOCK_KEY, Rc::new(Block { tab: RefCell::new(Rc::downgrade(tab)), buffer: b.downgrade(), ids: RefCell::new(ids),
-                                                         tick: RefCell::new(None),
-                                                         view_gone: RefCell::new(Some(view_gone)) }));
+        set_rust_data(
+            &view,
+            BLOCK_KEY,
+            Rc::new(Block {
+                tab: RefCell::new(Rc::downgrade(tab)),
+                buffer: b.downgrade(),
+                ids: RefCell::new(ids),
+                tick: RefCell::new(None),
+                view_gone: RefCell::new(Some(view_gone)),
+            }),
+        );
         view.connect_notify_local(Some("vadjustment"), |view, _| watch_vadjustment(view));
         watch_vadjustment(&view);
         let drawn = view.upcast_ref::<gtk::Widget>().downgrade();

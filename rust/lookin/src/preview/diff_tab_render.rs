@@ -7,8 +7,10 @@
 use crate::formats::side_diff::{SideDiffDoc, SideDiffSpan};
 use crate::gettext::tr;
 use crate::markup::html_tags::{tag_make, TagVal};
-use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_DIFF_ADDED_BG, PAL_DIFF_REMOVED_BG,
-                            PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED};
+use crate::theme::palette::{
+    palette_rgb, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_DIFF_ADDED_BG, PAL_DIFF_REMOVED_BG, PAL_FG_SUBTLE, PAL_GUTTER_ADDED,
+    PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::prelude::*;
@@ -155,8 +157,13 @@ fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: c_int, height: c_int) {
 impl DiffGutterPane {
     /// The gutter of view (in scroll) drawing the lines of doc
     pub fn new(doc: &DiffDocRef, view: &gtk::TextView, scroll: &gtk::ScrolledWindow, is_right: bool) -> Self {
-        let gp = Rc::new(Gutter { doc: doc.clone(), is_right, area: gtk::DrawingArea::new(), view: view.clone(),
-                                  width: Cell::new(0) });
+        let gp = Rc::new(Gutter {
+            doc: doc.clone(),
+            is_right,
+            area: gtk::DrawingArea::new(),
+            view: view.clone(),
+            width: Cell::new(0),
+        });
         let weak: Weak<Gutter> = Rc::downgrade(&gp);
         gp.area.set_draw_func(move |_, cr, w, h| {
             if let Some(gp) = weak.upgrade() {
@@ -208,13 +215,24 @@ fn ensure_diff_tags(buf: &gtk::TextBuffer) {
     tag_make(buf, c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
     tag_make(buf, c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
     tag_make(buf, c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-    tag_make(buf, c"diff-added-word", true,
-             &[(c"foreground", S(c"@diff_added_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(buf, c"diff-removed-word", true,
-             &[(c"foreground", S(c"@diff_removed_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(buf, c"diff-hunk", true,
-             &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg")),
-               (c"weight", I(BOLD))]);
+    tag_make(
+        buf,
+        c"diff-added-word",
+        true,
+        &[(c"foreground", S(c"@diff_added_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))],
+    );
+    tag_make(
+        buf,
+        c"diff-removed-word",
+        true,
+        &[(c"foreground", S(c"@diff_removed_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))],
+    );
+    tag_make(
+        buf,
+        c"diff-hunk",
+        true,
+        &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg")), (c"weight", I(BOLD))],
+    );
     tag_make(buf, c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
 }
 
@@ -251,8 +269,13 @@ fn set_text(buf: &gtk::TextBuffer, text: &[u8]) {
 
 /// The two sides of doc in their buffers, with their tags; the gutters
 /// refreshed
-pub fn diff_render_split(doc: &SideDiffDoc, left_buf: &gtk::TextBuffer, right_buf: &gtk::TextBuffer,
-                         left_gutter: Option<&DiffGutterPane>, right_gutter: Option<&DiffGutterPane>) {
+pub fn diff_render_split(
+    doc: &SideDiffDoc,
+    left_buf: &gtk::TextBuffer,
+    right_buf: &gtk::TextBuffer,
+    left_gutter: Option<&DiffGutterPane>,
+    right_gutter: Option<&DiffGutterPane>,
+) {
     let mut ls: Vec<u8> = Vec::with_capacity(4096);
     let mut rs: Vec<u8> = Vec::with_capacity(4096);
     for (i, r) in doc.rows.iter().enumerate() {

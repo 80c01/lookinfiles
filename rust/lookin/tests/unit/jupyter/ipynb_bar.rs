@@ -131,7 +131,7 @@ fn buttons() {
     assert_eq!(t.deleted.borrow().len(), 0);
     assert!(!visible(t.undo_button.w()));
     t.save_source.remove(); // marked changed
-    // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
+                            // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
     let scroll = t.scroll.w();
     root(&t).remove(&scroll);
     root(&t).prepend(&ipynb_tagbar_wrap(&t, scroll.upcast_ref()));

@@ -27,8 +27,9 @@ fn none() {
 mod fake {
     use super::*;
     use gtk4::prelude::*;
-    use lookin::preview::web_view::{WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS, WEB_ENGINE_TITLE,
-                                    WEB_ENGINE_URI};
+    use lookin::preview::web_view::{
+        WebView, WebViewEvents, WEB_ENGINE_LOADING, WEB_ENGINE_PROGRESS, WEB_ENGINE_TITLE, WEB_ENGINE_URI,
+    };
     use std::cell::RefCell;
     use std::ffi::c_uint;
     use std::rc::{Rc, Weak};

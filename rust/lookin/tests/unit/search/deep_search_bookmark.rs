@@ -7,23 +7,23 @@
 //! bookmark runs the search; a missing one shows a message.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{all_of, ancestor, emit, find, label_text, nth, sensitive, window};
-use gtk4::prelude::*;
-use gtk4::glib;
 use crate::support::app::{app_new, label_page, notebook, notice, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, ancestor, emit, find, label_text, nth, sensitive, window};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
+use gtk4::glib;
+use gtk4::prelude::*;
+use lookin::core::app_types::App;
+use lookin::core::app_types::DeepSearchRequest;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
-use lookin::core::app_types::DeepSearchRequest;
 use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::*;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::ffi::c_int;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
@@ -168,7 +168,11 @@ fn answering(w: &World, a: Answer, run: impl FnOnce()) -> Answer {
         let mut now = std::mem::take(&mut *seen.borrow_mut());
         let done = answer_dialog(&win, &mut now);
         *seen.borrow_mut() = now;
-        if done { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+        if done {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
     });
     run();
     spin(50);
@@ -177,7 +181,6 @@ fn answering(w: &World, a: Answer, run: impl FnOnce()) -> Answer {
     }
     a.take()
 }
-
 
 fn bookmarks_xml() -> String {
     let config = lookin::core::app_paths::app_config_path().to_str().unwrap().to_string();

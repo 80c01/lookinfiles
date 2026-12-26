@@ -27,7 +27,11 @@ pub fn stamp_of(path: &[u8]) -> Option<FileStamp> {
     #[cfg(not(unix))]
     {
         // Seconds only and no inode, as g_stat() gives them on Windows
-        let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+        let secs = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
         Some(FileStamp { size: m.len() as i64, mtime_ns: secs * 1_000_000_000, inode: 0 })
     }
 }

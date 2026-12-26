@@ -39,9 +39,10 @@ const fn vt_color_indexed(i: u32) -> u32 {
 const fn vt_color_rgb(r: u32, g: u32, b: u32) -> u32 {
     0x02000000 | (r << 16) | (g << 8) | b
 }
-use lookin::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TAIL, VT_CHANGE_TITLE,
-                                  VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR, VT_MODE_BRACKETED_PASTE,
-                                  VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
+use lookin::terminal::vt_screen::{
+    VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TAIL, VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
+    VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS,
+};
 
 /// A screen of a case
 struct Screen(RefCell<VtScreen>);

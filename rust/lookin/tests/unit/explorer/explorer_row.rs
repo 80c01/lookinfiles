@@ -218,7 +218,10 @@ fn safe_api() {
     f.set_badge("M");
     f.set_icon_name("text-x-generic");
     f.set_glyph("unknown");
-    assert_eq!((f.label(), f.badge(), f.icon_name(), f.glyph()), ("F".into(), "M".into(), "text-x-generic".into(), "unknown".into()));
+    assert_eq!(
+        (f.label(), f.badge(), f.icon_name(), f.glyph()),
+        ("F".into(), "M".into(), "text-x-generic".into(), "unknown".into())
+    );
     assert_eq!(n.get(), 4);
     f.set_loaded(false);
     f.set_bm_id(7);

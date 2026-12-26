@@ -5,16 +5,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_open_two_texts, diff_tab_select_for_compare,
-                            diff_tab_selected_for_compare};
-use crate::editor::editor::{editor_close, editor_preview_paused, editor_set_preview_paused, editor_set_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers};
-use crate::editor::editor_notebooks::{editor_move_tab_direction, move_page_direction, neighbor_notebook, notebook_of_page, tab_notebook};
-use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::core::app_types::{App, EditorTab, Tab};
-use std::rc::{Rc, Weak};
 use crate::core::path_copy::{copy_path, has_relative};
 use crate::core::vfs::vfs_is_remote;
+use crate::editor::editor::{
+    editor_close, editor_preview_paused, editor_set_mode, editor_set_preview_paused, editor_split_tab,
+    editor_tab_updates_preview, editor_toggle_line_numbers,
+};
 use crate::editor::editor_defs::*;
+use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
+use crate::editor::editor_notebooks::{
+    editor_move_tab_direction, move_page_direction, neighbor_notebook, notebook_of_page, tab_notebook,
+};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown, editor_tagbar_toggle};
@@ -22,11 +24,16 @@ use crate::editor::editor_watch::editor_watch_reload_interactive;
 use crate::gettext::{ctr_static_cstr, tr};
 use crate::git::git_state::git_state_in;
 use crate::glib::{printf_s, FALSE};
+use crate::preview::diff_tab::{
+    diff_tab_open_files, diff_tab_open_head, diff_tab_open_two_texts, diff_tab_select_for_compare,
+    diff_tab_selected_for_compare,
+};
 use crate::theme::icons::icon_image;
 use crate::widgets::{diff_gutter, minimap};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Widget};
 use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
 use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 
@@ -80,9 +87,16 @@ fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
             if let Ok(disk) = editor_remote_get_contents(&path) {
                 let name = tab.name.get();
                 let name = name.as_deref().unwrap_or(&path);
-                diff_tab_open_two_texts(app, &format1("%s (Saved ↔ Buffer)", name), &format1("%s (Saved)", name), &disk,
-                                        &format1("%s (Buffer)", name), buffer_text(&buffer).as_bytes(), Some(&path),
-                                        Some(name));
+                diff_tab_open_two_texts(
+                    app,
+                    &format1("%s (Saved ↔ Buffer)", name),
+                    &format1("%s (Saved)", name),
+                    &disk,
+                    &format1("%s (Buffer)", name),
+                    buffer_text(&buffer).as_bytes(),
+                    Some(&path),
+                    Some(name),
+                );
             }
         }
         TAB_ACTION_COMPARE_HEAD => {
@@ -303,14 +317,22 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
     mode_lbl.set_margin_bottom(2);
     m.bx.append(&mode_lbl);
     m.mode_item("Notepad", mode == EDITOR_MODE_NOTEPAD, TAB_ACTION_MODE_NOTEPAD);
-    m.mode_item(if org { "Emacs (Org-mode)" } else { "Emacs" }, mode == EDITOR_MODE_EMACS || org, TAB_ACTION_MODE_EMACS);
+    m.mode_item(
+        if org { "Emacs (Org-mode)" } else { "Emacs" },
+        mode == EDITOR_MODE_EMACS || org,
+        TAB_ACTION_MODE_EMACS,
+    );
     m.mode_item("Vim", mode == EDITOR_MODE_VIM, TAB_ACTION_MODE_VIM);
     separator(&m.bx);
 
     let vim = mode == EDITOR_MODE_VIM;
     let emacs = mode == EDITOR_MODE_EMACS || org;
-    m.toggle_item(&trs("Line Numbers"), Some("Ctrl+Alt+N"), tab_view(tab).is_some_and(|v| diff_gutter::line_numbers(&v)),
-                  TAB_ACTION_LINE_NUMBERS);
+    m.toggle_item(
+        &trs("Line Numbers"),
+        Some("Ctrl+Alt+N"),
+        tab_view(tab).is_some_and(|v| diff_gutter::line_numbers(&v)),
+        TAB_ACTION_LINE_NUMBERS,
+    );
     m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab) != FALSE, TAB_ACTION_WRAP);
     if editor_tagbar_available(tab) != FALSE {
         let key = if vim {
@@ -320,16 +342,18 @@ pub fn editor_tab_show_context_menu(app: App, tab: &Tab, target_widget: &Widget)
         } else {
             "Ctrl+K Ctrl+O"
         };
-        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab) != FALSE,
-            TAB_ACTION_TAGBAR);
+        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab) != FALSE, TAB_ACTION_TAGBAR);
     }
     if let Some(map) = tab_minimap(tab) {
         m.toggle_item(&trs("Minimap"), None, minimap::view_enabled(&map), TAB_ACTION_MINIMAP);
     }
     if editor_tab_updates_preview(tab) != FALSE {
-        m.toggle_item(&trs("Update Preview"), None, !editor_preview_paused(app,
-            tab_path(tab).as_deref()),
-                      TAB_ACTION_PREVIEW_UPDATES);
+        m.toggle_item(
+            &trs("Update Preview"),
+            None,
+            !editor_preview_paused(app, tab_path(tab).as_deref()),
+            TAB_ACTION_PREVIEW_UPDATES,
+        );
     }
 
     separator(&m.bx);
@@ -466,21 +490,35 @@ fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&
 
 /// The menu of a movable page: Move Right / Left / Down / Up, and Close Tab
 /// (on_close, when given)
-pub fn editor_page_show_context_menu(app: App, child: &Widget, target_widget: &Widget,
-                                     on_close: Option<EditorPageCloseFunc>) {
+pub fn editor_page_show_context_menu(
+    app: App,
+    child: &Widget,
+    target_widget: &Widget,
+    on_close: Option<EditorPageCloseFunc>,
+) {
     page_show_menu(app, child, target_widget, on_close, None);
 }
 
 /// The same menu with an item of the page first: extra_label, which calls
 /// on_extra(child) once the menu is closed
-pub fn editor_page_show_context_menu_extra(app: App, child: &Widget, target_widget: &Widget,
-                                           on_close: Option<EditorPageCloseFunc>, extra_label: &str,
-                                           on_extra: EditorPageCloseFunc) {
+pub fn editor_page_show_context_menu_extra(
+    app: App,
+    child: &Widget,
+    target_widget: &Widget,
+    on_close: Option<EditorPageCloseFunc>,
+    extra_label: &str,
+    on_extra: EditorPageCloseFunc,
+) {
     page_show_menu(app, child, target_widget, on_close, Some((extra_label, on_extra)));
 }
 
-fn page_show_menu(app: App, child: &Widget, target_widget: &Widget, on_close: Option<EditorPageCloseFunc>,
-                  extra: Option<(&str, EditorPageCloseFunc)>) {
+fn page_show_menu(
+    app: App,
+    child: &Widget,
+    target_widget: &Widget,
+    on_close: Option<EditorPageCloseFunc>,
+    extra: Option<(&str, EditorPageCloseFunc)>,
+) {
     let (popover, bx) = popover_new(target_widget);
     let has_close = on_close.is_some();
     let (extra, on_extra) = extra.unzip();
@@ -490,9 +528,8 @@ fn page_show_menu(app: App, child: &Widget, target_widget: &Widget, on_close: Op
     }
 
     // Only the moves that would do something (none in the terminal panel)
-    let cur_nb = notebook_of_page(child).filter(|nb| {
-        is_preview(app, nb) || app.editor_box.get().is_some_and(|b| nb.is_ancestor(&b))
-    });
+    let cur_nb = notebook_of_page(child)
+        .filter(|nb| is_preview(app, nb) || app.editor_box.get().is_some_and(|b| nb.is_ancestor(&b)));
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
         if !cur_nb.as_ref().is_some_and(|nb| notebook_can_move_tab(app, nb, dir)) {

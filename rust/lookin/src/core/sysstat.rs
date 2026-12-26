@@ -159,7 +159,16 @@ pub fn sysstat_parse_cpu(text: &[u8], out: &mut Vec<SysCpuTimes>) -> bool {
             p += 1;
         }
         let mut t = SysCpuTimes::default();
-        for f in [&mut t.user, &mut t.nice, &mut t.system, &mut t.idle, &mut t.iowait, &mut t.irq, &mut t.softirq, &mut t.steal] {
+        for f in [
+            &mut t.user,
+            &mut t.nice,
+            &mut t.system,
+            &mut t.idle,
+            &mut t.iowait,
+            &mut t.irq,
+            &mut t.softirq,
+            &mut t.steal,
+        ] {
             *f = next_u64(l, &mut p);
         }
         out.push(t);
@@ -169,7 +178,14 @@ pub fn sysstat_parse_cpu(text: &[u8], out: &mut Vec<SysCpuTimes>) -> bool {
 }
 
 fn cpu_total(t: &SysCpuTimes) -> u64 {
-    t.user.wrapping_add(t.nice).wrapping_add(t.system).wrapping_add(t.idle).wrapping_add(t.iowait).wrapping_add(t.irq).wrapping_add(t.softirq).wrapping_add(t.steal)
+    t.user
+        .wrapping_add(t.nice)
+        .wrapping_add(t.system)
+        .wrapping_add(t.idle)
+        .wrapping_add(t.iowait)
+        .wrapping_add(t.irq)
+        .wrapping_add(t.softirq)
+        .wrapping_add(t.steal)
 }
 
 fn cpu_idle(t: &SysCpuTimes) -> u64 {
@@ -342,7 +358,11 @@ fn unescape_field(s: &[u8]) -> Vec<u8> {
     let mut i = 0;
     while i < s.len() {
         let c = |k: usize| s.get(i + k).copied().unwrap_or(0);
-        if c(0) == b'\\' && (b'0'..=b'3').contains(&c(1)) && (b'0'..=b'7').contains(&c(2)) && (b'0'..=b'7').contains(&c(3)) {
+        if c(0) == b'\\'
+            && (b'0'..=b'3').contains(&c(1))
+            && (b'0'..=b'7').contains(&c(2))
+            && (b'0'..=b'7').contains(&c(3))
+        {
             out.push((c(1) - b'0') * 64 + (c(2) - b'0') * 8 + (c(3) - b'0'));
             i += 4;
         } else {
@@ -378,7 +398,12 @@ pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
         }
         seen.insert(dk);
         seen.insert(mk);
-        out.push(SysMount { device: glib::cstring(&dev), mount_point: glib::cstring(&dir), fs_type: glib::cstring(f[2]), ..Default::default() });
+        out.push(SysMount {
+            device: glib::cstring(&dev),
+            mount_point: glib::cstring(&dir),
+            fs_type: glib::cstring(f[2]),
+            ..Default::default()
+        });
     }
     out
 }
@@ -511,7 +536,11 @@ fn get_contents(path: &[u8]) -> Option<Vec<u8>> {
 /// The names of a folder (g_dir_open(), in its order)
 fn dir_names(path: &[u8]) -> Option<Vec<Vec<u8>>> {
     let rd = std::fs::read_dir(glib::path_from_bytes(path)).ok()?;
-    Some(rd.filter_map(|e| e.ok()).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+    Some(
+        rd.filter_map(|e| e.ok())
+            .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+            .collect(),
+    )
 }
 
 fn proc_root_or_default(proc_root: Option<&[u8]>) -> Vec<u8> {

@@ -5,13 +5,13 @@
 //! without a handler; the search tip; a call on another widget.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{controller, first, key_to, label_text, next, nth, visible, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use crate::support::display::no_display;
 use crate::support::disk_tree::{TestTree, ROOT};
+use crate::support::display::no_display;
+use crate::support::gui::{controller, first, key_to, label_text, next, nth, visible, window};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_types::DeepSearchRequest;
 use lookin::core::disk_scan::{DiskFolder, DiskTally, NodeId};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
@@ -96,7 +96,12 @@ fn tree_new() -> (TestTree, NodeId) {
 
 fn expect_size(group: c_uint, data: &str) {
     let (min, max) = disk_size_criteria(group as c_int);
-    let want = format!("[{} /data/photos min {} max {} after - before -]", data, min.as_deref().unwrap_or("-"), max.as_deref().unwrap_or("-"));
+    let want = format!(
+        "[{} /data/photos min {} max {} after - before -]",
+        data,
+        min.as_deref().unwrap_or("-"),
+        max.as_deref().unwrap_or("-")
+    );
     assert_eq!(calls(), want);
     calls_clear();
 }
@@ -167,7 +172,11 @@ fn search() {
     assert_eq!(calls(), "");
     choose(ages, 1);
     let (after, before) = disk_age_criteria(1);
-    let want = format!("[a /data/photos min - max - after {} before {}]", after.as_deref().unwrap_or("-"), before.as_deref().unwrap_or("-"));
+    let want = format!(
+        "[a /data/photos min - max - after {} before {}]",
+        after.as_deref().unwrap_or("-"),
+        before.as_deref().unwrap_or("-")
+    );
     assert_eq!(calls(), want);
     calls_clear();
     // Not searchable: the groups cannot be chosen

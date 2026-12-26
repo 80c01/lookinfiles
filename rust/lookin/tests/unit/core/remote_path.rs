@@ -2,9 +2,9 @@
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
 use crate::support::app::notice;
-use lookin::core::app_types::App;
 use crate::support::{setenv, tmp_dir, Suite};
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::App;
 use lookin::core::remote_path as rp;
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
@@ -35,8 +35,15 @@ fn new_app() -> App {
 }
 
 /// A machine with these fields (None: not set), added to app
-fn add(app: App, id: &str, name: Option<&str>, host: Option<&str>, remote_path: Option<&str>, mount: Option<&str>,
-       connected: bool) -> MachineRef {
+fn add(
+    app: App,
+    id: &str,
+    name: Option<&str>,
+    host: Option<&str>,
+    remote_path: Option<&str>,
+    mount: Option<&str>,
+    connected: bool,
+) -> MachineRef {
     let mut rm = RemoteMachine::new();
     rm.set_id(Some(id.as_bytes()));
     rm.set_name(name.map(str::as_bytes));

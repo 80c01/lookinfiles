@@ -33,14 +33,24 @@ fn row(cells: &[&str]) -> Vec<Vec<u8>> {
 }
 
 fn order() {
-    let view = TableView { sheet: None, sorts: [(2, TableSort { column: 1, descending: true })].into(), filter: "É".to_string() };
+    let view = TableView {
+        sheet: None,
+        sorts: [(2, TableSort { column: 1, descending: true })].into(),
+        filter: "É".to_string(),
+    };
     let o = RowOrder::new(&view, 2, b',');
     assert!(o.key(&row(&["e", "1"]), None).is_none());
     // The value of the file wins over the text shown
     let mut rows = Vec::new();
-    for (i, (cells, value)) in [(["é", "0,15 €"], Some(0.15)), (["é", "9 €"], Some(9.0)), (["é", ""], None), (["é", "n/a"], None), (["É", "3"], None)]
-        .iter()
-        .enumerate()
+    for (i, (cells, value)) in [
+        (["é", "0,15 €"], Some(0.15)),
+        (["é", "9 €"], Some(9.0)),
+        (["é", ""], None),
+        (["é", "n/a"], None),
+        (["É", "3"], None),
+    ]
+    .iter()
+    .enumerate()
     {
         rows.push((o.key(&row(cells), *value).expect("kept"), i));
     }
@@ -61,7 +71,11 @@ fn first_rows() {
     for sort in [None, Some(false), Some(true)] {
         let sorts = sort.map(|descending| (0, TableSort { column: 0, descending })).into_iter().collect();
         let order = RowOrder::new(&TableView { sorts, ..TableView::default() }, 0, b',');
-        let mut all: Vec<_> = values.iter().enumerate().map(|(i, v)| (order.key(&row(&[&v.to_string()]), None).expect("kept"), i)).collect();
+        let mut all: Vec<_> = values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (order.key(&row(&[&v.to_string()]), None).expect("kept"), i))
+            .collect();
         order.sort(&mut all);
         for limit in [1, 3, 40, 249, 250, 600] {
             let mut first = FirstRows::new(&order, limit);

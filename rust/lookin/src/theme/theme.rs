@@ -11,9 +11,10 @@ use crate::theme::file_type_icons::FILE_TYPE_ICON_COLORS;
 use crate::theme::fonts::{fonts_expand, fonts_mark_base};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::palette::palette_css_defines;
-use crate::theme::theme_store::{theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
-                                theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
-                                theme_store_user_dir, FontChoice};
+use crate::theme::theme_store::{
+    theme_store_apply, theme_store_apply_fonts, theme_store_choice_path, theme_store_icon_set, theme_store_list,
+    theme_store_load_choice, theme_store_load_fonts, theme_store_user_dir, FontChoice,
+};
 use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 

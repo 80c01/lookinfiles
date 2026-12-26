@@ -22,14 +22,14 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-
 /// matches counted for the Emacs [n/total]
 const SEARCH_MAX_COUNT: c_int = 1000;
 
 use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
-use crate::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT,
-                                NAV_SEARCH_KEY_PREV};
+use crate::explorer::nav_keys::{
+    NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NAV_SEARCH_KEY_NEXT, NAV_SEARCH_KEY_PREV,
+};
 
 /// Search bar of the explorer or the preview, drawn like the search of an
 /// editor tab in the global mode: Notepad find bar, Emacs I-search
@@ -37,11 +37,11 @@ use crate::explorer::nav_keys::{NAV_SEARCH_KEY_ACCEPT, NAV_SEARCH_KEY_CANCEL, NA
 #[derive(Clone)]
 struct AppSearchBar {
     bar: gtk4::Box,
-    row: gtk4::Box,       // the prompt, the entry, the buttons
-    prompt: gtk4::Label,  // "Find:", "I-search:", "/"
+    row: gtk4::Box,      // the prompt, the entry, the buttons
+    prompt: gtk4::Label, // "Find:", "I-search:", "/"
     entry: gtk4::Entry,
-    echo: gtk4::Label,    // match count, wrap or failure message
-    buttons: gtk4::Box,   // Notepad: Find Next, Find Prev, close
+    echo: gtk4::Label,  // match count, wrap or failure message
+    buttons: gtk4::Box, // Notepad: Find Next, Find Prev, close
 }
 
 /// A document shown as pages, which searches its own text (pdf_find.rs)
@@ -59,13 +59,13 @@ pub trait PagesSearch {
 struct Search {
     explorer_bar: RefCell<Option<AppSearchBar>>, // at the bottom of the explorer
     viewer_bar: RefCell<Option<AppSearchBar>>,   // at the bottom of the preview
-    term: RefCell<String>,      // text of the open or last search, empty if none
-    in_viewer: Cell<bool>,      // '/' opened from the viewer, not the list
-    backward: Cell<bool>,       // bar opened backward (Emacs C-r)
-    origin_row: Cell<c_int>,    // explorer row position when the bar opened (C-g goes back)
-    origin_scroll: Cell<f64>,   // viewer scroll when the bar opened
-    viewer_match: Cell<c_int>,  // last viewer match (char offset), -1 = none
-    viewer_match_len: Cell<c_int>, // its length in characters
+    term: RefCell<String>,                       // text of the open or last search, empty if none
+    in_viewer: Cell<bool>,                       // '/' opened from the viewer, not the list
+    backward: Cell<bool>,                        // bar opened backward (Emacs C-r)
+    origin_row: Cell<c_int>,                     // explorer row position when the bar opened (C-g goes back)
+    origin_scroll: Cell<f64>,                    // viewer scroll when the bar opened
+    viewer_match: Cell<c_int>,                   // last viewer match (char offset), -1 = none
+    viewer_match_len: Cell<c_int>,               // its length in characters
     pages: RefCell<Option<Weak<dyn PagesSearch>>>, // searched instead of the text while alive
 }
 
@@ -173,7 +173,11 @@ pub enum SearchResult {
 
 fn active_bar(app: App) -> Option<AppSearchBar> {
     let s = search(app);
-    if s.in_viewer.get() { s.viewer_bar.borrow().clone() } else { s.explorer_bar.borrow().clone() }
+    if s.in_viewer.get() {
+        s.viewer_bar.borrow().clone()
+    } else {
+        s.explorer_bar.borrow().clone()
+    }
 }
 
 /// Vertical scroll of the preview
@@ -301,7 +305,11 @@ fn set_emacs_prompt(app: App, sb: &AppSearchBar, failing: bool, wrapped: bool) {
         "{}{}I-search{}: ",
         if failing { "Failing " } else { "" },
         if wrapped {
-            if failing { "wrapped " } else { "Wrapped " }
+            if failing {
+                "wrapped "
+            } else {
+                "Wrapped "
+            }
         } else {
             ""
         },
@@ -378,13 +386,16 @@ fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
             let failing = !empty && result == SearchResult::Failed;
             set_emacs_prompt(app, &sb, failing, !empty && result == SearchResult::Wrapped);
             let more = if total >= SEARCH_MAX_COUNT { "+" } else { "" };
-            let msg = (!empty).then(|| {
-                if failing {
-                    format!("[?/{total}{more}]")
-                } else {
-                    format!("[{index}/{total}{more}]")
-                }
-            });
+            let msg =
+                (!empty).then(
+                    || {
+                        if failing {
+                            format!("[?/{total}{more}]")
+                        } else {
+                            format!("[{index}/{total}{more}]")
+                        }
+                    },
+                );
             set_echo(&sb, msg.as_ref().map(|m| m.as_bytes()), Some("emacs-minibuffer-echo"));
         }
         NAV_STYLE_VIM => {
@@ -452,11 +463,7 @@ fn explorer_search(app: App, direction: c_int) -> SearchResult {
     }
     let cur = selected_position(app);
     for k in 1..=n {
-        let idx = if direction > 0 {
-            ((cur + k) % n + n) % n
-        } else {
-            ((cur - k) % n + n) % n
-        };
+        let idx = if direction > 0 { ((cur + k) % n + n) % n } else { ((cur - k) % n + n) % n };
         let row = visible_row(app, idx as c_uint);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
             tree_nav_select(app, &row);

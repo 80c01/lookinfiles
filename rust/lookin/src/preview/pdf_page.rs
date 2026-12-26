@@ -71,8 +71,8 @@ mod imp {
                 let (r, g, b) = palette::rgb(role);
                 let color = gdk::RGBA::new(r as f32, g as f32, b as f32, alpha);
                 for a in areas {
-                    let area = graphene::Rect::new(a[0] * scale, a[1] * scale, (a[2] - a[0]) * scale,
-                                                   (a[3] - a[1]) * scale);
+                    let area =
+                        graphene::Rect::new(a[0] * scale, a[1] * scale, (a[2] - a[0]) * scale, (a[3] - a[1]) * scale);
                     snapshot.append_color(&color, &area);
                 }
             };

@@ -6,8 +6,8 @@
 use crate::glib::{self, path_from_bytes, KeyFile};
 use std::ffi::c_int;
 
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 use gtk4::gio::ffi::G_IO_ERROR_EXISTS as IO_ERROR_EXISTS;
+use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 
 /// g_build_filename() of two parts
 fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
@@ -42,7 +42,12 @@ pub fn info_parse(contents: &[u8], topdir: Option<&[u8]>) -> Option<(Vec<u8>, Ve
 /// The names in a folder (g_dir_read_name order), None when it cannot be read
 fn dir_names(dir: &[u8]) -> Option<Vec<Vec<u8>>> {
     let entries = std::fs::read_dir(path_from_bytes(dir)).ok()?;
-    Some(entries.filter_map(Result::ok).map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect())
+    Some(
+        entries
+            .filter_map(Result::ok)
+            .map(|e| glib::path_bytes(std::path::Path::new(&e.file_name())).into_owned())
+            .collect(),
+    )
 }
 
 fn read_file(path: &[u8]) -> Option<Vec<u8>> {
@@ -88,7 +93,8 @@ pub fn win_info_parse(data: &[u8]) -> Option<(Vec<u8>, u64)> {
     let (name, chars) = match le64(data) {
         1 => (&data[WIN_INFO_HEADER..], ((len - WIN_INFO_HEADER) / 2).min(WIN_INFO_V1_CHARS)),
         2 if len >= WIN_INFO_HEADER + 4 => {
-            let n = u32::from_le_bytes(data[WIN_INFO_HEADER..WIN_INFO_HEADER + 4].try_into().unwrap_or_default()) as usize;
+            let n =
+                u32::from_le_bytes(data[WIN_INFO_HEADER..WIN_INFO_HEADER + 4].try_into().unwrap_or_default()) as usize;
             if n > (len - WIN_INFO_HEADER - 4) / 2 {
                 return None;
             }
@@ -96,7 +102,8 @@ pub fn win_info_parse(data: &[u8]) -> Option<(Vec<u8>, u64)> {
         }
         _ => return None,
     };
-    let wide: Vec<u16> = (0..chars).map(|i| u16::from_le_bytes([name[2 * i], name[2 * i + 1]])).take_while(|&c| c != 0).collect();
+    let wide: Vec<u16> =
+        (0..chars).map(|i| u16::from_le_bytes([name[2 * i], name[2 * i + 1]])).take_while(|&c| c != 0).collect();
     if wide.is_empty() {
         return None;
     }

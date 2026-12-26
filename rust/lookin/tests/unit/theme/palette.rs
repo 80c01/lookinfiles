@@ -2,8 +2,8 @@
 
 use crate::support::Suite;
 use lookin::theme::palette::{
-    palette_color, palette_css_defines, palette_default, palette_description, palette_expand, palette_lookup, palette_name,
-    palette_reset, palette_rgb, palette_set, ROLES,
+    palette_color, palette_css_defines, palette_default, palette_description, palette_expand, palette_lookup,
+    palette_name, palette_reset, palette_rgb, palette_set, ROLES,
 };
 use std::ffi::c_int;
 

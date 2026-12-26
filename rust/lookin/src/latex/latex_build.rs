@@ -2,22 +2,23 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_state::{self, preview_state_set_from_editor,
-                                 preview_state_set_raw, preview_state_set_zoom};
-use crate::preview::viewer_text::load_file_content;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::watch_file;
 use crate::glib::{basename, cstring};
 use crate::latex::latex_sync::latex_sync_after_build;
+use crate::preview::preview_state::{
+    self, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
+};
+use crate::preview::viewer_text::load_file_content;
 use crate::tasks::task_latex::{task_latex_output, task_latex_root};
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
 use std::ffi::{c_int, CString};
-use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
 /// The state of an application (in its Ext, made on first use)
 #[derive(Default)]

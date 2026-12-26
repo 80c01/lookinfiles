@@ -44,7 +44,13 @@ pub struct NotebookItem {
 impl NotebookItem {
     /// A notebook, expanded, its icon normalized (None: the default)
     pub fn new(name: &[u8], icon: Option<&[u8]>, path: &[u8]) -> Box<NotebookItem> {
-        Box::new(NotebookItem { name: cstring(name), icon: notebook_icon_normalize(icon).to_owned(), path: cstring(path), expanded: true, notes: Vec::new() })
+        Box::new(NotebookItem {
+            name: cstring(name),
+            icon: notebook_icon_normalize(icon).to_owned(),
+            path: cstring(path),
+            expanded: true,
+            notes: Vec::new(),
+        })
     }
 }
 
@@ -60,8 +66,22 @@ pub struct TrashNoteItem {
 }
 
 impl TrashNoteItem {
-    pub fn new(filename: &[u8], title: &[u8], path: &[u8], original_nb: &[u8], trashed_at: i64, type_: c_int) -> Box<TrashNoteItem> {
-        Box::new(TrashNoteItem { filename: cstring(filename), title: cstring(title), path: cstring(path), original_nb: cstring(original_nb), trashed_at, type_ })
+    pub fn new(
+        filename: &[u8],
+        title: &[u8],
+        path: &[u8],
+        original_nb: &[u8],
+        trashed_at: i64,
+        type_: c_int,
+    ) -> Box<TrashNoteItem> {
+        Box::new(TrashNoteItem {
+            filename: cstring(filename),
+            title: cstring(title),
+            path: cstring(path),
+            original_nb: cstring(original_nb),
+            trashed_at,
+            type_,
+        })
     }
 }
 
@@ -117,12 +137,42 @@ fn true_false(b: bool) -> &'static [u8] {
 /// Writes the manifest of mgr (notes.xml in its root)
 pub fn notes_store_save(m: &NotesManager) -> Result<(), gtk4::glib::Error> {
     let mut out = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n".to_vec();
-    out.extend(format!("<notes version=\"1\" sort=\"{}\" next_id=\"{}\" trash_expanded=\"{}\">\n", m.sort_mode, m.next_note_id, if m.trash_expanded { "true" } else { "false" }).as_bytes());
+    out.extend(
+        format!(
+            "<notes version=\"1\" sort=\"{}\" next_id=\"{}\" trash_expanded=\"{}\">\n",
+            m.sort_mode,
+            m.next_note_id,
+            if m.trash_expanded { "true" } else { "false" }
+        )
+        .as_bytes(),
+    );
     let esc = |c: &CStr| markup_escape(c.to_bytes());
     for nb in &m.notebooks {
-        out.extend([&b"  <notebook name=\""[..], &esc(&nb.name), b"\" icon=\"", &esc(&nb.icon), b"\" expanded=\"", true_false(nb.expanded), b"\">\n"].concat());
+        out.extend(
+            [
+                &b"  <notebook name=\""[..],
+                &esc(&nb.name),
+                b"\" icon=\"",
+                &esc(&nb.icon),
+                b"\" expanded=\"",
+                true_false(nb.expanded),
+                b"\">\n",
+            ]
+            .concat(),
+        );
         for note in &nb.notes {
-            out.extend([&b"    <note filename=\""[..], &esc(&note.filename), b"\" title=\"", &esc(&note.title), b"\" type=\"", &esc(note_type_to_str(note.type_)), b"\"/>\n"].concat());
+            out.extend(
+                [
+                    &b"    <note filename=\""[..],
+                    &esc(&note.filename),
+                    b"\" title=\"",
+                    &esc(&note.title),
+                    b"\" type=\"",
+                    &esc(note_type_to_str(note.type_)),
+                    b"\"/>\n",
+                ]
+                .concat(),
+            );
         }
         out.extend_from_slice(b"  </notebook>\n");
     }
@@ -167,7 +217,18 @@ struct Parse<'a> {
 
 impl MarkupHandler for Parse<'_> {
     fn start(&mut self, element: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
-        const KEYS: [&[u8]; 10] = [b"name", b"icon", b"filename", b"title", b"original_nb", b"expanded", b"sort", b"next_id", b"trashed_at", b"type"];
+        const KEYS: [&[u8]; 10] = [
+            b"name",
+            b"icon",
+            b"filename",
+            b"title",
+            b"original_nb",
+            b"expanded",
+            b"sort",
+            b"next_id",
+            b"trashed_at",
+            b"type",
+        ];
         let mgr = &mut *self.mgr;
         let mut a: [Option<&[u8]>; 10] = [None; 10];
         for &(n, v) in attrs {
@@ -204,7 +265,12 @@ impl MarkupHandler for Parse<'_> {
                     let cur = &mut mgr.notebooks[cur];
                     let note_path = build(cur.path.to_bytes(), filename);
                     if exists(&note_path) {
-                        cur.notes.push(NoteItem::new(filename, title_or(title, filename), &note_path, note_type_from_str(type_, filename)));
+                        cur.notes.push(NoteItem::new(
+                            filename,
+                            title_or(title, filename),
+                            &note_path,
+                            note_type_from_str(type_, filename),
+                        ));
                     }
                 }
             }
@@ -213,7 +279,14 @@ impl MarkupHandler for Parse<'_> {
                     let t_path = build(&notes_store_trash_dir(mgr), filename);
                     if exists(&t_path) {
                         let tat = trashed_at.map_or_else(now, number);
-                        let item = TrashNoteItem::new(filename, title_or(title, filename), &t_path, original_nb.unwrap_or(GENERAL), tat, note_type_from_str(type_, filename));
+                        let item = TrashNoteItem::new(
+                            filename,
+                            title_or(title, filename),
+                            &t_path,
+                            original_nb.unwrap_or(GENERAL),
+                            tat,
+                            note_type_from_str(type_, filename),
+                        );
                         mgr.trash.push(item);
                     }
                 }
@@ -317,7 +390,11 @@ pub fn notes_store_load(root: &[u8]) -> Box<NotesManager> {
     if let Ok(content) = std::fs::read(path(&xml_path)) {
         let mut st = Parse { mgr: &mut mgr, current_nb: None };
         if glib::markup_parse(&content, 0, &mut st).is_err() {
-            gtk4::glib::g_log!(gtk4::glib::LogLevel::Warning, "Notes manifest {} was malformed; recovering from disk", String::from_utf8_lossy(&xml_path));
+            gtk4::glib::g_log!(
+                gtk4::glib::LogLevel::Warning,
+                "Notes manifest {} was malformed; recovering from disk",
+                String::from_utf8_lossy(&xml_path)
+            );
         }
     }
     reconcile_with_disk(&mut mgr);

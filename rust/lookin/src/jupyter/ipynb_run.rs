@@ -267,13 +267,19 @@ fn on_started(t: &IpynbTab, kernelspec: Option<&[u8]>, language_info: Option<&[u
 fn no_jupyter_text(t: &IpynbTab, venv: Option<&str>) -> String {
     let host = t.kernel_host.string();
     match (venv.filter(|v| !v.is_empty()), host) {
-        (Some(venv), Some(host)) => fmt(tr_static_cstr("Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel"),
+        (Some(venv), Some(host)) => fmt(
+            tr_static_cstr(
+                "Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel",
+            ),
             &[venv, &host],
         ),
-        (Some(venv), None) => {
-            fmt(tr_static_cstr("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel"), &[venv])
+        (Some(venv), None) => fmt(
+            tr_static_cstr("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel"),
+            &[venv],
+        ),
+        (None, Some(host)) => {
+            fmt(tr_static_cstr("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel"), &[&host])
         }
-        (None, Some(host)) => fmt(tr_static_cstr("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel"), &[&host]),
         (None, None) => tr_text("Running cells needs Jupyter: pip install jupyter_client ipykernel"),
     }
 }
@@ -306,7 +312,8 @@ fn on_failed(t: &IpynbTab, code: &[u8], message: &[u8]) {
         t.set_status(&text, true); // the kernel still runs
     } else {
         // Kept in the kernel's label: a later "Saved" does not hide it
-        let details = (code == b"exited").then(|| String::from_utf8_lossy(crate::glib::until_nul(message)).into_owned());
+        let details =
+            (code == b"exited").then(|| String::from_utf8_lossy(crate::glib::until_nul(message)).into_owned());
         set_kernel_error(t, Some(&text), details.as_deref());
         forget_running(t);
     }
@@ -607,11 +614,8 @@ fn python_changed(t: &IpynbTab, python: &str) {
         ensure_kernel(t);
     }
     update_kernel_label(t);
-    let text = if !python.is_empty() {
-        fmt(tr_static_cstr("Python: %s"), &[python])
-    } else {
-        tr_text("Python: automatic")
-    };
+    let text =
+        if !python.is_empty() { fmt(tr_static_cstr("Python: %s"), &[python]) } else { tr_text("Python: automatic") };
     t.set_status(&text, false);
 }
 
@@ -665,7 +669,10 @@ fn suggest_pythons(t: &IpynbTab, entry: &gtk4::Entry) {
         .map(|python| crate::core::folder_complete::tilde(python, Some(&home)))
         .collect();
     path_suggest::attach(entry, PATH_SUGGEST_PROGRAMS);
-    path_suggest::set_extra(entry, Some(Rc::new(move |text: &[u8], is_path: bool| found_pythons(&found, text, is_path))));
+    path_suggest::set_extra(
+        entry,
+        Some(Rc::new(move |text: &[u8], is_path: bool| found_pythons(&found, text, is_path))),
+    );
 }
 
 /// Ask for the Python of the notebooks of the folder
@@ -681,7 +688,10 @@ fn choose_python(t: &IpynbTab) {
         dlg.add_button(&tr_text("_Use"), APP_RESPONSE_OK);
         dlg.set_default_response(APP_RESPONSE_OK);
         let bx = dialog_body(&dlg);
-        dialog_label(&bx, &fmt(tr_static_cstr("The Python that runs the notebooks of %s and of its subfolders:"), &[&folder]));
+        dialog_label(
+            &bx,
+            &fmt(tr_static_cstr("The Python that runs the notebooks of %s and of its subfolders:"), &[&folder]),
+        );
         let entry = gtk4::Entry::new();
         entry.set_text(&text);
         entry.set_placeholder_text(Some(&tr_text("Automatic")));
@@ -939,8 +949,13 @@ fn run_button(t: &IpynbTab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb
 /// by the caller; also creates t->kernel_state, the state label of the
 /// status bar
 pub fn ipynb_run_bar(t: &IpynbTab, bar: &gtk4::Box) -> gtk4::MenuButton {
-    bar.append(&run_button(t, c"go-next", Some(tr_static_cstr("Run All")), tr_static_cstr("Run Every Code Cell"),
-                           |t| ipynb_run_from(t, 0)));
+    bar.append(&run_button(
+        t,
+        c"go-next",
+        Some(tr_static_cstr("Run All")),
+        tr_static_cstr("Run Every Code Cell"),
+        |t| ipynb_run_from(t, 0),
+    ));
     let interrupt = run_button(t, c"process-stop", None, tr_static_cstr("Interrupt the Kernel"), on_interrupt);
     t.interrupt_button.put(&interrupt);
     bar.append(&interrupt);

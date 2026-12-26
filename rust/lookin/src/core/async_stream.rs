@@ -212,7 +212,12 @@ mod imp {
     impl Task {
         /// # Safety
         /// The arguments of an asynchronous GIO call.
-        unsafe fn new(object: *mut go::GObject, cancel: *mut gi::GCancellable, done: gi::GAsyncReadyCallback, data: gl::gpointer) -> Task {
+        unsafe fn new(
+            object: *mut go::GObject,
+            cancel: *mut gi::GCancellable,
+            done: gi::GAsyncReadyCallback,
+            data: gl::gpointer,
+        ) -> Task {
             let task = gi::g_task_new(object, cancel, done, data);
             gi::g_task_set_check_cancellable(task, gl::GFALSE); // the answer says it
             Task(task)
@@ -247,8 +252,15 @@ mod imp {
         len: usize,
     }
 
-    unsafe extern "C" fn read_async(stream: *mut gi::GInputStream, buffer: *mut u8, count: usize, _priority: c_int,
-                                    cancel: *mut gi::GCancellable, done: gi::GAsyncReadyCallback, data: gl::gpointer) {
+    unsafe extern "C" fn read_async(
+        stream: *mut gi::GInputStream,
+        buffer: *mut u8,
+        count: usize,
+        _priority: c_int,
+        cancel: *mut gi::GCancellable,
+        done: gi::GAsyncReadyCallback,
+        data: gl::gpointer,
+    ) {
         let task = Task::new(stream.cast(), cancel, done, data);
         let buffer = Box::new(Buffer { start: buffer, len: count });
         gi::g_task_set_task_data(task.0, Box::into_raw(buffer).cast(), Some(drop_box::<Buffer>));
@@ -259,7 +271,11 @@ mod imp {
         }
     }
 
-    unsafe extern "C" fn read_finish(_stream: *mut gi::GInputStream, result: *mut gi::GAsyncResult, error: *mut *mut gl::GError) -> isize {
+    unsafe extern "C" fn read_finish(
+        _stream: *mut gi::GInputStream,
+        result: *mut gi::GAsyncResult,
+        error: *mut *mut gl::GError,
+    ) -> isize {
         let Some(data) = propagate::<Vec<u8>>(result, error) else { return -1 };
         let buffer = &*gi::g_task_get_task_data(result.cast()).cast::<Buffer>();
         let n = data.len().min(buffer.len);
@@ -267,17 +283,33 @@ mod imp {
         n as isize
     }
 
-    unsafe extern "C" fn input_close_async(stream: *mut gi::GInputStream, _priority: c_int, cancel: *mut gi::GCancellable,
-                                           done: gi::GAsyncReadyCallback, data: gl::gpointer) {
+    unsafe extern "C" fn input_close_async(
+        stream: *mut gi::GInputStream,
+        _priority: c_int,
+        cancel: *mut gi::GCancellable,
+        done: gi::GAsyncReadyCallback,
+        data: gl::gpointer,
+    ) {
         Task::new(stream.cast(), cancel, done, data).finish(Ok(()));
     }
 
-    unsafe extern "C" fn input_close_finish(_stream: *mut gi::GInputStream, result: *mut gi::GAsyncResult, error: *mut *mut gl::GError) -> gl::gboolean {
+    unsafe extern "C" fn input_close_finish(
+        _stream: *mut gi::GInputStream,
+        result: *mut gi::GAsyncResult,
+        error: *mut *mut gl::GError,
+    ) -> gl::gboolean {
         propagate::<()>(result, error).is_some() as gl::gboolean
     }
 
-    unsafe extern "C" fn write_async(stream: *mut gi::GOutputStream, buffer: *mut u8, count: usize, _priority: c_int,
-                                     cancel: *mut gi::GCancellable, done: gi::GAsyncReadyCallback, data: gl::gpointer) {
+    unsafe extern "C" fn write_async(
+        stream: *mut gi::GOutputStream,
+        buffer: *mut u8,
+        count: usize,
+        _priority: c_int,
+        cancel: *mut gi::GCancellable,
+        done: gi::GAsyncReadyCallback,
+        data: gl::gpointer,
+    ) {
         let task = Task::new(stream.cast(), cancel, done, data);
         let bytes = if count == 0 { &[] } else { std::slice::from_raw_parts(buffer, count) };
         let stream: gio::OutputStream = from_glib_none(stream);
@@ -287,12 +319,21 @@ mod imp {
         }
     }
 
-    unsafe extern "C" fn write_finish(_stream: *mut gi::GOutputStream, result: *mut gi::GAsyncResult, error: *mut *mut gl::GError) -> isize {
+    unsafe extern "C" fn write_finish(
+        _stream: *mut gi::GOutputStream,
+        result: *mut gi::GAsyncResult,
+        error: *mut *mut gl::GError,
+    ) -> isize {
         propagate::<usize>(result, error).map_or(-1, |n| n as isize)
     }
 
-    unsafe extern "C" fn output_close_async(stream: *mut gi::GOutputStream, _priority: c_int, cancel: *mut gi::GCancellable,
-                                            done: gi::GAsyncReadyCallback, data: gl::gpointer) {
+    unsafe extern "C" fn output_close_async(
+        stream: *mut gi::GOutputStream,
+        _priority: c_int,
+        cancel: *mut gi::GCancellable,
+        done: gi::GAsyncReadyCallback,
+        data: gl::gpointer,
+    ) {
         let task = Task::new(stream.cast(), cancel, done, data);
         let stream: gio::OutputStream = from_glib_none(stream);
         match stream.downcast_ref::<super::SinkStream>().and_then(|s| s.imp().0.get()) {
@@ -301,7 +342,11 @@ mod imp {
         }
     }
 
-    unsafe extern "C" fn output_close_finish(_stream: *mut gi::GOutputStream, result: *mut gi::GAsyncResult, error: *mut *mut gl::GError) -> gl::gboolean {
+    unsafe extern "C" fn output_close_finish(
+        _stream: *mut gi::GOutputStream,
+        result: *mut gi::GAsyncResult,
+        error: *mut *mut gl::GError,
+    ) -> gl::gboolean {
         propagate::<()>(result, error).is_some() as gl::gboolean
     }
 }

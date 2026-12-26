@@ -1,8 +1,8 @@
 //! preview_state (rust/lookin/src/preview/preview_state.rs): what the
 //! preview shows.
 
-use lookin::core::app_types::App;
 use crate::support::Suite;
+use lookin::core::app_types::App;
 use lookin::core::app_types::AppData;
 use lookin::preview::preview_state::{self, *};
 use std::ffi::c_int;
@@ -10,13 +10,7 @@ use std::ffi::c_int;
 pub const SUITE: Suite = Suite {
     name: "preview_state",
     display: false,
-    cases: &[
-        ("defaults", defaults),
-        ("file", file),
-        ("detected", detected),
-        ("page", page),
-        ("flags", flags),
-    ],
+    cases: &[("defaults", defaults), ("file", file), ("detected", detected), ("page", page), ("flags", flags)],
     ..Suite::BASE
 };
 

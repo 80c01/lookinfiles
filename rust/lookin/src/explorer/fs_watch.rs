@@ -75,7 +75,9 @@ fn preview_path(app: App) -> Option<Vec<u8>> {
 /// Whether an editor tab has path open (paused: only one whose Update
 /// Preview is unchecked)
 fn editor_has(app: App, path: &[u8], paused: bool) -> bool {
-    app.editors.borrow().iter()
+    app.editors
+        .borrow()
+        .iter()
         .any(|tab| (!paused || tab.preview_paused.get()) && tab.path.get().as_deref() == Some(path))
 }
 
@@ -125,9 +127,8 @@ fn refresh_soon(app: App) {
     let cell = watch_get(app);
     let mut w = cell.borrow_mut();
     if w.refresh_source.is_none() {
-        w.refresh_source = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
-            deferred_refresh(app)
-        }));
+        w.refresh_source =
+            Some(glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || deferred_refresh(app)));
     }
 }
 
@@ -208,7 +209,9 @@ fn connect_changed(mon: &gio::FileMonitor, handler: Handler, app: App) {
 }
 
 fn monitor_dir(path: &[u8]) -> Option<gio::FileMonitor> {
-    gio::File::for_path(path_from_bytes(path)).monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok()
+    gio::File::for_path(path_from_bytes(path))
+        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+        .ok()
 }
 
 fn watch_git_subdir(app: App, git_dir: &[u8], sub: &[u8]) -> Option<gio::FileMonitor> {
@@ -237,8 +240,8 @@ fn arm_git_ref_monitors(app: App) {
         w.git_monitored_path.clone()
     };
     let Some(git_dir) = git_dir else { return };
-    let mut subs: Vec<Vec<u8>> = [&b"refs"[..], b"refs/heads", b"refs/tags", b"refs/remotes"]
-        .iter().map(|s| s.to_vec()).collect();
+    let mut subs: Vec<Vec<u8>> =
+        [&b"refs"[..], b"refs/heads", b"refs/tags", b"refs/remotes"].iter().map(|s| s.to_vec()).collect();
     let remotes = crate::glib::build_filename(&crate::glib::build_filename(&git_dir, b"refs"), b"remotes");
     if let Ok(dir) = std::fs::read_dir(path_from_bytes(&remotes)) {
         for entry in dir.flatten() {
@@ -296,10 +299,13 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
     if vfs_is_remote(path) {
         // no monitor sees a remote change: its date is polled
         // A remote folder's date changed: an entry came, went or was renamed
-        let watch = vfs_watch_new(path, Box::new(move || {
-            watch_get(app).borrow_mut().dir_dirty = true;
-            refresh_soon(app);
-        }));
+        let watch = vfs_watch_new(
+            path,
+            Box::new(move || {
+                watch_get(app).borrow_mut().dir_dirty = true;
+                refresh_soon(app);
+            }),
+        );
         cell.borrow_mut().remote_dirs.insert(path.to_vec(), watch);
         return;
     }
@@ -422,13 +428,17 @@ pub fn watch_file(app: App, path: Option<&[u8]>) {
     drop(old_remote);
     let Some(path) = path else { return };
     if vfs_is_remote(path) {
-        let watch = vfs_watch_new(path, Box::new(move || {
-            set_file_dirty(app);
-            refresh_soon(app);
-        }));
+        let watch = vfs_watch_new(
+            path,
+            Box::new(move || {
+                set_file_dirty(app);
+                refresh_soon(app);
+            }),
+        );
         watch_get(app).borrow_mut().remote_file = Some(watch);
-    } else if let Ok(mon) = gio::File::for_path(path_from_bytes(path)).monitor(gio::FileMonitorFlags::NONE,
-                                                                                gio::Cancellable::NONE) {
+    } else if let Ok(mon) =
+        gio::File::for_path(path_from_bytes(path)).monitor(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+    {
         connect_changed(&mon, on_file_changed, app);
         watch_get(app).borrow_mut().file_monitor = Some(mon);
     }

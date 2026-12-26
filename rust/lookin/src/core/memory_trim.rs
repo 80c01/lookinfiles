@@ -20,7 +20,6 @@ thread_local! {
 /// Trims done so far: read by the test thread, written on the main one
 static DONE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn trim() {
     extern "C" {
@@ -42,7 +41,10 @@ fn trim_thread() {
     trim();
     if start != 0 {
         let after = profile::memory().0;
-        profile::done(start, || format!("malloc_trim: {} MB given back ({} MB resident)", (before - after) / 1024, after / 1024).into_bytes());
+        profile::done(start, || {
+            format!("malloc_trim: {} MB given back ({} MB resident)", (before - after) / 1024, after / 1024)
+                .into_bytes()
+        });
     }
 }
 

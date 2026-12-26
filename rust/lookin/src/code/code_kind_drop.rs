@@ -35,8 +35,20 @@ const N_KINDS: usize = SYM_REFERENCE + 1;
 const KINDS_ALL: c_uint = 0;
 
 /// Kinds offered, in the order of the tagbar groups; row 0 is every kind
-const KIND_CHOICES: [usize; 12] = [SYM_FUNCTION, SYM_METHOD, SYM_MACRO, SYM_TYPE, SYM_CLASS, SYM_VARIABLE, SYM_CONSTANT,
-                                   SYM_FIELD, SYM_MODULE, SYM_TARGET, SYM_LABEL, SYM_REFERENCE];
+const KIND_CHOICES: [usize; 12] = [
+    SYM_FUNCTION,
+    SYM_METHOD,
+    SYM_MACRO,
+    SYM_TYPE,
+    SYM_CLASS,
+    SYM_VARIABLE,
+    SYM_CONSTANT,
+    SYM_FIELD,
+    SYM_MODULE,
+    SYM_TARGET,
+    SYM_LABEL,
+    SYM_REFERENCE,
+];
 const N_ROWS: c_uint = KIND_CHOICES.len() as c_uint + 1;
 
 /// Called when the kind chosen changes (by the user or code_kind_drop_key())
@@ -55,11 +67,7 @@ struct Inner {
 
 /// Label of a row: the kind, and how many symbols of it match once known
 fn row_label(counts: Option<&[c_uint; N_KINDS]>, row: c_uint) -> String {
-    let name = if row == 0 {
-        tr("All kinds")
-    } else {
-        code_outline_group_label(KIND_CHOICES[row as usize - 1] as i32)
-    };
+    let name = if row == 0 { tr("All kinds") } else { code_outline_group_label(KIND_CHOICES[row as usize - 1] as i32) };
     let Some(counts) = counts else { return name.to_string_lossy().into_owned() };
     let n: c_uint = if row == 0 {
         counts.iter().fold(0u32, |a, &c| a.wrapping_add(c))
@@ -126,7 +134,7 @@ impl CodeKindDrop {
     /// Alt+K / Alt+Shift+K: true when the key was taken
     pub fn key(&self, keyval: c_uint, state: ModifierType) -> bool {
         if state & (ModifierType::ALT_MASK | ModifierType::CONTROL_MASK) != ModifierType::ALT_MASK
-           || (keyval != Key::k.into_glib() && keyval != Key::K.into_glib())
+            || (keyval != Key::k.into_glib() && keyval != Key::K.into_glib())
         {
             return false;
         }

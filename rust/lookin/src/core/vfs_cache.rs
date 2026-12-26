@@ -187,7 +187,8 @@ pub fn vfs_cache_trim(max_bytes: u64) -> u32 {
     let mut copies = Vec::new();
     let mut total = 0u64;
     for entry in entries.flatten() {
-        let mut c = Copy { dir: build(&base, &glib::path_bytes(std::path::Path::new(&entry.file_name()))), used: 0, bytes: 0 };
+        let mut c =
+            Copy { dir: build(&base, &glib::path_bytes(std::path::Path::new(&entry.file_name()))), used: 0, bytes: 0 };
         if let Ok(files) = std::fs::read_dir(os(&c.dir)) {
             for f in files.flatten() {
                 if let Ok(m) = std::fs::metadata(f.path()) {

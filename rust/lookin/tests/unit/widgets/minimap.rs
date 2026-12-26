@@ -5,18 +5,24 @@
 //! press below the slider and the wheel scrolling the view; the render
 //! drawing the text and following it. Needs a display: skipped without one.
 
-use crate::support::app::{spin};
-use crate::support::gui::{controller, draw, press, release, visible, window};
-use gtk4::prelude::*;
+use crate::support::app::spin;
 use crate::support::display::no_display;
+use crate::support::gui::{controller, draw, press, release, visible, window};
 use crate::support::{wait_for, Suite};
+use gtk4::prelude::*;
 use lookin::widgets::minimap::*;
 use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "minimap",
     display: true,
-    cases: &[("shown", shown), ("enabled", enabled), ("viewer", viewer), ("scrolling", scrolling), ("render", render_case)],
+    cases: &[
+        ("shown", shown),
+        ("enabled", enabled),
+        ("viewer", viewer),
+        ("scrolling", scrolling),
+        ("render", render_case),
+    ],
     ..Suite::BASE
 };
 

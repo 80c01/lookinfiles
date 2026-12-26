@@ -3,17 +3,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::glib::unichar_tolower;
 use super::vim_engine::*;
-use gtk4::prelude::*;
 use super::vim_engine_visual::update_visual;
-use super::vim_motion::clamp_normal;
-use super::vim_shared::{file_mark_slot, FileMark, Reg};
 use super::vim_keys::{KEY_BS, KEY_DEL};
+use super::vim_motion::clamp_normal;
 use super::vim_parse::VimCmd;
+use super::vim_shared::{file_mark_slot, FileMark, Reg};
 use super::vim_text::{push_char, strlen, It};
+use crate::glib::unichar_tolower;
 use crate::glib::until_nul;
 use crate::vim_cat;
+use gtk4::prelude::*;
 use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
@@ -132,7 +132,8 @@ pub fn set_mark(e: &VimEngine, name: u32, it: &It) {
     }
     if let Some(i) = file_mark_slot(name) {
         let Some(path) = host_file_name(e) else { return };
-        e.shared.file_marks.borrow_mut()[i] = Some(FileMark { path, line: it.line(), index: it.0.line_index(), owner: e.id });
+        e.shared.file_marks.borrow_mut()[i] =
+            Some(FileMark { path, line: it.line(), index: it.0.line_index(), owner: e.id });
     }
     let slot = name as usize;
     let old = e.marks.borrow()[slot].clone();

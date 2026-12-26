@@ -4,8 +4,9 @@
 #![forbid(unsafe_code)]
 
 use crate::code::lsp_protocol::{lsp_frame_bytes, LspReader};
-use crate::debug::dap_protocol::{dap_message_parse, dap_request, dap_response_error, DapMessage, DAP_MSG_EVENT,
-                                 DAP_MSG_REQUEST, DAP_MSG_RESPONSE};
+use crate::debug::dap_protocol::{
+    dap_message_parse, dap_request, dap_response_error, DapMessage, DAP_MSG_EVENT, DAP_MSG_REQUEST, DAP_MSG_RESPONSE,
+};
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -245,14 +246,19 @@ fn read_err_next(inner: &Rc<Inner>) {
 }
 
 /// Start an adapter: argv in cwd (None: here)
-pub fn dap_client_new(argv: &[&OsStr], cwd: Option<&Path>, on_event: Option<DapEventFunc>,
-                      on_error_text: Option<DapErrorTextFunc>, on_gone: Option<DapGoneFunc>)
-                      -> Result<DapClient, glib::Error> {
+pub fn dap_client_new(
+    argv: &[&OsStr],
+    cwd: Option<&Path>,
+    on_event: Option<DapEventFunc>,
+    on_error_text: Option<DapErrorTextFunc>,
+    on_gone: Option<DapGoneFunc>,
+) -> Result<DapClient, glib::Error> {
     if argv.is_empty() {
         return Err(glib::Error::new(gio::IOErrorEnum::InvalidArgument, "No debug adapter command"));
     }
-    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE
-                                                | gio::SubprocessFlags::STDERR_PIPE);
+    let launcher = gio::SubprocessLauncher::new(
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE,
+    );
     if let Some(cwd) = cwd {
         launcher.set_cwd(cwd);
     }
@@ -285,8 +291,12 @@ pub fn dap_client_new(argv: &[&OsStr], cwd: Option<&Path>, on_event: Option<DapE
 
 /// Send a request; func gets its answer. Returns its seq, 0 when the
 /// adapter is gone (func is then dropped)
-pub fn dap_client_request(client: &DapClient, command: &str, arguments: Option<&str>, func: Option<DapResponseFunc>)
-                          -> i64 {
+pub fn dap_client_request(
+    client: &DapClient,
+    command: &str,
+    arguments: Option<&str>,
+    func: Option<DapResponseFunc>,
+) -> i64 {
     let inner = &client.inner;
     let seq = {
         let mut st = inner.state.borrow_mut();
@@ -301,4 +311,3 @@ pub fn dap_client_request(client: &DapClient, command: &str, arguments: Option<&
     send(inner, &dap_request(seq, command, arguments));
     seq
 }
-

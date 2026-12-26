@@ -13,17 +13,22 @@
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::App;
-use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
-                                       bookmark_message, BookmarkDialogSpec};
+use crate::explorer::bookmark_dialog::{
+    bookmark_default_name, bookmark_display_location, bookmark_item_dialog, bookmark_message, BookmarkDialogSpec,
+};
 use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, explorer_view, tree_nav_reveal,
-                                tree_nav_reveal_quietly, tree_nav_select_first, tree_nav_selected_row, tree_nav_tree};
+use crate::explorer::tree_nav::{
+    block_selection_handler, cancel_dir_scan, explorer_view, tree_nav_reveal, tree_nav_reveal_quietly,
+    tree_nav_select_first, tree_nav_selected_row, tree_nav_tree,
+};
 use crate::gettext::{ntr, tr, tr_static_cstr};
-use crate::glib::{casefold, markup_escape, markup_parse, path_bytes, printf_s, printf_su, strip, utf8_collate,
-                  MarkupFlow, MarkupHandler};
+use crate::glib::{
+    casefold, markup_escape, markup_parse, path_bytes, printf_s, printf_su, strip, utf8_collate, MarkupFlow,
+    MarkupHandler,
+};
 use crate::notes::notebook_icons::{bookmark_folder_icon_normalize, BOOKMARK_FOLDER_ICON_DEFAULT};
 use crate::search::deep_search_store::{deep_search_store_remove, deep_search_target_id};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT};
@@ -36,12 +41,12 @@ use std::path::PathBuf;
 
 /// One item of the bookmark tree
 pub(crate) struct Item {
-    pub(crate) id: c_uint,               // session-unique id, stored in ExplorerRow.bm_id
-    pub(crate) folder: bool,             // virtual organizational folder
-    pub(crate) name: Vec<u8>,            // user-visible name
-    pub(crate) target: Vec<u8>,          // links only: absolute path or URI
-    pub(crate) expanded: bool,           // folders only: expanded in the explorer panel
-    pub(crate) icon: &'static CStr,      // folders only: glyph from NOTEBOOK_ICONS
+    pub(crate) id: c_uint,          // session-unique id, stored in ExplorerRow.bm_id
+    pub(crate) folder: bool,        // virtual organizational folder
+    pub(crate) name: Vec<u8>,       // user-visible name
+    pub(crate) target: Vec<u8>,     // links only: absolute path or URI
+    pub(crate) expanded: bool,      // folders only: expanded in the explorer panel
+    pub(crate) icon: &'static CStr, // folders only: glyph from NOTEBOOK_ICONS
     pub(crate) children: Vec<Item>,
 }
 
@@ -320,8 +325,11 @@ pub fn bookmarks_init(app: App) {
             if !strip(&content).is_empty() {
                 let mut parser = BmParser { b: &mut b, current: Pos::new() };
                 if markup_parse(&content, 0, &mut parser).is_err() {
-                    glib::g_warning!(None::<&str>, "Bookmarks file {} is malformed; entries after the error were skipped",
-                                     text(&path_bytes(&path)));
+                    glib::g_warning!(
+                        None::<&str>,
+                        "Bookmarks file {} is malformed; entries after the error were skipped",
+                        text(&path_bytes(&path))
+                    );
                 }
             }
             false
@@ -371,7 +379,8 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
                 let it = b.item(&at);
                 (it.folder, it.id, it.name.clone(), it.target.clone(), it.icon, it.children.len())
             })
-        }).flatten() else {
+        })
+        .flatten() else {
             break; // changed meanwhile
         };
         let faint = palette_color(PAL_FG_FAINT as c_int);
@@ -390,8 +399,11 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
         } else {
             bookmark_icon_check(app, &target);
             let loc = bookmark_display_location(Some(&target));
-            let badge = format!("<span foreground=\"{}\" size=\"small\">{}</span>", faint.as_str(),
-                                glib::markup_escape_text(&text(&loc)));
+            let badge = format!(
+                "<span foreground=\"{}\" size=\"small\">{}</span>",
+                faint.as_str(),
+                glib::markup_escape_text(&text(&loc))
+            );
             let Some(row) = parent.append("bookmark", &name, &name, &target) else { continue };
             bookmark_icon_apply(&row);
             row.set_badge(badge.as_bytes());
@@ -414,9 +426,8 @@ fn bm_reexpand_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj) {
     let mut i = 0;
     while let Some(child) = parent.child(i) {
         let id = child.bm_id();
-        let expanded = bm_with(app, |b| {
-            b.find_by_id(id).is_some_and(|at| b.item(&at).folder && b.item(&at).expanded)
-        }).unwrap_or(false);
+        let expanded = bm_with(app, |b| b.find_by_id(id).is_some_and(|at| b.item(&at).folder && b.item(&at).expanded))
+            .unwrap_or(false);
         if expanded {
             tree.set_expanded(&child, true);
             bm_reexpand_level(app, tree, &child);
@@ -695,8 +706,11 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
     if confirm {
         // Always confirm, like the other views: bookmarks have no undo or trash
         let msg = if folder && n > 0 {
-            let fmt = ntr("Delete the folder “%s” and the %u item it contains?",
-                          "Delete the folder “%s” and the %u items it contains?", n as u64);
+            let fmt = ntr(
+                "Delete the folder “%s” and the %u item it contains?",
+                "Delete the folder “%s” and the %u items it contains?",
+                n as u64,
+            );
             printf_su(&fmt, &name, &[n])
         } else if folder {
             printf_s(tr_static_cstr("Delete the empty folder “%s”?"), &name)
@@ -727,7 +741,8 @@ pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
         // The folder last used may go with it: its id, never given again,
         // is then not found, which is the top level (as the C's reset to it)
         Some((select_id, b.children_mut(up).remove(*last)))
-    }).flatten() else {
+    })
+    .flatten() else {
         return;
     };
     bm_remove_snapshots(&it);

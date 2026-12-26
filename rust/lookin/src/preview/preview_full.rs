@@ -69,8 +69,10 @@ fn size_text(size: i64) -> Vec<u8> {
 /// true if the user still wants a file of this size in the preview
 fn confirm_large(pf: &PreviewFull) -> bool {
     let message = if pf.unit.get() == PREVIEW_FULL_BYTES {
-        printf(&tr("This file is %s. Showing all of it may make the window unresponsive for a while. Load it anyway?"),
-               &[Arg::S(&size_text(pf.total.get()))])
+        printf(
+            &tr("This file is %s. Showing all of it may make the window unresponsive for a while. Load it anyway?"),
+            &[Arg::S(&size_text(pf.total.get()))],
+        )
     } else {
         let n = pf.total.get() as u64;
         let format = if pf.unit.get() == PREVIEW_FULL_PAGES {
@@ -173,8 +175,7 @@ pub fn preview_full_update(app: App, path: Option<&Path>, shown: i64, total: i64
 
 /// The viewer's preview of path: doc (may be None) with slides only listed
 /// (PreviewDoc.parts_drawn), else text_shown bytes of total (< 0: whole)
-pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&PreviewDoc>,
-                                        text_shown: i64, total: i64) {
+pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&PreviewDoc>, text_shown: i64, total: i64) {
     match doc {
         Some(doc) if doc.parts_drawn < doc.parts => {
             preview_full_update_count(app, path, doc.parts_drawn as i64, doc.parts as i64, PREVIEW_FULL_SLIDES)
@@ -201,12 +202,18 @@ pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, tota
     let text = if unit == PREVIEW_FULL_BYTES {
         printf(&tr("Partial preview: %1$s of %2$s shown"), &[Arg::S(&size_text(shown)), Arg::S(&size_text(total))])
     } else if unit == PREVIEW_FULL_PAGES {
-        let format = ntr("Partial preview: %1$ld of %2$ld page shown", "Partial preview: %1$ld of %2$ld pages shown",
-                         total as u64);
+        let format = ntr(
+            "Partial preview: %1$ld of %2$ld page shown",
+            "Partial preview: %1$ld of %2$ld pages shown",
+            total as u64,
+        );
         printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
     } else {
-        let format = ntr("Partial preview: %1$ld of %2$ld slide drawn", "Partial preview: %1$ld of %2$ld slides drawn",
-                         total as u64);
+        let format = ntr(
+            "Partial preview: %1$ld of %2$ld slide drawn",
+            "Partial preview: %1$ld of %2$ld slides drawn",
+            total as u64,
+        );
         printf(&format, &[Arg::L(shown as c_long), Arg::L(total as c_long)])
     };
     pf.label.set_text(&String::from_utf8_lossy(&text));

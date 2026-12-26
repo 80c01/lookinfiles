@@ -4,12 +4,12 @@
 //! hidden entries included; no request, no folder or no app: nothing opened.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{window};
-use gtk4::prelude::*;
 use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::window;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
+use gtk4::prelude::*;
+use lookin::core::app_types::App;
 use lookin::core::app_types::DeepSearchRequest;
 use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::SavedDeepSearch;

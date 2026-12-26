@@ -387,4 +387,3 @@ fn trash() {
     let _ = std::fs::remove_file(&p);
     free_app(app);
 }
-

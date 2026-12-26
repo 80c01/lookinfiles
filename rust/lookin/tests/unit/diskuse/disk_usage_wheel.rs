@@ -7,12 +7,12 @@
 //! the root); nothing before a folder, nor for an empty one; calls on
 //! another widget. Needs a display: skipped without one.
 
-use crate::support::gui::{self, click_of, is, tooltip_at, window, render};
+use crate::support::disk_tree::{name_of, TestTree, ROOT};
+use crate::support::display::no_display;
+use crate::support::gui::{self, click_of, is, render, tooltip_at, window};
+use crate::support::{cstr, setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::disk_tree::{name_of, TestTree, ROOT};
-use crate::support::{cstr, setenv, Suite};
 use lookin::core::disk_scan::{DiskFolder, NodeId};
 use lookin::diskuse::disk_usage_wheel::*;
 use std::cell::RefCell;

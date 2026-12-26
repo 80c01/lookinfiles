@@ -7,13 +7,13 @@
 //! kept on it. The drag is told through the click gesture's signals. Needs
 //! a display: skipped without one.
 
+use crate::support::display::no_display;
 use crate::support::gui::{children, click_of, first, label_text, press, release, render, window};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use lookin::core::app_types::App;
-use crate::support::display::no_display;
-use crate::support::Suite;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
+use lookin::core::app_types::App;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::widgets::panels::*;
 use std::cell::Cell;

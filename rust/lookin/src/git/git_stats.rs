@@ -24,8 +24,7 @@ pub struct GitAuthorStats {
 }
 
 /// The commits of a repository, counted in several ways
-#[derive(Clone, Debug)]
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub struct GitStats {
     pub commits: c_uint,
     /// Unix times of the first and the last commit
@@ -44,7 +43,6 @@ pub struct GitStats {
     /// Index in authors by name
     by_author: HashMap<Vec<u8>, usize>,
 }
-
 
 /// New empty statistics
 pub fn git_stats_new() -> GitStats {
@@ -103,7 +101,9 @@ fn add_month(s: &mut GitStats, month: c_int) {
 /// Count a commit made at time, offset_minutes from UTC, by author ("": an
 /// unknown one); a time past the years 1 to 9999 is left out
 pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: c_int, author: &[u8]) {
-    let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else { return };
+    let Some(local) = time.checked_add(offset_minutes as i64 * 60).filter(|t| (MIN_TIME..=MAX_TIME).contains(t)) else {
+        return;
+    };
     let day = local.div_euclid(86400);
     let weekday = (day + 3).rem_euclid(7) as usize; // 0: Monday
     let hour = (local.rem_euclid(86400) / 3600) as usize;

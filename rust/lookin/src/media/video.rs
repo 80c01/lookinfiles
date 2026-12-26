@@ -25,14 +25,13 @@ const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
 
 /// Video player state, created by video_preview_init()
 struct VideoPreview {
-    widget: gtk4::Video,  // holding the session's media stream
-    title: gtk4::Label,   // title label
-    meta: gtk4::Label,    // format, size, duration and tracks label
-    status: gtk4::Label,  // warning / error label
+    widget: gtk4::Video,                    // holding the session's media stream
+    title: gtk4::Label,                     // title label
+    meta: gtk4::Label,                      // format, size, duration and tracks label
+    status: gtk4::Label,                    // warning / error label
     details: RefCell<Option<Vec<u8>>>,      // technical line (size, codecs, duration)
     current_path: RefCell<Option<Vec<u8>>>, // file loaded in the player
 }
-
 
 fn video_of(app: App) -> Option<Rc<VideoPreview>> {
     app.ext.with(|v: &Option<Rc<VideoPreview>>| v.clone())
@@ -96,8 +95,8 @@ impl VideoPreview {
             let default = tr("Video playback error");
             let m = err.message();
             let err_msg = if m.is_empty() { default.as_bytes() } else { m.as_bytes() };
-            let msg = printf(&tr("Media playback warning: %s (press 'm' to inspect raw file details)"),
-                             &[Arg::S(err_msg)]);
+            let msg =
+                printf(&tr("Media playback warning: %s (press 'm' to inspect raw file details)"), &[Arg::S(err_msg)]);
             self.status.set_text(&String::from_utf8_lossy(&msg));
             self.status.set_visible(true);
         }
@@ -188,9 +187,14 @@ pub fn video_preview_init(app: App) {
     video_scroll.set_child(Some(&video_box));
     stack.add_named(&video_scroll, Some("video"));
 
-    let v = Rc::new(VideoPreview { widget: video_widget, title: video_title, meta: video_meta,
-                                    status: video_status, details: RefCell::new(None),
-                                    current_path: RefCell::new(None) });
+    let v = Rc::new(VideoPreview {
+        widget: video_widget,
+        title: video_title,
+        meta: video_meta,
+        status: video_status,
+        details: RefCell::new(None),
+        current_path: RefCell::new(None),
+    });
     let old = app.ext.with_mut(|p: &mut Option<Rc<VideoPreview>>| p.replace(v));
     drop(old);
 }
@@ -250,14 +254,19 @@ pub fn video_preview_toggle_play(app: App) {
 /// modifiers: seek 5 s back / forward. True when the key was used.
 pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
     let Some(v) = video_of(app) else { return false };
-    let plain = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK |
-                gdk::ModifierType::SUPER_MASK;
+    let plain = gdk::ModifierType::CONTROL_MASK
+        | gdk::ModifierType::ALT_MASK
+        | gdk::ModifierType::SHIFT_MASK
+        | gdk::ModifierType::SUPER_MASK;
     use gtk4::glib::translate::IntoGlib;
     let (left, right) = (keyval == gdk::Key::Left.into_glib(), keyval == gdk::Key::Right.into_glib());
     // SAFETY: app is an AppData
     let (raw, kind) = (preview_state_raw(app) != 0, preview_state_kind(app));
-    if v.current_path.borrow().is_none() || raw || kind != FILE_KIND_VIDEO ||
-       (!left && !right) || (state & plain.bits()) != 0
+    if v.current_path.borrow().is_none()
+        || raw
+        || kind != FILE_KIND_VIDEO
+        || (!left && !right)
+        || (state & plain.bits()) != 0
     {
         return false;
     }
@@ -274,9 +283,15 @@ pub fn video_preview_seek_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModi
 fn render_video_raw(app: App, name: &[u8], full: &[u8]) {
     video_preview_stop(app);
     let mut out = Vec::new();
-    raw_header(app, name, full, &mut out,
-               &tr("Container:    %s\n"), &tr("Modified:     %s\n"),
-               &tr("              Press 'm' to switch to interactive video player\n"));
+    raw_header(
+        app,
+        name,
+        full,
+        &mut out,
+        &tr("Container:    %s\n"),
+        &tr("Modified:     %s\n"),
+        &tr("              Press 'm' to switch to interactive video player\n"),
+    );
     // Read first 512 bytes for hex dump
     header_dump(&mut out, full, None);
     raw_show(app, &out);
@@ -284,8 +299,7 @@ fn render_video_raw(app: App, name: &[u8], full: &[u8]) {
 
 // --- Container details (size, codecs, duration), read in a worker thread ---
 
-fn on_video_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellable,
-                              tags: Option<MediaTags>) {
+fn on_video_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellable, tags: Option<MediaTags>) {
     let Some(v) = video_of(app) else { return };
     let Some(tags) = tags else { return };
     if cancellable.is_cancelled() || v.current_path().as_deref() != Some(path) {

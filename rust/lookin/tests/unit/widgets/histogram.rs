@@ -4,12 +4,12 @@
 //! side by side or one over the other and its handler. Needs a display:
 //! skipped without one.
 
-use crate::support::gui::{controller, is, key, press, render, tooltip_at, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
 use crate::support::display::no_display;
+use crate::support::gui::{controller, is, key, press, render, tooltip_at, window};
 use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::theme::palette::*;
 use lookin::widgets::histogram::*;
 use std::cell::RefCell;
@@ -138,7 +138,10 @@ fn count_colour(s: &mut gtk4::cairo::ImageSurface, role: usize) -> i32 {
             let pr = ((p >> 16) & 0xff) as i32 * 255 / a;
             let pg = ((p >> 8) & 0xff) as i32 * 255 / a;
             let pb = (p & 0xff) as i32 * 255 / a;
-            if (pr - (r * 255.0) as i32).abs() < 12 && (pg - (gr * 255.0) as i32).abs() < 12 && (pb - (b * 255.0) as i32).abs() < 12 {
+            if (pr - (r * 255.0) as i32).abs() < 12
+                && (pg - (gr * 255.0) as i32).abs() < 12
+                && (pb - (b * 255.0) as i32).abs() < 12
+            {
                 n += 1;
             }
         }
@@ -221,4 +224,3 @@ fn pair() {
     assert_eq!(pair.request_mode(), gtk4::SizeRequestMode::HeightForWidth);
     win.destroy();
 }
-

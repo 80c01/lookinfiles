@@ -5,12 +5,12 @@
 //! (score), death by the grue and restart; the history on Up / Down (kept
 //! to 30 commands). Needs a display: skipped without one.
 
-use crate::support::gui::{buffer_text, controller, emit, first, key_to, label_text, last, nth, parent, to, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
 use crate::support::display::no_display;
+use crate::support::gui::{buffer_text, controller, emit, first, key_to, label_text, last, nth, parent, to, window};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::games::game_zork::game_zork_create_tab;
 use std::ffi::c_int;
 
@@ -145,9 +145,31 @@ fn walkthrough() {
     }
     let w = world_init();
     const WALK: &[&str] = &[
-        "n", "e", "e", "open window", "e", "w", "take lantern", "take sword", "move rug", "open trap door",
-        "turn on lamp", "d", "n", "e", "kill troll with sword", "e", "take platinum bar", "e", "take gold coins",
-        "w", "w", "s", "u", "put bar in case", "put coins in case",
+        "n",
+        "e",
+        "e",
+        "open window",
+        "e",
+        "w",
+        "take lantern",
+        "take sword",
+        "move rug",
+        "open trap door",
+        "turn on lamp",
+        "d",
+        "n",
+        "e",
+        "kill troll with sword",
+        "e",
+        "take platinum bar",
+        "e",
+        "take gold coins",
+        "w",
+        "w",
+        "s",
+        "u",
+        "put bar in case",
+        "put coins in case",
     ];
     for cmd in WALK {
         run(&w, cmd);

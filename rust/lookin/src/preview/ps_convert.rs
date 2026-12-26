@@ -16,7 +16,8 @@ const SOURCE_DVI: c_int = 1;
 
 /// The arguments of gs
 pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_int) -> Vec<Vec<u8>> {
-    let mut argv: Vec<Vec<u8>> = [gs, b"-q", b"-dSAFER", b"-dBATCH", b"-dNOPAUSE", b"-sDEVICE=pdfwrite"].iter().map(|a| a.to_vec()).collect();
+    let mut argv: Vec<Vec<u8>> =
+        [gs, b"-q", b"-dSAFER", b"-dBATCH", b"-dNOPAUSE", b"-sDEVICE=pdfwrite"].iter().map(|a| a.to_vec()).collect();
     if eps {
         argv.push(b"-dEPSCrop".to_vec());
     }
@@ -53,9 +54,11 @@ fn prune_cache(dir: &[u8]) {
     let mut files: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
     while files.len() > CACHE_KEEP {
         let mtime = |p: &std::path::PathBuf| {
-            std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).map_or(0, |t| match t.duration_since(std::time::UNIX_EPOCH) {
-                Ok(d) => d.as_secs() as i64,
-                Err(e) => -(e.duration().as_secs_f64().ceil() as i64),
+            std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).map_or(0, |t| {
+                match t.duration_since(std::time::UNIX_EPOCH) {
+                    Ok(d) => d.as_secs() as i64,
+                    Err(e) => -(e.duration().as_secs_f64().ceil() as i64),
+                }
             })
         };
         let mut oldest = 0;
@@ -92,8 +95,12 @@ fn failed(code: gio::IOErrorEnum, message: Vec<u8>) -> ::glib::Error {
 
 /// Runs argv in cwd; with output set, a tool that exits with an error but
 /// wrote that file counts as successful (dvips on a missing figure)
-fn run_tool(argv: &[Vec<u8>], cwd: &[u8], output: Option<&[u8]>, cancel: Option<&gio::Cancellable>)
-            -> Result<(), ::glib::Error> {
+fn run_tool(
+    argv: &[Vec<u8>],
+    cwd: &[u8],
+    output: Option<&[u8]>,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(), ::glib::Error> {
     let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE);
     launcher.set_cwd(glib::path_from_bytes(cwd));
     let args: Vec<std::ffi::OsString> = argv.iter().map(|a| glib::path_from_bytes(a).into_os_string()).collect();
@@ -117,7 +124,9 @@ fn run_tool(argv: &[Vec<u8>], cwd: &[u8], output: Option<&[u8]>, cancel: Option<
     let status = proc_.exit_status();
     let program = &argv[0][..];
     let message = match detail {
-        Some(d) => glib::printf(&tr("%1$s exited with code %2$d: %3$s"), &[Arg::S(program), Arg::D(status), Arg::S(&d)]),
+        Some(d) => {
+            glib::printf(&tr("%1$s exited with code %2$d: %3$s"), &[Arg::S(program), Arg::D(status), Arg::S(&d)])
+        }
         None => glib::printf(&tr("%1$s exited with code %2$d"), &[Arg::S(program), Arg::D(status)]),
     };
     Err(failed(gio::IOErrorEnum::Failed, message))
@@ -129,7 +138,8 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
     #[cfg(unix)]
     let mtime = std::os::unix::fs::MetadataExt::mtime(&m);
     #[cfg(not(unix))]
-    let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    let mtime =
+        m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
     Some((m.len() as i64, mtime))
 }
 
@@ -154,8 +164,12 @@ fn touch(path: &[u8]) {
 
 /// The PDF conversion of the PostScript or DVI file at path (its first
 /// last_page pages, all when 0), cached: the path of the PDF
-pub fn ps_convert_to_pdf(path: &[u8], source: c_int, last_page: c_int, cancel: Option<&gio::Cancellable>)
-                         -> Result<Vec<u8>, ::glib::Error> {
+pub fn ps_convert_to_pdf(
+    path: &[u8],
+    source: c_int,
+    last_page: c_int,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<Vec<u8>, ::glib::Error> {
     let Some((size, mtime)) = stat(path) else {
         return Err(failed(gio::IOErrorEnum::NotFound, glib::printf_s(&tr("cannot read %s"), path)));
     };
@@ -163,13 +177,17 @@ pub fn ps_convert_to_pdf(path: &[u8], source: c_int, last_page: c_int, cancel: O
     let dvips = if source == SOURCE_DVI { find_program("dvips") } else { None };
     let (Some(gs), true) = (gs.clone(), source != SOURCE_DVI || dvips.is_some()) else {
         let missing: &[u8] = if gs.is_none() { b"ghostscript (gs)" } else { b"dvips" };
-        return Err(failed(gio::IOErrorEnum::NotFound,
-                          glib::printf_s(&tr("%s is not installed (the Diagnostics tab of the + menu gives the command)"), missing)));
+        return Err(failed(
+            gio::IOErrorEnum::NotFound,
+            glib::printf_s(&tr("%s is not installed (the Diagnostics tab of the + menu gives the command)"), missing),
+        ));
     };
 
     let dir = cache_dir();
     let key = [path, format!("|{size}|{mtime}|{last_page}").as_bytes()].concat();
-    let sum = ::glib::compute_checksum_for_data(::glib::ChecksumType::Sha1, &key).map(|s| s.as_bytes().to_vec()).unwrap_or_default();
+    let sum = ::glib::compute_checksum_for_data(::glib::ChecksumType::Sha1, &key)
+        .map(|s| s.as_bytes().to_vec())
+        .unwrap_or_default();
     let out = glib::build_filename(&dir, &[&sum[..], b".pdf"].concat());
 
     if glib::path_from_bytes(&out).is_file() {
@@ -201,13 +219,14 @@ pub fn ps_convert_to_pdf(path: &[u8], source: c_int, last_page: c_int, cancel: O
     if let Some(ps) = &ps_path {
         let _ = std::fs::remove_file(glib::path_from_bytes(ps));
     }
-    let result = result.and_then(|()| match std::fs::rename(glib::path_from_bytes(&part), glib::path_from_bytes(&out)) {
-        Ok(()) => {
-            prune_cache(&dir);
-            Ok(out)
-        }
-        Err(_) => Err(failed(gio::IOErrorEnum::Failed, tr("cannot store the converted file").into_bytes())),
-    });
+    let result =
+        result.and_then(|()| match std::fs::rename(glib::path_from_bytes(&part), glib::path_from_bytes(&out)) {
+            Ok(()) => {
+                prune_cache(&dir);
+                Ok(out)
+            }
+            Err(_) => Err(failed(gio::IOErrorEnum::Failed, tr("cannot store the converted file").into_bytes())),
+        });
     if result.is_err() {
         let _ = std::fs::remove_file(glib::path_from_bytes(&part));
     }

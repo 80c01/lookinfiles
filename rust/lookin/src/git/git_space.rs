@@ -3,14 +3,14 @@
 
 use crate::core::disk_remote::{DiskKind, DiskStat};
 use crate::core::disk_scan::{DiskScan, DiskTally, DiskTree, NodeId};
+use crate::core::vfs::vfs_is_remote;
 use crate::git::git_remote::{git_remote_list_files_by_kind, git_remote_top};
+use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 use crate::glib::{self, cstring};
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, CString};
-use crate::core::vfs::vfs_is_remote;
-use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 
 /// GIT_SPACE_TOP
 const TOP: usize = 10;
@@ -55,10 +55,10 @@ struct Ctx<'a> {
     cancel: Option<&'a gio::Cancellable>,
     space: GitSpace,
     dirs: HashMap<Vec<u8>, NodeId>, // folder below the root ("" the root)
-    listed: HashSet<Vec<u8>>,              // files listed, below the root
-    holders: HashSet<Vec<u8>>,             // folders holding a listed file or a nested repository
-    nested: HashSet<Vec<u8>>,              // folders of the nested repositories
-    inodes: HashSet<(u64, u64)>,           // files with several links counted
+    listed: HashSet<Vec<u8>>,       // files listed, below the root
+    holders: HashSet<Vec<u8>>,      // folders holding a listed file or a nested repository
+    nested: HashSet<Vec<u8>>,       // folders of the nested repositories
+    inodes: HashSet<(u64, u64)>,    // files with several links counted
 }
 
 fn join(rel: &[u8], name: &[u8]) -> Vec<u8> {
@@ -176,7 +176,11 @@ fn file_found(c: &mut Ctx, rel: &[u8], kind: c_int) -> bool {
 /// The lstat() of full through the scan (its machine), None if excluded or
 /// gone
 fn scan_lstat(scan: &DiskScan, full: &[u8]) -> Option<DiskStat> {
-    if scan.is_excluded(full) { None } else { scan.lstat(full) }
+    if scan.is_excluded(full) {
+        None
+    } else {
+        scan.lstat(full)
+    }
 }
 
 /// The ignored entries below node (at rel): the folders holding nothing
@@ -191,7 +195,12 @@ fn find_ignored(c: &Ctx, node: NodeId, rel: &[u8], out: &mut Vec<GitSpaceEntry>)
         } else if c.holders.contains(&crel) {
             find_ignored(c, id, &crel, out);
         } else if child.size > 0 {
-            out.push(GitSpaceEntry { path: build(c.scan.root_path(), &crel), size: child.size, count: child.n_files, dir: true });
+            out.push(GitSpaceEntry {
+                path: build(c.scan.root_path(), &crel),
+                size: child.size,
+                count: child.n_files,
+                dir: true,
+            });
         }
     }
     for f in &tree.node(node).files {
@@ -243,7 +252,8 @@ pub fn git_space_compute(scan: &DiskScan, cancel: Option<&gio::Cancellable>) -> 
         }
     }
     let size = s.tracked.size.wrapping_add(s.untracked.size).wrapping_add(s.history.size).wrapping_add(s.nested.size);
-    let count = s.tracked.count.wrapping_add(s.untracked.count).wrapping_add(s.history.count).wrapping_add(s.nested.count);
+    let count =
+        s.tracked.count.wrapping_add(s.untracked.count).wrapping_add(s.history.count).wrapping_add(s.nested.count);
     s.ignored.size = scan.tree().root().size.saturating_sub(size);
     s.ignored.count = scan.tree().root().n_files.saturating_sub(count);
     let mut all = Vec::new();

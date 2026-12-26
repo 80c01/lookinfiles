@@ -52,7 +52,11 @@ mod decoder {
 
     extern "C" {
         fn WebPGetInfo(data: *const u8, size: usize, width: *mut c_int, height: *mut c_int) -> c_int;
-        fn WebPAnimDecoderNewInternal(data: *const WebpData, options: *const c_void, version: c_int) -> *mut AnimDecoder;
+        fn WebPAnimDecoderNewInternal(
+            data: *const WebpData,
+            options: *const c_void,
+            version: c_int,
+        ) -> *mut AnimDecoder;
         fn WebPAnimDecoderGetInfo(dec: *const AnimDecoder, info: *mut AnimInfo) -> c_int;
         fn WebPAnimDecoderHasMoreFrames(dec: *const AnimDecoder) -> c_int;
         fn WebPAnimDecoderGetNext(dec: *mut AnimDecoder, buf: *mut *mut u8, timestamp: *mut c_int) -> c_int;
@@ -65,7 +69,7 @@ mod decoder {
         /// The bytes the decoder reads (dropped after it)
         _data: glib::Bytes,
         info: AnimInfo,
-        canvas: *const u8, // owned by anim
+        canvas: *const u8,  // owned by anim
         shown_until: c_int, // end of the last frame, ms
     }
 
@@ -203,7 +207,6 @@ mod decoder {
 }
 
 pub use decoder::*;
-
 
 #[cfg(test)]
 mod tests {

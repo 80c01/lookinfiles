@@ -55,8 +55,14 @@ fn clamp(x: c_int, lo: c_int, hi: c_int) -> c_int {
 
 /// The first other visible overlay (tool bar, properties panel...) that the
 /// bar would cover at (x, y), or None
-fn find_obstacle(bx: &gtk::Widget, overlay: &gtk::Widget, x: c_int, y: c_int, bw: c_int, bh: c_int)
-                 -> Option<gtk::graphene::Rect> {
+fn find_obstacle(
+    bx: &gtk::Widget,
+    overlay: &gtk::Widget,
+    x: c_int,
+    y: c_int,
+    bw: c_int,
+    bh: c_int,
+) -> Option<gtk::graphene::Rect> {
     let bar = gtk::graphene::Rect::new(x as f32, y as f32, bw as f32, bh as f32);
     let child = overlay.downcast_ref::<gtk::Overlay>().and_then(|o| o.child());
     let mut w = overlay.first_child();
@@ -76,8 +82,15 @@ fn find_obstacle(bx: &gtk::Widget, overlay: &gtk::Widget, x: c_int, y: c_int, bw
 
 /// Clear of the other overlays at height y: moved right of them, or (when
 /// down is set) below them. false when there is no room.
-fn clear_spot(bx: &gtk::Widget, overlay: &gtk::Widget, x: &mut c_int, y: &mut c_int, bw: c_int, bh: c_int,
-              down: bool) -> bool {
+fn clear_spot(
+    bx: &gtk::Widget,
+    overlay: &gtk::Widget,
+    x: &mut c_int,
+    y: &mut c_int,
+    bw: c_int,
+    bh: c_int,
+    down: bool,
+) -> bool {
     let ow = overlay.width();
     let oh = overlay.height();
     for _ in 0..6 {
@@ -193,8 +206,11 @@ impl CanvasFloat {
 
 /// A button of the bar; it never takes the focus, the block keeps it.
 /// tip: an N_() string, translated here
-pub fn canvas_float_button(child: &impl IsA<gtk::Widget>, tip: &CStr, on_clicked: impl Fn(&gtk::Button) + 'static)
-                           -> gtk::Button {
+pub fn canvas_float_button(
+    child: &impl IsA<gtk::Widget>,
+    tip: &CStr,
+    on_clicked: impl Fn(&gtk::Button) + 'static,
+) -> gtk::Button {
     adopt();
     let b = gtk::Button::new();
     b.set_child(Some(child));

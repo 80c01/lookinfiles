@@ -181,14 +181,30 @@ impl SideDiffDoc {
 
     /// A change: dels lines of a from ai against adds lines of b from bi
     #[allow(clippy::too_many_arguments)]
-    fn hunk(&mut self, a: &[Line], ai: usize, dels: usize, base_a: usize, b: &[Line], bi: usize, adds: usize, base_b: usize) {
+    fn hunk(
+        &mut self,
+        a: &[Line],
+        ai: usize,
+        dels: usize,
+        base_a: usize,
+        b: &[Line],
+        bi: usize,
+        adds: usize,
+        base_b: usize,
+    ) {
         if dels == 0 && adds == 0 {
             return;
         }
         self.hunks.push(self.rows.len() as u32);
         let pairs = dels.min(adds);
         for i in 0..pairs {
-            self.row(MODIFIED, (base_a + ai + i + 1) as i32, Some(&a[ai + i]), (base_b + bi + i + 1) as i32, Some(&b[bi + i]));
+            self.row(
+                MODIFIED,
+                (base_a + ai + i + 1) as i32,
+                Some(&a[ai + i]),
+                (base_b + bi + i + 1) as i32,
+                Some(&b[bi + i]),
+            );
         }
         for i in pairs..dels {
             self.row(REMOVED, (base_a + ai + i + 1) as i32, Some(&a[ai + i]), 0, None);
@@ -217,7 +233,8 @@ fn myers(a: &[Line], b: &[Line], ins: &mut [u8], del_at: &mut [u32]) -> bool {
     while d <= dmax && found < 0 {
         let mut k = -d;
         while k <= d {
-            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut x =
+                if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
             let mut y = x - k;
             while x < n && y < m && line_eq(&a[x as usize], &b[y as usize]) {
                 x += 1;

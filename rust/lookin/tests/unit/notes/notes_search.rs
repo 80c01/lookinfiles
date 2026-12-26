@@ -8,12 +8,8 @@ use lookin::notes::notes::notes_mgr_replace;
 use lookin::notes::notes_search::notes_search_area;
 use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
 
-pub const SUITE: Suite = Suite {
-    name: "notes_search",
-    display: false,
-    cases: &[("area", area), ("describe", describe)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "notes_search", display: false, cases: &[("area", area), ("describe", describe)], ..Suite::BASE };
 
 // NOTE_TYPE_* (notes/note_types.rs)
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};

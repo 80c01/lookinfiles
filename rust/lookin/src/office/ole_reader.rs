@@ -264,7 +264,9 @@ impl OleReader {
     }
 
     fn find(&self, path: &[u8]) -> Option<usize> {
-        self.order.iter().position(|&k| self.dir[k as usize].path.as_ref().is_some_and(|p| ascii_casecmp(p.as_bytes(), path).is_eq()))
+        self.order.iter().position(|&k| {
+            self.dir[k as usize].path.as_ref().is_some_and(|p| ascii_casecmp(p.as_bytes(), path).is_eq())
+        })
     }
 }
 
@@ -406,7 +408,8 @@ impl OleReader {
         }
         if d.size > max_size as u64 {
             let size = glib::format_size(d.size);
-            let m = glib::printf(&tr("%1$s is too large (%2$s)"), &[glib::Arg::S(d.name.as_bytes()), glib::Arg::S(&size)]);
+            let m =
+                glib::printf(&tr("%1$s is too large (%2$s)"), &[glib::Arg::S(d.name.as_bytes()), glib::Arg::S(&size)]);
             return Err(io_error(IOErrorEnum::NoSpace, &m));
         }
         let (size, start) = (d.size as usize, d.start);

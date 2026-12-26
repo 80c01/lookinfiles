@@ -7,13 +7,14 @@
 use crate::code::jump_list::JumpList;
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
-use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
-                                      RecentList};
 use crate::editor::file_save::file_save_in_worker;
-use std::time::Duration;
+use crate::workspace::session_store::{
+    recent_default_path, recent_list_add, recent_list_load, recent_list_save, RecentList,
+};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 const FOLDER_HISTORY_MAX: u32 = 100;
 const SELECTION_MAX: usize = 200;
@@ -49,9 +50,13 @@ fn with_recent<R>(f: impl FnOnce(&mut RecentList) -> R) -> R {
 /// Written by a worker thread: opening a file never waits for the disk
 fn recent_save() {
     let (recent, path) = (with_recent(|r| r.clone()), recent_default_path());
-    file_save_in_worker(Duration::ZERO, move || {
-        let _ = recent_list_save(&recent, &path);
-    }, |()| ());
+    file_save_in_worker(
+        Duration::ZERO,
+        move || {
+            let _ = recent_list_save(&recent, &path);
+        },
+        |()| (),
+    );
 }
 
 /// The history of the current workspace (made on first use), None without
@@ -90,8 +95,7 @@ fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 /// The explorer's folder changed (file_list.c): history and recent folders
-pub fn nav_history_folder_changed(app: App, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>,
-                                  selected: Option<&[u8]>) {
+pub fn nav_history_folder_changed(app: App, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>, selected: Option<&[u8]>) {
     let Some(new_dir) = new_dir else { return };
     if old_dir == Some(new_dir) {
         return;

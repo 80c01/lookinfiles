@@ -23,7 +23,6 @@ const PATCH_MAX: usize = 8 * 1024 * 1024;
 /// GIT_WORKTREE_REMOTE_COMMAND
 const COMMAND: &[u8] = b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git diff --cached --numstat -z -M 2>/dev/null; printf '\\001\\0'; git diff --numstat -z 2>/dev/null; printf '\\001\\0'; git ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
 
-
 fn find(d: &[u8], from: usize, to: usize, c: u8) -> Option<usize> {
     d[from..to].iter().position(|&x| x == c).map(|i| from + i)
 }
@@ -42,7 +41,10 @@ fn parse_numstat(d: &[u8], mut p: usize, end: usize) -> HashMap<&[u8], (c_int, c
         p = nul + 1;
         let Some(t1) = find(d, rec, nul, b'\t') else { continue };
         let Some(t2) = find(d, t1 + 1, nul, b'\t') else { continue };
-        let n = (if d[rec] == b'-' { -1 } else { number(&d[rec..]) }, if d[t1 + 1] == b'-' { -1 } else { number(&d[t1 + 1..]) });
+        let n = (
+            if d[rec] == b'-' { -1 } else { number(&d[rec..]) },
+            if d[t1 + 1] == b'-' { -1 } else { number(&d[t1 + 1..]) },
+        );
         if t2 + 1 == nul {
             // A rename: "\0old\0new\0" follow
             let Some(old_end) = find(d, p, end, 0) else { break };
@@ -71,7 +73,13 @@ fn part_end(d: &[u8], p: usize, end: usize) -> (usize, usize) {
     (end, end)
 }
 
-fn change_new(path: &[u8], old: Option<&[u8]>, group: c_int, status: u8, counts: &HashMap<&[u8], (c_int, c_int)>) -> GitChange {
+fn change_new(
+    path: &[u8],
+    old: Option<&[u8]>,
+    group: c_int,
+    status: u8,
+    counts: &HashMap<&[u8], (c_int, c_int)>,
+) -> GitChange {
     let (added, removed) = counts.get(path).copied().unwrap_or((0, 0));
     GitChange { path: cstring(path), old_path: old.map(cstring), group, status, added, removed }
 }
@@ -153,8 +161,11 @@ fn run(top: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
 /// The changes of the work tree at top on a remote machine, as
 /// git_read_changes() reads them; None when they cannot be read or when
 /// cancelled
-pub fn git_remote_read_changes(top: &[u8], max: c_uint, cancel: Option<&gio::Cancellable>)
-                               -> Option<(Vec<GitChange>, bool)> {
+pub fn git_remote_read_changes(
+    top: &[u8],
+    max: c_uint,
+    cancel: Option<&gio::Cancellable>,
+) -> Option<(Vec<GitChange>, bool)> {
     let out = run(top, COMMAND, cancel)?;
     if cancel.is_some_and(|c| c.is_cancelled()) {
         return None;
@@ -165,8 +176,11 @@ pub fn git_remote_read_changes(top: &[u8], max: c_uint, cancel: Option<&gio::Can
 /// How many changes the work tree at top on a remote machine has, as
 /// git_count_changes() counts them; -1 when unknown
 pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> c_int {
-    let Some(out) = run(top, b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'", cancel)
-    else {
+    let Some(out) = run(
+        top,
+        b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
+        cancel,
+    ) else {
         return -1;
     };
     git_remote_parse_changes(&out, 0).0.len() as c_int

@@ -52,7 +52,7 @@ fn init() {
     std::fs::write(&ssh, FAKE_SSH).unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let program = cstr(ssh.to_str().unwrap());
-        ssh_session_set_program(Some(program.to_bytes()));
+    ssh_session_set_program(Some(program.to_bytes()));
     setenv("LOOKINFILES_SSH_LIBSSH", "0"); // the ssh program
     let runtime = tmp_dir("task-remote-run-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap()); // the sockets' folder
@@ -93,7 +93,10 @@ fn command_line() {
     def.env = vec![c"CC=clang".into()];
     def.shell = true;
     def.detail = Some(c"./run.sh && echo ok".into());
-    assert_eq!(line_of(&def), "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'");
+    assert_eq!(
+        line_of(&def),
+        "exec 2>&1; echo \"@@lookinfiles-task $$\"; exec env 'CC=clang' sh -c './run.sh && echo ok'"
+    );
 }
 
 fn parse_pid(line: &str) -> c_int {
@@ -116,7 +119,10 @@ fn build(a: &str, b: &str) -> String {
 }
 
 fn map_path() {
-    assert_eq!(map("/home/u", "/run/l/remotes/m1", "/home/u/proj/src/a.c"), Some(build("/run/l/remotes/m1", "proj/src/a.c")));
+    assert_eq!(
+        map("/home/u", "/run/l/remotes/m1", "/home/u/proj/src/a.c"),
+        Some(build("/run/l/remotes/m1", "proj/src/a.c"))
+    );
     // Not a prefix of a longer name, nor outside the folder
     assert_eq!(map("/home/u", "/run/l/remotes/m1", "/home/user2/a.c"), None);
     assert_eq!(map("/home/u", "/run/l/remotes/m1", "/usr/include/stdio.h"), None);
@@ -223,7 +229,7 @@ fn dropped() {
     wait_for(|| {
         std::thread::sleep(Duration::from_millis(5));
         glib::idle_add_local_once(|| ()); // iterate() returns
-        // Gone, or a zombie nobody waited for yet
+                                          // Gone, or a zombie nobody waited for yet
         std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| s.contains(") Z "))
     });
     assert!(!told.borrow().done);

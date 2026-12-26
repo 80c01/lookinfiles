@@ -110,7 +110,13 @@ pub fn yank_killed(tab: &Tab) -> bool {
 
 /// C-x r t: ask what goes in place of the columns
 pub fn ask_text(tab: &Tab) {
-    emacs_prompt(tab, "String rectangle: ", "", Some(Rc::new(|t, text, _| replace_with(t, text.unwrap_or_default()))), None);
+    emacs_prompt(
+        tab,
+        "String rectangle: ",
+        "",
+        Some(Rc::new(|t, text, _| replace_with(t, text.unwrap_or_default()))),
+        None,
+    );
 }
 
 /// C-x r t: text in place of the columns, on every line; point goes after the
@@ -198,10 +204,13 @@ pub fn copy_to_register(tab: &Tab, c: char, _n: c_int) {
     let (Some(b), Some((s, e))) = (tab_buffer(tab), region(tab)) else {
         return emacs_echo(tab, "The mark is not set now, so there is no region");
     };
-    put(c, match area(tab).filter(|_| rectangle(tab).is_some()) {
-        Some(area) => Register::Rectangle(rows(&b, &area)),
-        None => Register::Text(b.text(&s, &e, true).to_string()),
-    });
+    put(
+        c,
+        match area(tab).filter(|_| rectangle(tab).is_some()) {
+            Some(area) => Register::Rectangle(rows(&b, &area)),
+            None => Register::Text(b.text(&s, &e, true).to_string()),
+        },
+    );
     emacs_deactivate_mark(tab);
 }
 

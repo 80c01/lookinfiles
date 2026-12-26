@@ -9,13 +9,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::editor::editor::editor_center_cursor;
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{App, EditorTab, Tab};
-use crate::editor::editor_defs::{tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor::editor_center_cursor;
+use crate::editor::editor_defs::{
+    tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
+};
 use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -47,14 +49,14 @@ struct Tagbar {
     cancellable: RefCell<Option<gio::Cancellable>>,
     refresh_source: RefCell<Option<SourceId>>,
     cursor_source: RefCell<Option<SourceId>>,
-    stale: Cell<bool>,  // the buffer changed while the tagbar was hidden
-    wanted: Cell<bool>, // shown in this tab (when the file has an outline)
-    status: gtk4::Box,  // Vim mode: the tagbar window's status line
+    stale: Cell<bool>,         // the buffer changed while the tagbar was hidden
+    wanted: Cell<bool>,        // shown in this tab (when the file has an outline)
+    status: gtk4::Box,         // Vim mode: the tagbar window's status line
     status_order: gtk4::Label, // "Name" (grouped by kind) or "Order" (file order)
     status_file: gtk4::Label,
-    vim_statusline: RefCell<Option<Widget>>,  // Vim mode: the view's status line, else None
+    vim_statusline: RefCell<Option<Widget>>, // Vim mode: the view's status line, else None
     vim_commandline: RefCell<Option<Widget>>, // Vim mode: the command line, else None
-    focused: Cell<bool>,                      // the focus is in the list or its search bar
+    focused: Cell<bool>,                     // the focus is in the list or its search bar
     focus: RefCell<Vec<gtk4::EventControllerFocus>>, // of the list and its search bar
     handlers: RefCell<Vec<(gtk4::glib::Object, SignalHandlerId)>>, // disconnected on release
 }
@@ -398,9 +400,13 @@ pub fn editor_tagbar_wrap(app: App, tab: &Tab, content: &impl IsA<Widget>) -> gt
         handlers: RefCell::new(Vec::new()),
     });
     *tab.ext.get_or_init::<TagbarSlot>().0.borrow_mut() = Some(tb.clone());
-    let (pane, paned) = OutlinePane::new(content.upcast_ref(), move || app.editor_tagbar_width.get(),
-                                         move |w| app.editor_tagbar_width.set(w),
-                                         &tr("Reading the symbols…").to_string_lossy(), callbacks(&tb));
+    let (pane, paned) = OutlinePane::new(
+        content.upcast_ref(),
+        move || app.editor_tagbar_width.get(),
+        move |w| app.editor_tagbar_width.set(w),
+        &tr("Reading the symbols…").to_string_lossy(),
+        callbacks(&tb),
+    );
     tb.pane.set(pane).ok().expect("the pane is set once");
     tb.pane().set_footer(&tb.status);
     let list = tb.pane().list().upcast::<Widget>();

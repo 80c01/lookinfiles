@@ -514,7 +514,8 @@ fn walk_node(w: &mut SchemaWalk, mut lv: Levels, hidden: bool, parent: c_int, de
     if n.kind < 0 || (index == 0 && n.num_children > 0) {
         // The repeated level of a LIST or MAP, and the single element under
         // a list's repeated level, are wrappers
-        let child_hidden = is_list_group(n) || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
+        let child_hidden =
+            is_list_group(n) || (hidden && n.repetition == REPEATED && parent == L_LIST && n.num_children == 1);
         let (num_children, logical) = (n.num_children, if n.kind < 0 { n.logical } else { L_NONE });
         let mut i = 0;
         while i < num_children && ok {
@@ -812,7 +813,14 @@ pub fn parquet_page_header_parse(d: &[u8], h: &mut ParquetPageHeader) -> usize {
             r.skip(kind);
         }
     }
-    if r.bad || h.kind < 0 || h.compressed_size < 0 || h.uncompressed_size < 0 || h.num_values < 0 || h.def_length < 0 || h.rep_length < 0 {
+    if r.bad
+        || h.kind < 0
+        || h.compressed_size < 0
+        || h.uncompressed_size < 0
+        || h.num_values < 0
+        || h.def_length < 0
+        || h.rep_length < 0
+    {
         return 0;
     }
     r.p
@@ -858,7 +866,13 @@ fn node_type(n: &ParquetNode) -> String {
         L_DECIMAL => return format!("decimal({}, {})", n.precision, n.scale),
         L_TIME => return format!("time[{unit}]"),
         L_TIMESTAMP => return if n.utc { format!("timestamp[{unit}, UTC]") } else { format!("timestamp[{unit}]") },
-        L_INTEGER => return format!("{}int{}", if n.int_signed { "" } else { "u" }, if n.int_bits > 0 { n.int_bits } else { 32 }),
+        L_INTEGER => {
+            return format!(
+                "{}int{}",
+                if n.int_signed { "" } else { "u" },
+                if n.int_bits > 0 { n.int_bits } else { 32 }
+            )
+        }
         _ => match n.kind {
             0 => "bool",
             1 => "int32",

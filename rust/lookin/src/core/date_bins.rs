@@ -159,7 +159,11 @@ pub fn date_bins_label(key: c_int, unit: c_int) -> String {
 
 /// The full name of a group: "2025-11-04", "2025-03", "2025"
 pub fn date_bins_name(key: c_int, unit: c_int) -> String {
-    if unit == DAY { format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100) } else { label(key, unit) }
+    if unit == DAY {
+        format!("{:04}-{:02}-{:02}", key / 10000, key / 100 % 100, key % 100)
+    } else {
+        label(key, unit)
+    }
 }
 
 #[cfg(test)]

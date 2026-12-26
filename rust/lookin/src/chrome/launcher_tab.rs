@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
@@ -59,34 +59,85 @@ struct LauncherApp {
 }
 
 static APPS: [LauncherApp; 8] = [
-    LauncherApp { id: c"web", kind: LaunchKind::Web, label: N_(c"Web Browser"), desc: N_(c"Web pages in a tab"),
-                  glyph: Some(c"globe"), file_icon: None,
-                  missing: Some(N_(c"Needs WebKitGTK 6.0 (WebView2 on Windows)")) },
-    LauncherApp { id: c"jupyter", kind: LaunchKind::Jupyter, label: N_(c"Jupyter Notebook"),
-                  desc: N_(c"A new notebook in memory, run cell by cell"), glyph: None,
-                  file_icon: Some(c"notebook.ipynb"), missing: None },
-    LauncherApp { id: c"canvas", kind: LaunchKind::Canvas, label: N_(c"Canvas"),
-                  desc: N_(c"A new Canvas note: text boxes and pictures on a page"), glyph: Some(c"canvas"),
-                  file_icon: None, missing: None },
-    LauncherApp { id: c"org", kind: LaunchKind::Org, label: N_(c"Org-mode"), desc: N_(c"An empty Org-mode document"),
-                  glyph: None, file_icon: Some(c"notes.org"), missing: None },
-    LauncherApp { id: c"markdown", kind: LaunchKind::Markdown, label: N_(c"Markdown"),
-                  desc: N_(c"An empty Markdown document"), glyph: None, file_icon: Some(c"README.md"), missing: None },
-    LauncherApp { id: c"vim", kind: LaunchKind::Vim, label: N_(c"Vim"), desc: N_(c"An empty editor tab with the Vim keys"),
-                  glyph: Some(c"document-edit"), file_icon: None, missing: None },
-    LauncherApp { id: c"emacs", kind: LaunchKind::Emacs, label: N_(c"Emacs"),
-                  desc: N_(c"An empty editor tab with the Emacs keys"), glyph: Some(c"document-edit"), file_icon: None,
-                  missing: None },
-    LauncherApp { id: c"notepad", kind: LaunchKind::Notepad, label: N_(c"Notepad"),
-                  desc: N_(c"An empty editor tab with the usual keys"), glyph: Some(c"text-x-generic"),
-                  file_icon: None, missing: None },
+    LauncherApp {
+        id: c"web",
+        kind: LaunchKind::Web,
+        label: N_(c"Web Browser"),
+        desc: N_(c"Web pages in a tab"),
+        glyph: Some(c"globe"),
+        file_icon: None,
+        missing: Some(N_(c"Needs WebKitGTK 6.0 (WebView2 on Windows)")),
+    },
+    LauncherApp {
+        id: c"jupyter",
+        kind: LaunchKind::Jupyter,
+        label: N_(c"Jupyter Notebook"),
+        desc: N_(c"A new notebook in memory, run cell by cell"),
+        glyph: None,
+        file_icon: Some(c"notebook.ipynb"),
+        missing: None,
+    },
+    LauncherApp {
+        id: c"canvas",
+        kind: LaunchKind::Canvas,
+        label: N_(c"Canvas"),
+        desc: N_(c"A new Canvas note: text boxes and pictures on a page"),
+        glyph: Some(c"canvas"),
+        file_icon: None,
+        missing: None,
+    },
+    LauncherApp {
+        id: c"org",
+        kind: LaunchKind::Org,
+        label: N_(c"Org-mode"),
+        desc: N_(c"An empty Org-mode document"),
+        glyph: None,
+        file_icon: Some(c"notes.org"),
+        missing: None,
+    },
+    LauncherApp {
+        id: c"markdown",
+        kind: LaunchKind::Markdown,
+        label: N_(c"Markdown"),
+        desc: N_(c"An empty Markdown document"),
+        glyph: None,
+        file_icon: Some(c"README.md"),
+        missing: None,
+    },
+    LauncherApp {
+        id: c"vim",
+        kind: LaunchKind::Vim,
+        label: N_(c"Vim"),
+        desc: N_(c"An empty editor tab with the Vim keys"),
+        glyph: Some(c"document-edit"),
+        file_icon: None,
+        missing: None,
+    },
+    LauncherApp {
+        id: c"emacs",
+        kind: LaunchKind::Emacs,
+        label: N_(c"Emacs"),
+        desc: N_(c"An empty editor tab with the Emacs keys"),
+        glyph: Some(c"document-edit"),
+        file_icon: None,
+        missing: None,
+    },
+    LauncherApp {
+        id: c"notepad",
+        kind: LaunchKind::Notepad,
+        label: N_(c"Notepad"),
+        desc: N_(c"An empty editor tab with the usual keys"),
+        glyph: Some(c"text-x-generic"),
+        file_icon: None,
+        missing: None,
+    },
 ];
 
 /// The state of a tab (held by its page)
 struct LauncherTab {
     app: App,
     page: glib::WeakRef<gtk::Widget>,
-    label: gtk::Widget,  // the tab header, kept while its workspace is hidden
+    label: gtk::Widget,     // the tab header, kept while its workspace is hidden
     hidden_at: Cell<c_int>, // its position in the preview notebook when hidden
     list: gtk::ListView,
     empty: gtk::Label,
@@ -123,12 +174,14 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css_str(c".launcher { background-color: @bg_view; }\
+    theme_add_css_str(
+        c".launcher { background-color: @bg_view; }\
 .launcher listview { background: none; }\
 .launcher row { padding: 6px 10px; border-radius: 6px; }\
 .launcher .launcher-title { color: @fg_strong; }\
 .launcher .launcher-desc { color: @fg_subtle; font-size: @size_small; }\
-.launcher .launcher-empty { color: @fg_subtle; }");
+.launcher .launcher-empty { color: @fg_subtle; }",
+    );
 }
 
 // --- Closing ---
@@ -216,7 +269,8 @@ fn filter_matches(query: &RefCell<Option<String>>, item: &glib::Object) -> bool 
     let Some(a) = app_of_item(Some(item.clone())) else { return false };
     let query = query.borrow();
     let Some(q) = query.as_deref() else { return true };
-    contains_folded(&gettext_of(a.label), q) || contains_folded(&gettext_of(a.desc), q)
+    contains_folded(&gettext_of(a.label), q)
+        || contains_folded(&gettext_of(a.desc), q)
         || contains_folded(&a.id.to_string_lossy(), q)
 }
 
@@ -294,8 +348,11 @@ fn on_row_bind(item: &gtk::ListItem) {
     let Some(glyph) = row.first_child().and_downcast::<gtk::Image>() else { return };
     let Some(file_icon) = glyph.next_sibling().and_downcast::<gtk::Image>() else { return };
     let Some(texts) = file_icon.next_sibling() else { return };
-    let (Some(title), Some(desc)) = (texts.first_child().and_downcast::<gtk::Label>(),
-                                     texts.last_child().and_downcast::<gtk::Label>()) else { return };
+    let (Some(title), Some(desc)) =
+        (texts.first_child().and_downcast::<gtk::Label>(), texts.last_child().and_downcast::<gtk::Label>())
+    else {
+        return;
+    };
     if let Some(f) = a.file_icon {
         file_type_image_update(&file_icon, f, false);
     } else {
@@ -387,32 +444,48 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     });
     set_rust_data(&page, LAUNCHER_KEY, lt.clone());
     let weak = Rc::downgrade(&lt);
-    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        if let Some(lt) = weak.upgrade() {
-            on_search_changed(&lt, entry);
+    entry.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            if let Some(lt) = weak.upgrade() {
+                on_search_changed(&lt, entry);
+            }
         }
-    }));
-    entry.connect_activate(glib::clone!(#[strong] weak, move |_| {
-        if let Some(lt) = weak.upgrade() {
-            open_selected(&lt);
+    ));
+    entry.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(lt) = weak.upgrade() {
+                open_selected(&lt);
+            }
         }
-    }));
+    ));
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        if weak.upgrade().is_some_and(|lt| on_entry_key(&lt, keyval, state)) {
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            if weak.upgrade().is_some_and(|lt| on_entry_key(&lt, keyval, state)) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
         }
-    }));
+    ));
     entry.add_controller(keys);
-    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-        let Some(lt) = weak.upgrade() else { return };
-        // The string list keeps the item
-        let a = app_of_item(lt.sel.item(position));
-        open_app(&lt, a);
-    }));
+    list.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, position| {
+            let Some(lt) = weak.upgrade() else { return };
+            // The string list keeps the item
+            let a = app_of_item(lt.sel.item(position));
+            open_app(&lt, a);
+        }
+    ));
     let mclick = gtk::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
     mclick.connect_released(move |gesture, _, _, _| {

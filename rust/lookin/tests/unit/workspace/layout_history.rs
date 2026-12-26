@@ -30,12 +30,14 @@ pub const SUITE: Suite = Suite {
 #[cfg(have_vte)]
 mod vte {
     use crate::support::app::spin;
-    use crate::support::iterate;
     use crate::support::display::no_display;
     use crate::support::gui::{ancestor, first, is, to};
+    use crate::support::iterate;
     use crate::support::panels_app::{self, app, Panels, CHROME, SHOWS};
     use gtk4::{Notebook, Paned};
-    use lookin::core::app_events::{app_emit, app_events_subscribe, app_layout_hold, app_layout_release, APP_EVENT_LAYOUT_CHANGED};
+    use lookin::core::app_events::{
+        app_emit, app_events_subscribe, app_layout_hold, app_layout_release, APP_EVENT_LAYOUT_CHANGED,
+    };
     use lookin::core::app_types::Tab;
     use lookin::editor::editor::open_untitled;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;

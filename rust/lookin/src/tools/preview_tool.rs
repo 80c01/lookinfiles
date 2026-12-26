@@ -13,14 +13,14 @@
 #![forbid(unsafe_code)]
 
 use crate::core::file_types::{
-    file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text,
-    file_kind_label, file_kind_of_path, BINARY, PARQUET, SNIFF_BYTES,
+    file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text, file_kind_label,
+    file_kind_of_path, BINARY, PARQUET, SNIFF_BYTES,
 };
+use crate::glib::path_bytes;
 use crate::preview::preview_formats::{preview_format_build_file, preview_format_has_builder};
 use std::collections::HashMap;
 use std::ffi::{c_int, CString};
 use std::io::Read;
-use crate::glib::path_bytes;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -47,11 +47,8 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>, max: usize) {
         return;
     }
     let Ok(dir) = std::fs::read_dir(path) else { return };
-    let names: Vec<_> = dir
-        .flatten()
-        .map(|e| e.file_name())
-        .filter(|n| !path_bytes(Path::new(n)).starts_with(b"."))
-        .collect();
+    let names: Vec<_> =
+        dir.flatten().map(|e| e.file_name()).filter(|n| !path_bytes(Path::new(n)).starts_with(b".")).collect();
     for name in names {
         let child = path.join(name);
         if !child.is_symlink() {
@@ -84,7 +81,8 @@ fn run_bench(files: &[PathBuf]) -> i32 {
             continue;
         }
         let t0 = Instant::now();
-        let doc = preview_format_build_file(cpath.to_bytes(), name.to_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
+        let doc =
+            preview_format_build_file(cpath.to_bytes(), name.to_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let budget = if file_kind_is_text(kind) { BUDGET_TEXT_MS } else { BUDGET_BINARY_MS };
         times[kind as usize].push(ms);

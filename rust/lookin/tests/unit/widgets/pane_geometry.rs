@@ -20,9 +20,10 @@ pub const SUITE: Suite = Suite {
 };
 
 // PaneDirection, PaneZone (widgets/pane_geometry.rs)
-use lookin::widgets::pane_geometry::{PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP,
-                                     PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT,
-                                     PANE_ZONE_TOP};
+use lookin::widgets::pane_geometry::{
+    PANE_DIR_DOWN, PANE_DIR_LEFT, PANE_DIR_RIGHT, PANE_DIR_UP, PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT,
+    PANE_ZONE_RIGHT, PANE_ZONE_TOP,
+};
 
 const fn r(x: f64, y: f64, width: f64, height: f64) -> PaneRect {
     PaneRect { x, y, width, height }
@@ -30,7 +31,8 @@ const fn r(x: f64, y: f64, width: f64, height: f64) -> PaneRect {
 
 /// 2x2 grid of 100x100 panes: 0 top-left, 1 top-right, 2 bottom-left,
 /// 3 bottom-right
-const GRID: [PaneRect; 4] = [r(0., 0., 100., 100.), r(100., 0., 100., 100.), r(0., 100., 100., 100.), r(100., 100., 100., 100.)];
+const GRID: [PaneRect; 4] =
+    [r(0., 0., 100., 100.), r(100., 0., 100., 100.), r(0., 100., 100., 100.), r(100., 100., 100., 100.)];
 
 fn neighbor(cur: &PaneRect, panes: &[PaneRect], dir: c_int) -> c_int {
     pane_find_neighbor(cur, panes, dir)

@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocTable, DocWriter};
 use crate::gettext::tr;
 use crate::glib;
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use std::ffi::{CStr, CString};
 
 /// What a font metric, virtual font or Type 1 font file declares
@@ -135,7 +135,15 @@ fn parse_tfm(data: &[u8]) -> Result<TfmInfo, Vec<u8>> {
     if np > 0 && (param_word + np as usize) * 4 <= len {
         i.has_params = true;
         let p = |k: usize| fix_to_double(be32(&data[param_word * 4 + k * 4..]));
-        let fields = [&mut i.slant, &mut i.space, &mut i.space_stretch, &mut i.space_shrink, &mut i.x_height, &mut i.quad, &mut i.extra_space];
+        let fields = [
+            &mut i.slant,
+            &mut i.space,
+            &mut i.space_stretch,
+            &mut i.space_shrink,
+            &mut i.x_height,
+            &mut i.quad,
+            &mut i.extra_space,
+        ];
         for (k, f) in fields.into_iter().enumerate() {
             if (np as usize) > k {
                 *f = p(k);
@@ -245,7 +253,10 @@ pub fn tfm_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>> 
     if i.has_params {
         doc.append(b"\n");
         doc.section(tr("Font Metric Parameters").as_bytes());
-        doc.field(tr("Normal space").as_bytes(), &glib::printf_f(&tr("%1$.4f (stretch %2$.4f, shrink %3$.4f)"), &[i.space, i.space_stretch, i.space_shrink]));
+        doc.field(
+            tr("Normal space").as_bytes(),
+            &glib::printf_f(&tr("%1$.4f (stretch %2$.4f, shrink %3$.4f)"), &[i.space, i.space_stretch, i.space_shrink]),
+        );
         doc.field(tr("x-height (ex)").as_bytes(), &glib::printf_f(c"%.4f", &[i.x_height]));
         doc.field(tr("Quad width (em)").as_bytes(), &glib::printf_f(c"%.4f", &[i.quad]));
         if i.slant != 0.0 {

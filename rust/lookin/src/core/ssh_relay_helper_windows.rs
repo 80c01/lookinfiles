@@ -71,7 +71,15 @@ extern "system" {
     fn GetLastError() -> Dword;
     fn GetCurrentProcess() -> Handle;
     fn GetCurrentThread() -> Handle;
-    fn DuplicateHandle(src_process: Handle, src: Handle, dst_process: Handle, dst: *mut Handle, access: Dword, inherit: Bool, options: Dword) -> Bool;
+    fn DuplicateHandle(
+        src_process: Handle,
+        src: Handle,
+        dst_process: Handle,
+        dst: *mut Handle,
+        access: Dword,
+        inherit: Bool,
+        options: Dword,
+    ) -> Bool;
     fn CreateEventW(attrs: *mut c_void, manual_reset: Bool, initial: Bool, name: *const u16) -> Handle;
     fn SetEvent(h: Handle) -> Bool;
     fn WaitForSingleObject(h: Handle, ms: Dword) -> Dword;
@@ -183,18 +191,28 @@ unsafe fn console_setup(use_tty: bool) -> WinConsoleState {
 
     let hin = std_handle(0, STD_INPUT_HANDLE);
     if usable(hin) && GetConsoleMode(hin, &mut w.saved_in_mode) != 0 {
-        let raw = (w.saved_in_mode | ENABLE_VIRTUAL_TERMINAL_INPUT) & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+        let raw = (w.saved_in_mode | ENABLE_VIRTUAL_TERMINAL_INPUT)
+            & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
         if SetConsoleMode(hin, raw) != 0 {
             w.has_in_mode = true;
         }
-        trace(format!("relay helper: win console in 0x{:x} -> 0x{:x} (ok={})", w.saved_in_mode, raw, w.has_in_mode as c_int).as_bytes());
+        trace(
+            format!(
+                "relay helper: win console in 0x{:x} -> 0x{:x} (ok={})",
+                w.saved_in_mode, raw, w.has_in_mode as c_int
+            )
+            .as_bytes(),
+        );
     } else {
         trace(format!("relay helper: win tty stdin has no console (err={})", GetLastError()).as_bytes());
     }
 
     let hout = std_handle(1, STD_OUTPUT_HANDLE);
     if usable(hout) && GetConsoleMode(hout, &mut w.saved_out_mode) != 0 {
-        let mut vt = w.saved_out_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
+        let mut vt = w.saved_out_mode
+            | ENABLE_PROCESSED_OUTPUT
+            | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+            | DISABLE_NEWLINE_AUTO_RETURN;
         if SetConsoleMode(hout, vt) != 0 {
             w.has_out_mode = true;
         } else {
@@ -203,7 +221,13 @@ unsafe fn console_setup(use_tty: bool) -> WinConsoleState {
                 w.has_out_mode = true;
             }
         }
-        trace(format!("relay helper: win console out 0x{:x} -> 0x{:x} (ok={})", w.saved_out_mode, vt, w.has_out_mode as c_int).as_bytes());
+        trace(
+            format!(
+                "relay helper: win console out 0x{:x} -> 0x{:x} (ok={})",
+                w.saved_out_mode, vt, w.has_out_mode as c_int
+            )
+            .as_bytes(),
+        );
     } else {
         trace(format!("relay helper: win tty stdout has no console (err={})", GetLastError()).as_bytes());
     }
@@ -218,7 +242,16 @@ unsafe fn console_setup(use_tty: bool) -> WinConsoleState {
         w.saved_out_cp = out_cp;
         w.has_out_cp = true;
     }
-    trace(format!("relay helper: win console cp in={}->{} out={}->{}", in_cp, GetConsoleCP(), out_cp, GetConsoleOutputCP()).as_bytes());
+    trace(
+        format!(
+            "relay helper: win console cp in={}->{} out={}->{}",
+            in_cp,
+            GetConsoleCP(),
+            out_cp,
+            GetConsoleOutputCP()
+        )
+        .as_bytes(),
+    );
 
     if w.has_in_mode && SetConsoleCtrlHandler(null_mut(), 1) != 0 {
         w.ctrl_ignored = true;
@@ -386,7 +419,14 @@ fn stdin_thread(io: &HelperIo) {
                 continue;
             } else {
                 // 109 (ERROR_BROKEN_PIPE): the normal end of a pipe
-                trace(format!("relay helper: stdin ended after {} bytes (error {})", total, if ok { 0 } else { GetLastError() }).as_bytes());
+                trace(
+                    format!(
+                        "relay helper: stdin ended after {} bytes (error {})",
+                        total,
+                        if ok { 0 } else { GetLastError() }
+                    )
+                    .as_bytes(),
+                );
                 io.send_frame(b'E', &[]);
                 break;
             }
@@ -413,7 +453,11 @@ pub(super) fn run_io(io: HelperIo, pump: impl FnOnce() -> Outcome) -> Outcome {
     // SAFETY: console and event calls; the leaked io outlives every thread
     unsafe {
         let wcs = console_setup(io.use_tty);
-        let resize_th = if io.use_tty { std::thread::Builder::new().name("relay-resize".into()).spawn(move || resize_thread(io)).ok() } else { None };
+        let resize_th = if io.use_tty {
+            std::thread::Builder::new().name("relay-resize".into()).spawn(move || resize_thread(io)).ok()
+        } else {
+            None
+        };
         let stdin_th = std::thread::Builder::new().name("relay-stdin".into()).spawn(move || stdin_thread(io)).ok();
         let o = pump();
 

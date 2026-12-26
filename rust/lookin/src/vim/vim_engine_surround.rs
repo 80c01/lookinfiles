@@ -143,7 +143,13 @@ fn add_pair(e: &VimEngine, r: &VimRange, (open, close): (&str, &str)) {
 
 /// ys, cs, ds, gS: keys is the whole command
 pub fn exec_surround(e: &VimEngine, cmd: &VimCmd, keys: &[u32]) {
-    let tag: String = keys.get(cmd.tag as usize..).unwrap_or_default().iter().filter_map(|&k| char::from_u32(k)).take_while(|&c| c != '>' && c != '\u{E002}').collect();
+    let tag: String = keys
+        .get(cmd.tag as usize..)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|&k| char::from_u32(k))
+        .take_while(|&c| c != '>' && c != '\u{E002}')
+        .collect();
     let with = pair(cmd.with, &tag);
     let visual = is_visual(e.mode.get());
     let op = if visual { b'v' } else { cmd.op[0] as u8 };
@@ -165,7 +171,8 @@ pub fn exec_surround(e: &VimEngine, cmd: &VimCmd, keys: &[u32]) {
                 Some(VimRange { ty: REG_CHAR, start: s.off(), end: t.off(), ..VimRange::default() })
             } else {
                 // An operator that changes the text and keeps the registers
-                operator_range(e, &VimCmd { kind: CMD_OPERATOR, op: [b'g' as u32, b'~' as u32], ..*cmd }).map(|(r, _)| r)
+                operator_range(e, &VimCmd { kind: CMD_OPERATOR, op: [b'g' as u32, b'~' as u32], ..*cmd })
+                    .map(|(r, _)| r)
             };
             range.filter(|r| r.ty != REG_BLOCK).map(|r| add_pair(e, &r, (&a, &b)))
         }

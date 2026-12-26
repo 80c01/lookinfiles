@@ -3,18 +3,21 @@
 
 #![forbid(unsafe_code)]
 
-use crate::vim::vim_text::push_n;
-use crate::glib::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine::*;
 use super::vim_engine_goto::match_range;
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, Motion};
-use super::vim_engine_visual::{open_filter, block_line_span};
+use super::vim_engine_visual::{block_line_span, open_filter};
 use super::vim_keys::ctrl;
-use super::vim_motion::{char_class, clamp_normal, first_nonblank, line_end, line_indent, line_is_blank, line_is_empty, set_vcol, vcol, word_end};
+use super::vim_motion::{
+    char_class, clamp_normal, first_nonblank, line_end, line_indent, line_is_blank, line_is_empty, set_vcol, vcol,
+    word_end,
+};
 use super::vim_motion_textobj::{paragraph_lines, textobj};
 use super::vim_parse::VimCmd;
 use super::vim_text::{buf_slice, end_of, push_char, strlen, It};
+use crate::glib::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
+use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use std::ffi::c_int;
 
@@ -337,7 +340,7 @@ pub fn transform_span(e: &VimEngine, a: c_int, b: c_int, how: u32) {
         c = match how {
             0x75 => unichar_tolower(c), // u
             0x55 => unichar_toupper(c), // U
-            0x3f => rot13(c),                   // ?
+            0x3f => rot13(c),           // ?
             _ => {
                 if unichar_isupper(c) {
                     unichar_tolower(c)
@@ -538,7 +541,15 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
         shift_lines(e, r.line1, r.line2, if o0 == b'>' as u32 { times } else { -times });
         set_cursor_line(e, r.line1, true);
         if nlines > 2 {
-            let what = vim_cat!(nlines.to_string(), b" lines ", [o0 as u8], b"ed ", times.to_string(), b" time", if times > 1 { b"s".as_slice() } else { b"" });
+            let what = vim_cat!(
+                nlines.to_string(),
+                b" lines ",
+                [o0 as u8],
+                b"ed ",
+                times.to_string(),
+                b" time",
+                if times > 1 { b"s".as_slice() } else { b"" }
+            );
             message(e, false, &what);
         }
         return;
@@ -803,7 +814,8 @@ pub fn exec_operator_lines(e: &VimEngine, cmd: &VimCmd) -> bool {
         beep(e);
         return false;
     }
-    let mut r = VimRange { ty: REG_LINE, line1: line, line2: line.saturating_add(n - 1).min(last), ..VimRange::default() };
+    let mut r =
+        VimRange { ty: REG_LINE, line1: line, line2: line.saturating_add(n - 1).min(last), ..VimRange::default() };
     let mut nb = cur;
     first_nonblank(&mut nb);
     r.cursor = if cmd.op[0] == b'y' as u32 { cur.off() } else { cur.off().min(nb.off()) };

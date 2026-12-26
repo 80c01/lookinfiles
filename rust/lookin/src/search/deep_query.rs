@@ -19,7 +19,12 @@ const KIND_FOLDERS: c_int = 2;
 extern "C" {
     fn g_pattern_spec_new(pattern: *const c_char) -> *mut PatternSpecRaw;
     fn g_pattern_spec_free(pspec: *mut PatternSpecRaw);
-    fn g_pattern_spec_match(pspec: *mut PatternSpecRaw, len: usize, string: *const c_char, reversed: *const c_char) -> Gboolean;
+    fn g_pattern_spec_match(
+        pspec: *mut PatternSpecRaw,
+        len: usize,
+        string: *const c_char,
+        reversed: *const c_char,
+    ) -> Gboolean;
 }
 
 pub use crate::search::text_search::TextSearchOptions;
@@ -235,7 +240,13 @@ pub fn deep_query_parse_date(text: &[u8], now: &DateTime, end_of_day: bool) -> O
         return time_ago(&s, now);
     }
     let (n, [y, mo, d, h, mi]) = scan_date(&s);
-    if (n == 3 || n == 5) && (1..=9999).contains(&y) && (1..=12).contains(&mo) && (1..=31).contains(&d) && (0..24).contains(&h) && (0..60).contains(&mi) {
+    if (n == 3 || n == 5)
+        && (1..=9999).contains(&y)
+        && (1..=12).contains(&mo)
+        && (1..=31).contains(&d)
+        && (0..24).contains(&h)
+        && (0..60).contains(&mi)
+    {
         if let Ok(t) = DateTime::new(&now.timezone(), y, mo, d, h, mi, 0.0) {
             return Some(if n == 3 && end_of_day { day_start(&t, 1) } else { t.to_unix() });
         }
@@ -319,7 +330,8 @@ impl DeepFilter {
         if deep_query_check(q).is_some() {
             return None;
         }
-        let mut f = DeepFilter { q: q.clone(), name_fold: None, name_glob: None, exts: None, exclude: None, content: false };
+        let mut f =
+            DeepFilter { q: q.clone(), name_fold: None, name_glob: None, exts: None, exclude: None, content: false };
         if !blank(q.name.as_deref()) {
             let folded = fold(glib::strip(glib::until_nul(q.name.as_deref().unwrap_or_default())));
             if folded.iter().any(|&c| c == b'*' || c == b'?') {
@@ -370,7 +382,8 @@ impl DeepFilter {
         let q = &self.q;
         // Criteria of files only: folders never pass them
         let family = q.family >= 0 && q.family < FILE_FAMILY_COUNT;
-        let files_only = q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
+        let files_only =
+            q.kind == KIND_FILES || self.exts.is_some() || family || self.content || q.min_size >= 0 || q.max_size >= 0;
         if if is_dir { files_only } else { q.kind == KIND_FOLDERS } {
             return false;
         }

@@ -2,7 +2,10 @@
 //! drawings, text styles, persist directory) read as slides.
 
 use crate::support::ole_builder::{ob_put32, OleBuilder};
-use crate::support::slide::{opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
+use crate::support::slide::{
+    opt_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE,
+    SLIDE_NO_COLOR,
+};
 use crate::support::Suite;
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::{ppt_reader_read, PptReadError};
@@ -405,7 +408,20 @@ fn text_styles() {
     s.fsp(202, 0);
     s.client_anchor(0, 0, 800, 800);
     let tb = s.open_rec(0xF, 0xF00D);
-    const CHARS: [u16; 12] = [b'O' as u16, b'n' as u16, b'e' as u16, b'\r' as u16, b'T' as u16, b'w' as u16, b'o' as u16, 0x0B, b'x' as u16, 0xFFFD, 0x01, b'\r' as u16];
+    const CHARS: [u16; 12] = [
+        b'O' as u16,
+        b'n' as u16,
+        b'e' as u16,
+        b'\r' as u16,
+        b'T' as u16,
+        b'w' as u16,
+        b'o' as u16,
+        0x0B,
+        b'x' as u16,
+        0xFFFD,
+        0x01,
+        b'\r' as u16,
+    ];
     s.text(1, &CHARS);
     let stl = s.open_rec(0, 0x0FA1);
     // Paragraphs: "One" with a green "-" bullet, the rest at level 1

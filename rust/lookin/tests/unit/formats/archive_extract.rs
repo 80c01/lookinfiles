@@ -2,7 +2,9 @@
 
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::{tmp_dir, Suite};
-use lookin::formats::archive_extract::{archive_extract_cache_path, archive_extract_can_browse, archive_extract_clean_path, archive_extract_entry};
+use lookin::formats::archive_extract::{
+    archive_extract_cache_path, archive_extract_can_browse, archive_extract_clean_path, archive_extract_entry,
+};
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {

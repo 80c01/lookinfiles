@@ -12,13 +12,7 @@
 
 use crate::support::Suite;
 
-pub const SUITE: Suite = Suite {
-    name: "term_layout",
-    display: true,
-    cases: CASES,
-    init: Some(init),
-    ..Suite::BASE
-};
+pub const SUITE: Suite = Suite { name: "term_layout", display: true, cases: CASES, init: Some(init), ..Suite::BASE };
 
 #[cfg(have_vte)]
 const CASES: &[(&str, fn())] = &[
@@ -47,12 +41,14 @@ mod vte {
     use lookin::core::app_types::App;
     use lookin::glib::ascii_formatd;
     use lookin::gtk_glue::{paned_frac_data, set_paned_frac_data};
-    use lookin::terminal::term_layout::{term_layout_apply, term_layout_capture, term_layout_capture_box, term_pane_count,
-                                        term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take,
-                                        terminal_attach_tab, terminal_detach_tab};
-    use lookin::terminal::terminal::{notebook_of, term_all_panes, term_current_box, term_new_pane, term_spawn_pane,
-                                     terminal_free, terminal_init, terminal_last_focused, terminal_move_tab,
-                                     terminal_workspace_init, workspace_box};
+    use lookin::terminal::term_layout::{
+        term_layout_apply, term_layout_capture, term_layout_capture_box, term_pane_count, term_snapshot_restore,
+        term_snapshot_same_panes, term_snapshot_take, terminal_attach_tab, terminal_detach_tab,
+    };
+    use lookin::terminal::terminal::{
+        notebook_of, term_all_panes, term_current_box, term_new_pane, term_spawn_pane, terminal_free, terminal_init,
+        terminal_last_focused, terminal_move_tab, terminal_workspace_init, workspace_box,
+    };
     use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
     use std::time::Duration;

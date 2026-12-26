@@ -2,11 +2,11 @@
 //! below a short text when shown, none when hidden or past a long text,
 //! nothing for a view not wrapped. Needs a display.
 
+use crate::support::display::no_display;
 use crate::support::gui::{last, render, visible, window};
+use crate::support::Suite;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::Suite;
 use lookin::widgets::filler_lines::{set, wrap};
 
 pub const SUITE: Suite = Suite {
@@ -95,4 +95,3 @@ fn not_wrapped() {
     let view = gtk4::TextView::new();
     set(&view, true);
 }
-

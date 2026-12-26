@@ -1,14 +1,19 @@
 //! vt_pty: programs run on a pseudo-terminal.
 
-use crate::support::Suite;
 #[cfg(not(windows))]
 use crate::support::wait_for;
+use crate::support::Suite;
 use gtk4::glib::ffi::G_SPAWN_ERROR_NOENT;
 use lookin::terminal::vt_pty::Pty;
 #[cfg(not(windows))]
 use lookin::terminal::vt_pty::{close_pid, PtyOutput};
 #[cfg(not(windows))]
-use std::{cell::{Cell, RefCell}, ffi::CStr, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::CStr,
+    rc::Rc,
+    time::Duration,
+};
 
 #[cfg(not(windows))]
 pub const SUITE: Suite = Suite {
@@ -23,7 +28,8 @@ pub const SUITE: Suite = Suite {
 };
 
 #[cfg(windows)]
-pub const SUITE: Suite = Suite { name: "vt_pty", display: false, cases: &[("missing_program", missing_program)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "vt_pty", display: false, cases: &[("missing_program", missing_program)], ..Suite::BASE };
 
 /// What the program wrote
 #[cfg(not(windows))]

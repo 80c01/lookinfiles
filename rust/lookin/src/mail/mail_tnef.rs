@@ -247,7 +247,9 @@ fn trp_sender(d: &[u8], charset: &[u8]) -> Option<Vec<u8>> {
         s.drain(..5);
     }
     Some(match addr {
-        Some(addr) if addr.contains(&b'@') && !name.is_empty() && name != addr => [&name[..], b" <", &addr, b">"].concat(),
+        Some(addr) if addr.contains(&b'@') && !name.is_empty() && name != addr => {
+            [&name[..], b" <", &addr, b">"].concat()
+        }
         _ if !name.is_empty() => name,
         addr => return addr,
     })
@@ -359,7 +361,8 @@ pub fn mail_tnef_read(data: &[u8], max_part: usize) -> Result<MailMessage, Vec<u
     }
     m.date = date;
     set_field(&mut klass, prop_string(props, 0x001A, &charset));
-    m.encrypted = klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
+    m.encrypted =
+        klass.as_ref().is_some_and(|k| k.starts_with(b"IPM.Note.SMIME") && !k.windows(6).any(|w| w == b"Signed"));
 
     // Body: plain text, else HTML, else compressed RTF
     let text = prop_string(props, 0x1000, &charset).or(body);

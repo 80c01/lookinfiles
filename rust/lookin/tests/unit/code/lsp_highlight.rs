@@ -5,12 +5,8 @@ use crate::support::Suite;
 use lookin::code::lsp_highlight::{lsp_highlight_parse, LSP_HIGHLIGHT_READ, LSP_HIGHLIGHT_TEXT, LSP_HIGHLIGHT_WRITE};
 use lookin::formats::json_view::JsonValue;
 
-pub const SUITE: Suite = Suite {
-    name: "lsp_highlight",
-    display: false,
-    cases: &[("parse", parse_case), ("null", null)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "lsp_highlight", display: false, cases: &[("parse", parse_case), ("null", null)], ..Suite::BASE };
 
 fn parse(json: &str) -> Box<JsonValue> {
     JsonValue::parse(json.as_bytes()).expect("JSON")

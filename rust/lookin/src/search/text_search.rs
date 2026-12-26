@@ -188,7 +188,15 @@ impl Matcher {
 
     /// A match of len bytes at hit (on the cursor's line, cut at its end);
     /// false when the limit is reached
-    fn add_ref(&mut self, out: &mut Vec<TextMatch>, path: &[u8], c: &Cursor, text: &[u8], hit: usize, mut len: usize) -> bool {
+    fn add_ref(
+        &mut self,
+        out: &mut Vec<TextMatch>,
+        path: &[u8],
+        c: &Cursor,
+        text: &[u8],
+        hit: usize,
+        mut len: usize,
+    ) -> bool {
         let out_len = out.len() as u32;
         if self.max_count > 0 {
             self.count += 1;
@@ -224,7 +232,8 @@ impl Matcher {
                 text[q] == query[0] && text[q..q + n] == query[..]
             } else {
                 // g_ascii_strncasecmp() stops at a NUL of the text: no match there
-                text[q].to_ascii_lowercase() == first_lo && text[q..q + n].iter().zip(&query).all(|(&a, &b)| a != 0 && a.eq_ignore_ascii_case(&b))
+                text[q].to_ascii_lowercase() == first_lo
+                    && text[q..q + n].iter().zip(&query).all(|(&a, &b)| a != 0 && a.eq_ignore_ascii_case(&b))
             };
             if hit {
                 c.move_to(text, q);
@@ -444,8 +453,13 @@ fn regular_size(path: &[u8]) -> Option<u64> {
 
 /// The matches of query in files (in path order, up to
 /// TEXT_SEARCH_MAX_RESULTS), stats filled
-pub fn text_search_files(query: &[u8], opts: &TextSearchOptions, files: &[&[u8]],
-                         cancellable: Option<&gtk4::gio::Cancellable>, stats: &mut TextSearchStats) -> Vec<TextMatch> {
+pub fn text_search_files(
+    query: &[u8],
+    opts: &TextSearchOptions,
+    files: &[&[u8]],
+    cancellable: Option<&gtk4::gio::Cancellable>,
+    stats: &mut TextSearchStats,
+) -> Vec<TextMatch> {
     let mut out = Vec::new();
     *stats = TextSearchStats::default();
     let q = glib::until_nul(query);
@@ -533,7 +547,12 @@ fn read_block(f: &mut std::fs::File, buf: &mut [u8]) -> (usize, bool) {
 impl TextMatcher {
     /// The matches in the file at path, counted up to max_count (the first
     /// kept); found when its count is not 0
-    pub fn search_file(&mut self, path: &[u8], max_count: u32, cancellable: Option<&gtk4::gio::Cancellable>) -> TextFileMatch {
+    pub fn search_file(
+        &mut self,
+        path: &[u8],
+        max_count: u32,
+        cancellable: Option<&gtk4::gio::Cancellable>,
+    ) -> TextFileMatch {
         let mut out = TextFileMatch::default();
         let path = glib::until_nul(path);
         let Ok(f) = std::fs::File::open(glib::path_from_bytes(path)) else {
@@ -546,8 +565,14 @@ impl TextMatcher {
 }
 
 impl Matcher {
-    fn search_open_file(&mut self, path: &[u8], mut f: std::fs::File, max_count: u32,
-                        cancellable: Option<&gtk4::gio::Cancellable>, out: &mut TextFileMatch) {
+    fn search_open_file(
+        &mut self,
+        path: &[u8],
+        mut f: std::fs::File,
+        max_count: u32,
+        cancellable: Option<&gtk4::gio::Cancellable>,
+        out: &mut TextFileMatch,
+    ) {
         let m = self;
         m.max_count = max_count.max(1);
         m.count = 0;

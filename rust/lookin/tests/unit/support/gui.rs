@@ -177,7 +177,10 @@ pub fn controller<T: IsA<EventController> + IsA<gtk4::glib::Object>>(w: impl AsR
 /// The first click gesture of a mouse button (0: any) added to w
 #[track_caller]
 pub fn click_of(w: impl AsRef<Widget>, button: i32) -> GestureClick {
-    controllers::<GestureClick>(w).into_iter().rfind(|c| button == 0 || c.button() == button as u32).expect("a click gesture")
+    controllers::<GestureClick>(w)
+        .into_iter()
+        .rfind(|c| button == 0 || c.button() == button as u32)
+        .expect("a click gesture")
 }
 
 /// The key of a GDK_KEY_* number
@@ -327,7 +330,9 @@ pub fn tags_at(b: &impl IsA<gtk4::TextBuffer>, offset: i32) -> Vec<String> {
 
 /// The strings of a GtkStringList (or of a model of GtkStringObjects)
 pub fn strings(model: &impl IsA<gtk4::gio::ListModel>) -> Vec<String> {
-    (0..model.n_items()).map(|i| model.item(i).and_downcast::<gtk4::StringObject>().expect("a string").string().into()).collect()
+    (0..model.n_items())
+        .map(|i| model.item(i).and_downcast::<gtk4::StringObject>().expect("a string").string().into())
+        .collect()
 }
 
 /// The texture p draws at w x h (scaled or not)

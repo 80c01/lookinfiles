@@ -30,12 +30,8 @@ pub const SUITE: Suite = Suite {
 };
 
 #[cfg(not(have_vte))]
-pub const SUITE: Suite = Suite {
-    name: "layouts",
-    display: false,
-    init: Some(|| crate::support::setenv("LANGUAGE", "C")),
-    ..Suite::BASE
-};
+pub const SUITE: Suite =
+    Suite { name: "layouts", display: false, init: Some(|| crate::support::setenv("LANGUAGE", "C")), ..Suite::BASE };
 
 #[cfg(have_vte)]
 mod vte {
@@ -173,7 +169,7 @@ mod vte {
         assert!(app.workspaces[1].editor_dedicated.get() && app.workspaces[1].term_vis.get());
         assert!(!app.workspaces[0].term_vis.get());
         let top: gtk4::Paned = to(first(app.editor_box.get().unwrap()));
-                let right: Notebook = to(top.end_child().unwrap());
+        let right: Notebook = to(top.end_child().unwrap());
         assert!(app.problems_page.is_set());
         assert!(notebook_of(app.problems_page.get()) == right);
         assert!(notebook_of(a.container.get()) != notebook(app));
@@ -224,7 +220,7 @@ mod vte {
             assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 0);
             assert_eq!(CHANGED.get(), 1); // the capture of the start
-            // Ended with a layout: applied
+                                          // Ended with a layout: applied
             let mut p = layouts_preview_begin(app);
             layouts_preview_show(&mut p, Some(&l));
             assert!(layouts_preview_end(p, Some(&l)));
@@ -345,8 +341,8 @@ mod vte {
             let path = layout_store_default_path().into_string().unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
             app.workspaces[1].term_vis.set(true); // not the built-in default
-            // Save Current… on the default's row: "Default" suggested,
-            // replaced after the confirmation (Cancel first, then Replace)
+                                                  // Save Current… on the default's row: "Default" suggested,
+                                                  // replaced after the confirmation (Cancel first, then Replace)
             run_dialog(&[
                 ans(0, SAVE, None),
                 ans(-1, APP_RESPONSE_OK, None),
@@ -392,7 +388,10 @@ mod vte {
                 ans(-1, APP_RESPONSE_OK, None),
                 ans(-1, APP_RESPONSE_CLOSE, None),
             ]);
-            assert_eq!(titles(), "Workspace Layouts|Delete Layout|Workspace Layouts|Reset Default Layout|Workspace Layouts|");
+            assert_eq!(
+                titles(),
+                "Workspace Layouts|Delete Layout|Workspace Layouts|Reset Default Layout|Workspace Layouts|"
+            );
             let t = text();
             assert!(!t.contains("Name=Mine\n"));
             assert!(!t.contains("[Default]"));

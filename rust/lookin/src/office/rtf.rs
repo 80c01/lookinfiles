@@ -53,7 +53,12 @@ struct Rtf {
 
 impl Rtf {
     fn close_tags(&mut self) {
-        for (on, tag) in [(self.shown.strike, "</s>"), (self.shown.underline, "</u>"), (self.shown.italic, "</i>"), (self.shown.bold, "</b>")] {
+        for (on, tag) in [
+            (self.shown.strike, "</s>"),
+            (self.shown.underline, "</u>"),
+            (self.shown.italic, "</i>"),
+            (self.shown.bold, "</b>"),
+        ] {
             if on {
                 self.out.extend_from_slice(tag.as_bytes());
             }
@@ -211,7 +216,10 @@ impl Rtf {
             b"trowd" => {
                 self.close_par();
                 // A table starts unless one is open
-                if !self.row_open && self.st.dest == Dest::Text && (self.out.len() < 7 || !self.out.ends_with(b"</tr>\n")) {
+                if !self.row_open
+                    && self.st.dest == Dest::Text
+                    && (self.out.len() < 7 || !self.out.ends_with(b"</tr>\n"))
+                {
                     self.out.extend_from_slice(b"<table>\n");
                 }
             }
@@ -233,9 +241,42 @@ impl Rtf {
             b"rquote" => self.emit("’".as_bytes()),
             b"ldblquote" => self.emit("“".as_bytes()),
             b"rdblquote" => self.emit("”".as_bytes()),
-            b"fonttbl" | b"colortbl" | b"stylesheet" | b"header" | b"footer" | b"headerl" | b"headerr" | b"footerl" | b"footerr" | b"footnote" | b"listtable" | b"listoverridetable" | b"revtbl" | b"rsidtbl" | b"generator" | b"xmlnstbl" | b"themedata" | b"colorschememapping" | b"datastore" | b"latentstyles" | b"pgdsctbl" | b"operator" | b"company" | b"subject" | b"keywords" | b"comment" | b"doccomm" | b"creatim" | b"revtim" | b"printim" | b"buptim" | b"fldinst" | b"object" | b"shpinst" | b"nonshppict" | b"info" => {
-                self.st.dest = Dest::Skip
-            }
+            b"fonttbl"
+            | b"colortbl"
+            | b"stylesheet"
+            | b"header"
+            | b"footer"
+            | b"headerl"
+            | b"headerr"
+            | b"footerl"
+            | b"footerr"
+            | b"footnote"
+            | b"listtable"
+            | b"listoverridetable"
+            | b"revtbl"
+            | b"rsidtbl"
+            | b"generator"
+            | b"xmlnstbl"
+            | b"themedata"
+            | b"colorschememapping"
+            | b"datastore"
+            | b"latentstyles"
+            | b"pgdsctbl"
+            | b"operator"
+            | b"company"
+            | b"subject"
+            | b"keywords"
+            | b"comment"
+            | b"doccomm"
+            | b"creatim"
+            | b"revtim"
+            | b"printim"
+            | b"buptim"
+            | b"fldinst"
+            | b"object"
+            | b"shpinst"
+            | b"nonshppict"
+            | b"info" => self.st.dest = Dest::Skip,
             b"title" => self.st.dest = Dest::Title,
             b"author" => self.st.dest = Dest::Author,
             b"pict" => {
@@ -307,7 +348,8 @@ fn close_tables(out: &[u8]) -> Vec<u8> {
 
 fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
     let len = rtf.len();
-    let plain = State { bold: false, italic: false, underline: false, strike: false, uc: 0, dest: Dest::Text, in_table: false };
+    let plain =
+        State { bold: false, italic: false, underline: false, strike: false, uc: 0, dest: Dest::Text, in_table: false };
     let mut r = Rtf {
         out: Vec::new(),
         stack: Vec::new(),
@@ -411,7 +453,8 @@ fn convert(rtf: &[u8], max_text: usize) -> Vec<u8> {
             continue;
         }
         // A run of plain characters (bytes of the code page if not ASCII)
-        let run = rtf[i..].iter().take_while(|&&b| !matches!(b, b'\\' | b'{' | b'}' | b'\r' | b'\n') && b < 0x80).count();
+        let run =
+            rtf[i..].iter().take_while(|&&b| !matches!(b, b'\\' | b'{' | b'}' | b'\r' | b'\n') && b < 0x80).count();
         if run > 0 {
             r.emit(&rtf[i..i + run]);
             i += run;

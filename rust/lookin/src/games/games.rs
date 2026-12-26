@@ -6,12 +6,15 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::tree_nav::{block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
-                                tree_nav_set_view, tree_nav_tree};
-use crate::games::game_cards::game_cards_create_tab;
+use crate::explorer::tree_nav::{
+    block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view,
+    tree_nav_tree,
+};
 use crate::games::game_belote::game_belote_create_tab;
+use crate::games::game_cards::game_cards_create_tab;
 use crate::games::game_chess::game_chess_create_tab;
 use crate::games::game_fighter::game_fighter_create_tab;
 use crate::games::game_pacman::game_pacman_create_tab;
@@ -31,7 +34,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 
 use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 
@@ -105,8 +107,18 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     // Modifiers pressed alone do not reset the history
-    let modifiers = [Key::Shift_L, Key::Shift_R, Key::Control_L, Key::Control_R, Key::Alt_L, Key::Alt_R, Key::Super_L,
-                     Key::Super_R, Key::Caps_Lock, Key::Num_Lock];
+    let modifiers = [
+        Key::Shift_L,
+        Key::Shift_R,
+        Key::Control_L,
+        Key::Control_R,
+        Key::Alt_L,
+        Key::Alt_R,
+        Key::Super_L,
+        Key::Super_R,
+        Key::Caps_Lock,
+        Key::Num_Lock,
+    ];
     if modifiers.contains(&keyval) {
         return false;
     }
@@ -180,239 +192,275 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     true
 }
 const SUMMARIES: [(&str, &str); 12] = [
-    ("game_folder:cards", concat!(
-        "============================================================\n",
-        "                   CARD GAMES COLLECTION\n",
-        "============================================================\n\n",
-        "Classic tabletop card games rendered with casino green felt!\n\n",
-        "Included Games:\n",
-        "  1. Blackjack (21)      - Beat the dealer without going bust!\n",
-        "  2. Klondike Solitaire  - The timeless 7-column card puzzle.\n",
-        "  3. Memory Match        - Flip and pair matching cards.\n",
-        "  4. French Tarot        - Bid, call and take tricks, 3 to 5 players.\n",
-        "  5. Belote              - Two against two, up to 1000 points.\n\n",
-        "▶ Expand folder and select a game, then press ENTER to play!\n",
-    )),
-    ("game:pacman", concat!(
-        "============================================================\n",
-        "                        PAC-MAN\n",
-        "============================================================\n\n",
-        "Genre:   Arcade / Maze Classic (1980)\n",
-        "Author:  Namco / LookinFiles Retro Arcade\n\n",
-        "Objective:\n",
-        "  Navigate the maze, eat all pellets and power energizers,\n",
-        "  and avoid the colorful ghosts (Blinky, Pinky, Inky, Clyde)!\n",
-        "  Eat an Energizer to turn the ghosts blue and munch them for\n",
-        "  massive bonus points!\n\n",
-        "Controls:\n",
-        "  Arrow Keys / WASD : Change Pac-Man's direction\n",
-        "  P                 : Pause / Resume game\n",
-        "  R                 : Restart game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY NOW!\n",
-    )),
-    ("game:tetris", concat!(
-        "============================================================\n",
-        "                        TETRIS\n",
-        "============================================================\n\n",
-        "Genre:   Falling Block Puzzle (1984)\n",
-        "Author:  Alexey Pajitnov / LookinFiles Retro Arcade\n\n",
-        "Objective:\n",
-        "  Manipulate falling tetrominoes to create complete horizontal\n",
-        "  lines. Cleared lines vanish and grant points. The game speeds\n",
-        "  up as your level rises!\n\n",
-        "Features:\n",
-        "  - Ghost piece drop guide\n",
-        "  - Hold piece reserve (Shift / C)\n",
-        "  - Next piece preview\n",
-        "  - Super Rotation System (SRS) wall kicks\n\n",
-        "Controls:\n",
-        "  Left / Right      : Move piece\n",
-        "  Up                : Rotate clockwise\n",
-        "  Down              : Soft drop (faster fall)\n",
-        "  Space             : Hard drop (instant lock)\n",
-        "  C / Shift         : Hold piece\n",
-        "  P                 : Pause / Resume\n",
-        "  R                 : Restart game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY NOW!\n",
-    )),
-    ("game:space_commander", concat!(
-        "============================================================\n",
-        "                    SPACE COMMANDER\n",
-        "============================================================\n\n",
-        "Genre:   Arcade Space Shooter (1978 / 1981)\n",
-        "Author:  LookinFiles Retro Arcade\n\n",
-        "Objective:\n",
-        "  Defend Earth against waves of alien invaders marching down!\n",
-        "  Take shelter behind defense bunkers, dodge enemy bombs, and\n",
-        "  shoot the mystery Command UFO flying across the top!\n\n",
-        "Controls:\n",
-        "  Left / Right      : Steer defense ship\n",
-        "  Space             : Fire laser cannons\n",
-        "  P                 : Pause / Resume\n",
-        "  R                 : Restart game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY NOW!\n",
-    )),
-    ("game:street_fighter", concat!(
-        "============================================================\n",
-        "                    STREET FIGHTER\n",
-        "============================================================\n\n",
-        "Genre:   2D Martial Arts Fighting (1991)\n",
-        "Author:  LookinFiles Retro Arcade\n\n",
-        "Fighters: Ryu vs Ken\n\n",
-        "Objective:\n",
-        "  Engage in head-to-head martial arts combat! Deplete your\n",
-        "  opponent's health bar across best-of-3 intense rounds!\n\n",
-        "Attacks & Moves:\n",
-        "  Left / Right      : Advance / Retreat (Walk back to block!)\n",
-        "  Up                : Jump into the air\n",
-        "  Down              : Crouch\n",
-        "  A or J            : Fast Punch\n",
-        "  S or K            : Power Kick\n",
-        "  D or L            : Hadoken (Energy Fireball projectile!)\n",
-        "  W or I            : Shoryuken (Dragon Uppercut!)\n",
-        "  R                 : Rematch / Restart\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to FIGHT!\n",
-    )),
-    ("game:chess", concat!(
-        "============================================================\n",
-        "                        CHESS\n",
-        "============================================================\n\n",
-        "Genre:   Grand Strategy Board Game (Classic)\n",
-        "Author:  LookinFiles Intelligent Chess Engine\n\n",
-        "Features:\n",
-        "  - Play White vs built-in Minimax AI or 2-player local mode\n",
-        "  - Full standard chess rules: Castling, En Passant, Promotion\n",
-        "  - Check, Checkmate and Stalemate detection\n",
-        "  - Legal move highlights\n",
-        "  - Move history and captured piece displays\n\n",
-        "Controls:\n",
-        "  Mouse Click       : Select piece / destination square\n",
-        "  Arrow Keys        : Move cursor square\n",
-        "  Space / Enter     : Select piece or execute move\n",
-        "  R                 : New Game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY CHESS!\n",
-    )),
-    ("game:cards_blackjack", concat!(
-        "============================================================\n",
-        "                   BLACKJACK (21)\n",
-        "============================================================\n\n",
-        "Genre:   Casino Card Game\n\n",
-        "Objective:\n",
-        "  Get a card total closer to 21 than the dealer without going\n",
-        "  over. Dealer stands on 17. Blackjack pays 3 to 2!\n\n",
-        "Actions:\n",
-        "  Deal, Hit, Stand, Double Down, Change Bet ($10, $25, $50, $100)\n\n",
-        "▶ Press ENTER or Double-Click to DEAL!\n",
-    )),
-    ("game:cards_solitaire", concat!(
-        "============================================================\n",
-        "                 KLONDIKE SOLITAIRE\n",
-        "============================================================\n\n",
-        "Genre:   Card Patience Puzzle\n\n",
-        "Objective:\n",
-        "  Build 4 foundation piles from Ace up to King by suit.\n",
-        "  Stack tableau columns descending in alternating colors.\n\n",
-        "Deals:\n",
-        "  Random            : any deal, some cannot be won\n",
-        "  Easy, Medium, Hard: always winnable, by how far obvious moves go\n\n",
-        "Controls:\n",
-        "  Mouse Click       : Draw, select and move cards\n",
-        "  U / Ctrl+Z        : Undo\n",
-        "  R                 : New Game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY SOLITAIRE!\n",
-    )),
-    ("game:cards_memory", concat!(
-        "============================================================\n",
-        "                    MEMORY MATCH\n",
-        "============================================================\n\n",
-        "Genre:   Concentration / Memory Card Game\n\n",
-        "Objective:\n",
-        "  Turn over two cards at a time to find all matching pairs\n",
-        "  in as few attempts as possible!\n\n",
-        "▶ Press ENTER or Double-Click to TEST YOUR MEMORY!\n",
-    )),
-    ("game:cards_tarot", concat!(
-        "============================================================\n",
-        "                    FRENCH TAROT\n",
-        "============================================================\n\n",
-        "Genre:   Trick-Taking Card Game, 78 cards\n\n",
-        "Players: 3, 4 or 5 (you and the computer)\n\n",
-        "Objective:\n",
-        "  The highest bidder, the taker, plays against all the others and\n",
-        "  needs 56, 51, 41 or 36 points of 91, with 0, 1, 2 or 3 oudlers\n",
-        "  (trumps 1 and 21, the Excuse). With 5 players, the taker calls\n",
-        "  a king: its holder is a secret partner.\n\n",
-        "Bids:\n",
-        "  Small (x1), Guard (x2) : the taker exchanges cards with the dog\n",
-        "  Guard Without (x4)     : the dog, unseen, counts for the taker\n",
-        "  Guard Against (x6)     : the dog, unseen, counts for the others\n\n",
-        "Rules:\n",
-        "  Follow suit, else play a trump; go over the trumps played.\n",
-        "  K, Q, N (Knight), J are worth 4.5, 3.5, 2.5 and 1.5 points.\n\n",
-        "Controls:\n",
-        "  Mouse Click       : Play a card, or do not wait for the others\n",
-        "  Left / Right      : Choose a card, Enter plays it\n",
-        "  1 to 5            : Buttons (bids, called card...)\n",
-        "  R                 : New Game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY TAROT!\n",
-    )),
-    ("game:cards_belote", concat!(
-        "============================================================\n",
-        "                       BELOTE\n",
-        "============================================================\n\n",
-        "Genre:   Trick-Taking Card Game, 32 cards\n\n",
-        "Players: 4, two against two (Bruno plays with you)\n\n",
-        "Objective:\n",
-        "  Be the first side at 1000 points. Who takes chooses the trump\n",
-        "  suit, and their side must win more points than the other one;\n",
-        "  else the other side scores all 162 points of the deal.\n\n",
-        "Bids:\n",
-        "  First round  : take the suit of the card turned up, or pass\n",
-        "  Second round : take any other suit, or pass\n\n",
-        "Rules:\n",
-        "  Follow suit; else play a trump, unless your partner holds the\n",
-        "  trick. Always go over the trumps played, when you can.\n",
-        "  Trumps : J 20, 9 14, A 11, 10 10, K 4, Q 3, 8 and 7 0\n",
-        "  Others : A 11, 10 10, K 4, Q 3, J 2, 9, 8 and 7 0\n",
-        "  Last trick 10, King and Queen of trumps (belote) 20,\n",
-        "  every trick 90 more.\n\n",
-        "Controls:\n",
-        "  Mouse Click       : Play a card, or do not wait for the others\n",
-        "  Left / Right      : Choose a card, Enter plays it\n",
-        "  1 to 4            : Buttons (pass, take)\n",
-        "  R                 : New Game\n",
-        "  Ctrl+W            : Close game tab\n\n",
-        "▶ Press ENTER or Double-Click to PLAY BELOTE!\n",
-    )),
-    ("game:zork", concat!(
-        "============================================================\n",
-        "         ZORK: THE GREAT UNDERGROUND EMPIRE\n",
-        "============================================================\n\n",
-        "Genre:   Interactive Fiction / Text Adventure (1977)\n",
-        "Author:  Infocom / Tim Anderson, Marc Blank, Bruce Daniels, Dave Lebling\n\n",
-        "Description:\n",
-        "  You stand in an open field west of a white house, with a boarded\n",
-        "  front door. A small mailbox rests nearby.\n\n",
-        "  Explore the dark dungeon caverns, solve tricky puzzles, find\n",
-        "  precious treasures, wield the glowing elvish sword against the\n",
-        "  vicious troll, and beware of the dark -- for you are likely\n",
-        "  to be eaten by a Grue!\n\n",
-        "Controls:\n",
-        "  Type commands in the interactive terminal prompt:\n",
-        "  - Navigation: north (n), south (s), east (e), west (w), up, down\n",
-        "  - Actions:    look, examine <item>, inventory (i), take <item>\n",
-        "  - Mechanics:  open <box>, read <leaflet>, turn on lamp\n",
-        "  - Combat:     kill troll with sword\n",
-        "  - History:    Up / Down arrow keys cycle command history\n\n",
-        "▶ Press ENTER or Double-Click to ENTER THE EMPIRE!\n",
-    )),
+    (
+        "game_folder:cards",
+        concat!(
+            "============================================================\n",
+            "                   CARD GAMES COLLECTION\n",
+            "============================================================\n\n",
+            "Classic tabletop card games rendered with casino green felt!\n\n",
+            "Included Games:\n",
+            "  1. Blackjack (21)      - Beat the dealer without going bust!\n",
+            "  2. Klondike Solitaire  - The timeless 7-column card puzzle.\n",
+            "  3. Memory Match        - Flip and pair matching cards.\n",
+            "  4. French Tarot        - Bid, call and take tricks, 3 to 5 players.\n",
+            "  5. Belote              - Two against two, up to 1000 points.\n\n",
+            "▶ Expand folder and select a game, then press ENTER to play!\n",
+        ),
+    ),
+    (
+        "game:pacman",
+        concat!(
+            "============================================================\n",
+            "                        PAC-MAN\n",
+            "============================================================\n\n",
+            "Genre:   Arcade / Maze Classic (1980)\n",
+            "Author:  Namco / LookinFiles Retro Arcade\n\n",
+            "Objective:\n",
+            "  Navigate the maze, eat all pellets and power energizers,\n",
+            "  and avoid the colorful ghosts (Blinky, Pinky, Inky, Clyde)!\n",
+            "  Eat an Energizer to turn the ghosts blue and munch them for\n",
+            "  massive bonus points!\n\n",
+            "Controls:\n",
+            "  Arrow Keys / WASD : Change Pac-Man's direction\n",
+            "  P                 : Pause / Resume game\n",
+            "  R                 : Restart game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY NOW!\n",
+        ),
+    ),
+    (
+        "game:tetris",
+        concat!(
+            "============================================================\n",
+            "                        TETRIS\n",
+            "============================================================\n\n",
+            "Genre:   Falling Block Puzzle (1984)\n",
+            "Author:  Alexey Pajitnov / LookinFiles Retro Arcade\n\n",
+            "Objective:\n",
+            "  Manipulate falling tetrominoes to create complete horizontal\n",
+            "  lines. Cleared lines vanish and grant points. The game speeds\n",
+            "  up as your level rises!\n\n",
+            "Features:\n",
+            "  - Ghost piece drop guide\n",
+            "  - Hold piece reserve (Shift / C)\n",
+            "  - Next piece preview\n",
+            "  - Super Rotation System (SRS) wall kicks\n\n",
+            "Controls:\n",
+            "  Left / Right      : Move piece\n",
+            "  Up                : Rotate clockwise\n",
+            "  Down              : Soft drop (faster fall)\n",
+            "  Space             : Hard drop (instant lock)\n",
+            "  C / Shift         : Hold piece\n",
+            "  P                 : Pause / Resume\n",
+            "  R                 : Restart game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY NOW!\n",
+        ),
+    ),
+    (
+        "game:space_commander",
+        concat!(
+            "============================================================\n",
+            "                    SPACE COMMANDER\n",
+            "============================================================\n\n",
+            "Genre:   Arcade Space Shooter (1978 / 1981)\n",
+            "Author:  LookinFiles Retro Arcade\n\n",
+            "Objective:\n",
+            "  Defend Earth against waves of alien invaders marching down!\n",
+            "  Take shelter behind defense bunkers, dodge enemy bombs, and\n",
+            "  shoot the mystery Command UFO flying across the top!\n\n",
+            "Controls:\n",
+            "  Left / Right      : Steer defense ship\n",
+            "  Space             : Fire laser cannons\n",
+            "  P                 : Pause / Resume\n",
+            "  R                 : Restart game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY NOW!\n",
+        ),
+    ),
+    (
+        "game:street_fighter",
+        concat!(
+            "============================================================\n",
+            "                    STREET FIGHTER\n",
+            "============================================================\n\n",
+            "Genre:   2D Martial Arts Fighting (1991)\n",
+            "Author:  LookinFiles Retro Arcade\n\n",
+            "Fighters: Ryu vs Ken\n\n",
+            "Objective:\n",
+            "  Engage in head-to-head martial arts combat! Deplete your\n",
+            "  opponent's health bar across best-of-3 intense rounds!\n\n",
+            "Attacks & Moves:\n",
+            "  Left / Right      : Advance / Retreat (Walk back to block!)\n",
+            "  Up                : Jump into the air\n",
+            "  Down              : Crouch\n",
+            "  A or J            : Fast Punch\n",
+            "  S or K            : Power Kick\n",
+            "  D or L            : Hadoken (Energy Fireball projectile!)\n",
+            "  W or I            : Shoryuken (Dragon Uppercut!)\n",
+            "  R                 : Rematch / Restart\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to FIGHT!\n",
+        ),
+    ),
+    (
+        "game:chess",
+        concat!(
+            "============================================================\n",
+            "                        CHESS\n",
+            "============================================================\n\n",
+            "Genre:   Grand Strategy Board Game (Classic)\n",
+            "Author:  LookinFiles Intelligent Chess Engine\n\n",
+            "Features:\n",
+            "  - Play White vs built-in Minimax AI or 2-player local mode\n",
+            "  - Full standard chess rules: Castling, En Passant, Promotion\n",
+            "  - Check, Checkmate and Stalemate detection\n",
+            "  - Legal move highlights\n",
+            "  - Move history and captured piece displays\n\n",
+            "Controls:\n",
+            "  Mouse Click       : Select piece / destination square\n",
+            "  Arrow Keys        : Move cursor square\n",
+            "  Space / Enter     : Select piece or execute move\n",
+            "  R                 : New Game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY CHESS!\n",
+        ),
+    ),
+    (
+        "game:cards_blackjack",
+        concat!(
+            "============================================================\n",
+            "                   BLACKJACK (21)\n",
+            "============================================================\n\n",
+            "Genre:   Casino Card Game\n\n",
+            "Objective:\n",
+            "  Get a card total closer to 21 than the dealer without going\n",
+            "  over. Dealer stands on 17. Blackjack pays 3 to 2!\n\n",
+            "Actions:\n",
+            "  Deal, Hit, Stand, Double Down, Change Bet ($10, $25, $50, $100)\n\n",
+            "▶ Press ENTER or Double-Click to DEAL!\n",
+        ),
+    ),
+    (
+        "game:cards_solitaire",
+        concat!(
+            "============================================================\n",
+            "                 KLONDIKE SOLITAIRE\n",
+            "============================================================\n\n",
+            "Genre:   Card Patience Puzzle\n\n",
+            "Objective:\n",
+            "  Build 4 foundation piles from Ace up to King by suit.\n",
+            "  Stack tableau columns descending in alternating colors.\n\n",
+            "Deals:\n",
+            "  Random            : any deal, some cannot be won\n",
+            "  Easy, Medium, Hard: always winnable, by how far obvious moves go\n\n",
+            "Controls:\n",
+            "  Mouse Click       : Draw, select and move cards\n",
+            "  U / Ctrl+Z        : Undo\n",
+            "  R                 : New Game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY SOLITAIRE!\n",
+        ),
+    ),
+    (
+        "game:cards_memory",
+        concat!(
+            "============================================================\n",
+            "                    MEMORY MATCH\n",
+            "============================================================\n\n",
+            "Genre:   Concentration / Memory Card Game\n\n",
+            "Objective:\n",
+            "  Turn over two cards at a time to find all matching pairs\n",
+            "  in as few attempts as possible!\n\n",
+            "▶ Press ENTER or Double-Click to TEST YOUR MEMORY!\n",
+        ),
+    ),
+    (
+        "game:cards_tarot",
+        concat!(
+            "============================================================\n",
+            "                    FRENCH TAROT\n",
+            "============================================================\n\n",
+            "Genre:   Trick-Taking Card Game, 78 cards\n\n",
+            "Players: 3, 4 or 5 (you and the computer)\n\n",
+            "Objective:\n",
+            "  The highest bidder, the taker, plays against all the others and\n",
+            "  needs 56, 51, 41 or 36 points of 91, with 0, 1, 2 or 3 oudlers\n",
+            "  (trumps 1 and 21, the Excuse). With 5 players, the taker calls\n",
+            "  a king: its holder is a secret partner.\n\n",
+            "Bids:\n",
+            "  Small (x1), Guard (x2) : the taker exchanges cards with the dog\n",
+            "  Guard Without (x4)     : the dog, unseen, counts for the taker\n",
+            "  Guard Against (x6)     : the dog, unseen, counts for the others\n\n",
+            "Rules:\n",
+            "  Follow suit, else play a trump; go over the trumps played.\n",
+            "  K, Q, N (Knight), J are worth 4.5, 3.5, 2.5 and 1.5 points.\n\n",
+            "Controls:\n",
+            "  Mouse Click       : Play a card, or do not wait for the others\n",
+            "  Left / Right      : Choose a card, Enter plays it\n",
+            "  1 to 5            : Buttons (bids, called card...)\n",
+            "  R                 : New Game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY TAROT!\n",
+        ),
+    ),
+    (
+        "game:cards_belote",
+        concat!(
+            "============================================================\n",
+            "                       BELOTE\n",
+            "============================================================\n\n",
+            "Genre:   Trick-Taking Card Game, 32 cards\n\n",
+            "Players: 4, two against two (Bruno plays with you)\n\n",
+            "Objective:\n",
+            "  Be the first side at 1000 points. Who takes chooses the trump\n",
+            "  suit, and their side must win more points than the other one;\n",
+            "  else the other side scores all 162 points of the deal.\n\n",
+            "Bids:\n",
+            "  First round  : take the suit of the card turned up, or pass\n",
+            "  Second round : take any other suit, or pass\n\n",
+            "Rules:\n",
+            "  Follow suit; else play a trump, unless your partner holds the\n",
+            "  trick. Always go over the trumps played, when you can.\n",
+            "  Trumps : J 20, 9 14, A 11, 10 10, K 4, Q 3, 8 and 7 0\n",
+            "  Others : A 11, 10 10, K 4, Q 3, J 2, 9, 8 and 7 0\n",
+            "  Last trick 10, King and Queen of trumps (belote) 20,\n",
+            "  every trick 90 more.\n\n",
+            "Controls:\n",
+            "  Mouse Click       : Play a card, or do not wait for the others\n",
+            "  Left / Right      : Choose a card, Enter plays it\n",
+            "  1 to 4            : Buttons (pass, take)\n",
+            "  R                 : New Game\n",
+            "  Ctrl+W            : Close game tab\n\n",
+            "▶ Press ENTER or Double-Click to PLAY BELOTE!\n",
+        ),
+    ),
+    (
+        "game:zork",
+        concat!(
+            "============================================================\n",
+            "         ZORK: THE GREAT UNDERGROUND EMPIRE\n",
+            "============================================================\n\n",
+            "Genre:   Interactive Fiction / Text Adventure (1977)\n",
+            "Author:  Infocom / Tim Anderson, Marc Blank, Bruce Daniels, Dave Lebling\n\n",
+            "Description:\n",
+            "  You stand in an open field west of a white house, with a boarded\n",
+            "  front door. A small mailbox rests nearby.\n\n",
+            "  Explore the dark dungeon caverns, solve tricky puzzles, find\n",
+            "  precious treasures, wield the glowing elvish sword against the\n",
+            "  vicious troll, and beware of the dark -- for you are likely\n",
+            "  to be eaten by a Grue!\n\n",
+            "Controls:\n",
+            "  Type commands in the interactive terminal prompt:\n",
+            "  - Navigation: north (n), south (s), east (e), west (w), up, down\n",
+            "  - Actions:    look, examine <item>, inventory (i), take <item>\n",
+            "  - Mechanics:  open <box>, read <leaflet>, turn on lamp\n",
+            "  - Combat:     kill troll with sword\n",
+            "  - History:    Up / Down arrow keys cycle command history\n\n",
+            "▶ Press ENTER or Double-Click to ENTER THE EMPIRE!\n",
+        ),
+    ),
 ];
 
 /// The glyph of a game's row and its badge: its genre (or count) in the
@@ -421,8 +469,11 @@ fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
     row.set_glyph(glyph);
     let color = palette_color(PAL_ACCENT_FG as c_int);
     let text = String::from_utf8_lossy(text);
-    row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()),
-                          glib::markup_escape_text(&text)));
+    row.set_badge(format!(
+        "<span foreground=\"{}\">{}</span>",
+        glib::markup_escape_text(color.as_str()),
+        glib::markup_escape_text(&text)
+    ));
 }
 
 fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &CStr) {
@@ -443,21 +494,63 @@ pub fn games_append_rows(root: &RowObj) {
 
     game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static_cstr("game genre", "Arcade"));
     game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static_cstr("game genre", "Puzzle"));
-    game_row(root, "space_commander", b"Space Commander", "game:space_commander", ctr_static_cstr("game genre", "Arcade"));
-    game_row(root, "street_fighter", b"Street Fighter", "game:street_fighter", ctr_static_cstr("game genre", "Fighting"));
+    game_row(
+        root,
+        "space_commander",
+        b"Space Commander",
+        "game:space_commander",
+        ctr_static_cstr("game genre", "Arcade"),
+    );
+    game_row(
+        root,
+        "street_fighter",
+        b"Street Fighter",
+        "game:street_fighter",
+        ctr_static_cstr("game genre", "Fighting"),
+    );
     game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static_cstr("game genre", "Board"));
 
     // Card games: an expandable folder
     if let Some(folder) = root.append_container("game_folder", "card_games", cards.as_bytes(), "game_folder:cards") {
         set_game_badge(&folder, "folder", count.as_bytes());
-        game_row(&folder, "cards_blackjack", b"Blackjack (21)", "game:cards_blackjack", ctr_static_cstr("game genre", "Cards"));
-        game_row(&folder, "cards_solitaire", solitaire.as_bytes(), "game:cards_solitaire", ctr_static_cstr("game genre", "Cards"));
-        game_row(&folder, "cards_memory", memory.as_bytes(), "game:cards_memory", ctr_static_cstr("game genre", "Cards"));
+        game_row(
+            &folder,
+            "cards_blackjack",
+            b"Blackjack (21)",
+            "game:cards_blackjack",
+            ctr_static_cstr("game genre", "Cards"),
+        );
+        game_row(
+            &folder,
+            "cards_solitaire",
+            solitaire.as_bytes(),
+            "game:cards_solitaire",
+            ctr_static_cstr("game genre", "Cards"),
+        );
+        game_row(
+            &folder,
+            "cards_memory",
+            memory.as_bytes(),
+            "game:cards_memory",
+            ctr_static_cstr("game genre", "Cards"),
+        );
         game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static_cstr("game genre", "Cards"));
-        game_row(&folder, "cards_belote", belote.as_bytes(), "game:cards_belote", ctr_static_cstr("game genre", "Cards"));
+        game_row(
+            &folder,
+            "cards_belote",
+            belote.as_bytes(),
+            "game:cards_belote",
+            ctr_static_cstr("game genre", "Cards"),
+        );
     }
 
-    game_row(root, "zork", b"Zork: The Great Underground Empire", "game:zork", ctr_static_cstr("game genre", "Adventure"));
+    game_row(
+        root,
+        "zork",
+        b"Zork: The Great Underground Empire",
+        "game:zork",
+        ctr_static_cstr("game genre", "Adventure"),
+    );
 }
 
 /// The Games view filled again, the selection kept when it still is there
@@ -487,7 +580,8 @@ pub fn games_preview_summary(row: &RowObj) -> String {
     if let Some((_, text)) = SUMMARIES.iter().find(|(prefix, _)| path.starts_with(prefix.as_bytes())) {
         return text.to_string();
     }
-    String::from_utf8_lossy(&crate::glib::printf_s(&tr("Game: %s\nPress Enter to play!\n"), &row.name_bytes())).into_owned()
+    String::from_utf8_lossy(&crate::glib::printf_s(&tr("Game: %s\nPress Enter to play!\n"), &row.name_bytes()))
+        .into_owned()
 }
 
 /// The selected row run: a game launched, the card games folder opened or
@@ -555,7 +649,10 @@ pub fn games_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace removed: its game tabs too
 pub fn games_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
         games_workspace_hidden(app, ws);
     }
     ws.game_pages.clear();
@@ -585,8 +682,12 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         "game:street_fighter" => (game_fighter_create_tab(app), "Street Fighter".into()),
         "game:chess" => (game_chess_create_tab(app), tr("Chess").to_string_lossy().into_owned()),
         "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
-        "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
-        "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
+        "game:cards_solitaire" => {
+            (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned())
+        }
+        "game:cards_memory" => {
+            (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned())
+        }
         "game:cards_tarot" => (game_tarot_create_tab(app), tr("French Tarot").to_string_lossy().into_owned()),
         "game:cards_belote" => (game_belote_create_tab(app), tr("Belote").to_string_lossy().into_owned()),
         "game:zork" => (game_zork_create_tab(app), "Zork".into()),

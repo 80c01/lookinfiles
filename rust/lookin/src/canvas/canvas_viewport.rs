@@ -80,8 +80,12 @@ mod imp {
             };
             let scale = self.scale.get();
             let t = gtk::gsk::Transform::new().scale(scale as f32, scale as f32);
-            child.allocate((width as f64 / scale + 1e-6).floor() as i32, (height as f64 / scale + 1e-6).floor() as i32,
-                           -1, Some(t));
+            child.allocate(
+                (width as f64 / scale + 1e-6).floor() as i32,
+                (height as f64 / scale + 1e-6).floor() as i32,
+                -1,
+                Some(t),
+            );
         }
     }
 }
@@ -128,8 +132,8 @@ struct State {
     // Window whose focus is watched while the view is mapped
     focus_watch: RefCell<Option<(glib::WeakRef<gtk::Root>, glib::SignalHandlerId)>>,
     reveal_tick: RefCell<Option<gtk::TickCallbackId>>, // pending reveal on the next frame
-    top_inset: Cell<i32>,   // view pixels above the page, under the tool bar
-    right_inset: Cell<i32>, // view pixels right of the page, under the properties panel
+    top_inset: Cell<i32>,                              // view pixels above the page, under the tool bar
+    right_inset: Cell<i32>,                            // view pixels right of the page, under the properties panel
 }
 
 /// The view of a page; dropped with the page (its widgets may live on)
@@ -186,8 +190,11 @@ impl State {
     }
 
     fn zoom_at_centre(&self, scale: f64) {
-        self.zoom_at(scale, self.adjustment(gtk::Orientation::Horizontal).page_size() / 2.0,
-                     self.adjustment(gtk::Orientation::Vertical).page_size() / 2.0);
+        self.zoom_at(
+            scale,
+            self.adjustment(gtk::Orientation::Horizontal).page_size() / 2.0,
+            self.adjustment(gtk::Orientation::Vertical).page_size() / 2.0,
+        );
     }
 
     /// The page shows the pan cursor while the pan key is held or a pan goes on
@@ -330,78 +337,120 @@ impl CanvasViewport {
         if let Some(view) = scroll.child().and_downcast::<gtk::Viewport>() {
             view.set_scroll_to_focus(false);
         }
-        let st = Rc::new(State { scroll: scroll.clone(), zoom, surface, on_zoom, pointer_in: Cell::new(false),
-                                 pointer_x: Cell::new(0.0), pointer_y: Cell::new(0.0), pan_key: Cell::new(false),
-                                 panning: Cell::new(false), pan_h: Cell::new(0.0), pan_v: Cell::new(0.0),
-                                 saved_cursor: RefCell::new(None), focus_watch: RefCell::new(None),
-                                 reveal_tick: RefCell::new(None), top_inset: Cell::new(0),
-                                 right_inset: Cell::new(0) });
+        let st = Rc::new(State {
+            scroll: scroll.clone(),
+            zoom,
+            surface,
+            on_zoom,
+            pointer_in: Cell::new(false),
+            pointer_x: Cell::new(0.0),
+            pointer_y: Cell::new(0.0),
+            pan_key: Cell::new(false),
+            panning: Cell::new(false),
+            pan_h: Cell::new(0.0),
+            pan_v: Cell::new(0.0),
+            saved_cursor: RefCell::new(None),
+            focus_watch: RefCell::new(None),
+            reveal_tick: RefCell::new(None),
+            top_inset: Cell::new(0),
+            right_inset: Cell::new(0),
+        });
         let weak = Rc::downgrade(&st);
-        scroll.connect_map(glib::clone!(#[strong] weak, move |_| with(&weak, on_map)));
-        scroll.connect_unmap(glib::clone!(#[strong] weak, move |_| with(&weak, |st| st.unwatch_focus())));
+        scroll.connect_map(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, on_map)
+        ));
+        scroll.connect_unmap(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| st.unwatch_focus())
+        ));
 
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
-        wheel.connect_scroll(glib::clone!(#[strong] weak, move |ctrl, _, dy| {
-            let Some(st) = weak.upgrade() else {
-                return glib::Propagation::Proceed;
-            };
-            if !ctrl.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
-                return glib::Propagation::Proceed;
+        wheel.connect_scroll(glib::clone!(
+            #[strong]
+            weak,
+            move |ctrl, _, dy| {
+                let Some(st) = weak.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                if !ctrl.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                    return glib::Propagation::Proceed;
+                }
+                if dy == 0.0 {
+                    return glib::Propagation::Stop;
+                }
+                let factor = WHEEL_FACTOR.powf(-dy.clamp(-MAX_WHEEL_STEP, MAX_WHEEL_STEP));
+                let scale = st.zoom.scale() * factor;
+                if st.pointer_in.get() {
+                    st.zoom_at(scale, st.pointer_x.get(), st.pointer_y.get());
+                } else {
+                    st.zoom_at_centre(scale);
+                }
+                glib::Propagation::Stop
             }
-            if dy == 0.0 {
-                return glib::Propagation::Stop;
-            }
-            let factor = WHEEL_FACTOR.powf(-dy.clamp(-MAX_WHEEL_STEP, MAX_WHEEL_STEP));
-            let scale = st.zoom.scale() * factor;
-            if st.pointer_in.get() {
-                st.zoom_at(scale, st.pointer_x.get(), st.pointer_y.get());
-            } else {
-                st.zoom_at_centre(scale);
-            }
-            glib::Propagation::Stop
-        }));
+        ));
         scroll.add_controller(wheel);
 
         let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(glib::clone!(#[strong] weak, move |_, x, y| with(&weak, |st| {
-            st.pointer_in.set(true);
-            st.pointer_x.set(x);
-            st.pointer_y.set(y);
-        })));
-        motion.connect_leave(glib::clone!(#[strong] weak, move |_| with(&weak, |st| st.pointer_in.set(false))));
+        motion.connect_motion(glib::clone!(
+            #[strong]
+            weak,
+            move |_, x, y| with(&weak, |st| {
+                st.pointer_in.set(true);
+                st.pointer_x.set(x);
+                st.pointer_y.set(y);
+            })
+        ));
+        motion.connect_leave(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| st.pointer_in.set(false))
+        ));
         scroll.add_controller(motion);
 
         // Before the page's own drag (capture phase, on an ancestor)
         let pan = gtk::GestureDrag::new();
         pan.set_button(0);
         pan.set_propagation_phase(gtk::PropagationPhase::Capture);
-        pan.connect_drag_begin(glib::clone!(#[strong] weak, move |gesture, _, _| with(&weak, |st| {
-            let button = gesture.current_button();
-            if button != gtk::gdk::BUTTON_MIDDLE && !(button == gtk::gdk::BUTTON_PRIMARY && st.pan_key.get()) {
-                gesture.set_state(gtk::EventSequenceState::Denied);
-                return;
-            }
-            gesture.set_state(gtk::EventSequenceState::Claimed);
-            st.panning.set(true);
-            st.pan_h.set(st.adjustment(gtk::Orientation::Horizontal).value());
-            st.pan_v.set(st.adjustment(gtk::Orientation::Vertical).value());
-            st.update_cursor();
-        })));
-        pan.connect_drag_update(glib::clone!(#[strong] weak, move |_, dx, dy| with(&weak, |st| {
-            if !st.panning.get() {
-                return;
-            }
-            st.adjustment(gtk::Orientation::Horizontal).set_value(st.pan_h.get() - dx);
-            st.adjustment(gtk::Orientation::Vertical).set_value(st.pan_v.get() - dy);
-        })));
-        pan.connect_end(move |_, _| with(&weak, |st| {
-            if !st.panning.get() {
-                return;
-            }
-            st.panning.set(false);
-            st.update_cursor();
-        }));
+        pan.connect_drag_begin(glib::clone!(
+            #[strong]
+            weak,
+            move |gesture, _, _| with(&weak, |st| {
+                let button = gesture.current_button();
+                if button != gtk::gdk::BUTTON_MIDDLE && !(button == gtk::gdk::BUTTON_PRIMARY && st.pan_key.get()) {
+                    gesture.set_state(gtk::EventSequenceState::Denied);
+                    return;
+                }
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                st.panning.set(true);
+                st.pan_h.set(st.adjustment(gtk::Orientation::Horizontal).value());
+                st.pan_v.set(st.adjustment(gtk::Orientation::Vertical).value());
+                st.update_cursor();
+            })
+        ));
+        pan.connect_drag_update(glib::clone!(
+            #[strong]
+            weak,
+            move |_, dx, dy| with(&weak, |st| {
+                if !st.panning.get() {
+                    return;
+                }
+                st.adjustment(gtk::Orientation::Horizontal).set_value(st.pan_h.get() - dx);
+                st.adjustment(gtk::Orientation::Vertical).set_value(st.pan_v.get() - dy);
+            })
+        ));
+        pan.connect_end(move |_, _| {
+            with(&weak, |st| {
+                if !st.panning.get() {
+                    return;
+                }
+                st.panning.set(false);
+                st.update_cursor();
+            })
+        });
         scroll.add_controller(pan);
         CanvasViewport(st)
     }
@@ -451,8 +500,10 @@ impl CanvasViewport {
     /// The page point at the top-left corner of the view
     pub fn origin(&self) -> (i32, i32) {
         let s = self.scale();
-        ((self.0.adjustment(gtk::Orientation::Horizontal).value() / s) as i32,
-         (self.0.adjustment(gtk::Orientation::Vertical).value() / s) as i32)
+        (
+            (self.0.adjustment(gtk::Orientation::Horizontal).value() / s) as i32,
+            (self.0.adjustment(gtk::Orientation::Vertical).value() / s) as i32,
+        )
     }
 
     /// The pan key (Space) held or released

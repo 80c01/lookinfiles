@@ -9,8 +9,8 @@
 
 use crate::core::app_types::App;
 use crate::core::path_copy::{copy_path, has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
-use crate::gettext::tr;
 use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+use crate::gettext::tr;
 use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
 use crate::preview::preview_state;

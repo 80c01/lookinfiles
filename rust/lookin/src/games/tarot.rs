@@ -255,7 +255,11 @@ impl Tarot {
     }
 
     pub fn dog_size(&self) -> usize {
-        if self.players == 5 { 3 } else { 6 }
+        if self.players == 5 {
+            3
+        } else {
+            6
+        }
     }
 
     /// The next player deals
@@ -370,7 +374,8 @@ impl Tarot {
             return false;
         }
         let trumps_allowed = self.dog_size().saturating_sub(hand.iter().filter(|&&c| plain(c)).count());
-        plain(c) || (suit(c) == TRUMP && !is_oudler(c) && chosen.iter().filter(|&&c| !plain(c)).count() < trumps_allowed)
+        plain(c)
+            || (suit(c) == TRUMP && !is_oudler(c) && chosen.iter().filter(|&&c| !plain(c)).count() < trumps_allowed)
     }
 
     /// The taker sets the cards aside; the play starts
@@ -419,7 +424,8 @@ impl Tarot {
             // The first trick is not led in the suit of the called card, but
             // by that card
             if let Some(called) = self.called {
-                let cards: Vec<Card> = hand.iter().copied().filter(|&c| c == called || suit(c) != suit(called)).collect();
+                let cards: Vec<Card> =
+                    hand.iter().copied().filter(|&c| c == called || suit(c) != suit(called)).collect();
                 if !cards.is_empty() {
                     return cards;
                 }
@@ -479,11 +485,13 @@ impl Tarot {
     fn count(&self) -> Outcome {
         let n = self.tricks.len();
         let side_of = |t: &Trick| self.taker_side(t.best(self.players).map_or(t.leader, |(seat, _)| seat));
-        let excuse_side = |t: &Trick| t.played(self.players).find(|&(_, c)| c == EXCUSE).map(|(seat, _)| self.taker_side(seat));
+        let excuse_side =
+            |t: &Trick| t.played(self.players).find(|&(_, c)| c == EXCUSE).map(|(seat, _)| self.taker_side(seat));
         let mut sides: Vec<bool> = self.tricks.iter().map(side_of).collect();
         // The Excuse takes the last trick for a side that won all the others
         let mut excuse_ends_slam = false;
-        if let (Some(owner), Some((last, others))) = (self.tricks.last().and_then(excuse_side), sides.split_last_mut()) {
+        if let (Some(owner), Some((last, others))) = (self.tricks.last().and_then(excuse_side), sides.split_last_mut())
+        {
             if others.iter().all(|&s| s == owner) {
                 *last = owner;
                 excuse_ends_slam = true;
@@ -525,7 +533,11 @@ impl Tarot {
 
         let slam = sides.first().copied().filter(|&s| sides.iter().all(|&x| x == s));
         let has_petit = |i: usize| self.tricks.get(i).is_some_and(|t| t.cards.contains(&PETIT));
-        let petit_last = if has_petit(n - 1) || (excuse_ends_slam && n > 1 && has_petit(n - 2)) { sides.last().copied() } else { None };
+        let petit_last = if has_petit(n - 1) || (excuse_ends_slam && n > 1 && has_petit(n - 2)) {
+            sides.last().copied()
+        } else {
+            None
+        };
 
         let needed = [56, 51, 41, 36][oudlers] * 2;
         let sign = if made >= needed { 1 } else { -1 };

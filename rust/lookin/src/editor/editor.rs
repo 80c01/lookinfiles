@@ -4,51 +4,72 @@
 
 #![forbid(unsafe_code)]
 
-use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
-use crate::preview::preview_state::{self, preview_state_kind, preview_state_set_from_editor,
-                                    preview_state_set_raw, preview_state_set_zoom};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::{
+    app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
+    APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
+};
 use crate::core::app_paths::app_is_note;
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
-                              APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{App, EditorMode, EditorTab, Tab, VirtualLayout};
-use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable,
-                              file_kind_of_path, is_org_file};
+use crate::core::file_types::{
+    file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable, file_kind_of_path,
+    is_org_file,
+};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{tab_alive, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view, EditorMoveDirection, EDITOR_MODE_ORGMODE};
-use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
-                                  editor_tab_file_text, editor_tab_label_update};
-use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, notebook_in,
-                                      notebook_of_page, page_is_movable, page_set_draggable, panel_notebooks, split,
-                                      tab_notebook, target_notebook, update_panel_visibilities};
+use crate::editor::editor_defs::{
+    app_window, tab_alive, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view,
+    EditorMoveDirection, EDITOR_MODE_ORGMODE,
+};
+use crate::editor::editor_modes::{
+    editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status, editor_tab_file_text,
+    editor_tab_label_update,
+};
+use crate::editor::editor_notebooks::{
+    after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, notebook_in, notebook_of_page,
+    page_is_movable, page_set_draggable, panel_notebooks, split, tab_notebook, target_notebook,
+    update_panel_visibilities,
+};
 use crate::editor::editor_remote::editor_remote_open;
 use crate::editor::editor_tab_menu::editor_tab_label_connect;
-use crate::editor::editor_view::{editor_view_active, editor_view_build, editor_view_keep_handler, editor_view_release,
-                                 editor_view_twin};
-use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_reloading, editor_watch_record,
-                                  editor_watch_sync_view, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
+use crate::editor::editor_view::{
+    editor_view_active, editor_view_build, editor_view_keep_handler, editor_view_release, editor_view_twin,
+};
+use crate::editor::editor_watch::{
+    editor_watch_before_save, editor_watch_is_reloading, editor_watch_record, editor_watch_sync_view,
+    EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
+};
 use crate::editor::file_save::file_save_text;
 use crate::explorer::fs_watch;
 use crate::explorer::nav_history::nav_history_file_opened;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE};
+use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
+use crate::preview::preview_state::{
+    self, preview_state_kind, preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom,
+};
 use crate::theme::icons::file_type_label;
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route;
 use crate::widgets::minimap::{self, minimap_update_visibility};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint};
 use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
+pub use crate::editor::editor_defs::{
+    EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP, TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD,
+    TAB_ACTION_COMPARE_SAVED, TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME,
+    TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS, TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS,
+    TAB_ACTION_MODE_NOTEPAD, TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT, TAB_ACTION_MOVE_RIGHT,
+    TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA, TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN,
+    TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP,
+};
 
-pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP, TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD, TAB_ACTION_COMPARE_SAVED, TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME, TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS, TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS, TAB_ACTION_MODE_NOTEPAD, TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT, TAB_ACTION_MOVE_RIGHT, TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA, TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN, TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP};
-
-pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 use crate::core::file_types::FILE_SNIFF_BYTES;
+pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 // PaneZone (pane_geometry.rs)
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_RIGHT, PANE_ZONE_TOP};
@@ -312,8 +333,10 @@ pub fn editor_save_note(app: App, tab: &Tab) -> bool {
 }
 
 fn notice_not_saved(app: App, tab: &Tab, e: &gtk4::glib::Error) {
-    let msg = crate::glib::printf_strs(&tr("Cannot save %s: %s"),
-                                       &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()]);
+    let msg = crate::glib::printf_strs(
+        &tr("Cannot save %s: %s"),
+        &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()],
+    );
     notice(app, Some(&msg), false);
 }
 
@@ -365,8 +388,12 @@ fn open_by_hook(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> 
 }
 
 /// Open full in the editor panel (keep_focus: the widget keeping the focus)
-pub fn open_dedicated(app: App, name: Option<&[u8]>, full: Option<&[u8]>, keep_focus: Option<gtk4::Widget>)
-                      -> Option<Tab> {
+pub fn open_dedicated(
+    app: App,
+    name: Option<&[u8]>,
+    full: Option<&[u8]>,
+    keep_focus: Option<gtk4::Widget>,
+) -> Option<Tab> {
     let full = full?;
     if open_by_hook(app, name, full, true) {
         if let Some(k) = &keep_focus {
@@ -394,9 +421,9 @@ pub fn open_dedicated(app: App, name: Option<&[u8]>, full: Option<&[u8]>, keep_f
 fn show_tab_in_preview(app: App, tab: &Tab) {
     let Some(path) = tab_path(tab) else { return };
     if app.switching_ws.get()
-       || editor_tab_updates_preview(tab) == FALSE
-       || editor_preview_paused(app, Some(&path))
-       || preview_path(app).as_deref() == Some(&path)
+        || editor_tab_updates_preview(tab) == FALSE
+        || editor_preview_paused(app, Some(&path))
+        || preview_path(app).as_deref() == Some(&path)
     {
         return;
     }
@@ -542,8 +569,9 @@ pub fn open_text_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
     if meta.len() as i64 > EDIT_MAX_BYTES {
         let mut m = b"[ ".to_vec();
         m.extend_from_slice(or_null(name));
-        m.extend_from_slice(format!(" is too large to edit ({} bytes, limit {}) ]", meta.len() as i64, EDIT_MAX_BYTES)
-                            .as_bytes());
+        m.extend_from_slice(
+            format!(" is too large to edit ({} bytes, limit {}) ]", meta.len() as i64, EDIT_MAX_BYTES).as_bytes(),
+        );
         viewer_message(app, &m);
         return;
     }
@@ -587,11 +615,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     // show it as one more, empty, line
     let final_break = text_encoding::final_break(text);
     let is_buffer = app_is_note(full);
-    let mode = if is_org_file(name.unwrap_or_default()) {
-        EDITOR_MODE_ORGMODE
-    } else {
-        app.default_editor_mode.get()
-    };
+    let mode = if is_org_file(name.unwrap_or_default()) { EDITOR_MODE_ORGMODE } else { app.default_editor_mode.get() };
     {
         let t = &tab;
         t.path.set(Some(full));
@@ -644,12 +668,12 @@ pub fn open_buffer(app: App, name: &[u8], mode: EditorMode) -> Option<Tab> {
 
 /// A new tab without a file in nb, "Untitled-N" (with extension: highlighted
 /// as its kind)
-pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, extension: Option<&[u8]>)
-                     -> Option<Tab> {
+pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, extension: Option<&[u8]>) -> Option<Tab> {
     let nb = nb?;
     // The first "Untitled-N" no open tab without a file has
     let fmt = tr("Untitled-%d");
-    let taken = |name: &[u8]| tabs(app).into_iter().any(|t| tab_path(&t).is_none() && tab_name(&t).as_deref() == Some(name));
+    let taken =
+        |name: &[u8]| tabs(app).into_iter().any(|t| tab_path(&t).is_none() && tab_name(&t).as_deref() == Some(name));
     let mut n: c_int = 1;
     let name = loop {
         let mut name = crate::glib::printf(&fmt, &[crate::glib::Arg::D(n)]);
@@ -716,7 +740,7 @@ pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
     twin.text_mode.set(tab.text_mode.get());
     build_view(app, &twin, &buffer);
     twin.preview_paused.set(tab.preview_paused.get()); // the views of one file share it
-    // The view looks like the one it was split from
+                                                       // The view looks like the one it was split from
     if let (Some(from), Some(to)) = (tab_view(tab), tab_view(&twin)) {
         diff_gutter::set_line_numbers(&to, if diff_gutter::line_numbers(&from) { 0 } else { -1 });
         to.set_wrap_mode(from.wrap_mode());
@@ -890,7 +914,8 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
     let dlg = AppDialog::new(Some(&tr("Unsaved Changes").to_string_lossy()), window.as_ref());
     let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("Close _Without Saving").to_string_lossy(), APP_RESPONSE_OK);
-    let message = crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
+    let message =
+        crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
     let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
     label.set_wrap(true);
     label.set_max_width_chars(60);
@@ -1168,7 +1193,8 @@ pub fn set_dedicated(app: App, dedicated: bool) {
     let keep_page = dock_page_to_keep(app, dedicated);
     let keep = tabs(app).into_iter().filter(|t| keep_page.is_some() && t.container.get() == keep_page).last();
 
-    let to_move: Vec<Tab> = tabs(app).into_iter().filter(|t| (t.nb.get().as_ref() == Some(&preview)) == dedicated).collect();
+    let to_move: Vec<Tab> =
+        tabs(app).into_iter().filter(|t| (t.nb.get().as_ref() == Some(&preview)) == dedicated).collect();
     for t in to_move {
         move_tab_dedicated(app, Some(&t));
     }

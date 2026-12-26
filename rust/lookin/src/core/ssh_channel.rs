@@ -75,7 +75,10 @@ impl Status {
 
     /// The error of a write to a channel that ended
     fn closed(&self) -> glib::Error {
-        self.lock().error.clone().unwrap_or_else(|| io_error(gio::IOErrorEnum::Closed, &tr("the SSH channel is closed")))
+        self.lock()
+            .error
+            .clone()
+            .unwrap_or_else(|| io_error(gio::IOErrorEnum::Closed, &tr("the SSH channel is closed")))
     }
 
     fn stop(&self, error: Option<&glib::Error>) {
@@ -89,10 +92,22 @@ impl Status {
 
 /// A request to the thread of the link
 pub(crate) enum Op {
-    Read { stderr: bool, max: usize, cancel: Option<gio::Cancellable>, reply: Reply<Vec<u8>> },
-    Write { data: Vec<u8>, cancel: Option<gio::Cancellable>, reply: Reply<usize> },
+    Read {
+        stderr: bool,
+        max: usize,
+        cancel: Option<gio::Cancellable>,
+        reply: Reply<Vec<u8>>,
+    },
+    Write {
+        data: Vec<u8>,
+        cancel: Option<gio::Cancellable>,
+        reply: Reply<usize>,
+    },
     CloseInput(Reply<()>),
-    WaitExit { cancel: Option<gio::Cancellable>, reply: Reply<c_int> },
+    WaitExit {
+        cancel: Option<gio::Cancellable>,
+        reply: Reply<c_int>,
+    },
     Resize(PtySize),
     /// A cancellable of a request was cancelled
     Cancelled,
@@ -166,7 +181,10 @@ impl Handle {
     /// link would wait for itself
     fn may_wait(&self) -> Result<(), glib::Error> {
         if glib::MainContext::default().is_owner() || self.host.is_link_thread() {
-            return Err(glib::Error::new(gio::IOErrorEnum::WouldBlock, "a blocking call on an SSH channel in the main or link thread"));
+            return Err(glib::Error::new(
+                gio::IOErrorEnum::WouldBlock,
+                "a blocking call on an SSH channel in the main or link thread",
+            ));
         }
         Ok(())
     }
@@ -224,7 +242,12 @@ pub struct SshChannel {
 
 impl SshChannel {
     /// A channel of `host` and what its thread needs to open it
-    pub(crate) fn new(host: Arc<dyn ChannelHost>, id: u64, kind: ChannelKind, size: Option<PtySize>) -> (SshChannel, NewChannel) {
+    pub(crate) fn new(
+        host: Arc<dyn ChannelHost>,
+        id: u64,
+        kind: ChannelKind,
+        size: Option<PtySize>,
+    ) -> (SshChannel, NewChannel) {
         let status = Arc::<Status>::default();
         let handle = Arc::new(Handle { id, host: Arc::clone(&host), status: Arc::clone(&status) });
         let output = |stderr| SourceStream::new(Arc::new(Output { handle: Arc::clone(&handle), stderr }));
@@ -285,7 +308,11 @@ impl SshChannel {
     /// Tell `done` the exit status, -1 when the program ended without one.
     /// It is called by the thread of the link, or at once by this one: it
     /// must not block.
-    pub fn wait_exit_async(&self, cancel: Option<&gio::Cancellable>, done: impl FnOnce(Result<c_int, glib::Error>) + Send + 'static) {
+    pub fn wait_exit_async(
+        &self,
+        cancel: Option<&gio::Cancellable>,
+        done: impl FnOnce(Result<c_int, glib::Error>) + Send + 'static,
+    ) {
         self.handle.request(Op::WaitExit { cancel: cancel.cloned(), reply: Reply::new(done) });
     }
 
@@ -618,7 +645,9 @@ impl ChannelCore {
                     Read::End => Vec::new(),
                     Read::Nothing if raw.is_eof() => Vec::new(),
                     Read::Nothing => continue,
-                    Read::Failed => return Err((Self::ssh_error(raw, &tr("failed to read from the SSH channel")), false)),
+                    Read::Failed => {
+                        return Err((Self::ssh_error(raw, &tr("failed to read from the SSH channel")), false))
+                    }
                 }
             };
             finish(&mut self.reads[i], Ok(answer));
@@ -627,12 +656,17 @@ impl ChannelCore {
             let answer = if data.is_empty() {
                 Some(Ok(0))
             } else if raw.is_closed() {
-                Some(Err(io_error(gio::IOErrorEnum::BrokenPipe, &tr("the SSH channel was closed by the remote machine"))))
+                Some(Err(io_error(
+                    gio::IOErrorEnum::BrokenPipe,
+                    &tr("the SSH channel was closed by the remote machine"),
+                )))
             } else {
                 match raw.write(data) {
                     Write::Wrote(n) => Some(Ok(n)),
                     Write::Later => None, // until the server opens the window: never block
-                    Write::Failed => return Err((Self::ssh_error(raw, &tr("failed to write to the SSH channel")), false)),
+                    Write::Failed => {
+                        return Err((Self::ssh_error(raw, &tr("failed to write to the SSH channel")), false))
+                    }
                 }
             };
             if let Some(answer) = answer {

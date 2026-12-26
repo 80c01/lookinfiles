@@ -6,7 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use super::doc_writer::{doc_model_preview, doc_page_setup_fix, doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable};
+use super::doc_writer::{
+    doc_model_preview, doc_page_setup_fix, doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph,
+    DocRow, DocRun, DocSeg, DocTable,
+};
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::OwnedDoc;
@@ -94,7 +97,11 @@ struct Pager<'a> {
 }
 
 fn set_color(cr: &cairo::Context, rgb: u32) {
-    cr.set_source_rgb(((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0);
+    cr.set_source_rgb(
+        ((rgb >> 16) & 0xFF) as f64 / 255.0,
+        ((rgb >> 8) & 0xFF) as f64 / 255.0,
+        (rgb & 0xFF) as f64 / 255.0,
+    );
 }
 
 // ---- Pictures ----
@@ -216,7 +223,14 @@ fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, s: &[u8], r:
     }
 }
 
-fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, pictures: &mut Pictures, s: &DocSeg, max_px: f64) {
+fn add_picture(
+    pg: &Pager,
+    text: &mut Vec<u8>,
+    attrs: &pango::AttrList,
+    pictures: &mut Pictures,
+    s: &DocSeg,
+    max_px: f64,
+) {
     let pic = s.image.as_ref().and_then(|image| picture_surface(image, s.image_width * pg.scale, max_px, pg.scale));
     let Some(pic) = pic else {
         let label = [&b"["[..], &s.image_name, b"]"].concat();
@@ -227,7 +241,8 @@ fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, pictures
     };
     let w = pic.width() as f64;
     let h = pic.height() as f64;
-    let rect = pango::Rectangle::new(0, -((h * PANGO_SCALE) as c_int), (w * PANGO_SCALE) as c_int, (h * PANGO_SCALE) as c_int);
+    let rect =
+        pango::Rectangle::new(0, -((h * PANGO_SCALE) as c_int), (w * PANGO_SCALE) as c_int, (h * PANGO_SCALE) as c_int);
     let start = text.len();
     text.extend_from_slice("\u{FFFC}".as_bytes());
     add_attr(attrs, pango::AttrShape::new(&rect, &rect), start, text.len());
@@ -236,7 +251,13 @@ fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, pictures
 
 /// A paragraph laid out in a column width_px wide, where the layout's left
 /// edge is in the column, and its pictures
-fn paragraph_layout(pg: &Pager, p: &DocParagraph, width_px: f64, wrap: pango::WrapMode, unwrapped: bool) -> (pango::Layout, f64, Pictures) {
+fn paragraph_layout(
+    pg: &Pager,
+    p: &DocParagraph,
+    width_px: f64,
+    wrap: pango::WrapMode,
+    unwrapped: bool,
+) -> (pango::Layout, f64, Pictures) {
     let pp = &p.layout;
     let left = cmax(pp.left, 0.0) * pg.scale;
     let right = cmax(pp.right, 0.0) * pg.scale;
@@ -319,7 +340,15 @@ fn draw_line(cr: &cairo::Context, it: &mut pango::LayoutIter, pictures: &Picture
 }
 
 /// A paragraph in a box (no page breaks): its height, drawn when cr is set
-fn paragraph_box(pg: &Pager, cr: Option<&cairo::Context>, p: &DocParagraph, x: f64, mut y: f64, width: f64, first_in_box: bool) -> f64 {
+fn paragraph_box(
+    pg: &Pager,
+    cr: Option<&cairo::Context>,
+    p: &DocParagraph,
+    x: f64,
+    mut y: f64,
+    width: f64,
+    first_in_box: bool,
+) -> f64 {
     let top = y;
     if !first_in_box {
         y += cmax(p.layout.before, 0.0) * pg.scale;
@@ -340,7 +369,14 @@ fn paragraph_box(pg: &Pager, cr: Option<&cairo::Context>, p: &DocParagraph, x: f
     y - top
 }
 
-fn paragraphs_box(pg: &Pager, cr: Option<&cairo::Context>, paras: &[DocParagraph], x: f64, mut y: f64, width: f64) -> f64 {
+fn paragraphs_box(
+    pg: &Pager,
+    cr: Option<&cairo::Context>,
+    paras: &[DocParagraph],
+    x: f64,
+    mut y: f64,
+    width: f64,
+) -> f64 {
     let top = y;
     for (i, p) in paras.iter().enumerate() {
         y += paragraph_box(pg, cr, p, x, y, width, i == 0);
@@ -573,7 +609,14 @@ impl<'a> Pager<'a> {
     }
 
     /// Lay out the body on pages, drawing the first max_drawn
-    fn run(given: &DocPageSetup, header: Option<&'a DocModel>, body: &DocModel, footer: Option<&'a DocModel>, zoom: f64, max_drawn: c_uint) -> Pager<'a> {
+    fn run(
+        given: &DocPageSetup,
+        header: Option<&'a DocModel>,
+        body: &DocModel,
+        footer: Option<&'a DocModel>,
+        zoom: f64,
+        max_drawn: c_uint,
+    ) -> Pager<'a> {
         let mut setup = DocPageSetup { ..*given };
         doc_page_setup_fix(&mut setup);
         let ctx = pangocairo::FontMap::default().create_context();
@@ -614,7 +657,10 @@ impl<'a> Pager<'a> {
         pg.footer_h = if pg.footer.is_none() { 0.0 } else { story_box(&pg, None, pg.footer, 0.0) };
         let gap = STORY_GAP_PT * scale;
         pg.top = cmax(setup.top * scale, if pg.header_h > 0.0 { pg.header_y + pg.header_h + gap } else { 0.0 });
-        pg.bottom = cmin((setup.height - setup.bottom) * scale, if pg.footer_h > 0.0 { pg.footer_y - pg.footer_h - gap } else { page_h as f64 });
+        pg.bottom = cmin(
+            (setup.height - setup.bottom) * scale,
+            if pg.footer_h > 0.0 { pg.footer_y - pg.footer_h - gap } else { page_h as f64 },
+        );
         if pg.bottom - pg.top < page_h as f64 / 4.0 {
             // Header and footer leave no room: the margins only
             pg.top = setup.top * scale;
@@ -644,18 +690,31 @@ impl<'a> Pager<'a> {
         pg.finish_page();
         pg
     }
-
 }
 
 /// Pages the body fills (nothing drawn)
-pub fn doc_pages_count(setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>) -> c_uint {
+pub fn doc_pages_count(
+    setup: &DocPageSetup,
+    header: Option<&DocModel>,
+    body: &DocModel,
+    footer: Option<&DocModel>,
+) -> c_uint {
     Pager::run(setup, header, body, footer, 1.0, 0).n_pages
 }
 
 /// The preview: title, subtitle and page count, then the pages drawn at
 /// zoom (0: 1), then the note
 #[allow(clippy::too_many_arguments)]
-pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>, note: Option<&[u8]>, zoom: f64) -> OwnedDoc {
+pub fn doc_pages_preview(
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    setup: &DocPageSetup,
+    header: Option<&DocModel>,
+    body: &DocModel,
+    footer: Option<&DocModel>,
+    note: Option<&[u8]>,
+    zoom: f64,
+) -> OwnedDoc {
     let mut out = OwnedDoc::new();
     {
         let mut doc = out.writer();
@@ -668,7 +727,13 @@ pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageS
         let page_px = cmax(fixed.width * scale * fixed.height * scale, 1.0);
         let budget = PIXEL_BUDGET / page_px;
         // CLAMP(budget, 1, DOC_PAGES_MAX_DRAWN)
-        let max_drawn = (if budget > MAX_DRAWN { MAX_DRAWN } else if budget < 1.0 { 1.0 } else { budget }) as c_uint;
+        let max_drawn = (if budget > MAX_DRAWN {
+            MAX_DRAWN
+        } else if budget < 1.0 {
+            1.0
+        } else {
+            budget
+        }) as c_uint;
 
         let mut pg = Pager::run(&fixed, header, body, footer, image_zoom, max_drawn);
         let count = glib::printf_u(&ntr("%u page", "%u pages", pg.n_pages as u64), &[pg.n_pages]);
@@ -694,7 +759,10 @@ pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageS
             doc.append(b"\n\n");
         }
         if n_drawn < n_pages {
-            let more = glib::printf_u(&tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."), &[n_drawn, n_pages]);
+            let more = glib::printf_u(
+                &tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."),
+                &[n_drawn, n_pages],
+            );
             doc.note(&more);
         }
         if let Some(note) = note {
@@ -707,7 +775,17 @@ pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageS
 /// The page view (pages) or the text view (doc_model_preview() under
 /// doc_writer_page()) of a document
 #[allow(clippy::too_many_arguments)]
-pub fn doc_pages_or_text(pages: bool, title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>, note: Option<&[u8]>, zoom: f64) -> OwnedDoc {
+pub fn doc_pages_or_text(
+    pages: bool,
+    title: &[u8],
+    subtitle: Option<&[u8]>,
+    setup: &DocPageSetup,
+    header: Option<&DocModel>,
+    body: &DocModel,
+    footer: Option<&DocModel>,
+    note: Option<&[u8]>,
+    zoom: f64,
+) -> OwnedDoc {
     if pages {
         return doc_pages_preview(title, subtitle, setup, header, body, footer, note, zoom);
     }

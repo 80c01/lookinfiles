@@ -15,8 +15,8 @@ use crate::preview::preview_state;
 use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, CString};
 use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CString};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -122,9 +122,7 @@ pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&
     let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         l.borrow_mut().untrack();
-        let handler = buffer.connect_cursor_position_notify(move |_| {
-            update_current(app)
-        });
+        let handler = buffer.connect_cursor_position_notify(move |_| update_current(app));
         l.borrow_mut().tracked = Some((buffer.downgrade(), handler));
     }
     update_current(app);

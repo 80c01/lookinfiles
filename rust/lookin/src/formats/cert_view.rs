@@ -2,9 +2,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, DocWriter};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, DocWriter};
 use gtk4::gio::{self, prelude::InetAddressExt};
 use gtk4::glib::ChecksumType;
 use std::ffi::{c_int, c_uint, CStr, CString};
@@ -106,7 +106,13 @@ fn oid_string(oid: Der) -> String {
         value = (value << 7) | (b & 0x7f) as u64;
         if b & 0x80 == 0 {
             if first {
-                let a = if value < 40 { 0 } else if value < 80 { 1 } else { 2 };
+                let a = if value < 40 {
+                    0
+                } else if value < 80 {
+                    1
+                } else {
+                    2
+                };
                 s.push_str(&format!("{a}.{}", value - a * 40));
                 first = false;
             } else {
@@ -346,7 +352,10 @@ fn join_nonempty(names: Vec<Vec<u8>>) -> Option<Vec<u8>> {
 
 fn parse_key_usage(mut value: Der) -> Option<Vec<u8>> {
     let bits = value.expect(TAG_BIT_STRING).filter(|b| b.0.len() >= 2)?;
-    let names = (0..9).filter(|&i| bits.0.get(1 + i / 8).is_some_and(|&b| b & (0x80 >> (i % 8)) != 0)).map(|i| key_usage_name(i).into_bytes()).collect();
+    let names = (0..9)
+        .filter(|&i| bits.0.get(1 + i / 8).is_some_and(|&b| b & (0x80 >> (i % 8)) != 0))
+        .map(|i| key_usage_name(i).into_bytes())
+        .collect();
     join_nonempty(names)
 }
 
@@ -524,10 +533,15 @@ fn append_validity(doc: &mut DocWriter, info: &X509Info, now: i64) {
         (tr("not valid yet").into_bytes(), STYLE_WARNING)
     } else if info.not_after < now {
         let ago = (now - info.not_after) / 86400;
-        let status = if ago == 0 { tr("expired today").into_bytes() } else { printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as c_int) };
+        let status = if ago == 0 {
+            tr("expired today").into_bytes()
+        } else {
+            printf_d(&ntr("expired %d day ago", "expired %d days ago", ago as u64), ago as c_int)
+        };
         (status, STYLE_ERROR)
     } else {
-        let status = printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as c_int);
+        let status =
+            printf_d(&ntr("valid, expires in %d day", "valid, expires in %d days", days as u64), days as c_int);
         (status, if days < 30 { STYLE_WARNING } else { STYLE_SUCCESS })
     };
     field_styled(doc, &tr("Status"), &status, style);
@@ -620,7 +634,11 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
 
     let n_certs = blocks.iter().filter(|b| is_certificate(&b.label)).count() as u32;
     if n_certs > 1 {
-        let format = if n_certs > MAX_DETAILED { tr("%u certificates (the first ones in detail)\n") } else { tr("%u certificates\n") };
+        let format = if n_certs > MAX_DETAILED {
+            tr("%u certificates (the first ones in detail)\n")
+        } else {
+            tr("%u certificates\n")
+        };
         doc.append_styled(pd::STYLE_DIM, &glib::printf_u(&format, &[n_certs]));
     }
 
@@ -634,7 +652,10 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
                 if let Some(i) = &info {
                     let until = format_date(i.not_after);
                     let name = i.subject_cn.as_deref().unwrap_or(&i.subject);
-                    let line = glib::printf(&tr("%1$u. %2$s — until %3$s"), &[glib::Arg::U(cert_index), glib::Arg::S(name), glib::Arg::S(&until)]);
+                    let line = glib::printf(
+                        &tr("%1$u. %2$s — until %3$s"),
+                        &[glib::Arg::U(cert_index), glib::Arg::S(name), glib::Arg::S(&until)],
+                    );
                     if cert_index == MAX_DETAILED + 1 {
                         doc.section(tr("Other certificates").as_bytes());
                     }
@@ -643,7 +664,11 @@ pub fn cert_view_append(doc: &mut DocWriter, data: &[u8], now: i64) -> Result<()
                 any |= info.is_some();
                 continue;
             }
-            let title = if n_certs > 1 { glib::printf_u(&tr("Certificate %1$u of %2$u"), &[cert_index, n_certs]) } else { tr("Certificate").into_bytes() };
+            let title = if n_certs > 1 {
+                glib::printf_u(&tr("Certificate %1$u of %2$u"), &[cert_index, n_certs])
+            } else {
+                tr("Certificate").into_bytes()
+            };
             section(doc, &title);
             match &info {
                 None => doc.note(tr("Damaged certificate: it cannot be decoded.").as_bytes()),

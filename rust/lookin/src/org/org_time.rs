@@ -154,7 +154,18 @@ fn read_number(s: &[u8], end: usize, k: &mut usize) -> (c_int, usize) {
 }
 
 fn cleared() -> OrgTimestamp {
-    OrgTimestamp { off_year: -1, off_month: -1, off_day: -1, off_dayname: -1, off_hour: -1, off_minute: -1, off_end_hour: -1, off_end_minute: -1, off_repeat: -1, ..Default::default() }
+    OrgTimestamp {
+        off_year: -1,
+        off_month: -1,
+        off_day: -1,
+        off_dayname: -1,
+        off_hour: -1,
+        off_minute: -1,
+        off_end_hour: -1,
+        off_end_minute: -1,
+        off_repeat: -1,
+        ..Default::default()
+    }
 }
 
 fn parse(s: &[u8], ts: &mut OrgTimestamp) -> bool {

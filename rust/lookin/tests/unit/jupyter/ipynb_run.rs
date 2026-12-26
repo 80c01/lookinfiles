@@ -8,13 +8,19 @@
 //! that cannot start, run_stop. Needs a display.
 
 use crate::support::display::no_display;
-use crate::support::gui::{ancestor, child, children, click, emit, first, has_class, label_text, parent, sensitive, tooltip, visible};
+use crate::support::gui::{
+    ancestor, child, children, click, emit, first, has_class, label_text, parent, sensitive, tooltip, visible,
+};
 use crate::support::ipynb_test_tab::{root, spin, tab};
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, MenuButton, Popover, Window};
-use lookin::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop};
-use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING};
+use lookin::jupyter::ipynb_run::{
+    ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop,
+};
+use lookin::jupyter::ipynb_tab_private::{
+    IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING,
+};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -83,7 +89,10 @@ fn folder() -> PathBuf {
 fn make_folder() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tmp_dir("test-ipynb-run-XXXXXX");
-    std::fs::create_dir_all(folder.join(".venv").join("lib").join("python3.12").join("site-packages").join("jupyter_client")).unwrap();
+    std::fs::create_dir_all(
+        folder.join(".venv").join("lib").join("python3.12").join("site-packages").join("jupyter_client"),
+    )
+    .unwrap();
     let bin = folder.join(".venv").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(folder.join(".venv").join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();

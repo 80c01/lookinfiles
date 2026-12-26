@@ -6,7 +6,8 @@ use crate::support::Suite;
 use lookin::formats::gettext_view::{gettext_parse_mo, gettext_parse_po, gettext_view_append, header_field, Catalog};
 use lookin::preview::preview_doc::OwnedDoc;
 
-pub const SUITE: Suite = Suite { name: "gettext_view", display: false, cases: &[("po", po), ("mo", mo)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "gettext_view", display: false, cases: &[("po", po), ("mo", mo)], ..Suite::BASE };
 
 fn field(c: &Catalog, name: &str) -> Option<String> {
     header_field(c.header.as_deref(), name.as_bytes()).map(|v| String::from_utf8(v).unwrap())

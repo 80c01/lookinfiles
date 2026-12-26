@@ -34,8 +34,18 @@ pub struct DiskVolume {
 
 impl DiskVolume {
     fn new(id: CString, name: CString) -> DiskVolume {
-        DiskVolume { id, name, path: None, device: None, kind: FIXED, can_mount: false, can_unmount: false, can_eject: false,
-                     mount: None, volume: None }
+        DiskVolume {
+            id,
+            name,
+            path: None,
+            device: None,
+            kind: FIXED,
+            can_mount: false,
+            can_unmount: false,
+            can_eject: false,
+            mount: None,
+            volume: None,
+        }
     }
 }
 
@@ -48,7 +58,10 @@ extern "C" {
 fn is_system_drive(path: &[u8]) -> bool {
     let sys = std::env::var("SystemDrive").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "C:".into());
     let sys = sys.as_bytes();
-    path.len() >= sys.len() && path[..sys.len()].eq_ignore_ascii_case(sys) && matches!(path.get(sys.len()), None | Some(b'\\') | Some(b'/')) && path.len() <= sys.len() + 1
+    path.len() >= sys.len()
+        && path[..sys.len()].eq_ignore_ascii_case(sys)
+        && matches!(path.get(sys.len()), None | Some(b'\\') | Some(b'/'))
+        && path.len() <= sys.len() + 1
 }
 
 #[cfg(not(windows))]
@@ -105,7 +118,8 @@ pub fn disk_volume_compare(a: &DiskVolume, b: &DiskVolume) -> std::cmp::Ordering
 
 /// Icon names of a GIcon when it is themed
 fn icon_names(icon: &gio::Icon) -> Vec<Vec<u8>> {
-    icon.downcast_ref::<gio::ThemedIcon>().map_or_else(Vec::new, |t| t.names().iter().map(|n| n.as_bytes().to_vec()).collect())
+    icon.downcast_ref::<gio::ThemedIcon>()
+        .map_or_else(Vec::new, |t| t.names().iter().map(|n| n.as_bytes().to_vec()).collect())
 }
 
 fn drive_removable(drive: Option<gio::Drive>) -> bool {

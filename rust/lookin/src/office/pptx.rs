@@ -54,7 +54,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn related_part(zip: &ZipReader, part: &[u8], suffix: &[u8]) -> Option<Vec<u8>> {
     let dir = xml_dirname(part);
     let base = glib::basename(part);
-    let rels_name = if dir.is_empty() { [&b"_rels/"[..], base, b".rels"].concat() } else { [dir, b"/_rels/", base, b".rels"].concat() };
+    let rels_name = if dir.is_empty() {
+        [&b"_rels/"[..], base, b".rels"].concat()
+    } else {
+        [dir, b"/_rels/", base, b".rels"].concat()
+    };
     if !zip.has(&rels_name) {
         return None;
     }
@@ -146,7 +150,13 @@ pub fn pptx_read_deck(path: &[u8]) -> Result<SlideDeck, ::glib::Error> {
 
 /// The preview of a presentation and its number of slides (size_text:
 /// the file's size, written in the subtitle)
-pub fn pptx_file_preview(path: &[u8], name: &[u8], size_text: Option<&[u8]>, zoom: f64, max_drawn: c_uint) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
+pub fn pptx_file_preview(
+    path: &[u8],
+    name: &[u8],
+    size_text: Option<&[u8]>,
+    zoom: f64,
+    max_drawn: c_uint,
+) -> Result<(OwnedDoc, c_uint), ::glib::Error> {
     let deck = pptx_read_deck(path)?;
     let n = deck.slides.len() as c_uint;
     let mut subtitle = tr("PowerPoint presentation").into_bytes();

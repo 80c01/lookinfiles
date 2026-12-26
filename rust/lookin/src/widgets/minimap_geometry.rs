@@ -37,7 +37,14 @@ fn cmin(a: f64, b: f64) -> f64 {
 }
 
 /// The geometry at a fixed scale; false (and zeros) when there is none
-pub fn minimap_geometry_compute_fixed(upper: f64, page: f64, value: f64, height: f64, scale: f64, g: &mut MinimapGeometry) -> bool {
+pub fn minimap_geometry_compute_fixed(
+    upper: f64,
+    page: f64,
+    value: f64,
+    height: f64,
+    scale: f64,
+    g: &mut MinimapGeometry,
+) -> bool {
     *g = MinimapGeometry::default();
     if upper <= 0.0 || height <= 0.0 || scale <= 0.0 {
         return false;
@@ -64,7 +71,13 @@ pub fn minimap_geometry_compute(upper: f64, page: f64, value: f64, height: f64, 
 }
 
 /// The scroll value that puts the slider's top at slider_top
-pub fn minimap_geometry_value_for_slider(g: &MinimapGeometry, upper: f64, page: f64, height: f64, slider_top: f64) -> f64 {
+pub fn minimap_geometry_value_for_slider(
+    g: &MinimapGeometry,
+    upper: f64,
+    page: f64,
+    height: f64,
+    slider_top: f64,
+) -> f64 {
     let track = cmin(g.content, height) - g.slider_height;
     if track <= 0.0 {
         return 0.0;

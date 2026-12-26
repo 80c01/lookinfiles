@@ -7,8 +7,8 @@ use super::vim_engine::*;
 use super::vim_engine_ex::{highlight_search, history_add, search, search_offset, word_under_cursor};
 use super::vim_engine_visual::update_visual;
 use super::vim_motion::{
-    char_class, clamp_normal, find_char, first_nonblank, line_end, match_pair, paragraph, sentence, set_vcol, unmatched, vcol,
-    word_backward, word_end, word_end_backward, word_forward,
+    char_class, clamp_normal, find_char, first_nonblank, line_end, match_pair, paragraph, sentence, set_vcol,
+    unmatched, vcol, word_backward, word_end, word_end_backward, word_forward,
 };
 use super::vim_parse::VimCmd;
 use super::vim_regex::{compile, search_at};
@@ -29,7 +29,15 @@ pub struct Motion {
 
 impl Motion {
     pub fn new(from: &It) -> Motion {
-        Motion { pos: *from, linewise: false, inclusive: false, jump: false, keep_want: false, want_eol: false, numbered: false }
+        Motion {
+            pos: *from,
+            linewise: false,
+            inclusive: false,
+            jump: false,
+            keep_want: false,
+            want_eol: false,
+            numbered: false,
+        }
     }
 }
 
@@ -96,7 +104,13 @@ fn motion_section(e: &VimEngine, from: &It, count: c_int, forward: bool, brace: 
         loop {
             line += if forward { 1 } else { -1 };
             if line <= 0 || line >= last {
-                line = if line > last { last } else if line < 0 { 0 } else { line };
+                line = if line > last {
+                    last
+                } else if line < 0 {
+                    0
+                } else {
+                    line
+                };
                 break;
             }
             let it = iter_line(e, line);
@@ -311,7 +325,8 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 let first = first.min(last);
                 // The margins of 'scrolloff', except at the ends of the text
                 let so = scroll_margin(e, first, last);
-                let (top, bottom) = (first + if first > 0 { so } else { 0 }, last - if last < last_line(e) { so } else { 0 });
+                let (top, bottom) =
+                    (first + if first > 0 { so } else { 0 }, last - if last < last_line(e) { so } else { 0 });
                 let line = if c == 'H' {
                     (first + n - 1).max(top).min(bottom)
                 } else if c == 'L' {

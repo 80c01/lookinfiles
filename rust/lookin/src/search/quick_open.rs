@@ -6,18 +6,16 @@
 //! file in the explorer (preview), Ctrl+Enter opens it in an editor tab.
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
 
+use crate::code::code_index::{code_index_all_files, code_index_project_root};
+use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_types::App;
+use crate::core::remote_path;
+use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::editor::editor::editor_open;
 use crate::editor::editor_defs::{app_base_dir, app_window};
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
-use crate::core::remote_path;
 use crate::explorer::tree_nav::tree_nav_set_view;
-use crate::workspace::session_store::RecentList;
-use crate::code::code_index::{code_index_all_files, code_index_project_root};
-use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED,
-                              APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::App;
-use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
@@ -26,6 +24,7 @@ use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::palette::{color_bytes, PAL_ACCENT_FG, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, AppDialog};
 use crate::widgets::focus_route;
+use crate::workspace::session_store::RecentList;
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
@@ -35,13 +34,12 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 
-
 const RESPONSE_SHOW: c_int = 1;
 const RESPONSE_EDIT: c_int = 2;
 const MAX_SHOWN: usize = 200;
 // AppResponse of dialog.h
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
@@ -50,7 +48,7 @@ struct Picker {
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
     note: gtk4::Label,
-    shown: gtk4::StringList, // relative paths of the best matches
+    shown: gtk4::StringList,          // relative paths of the best matches
     shown_files: RefCell<Vec<usize>>, // their indexes in files
     selection: gtk4::SingleSelection,
     cancellable: gio::Cancellable,
@@ -58,8 +56,8 @@ struct Picker {
     files: RefCell<Option<Vec<CString>>>, // relative paths (recent: absolute), None while loading
     truncated: Cell<bool>,
     query: RefCell<CString>,
-    recent_mode: Cell<bool>,                       // Alt+R: recent folders and files
-    folders: RefCell<Option<HashSet<Vec<u8>>>>,    // recent mode: the entries that are folders
+    recent_mode: Cell<bool>,                               // Alt+R: recent folders and files
+    folders: RefCell<Option<HashSet<Vec<u8>>>>,            // recent mode: the entries that are folders
     recent_rank: RefCell<Option<HashMap<Vec<u8>, c_int>>>, // project mode: relative path -> 1 + rank in the recent files
 }
 
@@ -305,7 +303,9 @@ fn choose(p: &Picker, edit: bool) {
     let Some(rel) = shown_file(p, pos) else { return };
     let root = p.root.borrow().clone();
     let path = match root {
-        Some(root) if !crate::glib::path_is_absolute(rel.as_bytes()) => crate::glib::build_filename(&root, rel.as_bytes()),
+        Some(root) if !crate::glib::path_is_absolute(rel.as_bytes()) => {
+            crate::glib::build_filename(&root, rel.as_bytes())
+        }
         _ => rel.as_bytes().to_vec(),
     };
     let app = p.app;
@@ -455,32 +455,48 @@ fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
         recent_rank: RefCell::new(None),
     });
     let weak: Weak<Picker> = Rc::downgrade(&p);
-    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        let Some(p) = weak.upgrade() else { return };
-        p.query.replace(cs(entry.text().as_bytes()));
-        refilter(&p);
-    }));
+    entry.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            let Some(p) = weak.upgrade() else { return };
+            p.query.replace(cs(entry.text().as_bytes()));
+            refilter(&p);
+        }
+    ));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
-    }));
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
+        }
+    ));
     entry.add_controller(keys);
     factory.connect_setup(|_, item| {
         if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
             on_setup(item);
         }
     });
-    factory.connect_bind(glib::clone!(#[strong] weak, move |_, item| {
-        if let (Some(p), Some(item)) = (weak.upgrade(), item.downcast_ref::<gtk4::ListItem>()) {
-            on_bind(&p, item);
+    factory.connect_bind(glib::clone!(
+        #[strong]
+        weak,
+        move |_, item| {
+            if let (Some(p), Some(item)) = (weak.upgrade(), item.downcast_ref::<gtk4::ListItem>()) {
+                on_bind(&p, item);
+            }
         }
-    }));
-    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-        let Some(p) = weak.upgrade() else { return };
-        p.selection.set_selected(position);
-        choose(&p, false);
-    }));
+    ));
+    list.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, position| {
+            let Some(p) = weak.upgrade() else { return };
+            p.selection.set_selected(position);
+            choose(&p, false);
+        }
+    ));
     update_note(&p, 0);
 
     // The dialog owns the picker: its handler goes with it
@@ -530,7 +546,11 @@ pub fn quick_open_show_recent(app: App) {
     if app_window(app).is_none_or(|w| is_open(&w)) {
         return;
     }
-    let p = picker_new(app, crate::gettext::tr_static_cstr("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
+    let p = picker_new(
+        app,
+        crate::gettext::tr_static_cstr("Recent Folders and Files"),
+        tr_cstr("Type part of a folder or file name"),
+    );
     p.recent_mode.set(true);
     let mut folders = HashSet::new();
     let mut files = Vec::new();

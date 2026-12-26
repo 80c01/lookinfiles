@@ -7,23 +7,23 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use crate::code::code_nav::CodeNavMessageFunc;
-use crate::git::git_tab::git_tab_page;
-use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view};
-use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movable};
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
+use crate::code::code_nav::CodeNavMessageFunc;
+use crate::core::app_types::Tab;
+use crate::editor::editor::editor_goto;
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view};
+use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movable};
+use crate::editor::editor_tab_menu::editor_page_show_context_menu;
+use crate::git::git_tab::git_tab_page;
+use crate::gtk_glue::{rust_data, set_rust_data};
 
 use crate::core::app_types::{App, VirtualLayout};
+use crate::gettext::tr_static_cstr;
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
-use crate::gettext::tr_static_cstr;
 use crate::theme::palette::{palette_color, PAL_ERROR, PAL_FG_MUTED, PAL_FG_SUBTLE, PAL_LINK, PAL_WARNING};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
@@ -55,9 +55,9 @@ struct Prob {
     message: String,        // single-line diagnostic text
     source: Option<String>, // e.g. "clang"
     severity: c_int,
-    line: c_int,            // 0-based
-    column: c_int,          // byte index
-    count: c_uint,          // header item count
+    line: c_int,   // 0-based
+    column: c_int, // byte index
+    count: c_uint, // header item count
 }
 
 /// The row of an item of the store
@@ -170,7 +170,9 @@ impl ProblemsPage {
             return true;
         }
         let has = |text: &[u8]| g::utf8_strdown(text).windows(needle.len()).any(|w| w == &needle[..]);
-        has(e.diag.message.to_bytes()) || has(e.path.to_bytes()) || e.diag.source.as_ref().is_some_and(|s| has(s.to_bytes()))
+        has(e.diag.message.to_bytes())
+            || has(e.path.to_bytes())
+            || e.diag.source.as_ref().is_some_and(|s| has(s.to_bytes()))
     }
 }
 
@@ -221,8 +223,11 @@ fn in_workspace(base: Option<&[u8]>, open: &HashSet<Vec<u8>>, path: &[u8]) -> bo
 /// `<span foreground="colour of role">text</span>`, text escaped
 fn span(role: usize, text: &str, bold: bool) -> String {
     let (b, nb) = if bold { ("<b>", "</b>") } else { ("", "") };
-    format!("<span foreground=\"{}\">{b}{}{nb}</span>", glib::markup_escape_text(&palette_color(role as c_int).to_string_lossy()),
-            glib::markup_escape_text(text))
+    format!(
+        "<span foreground=\"{}\">{b}{}{nb}</span>",
+        glib::markup_escape_text(&palette_color(role as c_int).to_string_lossy()),
+        glib::markup_escape_text(text)
+    )
 }
 
 /// "%u error" and the like
@@ -235,8 +240,8 @@ fn populate(pp: &ProblemsPage) {
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
     let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
-    let base = base_dir.as_deref().filter(|b| g::path_from_bytes(b).has_root())
-        .map(|b| g::canonicalize_filename(b, None));
+    let base =
+        base_dir.as_deref().filter(|b| g::path_from_bytes(b).has_root()).map(|b| g::canonicalize_filename(b, None));
     pp.base_dir.replace(base_dir.clone());
 
     for e in &all {
@@ -262,16 +267,24 @@ fn populate(pp: &ProblemsPage) {
     for (i, &e) in kept.iter().enumerate() {
         if cur_path != Some(&e.path) {
             let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as c_uint;
-            rows.push(glib::BoxedAnyObject::new(Prob { header: true, path: e.path.clone(),
-                                                       shown: rel_path_for(base_dir.as_deref(), e.path.to_bytes()),
-                                                       count, ..Default::default() }));
+            rows.push(glib::BoxedAnyObject::new(Prob {
+                header: true,
+                path: e.path.clone(),
+                shown: rel_path_for(base_dir.as_deref(), e.path.to_bytes()),
+                count,
+                ..Default::default()
+            }));
             cur_path = Some(&e.path);
         }
-        rows.push(glib::BoxedAnyObject::new(Prob { path: e.path.clone(),
-                                                   message: one_line_message(e.diag.message.to_bytes()),
-                                                   source: e.diag.source.as_ref().map(|s| s.to_string_lossy().into_owned()),
-                                                   severity: e.diag.severity, line: e.diag.line, column: e.diag.column,
-                                                   ..Default::default() }));
+        rows.push(glib::BoxedAnyObject::new(Prob {
+            path: e.path.clone(),
+            message: one_line_message(e.diag.message.to_bytes()),
+            source: e.diag.source.as_ref().map(|s| s.to_string_lossy().into_owned()),
+            severity: e.diag.severity,
+            line: e.diag.line,
+            column: e.diag.column,
+            ..Default::default()
+        }));
     }
     for row in &rows {
         pp.store.append(row);
@@ -321,7 +334,9 @@ fn factory() -> gtk4::SignalListItemFactory {
     factory.connect_bind(|_, item| {
         let item = item.downcast_ref::<gtk4::ListItem>().expect("a list item");
         let (Some(obj), Some(bx)) = (item.item(), item.child()) else { return };
-        let (Some(icon), Some(label)) = (bx.first_child(), bx.last_child().and_downcast::<gtk4::Label>()) else { return };
+        let (Some(icon), Some(label)) = (bx.first_child(), bx.last_child().and_downcast::<gtk4::Label>()) else {
+            return;
+        };
         let it = prob_of(&obj);
         let esc = |s: &str| glib::markup_escape_text(s);
         let m = if it.header {
@@ -331,15 +346,23 @@ fn factory() -> gtk4::SignalListItemFactory {
             if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
                 file_type_image_update(image, &it.shown, false);
             }
-            format!("<b>{}</b>  {}", esc(&it.shown.to_string_lossy()), span(PAL_FG_SUBTLE, &format!("({})", it.count), false))
+            format!(
+                "<b>{}</b>  {}",
+                esc(&it.shown.to_string_lossy()),
+                span(PAL_FG_SUBTLE, &format!("({})", it.count), false)
+            )
         } else {
             bx.set_margin_start(22);
             bx.set_margin_end(6);
             icon.set_visible(false);
             let (tag, role) = sev_tag(it.severity);
             let src = it.source.as_deref().filter(|s| !s.is_empty()).map_or(String::new(), |s| format!(" [{s}]"));
-            format!("{}  {}  {}", span(role, &tag, true), esc(&it.message),
-                    span(PAL_FG_SUBTLE, &format!("{src} ({}:{})", it.line + 1, it.column + 1), false))
+            format!(
+                "{}  {}  {}",
+                span(role, &tag, true),
+                esc(&it.message),
+                span(PAL_FG_SUBTLE, &format!("{src} ({}:{})", it.line + 1, it.column + 1), false)
+            )
         };
         label.set_markup(&m);
     });
@@ -354,7 +377,8 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css_str(c".code-problems { background-color: @bg_view; }
+    theme_add_css_str(
+        c".code-problems { background-color: @bg_view; }
 .code-problems listview { background-color: @bg_view; }
 .code-problems-bar {
   background-color: @bg_bar;
@@ -364,7 +388,8 @@ fn ensure_css() {
 .code-problems-bar label {
   font-size: @size_bar;
 }
-");
+",
+    );
 }
 
 /// Put the page in app->notebook, after the Git, References and Search
@@ -387,14 +412,18 @@ fn filter_button(weak: &Weak<ProblemsPage>, bar: &gtk4::Box, label: &str) -> gtk
     let b = gtk4::ToggleButton::with_label(label);
     b.set_active(true);
     b.add_css_class("flat");
-    b.connect_toggled(glib::clone!(#[strong] weak, move |_| {
-        if let Some(p) = weak.upgrade() {
-            p.show_errors.set(p.btn_err.is_active());
-            p.show_warnings.set(p.btn_warn.is_active());
-            p.show_info.set(p.btn_info.is_active());
-            populate(&p);
+    b.connect_toggled(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.show_errors.set(p.btn_err.is_active());
+                p.show_warnings.set(p.btn_warn.is_active());
+                p.show_info.set(p.btn_info.is_active());
+                populate(&p);
+            }
         }
-    }));
+    ));
     bar.append(&b);
     b
 }
@@ -452,35 +481,47 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     let filter_entry = gtk4::SearchEntry::new();
     filter_entry.set_placeholder_text(Some(&tr("Filter…").to_string_lossy()));
     filter_entry.set_width_chars(14);
-    filter_entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        if let Some(p) = weak.upgrade() {
-            p.needle.replace(g::utf8_strdown(entry.text().as_bytes()));
-            populate(&p);
+    filter_entry.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            if let Some(p) = weak.upgrade() {
+                p.needle.replace(g::utf8_strdown(entry.text().as_bytes()));
+                populate(&p);
+            }
         }
-    }));
+    ));
     bar.append(&filter_entry);
 
     let close = icon_button(c"window-close", Some(tr_static_cstr("Close Problems")));
-    close.connect_clicked(glib::clone!(#[strong] page_weak, move |_| {
-        if let Some(p) = page_weak.upgrade() {
-            close_page(&p);
+    close.connect_clicked(glib::clone!(
+        #[strong]
+        page_weak,
+        move |_| {
+            if let Some(p) = page_weak.upgrade() {
+                close_page(&p);
+            }
         }
-    }));
+    ));
     bar.append(&close);
     page.append(&bar);
 
-    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-        let Some(p) = weak.upgrade() else { return };
-        let Some(obj) = p.store.item(position) else { return };
-        let (path, line, column) = {
-            let it = prob_of(&obj);
-            if it.header || it.path.is_empty() {
-                return;
-            }
-            (it.path.clone(), it.line, it.column)
-        };
-        editor_goto(p.app, path.to_bytes(), line, column);
-    }));
+    list.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, position| {
+            let Some(p) = weak.upgrade() else { return };
+            let Some(obj) = p.store.item(position) else { return };
+            let (path, line, column) = {
+                let it = prob_of(&obj);
+                if it.header || it.path.is_empty() {
+                    return;
+                }
+                (it.path.clone(), it.line, it.column)
+            };
+            editor_goto(p.app, path.to_bytes(), line, column);
+        }
+    ));
     focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
@@ -591,7 +632,10 @@ pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The Problems tab of ws dropped with it
 pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    {
         if let Some(page) = detach_page(app) {
             remove_page(app, &page); // still in the editor panel shown
         }
@@ -602,8 +646,7 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 /// Close the Problems tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
 pub fn code_problems_close_shown(app: App) -> Gboolean {
-    let (Some(nb), Some(w)) = (app.notebook.get().and_downcast::<gtk4::Notebook>(), app.problems_page.get())
-    else {
+    let (Some(nb), Some(w)) = (app.notebook.get().and_downcast::<gtk4::Notebook>(), app.problems_page.get()) else {
         return FALSE;
     };
     let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));

@@ -10,8 +10,9 @@
 
 use crate::support::app::{app_new, notebook, notice, spin, viewer_box};
 use crate::support::display::no_display;
-use crate::support::gui::{all, child, click, controllers, find, first, label_text, last, release, sensitive, tooltip,
-                          visible, window};
+use crate::support::gui::{
+    all, child, click, controllers, find, first, label_text, last, release, sensitive, tooltip, visible, window,
+};
 use crate::support::{poll, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, DropDown, Label, ListView, Notebook, SingleSelection, StringObject, Widget, Window};
@@ -88,7 +89,11 @@ fn fini() {
         if let Some(p) = OLD_PATH.with(|p| p.borrow_mut().take()) {
             setenv("PATH", &p);
         }
-        let ok = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", d.display())).status().is_ok_and(|s| s.success());
+        let ok = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("rm -rf '{}'", d.display()))
+            .status()
+            .is_ok_and(|s| s.success());
         if !ok {
             eprintln!("{} not removed", d.display());
         }
@@ -128,7 +133,10 @@ fn wait_checked(app: App) {
 
 /// The widgets of w shown, w first
 fn shown(w: &Widget) -> Vec<Widget> {
-    all(w).into_iter().filter(|c| std::iter::successors(Some(c.clone()), |p| p.parent().filter(|p| p != w)).all(visible)).collect()
+    all(w)
+        .into_iter()
+        .filter(|c| std::iter::successors(Some(c.clone()), |p| p.parent().filter(|p| p != w)).all(visible))
+        .collect()
 }
 
 /// The shown labels of the list, '|' between them
@@ -140,7 +148,10 @@ fn list_text(app: App) -> String {
 /// The shown button of the list whose label starts with prefix
 fn list_button(app: App, prefix: &str) -> Option<Button> {
     let shown = shown(main_list(app).upcast_ref());
-    shown.into_iter().filter_map(|w| w.downcast::<Button>().ok()).find(|b| b.label().is_some_and(|l| l.starts_with(prefix)))
+    shown
+        .into_iter()
+        .filter_map(|w| w.downcast::<Button>().ok())
+        .find(|b| b.label().is_some_and(|l| l.starts_with(prefix)))
 }
 
 struct World {
@@ -212,7 +223,7 @@ fn local() {
     assert!(is_open(app));
     assert!(visible(app.viewer_box.get().unwrap()));
     assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
-    // After the References and Help pages
+                                        // After the References and Help pages
     assert_eq!(nb.page_num(&page_of(app)), Some(3));
     assert_eq!(nb.current_page(), Some(3));
     assert_eq!(info_text(app), "Checking…");

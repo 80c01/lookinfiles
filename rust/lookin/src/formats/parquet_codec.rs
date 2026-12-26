@@ -18,7 +18,12 @@ const ZSTD: c_int = 6;
 const LZ4_RAW: c_int = 7;
 #[cfg(have_zstd)]
 extern "C" {
-    fn ZSTD_decompress(dst: *mut std::ffi::c_void, dst_capacity: usize, src: *const std::ffi::c_void, src_size: usize) -> usize;
+    fn ZSTD_decompress(
+        dst: *mut std::ffi::c_void,
+        dst_capacity: usize,
+        src: *const std::ffi::c_void,
+        src_size: usize,
+    ) -> usize;
     fn ZSTD_isError(code: usize) -> std::ffi::c_uint;
 }
 
@@ -200,7 +205,9 @@ fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
     loop {
         let full = out_pos == out.len();
         let buf: &mut [u8] = if full { &mut spare[..] } else { &mut out[out_pos..] };
-        let Ok((res, read, written)) = conv.convert(&input[in_pos..], buf, ConverterFlags::INPUT_AT_END) else { return false };
+        let Ok((res, read, written)) = conv.convert(&input[in_pos..], buf, ConverterFlags::INPUT_AT_END) else {
+            return false;
+        };
         in_pos += read;
         if full && written > 0 {
             return false;
@@ -261,8 +268,11 @@ pub fn parquet_decompress(codec: c_int, input: &[u8], out: &mut [u8]) -> Result<
 
 /// "%s compression is not supported"
 pub(crate) fn unsupported(codec: c_int) -> gtk4::glib::Error {
-    // TRANSLATORS: %s is a compression codec, e.g. "BROTLI"
-    io_error(IOErrorEnum::NotSupported, &glib::printf_s(&tr("%s compression is not supported"), parquet_codec_name(codec).to_bytes()))
+    io_error(
+        IOErrorEnum::NotSupported,
+        // TRANSLATORS: %s is a compression codec, e.g. "BROTLI"
+        &glib::printf_s(&tr("%s compression is not supported"), parquet_codec_name(codec).to_bytes()),
+    )
 }
 
 /// "corrupt %s data"

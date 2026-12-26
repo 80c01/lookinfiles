@@ -158,7 +158,11 @@ fn local() {
 
 /// The remote line run by a local sh with " --list" after it
 fn run_remote_with(script: &str, dir: Option<&Path>, chosen: Option<&str>, env: Option<&[String]>) -> String {
-    let line = text(ip::remote_command(script.as_bytes(), dir.map_or(&b""[..], |d| ps(d).as_bytes()), chosen.map(str::as_bytes)));
+    let line = text(ip::remote_command(
+        script.as_bytes(),
+        dir.map_or(&b""[..], |d| ps(d).as_bytes()),
+        chosen.map(str::as_bytes),
+    ));
     let mut cmd = std::process::Command::new("/bin/sh");
     cmd.arg("-c").arg(format!("{line} --list"));
     if let Some(env) = env {
@@ -207,7 +211,8 @@ fn remote_command() {
     // ~/ is the home folder of the machine
     write_file(&t.sub.join("py"), "#!/bin/sh\necho \"other:$VIRTUAL_ENV:$1\"\n", 0o755);
     assert_eq!(run_remote_with("S", Some(&t.sub), Some("~/py"), Some(&env)), "other::-c\n");
-    assert!(run_remote_with("S", Some(&t.sub), Some("/missing/python"), Some(&env)).contains("\"code\": \"no-python\", \"message\": \"/missing/python not found\""));
+    assert!(run_remote_with("S", Some(&t.sub), Some("/missing/python"), Some(&env))
+        .contains("\"code\": \"no-python\", \"message\": \"/missing/python not found\""));
 }
 
 fn venv_of(python: &str) -> Option<String> {
@@ -260,7 +265,10 @@ fn make_program(path: &Path) {
 }
 
 fn found_in(dir: &Path, home: Option<&Path>, path: Option<&str>) -> Vec<String> {
-    ip::found(Some(ps(dir).as_bytes()), home.map(|h| ps(h).as_bytes()), path.map(str::as_bytes)).into_iter().map(text).collect()
+    ip::found(Some(ps(dir).as_bytes()), home.map(|h| ps(h).as_bytes()), path.map(str::as_bytes))
+        .into_iter()
+        .map(text)
+        .collect()
 }
 
 fn found() {

@@ -3,20 +3,22 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
-    opt_text, shape_text, text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE,
-    SLIDE_GEOM_PATH, SLIDE_NO_COLOR, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
+    opt_text, shape_text, text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER,
+    SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_GEOM_PATH, SLIDE_NO_COLOR, SLIDE_PATH_CLOSE, SLIDE_PATH_CURVE,
 };
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
 use gtk4::prelude::FileExt;
 use lookin::office::odp_geometry::{
-    odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox, OdpEnhanced, SlidePathStep as GeoStep,
+    odp_geometry_enhanced, odp_geometry_formula, odp_geometry_points, odp_geometry_svg_path, odp_geometry_viewbox,
+    OdpEnhanced, SlidePathStep as GeoStep,
 };
 use lookin::office::odp_reader::{odp_file_preview, odp_read_deck};
 use lookin::office::odp_styles::{
-    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get, odp_cascade_get_either,
-    odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label, odp_node_parse_text, odp_node_text, odp_percent, odp_styles_font,
-    odp_styles_list, odp_styles_page_margins, odp_styles_page_size, odp_styles_style_list, odp_styles_template_part, OdpCascade, OdpGradient, OdpList,
+    odp_cascade_add, odp_cascade_add_default, odp_cascade_append, odp_cascade_font_size, odp_cascade_get,
+    odp_cascade_get_either, odp_cascade_get_explicit, odp_color, odp_first_family, odp_length, odp_list_label,
+    odp_node_parse_text, odp_node_text, odp_percent, odp_styles_font, odp_styles_list, odp_styles_page_margins,
+    odp_styles_page_size, odp_styles_style_list, odp_styles_template_part, OdpCascade, OdpGradient, OdpList,
     OdpListLevel, OdpNode, OdpStyles,
 };
 use lookin::office::slide_render::slide_render_png;
@@ -67,10 +69,10 @@ macro_rules! ns {
 
 /// A 1x1 PNG
 const PNG: [u8; 70] = [
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-    0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf,
-    0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
-    0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d,
+    0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
 const STYLES: &str = concat!(
@@ -775,7 +777,14 @@ struct Enhanced {
     height: f64,
 }
 
-fn enhanced_of(path: Option<&str>, modifiers: Option<&str>, eq: &[(&str, &str)], box_: [f64; 4], width: f64, height: f64) -> Enhanced {
+fn enhanced_of(
+    path: Option<&str>,
+    modifiers: Option<&str>,
+    eq: &[(&str, &str)],
+    box_: [f64; 4],
+    width: f64,
+    height: f64,
+) -> Enhanced {
     Enhanced {
         path: path.map(str::to_owned),
         modifiers: modifiers.map(str::to_owned),
@@ -881,7 +890,8 @@ fn enhanced() {
     drop(steps);
 
     // A full ellipse: four quarter curves back to the start
-    let e = enhanced_of(Some("U 10800 10800 10800 10800 0 360 Z N"), None, &[], [0.0, 0.0, 21600.0, 21600.0], 72.0, 72.0);
+    let e =
+        enhanced_of(Some("U 10800 10800 10800 10800 0 360 Z N"), None, &[], [0.0, 0.0, 21600.0, 21600.0], 72.0, 72.0);
     let steps = e.steps();
     assert_eq!(steps.len(), 6);
     near(steps.all()[0].x[0], 21600.0, 1e-6);
@@ -890,7 +900,8 @@ fn enhanced() {
     drop(steps);
 
     // Arcs and quadrants
-    let a = enhanced_of(Some("M 0 10 X 10 0 Y 20 10 W 0 0 20 20 20 10 0 10"), None, &[], [0.0, 0.0, 20.0, 20.0], 1.0, 1.0);
+    let a =
+        enhanced_of(Some("M 0 10 X 10 0 Y 20 10 W 0 0 20 20 20 10 0 10"), None, &[], [0.0, 0.0, 20.0, 20.0], 1.0, 1.0);
     let steps = a.steps();
     // X leaves horizontally and arrives vertically
     assert_eq!(steps.all()[1].y[0], 10.0);
@@ -1055,7 +1066,9 @@ fn deck() {
 }
 
 fn preview() {
-    let (d, n) = odp_file_preview(b"tests/fixtures/preview/roadmap.odp", b"roadmap.odp", Some(b"3 kB"), 1.0, ODP_MAX_DRAWN).unwrap();
+    let (d, n) =
+        odp_file_preview(b"tests/fixtures/preview/roadmap.odp", b"roadmap.odp", Some(b"3 kB"), 1.0, ODP_MAX_DRAWN)
+            .unwrap();
     let doc = Doc::from(d);
     assert_eq!(n, 2);
     assert!(doc.text().starts_with("roadmap.odp\nOpenDocument presentation · 2 slides · 3 kB"));
@@ -1067,7 +1080,14 @@ fn errors() {
     let mut error: Option<glib::Error> = None;
     assert!(read_deck("tests/fixtures/preview/sample.zip", &mut error).0.is_none());
     clear_error(&mut error);
-    let path = write_odp(concat!("<office:document-content ", ns!(), "><office:body><office:text/></office:body></office:document-content>"), None);
+    let path = write_odp(
+        concat!(
+            "<office:document-content ",
+            ns!(),
+            "><office:body><office:text/></office:body></office:document-content>"
+        ),
+        None,
+    );
     assert!(read_deck(path.0.to_str().unwrap(), &mut error).0.is_none());
     clear_error(&mut error);
     drop(path);

@@ -1,8 +1,10 @@
 //! preview_doc (styled preview documents, tables).
 
 use crate::support::Suite;
-use lookin::preview::preview_doc::{self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage,
-                                   PreviewParagraph, PreviewSpan};
+use lookin::preview::preview_doc::{
+    self as pd, DocTable, OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewImage, PreviewParagraph,
+    PreviewSpan,
+};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -80,7 +82,11 @@ impl Doc {
     }
     /// len bytes of text (len < 0: up to a NUL byte)
     fn append_len(&mut self, text: &[u8], len: isize) {
-        let text = if len < 0 { &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())] } else { &text[..len as usize] };
+        let text = if len < 0 {
+            &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())]
+        } else {
+            &text[..len as usize]
+        };
         self.0.writer().append(text);
     }
     /// Text of the characters [start, end) of the document

@@ -3,8 +3,8 @@
 //! keys left to others and Ctrl+W. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::gui::key_to;
 use crate::support::game_tab::{closed, on_close, render, set_closed, spin};
+use crate::support::gui::key_to;
 use crate::support::{setenv, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;

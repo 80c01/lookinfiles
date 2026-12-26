@@ -5,15 +5,15 @@
 //! (Ctrl+Q, unknown keys) and Ctrl+W closing the tab. Needs a display:
 //! skipped without one.
 
-use crate::support::gui::{click, controller, first, key_to, last, next, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::game_tab::{button_label, closed, label, markup, on_close, render, set_closed, spin};
+use crate::support::gui::{click, controller, first, key_to, last, next, window};
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::app_types::App;
 use lookin::games::game_chess::game_chess_create_tab;
 use std::ffi::{c_int, c_uint};
 

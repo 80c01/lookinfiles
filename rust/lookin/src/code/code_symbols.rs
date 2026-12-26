@@ -6,13 +6,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
+use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
 use crate::gettext::{ctr, ntr, tr};
@@ -27,7 +27,6 @@ use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
-
 
 const RESPONSE_GO: c_int = 1;
 /// CODE_SYM_N_KINDS
@@ -49,7 +48,7 @@ struct Item {
     detail: Option<String>, // signature / type / container
     kind: String,           // "function", "heading"...
     kind_id: c_int,
-    heading: bool,          // Markdown heading: not a kind of the drop-down
+    heading: bool, // Markdown heading: not a kind of the drop-down
     line: c_int,
     column: c_int,
 }
@@ -193,9 +192,15 @@ fn factory() -> gtk4::SignalListItemFactory {
         let it = item_of(&obj);
         let esc = |s: &str| glib::markup_escape_text(s);
         let color = palette_color(PAL_FG_SUBTLE as c_int);
-        let markup = format!("<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}</span>", esc(&it.name),
-                             esc(&color.to_string_lossy()), esc(&it.kind), if it.detail.is_some() { " · " } else { "" },
-                             esc(it.detail.as_deref().unwrap_or_default()), it.line + 1);
+        let markup = format!(
+            "<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}</span>",
+            esc(&it.name),
+            esc(&color.to_string_lossy()),
+            esc(&it.kind),
+            if it.detail.is_some() { " · " } else { "" },
+            esc(it.detail.as_deref().unwrap_or_default()),
+            it.line + 1
+        );
         if let Some(label) = item.child().and_downcast::<gtk4::Label>() {
             label.set_markup(&markup);
         }
@@ -234,19 +239,35 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     let p = Rc::new_cyclic(|weak: &Weak<Picker>| {
         let kinds = has_kinds.then(|| {
             let weak = weak.clone();
-            code_kind_drop_new(Some(last_kind_row()), Some(Box::new(move || {
-                if let Some(p) = weak.upgrade() {
-                    p.refilter();
-                }
-            })))
+            code_kind_drop_new(
+                Some(last_kind_row()),
+                Some(Box::new(move || {
+                    if let Some(p) = weak.upgrade() {
+                        p.refilter();
+                    }
+                })),
+            )
         });
-        let filter = gtk4::CustomFilter::new(glib::clone!(#[strong] weak, move |obj| {
-            weak.upgrade().is_none_or(|p| p.keeps(&item_of(obj)))
-        }));
+        let filter = gtk4::CustomFilter::new(glib::clone!(
+            #[strong]
+            weak,
+            move |obj| weak.upgrade().is_none_or(|p| p.keeps(&item_of(obj)))
+        ));
         let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk4::SingleSelection::new(Some(filtered.clone()));
         let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-        Picker { app, tab: Rc::downgrade(tab), dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
+        Picker {
+            app,
+            tab: Rc::downgrade(tab),
+            dialog: dialog.downgrade(),
+            list,
+            store: store.clone(),
+            kinds,
+            filter,
+            filtered,
+            selection,
+            needle: RefCell::default(),
+        }
     });
     if let Some(kinds) = &p.kinds {
         row.append(kinds.widget());
@@ -254,27 +275,43 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     area.append(&row);
 
     let weak = Rc::downgrade(&p);
-    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        let Some(p) = weak.upgrade() else { return };
-        p.needle.replace(utf8_strdown(entry.text().as_bytes()));
-        p.update_counts();
-        p.refilter();
-    }));
-    entry.connect_activate(glib::clone!(#[strong] weak, move |_| {
-        if let Some(p) = weak.upgrade() {
-            p.go_to_selected();
+    entry.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            let Some(p) = weak.upgrade() else { return };
+            p.needle.replace(utf8_strdown(entry.text().as_bytes()));
+            p.update_counts();
+            p.refilter();
         }
-    }));
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
-    }));
+    ));
+    entry.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.go_to_selected();
+            }
+        }
+    ));
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
+        }
+    ));
     entry.add_controller(keys);
-    p.list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
-        if let Some(p) = weak.upgrade() {
-            p.selection.set_selected(position);
-            p.go_to_selected();
+    p.list.connect_activate(glib::clone!(
+        #[strong]
+        weak,
+        move |_, position| {
+            if let Some(p) = weak.upgrade() {
+                p.selection.set_selected(position);
+                p.go_to_selected();
+            }
         }
-    }));
+    ));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_size_request(-1, 320);
@@ -314,28 +351,33 @@ fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     p.selection.set_selected(best);
 
     // The dialog owns the picker
-    dialog.connect_response(glib::clone!(#[strong] p, move |dialog, response| {
-        if response == RESPONSE_GO {
-            p.go_to_selected();
-        } else {
-            dialog.destroy();
+    dialog.connect_response(glib::clone!(
+        #[strong]
+        p,
+        move |dialog, response| {
+            if response == RESPONSE_GO {
+                p.go_to_selected();
+            } else {
+                dialog.destroy();
+            }
         }
-    }));
+    ));
     dialog.present();
     entry.grab_focus();
     p.list.scroll_to(best, gtk4::ListScrollFlags::NONE, None);
 }
 
 /// The outline collected: the picker, or a message when there is none
-fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr,
-                     message: CodeNavMessageFunc) {
+fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr, message: CodeNavMessageFunc) {
     if app_window(app).is_some_and(|w| is_open(&w)) {
         return;
     }
     if entries.is_empty() {
         if let Some(message) = message {
-            let scanned = code_nav_is_code(tab) && !code_scan_supported(code_lang_from_name(&tab_path(tab).unwrap_or_default()));
-            let text = if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
+            let scanned =
+                code_nav_is_code(tab) && !code_scan_supported(code_lang_from_name(&tab_path(tab).unwrap_or_default()));
+            let text =
+                if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
             message(tab, &text);
         }
         return;
@@ -359,7 +401,11 @@ fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr,
         store.append(&glib::BoxedAnyObject::new(Item {
             name: e.name.clone(),
             detail: detail.filter(|d| !d.is_empty()).map(|d| String::from_utf8_lossy(&d).into_owned()),
-            kind: if heading_row { heading.clone() } else { code_symbol_kind_name(e.kind).to_string_lossy().into_owned() },
+            kind: if heading_row {
+                heading.clone()
+            } else {
+                code_symbol_kind_name(e.kind).to_string_lossy().into_owned()
+            },
             kind_id: e.kind,
             heading: heading_row,
             line: e.line,
@@ -381,9 +427,14 @@ pub fn code_symbols_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     }
     // The outline answers while app and tab live
     let weak = Rc::downgrade(tab);
-    code_outline_collect(app, tab, None, Box::new(move |entries, source| {
-        if let Some(tab) = weak.upgrade() {
-            on_outline(app, &tab, entries, source, message);
-        }
-    }));
+    code_outline_collect(
+        app,
+        tab,
+        None,
+        Box::new(move |entries, source| {
+            if let Some(tab) = weak.upgrade() {
+                on_outline(app, &tab, entries, source, message);
+            }
+        }),
+    );
 }

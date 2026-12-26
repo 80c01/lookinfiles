@@ -59,6 +59,11 @@ functions on raw pointers, GLib memory); new code may be idiomatic Rust.
 
 ## Lints and checks
 
+- `make fmt` formats the code with rustfmt (`rust/rustfmt.toml`: 120 columns);
+  `make check` fails on code it would change. A `// TRANSLATORS:` comment
+  stays on the line just above its string, or xgettext does not see it.
+  `git config blame.ignoreRevsFile .git-blame-ignore-revs` keeps the commits
+  that only format out of `git blame`.
 - `make check` runs `make clippy`: every default lint of clippy is an error,
   except the few listed in `rust/Cargo.toml` (`[workspace.lints.clippy]`),
   each with its reason. Fix the code rather than add an `#[allow]`; one that

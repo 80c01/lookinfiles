@@ -3,8 +3,8 @@
 //! following, and undo of the last one. On a remote machine (vfs.rs) they go
 //! over SFTP.
 
-use crate::core::app_paths::app_is_note;
 use crate::core::app_events::notice;
+use crate::core::app_paths::app_is_note;
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;

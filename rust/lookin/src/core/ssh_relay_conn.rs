@@ -84,7 +84,14 @@ pub(super) fn accept(server: &Rc<Server>, sock: &gio::SocketConnection) {
     let id = server.next_id.replace(server.next_id.get() + 1);
     let timeout = server.events.timer(HANDSHAKE_LIMIT, false, move || Event::HandshakeTimeout(id));
     let st = State { timeout: Some(timeout), ..State::default() };
-    let conn = Rc::new(Conn { id, server: Rc::clone(server), sock: sock.clone(), input, cancel: gio::Cancellable::new(), st: RefCell::new(st) });
+    let conn = Rc::new(Conn {
+        id,
+        server: Rc::clone(server),
+        sock: sock.clone(),
+        input,
+        cancel: gio::Cancellable::new(),
+        st: RefCell::new(st),
+    });
     server.live.set(server.live.get() + 1);
     server.conns.borrow_mut().insert(id, Rc::clone(&conn));
     conn.read_line();
@@ -390,7 +397,8 @@ impl Conn {
             b'W' => {
                 if let ([r1, r0, c1, c0], true) = (&body[..], tty) {
                     let (rows, cols) = (u16::from_be_bytes([*r1, *r0]), u16::from_be_bytes([*c1, *c0]));
-                    ch.resize_pty(PtySize { cols: cols.into(), rows: rows.into() }); // 0: nothing
+                    ch.resize_pty(PtySize { cols: cols.into(), rows: rows.into() });
+                    // 0: nothing
                 }
                 self.next_frame();
             }
@@ -558,7 +566,18 @@ mod tests {
     fn sizes() {
         assert_eq!(parse_size(b"24 80"), Some((24, 80)));
         assert_eq!(parse_size(b"0 65535"), Some((0, 65535)));
-        for bad in [&b""[..], b"24", b"24 ", b" 24 80", b"24  80", b"24 80 ", b"+1 2", b"-1 2", b"1 65536", b"1 99999999999999999999"] {
+        for bad in [
+            &b""[..],
+            b"24",
+            b"24 ",
+            b" 24 80",
+            b"24  80",
+            b"24 80 ",
+            b"+1 2",
+            b"-1 2",
+            b"1 65536",
+            b"1 99999999999999999999",
+        ] {
             assert_eq!(parse_size(bad), None);
         }
     }

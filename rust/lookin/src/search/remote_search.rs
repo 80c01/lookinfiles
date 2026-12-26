@@ -20,7 +20,8 @@ pub use crate::search::text_search::TextSearchStats;
 pub type KeepFn<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
 
 /// Folders left out of a listing outside git (as code_index.c)
-const SKIPPED: [&str; 9] = ["node_modules", "build", "target", "dist", "out", "__pycache__", "venv", "vendor", "_build"];
+const SKIPPED: [&str; 9] =
+    ["node_modules", "build", "target", "dist", "out", "__pycache__", "venv", "vendor", "_build"];
 
 fn list_command(ignored: bool) -> String {
     let mut s = String::from("if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then ");
@@ -80,8 +81,13 @@ fn grep_command(list: Option<&str>, query: &[u8], opts: &TextSearchOptions, max_
     } else {
         "-F"
     };
-    let probe = if opts.regex != 0 && opts.fuzzy == 0 { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
-    let mut cmd = format!("export LC_ALL=C.UTF-8; R=-E; {probe}{source}xargs -0 grep -nHI --null{max} {kind}{} -e ", if opts.match_case != 0 { "" } else { " -i" }).into_bytes();
+    let probe =
+        if opts.regex != 0 && opts.fuzzy == 0 { "printf 'a\\n' | grep -qP a 2>/dev/null && R=-P; " } else { "" };
+    let mut cmd = format!(
+        "export LC_ALL=C.UTF-8; R=-E; {probe}{source}xargs -0 grep -nHI --null{max} {kind}{} -e ",
+        if opts.match_case != 0 { "" } else { " -i" }
+    )
+    .into_bytes();
     cmd.extend_from_slice(&quoted);
     cmd.extend_from_slice(format!(" -- 2>/dev/null | head -c {MAX_OUTPUT}; exit 0").as_bytes());
     cmd
@@ -128,8 +134,14 @@ pub fn remote_search_parse_list(root: &[u8], d: &[u8], mut keep: Option<KeepFn>,
 
 /// The matches in the lines of grep (remote_search_grep_command()), checked
 /// here, in the files keep keeps; sorted by path, line and column
-pub fn remote_search_parse_lines(root: &[u8], d: &[u8], query: &[u8], opts: &TextSearchOptions,
-                                 mut keep: Option<KeepFn>, stats: &mut TextSearchStats) -> Vec<TextMatch> {
+pub fn remote_search_parse_lines(
+    root: &[u8],
+    d: &[u8],
+    query: &[u8],
+    opts: &TextSearchOptions,
+    mut keep: Option<KeepFn>,
+    stats: &mut TextSearchStats,
+) -> Vec<TextMatch> {
     *stats = TextSearchStats::default();
     let mut found = Vec::new();
     let Some(mut tm) = TextMatcher::new(query, opts) else { return found };
@@ -176,7 +188,11 @@ pub fn remote_search_parse_lines(root: &[u8], d: &[u8], query: &[u8], opts: &Tex
 }
 
 /// The output of command run in root, or the error (None: no detail)
-fn exec(root: &[u8], cmd: &[u8], cancel: Option<&gtk4::gio::Cancellable>) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
+fn exec(
+    root: &[u8],
+    cmd: &[u8],
+    cancel: Option<&gtk4::gio::Cancellable>,
+) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
     match vfs_exec_output(root, cmd, cancel) {
         Ok((out, _status)) => Ok(out),
         Err(e) => Err((!e.message().is_empty()).then_some(e)),
@@ -187,9 +203,15 @@ fn exec(root: &[u8], cmd: &[u8], cancel: Option<&gtk4::gio::Cancellable>) -> Res
 /// remote_search_parse_lines() here), and whether its output was cut; the
 /// error when it could not run
 #[allow(clippy::too_many_arguments)]
-pub fn remote_search_files(root: &[u8], query: &[u8], opts: &TextSearchOptions, ignored: bool, keep: Option<KeepFn>,
-                           cancel: Option<&gtk4::gio::Cancellable>, stats: &mut TextSearchStats)
-                           -> Result<(Vec<TextMatch>, bool), Option<gtk4::glib::Error>> {
+pub fn remote_search_files(
+    root: &[u8],
+    query: &[u8],
+    opts: &TextSearchOptions,
+    ignored: bool,
+    keep: Option<KeepFn>,
+    cancel: Option<&gtk4::gio::Cancellable>,
+    stats: &mut TextSearchStats,
+) -> Result<(Vec<TextMatch>, bool), Option<gtk4::glib::Error>> {
     let out = exec(root, &remote_search_grep_command(query, opts, ignored), cancel)?;
     let cut = out.len() >= MAX_OUTPUT;
     Ok((remote_search_parse_lines(root, &out, query, opts, keep, stats), cut))
@@ -197,8 +219,11 @@ pub fn remote_search_files(root: &[u8], query: &[u8], opts: &TextSearchOptions, 
 
 /// The files of root, a remote folder, up to max, and whether there were
 /// more; the error when it could not run
-pub fn remote_search_all_files(root: &[u8], max: c_uint, cancel: Option<&gtk4::gio::Cancellable>)
-                               -> Result<(Vec<Vec<u8>>, bool), Option<gtk4::glib::Error>> {
+pub fn remote_search_all_files(
+    root: &[u8],
+    max: c_uint,
+    cancel: Option<&gtk4::gio::Cancellable>,
+) -> Result<(Vec<Vec<u8>>, bool), Option<gtk4::glib::Error>> {
     let out = exec(root, remote_search_list_command(false).as_bytes(), cancel)?;
     Ok(remote_search_parse_list(root, &out, None, max))
 }

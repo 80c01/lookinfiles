@@ -6,11 +6,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{CANVAS_BLOCK_SHAPE, CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID,
-                                CANVAS_SHAPE_RECT};
-use crate::canvas::canvas_geometry::{CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT,
-                                     CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT, CANVAS_ALIGN_TOP,
-                                     CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V};
+use crate::canvas::canvas_doc::{
+    CANVAS_BLOCK_SHAPE, CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID, CANVAS_SHAPE_RECT,
+};
+use crate::canvas::canvas_geometry::{
+    CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT, CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT,
+    CANVAS_ALIGN_TOP, CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V,
+};
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
 use crate::gettext::{ctr, nc, tr, N_};
 use crate::gtk_glue::adopt;
@@ -44,11 +46,8 @@ const FILLS: [(c_int, &CStr); 3] = [
     (CANVAS_FILL_SOLID, N_(c"Solid Fill")),
 ];
 
-const WIDTHS: [(c_int, &CStr); 3] = [
-    (1, nc("stroke width", c"Thin")),
-    (2, nc("stroke width", c"Bold")),
-    (4, nc("stroke width", c"Extra Bold")),
-];
+const WIDTHS: [(c_int, &CStr); 3] =
+    [(1, nc("stroke width", c"Thin")), (2, nc("stroke width", c"Bold")), (4, nc("stroke width", c"Extra Bold"))];
 
 /// Align and distribute buttons: icon (lookin-<icon>), tooltip
 const ALIGNS: [(c_int, &CStr, &CStr); 6] = [
@@ -102,9 +101,14 @@ pub struct CanvasPropsCallbacks {
 impl Default for CanvasPropsCallbacks {
     /// Callbacks doing nothing
     fn default() -> Self {
-        CanvasPropsCallbacks { on_shape_style: Box::new(|_| {}), on_align: Box::new(|_| {}),
-                               on_order: Box::new(|_| {}), on_lock: Box::new(|| {}), on_group: Box::new(|_| {}),
-                               on_crop: Box::new(|| {}) }
+        CanvasPropsCallbacks {
+            on_shape_style: Box::new(|_| {}),
+            on_align: Box::new(|_| {}),
+            on_order: Box::new(|_| {}),
+            on_lock: Box::new(|| {}),
+            on_group: Box::new(|_| {}),
+            on_crop: Box::new(|| {}),
+        }
     }
 }
 
@@ -315,14 +319,22 @@ impl CanvasProps {
         let fills = choices(&fill_row, FILLS.iter().map(|(f, tip)| (preview_new(Preview::Fill(*f)), gettext(tip))));
         shape_box.append(&fill_row);
         shape_box.append(&section_title(N_(c"Stroke Width")));
-        let widths = choices(&shape_box, WIDTHS.iter().map(|(w, tip)| {
-            (preview_new(Preview::Width(*w)), ctr("stroke width", &tip.to_string_lossy()).to_string_lossy().into_owned())
-        }));
+        let widths = choices(
+            &shape_box,
+            WIDTHS.iter().map(|(w, tip)| {
+                (
+                    preview_new(Preview::Width(*w)),
+                    ctr("stroke width", &tip.to_string_lossy()).to_string_lossy().into_owned(),
+                )
+            }),
+        );
         shape_box.append(&section_title(N_(c"Style")));
-        let styles = choices(&shape_box, [(preview_new(Preview::Style(true)), tr("Hand-Drawn")),
-                                          (preview_new(Preview::Style(false)), tr("Clean"))]
-                                         .into_iter()
-                                         .map(|(w, t)| (w, t.to_string_lossy().into_owned())));
+        let styles = choices(
+            &shape_box,
+            [(preview_new(Preview::Style(true)), tr("Hand-Drawn")), (preview_new(Preview::Style(false)), tr("Clean"))]
+                .into_iter()
+                .map(|(w, t)| (w, t.to_string_lossy().into_owned())),
+        );
         bx.append(&shape_box);
 
         // Selection section: align, layers, lock, group, crop
@@ -377,30 +389,74 @@ impl CanvasProps {
         bx.append(&selection_box);
         bx.set_visible(false);
 
-        let st = Rc::new(State { bx, shape_box, selection_box, align_box, lock, group, ungroup, crop, distributes,
-                                 fill_row, colors, fills, widths, styles, style: Cell::new(CanvasShapeStyle::default()),
-                                 updating: Cell::new(false), cbs });
+        let st = Rc::new(State {
+            bx,
+            shape_box,
+            selection_box,
+            align_box,
+            lock,
+            group,
+            ungroup,
+            crop,
+            distributes,
+            fill_row,
+            colors,
+            fills,
+            widths,
+            styles,
+            style: Cell::new(CanvasShapeStyle::default()),
+            updating: Cell::new(false),
+            cbs,
+        });
         let weak = Rc::downgrade(&st);
-        let lists = [(&st.colors, Choice::Color as fn(usize) -> Choice), (&st.fills, Choice::Fill),
-                     (&st.widths, Choice::Width), (&st.styles, Choice::Style)];
+        let lists = [
+            (&st.colors, Choice::Color as fn(usize) -> Choice),
+            (&st.fills, Choice::Fill),
+            (&st.widths, Choice::Width),
+            (&st.styles, Choice::Style),
+        ];
         for (list, make) in lists {
             for (i, b) in list.iter().enumerate() {
-                b.connect_toggled(glib::clone!(#[strong] weak, move |b| with(&weak, |st| {
-                    if b.is_active() && !st.updating.get() {
-                        on_choice_toggled(st, make(i));
-                    }
-                })));
+                b.connect_toggled(glib::clone!(
+                    #[strong]
+                    weak,
+                    move |b| with(&weak, |st| {
+                        if b.is_active() && !st.updating.get() {
+                            on_choice_toggled(st, make(i));
+                        }
+                    })
+                ));
             }
         }
         for (b, op) in aligns {
-            b.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_align)(op))));
+            b.connect_clicked(glib::clone!(
+                #[strong]
+                weak,
+                move |_| with(&weak, |st| (st.cbs.on_align)(op))
+            ));
         }
         for (b, where_) in orders {
-            b.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_order)(where_))));
+            b.connect_clicked(glib::clone!(
+                #[strong]
+                weak,
+                move |_| with(&weak, |st| (st.cbs.on_order)(where_))
+            ));
         }
-        st.lock.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_lock)())));
-        st.group.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_group)(true))));
-        st.ungroup.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_group)(false))));
+        st.lock.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| (st.cbs.on_lock)())
+        ));
+        st.group.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| (st.cbs.on_group)(true))
+        ));
+        st.ungroup.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| with(&weak, |st| (st.cbs.on_group)(false))
+        ));
         st.crop.connect_clicked(move |_| with(&weak, |st| (st.cbs.on_crop)()));
         CanvasProps(st)
     }

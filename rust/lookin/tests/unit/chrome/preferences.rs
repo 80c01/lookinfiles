@@ -22,7 +22,9 @@ use lookin::core::ssh_session::{ssh_session_transport, SSH_TRANSPORT_LIBSSH};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
-use lookin::widgets::dialog::{window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use lookin::widgets::dialog::{
+    window_overlay_new, AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::path::PathBuf;
@@ -126,7 +128,12 @@ fn setup() {
     app.text_view.set(Some(text.upcast_ref()));
     app.buffer.set(Some(&text.buffer()));
     let bx = gtk4::Box::new(Orientation::Vertical, 0);
-    bx.append(&topbar_new(app, Label::new(Some("ws")).upcast_ref(), Button::new().upcast_ref(), Button::new().upcast_ref()));
+    bx.append(&topbar_new(
+        app,
+        Label::new(Some("ws")).upcast_ref(),
+        Button::new().upcast_ref(),
+        Button::new().upcast_ref(),
+    ));
     bx.append(&text);
     let win = Window::builder().default_width(820).default_height(610).build();
     win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
@@ -182,7 +189,8 @@ fn set_fields(d: &AppDialog) {
 }
 
 fn check_clock_sensitivity(d: &AppDialog) {
-    let shown: CheckButton = by_tip(d, "When hidden, an icon opens the timers while none runs (if the timers are shown)");
+    let shown: CheckButton =
+        by_tip(d, "When hidden, an icon opens the timers while none runs (if the timers are shown)");
     let format: DropDown = by_tip(d, "How the top bar shows the time");
     let timers: CheckButton = by_tip(d, "When off, the top bar shows no timer and a click on the clock does nothing");
     let timer: SpinButton = by_tip(d, "0: no timer. Applying a new duration restarts the timer");

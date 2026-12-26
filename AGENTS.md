@@ -53,6 +53,8 @@ make ui-shots   # full UI scenario under Xvfb, screenshots in build/ui/shots/
 ./lookinfiles   # needs a display ("cannot open display" is expected in the sandbox)
 ```
 
+- **`make fmt`** formats the Rust code: run it before a commit (`make check`
+  verifies the format and runs clippy).
 - **After a modification, only run `make`** and fix every warning and error.
 - **Build with every available CPU**: `make -j"$(nproc)"` (same for any other
   `make` target you run).

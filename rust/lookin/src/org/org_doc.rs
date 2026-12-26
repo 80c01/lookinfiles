@@ -5,7 +5,10 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
-use crate::org::org_time::{org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between, org_timestamp_parse, Now, OrgTimestamp};
+use crate::org::org_time::{
+    org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between,
+    org_timestamp_parse, Now, OrgTimestamp,
+};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::c_int;
 
@@ -410,7 +413,12 @@ fn heading_parse(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<OrgHeading>
         p = skip_spaces(w);
     }
     // Priority cookie
-    if at(p) == b'[' && at(p + 1) == b'#' && at(p + 2).is_ascii_alphanumeric() && at(p + 3) == b']' && (at(p + 4) == b' ' || at(p + 4) == 0) {
+    if at(p) == b'['
+        && at(p + 1) == b'#'
+        && at(p + 2).is_ascii_alphanumeric()
+        && at(p + 3) == b']'
+        && (at(p + 4) == b' ' || at(p + 4) == 0)
+    {
         h.priority = at(p + 2);
         p = skip_spaces(p + 4);
     }
@@ -655,7 +663,8 @@ fn is_drawer_start(line: &[u8]) -> bool {
     if p.first() != Some(&b':') {
         return false;
     }
-    let q = 1 + p[1..].iter().position(|&c| !(c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).unwrap_or(p.len() - 1);
+    let q =
+        1 + p[1..].iter().position(|&c| !(c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).unwrap_or(p.len() - 1);
     if q == 1 || p.get(q) != Some(&b':') || !is_blank(&p[q + 1..]) {
         return false;
     }
@@ -743,7 +752,13 @@ pub fn org_promote(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, subtree: boo
 
 /// Move the subtree at pos past its previous (dir < 0) or next sibling;
 /// *swap: the blocks swapped
-pub fn org_move_subtree(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, swap: &mut OrgSwap, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_move_subtree(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    dir: c_int,
+    swap: &mut OrgSwap,
+    msg: &mut Option<Vec<u8>>,
+) -> bool {
     let h = heading_at(lines, pos.line);
     if h < 0 {
         return false;
@@ -775,7 +790,13 @@ pub fn org_move_subtree(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, swap: &
 
 /// Insert a heading at pos (respect_content: after the subtree; todo:
 /// with the first TODO keyword)
-pub fn org_insert_heading(lines: &mut Lines, pos: &mut OrgPos, cfg: Option<&OrgTodoConfig>, respect_content: bool, todo: bool) -> bool {
+pub fn org_insert_heading(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    cfg: Option<&OrgTodoConfig>,
+    respect_content: bool,
+    todo: bool,
+) -> bool {
     let line = pos.line;
     let cur = ln(lines, line).to_vec();
     let h = heading_at(lines, line);
@@ -1040,7 +1061,15 @@ fn in_table(table: &HashSet<Vec<u8>>, word: Option<&[u8]>) -> bool {
 
 /// "- State "RUNNING"    from "TODO"       [2026-10-29 Thu 19:48]" when the
 /// keywords ask for it
-fn log_state_change(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, from: Option<&[u8]>, to: Option<&[u8]>, now: Option<&Now>) {
+fn log_state_change(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    h: c_int,
+    cfg: &OrgTodoConfig,
+    from: Option<&[u8]>,
+    to: Option<&[u8]>,
+    now: Option<&Now>,
+) {
     let Some(now) = now.filter(|_| from != to) else { return };
     if !in_table(&cfg.log_enter, to) && !in_table(&cfg.log_leave, from) {
         return;
@@ -1053,7 +1082,15 @@ fn log_state_change(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodo
 
 // --- TODO, priority, tags ---
 
-fn todo_set(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, keyword: Option<&[u8]>, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+fn todo_set(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    h: c_int,
+    cfg: &OrgTodoConfig,
+    keyword: Option<&[u8]>,
+    now: Option<&Now>,
+    msg: &mut Option<Vec<u8>>,
+) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), Some(cfg)) else {
         return false;
     };
@@ -1091,13 +1128,29 @@ fn todo_set(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, 
 
 /// Set the TODO keyword of heading h (None: none); now: when to log or
 /// close (None: no logging)
-pub fn org_todo_set(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, keyword: Option<&[u8]>, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_todo_set(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    h: c_int,
+    cfg: &OrgTodoConfig,
+    keyword: Option<&[u8]>,
+    now: Option<&Now>,
+    msg: &mut Option<Vec<u8>>,
+) -> bool {
     todo_set(lines, pos, h, cfg, keyword, now, msg)
 }
 
 /// The next (dir > 0) or previous TODO keyword on heading h, as
 /// org_todo_set()
-pub fn org_todo_cycle(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, dir: c_int, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+pub fn org_todo_cycle(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    h: c_int,
+    cfg: &OrgTodoConfig,
+    dir: c_int,
+    now: Option<&Now>,
+    msg: &mut Option<Vec<u8>>,
+) -> bool {
     let Some(hd) = heading_parse(ln(lines, h), Some(cfg)) else {
         return false;
     };
@@ -1118,7 +1171,14 @@ pub fn org_todo_cycle(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTo
 
 /// Raise (dir > 0) or lower the priority of heading h, or set it (set: a
 /// letter, ' ' for none, 0 to step)
-pub fn org_priority(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: Option<&OrgTodoConfig>, dir: c_int, set: u8) -> bool {
+pub fn org_priority(
+    lines: &mut Lines,
+    pos: &mut OrgPos,
+    h: c_int,
+    cfg: Option<&OrgTodoConfig>,
+    dir: c_int,
+    set: u8,
+) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
         return false;
     };
@@ -1237,7 +1297,15 @@ pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut 
     let end_text = ts_format(&end);
     let l = ln(lines, r);
     let (hours, mins) = ((minutes / 60) as c_int, (minutes % 60) as c_int);
-    let text = [&l[..indent_bytes(l)], b"CLOCK: ", &start_text, b"--", &end_text, format!(" => {hours:2}:{mins:02}").as_bytes()].concat();
+    let text = [
+        &l[..indent_bytes(l)],
+        b"CLOCK: ",
+        &start_text,
+        b"--",
+        &end_text,
+        format!(" => {hours:2}:{mins:02}").as_bytes(),
+    ]
+    .concat();
     set_line(lines, r, &text);
     set_msg(msg, &[&b"Clock stopped at "[..], &end_text, format!(" after {hours}:{mins:02}").as_bytes()].concat());
     true

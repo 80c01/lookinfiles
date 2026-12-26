@@ -327,8 +327,14 @@ fn on_frame_scroll(ctrl: &gtk4::EventControllerScroll, _dx: f64, dy: f64) -> gtk
 /// Table as a grid widget in the text at iter (VS Code: no vertical
 /// borders, a line under the header, faint lines between rows; CSS in
 /// theme.c); view: the view of buffer
-pub fn markdown_table_insert_grid(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, iter: &mut gtk4::TextIter,
-                                  rows: &[Vec<Vec<u8>>], aligns: &[Vec<u8>], cols: c_uint) {
+pub fn markdown_table_insert_grid(
+    buffer: &gtk4::TextBuffer,
+    view: &gtk4::TextView,
+    iter: &mut gtk4::TextIter,
+    rows: &[Vec<Vec<u8>>],
+    aligns: &[Vec<u8>],
+    cols: c_uint,
+) {
     if cols == 0 {
         return;
     }

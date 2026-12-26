@@ -6,7 +6,7 @@
 
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_read};
-use crate::editor::editor_notebooks::{panel_add_page, add_like_file, add_page_to, page_set_file, take_out_page};
+use crate::editor::editor_notebooks::{add_like_file, add_page_to, page_set_file, panel_add_page, take_out_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
 use crate::glib::Gboolean;
@@ -18,8 +18,10 @@ use crate::jupyter::ipynb_save::{ipynb_save_may_close, path_display};
 use crate::jupyter::ipynb_select::{ipynb_select_count, ipynb_select_drop_deleted, ipynb_select_key};
 use crate::jupyter::ipynb_tab_cells::{key_mods, rebuild, stop_keeping_scroll};
 use crate::jupyter::ipynb_tab_private::*;
-use crate::jupyter::ipynb_tagbar::{ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release,
-                                   ipynb_tagbar_set_shown, ipynb_tagbar_toggle, ipynb_tagbar_wrap};
+use crate::jupyter::ipynb_tagbar::{
+    ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown, ipynb_tagbar_toggle,
+    ipynb_tagbar_wrap,
+};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
@@ -27,7 +29,6 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
-
 
 const MAX_NOTEBOOK_BYTES: u64 = 64 * 1024 * 1024;
 const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
@@ -39,41 +40,41 @@ fn ensure_css() {
         return;
     }
     const CSS: &str = concat!(
-            ".ipynb-tab { background-color: @bg_view; }",
-            ".ipynb-tab .ipynb-bar { padding: 3px 8px; background-color: @bg_bar;",
-            " border-bottom: 1px solid @border; font-size: @size_bar; }",
-            ".ipynb-tab .ipynb-bar button { padding: 0 4px; border: none; min-height: 23px; min-width: 18px; }",
-            ".ipynb-tab .ipynb-bar label { color: @fg_muted; }",
-            ".ipynb-tab .ipynb-bar .ipynb-error { color: @error; }",
-            ".ipynb-tab .ipynb-bar.ipynb-statusbar { border-bottom: none; border-top: 1px solid @border; }",
-            ".ipynb-tab .ipynb-input { padding: 4px 8px; background-color: @bg_bar;",
-            " border-bottom: 1px solid @border; }",
-            ".ipynb-tab .ipynb-cells { padding: 12px 16px 48px 16px; }",
-            ".ipynb-tab .ipynb-cell { border: 1px solid @border; border-left: 3px solid @border;",
-            " border-radius: 4px; background-color: @bg_view; }",
-            ".ipynb-tab .ipynb-cell.ipynb-current { border-left-color: @accent; }",
-            ".ipynb-tab .ipynb-cell-head { padding: 4px 4px 3px 8px; color: @fg_subtle; }",
-            ".ipynb-tab .ipynb-cell-head label { color: @fg_subtle; font-family: @font_code;",
-            " font-size: @size_code; }",
-            ".ipynb-tab .ipynb-cell-head button { padding: 0 6px; border: none; min-height: 23px; }",
-            ".ipynb-tab .ipynb-cell-head label.ipynb-time { color: @fg_muted; font-family: @font_ui;",
-            " font-size: @size_bar; }",
-            ".ipynb-tab .ipynb-cell-head label.ipynb-run-waiting { color: @fg_faint; }",
-            ".ipynb-tab .ipynb-cell-head label.ipynb-run-running { color: @warning; }",
-            ".ipynb-tab .ipynb-cell-head label.ipynb-run-ok { color: @success; }",
-            ".ipynb-tab .ipynb-cell-head label.ipynb-run-error { color: @error; }",
-            ".ipynb-tab .ipynb-cell-actions button { padding: 0 3px; margin: 0 1px; min-width: 18px; }",
-            ".ipynb-tab .ipynb-cell-head menubutton label { color: @fg_muted; font-family: @font_ui;",
-            " font-size: @size_bar; }",
-            ".ipynb-tab .ipynb-source { background-color: @bg_block; }",
-            ".ipynb-tab .ipynb-source text { background-color: @bg_block; }",
-            ".ipynb-tab .ipynb-rendered, .ipynb-tab .ipynb-rendered text { background-color: @bg_view;",
-            " color: @fg_text; }",
-            ".ipynb-tab .ipynb-outputs { border-top: 1px solid @border; }",
-            ".ipynb-tab .ipynb-output { color: @fg_text; font-family: @font_code; font-size: @size_code; }",
-            ".ipynb-tab .ipynb-output.ipynb-error { color: @error; }",
-            ".ipynb-tab .ipynb-out-prompt { color: @fg_subtle; font-family: @font_code;",
-            " font-size: @size_code; }"
+        ".ipynb-tab { background-color: @bg_view; }",
+        ".ipynb-tab .ipynb-bar { padding: 3px 8px; background-color: @bg_bar;",
+        " border-bottom: 1px solid @border; font-size: @size_bar; }",
+        ".ipynb-tab .ipynb-bar button { padding: 0 4px; border: none; min-height: 23px; min-width: 18px; }",
+        ".ipynb-tab .ipynb-bar label { color: @fg_muted; }",
+        ".ipynb-tab .ipynb-bar .ipynb-error { color: @error; }",
+        ".ipynb-tab .ipynb-bar.ipynb-statusbar { border-bottom: none; border-top: 1px solid @border; }",
+        ".ipynb-tab .ipynb-input { padding: 4px 8px; background-color: @bg_bar;",
+        " border-bottom: 1px solid @border; }",
+        ".ipynb-tab .ipynb-cells { padding: 12px 16px 48px 16px; }",
+        ".ipynb-tab .ipynb-cell { border: 1px solid @border; border-left: 3px solid @border;",
+        " border-radius: 4px; background-color: @bg_view; }",
+        ".ipynb-tab .ipynb-cell.ipynb-current { border-left-color: @accent; }",
+        ".ipynb-tab .ipynb-cell-head { padding: 4px 4px 3px 8px; color: @fg_subtle; }",
+        ".ipynb-tab .ipynb-cell-head label { color: @fg_subtle; font-family: @font_code;",
+        " font-size: @size_code; }",
+        ".ipynb-tab .ipynb-cell-head button { padding: 0 6px; border: none; min-height: 23px; }",
+        ".ipynb-tab .ipynb-cell-head label.ipynb-time { color: @fg_muted; font-family: @font_ui;",
+        " font-size: @size_bar; }",
+        ".ipynb-tab .ipynb-cell-head label.ipynb-run-waiting { color: @fg_faint; }",
+        ".ipynb-tab .ipynb-cell-head label.ipynb-run-running { color: @warning; }",
+        ".ipynb-tab .ipynb-cell-head label.ipynb-run-ok { color: @success; }",
+        ".ipynb-tab .ipynb-cell-head label.ipynb-run-error { color: @error; }",
+        ".ipynb-tab .ipynb-cell-actions button { padding: 0 3px; margin: 0 1px; min-width: 18px; }",
+        ".ipynb-tab .ipynb-cell-head menubutton label { color: @fg_muted; font-family: @font_ui;",
+        " font-size: @size_bar; }",
+        ".ipynb-tab .ipynb-source { background-color: @bg_block; }",
+        ".ipynb-tab .ipynb-source text { background-color: @bg_block; }",
+        ".ipynb-tab .ipynb-rendered, .ipynb-tab .ipynb-rendered text { background-color: @bg_view;",
+        " color: @fg_text; }",
+        ".ipynb-tab .ipynb-outputs { border-top: 1px solid @border; }",
+        ".ipynb-tab .ipynb-output { color: @fg_text; font-family: @font_code; font-size: @size_code; }",
+        ".ipynb-tab .ipynb-output.ipynb-error { color: @error; }",
+        ".ipynb-tab .ipynb-out-prompt { color: @fg_subtle; font-family: @font_code;",
+        " font-size: @size_code; }"
     );
     theme_add_css_str(&crate::glib::cstring(CSS.as_bytes()));
 }
@@ -124,7 +125,10 @@ pub fn ipynb_tab_find_path(app: App, path: &[u8]) -> Option<Rc<IpynbTab>> {
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<IpynbTab>> {
     let focus = app_window(app).and_then(|w| GtkWindowExt::focus(&w))?;
-    page_list(app).into_iter().find(|root| &focus == root || focus.is_ancestor(root)).and_then(|root| tab_of_widget(&root))
+    page_list(app)
+        .into_iter()
+        .find(|root| &focus == root || focus.is_ancestor(root))
+        .and_then(|root| tab_of_widget(&root))
 }
 
 // --- The status bar ---
@@ -139,7 +143,8 @@ pub fn ipynb_tab_update_info(t: &IpynbTab) {
     let selected = ipynb_select_count(t);
     let mut cells = crate::glib::printf_u(&ntr("%u cell", "%u cells", n as u64), &[n]);
     if selected > 1 {
-        cells = crate::glib::printf_su(&ntr("%s, %u selected", "%s, %u selected", selected as u64), &cells, &[selected]);
+        cells =
+            crate::glib::printf_su(&ntr("%s, %u selected", "%s, %u selected", selected as u64), &cells, &[selected]);
     }
     if let Some(info) = t.info.opt() {
         info.set_text(&String::from_utf8_lossy(&cells));
@@ -164,7 +169,12 @@ fn tagbar_toggle(t: &IpynbTab) {
     ipynb_tagbar_toggle(t)
 }
 
-fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> bool {
+fn on_key(
+    t: &IpynbTab,
+    ctrl: &gtk4::EventControllerKey,
+    keyval: gtk4::gdk::Key,
+    state: gtk4::gdk::ModifierType,
+) -> bool {
     if t.closed.get() != 0 {
         return false;
     }
@@ -172,7 +182,8 @@ fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key,
     let mods = key_mods(state.bits());
     // Ctrl+K Ctrl+O: tagbar, as in the editor tabs (from the tagbar too);
     // another key after Ctrl+K does what it does alone
-    let is_modifier = ctrl.current_event().and_then(|e| e.downcast::<gtk4::gdk::KeyEvent>().ok()).is_some_and(|e| e.is_modifier());
+    let is_modifier =
+        ctrl.current_event().and_then(|e| e.downcast::<gtk4::gdk::KeyEvent>().ok()).is_some_and(|e| e.is_modifier());
     if t.chord_k.get() != 0 && is_modifier {
         return false;
     }
@@ -182,7 +193,8 @@ fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key,
             tagbar_toggle(t);
             return true;
         }
-    } else if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_k) || keyval_raw == key(gdk::GDK_KEY_K)) {
+    } else if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_k) || keyval_raw == key(gdk::GDK_KEY_K))
+    {
         t.chord_k.set(1);
         return true;
     }
@@ -196,7 +208,10 @@ fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key,
     }
     if mods == gdk::GDK_CONTROL_MASK && (keyval_raw == key(gdk::GDK_KEY_Up) || keyval_raw == key(gdk::GDK_KEY_Down)) {
         ipynb_select_clear(t);
-        ipynb_tab_focus_cell(t, ipynb_fold_step(t, t.current.get(), if keyval_raw == key(gdk::GDK_KEY_Up) { -1 } else { 1 }));
+        ipynb_tab_focus_cell(
+            t,
+            ipynb_fold_step(t, t.current.get(), if keyval_raw == key(gdk::GDK_KEY_Up) { -1 } else { 1 }),
+        );
         return true;
     }
     if ipynb_select_key(t, keyval, modifiers) {
@@ -328,7 +343,12 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
         let Some(t) = weak.upgrade() else { return };
         if t.closed.get() == 0 {
             if let (Some(root), Some(label)) = (t.root.widget(), t.tab_label.opt()) {
-                editor_page_show_context_menu(t.app(), &root, label.upcast_ref(), Some(std::rc::Rc::new(on_menu_close)));
+                editor_page_show_context_menu(
+                    t.app(),
+                    &root,
+                    label.upcast_ref(),
+                    Some(std::rc::Rc::new(on_menu_close)),
+                );
             }
         }
     });
@@ -395,7 +415,11 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     let weak = t.weak();
     keys.connect_key_pressed(move |ctrl, keyval, _keycode, state| {
         let stop = weak.upgrade().is_some_and(|t| on_key(&t, ctrl, keyval, state));
-        if stop { gtk4::glib::Propagation::Stop } else { gtk4::glib::Propagation::Proceed }
+        if stop {
+            gtk4::glib::Propagation::Stop
+        } else {
+            gtk4::glib::Propagation::Proceed
+        }
     });
     page.add_controller(keys);
 

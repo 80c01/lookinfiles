@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::page_set_file;
@@ -20,7 +20,6 @@ use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Duration;
-
 
 const SAVE_DELAY_MS: u64 = 1000;
 
@@ -174,9 +173,16 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
 
 /// Replace the file at path? (Enter: no)
 fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
-    let dlg = Dialog::new(t, &tr_text("Replace File"),
-                          &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)], APP_RESPONSE_CANCEL);
-    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(t.app(), path)));
+    let dlg = Dialog::new(
+        t,
+        &tr_text("Replace File"),
+        &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)],
+        APP_RESPONSE_CANCEL,
+    );
+    dialog_label(
+        &dlg.body(),
+        &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(t.app(), path)),
+    );
     dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
@@ -218,8 +224,12 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
     let mut text = path_display(t.app(), &local);
     let mut problem: Option<String> = None;
     loop {
-        let dlg = Dialog::new(t, &tr_text("Save Notebook"),
-                              &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Save"), APP_RESPONSE_OK)], APP_RESPONSE_OK);
+        let dlg = Dialog::new(
+            t,
+            &tr_text("Save Notebook"),
+            &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Save"), APP_RESPONSE_OK)],
+            APP_RESPONSE_OK,
+        );
         let bx = dlg.body();
         dialog_label(&bx, &tr_text("File name (from the notebook's folder):"));
         let entry = gtk4::Entry::new();
@@ -274,13 +284,24 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
     if t.closed.get() != 0 || !t.path.is_none() || t.dirty.get() == 0 {
         return true;
     }
-    let dlg = Dialog::new(t, &tr_text("Unsaved Notebook"),
-                          &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
-                            (&tr_text("Close _Without Saving"), APP_RESPONSE_NO),
-                            (&tr_text("_Save…"), APP_RESPONSE_OK)],
-                          // Destructive choice: Enter keeps the notebook
-                          APP_RESPONSE_CANCEL);
-    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s has never been saved. Save it before closing?"), &t.name.string().unwrap_or_default()));
+    let dlg = Dialog::new(
+        t,
+        &tr_text("Unsaved Notebook"),
+        &[
+            (&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
+            (&tr_text("Close _Without Saving"), APP_RESPONSE_NO),
+            (&tr_text("_Save…"), APP_RESPONSE_OK),
+        ],
+        // Destructive choice: Enter keeps the notebook
+        APP_RESPONSE_CANCEL,
+    );
+    dialog_label(
+        &dlg.body(),
+        &printf_s(
+            tr_static_cstr("%s has never been saved. Save it before closing?"),
+            &t.name.string().unwrap_or_default(),
+        ),
+    );
     let response = dlg.run(None, APP_RESPONSE_CANCEL);
     drop(dlg);
     if response == APP_RESPONSE_OK {

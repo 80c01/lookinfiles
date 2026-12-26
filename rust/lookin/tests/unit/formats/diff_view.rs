@@ -4,7 +4,9 @@ use crate::support::preview_doc::DocRead;
 use crate::support::utf8::utf8;
 use crate::support::Suite;
 use lookin::formats::diff_view::{diff_summarize, diff_view_append, DiffFileStat, DiffSummary};
-use lookin::preview::preview_doc::{OwnedDoc, STYLE_ADDED, STYLE_DIM, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED};
+use lookin::preview::preview_doc::{
+    OwnedDoc, STYLE_ADDED, STYLE_DIM, STYLE_FILE, STYLE_HUNK, STYLE_PLAIN, STYLE_REMOVED,
+};
 
 pub const SUITE: Suite = Suite {
     name: "diff_view",
@@ -64,7 +66,8 @@ fn summary_plain_diff() {
     assert_eq!(s.get().added, 2);
     assert_eq!(s.get().removed, 1);
     // Deleted file: the old path is kept
-    let del = "diff --git a/gone.c b/gone.c\ndeleted file mode 100644\n--- a/gone.c\n+++ /dev/null\n@@ -1 +0,0 @@\n-int x;\n";
+    let del =
+        "diff --git a/gone.c b/gone.c\ndeleted file mode 100644\n--- a/gone.c\n+++ /dev/null\n@@ -1 +0,0 @@\n-int x;\n";
     let d = summarize(del.as_bytes()).expect("a summary");
     assert_eq!(d.path(0), Some("gone.c"));
     // Binary

@@ -4,12 +4,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::core::app_types::App;
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-                              APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{
+    app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
+    APP_EVENT_STATUS_CHANGED,
+};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
@@ -18,6 +19,7 @@ use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve}
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
 use crate::explorer::explorer_row::RowObj;
+use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::{toggle_bookmarks_view, toggle_notes_view};
 use crate::explorer::fs_watch::watch_file;
 use crate::explorer::local_machine::{local_machine_disk, local_machine_is_current};
@@ -40,17 +42,19 @@ use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
 use crate::preview::preview_folding::preview_folding_key;
-use crate::preview::preview_table::{preview_table_key, preview_table_reset};
 use crate::preview::preview_full::preview_full_reset;
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
-use crate::preview::preview_state::{self, preview_state_from_editor, preview_state_kind, preview_state_page,
-                                    preview_state_pages, preview_state_raw, preview_state_set_page,
-                                    preview_state_set_raw, preview_state_set_zoom};
-use crate::preview::preview_summary::{preview_summary_container_info_lines, preview_summary_container_lines,
-                                      preview_summary_disk_lines, preview_summary_local_lines,
-                                      preview_summary_remote_disk_lines, preview_summary_remote_lines,
-                                      preview_summary_to_text, preview_summary_wsl_lines, PreviewSummaryLines};
+use crate::preview::preview_state::{
+    self, preview_state_from_editor, preview_state_kind, preview_state_page, preview_state_pages, preview_state_raw,
+    preview_state_set_page, preview_state_set_raw, preview_state_set_zoom,
+};
+use crate::preview::preview_summary::{
+    preview_summary_container_info_lines, preview_summary_container_lines, preview_summary_disk_lines,
+    preview_summary_local_lines, preview_summary_remote_disk_lines, preview_summary_remote_lines,
+    preview_summary_to_text, preview_summary_wsl_lines, PreviewSummaryLines,
+};
+use crate::preview::preview_table::{preview_table_key, preview_table_reset};
 use crate::preview::preview_tagbar::preview_tagbar_key;
 use crate::preview::summary_view::summary_view_render;
 use crate::preview::text_chunks::text_chunks_stop;
@@ -62,8 +66,8 @@ use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use std::cell::{Cell, RefCell};
 use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
@@ -71,8 +75,8 @@ use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 use crate::core::path_kind::{PATH_KIND_DIR, PATH_KIND_FILE, PATH_KIND_UNKNOWN};
-use crate::notes::note_types::NOTE_TYPE_CANVAS;
 use crate::media::image_utils::FIT_IMAGE_MAX_WIDTH;
+use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 /// The preview's text view
 fn text_view_of(app: App) -> gtk4::TextView {
@@ -159,9 +163,11 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
         return TRUE;
     }
 
-    if orgmode_handle_viewer_key(app, keyval, state) != FALSE || preview_folding_key(app, keyval, state) != FALSE
+    if orgmode_handle_viewer_key(app, keyval, state) != FALSE
+        || preview_folding_key(app, keyval, state) != FALSE
         || preview_table_key(app, keyval, ::gtk4::gdk::ModifierType::from_bits_truncate(state))
-        || preview_location_key(app, keyval, state) != FALSE || pdf_preview_key(app, keyval, state, false)
+        || preview_location_key(app, keyval, state) != FALSE
+        || pdf_preview_key(app, keyval, state, false)
     {
         return TRUE;
     }
@@ -173,9 +179,7 @@ pub fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType
 
     let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
-    if paging && plain
-        && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
-    {
+    if paging && plain && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) {
         return TRUE;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
@@ -429,8 +433,8 @@ fn run_pending_selection() {
 pub fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
     let row = tree.selected();
     crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
-    // A workspace switch previews its selection at once (it sets
-    // switching_ws around it)
+                                      // A workspace switch previews its selection at once (it sets
+                                      // switching_ws around it)
     let Some(row) = row.filter(|_| !app.switching_ws.get()) else {
         pending_selection_clear();
         show_selected_row(app);
@@ -520,8 +524,8 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
                 view.set_wrap_mode(gtk4::WrapMode::None);
                 view_text_padding(&view);
                 view_monospace(&view, true); // summary columns are space-aligned
-                // A canvas: the page as the Canvas tab draws it; else the
-                // text summary with its pictures
+                                             // A canvas: the page as the Canvas tab draws it; else the
+                                             // text summary with its pictures
                 if canvas && canvas_preview_show(app, Some(full)) == FALSE {
                     render_canvas_summary(&buffer, &view, text, Some(full));
                 } else {
@@ -540,8 +544,13 @@ fn show_summary(app: App, summary: &Summary, canvas: bool, full: &[u8]) {
 fn local_machine_lines(app: App) -> PreviewSummaryLines {
     let (host, user, home) = (glib::host_name(), glib::user_name(), glib::home_dir());
     let system = glib::os_info("PRETTY_NAME");
-    preview_summary_local_lines(Some(host.as_bytes()), Some(&path_bytes(user.as_ref())), Some(&path_bytes(&home)),
-                                system.as_ref().map(|s| s.as_bytes()), local_machine_is_current(app))
+    preview_summary_local_lines(
+        Some(host.as_bytes()),
+        Some(&path_bytes(user.as_ref())),
+        Some(&path_bytes(&home)),
+        system.as_ref().map(|s| s.as_bytes()),
+        local_machine_is_current(app),
+    )
 }
 
 /// The summary of a row without file content (games, remote machine,
@@ -604,8 +613,17 @@ fn show_selected_row(app: App) {
     // Rows without file content (games, remote machine, notebook, bookmark
     // folder, notes trash): show a text summary instead of keeping the
     // previous preview
-    let no_content = matches!(type_, "remote" | "remote_hint" | "remote_disk" | "wsl_distro" | "container"
-                                     | "container_hint" | "local_machine" | "disk");
+    let no_content = matches!(
+        type_,
+        "remote"
+            | "remote_hint"
+            | "remote_disk"
+            | "wsl_distro"
+            | "container"
+            | "container_hint"
+            | "local_machine"
+            | "disk"
+    );
     let canvas = note_type_from_filename(&full) == NOTE_TYPE_CANVAS;
     let mut summary = row_summary(app, &selected, type_, &name, &full, canvas);
     // A bookmark's target is never read here (a slow mount would freeze the
@@ -647,8 +665,10 @@ fn show_selected_row(app: App) {
         }
 
         let kind = preview_state_kind(app);
-        if preview_state::is_path(app, &full) && !app.file_dirty.get()
-            && (kind == FILE_KIND_VIDEO || kind == FILE_KIND_AUDIO
+        if preview_state::is_path(app, &full)
+            && !app.file_dirty.get()
+            && (kind == FILE_KIND_VIDEO
+                || kind == FILE_KIND_AUDIO
                 || app.buffer.get().is_some_and(|b| b.char_count() > 0))
         {
             if !app.switching_ws.get() {

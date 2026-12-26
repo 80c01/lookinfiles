@@ -482,11 +482,20 @@ check:
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin --no-run > $(BUILD_DIR).log 2>&1; rc=$$?; \
 	if [ $$rc -ne 0 ] || grep -q "^warning:" $(BUILD_DIR).log; then cat $(BUILD_DIR).log; rm -f $(BUILD_DIR).log; \
 	echo "check: the tests do not build without warnings"; exit 1; fi; rm -f $(BUILD_DIR).log
-	+@$(MAKE) --no-print-directory clippy
+	+@$(MAKE) --no-print-directory fmt-check clippy
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
 	@python3 tools/unsafe_ratchet.py
 	@python3 tools/check_tr_keywords.py
+
+# The Rust code in the style of rust/rustfmt.toml
+fmt:
+	@$(CARGO) fmt --manifest-path rust/Cargo.toml --all
+fmt-check:
+	@if $(CARGO) fmt --version >/dev/null 2>&1; then \
+	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check >/dev/null 2>&1 || { \
+	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check 2>&1 | head -40; echo "check: run make fmt"; exit 1; }; echo "Format OK."; \
+	else echo "fmt: rustfmt not installed, skipped (rustup component add rustfmt, or the rustfmt package)"; fi
 
 # The lints of clippy (their list: rust/Cargo.toml), any one an error
 clippy:
@@ -576,4 +585,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check clippy unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

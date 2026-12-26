@@ -19,9 +19,9 @@ use crate::preview::preview_state;
 use gtk4::gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
-use std::cell::RefCell;
 use std::rc::Rc;
 
 type Gboolean = gtk4::glib::ffi::gboolean;
@@ -218,9 +218,7 @@ pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[
     let same = cell.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         cell.borrow_mut().untrack();
-        let handler = buffer.connect_cursor_position_notify(move |_| {
-            update_marks(app)
-        });
+        let handler = buffer.connect_cursor_position_notify(move |_| update_marks(app));
         cell.borrow_mut().tracked = Some((buffer.downgrade(), handler));
     }
     update_marks(app);
@@ -320,8 +318,7 @@ pub fn preview_folding_click(app: App, x: f64, y: f64) -> Gboolean {
 
 /// Tab / Shift+Tab in the preview; TRUE when handled (the preview shows fold
 /// points)
-pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType)
-                                             -> Gboolean {
+pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
     let Some(f) = shown_folding(app) else { return 0 };
     let state = gdk::ModifierType::from_bits_truncate(state);
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {

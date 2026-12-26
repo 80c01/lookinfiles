@@ -61,22 +61,34 @@ pub fn vim_key_from_gdk(keyval: c_uint, state: gdk::GdkModifierType) -> u32 {
         v if v == key(gdk::GDK_KEY_BackSpace) => return if ctrl_on { 0 } else { KEY_BS },
         v if v == key(gdk::GDK_KEY_Tab) || v == key(gdk::GDK_KEY_KP_Tab) => return if either { 0 } else { KEY_TAB },
         v if v == key(gdk::GDK_KEY_ISO_Left_Tab) => return 0,
-        v if v == key(gdk::GDK_KEY_Delete) || v == key(gdk::GDK_KEY_KP_Delete) => return if ctrl_on { 0 } else { KEY_DEL },
+        v if v == key(gdk::GDK_KEY_Delete) || v == key(gdk::GDK_KEY_KP_Delete) => {
+            return if ctrl_on { 0 } else { KEY_DEL }
+        }
         v if v == key(gdk::GDK_KEY_Left) || v == key(gdk::GDK_KEY_KP_Left) => return if either { 0 } else { KEY_LEFT },
-        v if v == key(gdk::GDK_KEY_Right) || v == key(gdk::GDK_KEY_KP_Right) => return if either { 0 } else { KEY_RIGHT },
+        v if v == key(gdk::GDK_KEY_Right) || v == key(gdk::GDK_KEY_KP_Right) => {
+            return if either { 0 } else { KEY_RIGHT }
+        }
         v if v == key(gdk::GDK_KEY_Up) || v == key(gdk::GDK_KEY_KP_Up) => return if either { 0 } else { KEY_UP },
         v if v == key(gdk::GDK_KEY_Down) || v == key(gdk::GDK_KEY_KP_Down) => return if either { 0 } else { KEY_DOWN },
         v if v == key(gdk::GDK_KEY_Home) || v == key(gdk::GDK_KEY_KP_Home) => return if either { 0 } else { KEY_HOME },
         v if v == key(gdk::GDK_KEY_End) || v == key(gdk::GDK_KEY_KP_End) => return if either { 0 } else { KEY_END },
-        v if v == key(gdk::GDK_KEY_Page_Up) || v == key(gdk::GDK_KEY_KP_Page_Up) => return if either { 0 } else { KEY_PAGEUP },
+        v if v == key(gdk::GDK_KEY_Page_Up) || v == key(gdk::GDK_KEY_KP_Page_Up) => {
+            return if either { 0 } else { KEY_PAGEUP }
+        }
         v if v == key(gdk::GDK_KEY_Page_Down) || v == key(gdk::GDK_KEY_KP_Page_Down) => {
             return if either { 0 } else { KEY_PAGEDOWN };
         }
-        v if v == key(gdk::GDK_KEY_Insert) || v == key(gdk::GDK_KEY_KP_Insert) => return if either { 0 } else { KEY_INSERT },
+        v if v == key(gdk::GDK_KEY_Insert) || v == key(gdk::GDK_KEY_KP_Insert) => {
+            return if either { 0 } else { KEY_INSERT }
+        }
         _ => {}
     }
     if ctrl_on {
-        if shift && keyval != key(gdk::GDK_KEY_asciicircum) && keyval != key(gdk::GDK_KEY_underscore) && keyval != key(gdk::GDK_KEY_at) {
+        if shift
+            && keyval != key(gdk::GDK_KEY_asciicircum)
+            && keyval != key(gdk::GDK_KEY_underscore)
+            && keyval != key(gdk::GDK_KEY_at)
+        {
             return 0; // Ctrl+Shift+V and friends stay with GTK
         }
         let lower = to_lower(keyval);
@@ -161,7 +173,8 @@ pub fn from_notation(p: &[u8]) -> Vec<u8> {
             if let Some(close) = p[i..].iter().position(|&c| c == b'>').map(|c| c + i) {
                 if close - i > 1 {
                     // g_ascii_strdown() of the name, up to a NUL inside it
-                    let name: Vec<u8> = p[i + 1..close].iter().take_while(|&&c| c != 0).map(|c| c.to_ascii_lowercase()).collect();
+                    let name: Vec<u8> =
+                        p[i + 1..close].iter().take_while(|&&c| c != 0).map(|c| c.to_ascii_lowercase()).collect();
                     let mut k = 0;
                     if byte(&name, 0) == b'c' && byte(&name, 1) == b'-' && byte(&name, 2) != 0 && byte(&name, 3) == 0 {
                         // VIM_KEY_CTRL() of a gchar: a byte >= 0x80 is negative

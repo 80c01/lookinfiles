@@ -4,8 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::canvas::canvas_doc::{CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND,
-                                CANVAS_SHAPE_LINE, CANVAS_SHAPE_RECT};
+use crate::canvas::canvas_doc::{
+    CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
+    CANVAS_SHAPE_RECT,
+};
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
@@ -44,8 +46,11 @@ pub struct CanvasToolbarCallbacks {
 impl Default for CanvasToolbarCallbacks {
     /// Callbacks doing nothing
     fn default() -> Self {
-        CanvasToolbarCallbacks { on_tool: Box::new(|_| {}), on_toggle_grid: Box::new(|_| {}),
-                                 on_export: Box::new(|_| {}) }
+        CanvasToolbarCallbacks {
+            on_tool: Box::new(|_| {}),
+            on_toggle_grid: Box::new(|_| {}),
+            on_export: Box::new(|_| {}),
+        }
     }
 }
 

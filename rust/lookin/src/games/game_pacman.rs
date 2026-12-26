@@ -7,10 +7,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::gtk_glue::{set_rust_data};
 use crate::core::app_types::App;
-use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FG_BRIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_RED,
-                            PAL_ICON_YELLOW, PAL_LINK};
+use crate::gtk_glue::set_rust_data;
+use crate::theme::palette::{
+    palette_rgb, PAL_BG_VIEW, PAL_FG_BRIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK,
+};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -20,7 +21,6 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
-
 
 const PAC_COLS: usize = 19;
 const PAC_ROWS: usize = 21;
@@ -422,7 +422,6 @@ fn circle(cr: &cairo::Context, x: f32, y: f32, radius: f32) {
 }
 
 fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: c_int, height: c_int) {
-
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
     cr.set_source_rgb(bg_r, bg_g, bg_b);
     let _ = cr.paint();
@@ -444,8 +443,7 @@ fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: c_int, height: c_int) 
             match g.map[r][c] {
                 b'#' => {
                     cr.set_source_rgb(wall_r * 0.8, wall_g * 0.8, wall_b * 0.8);
-                    cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64,
-                                           (tile - 2.0) as f64);
+                    cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64, (tile - 2.0) as f64);
                     let _ = cr.fill();
                 }
                 b'=' => {
@@ -483,8 +481,13 @@ fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: c_int, height: c_int) 
 
     cr.set_source_rgb(dot_r, dot_g, dot_b);
     cr.move_to(px as f64, py as f64);
-    cr.arc(px as f64, py as f64, pr as f64, angle_offset + g.mouth_angle as f64,
-                     angle_offset + 2.0 * PI - g.mouth_angle as f64);
+    cr.arc(
+        px as f64,
+        py as f64,
+        pr as f64,
+        angle_offset + g.mouth_angle as f64,
+        angle_offset + 2.0 * PI - g.mouth_angle as f64,
+    );
     cr.close_path();
     let _ = cr.fill();
 
@@ -634,12 +637,29 @@ pub fn game_pacman_create_tab(app: App) -> gtk::Widget {
     area.set_hexpand(true);
     area.set_focusable(true);
 
-    let game = Rc::new(RefCell::new(PacGame { app, drawing_area: area.clone(), score_label, status_label, timer: None,
-                                              paused: false, game_over: false, score: 0, high_score: 1000, lives: 3,
-                                              dots_remaining: 0, pac_x: 0.0, pac_y: 0.0, pac_dir: PacDir::None,
-                                              pac_next_dir: PacDir::None, mouth_angle: 0.0, mouth_opening: false,
-                                              ghosts: [PacGhost::default(); 4], frightened_timer: 0, ghost_combo: 0,
-                                              map: [[0; PAC_COLS]; PAC_ROWS] }));
+    let game = Rc::new(RefCell::new(PacGame {
+        app,
+        drawing_area: area.clone(),
+        score_label,
+        status_label,
+        timer: None,
+        paused: false,
+        game_over: false,
+        score: 0,
+        high_score: 1000,
+        lives: 3,
+        dots_remaining: 0,
+        pac_x: 0.0,
+        pac_y: 0.0,
+        pac_dir: PacDir::None,
+        pac_next_dir: PacDir::None,
+        mouth_angle: 0.0,
+        mouth_opening: false,
+        ghosts: [PacGhost::default(); 4],
+        frightened_timer: 0,
+        ghost_combo: 0,
+        map: [[0; PAC_COLS]; PAC_ROWS],
+    }));
     game.borrow_mut().init_level();
     let weak = Rc::downgrade(&game);
 
@@ -666,7 +686,8 @@ pub fn game_pacman_create_tab(app: App) -> gtk::Widget {
     bx.append(&area);
 
     // Bottom instructions
-    let footer = gtk::Label::new(Some("Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab"));
+    let footer =
+        gtk::Label::new(Some("Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab"));
     footer.set_margin_bottom(6);
     bx.append(&footer);
 

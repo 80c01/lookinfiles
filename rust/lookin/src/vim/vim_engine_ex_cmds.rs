@@ -12,8 +12,8 @@ use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
 use super::vim_text::{find_prev_char, get_char, next, push_char};
-use crate::vim::vim_text::push_n;
 use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, strip, until_nul};
+use crate::vim::vim_text::push_n;
 use crate::vim_cat;
 use std::cmp::Ordering;
 use std::ffi::c_int;
@@ -58,7 +58,8 @@ fn compare_lines(x: &[u8], y: &[u8], flags: &[u8]) -> Ordering {
         let num = |s: &[u8]| s.iter().position(|&c| c.is_ascii_digit() || c == b'-');
         let (px, py) = (num(x), num(y));
         if px.is_some() != py.is_some() {
-            return if px.is_some() { Ordering::Greater } else { Ordering::Less }; // lines without number first
+            return if px.is_some() { Ordering::Greater } else { Ordering::Less };
+            // lines without number first
         }
         let vx = px.map_or(0, |p| ascii_strtoll(&x[p..]).0);
         let vy = py.map_or(0, |p| ascii_strtoll(&y[p..]).0);
@@ -509,7 +510,11 @@ fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
     if content.first().is_none_or(|&c| c == 0) {
         return;
     }
-    let content = if !crate::glib::utf8_valid(&content[..raw_len]) { crate::glib::make_valid(&content[..raw_len]) } else { content };
+    let content = if !crate::glib::utf8_valid(&content[..raw_len]) {
+        crate::glib::make_valid(&content[..raw_len])
+    } else {
+        content
+    };
     let content = until_nul(&content);
     let text = if content.ends_with(b"\n") { content.to_vec() } else { vim_cat!(content, b"\n") };
     put_lines(e, l2, &text);
@@ -574,7 +579,8 @@ fn run_chain(e: &VimEngine, line: &[u8]) {
             return;
         }
         // The next command would change this file, not the one now shown
-        let leaves = matches!(c.name.as_slice(), b"tabnext" | b"tabprevious" | b"tag") || (c.name == b"edit" && !c.args.is_empty());
+        let leaves = matches!(c.name.as_slice(), b"tabnext" | b"tabprevious" | b"tag")
+            || (c.name == b"edit" && !c.args.is_empty());
         if leaves {
             message(e, true, &vim_cat!(b"Not run after :", c.name, b": ", strip(&next)));
             return;
@@ -665,7 +671,9 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         b"move" | b"copy" => match target_line(e, &c.args) {
             Err(err) => message(e, true, &err),
             Ok(t) if t > last => message(e, true, b"E16: Invalid range"),
-            Ok(t) if name[0] == b'm' && t >= l1 && t < l2 => message(e, true, b"E134: Cannot move a range of lines into itself"),
+            Ok(t) if name[0] == b'm' && t >= l1 && t < l2 => {
+                message(e, true, b"E134: Cannot move a range of lines into itself")
+            }
             Ok(mut t) => {
                 let text = lines_with_newline(e, l1, l2);
                 let n = l2 - l1 + 1;
@@ -762,7 +770,9 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                 host_error(e, &err);
             }
         }
-        b"update" | b"saveas" | b"wq" | b"xit" if part => message(e, true, b"E481: No range allowed (:w file writes a part of the text)"),
+        b"update" | b"saveas" | b"wq" | b"xit" if part => {
+            message(e, true, b"E481: No range allowed (:w file writes a part of the text)")
+        }
         _ => match host_ex(e, name, c.bang, &c.args, true) {
             Some((true, None)) => {}
             Some((_, Some(err))) => host_error(e, &err),

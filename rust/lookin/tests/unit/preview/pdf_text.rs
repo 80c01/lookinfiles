@@ -14,15 +14,18 @@ pub const SUITE: Suite = Suite {
 /// Lines of characters 10 wide and 12 high, a line every 20
 fn page(text: &str) -> PageText {
     let (mut x, mut y) = (0.0, 0.0);
-    let rects = text.chars().map(|c| -> Rect {
-        if c == '\n' {
-            let r = [x, y, x, y + 12.0];
-            (x, y) = (0.0, y + 20.0);
-            return r;
-        }
-        x += 10.0;
-        [x - 10.0, y, x, y + 12.0]
-    }).collect();
+    let rects = text
+        .chars()
+        .map(|c| -> Rect {
+            if c == '\n' {
+                let r = [x, y, x, y + 12.0];
+                (x, y) = (0.0, y + 20.0);
+                return r;
+            }
+            x += 10.0;
+            [x - 10.0, y, x, y + 12.0]
+        })
+        .collect();
     PageText::new(text, rects)
 }
 

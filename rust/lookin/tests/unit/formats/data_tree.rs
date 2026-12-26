@@ -1,9 +1,9 @@
 //! data_tree: data documents as a tree.
 
 use crate::support::preview_doc::DocRead;
+use crate::support::Suite;
 use lookin::formats::data_tree::{DataTree, DataTreeNode, ARRAY, MAX_LINES, OBJECT, VALUE};
 use lookin::preview::preview_doc::{OwnedDoc, OwnedFold, FOLD_OPEN, STYLE_OUTLINE1};
-use crate::support::Suite;
 
 pub const SUITE: Suite = Suite {
     name: "data_tree",

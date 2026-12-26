@@ -180,7 +180,11 @@ pub fn md_out_add_display_math(out: &mut MdOut, tex: Option<&[u8]>) {
 
 /// Code from start, highlighted by its language (info)
 pub fn md_out_add_code(out: &mut MdOut, start: c_int, code: Option<&[u8]>, info: Option<&[u8]>) {
-    add_object(out, MdObject { kind: OBJECT_CODE, offset: start, name: dup(info), text: dup(code), ..Default::default() }, false);
+    add_object(
+        out,
+        MdObject { kind: OBJECT_CODE, offset: start, name: dup(info), text: dup(code), ..Default::default() },
+        false,
+    );
 }
 
 /// Source line line is shown from here

@@ -35,7 +35,8 @@ fn chars(a: &[u8; 3]) -> &str {
 }
 
 fn fixed_now() -> Now {
-    Now::new(&gtk4::glib::TimeZone::utc(), 2026, 10, 29, 9, 30, 0.0).expect("a date") // a Thursday
+    Now::new(&gtk4::glib::TimeZone::utc(), 2026, 10, 29, 9, 30, 0.0).expect("a date")
+    // a Thursday
 }
 
 fn parse(s: &str) -> OrgTimestamp {

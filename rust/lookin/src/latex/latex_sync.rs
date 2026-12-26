@@ -109,7 +109,8 @@ fn synced_pdf(app: App) -> Option<Vec<u8>> {
 
 /// Height of the cursor in its editor view (0: top, 1: bottom)
 fn cursor_align(tab: Option<&Tab>) -> f64 {
-    let Some((view, buffer)) = tab.and_then(|t| Some((t.view.get()?.downcast::<TextView>().ok()?, t.buffer.get()?))) else {
+    let Some((view, buffer)) = tab.and_then(|t| Some((t.view.get()?.downcast::<TextView>().ok()?, t.buffer.get()?)))
+    else {
         return 0.3;
     };
     let cursor = buffer.iter_at_mark(&buffer.get_insert());
@@ -129,14 +130,16 @@ fn cursor_line(tab: &Tab) -> c_int {
 
 /// A launcher whose runs start in the PDF's folder
 fn launcher_in(pdf: &[u8]) -> gio::SubprocessLauncher {
-    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE);
+    let launcher =
+        gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE);
     launcher.set_cwd(path_from_bytes(&crate::glib::dirname(pdf)));
     launcher
 }
 
 /// "synctex" run with args in the PDF's folder, None if it cannot start
 fn spawn_synctex(pdf: &[u8], args: &[&[u8]]) -> Option<gio::Subprocess> {
-    let argv: Vec<OsString> = std::iter::once(&b"synctex"[..]).chain(args.iter().copied())
+    let argv: Vec<OsString> = std::iter::once(&b"synctex"[..])
+        .chain(args.iter().copied())
         .map(|a| path_from_bytes(a).into_os_string())
         .collect();
     let argv: Vec<&OsStr> = argv.iter().map(OsString::as_os_str).collect();
@@ -165,7 +168,11 @@ impl LatexSync {
             return false;
         }
         let keep = self.keep_align.get();
-        let align = if keep >= 0.0 { keep } else { cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref()).as_ref()) };
+        let align = if keep >= 0.0 {
+            keep
+        } else {
+            cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref()).as_ref())
+        };
         pdf_preview_show_point(self.app, self.place_page.get(), self.place_y.get(), align)
     }
 
@@ -326,14 +333,16 @@ impl LatexSync {
     fn on_edit_done(&self, click: EditClick, out: Option<glib::GString>) {
         self.editing.take();
         let dir = crate::glib::dirname(&click.pdf);
-        let Some((input, line)) = out.as_deref().and_then(|o| latex_synctex::parse_edit(o.as_bytes(), Some(&dir))) else {
+        let Some((input, line)) = out.as_deref().and_then(|o| latex_synctex::parse_edit(o.as_bytes(), Some(&dir)))
+        else {
             return;
         };
         if !path_from_bytes(&input).is_file() {
             return;
         }
         // The PDF stays where it is: the place clicked is the cursor's
-        *self.last_key.borrow_mut() = Some([&click.pdf[..], b"\n", &input, b"\n", (line + 1).to_string().as_bytes()].concat());
+        *self.last_key.borrow_mut() =
+            Some([&click.pdf[..], b"\n", &input, b"\n", (line + 1).to_string().as_bytes()].concat());
         *self.place_pdf.borrow_mut() = Some(click.pdf);
         self.place_page.set(click.page);
         self.place_y.set(click.y);
@@ -463,7 +472,9 @@ pub fn latex_sync_attach_preview(app: App) {
 pub fn latex_sync_after_build(app: App) {
     let Some(st) = state(app) else { return };
     let last = app.last_focused_editor.borrow().upgrade();
-    if let Some(last) = last.filter(|l| buffer_tab(app, st.tracked_buffer().as_ref()).is_none() && is_tex(tab_path(l).as_deref())) {
+    if let Some(last) =
+        last.filter(|l| buffer_tab(app, st.tracked_buffer().as_ref()).is_none() && is_tex(tab_path(l).as_deref()))
+    {
         st.track_tab(&last);
     }
     // The place of the cursor stays where it is in the preview (the old PDF

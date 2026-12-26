@@ -2,7 +2,8 @@
 
 use crate::support::Suite;
 
-pub const SUITE: Suite = Suite { name: "ui_probe", display: false, cases: &[("signal_counts", signal_counts)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "ui_probe", display: false, cases: &[("signal_counts", signal_counts)], ..Suite::BASE };
 
 /// The number at the start of the probe file (g_ascii_strtoull), None
 /// while it is not there

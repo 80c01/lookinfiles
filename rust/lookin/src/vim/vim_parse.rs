@@ -229,7 +229,11 @@ fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &m
         } else {
             "ZQ"
         };
-        if in_set(k1, set) || (is('z') && k1 == KEY_CR) || (is('g') && k1 == ctrl(b'g')) || (is('g') && visual && (k1 == ctrl(b'a') || k1 == ctrl(b'x'))) {
+        if in_set(k1, set)
+            || (is('z') && k1 == KEY_CR)
+            || (is('g') && k1 == ctrl(b'g'))
+            || (is('g') && visual && (k1 == ctrl(b'a') || k1 == ctrl(b'x')))
+        {
             return simple_done(out, k, k1, 0, 2);
         }
         return (0, INVALID);

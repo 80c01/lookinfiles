@@ -118,10 +118,12 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
             None if def.dir != project => def.dir.to_bytes(),
             None => b"",
         };
-        let markup = format!("<b>{}</b>  <span foreground=\"{}\">{}</span>",
-                             glib::markup_escape_text(&def.label.to_string_lossy()),
-                             glib::markup_escape_text(&text(&color_bytes(PAL_FG_SUBTLE))),
-                             glib::markup_escape_text(&text(where_)));
+        let markup = format!(
+            "<b>{}</b>  <span foreground=\"{}\">{}</span>",
+            glib::markup_escape_text(&def.label.to_string_lossy()),
+            glib::markup_escape_text(&text(&color_bytes(PAL_FG_SUBTLE))),
+            glib::markup_escape_text(&text(where_))
+        );
         if let Some(label) = item.child().and_then(|c| c.downcast::<gtk4::Label>().ok()) {
             label.set_markup(&markup);
         }
@@ -131,8 +133,13 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 
 /// The list of tasks (copied) of project, chosen (if any) selected first;
 /// run is called with the one chosen (`app` the application's data)
-pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Option<&TaskDef>,
-                        run: impl Fn(App, &TaskDef, &CStr) + 'static) {
+pub fn task_picker_show(
+    app: App,
+    project: &CStr,
+    tasks: &[TaskDef],
+    chosen: Option<&TaskDef>,
+    run: impl Fn(App, &TaskDef, &CStr) + 'static,
+) {
     let Some(window) = app.window.get() else { return };
     if dialog::is_open(&window) {
         return;
@@ -165,56 +172,94 @@ pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Opt
     entry.set_placeholder_text(Some(&tr_text("Filter the tasks")));
     // The filter text, lower case
     let needle: Rc<RefCell<String>> = Rc::default();
-    let filter = gtk4::CustomFilter::new(glib::clone!(#[strong] needle, move |item| {
-        let needle = needle.borrow();
-        if needle.is_empty() {
-            return true;
+    let filter = gtk4::CustomFilter::new(glib::clone!(
+        #[strong]
+        needle,
+        move |item| {
+            let needle = needle.borrow();
+            if needle.is_empty() {
+                return true;
+            }
+            let Some(def) = item.downcast_ref::<TaskChoice>().map(TaskChoice::def) else { return false };
+            holds(&def.label, &needle) || def.detail.as_ref().is_some_and(|d| holds(d, &needle))
         }
-        let Some(def) = item.downcast_ref::<TaskChoice>().map(TaskChoice::def) else { return false };
-        holds(&def.label, &needle) || def.detail.as_ref().is_some_and(|d| holds(d, &needle))
-    }));
+    ));
     let filtered = gtk4::FilterListModel::new(Some(store), Some(filter.clone()));
     let selection = gtk4::SingleSelection::new(Some(filtered));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory(project.clone())));
 
-    entry.connect_search_changed(glib::clone!(#[weak] list, #[weak] selection, move |entry| {
-        needle.replace(text(&g::utf8_strdown(entry.text().as_bytes())));
-        filter.changed(gtk4::FilterChange::Different);
-        if selection.n_items() > 0 {
-            selection.set_selected(0);
-            list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
+    entry.connect_search_changed(glib::clone!(
+        #[weak]
+        list,
+        #[weak]
+        selection,
+        move |entry| {
+            needle.replace(text(&g::utf8_strdown(entry.text().as_bytes())));
+            filter.changed(gtk4::FilterChange::Different);
+            if selection.n_items() > 0 {
+                selection.set_selected(0);
+                list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
+            }
         }
-    }));
-    entry.connect_activate(glib::clone!(#[weak] dlg, #[weak] selection, #[strong] project, #[strong] run, move |_| {
-        run_selected(app, &dlg, &selection, &project, &run);
-    }));
+    ));
+    entry.connect_activate(glib::clone!(
+        #[weak]
+        dlg,
+        #[weak]
+        selection,
+        #[strong]
+        project,
+        #[strong]
+        run,
+        move |_| {
+            run_selected(app, &dlg, &selection, &project, &run);
+        }
+    ));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[weak] dlg, #[weak] list, #[weak] selection,
-                                          #[upgrade_or] glib::Propagation::Proceed, move |_, keyval, _, _| {
-        // Escape closes the picker (the search entry would only clear its text)
-        if keyval == gdk::Key::Escape {
-            dlg.response(APP_RESPONSE_CANCEL);
-            return glib::Propagation::Stop;
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        dlg,
+        #[weak]
+        list,
+        #[weak]
+        selection,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, keyval, _, _| {
+            // Escape closes the picker (the search entry would only clear its text)
+            if keyval == gdk::Key::Escape {
+                dlg.response(APP_RESPONSE_CANCEL);
+                return glib::Propagation::Stop;
+            }
+            let delta = match keyval {
+                gdk::Key::Down | gdk::Key::KP_Down => 1,
+                gdk::Key::Up | gdk::Key::KP_Up => -1,
+                gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 10,
+                gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -10,
+                _ => return glib::Propagation::Proceed,
+            };
+            move_selection(&selection, &list, delta);
+            glib::Propagation::Stop
         }
-        let delta = match keyval {
-            gdk::Key::Down | gdk::Key::KP_Down => 1,
-            gdk::Key::Up | gdk::Key::KP_Up => -1,
-            gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 10,
-            gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -10,
-            _ => return glib::Propagation::Proceed,
-        };
-        move_selection(&selection, &list, delta);
-        glib::Propagation::Stop
-    }));
+    ));
     entry.add_controller(keys);
     area.append(&entry);
 
-    list.connect_activate(glib::clone!(#[weak] dlg, #[weak] selection, #[strong] project, #[strong] run,
-                                       move |_, position| {
-        selection.set_selected(position);
-        run_selected(app, &dlg, &selection, &project, &run);
-    }));
+    list.connect_activate(glib::clone!(
+        #[weak]
+        dlg,
+        #[weak]
+        selection,
+        #[strong]
+        project,
+        #[strong]
+        run,
+        move |_, position| {
+            selection.set_selected(position);
+            run_selected(app, &dlg, &selection, &project, &run);
+        }
+    ));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_size_request(-1, 280);
@@ -232,13 +277,17 @@ pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Opt
     area.append(&note);
 
     selection.set_selected(selected);
-    dlg.connect_response(glib::clone!(#[weak] selection, move |dlg, response| {
-        if response == RESPONSE_RUN {
-            run_selected(app, dlg, &selection, &project, &run);
-            return;
+    dlg.connect_response(glib::clone!(
+        #[weak]
+        selection,
+        move |dlg, response| {
+            if response == RESPONSE_RUN {
+                run_selected(app, dlg, &selection, &project, &run);
+                return;
+            }
+            dlg.destroy();
         }
-        dlg.destroy();
-    }));
+    ));
     dlg.present();
     entry.grab_focus();
     list.scroll_to(selected, gtk4::ListScrollFlags::NONE, None);

@@ -30,7 +30,6 @@ pub struct UserGuideHit {
     pub score: c_int,
 }
 
-
 // ---- The pages (user_guide.rs) ----
 
 /// Every page of the guide
@@ -106,8 +105,9 @@ fn fold_char(c: u32) -> u32 {
         0x201C | 0x201D => b'"' as u32,
         0x00A0 | 0x2009 | 0x202F => b' ' as u32,
         _ => {
-            let first = char::from_u32(c)
-                .and_then(|ch| gtk4::glib::Unichar::fully_decompose(ch, gtk4::glib::DecompositionKind::Canonical).first().copied());
+            let first = char::from_u32(c).and_then(|ch| {
+                gtk4::glib::Unichar::fully_decompose(ch, gtk4::glib::DecompositionKind::Canonical).first().copied()
+            });
             glib::unichar_tolower(first.map_or(c, u32::from))
         }
     }
@@ -536,7 +536,13 @@ fn words_in(text: &[u8], words: &[Vec<u32>]) -> usize {
 type Hit = UserGuideHit;
 
 /// Section s, as a hit for words, or None when a word is missing
-fn search_section(page: &[u8], title: Option<&[u8]>, s: &Section, words: &[Vec<u32>], query: Option<&[u8]>) -> Option<Hit> {
+fn search_section(
+    page: &[u8],
+    title: Option<&[u8]>,
+    s: &Section,
+    words: &[Vec<u32>],
+    query: Option<&[u8]>,
+) -> Option<Hit> {
     let head = fold_text(s.heading.as_deref().unwrap_or_default());
     let tit = fold_text(if s.heading.is_none() { title.unwrap_or_default() } else { b"" });
     let plains: Vec<Vec<u8>> = s.lines.iter().map(|l| plain(l)).collect();
@@ -638,7 +644,14 @@ pub fn user_guide_search_page(query: &[u8]) -> Vec<u8> {
         if hits.len() >= MAX_HITS {
             out.extend(glib::printf_u(&tr("The first %u sections that hold every word searched, best first:"), &[n]));
         } else {
-            out.extend(glib::printf_u(&ntr("%u section holds every word searched:", "%u sections hold every word searched, best first:", n as u64), &[n]));
+            out.extend(glib::printf_u(
+                &ntr(
+                    "%u section holds every word searched:",
+                    "%u sections hold every word searched, best first:",
+                    n as u64,
+                ),
+                &[n],
+            ));
         }
         out.extend_from_slice(b"\n\n");
         for hit in &hits {

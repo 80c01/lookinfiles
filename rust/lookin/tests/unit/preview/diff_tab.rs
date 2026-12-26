@@ -15,20 +15,26 @@ use crate::support::app::{app_new, label_page, notebook as app_notebook, notice,
 use crate::support::diff_tab_spy as spy;
 use crate::support::display::no_display;
 use crate::support::editor::{buffer_tab, cursor, cursor_at_line, list_push, list_tabs};
-use crate::support::gui::{all_of, ancestor, buffer_text, children, click, click_of, find_label, first, focus, key,
-                          label_text, last, next, nth, parent, press, release, sensitive, to, tooltip, visible};
+use crate::support::gui::{
+    all_of, ancestor, buffer_text, children, click, click_of, find_label, first, focus, key, label_text, last, next,
+    nth, parent, press, release, sensitive, to, tooltip, visible,
+};
 use crate::support::{setenv, skip, tmp_dir, wait_for, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4::{Adjustment, Button, Entry, Label, Notebook, Orientation, Popover, ScrolledWindow, Stack, TextView,
-           ToggleButton, Widget, Window};
+use gtk4::{
+    Adjustment, Button, Entry, Label, Notebook, Orientation, Popover, ScrolledWindow, Stack, TextView, ToggleButton,
+    Widget, Window,
+};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
 use lookin::core::app_types::{App, Tab, VirtualLayout};
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files,
-                                diff_tab_open_head, diff_tab_open_two_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
-                                diff_tab_workspace_hidden, diff_tab_workspace_removed, diff_tab_workspace_shown};
+use lookin::preview::diff_tab::{
+    diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,
+    diff_tab_open_two_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare, diff_tab_workspace_hidden,
+    diff_tab_workspace_removed, diff_tab_workspace_shown,
+};
 use std::cell::RefCell;
 use std::ffi::c_int;
 use std::time::Duration;
@@ -284,10 +290,25 @@ fn focused(w: &World, v: TextView) -> bool {
 
 /// diff_tab_open_two_texts(), the title and labels not given as its callers
 /// that have none would name them
-fn open_texts(app: App, title: Option<&str>, ll: Option<&str>, lt: Option<&str>,
-              rl: Option<&str>, rt: Option<&str>, hint: Option<&str>) {
-    diff_tab_open_two_texts(app, title.unwrap_or("Diff"), ll.unwrap_or("Left"), lt.unwrap_or("").as_bytes(),
-                            rl.unwrap_or("Right"), rt.unwrap_or("").as_bytes(), None, hint.map(str::as_bytes));
+fn open_texts(
+    app: App,
+    title: Option<&str>,
+    ll: Option<&str>,
+    lt: Option<&str>,
+    rl: Option<&str>,
+    rt: Option<&str>,
+    hint: Option<&str>,
+) {
+    diff_tab_open_two_texts(
+        app,
+        title.unwrap_or("Diff"),
+        ll.unwrap_or("Left"),
+        lt.unwrap_or("").as_bytes(),
+        rl.unwrap_or("Right"),
+        rt.unwrap_or("").as_bytes(),
+        None,
+        hint.map(str::as_bytes),
+    );
 }
 
 fn open_files(app: App, l: Option<&str>, r: Option<&str>) {
@@ -349,8 +370,15 @@ fn texts() {
     w.app.notebook.set(Some(nb.upcast_ref()));
     assert_eq!(n_pages(&w), 1);
 
-    open_texts(w.app, Some("Saved ↔ Buffer of a long name"), Some("Saved"), Some(LEFT), Some("Buffer"), Some(RIGHT),
-               Some("x.c"));
+    open_texts(
+        w.app,
+        Some("Saved ↔ Buffer of a long name"),
+        Some("Saved"),
+        Some(LEFT),
+        Some("Buffer"),
+        Some(RIGHT),
+        Some("x.c"),
+    );
     assert_eq!(n_pages(&w), 2);
     assert_eq!(nb.current_page(), Some(1));
     let page = &last_tab(&w);
@@ -635,7 +663,11 @@ fn head() {
 
 fn adj_of(v: TextView, vertical: bool) -> Adjustment {
     let sw: ScrolledWindow = to(parent(v));
-    if vertical { sw.vadjustment() } else { sw.hadjustment() }
+    if vertical {
+        sw.vadjustment()
+    } else {
+        sw.hadjustment()
+    }
 }
 
 fn scroll() {
@@ -647,8 +679,10 @@ fn scroll() {
     let mut b = String::new();
     for i in 0..400 {
         a.push_str(&format!("line {i} {}\n", if i % 50 == 0 { "x" } else { "" }));
-        b.push_str(&format!("line {i} {}\n",
-                            if i % 70 == 0 { "y and a much longer text to scroll across, wider than the view" } else { "" }));
+        b.push_str(&format!(
+            "line {i} {}\n",
+            if i % 70 == 0 { "y and a much longer text to scroll across, wider than the view" } else { "" }
+        ));
     }
     open_texts(w.app, Some("scroll"), None, Some(&a), None, Some(&b), None);
     let page = &last_tab(&w);
@@ -692,7 +726,7 @@ fn close() {
     assert!(nth_page(&w, 1) == two);
     wait_for(Duration::from_secs(10), || diff_pages_len(&w) == 1);
     assert_eq!(diff_pages_len(&w), 1); // destroyed
-    // Not focused: the page shown, once mapped
+                                       // Not focused: the page shown, once mapped
     w.other.grab_focus();
     set_page(&w, 1);
     wait_for(Duration::from_secs(10), || two.is_mapped());

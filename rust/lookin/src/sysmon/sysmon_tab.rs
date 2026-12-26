@@ -14,23 +14,27 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_exec_async, SshReply};
-use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
-                           PROCS};
+use crate::core::sysstat::{
+    sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS, PROCS,
+};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 use crate::gettext::{ntr, tr_static_cstr};
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::sysmon::sysmon_procs::{sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new,
-                                  sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
-                                  sysmon_procs_view};
+use crate::sysmon::sysmon_procs::{
+    sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size,
+    sysmon_procs_update, sysmon_procs_view,
+};
 use crate::theme::icons::{icon_button, icon_label};
-use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_BG_INPUT, PAL_DIFF_HUNK_FG, PAL_GIT_MODIFIED, PAL_LINK,
-                            PAL_SUCCESS, PAL_SYN_CONTROL, PAL_WARNING};
+use crate::theme::palette::{
+    palette_rgb, PAL_ACCENT_FG, PAL_BG_INPUT, PAL_DIFF_HUNK_FG, PAL_GIT_MODIFIED, PAL_LINK, PAL_SUCCESS,
+    PAL_SYN_CONTROL, PAL_WARNING,
+};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
@@ -75,8 +79,8 @@ struct State {
     source: Option<Vec<u8>>,      // the remote machine read (the workspace's), None: this one
     remote_host: Option<Vec<u8>>, // its host name and system, once read
     remote_os: Option<Vec<u8>>,
-    generation: u32, // bumped when the source changes: older readings are dropped
-    load_peak: f64,  // highest load shown
+    generation: u32,              // bumped when the source changes: older readings are dropped
+    load_peak: f64,               // highest load shown
     prev: Option<Arc<SysSample>>, // last sample read
     busy: bool,                   // a reading is running
     in_thread: bool,              // that reading is local: its worker reads prev
@@ -96,7 +100,7 @@ struct Tab {
     disk: Card,
     cores: gtk::DrawingArea, // a bar per core
     swap_bar: gtk::LevelBar,
-    mounts: gtk::Grid, // the filesystems
+    mounts: gtk::Grid,  // the filesystems
     procs: gtk::Widget, // sysmon_procs
     procs_title: gtk::Label,
     os: Vec<u8>, // system and version of this machine
@@ -293,8 +297,10 @@ fn draw_cores(values: &[f64], cr: &gtk::cairo::Context, width: i32, height: i32)
 /// "used / total (percent), free" of a filesystem
 fn mount_size_text(m: &SysMount, percent: f64) -> Vec<u8> {
     // used / total (percent), free
-    printf(tr_static_cstr("%s / %s (%.0f%%), %s free"),
-           &[Arg::S(&format_size(m.used)), Arg::S(&format_size(m.total)), Arg::F(percent), Arg::S(&format_size(m.avail))])
+    printf(
+        tr_static_cstr("%s / %s (%.0f%%), %s free"),
+        &[Arg::S(&format_size(m.used)), Arg::S(&format_size(m.total)), Arg::F(percent), Arg::S(&format_size(m.avail))],
+    )
 }
 
 fn mount_device_text(m: &SysMount) -> Vec<u8> {
@@ -445,8 +451,10 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     let swap_used = s.mem.swap_total.saturating_sub(s.mem.swap_free);
     // used of total, cache; swap used of total
     let detail = if s.mem.swap_total > 0 {
-        printf_5s(tr_static_cstr("%s of %s used, %s cache\nSwap: %s of %s"),
-                  [&u, &t, &c, &format_size(swap_used), &format_size(s.mem.swap_total)])
+        printf_5s(
+            tr_static_cstr("%s of %s used, %s cache\nSwap: %s of %s"),
+            [&u, &t, &c, &format_size(swap_used), &format_size(s.mem.swap_total)],
+        )
     } else {
         printf(tr_static_cstr("%s of %s used, %s cache\nNo swap"), &[Arg::S(&u), Arg::S(&t), Arg::S(&c)])
     };
@@ -465,9 +473,14 @@ fn show_sample(tab: &Tab, s: &SysSample) {
         sparkline::set_max(&load.chart, (ncpu as f64).max(peak * 1.1));
         sparkline::push(&load.chart, 0, s.load[0]);
         set_label(&load.value, &printf(c"%.2f", &[Arg::F(s.load[0])]));
-        set_detail(&load.detail,
-                   &printf_3f2u(tr_static_cstr("1, 5, 15 minutes: %.2f  %.2f  %.2f\n%u running of %u tasks"), s.load,
-                                [s.tasks_running, s.tasks_total]));
+        set_detail(
+            &load.detail,
+            &printf_3f2u(
+                tr_static_cstr("1, 5, 15 minutes: %.2f  %.2f  %.2f\n%u running of %u tasks"),
+                s.load,
+                [s.tasks_running, s.tasks_total],
+            ),
+        );
     }
 
     sparkline::push(&tab.net.chart, tab.net_rx, s.net_rx_rate);
@@ -475,17 +488,24 @@ fn show_sample(tab: &Tab, s: &SysSample) {
     let rx = format_rate(s.net_rx_rate);
     let tx = format_rate(s.net_tx_rate);
     set_label(&tab.net.value, &printf(c"↓ %s", &[Arg::S(&rx)]));
-    set_detail(&tab.net.detail,
-               &printf(tr_static_cstr("Received %s, sent %s (%u interfaces)"),
-                       &[Arg::S(&rx), Arg::S(&tx), Arg::U(s.net.len() as u32)]));
+    set_detail(
+        &tab.net.detail,
+        &printf(
+            tr_static_cstr("Received %s, sent %s (%u interfaces)"),
+            &[Arg::S(&rx), Arg::S(&tx), Arg::U(s.net.len() as u32)],
+        ),
+    );
 
     sparkline::push(&tab.disk.chart, tab.disk_read, s.disk_read_rate);
     sparkline::push(&tab.disk.chart, tab.disk_write, s.disk_write_rate);
     set_label(&tab.disk.value, &printf(c"%.0f%%", &[Arg::F(s.disk_busy)]));
-    set_detail(&tab.disk.detail,
-               &printf(tr_static_cstr("Read %s, written %s; busiest disk at %.0f%%"),
-                       &[Arg::S(&format_rate(s.disk_read_rate)), Arg::S(&format_rate(s.disk_write_rate)),
-                         Arg::F(s.disk_busy)]));
+    set_detail(
+        &tab.disk.detail,
+        &printf(
+            tr_static_cstr("Read %s, written %s; busiest disk at %.0f%%"),
+            &[Arg::S(&format_rate(s.disk_read_rate)), Arg::S(&format_rate(s.disk_write_rate)), Arg::F(s.disk_busy)],
+        ),
+    );
 
     let up = format_uptime(s.uptime);
     let (host, os) = {
@@ -494,9 +514,10 @@ fn show_sample(tab: &Tab, s: &SysSample) {
         (host_name(&st), os)
     };
     // host · system and version · uptime · CPUs
-    set_label(&tab.info,
-              &printf(tr_static_cstr("%s · %s · up %s · %u CPUs"),
-                      &[Arg::S(&host), Arg::S(&os), Arg::S(&up), Arg::U(ncpu)]));
+    set_label(
+        &tab.info,
+        &printf(tr_static_cstr("%s · %s · up %s · %u CPUs"), &[Arg::S(&host), Arg::S(&os), Arg::S(&up), Arg::U(ncpu)]),
+    );
 
     if let Some(mounts) = &s.mounts {
         show_mounts(tab, mounts);
@@ -566,11 +587,8 @@ fn on_remote_read(r: RemoteRead, reply: SshReply) {
     if !current {
         return;
     }
-    let (s, info) = if reply.status == 0 {
-        sysstat_remote_parse(&reply.out, r.flags)
-    } else {
-        (None, Default::default())
-    };
+    let (s, info) =
+        if reply.status == 0 { sysstat_remote_parse(&reply.out, r.flags) } else { (None, Default::default()) };
     if let Some(mut s) = s {
         {
             let mut st = tab.state.borrow_mut();
@@ -589,9 +607,10 @@ fn on_remote_read(r: RemoteRead, reply: SshReply) {
             tr_static_cstr("no Linux /proc there").to_bytes().to_vec()
         };
         let source = tab.state.borrow().source.clone().unwrap_or_default();
-        set_label(&tab.info,
-                  &printf(tr_static_cstr("Cannot read the statistics of %s: %s"),
-                          &[Arg::S(&source), Arg::S(strip(&reason))]));
+        set_label(
+            &tab.info,
+            &printf(tr_static_cstr("Cannot read the statistics of %s: %s"), &[Arg::S(&source), Arg::S(strip(&reason))]),
+        );
     }
 }
 
@@ -616,7 +635,8 @@ fn switch_source(tab: &Tab, machine: Option<Vec<u8>>) {
     } else if sysstat_host_available() {
         tab.info.set_text("");
     } else {
-        tab.info.set_text(&tr_static_cstr("System statistics are only available on Linux and Windows").to_string_lossy());
+        tab.info
+            .set_text(&tr_static_cstr("System statistics are only available on Linux and Windows").to_string_lossy());
     }
 }
 
@@ -882,34 +902,54 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
         state: RefCell::new(State::default()),
     });
     let weak = Rc::downgrade(&tab);
-    tab.cores.set_draw_func(glib::clone!(#[strong] weak, move |_, cr, width, height| {
-        if let Some(tab) = weak.upgrade() {
-            draw_cores(&tab.state.borrow().core_values, cr, width, height);
+    tab.cores.set_draw_func(glib::clone!(
+        #[strong]
+        weak,
+        move |_, cr, width, height| {
+            if let Some(tab) = weak.upgrade() {
+                draw_cores(&tab.state.borrow().core_values, cr, width, height);
+            }
         }
-    }));
-    close.connect_clicked(glib::clone!(#[strong] weak, move |_| {
-        if let Some(tab) = weak.upgrade() {
-            close_page(tab.app);
+    ));
+    close.connect_clicked(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(tab) = weak.upgrade() {
+                close_page(tab.app);
+            }
         }
-    }));
-    mclick.connect_released(glib::clone!(#[strong] weak, move |gesture, _, _, _| {
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        if let Some(tab) = weak.upgrade() {
-            close_page(tab.app);
+    ));
+    mclick.connect_released(glib::clone!(
+        #[strong]
+        weak,
+        move |gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(tab) = weak.upgrade() {
+                close_page(tab.app);
+            }
         }
-    }));
-    filter.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        if let Some(tab) = weak.upgrade() {
-            on_filter_changed(&tab, entry);
+    ));
+    filter.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            if let Some(tab) = weak.upgrade() {
+                on_filter_changed(&tab, entry);
+            }
         }
-    }));
+    ));
     // The page is shown again: read now rather than at the next tick
-    page.connect_map(glib::clone!(#[strong] weak, move |_| {
-        if let Some(tab) = weak.upgrade() {
-            tab.state.borrow_mut().mounts_at = 0;
-            on_tick(&tab);
+    page.connect_map(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(tab) = weak.upgrade() {
+                tab.state.borrow_mut().mounts_at = 0;
+                on_tick(&tab);
+            }
         }
-    }));
+    ));
     set_rust_data(&page, PAGE_KEY, tab.clone());
 
     // a remote machine may be read anyway
@@ -981,8 +1021,9 @@ pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its tab goes
 pub fn sysmon_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get()
-       && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         if let Some(tab) = detach_page(app).and_then(|p| tab_of(&p)) {
             stop(&tab);

@@ -15,10 +15,10 @@ use crate::support::display::no_display;
 use crate::support::{setenv, skip, Suite};
 use gtk4::prelude::*;
 use gtk4::{glib, MediaFile, MediaStream};
-use lookin::media::media_player::{media_player_connect_tracks_changed, media_player_cycle_track,
-                                  media_player_get_track, media_player_new, media_player_set_track,
-                                  media_player_subtitle, media_player_track_labels, MEDIA_TRACK_AUDIO,
-                                  MEDIA_TRACK_SUBTITLE};
+use lookin::media::media_player::{
+    media_player_connect_tracks_changed, media_player_cycle_track, media_player_get_track, media_player_new,
+    media_player_set_track, media_player_subtitle, media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 
@@ -142,7 +142,6 @@ mod played {
     use super::*;
     pub use crate::support::app::spin;
     use crate::support::poll;
-        
 
     pub use lookin::core::countdown::SECOND;
 
@@ -379,9 +378,12 @@ fn cues() {
         let dir = path("gap");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(path("clip.mkv"), format!("{dir}/clip.mkv")).unwrap();
-        std::fs::write(format!("{dir}/clip.srt"),
-                       "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
-                        2\n00:00:02,000 --> 00:00:02,500\nTwo & more\n\n").unwrap();
+        std::fs::write(
+            format!("{dir}/clip.srt"),
+            "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
+                        2\n00:00:02,000 --> 00:00:02,500\nTwo & more\n\n",
+        )
+        .unwrap();
         let stream = open_new("gap/clip.mkv");
         let s = &stream;
         assert!(poll_for(s, is_prepared));
@@ -557,5 +559,5 @@ fn files() {
         let s = &media_player_new();
         file(s).set_file(Some(&gtk4::gio::File::for_uri("http://example.invalid/movie.mkv")));
         assert_eq!(s.error().expect("an error").message(), "Only local files can be played");
-}
+    }
 }

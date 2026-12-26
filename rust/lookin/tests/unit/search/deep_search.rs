@@ -21,8 +21,8 @@ pub const SUITE: Suite = Suite {
 
 // DeepSearchState (search/deep_search.rs)
 const DEEP_SEARCH_DONE: c_int = 1;
-use lookin::search::deep_search::{DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_STOPPED};
 use lookin::search::deep_query::DEEP_KIND_FOLDERS;
+use lookin::search::deep_search::{DEEP_SEARCH_NO_FOLDER, DEEP_SEARCH_STOPPED};
 
 fn write_file(root: &str, rel: &str, text: &[u8]) {
     let path = Path::new(root).join(rel);
@@ -89,10 +89,8 @@ fn run(root: &str, q: &DeepQuery, progress: Option<&mut DeepSearchProgress>) -> 
     if let Some(progress) = progress {
         *progress = p;
     }
-    let out: Vec<String> = hits
-        .iter()
-        .map(|h| format!("{}{}", &s(&h.path)[root.len() + 1..], if h.is_dir { "/" } else { "" }))
-        .collect();
+    let out: Vec<String> =
+        hits.iter().map(|h| format!("{}{}", &s(&h.path)[root.len() + 1..], if h.is_dir { "/" } else { "" })).collect();
     assert!(sr.take().0.is_empty()); // taken
     out.join(" ")
 }

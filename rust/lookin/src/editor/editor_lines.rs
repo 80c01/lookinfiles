@@ -6,9 +6,9 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
-use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_defs::tab_path_or_name;
+use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};

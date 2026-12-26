@@ -6,12 +6,12 @@ use crate::support::code_types::{
     CODE_SYM_TYPE,
 };
 use crate::support::{set_contents, tmp_dir, Suite};
+use gtk4::gio::prelude::*;
 use lookin::code::code_index::{
     code_index_all_files, code_index_find, code_index_project_files, code_index_project_root, code_index_references,
     code_index_search_symbols, CodeMatch, CodeQuery, CodeTexts,
 };
 use std::ffi::{c_int, c_uint};
-use gtk4::gio::prelude::*;
 use std::path::Path;
 
 pub const SUITE: Suite = Suite {
@@ -137,8 +137,14 @@ fn git_files() {
 }
 
 fn query<'a>(name: &'a str, origin: Option<&'a str>, texts: Option<&'a CodeTexts>) -> CodeQuery<'a> {
-    CodeQuery { name: name.as_bytes(), lang: CODE_LANG_C, declaration: false, origin_path: origin.map(str::as_bytes), texts,
-                tags: None }
+    CodeQuery {
+        name: name.as_bytes(),
+        lang: CODE_LANG_C,
+        declaration: false,
+        origin_path: origin.map(str::as_bytes),
+        texts,
+        tags: None,
+    }
 }
 
 fn find_ranking() {
@@ -225,7 +231,13 @@ fn references() {
     remove_tree(Path::new(&root));
 }
 
-fn search(q: &str, kinds: c_uint, files: &[Vec<u8>], limit: c_uint, counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>) -> Vec<CodeMatch> {
+fn search(
+    q: &str,
+    kinds: c_uint,
+    files: &[Vec<u8>],
+    limit: c_uint,
+    counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>,
+) -> Vec<CodeMatch> {
     code_index_search_symbols(q.as_bytes(), kinds, CODE_LANG_C, None, None, Some(files), limit, None, counts).0
 }
 
@@ -261,7 +273,7 @@ fn search_symbols() {
     assert_eq!(counts[CODE_SYM_MACRO as usize], 1); // SHOP_H (any case)
     assert!(counts[CODE_SYM_FUNCTION as usize] >= 2); // shop_total, not in the result
     assert!(counts[CODE_SYM_TYPE as usize] >= 1); // Shop
-    // Kinds: only those asked for, the limit counted after the filter
+                                                  // Kinds: only those asked for, the limit counted after the filter
     let hits = search("", kind_bit(CODE_SYM_MACRO), &files, 50, None);
     assert!(!hits.is_empty());
     for m in &hits {

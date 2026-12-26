@@ -4,10 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, count_text, fold_is_folded, DocWriter, OwnedDoc, PreviewFold};
 use std::ffi::{c_int, c_uint, CStr};
 use std::sync::Arc;
 
@@ -157,7 +157,11 @@ impl Parser {
                     Some(i) => from + i + 2,
                     None => self.text.len(),
                 };
-            } else if c == 0xEF && self.pos + 2 < self.text.len() && self.text[self.pos + 1] == 0xBB && self.text[self.pos + 2] == 0xBF {
+            } else if c == 0xEF
+                && self.pos + 2 < self.text.len()
+                && self.text[self.pos + 1] == 0xBB
+                && self.text[self.pos + 2] == 0xBF
+            {
                 self.pos += 3; // byte order mark
             } else {
                 return;
@@ -188,7 +192,14 @@ impl Parser {
     }
 
     fn leaf(&self, kind: Kind, start: usize) -> Box<JsonValue> {
-        Box::new(JsonValue { kind, src: self.text.clone(), token: (start, self.pos - start), key: None, children: None, cut: false })
+        Box::new(JsonValue {
+            kind,
+            src: self.text.clone(),
+            token: (start, self.pos - start),
+            key: None,
+            children: None,
+            cut: false,
+        })
     }
 
     fn parse_container(&mut self, depth: u32) -> Option<Box<JsonValue>> {
@@ -296,7 +307,7 @@ impl Parser {
             return self.parse_container(depth);
         }
         let start = self.pos;
-        
+
         let kind = if c == b'"' || c == b'\'' {
             if !self.scan_string() {
                 return None;
@@ -410,7 +421,8 @@ fn is_block(node: &JsonValue) -> bool {
 fn is_identifier(name: &[u8]) -> bool {
     match name.split_first() {
         Some((&first, rest)) => {
-            (first.is_ascii_alphabetic() || first == b'_' || first == b'$') && rest.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'$')
+            (first.is_ascii_alphabetic() || first == b'_' || first == b'$')
+                && rest.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'$')
         }
         None => false,
     }
@@ -475,7 +487,8 @@ impl Printer<'_, '_, '_> {
         self.doc.append(if object { "{…}" } else { "[…]" }.as_bytes());
         let start = self.doc.offset();
         let n = node.items().len() as u32;
-        let format = if object { ntr("  %u key", "  %u keys", n as u64) } else { ntr("  %u item", "  %u items", n as u64) };
+        let format =
+            if object { ntr("  %u key", "  %u keys", n as u64) } else { ntr("  %u item", "  %u items", n as u64) };
         self.doc.append(glib::until_nul(&glib::printf_u(&format, &[n])));
         let end = self.doc.offset();
         self.doc.add_span(start, end, STYLE_COMMENT);
@@ -621,7 +634,10 @@ fn document_info(values: &[Box<JsonValue>], at_end: bool) -> JsonViewInfo {
 
 fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
+        doc.note(
+            tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
+                .as_bytes(),
+        );
     }
 }
 
@@ -633,14 +649,28 @@ pub fn json_view_append(doc: &mut DocWriter, text: &[u8]) -> Result<JsonViewInfo
 
 /// As json_view_append(), cut: the text stops before the end of the file;
 /// the blocks folded as fold says
-pub fn json_view_append_folded(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<JsonViewInfo, Vec<u8>> {
+pub fn json_view_append_folded(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+) -> Result<JsonViewInfo, Vec<u8>> {
     let (values, at_end) = parse_document(text, cut)?;
     let mut result = document_info(&values, at_end);
     result.level = resolve_level(&values, fold);
     let (lines, root, level) = (result.lines, result.root, result.level);
     note_long(doc, fold, level);
     let line_start = doc.offset();
-    let mut pr = Printer { doc, lines: 0, stopped: false, fold, level, path: Vec::new(), line_start, outline: !lines && root == b'{' };
+    let mut pr = Printer {
+        doc,
+        lines: 0,
+        stopped: false,
+        fold,
+        level,
+        path: Vec::new(),
+        line_start,
+        outline: !lines && root == b'{',
+    };
     for (i, v) in values.iter().enumerate() {
         if pr.stopped {
             break;
@@ -693,7 +723,13 @@ fn append_summary(doc: &mut DocWriter, info: &JsonViewInfo, note: Option<&[u8]>,
 }
 
 /// The summary line, the note, then the coloured JSON; or the error
-pub fn json_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn json_view_build(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let mut body = OwnedDoc::new();
     let info = json_view_append_folded(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, &info, note, &body);
@@ -732,7 +768,13 @@ fn add_children(tree: &mut DataTree, row: DataTreeNode, node: &JsonValue, path: 
 }
 
 /// The summary line, the note, then the values as a tree; or the error
-pub fn json_view_build_tree(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn json_view_build_tree(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let (values, at_end) = parse_document(text, cut)?;
     let info = document_info(&values, at_end);
     let mut tree = DataTree::new();
@@ -837,7 +879,11 @@ fn dup_string(value: &JsonValue) -> Option<Vec<u8>> {
     if !value.is_scalar() {
         return None;
     }
-    Some(if value.kind == Kind::String { unescape_string(value.token()) } else { glib::until_nul(value.token()).to_vec() })
+    Some(if value.kind == Kind::String {
+        unescape_string(value.token())
+    } else {
+        glib::until_nul(value.token()).to_vec()
+    })
 }
 
 /// json_value_get_type() values (JsonValueType)

@@ -67,7 +67,10 @@ pub fn note_type_from_filename(filename: &[u8]) -> c_int {
 /// Whether filename has the extension of a note type
 pub fn note_type_has_note_ext(filename: &[u8]) -> bool {
     let ext = extension(filename);
-    ext.eq_ignore_ascii_case(b"txt") || ext.eq_ignore_ascii_case(b"canvas") || ext_is(ext, &ORG_EXTS) || ext_is(ext, &MARKDOWN_EXTS)
+    ext.eq_ignore_ascii_case(b"txt")
+        || ext.eq_ignore_ascii_case(b"canvas")
+        || ext_is(ext, &ORG_EXTS)
+        || ext_is(ext, &MARKDOWN_EXTS)
 }
 
 /// The name of a type in notes.xml

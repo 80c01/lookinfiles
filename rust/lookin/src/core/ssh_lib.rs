@@ -142,7 +142,13 @@ extern "C" {
     fn ssh_key_type_to_char(kind: c_int) -> *const c_char;
     fn ssh_key_free(key: Raw);
     fn ssh_pki_import_pubkey_file(filename: *const c_char, pkey: *mut Raw) -> c_int;
-    fn ssh_pki_import_privkey_file(filename: *const c_char, passphrase: *const c_char, auth_fn: *const c_void, auth_data: *mut c_void, pkey: *mut Raw) -> c_int;
+    fn ssh_pki_import_privkey_file(
+        filename: *const c_char,
+        passphrase: *const c_char,
+        auth_fn: *const c_void,
+        auth_data: *mut c_void,
+        pkey: *mut Raw,
+    ) -> c_int;
     fn ssh_pki_export_privkey_to_pubkey(privkey: Raw, pkey: *mut Raw) -> c_int;
 
     fn ssh_channel_new(session: Raw) -> Raw;
@@ -163,7 +169,12 @@ extern "C" {
     fn ssh_channel_write(channel: Raw, data: *const c_void, len: u32) -> c_int;
     fn ssh_channel_send_eof(channel: Raw) -> c_int;
     fn ssh_channel_close(channel: Raw) -> c_int;
-    fn ssh_channel_get_exit_state(channel: Raw, code: *mut u32, signal: *mut *mut c_char, core_dumped: *mut c_int) -> c_int;
+    fn ssh_channel_get_exit_state(
+        channel: Raw,
+        code: *mut u32,
+        signal: *mut *mut c_char,
+        core_dumped: *mut c_int,
+    ) -> c_int;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +314,9 @@ impl Key {
     pub fn read_private(path: &CStr, passphrase: Option<&Secret>) -> Option<Key> {
         let pass = passphrase.map_or(c"", Secret::as_c_str);
         // SAFETY: C strings, no callback, a location
-        Key::from_out(|out| unsafe { ssh_pki_import_privkey_file(path.as_ptr(), pass.as_ptr(), null(), null_mut(), out) })
+        Key::from_out(|out| unsafe {
+            ssh_pki_import_privkey_file(path.as_ptr(), pass.as_ptr(), null(), null_mut(), out)
+        })
     }
 
     /// The public part of a private key
@@ -427,7 +440,11 @@ impl Session {
         // SAFETY: the counters stay in their boxes until ssh_free(); their
         // fields are cells
         unsafe {
-            ssh_set_counters(raw.as_ptr(), (&*s.socket as *const Counter).cast_mut(), (&*s.packets as *const Counter).cast_mut());
+            ssh_set_counters(
+                raw.as_ptr(),
+                (&*s.socket as *const Counter).cast_mut(),
+                (&*s.packets as *const Counter).cast_mut(),
+            );
             ssh_set_blocking(raw.as_ptr(), 0);
         }
         Some(Session(Rc::new(s)))
@@ -506,7 +523,12 @@ impl Session {
         let mut port = 0;
         // SAFETY: a location
         unsafe { ssh_options_get_port(self.raw(), &mut port) };
-        Resolved { host: self.option(SSH_OPTIONS_HOST), user: self.user(), proxy_command: self.option(SSH_OPTIONS_PROXYCOMMAND), port }
+        Resolved {
+            host: self.option(SSH_OPTIONS_HOST),
+            user: self.user(),
+            proxy_command: self.option(SSH_OPTIONS_PROXYCOMMAND),
+            port,
+        }
     }
 
     pub fn connect(&self) -> Step {
@@ -760,7 +782,15 @@ unsafe extern "C" fn on_exit_status(_s: Raw, _ch: Raw, status: c_int, news: *mut
     (*news.cast::<ChannelNews>()).set_exit(status);
 }
 
-unsafe extern "C" fn on_exit_signal(_s: Raw, _ch: Raw, _signal: *const c_char, _core: c_int, _msg: *const c_char, _lang: *const c_char, news: *mut c_void) {
+unsafe extern "C" fn on_exit_signal(
+    _s: Raw,
+    _ch: Raw,
+    _signal: *const c_char,
+    _core: c_int,
+    _msg: *const c_char,
+    _lang: *const c_char,
+    news: *mut c_void,
+) {
     (*news.cast::<ChannelNews>()).set_exit(128);
 }
 
@@ -848,7 +878,9 @@ impl Channel {
         BUFFER.with_borrow_mut(|buf| {
             let max = max.min(buf.len());
             // SAFETY: max bytes of the buffer
-            let n = unsafe { ssh_channel_read_nonblocking(self.raw(), buf.as_mut_ptr().cast(), max as u32, stderr as c_int) };
+            let n = unsafe {
+                ssh_channel_read_nonblocking(self.raw(), buf.as_mut_ptr().cast(), max as u32, stderr as c_int)
+            };
             match n {
                 SSH_EOF => Read::End,
                 SSH_ERROR => Read::Failed,

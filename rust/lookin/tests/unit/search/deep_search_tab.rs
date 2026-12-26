@@ -11,16 +11,18 @@
 //! workspaces (put aside, back, removed); a search stopped by Escape right
 //! after its start. Needs a display: skipped without one.
 
-use crate::support::gui::{self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window};
-use gtk4::prelude::*;
-use gtk4::glib;
-use gtk4::Widget;
 use crate::support::app::{app_new, label_page, notebook, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{
+    self, all, all_of, click_of, emit, focus_in, has_class, key, nth, release, to, tooltip, visible, window,
+};
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_types::App;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::*;
 use std::cell::Cell;
@@ -253,7 +255,7 @@ fn show_and_search() {
     }
     assert!(status(&w).starts_with("2 found · "));
     assert!(!page_key(&w, gdk::GDK_KEY_Escape, 0)); // nothing running
-    // Showing it on another folder keeps the criteria
+                                                    // Showing it on another folder keeps the criteria
     let sub = format!("{}/sub", w.dir);
     show(app, &sub);
     assert_eq!(field_text(&w, F_FOLDER), sub);

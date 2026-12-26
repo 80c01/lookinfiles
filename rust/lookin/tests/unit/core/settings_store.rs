@@ -1,7 +1,9 @@
 //! settings_store: settings.ini.
 
 use crate::support::{tmp_dir, Suite};
-use lookin::core::settings_store::{load as load_into, settings_editor_name, settings_editor_parse, settings_store_save, Settings};
+use lookin::core::settings_store::{
+    load as load_into, settings_editor_name, settings_editor_parse, settings_store_save, Settings,
+};
 use std::ffi::c_int;
 use std::path::Path;
 

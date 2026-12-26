@@ -9,15 +9,18 @@
 
 use crate::support::app::{app_new, label_page, notebook, spin, text_view, viewer_box, while_ticking, with_tree};
 use crate::support::display::no_display;
-use crate::support::gui::{all, all_of, child, children, click, controller, first, focus_in, has_class, label_text, last, named, press,
-                          tooltip, visible};
+use crate::support::gui::{
+    all, all_of, child, children, click, controller, first, focus_in, has_class, label_text, last, named, press,
+    tooltip, visible,
+};
 use crate::support::{poll, setenv, tmp_dir, wait_until, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Entry, Label, Orientation, Widget, Window};
 use lookin::chrome::sidebar::*;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES,
-                              SIDEBAR_VIEW_REMOTE};
+use lookin::core::app_types::{
+    App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE,
+};
 use lookin::explorer::bookmarks::{bookmarks_init, bookmarks_refresh};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
@@ -237,8 +240,13 @@ fn views() {
         (SIDEBAR_VIEW_GAMES, "GAMES", "sidebar-games-toolbar", "Games (Game Mode)"),
         (SIDEBAR_VIEW_FILES, "EXPLORER", "sidebar-files-toolbar", "Explorer (Ctrl+A)"),
     ];
-    const BARS: [&str; 5] =
-        ["sidebar-files-toolbar", "sidebar-bm-toolbar", "sidebar-buf-toolbar", "sidebar-remote-toolbar", "sidebar-games-toolbar"];
+    const BARS: [&str; 5] = [
+        "sidebar-files-toolbar",
+        "sidebar-bm-toolbar",
+        "sidebar-buf-toolbar",
+        "sidebar-remote-toolbar",
+        "sidebar-games-toolbar",
+    ];
     for (i, (view, title, bar, switch_tip)) in VIEWS.iter().enumerate() {
         show_view(*view);
         assert_eq!(title_text(), *title);

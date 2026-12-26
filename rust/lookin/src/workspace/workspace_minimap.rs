@@ -5,11 +5,15 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
-use crate::theme::palette::{self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED,
-                            PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE};
+use crate::theme::palette::{
+    self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BG_VIEW,
+    PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE,
+};
 use crate::widgets::add_button;
-use crate::workspace::workspace::{clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
-                                  SPLIT_SIDE_DEFAULT_SHARE};
+use crate::workspace::workspace::{
+    clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
+    SPLIT_SIDE_DEFAULT_SHARE,
+};
 use crate::workspace::workspace_menu::workspace_menu_popup;
 use gtk4::cairo;
 use gtk4::glib;
@@ -60,7 +64,8 @@ pub(crate) fn ws_minimap_update_size(app: App) {
     let Some(area) = minimap(app) else { return };
     let (n, _) = counts(app);
     let has_add = n < MAX_WS;
-    let total_w = WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
+    let total_w =
+        WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
     let total_h = WS_CELL_H + WS_PAD_Y * 2;
     area.set_content_width(total_w);
     area.set_content_height(total_h);
@@ -153,7 +158,13 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: c_int) {
         let iy = by + 2.5;
         let iw = WS_CELL_W as f64 - 5.0;
         let ih = WS_CELL_H as f64 - 5.0;
-        let alpha = if is_active { 0.82 } else if is_hover { 0.58 } else { 0.38 };
+        let alpha = if is_active {
+            0.82
+        } else if is_hover {
+            0.58
+        } else {
+            0.38
+        };
 
         let mut rx = ix;
         let mut rw = iw;
@@ -163,7 +174,11 @@ fn draw_minimap(app: App, cr: &cairo::Context, height: c_int) {
 
         if ws.files_vis.get() {
             let fw = if center_vis || term_vis {
-                iw * clamp(if ws.main_frac.get() > 0.0 { ws.main_frac.get() } else { SPLIT_SIDE_DEFAULT_SHARE }, 0.22, 0.72) - 0.8
+                iw * clamp(
+                    if ws.main_frac.get() > 0.0 { ws.main_frac.get() } else { SPLIT_SIDE_DEFAULT_SHARE },
+                    0.22,
+                    0.72,
+                ) - 0.8
             } else {
                 iw
             };
@@ -236,9 +251,7 @@ fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
         return;
     }
     if button == BUTTON_SECONDARY {
-        workspace_menu_popup(app, area, x, y, idx, |app, idx| {
-            workspace_remove(app, idx)
-        });
+        workspace_menu_popup(app, area, x, y, idx, workspace_remove);
     } else if button == BUTTON_MIDDLE {
         workspace_remove(app, idx);
     } else if button == BUTTON_PRIMARY {
@@ -283,14 +296,26 @@ pub fn create_workspace_minimap(app: App) -> gtk4::DrawingArea {
 
     let click = gtk4::GestureClick::new();
     click.set_button(0);
-    click.connect_pressed(glib::clone!(#[weak] area, move |gesture, _n, x, y| {
-        on_pressed(app, &area, gesture.current_button(), x, y);
-    }));
+    click.connect_pressed(glib::clone!(
+        #[weak]
+        area,
+        move |gesture, _n, x, y| {
+            on_pressed(app, &area, gesture.current_button(), x, y);
+        }
+    ));
     area.add_controller(click);
 
     let motion = gtk4::EventControllerMotion::new();
-    motion.connect_motion(glib::clone!(#[weak] area, move |_, x, _y| set_hover(app, &area, ws_index_at_x(app, x))));
-    motion.connect_leave(glib::clone!(#[weak] area, move |_| set_hover(app, &area, -1)));
+    motion.connect_motion(glib::clone!(
+        #[weak]
+        area,
+        move |_, x, _y| set_hover(app, &area, ws_index_at_x(app, x))
+    ));
+    motion.connect_leave(glib::clone!(
+        #[weak]
+        area,
+        move |_| set_hover(app, &area, -1)
+    ));
     area.add_controller(motion);
 
     let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);

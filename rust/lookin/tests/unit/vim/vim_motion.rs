@@ -67,7 +67,11 @@ fn mv(text: &str, kind: Kind, count: c_int, flag: bool, c: u32) -> c_int {
         Kind::Para => paragraph(&mut it, count, flag),
         Kind::Sent => sentence(&mut it, count, flag),
     };
-    if ok { it.off() } else { -1 }
+    if ok {
+        it.off()
+    } else {
+        -1
+    }
 }
 
 fn char_class() {

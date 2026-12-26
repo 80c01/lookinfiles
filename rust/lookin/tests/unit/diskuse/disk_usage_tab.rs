@@ -10,24 +10,26 @@
 //! one.
 
 use crate::support::app::{new_notebook, new_window, notebook, spin};
-use crate::support::gui::{ancestor, children, click, click_of, find, find_label, first, is, key, label_text, next, nth,
-                          parent, press, release, render, sensitive, tooltip, visible};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{
+    ancestor, children, click, click_of, find, find_label, first, is, key, label_text, next, nth, parent, press,
+    release, render, sensitive, tooltip, visible,
+};
 use crate::support::{setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
+use lookin::core::app_events::APP_EVENT_RUN_DEEP_SEARCH;
 use lookin::core::app_events::*;
+use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
-use lookin::core::app_events::APP_EVENT_RUN_DEEP_SEARCH;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_tab",
@@ -36,7 +38,6 @@ pub const SUITE: Suite = Suite {
     init: Some(init),
     ..Suite::BASE
 };
-
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
@@ -303,7 +304,7 @@ fn tab() {
     assert!(!sensitive(header_button(page, 0)));
     assert!(find_label(view, "sub").is_some());
     assert_eq!(selected_name(view).as_deref(), Some("sub")); // the folder come from
-    // The same from the smallest folder (not the first row)
+                                                             // The same from the smallest folder (not the first row)
     select_row(page, "a,b");
     assert!(key(view, gdk::GDK_KEY_Right, 0));
     click(header_button(page, 0));
@@ -439,7 +440,7 @@ fn workspaces() {
     assert!(!ws(app, 0).disk_usage_page.is_set());
     assert!(!app.disk_usage_page.is_set());
     spin(300); // the reading stopped ends
-    // No notebook: no page
+               // No notebook: no page
     app.notebook.clear();
     show(app, &root);
     assert!(!app.disk_usage_page.is_set());

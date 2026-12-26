@@ -59,7 +59,9 @@ impl IpynbTagbar {
     }
 
     fn timers(&self) -> bool {
-        self.refresh_source.borrow().is_some() || self.cursor_source.borrow().is_some() || self.scroll_source.borrow().is_some()
+        self.refresh_source.borrow().is_some()
+            || self.cursor_source.borrow().is_some()
+            || self.scroll_source.borrow().is_some()
     }
 }
 
@@ -93,7 +95,8 @@ fn on_scroll_idle(tb: &IpynbTagbar) {
     if index < 0 {
         return;
     }
-    let (Some(view), Some(cells_box), Some(scroll)) = (t.views.at(index as usize), t.cells_box.opt(), t.scroll.opt()) else {
+    let (Some(view), Some(cells_box), Some(scroll)) = (t.views.at(index as usize), t.cells_box.opt(), t.scroll.opt())
+    else {
         return;
     };
     if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&cells_box, &gtk4::graphene::Point::zero())) {
@@ -132,8 +135,14 @@ fn panel_action(tb: &IpynbTagbar, action: c_int) {
 /// The pane's callbacks on the tagbar (held weakly: the pane's widget owns both)
 fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
     let tab = |w: &Weak<IpynbTagbar>| w.upgrade().and_then(|tb| tb.tab());
-    let (w1, w2, w3, w4, w5, w6) = (Rc::downgrade(tb), Rc::downgrade(tb), Rc::downgrade(tb), Rc::downgrade(tb),
-                                    Rc::downgrade(tb), Rc::downgrade(tb));
+    let (w1, w2, w3, w4, w5, w6) = (
+        Rc::downgrade(tb),
+        Rc::downgrade(tb),
+        Rc::downgrade(tb),
+        Rc::downgrade(tb),
+        Rc::downgrade(tb),
+        Rc::downgrade(tb),
+    );
     OutlinePaneCallbacks {
         go_to: Some(Box::new(move |e| {
             if let Some(tb) = w1.upgrade() {
@@ -237,9 +246,13 @@ pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
         stale: Cell::new(true),
     });
     let app = t.app();
-    let (pane, paned) = OutlinePane::new(content, move || app.editor_tagbar_width.get(),
-                                         move |w| app.editor_tagbar_width.set(w),
-                                         &tr("Reading the headings…").to_string_lossy(), callbacks(&tb));
+    let (pane, paned) = OutlinePane::new(
+        content,
+        move || app.editor_tagbar_width.get(),
+        move |w| app.editor_tagbar_width.set(w),
+        &tr("Reading the headings…").to_string_lossy(),
+        callbacks(&tb),
+    );
     tb.pane.replace(Some(pane));
     let paned = paned.upcast::<gtk4::Widget>();
     tb.paned.set(Some(&paned));

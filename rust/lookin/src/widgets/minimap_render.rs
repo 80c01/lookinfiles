@@ -10,15 +10,17 @@
 //! the C made, in the same order (the tests compare renders).
 
 use crate::core::app_types::App;
+use crate::core::line_diff;
+use crate::gtk_glue::{get_data_ptr, rust_data, set_rust_data};
 use crate::preview::pdf_page::PdfPage;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
-use crate::core::line_diff;
-use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
-                            PAL_GUTTER_MODIFIED, PAL_RULE, PAL_SCROLLBAR};
+use crate::theme::palette::{
+    self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED, PAL_RULE,
+    PAL_SCROLLBAR,
+};
 use crate::widgets::diff_gutter;
-use crate::gtk_glue::{get_data_ptr, rust_data, set_rust_data};
-use gtk4::prelude::*;
 use crate::widgets::minimap_geometry::{minimap_geometry_compute, minimap_geometry_compute_fixed, MinimapGeometry};
+use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, pango};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
@@ -60,16 +62,16 @@ struct Inner {
     surface: RefCell<Option<cairo::ImageSurface>>,
     width: Cell<c_int>,
     height: Cell<c_int>,
-    top: Cell<f64>,   // minimap content y of the surface's first row
-    scale: Cell<f64>, // scale it was drawn at
-    stale: Cell<bool>, // the text changed: redraw, but the old render may stand in
+    top: Cell<f64>,              // minimap content y of the surface's first row
+    scale: Cell<f64>,            // scale it was drawn at
+    stale: Cell<bool>,           // the text changed: redraw, but the old render may stand in
     incomplete_since: Cell<i64>, // monotonic time the new layout was first found incomplete
     // Drawing: the frame draws the lines shown, an idle fill the rest of
     // the render (fill_source), so a new text costs one screen in its frame
     view: RefCell<Option<gtk4::TextView>>, // held while the render is not complete
     sx: Cell<f64>,
     font_scale: Cell<f64>,
-    detailed: Cell<bool>, // text drawn run by run (else one bar per line)
+    detailed: Cell<bool>,     // text drawn run by run (else one bar per line)
     range_first: Cell<c_int>, // buffer lines of the whole render
     range_last: Cell<c_int>,
     done_first: Cell<c_int>, // buffer lines drawn so far
@@ -274,8 +276,17 @@ fn is_space(c: char) -> bool {
 /// One run of text (same tags) of a display line; mm_width is the
 /// render's width
 #[allow(clippy::too_many_arguments)]
-fn draw_run(cc: &cairo::Context, layout: &pango::Layout, view: &gtk4::TextView, rs: &gtk4::TextIter,
-            re: &gtk4::TextIter, sx: f64, sy: f64, font_scale: f64, mm_width: c_int) {
+fn draw_run(
+    cc: &cairo::Context,
+    layout: &pango::Layout,
+    view: &gtk4::TextView,
+    rs: &gtk4::TextIter,
+    re: &gtk4::TextIter,
+    sx: f64,
+    sy: f64,
+    font_scale: f64,
+    mm_width: c_int,
+) {
     let mut loc = view.iter_location(rs);
 
     let anchor = rs.child_anchor();
@@ -308,8 +319,12 @@ fn draw_run(cc: &cairo::Context, layout: &pango::Layout, view: &gtk4::TextView, 
             }
         }
         set_source_role(cc, PAL_RULE, 1.0); // table / image block
-        cc.rectangle(2.0 + loc.x() as f64 * sx, loc.y() as f64 * sy, (w as f64 * sx).max(1.0),
-                     (h as f64 * sy).max(1.0));
+        cc.rectangle(
+            2.0 + loc.x() as f64 * sx,
+            loc.y() as f64 * sy,
+            (w as f64 * sx).max(1.0),
+            (h as f64 * sy).max(1.0),
+        );
         let _ = cc.fill();
         return;
     }
@@ -361,8 +376,12 @@ fn draw_run(cc: &cairo::Context, layout: &pango::Layout, view: &gtk4::TextView, 
             if ink && word < 0 {
                 word = col;
             } else if !ink && word >= 0 {
-                cc.rectangle(2.0 + (loc.x() as f64 + word as f64 * cw) * sx, y as f64,
-                             ((col - word) as f64 * cw * sx).max(1.0), h as f64);
+                cc.rectangle(
+                    2.0 + (loc.x() as f64 + word as f64 * cw) * sx,
+                    y as f64,
+                    ((col - word) as f64 * cw * sx).max(1.0),
+                    h as f64,
+                );
                 word = -1;
             }
             if c.is_none() {
@@ -419,9 +438,14 @@ pub fn cache_mark_stale(cache: &MinimapCache) {
 /// Does the render cover what the minimap shows now (drawn lines only)?
 fn cache_covers(c: &Inner, g: &MinimapGeometry, width: c_int, height: c_int) -> bool {
     let height = height as f64;
-    c.has_surface() && !c.stale.get() && c.width.get() == width && c.scale.get() == g.scale
-    && g.offset >= c.top.get() - 0.5 && g.offset + height <= c.top.get() + c.height.get() as f64 + 0.5
-    && g.offset >= c.done_top.get() - 0.5 && g.offset + height <= c.done_bottom.get() + 0.5
+    c.has_surface()
+        && !c.stale.get()
+        && c.width.get() == width
+        && c.scale.get() == g.scale
+        && g.offset >= c.top.get() - 0.5
+        && g.offset + height <= c.top.get() + c.height.get() as f64 + 0.5
+        && g.offset >= c.done_top.get() - 0.5
+        && g.offset + height <= c.done_bottom.get() + 0.5
 }
 
 /// Whether a line is hidden on purpose (folded Org heading): its zero
@@ -469,8 +493,14 @@ fn layout_complete(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, g: &Minimap
 }
 
 /// Draw buffer line i into the render (cc in content coordinates)
-fn draw_line(cc: &cairo::Context, layout: &pango::Layout, buffer: &gtk4::TextBuffer, view: &gtk4::TextView,
-             c: &Params, i: c_int) {
+fn draw_line(
+    cc: &cairo::Context,
+    layout: &pango::Layout,
+    buffer: &gtk4::TextBuffer,
+    view: &gtk4::TextView,
+    c: &Params,
+    i: c_int,
+) {
     let (sx, sy, font_scale) = (c.sx, c.scale, c.font_scale);
     let width = c.width as f64;
     let ls = iter_at_line(buffer, i);
@@ -494,8 +524,12 @@ fn draw_line(cc: &cairo::Context, layout: &pango::Layout, buffer: &gtk4::TextBuf
         let len = lend.line_offset();
         if len > 0 {
             set_source_role(cc, PAL_FG, 0.6);
-            cc.rectangle(2.0, (ly as f64 * sy + 0.5) as c_int as f64, (len as f64 * 7.0 * sx).min(width - 2.0),
-                         ((lh as f64 * sy * 0.5) as c_int).max(1) as f64);
+            cc.rectangle(
+                2.0,
+                (ly as f64 * sy + 0.5) as c_int as f64,
+                (len as f64 * 7.0 * sx).min(width - 2.0),
+                ((lh as f64 * sy * 0.5) as c_int).max(1) as f64,
+            );
             let _ = cc.fill();
         }
         return;
@@ -611,8 +645,14 @@ fn on_fill_idle(c: &Inner) -> glib::ControlFlow {
 
 /// Make the offscreen render of the document lines around the minimap's
 /// position (cached): the lines shown now, the others by the idle fill
-fn build_cache(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, cache: &MinimapCache, width: c_int, height: c_int,
-               g: &MinimapGeometry) {
+fn build_cache(
+    buffer: &gtk4::TextBuffer,
+    view: &gtk4::TextView,
+    cache: &MinimapCache,
+    width: c_int,
+    height: c_int,
+    g: &MinimapGeometry,
+) {
     cache_clear(cache);
     let c = &*cache.0;
     let view_w = view.width();
@@ -651,8 +691,11 @@ fn build_cache(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, cache: &Minimap
     c.range_last.set(range_last);
     c.detailed.set(range_last - range_first <= 5000); // very dense: one bar per line
     let shown_first = clamp(line_at_y(view, (g.offset.max(top) / sy) as c_int), range_first, range_last);
-    let shown_last =
-        clamp(line_at_y(view, ((g.offset + height as f64).min(top + ch as f64) / sy) as c_int), shown_first, range_last);
+    let shown_last = clamp(
+        line_at_y(view, ((g.offset + height as f64).min(top + ch as f64) / sy) as c_int),
+        shown_first,
+        range_last,
+    );
     if let Some(p) = c.params() {
         draw_lines(&p, buffer, view, shown_first, shown_last);
     }
@@ -793,8 +836,14 @@ fn paint_resize_stand_in(cr: &cairo::Context, c: &Inner, g: &MinimapGeometry) ->
 /// Scaled drawing of text_view as displayed (wrapped lines, sizes,
 /// backgrounds, tables, images) with the visible range; scrolls over long
 /// documents, as in VS Code. The drawn part is cached in cache.
-pub fn draw_content(widget: &gtk4::Widget, cr: &cairo::Context, width: c_int, height: c_int,
-                    text_view: Option<&gtk4::TextView>, cache: &MinimapCache) {
+pub fn draw_content(
+    widget: &gtk4::Widget,
+    cr: &cairo::Context,
+    width: c_int,
+    height: c_int,
+    text_view: Option<&gtk4::TextView>,
+    cache: &MinimapCache,
+) {
     let Some(text_view) = text_view else { return };
     if width <= 0 || height <= 0 {
         return;
@@ -821,10 +870,14 @@ pub fn draw_content(widget: &gtk4::Widget, cr: &cairo::Context, width: c_int, he
             }
             if wait {
                 let widget = widget.clone();
-                glib::timeout_add_local_full(Duration::from_millis(SETTLE_MS as u64), glib::Priority::DEFAULT, move || {
-                    widget.queue_draw();
-                    glib::ControlFlow::Break
-                });
+                glib::timeout_add_local_full(
+                    Duration::from_millis(SETTLE_MS as u64),
+                    glib::Priority::DEFAULT,
+                    move || {
+                        widget.queue_draw();
+                        glib::ControlFlow::Break
+                    },
+                );
             } else {
                 build_cache(&buffer, text_view, cache, width, height, &g);
             }

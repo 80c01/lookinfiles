@@ -6,8 +6,9 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
-use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media,
-                              file_kind_label};
+use crate::core::file_types::{
+    file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media, file_kind_label,
+};
 use crate::core::profile;
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
@@ -16,7 +17,6 @@ use crate::glib::{path_from_bytes, printf_s, printf_strs, Arg, Gboolean, FALSE};
 use crate::gtk_glue::set_data_ptr;
 use crate::markup::html::html_parse;
 use crate::markup::html_tags::ensure_html_tags;
-use gtk4::gio::prelude::CancellableExt;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
@@ -24,37 +24,44 @@ use crate::markup::md_show::md_out_show;
 use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
-use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
-                                   preview_busy_start, preview_busy_stop};
+use crate::preview::preview_busy::{
+    preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then, preview_busy_start, preview_busy_stop,
+};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
-use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc::OwnedDoc;
-use gtk4::prelude::*;
+use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_folding::{preview_folding_shown, preview_folding_state};
-use crate::preview::preview_formats::{kind, preview_format_build, preview_format_has_builder,
-                                      preview_format_has_raw_builder, preview_format_hex_dump,
-                                      preview_format_reads_file, PreviewInput};
+use crate::preview::preview_formats::{
+    kind, preview_format_build, preview_format_has_builder, preview_format_has_raw_builder, preview_format_hex_dump,
+    preview_format_reads_file, PreviewInput,
+};
 use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
 use crate::preview::preview_media::{preview_media_leave_players, preview_media_show};
 use crate::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
-use crate::preview::preview_state::{self, preview_state_page, preview_state_raw, preview_state_set_page,
-                                    preview_state_set_slides, preview_state_zoom};
+use crate::preview::preview_state::{
+    self, preview_state_page, preview_state_raw, preview_state_set_page, preview_state_set_slides, preview_state_zoom,
+};
 use crate::preview::preview_symbols::preview_symbols_start;
-use crate::preview::preview_table::{preview_table_reset, preview_table_shown, preview_table_state, PREVIEW_TABLE_MAX_BYTES};
 use crate::preview::preview_sync::{preview_sync_loading, preview_sync_showing, preview_sync_text_lines};
+use crate::preview::preview_table::{
+    preview_table_reset, preview_table_shown, preview_table_state, PREVIEW_TABLE_MAX_BYTES,
+};
 use crate::preview::text_chunks::{text_chunks_start, text_chunks_stop};
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::text_style::{code_file, view_monospace, view_text_padding, viewer_language};
 use crate::widgets::{color_column, diff_gutter};
+use gtk4::gio::prelude::CancellableExt;
+use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::core::app_types::{PREVIEW_BYTES, PREVIEW_THRESHOLD};
-use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG,
-                              FILE_KIND_VIDEO, FILE_SNIFF_BYTES};
+use crate::core::file_types::{
+    FILE_KIND_AUDIO, FILE_KIND_HTML, FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_VIDEO, FILE_SNIFF_BYTES,
+};
 use crate::preview::preview_busy::{PREVIEW_DISPLAY_DOC, PREVIEW_DISPLAY_RENDERED, PREVIEW_DISPLAY_TEXT};
 
 /// The text encodings named here
@@ -179,8 +186,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
     let mut contents = vec![0u8; cap];
     let mut len = fp.read(&mut contents[..FILE_SNIFF_BYTES]);
     td.kind = file_kind_detect(name, &contents[..len]);
-    let structured = preview_format_has_builder(td.kind)
-        && (!td.render_raw || preview_format_has_raw_builder(td.kind));
+    let structured = preview_format_has_builder(td.kind) && (!td.render_raw || preview_format_has_raw_builder(td.kind));
 
     if file_kind_is_media(td.kind) {
         let player = td.kind == FILE_KIND_VIDEO || td.kind == FILE_KIND_AUDIO;
@@ -262,8 +268,8 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         len += n;
     }
     contents.truncate(len);
-    let (content_type, _) = gtk4::gio::content_type_guess(Some(crate::glib::path_from_bytes(name)),
-                                                          &contents[..len.min(FILE_SNIFF_BYTES)]);
+    let (content_type, _) =
+        gtk4::gio::content_type_guess(Some(crate::glib::path_from_bytes(name)), &contents[..len.min(FILE_SNIFF_BYTES)]);
     td.content_type = Some(crate::glib::cstring(content_type.as_bytes()));
     drop(fp);
 
@@ -329,9 +335,15 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                 td.md = Some(html_parse(text.to_bytes(), Some(full), td.preview, Some(name), td.fsize));
             }
             FILE_KIND_ORG => {
-                let (md, lines) = org_render_parse(text.to_bytes(), Some(td.full.to_bytes()), td.preview,
-                                                   Some(td.name.to_bytes()), td.fsize, td.org_folded.as_ref(),
-                                                   td.org_global_fold);
+                let (md, lines) = org_render_parse(
+                    text.to_bytes(),
+                    Some(td.full.to_bytes()),
+                    td.preview,
+                    Some(td.name.to_bytes()),
+                    td.fsize,
+                    td.org_folded.as_ref(),
+                    td.org_global_fold,
+                );
                 td.md = Some(md);
                 td.org_lines = lines;
             }
@@ -352,7 +364,15 @@ thread_local! {
 }
 
 /// Cache key: the file and the settings the worker built the preview with
-fn preview_cache_key(full: &CStr, render_raw: bool, page: c_uint, whole: bool, fold: &Fold, table: &Option<TableView>, zoom: f64) -> Vec<u8> {
+fn preview_cache_key(
+    full: &CStr,
+    render_raw: bool,
+    page: c_uint,
+    whole: bool,
+    fold: &Fold,
+    table: &Option<TableView>,
+    zoom: f64,
+) -> Vec<u8> {
     let folds = fold.as_ref().map(PreviewFold::signature).unwrap_or_default().into_bytes();
     let mut key = format!("{}:{}:{}:", render_raw as c_int, page, whole as c_int).into_bytes();
     key.extend_from_slice(&folds);
@@ -445,9 +465,13 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
     if debug_preview_timings() {
         let end_us = gtk4::glib::monotonic_time();
         let label = file_kind_label(td.kind).unwrap_or(c"Text").to_string_lossy();
-        preview_timing(&format!("preview {} [{label}]: {} ms (worker {} ms, display {} ms)", td.name.to_string_lossy(),
-                                profile::ms(end_us - td.start_us, 1), profile::ms(ready_us - td.start_us, 1),
-                                profile::ms(end_us - ready_us, 1)));
+        preview_timing(&format!(
+            "preview {} [{label}]: {} ms (worker {} ms, display {} ms)",
+            td.name.to_string_lossy(),
+            profile::ms(end_us - td.start_us, 1),
+            profile::ms(ready_us - td.start_us, 1),
+            profile::ms(end_us - ready_us, 1)
+        ));
     }
     cache_text_preview(td);
 }
@@ -456,11 +480,15 @@ fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gi
 fn show_plain_text(app: App, buffer: &gtk4::TextBuffer, view: &gtk4::TextView, td: &TextPreviewTaskData, code: bool) {
     let mut text: Vec<u8> = Vec::new();
     if td.preview {
-        // TRANSLATORS: %1$s is the file name, %2$s its size in bytes, %3$u the bytes shown
-        let format = tr("[ PREVIEW ] %1$s (%2$s bytes total)\nLarge file: %3$u bytes shown, the rest loads as you scroll down.\n\n");
+        let format = tr(
+            // TRANSLATORS: %1$s is the file name, %2$s its size in bytes, %3$u the bytes shown
+            "[ PREVIEW ] %1$s (%2$s bytes total)\nLarge file: %3$u bytes shown, the rest loads as you scroll down.\n\n",
+        );
         let total = td.fsize.to_string();
-        text.extend_from_slice(&crate::glib::printf(&format, &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()),
-                                                              Arg::U(td.raw_len as c_uint)]));
+        text.extend_from_slice(&crate::glib::printf(
+            &format,
+            &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()), Arg::U(td.raw_len as c_uint)],
+        ));
     }
     // Line numbers start after the truncation header
     let first_line = text.iter().filter(|&&c| c == b'\n').count() as c_int;
@@ -495,9 +523,13 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
     let error = td.error_msg.is_some();
     let partial = td.preview && td.utf8_text.is_some() && !error;
-    preview_full_update_shown(app, Some(&path_from_bytes(full)),
-                              if error { None } else { doc },
-                              if partial { td.raw_len as i64 } else { -1 }, td.fsize);
+    preview_full_update_shown(
+        app,
+        Some(&path_from_bytes(full)),
+        if error { None } else { doc },
+        if partial { td.raw_len as i64 } else { -1 },
+        td.fsize,
+    );
     preview_state_set_slides(app, (doc.is_some_and(|d| d.paged) && !error) as Gboolean);
 
     if preview_state::is_path(app, full) && preview_state::set_detected(app, td.kind, td.encoding, content_type) {
@@ -546,7 +578,9 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     } else {
         let ctype = content_type.map(String::from_utf8_lossy);
         let has_lang = viewer_language(Some(&buffer), Some(name), ctype.as_deref());
-        code = has_lang || code_file(name) || td.render_raw
+        code = has_lang
+            || code_file(name)
+            || td.render_raw
             || td.utf8_text.as_ref().is_some_and(|t| t.to_bytes().starts_with(b"#!"));
         // File contents (code or plain text) in the code font, as in
         // editors; rendered documents use the interface font
@@ -648,17 +682,30 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         if preview_busy_expect_slow(kind, bytes) != FALSE {
             // A newer preview drops the display first
             let shown = cached.clone();
-            preview_busy_show_then(app, name, app.preview_cancellable.get().as_ref(), Box::new(move || {
-                display_text_preview(app, &shown);
-                preview_busy_stop(app);
-            }));
+            preview_busy_show_then(
+                app,
+                name,
+                app.preview_cancellable.get().as_ref(),
+                Box::new(move || {
+                    display_text_preview(app, &shown);
+                    preview_busy_stop(app);
+                }),
+            );
         } else {
             display_text_preview(app, cached);
         }
-        preview_state::set_detected(app, cached.kind, cached.encoding, cached.content_type.as_ref().map(|c| c.to_bytes()));
+        preview_state::set_detected(
+            app,
+            cached.kind,
+            cached.encoding,
+            cached.content_type.as_ref().map(|c| c.to_bytes()),
+        );
         if debug_preview_timings() {
-            preview_timing(&format!("preview {} [cached]: {} ms", td.name.to_string_lossy(),
-                                    profile::ms(gtk4::glib::monotonic_time() - td.start_us, 1)));
+            preview_timing(&format!(
+                "preview {} [cached]: {} ms",
+                td.name.to_string_lossy(),
+                profile::ms(gtk4::glib::monotonic_time() - td.start_us, 1)
+            ));
         }
     }
 
@@ -682,9 +729,7 @@ pub fn load_file_content(app: App, name: &[u8], full: &[u8]) {
         }
         let (kind, bytes) = text_preview_display(&td);
         let (name, current) = (td.name.clone(), cancellable.clone());
-        let display: Box<dyn FnOnce()> = Box::new(move || {
-            finish_text_preview(app, td, &cancellable)
-        });
+        let display: Box<dyn FnOnce()> = Box::new(move || finish_text_preview(app, td, &cancellable));
         if preview_busy_expect_slow(kind, bytes) != FALSE {
             // The display freezes the window: with the notice on screen
             preview_busy_show_then(app, name.to_bytes(), Some(&current), display);

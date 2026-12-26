@@ -6,7 +6,9 @@
 
 use crate::core::sftp_client::{Sftp, SftpStat};
 use crate::core::ssh_process::Process;
-use crate::core::ssh_session::{ssh_exec_sync, ssh_session_argv, ssh_session_quote, ssh_session_shares_connection, ssh_spawn};
+use crate::core::ssh_session::{
+    ssh_exec_sync, ssh_session_argv, ssh_session_quote, ssh_session_shares_connection, ssh_spawn,
+};
 pub use crate::core::ssh_target::SshTarget;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -212,7 +214,11 @@ pub fn vfs_remote_path(remote_root: &[u8], rel: &[u8]) -> Vec<u8> {
         sub = rest;
     }
     if base.is_empty() {
-        if sub.is_empty() { b".".to_vec() } else { sub.to_vec() } // the server starts in the home folder
+        if sub.is_empty() {
+            b".".to_vec()
+        } else {
+            sub.to_vec()
+        } // the server starts in the home folder
     } else if sub.is_empty() {
         base.to_vec()
     } else if base == b"/" {
@@ -411,7 +417,13 @@ impl Listing {
 fn listed(place: &Place, items: Vec<(Vec<u8>, SftpStat)>, reply: Reply<Vec<VfsListEntry>>) {
     let entries: Vec<VfsListEntry> = items
         .into_iter()
-        .map(|(name, s)| VfsListEntry { name, is_dir: s.is_dir, is_link: s.is_link, mtime: s.mtime.unwrap_or(0), size: s.size.unwrap_or(0) })
+        .map(|(name, s)| VfsListEntry {
+            name,
+            is_dir: s.is_dir,
+            is_link: s.is_link,
+            mtime: s.mtime.unwrap_or(0),
+            size: s.size.unwrap_or(0),
+        })
         .collect();
     let session = SESSIONS.with_borrow(|s| s.get(&place.mount.id).cloned());
     let links: Vec<(usize, CString)> = entries
@@ -427,7 +439,8 @@ fn listed(place: &Place, items: Vec<(Vec<u8>, SftpStat)>, reply: Reply<Vec<VfsLi
             (i, g::cstring(&full))
         })
         .collect();
-    let listing = Rc::new(Listing { entries: RefCell::new(entries), waiting: Cell::new(1), reply: Cell::new(Some(reply)) });
+    let listing =
+        Rc::new(Listing { entries: RefCell::new(entries), waiting: Cell::new(1), reply: Cell::new(Some(reply)) });
     if let Some(session) = session {
         for (i, full) in links {
             listing.waiting.set(listing.waiting.get() + 1);
@@ -511,7 +524,12 @@ fn command_in(place: &Place, command: &[u8]) -> Vec<u8> {
 
 /// Run command in path, input (if any) on its standard input: its output
 /// and exit status; the error when it could not run
-pub fn vfs_exec_bytes(path: &[u8], command: &[u8], input: Option<&Bytes>, cancel: Option<&Cancellable>) -> Result<(Bytes, c_int), Error> {
+pub fn vfs_exec_bytes(
+    path: &[u8],
+    command: &[u8],
+    input: Option<&Bytes>,
+    cancel: Option<&Cancellable>,
+) -> Result<(Bytes, c_int), Error> {
     let place = place(path)?; // not run on the thread
     ssh_exec_sync(&place.mount.target, &command_in(&place, command), input, cancel)
 }

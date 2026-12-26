@@ -96,7 +96,9 @@ fn ascii(keyval: u32) -> u8 {
 
 /// Shift, Control, Alt... pressed alone: keeps a pending prefix
 fn is_modifier_key(keyval: u32) -> bool {
-    (key::SHIFT_L..=key::HYPER_R).contains(&keyval) || keyval == key::ISO_LEVEL3_SHIFT || keyval == key::ISO_LEVEL5_SHIFT
+    (key::SHIFT_L..=key::HYPER_R).contains(&keyval)
+        || keyval == key::ISO_LEVEL3_SHIFT
+        || keyval == key::ISO_LEVEL5_SHIFT
 }
 
 /// Second key of Vim Ctrl+W: next panel, previous panel, c closes the tab

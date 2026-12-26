@@ -9,8 +9,8 @@ use crate::glib::Gboolean;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::Cell;
-use std::rc::Rc;
 use std::ffi::c_uint;
+use std::rc::Rc;
 
 /// IpynbRunState
 pub type IpynbRunState = std::ffi::c_int;
@@ -22,8 +22,9 @@ pub const IPYNB_RUN_ERROR: IpynbRunState = 4;
 
 pub use crate::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CELL_RAW};
 
-pub use crate::jupyter::ipynb_doc::{IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
-                                    IPYNB_FLAG_SOURCE_HIDDEN};
+pub use crate::jupyter::ipynb_doc::{
+    IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
+};
 
 /// Of the name in the tab label
 pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
@@ -310,9 +311,9 @@ impl Str {
 /// The last run of a cell (t->timings)
 #[derive(Clone, Copy, Default)]
 pub struct IpynbTiming {
-    pub start: i64,    // monotonic, microseconds
-    pub took: i64,     // microseconds, or -1 while it runs
-    pub failed: bool,  // ended with an error (or the kernel stopped)
+    pub start: i64,   // monotonic, microseconds
+    pub took: i64,    // microseconds, or -1 while it runs
+    pub failed: bool, // ended with an error (or the kernel stopped)
 }
 
 /// Cells by ipynb_doc_cell_key()
@@ -406,17 +407,17 @@ impl Views {
 
 pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
 use crate::jupyter::ipynb_fold::CellFold;
-use crate::jupyter::ipynb_tab_cells::CellParts;
 pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
 pub use crate::jupyter::ipynb_select::{
     ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,
     ipynb_select_merge, ipynb_select_move, ipynb_select_paste, ipynb_select_undo_delete,
 };
+use crate::jupyter::ipynb_tab_cells::CellParts;
 
 pub use crate::jupyter::ipynb_tab::{ipynb_tab_find_path, ipynb_tab_set_status, ipynb_tab_update_info};
 pub use crate::jupyter::ipynb_tab_cells::{
-    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_queue_rebuild, ipynb_tab_rebuild_cells, ipynb_tab_refresh_cell,
-    ipynb_tab_refresh_time, ipynb_tab_render_cell, ipynb_tab_track_focus,
+    ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_queue_rebuild, ipynb_tab_rebuild_cells,
+    ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell, ipynb_tab_track_focus,
 };
 
 pub use crate::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_from, ipynb_run_range};
@@ -456,7 +457,8 @@ gtk4::glib::wrapper! {
 impl IpynbPage {
     /// A new page owning tab (t->root set to it)
     pub fn new(tab: Rc<IpynbTab>) -> Self {
-        let page: IpynbPage = gtk4::glib::Object::builder().property("orientation", gtk4::Orientation::Vertical).build();
+        let page: IpynbPage =
+            gtk4::glib::Object::builder().property("orientation", gtk4::Orientation::Vertical).build();
         tab.root.0.set(Some(page.upcast_ref::<gtk4::Widget>()));
         let _ = tab.me.set(Rc::downgrade(&tab));
         page.imp().tab.replace(Some(tab));

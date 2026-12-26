@@ -17,9 +17,10 @@
 use crate::gettext::tr_static_cstr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_FG_BRIGHT, PAL_FG_MUTED};
-use crate::widgets::split_ratio::{split_ratio_collapsed, split_ratio_expand, split_ratio_matches,
-                                  split_ratio_position, split_ratio_reachable, split_ratio_shares, split_ratio_width,
-                                  SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START};
+use crate::widgets::split_ratio::{
+    split_ratio_collapsed, split_ratio_expand, split_ratio_matches, split_ratio_position, split_ratio_reachable,
+    split_ratio_shares, split_ratio_width, SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START,
+};
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{cairo, gdk, glib, graphene};
@@ -68,15 +69,15 @@ pub struct SplitMenuHooks {
 struct Inner {
     hooks: SplitMenuHooks,
     overlay: glib::WeakRef<gtk::Overlay>,
-    bar: OnceCell<gtk::Box>,              // box of the buttons, in the overlay
-    buttons: OnceCell<Vec<gtk::Button>>,  // BTN_COUNT of them
-    hovered: glib::WeakRef<gtk::Widget>,  // paned whose handle has the pointer
-    shown: glib::WeakRef<gtk::Paned>,     // paned the bar is shown for
-    on_bar: Cell<bool>,                   // the pointer is over the bar
-    shares: Cell<c_int>,                  // shares offered for the paned shown
-    n_shares: Cell<c_int>,                // their number
-    def: Cell<c_int>,                     // its default position, -1: none
-    fit: Cell<c_int>,                     // its fitted position, -1: no fit
+    bar: OnceCell<gtk::Box>,             // box of the buttons, in the overlay
+    buttons: OnceCell<Vec<gtk::Button>>, // BTN_COUNT of them
+    hovered: glib::WeakRef<gtk::Widget>, // paned whose handle has the pointer
+    shown: glib::WeakRef<gtk::Paned>,    // paned the bar is shown for
+    on_bar: Cell<bool>,                  // the pointer is over the bar
+    shares: Cell<c_int>,                 // shares offered for the paned shown
+    n_shares: Cell<c_int>,               // their number
+    def: Cell<c_int>,                    // its default position, -1: none
+    fit: Cell<c_int>,                    // its fitted position, -1: no fit
     hide_id: Cell<Option<glib::SourceId>>,
 }
 
@@ -358,8 +359,8 @@ impl Inner {
                 return;
             }
             let share = shares_of(self.shares.get())[kind - BTN_RATIO];
-            let current = collapsed == SIDE_NONE &&
-                          split_ratio_matches(pos, max, share, start_min(&paned), end_min(&paned));
+            let current =
+                collapsed == SIDE_NONE && split_ratio_matches(pos, max, share, start_min(&paned), end_min(&paned));
             draw_ratio(cr, share, lit, current);
         }
         if insensitive {

@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{DocTable, DocWriter};
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
+use crate::preview::preview_doc::{DocTable, DocWriter};
 use std::ffi::{CStr, CString};
 
 const MAX_PACKETS_SAVED: u32 = 100;
@@ -133,7 +133,11 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
                 d.src = Some(format!("{src_ip}:{sport}").into_bytes());
                 d.dst = Some(format!("{dst_ip}:{dport}").into_bytes());
                 d.proto = c"TCP";
-                let names: Vec<&str> = [(0x02, "SYN"), (0x10, "ACK"), (0x01, "FIN"), (0x04, "RST"), (0x08, "PSH")].iter().filter(|(bit, _)| flags & bit != 0).map(|&(_, n)| n).collect();
+                let names: Vec<&str> = [(0x02, "SYN"), (0x10, "ACK"), (0x01, "FIN"), (0x04, "RST"), (0x08, "PSH")]
+                    .iter()
+                    .filter(|(bit, _)| flags & bit != 0)
+                    .map(|&(_, n)| n)
+                    .collect();
                 d.info = Some(format!("[{}]", names.join(", ")).into_bytes());
             } else if ip_proto == 17 && l4.len() >= 8 {
                 // UDP
@@ -194,7 +198,9 @@ fn decode_packet(pkt: &[u8], linktype: u32) -> Decoded {
         d.dst = Some(dst);
     }
     if d.src.is_none() && cap_len >= 12 && linktype == 1 {
-        let mac = |p: &[u8]| format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", p[0], p[1], p[2], p[3], p[4], p[5]).into_bytes();
+        let mac = |p: &[u8]| {
+            format!("{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", p[0], p[1], p[2], p[3], p[4], p[5]).into_bytes()
+        };
         d.src = Some(mac(&pkt[6..]));
         d.dst = Some(mac(pkt));
         d.proto = c"Ethernet";
@@ -230,7 +236,16 @@ struct Counter {
 
 impl Counter {
     #[allow(clippy::too_many_arguments)]
-    fn add(&mut self, info: &mut PcapInfo, ts_sec: i64, ts_usec: u32, cur_ts: f64, cap_len: u32, orig_len: u32, data: Option<&[u8]>) {
+    fn add(
+        &mut self,
+        info: &mut PcapInfo,
+        ts_sec: i64,
+        ts_usec: u32,
+        cur_ts: f64,
+        cap_len: u32,
+        orig_len: u32,
+        data: Option<&[u8]>,
+    ) {
         info.total_packets += 1;
         info.total_cap_bytes += cap_len as u64;
         info.total_orig_bytes += orig_len as u64;
@@ -291,7 +306,15 @@ fn parse_classic_pcap(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
             break;
         }
         let cur_ts = ts_sec as f64 + if is_nsec { ts_usec as f64 / 1e9 } else { ts_usec as f64 / 1e6 };
-        counter.add(&mut info, ts_sec as i64, ts_usec, cur_ts, cap_len, orig_len, Some(&data[pos..pos + cap_len as usize]));
+        counter.add(
+            &mut info,
+            ts_sec as i64,
+            ts_usec,
+            cur_ts,
+            cap_len,
+            orig_len,
+            Some(&data[pos..pos + cap_len as usize]),
+        );
         pos += cap_len as usize;
     }
     Ok(info)
@@ -329,7 +352,15 @@ fn parse_pcapng(data: &[u8]) -> Result<PcapInfo, Vec<u8>> {
             // Standard microsecond resolution
             let cur_ts = ts64 as f64 / 1e6;
             let body = (28 + cap_len as usize <= block_len).then(|| &data[pos + 28..pos + 28 + cap_len as usize]);
-            counter.add(&mut info, (ts64 / 1_000_000) as i64, (ts64 % 1_000_000) as u32, cur_ts, cap_len, orig_len, body);
+            counter.add(
+                &mut info,
+                (ts64 / 1_000_000) as i64,
+                (ts64 % 1_000_000) as u32,
+                cur_ts,
+                cap_len,
+                orig_len,
+                body,
+            );
         }
         pos += block_len;
     }
@@ -359,7 +390,11 @@ pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>>
         doc.field(tr("Snap length").as_bytes(), &glib::format_size(i.snaplen as u64));
     }
     let (cap, orig) = (glib::format_size(i.total_cap_bytes), glib::format_size(i.total_orig_bytes));
-    let fmt = ntr("%1$u packet (captured %2$s, wire %3$s)", "%1$u packets (captured %2$s, wire %3$s)", i.total_packets as u64);
+    let fmt = ntr(
+        "%1$u packet (captured %2$s, wire %3$s)",
+        "%1$u packets (captured %2$s, wire %3$s)",
+        i.total_packets as u64,
+    );
     doc.field(tr("Captured").as_bytes(), &glib::printf(&fmt, &[Arg::U(i.total_packets), Arg::S(&cap), Arg::S(&orig)]));
     if i.start_time > 0 && i.end_time >= i.start_time {
         let s1 = glib::format_local_time(i.start_time, c"%Y-%m-%d %H:%M:%S");
@@ -373,7 +408,10 @@ pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>>
     if !i.packets.is_empty() {
         doc.append(b"\n");
         let mut table = DocTable::new(7);
-        table.set_header(&[tr("No."), tr("Time (s)"), tr("Source"), tr("Destination"), tr("Proto"), tr("Len"), tr("Info")].map(CString::into_bytes));
+        table.set_header(
+            &[tr("No."), tr("Time (s)"), tr("Source"), tr("Destination"), tr("Proto"), tr("Len"), tr("Info")]
+                .map(CString::into_bytes),
+        );
         for col in [0, 1, 5] {
             table.set_right_aligned(col);
         }
@@ -383,12 +421,22 @@ pub fn pcap_info_append(doc: &mut DocWriter, data: &[u8]) -> Result<(), Vec<u8>>
             let time = glib::printf_f(c"%.6f", &[p.time_offset]);
             let len = p.cap_len.to_string();
             let or_empty = |v: &Option<Vec<u8>>| v.clone().unwrap_or_default();
-            table.add_row(&[num.as_bytes(), &time, &or_empty(&p.src), &or_empty(&p.dst), p.protocol.to_bytes(), len.as_bytes(),
-                            &or_empty(&p.summary)]);
+            table.add_row(&[
+                num.as_bytes(),
+                &time,
+                &or_empty(&p.src),
+                &or_empty(&p.dst),
+                p.protocol.to_bytes(),
+                len.as_bytes(),
+                &or_empty(&p.summary),
+            ]);
         }
         doc.add_table(&table);
         if i.total_packets > i.packets.len() as u32 {
-            let note = glib::printf_u(&tr("\nShowing first %1$u of %2$u captured packets."), &[i.packets.len() as u32, i.total_packets]);
+            let note = glib::printf_u(
+                &tr("\nShowing first %1$u of %2$u captured packets."),
+                &[i.packets.len() as u32, i.total_packets],
+            );
             doc.note(&note);
         }
     }

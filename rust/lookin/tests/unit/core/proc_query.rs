@@ -22,7 +22,14 @@ struct Row {
 
 impl Row {
     fn row(&self) -> ProcQueryRow<'_> {
-        ProcQueryRow { name: self.name.as_bytes(), user: self.user.as_bytes(), pid: self.pid, cpu: self.cpu, rss: self.rss, threads: self.threads }
+        ProcQueryRow {
+            name: self.name.as_bytes(),
+            user: self.user.as_bytes(),
+            pid: self.pid,
+            cpu: self.cpu,
+            rss: self.rss,
+            threads: self.threads,
+        }
     }
 }
 
@@ -104,7 +111,7 @@ fn mixed() {
     assert!(matches("firefox mem>", &small));
     assert!(matches("firefox mem>1x", &small));
     assert!(!matches("firefox cpu>1.", &small)); // cpu>1. reads as 1
-    // Not a condition: a word
+                                                 // Not a condition: a word
     assert!(!matches("cpus", &fx));
     assert!(!matches("memory", &fx));
 }

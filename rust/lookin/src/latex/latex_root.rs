@@ -134,7 +134,9 @@ pub fn engine(text: Option<&[u8]>) -> c_int {
     }
     let Some(text) = text else { return PDFLATEX };
     let t = uncommented(text);
-    if ["luacode", "luatexbase", "luaotfload"].iter().any(|p| uses_package(&t, p.as_bytes())) || uses_command(&t, b"\\directlua") {
+    if ["luacode", "luatexbase", "luaotfload"].iter().any(|p| uses_package(&t, p.as_bytes()))
+        || uses_command(&t, b"\\directlua")
+    {
         LUALATEX
     } else if ["fontspec", "unicode-math", "polyglossia", "xeCJK"].iter().any(|p| uses_package(&t, p.as_bytes())) {
         XELATEX

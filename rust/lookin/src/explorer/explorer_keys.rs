@@ -4,53 +4,53 @@
 
 #![forbid(unsafe_code)]
 
-use crate::search::deep_search_tab::deep_search_tab_show;
-use crate::editor::editor::open_dedicated;
 use crate::chrome::help::toggle_help_panel;
-use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
-use crate::media::audio::audio_preview_toggle_play;
-use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw,
-                                 preview_state_set_raw};
-use crate::search::search::{do_search, show_search};
-use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
-                              APP_EVENT_LAYOUT_CHANGED};
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use crate::core::app_events::{
+    app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
+};
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
+use crate::editor::editor::open_dedicated;
 use crate::explorer::archive_tree::archive_tree_is_archive;
 use crate::explorer::bookmarks::{bookmarks_add_from_context, bookmarks_toggle_sort};
 use crate::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::{
     activate_selected_entry, create_new_file_in_tree, create_new_folder_in_tree, cycle_sort_mode, go_back_directory,
-    go_forward_directory, go_to_parent_directory, reload_directory, rename_selected_in_tree, toggle_bookmarks_view, toggle_hidden_files,
-    toggle_notes_view, trash_selected_in_tree, undo_last_file_move,
+    go_forward_directory, go_to_parent_directory, reload_directory, rename_selected_in_tree, toggle_bookmarks_view,
+    toggle_hidden_files, toggle_notes_view, trash_selected_in_tree, undo_last_file_move,
 };
 use crate::explorer::nav_keys::{self as nav, nav_keys_lookup};
 use crate::explorer::remote_menu::remote_handle_key;
 use crate::explorer::tree_nav::{
-    bottom_selected_row, center_selected_row, page_down_rows, page_up_rows, select_first_row, select_last_row,
-    select_next_row, select_prev_row, top_selected_row, explorer_view, tree_nav_select, tree_nav_selected_row,
+    bottom_selected_row, center_selected_row, explorer_view, page_down_rows, page_up_rows, select_first_row,
+    select_last_row, select_next_row, select_prev_row, top_selected_row, tree_nav_select, tree_nav_selected_row,
     tree_nav_tree,
 };
 use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
+use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::notes::notes_handle_key;
 use crate::notes::notes_actions::{notes_edit_selected, notes_toggle_sort};
+use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw, preview_state_set_raw};
+use crate::search::deep_search_tab::deep_search_tab_show;
+use crate::search::search::{do_search, show_search};
 use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_ALT_MASK;
 /// GDK keys
 const KEY_SPACE: c_uint = 0x020;
 const KEY_QUESTION: c_uint = 0x03f;
@@ -95,7 +95,9 @@ fn selected_is(row: &Option<RowObj>, type_: &str) -> bool {
 /// bookmark folders, notebooks, the notes trash, remote folders and game folders
 fn is_container_row(row: &RowObj) -> bool {
     ["dir", "bm_folder", "notebook", "trash", "remote_folder"].iter().any(|t| row.is(t))
-        || archive_tree_is_archive(row) || row.is("arc_dir") || row.is("game_folder")
+        || archive_tree_is_archive(row)
+        || row.is("arc_dir")
+        || row.is("game_folder")
 }
 
 /// Files view (not bookmarks / notes / remote)

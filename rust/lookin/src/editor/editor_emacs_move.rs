@@ -50,7 +50,11 @@ pub fn moved(it: &TextIter, n: c_int, forward: fn(&mut TextIter), backward: fn(&
     let mut it = *it;
     for _ in 0..n.unsigned_abs() {
         let before = it;
-        if n > 0 { forward(&mut it) } else { backward(&mut it) }
+        if n > 0 {
+            forward(&mut it)
+        } else {
+            backward(&mut it)
+        }
         if it == before {
             break; // the end of the text
         }
@@ -277,7 +281,11 @@ fn is_quote(c: char) -> bool {
 
 pub fn before(it: &TextIter) -> char {
     let mut it = *it;
-    if it.backward_char() { it.char() } else { '\0' }
+    if it.backward_char() {
+        it.char()
+    } else {
+        '\0'
+    }
 }
 
 /// To the quote that ends the string it is in, one step after it (back:

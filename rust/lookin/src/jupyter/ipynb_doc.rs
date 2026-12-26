@@ -54,10 +54,10 @@ pub(crate) enum NodeType {
 #[derive(Clone)]
 pub struct Node {
     pub(crate) kind: NodeType,
-    key: Option<Vec<u8>>,  // member name, None for an array item
+    key: Option<Vec<u8>>,             // member name, None for an array item
     pub(crate) text: Option<Vec<u8>>, // String: unescaped value; Raw: number or keyword
     pub(crate) children: Vec<Node>,   // Object and Array
-    cell_key: c_uint,      // a cell: its key (ipynb_doc_cell_key())
+    cell_key: c_uint,                 // a cell: its key (ipynb_doc_cell_key())
 }
 
 pub type IpynbCell = Node;
@@ -143,7 +143,13 @@ impl Node {
     fn text_of(&self) -> Option<Vec<u8>> {
         match self.kind {
             NodeType::String => Some(self.text.clone().unwrap_or_default()),
-            NodeType::Array => Some(self.children.iter().filter(|c| c.kind == NodeType::String).flat_map(|c| c.text.clone().unwrap_or_default()).collect()),
+            NodeType::Array => Some(
+                self.children
+                    .iter()
+                    .filter(|c| c.kind == NodeType::String)
+                    .flat_map(|c| c.text.clone().unwrap_or_default())
+                    .collect(),
+            ),
             _ => None,
         }
     }
@@ -320,14 +326,18 @@ impl IpynbDoc {
     /// The notebook in text (nbformat 4); Err: not JSON, or not a notebook
     /// the tab can edit
     pub fn parse(text: &[u8]) -> Result<Box<IpynbDoc>, gtk4::glib::Error> {
-        let json = JsonValue::parse(text).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
+        let json =
+            JsonValue::parse(text).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
         let format = json.get(b"nbformat").map_or(0.0, JsonValue::number);
         let cells = json.get(b"cells");
         if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
-            return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval,
-                                              &tr("Not a Jupyter notebook (nbformat 4)").to_string_lossy()));
+            return Err(gtk4::glib::Error::new(
+                gtk4::glib::FileError::Inval,
+                &tr("Not a Jupyter notebook (nbformat 4)").to_string_lossy(),
+            ));
         }
-        let mut doc = IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
+        let mut doc =
+            IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
         // Cells that are not objects cannot be edited: dropped
         let list = doc.cells_mut();
         list.children.retain(Node::is_object);
@@ -406,7 +416,10 @@ impl IpynbDoc {
     /// The execution count of the cell at index, -1 for none
     pub fn execution_count(&self, index: c_uint) -> c_int {
         match get(self.cell(index), b"execution_count") {
-            Some(n) if n.kind == NodeType::Raw && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) => {
+            Some(n)
+                if n.kind == NodeType::Raw
+                    && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) =>
+            {
                 glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as c_int
             }
             _ => -1,
@@ -529,7 +542,8 @@ fn clear_cell(cell: &mut Node) -> bool {
     if cell.get_string(b"cell_type") != Some(b"code") {
         return false;
     }
-    let had = cell.get(b"outputs").is_some_and(|o| !o.children.is_empty()) || cell.get(b"execution_count").is_some_and(|c| c.text.as_deref() != Some(b"null"));
+    let had = cell.get(b"outputs").is_some_and(|o| !o.children.is_empty())
+        || cell.get(b"execution_count").is_some_and(|c| c.text.as_deref() != Some(b"null"));
     if had {
         cell.set(b"outputs", node_new(NodeType::Array, None));
         cell.set(b"execution_count", node_new(NodeType::Raw, Some(b"null")));
@@ -552,7 +566,9 @@ impl IpynbDoc {
 
     /// The notebook gives its cells an id (nbformat 4.5 and later)
     fn has_cell_ids(&self) -> bool {
-        self.root.get(b"nbformat_minor").is_some_and(|m| m.kind == NodeType::Raw && glib::ascii_strtoll(m.text.as_deref().unwrap_or_default()).0 >= 5)
+        self.root.get(b"nbformat_minor").is_some_and(|m| {
+            m.kind == NodeType::Raw && glib::ascii_strtoll(m.text.as_deref().unwrap_or_default()).0 >= 5
+        })
     }
 }
 
@@ -734,7 +750,10 @@ pub fn split_source(src: &[u8], start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
 
 /// A string member as lines, as nbformat stores multiline text
 fn split_member(obj: &mut Node, key: &[u8]) {
-    let lines = obj.get(key).filter(|n| n.kind == NodeType::String).map(|n| node_lines(glib::until_nul(n.text.as_deref().unwrap_or_default())));
+    let lines = obj
+        .get(key)
+        .filter(|n| n.kind == NodeType::String)
+        .map(|n| node_lines(glib::until_nul(n.text.as_deref().unwrap_or_default())));
     if let Some(lines) = lines {
         obj.set(key, lines);
     }
@@ -765,7 +784,9 @@ impl IpynbDoc {
             Some(b"stream") => {
                 // Jupyter shows a stream written in pieces as one output
                 if let Some(last) = outputs.children.last_mut() {
-                    if last.get_string(b"output_type") == Some(b"stream") && last.get_string(b"name") == out.get_string(b"name") {
+                    if last.get_string(b"output_type") == Some(b"stream")
+                        && last.get_string(b"name") == out.get_string(b"name")
+                    {
                         let before = text_of(last.get(b"text")).unwrap_or_default();
                         let more = text_of(out.get(b"text")).unwrap_or_default();
                         let text = [glib::until_nul(&before), glib::until_nul(&more)].concat();

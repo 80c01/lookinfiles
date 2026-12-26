@@ -306,9 +306,29 @@ const ENTITIES: [(&[u8], &[u8]); 6] =
 
 /// Math environments that may stand outside $$ (as MathJax takes them)
 const MATH_ENVS: [&[u8]; 23] = [
-    b"equation", b"equation*", b"align", b"align*", b"aligned", b"gather", b"gather*", b"gathered", b"multline",
-    b"multline*", b"eqnarray", b"eqnarray*", b"split", b"alignat", b"alignat*", b"cases", b"matrix", b"pmatrix",
-    b"bmatrix", b"Bmatrix", b"vmatrix", b"Vmatrix", b"displaymath",
+    b"equation",
+    b"equation*",
+    b"align",
+    b"align*",
+    b"aligned",
+    b"gather",
+    b"gather*",
+    b"gathered",
+    b"multline",
+    b"multline*",
+    b"eqnarray",
+    b"eqnarray*",
+    b"split",
+    b"alignat",
+    b"alignat*",
+    b"cases",
+    b"matrix",
+    b"pmatrix",
+    b"bmatrix",
+    b"Bmatrix",
+    b"vmatrix",
+    b"Vmatrix",
+    b"displaymath",
 ];
 
 /// The math environment \begin{...} at p, or None
@@ -536,15 +556,17 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         // Autolink: <http://...> or <https://...>; <img>, <br>; other tags dropped
         if c == b'<' {
             if let Some(closing) = find_byte(s, p + 1, b'>') {
-                if has_prefix(s, p + 1, b"http://") || has_prefix(s, p + 1, b"https://")
-                   || has_prefix(s, p + 1, b"mailto:")
+                if has_prefix(s, p + 1, b"http://")
+                    || has_prefix(s, p + 1, b"https://")
+                    || has_prefix(s, p + 1, b"mailto:")
                 {
                     let url = &s[p + 1..closing];
                     append_link(out, url, url);
                 } else if ascii_ncase_eq(s, p, b"<img") && (is_space(at(s, p + 4)) || at(s, p + 4) == b'/') {
                     append_html_image(out, s, p, closing + 1 - p, doc_dir);
-                } else if ascii_ncase_eq(s, p, b"<br>") || ascii_ncase_eq(s, p, b"<br/>")
-                          || ascii_ncase_eq(s, p, b"<br />")
+                } else if ascii_ncase_eq(s, p, b"<br>")
+                    || ascii_ncase_eq(s, p, b"<br/>")
+                    || ascii_ncase_eq(s, p, b"<br />")
                 {
                     out.append(b"\n");
                 }
@@ -892,13 +914,24 @@ impl Parser<'_> {
         let i0 = at(item, 0);
 
         // Task list item: - [ ] todo, - [x] done, - [/] or - [-] running
-        if (i0 == b'-' || i0 == b'*' || i0 == b'+') && at(item, 1) == b' ' && at(item, 2) == b'[' && at(item, 3) != 0
-           && b" xX/-".contains(&at(item, 3)) && at(item, 4) == b']' && at(item, 5) == b' '
+        if (i0 == b'-' || i0 == b'*' || i0 == b'+')
+            && at(item, 1) == b' '
+            && at(item, 2) == b'['
+            && at(item, 3) != 0
+            && b" xX/-".contains(&at(item, 3))
+            && at(item, 4) == b']'
+            && at(item, 5) == b' '
         {
             let done = at(item, 3) == b'x' || at(item, 3) == b'X';
             let running = at(item, 3) == b'/' || at(item, 3) == b'-';
             let line_tag = CString::new(format!("md_li_task_d{level}")).unwrap_or_default();
-            let marker: &str = if done { "☑\t" } else if running { "◧\t" } else { "☐\t" };
+            let marker: &str = if done {
+                "☑\t"
+            } else if running {
+                "◧\t"
+            } else {
+                "☐\t"
+            };
             let marker_tag = if done {
                 c"md_list_task_done"
             } else if running {
@@ -914,7 +947,13 @@ impl Parser<'_> {
 
         // Unordered list item: - , * , + (the tab after the disc is untagged)
         if (i0 == b'-' || i0 == b'*' || i0 == b'+') && at(item, 1) == b' ' {
-            let bullet: &str = if level % 3 == 0 { "●" } else if level % 3 == 1 { "○" } else { "■" };
+            let bullet: &str = if level % 3 == 0 {
+                "●"
+            } else if level % 3 == 1 {
+                "○"
+            } else {
+                "■"
+            };
             let line_tag = CString::new(format!("md_li_ul_d{level}")).unwrap_or_default();
             let out = self.out;
             let start = out.offset();
@@ -950,9 +989,12 @@ impl Parser<'_> {
 
         // Indented continuation paragraph of a list item
         if self.last_was_li && leading_spaces >= 2 && i0 != 0 {
-            let line_tag = CString::new(format!("md_li_p_{}_d{}", if self.last_li_is_ordered { "ol" } else { "ul" },
-                                                self.last_li_level))
-                .unwrap_or_default();
+            let line_tag = CString::new(format!(
+                "md_li_p_{}_d{}",
+                if self.last_li_is_ordered { "ol" } else { "ul" },
+                self.last_li_level
+            ))
+            .unwrap_or_default();
             let start = self.out.offset();
             append_inline(self.out, item, self.doc_dir);
             self.out.tag_from(start, &line_tag);
@@ -1008,9 +1050,14 @@ impl Parser<'_> {
 /// shown); FALSE: text tables with box-drawing borders.
 ///
 /// Each string is read up to a NUL, as the C did.
-pub fn markdown_parse(markdown_text: &[u8], doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
-                      total_size: i64, widget_tables: bool)
-                      -> Box<MdOut> {
+pub fn markdown_parse(
+    markdown_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
+    total_size: i64,
+    widget_tables: bool,
+) -> Box<MdOut> {
     let cell = RefCell::new(md_out_new());
     let out = Out(&cell);
     let doc_dir = doc_path.map(|p| crate::glib::dirname(crate::glib::until_nul(p)));
@@ -1025,9 +1072,17 @@ pub fn markdown_parse(markdown_text: &[u8], doc_path: Option<&[u8]>, is_preview:
     let text: &[u8] = crate::glib::until_nul(markdown_text);
     // g_strsplit(): no line for an empty text
     let lines: Vec<&[u8]> = if text.is_empty() { Vec::new() } else { text.split(|&c| c == b'\n').collect() };
-    let mut ps = Parser { out, lines, doc_dir: doc_dir.as_deref(), widget_tables,
-                          prev_was_empty: false, alert_tag: None, last_was_li: false, last_li_level: 0,
-                          last_li_is_ordered: false };
+    let mut ps = Parser {
+        out,
+        lines,
+        doc_dir: doc_dir.as_deref(),
+        widget_tables,
+        prev_was_empty: false,
+        alert_tag: None,
+        last_was_li: false,
+        last_li_level: 0,
+        last_li_is_ordered: false,
+    };
     let num_lines = ps.lines.len();
 
     let mut i = 0usize;

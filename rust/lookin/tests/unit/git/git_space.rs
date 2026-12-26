@@ -56,7 +56,10 @@ fn top() {
         let nested = find(&scan, &tmp_dir().join("repo").join("vendor").join("lib"));
         assert_eq!(s.nested.size, nested.size);
         assert!(s.nested.size >= 40);
-        assert_eq!(s.tracked.size + s.untracked.size + s.ignored.size + s.history.size + s.nested.size, scan.tree().root().size);
+        assert_eq!(
+            s.tracked.size + s.untracked.size + s.ignored.size + s.history.size + s.nested.size,
+            scan.tree().root().size
+        );
         // The ignored folder, then the ignored file beside sources
         assert_eq!(len(&s.ignored_top), 2);
         let e = entry(&s.ignored_top, 0);

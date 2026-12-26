@@ -7,14 +7,17 @@
 //! which is marked changed. Needs a display.
 
 use crate::support::display::no_display;
-use crate::support::gui::{all_of, child, click, controllers, emit, has_class, label_text, parent, same, tooltip, visible};
+use crate::support::gui::{
+    all_of, child, click, controllers, emit, has_class, label_text, parent, same, tooltip, visible,
+};
 use crate::support::ipynb_test_tab::{cell_of, head_of, spin, tab, take_calls, view_of};
 use crate::support::{setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, EventControllerFocus, Image, Label, Orientation, Widget, Window};
 use lookin::jupyter::ipynb_fold::{
-    ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply, ipynb_fold_cycle_all, ipynb_fold_outputs_wrap, ipynb_fold_refresh_outputs,
-    ipynb_fold_refresh_source, ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_step, ipynb_fold_toggle_section,
+    ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply, ipynb_fold_cycle_all, ipynb_fold_outputs_wrap,
+    ipynb_fold_refresh_outputs, ipynb_fold_refresh_source, ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_step,
+    ipynb_fold_toggle_section,
 };
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use std::rc::Rc;
@@ -28,8 +31,9 @@ pub const SUITE: Suite = Suite {
 };
 
 // Of jupyter/ipynb_doc.rs
-use lookin::jupyter::ipynb_doc::{IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
-                                 IPYNB_FLAG_SOURCE_HIDDEN};
+use lookin::jupyter::ipynb_doc::{
+    IPYNB_CELL_MARKDOWN, IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN, IPYNB_FLAG_SOURCE_HIDDEN,
+};
 
 fn init() {
     setenv("LANGUAGE", "C");

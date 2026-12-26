@@ -3,9 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3,
-                               FONT_SCALE_H4, FONT_SCALE_H5, FONT_SCALE_H6, FONT_SCALE_SMALL, STYLE_ITALIC,
-                               WEIGHT_BOLD, WRAP_NONE};
+use crate::markup::html_tags::{
+    tag_make, TagVal, FONT_SCALE_CODE, FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_H4, FONT_SCALE_H5,
+    FONT_SCALE_H6, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD, WRAP_NONE,
+};
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_show::md_out_show;
 use gtk4::prelude::*;
@@ -31,13 +32,20 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
     // Tags created later win: base spacing first, highlighting tags last.
     create(c"md_body", &[(c"pixels-inside-wrap", I(4))]);
     // a display formula ($$...$$), centred
-    create(c"md_math_display", &[(c"justification", I(JUSTIFY_CENTER)), (c"pixels-above-lines", I(6)),
-                                 (c"pixels-below-lines", I(6))]);
+    create(
+        c"md_math_display",
+        &[(c"justification", I(JUSTIFY_CENTER)), (c"pixels-above-lines", I(6)), (c"pixels-below-lines", I(6))],
+    );
     create(c"md_gap", &[(c"size-points", D(8.0))]); // blank line between blocks
     create(c"md_block_gap", &[(c"size-points", D(7.0))]); // extra space around code panels
     let heading = |scale: f64, fg: &'static CStr, above: i32, below: i32| {
-        [(c"scale", D(scale)), (c"weight", I(600)), (c"foreground", S(fg)), (c"pixels-above-lines", I(above)),
-         (c"pixels-below-lines", I(below))]
+        [
+            (c"scale", D(scale)),
+            (c"weight", I(600)),
+            (c"foreground", S(fg)),
+            (c"pixels-above-lines", I(above)),
+            (c"pixels-below-lines", I(below)),
+        ]
     };
     create(c"md_h1", &heading(FONT_SCALE_H1, c"@fg_strong", 16, 6));
     create(c"md_h2", &heading(FONT_SCALE_H2, c"@fg_strong", 16, 6));
@@ -55,28 +63,65 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
     create(c"md_italic", &[(c"style", I(STYLE_ITALIC))]);
     create(c"md_bold_italic", &[(c"weight", I(WEIGHT_BOLD)), (c"style", I(STYLE_ITALIC))]);
     create(c"md_strike", &[(c"strikethrough", I(1)), (c"foreground", S(c"@fg_subtle"))]);
-    create(c"md_inline_code", &[(c"family", S(c"@font_code")), (c"scale", D(FONT_SCALE_CODE)),
-                                (c"background", S(c"@bg_code_inline")), (c"foreground", S(c"@syn_escape"))]);
+    create(
+        c"md_inline_code",
+        &[
+            (c"family", S(c"@font_code")),
+            (c"scale", D(FONT_SCALE_CODE)),
+            (c"background", S(c"@bg_code_inline")),
+            (c"foreground", S(c"@syn_escape")),
+        ],
+    );
 
     // Code block: padded panel
-    create(c"md_code_block", &[(c"family", S(c"@font_code")), (c"scale", D(FONT_SCALE_CODE)),
-                               (c"foreground", S(c"@fg_text")), (c"paragraph-background", S(c"@bg_block")),
-                               (c"left-margin", I(10)),
-                               (c"indent", I(16)), // every code line is a paragraph: 16 px inner padding
-                               (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)), (c"wrap-mode", I(WRAP_NONE)),
-                               (c"pixels-inside-wrap", I(0)), (c"pixels-above-lines", I(1)),
-                               (c"pixels-below-lines", I(1))]);
+    create(
+        c"md_code_block",
+        &[
+            (c"family", S(c"@font_code")),
+            (c"scale", D(FONT_SCALE_CODE)),
+            (c"foreground", S(c"@fg_text")),
+            (c"paragraph-background", S(c"@bg_block")),
+            (c"left-margin", I(10)),
+            (c"indent", I(16)), // every code line is a paragraph: 16 px inner padding
+            (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
+            (c"wrap-mode", I(WRAP_NONE)),
+            (c"pixels-inside-wrap", I(0)),
+            (c"pixels-above-lines", I(1)),
+            (c"pixels-below-lines", I(1)),
+        ],
+    );
 
     // Padding lines above and below the code (VS Code: 16 px). Code and
     // padding lines share the same margins: a paragraph background starts at
     // its line's left margin, so different margins would notch the panel.
-    create(c"md_code_label", &[(c"foreground", S(c"@fg_subtle")), (c"style", I(STYLE_ITALIC)),
-                               (c"scale", D(FONT_SCALE_SMALL)), (c"left-margin", I(10))]);
-    create(c"md_code_pad", &[(c"size-points", D(10.0)), (c"left-margin", I(10)),
-                             (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
-                             (c"paragraph-background", S(c"@bg_block"))]);
-    create(c"md_quote", &[(c"foreground", S(c"@fg_muted")), (c"paragraph-background", S(c"@bg_block")),
-                          (c"left-margin", I(10)), (c"pixels-above-lines", I(0)), (c"pixels-below-lines", I(0))]);
+    create(
+        c"md_code_label",
+        &[
+            (c"foreground", S(c"@fg_subtle")),
+            (c"style", I(STYLE_ITALIC)),
+            (c"scale", D(FONT_SCALE_SMALL)),
+            (c"left-margin", I(10)),
+        ],
+    );
+    create(
+        c"md_code_pad",
+        &[
+            (c"size-points", D(10.0)),
+            (c"left-margin", I(10)),
+            (c"right-margin", I(16 + TEXT_SCROLLBAR_CLEARANCE)),
+            (c"paragraph-background", S(c"@bg_block")),
+        ],
+    );
+    create(
+        c"md_quote",
+        &[
+            (c"foreground", S(c"@fg_muted")),
+            (c"paragraph-background", S(c"@bg_block")),
+            (c"left-margin", I(10)),
+            (c"pixels-above-lines", I(0)),
+            (c"pixels-below-lines", I(0)),
+        ],
+    );
     create(c"md_quote_bar", &[(c"foreground", S(c"@accent"))]);
     create(c"md_list_bullet", &[(c"foreground", S(c"@fg"))]);
 
@@ -93,9 +138,14 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
         if let Some(w) = weight {
             v.push((c"weight", I(w)));
         }
-        v.extend_from_slice(&[(c"foreground", S(fg)), (c"wrap-mode", I(WRAP_NONE)), (c"left-margin", I(10)),
-                              (c"pixels-inside-wrap", I(0)), (c"pixels-above-lines", I(1)),
-                              (c"pixels-below-lines", I(1))]);
+        v.extend_from_slice(&[
+            (c"foreground", S(fg)),
+            (c"wrap-mode", I(WRAP_NONE)),
+            (c"left-margin", I(10)),
+            (c"pixels-inside-wrap", I(0)),
+            (c"pixels-above-lines", I(1)),
+            (c"pixels-below-lines", I(1)),
+        ]);
         v
     };
     create(c"md_table", &table(None, c"@fg"));
@@ -109,9 +159,17 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
     create(c"md_alert_warning", &[(c"foreground", S(c"@warning")), (c"weight", I(600))]);
     create(c"md_alert_caution", &[(c"foreground", S(c"@error")), (c"weight", I(600))]);
     create(c"md_image", &[(c"foreground", S(c"@syn_variable")), (c"style", I(STYLE_ITALIC))]);
-    create(c"md_preview_banner", &[(c"family", S(c"@font_code")), (c"scale", D(FONT_SCALE_SMALL)),
-                                   (c"foreground", S(c"@syn_function")), (c"background", S(c"@bg_code_inline")),
-                                   (c"pixels-above-lines", I(4)), (c"pixels-below-lines", I(8))]);
+    create(
+        c"md_preview_banner",
+        &[
+            (c"family", S(c"@font_code")),
+            (c"scale", D(FONT_SCALE_SMALL)),
+            (c"foreground", S(c"@syn_function")),
+            (c"background", S(c"@bg_code_inline")),
+            (c"pixels-above-lines", I(4)),
+            (c"pixels-below-lines", I(8)),
+        ],
+    );
 
     // List items: the marker sits at the start of the line and a tab stop
     // puts the text at a fixed position, so the first line and the wrapped
@@ -132,8 +190,15 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
         for k in 0..2 {
             let tname = format!("md_li_p_{}_d{d}", if k == 0 { "ul" } else { "ol" });
             if tt.lookup(&tname).is_none() {
-                buffer.create_tag(Some(&tname), &[("left-margin", &text_x), ("indent", &0i32),
-                                                  ("pixels-above-lines", &6i32), ("pixels-below-lines", &4i32)]);
+                buffer.create_tag(
+                    Some(&tname),
+                    &[
+                        ("left-margin", &text_x),
+                        ("indent", &0i32),
+                        ("pixels-above-lines", &6i32),
+                        ("pixels-below-lines", &4i32),
+                    ],
+                );
             }
         }
     }
@@ -142,9 +207,15 @@ pub fn ensure_markdown_tags(buffer: &gtk4::TextBuffer) {
 /// Parse and show Markdown in buffer. With a view, tables are grid widgets
 /// anchored in the text; without (None), text tables. The strings are read
 /// up to a NUL.
-pub fn render_markdown_to_buffer(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, markdown_text: &[u8],
-                                 doc_path: Option<&[u8]>, is_preview: bool, file_name: Option<&[u8]>,
-                                 total_size: i64) {
+pub fn render_markdown_to_buffer(
+    buffer: &gtk4::TextBuffer,
+    view: Option<&gtk4::TextView>,
+    markdown_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
+    total_size: i64,
+) {
     let md = markdown_parse(markdown_text, doc_path, is_preview, file_name, total_size, view.is_some());
     md_out_show(buffer, view, &md);
 }

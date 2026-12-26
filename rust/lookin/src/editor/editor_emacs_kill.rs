@@ -19,8 +19,8 @@ const NO_REGION: &str = "The mark is not set now, so there is no region";
 
 #[derive(Default)]
 struct Ring {
-    texts: VecDeque<String>, // the last kill first
-    at: usize,               // the one yanked last
+    texts: VecDeque<String>,       // the last kill first
+    at: usize,                     // the one yanked last
     ours: Option<ContentProvider>, // what the clipboard holds when the top came from here
 }
 
@@ -86,11 +86,16 @@ pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
     let backward = point == e;
     let text = b.text(&s, &e, true).to_string();
     let here = Some((point.offset(), b.char_count()));
-    let joined = last_command(tab) == Command::Kill && place(tab, |p| p.kill) == here && RING.with(|r| {
-        let mut r = r.borrow_mut();
-        r.at = 0;
-        r.texts.front_mut().map(|top| if backward { top.insert_str(0, &text) } else { top.push_str(&text) }).is_some()
-    });
+    let joined = last_command(tab) == Command::Kill
+        && place(tab, |p| p.kill) == here
+        && RING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.at = 0;
+            r.texts
+                .front_mut()
+                .map(|top| if backward { top.insert_str(0, &text) } else { top.push_str(&text) })
+                .is_some()
+        });
     if !joined {
         push(text);
     }

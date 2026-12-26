@@ -25,13 +25,7 @@ use std::rc::Rc;
 pub const SUITE: Suite = Suite {
     name: "canvas_keys",
     display: true,
-    cases: &[
-        ("zoom_step", zoom_step),
-        ("page", page_keys),
-        ("block", block_keys),
-        ("typing", typing),
-        ("more", more),
-    ],
+    cases: &[("zoom_step", zoom_step), ("page", page_keys), ("block", block_keys), ("typing", typing), ("more", more)],
     init: Some(init),
     ..Suite::BASE
 };
@@ -41,12 +35,12 @@ fn init() {
 }
 
 use gdk::{
-    GDK_ALT_MASK as ALT, GDK_CONTROL_MASK as CTRL, GDK_SHIFT_MASK as SHIFT, GDK_KEY_0, GDK_KEY_BackSpace, GDK_KEY_Delete,
-    GDK_KEY_Down, GDK_KEY_Escape, GDK_KEY_ISO_Left_Tab, GDK_KEY_KP_Delete, GDK_KEY_KP_Enter, GDK_KEY_Left, GDK_KEY_Return,
-    GDK_KEY_Right, GDK_KEY_Tab, GDK_KEY_Up, GDK_KEY_a, GDK_KEY_b, GDK_KEY_braceleft, GDK_KEY_braceright,
-    GDK_KEY_bracketleft, GDK_KEY_bracketright, GDK_KEY_c, GDK_KEY_d, GDK_KEY_equal, GDK_KEY_g, GDK_KEY_i, GDK_KEY_k,
-    GDK_KEY_minus, GDK_KEY_o, GDK_KEY_q, GDK_KEY_r, GDK_KEY_space, GDK_KEY_v, GDK_KEY_x, GDK_KEY_y, GDK_KEY_z, GDK_KEY_E,
-    GDK_KEY_G, GDK_KEY_K, GDK_KEY_V, GDK_KEY_Y, GDK_KEY_Z,
+    GDK_KEY_BackSpace, GDK_KEY_Delete, GDK_KEY_Down, GDK_KEY_Escape, GDK_KEY_ISO_Left_Tab, GDK_KEY_KP_Delete,
+    GDK_KEY_KP_Enter, GDK_KEY_Left, GDK_KEY_Return, GDK_KEY_Right, GDK_KEY_Tab, GDK_KEY_Up, GDK_KEY_a, GDK_KEY_b,
+    GDK_KEY_braceleft, GDK_KEY_braceright, GDK_KEY_bracketleft, GDK_KEY_bracketright, GDK_KEY_c, GDK_KEY_d,
+    GDK_KEY_equal, GDK_KEY_g, GDK_KEY_i, GDK_KEY_k, GDK_KEY_minus, GDK_KEY_o, GDK_KEY_q, GDK_KEY_r, GDK_KEY_space,
+    GDK_KEY_v, GDK_KEY_x, GDK_KEY_y, GDK_KEY_z, GDK_ALT_MASK as ALT, GDK_CONTROL_MASK as CTRL, GDK_KEY_0, GDK_KEY_E,
+    GDK_KEY_G, GDK_KEY_K, GDK_KEY_V, GDK_KEY_Y, GDK_KEY_Z, GDK_SHIFT_MASK as SHIFT,
 };
 
 fn controller(t: &PageTest) -> gtk4::EventControllerKey {
@@ -117,11 +111,8 @@ fn open_page() -> PageTest {
         doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
         doc.add_text(100, 300, 200, "Hello");
         let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
-        let pts = [
-            CanvasPoint { x: 10.0, y: 10.0 },
-            CanvasPoint { x: 50.0, y: 80.0 },
-            CanvasPoint { x: 90.0, y: 20.0 },
-        ];
+        let pts =
+            [CanvasPoint { x: 10.0, y: 10.0 }, CanvasPoint { x: 50.0, y: 80.0 }, CanvasPoint { x: 90.0, y: 20.0 }];
         line.points.extend_from_slice(&pts[..3]);
         page_test_open(doc)
     }

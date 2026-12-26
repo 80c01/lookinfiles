@@ -5,16 +5,16 @@
 
 #![forbid(unsafe_code)]
 
-use std::rc::Rc;
-use crate::core::app_types::Tab;
 use super::code_refs::{next_refs_serial, refs_serial, show_references};
-use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references, CodeReference,
-                              CodeTexts};
+use crate::code::code_index::{
+    code_index_project_files, code_index_project_root, code_index_references, CodeReference, CodeTexts,
+};
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
@@ -24,6 +24,7 @@ use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
 use std::ffi::{c_int, CStr, CString};
+use std::rc::Rc;
 
 fn buffer_text(b: &TextBuffer) -> Vec<u8> {
     let (s, e) = b.bounds();
@@ -75,14 +76,24 @@ fn start_index_lookup(app: App, tab: &Tab, name: &CStr, message: CodeNavMessageF
     let tab = Rc::downgrade(tab);
     let worker_name = name.clone();
     gtk4::glib::MainContext::default().spawn_local(async move {
-        let found = gtk4::gio::spawn_blocking(move || find_in_project(worker_name.to_bytes(), &origin, lang, &texts)).await;
+        let found =
+            gtk4::gio::spawn_blocking(move || find_in_project(worker_name.to_bytes(), &origin, lang, &texts)).await;
         let Ok(found) = found else { return };
         if serial != refs_serial() {
             return;
         }
         // show_references() checks the tab is still open
-        show_references(app, tab.upgrade().as_ref(), message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
-                        found.truncated, false);
+        show_references(
+            app,
+            tab.upgrade().as_ref(),
+            message,
+            &name,
+            &found.refs,
+            found.root.as_deref(),
+            &tr("whole words in the project"),
+            found.truncated,
+            false,
+        );
     });
 }
 
@@ -118,8 +129,14 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp
 
 /// Show server locations as references (implementations: false), this
 /// file first, then by path and line
-fn show_locations(app: App, tab: &Tab, message: CodeNavMessageFunc, name: &CStr,
-                         locations: &[LspLocation], implementations: bool) {
+fn show_locations(
+    app: App,
+    tab: &Tab,
+    message: CodeNavMessageFunc,
+    name: &CStr,
+    locations: &[LspLocation],
+    implementations: bool,
+) {
     let mut refs = Vec::new();
     let mut files: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
     for loc in locations {
@@ -148,8 +165,13 @@ fn show_locations(app: App, tab: &Tab, message: CodeNavMessageFunc, name: &CStr,
 
 /// List the implementations of name (byte columns, from a language
 /// server) in the References tab
-pub fn code_refs_show_implementations(app: App, tab: &Tab, message: CodeNavMessageFunc, name: &CStr,
-                                      locations: &[LspLocation]) {
+pub fn code_refs_show_implementations(
+    app: App,
+    tab: &Tab,
+    message: CodeNavMessageFunc,
+    name: &CStr,
+    locations: &[LspLocation],
+) {
     if crate::editor::editor_defs::tab_path(tab).is_none() {
         return;
     }

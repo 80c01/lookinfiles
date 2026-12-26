@@ -93,11 +93,8 @@ struct AppEvents {
 /// f on the events of app (created when create is set); None when it has
 /// none yet. f runs no handler: the borrow ends before any runs
 fn with_events<R>(app: App, create: bool, f: impl FnOnce(&mut AppEvents) -> R) -> Option<R> {
-    let ev = if create {
-        Some(app.ext.get_or_init::<RefCell<AppEvents>>())
-    } else {
-        app.ext.get::<RefCell<AppEvents>>()
-    }?;
+    let ev =
+        if create { Some(app.ext.get_or_init::<RefCell<AppEvents>>()) } else { app.ext.get::<RefCell<AppEvents>>() }?;
     let r = f(&mut ev.borrow_mut());
     Some(r)
 }

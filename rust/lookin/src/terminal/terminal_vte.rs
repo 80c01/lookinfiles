@@ -2,8 +2,9 @@
 //! and workspaces (terminal/terminal.rs, terminal.rs); a part of
 //! terminal.rs.
 
-use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
-                              APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::{
+    emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
@@ -14,23 +15,25 @@ use crate::glib::{cstring, Gboolean};
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
-use crate::theme::palette::{palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG};
+use crate::theme::palette::{
+    palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG,
+};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT};
 use crate::widgets::panels::update_active_panel_highlight;
 use crate::widgets::tab_drop;
-use std::rc::Rc;
 use gtk4::glib::WeakRef;
 use gtk4::{gdk, glib, Notebook, Widget};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
 
 /// The terminal widget: VTE's (vte4), or the built-in one under the same API
 #[cfg(have_builtin_term)]
 use crate::terminal::term_widget::{Format, PtyFlags, Terminal as Term};
-#[cfg(not(have_builtin_term))]
-use vte4::{prelude::*, Format, PtyFlags, Terminal as Term};
 #[cfg(have_builtin_term)]
-use gtk4::prelude::*; // (in vte4's prelude)
+use gtk4::prelude::*;
+#[cfg(not(have_builtin_term))]
+use vte4::{prelude::*, Format, PtyFlags, Terminal as Term}; // (in vte4's prelude)
 
 /// w is a terminal
 fn is_term(w: &Widget) -> bool {
@@ -239,10 +242,17 @@ fn spawn_in(app: App, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let weak = term.downgrade();
     adopt();
-    term.spawn_async(PtyFlags::DEFAULT, cwd.as_deref(), &argv, &[], glib::SpawnFlags::SEARCH_PATH, || {}, -1,
-                     gtk4::gio::Cancellable::NONE, move |result| {
-                         on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref())
-                     });
+    term.spawn_async(
+        PtyFlags::DEFAULT,
+        cwd.as_deref(),
+        &argv,
+        &[],
+        glib::SpawnFlags::SEARCH_PATH,
+        || {},
+        -1,
+        gtk4::gio::Cancellable::NONE,
+        move |result| on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref()),
+    );
 }
 
 /// The shell to run: $SHELL, else bash (on Windows a Windows program:
@@ -275,7 +285,10 @@ fn user_shell() -> Vec<u8> {
 /// A remote folder ("~/a b", "/mnt/x") for a remote shell's cd: quoted, the
 /// leading "~" left out of the quotes so that the shell expands it
 fn remote_shell_dir(dir: &[u8]) -> Vec<u8> {
-    let quote = |d: &[u8]| crate::glib::path_bytes(std::path::Path::new(&gtk4::glib::shell_quote(crate::glib::path_from_bytes(d)))).into_owned();
+    let quote = |d: &[u8]| {
+        crate::glib::path_bytes(std::path::Path::new(&gtk4::glib::shell_quote(crate::glib::path_from_bytes(d))))
+            .into_owned()
+    };
     match dir.strip_prefix(b"~/") {
         Some(rest) => [b"~/".as_slice(), &quote(rest)].concat(),
         None => quote(dir),
@@ -322,14 +335,18 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path::locate()), else in its remote directory
-        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
+        let remote_dir =
+            cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }
         #[cfg(have_libssh)]
         if let Some(prog) = argv.first() {
-            trace(&format!("terminal: spawn remote={} via={}", String::from_utf8_lossy(label),
-                           String::from_utf8_lossy(crate::glib::basename(prog))));
+            trace(&format!(
+                "terminal: spawn remote={} via={}",
+                String::from_utf8_lossy(label),
+                String::from_utf8_lossy(crate::glib::basename(prog))
+            ));
         }
         spawn_in(app, term, None, &argv);
         return;

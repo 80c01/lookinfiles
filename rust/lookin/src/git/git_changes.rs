@@ -17,16 +17,19 @@ use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_ST
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
-use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_commit_box_set_root,
-                                 git_commit_box_set_staged, git_commit_box_show_error, git_commit_box_widget,
-                                 GitCommitBox};
-use crate::git::git_changes_rows::{clear_status, ensure_css, fold, row_labels, row_setup, show_file_row,
-                                   show_group_row, show_group_title};
+use crate::git::git_changes_rows::{
+    clear_status, ensure_css, fold, row_labels, row_setup, show_file_row, show_group_row, show_group_title,
+};
+use crate::git::git_commit_box::{
+    git_commit_box_focus, git_commit_box_new, git_commit_box_set_root, git_commit_box_set_staged,
+    git_commit_box_show_error, git_commit_box_widget, GitCommitBox,
+};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stage::git_write_async;
 use crate::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_DISCARD, GIT_WRITE_STAGE, GIT_WRITE_UNSTAGE};
-use crate::git::git_worktree::{git_change_group_title, git_change_patch, git_count_changes, git_read_changes,
-                               GitChange};
+use crate::git::git_worktree::{
+    git_change_group_title, git_change_patch, git_count_changes, git_read_changes, GitChange,
+};
 use crate::git::git_worktree::{GIT_CHANGE_GROUPS, GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 use crate::git::git_worktree_remote::{git_remote_change_patch, git_remote_count_changes, git_remote_read_changes};
 use crate::glib::{printf, printf_strs, Arg};
@@ -83,7 +86,6 @@ fn group_title(group: i32) -> String {
 fn emit(app: App, event: i32) {
     app_emit(app, event);
 }
-
 
 fn read_changes(root: &[u8], max: u32, cancel: &gio::Cancellable) -> Option<(Vec<GitChange>, bool)> {
     if vfs_is_remote(root) {
@@ -278,8 +280,8 @@ impl Inner {
         let mut next = 0; // in items
         for g in 0..GIT_CHANGE_GROUPS as i32 {
             let fresh = items.get(next).filter(|f| item_ref(f).group() == g);
-            let shown = self.groups.item(pos).and_downcast::<glib::BoxedAnyObject>()
-                .filter(|s| item_ref(s).group() == g);
+            let shown =
+                self.groups.item(pos).and_downcast::<glib::BoxedAnyObject>().filter(|s| item_ref(s).group() == g);
             match (&shown, fresh) {
                 (Some(shown), Some(fresh)) => {
                     merge_files(shown, fresh);
@@ -308,8 +310,11 @@ fn children_of(b: &glib::BoxedAnyObject) -> Option<gio::ListStore> {
 
 /// Whether the files at i of old and j of now are the same change
 fn same_at(old: &gio::ListStore, i: u32, now: &gio::ListStore, j: u32) -> bool {
-    let (Some(a), Some(b)) = (old.item(i).and_downcast::<glib::BoxedAnyObject>(),
-                              now.item(j).and_downcast::<glib::BoxedAnyObject>()) else { return false };
+    let (Some(a), Some(b)) =
+        (old.item(i).and_downcast::<glib::BoxedAnyObject>(), now.item(j).and_downcast::<glib::BoxedAnyObject>())
+    else {
+        return false;
+    };
     let same = match (&*item_ref(&a), &*item_ref(&b)) {
         (Item::File(x), Item::File(y)) => x == y,
         _ => false,
@@ -457,7 +462,8 @@ fn on_read_ready(inner: &Rc<Inner>, read: ChangesRead) {
     inner.restore_folding();
     inner.block_selection(false);
 
-    let files = counts[GIT_CHANGE_STAGED as usize] + counts[GIT_CHANGE_UNSTAGED as usize]
+    let files = counts[GIT_CHANGE_STAGED as usize]
+        + counts[GIT_CHANGE_UNSTAGED as usize]
         + counts[GIT_CHANGE_UNTRACKED as usize];
     let summary = if !readable {
         Some(tr_text("The changes of this work tree cannot be read."))
@@ -628,7 +634,8 @@ fn confirm_discard(inner: &Inner, paths: &[Vec<u8>]) -> bool {
     let dlg = AppDialog::new(Some(&lossy(&title)), window.as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr_text("_Discard Changes"), APP_RESPONSE_OK);
-    let text = gtk4::Label::new(Some(&tr_text("The files go back to what is staged, or committed. This cannot be undone.")));
+    let text =
+        gtk4::Label::new(Some(&tr_text("The files go back to what is staged, or committed. This cannot be undone.")));
     text.set_wrap(true);
     text.set_xalign(0.0);
     dlg.content_area().append(&text);
@@ -686,8 +693,14 @@ fn after_write(inner: &Rc<Inner>) {
     }
 }
 
-fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: &str, sensitive: bool,
-             on_click: impl Fn() + 'static) {
+fn menu_item(
+    menu: &gtk4::Box,
+    popover: &gtk4::Popover,
+    text: &str,
+    hint: &str,
+    sensitive: bool,
+    on_click: impl Fn() + 'static,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -700,10 +713,14 @@ fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: &str, 
     row.append(&key);
     btn.set_child(Some(&row));
     btn.set_sensitive(sensitive);
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        popover.popdown();
-        on_click();
-    }));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            on_click();
+        }
+    ));
     menu.append(&btn);
 }
 
@@ -719,7 +736,8 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     let Some(b) = item_of(li.item()) else { return };
     let group = item_ref(&b).group();
 
-    let at = bx.compute_point(&inner.list, &graphene::Point::new(x as f32, y as f32))
+    let at = bx
+        .compute_point(&inner.list, &graphene::Point::new(x as f32, y as f32))
         .unwrap_or(graphene::Point::new(0.0, 0.0));
     let popover = gtk4::Popover::new();
     popover.set_parent(&inner.list);
@@ -728,10 +746,12 @@ fn on_row_menu(inner: &Rc<Inner>, gesture: &gtk4::GestureClick, li: &gtk4::ListI
     popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
     popover.set_halign(gtk4::Align::Start);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let entries = [(tr_text("Stage"), "s", GIT_WRITE_STAGE, group != GIT_CHANGE_STAGED),
-                   (tr_text("Unstage"), "u", GIT_WRITE_UNSTAGE, group == GIT_CHANGE_STAGED),
-                   (tr_text("Discard Changes…"), "d", GIT_WRITE_DISCARD, group == GIT_CHANGE_UNSTAGED),
-                   (tr_text("Commit…"), "c", GIT_WRITE_COMMIT, true)];
+    let entries = [
+        (tr_text("Stage"), "s", GIT_WRITE_STAGE, group != GIT_CHANGE_STAGED),
+        (tr_text("Unstage"), "u", GIT_WRITE_UNSTAGE, group == GIT_CHANGE_STAGED),
+        (tr_text("Discard Changes…"), "d", GIT_WRITE_DISCARD, group == GIT_CHANGE_UNSTAGED),
+        (tr_text("Commit…"), "c", GIT_WRITE_COMMIT, true),
+    ];
     for (text, hint, op, sensitive) in entries {
         let weak = Rc::downgrade(inner);
         menu_item(&menu, &popover, &text, hint, sensitive, move || {
@@ -934,7 +954,9 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
     let keys = gtk4::EventControllerKey::new();
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
-    list.set_tooltip_text(Some(&tr_text("Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit")));
+    list.set_tooltip_text(Some(&tr_text(
+        "Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit",
+    )));
     focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
@@ -993,15 +1015,18 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
 
     let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
         let (w1, w2) = (weak.clone(), weak.clone());
-        let commit_box = git_commit_box_new(move |_short_id| {
-            if let Some(inner) = w1.upgrade() {
-                after_write(&inner);
-            }
-        }, move || {
-            if let Some(inner) = w2.upgrade() {
-                inner.list.grab_focus();
-            }
-        });
+        let commit_box = git_commit_box_new(
+            move |_short_id| {
+                if let Some(inner) = w1.upgrade() {
+                    after_write(&inner);
+                }
+            },
+            move || {
+                if let Some(inner) = w2.upgrade() {
+                    inner.list.grab_focus();
+                }
+            },
+        );
         list_box.append(&git_commit_box_widget(&commit_box));
         Inner {
             app,
@@ -1020,9 +1045,15 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
             expanded_handlers: RefCell::new(Vec::new()),
             group_watches: RefCell::new(Vec::new()),
             state: RefCell::new(State {
-                unfolded: [true; GIT_CHANGE_GROUPS], shown_patch: None, root: None, selected_path: None,
-                selected_group: GIT_CHANGE_STAGED, cancellable: None, patch_cancellable: None,
-                count_cancellable: None, write_cancellable: None,
+                unfolded: [true; GIT_CHANGE_GROUPS],
+                shown_patch: None,
+                root: None,
+                selected_path: None,
+                selected_group: GIT_CHANGE_STAGED,
+                cancellable: None,
+                patch_cancellable: None,
+                count_cancellable: None,
+                write_cancellable: None,
             }),
         }
     });

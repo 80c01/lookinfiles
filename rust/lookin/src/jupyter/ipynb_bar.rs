@@ -80,8 +80,20 @@ fn more_menu_new(t: &Tab) -> gtk4::MenuButton {
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
-    add_item(&menu, t, &tr("Clear Outputs").to_string_lossy(), &tr("Clear the Outputs of Every Cell").to_string_lossy(), on_clear_outputs);
-    add_item(&menu, t, &tr("Edit as JSON").to_string_lossy(), &tr("Open the File as Text in an Editor Tab").to_string_lossy(), on_edit_json);
+    add_item(
+        &menu,
+        t,
+        &tr("Clear Outputs").to_string_lossy(),
+        &tr("Clear the Outputs of Every Cell").to_string_lossy(),
+        on_clear_outputs,
+    );
+    add_item(
+        &menu,
+        t,
+        &tr("Edit as JSON").to_string_lossy(),
+        &tr("Open the File as Text in an Editor Tab").to_string_lossy(),
+        on_edit_json,
+    );
     popover.set_child(Some(&menu));
     button.set_popover(Some(&popover));
     button
@@ -93,11 +105,19 @@ pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     let tab = t.weak();
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     let kernel_button = ipynb_run_bar(t, &actions);
-    actions.append(&bar_button(&tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
-                               |t| ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE)));
-    actions.append(&bar_button(&tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),
-                               |t| ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN)));
-    let undo = bar_button(&tab, c"edit-undo", Some(&tr("Undo")), &tr("Undo the Last Delete, Cut or Merge"), ipynb_select_undo_delete);
+    actions.append(&bar_button(&tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"), |t| {
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE)
+    }));
+    actions.append(&bar_button(&tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"), |t| {
+        ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN)
+    }));
+    let undo = bar_button(
+        &tab,
+        c"edit-undo",
+        Some(&tr("Undo")),
+        &tr("Undo the Last Delete, Cut or Merge"),
+        ipynb_select_undo_delete,
+    );
     undo.set_visible(false);
     actions.append(&undo);
     t.undo_button.put(&undo);

@@ -7,15 +7,15 @@
 //! their workspace. Needs a display: skipped without one.
 
 use crate::support::app::{keep, new_notebook, notebook, notice, spin};
+use crate::support::display::no_display;
 use crate::support::game_tab::focus_of;
 use crate::support::gui::{click_of, controllers, key_of, label_text, last, release, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
-use lookin::core::app_types::App;
-use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_types::App;
 use lookin::core::app_types::VirtualLayout;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;
@@ -195,7 +195,9 @@ fn summary() {
     let root = RowObj::new_root();
     let r = append(&root, "game", "x", "Pac", "game:pacman");
     let t = summary_of(&r);
-    assert!(t.starts_with("============================================================\n                        PAC-MAN\n"));
+    assert!(t.starts_with(
+        "============================================================\n                        PAC-MAN\n"
+    ));
     assert!(t.ends_with("▶ Press ENTER or Double-Click to PLAY NOW!\n"));
     // By prefix: game:cards_memory2 is the Memory Match's
     let m = append(&root, "game", "x", "M", "game:cards_memory2");
@@ -209,7 +211,6 @@ fn summary() {
     // Another path, or none: the name
     let o = append(&root, "game", "Mystery", "M", "game:other");
     assert_eq!(summary_of(&o), "Game: Mystery\nPress Enter to play!\n");
-
 }
 
 const SEQ_AB: [c_int; 11] = [

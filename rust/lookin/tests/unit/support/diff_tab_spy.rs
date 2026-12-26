@@ -39,8 +39,14 @@ fn describe(page: &Widget, out: &mut String) {
     let tab = ancestor::<Notebook>(page).and_then(|nb| nb.tab_label(page));
     let title = tab.and_then(tooltip).unwrap_or_else(|| "(no tab)".to_string());
     let (left, right) = (side(page, false), side(page, true));
-    out.push_str(&format!("[diff {title}|{}|{}|{}|{}|{}]", label_text(first(&left)), label_text(first(&right)),
-                          label_text(stats(page)), text(&left), text(&right)));
+    out.push_str(&format!(
+        "[diff {title}|{}|{}|{}|{}|{}]",
+        label_text(first(&left)),
+        label_text(first(&right)),
+        label_text(stats(page)),
+        text(&left),
+        text(&right)
+    ));
 }
 
 /// Describe then close the Diff tabs of window; false when there is none

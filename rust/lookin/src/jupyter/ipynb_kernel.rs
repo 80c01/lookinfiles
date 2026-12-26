@@ -235,7 +235,13 @@ fn member_strv(v: &JsonValue, key: &[u8], n: usize) -> Vec<Vec<u8>> {
     let len = array.map_or(0, JsonValue::len);
     let n = if n == 0 { len } else { n };
     (0..n)
-        .map(|i| array.and_then(|a| a.item(i)).and_then(JsonValue::string).map(|s| glib::until_nul(&s).to_vec()).unwrap_or_default())
+        .map(|i| {
+            array
+                .and_then(|a| a.item(i))
+                .and_then(JsonValue::string)
+                .map(|s| glib::until_nul(&s).to_vec())
+                .unwrap_or_default()
+        })
         .collect()
 }
 
@@ -458,7 +464,13 @@ impl IpynbKernel {
     /// Run the bridge (argv) in environment envp (none: this one), starting
     /// kernel_name in cwd ("": the bridge's choices); Ok when it runs
     /// already
-    pub fn start(&self, argv: &[&[u8]], envp: Option<&[&[u8]]>, kernel_name: &[u8], cwd: &[u8]) -> Result<(), g::Error> {
+    pub fn start(
+        &self,
+        argv: &[&[u8]],
+        envp: Option<&[&[u8]]>,
+        kernel_name: &[u8],
+        cwd: &[u8],
+    ) -> Result<(), g::Error> {
         let k = &self.0;
         if k.io.borrow().proc_.is_some() {
             return Ok(());
@@ -494,7 +506,11 @@ impl IpynbKernel {
 
     /// Ask for the completions of code at cursor (in characters)
     pub fn complete(&self, request: c_uint, code: &[u8], cursor: c_int) {
-        send(&self.0, b"complete", &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as c_uint))]);
+        send(
+            &self.0,
+            b"complete",
+            &[(b"id", Arg::Num(request)), (b"code", Arg::Str(code)), (b"pos", Arg::Num(cursor.max(0) as c_uint))],
+        );
     }
 
     pub fn interrupt(&self) {
@@ -581,7 +597,12 @@ fn bytes_text(b: Option<&g::Bytes>) -> Option<Vec<u8>> {
 
 /// List the kernels the bridge (argv) finds, in environment envp (none:
 /// this one); done is called in the main loop, unless cancel is cancelled
-pub fn ipynb_kernel_list(argv: &[&[u8]], envp: Option<&[&[u8]]>, cancel: Option<&gio::Cancellable>, done: IpynbKernelListFunc) {
+pub fn ipynb_kernel_list(
+    argv: &[&[u8]],
+    envp: Option<&[&[u8]]>,
+    cancel: Option<&gio::Cancellable>,
+    done: IpynbKernelListFunc,
+) {
     let mut args = argv.to_vec();
     args.push(b"--list");
     let cancel = cancel.cloned();

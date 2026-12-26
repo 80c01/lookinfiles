@@ -7,21 +7,24 @@
 #![forbid(unsafe_code)]
 
 use crate::canvas::canvas_view::canvas_view_path_moved;
+use crate::core::app_events::app_emit;
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_types::App;
 use crate::editor::editor::apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
-use crate::explorer::tree_nav::{select_first_row, tree_nav_block_selection_handler, tree_nav_reveal,
-                                tree_nav_reveal_quietly, tree_nav_selected_row, tree_nav_tree,
-                                tree_nav_unblock_selection_handler};
-use crate::core::app_events::app_emit;
-use crate::core::app_types::App;
 use crate::explorer::explorer_row::RowObj;
+use crate::explorer::tree_nav::{
+    select_first_row, tree_nav_block_selection_handler, tree_nav_reveal, tree_nav_reveal_quietly,
+    tree_nav_selected_row, tree_nav_tree, tree_nav_unblock_selection_handler,
+};
 use crate::gettext::{tr, tr_static_cstr};
 use crate::glib::Gboolean;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
-use crate::notes::notes_actions::{notes_activate_selected, notes_convert_selected_type, notes_delete_selected,
-                                  notes_edit_selected, notes_empty_trash, notes_export_selected_markdown,
-                                  notes_move_reorder, notes_move_selected, notes_new_note, notes_new_notebook,
-                                  notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort};
+use crate::notes::notes_actions::{
+    notes_activate_selected, notes_convert_selected_type, notes_delete_selected, notes_edit_selected,
+    notes_empty_trash, notes_export_selected_markdown, notes_move_reorder, notes_move_selected, notes_new_note,
+    notes_new_notebook, notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort,
+};
 use crate::notes::notes_dialogs::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NotebookItem, NotesManager};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
@@ -29,7 +32,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_double, c_int, c_uint, CStr, CString};
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::notes::notes_store::NOTES_STORE_TRASH;
@@ -145,7 +147,8 @@ fn notes_migrate_legacy_buffers() {
             }
             let old_item = build2(&old_buf_dir, name);
             // Directory in buffers becomes a notebook, a file moves to General
-            let target = if path_of(&old_item).is_dir() { build2(&notes_root, name) } else { build2(&default_nb_dir, name) };
+            let target =
+                if path_of(&old_item).is_dir() { build2(&notes_root, name) } else { build2(&default_nb_dir, name) };
             let _ = std::fs::rename(path_of(&old_item), path_of(&target));
         }
     }
@@ -221,15 +224,20 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
                 PAL_SYN_TYPE
             };
             if !badge.is_empty() {
-                row.set_badge(format!("<span foreground=\"{}\" size=\"small\">{}</span>",
-                                      esc(&palette_color(badge_role as c_int)), esc(badge)));
+                row.set_badge(format!(
+                    "<span foreground=\"{}\" size=\"small\">{}</span>",
+                    esc(&palette_color(badge_role as c_int)),
+                    esc(badge)
+                ));
             }
         }
     }
 
     // 2. Trash Bin
     let t_label = if mgr.trash.is_empty() { tr_static_cstr("Trash (empty)") } else { tr_static_cstr("Trash") };
-    let Some(trash_row) = root.append_container("trash", "Trash", t_label.to_bytes(), notes_trash_dir()) else { return };
+    let Some(trash_row) = root.append_container("trash", "Trash", t_label.to_bytes(), notes_trash_dir()) else {
+        return;
+    };
     trash_row.set_glyph("trash");
     if mgr.trash.is_empty() {
         trash_row.append("-", "", tr_static_cstr("  (trash is empty)").to_bytes(), "");
@@ -239,8 +247,11 @@ pub fn notes_append_rows(root: &RowObj, app: App) {
     for tnote in &mgr.trash {
         // A translation keeps the two %s in their order
         let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
-        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1)
-            .replacen("%s", &esc(&tnote.original_nb), 1);
+        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1).replacen(
+            "%s",
+            &esc(&tnote.original_nb),
+            1,
+        );
         let title = tnote.title.to_bytes();
         let Some(row) = trash_row.append("trash_note", title, title, tnote.path.to_bytes()) else { return };
         apply_note_icon(&row, tnote.type_);
@@ -281,7 +292,8 @@ pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool 
             let nb = m.notebooks.iter_mut().find(|nb| nb.name.to_bytes() == name)?;
             nb.expanded = expanded;
             Some((**nb).clone())
-        }).flatten();
+        })
+        .flatten();
         if let Some(nb) = nb {
             notes_save(app);
             apply_notebook_icon(row, &nb);
@@ -367,7 +379,8 @@ pub(crate) fn notes_selected(app: App) -> Selected {
         } else {
             Selected::None
         }
-    }).unwrap_or(Selected::None)
+    })
+    .unwrap_or(Selected::None)
 }
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
@@ -485,8 +498,7 @@ fn notes_run_menu_action(app: App, action: c_int) {
 }
 
 /// A menu item: the popover goes down, the action runs once idle
-fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr, hint: Option<&str>,
-                  action: c_int) {
+fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr, hint: Option<&str>, action: c_int) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -537,7 +549,8 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
     let note_type = match &sel {
         Selected::Note { path, .. } => notes_mgr_with(app, |m| {
             m.notebooks.iter().flat_map(|nb| nb.notes.iter()).find(|n| n.path == *path).map(|n| n.type_)
-        }).flatten(),
+        })
+        .flatten(),
         _ => None,
     };
 

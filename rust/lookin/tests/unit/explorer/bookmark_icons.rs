@@ -5,13 +5,13 @@
 //! selected link again, only when the kind changed and the bookmarks view
 //! is shown. Needs a display: skipped without one.
 
-use gtk4::prelude::Cast;
-use lookin::core::app_types::App;
 use crate::support::app::{app_new, new_tree};
 use crate::support::display::no_display;
 use crate::support::gui::window;
 use crate::support::{cstr, iterate, tmp_dir, Suite};
+use gtk4::prelude::Cast;
 use gtk4::prelude::*;
+use lookin::core::app_types::App;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::RowObj;
@@ -32,8 +32,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathKind (core/path_kind.rs), SidebarView (core/app_types.rs)
-use lookin::core::path_kind::PATH_KIND_UNKNOWN;
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
+use lookin::core::path_kind::PATH_KIND_UNKNOWN;
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());

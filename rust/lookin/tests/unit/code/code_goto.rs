@@ -26,12 +26,7 @@ use std::path::PathBuf;
 pub const SUITE: Suite = Suite {
     name: "code_goto",
     display: true,
-    cases: &[
-        ("refusals", refusals),
-        ("one", one),
-        ("several", several),
-        ("failure_and_stale", failure_and_stale),
-    ],
+    cases: &[("refusals", refusals), ("one", one), ("several", several), ("failure_and_stale", failure_and_stale)],
     init: Some(init),
     fini: Some(fini),
 };
@@ -199,7 +194,10 @@ fn one() {
     let (_, params) = fake_lsp::wait(IMPL, 0);
     assert!(params.contains("\"line\":1,\"character\":11"));
     answer(IMPL, 0, Some(&format!("[{}]", loc("@P/src/shape.c", 9, 4))), true);
-    assert_eq!(log(), "jump <p>/src/shape.c:9:4;message shape.c: Implementation of shape_area: src/shape.c:10 (clangd);");
+    assert_eq!(
+        log(),
+        "jump <p>/src/shape.c:9:4;message shape.c: Implementation of shape_area: src/shape.c:10 (clangd);"
+    );
     // The jump fails (no such file)
     log_clear();
     goto(&w, true);

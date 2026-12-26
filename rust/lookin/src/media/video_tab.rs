@@ -4,15 +4,16 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::file_types::is_video_file;
-use crate::editor::editor_notebooks::{add_page, add_page_to, page_set_file, move_page_to, remove_page};
+use crate::editor::editor_notebooks::{add_page, add_page_to, move_page_to, page_set_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::{cstring, path_from_bytes, printf, Arg};
-use crate::gtk_glue::{widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
-use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO,
-                                 MEDIA_TRACK_SUBTITLE};
+use crate::gtk_glue::{
+    widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove,
+};
+use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
 use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
 use crate::theme::icons::{file_type_image, file_type_image_update};
@@ -35,7 +36,7 @@ struct VideoTab {
     root: glib::WeakRef<gtk4::Box>, // the notebook page
     tab_label: gtk4::Widget,        // kept while the page moves
     video: gtk4::Video,
-    status: gtk4::Label,            // error line of the bar
+    status: gtk4::Label, // error line of the bar
     stream: gtk4::MediaStream,
     stream_handlers: RefCell<Vec<glib::SignalHandlerId>>,
     path: Vec<u8>,
@@ -76,7 +77,9 @@ fn ensure_css() {
 
 /// The tab whose page is root
 fn tab_of(root: &gtk4::Widget) -> Option<Rc<VideoTab>> {
-    TABS.with_borrow(|tabs| tabs.iter().find(|vt| vt.root.upgrade().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == root)).cloned())
+    TABS.with_borrow(|tabs| {
+        tabs.iter().find(|vt| vt.root.upgrade().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == root)).cloned()
+    })
 }
 
 /// The notebook holding page
@@ -157,8 +160,10 @@ impl VideoTab {
 
     /// Plain keys only: the window keeps its shortcuts (Ctrl+W, Ctrl+Q...)
     fn on_key(&self, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-        let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK |
-                   gdk::ModifierType::SHIFT_MASK;
+        let mods = gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK
+            | gdk::ModifierType::SHIFT_MASK;
         if self.closed.get() || state.intersects(mods) {
             return glib::Propagation::Proceed;
         }
@@ -247,22 +252,35 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
 
     let mclick = gtk4::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
-    mclick.connect_released(glib::clone!(#[strong] vt, move |gesture, _, _, _| {
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        if let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) {
-            vt.close();
+    mclick.connect_released(glib::clone!(
+        #[strong]
+        vt,
+        move |gesture, _, _, _| {
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            if let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) {
+                vt.close();
+            }
         }
-    }));
+    ));
     bx.add_controller(mclick);
     // The tab menu, as for an editor tab: move, close
     let rclick = gtk4::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
-    rclick.connect_pressed(glib::clone!(#[strong] vt, move |gesture, _, _, _| {
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) else { return };
-        let Some(root) = vt.root() else { return };
-        editor_page_show_context_menu(vt.app, root.upcast_ref(), vt.tab_label.upcast_ref(), Some(Rc::new(on_menu_close)));
-    }));
+    rclick.connect_pressed(glib::clone!(
+        #[strong]
+        vt,
+        move |gesture, _, _, _| {
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) else { return };
+            let Some(root) = vt.root() else { return };
+            editor_page_show_context_menu(
+                vt.app,
+                root.upcast_ref(),
+                vt.tab_label.upcast_ref(),
+                Some(Rc::new(on_menu_close)),
+            );
+        }
+    ));
     bx.add_controller(rclick);
     bx.upcast()
 }
@@ -319,48 +337,70 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
         closed: Cell::new(false),
     });
     let weak = Rc::downgrade(&vt);
-    let on_error = stream.connect_error_notify(glib::clone!(#[strong] weak, move |_| {
-        if let Some(vt) = weak.upgrade() {
-            vt.on_error();
+    let on_error = stream.connect_error_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(vt) = weak.upgrade() {
+                vt.on_error();
+            }
         }
-    }));
-    let on_prepared = stream.connect_prepared_notify(glib::clone!(#[strong] weak, move |_| {
-        if let Some(vt) = weak.upgrade() {
-            vt.on_prepared();
+    ));
+    let on_prepared = stream.connect_prepared_notify(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(vt) = weak.upgrade() {
+                vt.on_prepared();
+            }
         }
-    }));
+    ));
     vt.stream_handlers.replace(vec![on_error, on_prepared]);
 
     // Capture: the player's buttons would take Space and the arrows first
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        weak.upgrade().map_or(glib::Propagation::Proceed, |vt| vt.on_key(keyval, state))
-    }));
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| weak.upgrade().map_or(glib::Propagation::Proceed, |vt| vt.on_key(keyval, state))
+    ));
     root.add_controller(keys);
 
     // The tab lives as long as its page
     TABS.with_borrow_mut(|tabs| tabs.push(vt.clone()));
-    root.add_weak_ref_notify_local(glib::clone!(#[strong] weak, move || {
-        let gone = TABS.with_borrow_mut(|tabs| {
-            let i = tabs.iter().position(|t| std::ptr::eq(Rc::as_ptr(t), weak.as_ptr()))?;
-            Some(tabs.remove(i))
-        });
-        drop(gone); // out of the borrow
-    }));
-    page_set_file(root.upcast_ref(), Some(path)); // kept by the session and workspace bookmarks
-    root.connect_destroy(glib::clone!(#[strong] weak, move |widget| {
-        let Some(vt) = weak.upgrade() else { return };
-        vt.closed.set(true);
-        vt.stop_stream();
-        widget_array_remove(&vt.app.video_pages, widget);
-    }));
-    // Out of sight (another tab, another workspace): pause
-    root.connect_unmap(glib::clone!(#[strong] weak, move |_| {
-        if let Some(vt) = weak.upgrade().filter(|vt| vt.stream.is_playing()) {
-            vt.stream.pause();
+    root.add_weak_ref_notify_local(glib::clone!(
+        #[strong]
+        weak,
+        move || {
+            let gone = TABS.with_borrow_mut(|tabs| {
+                let i = tabs.iter().position(|t| std::ptr::eq(Rc::as_ptr(t), weak.as_ptr()))?;
+                Some(tabs.remove(i))
+            });
+            drop(gone); // out of the borrow
         }
-    }));
+    ));
+    page_set_file(root.upcast_ref(), Some(path)); // kept by the session and workspace bookmarks
+    root.connect_destroy(glib::clone!(
+        #[strong]
+        weak,
+        move |widget| {
+            let Some(vt) = weak.upgrade() else { return };
+            vt.closed.set(true);
+            vt.stop_stream();
+            widget_array_remove(&vt.app.video_pages, widget);
+        }
+    ));
+    // Out of sight (another tab, another workspace): pause
+    root.connect_unmap(glib::clone!(
+        #[strong]
+        weak,
+        move |_| {
+            if let Some(vt) = weak.upgrade().filter(|vt| vt.stream.is_playing()) {
+                vt.stream.pause();
+            }
+        }
+    ));
     widget_array_add(&app.video_pages, &root);
     (vt, root)
 }

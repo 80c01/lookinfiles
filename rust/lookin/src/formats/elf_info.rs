@@ -151,9 +151,19 @@ impl Reader<'_> {
             .map(|i| {
                 let p = &tab[i * phentsize as usize..];
                 if self.is_64 {
-                    Segment { kind: self.u32(p), offset: self.u64(&p[8..]), vaddr: self.u64(&p[16..]), filesz: self.u64(&p[32..]) }
+                    Segment {
+                        kind: self.u32(p),
+                        offset: self.u64(&p[8..]),
+                        vaddr: self.u64(&p[16..]),
+                        filesz: self.u64(&p[32..]),
+                    }
                 } else {
-                    Segment { kind: self.u32(p), offset: self.u32(&p[4..]) as u64, vaddr: self.u32(&p[8..]) as u64, filesz: self.u32(&p[16..]) as u64 }
+                    Segment {
+                        kind: self.u32(p),
+                        offset: self.u32(&p[4..]) as u64,
+                        vaddr: self.u32(&p[8..]) as u64,
+                        filesz: self.u32(&p[16..]) as u64,
+                    }
                 }
             })
             .collect()
@@ -161,7 +171,13 @@ impl Reader<'_> {
 
     fn section(&self, p: &[u8]) -> Section {
         if self.is_64 {
-            Section { name: self.u32(p), kind: self.u32(&p[4..]), offset: self.u64(&p[24..]), size: self.u64(&p[32..]), link: self.u32(&p[40..]) }
+            Section {
+                name: self.u32(p),
+                kind: self.u32(&p[4..]),
+                offset: self.u64(&p[24..]),
+                size: self.u64(&p[32..]),
+                link: self.u32(&p[40..]),
+            }
         } else {
             Section {
                 name: self.u32(p),
@@ -210,7 +226,9 @@ fn table_string(table: Option<&[u8]>, size: u64, off: u64) -> Option<Vec<u8>> {
 
 /// File offset of a virtual address, through the PT_LOAD segments
 fn vaddr_to_offset(segs: &[Segment], vaddr: u64) -> Option<u64> {
-    segs.iter().find(|s| s.kind == PT_LOAD && vaddr >= s.vaddr && vaddr - s.vaddr < s.filesz).map(|s| s.offset.wrapping_add(vaddr - s.vaddr))
+    segs.iter()
+        .find(|s| s.kind == PT_LOAD && vaddr >= s.vaddr && vaddr - s.vaddr < s.filesz)
+        .map(|s| s.offset.wrapping_add(vaddr - s.vaddr))
 }
 
 /// DT_NEEDED, DT_SONAME, DT_RPATH, DT_RUNPATH. The dynamic table comes from
@@ -315,7 +333,12 @@ fn find_build_id(r: &Reader, notes: &[u8], size: u64) -> Option<Vec<u8>> {
         if desc_at > size || descsz > size - desc_at {
             return None;
         }
-        if kind == NT_GNU_BUILD_ID && namesz == 4 && &notes[name_at as usize..name_at as usize + 4] == b"GNU\0" && descsz > 0 && descsz <= 64 {
+        if kind == NT_GNU_BUILD_ID
+            && namesz == 4
+            && &notes[name_at as usize..name_at as usize + 4] == b"GNU\0"
+            && descsz > 0
+            && descsz <= 64
+        {
             let desc = &notes[desc_at as usize..(desc_at + descsz) as usize];
             return Some(crate::glib::hex(desc).into_bytes());
         }
@@ -325,7 +348,11 @@ fn find_build_id(r: &Reader, notes: &[u8], size: u64) -> Option<Vec<u8>> {
 }
 
 fn read_build_id(r: &mut Reader, segs: &[Segment], secs: &[Section]) -> Option<Vec<u8>> {
-    let blocks = secs.iter().filter(|s| s.kind == SHT_NOTE).map(|s| (s.offset, s.size)).chain(segs.iter().filter(|s| s.kind == PT_NOTE).map(|s| (s.offset, s.filesz)));
+    let blocks = secs
+        .iter()
+        .filter(|s| s.kind == SHT_NOTE)
+        .map(|s| (s.offset, s.size))
+        .chain(segs.iter().filter(|s| s.kind == PT_NOTE).map(|s| (s.offset, s.filesz)));
     for (off, size) in blocks.collect::<Vec<_>>() {
         if size > 65536 {
             continue;
@@ -354,7 +381,11 @@ fn read_exported(r: &mut Reader, secs: &[Section], info: &mut ElfInfo) {
     for i in 1..n {
         let p = &tab[(i * entsize) as usize..];
         let name = r.u32(p);
-        let (st_info, other, shndx, size) = if r.is_64 { (p[4], p[5], r.u16(&p[6..]), r.u64(&p[16..])) } else { (p[12], p[13], r.u16(&p[14..]), r.u32(&p[8..]) as u64) };
+        let (st_info, other, shndx, size) = if r.is_64 {
+            (p[4], p[5], r.u16(&p[6..]), r.u64(&p[16..]))
+        } else {
+            (p[12], p[13], r.u16(&p[14..]), r.u32(&p[8..]) as u64)
+        };
         let (bind, kind, vis) = (st_info >> 4, st_info & 0xf, other & 3);
         if name == 0
             || shndx == SHN_UNDEF
@@ -400,7 +431,14 @@ fn read_elf(read: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<ElfInfo, CSt
         return Err(tr("Truncated ELF header"));
     }
     let mut r = Reader { read, is_64, big_endian };
-    let mut info = ElfInfo { is_64, big_endian, osabi: eh[7], elf_type: r.u16(&eh[16..]), machine: r.u16(&eh[18..]), ..Default::default() };
+    let mut info = ElfInfo {
+        is_64,
+        big_endian,
+        osabi: eh[7],
+        elf_type: r.u16(&eh[16..]),
+        machine: r.u16(&eh[18..]),
+        ..Default::default()
+    };
     let (phoff, shoff, phentsize, phnum, shentsize, shnum, mut shstrndx);
     if is_64 {
         info.entry = r.u64(&eh[24..]);
@@ -458,7 +496,9 @@ pub fn elf_info_read_file(path: &[u8]) -> Result<ElfInfo, Vec<u8>> {
     let Ok(mut file) = std::fs::File::open(glib::path_from_bytes(glib::until_nul(path))) else {
         return Err(tr("Cannot open the file").into_bytes());
     };
-    elf_info_read(&mut |offset: u64, buf: &mut [u8]| offset <= i64::MAX as u64 && file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(buf).is_ok())
+    elf_info_read(&mut |offset: u64, buf: &mut [u8]| {
+        offset <= i64::MAX as u64 && file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(buf).is_ok()
+    })
 }
 
 /// The ELF details of a file in memory, or why there are none
@@ -549,8 +589,9 @@ pub fn elf_info_format(i: &ElfInfo) -> Vec<u8> {
     let mut out = Vec::new();
     let bits = if i.is_64 { tr("64-bit") } else { tr("32-bit") };
     let order = if i.big_endian { tr("big-endian") } else { tr("little-endian") };
-    // TRANSLATORS: "x86-64 (64-bit, little-endian)"
-    let arch = glib::printf_strs(&tr("%1$s (%2$s, %3$s)"), &[&machine_name(i.machine), bits.as_bytes(), order.as_bytes()]);
+    let arch =
+        // TRANSLATORS: "x86-64 (64-bit, little-endian)"
+        glib::printf_strs(&tr("%1$s (%2$s, %3$s)"), &[&machine_name(i.machine), bits.as_bytes(), order.as_bytes()]);
     // TRANSLATORS: the labels of the ELF fields fit in 13 characters
     add_field(&mut out, tr("Architecture").as_bytes(), &arch);
 
@@ -564,7 +605,11 @@ pub fn elf_info_format(i: &ElfInfo) -> Vec<u8> {
     let abi = osabi_name(i.osabi).map_or_else(|| i.osabi.to_string(), str::to_string);
     add_field(&mut out, tr("OS ABI").as_bytes(), abi.as_bytes());
     if linkable {
-        add_field(&mut out, tr("Linking").as_bytes(), if i.has_dynamic { tr("Dynamic") } else { tr("Static") }.as_bytes());
+        add_field(
+            &mut out,
+            tr("Linking").as_bytes(),
+            if i.has_dynamic { tr("Dynamic") } else { tr("Static") }.as_bytes(),
+        );
     }
     if let Some(interpreter) = &i.interpreter {
         add_field(&mut out, tr("Interpreter").as_bytes(), &c(interpreter));
@@ -607,7 +652,10 @@ pub fn elf_info_format(i: &ElfInfo) -> Vec<u8> {
 
     if i.n_exported > 0 {
         if (i.exported.len() as u32) < i.n_exported {
-            out.extend(glib::printf_u(&tr("\nExported symbols (%1$u, first %2$u shown)\n"), &[i.n_exported, i.exported.len() as u32]));
+            out.extend(glib::printf_u(
+                &tr("\nExported symbols (%1$u, first %2$u shown)\n"),
+                &[i.n_exported, i.exported.len() as u32],
+            ));
         } else {
             out.extend(glib::printf_u(&tr("\nExported symbols (%u)\n"), &[i.n_exported]));
         }

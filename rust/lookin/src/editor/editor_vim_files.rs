@@ -9,7 +9,9 @@ use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path, tab_unsaved};
+use crate::editor::editor_defs::{
+    app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path, tab_unsaved,
+};
 use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
@@ -45,11 +47,15 @@ fn named_path(app: App, tab: &Tab, name: &[u8]) -> Result<Vec<u8>, ExError> {
 /// The file a text names: from the folder of the tab's file, the folders
 /// above it in the project, the current folder, then /usr/include
 fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
-    let is_file = |p: &[u8]| vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as c_int) && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as c_int);
+    let is_file = |p: &[u8]| {
+        vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as c_int)
+            && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+    };
     if let Some(found) = remote_path::parse(app, name) {
         return found.filter(|p| is_file(p));
     }
-    let home = name.strip_prefix(b"~/").map(|rest| path_bytes(&glib::home_dir().join(path_from_bytes(rest))).into_owned());
+    let home =
+        name.strip_prefix(b"~/").map(|rest| path_bytes(&glib::home_dir().join(path_from_bytes(rest))).into_owned());
     let name = home.as_deref().unwrap_or(name);
     if path_from_bytes(name).has_root() {
         return Some(name.to_vec()).filter(|p| is_file(p));
@@ -144,7 +150,9 @@ fn lines_text(tab: &Tab, l1: c_int, l2: c_int, fixeol: bool) -> Vec<u8> {
     if next.is_none() {
         let fb = tab_final_break(tab);
         if fb.is_empty() && fixeol && b.char_count() > 0 {
-            text.extend_from_slice(text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes)).to_bytes());
+            text.extend_from_slice(
+                text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes)).to_bytes(),
+            );
         }
         text.extend_from_slice(&fb);
     }
@@ -228,7 +236,9 @@ fn save_other(tab: &Tab, force: bool) -> Result<(), ExError> {
         return Err([b"E141: No file name for buffer ".as_slice(), &shown_name(tab)].concat());
     };
     if !force && editor_watch_disk_changed(tab, None) {
-        return Err([b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"].concat());
+        return Err(
+            [b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"].concat()
+        );
     }
     if let Err(e) = tab_write(tab, &file) {
         return Err([b"E212: Cannot open file for writing: ".as_slice(), &file, b": ", e.message().as_bytes()].concat());
@@ -280,7 +290,12 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
 pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     if let Some(t) = unsaved(app).first().filter(|_| !force) {
-        return Err([b"E162: No write since last change for buffer \"".as_slice(), &shown_name(t), b"\" (add ! to override)"].concat());
+        return Err([
+            b"E162: No write since last change for buffer \"".as_slice(),
+            &shown_name(t),
+            b"\" (add ! to override)",
+        ]
+        .concat());
     }
     let open = app.editors.borrow().clone();
     for t in &open {

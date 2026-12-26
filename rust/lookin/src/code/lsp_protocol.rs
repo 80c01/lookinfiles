@@ -14,8 +14,8 @@ pub const LSP_SEVERITY_INFO: c_int = 3;
 
 #[path = "lsp_protocol_parse.rs"]
 mod parse;
-pub use parse::*;
 use crate::code::code_symbol::code_lang_from_name;
+pub use parse::*;
 
 // --- Framing ---
 
@@ -181,9 +181,33 @@ pub fn lsp_language_id(path: &[u8]) -> &'static str {
         }
     }
     const IDS: [&str; 27] = [
-        "plaintext", "c", "cpp", "java", "csharp", "python", "shellscript", "javascript", "go", "rust", "lua",
-        "ruby", "makefile", "objective-c", "php", "perl", "kotlin", "swift", "scala", "dart", "haskell",
-        "elixir", "erlang", "julia", "r", "tcl", "latex",
+        "plaintext",
+        "c",
+        "cpp",
+        "java",
+        "csharp",
+        "python",
+        "shellscript",
+        "javascript",
+        "go",
+        "rust",
+        "lua",
+        "ruby",
+        "makefile",
+        "objective-c",
+        "php",
+        "perl",
+        "kotlin",
+        "swift",
+        "scala",
+        "dart",
+        "haskell",
+        "elixir",
+        "erlang",
+        "julia",
+        "r",
+        "tcl",
+        "latex",
     ];
     IDS.get(code_lang_from_name(p) as usize).unwrap_or(&"plaintext")
 }

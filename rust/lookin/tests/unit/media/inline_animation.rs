@@ -14,12 +14,7 @@ use gtk4::prelude::*;
 use lookin::media::image_utils::image_from_file;
 use lookin::media::inline_animation::inline_image;
 
-pub const SUITE: Suite = Suite {
-    name: "inline_animation",
-    display: true,
-    cases: &[("images", images)],
-    ..Suite::BASE
-};
+pub const SUITE: Suite = Suite { name: "inline_animation", display: true, cases: &[("images", images)], ..Suite::BASE };
 
 fn images() {
     if no_display() {
@@ -41,7 +36,7 @@ fn images() {
     assert!(p.flags().is_empty()); // an animation comes
     let red = || texture_pixel(&texture_drawn(&p, 6.0, 4.0), 0, 0)[2];
     assert_eq!(red(), 255); // the first frame
-    // Decoded, played once (3 frames of 20 ms): ends on blue
+                            // Decoded, played once (3 frames of 20 ms): ends on blue
     spin(600);
     assert_eq!(red(), 0);
     // Decoded at the picture's size

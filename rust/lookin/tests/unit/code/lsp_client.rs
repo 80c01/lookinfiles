@@ -279,8 +279,13 @@ fn mapped() {
     let root = format!("{here}/proj");
     let doc = format!("{root}/a.c");
     let t = tmp();
-    let c = LspClient::new_mapped(&words(&argv), Some(root.as_bytes()), Some((here.as_bytes(), t.as_bytes())),
-                                  Some(on_state(&ctx))).unwrap();
+    let c = LspClient::new_mapped(
+        &words(&argv),
+        Some(root.as_bytes()),
+        Some((here.as_bytes(), t.as_bytes())),
+        Some(on_state(&ctx)),
+    )
+    .unwrap();
     let params = lsp_params_position(doc.as_bytes(), 3, 5, -1);
     request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
     wait_for(|| get(&ctx, |x| x.answers) == 1);

@@ -14,16 +14,21 @@
 //! the hook test_hooks::CLICK_BUTTON).
 //! Needs a display: skipped without one.
 
-use crate::support::app::{app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree};
+use crate::support::app::{
+    app_new, keep, label_page, new_window, notebook, notice, spin, text_view, viewer_box, with_tree,
+};
 use crate::support::display::no_display;
-use crate::support::gui::{all_of, children, click as press_button, click_of, controllers, first, label_text, nth, press, visible};
+use crate::support::gui::{
+    all_of, children, click as press_button, click_of, controllers, first, label_text, nth, press, visible,
+};
 use crate::support::{diff_tab_spy, setenv, terminal_spy, text, tmp_dir, Suite};
 use gtk4::gdk::ffi::GDK_BUTTON_SECONDARY;
 use gtk4::prelude::*;
 use gtk4::{glib, Button, Entry, GestureClick, Label, Orientation, Popover, ScrolledWindow, Separator, Widget, Window};
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{App, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_FILES,
-                              SIDEBAR_VIEW_REMOTE};
+use lookin::core::app_types::{
+    App, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE,
+};
 use lookin::core::file_types::FILE_KIND_TEXT;
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
 use lookin::editor::editor::editor_set_open_hook;
@@ -95,7 +100,11 @@ fn root() -> String {
 }
 
 fn at(r: &str) -> String {
-    if r.is_empty() { root() } else { format!("{}/{r}", root()) }
+    if r.is_empty() {
+        root()
+    } else {
+        format!("{}/{r}", root())
+    }
 }
 
 fn calls() -> String {
@@ -195,7 +204,9 @@ fn setup() {
         APP.set(Some(app));
         app.num_workspaces.set(1); // the folders' history
         with_tree(app);
-        tree_nav_tree(app).expect("a tree").connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
+        tree_nav_tree(app)
+            .expect("a tree")
+            .connect_row_toggled(move |_, row, open| on_tree_row_toggled(app, row, open));
         let viewer = viewer_box(app);
         keep(text_view(app));
         label_page(&notebook(app), "p", "Preview");
@@ -361,17 +372,24 @@ fn menus() {
     preview_state::set_file(app(), None, None);
     // An HTML page: in a browser tab when there are browser tabs
     if browser_available() != 0 {
-        assert_menu(Some("page.html"),
-                    "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|\
-                     Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
+        assert_menu(
+            Some("page.html"),
+            "|Open (Enter / e)|Open in Side Panel|Open in Browser Tab|-|Rename… (F2)|\
+                     Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)",
+        );
     } else {
-        assert_menu(Some("page.html"),
-                    "|Open (Enter / e)|Open in Side Panel|-|Rename… (F2)|Move to Trash… (Delete)|-|\
-                     Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)");
+        assert_menu(
+            Some("page.html"),
+            "|Open (Enter / e)|Open in Side Panel|-|Rename… (F2)|Move to Trash… (Delete)|-|\
+                     Copy Name|Copy Path|-|Select for Compare|-|Bookmark… (Ctrl+D)",
+        );
     }
     assert_menu(Some("data.bin"), &binary); // not an HTML page
-    assert_menu(Some("sub"), "|Open (Enter)|Open Terminal Here|Disk Usage (Shift+S)|Search Here (Shift+F)|-|\
-                              Rename… (F2)|Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Bookmark… (Ctrl+D)");
+    assert_menu(
+        Some("sub"),
+        "|Open (Enter)|Open Terminal Here|Disk Usage (Shift+S)|Search Here (Shift+F)|-|\
+                              Rename… (F2)|Move to Trash… (Delete)|-|Copy Name|Copy Path|-|Bookmark… (Ctrl+D)",
+    );
     // Below the rows, ".": the folder shown's; nothing selected below
     assert_menu(None, FOLDER_MENU);
     assert_eq!(selected_name(), None);
@@ -398,11 +416,17 @@ fn menus() {
     select_compare(None);
     // In a git repository
     show("repo");
-    assert_menu(Some("r.txt"), "|Open (Enter / e)|Open in Side Panel (C-o)|-|Rename… (F2)|Move to Trash… (Delete)|-|\
+    assert_menu(
+        Some("r.txt"),
+        "|Open (Enter / e)|Open in Side Panel (C-o)|-|Rename… (F2)|Move to Trash… (Delete)|-|\
                                 Copy Name|Copy Git Relative Path|Copy Path|-|Select for Compare|Compare with HEAD|-|\
-                                Git History|-|Bookmark… (Ctrl+D)");
-    assert_menu(None, "|New File… (a)|New Folder… (Shift+A)|-|Open Terminal Here|Disk Usage (Shift+S)|\
-                       Search Here (Shift+F)|Bookmark… (Ctrl+D)|-|Copy Name|Copy Git Relative Path|Copy Path");
+                                Git History|-|Bookmark… (Ctrl+D)",
+    );
+    assert_menu(
+        None,
+        "|New File… (a)|New Folder… (Shift+A)|-|Open Terminal Here|Disk Usage (Shift+S)|\
+                       Search Here (Shift+F)|Bookmark… (Ctrl+D)|-|Copy Name|Copy Git Relative Path|Copy Path",
+    );
     // A move to undo
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
@@ -521,7 +545,7 @@ fn actions() {
     show("repo");
     click(Some("r.txt"), "Git History");
     assert_eq!(calls(), ""); // no Git tab here
-    // Undo
+                             // Undo
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
@@ -542,7 +566,8 @@ fn side_buttons() {
     }
     setup();
     show("sub");
-    let side = controllers::<GestureClick>(tree_view()).into_iter().rfind(|g| g.button() == 0).expect("the side buttons");
+    let side =
+        controllers::<GestureClick>(tree_view()).into_iter().rfind(|g| g.button() == 0).expect("the side buttons");
     BUTTON.set(Some(8));
     press_side(&side);
     assert_eq!(base_dir(), root());

@@ -321,7 +321,13 @@ fn area() -> SearchArea {
 }
 
 fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> CodeReference {
-    CodeReference { path: cstr(PathBuf::from(root()).join(name).to_str().unwrap()), line, column, length, text: cstr(text) }
+    CodeReference {
+        path: cstr(PathBuf::from(root()).join(name).to_str().unwrap()),
+        line,
+        column,
+        length,
+        text: cstr(text),
+    }
 }
 
 fn some_refs() -> Vec<CodeReference> {

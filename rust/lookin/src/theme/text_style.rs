@@ -59,10 +59,11 @@ pub fn view_text_padding(view: &impl IsA<gtk4::Widget>) {
 
 /// Extensions of source code
 const CODE_EXTENSIONS: &[&str] = &[
-    "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx", "py", "pyw", "pyx", "rs", "go", "java", "kt", "kts", "scala", "cs", "fs",
-    "vb", "swift", "m", "mm", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte", "css", "scss", "sass", "less", "html",
-    "htm", "xml", "svg", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1",
-    "rb", "pl", "pm", "php", "lua", "r", "tcl", "awk", "sed", "sql", "s", "asm", "diff", "patch", "cmake", "mk", "log",
+    "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx", "py", "pyw", "pyx", "rs", "go", "java", "kt", "kts", "scala",
+    "cs", "fs", "vb", "swift", "m", "mm", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte", "css", "scss",
+    "sass", "less", "html", "htm", "xml", "svg", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "sh", "bash",
+    "zsh", "fish", "bat", "cmd", "ps1", "rb", "pl", "pm", "php", "lua", "r", "tcl", "awk", "sed", "sql", "s", "asm",
+    "diff", "patch", "cmake", "mk", "log",
 ];
 
 /// Names of source files without a code extension
@@ -234,7 +235,8 @@ mod gsv {
             s.scheme = None;
         });
         let Some(scheme) = load_scheme() else { return };
-        let buffers: Vec<sourceview5::Buffer> = STATE.with_borrow(|s| s.buffers.iter().filter_map(|b| b.upgrade()).collect());
+        let buffers: Vec<sourceview5::Buffer> =
+            STATE.with_borrow(|s| s.buffers.iter().filter_map(|b| b.upgrade()).collect());
         for b in buffers {
             b.set_style_scheme(Some(&scheme));
         }

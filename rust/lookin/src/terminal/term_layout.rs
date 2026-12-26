@@ -5,10 +5,11 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::terminal::terminal::{notebook_add, notebook_new, notebook_of, term_all_panes, term_current_box, term_new_pane,
-                                terminal_forget};
-use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode, TERM_LAYOUT_MAX_TABS};
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
+use crate::terminal::terminal::{
+    notebook_add, notebook_new, notebook_of, term_all_panes, term_current_box, term_new_pane, terminal_forget,
+};
+use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode, TERM_LAYOUT_MAX_TABS};
 use gtk4::glib::WeakRef;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
@@ -230,8 +231,16 @@ pub fn terminal_attach_tab(vte: &Widget, nb: &Notebook) {
 /// TermSnapshot: a pane (its terminals) or a split of two
 pub enum TermSnapshot {
     /// its terminals in tab order, its current tab
-    Pane { terms: Vec<WeakRef<Widget>>, current: c_int },
-    Split { vertical: bool, frac: f64, first: Box<TermSnapshot>, second: Box<TermSnapshot> },
+    Pane {
+        terms: Vec<WeakRef<Widget>>,
+        current: c_int,
+    },
+    Split {
+        vertical: bool,
+        frac: f64,
+        first: Box<TermSnapshot>,
+        second: Box<TermSnapshot>,
+    },
 }
 
 fn snapshot_of(w: &Widget) -> Option<Box<TermSnapshot>> {

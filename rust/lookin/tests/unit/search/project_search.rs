@@ -10,15 +10,15 @@
 //! removed drops it.
 //! Needs a display: skipped without one.
 
-use crate::support::gui::{all_of, capture_key, find, has_class, nth, sensitive, window};
-use gtk4::prelude::*;
-use gtk4::Widget;
 use crate::support::app::{app_new, notebook, spin, viewer_box};
-use lookin::core::app_types::App;
 use crate::support::display::no_display;
+use crate::support::gui::{all_of, capture_key, find, has_class, nth, sensitive, window};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use lookin::core::app_events::app_events_free;
+use lookin::core::app_types::App;
 use lookin::core::app_types::SearchArea;
 use lookin::search::project_search::*;
 use std::path::Path;
@@ -247,7 +247,7 @@ fn notes_and_workspaces() {
     d.response(1);
     let t = searched(&w);
     assert!(!t.contains("c.md")); // excluded by the area
-    // The workspace left takes its Search tab; shown, it comes back
+                                  // The workspace left takes its Search tab; shown, it comes back
     let page = search_page(&w).unwrap();
     let app = w.app;
     let ws = move |k: usize| &app.workspaces[k];

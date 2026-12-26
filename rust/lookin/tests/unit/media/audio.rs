@@ -14,8 +14,10 @@ use crate::support::{poll, setenv, skip, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use lookin::core::app_types::App;
-use lookin::media::audio::{audio_preview_free, audio_preview_init, audio_preview_ready, audio_preview_pause, audio_preview_stop,
-                           audio_preview_toggle_play, render_audio_preview};
+use lookin::media::audio::{
+    audio_preview_free, audio_preview_init, audio_preview_pause, audio_preview_ready, audio_preview_stop,
+    audio_preview_toggle_play, render_audio_preview,
+};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
 use std::cell::RefCell;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -225,7 +227,9 @@ fn raw() {
     assert!(text.contains(&format!("\nSize:         {size} ({} bytes)\n", st.size() as i64)));
     assert!(text.contains(&format!("\nPermissions:  0{:o}\n", st.mode() & 0o777)));
     assert!(text.contains("\nModified:     "));
-    assert!(text.contains("\nMode:         Text / Raw mode active\n              Press 'm' to switch to interactive audio player\n"));
+    assert!(text.contains(
+        "\nMode:         Text / Raw mode active\n              Press 'm' to switch to interactive audio player\n"
+    ));
     assert!(text.contains("Detected Header: ID3v2 header (MP3 audio)\n\n"));
     assert!(text.contains("=== File Header Dump (first 512 bytes) ===\n00000000  49 44 33 03 00 00 00 00  "));
     // The last line: 512 = 32 lines of 16

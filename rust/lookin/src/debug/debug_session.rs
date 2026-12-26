@@ -14,40 +14,45 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
-use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
-use crate::formats::json_view::JsonValue;
-use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
+use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
-use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes,
-                                 dap_args_set_breakpoints, dap_args_stack_trace, dap_args_thread, dap_args_variables,
-                                 dap_parse_breakpoint_event, dap_parse_breakpoints, dap_parse_capabilities,
-                                 dap_parse_evaluate, dap_parse_exited, dap_parse_output, dap_parse_scopes,
-                                 dap_parse_stack, dap_parse_stopped, dap_parse_threads, dap_parse_variables,
-                                 dap_path_basename, DapCapabilities, DapFrame, DapMessage};
-use crate::debug::debug_config::{debug_config_merge_env, debug_config_path, debug_config_split_args,
-                                 debug_config_split_env, DebugConfig, DebugConfigShared, DebugConfigStore};
+use crate::debug::dap_protocol::{
+    dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes, dap_args_set_breakpoints,
+    dap_args_stack_trace, dap_args_thread, dap_args_variables, dap_parse_breakpoint_event, dap_parse_breakpoints,
+    dap_parse_capabilities, dap_parse_evaluate, dap_parse_exited, dap_parse_output, dap_parse_scopes, dap_parse_stack,
+    dap_parse_stopped, dap_parse_threads, dap_parse_variables, dap_path_basename, DapCapabilities, DapFrame,
+    DapMessage,
+};
+use crate::debug::debug_config::{
+    debug_config_merge_env, debug_config_path, debug_config_split_args, debug_config_split_env, DebugConfig,
+    DebugConfigShared, DebugConfigStore,
+};
 use crate::debug::debug_config_view::debug_config_view_set_store;
-use crate::debug::debug_launch::{debug_launch_adapter, debug_launch_arguments, debug_launch_kind,
-                                 debug_launch_programs, debug_launch_python, debug_launch_python_adapter,
-                                 debug_find_in_path, DebugLaunch};
-use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reopen_closed, debug_tab_set_actions,
-                              debug_tab_set_frames, debug_tab_set_scopes, debug_tab_set_state, debug_tab_show,
-                              DebugTabActions, DebugVar,
-                              DEBUG_ACT_CONTINUE, DEBUG_ACT_PAUSE, DEBUG_ACT_RESTART, DEBUG_ACT_STEP_INTO,
-                              DEBUG_ACT_STEP_OUT, DEBUG_ACT_STEP_OVER, DEBUG_ACT_STOP, DEBUG_OUT_ERROR,
-                              DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE,
-                              DEBUG_STATE_RUNNING, DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED};
+use crate::debug::debug_launch::{
+    debug_find_in_path, debug_launch_adapter, debug_launch_arguments, debug_launch_kind, debug_launch_programs,
+    debug_launch_python, debug_launch_python_adapter, DebugLaunch,
+};
+use crate::debug::debug_tab::{
+    debug_tab_append, debug_tab_clear, debug_tab_reopen_closed, debug_tab_set_actions, debug_tab_set_frames,
+    debug_tab_set_scopes, debug_tab_set_state, debug_tab_show, DebugTabActions, DebugVar, DEBUG_ACT_CONTINUE,
+    DEBUG_ACT_PAUSE, DEBUG_ACT_RESTART, DEBUG_ACT_STEP_INTO, DEBUG_ACT_STEP_OUT, DEBUG_ACT_STEP_OVER, DEBUG_ACT_STOP,
+    DEBUG_OUT_ERROR, DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE, DEBUG_STATE_RUNNING,
+    DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED,
+};
+use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
+use crate::formats::json_view::JsonValue;
 use crate::gettext::{tr, tr_static_cstr};
-use crate::jupyter::ipynb_python;
-use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::glib::{cstring, printf, printf_strs, Arg};
-use crate::widgets::diff_gutter::{self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT,
-                                  DIFF_GUTTER_MARK_UNVERIFIED};
+use crate::jupyter::ipynb_python;
+use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
+use crate::theme::text_tags::{text_tag_create, TagVal};
+use crate::widgets::diff_gutter::{
+    self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED,
+};
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -64,8 +69,9 @@ const TEST_IS_REGULAR: c_int = 1;
 const TEST_IS_DIR: c_int = 4;
 const TEST_IS_EXECUTABLE: c_int = 8;
 
-use crate::debug::debug_launch::{DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB, DEBUG_ADAPTER_NONE,
-                                 DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
+use crate::debug::debug_launch::{
+    DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB, DEBUG_ADAPTER_NONE, DEBUG_KIND_NONE, DEBUG_KIND_PYTHON,
+};
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
@@ -74,11 +80,11 @@ mod start;
 use start::*;
 
 struct Breakpoint {
-    path: Vec<u8>,                        // canonical
-    line: c_int,                          // 1-based, as last known
+    path: Vec<u8>,                           // canonical
+    line: c_int,                             // 1-based, as last known
     buffer: glib::WeakRef<gtk4::TextBuffer>, // the open tab's, or none
-    mark: Option<gtk4::TextMark>,         // at the line's start in buffer
-    verified: bool,                       // the adapter took it (TRUE outside a session)
+    mark: Option<gtk4::TextMark>,            // at the line's start in buffer
+    verified: bool,                          // the adapter took it (TRUE outside a session)
 }
 
 impl Breakpoint {
@@ -115,7 +121,7 @@ struct Pending {
 struct DebugSession {
     app: App,
     breakpoints: RefCell<Vec<Breakpoint>>,
-    configs: DebugConfigShared, // the projects' configurations, kept in debug.ini
+    configs: DebugConfigShared,        // the projects' configurations, kept in debug.ini
     pending: RefCell<Option<Pending>>, // the build before debugging a compiled program
     // The session
     client: RefCell<Option<DapClient>>,
@@ -131,10 +137,10 @@ struct DebugSession {
     restart: Cell<bool>, // start again once ended
     stop_timeout: RefCell<Option<glib::SourceId>>,
     thread_id: Cell<i64>,
-    frames: RefCell<Vec<DapFrame>>, // of the last stop
-    frame: Cell<c_uint>,             // the frame shown
+    frames: RefCell<Vec<DapFrame>>,              // of the last stop
+    frame: Cell<c_uint>,                         // the frame shown
     cur_buffer: glib::WeakRef<gtk4::TextBuffer>, // where the current line is shown
-    cur_line: Cell<c_int>,           // 1-based, 0: none
+    cur_line: Cell<c_int>,                       // 1-based, 0: none
 }
 
 impl DebugSession {
@@ -265,8 +271,14 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     let app = s.app;
     buffer.connect_changed(move |b| on_buffer_changed(app, b));
     let canon = crate::glib::canonicalize_filename(&path, None);
-    let lines: Vec<(usize, c_int)> = s.breakpoints.borrow().iter().enumerate()
-        .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon).map(|(i, bp)| (i, bp.line)).collect();
+    let lines: Vec<(usize, c_int)> = s
+        .breakpoints
+        .borrow()
+        .iter()
+        .enumerate()
+        .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon)
+        .map(|(i, bp)| (i, bp.line))
+        .collect();
     for (i, line) in lines {
         let mark = line_mark(buffer, line);
         if let Some(bp) = s.breakpoints.borrow_mut().get_mut(i) {
@@ -307,8 +319,13 @@ fn toggle_at(s: &S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: c_int)
             drop(gone); // its mark deleted, out of the borrow
         }
         None => {
-            let mut bp = Breakpoint { path: canon.clone(), line, buffer: glib::WeakRef::new(), mark: None,
-                                      verified: !s.running() };
+            let mut bp = Breakpoint {
+                path: canon.clone(),
+                line,
+                buffer: glib::WeakRef::new(),
+                mark: None,
+                verified: !s.running(),
+            };
             if let Some(buffer) = buffer {
                 bp.buffer.set(Some(buffer));
                 bp.mark = Some(line_mark(buffer, line));
@@ -357,7 +374,12 @@ fn show_current(s: &DebugSession, tab: &Tab, line: c_int) {
         return;
     }
     if buf.tag_table().lookup(CURRENT_TAG).is_none() {
-        text_tag_create(&buf, Some(c"debug-current-line"), false, &[(c"paragraph-background", TagVal::S(c"@highlight"))]);
+        text_tag_create(
+            &buf,
+            Some(c"debug-current-line"),
+            false,
+            &[(c"paragraph-background", TagVal::S(c"@highlight"))],
+        );
     }
     let lines = buf.line_count();
     let a = buf.iter_at_line(clamp(line - 1, 0, lines - 1)).unwrap_or_else(|| buf.end_iter());
@@ -410,12 +432,16 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
     let Some(client) = s.client.borrow().clone() else { return };
     let weak = Rc::downgrade(s);
     let generation = s.generation.get();
-    dap_client_request(&client, command, args.as_deref(),
-                       Some(Box::new(move |_c: &DapClient, msg: Option<&DapMessage>| {
-                           if let Some(s) = weak.upgrade() {
-                               func(msg, &Req { s, generation, data });
-                           }
-                       })));
+    dap_client_request(
+        &client,
+        command,
+        args.as_deref(),
+        Some(Box::new(move |_c: &DapClient, msg: Option<&DapMessage>| {
+            if let Some(s) = weak.upgrade() {
+                func(msg, &Req { s, generation, data });
+            }
+        })),
+    );
 }
 
 fn set_state(s: &DebugSession, state: c_int, text: Option<&[u8]>) {
@@ -498,8 +524,12 @@ fn on_variables(msg: Option<&DapMessage>, r: &Req) {
     let ok = msg.is_some_and(|m| m.success);
     let vars = if ok { msg.and_then(|m| dap_parse_variables(m.body())).unwrap_or_default() } else { Vec::new() };
     for v in &vars {
-        store.append(&DebugVar::new(v.name.as_bytes(), Some(v.value.as_bytes()), v.kind.as_ref().map(|k| k.as_bytes()),
-                                    v.reference));
+        store.append(&DebugVar::new(
+            v.name.as_bytes(),
+            Some(v.value.as_bytes()),
+            v.kind.as_ref().map(|k| k.as_bytes()),
+            v.reference,
+        ));
     }
     if vars.is_empty() {
         let text = if msg.is_some_and(|m| !m.success) { tr_cstr("(not available)") } else { tr_cstr("(empty)") };
@@ -718,7 +748,13 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
     // Compiled: built first (the project's task, as F7), then debugged
     // (without a project root nothing is debugged after the build, as the C)
     let build_first = s.configs.borrow_mut().get(&root_text(root.as_deref())).build_first;
-    s.pending.replace(root.map(|root| Pending { argv: found.argv, name: found.name, root, adapter: found.adapter, ask }));
+    s.pending.replace(root.map(|root| Pending {
+        argv: found.argv,
+        name: found.name,
+        root,
+        adapter: found.adapter,
+        ask,
+    }));
     if !build_first {
         built(app, TASK_RUN_NO_TASK);
         return;
@@ -771,9 +807,9 @@ const KEY_F6: c_uint = gtk4::gdk::ffi::GDK_KEY_F6 as c_uint;
 const KEY_F9: c_uint = gtk4::gdk::ffi::GDK_KEY_F9 as c_uint;
 const KEY_F10: c_uint = gtk4::gdk::ffi::GDK_KEY_F10 as c_uint;
 const KEY_F11: c_uint = gtk4::gdk::ffi::GDK_KEY_F11 as c_uint;
-use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
+use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
+use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
 
 /// The keys of debug_session.rs; true when taken (`tab`: the current one,
 /// if any)
@@ -866,16 +902,23 @@ pub fn debug_init(app: App) {
     drop(app.ext.get_or_init::<AppSession>().0.replace(Some(s.clone())));
     SESSION.with(|c| c.replace(Some(s.clone())));
     let weak = Rc::downgrade(&s);
-    let marks: diff_gutter::LineFunc =
-        Rc::new(glib::clone!(#[strong] weak, move |view, line| weak.upgrade().map_or(0, |s| gutter_marks(&s, view, line))));
+    let marks: diff_gutter::LineFunc = Rc::new(glib::clone!(
+        #[strong]
+        weak,
+        move |view, line| weak.upgrade().map_or(0, |s| gutter_marks(&s, view, line))
+    ));
     let click: diff_gutter::ClickFunc = Rc::new(move |view, line| {
         if let Some(s) = weak.upgrade() {
             on_gutter_click(&s, view, line);
         }
     });
     diff_gutter::set_mark_funcs(Some(marks), Some(click));
-    let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch),
-                              evaluate: Some(evaluate) };
+    let a = DebugTabActions {
+        act: Some(act),
+        select_frame: Some(select_frame),
+        fetch: Some(fetch),
+        evaluate: Some(evaluate),
+    };
     debug_tab_set_actions(Some(&a));
 }
 

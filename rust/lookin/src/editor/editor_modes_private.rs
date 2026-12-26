@@ -4,9 +4,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::glib::Gboolean;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
@@ -169,7 +169,6 @@ pub struct EditorModeState {
     pub diag_shown: Gboolean,
 }
 
-
 /// The mode state of a tab, shared by its Ext slot and whoever uses it
 pub type ModeState = Rc<RefCell<EditorModeState>>;
 
@@ -229,7 +228,11 @@ thread_local! {
 }
 
 /// Keep a handler of tab on object, disconnected when the tab is released
-pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(tab: &Tab, object: &O, id: gtk4::glib::SignalHandlerId) {
+pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(
+    tab: &Tab,
+    object: &O,
+    id: gtk4::glib::SignalHandlerId,
+) {
     let weak = gtk4::prelude::ObjectExt::downgrade(object.upcast_ref::<gtk4::glib::Object>());
     TAB_HANDLERS.with_borrow_mut(|v| v.push((Rc::downgrade(tab), weak, id)));
 }

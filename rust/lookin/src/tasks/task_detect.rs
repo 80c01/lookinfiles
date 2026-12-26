@@ -2,11 +2,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 use crate::glib::{self, cstring};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
 use crate::tasks::task_def::TaskDef;
 use std::ffi::{c_int, c_uint};
-use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 
 /// Make targets offered at most
 const MAX_MAKE_TARGETS: usize = 40;
@@ -277,7 +277,11 @@ impl Tasks {
 
 /// Processors of the machine the tasks run on (task_detect())
 fn jobs_count(jobs: c_uint) -> c_uint {
-    if jobs > 0 { jobs } else { gtk4::glib::num_processors() }
+    if jobs > 0 {
+        jobs
+    } else {
+        gtk4::glib::num_processors()
+    }
 }
 
 /// "-j8": every processor, for the tools that build one job at a time
@@ -390,7 +394,11 @@ fn add_cmake_meson_ninja(tasks: &mut Tasks, dir: &[u8], jobs_n: c_uint) {
         let names: [&[u8]; 4] = [b"build", b"cmake-build-debug", b"cmake-build-release", b"out/build"];
         let jobs = jobs_count(jobs_n).to_string().into_bytes();
         match build_dir_with(dir, &names, b"CMakeCache.txt") {
-            Some(b) => tasks.add(dir, &cat(&[b"cmake --build ", b, b" --parallel ", &jobs]), &[b"cmake", b"--build", b, b"--parallel", &jobs]),
+            Some(b) => tasks.add(
+                dir,
+                &cat(&[b"cmake --build ", b, b" --parallel ", &jobs]),
+                &[b"cmake", b"--build", b, b"--parallel", &jobs],
+            ),
             None => tasks.add(dir, b"cmake -B build", &[b"cmake", b"-B", b"build"]),
         }
     }

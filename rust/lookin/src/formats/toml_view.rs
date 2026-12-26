@@ -2,11 +2,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use crate::formats::data_tree::{DataTree, DataTreeNode};
 use crate::formats::text_outline::TextOutline;
 use crate::gettext::{ntr, tr};
 use crate::glib;
+use crate::preview::preview_doc::{self as pd, count_text, DocWriter, OwnedDoc, PreviewFold};
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr};
 
@@ -192,7 +192,12 @@ impl Parser<'_> {
                 self.pos = start;
                 return self.fail(&tr("unterminated string"));
             }
-            if ch == quote && (!multi || (self.pos + 2 < self.text.len() && self.at(self.pos + 1) == quote && self.at(self.pos + 2) == quote)) {
+            if ch == quote
+                && (!multi
+                    || (self.pos + 2 < self.text.len()
+                        && self.at(self.pos + 1) == quote
+                        && self.at(self.pos + 2) == quote))
+            {
                 self.pos += if multi { 3 } else { 1 };
                 // """a "quoted" word"""": up to two quotes before the closing ones
                 let mut extra = 0;
@@ -227,7 +232,8 @@ impl Parser<'_> {
                     _ => return self.fail(&tr("unterminated string")),
                 }
             } else {
-                while !self.at_end() && (self.cur().is_ascii_alphanumeric() || self.cur() == b'_' || self.cur() == b'-') {
+                while !self.at_end() && (self.cur().is_ascii_alphanumeric() || self.cur() == b'_' || self.cur() == b'-')
+                {
                     self.pos += 1;
                 }
                 if self.pos == start {
@@ -260,7 +266,14 @@ impl Parser<'_> {
 
     /// The tables named by parts[from, to) under row (at path prefix):
     /// a.b.c = 1 and [a.b.c] make a and b if they are not there yet
-    fn walk_tables(&mut self, mut row: DataTreeNode, prefix: &[u8], parts: &[Vec<u8>], from: usize, to: usize) -> DataTreeNode {
+    fn walk_tables(
+        &mut self,
+        mut row: DataTreeNode,
+        prefix: &[u8],
+        parts: &[Vec<u8>],
+        from: usize,
+        to: usize,
+    ) -> DataTreeNode {
         let mut path = prefix.to_vec();
         for part in &parts[from..to] {
             if !path.is_empty() {
@@ -289,7 +302,12 @@ impl Parser<'_> {
             self.pos += 1;
         }
         // A date and a time separated by a space: 1979-05-27 07:32:00
-        if self.pos - start == 10 && self.at(start + 4) == b'-' && self.pos + 1 < self.text.len() && self.cur() == b' ' && self.at(self.pos + 1).is_ascii_digit() {
+        if self.pos - start == 10
+            && self.at(start + 4) == b'-'
+            && self.pos + 1 < self.text.len()
+            && self.cur() == b' '
+            && self.at(self.pos + 1).is_ascii_digit()
+        {
             self.pos += 1;
             while !self.at_end() && !stop(self.cur()) {
                 self.pos += 1;
@@ -383,7 +401,15 @@ impl Parser<'_> {
         }
         let last = self.line_at(self.pos.saturating_sub(1));
         if last > first {
-            self.outline.add_block(first, last, Some(path), depth, if table { OUTLINE_KEYS } else { OUTLINE_ITEMS }, count, true);
+            self.outline.add_block(
+                first,
+                last,
+                Some(path),
+                depth,
+                if table { OUTLINE_KEYS } else { OUTLINE_ITEMS },
+                count,
+                true,
+            );
         }
         true
     }
@@ -413,7 +439,13 @@ impl Parser<'_> {
             let n = self.pos.min(self.text.len()) - start;
             let word = &self.text[start..start + n];
             let keyword = !string && (word == b"true" || word == b"false");
-            let style = if string { STYLE_STRING } else if keyword { STYLE_KEYWORD } else { STYLE_NUMBER };
+            let style = if string {
+                STYLE_STRING
+            } else if keyword {
+                STYLE_KEYWORD
+            } else {
+                STYLE_NUMBER
+            };
             let node = tree.add(parent, TREE_VALUE, Some(key), Some(path));
             tree.set_value(node, word, style);
         }
@@ -615,14 +647,22 @@ fn parse_text(mut bytes: &[u8], cut: bool, tree: Option<DataTree>) -> (Parser<'_
 
 fn note_long(doc: &mut DocWriter, fold: Option<&PreviewFold>, level: c_int) {
     if fold.is_none_or(|f| f.level == pd::FOLD_AUTO) && level != pd::FOLD_OPEN {
-        doc.note(tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)").as_bytes());
+        doc.note(
+            tr("Long document: the deeper levels are folded (Tab folds or opens a block, Shift+Tab changes the level)")
+                .as_bytes(),
+        );
     }
 }
 
 /// The coloured TOML of text (cut: it stops before the end of the file),
 /// folded at the level of fold; what was found, or the error
 /// ("line 3, column 7: expected =")
-pub fn toml_view_append(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>) -> Result<TomlViewInfo, Vec<u8>> {
+pub fn toml_view_append(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+) -> Result<TomlViewInfo, Vec<u8>> {
     let (mut p, ok) = parse_text(text, cut, None);
     if !ok {
         return Err(p.error.unwrap_or_default());
@@ -656,7 +696,13 @@ fn append_summary(doc: &mut DocWriter, n_tables: c_uint, n_keys: c_uint, note: O
 }
 
 /// The summary line, the note, then the coloured TOML; or the error
-pub fn toml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn toml_view_build(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let mut body = OwnedDoc::new();
     let info = toml_view_append(&mut body.writer(), text, cut, fold)?;
     append_summary(doc, info.n_tables, info.n_keys, note, &body);
@@ -665,7 +711,13 @@ pub fn toml_view_build(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option
 
 /// The summary line, the note, then the tables and keys as a tree; or the
 /// error
-pub fn toml_view_build_tree(doc: &mut DocWriter, text: &[u8], cut: bool, fold: Option<&PreviewFold>, note: Option<&[u8]>) -> Result<(), Vec<u8>> {
+pub fn toml_view_build_tree(
+    doc: &mut DocWriter,
+    text: &[u8],
+    cut: bool,
+    fold: Option<&PreviewFold>,
+    note: Option<&[u8]>,
+) -> Result<(), Vec<u8>> {
     let (mut p, ok) = parse_text(text, cut, Some(DataTree::new()));
     if !ok {
         return Err(p.error.take().unwrap_or_default());

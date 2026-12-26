@@ -7,7 +7,9 @@
 use crate::core::app_paths::app_config_path;
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstring, Gboolean, KeyFile};
-use crate::workspace::tab_tree::{tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string};
+use crate::workspace::tab_tree::{
+    tab_tree_notebook_count, tab_tree_parse, tab_tree_terminal_count, tab_tree_to_string,
+};
 use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// In editor_splits, the tab entry that marks a pane holding files
@@ -124,7 +126,8 @@ impl SavedLayout {
             let panes = tab_tree_notebook_count(tree.as_ref());
             let terms = tab_tree_terminal_count(tree.as_ref());
             let pane_text = (panes > 1).then(|| glib::printf_u(&ntr("%u pane", "%u panes", panes as u64), &[panes]));
-            let term_text = (terms > 0).then(|| glib::printf_u(&ntr("%u terminal", "%u terminals", terms as u64), &[terms]));
+            let term_text =
+                (terms > 0).then(|| glib::printf_u(&ntr("%u terminal", "%u terminals", terms as u64), &[terms]));
             parts.push(match (pane_text, term_text) {
                 // TRANSLATORS: e.g. "Editor Panel (2 panes, 1 terminal)"
                 (Some(p), Some(t)) => glib::printf_strs(&tr("Editor Panel (%1$s, %2$s)"), &[&p, &t]),
@@ -393,7 +396,13 @@ pub fn layout_store_grid_splits(files: c_uint, mut width: c_int, mut height: c_i
 
 /// The Auto layout of current for files open, in a window area of width x
 /// height (unknown when 0)
-pub fn layout_store_auto(current: &SavedLayout, files: c_uint, rules: Option<&AutoRules>, width: c_int, height: c_int) -> SavedLayout {
+pub fn layout_store_auto(
+    current: &SavedLayout,
+    files: c_uint,
+    rules: Option<&AutoRules>,
+    width: c_int,
+    height: c_int,
+) -> SavedLayout {
     let mut l = current.clone();
     l.name = cstring(tr("Auto").as_bytes());
     if current.editor_dedicated == 0 {
@@ -532,7 +541,11 @@ fn set_frac(kf: &KeyFile, group: &CStr, key: &CStr, value: f64) {
 
 /// Save the named layouts, and the default one when customized, to the
 /// file at path (its folder made); the error of GLib when it fails
-pub fn layout_store_save(path: &CStr, layouts: &[SavedLayout], default_layout: Option<&SavedLayout>) -> Result<(), Option<gtk4::glib::Error>> {
+pub fn layout_store_save(
+    path: &CStr,
+    layouts: &[SavedLayout],
+    default_layout: Option<&SavedLayout>,
+) -> Result<(), Option<gtk4::glib::Error>> {
     let kf = KeyFile::new();
     if let Some(d) = default_layout.filter(|d| d.is_customized()) {
         d.write(&kf, DEFAULT_GROUP, false);
@@ -603,7 +616,13 @@ fn parse_node(t: &[u8], p: &mut usize, depth: c_int) -> Option<Box<TermLayoutNod
         return None;
     }
     *p += 1;
-    Some(Box::new(TermLayoutNode { vertical, frac: clamp(frac, 0.05, 0.95), first: Some(first), second: Some(second), ..Default::default() }))
+    Some(Box::new(TermLayoutNode {
+        vertical,
+        frac: clamp(frac, 0.05, 0.95),
+        first: Some(first),
+        second: Some(second),
+        ..Default::default()
+    }))
 }
 
 /// The tree of a TerminalPanes text ("H:0.500(T,T2)"), or None (empty or

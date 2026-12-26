@@ -287,7 +287,7 @@ fn groups_locks() {
     assert_eq!(item(&t, 0).borrow().group, 0);
     assert_selected(&t, "0 1");
     canvas_page_ungroup_selected(p); // nothing to ungroup
-    // Locked: toggled for all; one unlocked among them locks all
+                                     // Locked: toggled for all; one unlocked among them locks all
     canvas_page_select_toggle(p, Some(&item(&t, 3)));
     assert_selected(&t, "0 1 3");
     canvas_page_toggle_lock(p);

@@ -6,15 +6,15 @@
 //! the counts; the page size. Needs a display: skipped without one.
 
 use crate::support::app::spin;
+use crate::support::display::no_display;
 use crate::support::gui::{all_of, children, find, to, window};
+use crate::support::{cstr, setenv, Suite};
 use gtk4::prelude::*;
 use gtk4::Widget;
-use crate::support::display::no_display;
-use crate::support::{cstr, setenv, Suite};
 use lookin::core::sysstat::SysProc;
 use lookin::sysmon::sysmon_procs::{
-    sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
-    sysmon_procs_view,
+    sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size,
+    sysmon_procs_update, sysmon_procs_view,
 };
 use std::ffi::{c_char, c_uint};
 
@@ -33,7 +33,15 @@ fn init() {
 type List = Vec<SysProc>;
 
 /// Add a process to list; returns it
-fn add<'a>(list: &'a mut List, pid: i32, name: &str, user: &str, cpu: f64, pages: u64, threads: u32) -> &'a mut SysProc {
+fn add<'a>(
+    list: &'a mut List,
+    pid: i32,
+    name: &str,
+    user: &str,
+    cpu: f64,
+    pages: u64,
+    threads: u32,
+) -> &'a mut SysProc {
     list.push(SysProc {
         pid,
         name: cstr(name),
@@ -59,7 +67,8 @@ fn collect(w: &Widget, s: &mut String) {
         }
         return;
     }
-    let cells: Vec<String> = children(w).iter().filter_map(|cell| Some(find::<gtk4::Label>(cell)?.text().into())).collect();
+    let cells: Vec<String> =
+        children(w).iter().filter_map(|cell| Some(find::<gtk4::Label>(cell)?.text().into())).collect();
     let row: Vec<&str> = [0, 1, 3].iter().filter_map(|&i| cells.get(i)).map(String::as_str).collect();
     if row.first().is_some_and(|name| *name != "Process") {
         if !s.is_empty() {

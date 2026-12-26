@@ -9,8 +9,10 @@
 
 use crate::support::app::{app_new, spin, text_view, viewer_box, with_tree};
 use crate::support::display::no_display;
-use crate::support::gui::{all, all_of, child, children, click, click_of, first, focus, focus_in, has_class, label_text, last, nth, press,
-                          sensitive, tooltip, visible};
+use crate::support::gui::{
+    all, all_of, child, children, click, click_of, first, focus, focus_in, has_class, label_text, last, nth, press,
+    sensitive, tooltip, visible,
+};
 use crate::support::{poll, setenv, text, tmp_dir, Suite};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, Orientation, Popover, Widget, Window};
@@ -313,7 +315,7 @@ fn mode() {
     setup();
     let app = app();
     let mode = by_tip(bar(), "Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs");
-        assert_eq!(texts(&mode), "Notepad");
+    assert_eq!(texts(&mode), "Notepad");
     click(&mode);
     let pop = popover_of(&mode).expect("the menu");
     assert_eq!(texts(&pop), "Global Mode Notepad Emacs Vim");

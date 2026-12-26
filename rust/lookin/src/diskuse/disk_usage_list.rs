@@ -139,7 +139,9 @@ fn date_text(mtime: i64) -> String {
     if mtime <= 0 {
         return String::new();
     }
-    glib::DateTime::from_unix_local(mtime).ok().and_then(|dt| dt.format("%Y-%m-%d").ok())
+    glib::DateTime::from_unix_local(mtime)
+        .ok()
+        .and_then(|dt| dt.format("%Y-%m-%d").ok())
         .map_or_else(String::new, |s| s.to_string())
 }
 
@@ -216,8 +218,11 @@ fn bind(item: &gtk4::ListItem, col: c_int) {
     let (Some(row), Some(child)) = (item.item().and_downcast::<DuRow>(), item.child()) else { return };
     let r = row.data();
     if col == COL_NAME {
-        let (Some(image), Some(label)) = (child.first_child().and_downcast::<gtk4::Image>(),
-                                          child.last_child().and_downcast::<gtk4::Label>()) else { return };
+        let (Some(image), Some(label)) =
+            (child.first_child().and_downcast::<gtk4::Image>(), child.last_child().and_downcast::<gtk4::Label>())
+        else {
+            return;
+        };
         file_type_image_update(&image, if r.kind == RowKind::Other { c"" } else { &r.name }, r.kind == RowKind::Dir);
         if r.unreadable {
             // TRANSLATORS: a folder that could not be read
@@ -232,8 +237,11 @@ fn bind(item: &gtk4::ListItem, col: c_int) {
             label.remove_css_class("cell-muted");
         }
     } else if col == COL_SHARE {
-        let (Some(bar), Some(label)) = (child.first_child().and_downcast::<gtk4::LevelBar>(),
-                                        child.last_child().and_downcast::<gtk4::Label>()) else { return };
+        let (Some(bar), Some(label)) =
+            (child.first_child().and_downcast::<gtk4::LevelBar>(), child.last_child().and_downcast::<gtk4::Label>())
+        else {
+            return;
+        };
         bar.set_value((disk_percent(r.size, r.total) / 100.0).clamp(0.0, 1.0));
         label.set_text(&disk_format_percent(r.size, r.total));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
@@ -263,8 +271,13 @@ fn compare(a: &glib::Object, b: &glib::Object, col: c_int) -> Ordering {
     compare_column(&a, &b, col).then_with(|| collate(&a.name, &b.name))
 }
 
-fn add_column(dl: &Weak<DuList>, view: &gtk4::ColumnView, title: &str, col: c_int, expand: bool)
-              -> gtk4::ColumnViewColumn {
+fn add_column(
+    dl: &Weak<DuList>,
+    view: &gtk4::ColumnView,
+    title: &str,
+    col: c_int,
+    expand: bool,
+) -> gtk4::ColumnViewColumn {
     let factory = gtk4::SignalListItemFactory::new();
     let weak = dl.clone();
     factory.connect_setup(move |_, item| {
@@ -356,7 +369,9 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
                 reveal(path.as_deref());
             }
         }
-        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
+        MenuAction::CopyPath => {
+            copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE)
+        }
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {
                 exclude(path.as_deref());
@@ -365,8 +380,15 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
     }
 }
 
-fn menu_item(dl: &Rc<DuList>, bx: &gtk4::Box, popover: &gtk4::Popover, row: &DuRow, text: &str, hint: Option<&str>,
-             action: MenuAction) {
+fn menu_item(
+    dl: &Rc<DuList>,
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    row: &DuRow,
+    text: &str,
+    hint: Option<&str>,
+    action: MenuAction,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -409,7 +431,8 @@ fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClic
     dl.selection.set_selected(item.position());
     view.grab_focus();
 
-    let at = cell.compute_point(view, &gtk4::graphene::Point::new(x as f32, y as f32))
+    let at = cell
+        .compute_point(view, &gtk4::graphene::Point::new(x as f32, y as f32))
         .unwrap_or_else(|| gtk4::graphene::Point::new(0.0, 0.0));
     let popover = gtk4::Popover::new();
     popover.set_parent(view);
@@ -422,8 +445,15 @@ fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClic
     if open {
         menu_item(dl, &bx, &popover, &r, &tr_text("Open Folder"), Some("Enter"), MenuAction::Open);
     }
-    menu_item(dl, &bx, &popover, &r, &tr_text("Show in Explorer"), (kind == RowKind::File).then_some("Enter"),
-              MenuAction::Reveal);
+    menu_item(
+        dl,
+        &bx,
+        &popover,
+        &r,
+        &tr_text("Show in Explorer"),
+        (kind == RowKind::File).then_some("Enter"),
+        MenuAction::Reveal,
+    );
     menu_item(dl, &bx, &popover, &r, &tr_text("Copy Path"), None, MenuAction::CopyPath);
     if dl.handlers.exclude.is_some() {
         bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
@@ -451,8 +481,15 @@ pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget
     view.set_show_column_separators(false);
     let sorted = gtk4::SortListModel::new(Some(store.clone()), view.sorter());
     let selection = gtk4::SingleSelection::new(Some(sorted));
-    let dl = Rc::new(DuList { app, handlers, store, selection: selection.clone(), view: view.clone(),
-                              shown_top: Cell::new(0), shown_files: Cell::new(false) });
+    let dl = Rc::new(DuList {
+        app,
+        handlers,
+        store,
+        selection: selection.clone(),
+        view: view.clone(),
+        shown_top: Cell::new(0),
+        shown_files: Cell::new(false),
+    });
     let weak = Rc::downgrade(&dl);
     add_column(&weak, &view, &tr_text("Name"), COL_NAME, true);
     add_column(&weak, &view, &tr_text("Share"), COL_SHARE, true);
@@ -527,7 +564,14 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     // TRANSLATORS: %s is a number of files
     let format = if all { ntr("%s file", "%s files", count) } else { ntr("%s other file", "%s other files", count) };
     let name = format.to_string_lossy().replacen("%s", &count.to_string(), 1);
-    row_new(RowData { kind: RowKind::Other, name: cstring(name.as_bytes()), size, total, files: count, ..RowData::default() })
+    row_new(RowData {
+        kind: RowKind::Other,
+        name: cstring(name.as_bytes()),
+        size,
+        total,
+        files: count,
+        ..RowData::default()
+    })
 }
 
 /// Select the row named select (else the first)
@@ -535,9 +579,9 @@ fn select_name(dl: &DuList, select: Option<&CStr>) {
     let n = dl.selection.n_items();
     let mut pos = 0;
     if let Some(select) = select {
-        if let Some(i) = (0..n).find(|&i| {
-            dl.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name.as_c_str() == select)
-        }) {
+        if let Some(i) = (0..n)
+            .find(|&i| dl.selection.item(i).and_downcast::<DuRow>().is_some_and(|r| r.data().name.as_c_str() == select))
+        {
             pos = i;
         }
     }

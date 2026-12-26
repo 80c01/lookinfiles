@@ -5,13 +5,16 @@
 
 use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, TEXT_SCROLLBAR_CLEARANCE};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_data_ptr, set_rust_data, take_rust_data};
-use std::rc::Rc;
 use crate::markup::html::render_html_to_buffer;
-use crate::markup::html_tags::{ensure_html_tags, tag_make, TagVal::{D, I, S}};
+use crate::markup::html_tags::{
+    ensure_html_tags, tag_make,
+    TagVal::{D, I, S},
+};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
-use crate::preview::preview_doc::{color_contrast, color_format, color_parse, color_readable, paragraph_parse, PreviewDoc,
-                                  PreviewImage};
+use crate::preview::preview_doc::{
+    color_contrast, color_format, color_parse, color_readable, paragraph_parse, PreviewDoc, PreviewImage,
+};
 use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 use crate::theme::fonts::{FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_TITLE};
 use crate::theme::palette::palette_color;
@@ -22,6 +25,7 @@ use gtk4::prelude::*;
 use gtk4::{cairo, gdk};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
+use std::rc::Rc;
 
 /// PreviewStyle
 const STYLE_FONT: c_int = 33;
@@ -124,12 +128,33 @@ fn ensure_tags(buffer: &gtk4::TextBuffer) {
     t(c"pd_info", &[(c"foreground", S(c"@link"))]);
     t(c"pd_success", &[(c"foreground", S(c"@success"))]);
     t(c"pd_link", &[(c"foreground", S(c"@link")), (c"underline", I(pango_ffi::PANGO_UNDERLINE_SINGLE))]);
-    t(c"pd_h1", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_H1)), (c"pixels-above-lines", I(8)),
-                  (c"pixels-below-lines", I(4))]);
-    t(c"pd_h2", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_H2)), (c"pixels-above-lines", I(6)),
-                  (c"pixels-below-lines", I(3))]);
-    t(c"pd_h3", &[(c"weight", I(700)), (c"scale", D(FONT_SCALE_H3)), (c"pixels-above-lines", I(4)),
-                  (c"pixels-below-lines", I(2))]);
+    t(
+        c"pd_h1",
+        &[
+            (c"weight", I(700)),
+            (c"scale", D(FONT_SCALE_H1)),
+            (c"pixels-above-lines", I(8)),
+            (c"pixels-below-lines", I(4)),
+        ],
+    );
+    t(
+        c"pd_h2",
+        &[
+            (c"weight", I(700)),
+            (c"scale", D(FONT_SCALE_H2)),
+            (c"pixels-above-lines", I(6)),
+            (c"pixels-below-lines", I(3)),
+        ],
+    );
+    t(
+        c"pd_h3",
+        &[
+            (c"weight", I(700)),
+            (c"scale", D(FONT_SCALE_H3)),
+            (c"pixels-above-lines", I(4)),
+            (c"pixels-below-lines", I(2)),
+        ],
+    );
     // Outline levels: no look, read by the tagbar (preview_tagbar.rs)
     for name in STYLE_TAGS[STYLE_OUTLINE1..=STYLE_OUTLINE6].iter().flatten() {
         t(name, &[]);
@@ -213,8 +238,12 @@ fn arg_tag(buffer: &gtk4::TextBuffer, style: c_int, arg: &[u8]) -> Option<gtk4::
             tag
         }),
         _ => paragraph_parse(arg).map(|para| {
-            const JUSTIFY: [gtk4::Justification; 4] = [gtk4::Justification::Left, gtk4::Justification::Center,
-                                                       gtk4::Justification::Right, gtk4::Justification::Fill];
+            const JUSTIFY: [gtk4::Justification; 4] = [
+                gtk4::Justification::Left,
+                gtk4::Justification::Center,
+                gtk4::Justification::Right,
+                gtk4::Justification::Fill,
+            ];
             let tag = plain_tag(buffer, &name);
             tag.set_justification(JUSTIFY[para.align as usize & 3]);
             tag.set_left_margin(PREVIEW_TEXT_PADDING_X + para.left.max(0));
@@ -248,8 +277,11 @@ fn load_font_files(view: &gtk4::TextView, files: &[Vec<u8>]) {
     }
 }
 
-type AddFontFile = unsafe extern "C" fn(*mut pango_ffi::PangoFontMap, *const c_char,
-                                        *mut *mut gtk4::glib::ffi::GError) -> gtk4::glib::ffi::gboolean;
+type AddFontFile = unsafe extern "C" fn(
+    *mut pango_ffi::PangoFontMap,
+    *const c_char,
+    *mut *mut gtk4::glib::ffi::GError,
+) -> gtk4::glib::ffi::gboolean;
 
 /// pango_font_map_add_font_file, new in Pango 1.56: looked up at run time,
 /// so the program still links against an older Pango (the C built it only
@@ -282,15 +314,21 @@ fn decode_image(data: &gtk4::glib::Bytes, max_width: c_int) -> Option<gdk::Textu
 /// format
 fn pixels_texture(image: &PreviewImage, max_width: c_int) -> Option<gdk::Texture> {
     if max_width <= 0 || image.width <= max_width {
-        return Some(gdk::MemoryTexture::new(image.width, image.height, GDK_MEMORY_DEFAULT, &image.data,
-                                            image.stride as usize)
-            .upcast());
+        return Some(
+            gdk::MemoryTexture::new(image.width, image.height, GDK_MEMORY_DEFAULT, &image.data, image.stride as usize)
+                .upcast(),
+        );
     }
     let w = max_width;
     let h = 1.max((image.height as f64 * w as f64 / image.width as f64 + 0.5) as c_int);
-    let src = cairo::ImageSurface::create_for_data(image.data.to_vec(), cairo::Format::ARgb32, image.width, image.height,
-                                                   image.stride)
-        .ok()?;
+    let src = cairo::ImageSurface::create_for_data(
+        image.data.to_vec(),
+        cairo::Format::ARgb32,
+        image.width,
+        image.height,
+        image.stride,
+    )
+    .ok()?;
     let mut dst = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
     {
         let cr = cairo::Context::new(&dst).ok()?;
@@ -358,8 +396,12 @@ pub fn preview_doc_keep_top(view: &gtk4::TextView, path: Option<&[u8]>) {
     // SAFETY: a live view and an iterator to fill (the nearest character
     // even when the point is not over text, which gtk4-rs drops)
     unsafe {
-        gtk4::ffi::gtk_text_view_get_iter_at_location(view.to_glib_none().0, top.to_glib_none_mut().0, rect.x(),
-                                                      rect.y());
+        gtk4::ffi::gtk_text_view_get_iter_at_location(
+            view.to_glib_none().0,
+            top.to_glib_none_mut().0,
+            rect.x(),
+            rect.y(),
+        );
     }
     let buffer = view.buffer();
     match path {

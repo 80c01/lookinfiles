@@ -1,7 +1,10 @@
 //! Builds small ZIP archives in memory (stored or deflated entries,
 //! optionally in ZIP64 form): tests/zip_builder.h.
 
-use gio::ffi::{g_converter_convert, g_zlib_compressor_new, GConverter, G_CONVERTER_ERROR, G_CONVERTER_FINISHED, G_CONVERTER_INPUT_AT_END, G_ZLIB_COMPRESSOR_FORMAT_RAW};
+use gio::ffi::{
+    g_converter_convert, g_zlib_compressor_new, GConverter, G_CONVERTER_ERROR, G_CONVERTER_FINISHED,
+    G_CONVERTER_INPUT_AT_END, G_ZLIB_COMPRESSOR_FORMAT_RAW,
+};
 use std::ptr::null_mut;
 
 pub struct ZipBuilder {

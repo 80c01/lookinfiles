@@ -4,15 +4,15 @@
 //!
 //! The state is an OrgFold in the application's Ext.
 
-use crate::preview::preview_state;
 use crate::core::app_events::app_emit;
+use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::glib::Gboolean;
+use crate::preview::preview_state;
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_int;
-use std::cell::RefCell;
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// The state, in the application's Ext
 #[derive(Default)]

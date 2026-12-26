@@ -156,7 +156,12 @@ pub fn layout_history_same_panels(a: Option<&SavedLayout>, b: Option<&SavedLayou
     if std::ptr::eq(a, b) {
         return true;
     }
-    if a.files_vis != b.files_vis || a.preview_vis != b.preview_vis || a.term_vis != b.term_vis || a.editor_dedicated != b.editor_dedicated || a.stacked != b.stacked {
+    if a.files_vis != b.files_vis
+        || a.preview_vis != b.preview_vis
+        || a.term_vis != b.term_vis
+        || a.editor_dedicated != b.editor_dedicated
+        || a.stacked != b.stacked
+    {
         return false;
     }
     let center_vis = a.preview_vis != 0 || a.editor_dedicated != 0;
@@ -166,13 +171,24 @@ pub fn layout_history_same_panels(a: Option<&SavedLayout>, b: Option<&SavedLayou
     if center_vis && a.term_vis != 0 && !same_frac(a.right_frac, b.right_frac) {
         return false;
     }
-    if a.preview_vis != 0 && a.editor_dedicated != 0 && (a.editor_left != b.editor_left || !same_frac(a.editor_frac, b.editor_frac)) {
+    if a.preview_vis != 0
+        && a.editor_dedicated != 0
+        && (a.editor_left != b.editor_left || !same_frac(a.editor_frac, b.editor_frac))
+    {
         return false;
     }
-    if a.term_vis != 0 && !same_text(a.terminals.to_bytes(), b.terminals.to_bytes(), term_layout_parse, |x, y| same_term_tree(Some(x), Some(y))) {
+    if a.term_vis != 0
+        && !same_text(a.terminals.to_bytes(), b.terminals.to_bytes(), term_layout_parse, |x, y| {
+            same_term_tree(Some(x), Some(y))
+        })
+    {
         return false;
     }
-    if a.editor_dedicated != 0 && !same_text(a.editor_splits.to_bytes(), b.editor_splits.to_bytes(), tab_tree_parse, |x, y| same_tab_tree(Some(x), Some(y))) {
+    if a.editor_dedicated != 0
+        && !same_text(a.editor_splits.to_bytes(), b.editor_splits.to_bytes(), tab_tree_parse, |x, y| {
+            same_tab_tree(Some(x), Some(y))
+        })
+    {
         return false;
     }
     if a.tagbars != b.tagbars {

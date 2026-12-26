@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::Tab;
 use crate::chrome::preferences::preferences_show;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
@@ -16,30 +15,30 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
+use crate::core::app_events::APP_EVENT_QUIT;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::{EditorTab, App};
-use crate::debug::debug_session::{debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint};
-use crate::editor::editor_save::{editor_save_all, editor_save_soon};
-use crate::editor::editor::{
-    editor_close_current, editor_current_tab, editor_toggle_line_numbers,
+use crate::core::app_types::Tab;
+use crate::core::app_types::{App, EditorTab};
+use crate::debug::debug_session::{
+    debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint,
 };
+use crate::editor::editor::{editor_close_current, editor_current_tab, editor_toggle_line_numbers};
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::editor_fold_run;
 use crate::editor::editor_lines::{
     editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
 };
-use crate::editor::editor_modes::{
-    editor_mode_change_case, editor_mode_indent_selection, editor_mode_toggle_wrap,
-};
+use crate::editor::editor_modes::{editor_mode_change_case, editor_mode_indent_selection, editor_mode_toggle_wrap};
+use crate::editor::editor_save::{editor_save_all, editor_save_soon};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{tr, tr_found, N_};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::project_search::project_search_show;
 use crate::search::quick_open::{quick_open_show, quick_open_show_recent};
 use crate::tasks::task_run::{task_run_again, task_run_choose, task_run_stop};
 use crate::terminal::terminal::terminal_open;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
-use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use gtk4 as gtk;
 use gtk4::gdk;
@@ -48,7 +47,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
-use crate::core::app_events::APP_EVENT_QUIT;
 
 type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
@@ -56,11 +54,12 @@ const FALSE: Gboolean = 0;
 
 const RESPONSE_RUN: c_int = 1;
 const RECENT_MAX: usize = 8;
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 use crate::core::app_types::EDITOR_MODE_NOTEPAD;
+use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 // EditorFoldAction
-use crate::editor::editor_fold::{EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_OPEN,
-                                 EDITOR_FOLD_OPEN_EVERYTHING};
+use crate::editor::editor_fold::{
+    EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_OPEN, EDITOR_FOLD_OPEN_EVERYTHING,
+};
 // ChangeCase
 use crate::editor::editor_modes::{CASE_LOWER, CASE_UPPER};
 
@@ -73,8 +72,8 @@ enum CommandFunc {
 }
 
 struct Command {
-    id: &'static str,      // kept in the recent list
-    label: &'static CStr,  // N_(): translated when shown
+    id: &'static str,            // kept in the recent list
+    label: &'static CStr,        // N_(): translated when shown
     keys: Option<&'static CStr>, // in Notepad mode or globally
     needs_tab: bool,
     run: CommandFunc,
@@ -509,7 +508,11 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     let label = label_of(c);
     let hits = {
         let query = p.query.borrow();
-        if query.is_empty() { None } else { fuzzy_match_positions(query.as_bytes(), label.as_bytes()) }
+        if query.is_empty() {
+            None
+        } else {
+            fuzzy_match_positions(query.as_bytes(), label.as_bytes())
+        }
     };
     let accent = palette_color(PAL_ACCENT_FG as c_int);
     let accent = accent.to_string_lossy();
@@ -593,32 +596,44 @@ pub fn show(app: App) {
     });
     set_rust_data(&dialog, PALETTE_KEY, p.clone());
     let weak = Rc::downgrade(&p);
-    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
-        if let Some(p) = weak.upgrade() {
-            p.query.replace(entry.text().to_string());
-            refilter(&p);
+    entry.connect_search_changed(glib::clone!(
+        #[strong]
+        weak,
+        move |entry| {
+            if let Some(p) = weak.upgrade() {
+                p.query.replace(entry.text().to_string());
+                refilter(&p);
+            }
         }
-    }));
+    ));
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
-        if weak.upgrade().is_some_and(|p| on_entry_key(&p, keyval, state)) {
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
+    keys.connect_key_pressed(glib::clone!(
+        #[strong]
+        weak,
+        move |_, keyval, _, state| {
+            if weak.upgrade().is_some_and(|p| on_entry_key(&p, keyval, state)) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
         }
-    }));
+    ));
     entry.add_controller(keys);
     factory.connect_setup(|_, obj| {
         if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
             on_setup(item);
         }
     });
-    factory.connect_bind(glib::clone!(#[strong] weak, move |_, obj| {
-        if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
-            on_bind(&p, item);
+    factory.connect_bind(glib::clone!(
+        #[strong]
+        weak,
+        move |_, obj| {
+            if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
+                on_bind(&p, item);
+            }
         }
-    }));
+    ));
     list.connect_activate(move |_, position| {
         if let Some(p) = weak.upgrade() {
             p.selection.set_selected(position);

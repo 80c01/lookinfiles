@@ -85,7 +85,8 @@ fn defaults() {
 
 /// Every colour of the table is a known colour (a palette role icon_<color>)
 fn colors_known() {
-    let names = ["a.c", "a.h", "a.md", "a.js", "a.sh", "a.zip", "a.pdf", "a.vue", "a.rs", "a.yml", "a.ds_store", "TODO"];
+    let names =
+        ["a.c", "a.h", "a.md", "a.js", "a.sh", "a.zip", "a.pdf", "a.vue", "a.rs", "a.yml", "a.ds_store", "TODO"];
     for name in names {
         let color = icon_of(Some(name), false).color;
         assert!(FILE_TYPE_ICON_COLORS.contains(&color), "{name}: {color}");

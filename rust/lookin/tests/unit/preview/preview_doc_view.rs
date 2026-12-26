@@ -23,13 +23,7 @@ use std::ffi::c_int;
 pub const SUITE: Suite = Suite {
     name: "preview_doc_view",
     display: true,
-    cases: &[
-        ("styles", styles),
-        ("args", args),
-        ("images", images),
-        ("kept_top", kept_top),
-        ("sources", sources),
-    ],
+    cases: &[("styles", styles), ("args", args), ("images", images), ("kept_top", kept_top), ("sources", sources)],
     ..Suite::BASE
 };
 
@@ -269,7 +263,10 @@ fn args() {
     arg_span(&mut doc, 11, 12, PREVIEW_STYLE_SCALE, "0.21");
     arg_span(&mut doc, 12, 13, PREVIEW_STYLE_SCALE, "9.99");
     show(&f, &doc, None, None, 0);
-    assert_eq!(prop::<Option<String>>(&arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(), Some("Serif Bold 9"));
+    assert_eq!(
+        prop::<Option<String>>(&arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(),
+        Some("Serif Bold 9")
+    );
     // A document's family is its own (no palette role)
     assert_eq!(prop::<Option<String>>(&arg_tag_at(&f, 1, "pd_family:"), "family").as_deref(), Some("@font_code"));
     assert_eq!(get_double(&arg_tag_at(&f, 2, "pd_scale:1.5:"), "scale"), 1.5);

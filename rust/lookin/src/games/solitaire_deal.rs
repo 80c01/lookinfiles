@@ -37,7 +37,11 @@ pub enum Source {
 pub enum Move {
     Foundation(Source),
     /// The last `count` cards of a column (1 from the stock) to the column `to`
-    Column { from: Source, count: usize, to: usize },
+    Column {
+        from: Source,
+        count: usize,
+        to: usize,
+    },
 }
 
 /// States the solver looks at before it gives a deal up
@@ -144,7 +148,9 @@ impl Table {
         let mut moved = [0; 13];
         match from {
             Source::Stock(c) if count == 1 && c < 52 && self.stock & (1 << c) != 0 => moved[0] = c,
-            Source::Column(i) if i < 7 && (1..=13).contains(&count) && count <= self.columns[i].len - self.columns[i].down => {
+            Source::Column(i)
+                if i < 7 && (1..=13).contains(&count) && count <= self.columns[i].len - self.columns[i].down =>
+            {
                 moved[..count].copy_from_slice(&self.columns[i].cards()[self.columns[i].len - count..]);
             }
             _ => return false,
@@ -165,7 +171,8 @@ impl Table {
 
     /// The cards that can go up to the foundations
     fn ups(&self) -> impl Iterator<Item = (Source, u8)> + '_ {
-        let columns = self.columns.iter().enumerate().filter_map(|(i, c)| c.cards().last().map(|&c| (Source::Column(i), c)));
+        let columns =
+            self.columns.iter().enumerate().filter_map(|(i, c)| c.cards().last().map(|&c| (Source::Column(i), c)));
         columns.chain(self.stock_cards().map(|c| (Source::Stock(c), c))).filter(|&(_, c)| self.goes_up(c))
     }
 
@@ -181,12 +188,17 @@ impl Table {
             let head = col.cards[col.down];
             // A King at the bottom of its column has nowhere better to go
             let targets = (col.down > 0 || rank(head) != 13).then(|| self.targets(head));
-            targets.into_iter().flatten().map(move |to| Move::Column { from: Source::Column(i), count: col.len - col.down, to })
+            targets.into_iter().flatten().map(move |to| Move::Column {
+                from: Source::Column(i),
+                count: col.len - col.down,
+                to,
+            })
         })
     }
 
     fn stock_moves(&self) -> impl Iterator<Item = Move> + '_ {
-        self.stock_cards().flat_map(move |c| self.targets(c).map(move |to| Move::Column { from: Source::Stock(c), count: 1, to }))
+        self.stock_cards()
+            .flat_map(move |c| self.targets(c).map(move |to| Move::Column { from: Source::Stock(c), count: 1, to }))
     }
 
     /// The moves worth trying, the most promising last
@@ -218,9 +230,8 @@ impl Table {
     /// The same for two tables that differ by the order of their columns
     fn key(&self) -> u64 {
         let mix = |h: u64, v: u64| (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
-        let columns = self.columns.iter().map(|c| {
-            c.cards().iter().fold(mix(7, c.down as u64), |h, &c| mix(h, c as u64 + 1))
-        });
+        let columns =
+            self.columns.iter().map(|c| c.cards().iter().fold(mix(7, c.down as u64), |h, &c| mix(h, c as u64 + 1)));
         mix(columns.fold(0, u64::wrapping_add), self.stock)
     }
 }
@@ -260,7 +271,11 @@ fn simple_play(deck: &Deck, rand: &mut GameRand) -> bool {
     loop {
         let mut moves: Vec<Move> = table.ups().map(|(from, _)| Move::Foundation(from)).collect();
         if moves.is_empty() {
-            moves.extend(table.runs().filter(|m| matches!(m, Move::Column { from: Source::Column(i), .. } if table.columns[*i].down > 0)));
+            moves.extend(
+                table.runs().filter(
+                    |m| matches!(m, Move::Column { from: Source::Column(i), .. } if table.columns[*i].down > 0),
+                ),
+            );
         }
         if moves.is_empty() {
             moves.extend(table.stock_moves());

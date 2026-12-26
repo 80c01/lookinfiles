@@ -45,7 +45,8 @@ fn latex_root(path: &str) -> Option<String> {
 }
 
 fn root() {
-    let main_tex = put("thesis/main.tex", "\\documentclass{book}\n\\begin{document}\n\\include{chapters/one}\n\\end{document}\n");
+    let main_tex =
+        put("thesis/main.tex", "\\documentclass{book}\n\\begin{document}\n\\include{chapters/one}\n\\end{document}\n");
     let one = put("thesis/chapters/one.tex", "\\chapter{One}\n");
     let magic = put("thesis/appendix.tex", "% !TEX root = main.tex\n\\section{A}\n");
     let lonely = put("other/notes.tex", "just text\n");

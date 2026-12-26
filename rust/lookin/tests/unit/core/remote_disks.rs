@@ -4,8 +4,12 @@ use crate::support::Suite;
 use lookin::core::disk_volumes::{NETWORK, OPTICAL, REMOVABLE, SYSTEM};
 use lookin::core::remote_disks::{self, Disk};
 
-pub const SUITE: Suite =
-    Suite { name: "remote_disks", display: false, cases: &[("findmnt", findmnt), ("df", df), ("edge", edge)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "remote_disks",
+    display: false,
+    cases: &[("findmnt", findmnt), ("df", df), ("edge", edge)],
+    ..Suite::BASE
+};
 
 fn parse(out: Option<&str>) -> Disks {
     Disks(out.map(|o| remote_disks::parse(o.as_bytes())).unwrap_or_default())

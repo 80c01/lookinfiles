@@ -2,11 +2,12 @@
 
 use crate::support::Suite;
 use lookin::core::disk_remote::{
-    disk_remote_command, disk_remote_listing_add, disk_remote_listing_dir, disk_remote_listing_find, disk_remote_listing_new,
-    disk_remote_listing_root, DiskKind, DiskRemoteListing, DiskStat,
+    disk_remote_command, disk_remote_listing_add, disk_remote_listing_dir, disk_remote_listing_find,
+    disk_remote_listing_new, disk_remote_listing_root, DiskKind, DiskRemoteListing, DiskStat,
 };
 
-pub const SUITE: Suite = Suite { name: "disk_remote", display: false, cases: &[("listing", listing), ("command", command)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "disk_remote", display: false, cases: &[("listing", listing), ("command", command)], ..Suite::BASE };
 
 fn add(l: &mut DiskRemoteListing, record: &str) -> bool {
     disk_remote_listing_add(l, record.as_bytes()).is_some()
@@ -42,7 +43,8 @@ fn listing() {
     assert_eq!((root.kind, root.dev), (DiskKind::Dir, 2049));
 
     assert_eq!(dir_len(&l, ""), Some(2));
-    let file = DiskStat { kind: DiskKind::File, size: 14, disk: 8 * 512, mtime: 1795343863, dev: 2049, ino: 13, nlink: 2 };
+    let file =
+        DiskStat { kind: DiskKind::File, size: 14, disk: 8 * 512, mtime: 1795343863, dev: 2049, ino: 13, nlink: 2 };
     assert_eq!(*lookup(&l, "", "a b.txt"), file);
 
     assert_eq!(dir_len(&l, "src"), Some(2));

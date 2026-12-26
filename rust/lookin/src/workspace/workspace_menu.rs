@@ -35,8 +35,14 @@ fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(App, c_int)) {
     }
 }
 
-fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&str>, sensitive: bool,
-            action: impl Fn() + 'static) {
+fn add_item(
+    bx: &gtk4::Box,
+    popover: &gtk4::Popover,
+    text: &str,
+    hint: Option<&str>,
+    sensitive: bool,
+    action: impl Fn() + 'static,
+) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
@@ -52,19 +58,29 @@ fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&s
     btn.set_child(Some(&row));
     btn.set_sensitive(sensitive);
     let action = Rc::new(action);
-    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
-        popover.popdown();
-        // Run after the popover is gone: both open dialogs or rebuild the map
-        let action = action.clone();
-        glib::idle_add_local_once(move || action());
-    }));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            // Run after the popover is gone: both open dialogs or rebuild the map
+            let action = action.clone();
+            glib::idle_add_local_once(move || action());
+        }
+    ));
     bx.append(&btn);
 }
 
 /// Pop the menu of workspace idx up at (x, y) of map; close is called for
 /// Close Workspace (workspace_remove())
-pub fn workspace_menu_popup(app: App, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
-                            close: impl Fn(App, c_int) + 'static) {
+pub fn workspace_menu_popup(
+    app: App,
+    map: &impl IsA<gtk4::Widget>,
+    x: f64,
+    y: f64,
+    idx: c_int,
+    close: impl Fn(App, c_int) + 'static,
+) {
     if idx < 0 || idx >= num_workspaces(app) {
         return;
     }
@@ -84,8 +100,14 @@ pub fn workspace_menu_popup(app: App, map: &impl IsA<gtk4::Widget>, x: f64, y: f
     sep.set_margin_top(3);
     sep.set_margin_bottom(3);
     bx.append(&sep);
-    add_item(&bx, &popover, &tr_text("Close Workspace"), (idx == current).then_some("Alt+-"), num_workspaces(app) > 1,
-             move || run_action(app, idx, false, &*close));
+    add_item(
+        &bx,
+        &popover,
+        &tr_text("Close Workspace"),
+        (idx == current).then_some("Alt+-"),
+        num_workspaces(app) > 1,
+        move || run_action(app, idx, false, &*close),
+    );
 
     popover.set_child(Some(&bx));
     popover.connect_closed(|popover| {

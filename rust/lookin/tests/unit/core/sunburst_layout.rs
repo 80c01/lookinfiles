@@ -2,7 +2,9 @@
 //! found in its ring and angle.
 
 use crate::support::Suite;
-use lookin::core::sunburst_layout::{sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame};
+use lookin::core::sunburst_layout::{
+    sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame,
+};
 use std::f64::consts::PI;
 
 pub const SUITE: Suite = Suite {
